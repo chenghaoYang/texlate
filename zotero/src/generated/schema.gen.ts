@@ -684,6 +684,7 @@ export interface components {
     };
     PaperCard: {
       abstract: string;
+      art: components["schemas"]["Art"];
       arxiv_id: string;
       authors: string[];
       citations: number | null;

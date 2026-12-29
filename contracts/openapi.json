@@ -168,7 +168,7 @@
         "type": "object"
       },
       "Art": {
-        "description": "封面图案的确定性参数：同一篇论文每次画出同一张。",
+        "description": "``motif`` 选图案，``hue`` 定主色相，``seed`` 定细节。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -3934,6 +3934,11 @@
             "title": "Abstract",
             "type": "string"
           },
+          "art": {
+            "$ref": "#/components/schemas/Art",
+            "description": "没有首页图时使用的封面图案。",
+            "readOnly": true
+          },
           "arxiv_id": {
             "default": "",
             "title": "Arxiv Id",
@@ -4078,7 +4083,8 @@
           "reasons",
           "match",
           "saved",
-          "seen"
+          "seen",
+          "art"
         ],
         "title": "PaperCard",
         "type": "object"

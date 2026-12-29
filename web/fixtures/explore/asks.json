@@ -1,24 +1,24 @@
 {
- "threads": [
-  {
-   "id": "fx-think",
-   "title": "多想还是换大模型",
-   "turns": 1,
-   "status": "done",
-   "updated_at": 1798560094
-  },
-  {
-   "id": "fx-kv",
-   "title": "KV 缓存裁剪方法对比",
-   "turns": 3,
-   "status": "done",
-   "updated_at": 1798470094
-  }
- ],
- "suggestions": [
-  "GRPO 和 PPO 的差别，用一张图讲清楚",
-  "我读过的论文里，哪些结论互相矛盾？",
-  "推测解码能不能和稀疏注意力一起用？",
-  "按时间梳理测试时算力这条线"
- ]
+    "threads": [
+        {
+            "id": "fx-think",
+            "title": "多想还是换大模型",
+            "turns": 1,
+            "status": "done",
+            "updated_at": 1798560094.0
+        },
+        {
+            "id": "fx-kv",
+            "title": "KV 缓存裁剪方法对比",
+            "turns": 3,
+            "status": "done",
+            "updated_at": 1798470094.0
+        }
+    ],
+    "suggestions": [
+        "GRPO 和 PPO 的差别，用一张图讲清楚",
+        "我读过的论文里，哪些结论互相矛盾？",
+        "推测解码能不能和稀疏注意力一起用？",
+        "按时间梳理测试时算力这条线"
+    ]
 }

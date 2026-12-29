@@ -8,16 +8,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from texlate.server.schemas.art import Art, art_of
 from texlate.server.schemas.blocks import Block  # noqa: TC001 -- pydantic 运行时需要
 from texlate.server.schemas.common import AgentName  # noqa: TC001 -- 同上
 
 ReasonKind = Literal[
     "theme", "cocited", "similar", "trending", "fresh", "feedback", "bridge", "contrast"
-]
-Motif = Literal[
-    "field", "orbit", "lattice", "wave", "strata", "bloom", "circuit", "terrain"
 ]
 
 
@@ -68,13 +66,11 @@ class PaperCard(_Out):
     saved: bool = False
     seen: bool = False
 
-
-class Art(_Out):
-    """封面图案的确定性参数：同一篇论文每次画出同一张。"""
-
-    motif: Motif
-    hue: int
-    seed: int
+    @computed_field
+    @property
+    def art(self) -> Art:
+        """没有首页图时使用的封面图案。"""
+        return art_of(self.key, " ".join((self.title, *self.topics)))
 
 
 class Story(_Out):
@@ -391,7 +387,6 @@ class PaperFigures(_Out):
 
 
 __all__ = [
-    "Art",
     "AskList",
     "AskRequest",
     "AskStep",
@@ -410,7 +405,6 @@ __all__ = [
     "FigureImage",
     "Job",
     "Month",
-    "Motif",
     "PaperCard",
     "PaperDetail",
     "PaperFigure",
