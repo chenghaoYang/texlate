@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 import zlib
-from typing import Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 Motif = Literal[
     "field", "orbit", "lattice", "wave", "strata", "bloom", "circuit", "terrain"
@@ -58,4 +61,9 @@ def art_of(key: str, text: str, hue: int | None = None) -> Art:
     )
 
 
-__all__ = ["HUES", "Art", "Hue", "Motif", "art_of"]
+def task_art(row: Mapping[str, Any]) -> dict[str, Any]:
+    """一次翻译的封面图案；编号与论文名片的 ``key`` 相同，各处画出同一张。"""
+    return art_of(f"task:{row['id']}", row["title"] or row["source_name"]).model_dump()
+
+
+__all__ = ["HUES", "Art", "Hue", "Motif", "art_of", "task_art"]

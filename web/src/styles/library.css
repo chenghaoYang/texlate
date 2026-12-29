@@ -930,7 +930,6 @@ main.page.headed.lib {
 .lib-editions-pop > .ui-link {
     display: inline-block;
     margin-top: var(--gap-2);
-    text-decoration: none;
 }
 .lib-editions {
     margin: 0 -8px;

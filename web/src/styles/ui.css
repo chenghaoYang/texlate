@@ -395,6 +395,7 @@ main.page.headed.wide {
     background: none;
     color: var(--accent-text);
     font: 400 var(--text-body) var(--font-ui);
+    text-decoration: none;
     white-space: nowrap;
     cursor: default;
 }

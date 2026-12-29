@@ -543,6 +543,7 @@ class TestFixloopWiring:
         assert fix_done["cell"]["verdict"] == "clean"
         done_ev = next(e for e in evs if e["type"] == "done")
         assert done_ev["data"]["stats"].get("fixloop") == "clean"
+        assert done_ev["data"]["published_rev"] == snap["published_rev"] > 0
         # §5.5 cases 沉淀
         cases = tmp_path / "data" / "fixloop-cases.jsonl"
         assert cases.is_file()
