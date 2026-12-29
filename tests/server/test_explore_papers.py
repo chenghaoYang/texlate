@@ -22,6 +22,7 @@ from explore_upstream import Upstream, atom
 from starlette.testclient import TestClient
 
 from texlate.server.explore import papers as papers_mod
+from texlate.server.routers import discover as discover_mod
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -379,3 +380,21 @@ def test_it_is_asked_about_once_a_public_paper_cites_it_too(machine: Machine) ->
     detail = machine.peek(f"arxiv:{_QUILL[0]}")
     assert "只有你上传的文件" not in detail["note"]
     assert any(_QUILL[0] in str(url) for url in machine.upstream.asked)
+
+
+@pytest.mark.parametrize(("own", "asked"), [("", 0), ("2611.00001", 1)])
+def test_guide_is_not_asked_for_when_only_an_upload_cites_the_paper(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, own: str, asked: int
+) -> None:
+    """界面会顺带去要眼前这篇的导读，这时也不能把编号发出去。"""
+    paths: list[str] = []
+
+    async def guide(path: str, _params: object = None) -> httpx.Response:
+        paths.append(path)
+        return httpx.Response(HTTPStatus.NOT_FOUND)
+
+    monkeypatch.setattr(discover_mod, "_ax_get", guide)
+    machine.cites(machine.adds(_LIBRARY, own), *_QUILL)
+    answer = machine.client.get(f"/api/discover/overview/{_QUILL[0]}v2")
+    assert answer.json() == {"available": False}
+    assert len(paths) == asked

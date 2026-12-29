@@ -10001,7 +10001,7 @@
     },
     "/api/discover/overview/{arxiv_id}": {
       "get": {
-        "description": "机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
+        "description": "机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）；只有用户上传的\n文件引用过的论文也这样回，不拿编号去问。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
         "operationId": "discover_overview_api_discover_overview__arxiv_id__get",
         "parameters": [
           {
