@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tarfile
 from functools import partial
@@ -18,6 +19,7 @@ from texlate.server.explore.corpus import (
     Corpus,
     CorpusLoader,
     LibraryPaper,
+    count_mentions,
     published_of,
     read_references,
 )
@@ -101,6 +103,39 @@ def test_references_fall_back_to_typeset_entries(tmp_path: Path) -> None:
         "Scaling Laws for Neural Language Models",
         "2001.08361",
     )
+
+
+def test_organisation_authors_do_not_hide_the_title(tmp_path: Path) -> None:
+    items = (
+        r"\bibitem{r1} DeepSeek-AI. \newblock DeepSeek-R1: Incentivizing Reasoning."
+        r" \newblock arXiv:2501.12948, 2025."
+        r"\bibitem{v} W. Brown. \newblock Verifiers for LLM Environments."
+        r" https://github.com/example/verifiers, 2025."
+    )
+    refs = read_references(_tar(tmp_path / "a.tar", main__bbl=items))
+    assert [ref.title for ref in refs] == [
+        "DeepSeek-R1: Incentivizing Reasoning",
+        "Verifiers for LLM Environments",
+    ]
+
+
+def test_only_references_cited_in_the_text_count(tmp_path: Path) -> None:
+    dual = tmp_path / "dual.json"
+    marks = {
+        "[[CITE_1]]": r"\citep[see][]{wei2022cot, snell}",
+        "[[CITE_2]]": r"\citet{Wei2022CoT}",
+        "[[CMD_3]]": r"\nocite{template}",
+    }
+    dual.write_text(json.dumps({"chunks": [{"en": "", "ph": marks}]}), encoding="utf-8")
+    source = _tar(tmp_path / "a.tar", main__bib=_BIB)
+    cited = read_references(source, count_mentions(dual))
+    assert [(ref.arxiv_id, ref.mentions) for ref in cited] == [
+        ("2201.11903", 2),
+        ("", 1),
+    ]
+    # 键名读不出来时宁可全部保留，但不声称提到过几次
+    unknown = read_references(source, count_mentions(tmp_path / "missing.json"))
+    assert [ref.mentions for ref in unknown] == [0, 0, 0]
 
 
 def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> None:
@@ -201,6 +236,20 @@ def test_similarity_follows_topic_and_names_shared_terms() -> None:
     rl, rl2, video = (space.vectors[k] for k in ("rl", "rl2", "video"))
     assert cosine(rl, rl2) > cosine(rl, video)
     assert set(shared_terms(rl, rl2, 2)) <= {"reward", "reinforcement"}
+
+
+def test_words_unknown_to_the_library_do_not_dilute_similarity() -> None:
+    space = Space(
+        {
+            "a": [("Sparse attention kernels", 1.0)],
+            "b": [("Sparse reward policies", 1.0)],
+        }
+    )
+    known = space.embed([("Sparse attention", 1.0)])
+    wordy = space.embed([("Sparse attention marmalade zeppelin quagmire", 1.0)])
+    assert wordy == known
+    assert "attention" not in space.shared("a")
+    assert "sparse" in space.shared("a")
 
 
 def test_tokens_handle_plurals_pairs_and_chinese() -> None:
