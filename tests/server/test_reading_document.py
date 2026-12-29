@@ -405,6 +405,28 @@ def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None
     ]
 
 
+def test_float_types_added_by_the_paper_do_not_count_as_figures(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{LONG} See \\cref{{p:a}}.\n\n"
+        "\\begin{prompt}[t]\\caption{The words we sent.}\\label{p:a}"
+        f"\\begin{{quote}}{LONG}\\end{{quote}}\\end{{prompt}}\n\n"
+        "\\begin{minipage}{5cm}\\captionsetup{type=scheme}\\includegraphics{a}"
+        "\\caption{The steps of the method.}\\end{minipage}\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture of it.}\\end{figure}",
+        "\\usepackage{caption,cleveref}\\newfloat{prompt}{t}{lop}",
+        a_png="PNG",
+    )
+    assert lines == [
+        f"译{LONG} See <Prompt 1>.",
+        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("figure : 译The steps of the method.", "  a.png"),
+        *("figure 1: 译A picture of it.", "  a.png"),
+    ]
+
+
 def test_restyled_floats_still_hide_their_placement(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
