@@ -384,7 +384,12 @@ export default function TaskList(props: Props) {
                 </Show>
                 {/* 「清理 ▾」维护菜单——安全项（清中间文件）直接跑并出结果，
                     破坏项（删已结束）收进确认框；预估字节开菜单时 dry-run 懒拉 */}
-                <span class="task-maint" ref={(el) => (maintWrap = el)}>
+                {/* 地图按方向抽取部分节点，和批处理的列表分页范围不同。 */}
+                <span
+                    class="task-maint"
+                    hidden={mode() === "map"}
+                    ref={(el) => (maintWrap = el)}
+                >
                     <button
                         type="button"
                         class="task-clean"
