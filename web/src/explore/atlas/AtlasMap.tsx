@@ -66,7 +66,8 @@ export default function AtlasMap(props: {
     inset: Viewport["inset"];
     /** 左边挡住的部分里，行首占多宽；没有分行时为 0 */
     gutter: number;
-    ready(handle: MapHandle): void;
+    /** 画好以后给出，撤下时收回 */
+    ready(handle: MapHandle | undefined): void;
     /** 画不出 WebGL，改用列表 */
     unable(): void;
     /** 是否已离开全貌；画面中央是哪座岛 */
@@ -546,6 +547,7 @@ export default function AtlasMap(props: {
         props.ready(handle);
         onCleanup(() => {
             left = leaving(props.chart, layout(), camera);
+            props.ready(undefined);
             stop();
             watch.disconnect();
             names?.dispose();

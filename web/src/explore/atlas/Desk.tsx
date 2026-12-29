@@ -134,8 +134,19 @@ export default function Desk(props: {
         model.setChoice(choice);
         handle()?.reveal(choice, closer);
     };
-    const toMap = () =>
-        host.querySelector<HTMLElement>(".atlas-map, .atlas-outline")?.focus();
+    /** 焦点交给地图或列表 */
+    const enter = () =>
+        listed()
+            ? outline()?.focus()
+            : host.querySelector<HTMLElement>(".atlas-map")?.focus();
+    /** 地图与列表互换；焦点本来在里面的，跟着过去 */
+    const turn = () => {
+        const inside = document.activeElement?.closest(
+            ".atlas-map, .atlas-outline",
+        );
+        setListing(!listing());
+        if (inside) enter();
+    };
 
     // ---------- 网址 ----------
 
@@ -191,7 +202,7 @@ export default function Desk(props: {
         else if (model.query()) model.setQuery("");
         else if (compared()) setComparing(false);
         else if (model.choice()) model.setChoice(undefined);
-        else if (listing()) setListing(false);
+        else if (listing()) turn();
         else if (away()) handle()?.home();
     };
     const { menuFor, menuOn } = takeControls({
@@ -199,7 +210,7 @@ export default function Desk(props: {
         map: handle,
         listed,
         flat,
-        turn: () => setListing(!listing()),
+        turn,
         find: () => find(),
         go,
         step: (dx, dy) =>
@@ -217,7 +228,7 @@ export default function Desk(props: {
         onCleanup(() => watch.disconnect());
         setWidth(host.clientWidth || 1200);
         if (held?.focus === "find") find();
-        else if (held?.focus) toMap();
+        else if (held?.focus) enter();
     });
 
     const spoken = () => {
@@ -329,7 +340,7 @@ export default function Desk(props: {
                         model={model}
                         ref={(focus) => (find = focus)}
                         onPick={(choice) => go(choice, true)}
-                        onLeave={toMap}
+                        onLeave={enter}
                     />
                     <div class="ui-tools">
                         <Show when={!flat()}>
@@ -338,7 +349,7 @@ export default function Desk(props: {
                                 class="ui-icon"
                                 aria-label={listing() ? s.map : s.list}
                                 title={listing() ? s.map : s.list}
-                                onClick={() => setListing(!listing())}
+                                onClick={turn}
                             >
                                 <Icon
                                     name={listing() ? "map" : "list"}

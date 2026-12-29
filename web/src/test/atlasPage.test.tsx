@@ -288,9 +288,9 @@ describe("没有 WebGL", () => {
         await open({ now: state(atlas), webgl: false });
         expect($(".atlas-map")).toBeUndefined();
         expect(rows()).toHaveLength(18);
-        const groups = [
-            ...document.querySelectorAll("[role=listbox] [role=group]"),
-        ].map((el) => el.getAttribute("aria-label"));
+        const groups = [...document.querySelectorAll("[role=listbox]")].map(
+            (el) => el.getAttribute("aria-label"),
+        );
         for (const { name } of atlas.clusters) expect(groups).toContain(name);
         // 没有地图可换，也就没有切换按钮
         expect(button("地图")).toBeUndefined();
