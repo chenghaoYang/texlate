@@ -84,8 +84,11 @@ def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
             continue
         name = c["src_file"]
         if name not in sources:
-            path = confine_task_path(base, name)
-            sources[name] = path.read_bytes() if path else b""
+            # 源文件仅用于辨认层级，读不到时仍可用数据库中的标题。
+            sources[name] = b""
+            with suppress(OSError):
+                if path := confine_task_path(base, name):
+                    sources[name] = path.read_bytes()
         start = c["byte_start"]
         match = _HEADING.search(sources[name][max(0, start - 256) : start])
         original = _plain(c["src_text"])
@@ -102,10 +105,23 @@ def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
     return headings
 
 
+def _positions(dual: Path) -> dict[str, tuple[int, float]]:
+    """定位是可再生成的阅读器缓存，缺失或损坏时仅停用本篇的目录跳转。"""
+    try:
+        cached = json.loads(dual.with_name("seqpos.json").read_text(encoding="utf-8"))
+        return {
+            seq: (int(point["page"]), float(point.get("fraction", 0)))
+            for seq, entry in cached["seqpos"].items()
+            if (point := entry.get("o") or entry.get("t"))
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def _locate(
     headings: list[LibrarySection],
     chunks: list[dict[str, Any]],
-    positions: dict[str, Any],
+    positions: dict[str, tuple[int, float]],
 ) -> None:
     """父节可指向首个子节正文，禁止跨越同级标题或源文件。"""
     pending: list[LibrarySection] = []
@@ -121,8 +137,7 @@ def _locate(
                 pending.pop()
             h.seq = None
             pending.append(h)
-        pos = positions.get(str(seq)) or {}
-        if pos.get("o") or pos.get("t"):
+        if str(seq) in positions:
             for h in pending:
                 h.seq = seq
             pending.clear()
@@ -131,10 +146,7 @@ def _locate(
     order = []
     last = (0, 0.0)
     for h in headings:
-        pos = positions.get(str(h.seq)) or {}
-        point = pos.get("o") or pos.get("t")
-        if point:
-            last = (point["page"], point.get("fraction", 0.0))
+        last = positions.get(str(h.seq), last)
         order.append((last, h))
     headings[:] = [h for _, h in sorted(order, key=itemgetter(0))]
 
@@ -299,13 +311,7 @@ def build_paper(
         original, abstract = _abstract_text(base, dual, chunks)
         headings = _headings(base, chunks)
     if row["kind"] not in {"arxiv_html", "upload_pdf"}:
-        positions = {}
-        if dual:
-            with suppress(OSError, ValueError):
-                positions = json.loads(
-                    dual.with_name("seqpos.json").read_text(encoding="utf-8")
-                ).get("seqpos", {})
-        _locate(headings, chunks, positions)
+        _locate(headings, chunks, _positions(dual) if dual else {})
     title = row["title"] or row["source_name"]
     if row["published_rev"] and not keywords:
         keywords = _keywords(title, f"{original}\n{abstract}", headings) or sorted(

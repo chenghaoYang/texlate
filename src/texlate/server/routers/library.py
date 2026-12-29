@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Request  # noqa: TC002 -- FastAPI 运行时解析请求参数
 from pydantic import BaseModel, ConfigDict, Field
 
+from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_index import build_paper, paper_key, suggest
 from texlate.server.schemas.library import (
@@ -43,7 +44,10 @@ async def _enrich(
     if server_mode() != "local":
         raise _api_error(403, "仅本机模式支持模型细化索引", "forbidden")
     auth = deps.auth(request)
-    if not auth.api_key:
+    # 指定渠道停用或冷却时，通用环境 key 仍可能存在。不要转投缺省网关。
+    if not auth.api_key or not (
+        auth.channel_id or auth.source == "header" or env_base_url() or env_model()
+    ):
         raise _api_error(400, "请先在设置中配置当前模型渠道", "auth_required")
     if not paper.abstract_original and not paper.sections:
         raise _api_error(400, "尚无可供分析的摘要或章节", "invalid_request")
@@ -69,15 +73,17 @@ async def _enrich(
         async with ChatClient(
             auth.base_url, auth.api_key, dialect=auth.dialect
         ) as client:
-            result = await client.chat(
+            # 仅向确认的模型直发，禁用 chat 的网关免费模型回退。
+            result = await client.probe_chat(
                 auth.model,
                 [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
-                options=ChatOptions(
+                opts=ChatOptions(
                     temperature=0.1,
                     max_tokens=800,
+                    reasoning_effort=deps.reasoning_effort_for(request, auth.model),
                     response_format={"type": "json_object"},
                 ),
             )

@@ -9,7 +9,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, Mock
 
-from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
+from conftest import (
+    force_status,
+    mk_api_task,
+    mk_chunk_row,
+    mk_task_row,
+    reg_artifact,
+    store_call,
+)
 
 from texlate.server import library_index
 from texlate.server.routers import library
@@ -46,14 +53,14 @@ def test_grouping_learns_from_distinct_works_and_user_choices(
 ) -> None:
     a = _paper(
         client,
-        "INTELLECT-4: Technical Report",
-        "2612.35428v1",
+        "ORBIT-7: Technical Report",
+        "2412.90001v1",
         "Post-training open-weight agents with reinforcement learning.",
     )
     a2 = _paper(
         client,
-        "INTELLECT-4: Technical Report",
-        "2612.35428v2",
+        "ORBIT-7: Technical Report",
+        "2412.90001v2",
         "Post-training open-weight agents with reinforcement learning.",
     )
     assert client.get("/api/library").json()["papers"][a]["suggestion"] is None
@@ -128,6 +135,55 @@ def test_library_scope_and_missing_groups(client: TestClient) -> None:
         assert client.post("/api/library", json=payload).status_code == code
 
 
+def test_server_library_scopes_shared_paper_and_disables_enrichment(
+    server_client: TestClient,
+) -> None:
+    a = {"X-Texlate-Key": "reader-a"}
+    b = {"X-Texlate-Key": "reader-b"}
+    first = mk_api_task(server_client, "2412.90012", headers=a, model="one")
+    other = mk_api_task(server_client, "2412.90012", headers=b, model="two")
+    view = server_client.post(
+        "/api/library",
+        headers=a,
+        json={"action": "create", "task_id": first, "name": "Sensors"},
+    ).json()
+    group = view["groups"][0]["id"]
+    assert set(view["papers"]) == {first}
+    other_view = server_client.get("/api/library", headers=b).json()
+    assert not other_view["groups"]
+    assert other_view["papers"][other]["group_id"] is None
+    for payload, status in [
+        ({"action": "dismiss", "task_id": first}, HTTPStatus.NOT_FOUND),
+        ({"action": "move", "task_id": other, "group_id": group}, HTTPStatus.NOT_FOUND),
+        ({"action": "enrich", "task_id": other}, HTTPStatus.FORBIDDEN),
+    ]:
+        response = server_client.post("/api/library", headers=b, json=payload)
+        assert response.status_code == status
+
+
+def test_broken_alignment_cache_only_disables_that_papers_links(
+    client: TestClient,
+) -> None:
+    tid = _paper(client, "Weather", "2412.90010", "Weather observations.")
+    other = _paper(client, "Plants", "2412.90011", "Local flora.")
+    store_call(
+        client,
+        client.app.state.store.chunks.insert_chunks,
+        tid,
+        [mk_chunk_row(1, kind="section_title", src_text="Measurements")],
+    )
+    reg_artifact(client, tid, "dual_json", "build/dual.json", b"{}")
+    root = client.app.state.data_dir / "tasks" / tid
+    (root / "build/seqpos.json").write_text(
+        '{"seqpos":{"1":{"o":{"fraction":0.25}}}}', encoding="utf-8"
+    )
+    papers = client.get("/api/library").json()["papers"]
+    assert papers[other]["abstract"] == "Local flora."
+    assert papers[tid]["abstract"] == "Weather observations."
+    assert papers[tid]["sections"][0]["title"] == "Measurements"
+    assert papers[tid]["sections"][0]["seq"] is None
+
+
 def test_sections_follow_rendered_order_and_stop_at_boundaries(
     client: TestClient,
 ) -> None:
@@ -135,7 +191,7 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
         client,
         "Report",
         "2412.00005",
-        r"\textsc{INTELLECT} \href[[HREF_1]]{results} [[REF_4]]",
+        r"\textsc{ORBIT} \href[[HREF_1]]{results} [[REF_4]]",
     )
     store = client.app.state.store
     root = client.app.state.data_dir / "tasks" / tid
@@ -193,7 +249,7 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
         json.dumps({"seqpos": anchors}), encoding="utf-8"
     )
     paper = client.get("/api/library").json()["papers"][tid]
-    assert paper["abstract"] == "INTELLECT results"
+    assert paper["abstract"] == "ORBIT results"
     assert [(s["title"], s["level"], s["seq"]) for s in paper["sections"]] == [
         ("训练", 1, 5),
         ("强化学习", 2, 5),
@@ -208,7 +264,7 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
 def _published_pdf(client: TestClient) -> str:
     store = client.app.state.store
     row = store_call(
-        client, partial(mk_task_row, store, kind="upload_pdf", title="PRISM")
+        client, partial(mk_task_row, store, kind="upload_pdf", title="LUMEN")
     )
     tid = row["id"]
     store_call(client, partial(store.tasks.update_fields, tid, published_rev=1))
@@ -224,15 +280,15 @@ def test_uploaded_pdf_indexes_original_without_guessing_positions(
 ) -> None:
     tid = _published_pdf(client)
     layout = (
-        "PRISM: Navigating Cost–Accuracy Trade-offs for NL2SQL\n"
-        "YEOUNOH CHUNG, Google, USA\nFATMA ÖZCAN, Google, USA\n"
-        "We present PRISM, a framework for NL2SQL config-\n"
-        "urations tailored to each schema.\n   Accuracy reaches 74.9%.\n"
-        "CCS Concepts: • Information systems → Question answering.\n"
-        "Additional Key Words and Phrases: NL2SQL; Bayesian Optimization; Cost-\n"
+        "LUMEN: Field Sensors for Mountain Weather\n"
+        "MIRA EXAMPLE, Sample Observatory\nALVA ÉCHANTILLON, Example University\n"
+        "We present LUMEN, a toolkit for sensor config-\n"
+        "urations in field trials.\n   Accuracy reaches 81.2%.\n"
+        "CCS Concepts: • Hardware → Sensors.\n"
+        "Additional Key Words and Phrases: Field Sensors; Signal Filtering; Cost-\n"
         "Accuracy Trade-offs.\nACM Reference Format:\nCitation details\n"
         "1   Introduction\n65:2   Running header\f2     Background\n"
-        "2.1    Typical NL2SQL Pipeline\n  12    13.5    57.8\n"
+        "2.1    Sensor Calibration Pipeline\n  12    13.5    57.8\n"
     )
     extract = Mock(return_value=(0, layout, 0.1, False))
     monkeypatch.setattr(library_index, "find_tool", lambda _: "pdftotext")
@@ -242,19 +298,19 @@ def test_uploaded_pdf_indexes_original_without_guessing_positions(
         paper["abstract"]
         == paper["abstract_original"]
         == (
-            "We present PRISM, a framework for NL2SQL configurations tailored to each schema. "
-            "Accuracy reaches 74.9%."
+            "We present LUMEN, a toolkit for sensor configurations in field trials. "
+            "Accuracy reaches 81.2%."
         )
     )
     assert paper["keywords"] == [
-        "NL2SQL",
-        "Bayesian Optimization",
+        "Field Sensors",
+        "Signal Filtering",
         "Cost-Accuracy Trade-offs",
     ]
     assert [(s["title"], s["level"], s["seq"]) for s in paper["sections"]] == [
         ("1 Introduction", 1, None),
         ("2 Background", 1, None),
-        ("2.1 Typical NL2SQL Pipeline", 2, None),
+        ("2.1 Sensor Calibration Pipeline", 2, None),
     ]
     client.get("/api/library")
     extract.assert_called_once()
@@ -271,7 +327,29 @@ def test_uploaded_pdf_without_poppler_keeps_title_index(
     paper = client.get("/api/library").json()["papers"][tid]
     assert paper["abstract"] == ""
     assert paper["sections"] == []
-    assert paper["keywords"] == ["PRISM"]
+    assert paper["keywords"] == ["LUMEN"]
+
+
+def test_unavailable_selected_channel_never_uses_gateway_for_enrichment(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TEXLATE_API_KEY", "generic-key")
+    channel = {
+        "id": "agent",
+        "preset": "local-agent",
+        "base_url": "http://127.0.0.1:19696/v1",
+        "enabled": False,
+        "models": [{"model": "reader"}],
+    }
+    client.app.state.channels_store.save(
+        [channel], route={"channel_id": "agent", "model": "reader"}
+    )
+    tid = _paper(client, "Forecast", "2412.90013", "Cloud cover observations.")
+    create = Mock()
+    monkeypatch.setattr(library, "ChatClient", create)
+    response = client.post("/api/library", json={"action": "enrich", "task_id": tid})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    create.assert_not_called()
 
 
 def test_only_explicit_enrichment_calls_selected_model(
@@ -285,7 +363,7 @@ def test_only_explicit_enrichment_calls_selected_model(
             content='{"summary":"研究短时预测。","keywords":["太阳能预测","时间序列"]}'
         )
     )
-    monkeypatch.setattr(library.ChatClient, "chat", call)
+    monkeypatch.setattr(library.ChatClient, "probe_chat", call)
     tid = _paper(client, "Energy", "2412.00321", "Solar forecasting from time series.")
     _edit(client, "create", name="电网", task_id=tid)
     assert client.get("/api/library").json()["papers"][tid]["enriched"] is False
@@ -317,8 +395,8 @@ def test_enrichment_keeps_local_evidence_beyond_display_limit(
 ) -> None:
     first = _paper(
         client,
-        "INTELLECT-4: Technical Report",
-        "2612.35428v2",
+        "ORBIT-7: Technical Report",
+        "2412.90001v2",
         "Post-training agents with reinforcement learning and mixture-of-experts.",
     )
     other = _paper(client, "推测解码", "2412.00021")
@@ -358,7 +436,7 @@ def test_enrichment_keeps_local_evidence_beyond_display_limit(
 
 
 def test_input_abstract_uses_published_paragraphs_only(client: TestClient) -> None:
-    tid = _paper(client, "Image-First Video Encoding", "2610.06616v3")
+    tid = _paper(client, "Windowed Video Summaries", "2412.90002v3")
     root = client.app.state.data_dir / "tasks" / tid
     source_dir = root / "base/sections"
     source_dir.mkdir(parents=True)
@@ -412,7 +490,7 @@ def test_queued_title_and_subsection_do_not_direct_the_report(
     client: TestClient,
 ) -> None:
     tid = _paper(
-        client, "INTELLECT-4: Technical Report", "2612.35428v2", "Training agents."
+        client, "ORBIT-7: Technical Report", "2412.90001v2", "Training agents."
     )
     store = client.app.state.store
     store_call(
@@ -430,8 +508,8 @@ def test_queued_title_and_subsection_do_not_direct_the_report(
         partial(
             mk_task_row,
             store,
-            title="Parallel Reconsideration for Speculative Decoding",
-            arxiv_id="2611.05724",
+            title="Example Tasks for Speculative Decoding",
+            arxiv_id="2412.90003",
         ),
     )
     view = _edit(client, "create", name="高效推理", task_id=queued["id"])
@@ -451,12 +529,12 @@ def test_shared_abstract_boilerplate_and_preserved_multiplier(
     client: TestClient,
 ) -> None:
     report = _paper(
-        client, "INTELLECT-4", "2612.35428v2", "Pareto frontier for post-training."
+        client, "ORBIT-7", "2412.90001v2", "Pareto frontier for post-training."
     )
     video = _paper(
         client,
-        "LiteFrame",
-        "2605.17260v2",
+        "FrameBudget",
+        "2412.90004v2",
         "Pareto frontier for 8[[MATH_1]] more frames.",
     )
     store = client.app.state.store
