@@ -16,7 +16,7 @@ import { navigate, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { provideCommands } from "../ui/commands";
-import { composing } from "../ui/ime";
+import { composing } from "../ui/keys";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { REVIEW, UNFILED } from "./desk";
 import { entriesOf } from "./entries";

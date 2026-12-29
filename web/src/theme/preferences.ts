@@ -4,7 +4,11 @@ import { PALETTE_IDS, PAPER_THEME_IDS, type PaperSlot } from "./catalog";
 
 export const UI_THEME_IDS = ["auto", "light", "dark"] as const;
 
-function preference<T extends string>(key: string, values: readonly T[]) {
+/** 存在这台电脑上的一个选择，缺省是第一个值 */
+export function preference<T extends string>(
+    key: string,
+    values: readonly T[],
+) {
     const read = (): T => {
         try {
             const saved = localStorage.getItem(key);
