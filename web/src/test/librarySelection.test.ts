@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { rowsOf, walk, type Walk } from "../library/gridNav";
 import {
     extendTo,
+    leave,
     NOTHING,
     pickAll,
     pickBoxed,
@@ -41,9 +42,16 @@ describe("选中", () => {
         expect([picked(now), now.cursor]).toEqual(["", "b"]);
     });
 
-    it("点空白处取消选中，之后方向键从原来的位置继续", () => {
-        const now = release(extendTo(pickOne("b"), "d", order));
+    it("Esc 取消选中后当前项还在；点空白处连当前项也没有，只记着位置", () => {
+        const three = extendTo(pickOne("b"), "d", order);
+        let now = release(three);
         expect([picked(now), now.cursor]).toEqual(["", "d"]);
+        now = leave(three);
+        expect([picked(now), now.cursor, now.anchor]).toEqual([
+            "",
+            undefined,
+            "d",
+        ]);
     });
 
     it("按住 ⇧ 框选是在原有选中上追加", () => {

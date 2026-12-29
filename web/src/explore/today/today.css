@@ -1,6 +1,7 @@
 /* 今日页。字都印在剪纸最前一层上，颜色由 StoryCard 的 printed() 给。 */
 
 .today-stage {
+    container: today / inline-size;
     position: relative;
     display: flex;
     flex: 1 1 0;
@@ -607,7 +608,7 @@
 }
 .today-plaque {
     display: flex;
-    height: min(560px, 100cqh);
+    height: clamp(420px, 100svh - 240px, 560px);
 }
 .today-plaque > div:last-child {
     display: flex;
@@ -661,11 +662,23 @@
     transition: width 0.8s ease-out;
 }
 /* 还没有应答：过一会儿才显出占位，通常看不到 */
+/* 还没有内容时先摆出版面的样子，字等确实慢了再出来 */
 .today-waiting {
-    height: 476px;
+    position: relative;
+    animation: ui-fade-in 0.3s 0.2s ease-out backwards;
+}
+.today-waiting > i {
     border-radius: var(--radius-card);
     background: var(--fill-4);
-    animation: ui-fade-in 0.3s 0.2s ease-out backwards;
+}
+.today-waiting > p {
+    position: absolute;
+    bottom: 22px;
+    left: 24px;
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    animation: ui-fade-in 0.3s 0.7s ease-out backwards;
 }
 
 /* ---------- 书架 ---------- */
@@ -703,8 +716,9 @@
     color: var(--print);
 }
 
-@container (max-width: 720px) {
-    .today-plaque {
-        height: 520px;
+/* 与 arrange.ts 一致：放不下一宽一窄时只排一列 */
+@container today (max-width: 960px) {
+    .today-waiting > .narrow {
+        display: none;
     }
 }

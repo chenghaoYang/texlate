@@ -11,12 +11,21 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
-from texlate.server.reading.fragments import LITERAL, Cursor, Inline, parse
+from texlate.server.reading.fragments import (
+    LITERAL,
+    Chunk,
+    Cursor,
+    Inline,
+    Known,
+    parse,
+)
 from texlate.server.reading.macros import Macro, expand
 from texlate.server.reading.naming import Label, Lang, named, ref_text
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+
+    from texlate.server.reading.environments import EnvSpec
 
 #: 紧挨在引用前面的叫法，以及「第 3 节」「(4)」的后一半。
 _KIND_WORD: Final = re.compile(
@@ -35,38 +44,63 @@ _WIDE: Final = (
 #: 汉字与全角标点两侧的空格；中英文之间的间隙由前端样式给出。
 _LOOSE: Final = re.compile(rf"(?<=[{_WIDE}])[ \u00a0]+|[ \u00a0]+(?=[{_WIDE}])")
 _STARTS_WIDE: Final = re.compile(rf"[{_WIDE}]")
+_BREAK: Final = {"type": "break"}
+_BLANK: Final = " \u2002\u2003"
 #: 占位符互相嵌套的最大层数。
 _NESTING: Final = 8
 
 
 @dataclass(slots=True)
 class InlineReader:
-    """带着一篇论文的自定义命令表和标签表解析行内片段。"""
+    """带着一篇论文的自定义命令、环境和标签表解析行内片段。"""
 
     macros: Mapping[str, Macro] = field(default_factory=dict)
     labels: Mapping[str, Label] = field(default_factory=dict)
+    environments: Mapping[str, EnvSpec] = field(default_factory=dict)
+    cites_in_text: bool = False
 
     def read(
+        self, tex: str, ph: Mapping[str, str] | None = None, lang: Lang = "en"
+    ) -> list[Inline]:
+        """解析一段独立的行内 LaTeX；``ph`` 是译块自带的占位符表。"""
+        return self.finish(self.parse(tex, ph), lang)
+
+    def parse(
         self,
         tex: str,
         ph: Mapping[str, str] | None = None,
-        lang: Lang = "en",
         equations: Mapping[str, Sequence[str]] | None = None,
+        chunks: Mapping[str, Chunk] | None = None,
+        counts: Mapping[str, str] | None = None,
     ) -> list[Inline]:
-        """解析一段行内 LaTeX。
+        r"""只还原内容，不写引用文字，供拼进更大的一段后一起收尾。
 
-        ``ph`` 是译块自带的占位符表；``equations`` 给出公式占位符各行的编号，
-        因为译文可以调换公式的先后，编号只能跟着占位符走。
+        ``equations`` 给出公式占位符各行的编号，因为译文可以调换公式的先后，编号只能
+        跟着占位符走；``chunks`` 是已经解析好的译块；``counts`` 是论文自己的计数器在
+        这里的取值，用来写出 ``\thefinding``。
         """
         table, numbered = dict(ph or {}), equations or {}
         for key in numbered:
             table[key] = expand(table[key], self.macros)
-        text = expand(_unmask(tex, table, numbered), self.macros)
-        out = _merge(parse(Cursor(text, table, self.labels, numbered)))
-        self._name_refs(out, lang)
+        text = expand(unmask(tex, table, numbered), self.macros)
+        for name, value in (counts or {}).items():
+            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
+        known = Known(
+            table,
+            self.labels,
+            numbered,
+            chunks or {},
+            self.environments,
+            self.cites_in_text,
+        )
+        return _merge(parse(Cursor(text, known)))
+
+    def finish(self, parts: list[Inline], lang: Lang) -> list[Inline]:
+        """写出引用文字，去掉中文里多余的空格与首尾空格。"""
+        self._name_refs(parts, lang)
         if lang == "zh":
-            _close_up(out)
-        return _trim(out)
+            _close_up(parts)
+        return trim(parts)
 
     def _name_refs(self, parts: list[Inline], lang: Lang) -> None:
         """写出引用处的文字；原文紧挨着的「图」「Table」等叫法并进引用，不与编号断开。"""
@@ -112,7 +146,7 @@ def _closes(opening: str, closing: str) -> bool:
     return opening.startswith("第")
 
 
-def _unmask(tex: str, ph: Mapping[str, str], keep: Mapping[str, object]) -> str:
+def unmask(tex: str, ph: Mapping[str, str], keep: Container[str]) -> str:
     """还原占位符；``keep`` 与逐字内容留给解析器单独处理，缺失的保持原样。"""
 
     def body(match: re.Match[str]) -> str:
@@ -129,13 +163,18 @@ def _unmask(tex: str, ph: Mapping[str, str], keep: Mapping[str, object]) -> str:
     return tex
 
 
-def _trim(parts: list[Inline]) -> list[Inline]:
-    """去掉首尾空格与空片段。"""
+def trim(parts: list[Inline]) -> list[Inline]:
+    """去掉首尾的空格、换行与空片段。"""
+    parts = [part for part in parts if part]
+    while parts and (parts[0] == _BREAK or not str(parts[0]).strip(_BLANK)):
+        del parts[0]
+    while parts and (parts[-1] == _BREAK or not str(parts[-1]).strip(_BLANK)):
+        del parts[-1]
     if parts and isinstance(parts[0], str):
-        parts[0] = parts[0].lstrip(" ")
+        parts[0] = parts[0].lstrip(_BLANK)
     if parts and isinstance(parts[-1], str):
-        parts[-1] = parts[-1].rstrip(" ")
-    return [part for part in parts if part]
+        parts[-1] = parts[-1].rstrip(_BLANK)
+    return parts
 
 
 def _close_up(parts: list[Inline]) -> None:
@@ -175,7 +214,7 @@ def _merge(parts: list[Inline]) -> list[Inline]:
     for part in parts:
         if isinstance(part, dict):
             for side in part.keys() & {"before", "after"}:
-                part[side] = _trim(_merge(part[side]))
+                part[side] = trim(_merge(part[side]))
             if "children" in part:
                 part["children"] = _merge(part["children"])
                 if not part["children"] and part["type"] != "ref":

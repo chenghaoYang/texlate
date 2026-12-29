@@ -168,6 +168,22 @@ describe("命令表", () => {
         expect(run).not.toHaveBeenCalled();
     });
 
+    it("按住不放只算一次，翻页这类标了可连续的除外", () => {
+        const save = vi.fn();
+        const page = vi.fn();
+        mount([
+            { id: "save", label: "稍后读", keys: "S", run: save },
+            { id: "next", label: "下一页", keys: "]", holds: true, run: page },
+        ]);
+        for (const repeat of [false, true, true]) {
+            // 不执行也要拦下，免得浏览器拿去做别的
+            expect(press({ key: "s", repeat })).toBe(false);
+            press({ key: "]", repeat });
+        }
+        expect(save).toHaveBeenCalledOnce();
+        expect(page).toHaveBeenCalledTimes(3);
+    });
+
     it("停用的命令不拦按键", () => {
         const run = vi.fn();
         mount([{ id: "undo", label: "撤销", keys: "⌘Z", disabled: true, run }]);

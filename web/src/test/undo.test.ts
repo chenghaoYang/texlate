@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "../stores/toastStore";
 import { canRedo, canUndo, clearUndo, did, redo, undo } from "../stores/undo";
 
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+
 afterEach(() => {
     clearUndo();
     toast.clear();
@@ -66,6 +68,27 @@ describe("撤销栈", () => {
         expect(canRedo()).toBe(true);
         redo();
         await vi.waitFor(() => expect(seen.at(-1)).toBe("+乙"));
+        expect(canRedo()).toBe(false);
+    });
+
+    it("提示条上的按钮不会按了没反应：那一步作废时提示条一起收起", async () => {
+        const step = (label: string) => ({
+            label,
+            undo: () => {},
+            redo: () => {},
+        });
+        const shown = () => toast.toasts().map((x) => x.text);
+        did(step("甲"));
+        undo();
+        // 用快捷键撤销之后，原来的「撤销」不再留着
+        await vi.waitFor(() => expect(shown()).toEqual(["已撤销：甲"]));
+        redo();
+        await vi.waitFor(() => expect(shown()).toEqual(["甲"]));
+        undo();
+        await vi.waitFor(() => expect(shown()).toEqual(["已撤销：甲"]));
+        // 做了新的事，撤销掉的不能再重做
+        did(step("乙"));
+        expect(shown()).toEqual(["乙"]);
         expect(canRedo()).toBe(false);
     });
 

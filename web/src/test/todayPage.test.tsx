@@ -5,16 +5,18 @@ import {
     api,
     type Edition,
     type Story,
+    type TaskRow,
     type TodayAction,
     type TodayState,
 } from "../api/client";
 import { varied } from "../explore/today/issue";
 import TodayPage from "../explore/today/TodayPage";
 import { resetRouterForTest } from "../router";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { clearUndo, undo } from "../stores/undo";
 import { card } from "./_papers";
-import { flush } from "./_taskkit";
+import { flush, snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -150,6 +152,69 @@ describe("新的一期", () => {
         hues.forEach((hue, i) =>
             expect(hues.slice(Math.max(0, i - 2), i)).not.toContain(hue),
         );
+    });
+});
+
+describe("还没有这一期时", () => {
+    /** 论文库里有这么几篇译好的 */
+    const library = async (count: number) => {
+        const rows = Array.from({ length: count }, (_, i) =>
+            snap(`t${i}`, { status: "done" }),
+        );
+        vi.spyOn(api, "tasks").mockResolvedValue(rows as TaskRow[]);
+        await taskStore.refresh();
+    };
+    const none = () => state({ edition: null, dates: [] });
+    const title = () => texts(".today-plaque h2")[0];
+
+    it("论文库是空的，请人放进几篇，不去编排", async () => {
+        await library(0);
+        const { build } = await open(none());
+        expect(title()).toBe("今日从你的论文库出发");
+        expect(button("翻译一篇论文")).toBeDefined();
+        expect(build).not.toHaveBeenCalled();
+    });
+
+    it("论文库里有论文，自己排一期，等的时候不劝人去翻译", async () => {
+        await library(5);
+        const { build } = await open(none());
+        let done!: (next: TodayState) => void;
+        build.mockReturnValue(new Promise((resolve) => (done = resolve)));
+        unmountLast();
+        build.mockClear();
+        mountToBody(() => <TodayPage />);
+        await flush();
+        expect($(".today-waiting")?.textContent).toBe("正在排今天这一期");
+        expect(button("翻译一篇论文")).toBeUndefined();
+        expect(build.mock.calls).toEqual([[{ mode: "local" }]]);
+        done(state());
+        await flush();
+        expect(texts(".story h2")).toHaveLength(3);
+    });
+
+    it("没排成时说清原因，再试一次就排", async () => {
+        await library(5);
+        vi.spyOn(api, "today").mockResolvedValue(none());
+        const build = vi
+            .spyOn(api, "buildToday")
+            .mockRejectedValueOnce(new Error("读不了论文库"))
+            .mockResolvedValue(state());
+        mountToBody(() => <TodayPage />);
+        await flush();
+        expect(title()).toBe("这一期没有排成");
+        expect($(".today-plaque p")?.textContent).toBe("读不了论文库");
+        expect(button("翻译一篇论文")).toBeUndefined();
+        button("再试一次")!.click();
+        await flush();
+        expect(build).toHaveBeenCalledTimes(2);
+        expect(texts(".story h2")).toHaveLength(3);
+    });
+
+    it("论文太少排不出来时照实说", async () => {
+        await library(1);
+        const { build } = await open(none());
+        expect(build).toHaveBeenCalledTimes(1);
+        expect(title()).toBe("论文还少，排不出一期");
     });
 });
 

@@ -5,17 +5,13 @@
 // 因此可以提前跳过不会被画到的层。
 
 import { LEVELS, type Field } from "../field";
+import { BAY, CUT, GRAIN, NICK, SPECKS } from "./grain";
 import { createProgram, createTexture } from "./program";
 import { SIGHT, sightUniforms, type Sight } from "./sight";
 import { LAYERS, type Tones } from "./tones";
 
-/** 画布一次能区分的岛数；接口给的星群远少于它 */
-export const ISLES = 32;
-const GRAIN = 64;
 /** 上限图每格覆盖高度场的几格 */
 const COARSE = 8;
-/** 海岸最多被裁歪多远，世界坐标 */
-const CUT = 0.085;
 
 const VERTEX = `
 precision highp float;
@@ -32,16 +28,16 @@ uniform highp sampler2D uHeight;
 uniform highp usampler2D uOwner;
 uniform highp sampler2D uGrain;
 uniform highp sampler2D uCeiling;
+uniform highp sampler2D uTones;  // 每行一座岛，每列一层纸；第一列的透明度是抬起多少
 uniform vec3 uGrid;      // 左、上、格宽
 uniform float uSea;      // 海平面，升高时岛屿沉下去
 uniform float uNight;
 uniform float uDim;      // 有焦点时其余的岛退后多少
+uniform float uLaid;     // 已经放下几层纸，小数是正在落下的那一层
 uniform float uLevels[${LAYERS}];
-uniform vec3 uTones[${ISLES * LAYERS}];
-uniform float uLift[${ISLES}];
 out vec4 color;
 
-// 三次 B 样条：x 是高度，yz 是坡度
+// 三次 B 样条：x 是高度，yz 是坡度。field.ts 的 splineAt 与它算得一样
 vec3 heightAt(vec2 world) {
     vec2 at = (world - uGrid.xy) / uGrid.z - 0.5;
     vec2 f = fract(at);
@@ -72,7 +68,7 @@ vec2 speck(ivec2 cell) {
     return texelFetch(uGrain, cell & ${GRAIN - 1}, 0).rg;
 }
 
-// 两路平滑噪声，同时给出对 x、y 的导数
+// 两路平滑噪声，同时给出对 x、y 的导数。grain.ts 的 cutAt 与它算得一样
 vec2 grain(vec2 p, out vec2 alongX, out vec2 alongY) {
     ivec2 cell = ivec2(floor(p));
     vec2 f = fract(p);
@@ -96,42 +92,50 @@ void main() {
     const vec2 light = vec2(-0.5547, -0.83205);
 
     for (int k = 0; k < ${LAYERS}; k++) {
-        float edge = uLevels[k] + uSea;
-        if (ceiling <= edge) break;
         float level = float(k);
-        float zoom = uScale * (1.0 + uDepth * level);
+        float edge = uLevels[k] + uSea;
+        float fell = clamp(uLaid - level, 0.0, 1.0);
+        if (ceiling <= edge || fell <= 0.0) break;
+        // 正在落下的一层离眼睛近些，影子又远又散；落定时一切归位
+        float air = (1.0 - fell) * (1.0 - fell) * (1.0 - fell);
+        float seen = smoothstep(0.0, 0.3, fell);
+        float zoom = uScale * (1.0 + uDepth * level + air * 0.05);
         vec2 world = uCamera + frag / zoom;
 
         // 取样前先把位置推歪一点：海岸有湾有岬，相邻两层走势相近又不重合
-        vec2 wideX, wideY, fineX, fineY;
-        vec2 wide = grain(world * 2.4 + level * 0.46, wideX, wideY);
-        vec2 fine = grain(world * 7.5 + level * 1.3, fineX, fineY);
-        const float far = ${(CUT * 1.6).toFixed(4)};
-        const float near = ${(CUT * 0.4).toFixed(4)};
-        vec2 at = world + wide * far + fine * near;
+        vec2 bayX, bayY, nickX, nickY;
+        vec2 bay = grain(world * ${BAY.pitch.toFixed(3)}
+            + level * ${BAY.shift.toFixed(3)}, bayX, bayY);
+        vec2 nick = grain(world * ${NICK.pitch.toFixed(3)}
+            + level * ${NICK.shift.toFixed(3)}, nickX, nickY);
+        const float far = ${BAY.reach.toFixed(5)};
+        const float near = ${NICK.reach.toFixed(5)};
+        vec2 at = world + bay * far + nick * near;
         vec3 h = heightAt(at);
         vec2 slope = vec2(
-            h.y + dot(h.yz, wideX * far * 2.4 + fineX * near * 7.5),
-            h.z + dot(h.yz, wideY * far * 2.4 + fineY * near * 7.5));
+            h.y + dot(h.yz, bayX * far * ${BAY.pitch.toFixed(3)}
+                + nickX * near * ${NICK.pitch.toFixed(3)}),
+            h.z + dot(h.yz, bayY * far * ${BAY.pitch.toFixed(3)}
+                + nickY * near * ${NICK.pitch.toFixed(3)}));
         float steep = max(length(slope), 1e-4);
         // 到这一层边缘的像素距离，里面为正
         float inside = (h.x - edge) / steep * zoom;
         vec2 uphill = slope / steep;
 
         ivec2 cell = ivec2((at - uGrid.xy) / uGrid.z);
-        int isle = min(${ISLES - 1}, int(texelFetch(uOwner,
-            clamp(cell, ivec2(0), textureSize(uOwner, 0) - 1), 0).r));
-        float lift = uLift[isle];
+        int isle = int(texelFetch(uOwner,
+            clamp(cell, ivec2(0), textureSize(uOwner, 0) - 1), 0).r);
+        float lift = texelFetch(uTones, ivec2(0, isle), 0).a;
         float away = uDim * (1.0 - lift);
-        vec3 face = uTones[isle * ${LAYERS} + k];
+        vec3 face = texelFetch(uTones, ivec2(k, isle), 0).rgb;
 
         // 投影分两重：贴着纸边的一线深影，和散开的一片柔影
-        float drop = (k == 0 ? 1.25 : 1.0) * (1.0 + lift) * uDpr;
+        float drop = (k == 0 ? 1.25 : 1.0) * (1.0 + lift + air * 5.0) * uDpr;
         float facing = -dot(uphill, light);
         float close = smoothstep(-1.4, 1.2, (inside - facing * 1.5 * drop) / drop);
         float soft = smoothstep(-11.0, 7.0, (inside - facing * 5.5 * drop) / drop);
-        float shade = (close * 0.2 + soft * 0.22) * mix(1.0, 1.9, uNight);
-        float cover = clamp(inside + 0.5, 0.0, 1.0);
+        float shade = (close * 0.2 + soft * 0.22) * mix(1.0, 1.9, uNight) * seen;
+        float cover = clamp(inside + 0.5, 0.0, 1.0) * seen;
         vec3 umbra = mix(face * face * vec3(0.5, 0.48, 0.56), vec3(0.0), uNight * 0.75);
         float fall = shade * (1.0 - cover) * (1.0 - away * 0.6);
         ink = ink * (1.0 - fall) + umbra * fall;
@@ -157,23 +161,15 @@ export interface Relief {
     dim: number;
     /** 每座岛抬起多少 */
     lift: Float32Array;
+    /** 已经放下几层纸，可以是小数；缺省为全部 */
+    laid?: number;
 }
 
 export interface Terrain {
+    /** 各岛的纸色；岛数随数据走，没有上限 */
     tint(tones: Tones[], night: boolean): void;
     load(field: Field): void;
     draw(sight: Sight, relief: Relief): void;
-}
-
-/** 固定的噪声，让纸的边缘像手裁的，而不是数学曲线；每次打开都一样 */
-function specks(): Uint8Array {
-    const out = new Uint8Array(GRAIN * GRAIN * 2);
-    let seed = 7;
-    for (let i = 0; i < out.length; i++) {
-        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-        out[i] = seed >> 16;
-    }
-    return out;
 }
 
 /** 每一大格附近的最高处。取样会被推歪、投影会伸出去，所以多看外面一圈 */
@@ -214,6 +210,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
     const owner = createTexture(gl, gl.NEAREST, gl.CLAMP_TO_EDGE);
     const grain = createTexture(gl, gl.NEAREST, gl.REPEAT);
     const ceiling = createTexture(gl, gl.NEAREST, gl.CLAMP_TO_EDGE);
+    const sheets = createTexture(gl, gl.NEAREST, gl.CLAMP_TO_EDGE);
     const upload = (
         texture: WebGLTexture,
         inner: number,
@@ -227,7 +224,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, format, type, data);
     };
-    upload(grain, gl.RG8, GRAIN, GRAIN, gl.RG, gl.UNSIGNED_BYTE, specks());
+    upload(grain, gl.RG8, GRAIN, GRAIN, gl.RG, gl.UNSIGNED_BYTE, SPECKS);
     program.use();
     program.set({
         uLevels: LEVELS,
@@ -235,15 +232,41 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         uOwner: 1,
         uGrain: 2,
         uCeiling: 3,
+        uTones: 4,
     });
     let grid: readonly number[] = [0, 0, 1];
+    /** 每座岛一行，每层纸四个数 */
+    let inks: Float32Array = new Float32Array(LAYERS * 4);
+    const row = LAYERS * 4;
+    const uploadInks = () =>
+        upload(
+            sheets,
+            gl.RGBA32F,
+            LAYERS,
+            inks.length / row,
+            gl.RGBA,
+            gl.FLOAT,
+            inks,
+        );
+    /** 抬起的高低有变化才重新上传 */
+    const raiseTo = (lift: Float32Array) => {
+        let changed = false;
+        for (let i = 0; i * row < inks.length; i++) {
+            const now = lift[i] ?? 0;
+            if (inks[i * row + 3] === now) continue;
+            inks[i * row + 3] = now;
+            changed = true;
+        }
+        if (changed) uploadInks();
+    };
     return {
         tint(tones, night) {
-            const list = tones
-                .slice(0, ISLES)
-                .flatMap(({ layers }) => layers.flat());
+            inks = new Float32Array(Math.max(1, tones.length) * row);
+            tones.forEach(({ layers }, isle) =>
+                layers.forEach((ink, k) => inks.set(ink, isle * row + k * 4)),
+            );
+            uploadInks();
             program.use();
-            if (list.length) program.set({ uTones: list });
             program.set({ uNight: night ? 1 : 0 });
         },
         load(field) {
@@ -270,9 +293,10 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
                 top.data,
             );
         },
-        draw(sight, relief) {
+        draw(sight, { sea, dim, lift, laid = LAYERS }) {
+            raiseTo(lift);
             program.use();
-            [height, owner, grain, ceiling].forEach((texture, i) => {
+            [height, owner, grain, ceiling, sheets].forEach((texture, i) => {
                 gl.activeTexture(gl.TEXTURE0 + i);
                 gl.bindTexture(gl.TEXTURE_2D, texture);
             });
@@ -280,9 +304,9 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
             program.set({
                 ...sightUniforms(sight),
                 uGrid: grid,
-                uSea: relief.sea,
-                uDim: relief.dim,
-                uLift: relief.lift,
+                uSea: sea,
+                uDim: dim,
+                uLaid: laid,
             });
             gl.drawArrays(gl.TRIANGLES, 0, 3);
         },

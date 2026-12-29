@@ -1,6 +1,7 @@
 // keys —— 一次按键归谁：输入法、输入框、浮层，还是页面。
 // 页面自己监听键盘时先问这里，Esc 才会一次只退一层。
 
+import { pick } from "../i18n/pick";
 import { preference } from "../theme/preferences";
 
 /** 输入法正在组字。WebKit 在选定候选字的那一下不带 isComposing，只能看 229 */
@@ -30,6 +31,10 @@ export const NAMED: Record<string, string> = {
     "↑": "arrowup",
     "↓": "arrowdown",
 };
+
+const { space } = pick({ space: "空格" }, { space: "Space" });
+/** 画在界面上的快捷键。空格的符号没人认得，写成字 */
+export const keysText = (keys: string): string => keys.replace("␣", space);
 
 /** 只按一个字符的快捷键，如 E、?、0。空格、回车、方向键与 Esc 不在此列 */
 export const isSingle = (keys: string): boolean =>

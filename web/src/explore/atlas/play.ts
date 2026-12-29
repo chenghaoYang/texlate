@@ -2,7 +2,7 @@
 
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Chart } from "./chart";
-import { timeScale } from "./lenses";
+import { timeScale } from "./timeline";
 import type { Model } from "./model";
 
 /** 从头播到尾的时长，秒 */

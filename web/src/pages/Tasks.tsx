@@ -43,6 +43,7 @@ import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { fmtBytes } from "../taskFiles";
 import { provideCommands, type Command } from "../ui/commands";
+import { edgeScroll } from "../ui/edgeScroll";
 import { showMenu, type MenuEntry } from "../ui/menu";
 import PageHeader from "../ui/PageHeader";
 import "../styles/library.css";
@@ -64,6 +65,7 @@ export default function Tasks() {
         void taskStore.ensureFresh();
         if (!settingsStore.serverMode()) void loadSaved();
         onCleanup(actions.closeAll);
+        onCleanup(edgeScroll(page));
         // 从别的页面回来时，方向键直接可用
         if (document.activeElement === document.body)
             list()?.focus({ preventScroll: true });
@@ -144,21 +146,20 @@ export default function Tasks() {
     // -------------------------------------------------------- 命令
 
     provideCommands(() => {
-        const picked = desk.picked();
+        const papers = desk.current();
         return {
-            subject: picked.length
-                ? picked.length > 1
-                    ? a.picked(picked.length)
-                    : titleOf(picked[0])
-                : undefined,
-            commands: picked.length
+            subject:
+                papers.length > 1
+                    ? a.picked(papers.length)
+                    : papers[0] && titleOf(papers[0]),
+            commands: papers.length
                 ? actions
-                      .parts(picked, () => {
-                          const { cursor } = desk.selection();
-                          return (
-                              (cursor && coverElement(cursor)) || document.body
-                          );
-                      })
+                      .parts(
+                          papers,
+                          () =>
+                              coverElement(desk.selection().cursor ?? "") ??
+                              document.body,
+                      )
                       .flat()
                 : [],
         };
@@ -248,7 +249,7 @@ export default function Tasks() {
                         <SearchField
                             desk={desk}
                             ref={(focus) => (focusSearch = focus)}
-                            leave={() => list()?.focus()}
+                            leave={() => list()?.focus({ preventScroll: true })}
                         />
                         <Show
                             when={

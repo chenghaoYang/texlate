@@ -79,7 +79,15 @@
 
 /* ---------- 页面与页头 ---------- */
 
+/* 登记成长度，main 上算出像素值再往下传：工具栏、书架这些子元素用负边距通到窗口
+   两边，要的是同一个数。cqw 量的是 .shell-main */
+@property --page-inset {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 40px;
+}
 main.page.headed {
+    --page-inset: max(var(--page-x), calc((100cqw - var(--page-max)) / 2));
     padding: 0 var(--page-inset) 80px;
     border-top: 0;
     /* 键盘与锚点滚动时不被页头盖住 */
@@ -802,7 +810,7 @@ main.page.headed.wide {
     aspect-ratio: 17 / 22;
     overflow: hidden;
     border-radius: 4px;
-    background: #fff;
+    background: var(--fill-3);
     box-shadow: var(--lift-paper);
 }
 .paper-face img {
@@ -811,6 +819,11 @@ main.page.headed.wide {
     height: 100%;
     object-fit: cover;
     object-position: top;
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.paper-face img.ready {
+    opacity: 1;
 }
 /* 深色界面里白纸刺眼，压低一档但保留纸色 */
 [data-theme="dark"] .paper-face img {

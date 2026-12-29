@@ -81,13 +81,14 @@ class Counters:
         def replace(match: re.Match[str]) -> str:
             if match["the"]:
                 return self.show(match["the"], depth + 1)
-            return _numeral(match["style"], self.values.get(match["name"], 0))
+            return numeral(match["style"], self.values.get(match["name"], 0))
 
         text = _FORMAT.sub(replace, template)
         return re.sub(r"\\[A-Za-z@]+\s*|[{}$]", "", text).strip()
 
 
-def _numeral(style: str, value: int) -> str:
+def numeral(style: str, value: int) -> str:
+    """按 ``arabic``、``alph``、``Roman`` 等样式写出数字。"""
     style = style.lstrip("@")
     text = str(value)
     if style.lower() == "alph" and 0 < value <= len(ascii_lowercase):

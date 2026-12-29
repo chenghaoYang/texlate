@@ -1,5 +1,6 @@
 // 选中的状态机：单击、⌘ 单击、⇧ 单击、方向键与框选都落到这里，不碰界面。
-// cursor 是键盘所在的一项，anchor 是 ⇧ 扩选的起点，base 是扩选前就已选中的那些。
+// cursor 是键盘所在的一项，一直画得出来；anchor 是 ⇧ 扩选的起点，base 是扩选前就
+// 已选中的那些。
 
 export interface Selection {
     cursor?: string;
@@ -67,11 +68,17 @@ export const pickBoxed = (
     base: keep,
 });
 
-/** Esc 或点空白处：全部取消，光标留在原处，方向键从那里继续 */
+/** Esc：全部取消，光标留在原处，快捷键与方向键都从那里继续 */
 export const release = (now: Selection): Selection => ({
     ...NOTHING,
     cursor: now.cursor,
     anchor: now.cursor,
+});
+
+/** 点空白处：连当前项也没有了，快捷键没有对象；方向键仍从原来的位置继续 */
+export const leave = (now: Selection): Selection => ({
+    ...NOTHING,
+    anchor: now.cursor ?? now.anchor,
 });
 
 /**

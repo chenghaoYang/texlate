@@ -12,6 +12,7 @@ _CJK = re.compile(r"[⺀-鿿豈-﫿︰-﹏＀-￯]")
 _SEAM = re.compile(r"(?<=[A-Za-z0-9])(?=[一-鿿])|(?<=[一-鿿])(?=[A-Za-z0-9])")
 #: 题目冒号前两个词以内多半是方法名，保留原文；再长就是一句话，可以用译文
 _NAME_WORDS = 2
+_REPORT = re.compile(r"\s+technical report$", re.IGNORECASE)
 #: 截断后不该留在末尾的虚词
 _DANGLING = re.compile(
     r"(?:\s(?:an?|the|in|of|for|to|and|or|with|on|by|from|as|is|are|at|via|not|its)"
@@ -51,12 +52,18 @@ def clip(text: str, limit: float) -> str:
     return _DANGLING.sub("", cut.rstrip(" ，、,:：-—")) + "…"
 
 
+def nickname(title: str) -> str:
+    """题目里的名字：冒号前的方法名，或技术报告讲的那个模型；没有起名字的论文为空。"""
+    head = re.split(r"[:：?？]\s", title + " ", maxsplit=1)[0].strip()
+    head = _REPORT.sub("", head)
+    return head if head != title and head.count(" ") < _NAME_WORDS else ""
+
+
 def short_title(card: PaperCard, lang: Literal["zh", "en"], limit: float = 12) -> str:
     """论文的简称：有方法名用方法名，否则用界面语言的题目，太长时截短。"""
-    head = re.split(r"[:：?？]\s", card.title + " ", maxsplit=1)[0].strip()
-    named = head != card.title and head.count(" ") < _NAME_WORDS
-    if named and width(head) <= max(limit, 8):
-        return head
+    name = nickname(card.title)
+    if name and width(name) <= max(limit, 8):
+        return name
     title = card.title_zh if lang == "zh" and card.title_zh else card.title
     front = re.split(r"[:：·]", title, maxsplit=1)[0].strip()
     title = front if width(front) >= _TELLING else title
@@ -67,4 +74,4 @@ def short_title(card: PaperCard, lang: Literal["zh", "en"], limit: float = 12) -
     return clip(title, limit)
 
 
-__all__ = ["clip", "short_title", "spaced", "width"]
+__all__ = ["clip", "nickname", "short_title", "spaced", "width"]

@@ -25,6 +25,7 @@ from texlate.server.routers import (
     meta,
     passage,
     reader,
+    reading,
     refs,
     settings,
     share,
@@ -63,5 +64,6 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     atlas.register(app, deps)
     ask.register(app, deps)
     figures.register(app, deps)
+    reading.register(app, deps)
     refs.register(app, deps)
     srccut.register(app, deps)

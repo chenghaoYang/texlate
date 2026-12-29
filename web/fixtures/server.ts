@@ -1,8 +1,8 @@
 // 界面开发用的探索接口样例：VITE_EXPLORE_FIXTURES=1 时由 Vite 直接应答，
 // 其余接口照常转发给后端。样例只含公开论文与标注「示例数据」的数字，不进入构建产物。
 // 网址里加 ?fx=状态 可以看少见的情形，如 http://localhost:5201/?fx=empty#/discover：
-//   empty 论文库为空   few 只有两三篇   writing 正在撰写   failed 没有写成
-//   agreed 已同意每天撰写   down 服务没有响应
+//   empty 论文库为空   few 只有两三篇   first 今天这一期还没排好   stuck 怎么排都没成
+//   writing 正在撰写   failed 没有写成   agreed 已同意每天撰写   down 服务没有响应
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -95,6 +95,18 @@ const WRITING = [
     "核对引文",
 ];
 
+/** 按本机规则重排只要一秒 */
+const LOCAL = ["读取论文库"];
+
+/** 接口拒绝时说的话 */
+class Refusal {
+    readonly code = "not_ready";
+    readonly detail: string;
+    constructor(detail: string) {
+        this.detail = detail;
+    }
+}
+
 /** query 是接口自己的参数，page 是发出请求的页面的参数，fx 是其中要看的状态 */
 interface Visit {
     fx: string;
@@ -104,6 +116,7 @@ interface Visit {
 
 export function exploreFixtures(): Plugin {
     let building = 0;
+    let steps = WRITING;
     let consent = false;
     let naming = 0;
     let sorting = 0;
@@ -115,7 +128,7 @@ export function exploreFixtures(): Plugin {
         const state = load<TodayState>("today");
         const edition = state.edition!;
         state.consent = consent || fx === "agreed";
-        state.job = job(building, WRITING);
+        state.job = job(building, steps, steps === LOCAL ? 1000 : undefined);
         // 写完后是新的一期：次序变了，时间也更新
         if (building && state.job.status === "idle") {
             edition.built_at = building / 1000;
@@ -125,7 +138,11 @@ export function exploreFixtures(): Plugin {
             edition.date = date;
             edition.stories.reverse();
         }
-        if (fx === "empty") return { ...state, edition: null, dates: [] };
+        // 每次重新载入都从头来：刚排过的才算有
+        const unmade =
+            state.job.status === "running" || Date.now() - building > 10_000;
+        if (/^(empty|stuck)$/.test(fx) || (fx === "first" && unmade))
+            return { ...state, edition: null, dates: [] };
         if (fx === "few") {
             edition.stories = edition.stories.slice(5);
             edition.shelves = edition.shelves.slice(0, 1);
@@ -155,11 +172,25 @@ export function exploreFixtures(): Plugin {
             /^\/api\/explore\/today/,
             (_, method, body: TodayAction, { fx, query }) => {
                 if (method === "POST") {
+                    if (fx === "stuck")
+                        return new Refusal(
+                            "论文库正在整理，还读不出来。过一会儿再试。",
+                        );
                     building = Date.now();
+                    steps = body.mode === "local" ? LOCAL : WRITING;
                     consent = body.consent ?? consent;
                 }
                 return today(fx, query.get("date") ?? "");
             },
+        ],
+        [
+            /^\/api\/(tasks|library)$/,
+            ([, name], _method, _body, { fx }) =>
+                fx !== "empty"
+                    ? undefined
+                    : name === "tasks"
+                      ? []
+                      : { groups: [], papers: {} },
         ],
         [
             /^\/api\/explore\/profile/,
@@ -218,9 +249,8 @@ export function exploreFixtures(): Plugin {
             },
         ],
         [
-            /^\/api\/explore\/asks\/([\w-]+)\/(stop|restore)/,
-            ([, id, act]) =>
-                act === "stop" ? asks.stop(id) : asks.restore(id),
+            /^\/api\/explore\/asks\/([\w-]+)\/(stop|resume|restore)/,
+            ([, id, act]) => asks[act as "stop" | "resume" | "restore"](id),
         ],
         [
             /^\/api\/explore\/asks\/([\w-]+)/,
@@ -251,19 +281,13 @@ export function exploreFixtures(): Plugin {
                     (req.headers.referer ?? "").split("?")[1],
                 );
                 const fx = page.get("fx") ?? "";
-                if (fx === "down") {
-                    res.statusCode = 503;
+                const answer = (body: unknown) => {
+                    if (body instanceof Refusal) res.statusCode = 503;
                     res.setHeader("content-type", "application/json");
-                    res.end(
-                        JSON.stringify({
-                            detail: {
-                                code: "not_ready",
-                                message: "本机服务没有响应",
-                            },
-                        }),
-                    );
-                    return;
-                }
+                    res.end(JSON.stringify(body));
+                };
+                if (fx === "down")
+                    return answer(new Refusal("本机服务没有响应"));
                 const parts: Buffer[] = [];
                 req.on("data", (part: Buffer) => parts.push(part));
                 req.on("end", () => {
@@ -275,8 +299,7 @@ export function exploreFixtures(): Plugin {
                         { fx, query: new URLSearchParams(search), page },
                     );
                     if (body === undefined) return next();
-                    res.setHeader("content-type", "application/json");
-                    res.end(JSON.stringify(body));
+                    answer(body);
                 });
             });
         },

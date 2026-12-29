@@ -8,6 +8,7 @@ import { cardOf } from "./card";
 import { stateOf, titleOf, type Entry } from "./entries";
 import Hits from "./Hits";
 import { noteOf, readPercent } from "./note";
+import { troubleOf } from "./progress";
 import ProofSheet from "./ProofSheet";
 import { hueOf } from "./shelf";
 import { s } from "./strings";
@@ -24,6 +25,8 @@ export default function CoverItem(props: ItemProps) {
     const title = createMemo(() => titleOf(props.entry));
     const state = createMemo(() => stateOf(props.entry));
     const hue = () => hueOf(props.entry.paper?.group_id);
+    const wrong = () =>
+        state() === "failed" && !troubleOf(props.entry.task)?.calm;
     return (
         <>
             <span class="lib-cover-art">
@@ -46,7 +49,7 @@ export default function CoverItem(props: ItemProps) {
                 <Show when={hue() !== undefined}>
                     <i class="lib-dot hued" style={{ "--hue": hue() }} />
                 </Show>
-                <Show when={state() === "failed"}>
+                <Show when={wrong()}>
                     <Icon name="warning" size={12} />
                 </Show>
                 <span>{noteOf(props.entry)}</span>

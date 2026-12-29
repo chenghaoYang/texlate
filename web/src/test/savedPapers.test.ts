@@ -104,6 +104,17 @@ describe("稍后读", () => {
         expect(app.toast.toasts().some((x) => x.kind === "err")).toBe(true);
     });
 
+    it("一秒内连按三次算一步，撤销一次就回到最初", async () => {
+        for (let i = 0; i < 3; i++) void app.toggleSaved(paper);
+        await app.answer(true, true, true);
+        expect(app.isSaved(paper)).toBe(true);
+        expect(app.undo()).toBe(true);
+        await app.answer(true, true, true);
+        expect(app.isSaved(paper)).toBe(false);
+        expect(app.kept.size).toBe(0);
+        expect(app.undo()).toBe(false);
+    });
+
     it("读取列表期间又点了保存，不被旧列表盖住", async () => {
         void app.loadSaved();
         await flush();

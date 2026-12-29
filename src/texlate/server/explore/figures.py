@@ -51,15 +51,18 @@ class Panel:
 
 @dataclass(frozen=True, slots=True)
 class CatalogFigure:
-    """目录里的一张图。
+    """目录里的一张图，或一个只能当图片显示的表格、算法。
 
     ``id`` 会写进长期保存的文章里，所以取自论文自己的编号；没有编号或编号重复时取图注
-    （没有图注就取图片文件名）的哈希。目录里多出或少掉别的图，它都不变。
+    （没有图注就取图片文件名）的哈希。目录里多出或少掉别的图，它都不变。表格与算法的
+    ``id`` 前面带着种类，不会和图的编号相撞。
     """
 
     id: str
     figure: SourceFigure
     panels: tuple[Panel, ...]
+    #: 整张从原文 PDF 裁下来，图里的文字都已经在图片上。
+    whole: bool = False
 
 
 _catalogs: OrderedDict[tuple[str, int], list[CatalogFigure]] = OrderedDict()
@@ -70,36 +73,40 @@ def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
 
     ``original`` 是原文 PDF；没有它时，只列出有图片文件的图。
     """
-    panels = list(_measuring.map(_panels, paper.figures))
+    every = [*paper.figures, *paper.drawn]
+    panels = list(_measuring.map(_panels, every))
     short = [
         figure
-        for figure, found in zip(paper.figures, panels, strict=True)
+        for figure, found in zip(every, panels, strict=True)
         if figure.caption and (figure.drawn or len(found) < len(figure.graphics))
     ]
-    whole: dict[int, tuple[Panel, ...]] = {}
+    whole: dict[int, Panel] = {}
     if original and short:
         crop = Cropper(paper, original).crop_figure
         for figure, graphic in zip(short, _measuring.map(crop, short), strict=True):
             if graphic and (panel := _panel(graphic)):
-                whole[id(figure)] = (panel,)
-    names = _names(paper)
-    shown = (
-        (name, figure, whole.get(id(figure), found))
-        for name, figure, found in zip(names, paper.figures, panels, strict=True)
-    )
-    return [CatalogFigure(*entry) for entry in shown if entry[2]]
+                whole[id(figure)] = panel
+    out: list[CatalogFigure] = []
+    for name, figure, found in zip(_names(paper, every), every, panels, strict=True):
+        if panel := whole.get(id(figure)):
+            out.append(CatalogFigure(name, figure, (panel,), whole=True))
+        elif found:
+            out.append(CatalogFigure(name, figure, found))
+    return out
 
 
-def _names(paper: Paper) -> list[str]:
+def _names(paper: Paper, figures: list[SourceFigure]) -> list[str]:
     """给全部图取 id，包括这次没能取到图片的，免得它们以后出现时挤掉别人的。"""
-    counts = Counter(figure.number for figure in paper.figures)
+    counts = Counter((figure.kind, figure.number) for figure in figures)
     names: list[str] = []
-    for figure in paper.figures:
-        number = figure.number
-        if counts[number] > 1 or not _NUMBER.fullmatch(number):
-            number = _fingerprint(figure, paper.source.text)
-        repeat = names.count(number)
-        names.append(f"{number}-{repeat + 1}" if repeat else number)
+    for figure in figures:
+        name = figure.number
+        if counts[figure.kind, name] > 1 or not _NUMBER.fullmatch(name):
+            name = _fingerprint(figure, paper.source.text)
+        if figure.kind != "figure":
+            name = f"{figure.kind}-{name}"
+        repeat = names.count(name)
+        names.append(f"{name}-{repeat + 1}" if repeat else name)
     return names
 
 
@@ -153,7 +160,11 @@ async def paper_figures(deps: AppDeps, task_id: str) -> list[PaperFigure]:
     dual = task_file_path(deps, task_id, "dual_json")
     translated = await asyncio.to_thread(read_translations, dual)
     rev = int(row["published_rev"])
-    return [_describe(entry, paper, translated, task_id, rev) for entry in catalog]
+    return [
+        _describe(entry, paper, translated, task_id, rev)
+        for entry in catalog
+        if entry.figure.kind == "figure"
+    ]
 
 
 def _describe(
