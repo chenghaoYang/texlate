@@ -28,6 +28,10 @@ _NUMERAL: Final = re.compile(
     rf"(?:\s?({_UNITS})(?![A-Za-z]))?"
 )
 _PERCENT: Final = 100
+#: 我们自己写的话里，字母后面带连字符的也是名字（INTELLECT-4）；原文里则可能是 top-38%
+_CLAIMED: Final = re.compile(rf"(?<![A-Za-z]-){_NUMERAL.pattern}")
+_YEAR: Final = re.compile(r"(?:199|20[0-2])\d")
+_PRECISE: Final = 3
 _WORDS: Final = dict(
     zip(
         (
@@ -44,10 +48,28 @@ _WORD: Final = re.compile(rf"\b(?:{'|'.join(_WORDS)})\b", re.IGNORECASE)
 def numerals(text: str) -> list[Numeral]:
     """文字里出现的每个数，包括英文写出的小整数；正负号不计。"""
     found: list[Numeral] = [(_WORDS[word.lower()],) for word in _WORD.findall(text)]
-    for digits, unit in _NUMERAL.findall(text):
-        value = float(digits.replace(",", ""))
-        found.append((value, value * _SCALES[unit]) if unit else (value,))
-    return found
+    return found + [_read(*match) for match in _NUMERAL.findall(text)]
+
+
+def claimed(text: str) -> list[Numeral]:
+    """助手写的一句话里要有依据的数，名字里的不算。"""
+    return [_read(*match) for match in _CLAIMED.findall(text)]
+
+
+def measured(text: str) -> list[Numeral]:
+    """其中写到三位有效数字的，多半是实测值；年份和整百整千不算。"""
+    return [_read(*match) for match in _CLAIMED.findall(text) if _precise(match[0])]
+
+
+def _read(digits: str, unit: str) -> Numeral:
+    value = float(digits.replace(",", ""))
+    return (value, value * _SCALES[unit]) if unit else (value,)
+
+
+def _precise(digits: str) -> bool:
+    plain = digits.replace(",", "")
+    told = plain.replace(".", "").lstrip("0") if "." in plain else plain.rstrip("0")
+    return len(told) >= _PRECISE and not _YEAR.fullmatch(plain)
 
 
 def stated(wanted: Iterable[float | Numeral], written: Sequence[Numeral]) -> bool:
@@ -66,4 +88,4 @@ def _same(a: float, b: float) -> bool:
     return math.isclose(low, high) or (low <= 1 and math.isclose(low * _PERCENT, high))
 
 
-__all__ = ["Numeral", "numerals", "stated"]
+__all__ = ["Numeral", "claimed", "measured", "numerals", "stated"]

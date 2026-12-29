@@ -1,0 +1,136 @@
+"""实测值点得回原文：引文差一句时放宽，漏了出处时补上，找不到时不硬配。"""
+
+from __future__ import annotations
+
+import pytest
+
+from texlate.server.evidence import TABLES, Pages
+from texlate.server.explore.blockio import Sources, check_block
+from texlate.server.explore.numerals import measured
+from texlate.server.schemas.blocks import Block, Cite, iter_cites
+
+DRAFT, VIDEO = "task:draft", "task:video"
+WARM = "Text-only warm-up gains 1.07% over the baseline."
+BOTH = "Warming up with images too adds 3.05% in total."
+ROW = "32  64K  0.710  0.983"
+PAGE = f"""Table 4 compares the
+variants. {WARM} {BOTH} We keep it.
+
+      51.2% union    35.5% union    16.0% union
+  B     L     dense    sparse
+  {ROW}
+  32  128K  1.398  1.830
+"""
+FAR = "The run took 9.5 days."
+SPEED = "The student encodes 256 frames in 204.0 ms."
+
+
+def numbered(**evidence: tuple[str, int, str]) -> Sources:
+    cites = {
+        code: Cite(paper=paper, page=page, quote=quote, found=True)
+        for code, (paper, page, quote) in evidence.items()
+    }
+    filler = "Nothing to see in this sentence at all. " * 20
+    pages = Pages({4: PAGE, 5: f"{WARM} {filler}{FAR}"})
+    return Sources(papers={DRAFT: pages}, evidence=cites, strict=True)
+
+
+SOURCES = numbered(
+    E1=(DRAFT, 4, WARM),
+    E2=(DRAFT, 4, ROW),
+    E3=(DRAFT, 5, WARM),
+    E4=(VIDEO, 8, SPEED),
+    E5=(DRAFT, 6, "Training costs 128.2 GPU hours."),
+)
+
+
+def written(sources: Sources = SOURCES, **record: object) -> Block:
+    found = check_block(record, sources).block
+    assert found is not None
+    return found
+
+
+def prose(text: str, sources: Sources = SOURCES) -> tuple[str, list[Cite]]:
+    block = written(sources, type="prose", text=text)
+    return block.text, block.cites
+
+
+def test_a_quote_grows_to_the_next_sentence_that_has_the_number() -> None:
+    """放宽到句末为止，原来那句还在，仍然是这一页上的原文。"""
+    text, [cite] = prose("图文一起预热多 3.05%[E1]。")
+    assert text == "图文一起预热多 3.05%[1]。"
+    assert cite.quote == f"{WARM} {BOTH}"
+    assert (cite.page, cite.numbers) == (4, True)
+    assert Pages({4: PAGE}).locate(cite.quote, cite.page) == cite.page
+
+
+def test_a_table_row_grows_up_to_the_header_that_has_the_number() -> None:
+    [cite] = iter_cites(
+        written(type="papers", items=[
+            {"paper": DRAFT, "reason": "稀疏到 35.5% 时更慢", "cite": "E2"},
+        ])
+    )  # fmt: skip
+    assert cite.quote.startswith("51.2% union 35.5% union")
+    assert cite.quote.endswith("0.710 0.983")
+    assert cite.numbers
+
+
+def test_a_number_too_far_from_the_quote_is_left_unconfirmed() -> None:
+    """同一页却隔着大半页，不算这句话的依据。"""
+    _, [cite] = prose("训练 9.52 天[E3]。")
+    assert (cite.quote, cite.numbers) == (WARM, False)
+
+
+def test_a_quote_never_runs_into_the_list_of_table_rows() -> None:
+    """分栏的页在页末另列表格各行，前面那行说明不是原文。"""
+    page = f"{WARM}\n{TABLES}\n{ROW}"
+    cite = Cite(paper=DRAFT, page=4, quote=WARM, found=True)
+    sources = Sources({DRAFT: Pages({4: page})}, evidence={"E1": cite}, strict=True)
+    _, [cite] = prose("稠密时要 0.983 秒[E1]。", sources)
+    assert (cite.quote, cite.numbers) == (WARM, False)
+
+
+def test_another_passage_of_the_same_paper_is_added_when_it_has_the_number() -> None:
+    """两处合起来写全了这句话里的数，都算核对过。"""
+    text, cites = prose("只用文字多 1.07%，训练要 128.2 GPU 时[E1]。")
+    assert text == "只用文字多 1.07%，训练要 128.2 GPU 时[1][2]。"
+    assert [(cite.page, cite.numbers) for cite in cites] == [(4, True), (6, True)]
+
+
+def test_a_measured_value_without_a_source_gets_the_only_passage_that_has_it() -> None:
+    text, [cite] = prose("编码只要 204.0 ms。这样更省。")
+    assert text == "编码只要 204.0 ms[1]。这样更省。"
+    assert (cite.paper, cite.numbers) == (VIDEO, True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "要扩到 256 帧就选它。",
+        "推断：204.0 ms 主要花在编码上。",
+        "另一篇报告了 77.7 ms。",
+    ],
+)
+def test_a_source_is_not_made_up(text: str) -> None:
+    """孤零零一个常见的数、助手自己的推断、哪里都没写的数，都不配出处。"""
+    assert prose(text) == (text, [])
+
+
+def test_two_papers_with_the_same_number_leave_the_sentence_without_a_source() -> None:
+    """说不准是哪一篇，就不替助手选。"""
+    sources = numbered(E1=(DRAFT, 4, SPEED), E2=(VIDEO, 8, SPEED))
+    assert prose("编码只要 204.0 ms。", sources) == ("编码只要 204.0 ms。", [])
+
+
+@pytest.mark.parametrize(
+    ("text", "values"),
+    [
+        ("高 3.05%", [3.05]),
+        ("从 1,536 个减到 85.0 个", [1536, 85]),
+        ("快 7.9 分，省 35%", []),
+        ("2026 年训了 1000 步", []),
+        ("EAGLE-3.12 和 Qwen2.55", []),
+    ],
+)
+def test_only_precise_values_count_as_measured(text: str, values: list[float]) -> None:
+    assert [value for value, *_ in measured(text)] == values
