@@ -84,7 +84,7 @@ EARLY = {
             {"claim": "LVBench 下降", "evidence": cite("to 58.3", 4)},
         ],
         "limitations": ["只计编码与预填充。", "没有误差范围。"],
-        "insight": "价值主要在省时。",
+        "insight": "价值主要在「省时」。",
         "scope": "原文 PDF 共 22 页，基于全文可提取文字",
         "model": "claude-sonnet-5-6",
     },

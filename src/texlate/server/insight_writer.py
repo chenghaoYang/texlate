@@ -103,7 +103,7 @@ class Scribe:
             reason = "助手没有写完整，可以接着写或重新来"
             raise InsightError(reason)
         if lost := _lost(old, sections):
-            reason = "助手没有写成" + "".join(f"「{_EXPECTED[name]}」" for name in lost)
+            reason = "助手没有写成" + "".join(f"“{_EXPECTED[name]}”" for name in lost)
             raise InsightError(reason)
 
     async def answer(self, file: InsightFile) -> None:

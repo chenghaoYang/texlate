@@ -96,7 +96,7 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert "$0.067" in points.method
     # 作者说的与助手推断的用小标题分开。
     trust = block(reading, "trust")["text"]
-    assert trust.endswith("\n\n### 推断\n\n价值主要在省时。")
+    assert trust.endswith("\n\n### 推断\n\n价值主要在“省时”。")
 
 
 _CHEAPER = "InternVL3-8B 换用 LiteFrame 看 256 帧，比看 32 帧省约三成时延"
@@ -296,7 +296,7 @@ def test_a_refresh_that_lost_whole_sections_does_not_replace_the_reading(
 ) -> None:
     paper = Paper(client)
     whole = paper.read()["reading"]
-    # 引文是转述的，对不上原文，「关键数字」整节被去掉；「证据」干脆没写。
+    # 引文是转述的，对不上原文，“关键数字”整节被去掉；“证据”干脆没写。
     loose = cite("LiteFrame reaches 65.7 points within 532.3 ms")
     unproven = {"value": "532.3 ms", "label": "时延", "cite": loose}
     changed = {**CLAIM, "text": "新的结论。"}
@@ -304,7 +304,7 @@ def test_a_refresh_that_lost_whole_sections_does_not_replace_the_reading(
     paper.post("refresh")
     short = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
     assert short["reading"] == whole
-    assert short["draft"]["error"] == "助手没有写成「关键数字」「证据」"
+    assert short["draft"]["error"] == "助手没有写成“关键数字”“证据”"
 
     # 接着写时告诉助手缺哪几节，补齐了才换上。
     agent.script = (NUMBERS, EVIDENCE, NEXT)
