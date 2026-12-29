@@ -134,7 +134,7 @@ body {
     font-size: 14px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
-    /* 中英文之间自动留四分之一字宽，不必手打空格 */
+    /* 中英文之间自动留八分之一字宽，不必手打空格 */
     text-autospace: normal;
 }
 /* 代码、可编辑文字与 PDF 透明文字层要求字宽不变 */

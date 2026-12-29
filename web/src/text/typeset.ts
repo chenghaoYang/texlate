@@ -1,13 +1,24 @@
 // 中文排版里 CSS 还管不到的四件事。间隙本身由 text-autospace 给，这里只补它漏掉的地方。
 
 const HAN = /\p{Script=Han}/u;
-const LATIN = /[\p{Script=Latin}\p{Script=Greek}\p{Nd}]/u;
+const UNIT = /[%‰°℃]/;
 
-/** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。 */
+/** 两段文字相接处是否要留中西间隙 */
+export function needsGap(before: string, after: string): boolean {
+    return (
+        (/\p{Script=Han}$/u.test(before) &&
+            /^[\p{Script=Latin}\p{Script=Greek}\p{Nd}]/u.test(after)) ||
+        (/[\p{Script=Latin}\p{Script=Greek}\p{Nd}%‰°℃]$/u.test(before) &&
+            /^\p{Script=Han}/u.test(after))
+    );
+}
+
+/** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。
+ *  单位符号后面的空格保留：浏览器不在那里加间隙。 */
 export function tidySpaces(text: string): string {
     return text
         .replace(/(\p{Script=Han}) +(?=[\p{Script=Latin}\p{Nd}])/gu, "$1")
-        .replace(/([\p{Script=Latin}\p{Nd}%]) +(?=\p{Script=Han})/gu, "$1");
+        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1");
 }
 
 // ---------------------------------------------------------------- 标题断行
@@ -44,74 +55,71 @@ const BLOCK =
 // 右半边留白的标点，后面再跟标点时多出半个字的空
 const CLOSE = "，。、；：）】》〉」』〕〗";
 const OPEN = "（【《〈「『〔〖";
-const SQUEEZE = new RegExp(
-    `[${CLOSE}](?=[${CLOSE}${OPEN}])|[${OPEN}](?=[${OPEN}])`,
-    "g",
+const MARK = new RegExp(
+    `[${CLOSE}](?=[${CLOSE}${OPEN}])|[${OPEN}](?=[${OPEN}])|[%‰°℃](?=\\p{Script=Han})`,
+    "gu",
 );
 
 /**
  * 补两处细节，可重复调用：
- *   1. WebKit 不在行内元素的开头处加中西间隙，公式两侧也不加，用 .gap-s 与 .gap-e 补上；
- *   2. 相邻的全角标点收掉多出的半个字，用 .squeeze。
+ *   1. 行内元素与公式两侧的中西间隙。WebKit 会漏掉开头那个，又把结尾那个画到元素前面，
+ *      所以两侧都由 .gap-s 与 .gap-e 给，它们带的零宽空格同时挡住画错的那个；
+ *   2. 相邻全角标点收掉多出的半个字，百分号等单位与后面的汉字隔开。
  */
 export function typeset(root: HTMLElement): void {
     let before = ""; // 上一个可见字符；公式按字母看待
-    let atom: Element | null = null; // 刚结束的公式
-    let entered: Element | null = null; // 上一个字符之后进入的最外层行内元素
+    let entered: Element | null = null; // 此后进入的最外层行内元素
+    let left: Element | null = null; // 此后走出的最外层行内元素或公式
 
-    const meets = (next: string) =>
-        (HAN.test(before) && LATIN.test(next)) ||
-        (LATIN.test(before) && HAN.test(next));
+    const text = (value: string): void => {
+        if (!value) return;
+        if (needsGap(before, value)) {
+            if (entered) entered.classList.add("gap-s");
+            else left?.classList.add("gap-e");
+        }
+        before = value;
+        entered = left = null;
+    };
 
     const visit = (node: Node): void => {
-        if (node instanceof Text) {
-            const text = node.data;
-            const first = text.match(/^./su)?.[0];
-            if (!first) return;
-            if (meets(first))
-                (entered ?? atom)?.classList.add(entered ? "gap-s" : "gap-e");
-            before = text.match(/.$/su)?.[0] ?? "";
-            atom = entered = null;
-            return;
-        }
+        if (node instanceof Text) return text(node.data);
         if (!(node instanceof Element)) return;
-        if (node.matches(SKIP) || node.matches(BLOCK)) before = "";
-        if (node.matches(SKIP)) return;
-        if (node.matches(ATOM)) {
-            if (HAN.test(before)) node.classList.add("gap-s");
-            before = "x";
-            atom = node;
-            entered = null;
-            return;
+        const block = node.matches(BLOCK);
+        if (block || node.matches(SKIP)) {
+            before = "";
+            entered = left = null;
         }
-        const inline = !node.matches(BLOCK);
-        // 上标是脚注号，紧跟正文
-        if (inline && !node.matches("sup, sub")) entered ??= node;
-        for (const child of [...node.childNodes]) visit(child);
-        if (entered === node) entered = null;
-        if (!inline) before = "";
+        if (node.matches(SKIP)) return;
+        // 上下标是脚注号，紧跟正文，两侧都不留空
+        const note = node.matches("sup, sub");
+        if (note) node.classList.add("gap-0");
+        else if (!block) entered ??= node;
+        if (node.matches(ATOM)) text("x");
+        else for (const child of [...node.childNodes]) visit(child);
+        if (block) before = "";
+        else if (entered === node) entered = null;
+        else if (!note) left = node;
     };
     for (const child of [...root.childNodes]) visit(child);
-    squeeze(root);
+    mark(root);
 }
 
-function squeeze(root: HTMLElement): void {
+function mark(root: HTMLElement): void {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     while (walker.nextNode()) {
         const node = walker.currentNode as Text;
-        if (!node.parentElement?.closest(`${SKIP}, code, ${ATOM}, .squeeze`))
+        if (!node.parentElement?.closest(`${SKIP}, code, ${ATOM}, .mark`))
             nodes.push(node);
     }
     for (const node of nodes) {
-        const hits = [...node.data.matchAll(SQUEEZE)].map((hit) => hit.index);
-        for (const at of hits.reverse()) {
-            const mark = document.createElement("span");
-            mark.className = "squeeze";
-            const char = node.splitText(at);
+        for (const hit of [...node.data.matchAll(MARK)].reverse()) {
+            const span = document.createElement("span");
+            span.className = UNIT.test(hit[0]) ? "mark gap-e" : "mark squeeze";
+            const char = node.splitText(hit.index);
             char.splitText(1);
-            char.replaceWith(mark);
-            mark.append(char);
+            char.replaceWith(span);
+            span.append(char);
         }
     }
 }
