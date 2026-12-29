@@ -466,27 +466,23 @@
 /* ---------- 对照表 ---------- */
 
 .block .bk-table {
-    max-width: 60em;
+    max-width: var(--figure);
     font: 400 14px/21px var(--font-ui);
 }
 .block .bk-table h3 {
     margin-bottom: 12px;
 }
-.bk-table-scroll {
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-}
-:is(.bk-table-scroll, .bk-data):focus-visible {
-    outline: var(--ring);
-    outline-offset: 3px;
-}
-.bk-table table {
-    width: 100%;
-    border-collapse: collapse;
+.bk-table-frame {
     border-block: 1px solid var(--mark-strong);
 }
+.bk-table table {
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+}
 .bk-table :is(th, td) {
-    padding: 8px 14px 8px 0;
+    --under: var(--ground);
+    padding: 8px var(--gap) 8px 0;
     text-align: left;
     vertical-align: top;
     font-variant-numeric: tabular-nums;
@@ -501,17 +497,20 @@
     vertical-align: bottom;
 }
 .bk-table tbody th {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    width: 1%;
-    min-width: 6.5em;
-    background: var(--ground);
     color: var(--ink-2);
     font-weight: 500;
 }
+.bk-table.wordy tbody tr + tr > * {
+    border-top: 1px solid var(--hairline);
+}
 .bk-table [data-align="right"] {
     text-align: right;
+}
+.bk-table thead [data-align="right"] {
+    padding-right: calc(var(--gap) + var(--slot));
+}
+.bk-table thead [data-align="right"]:last-child {
+    padding-right: var(--slot);
 }
 .bk-table [data-align="center"] {
     text-align: center;
@@ -519,12 +518,65 @@
 .bk-table .best {
     font-weight: 700;
 }
+/* 数字后面的页码标签另占一栏，有没有标签，数字都上下对齐 */
+.bk-slot {
+    display: inline-block;
+    text-align: left;
+}
+/* 突出的一行：底色往两边各探出一点，字仍和别的行对齐 */
 .bk-table tr.lead > * {
-    background: color-mix(in oklab, var(--ink) 4%, var(--ground));
+    --under: color-mix(in oklab, var(--accent) 8%, var(--ground));
+    background: var(--under);
+    color: var(--ink);
 }
 .bk-table tr.lead > th {
-    color: var(--ink);
     font-weight: 600;
+}
+.bk-table-scroll:not(.slides) tr.lead > :first-child {
+    border-radius: 6px 0 0 6px;
+    box-shadow: -10px 0 0 var(--under);
+}
+.bk-table-scroll:not(.slides) tr.lead > :last-child {
+    border-radius: 0 6px 6px 0;
+    box-shadow: 10px 0 0 var(--under);
+}
+/* 左右滑动时行名留在原处，后面的字从它下面过去；右边没滑到头时淡出 */
+.bk-table-scroll.slides {
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    mask-image: linear-gradient(
+        90deg,
+        #000 calc(100% - var(--fade-end)),
+        transparent
+    );
+    animation: bk-table-slide linear both;
+    animation-timeline: scroll(self inline);
+}
+@keyframes bk-table-slide {
+    from,
+    92% {
+        --fade-end: 48px;
+    }
+    to {
+        --fade-end: 0px;
+    }
+}
+.bk-table .slides .bk-stub {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: linear-gradient(
+        90deg,
+        var(--under) calc(100% - var(--gap)),
+        transparent
+    );
+}
+:is(.bk-table-scroll, .bk-data):focus-visible {
+    outline: var(--ring);
+    outline-offset: 3px;
+}
+.block .bk-table-slide {
+    margin-top: 6px;
 }
 .bk-mark {
     position: relative;
@@ -532,7 +584,7 @@
     align-items: center;
     gap: 6px;
     margin-right: 6px;
-    vertical-align: baseline;
+    white-space: nowrap;
 }
 .bk-mark i {
     width: 11px;
@@ -551,23 +603,49 @@
 .bk-mark[data-mark="no"] {
     color: var(--ink-2);
 }
+
+/* 很窄时的一项：几篇上下排 */
+.bk-table-card {
+    padding-top: 14px;
+    border-top: 1px solid var(--line-strong);
+}
 .bk-table-card + .bk-table-card {
-    margin-top: 22px;
+    margin-top: 16px;
 }
 .block .bk-table-card h4 {
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--mark-strong);
+    margin-bottom: 8px;
     font: 600 var(--text-lead) var(--font-ui);
 }
-.bk-table-card dl > div {
-    display: grid;
-    grid-template-columns: minmax(5.5em, 32%) minmax(0, 1fr);
-    gap: 12px;
-    padding: 7px 0;
-    border-bottom: 1px solid var(--hairline);
+.bk-table-card.lead h4::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 0.12em;
+}
+.bk-table-card dl > div + div {
+    margin-top: 10px;
 }
 .bk-table-card dt {
     color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+}
+.bk-table-card dd {
+    margin-top: 1px;
+}
+.bk-table-card.turned dl > div {
+    display: grid;
+    grid-template-columns: minmax(4.5em, 30%) minmax(0, 1fr);
+    gap: 12px;
+}
+.bk-table-card.turned dl > div + div {
+    margin-top: 4px;
+}
+.bk-table-card.turned dt {
+    font: inherit;
 }
 
 /* 图的数据表，样式比对照表更素 */

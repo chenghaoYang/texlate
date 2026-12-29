@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+// 对照表：哪几格加粗，列宽怎样分，放不下时改成什么样。
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TableBlock } from "../api/client";
+import BlockView from "../blocks/BlockView";
+import { gridOf, winners, type Column } from "../blocks/grid";
+import { s } from "../blocks/strings";
+import { mountToBody } from "./helpers";
+
+type Row = TableBlock["rows"][number];
+const row = (label: string, texts: string[], highlight = false): Row => ({
+    label,
+    highlight,
+    cells: texts.map((text) => ({ text, mark: "", cite: null })),
+});
+const table = (
+    columns: string[],
+    rows: Row[],
+    papers: string[] = [],
+): TableBlock => ({
+    type: "table",
+    title: "",
+    note: "",
+    columns: columns.map((label, i) => ({
+        label,
+        paper: papers[i] ?? "",
+        align: "left",
+    })),
+    rows,
+});
+
+describe("加粗最好的", () => {
+    it("列名说得清好坏时按列比，行名里的「全精度」不算指标", () => {
+        const block = table(
+            ["准确率 (%)", "延迟 (ms)"],
+            [row("全精度", ["78.4", "212"]), row("4 比特", ["77.6", "88"])],
+        );
+        expect([...winners(block)].sort()).toEqual(["0:0", "1:1"]);
+    });
+
+    it("一列一篇论文时按行比", () => {
+        const block = table(
+            ["甲", "乙"],
+            [
+                row("准确率", ["55.5%", "71.2%"]),
+                row("延迟", ["3.1 s", "2.4 s"]),
+            ],
+        );
+        expect([...winners(block)]).toEqual(["0:1", "1:1"]);
+    });
+
+    it("都一样或者不知道哪边好时不加粗", () => {
+        expect(
+            winners(table(["甲", "乙"], [row("准确率", ["70", "70"])])).size,
+        ).toBe(0);
+        expect(
+            winners(table(["甲", "乙"], [row("层数", ["12", "24"])])).size,
+        ).toBe(0);
+    });
+});
+
+const cells = (texts: string[], isNumeric = false): Omit<Column, "name"> => ({
+    numeric: isNumeric,
+    cells: texts.map((text) => ({ text, extra: 0 })),
+});
+const long =
+    "混合题的单条输出是全过题的一倍半到两倍半，跳过全过题省下的份额比题数少。";
+const sentences = (count: number): Column[] =>
+    Array.from({ length: count }, (_, i) => ({
+        name: `论文${i}`,
+        ...cells([long, long]),
+    }));
+const labels = ["要解决的", "做法"];
+const total = ({ widths, gap }: { widths: number[]; gap: number }) =>
+    widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1);
+
+describe("列宽", () => {
+    it("两三列长句等分剩下的宽度，加起来正好放得下", () => {
+        for (const count of [2, 3]) {
+            const grid = gridOf(labels, sentences(count), 664);
+            const [, ...columns] = grid.widths;
+            expect(grid.mode).toBe("fit");
+            expect(new Set(columns).size).toBe(1);
+            expect(columns[0]).toBeGreaterThanOrEqual(160);
+            expect(total(grid)).toBeLessThanOrEqual(664);
+            expect(total(grid)).toBeGreaterThan(655);
+        }
+    });
+
+    it("短的一列只占它要的，长的一列拿走剩下的", () => {
+        const { widths } = gridOf(
+            labels,
+            [
+                { name: "代码", ...cells(["有", "没有"]) },
+                { name: "发现", ...cells([long + long]) },
+            ],
+            664,
+        );
+        expect(widths[1]).toBeLessThan(60);
+        expect(widths[2]).toBeGreaterThan(450);
+    });
+
+    it("每列分不到 160px 时左右滑动，每列仍然够宽", () => {
+        const grid = gridOf(labels, sentences(5), 664);
+        expect(grid.mode).toBe("slide");
+        expect(total(grid)).toBeGreaterThan(664);
+        expect(Math.min(...grid.widths.slice(1))).toBeGreaterThanOrEqual(160);
+    });
+
+    it("很窄时长句改成一项一段，全是数字的仍然是一张表", () => {
+        expect(gridOf(labels, sentences(2), 340).mode).toBe("cards");
+        const numbers = ["准确率 (%)", "延迟 (ms)", "显存 (GB)"].map(
+            (name) => ({ name, ...cells(["78.4", "212"], true) }),
+        );
+        const grid = gridOf(["全精度", "4 比特（本文）"], numbers, 340);
+        expect(grid.mode).toBe("fit");
+        expect(total(grid)).toBeLessThanOrEqual(340);
+    });
+});
+
+const drawn = (block: TableBlock, width: number) => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+        width,
+    );
+    return mountToBody(() => (
+        <BlockView block={block} context={{ papers: {} }} />
+    ));
+};
+const texts = (root: Element, selector: string) =>
+    [...root.querySelectorAll(selector)].map((el) => el.textContent);
+const compared = table(
+    ["LiteFrame", "Image-First"],
+    [row("要解决的", [long, long]), row("做法", [long, ""], true)],
+    ["a", "b"],
+);
+
+describe("放在多宽的地方", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("放得下时是一张不滑动的表，没提到的格子写明没提到", () => {
+        const root = drawn(compared, 664);
+        expect(root.querySelector("table")?.style.width).toBe("100%");
+        expect(root.querySelector(".slides, .bk-table-slide")).toBeNull();
+        expect(texts(root, ".bk-absent")).toEqual([s.unknown]);
+    });
+
+    it("很窄时一项一段，段里两篇上下排", () => {
+        const root = drawn(compared, 340);
+        expect(root.querySelector("table")).toBeNull();
+        expect(texts(root, ".bk-table-card h4")).toEqual(["要解决的", "做法"]);
+        expect(texts(root, ".bk-table-card:first-of-type dt")).toEqual([
+            "LiteFrame",
+            "Image-First",
+        ]);
+        expect(root.querySelectorAll(".bk-table-card.lead")).toHaveLength(1);
+    });
+
+    it("很窄又有好几篇时改成一篇一段", () => {
+        const papers = ["甲", "乙", "丙", "丁"];
+        const root = drawn(
+            table(
+                papers,
+                [
+                    row(
+                        "做法",
+                        papers.map(() => long),
+                    ),
+                ],
+                papers,
+            ),
+            340,
+        );
+        expect(texts(root, ".bk-table-card h4")).toEqual(papers);
+    });
+
+    it("要左右滑动时说明一共几列，滑动的那块用键盘也能到", () => {
+        const names = ["甲", "乙", "丙", "丁", "戊"];
+        const root = drawn(
+            table(names, [
+                row(
+                    "做法",
+                    names.map(() => long),
+                ),
+            ]),
+            664,
+        );
+        const area = root.querySelector<HTMLElement>(".bk-table-scroll")!;
+        expect(area.tabIndex).toBe(0);
+        expect(area.getAttribute("aria-label")).toBe(s.slide(5));
+        expect(texts(root, ".bk-table-slide")).toEqual([s.slide(5)]);
+    });
+
+    it("数值列里没提到的写一道横线，读屏和停留时说明是没提到", () => {
+        const root = drawn(
+            table(
+                ["准确率"],
+                [row("甲", ["70"]), row("乙", ["71"]), row("丙", [""])],
+            ),
+            664,
+        );
+        const [gap] = root.querySelectorAll<HTMLElement>(".bk-absent");
+        expect(gap.textContent).toBe("—");
+        expect(gap.title).toBe(s.unknown);
+    });
+});

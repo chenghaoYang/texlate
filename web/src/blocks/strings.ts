@@ -44,6 +44,7 @@ export const s = pick(
         partial: "部分",
         no: "没有",
         unknown: "没提到",
+        slide: (n: number) => `共 ${n} 列，左右滑动看其余的`,
         kinds: {
             input: "输入",
             data: "数据",
@@ -132,6 +133,7 @@ export const s = pick(
         partial: "Partly",
         no: "No",
         unknown: "Not mentioned",
+        slide: (n: number) => `${n} columns. Scroll sideways to see the rest`,
         kinds: {
             input: "Input",
             data: "Data",
