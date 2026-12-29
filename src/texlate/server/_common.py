@@ -77,9 +77,11 @@ async def slim_terminal_tasks(
             continue
         files = store.files.list_files(tid)
         keep = {str(rec["path"]) for rec in files.values()} | _TASK_LOCAL_KEEP
+        root = tasks_dir / tid
+        # 换过原文的论文，旧精读改名留着。
+        keep |= {path.name for path in root.glob("insight.rev-*.json")}
         keep_dirs_list: list[str] = []
         if row["published_rev"] or str(row["status"]) in ("done", "partial"):
-            root = tasks_dir / tid
             inputs = published_input_root(root, row).relative_to(root)
             keep_dirs_list.append((inputs / "base").as_posix())
             keep.add((inputs / "export-state/prefix.json").as_posix())
@@ -96,9 +98,7 @@ async def slim_terminal_tasks(
                     keep.add(f"{build_rel}/en.refs.json")
                     keep.add(f"{build_rel}/zh.refs.json")
                     keep_dirs_list.append(f"{build_rel}/fix-overlay")
-        walk = partial(
-            slim_task_dir, tasks_dir / tid, keep, tuple(keep_dirs_list), dry=dry
-        )
+        walk = partial(slim_task_dir, root, keep, tuple(keep_dirs_list), dry=dry)
         n = await runner.slim_if_idle(tid, walk, dry=dry)
         if n:
             slimmed += 1
