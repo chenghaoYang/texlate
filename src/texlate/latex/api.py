@@ -137,7 +137,15 @@ def scan_tex_tree(
             continue
         if supplement is not None:
             res = supplement(res)
-        if not file_has_prose(res.chunks):
+        # 主文件可以只有一段正文，没有章节或摘要环境。分块器已经筛过
+        # 正文字数，成句段落不应再因功能词稀少而被当作辅助宏件。
+        if not file_has_prose(res.chunks) and not (
+            f == main
+            and any(
+                c.context == "para" and c.content.rstrip().endswith((".", "?", "!"))
+                for c in res.chunks
+            )
+        ):
             # 无散文（pstricks/epsf/宏件/gnuplot 转储）——送译即腐蚀，
             # 按原文保留；与 fault 分流：这里是有意跳过而非失败
             out.support.append(rel)
