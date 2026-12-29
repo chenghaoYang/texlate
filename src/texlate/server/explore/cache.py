@@ -13,6 +13,7 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 HOUR = 3600.0
@@ -47,6 +48,11 @@ class Cache:
             return None
         return json.loads(row[1])
 
+    def items(self, kind: str) -> Iterator[tuple[str, Any]]:
+        """某一种类的全部条目，不看时效。"""
+        rows = self._open().execute("SELECT key, body FROM entry WHERE kind=?", (kind,))
+        return ((key, json.loads(body)) for key, body in rows.fetchall())
+
     def put(self, kind: str, key: str, value: Any) -> None:  # noqa: ANN401 -- 同上
         """写入一个值并记下时间。"""
         body = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -80,6 +86,8 @@ class Cache:
             self._path or ":memory:", isolation_level=None, check_same_thread=False
         )
         try:
+            # 逐条提交时不必等落盘：断电丢了几条，再查一次就是。
+            db.execute("PRAGMA synchronous=OFF")
             db.execute(_TABLE)
             db.execute("DELETE FROM entry WHERE at < ?", (time.time() - _KEEP,))
         except sqlite3.DatabaseError:
