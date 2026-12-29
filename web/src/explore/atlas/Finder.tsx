@@ -3,6 +3,7 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import Icon from "../../components/Icon";
 import { searchText, searchWords } from "../../library";
+import { composing } from "../../ui/keys";
 import Title from "../../ui/Title";
 import { byline } from "../papers";
 import type { Chart } from "./chart";
@@ -66,7 +67,7 @@ export default function Finder(props: {
     };
     const onKeyDown = (e: KeyboardEvent) => {
         // 输入法还在组字
-        if (e.isComposing || e.keyCode === 229) return;
+        if (composing(e)) return;
         if (e.key === "ArrowDown") move(at() + 1);
         else if (e.key === "ArrowUp") move(at() - 1);
         else if (e.key === "Enter") pick(options()[at()]);

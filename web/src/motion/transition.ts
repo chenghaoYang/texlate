@@ -5,6 +5,7 @@ import { calmMotion } from "./spring";
 type Names = Record<string, Element | null | undefined>;
 
 interface ViewTransitionLike {
+    ready: Promise<void>;
     finished: Promise<void>;
 }
 
@@ -37,6 +38,8 @@ function tag(names: Names): () => void {
 /**
  * 在视图过渡中更新界面。before 与 after 以相同名字配对共享元素，
  * after 在更新完成后求值。
+ *
+ * 起了名的元素在过渡期间点不到，只给封面和标题起名，不给按钮和它们的上级起名。
  */
 export async function morph(
     update: () => void | Promise<void>,
@@ -55,6 +58,8 @@ export async function morph(
         untagBefore();
         untagAfter = tag(after());
     });
+    // 被新的过渡打断时 ready 也会报错，单等 finished 接不住
+    transition.ready.catch(() => {});
     try {
         await transition.finished;
     } catch {

@@ -95,11 +95,32 @@ export function showMenu(at: MouseEvent | Element, entries: MenuEntry[]): void {
     });
 }
 
+/** 苹果的规范：右键菜单不写快捷键，也不列出现在不能用的项，要查这些去菜单栏 */
+function concise(entries: MenuEntry[]): MenuEntry[] {
+    const usable = (items: MenuItem[]): MenuItem[] =>
+        items
+            .filter((item) => !item.disabled)
+            .map((item) => ({ ...item, keys: undefined }));
+    return entries
+        .flatMap((entry): MenuEntry[] => {
+            if (entry === "-") return [entry];
+            if (!("group" in entry)) return usable([entry]);
+            const items = usable(entry.items);
+            return items.length ? [{ ...entry, items }] : [];
+        })
+        .filter(
+            (entry, i, all) =>
+                entry !== "-" ||
+                (i > 0 && all[i - 1] !== "-" && all.slice(i).some(isItem)),
+        );
+}
+const isItem = (entry: MenuEntry): boolean => entry !== "-";
+
 /** onContextMenu={contextMenu(() => [...])}；返回空数组时保留系统默认菜单 */
 export const contextMenu =
     (entries: () => MenuEntry[]) =>
     (e: MouseEvent): void => {
-        const list = entries();
+        const list = concise(entries());
         if (!list.length) return;
         e.preventDefault();
         e.stopPropagation();

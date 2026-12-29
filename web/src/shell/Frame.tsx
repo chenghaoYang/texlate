@@ -12,6 +12,7 @@ import {
 import Icon from "../components/Icon";
 import { play } from "../motion/spring";
 import { navSeq } from "../router";
+import { overlayOpen, typing } from "../ui/keys";
 import { tell } from "./native";
 import Sidebar from "./Sidebar";
 import {
@@ -145,8 +146,8 @@ export default function Frame(props: { children: JSX.Element }) {
             linger = window.setTimeout(slideBack, LINGER_MS);
         };
         const escape = (e: KeyboardEvent) => {
-            if (e.key !== "Escape" || document.querySelector("dialog[open]"))
-                return;
+            // 侧栏上还开着菜单，或正在给分组改名时，先退那一层
+            if (e.key !== "Escape" || overlayOpen() || typing(e.target)) return;
             e.preventDefault();
             e.stopPropagation();
             const inside = side.contains(document.activeElement);
