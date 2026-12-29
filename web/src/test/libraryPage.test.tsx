@@ -130,10 +130,24 @@ describe("继续阅读", () => {
         });
         const hero = $$(".lib-hero")[0];
         expect(text(hero)).toContain("实验结果");
-        expect(text(hero)).toContain("第 8 页，共 20 页");
         expect($$(".lib-again")).toHaveLength(1);
         hero.click();
         expect(here()).toEqual({ page: "reader", taskId: "b" });
+    });
+
+    it("封面下只写读到哪一节，没有章节名就写第几页，不重复百分比", async () => {
+        await openLibrary({
+            tasks: {
+                a: { last_read_at: at(9), paper: reading("引言") },
+                b: { last_read_at: at(5), paper: reading("实验结果") },
+                c: { last_read_at: at(1), paper: reading("") },
+            },
+        });
+        const notes = $$(".lib-again > span:last-child").map(text);
+        expect(notes).toEqual(["实验结果", "第 8 页"]);
+        expect(text(item("b").querySelector(".lib-cover-note > span"))).toBe(
+            "实验结果",
+        );
     });
 
     it("没有在读的就不出现，筛选时也让出位置", async () => {

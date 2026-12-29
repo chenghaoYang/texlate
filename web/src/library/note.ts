@@ -15,7 +15,14 @@ export const readPercent = (entry: Entry): number =>
 /** 读到第几页；第一次打开前不知道总页数 */
 export function pageOf({ paper }: Entry): string {
     const at = paper?.place?.page;
-    return at && paper.pages ? s.page(at, paper.pages) : "";
+    return at && paper.pages ? s.pageOf(at, paper.pages) : "";
+}
+
+/** 读到哪里，一句话：有章节名就写章节名。读了多少由旁边的细线表达 */
+export function placeOf(entry: Entry): string {
+    const place = entry.paper?.place;
+    if (place?.section) return place.section;
+    return place ? s.page(place.page) : s.progress(readPercent(entry));
 }
 
 /** 阅读状态，一两个词 */
@@ -34,11 +41,7 @@ export function noteOf(entry: Entry): string {
     const many = editions.length > 1 && s.editions(editions.length);
     const partly = task.status === "partial" && s.partly;
     const state = stateOf(entry);
-    if (state === "reading")
-        return line(
-            `${readPercent(entry)}%`,
-            paper?.place?.section || pageOf(entry),
-        );
+    if (state === "reading") return placeOf(entry);
     if (state === "unread" || state === "finished") {
         const when = publishedOf(task);
         return line(
