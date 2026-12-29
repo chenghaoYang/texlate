@@ -18,6 +18,7 @@ import { type DualChunk, type KeptRef } from "../../api/client";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { hrefOf } from "../../router";
+import { overlayOpen } from "../../ui/keys";
 import { fmt, t } from "../../i18n";
 import { other, type DocId, type Pos } from "../logic/alignment";
 import { chunkUntranslated } from "../logic/markdown";
@@ -42,6 +43,7 @@ import {
     type PaneSide,
 } from "../cmd/hitContext";
 import { attachReaderKeys, EscStack } from "../cmd/keymap";
+import { openFind } from "../cmd/pageCommands";
 import { createCursorHost } from "../cmd/cursor";
 import { attachInspect, type InspectHandle } from "../cmd/inspect";
 import { cmdLabel, menuItemsFor, useContextMenu } from "../chrome/ContextMenu";
@@ -65,7 +67,6 @@ export function createCommandBus(
     },
 ) {
     // ---------- 浮层状态（全部接入下方单一 EscStack） ----------
-    const [helpOpen, setHelpOpen] = createSignal(false);
     const [rawShareOpen, setRawShareOpen] = createSignal(false);
     const [rawStatsOpen, setRawStatsOpen] = createSignal(false);
     const shareOpen = rawShareOpen;
@@ -476,7 +477,7 @@ export function createCommandBus(
         else void reg.run("cite.jump", cmd);
     };
 
-    // ---------- 统一 EscStack（editor > cite > find > menu > info > help > sel） ----------
+    // ---------- 统一 EscStack（editor > cite > find > menu > info > sel） ----------
     const forEachEsc = (m: "escOpen" | "escClose", layer: string): boolean => {
         let any = false;
         for (const s of ["original", "translated"] as const) {
@@ -556,26 +557,20 @@ export function createCommandBus(
         isOpen: () => forEachEsc("escOpen", "info"),
         close: () => forEachEsc("escClose", "info"),
     });
-    escStack.bind("help", {
-        isOpen: () => helpOpen(),
-        close: () => setHelpOpen(false),
-    });
     escStack.bind("sel", {
         isOpen: () => hasLiveSelection(document),
         close: () => collapseSelection(document),
     });
 
     const barSuppressed = () =>
-        escStack.isOpen("menu") ||
-        escStack.isOpen("cite") ||
-        escStack.isOpen("help");
+        escStack.isOpen("menu") || escStack.isOpen("cite");
 
     const cursorSuppressed = () =>
+        overlayOpen() ||
         escStack.isOpen("menu") ||
         escStack.isOpen("cite") ||
         escStack.isOpen("find") ||
-        escStack.isOpen("info") ||
-        escStack.isOpen("help");
+        escStack.isOpen("info");
 
     // ---------- 句游标宿主（DOM 走哨兵分句，PDF 直读 SentMapIndex） ----------
     const dualChunkOf = (seq: number): DualChunk | undefined =>
@@ -624,63 +619,14 @@ export function createCommandBus(
     // ---------- 键盘分发 + ⌘-Inspect + 公式点击委托 ----------
     const dispatchAction = (action: string) => {
         switch (action) {
-            case "ui:find": {
-                const h = store.handles()[store.active()];
-                if (h && "openFind" in h) h.openFind();
-                return;
-            }
-            case "ui:help":
-                setHelpOpen((v) => !v);
-                return;
-            case "ui:sync":
-                nav.setSync(!store.syncing());
+            case "ui:find":
+                openFind(store);
                 return;
             case "nav:back":
                 nav.navBack();
                 return;
             case "nav:fwd":
                 nav.navFwd();
-                return;
-            case "page:-1":
-                nav.stepPage(-1);
-                return;
-            case "page:+1":
-                nav.stepPage(1);
-                return;
-            case "mode:1":
-                nav.planModeChange("original");
-                return;
-            case "mode:2":
-                nav.planModeChange("translated");
-                return;
-            case "mode:3":
-                nav.planModeChange("split");
-                return;
-            case "mode:4":
-                nav.planModeChange("guide");
-                return;
-            case "zoom:+":
-            case "zoom:-": {
-                const steps = [50, 75, 100, 125, 150, 200];
-                const raw = store.zoom();
-                const cur = raw.endsWith("%") ? Number(raw.slice(0, -1)) : 100;
-                const dir = action === "zoom:+" ? 1 : -1;
-                const idx = steps.findIndex((s) => s >= cur);
-                const base = idx < 0 ? steps.length - 1 : idx;
-                const next =
-                    dir > 0
-                        ? steps[
-                              Math.min(
-                                  steps.length - 1,
-                                  steps[base] === cur ? base + 1 : base,
-                              )
-                          ]
-                        : steps[Math.max(0, base - 1)];
-                nav.applyZoom(`${next}%`);
-                return;
-            }
-            case "zoom:reset":
-                nav.applyZoom("page-width");
                 return;
             case "sel:copy":
                 runKeyCmd("sel.copy");
@@ -744,8 +690,6 @@ export function createCommandBus(
     return {
         reg,
         escStack,
-        helpOpen,
-        setHelpOpen,
         shareOpen,
         setShareOpen,
         statsOpen,

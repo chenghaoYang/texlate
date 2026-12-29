@@ -1,9 +1,8 @@
-// ResultViews —— 合并终态面板主体（ResultBody）+ 分享打包视图（ShareBlock）+
-// 快捷键帮助浮层（HelpOverlay）。纯展示 JSX 件；retry/htmlFallback/sharePack 状态工厂归 readerStore。
+// ResultViews —— 终态面板主体（ResultBody）与分享打包视图（ShareBlock）。
+// 纯展示 JSX 件；retry/htmlFallback/sharePack 状态工厂归 readerStore。
 
-import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 import type { SharePackResponse, TaskSnapshot } from "../../api/client";
-import Icon from "../../components/Icon";
 import {
     fmtInt,
     fmtThroughput,
@@ -537,107 +536,5 @@ export function ResultBody(props: {
                 {props.share}
             </div>
         </>
-    );
-}
-
-// ------------------------------------------------------------------ 快捷键帮助浮层
-
-export function HelpOverlay(props: { open(): boolean; onClose(): void }) {
-    const HELP_ITEMS: [string, string][] = [
-        ["1 / 2 / 3", t.reader.helpModes],
-        ["4", t.reader.helpGuide],
-        ["S", t.reader.helpSync],
-        ["[ / ]", t.reader.helpPages],
-        ["+ / - / 0", t.reader.helpZoom],
-        ["Ctrl+F", t.reader.helpFind],
-        ["L", t.reader.helpFindSel],
-        ["C", t.reader.helpCopy],
-        ["Backspace", t.reader.helpNavBack],
-        ["Alt+←/→", t.reader.helpNavHist],
-        ["⌘/Ctrl+Click", t.reader.helpInspect],
-        [t.reader.helpContextMenuKey, t.reader.helpContextMenu],
-        ["V", t.reader.helpCursor],
-        ["Esc", t.reader.helpEsc],
-        ["?", t.reader.helpHelp],
-    ];
-
-    let helpCard!: HTMLDivElement;
-    createEffect(() => {
-        if (props.open()) queueMicrotask(() => helpCard?.focus());
-    });
-    const onHelpKey = (e: KeyboardEvent) => {
-        if (e.key !== "Tab") return;
-        const focusables = [
-            ...helpCard.querySelectorAll<HTMLElement>(
-                'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-            ),
-        ];
-        if (!focusables.length) {
-            e.preventDefault();
-            return;
-        }
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        const active = document.activeElement;
-        if (e.shiftKey) {
-            if (
-                active === first ||
-                active === helpCard ||
-                !helpCard.contains(active)
-            ) {
-                e.preventDefault();
-                last.focus();
-            }
-        } else if (
-            active === last ||
-            active === helpCard ||
-            !helpCard.contains(active)
-        ) {
-            e.preventDefault();
-            first.focus();
-        }
-    };
-
-    return (
-        <div
-            class="kbd-help"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t.reader.helpTitle}
-            onClick={() => props.onClose()}
-            onKeyDown={onHelpKey}
-        >
-            <div
-                class="kbd-help-card"
-                ref={(el) => (helpCard = el)}
-                tabIndex={-1}
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div class="kbd-help-head">
-                    <h2 class="rp-status">{t.reader.helpTitle}</h2>
-                    <button
-                        type="button"
-                        class="pop-close"
-                        aria-label={t.pane.close}
-                        title={t.pane.close}
-                        onClick={() => props.onClose()}
-                    >
-                        <Icon name="close" size={14} />
-                    </button>
-                </div>
-                <dl class="kbd-help-list">
-                    <For each={HELP_ITEMS}>
-                        {([k, d]) => (
-                            <div class="kbd-help-row">
-                                <dt>
-                                    <kbd>{k}</kbd>
-                                </dt>
-                                <dd>{d}</dd>
-                            </div>
-                        )}
-                    </For>
-                </dl>
-            </div>
-        </div>
     );
 }
