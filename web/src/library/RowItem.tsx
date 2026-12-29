@@ -39,7 +39,7 @@ export default function RowItem(props: ItemProps) {
                 <Hits entry={props.entry} query={props.query} most={3} />
             </span>
             <Show when={!props.offer} fallback={<Offer entry={props.entry} />}>
-                <span class="lib-row-group">
+                <span class="lib-row-group" title={group()?.name}>
                     <Show when={group()}>
                         {(at) => (
                             <>

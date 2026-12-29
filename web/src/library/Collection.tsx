@@ -51,13 +51,22 @@ export default function Collection(props: {
     const [quiet, setQuiet] = createSignal(false);
     const [dragging, setDragging] = createSignal(false);
 
+    /** 封面墙各列此刻的宽度 */
+    const tracks = (): string[] => {
+        const grid = list.querySelector(".lib-grid");
+        return grid && props.layout === "covers"
+            ? getComputedStyle(grid).gridTemplateColumns.split(" ")
+            : [""];
+    };
+    const measure = () => list.style.setProperty("--tile", tracks()[0]);
+    createEffect(on([size.get, () => props.layout], measure));
+
     onMount(() => {
-        desk.setColumns(() => {
-            const grid = list.querySelector(".lib-grid");
-            return grid && props.layout === "covers"
-                ? getComputedStyle(grid).gridTemplateColumns.split(" ").length
-                : 1;
-        });
+        desk.setColumns(() => tracks().length);
+        const watch = new ResizeObserver(measure);
+        watch.observe(list);
+        onCleanup(() => watch.disconnect());
+
         const focus = (e: FocusEvent) =>
             setQuiet(
                 e.target instanceof Element && !!e.target.closest(ELSEWHERE),

@@ -6,6 +6,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from contextlib import suppress
+from html import unescape
 from itertools import pairwise
 from operator import itemgetter
 from pathlib import Path
@@ -58,12 +59,24 @@ _STOP_WORDS = """a an and are as at be by can do for from how in into is it its 
     reinforcement agent agents agentic rl moe vlm vlms rag multimodal diffusion quantization"""
 _STOP = frozenset(_STOP_WORDS.split())
 _WORDS = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*")
+# 题名译块里的占位符与自定义命令，例如 [[CMD_1]] 和 \modelname
+_HOLE = re.compile(r"\[\[[A-Z_0-9]+\]\]|\\[A-Za-z@]+\*?(?:\{\})?")
+_FIXED_SHARE = 0.4
+_PDF_LINE = re.compile(
+    r'<line [^>]*yMin="([\d.]+)"[^>]*yMax="([\d.]+)">(.*?)</line>', re.DOTALL
+)
 
 
 def paper_key(row: dict[str, Any]) -> str:
     """同一 arXiv 论文的各译本共享用户的决定，上传文件按任务区分。"""
     aid = row.get("arxiv_id")
     return normalize_arxiv_id(aid)[0].lower() if aid else row["id"]
+
+
+def _tidy(text: str) -> str:
+    """TeX 的 ``…'' 换成成对的引号，去掉换行在中文之间留下的空格。"""
+    text = re.sub(r"``(.+?)''", r"“\1”", " ".join(text.split()))
+    return re.sub(r"(?<=[一-鿿：，。；、！？）]) (?=[一-鿿（])", "", text)
 
 
 def _plain(text: str) -> str:
@@ -74,7 +87,7 @@ def _plain(text: str) -> str:
     )
     text = re.sub(r"\\[a-zA-Z@]+\*?|[{}$~\\]", "", text)
     text = re.sub(r"\(\s*\)|（\s*）", "", text)
-    return " ".join(text.split())
+    return _tidy(text)
 
 
 def title_key(title: str) -> str:
@@ -83,31 +96,44 @@ def title_key(title: str) -> str:
 
 
 def _plain_title(text: str) -> str:
-    """去掉标题里的换行、转义与 TeX 引号。"""
+    """去掉标题里的换行命令与转义。"""
     text = re.sub(r"\\\\(\[[^\]]*\])?", " ", text)
-    text = re.sub(r"\\([&%#$_])", r"\1", text)
-    text = re.sub(r"``(.+?)''", r"“\1”", text)
-    # 原题换行处的空格译成中文后不该留着，中西文之间的保留
-    return re.sub(
-        r"(?<=[一-鿿：，、！？）]) (?=[一-鿿（])",
-        "",
-        " ".join(clean_bib_text(text).split()),
-    )
+    return _tidy(clean_bib_text(re.sub(r"\\([&%#$_])", r"\1", text)))
+
+
+def _letters(text: str) -> str:
+    """只留字母与数字，用来比较排版不同的同一句话。"""
+    return re.sub(r"[\W_]+", "", text).lower()
+
+
+def _filled_title(en: str, zh: str, title: str) -> str:
+    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。"""
+    fixed = [_letters(part) for part in _HOLE.split(en)]
+    wanted = _letters(title)
+    # 空位能对上任何文字，固定的部分太少时不足以认定是题名
+    if max(fixed, key=len) not in wanted or not (
+        _FIXED_SHARE * len(wanted) <= len("".join(fixed)) <= len(wanted)
+    ):
+        return ""
+    between = r"[\W_]*"
+    pattern = f"{between}(.*?){between}".join(between.join(part) for part in fixed)
+    match = re.fullmatch(f"{between}{pattern}{between}", title, re.IGNORECASE)
+    if not match:
+        return ""
+    words = dict(zip(_HOLE.findall(en), match.groups(), strict=True))
+    return _plain_title(_HOLE.sub(lambda hole: words.get(hole[0], ""), zh))
 
 
 def _title_zh(dual: Path | None, title: str) -> str:
-    """译本里与原标题一致的译块即中文标题。"""
+    """译本里与原标题一致的译块即中文标题。它常在正文之后才被切到，因此逐块查找。"""
     if dual is None or not dual.is_file():
         return ""
-    wanted = title_key(title)
     try:
         chunks = json.loads(dual.read_text(encoding="utf-8")).get("chunks", [])
     except (OSError, ValueError, AttributeError):
         return ""
-    for chunk in chunks[:40]:
-        if title_key(clean_bib_text(chunk.get("en") or "")) == wanted:
-            return _plain_title(chunk.get("zh") or "")
-    return ""
+    found = (_filled_title(c.get("en") or "", c.get("zh") or "", title) for c in chunks)
+    return next(filter(None, found), "")
 
 
 def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
@@ -294,6 +320,53 @@ def _pdf_abstract(front: str) -> str:
     return _pdf_paragraph("\n".join(lines[start:])) if start else ""
 
 
+def _front_lines(pdf: Path) -> list[tuple[float, float, str]]:
+    """首页每一行的上下边界与文字。"""
+    tool = find_tool("pdftotext")
+    if not tool or not pdf.is_file():
+        return []
+    rc, page, _, timeout = run_process(
+        [tool, "-bbox-layout", "-enc", "UTF-8", "-l", "1", str(pdf), "-"],
+        cwd=pdf.parent,
+        env={},
+        timeout=8.0,
+        merge_stderr=False,
+    )
+    if timeout or rc != 0:
+        return []
+    return [
+        (
+            float(line[1]),
+            float(line[2]),
+            unescape(" ".join(re.findall(r"<word[^>]*>(.*?)</word>", line[3]))),
+        )
+        for line in _PDF_LINE.finditer(page)
+    ]
+
+
+def _pdf_title_zh(folder: Path, title: str) -> str:
+    """上传的 PDF 译后版式不变：题名在原文首页的什么位置，译文就在同一位置。"""
+    lines = _front_lines(folder / "en.pdf")
+    wanted = _letters(title)
+    spans = (
+        lines[i:j]
+        for i in range(len(lines))
+        for j in range(i + 1, min(i + 5, len(lines) + 1))
+    )
+    run = next(
+        (s for s in spans if _letters("".join(t for *_, t in s)) == wanted), None
+    )
+    if not run or not wanted:
+        return ""
+    top, bottom = run[0][0], run[-1][1]
+    text = " ".join(
+        line
+        for y0, y1, line in _front_lines(folder / "zh.pdf")
+        if top <= (y0 + y1) / 2 <= bottom
+    )
+    return _plain_title(text) if re.search(r"[一-鿿]", text) else ""
+
+
 def _pdf_index(pdf: Path) -> tuple[str, list[LibrarySection], list[str]]:
     """BabelDOC 的双语块为空。每个已发布修订只扫描原文前 32 页，不推测译块位置。"""
     tool = find_tool("pdftotext")
@@ -337,22 +410,24 @@ def build_paper(
     """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。"""
     dual = confine_task_path(root, row["path"]) if row.get("path") else None
     keywords = []
+    title = row["title"] or row["source_name"]
     if row["kind"] == "upload_pdf" and dual:
         original, headings, keywords = _pdf_index(dual.with_name("en.pdf"))
         abstract = original
+        title_zh = _pdf_title_zh(dual.parent, title)
     else:
         base = published_input_root(root, row) / "base"
         original, abstract = _abstract_text(base, dual, chunks)
         headings = _headings(base, chunks)
+        title_zh = _title_zh(dual, title)
     if row["kind"] not in {"arxiv_html", "upload_pdf"}:
         _locate(headings, chunks, _positions(dual) if dual else {})
-    title = row["title"] or row["source_name"]
     if row["published_rev"] and not keywords:
         keywords = _keywords(title, f"{original}\n{abstract}", headings) or sorted(
             _phrases(title)
         )
     return LibraryPaper(
-        title_zh=_title_zh(dual, title),
+        title_zh=title_zh,
         abstract=abstract,
         abstract_original=original,
         sections=headings,

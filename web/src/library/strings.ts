@@ -62,8 +62,9 @@ export const s = pick(
         more: "更多",
 
         // 条目
-        progress: (n: number) => `已读 ${n}%`,
-        page: (n: number, all: number) => `第 ${n} 页，共 ${all} 页`,
+        progress: (n: number) => `读到 ${n}%`,
+        page: (n: number) => `第 ${n} 页`,
+        pageOf: (n: number, all: number) => `第 ${n} 页，共 ${all} 页`,
         pages: (n: number) => `${n} 页`,
         fileOnly: "下载阅读",
         partly: "部分译文",
@@ -72,6 +73,7 @@ export const s = pick(
         inSection: "命中的章节",
         resume: "继续",
         resumeTitle: "继续阅读",
+        justNow: "刚刚",
         actions: (name: string) => `《${name}》的更多操作`,
         cover: (name: string) => `《${name}》`,
 
@@ -242,7 +244,8 @@ export const s = pick(
         more: "More",
 
         progress: (n: number) => `${n}% read`,
-        page: (n: number, all: number) => `Page ${n} of ${all}`,
+        page: (n: number) => `Page ${n}`,
+        pageOf: (n: number, all: number) => `Page ${n} of ${all}`,
         pages: (n: number) => (n === 1 ? "1 page" : `${n} pages`),
         fileOnly: "Download to read",
         partly: "Partly translated",
@@ -251,6 +254,7 @@ export const s = pick(
         inSection: "Matching sections",
         resume: "Continue",
         resumeTitle: "Continue Reading",
+        justNow: "just now",
         actions: (name: string) => `More actions for “${name}”`,
         cover: (name: string) => name,
 
