@@ -7,13 +7,16 @@ import { takeFiles, waitingFiles } from "../shell/inbox";
 import { bindMac } from "../shell/mac";
 import { findCommand, menuSummary } from "../shell/menubar";
 import { resetRouterForTest, route } from "../router";
+import { announceDone } from "../stores/announce";
 import { taskStore } from "../stores/tasks";
+import { toast } from "../stores/toastStore";
 import {
     closePalette,
     palette,
     provideCommands,
     type Command,
 } from "../ui/commands";
+import { snap } from "./fakes";
 
 const nothing = () => {};
 const command = (id: string, more: Partial<Command> = {}): Command => ({
@@ -90,6 +93,8 @@ describe("菜单栏内容", () => {
 
 describe("在 Mac 应用里", () => {
     const sent = vi.fn();
+    /** 应用对下一条消息的答复 */
+    let reply: unknown = null;
     let dispose: () => void;
     const last = (type: string) =>
         sent.mock.calls.map(([body]) => body).findLast((b) => b.type === type);
@@ -106,7 +111,7 @@ describe("在 Mac 应用里", () => {
                 shell: {
                     postMessage: (body: unknown) => {
                         sent(body);
-                        return Promise.resolve(null);
+                        return Promise.resolve(reply);
                     },
                 },
             },
@@ -127,6 +132,8 @@ describe("在 Mac 应用里", () => {
         closePalette();
         takeFiles();
         setStarred(false);
+        toast.clear();
+        reply = null;
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
         sent.mockReset();
@@ -169,6 +176,40 @@ describe("在 Mac 应用里", () => {
         expect(route().page).toBe("home");
         expect(takeFiles()[0]!.name).toBe("论文.pdf");
         expect(waitingFiles()).toEqual([]);
+    });
+
+    it("翻译结束时人在别的应用里：交给系统通知，点开直接到这篇", async () => {
+        vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        reply = true;
+        await announceDone(snap("t1", { status: "done", title: "注意力机制" }));
+        expect(last("notify")).toMatchObject({
+            body: "注意力机制",
+            href: "#/reader/t1",
+        });
+        expect(toast.toasts()).toEqual([]);
+    });
+
+    it("系统没有发出通知时改用提示条，不会悄悄没了下文", async () => {
+        vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        reply = false;
+        await announceDone(snap("t1", { status: "fault", title: "一篇" }));
+        expect(toast.toasts()).toMatchObject([
+            { kind: "err", action: { href: "#/reader/t1" } },
+        ]);
+    });
+
+    it("人就在应用里时不发系统通知；自己取消的、正看着的那一篇都不提示", async () => {
+        vi.spyOn(document, "hasFocus").mockReturnValue(true);
+        const paper = snap("t1", { status: "done", title: "注意力机制" });
+        await announceDone(paper);
+        expect(last("notify")).toBeUndefined();
+        expect(toast.toasts()).toHaveLength(1);
+        toast.clear();
+        await announceDone(snap("t2", { status: "cancelled" }));
+        expect(toast.toasts()).toEqual([]);
+        window.location.hash = "#/reader/t1";
+        await announceDone(paper);
+        expect(toast.toasts()).toEqual([]);
     });
 
     it("程序坞角标等于正在翻译的篇数", () => {

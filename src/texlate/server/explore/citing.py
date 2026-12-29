@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 _TOGETHER: Final = 3
 #: 指向图表、公式编号，或带着整行公式
 _POINTER = re.compile(r"\[\[(?:REF|DMATH)_")
+#: 段首与正文连写的小标题，例如 ``\\textbf{Latent Reasoning.}``
+_HEADING = re.compile(r"^(?:\\[a-zA-Z]+\*?\s*)+\{[^{}]*[.:：]\s*\}[~\s]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +123,7 @@ def _citations(
 ) -> Iterator[tuple[set[str], float, str]]:
     marks = chunk.get("ph") or {}
     for match in style.sentence.finditer(chunk.get(style.side) or ""):
-        raw = match[0].strip()
+        raw = _without_heading(match[0].strip(), marks)
         cited = {
             key
             for tag in MARK.finditer(raw)
@@ -136,7 +138,17 @@ def _citations(
         if style.low <= len(text) <= style.high and _balanced(text):
             score = len(text) / style.high - len(cited)
             score += bool(style.telling.search(text)) / 2
+            # 带公式的句子离开上文多半读不懂。
+            score -= ("[[MATH_" in raw) / 2
             yield cited, score - bool(style.vague.match(text)), text
+
+
+def _without_heading(raw: str, marks: Mapping[str, str]) -> str:
+    """去掉与正文连写的小标题；作者自定义的标题命令也算。"""
+    lead = MARK.match(raw)
+    if lead and _HEADING.match(marks.get(lead[0], "")):
+        return raw[lead.end() :].lstrip()
+    return _HEADING.sub("", raw)
 
 
 def _reads_alone(raw: str, marks: Mapping[str, str], style: _Style) -> bool:

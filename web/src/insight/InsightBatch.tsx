@@ -1,0 +1,404 @@
+// 批量精读：当前筛选的论文各写到哪一步，挑几篇或一次写完。
+// 排队与并行归本机服务管，关掉窗口照常进行。
+
+import { createMemo, createSignal, For, Show } from "solid-js";
+import {
+    api,
+    errText,
+    type InsightBatchRequest,
+    type InsightBrief,
+    type InsightIndex,
+    type TaskSnapshot,
+} from "../api/client";
+import Icon from "../components/Icon";
+import Segmented from "../components/Segmented";
+import { createPolled } from "../explore/polled";
+import { paperLabel } from "../library";
+import { cardOf } from "../library/card";
+import PaperFace from "../paper/PaperFace";
+import { navigate } from "../router";
+import { toast } from "../stores/toastStore";
+import { provideCommands } from "../ui/commands";
+import { Empty } from "../ui/controls";
+import Sheet from "../ui/Sheet";
+import "./batch.css";
+import InsightPanel from "./InsightPanel";
+import { chosenAgent, isLive } from "./reading";
+import { s } from "./strings";
+
+/** 与筛选条从左到右的次序一致 */
+const PHASES = ["done", "active", "failed", "todo"] as const;
+type Phase = (typeof PHASES)[number];
+type View = Phase | "all";
+
+/** 接口一次最多收这么多篇 */
+const AT_ONCE = 500;
+
+const phaseOf = (brief?: InsightBrief): Phase => {
+    if (!brief) return "todo";
+    if (isLive(brief)) return "active";
+    return brief.status === "done" ? "done" : "failed";
+};
+const startable = (brief?: InsightBrief) =>
+    phaseOf(brief) === "todo" || phaseOf(brief) === "failed";
+
+/** 题目下面那一行：写好的给结论，没写好的说停在哪里 */
+function noteOf(brief?: InsightBrief): string {
+    const phase = phaseOf(brief);
+    if (!brief || phase === "todo") return "";
+    if (phase === "active")
+        return brief.status === "queued"
+            ? s.rowWaiting
+            : s.rowRunning(brief.written);
+    if (phase === "failed") return brief.error || s.rowStopped(brief.written);
+    return brief.takeaway;
+}
+
+function Row(props: {
+    task: TaskSnapshot;
+    brief?: InsightBrief;
+    picked: boolean;
+    onPick(picked: boolean): void;
+    onStart(): void;
+    onOpen(from: Element): void;
+}) {
+    let row!: HTMLLIElement;
+    const title = () => paperLabel(props.task);
+    const fresh = () => !props.brief;
+    const about = () => (
+        <>
+            <PaperFace
+                paper={cardOf({
+                    id: props.task.task_id,
+                    task: props.task,
+                    editions: [props.task],
+                })}
+            />
+            <span>
+                <strong>{title()}</strong>
+                <Show when={noteOf(props.brief)}>
+                    {(note) => <small>{note()}</small>}
+                </Show>
+            </span>
+        </>
+    );
+    return (
+        <li
+            ref={(el) => (row = el)}
+            class="insight-row"
+            data-phase={phaseOf(props.brief)}
+        >
+            <span class="insight-row-lead">
+                <Show
+                    when={startable(props.brief)}
+                    fallback={
+                        <Show when={phaseOf(props.brief) === "active"}>
+                            <i class="insight-pulse" aria-hidden="true" />
+                        </Show>
+                    }
+                >
+                    <input
+                        id={`insight-pick-${props.task.task_id}`}
+                        type="checkbox"
+                        aria-label={s.pickOne(title())}
+                        checked={props.picked}
+                        onChange={(e) => props.onPick(e.currentTarget.checked)}
+                    />
+                </Show>
+            </span>
+            <Show
+                when={fresh()}
+                fallback={
+                    <button
+                        type="button"
+                        class="insight-row-about"
+                        onClick={() => props.onOpen(row)}
+                    >
+                        {about()}
+                    </button>
+                }
+            >
+                <label
+                    class="insight-row-about"
+                    for={`insight-pick-${props.task.task_id}`}
+                >
+                    {about()}
+                </label>
+            </Show>
+            <button
+                type="button"
+                class="ui-pill"
+                aria-label={`${startable(props.brief) ? s.startOne : s.open}：${title()}`}
+                onClick={() =>
+                    startable(props.brief) ? props.onStart() : props.onOpen(row)
+                }
+            >
+                {!startable(props.brief)
+                    ? s.open
+                    : fresh()
+                      ? s.startOne
+                      : s.resume}
+            </button>
+        </li>
+    );
+}
+
+function Batch(props: { tasks: TaskSnapshot[] }) {
+    const polled = createPolled<InsightIndex>(api.insights, (index) =>
+        Object.values(index.papers).some(isLive),
+    );
+    void polled.refresh();
+    const [view, setView] = createSignal<View>("all");
+    const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
+    const [shown, setShown] = createSignal<{
+        task: TaskSnapshot;
+        from: Element;
+    }>();
+
+    const briefOf = (task: TaskSnapshot) => polled.data()?.papers[task.task_id];
+    const rows = createMemo(() =>
+        view() === "all"
+            ? props.tasks
+            : props.tasks.filter((task) => phaseOf(briefOf(task)) === view()),
+    );
+    const count = (phase: Phase) =>
+        props.tasks.filter((task) => phaseOf(briefOf(task)) === phase).length;
+    const live = (status: string) =>
+        props.tasks.filter((task) => briefOf(task)?.status === status).length;
+    const early = createMemo(() =>
+        props.tasks.filter((task) => {
+            const brief = briefOf(task);
+            return brief?.legacy && phaseOf(brief) === "done";
+        }),
+    );
+    const views = () => [
+        { value: "all" as View, label: `${s.all} ${props.tasks.length}` },
+        ...PHASES.filter((phase) => count(phase) || view() === phase).map(
+            (phase) => ({
+                value: phase as View,
+                label: `${s[phase]} ${count(phase)}`,
+            }),
+        ),
+    ];
+
+    /** 眼前这些里还没写好的 */
+    const waiting = createMemo(() =>
+        rows().filter((task) => startable(briefOf(task))),
+    );
+    const chosen = createMemo(() =>
+        waiting().filter((task) => picked().has(task.task_id)),
+    );
+    const goal = () => (chosen().length ? chosen() : waiting());
+    const goalText = () => {
+        const n = goal().length;
+        if (chosen().length) return s.startPicked(n);
+        if (goal().every((task) => briefOf(task))) return s.resumeAll(n);
+        return n === props.tasks.length ? s.startAll(n) : s.startRest(n);
+    };
+    const summary = () => {
+        const n = props.tasks.length;
+        if (count("active"))
+            return s.batchBusy(live("running"), live("queued"));
+        if (count("done") === n) return s.batchDone(n);
+        return s.batchPitch(n, chosenAgent());
+    };
+
+    const send = async (
+        action: InsightBatchRequest["action"],
+        tasks: TaskSnapshot[],
+    ) => {
+        const ids = tasks.map((task) => task.task_id);
+        try {
+            for (let at = 0; at < ids.length; at += AT_ONCE)
+                polled.accept(
+                    await api.batchInsights({
+                        action,
+                        tasks: ids.slice(at, at + AT_ONCE),
+                    }),
+                );
+            setPicked(new Set<string>());
+        } catch (cause) {
+            toast.err(errText(cause), { key: "insight:batch" });
+        }
+    };
+    const pick = (id: string, on: boolean) =>
+        setPicked((old) => {
+            const next = new Set(old);
+            if (on) next.add(id);
+            else next.delete(id);
+            return next;
+        });
+
+    /** 上下方向键换行，停在同一类控件上 */
+    const walk = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        const from = document.activeElement?.closest(".insight-row");
+        if (!step || !from) return;
+        e.preventDefault();
+        const next =
+            step > 0 ? from.nextElementSibling : from.previousElementSibling;
+        const kind = document.activeElement!.matches(".ui-pill")
+            ? ".ui-pill"
+            : "input, .insight-row-about";
+        next?.querySelector<HTMLElement>(kind)?.focus();
+    };
+
+    return (
+        <div class="insight-batch">
+            <h2>{s.batchTitle}</h2>
+            <Show
+                when={props.tasks.length}
+                fallback={<Empty title={s.batchNone} text={s.batchNoneText} />}
+            >
+                <Show
+                    when={polled.data()}
+                    fallback={
+                        <Show when={polled.error()}>
+                            <div class="insight-halted" role="alert">
+                                <p>
+                                    {s.loadFailed}
+                                    <small>{polled.error()}</small>
+                                </p>
+                                <button
+                                    type="button"
+                                    class="ui-pill"
+                                    onClick={() => void polled.refresh()}
+                                >
+                                    {s.retry}
+                                </button>
+                            </div>
+                        </Show>
+                    }
+                >
+                    <p role="status">{summary()}</p>
+                    <Segmented
+                        ariaLabel={s.batchViews}
+                        options={views()}
+                        value={view()}
+                        onChange={setView}
+                    />
+                    <ul aria-label={s.batchList} onKeyDown={walk}>
+                        <For each={rows()}>
+                            {(task) => (
+                                <Row
+                                    task={task}
+                                    brief={briefOf(task)}
+                                    picked={picked().has(task.task_id)}
+                                    onPick={(on) => pick(task.task_id, on)}
+                                    onStart={() => void send("analyze", [task])}
+                                    onOpen={(from) => setShown({ task, from })}
+                                />
+                            )}
+                        </For>
+                    </ul>
+                    <footer>
+                        <Show when={early().length}>
+                            <button
+                                type="button"
+                                class="ui-link"
+                                onClick={() => void send("refresh", early())}
+                            >
+                                {s.renewAll(early().length)}
+                            </button>
+                        </Show>
+                        <Show when={chosen().length}>
+                            <button
+                                type="button"
+                                class="ui-link"
+                                onClick={() => setPicked(new Set<string>())}
+                            >
+                                {s.unpick}
+                            </button>
+                        </Show>
+                        <Show when={count("active")}>
+                            <button
+                                type="button"
+                                class="ui-pill lg"
+                                onClick={() =>
+                                    void send(
+                                        "stop",
+                                        props.tasks.filter((task) =>
+                                            isLive(briefOf(task)),
+                                        ),
+                                    )
+                                }
+                            >
+                                {s.stopAll}
+                            </button>
+                        </Show>
+                        <Show when={goal().length}>
+                            <button
+                                type="button"
+                                class="ui-pill solid lg"
+                                onClick={() => void send("analyze", goal())}
+                            >
+                                {goalText()}
+                            </button>
+                        </Show>
+                    </footer>
+                </Show>
+            </Show>
+            <Show when={shown()} keyed>
+                {({ task, from }) => (
+                    <InsightPanel
+                        id={task.task_id}
+                        title={paperLabel(task)}
+                        origin={() => from.querySelector(".paper-face")}
+                        onClose={() => {
+                            setShown(undefined);
+                            void polled.refresh();
+                        }}
+                        onPage={(originalPage) =>
+                            navigate({
+                                page: "reader",
+                                taskId: task.task_id,
+                                originalPage,
+                            })
+                        }
+                    />
+                )}
+            </Show>
+        </div>
+    );
+}
+
+export default function InsightBatch(props: { tasks: TaskSnapshot[] }) {
+    const [open, setOpen] = createSignal(false);
+    let button!: HTMLButtonElement;
+    provideCommands(() => ({
+        commands: [
+            {
+                id: "insight.batch",
+                label: s.batchOpen,
+                icon: "sparkle",
+                menu: "file",
+                run: () => void setOpen(true),
+            },
+        ],
+    }));
+    return (
+        <>
+            <div class="ui-tools">
+                <button
+                    ref={(el) => (button = el)}
+                    type="button"
+                    class="ui-icon"
+                    aria-label={s.batchOpen}
+                    title={s.batchOpen}
+                    aria-haspopup="dialog"
+                    onClick={() => setOpen(true)}
+                >
+                    <Icon name="sparkle" size={18} />
+                </button>
+            </div>
+            <Sheet
+                open={open()}
+                label={s.batchTitle}
+                origin={() => button}
+                onClose={() => setOpen(false)}
+            >
+                <Batch tasks={props.tasks} />
+            </Sheet>
+        </>
+    );
+}

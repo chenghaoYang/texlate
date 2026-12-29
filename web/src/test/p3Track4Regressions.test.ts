@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Phase 3 Track 4 回归测试：
 //   - P0 #17: mergeRichTask 保护富 TaskSnapshot 不被稀疏 /api/tasks 洗掉
-//   - P0 #18: taskStats 格式化 / by_stage 表格 / 告警标签解析与折叠 / TaskRow published_engine 徽章
+//   - P0 #18: taskStats 格式化 / by_stage 表格 / 告警标签解析与折叠
 //   - P0 #19: PDF 视图 markedContent & seqIndex 命中 + chunk.retx 命令解锁 + PDF ?seq=N 深链
 //   - Channels: FetchModelsModal 默认不选、搜索过滤、上限计数与 cap 守卫
 //   - i18n: 中英文标点助手 parity
@@ -30,7 +30,6 @@ import {
     parseWarningTag,
 } from "../taskStats";
 import { StatsDetails, WarningsList } from "../reader/chrome/ResultViews";
-import TaskRow from "../components/TaskRow";
 import { hrefOf, navigate, parseHash, resetRouterForTest } from "../router";
 import FetchModelsModal from "../channels/FetchModelsModal";
 import type { FetchState } from "../channels/model";
@@ -184,7 +183,7 @@ describe("P0 #17: mergeRichTask protects rich snapshot against sparse /api/tasks
     });
 });
 
-describe("P0 #18: taskStats formatting, by_stage table, warnings & TaskRow engine badge", () => {
+describe("P0 #18: taskStats formatting, by_stage table and warnings", () => {
     it("formats integers, compact tokens, throughput, warning tags, and stage order", () => {
         expect(fmtInt(1428391)).toBe("1,428,391");
         expect(fmtCompactTokens(950)).toBe("950");
@@ -238,28 +237,6 @@ describe("P0 #18: taskStats formatting, by_stage table, warnings & TaskRow engin
         expect(btn).not.toBeNull();
         btn.click();
         expect(document.body.querySelectorAll(".warn-list li").length).toBe(7);
-    });
-
-    it("renders published_engine badge in TaskRow when present", () => {
-        const snap = makeSnap({ published_engine: "hjfy-pdflatex" });
-        dispose = render(
-            () =>
-                TaskRow({
-                    task: snap,
-                    now: () => Date.now(),
-                    acting: () => null,
-                    deleting: () => null,
-                    cleaning: () => false,
-                    retryMenu: () => null,
-                    setRetryMenu: vi.fn(),
-                    onCancel: vi.fn(),
-                    onRetry: vi.fn(),
-                    onDelete: vi.fn(),
-                }),
-            document.body,
-        );
-        const badge = document.body.querySelector(".task-engine");
-        expect(badge?.textContent).toBe("hjfy-pdflatex");
     });
 });
 

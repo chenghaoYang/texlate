@@ -25,6 +25,9 @@ export function tidySpaces(text: string): string {
 
 const NO_START = /^[\p{Pe}\p{Pf}，。、；：！？…—·,.;:!?%]/u;
 const NO_END = /[\p{Ps}\p{Pi}]$/u;
+/** 助词跟着前一个词走，不落到行首 */
+const PARTICLE = /^[了着的们吗呢吧啊]$/;
+const PAUSE = /[，。；：？！]$/;
 let words: Intl.Segmenter | undefined;
 
 /** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词。 */
@@ -37,12 +40,25 @@ export function titleWords(text: string): string[] {
         const joined =
             last !== undefined &&
             (NO_START.test(segment) ||
+                PARTICLE.test(segment) ||
                 NO_END.test(last) ||
                 !(HAN.test(last) || HAN.test(segment)));
         if (joined) parts[parts.length - 1] = last + segment;
         else parts.push(segment);
     }
     return parts;
+}
+
+/** 再按逗号、句号等把这些小段归成分句 */
+export function titleClauses(text: string): string[][] {
+    const clauses: string[][] = [];
+    let open = false;
+    for (const word of titleWords(text)) {
+        if (open) clauses.at(-1)!.push(word);
+        else clauses.push([word]);
+        open = !PAUSE.test(word);
+    }
+    return clauses;
 }
 
 // ---------------------------------------------------------------- 渲染后的补充

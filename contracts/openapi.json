@@ -2177,25 +2177,6 @@
         "title": "ErrorEventFrame",
         "type": "object"
       },
-      "Evidence": {
-        "description": "一处原文依据; page 是 PDF 物理页序, 从 1 起.",
-        "properties": {
-          "page": {
-            "title": "Page",
-            "type": "integer"
-          },
-          "quote": {
-            "title": "Quote",
-            "type": "string"
-          }
-        },
-        "required": [
-          "page",
-          "quote"
-        ],
-        "title": "Evidence",
-        "type": "object"
-      },
       "ExplorerBlock": {
         "description": "拖动参数即时重算的小模型；``x`` 指定曲线横轴参数，``y`` 指定输出。",
         "properties": {
@@ -2500,24 +2481,6 @@
           "artifacts"
         ],
         "title": "FileManifestResponse",
-        "type": "object"
-      },
-      "Finding": {
-        "description": "一条论点及其原文依据.",
-        "properties": {
-          "claim": {
-            "title": "Claim",
-            "type": "string"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/Evidence"
-          }
-        },
-        "required": [
-          "claim",
-          "evidence"
-        ],
-        "title": "Finding",
         "type": "object"
       },
       "FixloopCell": {
@@ -2889,87 +2852,269 @@
         "title": "HeatmapBlock",
         "type": "object"
       },
-      "Insight": {
-        "description": "一篇论文的解读; scope 与 model 由程序填写.",
+      "InsightBatchRequest": {
+        "additionalProperties": false,
+        "description": "对多篇论文做同一件事；没有原文 PDF 的跳过。``refresh`` 从头重写。",
         "properties": {
-          "findings": {
-            "items": {
-              "$ref": "#/components/schemas/Finding"
-            },
-            "title": "Findings",
-            "type": "array"
-          },
-          "insight": {
-            "title": "Insight",
+          "action": {
+            "enum": [
+              "analyze",
+              "refresh",
+              "stop"
+            ],
+            "title": "Action",
             "type": "string"
           },
-          "limitations": {
+          "tasks": {
             "items": {
               "type": "string"
             },
-            "title": "Limitations",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Tasks",
             "type": "array"
-          },
-          "method": {
-            "title": "Method",
+          }
+        },
+        "required": [
+          "action",
+          "tasks"
+        ],
+        "title": "InsightBatchRequest",
+        "type": "object"
+      },
+      "InsightBrief": {
+        "description": "精读列表中的一行；``written`` 是这一次已写好的小节数。",
+        "properties": {
+          "error": {
+            "title": "Error",
             "type": "string"
           },
-          "model": {
-            "title": "Model",
-            "type": "string"
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
           },
-          "problem": {
-            "title": "Problem",
-            "type": "string"
+          "legacy": {
+            "title": "Legacy",
+            "type": "boolean"
           },
-          "scope": {
-            "title": "Scope",
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "stopped",
+              "error"
+            ],
+            "title": "Status",
             "type": "string"
           },
           "takeaway": {
             "title": "Takeaway",
             "type": "string"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
           }
         },
         "required": [
+          "status",
+          "written",
           "takeaway",
-          "problem",
-          "method",
-          "findings",
-          "limitations",
-          "insight",
-          "scope",
-          "model"
+          "error",
+          "questions",
+          "legacy",
+          "finished_at"
         ],
-        "title": "Insight",
+        "title": "InsightBrief",
         "type": "object"
       },
-      "InsightRequest": {
-        "description": "论文解读操作：发起分析，或基于已有结果追问。",
+      "InsightIndex": {
+        "description": "全部有精读或正在精读的论文，键为任务 ID。",
         "properties": {
-          "action": {
-            "enum": [
-              "analyze",
-              "ask"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "force": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/InsightBrief"
+            },
+            "title": "Papers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "papers"
+        ],
+        "title": "InsightIndex",
+        "type": "object"
+      },
+      "InsightReading": {
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "properties": {
+          "abstract_only": {
             "default": false,
-            "title": "Force",
+            "title": "Abstract Only",
             "type": "boolean"
           },
-          "question": {
+          "agent": {
+            "default": "",
+            "title": "Agent",
+            "type": "string"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "finished_at": {
             "anyOf": [
               {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "followups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Followups",
+            "type": "array"
+          },
+          "legacy": {
+            "default": false,
+            "title": "Legacy",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/InsightSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "stage": {
+            "default": "",
+            "enum": [
+              "",
+              "text",
+              "reading",
+              "writing"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "started_at": {
+            "default": 0,
+            "title": "Started At",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "stopped",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unread": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Unread",
+            "type": "array"
+          },
+          "writing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claim",
+                  "numbers",
+                  "method",
+                  "evidence",
+                  "formula",
+                  "trust",
+                  "related"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Question"
+            "title": "Writing"
+          }
+        },
+        "required": [
+          "status",
+          "stage",
+          "writing",
+          "sections",
+          "followups",
+          "pages",
+          "unread",
+          "abstract_only",
+          "dropped",
+          "error",
+          "agent",
+          "model",
+          "started_at",
+          "finished_at",
+          "legacy"
+        ],
+        "title": "InsightReading",
+        "type": "object"
+      },
+      "InsightRequest": {
+        "additionalProperties": false,
+        "description": "对一篇论文的操作。\n\n``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，\n写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``\n分别停止精读和回答，已收到的内容保留。",
+        "properties": {
+          "action": {
+            "enum": [
+              "analyze",
+              "refresh",
+              "ask",
+              "stop",
+              "stop_answer"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "question": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Question",
+            "type": "string"
           }
         },
         "required": [
@@ -2978,47 +3123,156 @@
         "title": "InsightRequest",
         "type": "object"
       },
-      "InsightState": {
-        "description": "当前发布修订的解读状态，供前端轮询。",
+      "InsightSection": {
+        "description": "一节及其内容块。",
         "properties": {
-          "error": {
-            "title": "Error",
-            "type": "string"
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bars": "#/components/schemas/BarsBlock",
+                  "callout": "#/components/schemas/CalloutBlock",
+                  "equation": "#/components/schemas/EquationBlock",
+                  "explorer": "#/components/schemas/ExplorerBlock",
+                  "figure": "#/components/schemas/FigureBlock",
+                  "flow": "#/components/schemas/FlowBlock",
+                  "heatmap": "#/components/schemas/HeatmapBlock",
+                  "lines": "#/components/schemas/LinesBlock",
+                  "papers": "#/components/schemas/PapersBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "quote": "#/components/schemas/QuoteBlock",
+                  "scatter": "#/components/schemas/ScatterBlock",
+                  "stats": "#/components/schemas/StatsBlock",
+                  "table": "#/components/schemas/TableBlock",
+                  "timeline": "#/components/schemas/TimelineBlock",
+                  "tree": "#/components/schemas/TreeBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/StatsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/BarsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/LinesBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ScatterBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/HeatmapBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TimelineBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TreeBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PapersBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/QuoteBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/CalloutBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/EquationBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ExplorerBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FigureBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
           },
-          "result": {
+          "name": {
+            "enum": [
+              "claim",
+              "numbers",
+              "method",
+              "evidence",
+              "formula",
+              "trust",
+              "related"
+            ],
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "blocks"
+        ],
+        "title": "InsightSection",
+        "type": "object"
+      },
+      "InsightState": {
+        "description": "一篇论文当前修订的精读，供前端轮询。\n\n``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后\n取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。",
+        "properties": {
+          "ahead": {
+            "default": 0,
+            "title": "Ahead",
+            "type": "integer"
+          },
+          "draft": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Insight"
+                "$ref": "#/components/schemas/InsightReading"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "status": {
-            "enum": [
-              "empty",
-              "queued",
-              "running",
-              "ready",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InsightReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "thread": {
             "items": {
-              "$ref": "#/components/schemas/Turn"
+              "$ref": "#/components/schemas/AskTurn"
             },
             "title": "Thread",
             "type": "array"
           }
         },
         "required": [
-          "status",
-          "result",
+          "reading",
+          "draft",
           "thread",
-          "error"
+          "papers",
+          "ahead"
         ],
         "title": "InsightState",
         "type": "object"
@@ -4377,6 +4631,57 @@
           "items"
         ],
         "title": "PapersBlock",
+        "type": "object"
+      },
+      "PassageLine": {
+        "description": "引文的一行，数值是占页宽、页高的比例，原点在左上角。",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "number"
+          },
+          "left": {
+            "title": "Left",
+            "type": "number"
+          },
+          "top": {
+            "title": "Top",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          }
+        },
+        "required": [
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "title": "PassageLine",
+        "type": "object"
+      },
+      "PassageSpot": {
+        "description": "一句引文在原文 PDF 某一页上的位置，每行一块。",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PassageLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "lines"
+        ],
+        "title": "PassageSpot",
         "type": "object"
       },
       "Pos": {
@@ -7298,33 +7603,6 @@
         "title": "TreeNode",
         "type": "object"
       },
-      "Turn": {
-        "description": "一轮追问与回答; question 由程序填写.",
-        "properties": {
-          "answer": {
-            "title": "Answer",
-            "type": "string"
-          },
-          "evidence": {
-            "items": {
-              "$ref": "#/components/schemas/Evidence"
-            },
-            "title": "Evidence",
-            "type": "array"
-          },
-          "question": {
-            "title": "Question",
-            "type": "string"
-          }
-        },
-        "required": [
-          "question",
-          "answer",
-          "evidence"
-        ],
-        "title": "Turn",
-        "type": "object"
-      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -8079,7 +8357,7 @@
     },
     "/api/explore/atlas": {
       "get": {
-        "description": "读取星图。",
+        "description": "读取星图；论文库有变化时顺带更新。",
         "operationId": "explore_atlas_api_explore_atlas_get",
         "responses": {
           "200": {
@@ -8497,6 +8775,62 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/insights": {
+      "get": {
+        "description": "列出全部精读的结论与进度，只读且不触发模型。",
+        "operationId": "get_insights_api_insights_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Insights"
+      },
+      "post": {
+        "description": "批量精读、重写或停止；补写时已写完的不重复。",
+        "operationId": "post_insights_api_insights_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Insights"
       }
     },
     "/api/library": {
@@ -9125,7 +9459,7 @@
     },
     "/api/task/{task_id}/insight": {
       "get": {
-        "description": "查询论文解读状态，只读且不触发模型。",
+        "description": "查询一篇的精读与追问，只读且不触发模型。",
         "operationId": "get_insight_api_task__task_id__insight_get",
         "parameters": [
           {
@@ -9163,7 +9497,7 @@
         "summary": "Get Insight"
       },
       "post": {
-        "description": "提交分析或追问，后台执行并立即返回最新状态。",
+        "description": "撰写、重写、追问或停止；后台执行并立即返回最新状态。",
         "operationId": "post_insight_api_task__task_id__insight_post",
         "parameters": [
           {
@@ -9259,6 +9593,121 @@
           }
         },
         "summary": "Task Latex"
+      }
+    },
+    "/api/task/{task_id}/passage": {
+      "get": {
+        "description": "引文逐行的位置；找不到时 404。",
+        "operationId": "passage_spot_api_task__task_id__passage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageSpot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Spot"
+      }
+    },
+    "/api/task/{task_id}/passage/image": {
+      "get": {
+        "description": "引文所在那一块的截图，SVG 自带白底与高亮；找不到或画不出来时 404。",
+        "operationId": "passage_image_api_task__task_id__passage_image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Image"
       }
     },
     "/api/task/{task_id}/reader": {

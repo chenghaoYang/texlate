@@ -1,0 +1,1434 @@
+// 内容块的样例：每种块至少三组——平常的、极端的、缺东西的。陈列页拿来看，测试拿来跑。
+// 数字都是编的，只用来核对版面，不代表任何论文的结果。
+
+import type { Block, Cite } from "../api/client";
+
+type Of<T extends Block["type"]> = Extract<Block, { type: T }>;
+export interface Sample<T extends Block["type"] = Block["type"]> {
+    /** 这一组要看的是什么 */
+    what: string;
+    block: Of<T>;
+}
+type Samples = { [T in Block["type"]]: Sample<T>[] };
+
+const SNELL = "task:t_fx240803314";
+const COT = "task:t_fx220111903";
+const VOTE = "arxiv:2203.11171";
+const S1 = "arxiv:2501.19393";
+const STEP = "arxiv:2305.20050";
+const TREE = "arxiv:2305.10601";
+
+const cite = (page: number, quote: string, more: Partial<Cite> = {}): Cite => ({
+    paper: SNELL,
+    page,
+    quote,
+    found: true,
+    numbers: true,
+    ...more,
+});
+const LONG =
+    "Scaling LLM test-time compute optimally can be more effective than scaling model parameters";
+
+type Bar = Of<"bars">["items"][number];
+const bar = (label: string, value: number, more: Partial<Bar> = {}): Bar => ({
+    label,
+    value,
+    group: "",
+    highlight: false,
+    cite: null,
+    ...more,
+});
+const bars = (more: Partial<Of<"bars">>): Of<"bars"> => ({
+    type: "bars",
+    title: "",
+    unit: "",
+    better: "",
+    items: [],
+    note: "",
+    ...more,
+});
+
+type Line = Of<"lines">["series"][number];
+const line = (
+    name: string,
+    points: [number | string, number][],
+    highlight = false,
+): Line => ({ name, points: points.map(([x, y]) => ({ x, y })), highlight });
+const lines = (more: Partial<Of<"lines">>): Of<"lines"> => ({
+    type: "lines",
+    title: "",
+    x_label: "",
+    y_label: "",
+    x_scale: "linear",
+    series: [],
+    note: "",
+    cite: null,
+    ...more,
+});
+
+type Point = Of<"scatter">["points"][number];
+const point = (
+    label: string,
+    x: number,
+    y: number,
+    more: Partial<Point> = {},
+): Point => ({
+    label,
+    x,
+    y,
+    size: 1,
+    paper: "",
+    highlight: false,
+    cite: null,
+    ...more,
+});
+
+type Cell = Of<"table">["rows"][number]["cells"][number];
+const cell = (text: string, more: Partial<Cell> = {}): Cell => ({
+    text,
+    mark: "",
+    cite: null,
+    ...more,
+});
+const mark = (state: Cell["mark"], text = ""): Cell =>
+    cell(text, { mark: state });
+const row = (label: string, cells: (string | Cell)[], highlight = false) => ({
+    label,
+    highlight,
+    cells: cells.map((item) => (typeof item === "string" ? cell(item) : item)),
+});
+const column = (
+    label: string,
+    more: Partial<Of<"table">["columns"][number]> = {},
+) => ({ label, paper: "", align: "left" as const, ...more });
+const table = (more: Partial<Of<"table">>): Of<"table"> => ({
+    type: "table",
+    title: "",
+    columns: [],
+    rows: [],
+    note: "",
+    ...more,
+});
+
+type Kind = Of<"flow">["nodes"][number]["kind"];
+const step = (
+    id: string,
+    kind: Kind,
+    label: string,
+    detail = "",
+    source: Cite | null = null,
+) => ({ id, kind, label, detail, cite: source });
+/** 「a>b」或「a>b:连线上的字」 */
+const edges = (...list: string[]) =>
+    list.map((text) => {
+        const [, source, target, label = ""] = /^(\w+)>(\w+)(?::(.*))?$/.exec(
+            text,
+        )!;
+        return { source, target, label };
+    });
+const flow = (more: Partial<Of<"flow">>): Of<"flow"> => ({
+    type: "flow",
+    title: "",
+    nodes: [],
+    edges: [],
+    note: "",
+    ...more,
+});
+
+type Twig = Of<"tree">["root"];
+const twig = (
+    label: string,
+    detail = "",
+    children: Twig[] = [],
+    paper = "",
+): Twig => ({ label, detail, paper, children });
+
+type Input = Of<"explorer">["inputs"][number];
+const input = (
+    id: string,
+    label: string,
+    [min, value, max]: [number, number, number],
+    more: Partial<Input> = {},
+): Input => ({
+    id,
+    label,
+    min,
+    max,
+    value,
+    step: 1,
+    unit: "",
+    scale: "linear",
+    ...more,
+});
+const explorer = (more: Partial<Of<"explorer">>): Of<"explorer"> => ({
+    type: "explorer",
+    title: "",
+    text: "",
+    inputs: [],
+    outputs: [],
+    x: "",
+    y: "",
+    cite: null,
+    ...more,
+});
+
+export const SAMPLES: Samples = {
+    prose: [
+        {
+            what: "平常：段落、列表、加粗、公式与角标",
+            block: {
+                type: "prose",
+                text:
+                    "**先看题目难不难。** 简单到中等的题，把算力花在多次尝试和验证上更划算；难题需要更大的模型先具备能力，多想只会重复同样的错。[1]\n\n" +
+                    "作者把每道题的预算写成 $N$ 次采样与 $K$ 轮修订，满足 $N \\times K \\le B$，再按难度挑比例：\n\n" +
+                    "- **简单题**：全部预算给修订，$K = B$。[2]\n" +
+                    "- **中等题**：两者各半，准确率从 44% 升到 63%。[2][3]\n" +
+                    "- **难题**：怎么分都没用，换更大的模型。\n\n" +
+                    "推断：如果验证器的准确率低于 70%，多采样反而会选错答案。",
+                cites: [
+                    cite(1, LONG, { numbers: false }),
+                    cite(7, "the easy questions benefit more from revisions"),
+                    cite(8, "from 44% to 63%"),
+                ],
+            },
+        },
+        {
+            what: "极端：长英文词、长公式、代码、嵌套列表",
+            block: {
+                type: "prose",
+                text:
+                    "### 训练目标\n\n" +
+                    "The model is trained with a `KL(π_θ ‖ π_ref)` penalty; see https://example.com/a/very/long/path/that/does/not/break/anywhere/at/all.html for details.\n\n" +
+                    "$$\\mathcal{L}(\\theta) = \\mathbb{E}_{(x,y)\\sim\\mathcal{D}}\\left[ -\\log \\pi_\\theta(y \\mid x) + \\beta\\, \\mathrm{KL}\\left(\\pi_\\theta(\\cdot \\mid x) \\,\\|\\, \\pi_{\\text{ref}}(\\cdot \\mid x)\\right) \\right] + \\lambda \\lVert \\theta \\rVert_2^2$$\n\n" +
+                    "1. 先冻结 **参考模型**（reference model）；\n" +
+                    "2. 再更新策略：\n" +
+                    "   - 每步取 256 条；\n" +
+                    "   - 梯度裁剪到 1.0。\n\n" +
+                    "```\nfor batch in loader:\n    loss = objective(policy, reference, batch, beta=0.1, clip=1.0)\n```",
+                cites: [],
+            },
+        },
+        {
+            what: "缺：角标没有对应出处、公式写错、夹带 HTML",
+            block: {
+                type: "prose",
+                text:
+                    "这句话的角标没有出处 [4]，这个公式少了括号 $\\frac{1}{2$，" +
+                    "这里混进了 <script>alert(1)</script> 和 <b>标签</b>，价格是 $5 和 $6。",
+                cites: [],
+            },
+        },
+    ],
+
+    stats: [
+        {
+            what: "平常：三个数字，都有对照",
+            block: {
+                type: "stats",
+                title: "",
+                items: [
+                    {
+                        value: "4×",
+                        label: "同等准确率下省下的算力",
+                        unit: "",
+                        note: "相对每题固定采样 64 次",
+                        cite: cite(2, "using more than 4× less compute"),
+                    },
+                    {
+                        value: "71.2",
+                        label: "MATH-500 准确率",
+                        unit: "%",
+                        note: "同一模型直接回答时为 44.0%",
+                        cite: cite(9, "reaches 71.2% accuracy on MATH-500"),
+                    },
+                    {
+                        value: "1,000",
+                        label: "训练样本",
+                        unit: "条",
+                        note: "",
+                        cite: null,
+                    },
+                ],
+            },
+        },
+        {
+            what: "只有一个数字",
+            block: {
+                type: "stats",
+                title: "推理快了一倍多，质量没掉",
+                items: [
+                    {
+                        value: "2.3×",
+                        label: "推理提速",
+                        unit: "",
+                        note: "相对自回归解码，batch=1，A100",
+                        cite: cite(5, "a 2.3× speedup over autoregressive"),
+                    },
+                ],
+            },
+        },
+        {
+            what: "极端：六个数字，长标签与长数值",
+            block: {
+                type: "stats",
+                title: "这一版模型的账本",
+                items: [
+                    ["1,048,576", "上下文长度", "词元", "上一版为 131,072"],
+                    [
+                        "−37.5%",
+                        "单位词元的训练能耗",
+                        "",
+                        "同一机房、同样电价下折算",
+                    ],
+                    [
+                        "12.4 ± 0.3",
+                        "首字延迟",
+                        "ms",
+                        "p50，单请求，不含网络往返",
+                    ],
+                    ["671B", "总参数量", "", ""],
+                    [
+                        "$5.58M",
+                        "最后一次预训练的租卡成本",
+                        "",
+                        "不含前期实验与数据",
+                    ],
+                    ["0.0004", "困惑度差异", "", "与全精度相比"],
+                ].map(([value, label, unit, note]) => ({
+                    value,
+                    label,
+                    unit,
+                    note,
+                    cite: null,
+                })),
+            },
+        },
+    ],
+
+    bars: [
+        {
+            what: "平常：一根突出，数值带出处",
+            block: bars({
+                title: "按难度分配算力，比平均分多对 12 个百分点",
+                unit: "%",
+                better: "higher",
+                note: "MATH-500，同样 64 次采样的预算。",
+                items: [
+                    bar("直接回答", 44, { cite: cite(9, "44.0% without") }),
+                    bar("多数投票", 55.5, { cite: cite(9, "voting 55.5%") }),
+                    bar("平均分配", 59.2, { cite: cite(9, "uniform 59.2%") }),
+                    bar("按难度分配", 71.2, {
+                        highlight: true,
+                        cite: cite(10, "reaches 71.2%"),
+                    }),
+                ],
+            }),
+        },
+        {
+            what: "分组，越低越好，有一处没对上原文",
+            block: bars({
+                title: "量化到 4 比特后，延迟降了一半以上",
+                unit: "ms",
+                better: "lower",
+                items: [
+                    bar("全精度", 41.3, { group: "7B", cite: cite(4, "41.3") }),
+                    bar("8 比特", 27, { group: "7B", cite: cite(4, "27.0") }),
+                    bar("4 比特", 18.6, {
+                        group: "7B",
+                        highlight: true,
+                        cite: cite(5, "18.6"),
+                    }),
+                    bar("全精度", 212.4, {
+                        group: "70B",
+                        cite: cite(5, "212.4"),
+                    }),
+                    bar("8 比特", 131.9, { group: "70B" }),
+                    bar("4 比特", 88.1, {
+                        group: "70B",
+                        highlight: true,
+                        cite: cite(6, "88.1"),
+                    }),
+                ],
+            }),
+        },
+        {
+            what: "正负都有",
+            block: bars({
+                title: "去掉任何一个模块都会掉分，去掉重排反而略升",
+                unit: "%",
+                better: "higher",
+                items: [
+                    bar("去掉检索", -8.4),
+                    bar("去掉过程验证器", -5.1),
+                    bar("去掉自我修订", -1.3),
+                    bar("去掉重排", 0.6, { highlight: true }),
+                ],
+            }),
+        },
+        {
+            what: "极端：量级悬殊、名字极长",
+            block: bars({
+                title: "训练算力差了十二个数量级，这张图只能看出最大的那根有多大，标题本身也特别长，需要折成好几行才放得下",
+                unit: "FLOPs",
+                items: [
+                    bar("AlexNet", 4.7e17),
+                    bar(
+                        "Mixture-of-Experts-Language-Model-with-Sparse-Attention-671B",
+                        3.4e24,
+                        { highlight: true },
+                    ),
+                    bar(
+                        "一个名字特别特别长的中文方法，长到两行也写不下还要继续写下去",
+                        2.1e23,
+                    ),
+                    bar("0", 0),
+                ],
+            }),
+        },
+        {
+            what: "二十四根，全部相等的一组",
+            block: bars({
+                title: "二十四个子任务里，十六个超过了八成",
+                unit: "%",
+                better: "higher",
+                items: Array.from({ length: 24 }, (_, i) =>
+                    bar(`子任务 ${i + 1}`, i < 3 ? 90 : 90 - i * 2.35),
+                ),
+            }),
+        },
+    ],
+
+    lines: [
+        {
+            what: "平常：对数横轴，一条突出",
+            block: lines({
+                title: "想得越久越准，但小模型在 4K 词元后就不再涨",
+                x_label: "思考词元",
+                y_label: "准确率 (%)",
+                x_scale: "log",
+                note: "同一批题目，每点 5 次平均。",
+                cite: cite(6, "accuracy plateaus beyond 4096 tokens", {
+                    numbers: false,
+                }),
+                series: [
+                    line(
+                        "8B",
+                        [
+                            [256, 38],
+                            [512, 45],
+                            [1024, 52],
+                            [2048, 57],
+                            [4096, 59],
+                            [8192, 59],
+                        ],
+                        true,
+                    ),
+                    line("32B", [
+                        [256, 52],
+                        [512, 58],
+                        [1024, 65],
+                        [2048, 71],
+                        [4096, 76],
+                        [8192, 79],
+                    ]),
+                    line("70B", [
+                        [256, 54],
+                        [512, 61],
+                        [1024, 69],
+                        [2048, 74],
+                        [4096, 78],
+                        [8192, 82],
+                    ]),
+                ],
+            }),
+        },
+        {
+            what: "按日期，间隔不等，没有突出的一条",
+            block: lines({
+                title: "开放模型和封闭模型的差距在一年里缩小到两分",
+                x_label: "",
+                y_label: "MMLU 得分",
+                x_scale: "category",
+                series: [
+                    line("封闭模型", [
+                        ["2023-03", 86.4],
+                        ["2024-03", 86.8],
+                        ["2024-05", 88.7],
+                        ["2024-12", 90.8],
+                    ]),
+                    line("开放模型", [
+                        ["2023-02", 63.7],
+                        ["2023-07", 68.9],
+                        ["2024-04", 82],
+                        ["2024-07", 88.6],
+                        ["2024-12", 88.5],
+                    ]),
+                ],
+            }),
+        },
+        {
+            what: "极端：六条线缠在一起，名字很长，六十个点",
+            block: lines({
+                title: "六种学习率调度最后收敛到差不多的损失",
+                x_label: "训练步数",
+                y_label: "损失",
+                series: [
+                    "cosine with warm restarts",
+                    "linear warmup + constant",
+                    "one-cycle",
+                    "polynomial decay (power 0.9)",
+                    "inverse square root",
+                    "ReduceLROnPlateau",
+                ].map((name, k) =>
+                    line(
+                        name,
+                        Array.from({ length: 60 }, (_, i) => [
+                            i * 1000,
+                            Number(
+                                (
+                                    1.8 +
+                                    0.03 * k +
+                                    6 * Math.exp(-i / (6 + k)) +
+                                    0.05 * Math.sin(i * (1 + k * 0.3))
+                                ).toFixed(3),
+                            ),
+                        ]),
+                    ),
+                ),
+            }),
+        },
+        {
+            what: "缺：只有两个点，横坐标对不上，有负数",
+            block: lines({
+                title: "只有两个点也要能看",
+                x_label: "层",
+                y_label: "增益",
+                series: [
+                    line("甲", [
+                        [1, -2.5],
+                        [2, 3.5],
+                    ]),
+                    line("乙", [
+                        [2, 1],
+                        [40, 1],
+                    ]),
+                ],
+            }),
+        },
+        {
+            what: "所有取值都一样，单条线",
+            block: lines({
+                title: "换温度没有影响",
+                x_label: "温度",
+                y_label: "准确率 (%)",
+                series: [
+                    line("模型", [
+                        [0.1, 50],
+                        [0.5, 50],
+                        [1, 50],
+                    ]),
+                ],
+            }),
+        },
+    ],
+
+    scatter: [
+        {
+            what: "平常：代价与效果，方向明确",
+            block: {
+                type: "scatter",
+                title: "按难度分配用四分之一的算力拿到同样的准确率",
+                x_label: "每题成本 (美元)",
+                y_label: "准确率 (%)",
+                x_scale: "log",
+                note: "",
+                points: [
+                    point("直接回答", 0.001, 42),
+                    point("投票 ×8", 0.008, 55, { paper: VOTE }),
+                    point("投票 ×64", 0.064, 63, { paper: VOTE }),
+                    point("按难度分配", 0.016, 66, {
+                        paper: SNELL,
+                        highlight: true,
+                    }),
+                    point("思维树", 0.12, 61, { paper: TREE }),
+                    point("大模型直接回答", 0.05, 58),
+                    point("大模型 + 投票", 0.4, 74),
+                ],
+            },
+        },
+        {
+            what: "方向说不清时不画边界，点大小不同",
+            block: {
+                type: "scatter",
+                title: "层数越深，头的专门化程度越高",
+                x_label: "层",
+                y_label: "专门化指数",
+                x_scale: "linear",
+                note: "点的大小是参数量。",
+                points: Array.from({ length: 12 }, (_, i) =>
+                    point(
+                        `第 ${i * 2 + 1} 层`,
+                        i * 2 + 1,
+                        0.12 + i * 0.05 + (i % 3) * 0.04,
+                        {
+                            size: 1 + (i % 4) * 3,
+                            highlight: i === 9,
+                        },
+                    ),
+                ),
+            },
+        },
+        {
+            what: "极端：六十个点挤在一起",
+            block: {
+                type: "scatter",
+                title: "六十个检查点里，只有七个值得留",
+                x_label: "推理延迟 (ms)",
+                y_label: "得分",
+                x_scale: "linear",
+                note: "",
+                points: Array.from({ length: 60 }, (_, i) =>
+                    point(
+                        `checkpoint-${1000 + i * 500}`,
+                        20 + ((i * 37) % 61) * 3,
+                        40 + ((i * 53) % 47) + ((i * 37) % 61) * 0.3,
+                    ),
+                ),
+            },
+        },
+        {
+            what: "缺：两个点重合，坐标有负数",
+            block: {
+                type: "scatter",
+                title: "两个点落在同一处",
+                x_label: "偏差",
+                y_label: "方差",
+                x_scale: "linear",
+                note: "",
+                points: [point("甲", -1, 0), point("乙", -1, 0)],
+            },
+        },
+    ],
+
+    heatmap: [
+        {
+            what: "平常：有一格缺失",
+            block: {
+                type: "heatmap",
+                title: "小模型多采样几次，追得上大四倍的模型",
+                x_labels: ["1 次", "4 次", "16 次", "64 次"],
+                y_labels: ["3B", "8B", "32B"],
+                values: [
+                    [38, 46, 52, 53],
+                    [49, 58, 64, 66],
+                    [61, 67, 71, null],
+                ],
+                unit: "%",
+                note: "",
+                cite: cite(8, "Table 3: accuracy by model size", {
+                    numbers: false,
+                }),
+            },
+        },
+        {
+            what: "正负都有，列名很长",
+            block: {
+                type: "heatmap",
+                title: "跨语言迁移：从英语迁到日语反而变差",
+                x_labels: [
+                    "English",
+                    "Chinese (Simplified)",
+                    "Japanese",
+                    "Korean",
+                    "German",
+                ],
+                y_labels: ["从英语", "从中文", "从日语"],
+                values: [
+                    [0, 4.2, -3.1, -1.4, 6.8],
+                    [2.1, 0, 5.5, 3.2, 0.4],
+                    [-0.8, 4.9, 0, 7.7, -2.2],
+                ],
+                unit: "",
+                note: "与只用目标语言训练相比，单位为百分点。",
+                cite: null,
+            },
+        },
+        {
+            what: "极端：16×16",
+            block: {
+                type: "heatmap",
+                title: "注意力集中在前四个位置和对角线上",
+                x_labels: Array.from({ length: 16 }, (_, i) => `${i + 1}`),
+                y_labels: Array.from({ length: 16 }, (_, i) => `头 ${i + 1}`),
+                values: Array.from({ length: 16 }, (_, y) =>
+                    Array.from({ length: 16 }, (_, x) =>
+                        Number(
+                            (
+                                Math.exp(-Math.abs(x - y) / 2) +
+                                (x < 4 ? 0.35 : 0)
+                            ).toFixed(3),
+                        ),
+                    ),
+                ),
+                unit: "",
+                note: "",
+                cite: null,
+            },
+        },
+        {
+            what: "缺：全是空的，只有一格",
+            block: {
+                type: "heatmap",
+                title: "论文没有给出这组数据",
+                x_labels: ["精度"],
+                y_labels: ["基线"],
+                values: [[null]],
+                unit: "",
+                note: "",
+                cite: null,
+            },
+        },
+    ],
+
+    table: [
+        {
+            what: "平常：三篇论文的对照，数值行加粗最好的",
+            block: table({
+                title: "三种做法放在一起",
+                columns: [
+                    column("自洽投票", { paper: VOTE }),
+                    column("按难度分配", { paper: SNELL }),
+                    column("强制续想", { paper: S1 }),
+                ],
+                rows: [
+                    row("需要验证器", [mark("no"), mark("yes"), mark("no")]),
+                    row("要不要重新训练", [
+                        mark("no"),
+                        mark("partial", "只训验证器"),
+                        mark("yes", "1000 条样本"),
+                    ]),
+                    row("准确率", [
+                        "55.5%",
+                        cell("71.2%", { cite: cite(9, "71.2%") }),
+                        "57.0%",
+                    ]),
+                    row("每题延迟", ["3.1 s", "2.4 s", "9.8 s"]),
+                    row("适合的题", ["答案能直接比对的", "难度差别大的", ""]),
+                ],
+            }),
+        },
+        {
+            what: "按行比较，每列一个指标",
+            block: table({
+                title: "同一套预算下的成绩单",
+                columns: [
+                    column("准确率 (%)"),
+                    column("延迟 (ms)"),
+                    column("显存 (GB)"),
+                ],
+                rows: [
+                    row("全精度", ["78.4", "212", "141"]),
+                    row("8 比特", ["78.1", "131", "72"]),
+                    row("4 比特（本文）", ["77.6", "88", "38"], true),
+                    row("2 比特", ["61.0", "74", "21"]),
+                ],
+                note: "同一张卡，batch=1。",
+            }),
+        },
+        {
+            what: "极端：八列、长句",
+            block: table({
+                title: "八个数据集各自在考什么",
+                columns: [
+                    "MATH",
+                    "GSM8K",
+                    "AIME",
+                    "HumanEval",
+                    "SWE-bench Verified",
+                    "GPQA",
+                    "MMLU-Pro",
+                    "LiveCodeBench",
+                ].map((name) => column(name)),
+                rows: [
+                    row("题量", [
+                        "5,000",
+                        "1,319",
+                        "30",
+                        "164",
+                        "500",
+                        "198",
+                        "12,032",
+                        "880",
+                    ]),
+                    row("考什么", [
+                        "竞赛数学，需要多步推导，答案能逐字比对",
+                        "小学应用题",
+                        "美国高中竞赛",
+                        "写函数",
+                        "修真实仓库里的缺陷，要跑通原有测试",
+                        "研究生水平的理化生",
+                        "十选一",
+                        "按月更新，避免泄题",
+                    ]),
+                    row("有没有泄题风险", [
+                        mark("yes"),
+                        mark("yes"),
+                        mark("partial", "看年份"),
+                        mark("yes"),
+                        mark("partial"),
+                        mark("no"),
+                        mark("partial"),
+                        mark("no"),
+                    ]),
+                ],
+            }),
+        },
+        {
+            what: "缺：没有行名，格子大多空着，只有两列",
+            block: table({
+                columns: [column("设定"), column("取值")],
+                rows: [
+                    row("", ["学习率", "3e-4"]),
+                    row("", ["优化器", ""]),
+                    row("", ["", ""]),
+                ],
+            }),
+        },
+    ],
+
+    flow: [
+        {
+            what: "平常：先分流再汇合，连线上有字",
+            block: flow({
+                title: "先估难度，再决定多试几次还是多改几轮",
+                nodes: [
+                    step("q", "input", "题目", "一道数学题，不带难度标注。"),
+                    step(
+                        "d",
+                        "step",
+                        "估计难度",
+                        "先采 16 条短答案，用验证器的平均分当难度，分数越低越难。",
+                        cite(7, "we estimate difficulty from verifier scores"),
+                    ),
+                    step("m", "model", "基础模型", "参数不动，只负责生成。"),
+                    step(
+                        "s",
+                        "step",
+                        "并行采样",
+                        "较难的题多采几条不同的解法，靠数量覆盖对的思路。",
+                    ),
+                    step(
+                        "r",
+                        "step",
+                        "顺序修订",
+                        "较简单的题在上一版答案上接着改，最多 8 轮。",
+                        cite(8, "up to 8 sequential revisions"),
+                    ),
+                    step(
+                        "v",
+                        "model",
+                        "验证器",
+                        "给每条答案的每一步打分，取最低的一步作为整条的分数。",
+                    ),
+                    step("o", "output", "得分最高的答案"),
+                ],
+                edges: edges(
+                    "q>d",
+                    "d>s:较难",
+                    "d>r:较简单",
+                    "m>s",
+                    "m>r",
+                    "s>v",
+                    "r>v",
+                    "v>o",
+                ),
+            }),
+        },
+        {
+            what: "一条直线，四步",
+            block: flow({
+                title: "把一千条样本变成会思考的模型",
+                nodes: [
+                    step(
+                        "a",
+                        "data",
+                        "五万九千道题",
+                        "来自 16 个公开来源，先去掉模型一次就能答对的。",
+                    ),
+                    step(
+                        "b",
+                        "step",
+                        "筛到一千条",
+                        "按学科均匀抽取，偏向推理更长的题。",
+                    ),
+                    step(
+                        "c",
+                        "model",
+                        "微调 32B",
+                        "只训 26 分钟，用 16 张 H100。",
+                    ),
+                    step(
+                        "d",
+                        "output",
+                        "续写时强制再想",
+                        "模型想停时，把结束符换成“Wait”，逼它再检查一遍。",
+                    ),
+                ],
+                edges: edges("a>b", "b>c", "c>d"),
+            }),
+        },
+        {
+            what: "有回路：强化学习的训练循环",
+            block: flow({
+                title: "奖励只看结果，过程由模型自己摸索",
+                nodes: [
+                    step("p", "data", "题库", "带标准答案的数学与代码题。"),
+                    step(
+                        "m",
+                        "model",
+                        "策略模型",
+                        "从预训练权重出发，不做监督微调。",
+                    ),
+                    step(
+                        "g",
+                        "step",
+                        "采样 16 条",
+                        "每道题采 16 条，温度 1.0。",
+                    ),
+                    step(
+                        "e",
+                        "step",
+                        "判分",
+                        "答案对得上记 1 分，格式对再加 0.1 分。",
+                    ),
+                    step(
+                        "l",
+                        "loss",
+                        "组内比较",
+                        "同一题的 16 条互相比，好于平均的加强，差的削弱。",
+                    ),
+                ],
+                edges: edges("p>m", "m>g", "g>e", "e>l", "l>m:更新参数"),
+            }),
+        },
+        {
+            what: "极端：十六步，三路并行，名字很长",
+            block: flow({
+                title: "多模态大模型的完整训练流水线",
+                nodes: [
+                    step("i", "data", "图文对", "二十亿对。"),
+                    step(
+                        "t",
+                        "data",
+                        "网页文本",
+                        "十五万亿词元，去重后剩一半。",
+                    ),
+                    step("v", "data", "视频片段", "每段 10 秒，抽 8 帧。"),
+                    step("ie", "model", "图像编码器", "ViT-H/14，全程冻结。"),
+                    step("te", "model", "分词器", "十万词表。"),
+                    step("ve", "model", "视频编码器", "沿时间轴加注意力。"),
+                    step(
+                        "pr",
+                        "step",
+                        "投影到同一空间 (cross-modal projector)",
+                        "两层 MLP。",
+                    ),
+                    step("mx", "step", "混合采样", "图、文、视频按 2:7:1。"),
+                    step(
+                        "lm",
+                        "model",
+                        "主干语言模型",
+                        "671B 混合专家，每次激活 37B。",
+                    ),
+                    step("l1", "loss", "下一词预测", "只算文本位置。"),
+                    step("l2", "loss", "对比损失", "权重 0.1。"),
+                    step("sf", "step", "监督微调", "三十万条人工示范。"),
+                    step("rm", "model", "奖励模型", "用成对偏好训练。"),
+                    step("rl", "step", "强化学习", "近端策略优化，步长 1e-6。"),
+                    step("ev", "step", "评测与红队", "不过关就退回上一步。"),
+                    step("o", "output", "发布"),
+                ],
+                edges: edges(
+                    "i>ie",
+                    "t>te",
+                    "v>ve",
+                    "ie>pr",
+                    "ve>pr",
+                    "te>mx",
+                    "pr>mx",
+                    "mx>lm",
+                    "lm>l1",
+                    "lm>l2",
+                    "l1>sf",
+                    "l2>sf",
+                    "sf>rl",
+                    "rm>rl",
+                    "rl>ev",
+                    "ev>rl:不过关",
+                    "ev>o",
+                ),
+            }),
+        },
+        {
+            what: "缺：两步，没有说明",
+            block: flow({
+                title: "只有两步",
+                nodes: [
+                    step("a", "input", "输入"),
+                    step("b", "output", "输出"),
+                ],
+                edges: edges("a>b"),
+            }),
+        },
+    ],
+
+    timeline: [
+        {
+            what: "平常：间隔不等，点得开论文",
+            block: {
+                type: "timeline",
+                title: "从提示技巧到分配算力，用了两年半",
+                items: [
+                    {
+                        date: "2022-01",
+                        title: "思维链",
+                        detail: "在提示里给出中间步骤，足够大的模型就能解出多步推理题。",
+                        paper: COT,
+                    },
+                    {
+                        date: "2022-03",
+                        title: "自洽投票",
+                        detail: "采样多条思维链再投票，比只走一条更稳。",
+                        paper: VOTE,
+                    },
+                    {
+                        date: "2023-05",
+                        title: "过程监督",
+                        detail: "逐步打分，比只看最终答案更可靠。",
+                        paper: STEP,
+                    },
+                    {
+                        date: "2024-08",
+                        title: "按难度分配",
+                        detail: "同样的算力，先看题目难不难再决定怎么花。",
+                        paper: SNELL,
+                    },
+                    {
+                        date: "2025-01",
+                        title: "一千条样本就够",
+                        detail: "",
+                        paper: S1,
+                    },
+                ],
+            },
+        },
+        {
+            what: "缺：日期读不懂，没有说明，只有两件事",
+            block: {
+                type: "timeline",
+                title: "只有两件事",
+                items: [
+                    { date: "早期", title: "规则系统", detail: "", paper: "" },
+                    {
+                        date: "2017 年秋",
+                        title: "注意力",
+                        detail: "",
+                        paper: "没有这篇",
+                    },
+                ],
+            },
+        },
+        {
+            what: "极端：十六件事，标题很长",
+            block: {
+                type: "timeline",
+                title: "注意力机制十年",
+                items: Array.from({ length: 16 }, (_, i) => ({
+                    date: `${2010 + Math.floor(i * 0.94)}-${String(((i * 5) % 12) + 1).padStart(2, "0")}`,
+                    title:
+                        i % 5
+                            ? `第 ${i + 1} 件事`
+                            : "一个标题写得特别长、把方法和结论都塞进去、因此一定会折行的事件",
+                    detail:
+                        i % 3 ? "" : "这里有一句补充说明，解释它为什么重要。",
+                    paper: "",
+                })),
+            },
+        },
+    ],
+
+    tree: [
+        {
+            what: "平常：三层",
+            block: {
+                type: "tree",
+                title: "把测试时算力拆开看",
+                root: twig("测试时算力", "", [
+                    twig("多次尝试", "并行采样再选择", [
+                        twig("投票", "", [], VOTE),
+                        twig("验证器挑选", "", [], STEP),
+                    ]),
+                    twig("一次想更久", "顺序修订或续想", [
+                        twig("自我修订", "", [], SNELL),
+                        twig("强制续想", "", [], S1),
+                    ]),
+                    twig("边想边搜", "", [
+                        twig("思维树", "分支与回溯", [], TREE),
+                    ]),
+                ]),
+            },
+        },
+        {
+            what: "极端：两层各五支，名字长短悬殊",
+            block: {
+                type: "tree",
+                title: "长上下文的五条路线",
+                root: twig("长上下文", "怎么在不爆显存的前提下多读", [
+                    ...[
+                        "稀疏注意力",
+                        "状态空间模型",
+                        "检索",
+                        "压缩记忆",
+                        "滑动窗口加全局词元（Longformer 一系）",
+                    ].map((name, i) =>
+                        twig(
+                            name,
+                            i % 2 ? "" : "代价是远处的细节会变糊",
+                            Array.from({ length: 5 }, (_, k) =>
+                                twig(
+                                    k === 2
+                                        ? "Block-Sparse-Global-Attention-v2"
+                                        : `做法 ${i + 1}.${k + 1}`,
+                                ),
+                            ),
+                        ),
+                    ),
+                ]),
+            },
+        },
+        {
+            what: "缺：只有根，或只有一支",
+            block: {
+                type: "tree",
+                title: "只有一支",
+                root: twig("对齐", "", [
+                    twig("偏好学习", "", [twig("直接偏好优化")]),
+                ]),
+            },
+        },
+    ],
+
+    papers: [
+        {
+            what: "平常",
+            block: {
+                type: "papers",
+                title: "接着读",
+                items: [
+                    {
+                        paper: S1,
+                        reason: "最省事的复现路线：一千条样本，26 分钟。",
+                    },
+                    { paper: STEP, reason: "验证器从哪里来，怎么标注。" },
+                ],
+            },
+        },
+        {
+            what: "没有标题，理由很长",
+            block: {
+                type: "papers",
+                title: "",
+                items: [
+                    {
+                        paper: TREE,
+                        reason: "如果题目可以分步检查（例如 24 点或填字），搜索比投票更省；但它要你写清楚每一步怎么判断好坏，开放问题上很难做到，读的时候留意第 4 节的提示词。",
+                    },
+                ],
+            },
+        },
+        {
+            what: "缺：论文信息没取到",
+            block: {
+                type: "papers",
+                title: "接着读",
+                items: [
+                    {
+                        paper: "arxiv:0000.00000",
+                        reason: "这篇的名片不在手边。",
+                    },
+                ],
+            },
+        },
+    ],
+
+    quote: [
+        {
+            what: "平常：原文与译文",
+            block: {
+                type: "quote",
+                text: `${LONG}.`,
+                translation: "优化测试时算力，可以比扩大模型参数更有效。",
+                cite: cite(1, LONG, { numbers: false }),
+            },
+        },
+        {
+            what: "长段",
+            block: {
+                type: "quote",
+                text: "We find that the efficacy of a particular approach to test-time computation depends critically on both the nature of the specific problem at hand and the base LLM used. On easier problems, the base LLM can already readily produce reasonable responses, so iteratively refining an initial answer may be a more effective use of compute than sampling independently.",
+                translation:
+                    "我们发现，某种测试时计算方法是否有效，关键取决于具体问题的性质和所用的基础模型。对较容易的问题，基础模型本来就能给出像样的回答，反复修改初稿可能比独立采样更划算。",
+                cite: cite(3, "depends critically on both the nature", {
+                    numbers: false,
+                }),
+            },
+        },
+        {
+            what: "缺：没有译文，原文是中文，没有页码",
+            block: {
+                type: "quote",
+                text: "多想一会儿不等于想得更对。",
+                translation: "",
+                cite: cite(0, "多想一会儿不等于想得更对", { page: null }),
+            },
+        },
+    ],
+
+    callout: [
+        {
+            what: "当心",
+            block: {
+                type: "callout",
+                tone: "warning",
+                title: "别忽略的前提",
+                text: "这些结论来自有标准答案的数学题。没有可靠验证器的开放任务，不能直接照搬。",
+            },
+        },
+        {
+            what: "没有标题",
+            block: {
+                type: "callout",
+                tone: "question",
+                title: "",
+                text: "论文没有说明验证器是用同一批题训练的，还是用了别的数据。",
+            },
+        },
+        {
+            what: "长，带列表与公式",
+            block: {
+                type: "callout",
+                tone: "idea",
+                title: "可以在自己的任务上先试这三件事",
+                text: "- 取 50 道题，量一下验证器选对的比例 $v$；\n- 如果 $v > 0.7$，把采样数从 1 加到 8；\n- 仍然不涨，说明题目超出了模型的能力，换大一号的模型。",
+            },
+        },
+    ],
+
+    equation: [
+        {
+            what: "平常：四个符号",
+            block: {
+                type: "equation",
+                title: "缩放律：有一部分损失怎么加算力都降不下去",
+                latex: "L(C) = L_{\\infty} + a\\,C^{-\\alpha}",
+                terms: [
+                    {
+                        symbol: "L_{\\infty}",
+                        meaning: "算力无限时仍剩下的损失",
+                    },
+                    { symbol: "C", meaning: "训练算力" },
+                    { symbol: "\\alpha", meaning: "下降快慢" },
+                ],
+                text: "训练算力每翻一倍，剩下的那部分损失按固定比例缩小。",
+                cite: cite(4, "power law with irreducible loss", {
+                    numbers: false,
+                }),
+            },
+        },
+        {
+            what: "长公式，符号很多",
+            block: {
+                type: "equation",
+                title: "",
+                latex: "\\mathcal{L}(\\theta) = \\mathbb{E}_{(x, y_w, y_l) \\sim \\mathcal{D}} \\left[ -\\log \\sigma \\left( \\beta \\log \\frac{\\pi_\\theta(y_w \\mid x)}{\\pi_{\\text{ref}}(y_w \\mid x)} - \\beta \\log \\frac{\\pi_\\theta(y_l \\mid x)}{\\pi_{\\text{ref}}(y_l \\mid x)} \\right) \\right]",
+                terms: [
+                    { symbol: "\\theta", meaning: "正在训练的参数" },
+                    {
+                        symbol: "\\mathcal{D}",
+                        meaning: "偏好数据：每条含一个提示和一好一坏两个回答",
+                    },
+                    { symbol: "y_w", meaning: "被选中的回答" },
+                    { symbol: "y_l", meaning: "被淘汰的回答" },
+                    { symbol: "\\pi_\\theta", meaning: "当前策略" },
+                    {
+                        symbol: "\\pi_{\\text{ref}}",
+                        meaning: "参考策略，训练中不更新",
+                    },
+                    { symbol: "\\beta", meaning: "离参考策略多远；越大越保守" },
+                    {
+                        symbol: "\\sigma",
+                        meaning: "S 形函数，把差值压到 0 到 1",
+                    },
+                ],
+                text: "",
+                cite: null,
+            },
+        },
+        {
+            what: "缺：公式写错，符号也不在公式里",
+            block: {
+                type: "equation",
+                title: "写错的公式照原文显示",
+                latex: "\\frac{a}{b",
+                terms: [{ symbol: "\\notacommand", meaning: "不存在的符号" }],
+                text: "",
+                cite: null,
+            },
+        },
+        {
+            what: "多行公式，没有符号说明",
+            block: {
+                type: "equation",
+                title: "注意力",
+                latex: "\\begin{aligned} Q &= XW_Q,\\quad K = XW_K,\\quad V = XW_V \\\\ A &= \\mathrm{softmax}\\!\\left(\\frac{QK^\\top}{\\sqrt{d_k}}\\right) V \\end{aligned}",
+                terms: [],
+                text: "除以 $\\sqrt{d_k}$ 是为了不让点积随维度变大。",
+                cite: null,
+            },
+        },
+    ],
+
+    explorer: [
+        {
+            what: "平常：三个参数，一条曲线",
+            block: explorer({
+                title: "采样到十几次之后，收益就很小了",
+                text: "假设每次尝试答对的概率是 $p$，验证器能认出正确答案的概率是 $v$，各次尝试互不影响。",
+                inputs: [
+                    input("p", "单次答对的概率", [0.05, 0.35, 0.9], {
+                        step: 0.05,
+                    }),
+                    input("n", "采样次数", [1, 8, 64], {
+                        unit: "次",
+                        scale: "log",
+                    }),
+                    input("v", "验证器认得出的概率", [0.5, 0.9, 1], {
+                        step: 0.05,
+                    }),
+                ],
+                outputs: [
+                    {
+                        id: "acc",
+                        label: "最终答对的概率",
+                        expr: "v * (1 - (1 - p)^n)",
+                        unit: "",
+                    },
+                    { id: "cost", label: "相对成本", expr: "n", unit: "×" },
+                ],
+                x: "n",
+                y: "acc",
+                cite: cite(6, "best-of-N accuracy", { numbers: false }),
+            }),
+        },
+        {
+            what: "只有一个参数",
+            block: explorer({
+                title: "批量越大越省，但省得越来越少",
+                inputs: [input("b", "批量", [1, 16, 256], { scale: "log" })],
+                outputs: [
+                    {
+                        id: "t",
+                        label: "每条耗时",
+                        expr: "120 / b + 2.5",
+                        unit: "ms",
+                    },
+                ],
+            }),
+        },
+        {
+            what: "没有曲线，五个参数",
+            block: explorer({
+                title: "估一估显存够不够",
+                text: "只算权重与键值缓存。",
+                inputs: [
+                    input("n", "参数量", [1, 70, 700], {
+                        unit: "B",
+                        scale: "log",
+                    }),
+                    input("w", "每个权重的位数", [2, 4, 16], { unit: "bit" }),
+                    input("l", "层数", [12, 80, 128]),
+                    input("c", "上下文长度", [1, 32, 1024], {
+                        unit: "K",
+                        scale: "log",
+                    }),
+                    input("d", "每层键值维度", [256, 2048, 8192], {
+                        step: 256,
+                    }),
+                ],
+                outputs: [
+                    { id: "g", label: "权重", expr: "n * w / 8", unit: "GB" },
+                    {
+                        id: "k",
+                        label: "键值缓存",
+                        expr: "2 * l * c * 1024 * d * 2 / 1e9",
+                        unit: "GB",
+                    },
+                    {
+                        id: "s",
+                        label: "合计",
+                        expr: "n * w / 8 + 2 * l * c * 1024 * d * 2 / 1e9",
+                        unit: "GB",
+                    },
+                ],
+            }),
+        },
+        {
+            what: "极端：中间一段算不出来，结果恒定",
+            block: explorer({
+                title: "过了临界点就没有解",
+                inputs: [input("x", "负载", [0, 2, 20], { step: 0.5 })],
+                outputs: [
+                    {
+                        id: "y",
+                        label: "等待时间",
+                        expr: "sqrt(9 - x) + 1 / x",
+                        unit: "s",
+                    },
+                    { id: "z", label: "不随负载变", expr: "3", unit: "" },
+                ],
+                x: "x",
+                y: "y",
+            }),
+        },
+    ],
+
+    figure: [
+        {
+            what: "一张图",
+            block: {
+                type: "figure",
+                paper: SNELL,
+                figure: "fig-overview",
+                text: "左边是难度，右边是最合适的分配比例：越难的题，采样占得越多",
+            },
+        },
+        {
+            what: "三张子图，图注里有公式",
+            block: {
+                type: "figure",
+                paper: SNELL,
+                figure: "fig-panels",
+                text: "",
+            },
+        },
+        {
+            what: "缺：图取不到",
+            block: {
+                type: "figure",
+                paper: SNELL,
+                figure: "没有这张图",
+                text: "这张图应该在第 3 页",
+            },
+        },
+    ],
+};

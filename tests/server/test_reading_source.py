@@ -89,6 +89,30 @@ def test_only_branches_known_to_be_off_are_hidden(tmp_path: Path) -> None:
     assert {"final", "both", "sides"} <= set(words)
 
 
+def test_commands_hiding_structure_are_expanded_in_place(tmp_path: Path) -> None:
+    preamble = (
+        r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}"
+        r"\newcommand{\say}[1]{\begin{quote}\emph{#1}\end{quote}}"
+        r"\newcommand{\sys}{Omni}"
+    )
+    body = r"\be x=1 \ee \say{We use \sys.} Done."
+    source = _source(tmp_path, body, preamble)
+    assert source.view[source.body : source.end].strip() == (
+        r"\begin{equation} x=1 \end{equation}"
+        r" \begin{quote}\emph{We use \sys.}\end{quote} Done."
+    )
+    text = (tmp_path / "main.tex").read_text(encoding="utf-8")
+    for words in ("x=1", "We use", "Done."):
+        at = source.locate("main.tex", text.index(words))
+        assert at is not None
+        assert source.text[at:].startswith(words)
+        assert source.origin(at) == ("main.tex", text.index(words))
+    call = text.index(r"\say{We")
+    span = source.span("main.tex", call, text.index(" Done."))
+    assert span is not None
+    assert source.text[slice(*span)] == r"\begin{quote}\emph{We use \sys.}\end{quote}"
+
+
 def test_verbatim_keeps_its_edges_but_hides_its_content(tmp_path: Path) -> None:
     source = _source(
         tmp_path,

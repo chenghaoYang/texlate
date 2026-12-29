@@ -20,64 +20,43 @@ MARK = re.compile(r"\[\[([A-Z]+)_\d+\]\]")
 #: 不带参数的自定义命令，例如作者给方法起名用的 ``\\ours{}``
 BARE_COMMAND = re.compile(r"\\[a-zA-Z]+\s*(?:\{\})?\s*")
 _COMMAND = re.compile(r"\\([a-zA-Z]+)\*?\s*")
-_FRACTION = re.compile(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+_FRACTION = re.compile(r"\\(?:[dtc]|nice)?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
 #: 参数不是正文的命令，连参数一起去掉
 _SILENT = re.compile(
     r"\\(?:begin|end|label|(?:text|page)?color|href|url|[hv]space|input|(?:eq|page)?ref)"
     r"\*?\s*\{[^{}]*\}"
 )
 #: 其余带参数的命令只留参数：多半是字体或作者自定义的小标题
-_WRAPPER = re.compile(r"\\(?!sqrt)[a-zA-Z]+\*?\s*\{")
+_WRAPPER = re.compile(r"\\[a-zA-Z]+\*?\s*\{")
+#: 作者常用 ``\vz``、``\vtheta`` 一类命令写粗体向量
+_VECTOR = re.compile(r"\\v([a-zA-Z]|alpha|beta|theta|phi|mu|sigma|epsilon)(?![a-zA-Z])")
 
 #: 常见数学命令的可读写法；其余命令直接去掉反斜杠
+_NOTATION = """times=× cdot=· pm=± approx=≈ sim=~ simeq=≃ equiv=≡ propto=∝ ast=* star=*
+le=≤ leq=≤ leqslant=≤ ge=≥ geq=≥ geqslant=≥ lesssim=≲ gtrsim=≳ ll=≪ gg=≫
+neq=≠ ne=≠ to=→ rightarrow=→ leftarrow=← uparrow=↑ downarrow=↓ mapsto=↦
+Rightarrow=⇒ implies=⇒ Longrightarrow=⇒ infty=∞ in=∈ notin=∉ subset=⊂
+subseteq=⊆ cup=∪ cap=∩ emptyset=∅ varnothing=∅ setminus=∖ sum=Σ prod=Π
+int=∫ sqrt=√ partial=∂ nabla=∇ circ=∘ odot=⊙ oplus=⊕ otimes=⊗ mid=|
+Vert=‖ langle=⟨ rangle=⟩ lfloor=⌊ rfloor=⌋ lceil=⌈ rceil=⌉ neg=¬ land=∧
+lor=∨ forall=∀ exists=∃ triangleq=≜ coloneqq=≔ top=ᵀ dagger=† ddagger=‡
+ldots=… dots=… cdots=… ell=ℓ alpha=α beta=β gamma=γ delta=δ epsilon=ε
+varepsilon=ε zeta=ζ eta=η theta=θ vartheta=θ kappa=κ lambda=λ mu=μ nu=ν
+xi=ξ pi=π rho=ρ sigma=σ tau=τ phi=φ varphi=φ chi=χ psi=ψ omega=ω Gamma=Γ
+Delta=Δ Theta=Θ Lambda=Λ Xi=Ξ Pi=Π Sigma=Σ Phi=Φ Psi=Ψ Omega=Ω"""
 _SYMBOLS: Final = {
-    "times": "×",
-    "cdot": "·",
-    "pm": "±",
-    "approx": "≈",
-    "sim": "~",
-    "le": "≤",
-    "leq": "≤",
-    "ge": "≥",
-    "geq": "≥",
-    "neq": "≠",
-    "ne": "≠",
-    "to": "→",
-    "rightarrow": "→",
-    "infty": "∞",
-    "in": "∈",
-    "sum": "Σ",
-    "sqrt": "√",
-    "prod": "Π",
-    "partial": "∂",
-    "nabla": "∇",
-    "ldots": "…",
-    "dots": "…",
-    "cdots": "…",
-    "alpha": "α",
-    "beta": "β",
-    "gamma": "γ",
-    "delta": "δ",
-    "Delta": "Δ",
-    "epsilon": "ε",
-    "varepsilon": "ε",
-    "eta": "η",
-    "theta": "θ",
-    "lambda": "λ",
-    "mu": "μ",
-    "pi": "π",
-    "rho": "ρ",
-    "sigma": "σ",
-    "tau": "τ",
-    "phi": "φ",
-    "varphi": "φ",
-    "omega": "ω",
-    "Omega": "Ω",
+    name: shown
+    for name, _, shown in (pair.partition("=") for pair in _NOTATION.split())
 }
-_LAYOUT = """left right big Big bigl bigr mathrm mathbf mathcal mathbb mathit mathsf
-text textrm textbf textit textsc texttt emph operatorname boldsymbol bm quad qquad
-displaystyle limits underline noindent paragraph small xspace"""
+_LAYOUT = """left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr mathrm
+mathbf mathcal mathbb mathit mathsf mathtt mathbin mathrel mathop text textrm textbf
+textit textsc texttt emph operatorname boldsymbol bm bar hat tilde vec dot ddot widehat
+widetilde overline underline underbrace substack quad qquad displaystyle limits nolimits
+noindent paragraph small footnotesize scriptsize centering raggedright nonumber newline
+xspace"""
 _DROPPED = frozenset(_LAYOUT.split())
+#: 数学里要显示出来的花括号先换成这两个字符，免得与 TeX 的分组括号混淆
+_BRACES: Final = {r"\{": "\ue000", r"\}": "\ue001"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,18 +127,24 @@ def readable(text: str | None, marks: Mapping[str, str]) -> str:
     text = re.sub(r"[(（]\s*[;；,，]*\s*[)）]", "", text)
     text = re.sub(r"\s+(?=[，。；：、！？）]|[.,;:!?)](?:\s|$))", "", text)
     text = re.sub(r"(?<=[一-鿿])\s+(?=[一-鿿])", "", text)
+    for command, stand_in in _BRACES.items():
+        text = text.replace(stand_in, command[1])
     return " ".join(text.split())
 
 
 def _plain(text: str) -> str:
-    text = re.sub(r"\\([%&#$_{}])", r"\1", text)
+    for command, stand_in in _BRACES.items():
+        text = text.replace(command, stand_in)
+    text = re.sub(r"\\([%&#$_])", r"\1", text)
+    text = _VECTOR.sub(lambda m: m[1] if len(m[1]) == 1 else f"\\{m[1]} ", text)
     text = _FRACTION.sub(r"\1/\2", _SILENT.sub(" ", text))
+    text = _COMMAND.sub(lambda m: _SYMBOLS.get(m[1], m[0]), text)
     text = _WRAPPER.sub("{", text)
-    text = _COMMAND.sub(
-        lambda m: "" if m[1] in _DROPPED else _SYMBOLS.get(m[1], m[1] + " "), text
-    )
+    text = _COMMAND.sub(lambda m: "" if m[1] in _DROPPED else m[1] + " ", text)
     text = re.sub(r"\\[ ,;:!\\]?", " ", text)
-    return text.replace("---", "——").translate(_SYNTAX)
+    for mark, shown in (("---", "——"), ("``", "“"), ("''", "”")):
+        text = text.replace(mark, shown)
+    return text.translate(_SYNTAX)
 
 
 _SYNTAX: Final = str.maketrans({"~": " ", "$": None, "{": None, "}": None})
