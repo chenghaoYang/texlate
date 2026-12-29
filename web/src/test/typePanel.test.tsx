@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // 「Aa」面板、设置页里的平铺版和对应的命令：改的是同一份设置。
 
-import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import TypeButton from "../reader/type/TypeButton";
 import { menuSummary } from "../shell/menubar";
+import { registerFaces } from "../typography/faces";
 import {
     changed,
     focusMode,
@@ -16,6 +16,7 @@ import {
     swapping,
     tune,
     view,
+    type LongText,
 } from "../typography/settings";
 import { ty } from "../typography/strings";
 import TypeSettings from "../typography/TypeSettings";
@@ -31,6 +32,24 @@ const command = (id: string) =>
         .flatMap((set) => set.commands)
         .find((each) => each.id === id)!;
 const within = (id: string) => command(id).children!() as Command[];
+
+/** 一页正在看的长文 */
+const showPage = (able: Partial<LongText>) =>
+    mountToBody(() => {
+        provideLongText({
+            text: () => "",
+            hold: (change) => change(),
+            ...able,
+        });
+        return null;
+    });
+/** 面板里有没有这个控件 */
+const offers = (label: string) =>
+    $$('[role="radiogroup"], input').some(
+        (each) =>
+            each.getAttribute("aria-label") === label ||
+            text(each.closest("label")).startsWith(label),
+    );
 
 beforeEach(() => {
     localStorage.clear();
@@ -68,21 +87,21 @@ describe("「Aa」面板", () => {
 
     it("眼前的长文带着原文，才能选怎样看译文与原文", async () => {
         await open();
-        const views = () =>
-            $$('[role="radiogroup"]').some(
-                (each) => each.getAttribute("aria-label") === ty.view,
-            );
-        expect(views()).toBe(false);
-        createRoot(() =>
-            provideLongText({
-                text: () => "",
-                hold: (change) => change(),
-                bilingual: () => true,
-            }),
-        );
-        expect(views()).toBe(true);
+        expect(offers(ty.view)).toBe(false);
+        showPage({ bilingual: () => true });
+        expect(offers(ty.view)).toBe(true);
         await choose(ty.views.side);
         expect(view()).toBe("side");
+    });
+
+    it("眼前的长文只管字，就不给行宽、段落、纸色和焦点模式", async () => {
+        const LAYOUT = [ty.measure, ty.paragraph, ty.align, ty.paper, ty.focus];
+        await open();
+        await choose(ty.custom);
+        expect(offers(ty.line)).toBe(true);
+        expect(LAYOUT.filter(offers)).toEqual([]);
+        showPage({ layout: () => true });
+        expect(LAYOUT.filter(offers)).toEqual(LAYOUT);
     });
 
     it("其余的设置在「自定」里，进去和回来焦点都落在那个按钮上", async () => {
@@ -103,6 +122,21 @@ describe("「Aa」面板", () => {
         const names = $$(".ty-fonts strong").map(text);
         expect(names).toContain("霞鹜文楷");
         expect(names).not.toContain("仿宋");
+    });
+
+    it("已经选了却没装的字体仍列着，写明正文暂用什么", async () => {
+        registerFaces();
+        tune({ fonts: "fang" });
+        await open();
+        await choose(ty.custom);
+        await vi.waitFor(() => expect($$(".ty-note")).toHaveLength(1));
+        const [group] = $$(".ty-fonts");
+        const picked = group.querySelector<HTMLInputElement>(":checked")!;
+        expect(picked.value).toBe("fang");
+        expect(text(picked.closest("label"))).toContain(ty.notInstalled);
+        const [note] = $$(".ty-note");
+        expect(text(note)).toBe(ty.fontsMissing("Fangsong"));
+        expect(group.getAttribute("aria-describedby")).toBe(note.id);
     });
 });
 
@@ -136,7 +170,9 @@ describe("排版的命令", () => {
         expect(on.map((each) => each.id)).toEqual(["type-preset:letter"]);
     });
 
-    it("焦点模式按一次开，再按一次关", () => {
+    it("焦点模式按一次开，再按一次关；眼前没有用得上它的长文就不出现", () => {
+        expect(command("type-focus")).toBeUndefined();
+        showPage({ layout: () => true });
         command("type-focus").run();
         expect(focusMode()).toBe(true);
         expect(command("type-focus").checked).toBe(true);

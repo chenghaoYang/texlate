@@ -304,7 +304,8 @@ function attach(sheet: Sheet): Promise<void> {
 
 // ---------------------------------------------------------------- 系统里有没有
 
-const [found, setFound] = createSignal<ReadonlySet<string>>(new Set());
+/** 按需下载的系统字体里装了哪几款；还没查完时是空的 */
+const [found, setFound] = createSignal<ReadonlySet<string>>();
 
 async function findSystemFonts(): Promise<void> {
     const names = Object.values(HAN).flatMap(({ probe }: Han) => probe ?? []);
@@ -318,17 +319,20 @@ async function findSystemFonts(): Promise<void> {
                 ),
         ),
     );
-    setFound(new Set(hits.filter(Boolean)));
+    const there = new Set(hits);
+    setFound(there);
     // 没有系统楷体时，强调用内置的文楷
-    if (!found().has(HAN.kaiti.probe))
-        await attach(wenkaiSheet).catch(() => {});
+    if (!there.has(HAN.kaiti.probe)) await attach(wenkaiSheet).catch(() => {});
 }
 
 /** 这台电脑上能不能用这套搭配 */
 export function usable(id: PairingId): boolean {
     const { probe } = hanOf(id);
-    return !probe || found().has(probe);
+    return !probe || !!found()?.has(probe);
 }
+/** 选了却没装的，用宋体那一套顶替 */
+export const standIn = (id: PairingId): PairingId =>
+    found() && !usable(id) ? "paper" : id;
 
 // ---------------------------------------------------------------- 备齐
 
@@ -336,7 +340,8 @@ export function usable(id: PairingId): boolean {
 const LONGEST = 1500;
 
 /** 备齐一套搭配：西文、标题，以及 `text` 里出现的汉字 */
-export async function prepare(id: PairingId, text = ""): Promise<void> {
+export async function prepare(chosen: PairingId, text = ""): Promise<void> {
+    const id = standIn(chosen);
     const { weight } = pairingOf(id);
     const { mixed, whole, head } = stacks(id);
     const letters = `${[...new Set(text)].join("")}Aa1`;

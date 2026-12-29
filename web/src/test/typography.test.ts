@@ -198,6 +198,40 @@ describe("字体", () => {
         }
     });
 
+    it("选的字体这台电脑没装，正文照宋体排，选择仍记着", async () => {
+        /** 打开应用，按需下载的系统字体装着或没装 */
+        const start = async (installed: boolean) => {
+            const load = () =>
+                installed ? Promise.resolve() : Promise.reject(new Error());
+            vi.stubGlobal(
+                "FontFace",
+                class {
+                    load = load;
+                },
+            );
+            await reopen();
+            const { publishType } = await import("../typography/publish");
+            const root = document.createElement("div");
+            publishType(root);
+            return (name: string) => root.style.getPropertyValue(name);
+        };
+        type.tune({ fonts: "fang" });
+
+        const plain = await start(false);
+        await vi.waitFor(() =>
+            expect(plain("--font-read")).toBe(stacks("paper").mixed),
+        );
+        expect(plain("--type-line")).toBe("1.8");
+        expect(type.fonts()).toBe("fang");
+
+        const full = await start(true);
+        await vi.waitFor(() =>
+            expect(full("--font-read")).toBe(stacks("fang").mixed),
+        );
+        expect(full("--type-line")).toBe("1.7");
+        vi.unstubAllGlobals();
+    });
+
     it("思源宋体的引号从带有它们的分片里取", () => {
         const sheet = readFileSync(
             createRequire(import.meta.url).resolve(

@@ -1,7 +1,7 @@
 // publish —— 把排版设置写成根节点上的变量，长文的样式都从这里取值。
 
 import { createRenderEffect, createRoot } from "solid-js";
-import { addStyle, registerFaces, stacks } from "./faces";
+import { addStyle, registerFaces, stacks, standIn } from "./faces";
 import { hyphens, look, measure } from "./settings";
 import { pairingOf } from "./table";
 
@@ -12,8 +12,9 @@ const ENGLISH_LINE = 1.55;
 
 function variables(): Record<string, string | number> {
     const now = look();
-    const { scale, line, math, code, weight } = pairingOf(now.fonts);
-    const { mixed, whole, head, em } = stacks(now.fonts);
+    const id = standIn(now.fonts);
+    const { scale, line, math, code, weight } = pairingOf(id);
+    const { mixed, whole, head, em } = stacks(id);
     return {
         "--font-read": mixed,
         "--font-read-en": whole,

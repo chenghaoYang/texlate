@@ -2,7 +2,7 @@
 
 import { createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { PAPER_THEME_IDS } from "../theme/catalog";
-import { prepare } from "./faces";
+import { prepare, standIn } from "./faces";
 import {
     PAIRING_IDS,
     pairingOf,
@@ -128,6 +128,8 @@ export interface LongText {
     text(): string;
     /** 带着原文，可以选只看译文还是对照着看 */
     bilingual?(): boolean;
+    /** 整页的版面也照设置来：行宽、段落、对齐、纸色、焦点模式。不写就只管字 */
+    layout?(): boolean;
 }
 const [pages, setPages] = createSignal<readonly LongText[]>([]);
 
@@ -141,6 +143,8 @@ export function provideLongText(page: LongText): void {
 /** 面板里要不要给「显示」这一项 */
 export const bilingual = (): boolean =>
     pages().some((page) => page.bilingual?.());
+/** 面板里要不要给行宽、纸色这些 */
+export const laidOut = (): boolean => pages().some((page) => page.layout?.());
 
 /** 做一次会让全文重排的改动，每一页读到的那一行都不动 */
 export function hold(change: () => void): void {
@@ -165,7 +169,7 @@ const PAIR_MEASURE = 34;
 function resolve(id: PresetId, own: Partial<Look> = {}): Look {
     const base = presetOf(id);
     const fonts = own.fonts ?? base.fonts;
-    const pairing = pairingOf(fonts);
+    const pairing = pairingOf(standIn(fonts));
     // 换了字体搭配，行距与行宽就跟着新字体走
     const kept = fonts === base.fonts ? base : undefined;
     const measure = kept?.measure ?? pairing.measure;
