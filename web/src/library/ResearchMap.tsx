@@ -65,7 +65,6 @@ interface Focus {
 
 const routeOf = (task: TaskSnapshot) => readerHrefWithFrom(task.task_id);
 const CAP = 24; // 同时标注的论文上限，超出后各方向按比例分配，点选方向逐页查看
-const HUES = [206, 18, 158, 268, 40, 330, 186, 92];
 const PLAIN = "color-mix(in oklab, var(--ink) 55%, var(--panel))";
 const ARROWS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
@@ -106,7 +105,7 @@ export default function ResearchMap(props: {
             items: [],
         };
         props.catalog.groups().forEach((g, i) => {
-            const tone = `color-mix(in oklab, hsl(${HUES[i % HUES.length]} 48% 50%) 72%, var(--ink))`;
+            const tone = `var(--group-${i % 6})`;
             fields.set(g.id, { id: g.id, name: g.name, tone, items: [] });
         });
         for (const task of props.tasks) {

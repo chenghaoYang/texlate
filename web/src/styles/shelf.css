@@ -9,54 +9,36 @@
     --wash: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
-/* 研究组六色：侧栏按位置取色，论文按 data-tint 取同一色相。 */
-:is(.shelf [data-tint], .shelf-groups .group-choice) {
-    --tint: oklch(0.6 0.125 var(--hue));
+/* 分组、书架和研究地图共用同一组颜色。 */
+:is(.shelf, .shelf-groups) {
+    --group-lc: 0.6 0.125;
+    --group-0: oklch(var(--group-lc) 255);
+    --group-1: oklch(var(--group-lc) 158);
+    --group-2: oklch(var(--group-lc) 305);
+    --group-3: oklch(var(--group-lc) 68);
+    --group-4: oklch(var(--group-lc) 200);
+    --group-5: oklch(var(--group-lc) 12);
 }
-[data-theme="dark"] :is(.shelf [data-tint], .shelf-groups .group-choice) {
-    --tint: oklch(0.76 0.105 var(--hue));
+[data-theme="dark"] :is(.shelf, .shelf-groups) {
+    --group-lc: 0.76 0.105;
 }
-:is(
-    .shelf [data-tint="0"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 3),
-    .shelf-groups.smart .group-choice:nth-child(6n + 4)
-) {
-    --hue: 255;
+:is(.shelf, .shelf-groups) [data-tint="0"] {
+    --tint: var(--group-0);
 }
-:is(
-    .shelf [data-tint="1"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 4),
-    .shelf-groups.smart .group-choice:nth-child(6n + 5)
-) {
-    --hue: 158;
+:is(.shelf, .shelf-groups) [data-tint="1"] {
+    --tint: var(--group-1);
 }
-:is(
-    .shelf [data-tint="2"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 5),
-    .shelf-groups.smart .group-choice:nth-child(6n + 6)
-) {
-    --hue: 305;
+:is(.shelf, .shelf-groups) [data-tint="2"] {
+    --tint: var(--group-2);
 }
-:is(
-    .shelf [data-tint="3"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 6),
-    .shelf-groups.smart .group-choice:nth-child(6n + 7)
-) {
-    --hue: 68;
+:is(.shelf, .shelf-groups) [data-tint="3"] {
+    --tint: var(--group-3);
 }
-:is(
-    .shelf [data-tint="4"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 7),
-    .shelf-groups.smart .group-choice:nth-child(6n + 8)
-) {
-    --hue: 200;
+:is(.shelf, .shelf-groups) [data-tint="4"] {
+    --tint: var(--group-4);
 }
-:is(
-    .shelf [data-tint="5"],
-    .shelf-groups:not(.smart) .group-choice:nth-child(6n + 8),
-    .shelf-groups.smart .group-choice:nth-child(6n + 9)
-) {
-    --hue: 12;
+:is(.shelf, .shelf-groups) [data-tint="5"] {
+    --tint: var(--group-5);
 }
 
 main.shelf.paper-library {
@@ -588,10 +570,12 @@ main.shelf.paper-library {
         .task-row {
             flex: 1 1 0;
             gap: 3px 8px;
-            grid-template: "title title status" auto "time meta status" auto / auto minmax(
+            grid-template:
+                "title title status" auto "time meta status" auto / auto minmax(
                     0,
                     1fr
-                ) auto;
+                )
+                auto;
         }
         .task-row::after {
             left: 12px;
@@ -619,6 +603,17 @@ main.shelf.paper-library {
             left: 12px;
             top: 16px;
         }
+    }
+
+    &:is([data-room="compact"], [data-room="regular"]) .task-engine,
+    &[data-room="compact"] .task-model,
+    .shelf-items[data-view="covers"] :is(.task-model, .task-engine) {
+        display: none;
+    }
+    &[data-room="compact"] .task-meta,
+    .shelf-items[data-view="covers"] .task-meta {
+        flex-wrap: wrap;
+        gap: 3px 10px;
     }
 
     /* 封面：研究组色调的浅台面，托住完整首页 */

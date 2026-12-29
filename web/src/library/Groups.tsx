@@ -1,3 +1,4 @@
+import { tintOf } from "./ShelfViews";
 import { createSignal, For, Show } from "solid-js";
 import type { LibraryGroup } from "../api/client";
 import Dialog, { ConfirmDialog } from "../components/Dialog";
@@ -33,6 +34,7 @@ export default function Groups(props: { catalog: LibraryController }) {
     ) => (
         <button
             class="group-choice"
+            data-tint={icon === "folder" ? tintOf(c(), id) : undefined}
             type="button"
             aria-pressed={c().selected() === id}
             onClick={() => c().select(id)}

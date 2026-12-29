@@ -165,9 +165,6 @@ export default function TaskRow(props: {
                             </span>
                         )}
                     </Show>
-                    {/* 窄屏换位副本：≤640px 时 .task-time 隐藏、
-                    时间落到 meta 行保住可见（responsive.css） */}
-                    <span class="task-time-m">{time()}</span>
                 </span>
                 <Show when={!isTerminal(props.task.status)}>
                     <span

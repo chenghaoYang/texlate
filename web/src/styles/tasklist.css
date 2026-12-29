@@ -533,12 +533,6 @@
     white-space: nowrap;
 }
 
-/* 窄屏下将时间移入元信息行。 */
-.task-time-m {
-    display: none;
-    font-variant-numeric: tabular-nums;
-}
-
 .task-bar {
     grid-column: 1 / -1;
     height: 3px;
@@ -588,102 +582,6 @@
 
     .task-tools .task-chips {
         flex-wrap: wrap;
-    }
-}
-
-@media (max-width: 640px) {
-    main.page:has(.task-list) {
-        position: relative;
-        padding: 22px 14px;
-    }
-
-    .task-tools .task-maint {
-        position: absolute;
-        top: 15px;
-        right: 14px;
-    }
-
-    .task-tools .task-chips {
-        width: 100%;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        gap: 0;
-        justify-content: space-between;
-    }
-
-    .task-tools .task-chip {
-        padding: 6px 5px;
-        white-space: nowrap;
-    }
-
-    .task-tools .chip-n {
-        margin-left: 3px;
-    }
-
-    .task-wrap {
-        gap: 4px;
-        padding: 0 10px 8px;
-    }
-
-    .task-row {
-        flex-basis: 100%;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: "title title" "meta status";
-        padding: 10px 2px 2px;
-        gap: 8px;
-    }
-
-    .task-time,
-    .task-engine {
-        display: none;
-    }
-
-    .task-time-m {
-        display: inline;
-    }
-
-    .task-meta {
-        flex-wrap: wrap;
-        gap: 3px 10px;
-    }
-
-    .task-model {
-        font-size: 12px;
-    }
-
-    .task-wrap:has(.task-read) {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) repeat(6, auto);
-        align-items: end;
-    }
-
-    .task-wrap:has(.task-read) .task-row {
-        grid-area: 1 / 1 / 2 / -1;
-        grid-template-columns: 1fr;
-        grid-template-areas: "title" "meta" "status";
-        padding-bottom: 0;
-    }
-
-    .task-wrap:has(.task-read) .task-read {
-        justify-self: start;
-        justify-content: start;
-        height: 30px;
-    }
-
-    .task-wrap:has(.task-read)
-        > :is(.task-del, .task-dlt, .task-act, .task-retry) {
-        grid-row: 1;
-        z-index: 1;
-    }
-    .task-wrap:has(.task-read) .task-dls {
-        grid-column: 1 / -1;
-    }
-
-    .task-wrap .task-del,
-    .task-wrap .task-act,
-    .task-wrap .task-dlt {
-        width: 32px;
-        height: 30px;
     }
 }
 
@@ -756,25 +654,5 @@
     }
     .edition-heading a {
         margin-left: auto;
-    }
-    .task-wrap:has(.task-read) .task-another {
-        grid-column: 2;
-        grid-row: 1;
-        z-index: 1;
-    }
-    .task-wrap:has(.task-read) .task-retry {
-        grid-column: 3;
-    }
-    .task-wrap:has(.task-read) .task-act {
-        grid-column: 4;
-    }
-    .task-wrap:has(.task-read) .task-pdf {
-        grid-column: 5;
-    }
-    .task-wrap:has(.task-read) .task-dlt {
-        grid-column: 6;
-    }
-    .task-wrap:has(.task-read) .task-del {
-        grid-column: 7;
     }
 }

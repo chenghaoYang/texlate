@@ -52,12 +52,8 @@ export default function Tasks() {
 
     const scope = () =>
         catalog.groups().find((group) => group.id === catalog.selected());
-    /** 与 Groups 内「建议」入口的显示条件一致，样式据此推算研究组的起始位置。 */
-    const smart = () =>
-        !!catalog.counts().get("suggestions") ||
-        catalog.selected() === "suggestions";
     const groups = (inline: boolean) => (
-        <div class="shelf-groups" classList={{ inline, smart: smart() }}>
+        <div class="shelf-groups" classList={{ inline }}>
             <Groups catalog={catalog} />
         </div>
     );
