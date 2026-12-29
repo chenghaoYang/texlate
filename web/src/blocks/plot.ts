@@ -1,7 +1,5 @@
 // 图的公共计算：文字宽度估计、标签避让、键盘走点。不依赖 DOM。
 
-import { titleWords } from "../text/typeset";
-
 const WIDE =
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。、：；！？（）「」]/u;
 const NARROW = /[ilIjtf.,:;'|()[\]\s·]/u;
@@ -19,28 +17,6 @@ export function textWidth(text: string, size: number): number {
                 ? 0.72
                 : 0.58;
     return Math.ceil(em * size);
-}
-
-/** 按词折行时要占几行；一个词比一行还长时照样占满几行 */
-export function wrappedLines(
-    text: string,
-    size: number,
-    width: number,
-): number {
-    let lines = 1;
-    let used = 0;
-    for (const word of titleWords(text).flatMap(
-        (part) => part.match(/\s*[^\s-]+-*/g) ?? [],
-    )) {
-        const wide = textWidth(word, size);
-        if (used && used + wide > width) {
-            lines++;
-            used = 0;
-        }
-        lines += Math.max(0, Math.ceil(wide / width) - 1);
-        used += wide > width ? wide % width : wide;
-    }
-    return lines;
 }
 
 /** 把挤在一起的标签上下推开，保持原来的先后，并留在 [min, max] 之内 */
