@@ -140,6 +140,20 @@ def spans_of(rows: Iterable[dict[str, Any]]) -> _Spans:
     )
 
 
+def reading_order(
+    base: Path, main: str, rows: Iterable[dict[str, Any]]
+) -> dict[int, int]:
+    """译块序号 → 它在正文里的位置；没有 LaTeX 源码时为空，未被主文件引用的译块不在其中。"""
+    source = load_source(base, main)
+    if source is None:
+        return {}
+    return {
+        seq: at[0]
+        for seq, file, start, end, _ in spans_of(rows)
+        if (at := source.span(file, start, end))
+    }
+
+
 def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None:
     """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``。
 
