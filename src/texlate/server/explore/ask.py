@@ -158,7 +158,7 @@ class Answering:
     def _studied_before(self) -> list[str]:
         """上一轮细读过的论文。"""
         past = self._past.readings if self._past else {}
-        return [key for key, reading in past.items() if reading.pages]
+        return [key for key, reading in past.items() if reading.studied]
 
     def _earlier(self) -> str:
         """此前几轮说过什么。"""
@@ -246,7 +246,7 @@ class Answering:
             raise AskError(self._steps.say("no_evidence"))
         # 接着写时，原文和原图可能还没有取来。
         await shelf.fetch(cards)
-        studied = [reading.paper for reading in readings if reading.pages]
+        studied = [reading.paper for reading in readings if reading.studied]
         await together(*map(shelf.illustrate, studied))
         return Brief(
             question=question,
