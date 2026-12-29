@@ -1,6 +1,7 @@
 // 舞台：一张 WebGL 画布，画岛屿、关系线和论文点。
 // 外面只说「该是什么样」，过渡都在这里逐帧完成；没有东西在动时不出帧。
 
+import { calmMotion } from "../../motion/spring";
 import { createCamera, type Camera, type Viewport } from "./camera";
 import { createCells, type Cells, type Rect } from "./cells";
 import type { Chart, Kind, Paper } from "./chart";
@@ -87,8 +88,6 @@ export interface Stage {
     /** 指针附近最近的在场论文 */
     nearest(px: number, py: number, within: number): Paper | undefined;
     isleAt(px: number, py: number): number;
-    /** 这一处看见的那层纸比海面近多少倍。缩放以它为准，指着的东西才不会漂走 */
-    nearAt(px: number, py: number): number;
     /** 点还在换位置的途中 */
     travelling(): boolean;
     /** 安排下一帧 */
@@ -99,8 +98,9 @@ export interface Stage {
 /** 换镜头：单篇移动的时长，以及各岛先后出发的错开，秒 */
 const TRAVEL = 0.82;
 const STAGGER = 0.16;
-/** 每高一层纸，平移时多走的比例 */
-const DEPTH = 0.007;
+/** 推着走时，每高一层纸慢这么多秒，最多错开 FRAY 像素，看得出是一叠纸 */
+const LAG = 0.0024;
+const FRAY = 2.6;
 /** 被字压着的点退淡多少 */
 const VEILED = 0.8;
 /** 第一次露面时每秒放下几层纸 */
@@ -178,6 +178,10 @@ export function createStage(
     let peak = 1;
     let request = 0;
     let last = 0;
+    /** 每高一层纸错开多少，像素 */
+    const slant: [number, number] = [0, 0];
+    /** 上一帧画面中央是世界的哪里，在画布的哪里 */
+    let middle: { at: Point; on: Point } | undefined;
 
     // 画笔随上下文重建：系统回收显存后画布会丢失，恢复时重新来过
     let brushes = open();
@@ -217,11 +221,30 @@ export function createStage(
         paper.r * dotScale((layout?.near ?? 0.1) * camera.scale());
     const project = (x: number, y: number, z = 0): [number, number] => {
         const [ex, ey] = camera.eye();
-        const scale = camera.scale() * (1 + DEPTH * z);
+        const scale = camera.scale();
         return [
-            ex + (x - camera.view.x) * scale,
-            ey + (y - camera.view.y) * scale,
+            ex + (x - camera.view.x) * scale + slant[0] * z,
+            ey + (y - camera.view.y) * scale + slant[1] * z,
         ];
+    };
+    /** 照画面中央的东西走得多快把各层纸错开；停下以后对齐，与排好的位置分毫不差 */
+    const sway = (dt: number): boolean => {
+        const eye = camera.eye();
+        const to = middle ? project(...middle.at) : eye;
+        const from = middle?.on ?? eye;
+        middle = { at: [camera.view.x, camera.view.y], on: eye };
+        const step = [to[0] - from[0], to[1] - from[1]];
+        // 一步跨出这么远是换了一张图，不是推着走
+        const jumped = Math.hypot(...step) > 240 || calmMotion();
+        const rate = 1 - Math.exp(-dt / 0.07);
+        for (const axis of [0, 1]) {
+            const goal = jumped
+                ? 0
+                : FRAY * Math.tanh((-LAG * step[axis]) / dt / FRAY);
+            slant[axis] += (goal - slant[axis]) * rate;
+            if (!goal && Math.abs(slant[axis]) < 0.02) slant[axis] = 0;
+        }
+        return slant.some(Boolean);
     };
 
     /** 点沿途的位置；各岛先后出发 */
@@ -365,6 +388,7 @@ export function createStage(
         const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
         last = now;
         let moving = camera.tick(dt);
+        moving = sway(dt) || moving;
         const walked = travel(dt);
         const grown = approach(points.mass, scene.present, dt, 0.13);
         if (walked || grown || stale) {
@@ -373,11 +397,12 @@ export function createStage(
             raise(field, points, isles.length, reach);
             peak = field.height.reduce((a, b) => Math.max(a, b), 0);
             brushes.terrain.load(field);
+            // 按引用排列时没有陆地，点都在同一层
+            const land = layout?.lens !== "citation";
             for (let i = 0; i < count; i++)
-                layerGoal[i] = Math.max(
-                    0,
-                    layerAt(field, points.x[i], points.y[i]),
-                );
+                layerGoal[i] = land
+                    ? Math.max(0, layerAt(field, points.x[i], points.y[i]))
+                    : 0;
             stale = false;
             moving = true;
         }
@@ -408,7 +433,7 @@ export function createStage(
             camera: [camera.view.x, camera.view.y],
             eye: [ex * dpr, ey * dpr],
             scale: camera.scale() * dpr,
-            depth: DEPTH,
+            slant: [slant[0] * dpr, slant[1] * dpr],
         };
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0, 0, 0, 0);
@@ -549,8 +574,8 @@ export function createStage(
         },
         nearest(px, py, within) {
             const [x, y] = camera.toWorld(px, py);
-            // 上层纸的点有透视偏移，多找一圈
-            const reach = (within + 40) / camera.scale();
+            // 点有大小，走动时还会错开一点，多找一圈
+            const reach = (within + 24) / camera.scale();
             let best: Paper | undefined;
             let least = within;
             cells.visit(
@@ -569,15 +594,6 @@ export function createStage(
         isleAt(px, py) {
             if (layout?.lens === "citation") return -1;
             return islandAt(field, ...camera.toWorld(px, py));
-        },
-        nearAt(px, py) {
-            // 从最上层往下找，第一层盖住这一处的就是看见的
-            for (let z = LAYERS - 1; z > 0; z--) {
-                const near = 1 + DEPTH * z;
-                if (layerAt(field, ...camera.toWorld(px, py, near)) >= z)
-                    return near;
-            }
-            return 1;
         },
         travelling: () => spent <= TRAVEL + STAGGER || laid < LAYERS / 2,
         wake,

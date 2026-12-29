@@ -79,7 +79,7 @@ interface Block {
     faint?: boolean;
 }
 
-/** 标签之间留的空隙；上下层纸有透视差，也由它吸收 */
+/** 标签之间留的空隙 */
 const GAP = 4;
 /** 字的两头离别人的点再远一点，才看得出名字是谁的 */
 const ASIDE = 7;

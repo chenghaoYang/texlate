@@ -143,9 +143,9 @@ describe("点按", () => {
         await pass();
         expect(desk.zoom()).toBeCloseTo(2, 1);
         const after = desk.at(paper);
-        // 每篇离那一处都远了一倍；上层纸的透视差让它差一点点
-        expect(after[0] - x).toBeCloseTo((before[0] - x) * 2, -2);
-        expect(after[1] - y).toBeCloseTo((before[1] - y) * 2, -2);
+        // 每篇离那一处都远了一倍
+        expect(after[0] - x).toBeCloseTo((before[0] - x) * 2, 0);
+        expect(after[1] - y).toBeCloseTo((before[1] - y) * 2, 0);
     });
 });
 
@@ -187,7 +187,44 @@ describe("拖动与滚轮", () => {
         }
         expect(desk.zoom()).toBeGreaterThan(2);
         const [x, y] = desk.at(paper);
-        expect(Math.hypot(x - clientX, y - clientY)).toBeLessThan(2);
+        expect(Math.hypot(x - clientX, y - clientY)).toBeLessThan(0.5);
+    });
+
+    it("推着走时上面的纸慢半拍，停稳以后每个点都回到排好的地方", async () => {
+        vi.stubGlobal("matchMedia", () => ({
+            matches: false,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const desk = await openDesk(atlasOf(57));
+        await press("+");
+        await press("+");
+        await pass(3000);
+        const { papers } = desk.chart;
+        /** 各点相对第一篇的位置；在同一张纸上时，怎么推都不变 */
+        const spread = () => {
+            const [x, y] = desk.at(papers[0]);
+            return papers.map((paper) => {
+                const at = desk.at(paper);
+                return [at[0] - x, at[1] - y];
+            });
+        };
+        const rest = spread();
+        const astray = () =>
+            Math.max(
+                ...spread().map(([x, y], i) =>
+                    Math.hypot(x - rest[i][0], y - rest[i][1]),
+                ),
+            );
+        for (let i = 0; i < 6; i++) {
+            desk.map.dispatchEvent(
+                new WheelEvent("wheel", { deltaX: 24, cancelable: true }),
+            );
+            await pass(16);
+        }
+        expect(astray()).toBeGreaterThan(1);
+        await pass(2000);
+        expect(astray()).toBeLessThan(0.05);
     });
 
     it("⇧ 拖一圈，圈住的都选上；中途被打断就不算", async () => {

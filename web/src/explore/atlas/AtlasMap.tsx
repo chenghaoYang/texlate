@@ -486,7 +486,7 @@ export default function AtlasMap(props: {
             },
             zoom(factor, x, y) {
                 before = undefined;
-                camera.zoom(factor, x, y, stage?.nearAt(x, y));
+                camera.zoom(factor, x, y);
                 wake();
             },
             release(vx, vy) {
@@ -534,7 +534,7 @@ export default function AtlasMap(props: {
                 if (struck.paper) props.onOpen(struck.paper);
                 if (struck.paper || struck.flew) return;
                 before = undefined;
-                const [wx, wy] = camera.toWorld(x, y, stage?.nearAt(x, y));
+                const [wx, wy] = camera.toWorld(x, y);
                 const { view } = camera;
                 go({
                     x: wx + (view.x - wx) / 2,
