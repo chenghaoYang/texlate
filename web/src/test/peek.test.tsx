@@ -1,33 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type PaperCard } from "../api/client";
+import { api } from "../api/client";
 import { closePeek, peek, peekPaper, type Step } from "../explore/papers";
 import PeekHost from "../paper/PeekHost";
+import { card } from "./_papers";
 import { mountToBody } from "./helpers";
-
-const card = (key: string): PaperCard => ({
-    key,
-    task_id: "",
-    arxiv_id: "",
-    title: key,
-    title_zh: "",
-    summary: "",
-    abstract: "",
-    published: "",
-    image: "",
-    art: { motif: "field", hue: 255, seed: 1 },
-    topics: [],
-    authors: [],
-    reasons: [],
-    org: "",
-    match: 0,
-    citations: null,
-    likes: null,
-    stars: null,
-    views: null,
-    saved: false,
-    seen: true,
-});
 
 const press = (type: "keydown" | "keyup", key: string, repeat = false) =>
     window.dispatchEvent(

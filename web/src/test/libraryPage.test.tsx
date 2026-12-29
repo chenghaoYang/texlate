@@ -23,6 +23,7 @@ import {
     text,
     type,
 } from "./_librarypage";
+import { card } from "./_papers";
 import { flush } from "./_taskkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -338,7 +339,7 @@ describe("选中与键盘", () => {
         });
         const feedback = vi
             .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [] });
+            .mockResolvedValue({ papers: [card("task:a", { saved: true })] });
         click("a");
         press("s");
         await flush();
@@ -354,6 +355,10 @@ describe("选中与键盘", () => {
         await flush();
         expect(data.papers.a.finished).toBe(false);
         expect(data.papers.a.place?.section).toBe("方法");
+        expect(savedPapers().map(({ key }) => key)).toEqual(["task:a"]);
+        feedback.mockResolvedValue({ papers: [] });
+        undo();
+        await flush();
         expect(savedPapers()).toEqual([]);
     });
 
