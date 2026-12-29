@@ -285,7 +285,7 @@ class Brief:
 def _unproven(evidence: Evidence) -> str:
     """说明里有、原文里没有的实测值，提醒写的人别拿这一条作证。"""
     absent = missing(measured(evidence.says), numerals(evidence.quote))
-    listed = "、".join(f"{value:g}" for value, *_ in absent)
+    listed = "、".join(f"{number.value:g}" for number in absent)
     return f" (这条原文里没有 {listed})" if listed else ""
 
 

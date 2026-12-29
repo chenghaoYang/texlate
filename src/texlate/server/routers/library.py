@@ -14,7 +14,7 @@ from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_index import paper_key, suggest
 from texlate.server.library_place import Outline, last_read, reading_state
-from texlate.server.paper_insight import Edition, load_points
+from texlate.server.paper_insight import Edition, load_points, model_index
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
     LibraryAction,
@@ -26,8 +26,6 @@ from texlate.server.settings import server_mode
 from texlate.xlat.client import ChatClient, ChatError, ChatOptions
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi import FastAPI
 
     from texlate.server.routers.deps import AppDeps
@@ -57,6 +55,7 @@ async def _enrich(
         raise _api_error(400, "请先在设置中配置当前模型渠道", "auth_required")
     if not paper.abstract_original and not paper.sections:
         raise _api_error(400, "尚无可供分析的摘要或章节", "invalid_request")
+    edition = deps.edition(row)
     user = json.dumps(
         {
             "title": row["title"],
@@ -103,10 +102,12 @@ async def _enrich(
     words = list(dict.fromkeys(w.strip() for w in insight.keywords if w.strip()))
     if not words:
         raise _api_error(502, "模型未提供关键词，已保留原内容", "provider_error")
-    current = deps.get_task(request, row["id"])
-    if current["published_rev"] != row["published_rev"]:
-        raise _api_error(409, "译稿已更新，请重新生成索引", "invalid_transition")
-    deps.store.library.enrich(row["id"], row["published_rev"], insight.summary, words)
+    now = deps.edition(deps.get_task(request, row["id"]))
+    if not now.follows(edition.rev, edition.original):
+        raise _api_error(409, "原文已更换，请重新生成索引", "invalid_transition")
+    deps.store.library.enrich(
+        row["id"], now.rev, insight.summary, words, original=now.original
+    )
 
 
 def _edit_groups(
@@ -175,22 +176,22 @@ def _annotate(
     paper: LibraryPaper,
     outline: Outline,
     row: dict[str, Any],
-    folder: Path,
+    edition: Edition,
     mark: ReadMark | None,
 ) -> None:
     """补上修订之外也会变的内容：名字、模型索引、精读结论、读到哪里。"""
     title = row["title"] or row["source_name"]
     card = PaperCard(key=f"task:{row['id']}", title=title, title_zh=paper.title_zh)
     paper.nick, paper.short, paper.short_zh = card.nick, card.short, card.short_zh
-    if row["summary"]:
-        paper.summary, paper.enriched = row["summary"], True
-        words = [*json.loads(row["keywords"]), *paper.keywords]
-        paper.keywords = list(dict.fromkeys(words))
-    edition = Edition(folder, row["published_rev"], row["en_path"], row["en_sha"])
+    paper.summary, words = model_index(row, edition)
+    paper.enriched = bool(paper.summary)
+    paper.keywords = list(dict.fromkeys([*words, *paper.keywords]))
     points = load_points(edition)
     paper.takeaway = points.takeaway if points else ""
     paper.pages = max(outline.pages.values(), default=0)
-    paper.place, paper.finished = reading_state(mark, *last_read(folder, outline))
+    paper.place, paper.finished = reading_state(
+        mark, *last_read(edition.folder, outline)
+    )
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:
@@ -209,14 +210,21 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         groups, hues = library.groups(tenant), library.group_hues(tenant)
         choices, marks = library.choices(tenant), library.read_marks(tenant)
 
-        def annotate() -> None:
+        def annotate() -> dict[str, str]:
+            """返回早先没有记下原文指纹的模型索引，和它们该记的指纹。"""
+            unnoted: dict[str, str] = {}
             for tid, paper in papers.items():
-                key, outline = keys[tid], entries[tid].outline
-                _annotate(paper, outline, rows[tid], deps.task_dir(tid), marks.get(key))
+                key, row = keys[tid], rows[tid]
+                edition = Edition.of(deps.task_dir(tid), row)
+                _annotate(paper, entries[tid].outline, row, edition, marks.get(key))
                 paper.decided = key in choices
+                if paper.enriched and not row["indexed_original"] and edition.original:
+                    unnoted[tid] = edition.original
             suggest(papers, keys, groups, choices, titles)
+            return unnoted
 
-        await asyncio.to_thread(annotate)
+        if unnoted := await asyncio.to_thread(annotate):
+            library.note_originals(unnoted)
         # 保留本地索引中的细分主题参与归组，列表展示时才限制标签数量。
         for paper in papers.values():
             paper.keywords = paper.keywords[:10]

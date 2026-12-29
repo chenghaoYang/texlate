@@ -65,11 +65,11 @@ def _recover(
     paper: Paper, reader: BlockReader, front: Front, blocks: list[Block]
 ) -> None:
     """把漏掉的译块补回它在原文中的位置。"""
-    pictured = [*reader.floats.pictured, *front.hidden]
+    done = [*reader.floats.done, *front.hidden]
     for chunk in paper.chunks:
         if chunk.start < paper.source.body or chunk.seq in reader.texts.used:
             continue
-        if any(a <= chunk.start < b for a, b in pictured):
+        if any(a <= chunk.start < b for a, b in done):
             continue
         if text := reader.texts.read(f"[[CHUNK_{chunk.seq}]]"):
             index = bisect_right(blocks, chunk.start, key=lambda b: b["at"])

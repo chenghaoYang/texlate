@@ -73,6 +73,18 @@ class _Paragraph:
     waiting: list[_Cut] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class _Item:
+    r"""列表的一项：``\item`` 的位置、自带标记的区间、内容的起止。"""
+
+    at: int
+    label: Span | None
+    start: int
+    end: int
+    #: 直接装着它的环境：列表自己，或列表里分栏一类只管版面的环境。
+    owner: Env
+
+
 class BlockReader:
     """把源码区间读成内容块。每块带 ``at``，即它在源码里的起点。"""
 
@@ -98,7 +110,7 @@ class BlockReader:
             "proof": self._proof,
             "pseudocode": self.floats.pseudocode,
             "quote": self._quote,
-            "tabular": self.floats.tabular,
+            "tabular": self._tabular,
         }
 
     def flow(self, env: Env, start: int, end: int) -> list[Block]:
@@ -213,13 +225,17 @@ class BlockReader:
             _Cut(heading.at, heading.end + 1, list, heading=heading)
             for heading in self._headings.get(id(env), ())
         ]
-        loose = self.floats.loose(start, end)
+        children = [child for child in env.children if not self._inline(child)]
+        loose = [
+            (a, b, emit)
+            for a, b, emit in self.floats.loose(start, end)
+            if not any(child.holds(a, b) for child in children)  # 读到内层时再排
+        ]
         cuts += [
             _Cut(a, b, lambda f=emit: f(env), floating=True) for a, b, emit in loose
         ]
-        spans = [(a, b) for a, b, _ in loose]
-        for child in env.children:
-            if self._inline(child) or any(a <= child.start < b for a, b in spans):
+        for child in children:
+            if any(a <= child.start < b for a, b, _ in loose):
                 continue
             whole = self._whole(child) or child
             cuts.append(
@@ -227,7 +243,7 @@ class BlockReader:
                     whole.start,
                     whole.end,
                     lambda e=child: self._environment(e),
-                    floating=self.floats.owns(child),
+                    floating=child.is_float,
                 )
             )
         for match in _REFERENCES.finditer(self.view, start, end):
@@ -286,7 +302,7 @@ class BlockReader:
             return self._wrapped(env, chunk)
         if env.theorem:
             return [self._theorem(env)]
-        if self.floats.owns(env):
+        if env.is_float:
             return self.floats.read(env)
         handler = self._handlers.get(kind_of(env.name, self.paper.environments))
         if handler:
@@ -396,6 +412,12 @@ class BlockReader:
 
         return self.texts.read(re.sub(r"#([1-9])", filled, spec.title))
 
+    def _tabular(self, env: Env) -> list[Block]:
+        """表格；格子里放着带题注的图表时它只管排版，里面的内容依次读出。"""
+        if any(inner.is_float for inner in env.walk()):
+            return self.flow(env, self._content(env), env.inner_end)
+        return self.floats.tabular(env)
+
     def _keywords(self, env: Env) -> list[Block]:
         text = self.texts.pair(self._content(env), env.inner_end)
         if text is None or env.base == "CCSXML":
@@ -425,21 +447,23 @@ class BlockReader:
     def _list(self, env: Env) -> list[Block]:
         start = self._content(env)
         items = list(self._items(env, start))
+        if not items:  # 写在环境的定义里，或者全注释掉了
+            return self.flow(env, start, env.inner_end)
         # 第一项之前通常只有间距设置，有译块才说明那里写了字
-        intro = items and self.paper.chunks_in(start, items[0][0])
-        out = self.flow(env, start, items[0][0]) if intro else []
+        first = _before(items[0].at, items[0].owner, start)
+        out = self.flow(env, start, first) if self.paper.chunks_in(start, first) else []
         options = self._arguments(env)
         shown = self.view[slice(*options[0])] if options and options[0] else ""
         style = list_style(env.name, self.paper.environments)
         marks = item_marks(shown, self._depth(env)) if style == "ordered" else None
         entries: list[Block] = []
-        for at, label, pos, end in items:
-            entry: Block = {"type": "item", "at": at}
-            if text := self._title(label):
+        for item in items:
+            entry: Block = {"type": "item", "at": item.at}
+            if text := self._title(item.label):
                 entry["label"] = text
             elif marks:
                 entry["mark"] = next(marks)
-            entry["blocks"] = self.flow(env, pos, end)
+            entry["blocks"] = self._item(item)
             if entry["blocks"] or "label" in entry:
                 entries.append(entry)
         if entries:
@@ -448,19 +472,38 @@ class BlockReader:
             )
         return out
 
-    def _items(
-        self, env: Env, start: int
-    ) -> Iterator[tuple[int, Span | None, int, int]]:
-        r"""列表的各项：``\item`` 的位置、自带标记的区间、内容的起止。"""
+    def _items(self, env: Env, start: int) -> Iterator[_Item]:
+        """列表的各项，不含内层列表的。"""
         marks = [
-            match
+            (match, owner)
             for match in _ITEM.finditer(self.view, start, env.inner_end)
-            if not any(c.start <= match.start() < c.end for c in env.children)
+            if (owner := self._owner(env, match.start()))
         ]
-        ends = [match.start() for match in marks[1:]] + [env.inner_end]
-        for match, end in zip(marks, ends, strict=True):
+        for index, (match, owner) in enumerate(marks):
+            end = env.inner_end
+            if index + 1 < len(marks):
+                following, holder = marks[index + 1]
+                end = _before(following.start(), holder, match.start())
             (label,), pos = read_arguments(self.view, match.end(), "o")
-            yield match.start(), label, self._after(match.end(), pos), end
+            begin = self._after(match.end(), pos)
+            yield _Item(match.start(), label, begin, end, owner)
+
+    def _owner(self, env: Env, at: int) -> Env | None:
+        """列表里 ``at`` 处的条目直接写在哪个环境里；属于内层列表时为 ``None``。"""
+        while inner := next((c for c in env.children if c.start <= at < c.end), None):
+            if kind_of(inner.name, self.paper.environments) == "list":
+                return None
+            env = inner
+        return env
+
+    def _item(self, item: _Item) -> list[Block]:
+        """一项的内容；它写在内层环境里时，读完内层再接着读外层余下的。"""
+        env, start = item.owner, item.start
+        out = self.flow(env, start, min(item.end, env.inner_end))
+        while item.end > env.end and env.parent:
+            start, env = env.end, env.parent
+            out += self.flow(env, start, min(item.end, env.inner_end))
+        return out
 
     def _depth(self, env: Env) -> int:
         """外面还有几层有序列表。"""
@@ -471,6 +514,11 @@ class BlockReader:
             for outer in env.ancestors()
             if outer is not env
         )
+
+
+def _before(at: int, owner: Env, after: int) -> int:
+    """``at`` 处的条目之前到哪里为止：装着它、又在 ``after`` 之后才开始的环境也不要。"""
+    return min([at, *(env.start for env in owner.ancestors() if env.start >= after)])
 
 
 def _references(at: int) -> Block:

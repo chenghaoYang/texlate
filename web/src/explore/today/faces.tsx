@@ -400,7 +400,9 @@ export function NumberFace(props: FaceProps) {
                         {(paper) => (
                             <p class="story-source">
                                 <PaperFace paper={paper()} />
-                                <span>{titleOf(paper(), zh)}</span>
+                                <span>
+                                    <Title text={titleOf(paper(), zh)} />
+                                </span>
                             </p>
                         )}
                     </Show>

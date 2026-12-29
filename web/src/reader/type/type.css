@@ -1,9 +1,0 @@
-/* 「Aa」面板。 */
-
-.type-panel {
-    width: 340px;
-}
-.type-panel h2 {
-    margin: 0;
-    font: 600 var(--text-headline) var(--font-ui);
-}

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 
-import { PALETTE_IDS, PAPER_THEME_IDS, type PaperSlot } from "./catalog";
+import { look, refreshType, tune, TYPE_KEY } from "../typography/settings";
+import { PALETTE_IDS, type PaperSlot, type PaperThemeChoice } from "./catalog";
 
 export const UI_THEME_IDS = ["auto", "light", "dark"] as const;
 
@@ -31,7 +32,6 @@ export function preference<T extends string>(
 
 export const uiPalette = preference("texlate-ui-palette", PALETTE_IDS);
 export const uiTheme = preference("texlate-ui-theme", UI_THEME_IDS);
-export const paperTheme = preference("texlate-paper-theme", PAPER_THEME_IDS);
 const system =
     typeof window !== "undefined"
         ? window.matchMedia?.("(prefers-color-scheme: dark)")
@@ -42,6 +42,14 @@ export function interfaceScheme(): "light" | "dark" {
     const choice = uiTheme.get();
     return choice === "auto" ? (systemDark() ? "dark" : "light") : choice;
 }
+
+/** 阅读器的纸色，是排版设置里的一项：浅色与深色外观各记一种，换预设时跟着换 */
+export const paperTheme = {
+    key: TYPE_KEY,
+    get: () => look()[interfaceScheme()],
+    set: (paper: PaperThemeChoice) => tune({ [interfaceScheme()]: paper }),
+    refresh: refreshType,
+};
 
 /** 标签页之间只同步发生变化的偏好。浏览器从后退缓存唤醒时重新读取偏好。 */
 export function watchAppearance() {

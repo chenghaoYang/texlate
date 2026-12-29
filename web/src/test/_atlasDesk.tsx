@@ -11,10 +11,10 @@ import * as naming from "../explore/atlas/names";
 import type { Names } from "../explore/atlas/names";
 import * as staging from "../explore/atlas/stage";
 import type { Stage } from "../explore/atlas/stage";
-import { survey } from "../explore/atlas/survey";
 import { resetRouterForTest } from "../router";
 import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
+import { surveyOf } from "./_atlas";
 import { mountToBody } from "./helpers";
 
 /** 屏幕的像素密度变了就响；载入时就有人开始听，所以先于别的模块准备好 */
@@ -111,7 +111,8 @@ export async function openDesk(
     resetRouterForTest();
     const stages = vi.spyOn(staging, "createStage");
     const names = vi.spyOn(naming, "createNames");
-    const { chart, home, coast } = survey(atlas, true);
+    const survey = surveyOf(atlas);
+    const { chart, home } = survey;
     if (!resume)
         createRoot((dispose) => {
             const { setLens, showAll } = createModel(() => chart);
@@ -125,9 +126,7 @@ export async function openDesk(
         return (
             <>
                 <Desk
-                    chart={chart}
-                    home={home}
-                    coast={coast}
+                    survey={survey}
                     working=""
                     jobs={() => []}
                     held={held}

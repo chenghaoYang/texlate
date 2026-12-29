@@ -5,11 +5,14 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import {
     api,
+    type AxOverview,
     type InsightState,
     type PaperCard,
+    type PaperDetail,
     type PaperFigure,
     type StatsBlock,
 } from "../api/client";
+import { onlyOnAlphaxiv } from "../explore/papers";
 
 /** 首页的两面：译文与原文 */
 export type Side = "zh" | "en";
@@ -35,6 +38,10 @@ const KEPT_PAGES = 24;
 const MOST_NUMBERS = 4;
 
 const [glances, setGlances] = createStore<Record<string, Glance>>({});
+/** alphaXiv 的导读。要问三次才拿得到，只取眼前这篇的，到了就接在最后 */
+const [guides, setGuides] = createStore<Record<string, AxOverview["summary"]>>(
+    {},
+);
 /** 解码好的首页，直接放进版面；null 是这一面没有 */
 const [pages, setPages] = createStore<Record<string, HTMLImageElement | null>>(
     {},
@@ -58,6 +65,7 @@ export function forget(): void {
     round++;
     asked.clear();
     setGlances(reconcile({}));
+    setGuides(reconcile({}));
     setPages(reconcile({}));
 }
 
@@ -146,12 +154,16 @@ const fetchGlance = (paper: PaperCard): Promise<void> =>
             const known = { ...found.known };
             if (mine === round) setGlances(paper.key, { ...found, known });
         };
-        const detail = api.paperDetail(paper.key).then((answer) => {
+        const learn = (answer: PaperDetail) => {
             found.paper = answer.paper;
             found.note = answer.note;
             for (const { paper: near } of answer.related)
                 found.known[near.key] = near;
-        });
+        };
+        // 只在 alphaXiv 发布的，手头的名片就是全部
+        const detail = onlyOnAlphaxiv(paper)
+            ? Promise.resolve()
+            : api.paperDetail(paper.key).then(learn);
         // 哪一样取不到，就只是少显示那一样
         const answers: Promise<unknown>[] = [detail];
         if (id)
@@ -181,6 +193,32 @@ const fetchGlance = (paper: PaperCard): Promise<void> =>
 /** 取到的内容；还没取到时没有 */
 export const glanceOf = (paper: PaperCard): Glance | undefined =>
     glances[paper.key];
+
+/** 收进论文库的有精读，不用导读 */
+export const fetchGuide = (paper: PaperCard): Promise<void> =>
+    once(`guide ${paper.key}`, async () => {
+        const mine = round;
+        if (paper.task_id || !paper.arxiv_id) return;
+        const found = await api
+            .discoverOverview(paper.arxiv_id)
+            .catch(() => undefined);
+        if (mine === round && found?.available)
+            setGuides(paper.key, found.summary);
+    });
+
+const GUIDE = ["originalProblem", "solution", "results"] as const;
+export interface GuidePart {
+    name: (typeof GUIDE)[number];
+    points: string[];
+}
+/** 解决什么问题、怎么做、得到什么；没有写的那段不列 */
+export const guideOf = (paper: PaperCard): GuidePart[] =>
+    GUIDE.flatMap((name) => {
+        const points = (guides[paper.key]?.[name] ?? []).filter((one) =>
+            one.trim(),
+        );
+        return points.length ? [{ name, points }] : [];
+    });
 
 // ---------------------------------------------------------------- 一篇
 

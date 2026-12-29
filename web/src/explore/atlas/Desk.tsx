@@ -17,13 +17,11 @@ import { toast } from "../../stores/toastStore";
 import { contextMenu, showMenu, type MenuEntry } from "../../ui/menu";
 import { openPaper } from "../papers";
 import AtlasMap, { type MapHandle } from "./AtlasMap";
-import { headOf, type Chart, type Isle } from "./chart";
-import type { Coast } from "./coast";
+import { headOf, type Isle } from "./chart";
 import { LENSES, takeControls } from "./controls";
 import Finder from "./Finder";
 import Inspector from "./Inspector";
 import Legend from "./Legend";
-import type { Layout } from "./lenses";
 import { createModel, type Choice } from "./model";
 import Outline, { type OutlineHandle } from "./Outline";
 import { Swatch } from "./parts";
@@ -31,6 +29,7 @@ import { createPlayer } from "./play";
 import Quarters from "./Quarters";
 import { quartersOf } from "./strip";
 import { kindName, s, spanText } from "./strings";
+import type { Survey } from "./survey";
 import TimeStrip from "./TimeStrip";
 
 /** 浮层离窗口边的距离，以及顶栏、时间条、四季度小图各多高，与 atlas.css 一致 */
@@ -64,10 +63,7 @@ const focusOf = (choice: Choice | undefined): string | undefined => {
 };
 
 export default function Desk(props: {
-    chart: Chart;
-    /** 按相似排列的位置，和那时的海岸 */
-    home: Layout;
-    coast: Coast;
+    survey: Survey;
     /** 后台正在做的事；没有在做时为空 */
     working: string;
     /** 更多菜单里与数据有关的几项 */
@@ -78,7 +74,8 @@ export default function Desk(props: {
 }) {
     let host!: HTMLElement;
     let find = () => {};
-    const { chart, held } = props;
+    const { survey, held } = props;
+    const { chart } = survey;
     const model = createModel(() => chart);
     if (held) {
         model.setQuery(held.query);
@@ -270,9 +267,7 @@ export default function Desk(props: {
                 }
             >
                 <AtlasMap
-                    chart={chart}
-                    home={props.home}
-                    coast={props.coast}
+                    survey={survey}
                     model={model}
                     inset={inset()}
                     gutter={gutter()}
@@ -439,7 +434,7 @@ export default function Desk(props: {
                 <Show when={compared()}>
                     <Quarters
                         chart={chart}
-                        layout={props.home}
+                        layout={survey.home}
                         model={model}
                         quarters={quarters()}
                         onClose={() => setComparing(false)}

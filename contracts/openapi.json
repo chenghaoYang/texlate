@@ -1553,6 +1553,57 @@
         "title": "ChannelsViewResponse",
         "type": "object"
       },
+      "Chart": {
+        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻，连不上时给的是上一次的那份。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "hues": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Hues",
+            "type": "object"
+          },
+          "library": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Library",
+            "type": "object"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "themes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Themes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "papers",
+          "library",
+          "themes",
+          "hues",
+          "at"
+        ],
+        "title": "Chart",
+        "type": "object"
+      },
       "ChunkEventData": {
         "description": "``event: chunk`` 载荷。",
         "properties": {
@@ -1742,29 +1793,20 @@
         "title": "DiscoverCategory",
         "type": "object"
       },
-      "DiscoverFeedResponse": {
-        "additionalProperties": true,
-        "description": "``GET /api/discover/feed`` 透明代理响应。",
-        "properties": {
-          "page": {
-            "title": "Page",
-            "type": "integer"
-          },
-          "papers": {
-            "items": {
-              "$ref": "#/components/schemas/DiscoverPaper"
-            },
-            "title": "Papers",
-            "type": "array"
-          }
-        },
-        "title": "DiscoverFeedResponse",
-        "type": "object"
-      },
       "DiscoverHit": {
         "additionalProperties": true,
-        "description": "``GET /api/discover/search`` 快速搜索建议条目。",
+        "description": "``GET /api/discover/search`` 快速搜索建议条目，``card`` 是它的名片。",
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "link": {
             "title": "Link",
             "type": "string"
@@ -1856,85 +1898,6 @@
           "available"
         ],
         "title": "DiscoverOverviewResponse",
-        "type": "object"
-      },
-      "DiscoverPaper": {
-        "additionalProperties": true,
-        "description": "alphaXiv 列表代理返回的单篇论文卡片。",
-        "properties": {
-          "abstract": {
-            "title": "Abstract",
-            "type": "string"
-          },
-          "authors": {
-            "title": "Authors"
-          },
-          "canonical_id": {
-            "title": "Canonical Id",
-            "type": "string"
-          },
-          "feed_description": {
-            "title": "Feed Description",
-            "type": "string"
-          },
-          "github_stars": {
-            "title": "Github Stars",
-            "type": "integer"
-          },
-          "github_url": {
-            "title": "Github Url",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "image_url": {
-            "title": "Image Url",
-            "type": "string"
-          },
-          "metrics": {
-            "additionalProperties": true,
-            "title": "Metrics",
-            "type": "object"
-          },
-          "organization_info": {
-            "title": "Organization Info"
-          },
-          "paper_group_id": {
-            "title": "Paper Group Id",
-            "type": "string"
-          },
-          "paper_summary": {
-            "additionalProperties": true,
-            "title": "Paper Summary",
-            "type": "object"
-          },
-          "publication_date": {
-            "title": "Publication Date",
-            "type": "string"
-          },
-          "source_name": {
-            "title": "Source Name",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Topics",
-            "type": "array"
-          },
-          "universal_paper_id": {
-            "title": "Universal Paper Id",
-            "type": "string"
-          }
-        },
-        "title": "DiscoverPaper",
         "type": "object"
       },
       "DiscoverTopic": {
@@ -4502,7 +4465,7 @@
       },
       "InsightRequest": {
         "additionalProperties": false,
-        "description": "对一篇论文的操作。\n\n``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，\n写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``\n分别停止精读和回答，已收到的内容保留。",
+        "description": "对一篇论文的操作。\n\n``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头\n重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``\n分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。",
         "properties": {
           "action": {
             "enum": [
@@ -8897,7 +8860,7 @@
         "type": "object"
       },
       "TaskTrashResponse": {
-        "description": "``POST /api/tasks/trash`` 响应。",
+        "description": "``POST /api/tasks/trash`` 响应；``task_ids`` 不含已经永久删除的。",
         "properties": {
           "task_ids": {
             "items": {
@@ -9799,7 +9762,7 @@
     },
     "/api/discover/feed": {
       "get": {
-        "description": "榜单页码从 1 开始。重复 topic 参数取并集，compact 仅返回卡片字段。",
+        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。",
         "operationId": "discover_feed_api_discover_feed_get",
         "parameters": [
           {
@@ -9808,6 +9771,14 @@
             "required": false,
             "schema": {
               "default": "Hot",
+              "enum": [
+                "Hot",
+                "Comments",
+                "Views",
+                "Likes",
+                "GitHub",
+                "Recent"
+              ],
               "title": "Sort",
               "type": "string"
             }
@@ -9818,6 +9789,13 @@
             "required": false,
             "schema": {
               "default": "7 Days",
+              "enum": [
+                "3 Days",
+                "7 Days",
+                "30 Days",
+                "90 Days",
+                "All time"
+              ],
               "title": "Interval",
               "type": "string"
             }
@@ -9830,26 +9808,6 @@
               "default": 1,
               "title": "Page",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 12,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "compact",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Compact",
-              "type": "boolean"
             }
           },
           {
@@ -9877,7 +9835,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DiscoverFeedResponse"
+                  "$ref": "#/components/schemas/Chart"
                 }
               }
             },
@@ -9937,7 +9895,7 @@
     },
     "/api/discover/overview/{arxiv_id}": {
       "get": {
-        "description": "机会型 AI 导读（zh 优先/en 兜底）。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
+        "description": "机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
         "operationId": "discover_overview_api_discover_overview__arxiv_id__get",
         "parameters": [
           {
@@ -9946,6 +9904,20 @@
             "required": true,
             "schema": {
               "title": "Arxiv Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "zh",
+              "enum": [
+                "zh",
+                "en"
+              ],
+              "title": "Lang",
               "type": "string"
             }
           }
@@ -9977,7 +9949,7 @@
     },
     "/api/discover/search": {
       "get": {
-        "description": "快搜建议代理（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表）。",
+        "description": "快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），另附名片。",
         "operationId": "discover_search_api_discover_search_get",
         "parameters": [
           {
@@ -11051,7 +11023,7 @@
     },
     "/api/task/{task_id}": {
       "delete": {
-        "description": "终态任务删除：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。\n\nACTIVE 态 409——进行中任务先 ``POST cancel`` 收敛再删；删前补一条\n``done{status:\"deleted\"}`` 事件让在听的 SSE 流正常收尾（事件随\n行级联删，只服务实时订阅者）。内存 ``secrets`` 一并摘。",
+        "description": "永久删除「最近删除」里的论文：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。\n\n还在论文库里的 409，界面手里的清单旧了也删不掉刚放回的论文。\nACTIVE 态 409——进行中任务先 ``POST cancel`` 收敛再删；删前补一条\n``done{status:\"deleted\"}`` 事件让在听的 SSE 流正常收尾（事件随\n行级联删，只服务实时订阅者）。内存 ``secrets`` 一并摘。",
         "operationId": "task_delete_api_task__task_id__delete",
         "parameters": [
           {
@@ -12380,7 +12352,7 @@
     },
     "/api/tasks/trash": {
       "post": {
-        "description": "移到「最近删除」或放回论文库，整批一起生效。\n\n只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。\n进行中的任务 409，先取消再删。",
+        "description": "移到「最近删除」或放回论文库，整批一起生效。\n\n只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。\n进行中的任务 409，先取消再删。已经永久删除的跳过，一篇都不剩时 404。",
         "operationId": "tasks_trash_api_tasks_trash_post",
         "requestBody": {
           "content": {

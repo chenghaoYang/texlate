@@ -2,13 +2,13 @@
 
 import { createMemo, type Accessor } from "solid-js";
 import type { Cite, TableBlock } from "../api/client";
-import type { DataTable } from "./capture";
 import { chipWidth, sourcing } from "./Cite";
 import { useBlocks, type Naming } from "./context";
 import { gridOf, ICON, numeric, winners, type Grid } from "./grid";
 import { bare } from "./naming";
 import { textWidth } from "./plot";
 import { s } from "./strings";
+import type { DataTable } from "./tables";
 
 type Row = TableBlock["rows"][number];
 type Cell = Row["cells"][number];
@@ -17,6 +17,49 @@ export type Column = TableBlock["columns"][number];
 const MARKS = { yes: s.yes, partial: s.partial, no: s.no };
 export const markOf = (cell: Cell | undefined): string =>
     cell?.mark ? MARKS[cell.mark] : "";
+
+/** 出处标签旁边已经写着列名和行名 */
+const besides = ({ label, paper }: Column, row: Row): Naming => ({
+    of: paper,
+    beside: [label, row.label],
+});
+
+/** 数字全出自同一页时，出处只在表下写一处 */
+export const commonIn = ({ rows, columns }: TableBlock): Cite[] | undefined =>
+    sourcing(
+        rows.flatMap(({ cells }) =>
+            cells
+                .slice(0, columns.length)
+                .flatMap(({ text, cite }) =>
+                    numeric(text) === undefined ? [] : [cite],
+                ),
+        ),
+    ).common;
+
+/** 整张表写成文字；cited 给一格的出处写几个字，接在这一格后面 */
+export function gridTable(
+    { rows, columns }: TableBlock,
+    cited: (cite: Cite, naming: Naming) => string = () => "",
+): DataTable {
+    const labelled = rows.some(({ label }) => label);
+    return {
+        columns: [
+            ...(labelled ? [""] : []),
+            ...columns.map(({ label }) => bare(label)),
+        ],
+        rows: rows.map((row) => [
+            ...(labelled ? [bare(row.label)] : []),
+            ...columns.map((column, x) => {
+                const { text = "", cite } = row.cells[x] ?? {};
+                const said = [markOf(row.cells[x]), text];
+                return (
+                    (said.filter(Boolean).join(s.pause) || s.unknown) +
+                    (cite?.found ? cited(cite, besides(column, row)) : "")
+                );
+            }),
+        ]),
+    };
+}
 
 /** 一段里最多并排写几篇；再多就改成一列一段 */
 const SIDE_BY_SIDE = 3;
@@ -34,14 +77,12 @@ export interface Sheet {
     cite(x: number, y: number): Cite | undefined;
     /** 出处标签旁边已经写着什么 */
     naming(x: number, y: number): Naming;
-    /** 数字全出自同一页时，出处只在表下写一处 */
     common: Accessor<Cite[] | undefined>;
     /** 数值列里给标签另留的一栏有多宽，数字才能上下对齐 */
     slot(x: number): number;
     grid: Accessor<Grid>;
     /** 改成一段一段时，按列分段 */
     turned: Accessor<boolean>;
-    data(): DataTable;
 }
 
 export function createSheet(
@@ -68,24 +109,12 @@ export function createSheet(
                 rows().length / 2,
         ),
     );
-    const common = createMemo(
-        () =>
-            sourcing(
-                columns().flatMap((_, x) =>
-                    down((y) =>
-                        isNumber(x, y) ? [cell(x, y)?.cite] : [],
-                    ).flat(),
-                ),
-            ).common,
-    );
+    const common = createMemo(() => commonIn(block()));
     const cite = (x: number, y: number) => {
         const found = cell(x, y)?.cite;
         return found?.found && !common()?.includes(found) ? found : undefined;
     };
-    const naming = (x: number, y: number): Naming => {
-        const { label, paper } = columns()[x];
-        return { of: paper, beside: [label, rows()[y].label] };
-    };
+    const naming = (x: number, y: number) => besides(columns()[x], rows()[y]);
     /** 每格的标签占多宽 */
     const chips = createMemo(() =>
         columns().map((_, x) =>
@@ -116,21 +145,6 @@ export function createSheet(
             width(),
         ),
     );
-    const data = (): DataTable => ({
-        columns: [
-            ...(labelled() ? [""] : []),
-            ...columns().map((column) => column.label),
-        ],
-        rows: rows().map((row, y) => [
-            ...(labelled() ? [row.label] : []),
-            ...columns().map(
-                (_, x) =>
-                    [markOf(cell(x, y)), cell(x, y)?.text]
-                        .filter(Boolean)
-                        .join(" ") || s.unknown,
-            ),
-        ]),
-    });
     return {
         rows,
         columns,
@@ -151,6 +165,5 @@ export function createSheet(
             columns().length > SIDE_BY_SIDE &&
             (columns().length > rows().length ||
                 columns().some((column) => column.paper)),
-        data,
     };
 }
