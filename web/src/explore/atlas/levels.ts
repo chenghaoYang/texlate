@@ -3,7 +3,9 @@
 
 import { clamp } from "./motion";
 
-/** 相邻论文隔这么远时，出现关键词和短题，像素 */
+/** 相邻论文隔这么远时，旁边有空的就写出短题，像素。再小就只写各岛最要紧的几篇 */
+export const NAMES = 38;
+/** 出现关键词，问号写出题目 */
 export const WORDS = 60;
 /** 放得下全名；岛名退场，移到左上角 */
 export const TITLES = 120;

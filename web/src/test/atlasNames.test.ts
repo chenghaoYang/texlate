@@ -271,6 +271,12 @@ describe.each([720, 1440])("窗口宽 %i 时", (width) => {
     });
 });
 
+it("三百篇的图放大两倍，一半论文已经写出名字，不会只见点不见字", () => {
+    const { base, shown } = mapOf(atlasOf(300));
+    const named = shown(base * 2).filter(({ id }) => id.startsWith("paper:"));
+    expect(named.length).toBeGreaterThan(150);
+});
+
 it("岛名已经说过的词，不再当关键词写一遍", () => {
     const keywords = ["多模态", "视频"];
     const { list } = mapOf(
