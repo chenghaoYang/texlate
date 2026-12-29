@@ -4,7 +4,7 @@
 
 import { createCells } from "./cells";
 import type { Chart, Isle, Paper } from "./chart";
-import { WORLD } from "./field";
+import { WORLD, type Land } from "./field";
 import { clamp } from "./motion";
 
 export type Lens = "meaning" | "time" | "citation";
@@ -30,12 +30,10 @@ export interface Row {
     cited?: readonly [number, number];
 }
 
-export interface Layout {
+export interface Layout extends Land {
     lens: Lens;
     x: Float32Array;
     y: Float32Array;
-    /** 一篇论文撑起的陆地半径 */
-    reach: number;
     /** 相邻两篇一般隔多远 */
     near: number;
     /** 全图时要放下的范围 */
@@ -177,6 +175,7 @@ export function meaning(chart: Chart): Layout {
         lens: "meaning",
         ...at,
         reach,
+        cut: 1,
         near: nearest(at),
         box: boxOf(at, reach * 0.75),
     };
