@@ -68,7 +68,7 @@ _MAX_ANSWERS = 2
 _RECENT = 5
 _LIVE = ("queued", "running")
 _DISK = "写不进磁盘，请先腾出一些空间"
-_LEFT = "上次退出时还没有写完"
+_LEFT = "写到一半时应用退出了"
 
 _Kind = Literal["reading", "answer"]
 

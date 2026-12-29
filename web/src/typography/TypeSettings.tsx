@@ -7,14 +7,18 @@ import { tidySpaces } from "../text/typeset";
 import { readerPalette, resolvePaper } from "../theme/palette";
 import { paperTheme } from "../theme/preferences";
 import {
-    Finer,
+    Focus,
     Fonts,
+    Hyphens,
+    LetterSpacing,
+    LineLength,
+    LineSpacing,
+    OriginalSize,
     Papers,
     Paragraphs,
     Presets,
     Restore,
     Row,
-    Spacing,
     TextSize,
     Views,
     warmUp,
@@ -64,7 +68,8 @@ export default function TypeSettings() {
                 <Row label={ty.view}>
                     <Views />
                 </Row>
-                <Spacing />
+                <LineSpacing />
+                <LineLength />
                 <Paragraphs />
                 <section>
                     <h3>{ty.fonts}</h3>
@@ -74,7 +79,10 @@ export default function TypeSettings() {
                     <Papers />
                     <p>{ty.paperNote}</p>
                 </section>
-                <Finer />
+                <LetterSpacing />
+                <OriginalSize />
+                <Hyphens />
+                <Focus />
                 <Show when={changed()}>
                     <div class="ty-row">
                         <Restore />

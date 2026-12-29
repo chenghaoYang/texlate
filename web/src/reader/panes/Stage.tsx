@@ -13,6 +13,7 @@ import {
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
+import { onPaper } from "../chrome/onPaper";
 import type { NavController } from "../state/navController";
 import { narrowWindow } from "../state/views";
 import Divider, { keepSplit } from "./Divider";
@@ -96,6 +97,8 @@ export default function Stage(props: {
 
     keepSplit(nav);
     const paged = () => !["reading", "insight"].includes(store.mode());
+    /** 精读不印在纸上，用界面的颜色 */
+    const surface = createMemo(() => onPaper(store.mode() !== "insight"));
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
     const readingUsed = createMemo<boolean>(
         (used) => used || store.mode() === "reading",
@@ -123,7 +126,9 @@ export default function Stage(props: {
                 row = el;
                 untrack(() => props.ref(el));
             }}
+            data-theme={surface()["data-theme"]}
             classList={{
+                ...surface().classList,
                 swapped: store.swapped(),
                 single: store.mode() !== "split",
             }}

@@ -1,8 +1,8 @@
 // settings —— 排版选了什么、改过什么。改动记在当前那套预设上，切走再切回来还在。
 
-import { createSignal, onCleanup, untrack } from "solid-js";
+import { createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { PAPER_THEME_IDS } from "../theme/catalog";
-import { prepare } from "./faces";
+import { prepare, standIn } from "./faces";
 import {
     PAIRING_IDS,
     pairingOf,
@@ -128,11 +128,14 @@ export interface LongText {
     text(): string;
     /** 带着原文，可以选只看译文还是对照着看 */
     bilingual?(): boolean;
+    /** 整页的版面也照设置来：行宽、段落、对齐、纸色、焦点模式。不写就只管字 */
+    layout?(): boolean;
 }
 const [pages, setPages] = createSignal<readonly LongText[]>([]);
 
-/** 须在组件内调用 */
+/** 显示长文的组件都要调用（须在组件内）：备齐当前的字体，换排版时留住读到的那一行 */
 export function provideLongText(page: LongText): void {
+    onMount(() => void prepare(fonts(), page.text()));
     setPages((list) => [...list, page]);
     onCleanup(() => setPages((list) => list.filter((one) => one !== page)));
 }
@@ -140,6 +143,8 @@ export function provideLongText(page: LongText): void {
 /** 面板里要不要给「显示」这一项 */
 export const bilingual = (): boolean =>
     pages().some((page) => page.bilingual?.());
+/** 面板里要不要给行宽、纸色这些 */
+export const laidOut = (): boolean => pages().some((page) => page.layout?.());
 
 /** 做一次会让全文重排的改动，每一页读到的那一行都不动 */
 export function hold(change: () => void): void {
@@ -164,7 +169,7 @@ const PAIR_MEASURE = 34;
 function resolve(id: PresetId, own: Partial<Look> = {}): Look {
     const base = presetOf(id);
     const fonts = own.fonts ?? base.fonts;
-    const pairing = pairingOf(fonts);
+    const pairing = pairingOf(standIn(fonts));
     // 换了字体搭配，行距与行宽就跟着新字体走
     const kept = fonts === base.fonts ? base : undefined;
     const measure = kept?.measure ?? pairing.measure;
@@ -279,3 +284,20 @@ export function resize(by?: number): void {
     const size = Math.min(Math.max(next, min), max);
     if (size !== now) tune({ size });
 }
+
+/**
+ * 纸色以前单独存一份，两种外观共用。头一次启动时记到当前预设上，旧的随即删掉。
+ * 「跟随界面」是那时的默认值，不算选过。
+ */
+function adoptPaper(): void {
+    const key = "texlate-paper-theme";
+    try {
+        const old = localStorage.getItem(key);
+        localStorage.removeItem(key);
+        const paper = PAPER_THEME_IDS.find((id) => id === old);
+        if (paper && paper !== "auto") edit({ light: paper, dark: paper });
+    } catch {
+        // 隐私模式下没有存过
+    }
+}
+adoptPaper();

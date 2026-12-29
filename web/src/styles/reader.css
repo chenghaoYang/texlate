@@ -8,6 +8,19 @@
     min-height: 0;
 }
 
+/* 压在纸面上的东西用纸的颜色，见 reader/chrome/onPaper.ts */
+.on-paper {
+    --paper: var(--page-bg-color);
+    --paper-2: var(--page-chip);
+    --panel: var(--page-bg-color);
+    --ink: var(--page-fg);
+    --ink-2: var(--page-fg-2);
+    --ink-3: var(--page-fg-3);
+    --line: var(--page-line);
+    --line-strong: color-mix(in srgb, var(--page-fg) 30%, var(--page-bg-color));
+    --danger: var(--page-danger);
+}
+
 .panes {
     position: relative;
     flex: 1;
@@ -47,14 +60,6 @@
     background: linear-gradient(var(--accent), var(--accent)) center / 2px 100%
         no-repeat;
     outline: none;
-}
-
-/* 页面的影子向上最多伸出 8px，小于页间距，不会压到上一页 */
-.pdf-container .pdfViewer .page {
-    box-shadow:
-        0 0 0 0.5px color-mix(in srgb, var(--ink) 16%, transparent),
-        0 1px 2px rgb(0 0 0 / 0.06),
-        0 6px 20px -6px rgb(0 0 0 / 0.2);
 }
 
 .pane-veil {

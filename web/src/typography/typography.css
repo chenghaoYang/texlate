@@ -94,6 +94,12 @@
     font: 400 11px/14px var(--card-latin);
 }
 
+.ty-note {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
 /* 纸色 */
 .ty-papers {
     display: grid;

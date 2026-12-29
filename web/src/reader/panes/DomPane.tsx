@@ -18,6 +18,7 @@ import {
 import type { DocId, Pos } from "../logic/alignment";
 import { sanitizeDomHtml } from "../logic/markdown";
 import { externalLinksBlank } from "../logic/paneUtils";
+import { bringToTop } from "../logic/sight";
 import {
     bindChunkGeom,
     forEachSliced,
@@ -192,8 +193,7 @@ export default function DomPane(props: Props) {
         if (record) props.onNavBegin?.();
         closeCard();
         usagesCtl?.close();
-        const sr = scrollEl.getBoundingClientRect();
-        scrollEl.scrollTop += el.getBoundingClientRect().top - sr.top - 12;
+        bringToTop(scrollEl, el);
         flash(el);
         const post = handle.capture();
         if (record) props.onDestJump?.(id, pre, post);
@@ -239,9 +239,7 @@ export default function DomPane(props: Props) {
             })();
             if (el) {
                 const pre = handle.capture();
-                const sr = scrollEl.getBoundingClientRect();
-                scrollEl.scrollTop +=
-                    el.getBoundingClientRect().top - sr.top - 12;
+                bringToTop(scrollEl, el);
                 flash(el);
                 return { pre, post: handle.capture() };
             }
@@ -252,9 +250,7 @@ export default function DomPane(props: Props) {
                     ];
                 if (c) {
                     const pre = handle.capture();
-                    const sr = scrollEl.getBoundingClientRect();
-                    scrollEl.scrollTop +=
-                        c.getBoundingClientRect().top - sr.top - 12;
+                    bringToTop(scrollEl, c);
                     return { pre, post: handle.capture() };
                 }
             }
@@ -311,8 +307,7 @@ export default function DomPane(props: Props) {
         props.onNavBegin?.();
         closeCard();
         usagesCtl?.close();
-        const sr = scrollEl.getBoundingClientRect();
-        scrollEl.scrollTop += el.getBoundingClientRect().top - sr.top - 12;
+        bringToTop(scrollEl, el);
         flash(el);
         const post = handle.capture();
         props.onDestJump?.(usageDestOf(site), pre, post);

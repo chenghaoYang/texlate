@@ -30,6 +30,7 @@ uniform highp sampler2D uGrain;
 uniform highp sampler2D uCeiling;
 uniform highp sampler2D uTones;  // 每行一座岛，每列一层纸；第一列的透明度是抬起多少
 uniform vec3 uGrid;      // 左、上、格宽
+uniform float uCut;      // 岸线裁歪的幅度
 uniform float uSea;      // 海平面，升高时岛屿沉下去
 uniform float uNight;
 uniform float uDim;      // 有焦点时其余的岛退后多少
@@ -108,8 +109,8 @@ void main() {
             + level * ${BAY.shift.toFixed(3)}, bayX, bayY);
         vec2 nick = grain(world * ${NICK.pitch.toFixed(3)}
             + level * ${NICK.shift.toFixed(3)}, nickX, nickY);
-        const float far = ${BAY.reach.toFixed(5)};
-        const float near = ${NICK.reach.toFixed(5)};
+        float far = ${BAY.reach.toFixed(5)} * uCut;
+        float near = ${NICK.reach.toFixed(5)} * uCut;
         vec2 at = world + bay * far + nick * near;
         vec3 h = heightAt(at);
         vec2 slope = vec2(
@@ -235,6 +236,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         uTones: 4,
     });
     let grid: readonly number[] = [0, 0, 1];
+    let cut = 1;
     /** 每座岛一行，每层纸四个数 */
     let inks: Float32Array = new Float32Array(LAYERS * 4);
     const row = LAYERS * 4;
@@ -272,6 +274,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         load(field) {
             const { cols, rows } = field;
             grid = [field.left, field.top, field.cell];
+            cut = field.cut;
             const top = ceilingOf(field);
             upload(height, gl.R16F, cols, rows, gl.RED, gl.FLOAT, field.height);
             upload(
@@ -304,6 +307,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
             program.set({
                 ...sightUniforms(sight),
                 uGrid: grid,
+                uCut: cut,
                 uSea: sea,
                 uDim: dim,
                 uLaid: laid,

@@ -14,7 +14,7 @@ import {
 import { isLive } from "../../insight/reading";
 import { navigate, route } from "../../router";
 import { toast } from "../../stores/toastStore";
-import { did } from "../../stores/undo";
+import { perform } from "../../stores/undo";
 import { createPolled, keepTrying } from "../polled";
 import { s } from "./strings";
 
@@ -92,6 +92,11 @@ export function createSession() {
         api.asks,
         ({ threads }) => threads.some(isLive),
         LIST_MS,
+    );
+    /** 正在删的几段，先当作已经不在了 */
+    const [leaving, setLeaving] = createSignal<readonly string[]>([]);
+    const threads = createMemo(() =>
+        list.data()?.threads.filter(({ id }) => !leaving().includes(id)),
     );
     const [sent, setSent] = createSignal<Sent>();
     /** 正在看的这一段里还没送到的那一问。等答复时去看别的一段，它不跟过去 */
@@ -190,24 +195,35 @@ export function createSession() {
         );
     };
 
-    const remove = async (target: { id: string; title: string }) => {
-        const initiallyOpen = target.id === id();
+    const remove = (target: { id: string; title: string }) => {
+        /** 删的就是眼前这一段，放回来时也回到它 */
+        const initiallyShown = target.id === id();
+        const open = () =>
+            navigate({ page: "ask", thread: target.id }, { replace: !id() });
         const away = async () => {
-            list.accept(await api.deleteAsk(target.id));
-            if (target.id === id()) navigate({ page: "ask" });
+            const left = target.id === id();
+            setLeaving((all) => [...all, target.id]);
+            // 删掉的那一页不留在后退里
+            if (left) navigate({ page: "ask" }, { replace: true });
+            try {
+                list.accept(await api.deleteAsk(target.id));
+            } catch (cause) {
+                if (left && askRoute() && !id()) open();
+                throw cause;
+            } finally {
+                setLeaving((all) => all.filter((other) => other !== target.id));
+            }
         };
         const back = async () => {
             list.accept(await api.restoreAsk(target.id));
-            if (initiallyOpen && askRoute())
-                navigate({ page: "ask", thread: target.id });
+            if (initiallyShown && askRoute()) open();
         };
-        if (await attempt(away()))
-            did({
-                label: s.removed(target.title),
-                key: `ask:${target.id}`,
-                undo: back,
-                redo: away,
-            });
+        return perform({
+            label: s.removed(target.title),
+            key: `ask:${target.id}`,
+            undo: back,
+            redo: away,
+        });
     };
 
     return {
@@ -215,6 +231,7 @@ export function createSession() {
         thread,
         missing,
         list,
+        threads,
         pending,
         turns,
         live,

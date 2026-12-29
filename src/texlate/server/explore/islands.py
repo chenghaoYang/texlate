@@ -127,7 +127,9 @@ def _huddled(corpus: Corpus, islands: list[Island]) -> list[Island]:
 def _nearest(
     corpus: Corpus, key: str, islands: Sequence[Island], least: float
 ) -> Island | None:
-    """与一篇论文最接近的岛；都不到 ``least`` 时没有。"""
+    """与一篇论文最接近的岛；都不到 ``least`` 时没有。用户说过不归组的不上分组的岛。"""
+    if corpus.papers[key].apart:
+        islands = [island for island in islands if island.id not in corpus.groups]
     topics, words = corpus.papers[key].topics, corpus.space.shared(key)
     scores = [
         centre_of(corpus, island.name, island.papers).closeness(topics, words)

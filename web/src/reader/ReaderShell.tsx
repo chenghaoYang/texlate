@@ -116,6 +116,7 @@ export default function ReaderShell(props: { taskId: string }) {
                 nav={nav}
                 menu={() => actions.menu(railHidden())}
                 onHeading={() => setPanel("facts")}
+                over={over()}
                 away={away()}
                 ref={setBar}
                 moreRef={(el) => (more = el)}

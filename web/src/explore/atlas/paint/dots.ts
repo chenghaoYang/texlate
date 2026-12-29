@@ -44,20 +44,22 @@ void main() {
     if (vLook.z < 0.004) discard;
     float far = length(vAt);
     vec4 out4 = vec4(0.0);
+    // 点小的时候，纸边、圈和投影一起变细，中间的颜色不会被挤没
+    float unit = min(uDpr, vRadius / 4.5);
     // 纸片的投影
-    float shade = smoothstep(vRadius + 2.6 * uDpr, vRadius - 1.0 * uDpr,
-        length(vAt - vec2(0.5, 1.0) * uDpr));
+    float shade = smoothstep(vRadius + 2.6 * unit, vRadius - unit,
+        length(vAt - vec2(0.5, 1.0) * unit));
     out4 = vec4(vec3(0.0), shade * 0.22);
     float edge = clamp(vRadius - far + 0.5, 0.0, 1.0);
     if (vLook.x < 0.5) {
         // 实心：外圈留一道纸边，叠在一起也分得开
         out4 = over(out4, uPaper, edge);
-        float core = clamp(vRadius - 1.25 * uDpr - far + 0.5, 0.0, 1.0);
+        float core = clamp(vRadius - 1.25 * unit - far + 0.5, 0.0, 1.0);
         out4 = over(out4, vInk, core);
     } else {
         // 未收入的是垫了纸的粗圈；新论文只有一道细圈，透出底下的岛
         bool faint = vLook.x > 1.5;
-        float line = (faint ? 1.3 : 1.9) * uDpr;
+        float line = (faint ? 1.3 : 1.9) * unit;
         out4 = faint ? vec4(0.0) : over(out4, uPaper, edge);
         float band = edge * clamp(far - (vRadius - line) + 0.5, 0.0, 1.0);
         out4 = over(out4, vInk, band);

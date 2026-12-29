@@ -7,6 +7,7 @@ import {
     bilingual,
     choosePreset,
     focusMode,
+    laidOut,
     preset,
     resize,
     setFocusMode,
@@ -100,15 +101,19 @@ export function typeCommands(open: () => void): Command[] {
                   ),
               ]
             : []),
-        {
-            id: "type-focus",
-            label: ty.focus,
-            icon: "focus",
-            aliases: ["focus mode", "专注"],
-            rare: true,
-            checked: focusMode(),
-            run: () => setFocusMode(!focusMode()),
-        },
+        ...(laidOut()
+            ? [
+                  {
+                      id: "type-focus",
+                      label: ty.focus,
+                      icon: "focus" as const,
+                      aliases: ["focus mode", "专注"],
+                      rare: true,
+                      checked: focusMode(),
+                      run: () => setFocusMode(!focusMode()),
+                  },
+              ]
+            : []),
         {
             id: "type-panel",
             label: `${ty.title}…`,
