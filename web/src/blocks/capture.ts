@@ -2,12 +2,7 @@
 
 import { toast } from "../stores/toastStore";
 import { s } from "./strings";
-
-/** 一张图背后的数据，数据表与复制都用它 */
-export interface DataTable {
-    columns: string[];
-    rows: string[][];
-}
+import type { DataTable } from "./tables";
 
 interface Clipboard {
     webkit?: {

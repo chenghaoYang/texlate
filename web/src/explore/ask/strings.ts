@@ -85,12 +85,15 @@ export const s = pick(
         next: "接着可以问",
         latest: "回到最新",
         sources: "引用的论文",
+        cited: (paper: string, places: string[]) =>
+            `- ${paper}：${places.join("、")}`,
         about: (title: string, name: string, value: string) =>
             `“${title}”里的${name}（${value}）`,
         aboutAsk: (about: string, text: string) => `${about}：${text}`,
 
         fresh: "问新的",
         more: "更多操作",
+        copy: "复制全文",
         remove: "删除这段提问",
         removed: (title: string) => `已删除“${title}”`,
         unread: "没能打开这段提问",
@@ -172,12 +175,15 @@ export const s = pick(
         next: "Ask next",
         latest: "Jump to latest",
         sources: "Papers cited",
+        cited: (paper: string, places: string[]) =>
+            `- ${paper}: ${places.join(", ")}`,
         about: (title: string, name: string, value: string) =>
             `${name} (${value}) in “${title}”`,
         aboutAsk: (about: string, text: string) => `About ${about}: ${text}`,
 
         fresh: "Ask something new",
         more: "More",
+        copy: "Copy All",
         remove: "Delete This Question",
         removed: (title: string) => `Deleted “${title}”`,
         unread: "Couldn’t open this question",

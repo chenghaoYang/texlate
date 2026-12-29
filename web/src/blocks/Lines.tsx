@@ -3,12 +3,13 @@
 import { createMemo, For, Show } from "solid-js";
 import type { LinesBlock } from "../api/client";
 import Title from "../ui/Title";
-import { horizontal, thin, type Stop } from "./axis";
+import { horizontal, thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth } from "./focus";
 import { betterOf, decimals, gap, linear, num, tickLabels } from "./numbers";
 import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
+import { linesTable } from "./tables";
 
 const HUES = [255, 45, 165, 85];
 const TOP = 14;
@@ -107,19 +108,6 @@ export default function Lines(props: { block: LinesBlock }) {
     });
     const cell = (line: number, stop: number) =>
         paths()[line].find((point) => point.stop === stop);
-    /** 数据表里的一行：各条线在这一处的值。同一处给了几个值就占几行 */
-    const given = ({ key, label }: Stop): string[][] => {
-        const values = series().map(({ points }) =>
-            points
-                .filter(({ x }) => String(x) === key)
-                .map(({ y }) => num(y, digits())),
-        );
-        const rows = Math.max(...values.map((list) => list.length));
-        return Array.from({ length: rows }, (_, i) => [
-            label,
-            ...values.map((list) => list[i] ?? "—"),
-        ]);
-    };
 
     // ------------------------------------------------ 线尾的名字
 
@@ -288,13 +276,7 @@ export default function Lines(props: { block: LinesBlock }) {
             title={props.block.title}
             rest={rest()}
             readout={readout()}
-            data={{
-                columns: [
-                    props.block.x_label || "x",
-                    ...series().map((line) => line.name),
-                ],
-                rows: stops().flatMap(given),
-            }}
+            data={linesTable(props.block)}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"

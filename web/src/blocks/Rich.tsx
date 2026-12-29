@@ -125,6 +125,10 @@ function Runs(props: {
                             </code>
                         </pre>
                     </Match>
+                    {/* 对照表另有一种块。写在正文里的照原样列出，字不能丢 */}
+                    <Match when={token.type === "table"}>
+                        <pre>{token.raw}</pre>
+                    </Match>
                     <Match when={token.type === "blockquote"}>
                         <blockquote>{inner(token)}</blockquote>
                     </Match>
