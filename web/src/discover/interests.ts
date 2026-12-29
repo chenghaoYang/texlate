@@ -47,46 +47,55 @@ const specific = [
         /\b(?:rlms?|recursive language models?)\b|递归语言模型/,
     ],
     ["Diffusion models", "扩散模型", /\bdiffusion models?\b|扩散模型/],
+    ["Video understanding", "视频理解", /\bvideo understanding\b|视频理解/],
+    [
+        "Visual token compression",
+        "视觉令牌压缩",
+        /\bvisual token (?:compression|pruning)\b|视觉令牌压缩/,
+    ],
+    ["Policy distillation", "策略蒸馏", /\bpolicy distillation\b|策略蒸馏/],
+    ["Frame selection", "视频帧选择", /\bframe selection\b|视频帧选择/],
 ] as const;
 const generic = new Set(
-    "a an and are as at be by can for from how in into is of on or our that the their this to using use we what which with without new learning training model models deep large language data paper report technical study results analysis method methods approach framework system performance evaluation computer science machine artificial intelligence agent agents agentic rl reinforcement post vision reasoning task tasks open weight weights fine tuning real world long term time test future challenges scientific state art".split(
+    "a an and are as at be by can for from how in into is of on or our that the their this to using use we what which with without new learning training model models deep large language data paper report technical study results analysis method methods approach framework system performance evaluation computer science machine artificial intelligence agent agents agentic rl reinforcement post vision reasoning task tasks open weight weights fine tuning real world long term time test future challenges scientific state art only fixed reduce trade off via both while more other such show based across low high these those then when where there do does did not was were will would may should could has have had than also".split(
         " ",
     ),
 );
 
-function signals(fields: string[], zh: boolean) {
+function signals(fields: string[], zh: boolean, conceptsOnly = false) {
     const lines = fields.map((s) => s.toLowerCase().replace(/[-_–—]+/g, " "));
     const text = lines.join("\n");
     const labels = new Set<string>();
     for (const [en, cn, rx] of specific)
         if (rx.test(text)) labels.add(zh ? cn : en);
     // 直接由论文用语形成短语，例如 solar forecasting。不要跨越标题、标签或标点拼词。
-    for (const line of lines) {
-        for (const phrase of line.split(/[^a-z ]+/)) {
-            const words = phrase.trim().split(/\s+/);
-            for (let i = 1; i < words.length; i++) {
-                const a = words[i - 1],
-                    b = words[i];
+    if (!conceptsOnly)
+        for (const line of lines) {
+            for (const phrase of line.split(/[^a-z ]+/)) {
+                const words = phrase.trim().split(/\s+/);
+                for (let i = 1; i < words.length; i++) {
+                    const a = words[i - 1],
+                        b = words[i];
+                    if (
+                        a.length > 2 &&
+                        b.length > 2 &&
+                        !generic.has(a) &&
+                        !generic.has(b)
+                    )
+                        labels.add(a + " " + b);
+                }
+            }
+            for (const phrase of line.split(
+                /[^\u4e00-\u9fff]+|基于|用于|研究|方法|分析|[的与和在对中]/,
+            )) {
                 if (
-                    a.length > 2 &&
-                    b.length > 2 &&
-                    !generic.has(a) &&
-                    !generic.has(b)
+                    phrase.length >= 4 &&
+                    phrase.length <= 12 &&
+                    !broad.some(([, cn]) => cn === phrase)
                 )
-                    labels.add(a + " " + b);
+                    labels.add(phrase);
             }
         }
-        for (const phrase of line.split(
-            /[^\u4e00-\u9fff]+|基于|用于|研究|方法|分析|[的与和在对中]/,
-        )) {
-            if (
-                phrase.length >= 4 &&
-                phrase.length <= 12 &&
-                !broad.some(([, cn]) => cn === phrase)
-            )
-                labels.add(phrase);
-        }
-    }
     const directions = new Set<string>();
     for (const [en, cn, rx] of broad)
         if (rx.test(text)) directions.add(zh ? cn : en);
@@ -98,6 +107,7 @@ export function recommendations(
     papers: DiscoverPaper[],
     tasks: TaskSnapshot[],
     library: LibraryResponse,
+    catalog: ReadonlyMap<string, unknown>,
 ): { paper: DiscoverPaper; reason: string }[] {
     const zh = currentLang() === "zh";
     const groups = new Map(library.groups.map((g) => [g.id, g.name]));
@@ -117,19 +127,24 @@ export function recommendations(
         if (!group && (!task.last_read_at || recent >= 3)) continue;
         works.add(key);
         if (!group) recent++;
+        const main = signals(
+            [group ?? "", task.title ?? "", ...item.keywords],
+            zh,
+        );
+        // 摘要和小节的普通短语容易偶合，只补充能明确识别的研究概念。
+        const abstract = signals(
+            [
+                item.abstract_original,
+                item.abstract,
+                ...item.sections.flatMap((s) => [s.original, s.title]),
+            ],
+            zh,
+            true,
+        );
         profiles.push({
             group,
-            ...signals(
-                [
-                    group ?? "",
-                    task.title ?? "",
-                    ...item.keywords,
-                    item.abstract_original,
-                    item.abstract,
-                    ...item.sections.flatMap((s) => [s.original, s.title]),
-                ],
-                zh,
-            ),
+            labels: new Set([...main.labels, ...abstract.labels]),
+            directions: new Set([...main.directions, ...abstract.directions]),
         });
     }
     if (!profiles.length) return [];
@@ -140,7 +155,7 @@ export function recommendations(
         if (id && seen.has(id)) continue;
         if (id) seen.add(id);
         const topics = (paper.topics ?? []).filter(
-            (t) => !t.includes(".") && t !== "Computer Science",
+            (t) => !t.includes(".") && catalog.has(t),
         );
         const heading = signals([paper.title ?? "", ...topics], zh);
         const description = signals(

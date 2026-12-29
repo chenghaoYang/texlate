@@ -4,9 +4,17 @@ import type {
     LibraryPaper,
     LibraryResponse,
 } from "../api/client";
-import { recommendations } from "../discover/interests";
+import { recommendations as matchInterests } from "../discover/interests";
 import { snap } from "./fakes";
 
+const topics = new Map(
+    ["agents", "agentic-frameworks", "solar-forecasting"].map((v) => [v, v]),
+);
+const recommendations = (
+    papers: DiscoverPaper[],
+    tasks: Parameters<typeof matchInterests>[1],
+    library: LibraryResponse,
+) => matchInterests(papers, tasks, library, topics);
 const recent = snap("report", {
     arxiv_id: "2612.35428v2",
     title: "INTELLECT-4: Technical Report",
@@ -107,6 +115,52 @@ describe("发现页本地兴趣匹配", () => {
         expect(got.map((r) => r.paper)).toEqual([slug, other, harness]);
         expect(got[0].reason).toContain("Energy");
         expect(got[2].reason).toContain("Agent harnesses");
+    });
+    it("两篇摘要里相同的一般短语不触发推荐", () => {
+        const source = {
+            ...report,
+            abstract_original: "We compare several alternative methods.",
+            sections: [
+                {
+                    title: "",
+                    original: "Comparing recent benchmarks",
+                    seq: 1,
+                    level: 2,
+                },
+            ],
+        };
+        expect(
+            recommendations(
+                [
+                    {
+                        abstract:
+                            "They compare several alternative procedures on recent benchmarks.",
+                    },
+                ],
+                [recent],
+                { groups: [], papers: { report: source } },
+            ),
+        ).toEqual([]);
+    });
+    it("交叉投稿的其他学科标签不参与兴趣匹配", () => {
+        const source = snap("report", {
+            last_read_at: 3,
+            title: "Electrical engineering",
+        });
+        expect(
+            recommendations(
+                [
+                    {
+                        topics: [
+                            "Electrical Engineering and Systems Science",
+                            "cs.AI",
+                        ],
+                    },
+                ],
+                [source],
+                library,
+            ),
+        ).toEqual([]);
     });
     it("没有阅读、手动归组或有效交集时只显示原榜，不补默认推荐", () => {
         expect(recommendations([harness], [], library)).toEqual([]);
