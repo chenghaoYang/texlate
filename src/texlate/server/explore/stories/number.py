@@ -20,8 +20,8 @@ from texlate.server.explore.stories.desk import (
     lately,
     owned_by,
     prose,
-    split,
 )
+from texlate.server.explore.stories.sentences import split
 from texlate.server.schemas.blocks import Bar, BarsBlock, Stat, StatsBlock
 
 if TYPE_CHECKING:

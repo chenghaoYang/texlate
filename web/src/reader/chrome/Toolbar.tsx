@@ -1,727 +1,223 @@
-// 阅读器顶栏：三模式 Segmented + 同步开关 + 缩放 + 页码 + 外观 + 下载菜单 + 重试/取消。
-// 桌面端与移动端 ⋯ 溢出菜单共用同一组数据驱动的动作与控件渲染器，避免双份漂移。
+// 工具栏：左边返回和换视图，中间标题，右边是页码和这个视图用得上的工具。
+// 不常用的都收在「…」里，内容见 actions.ts，每一样在命令表里也找得到。
 
-import {
-    createEffect,
-    createMemo,
-    createSignal,
-    For,
-    onCleanup,
-    onMount,
-    Show,
-    untrack,
-} from "solid-js";
+import { createMemo, Show } from "solid-js";
 import Icon from "../../components/Icon";
-import Link from "../../components/Link";
-import InsightButton from "../../insight/InsightButton";
 import Segmented from "../../components/Segmented";
-import { editionInfo, editionsOf } from "../../library";
-import { goBack, navigate, route, setImmersive } from "../../router";
-
+import InsightButton from "../../insight/InsightButton";
+import { languageOf } from "../../library/Editions";
+import { entryOf, titleOf, type Entry } from "../../library/entries";
+import { paperOf } from "../../library/shelf";
+import { a } from "../../library/strings";
+import { ago } from "../../library/when";
+import { goBack, navigate, route } from "../../router";
 import { taskStore } from "../../stores/tasks";
-import PaperPicker from "../../components/PaperPicker";
-import Dialog from "../../components/Dialog";
-import { paperName } from "../../theme/catalog";
-import { paperTheme } from "../../theme/preferences";
-import { currentPdfTheme, readerPalette } from "../../theme/palette";
-import {
-    bindMenuDismiss,
-    menuRoving,
-    menuTriggerKey,
-} from "../../components/menuNav";
-import type { FileKind, TaskStatus } from "../../api/client";
-import { isTerminal } from "../../api/client";
-import { t } from "../../i18n";
+import { showMenu, type MenuEntry } from "../../ui/menu";
+import { openFind } from "../cmd/pageCommands";
 import { rc } from "../cmd/strings";
+import type { NavController } from "../state/navController";
+import type { ReaderStore } from "../state/readerStore";
+import TypeButton from "../type/TypeButton";
+import Heading from "./Heading";
+import Look from "./Look";
+import PageBox from "./PageBox";
+import { s } from "./strings";
+import "./toolbar.css";
 
-export type Mode = "original" | "translated" | "split" | "reading" | "insight";
-
-export interface DownloadItem {
-    kind: FileKind;
-    label: string;
-    url: string;
-}
-
-interface Props {
-    title: string;
-    status?: TaskStatus;
-    mode: Mode;
-    /** 有源码，可以重排 */
-    reflow?: boolean;
-    /** 有原文 PDF 和本机的助手，可以精读 */
-    insight?: boolean;
-    syncing: boolean;
-    zoom: string;
-    page: number;
-    numPages: number;
-    downloads: DownloadItem[];
-    arxivId?: string;
-    taskId?: string;
-    pageUnit?: string;
-    onMode(m: Mode): void;
-    onSync(on: boolean): void;
-    onZoom(z: string): void;
-    onGotoPage(n: number): void;
-    onSwap(): void;
-    onRetry(): void;
-    onCancel(): void;
-    onHelp?(): void;
-    onShare?(): void;
-    shareOpen?: boolean;
-    shareBtnRef?(el: HTMLButtonElement): void;
-    onStats?(): void;
-    statsOpen?: boolean;
-    statsPill?: string;
-    statsBtnRef?(el: HTMLButtonElement): void;
-    onRefs?(): void;
-    refsTotal?: number;
-    refsCount?: number;
-}
-
-const ZOOMS = [
-    "page-fit",
-    "page-width",
-    "auto",
-    "50%",
-    "75%",
-    "100%",
-    "125%",
-    "150%",
-    "200%",
-] as const;
-
-const ZOOM_LABEL: Record<string, string> = {
-    "page-fit": t.reader.zoomFit,
-    "page-width": t.reader.zoomWidth,
-    auto: t.reader.zoomAuto,
-};
-
-const SELECT_NAV_KEYS = new Set([
-    "ArrowDown",
-    "ArrowUp",
-    "ArrowLeft",
-    "ArrowRight",
-    "Home",
-    "End",
-]);
-
-function stopMenuSelectNav(e: KeyboardEvent) {
-    if (SELECT_NAV_KEYS.has(e.key)) e.stopPropagation();
-}
-
-export default function Toolbar(props: Props) {
-    // 仅阅读器工作区顶栏挂载期间进入沉浸态，隐藏全站 .topnav
-    onMount(() => setImmersive(true));
-    onCleanup(() => setImmersive(false));
-
-    const editions = createMemo(() =>
-        props.taskId && props.arxivId
-            ? editionsOf(taskStore.state.tasks, props.arxivId)
-            : [],
-    );
-    const [menuOpen, setMenuOpen] = createSignal(false);
-    const [moreOpen, setMoreOpen] = createSignal(false);
-    const [paperOpen, setPaperOpen] = createSignal(false);
-    const [draft, setDraft] = createSignal(untrack(() => String(props.page)));
-    const [editing, setEditing] = createSignal(false);
-    let menuWrap!: HTMLDivElement;
-    let menuBtn: HTMLButtonElement | undefined;
-    let moreWrap!: HTMLDivElement;
-    let moreBtn: HTMLButtonElement | undefined;
-
-    createEffect(() => {
-        const p = props.page;
-        if (!editing()) setDraft(String(p));
-    });
-
-    const commitPage = () => {
-        const n = Number(draft());
-        if (
-            Number.isInteger(n) &&
-            n >= 1 &&
-            (!props.numPages || n <= props.numPages)
-        ) {
-            if (n !== props.page) props.onGotoPage(n);
-        } else {
-            setDraft(String(props.page));
-        }
+/** 从别的论文跳过来的，先回那一篇，再回之前的页面 */
+function Back(props: { nav: NavController }) {
+    const source = () => {
+        const id = props.nav.fromTask();
+        const task = id && taskStore.task(id);
+        return task ? titleOf(entryOf(task, paperOf(id))) : id;
     };
-
-    bindMenuDismiss({
-        open: menuOpen,
-        close: () => setMenuOpen(false),
-        wrap: () => menuWrap,
-        trigger: () => menuBtn,
-    });
-    bindMenuDismiss({
-        open: moreOpen,
-        close: () => setMoreOpen(false),
-        wrap: () => moreWrap,
-        trigger: () => moreBtn,
-    });
-
-    const segOpts = (): { value: Mode; label: string }[] => {
-        const o: { value: Mode; label: string }[] = [
-            { value: "original", label: t.reader.original },
-            { value: "translated", label: t.reader.translated },
-            { value: "split", label: t.reader.split },
-        ];
-        if (props.reflow) o.push({ value: "reading", label: rc.views.reading });
-        if (props.insight)
-            o.push({ value: "insight", label: rc.views.insight });
-        return o;
+    const label = () => {
+        const name = source();
+        return name ? s.backTo(name) : s.back;
     };
-
-    const showRefs = () => Boolean(props.onRefs && (props.refsTotal ?? 0) > 0);
-    /** 重排与精读都不分页，也没有 PDF 的缩放 */
-    const paged = () => props.mode !== "insight" && props.mode !== "reading";
-    const hasNarrowControls = () =>
-        paged() || Boolean(props.onStats) || Boolean(props.onShare);
-    const closeMore = () => setMoreOpen(false);
-
-    const renderZoomSelect = (inMenu: boolean) => (
-        <select
-            class={
-                inMenu ? "tb-select tx-select" : "tb-select tb-opt tx-select"
-            }
-            role={inMenu ? "menuitem" : undefined}
-            tabIndex={inMenu ? -1 : undefined}
-            value={props.zoom}
-            onChange={(e) => props.onZoom(e.currentTarget.value)}
-            onKeyDown={inMenu ? stopMenuSelectNav : undefined}
-            aria-label={inMenu ? undefined : t.reader.zoom}
-        >
-            <For each={ZOOMS}>
-                {(z) => <option value={z}>{ZOOM_LABEL[z] ?? z}</option>}
-            </For>
-        </select>
-    );
-
-    const splitControls = () => [
-        {
-            key: "sync",
-            icon: "sync" as const,
-            title: t.reader.sync,
-            active: () => props.syncing,
-            run: () => props.onSync(!props.syncing),
-        },
-        {
-            key: "swap",
-            icon: "swap" as const,
-            title: t.reader.swap,
-            active: () => false,
-            run: () => props.onSwap(),
-        },
-    ];
-
-    const stepPage = (delta: number) => {
-        const target = props.page + delta;
-        const max = props.numPages > 0 ? props.numPages : target;
-        const clamped = Math.max(1, Math.min(max, target));
-        if (clamped !== props.page) props.onGotoPage(clamped);
-    };
-
     return (
-        <header class="reader-toolbar" data-window-drag>
-            {/* 左区：返回 + 截断标题 */}
-            <div class="tb-zone tb-left">
-                <button
-                    type="button"
-                    class="tb-btn tb-icon-btn"
-                    onClick={goBack}
-                    title={t.reader.back}
-                    aria-label={t.reader.back}
-                >
-                    <Icon name="arrowLeft" size={14} />
-                </button>
-                <Show
-                    when={
-                        editions().length > 1 &&
-                        editions().some((row) => row.task_id === props.taskId)
-                    }
-                >
-                    <select
-                        class="tb-select tb-editions"
-                        aria-label={t.home.switchEdition}
-                        title={t.home.switchEdition}
-                        onChange={(event) => {
-                            const current = route();
-                            navigate(
-                                {
-                                    page: "reader",
-                                    taskId: event.currentTarget.value,
-                                    from:
-                                        current.page === "reader"
-                                            ? current.from
-                                            : undefined,
-                                },
-                                { replace: true },
-                            );
-                        }}
-                    >
-                        <For each={editions()}>
-                            {(row) => (
-                                <option
-                                    value={row.task_id}
-                                    selected={props.taskId === row.task_id}
-                                >
-                                    {row.model || t.home.modelUnknown} ·{" "}
-                                    {editionInfo(row)}
-                                    {row.status === "partial"
-                                        ? " · " + t.home.partialRead
-                                        : ""}
-                                </option>
-                            )}
-                        </For>
-                    </select>
-                </Show>
-                <span class="tb-title" title={props.title}>
-                    {props.title}
-                </span>
-            </div>
+        <div class="ui-tools">
+            <button
+                type="button"
+                class="ui-icon"
+                title={label()}
+                aria-label={label()}
+                onClick={() => (source() ? props.nav.returnToSrc() : goBack())}
+            >
+                <Icon name="chevronLeft" size={17} />
+            </button>
+        </div>
+    );
+}
 
-            {/* 中区：模式 Segmented + 分栏图标动作 */}
-            <div class="tb-zone tb-center">
+/** 五个视图里有内容的那几个。放不下时换成一个写着当前视图的菜单键 */
+function Views(props: { store: ReaderStore; nav: NavController }) {
+    const options = createMemo(() =>
+        props.store.views().map((value) => ({ value, label: s.short[value] })),
+    );
+    const menu = (): MenuEntry[] =>
+        options().map(({ value, label }, at) => ({
+            label,
+            keys: String(at + 1),
+            checked: value === props.store.mode(),
+            run: () => props.nav.planModeChange(value),
+        }));
+    return (
+        <Show when={options().length > 1}>
+            <div class="rd-views">
                 <Segmented
-                    ariaLabel={t.reader.mode}
-                    options={segOpts()}
-                    value={props.mode}
-                    onChange={(m) => props.onMode(m)}
+                    ariaLabel={s.views}
+                    options={options()}
+                    value={props.store.mode()}
+                    onChange={(mode) => props.nav.planModeChange(mode)}
                 />
-                <Show when={props.mode === "split"}>
-                    <span class="tb-sep tb-opt" aria-hidden="true" />
-                    <For each={splitControls()}>
-                        {(c) => (
-                            <button
-                                type="button"
-                                class="tb-btn tb-icon-btn tb-opt"
-                                classList={{ on: c.active() }}
-                                onClick={() => c.run()}
-                                title={c.title}
-                                aria-label={c.title}
-                                aria-pressed={
-                                    c.key === "sync" ? c.active() : undefined
-                                }
-                            >
-                                <Icon name={c.icon} size={14} />
-                            </button>
-                        )}
-                    </For>
+            </div>
+            <button
+                type="button"
+                class="rd-view-key ui-tools"
+                aria-haspopup="menu"
+                aria-label={`${s.views}${s.comma}${s.short[props.store.mode()]}`}
+                onClick={(e) => showMenu(e.currentTarget, menu())}
+            >
+                {s.short[props.store.mode()]}
+                <Icon name="chevronDown" size={11} />
+            </button>
+        </Show>
+    );
+}
+
+/** 同一篇有几个译本时，在标题旁边换 */
+function EditionKey(props: { entry: Entry; taskId: string }) {
+    const menu = (): MenuEntry[] => {
+        const { editions } = props.entry;
+        const arxivId = props.entry.task.arxiv_id;
+        const now = route();
+        const from = now.page === "reader" ? now.from : undefined;
+        return [
+            ...[...editions]
+                .sort((a, b) => b.created_at - a.created_at)
+                .map((task) => ({
+                    label: [languageOf(task), task.model, ago(task.created_at)]
+                        .filter(Boolean)
+                        .join(" · "),
+                    checked: task.task_id === props.taskId,
+                    run: () =>
+                        navigate(
+                            { page: "reader", taskId: task.task_id, from },
+                            { replace: true },
+                        ),
+                })),
+            ...(arxivId
+                ? ([
+                      "-",
+                      {
+                          label: a.another,
+                          run: () => navigate({ page: "home", arxivId }),
+                      },
+                  ] as const)
+                : []),
+        ];
+    };
+    return (
+        <Show when={props.entry.editions.length > 1}>
+            <button
+                type="button"
+                class="rd-editions"
+                aria-haspopup="menu"
+                onClick={(e) => showMenu(e.currentTarget, menu())}
+            >
+                {s.editions(props.entry.editions.length)}
+                <Icon name="chevronDown" size={10} />
+            </button>
+        </Show>
+    );
+}
+
+export default function Toolbar(props: {
+    store: ReaderStore;
+    nav: NavController;
+    /** 「…」里的内容 */
+    menu(): MenuEntry[];
+    /** 点标题看译文信息 */
+    onHeading(): void;
+    /** 让到窗口外面去了 */
+    away: boolean;
+    ref(el: HTMLElement): void;
+    moreRef(el: HTMLElement): void;
+}) {
+    const mode = () => props.store.mode();
+    /** 分页的原文和译文 */
+    const paged = () =>
+        props.store.hasPaper() && !["reading", "insight"].includes(mode());
+    const reflowed = () => props.store.hasPaper() && mode() === "reading";
+    return (
+        <header
+            ref={(el) => props.ref(el)}
+            class="rd-bar"
+            data-window-drag
+            data-away={props.away ? "" : undefined}
+        >
+            <div class="rd-lead">
+                <Back nav={props.nav} />
+                <Views store={props.store} nav={props.nav} />
+            </div>
+            <div class="rd-title">
+                <Heading
+                    name={props.store.name()}
+                    entry={props.store.entry()}
+                    onOpen={() => props.onHeading()}
+                />
+                <Show when={props.store.entry()}>
+                    {(entry) => (
+                        <EditionKey
+                            entry={entry()}
+                            taskId={props.store.taskId()}
+                        />
+                    )}
                 </Show>
             </div>
-
-            {/* 右区：翻页步进 + 缩放 + 统计 + 分享 + 下载 + ⋯ 溢出菜单 */}
-            <div class="tb-zone tb-right">
-                <Show when={props.status && !isTerminal(props.status)}>
-                    <button
-                        type="button"
-                        class="tb-btn"
-                        onClick={() => props.onCancel()}
-                    >
-                        {t.reader.cancel}
-                    </button>
-                </Show>
-                <Show
-                    when={
-                        props.status &&
-                        isTerminal(props.status) &&
-                        props.status !== "done"
-                    }
-                >
-                    <button
-                        type="button"
-                        class="tb-btn"
-                        onClick={() => props.onRetry()}
-                    >
-                        {t.reader.retry}
-                    </button>
-                </Show>
-
+            <div class="rd-trail">
                 <Show when={paged()}>
-                    <span class="tb-page">
+                    <PageBox store={props.store} nav={props.nav} />
+                </Show>
+                <div class="ui-tools">
+                    <Show when={paged()}>
                         <button
                             type="button"
-                            class="tb-btn tb-page-btn"
-                            disabled={props.page <= 1}
-                            title={t.reader.prevPage}
-                            aria-label={t.reader.prevPage}
-                            onClick={() => stepPage(-1)}
+                            class="ui-icon rd-find-key"
+                            title={rc.find}
+                            aria-label={rc.find}
+                            onClick={() => openFind(props.store)}
                         >
-                            <Icon name="chevronLeft" size={14} />
+                            <Icon name="search" size={17} />
                         </button>
-                        <input
-                            type="number"
-                            min={1}
-                            max={
-                                props.numPages > 0 ? props.numPages : undefined
-                            }
-                            value={draft()}
-                            onInput={(e) => setDraft(e.currentTarget.value)}
-                            onFocus={() => setEditing(true)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                    commitPage();
-                                    e.currentTarget.blur();
-                                } else if (e.key === "Escape") {
-                                    setDraft(String(props.page));
-                                    e.currentTarget.blur();
-                                }
-                            }}
-                            onBlur={() => {
-                                commitPage();
-                                setEditing(false);
-                            }}
-                            aria-label={props.pageUnit ?? t.reader.page}
-                        />
-                        <span class="tb-page-total">
-                            / {props.numPages || "—"}
-                        </span>
-                        <button
-                            type="button"
-                            class="tb-btn tb-page-btn"
-                            disabled={
-                                !props.numPages || props.page >= props.numPages
-                            }
-                            title={t.reader.nextPage}
-                            aria-label={t.reader.nextPage}
-                            onClick={() => stepPage(1)}
-                        >
-                            <Icon name="chevronRight" size={14} />
-                        </button>
-                    </span>
-
-                    <span class="tb-sep tb-opt" aria-hidden="true" />
-                    {renderZoomSelect(false)}
-                </Show>
-
-                <Show when={props.onStats}>
-                    <button
-                        type="button"
-                        class="tb-btn tb-opt tb-stats"
-                        classList={{ on: !!props.statsOpen }}
-                        ref={(el) => props.statsBtnRef?.(el)}
-                        aria-haspopup="dialog"
-                        aria-expanded={!!props.statsOpen}
-                        title={t.reader.statsBtn}
-                        onClick={() => props.onStats?.()}
-                    >
-                        <span class="tb-stats-text">
-                            {props.statsPill || t.reader.statsBtn}
-                        </span>
-                    </button>
-                </Show>
-
-                <Show when={paged() || Boolean(props.onStats)}>
-                    <span class="tb-sep tb-opt" aria-hidden="true" />
-                </Show>
-
-                <Show when={props.onShare}>
-                    <button
-                        type="button"
-                        class="tb-btn tb-icon-btn tb-opt tb-share"
-                        classList={{ on: !!props.shareOpen }}
-                        ref={(el) => props.shareBtnRef?.(el)}
-                        aria-haspopup="dialog"
-                        aria-expanded={!!props.shareOpen}
-                        aria-label={t.reader.share}
-                        title={t.reader.shareBtnTip}
-                        onClick={() => props.onShare?.()}
-                    >
-                        <Icon name="share" size={14} />
-                    </button>
-                </Show>
-
-                <div class="tb-menu-wrap tb-opt" ref={(el) => (menuWrap = el)}>
-                    <button
-                        type="button"
-                        class="tb-btn tb-icon-btn"
-                        ref={(el) => (menuBtn = el)}
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen()}
-                        aria-label={t.reader.download}
-                        title={t.reader.download}
-                        disabled={props.downloads.length === 0}
-                        onClick={() => setMenuOpen((v) => !v)}
-                        onKeyDown={(e) =>
-                            menuTriggerKey(
-                                e,
-                                () => setMenuOpen(true),
-                                () => menuWrap,
-                            )
+                    </Show>
+                    <Show when={paged() || reflowed()}>
+                        <Look store={props.store} nav={props.nav} />
+                    </Show>
+                    <Show when={reflowed() || mode() === "insight"}>
+                        <TypeButton />
+                    </Show>
+                    <Show
+                        when={
+                            (paged() || reflowed()) &&
+                            props.store.views().includes("insight")
                         }
                     >
-                        <Icon name="download" size={14} />
-                    </button>
-                    <Show when={menuOpen()}>
-                        <div
-                            class="tb-menu"
-                            role="menu"
-                            onKeyDown={(e) =>
-                                menuRoving(e, () => setMenuOpen(false))
-                            }
-                        >
-                            <For each={props.downloads}>
-                                {(d) => (
-                                    <a
-                                        href={d.url}
-                                        download=""
-                                        role="menuitem"
-                                        tabIndex={-1}
-                                        onClick={() =>
-                                            window.setTimeout(
-                                                () => setMenuOpen(false),
-                                                0,
-                                            )
-                                        }
-                                    >
-                                        <span>{d.label}</span>
-                                    </a>
-                                )}
-                            </For>
-                        </div>
+                        <InsightButton class="ui-icon" />
                     </Show>
-                </div>
-
-                <Dialog
-                    open={paperOpen()}
-                    onClose={() => setPaperOpen(false)}
-                    ariaLabel={t.reader.appearance}
-                >
-                    <section class="paper-dialog">
-                        <header class="appearance-head">
-                            <h2>{t.reader.appearance}</h2>
-                            <button
-                                type="button"
-                                class="btn-ghost"
-                                aria-label={t.pane.close}
-                                onClick={() => setPaperOpen(false)}
-                            >
-                                <Icon name="close" size={16} />
-                            </button>
-                        </header>
-                        <PaperPicker />
-                    </section>
-                </Dialog>
-                {/* ⋯ 溢出菜单（桌面与窄屏共用；窄屏额外展开折叠控件） */}
-                <div
-                    class="tb-menu-wrap tb-more-wrap"
-                    ref={(el) => (moreWrap = el)}
-                >
                     <button
+                        ref={(el) => props.moreRef(el)}
                         type="button"
-                        class="tb-btn tb-icon-btn tb-more-btn"
-                        ref={(el) => (moreBtn = el)}
+                        class="ui-icon"
+                        title={s.more}
+                        aria-label={s.more}
                         aria-haspopup="menu"
-                        aria-expanded={moreOpen()}
-                        aria-label={t.reader.more}
-                        title={t.reader.more}
-                        onClick={() => setMoreOpen((v) => !v)}
-                        onKeyDown={(e) =>
-                            menuTriggerKey(
-                                e,
-                                () => setMoreOpen(true),
-                                () => moreWrap,
-                            )
-                        }
+                        onClick={(e) => showMenu(e.currentTarget, props.menu())}
                     >
-                        <Icon name="moreHorizontal" size={14} />
-                        <Show when={taskStore.activeCount() > 0}>
-                            <span class="tb-dot" aria-hidden="true" />
-                        </Show>
+                        <Icon name="moreHorizontal" size={17} />
                     </button>
-                    <Show when={moreOpen()}>
-                        <div
-                            class="tb-menu"
-                            role="menu"
-                            onKeyDown={(e) => menuRoving(e, closeMore)}
-                        >
-                            <Link
-                                role="menuitem"
-                                tabIndex={-1}
-                                to={{ page: "tasks" }}
-                                onNavigate={closeMore}
-                            >
-                                <Icon name="list" size={14} />
-                                <span>{t.nav.tasks}</span>
-                                <Show when={taskStore.activeCount() > 0}>
-                                    <span class="nav-badge">
-                                        {taskStore.activeCount()}
-                                    </span>
-                                </Show>
-                            </Link>
-                            <Show when={showRefs()}>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    tabIndex={-1}
-                                    onClick={() => {
-                                        props.onRefs?.();
-                                        closeMore();
-                                    }}
-                                >
-                                    <Icon name="bookRefs" size={14} />
-                                    <span>{t.citeTran.refs}</span>
-                                    <Show when={(props.refsCount ?? 0) > 0}>
-                                        <span class="nav-badge">
-                                            {props.refsCount}
-                                        </span>
-                                    </Show>
-                                </button>
-                            </Show>
-                            <Show when={props.arxivId}>
-                                {(id) => (
-                                    <a
-                                        role="menuitem"
-                                        tabIndex={-1}
-                                        href={`https://arxiv.org/abs/${id()}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() =>
-                                            window.setTimeout(closeMore, 0)
-                                        }
-                                    >
-                                        <Icon name="external" size={14} />
-                                        <span>arXiv</span>
-                                    </a>
-                                )}
-                            </Show>
-                            <div class="tb-menu-sep" />
-                            <button
-                                class="tb-menu-row"
-                                type="button"
-                                role="menuitem"
-                                tabIndex={-1}
-                                aria-haspopup="dialog"
-                                onClick={() => {
-                                    closeMore();
-                                    moreBtn?.focus();
-                                    setPaperOpen(true);
-                                }}
-                            >
-                                <span class="tb-menu-label">
-                                    {t.reader.appearance}
-                                </span>
-                                <span
-                                    class="paper-current"
-                                    style={
-                                        readerPalette(currentPdfTheme()).style
-                                    }
-                                >
-                                    {paperName(paperTheme.get())}
-                                </span>
-                                <Icon name="chevronRight" size={13} />
-                            </button>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                tabIndex={-1}
-                                onClick={() => {
-                                    props.onHelp?.();
-                                    closeMore();
-                                }}
-                            >
-                                <Icon name="help" size={14} />
-                                <span>{t.reader.helpTitle}</span>
-                            </button>
-
-                            <div class="tb-menu-narrow">
-                                <Show
-                                    when={
-                                        hasNarrowControls() ||
-                                        props.downloads.length > 0
-                                    }
-                                >
-                                    <div class="tb-menu-sep" />
-                                </Show>
-                                <Show when={props.mode === "split"}>
-                                    <For each={splitControls()}>
-                                        {(c) => (
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                tabIndex={-1}
-                                                classList={{ on: c.active() }}
-                                                onClick={() => {
-                                                    c.run();
-                                                    closeMore();
-                                                }}
-                                            >
-                                                <Icon name={c.icon} size={14} />
-                                                <span>{c.title}</span>
-                                            </button>
-                                        )}
-                                    </For>
-                                </Show>
-                                <Show when={paged()}>
-                                    <label class="tb-menu-row">
-                                        <span class="tb-menu-label">
-                                            {t.reader.zoom}
-                                        </span>
-                                        {renderZoomSelect(true)}
-                                    </label>
-                                </Show>
-                                <Show when={props.onStats}>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabIndex={-1}
-                                        onClick={() => {
-                                            props.onStats?.();
-                                            closeMore();
-                                        }}
-                                    >
-                                        <Icon name="info" size={14} />
-                                        <span>{t.reader.statsBtn}</span>
-                                    </button>
-                                </Show>
-                                <Show when={props.onShare}>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        tabIndex={-1}
-                                        onClick={() => {
-                                            props.onShare?.();
-                                            closeMore();
-                                        }}
-                                    >
-                                        <Icon name="share" size={14} />
-                                        <span>{t.reader.share}</span>
-                                    </button>
-                                </Show>
-                                <Show when={props.downloads.length > 0}>
-                                    <Show when={hasNarrowControls()}>
-                                        <div class="tb-menu-sep" />
-                                    </Show>
-                                    <For each={props.downloads}>
-                                        {(d) => (
-                                            <a
-                                                href={d.url}
-                                                download=""
-                                                role="menuitem"
-                                                tabIndex={-1}
-                                                onClick={() =>
-                                                    window.setTimeout(
-                                                        closeMore,
-                                                        0,
-                                                    )
-                                                }
-                                            >
-                                                <Icon
-                                                    name="download"
-                                                    size={14}
-                                                />
-                                                <span>{d.label}</span>
-                                            </a>
-                                        )}
-                                    </For>
-                                </Show>
-                            </div>
-                        </div>
-                    </Show>
                 </div>
-                <Show when={props.insight && props.mode !== "insight"}>
-                    <InsightButton class="tb-btn tb-icon-btn" />
-                </Show>
             </div>
         </header>
     );

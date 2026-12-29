@@ -197,7 +197,7 @@ export default function RefsPanel(props: Props) {
                     </strong>
                     <button
                         type="button"
-                        class="tb-btn"
+                        class="ui-pill"
                         disabled={busy() !== null || items().length === 0}
                         onClick={() => void openConfirm()}
                     >
@@ -209,7 +209,7 @@ export default function RefsPanel(props: Props) {
                     </button>
                     <button
                         type="button"
-                        class="pop-close"
+                        class="ui-icon"
                         aria-label={t.citeTran.close}
                         title={t.citeTran.close}
                         onClick={() => props.onClose()}
@@ -264,7 +264,7 @@ export default function RefsPanel(props: Props) {
                             <div class="refs-panel-actions">
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     disabled={
                                         b().counts.fresh === 0 ||
                                         busy() === "submit"
@@ -279,7 +279,7 @@ export default function RefsPanel(props: Props) {
                                 </button>
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     onClick={() => setConfirm(null)}
                                 >
                                     {t.citeTran.authCancel}
@@ -319,7 +319,7 @@ export default function RefsPanel(props: Props) {
                             <div class="refs-panel-actions">
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     disabled={authBusy() || !a().key.trim()}
                                     onClick={() => void submitAuth()}
                                 >
@@ -327,7 +327,7 @@ export default function RefsPanel(props: Props) {
                                 </button>
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     onClick={() => setAuthBox(null)}
                                 >
                                     {t.citeTran.authCancel}

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from explore_library import Shelf, library, outside, paper, reference
 
+from texlate.server.explore.facts import Candidate
 from texlate.server.explore.profile import edit
 from texlate.server.explore.rank import pick
 from texlate.server.schemas.explore import ProfileAction
@@ -14,7 +15,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from texlate.server.explore.corpus import Corpus
-    from texlate.server.explore.facts import Candidate
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
 
@@ -172,8 +172,40 @@ def test_fewer_like_this_sinks_similar_papers_until_undone() -> None:
         "Group Policy Rewards",
         "More Tree Drafts",
     ]
-    corpus.taste.react(cards[0], "more", "fast")
+    corpus.taste.react(cards[0], "undo", "fast")
     assert _titles(Shelf(cards).judge(corpus).fresh()) == before
+
+
+def test_wanting_a_paper_brings_in_its_kind_from_outside_your_directions() -> None:
+    drafts = [outside(f"2612.0000{i}", f"Tree Drafts {i}", "spec") for i in range(8)]
+    video = outside("2612.00011", "Token Pruning for Long Videos", "video")
+    corpus, shelf = _library(), Shelf([*drafts, video])
+
+    def chosen() -> list[str]:
+        return _titles(pick(shelf.judge(corpus).fresh(), 8))
+
+    before = chosen()
+    assert video.title not in before
+    wanted = outside("2611.00009", "LongReel: Videos", "video")
+    corpus.taste.react(wanted, "more", "")
+    assert video.title in chosen()
+    corpus.taste.react(wanted, "undo", "")
+    assert chosen() == before
+
+
+def test_one_wanted_paper_fills_at_most_a_third_of_a_shelf() -> None:
+    def rows(month: str, **facts: Any) -> list[Candidate]:  # noqa: ANN401 -- 候选的可选字段
+        cards = [outside(f"{month}.0000{i}", f"Paper {i}") for i in range(9)]
+        return [
+            Candidate(card, {}, {}, theme=f"t{i % 4}", **facts)
+            for i, card in enumerate(cards)
+        ]
+
+    kind = rows("2612", liked=0.8, liked_key="arxiv:2611.00009", score=1)
+    chosen = pick([*kind, *rows("2611", alike=0.6, score=0.7)], 8)
+    assert sum(each.favoured for each in chosen) == 3  # noqa: PLR2004 -- 八篇的三分之一
+    # 没有别的可选时仍然排满。
+    assert len(pick(kind, 8)) == 8  # noqa: PLR2004 -- 要了八篇
 
 
 def test_papers_shown_on_previous_days_give_way() -> None:

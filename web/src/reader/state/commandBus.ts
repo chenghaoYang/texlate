@@ -48,6 +48,7 @@ import { createCursorHost } from "../cmd/cursor";
 import { attachInspect, type InspectHandle } from "../cmd/inspect";
 import { cmdLabel, menuItemsFor, useContextMenu } from "../chrome/ContextMenu";
 import type { FloatBarApi, FloatBarItem } from "../chrome/FloatBar";
+import type { PdfTools } from "../chrome/pdfTools";
 import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { DomPaneHandle } from "../panes/DomPane";
 import { createCopyLatexHost, type LatexCardState } from "./copyLatexHost";
@@ -62,26 +63,10 @@ export function createCommandBus(
     refs: {
         panesEl(): HTMLDivElement | undefined;
         liveEl(): HTMLDivElement | undefined;
-        shareBtnEl(): HTMLButtonElement | undefined;
-        statsBtnEl?(): HTMLButtonElement | undefined;
     },
+    tools: Pick<PdfTools, "canLeave" | "leave">,
 ) {
     // ---------- 浮层状态（全部接入下方单一 EscStack） ----------
-    const [rawShareOpen, setRawShareOpen] = createSignal(false);
-    const [rawStatsOpen, setRawStatsOpen] = createSignal(false);
-    const shareOpen = rawShareOpen;
-    const statsOpen = rawStatsOpen;
-    // 分享与统计弹层共用右上角锚位，打开其一时自动收起另一弹层
-    const setShareOpen = (v: boolean | ((prev: boolean) => boolean)) => {
-        const next = typeof v === "function" ? v(rawShareOpen()) : v;
-        if (next) setRawStatsOpen(false);
-        setRawShareOpen(next);
-    };
-    const setStatsOpen = (v: boolean | ((prev: boolean) => boolean)) => {
-        const next = typeof v === "function" ? v(rawStatsOpen()) : v;
-        if (next) setRawShareOpen(false);
-        setRawStatsOpen(next);
-    };
     const [refsOpen, setRefsOpen] = createSignal(false);
     const [menuCard, setMenuCard] = createSignal<{
         rect: DOMRect;
@@ -477,7 +462,7 @@ export function createCommandBus(
         else void reg.run("cite.jump", cmd);
     };
 
-    // ---------- 统一 EscStack（editor > cite > find > menu > info > sel） ----------
+    // ---------- 统一 EscStack（editor > cite > find > menu > tools > sel） ----------
     const forEachEsc = (m: "escOpen" | "escClose", layer: string): boolean => {
         let any = false;
         for (const s of ["original", "translated"] as const) {
@@ -541,22 +526,10 @@ export function createCommandBus(
         close: () => forEachEsc("escClose", "find"),
     });
     escStack.bind("menu", {
-        isOpen: () => ctxm.isOpen() || shareOpen() || statsOpen(),
-        close: () => {
-            if (ctxm.isOpen()) ctxm.close();
-            else if (shareOpen()) {
-                setShareOpen(false);
-                refs.shareBtnEl()?.focus();
-            } else {
-                setStatsOpen(false);
-                refs.statsBtnEl?.()?.focus();
-            }
-        },
+        isOpen: ctxm.isOpen,
+        close: ctxm.close,
     });
-    escStack.bind("info", {
-        isOpen: () => forEachEsc("escOpen", "info"),
-        close: () => forEachEsc("escClose", "info"),
-    });
+    escStack.bind("tools", { isOpen: tools.canLeave, close: tools.leave });
     escStack.bind("sel", {
         isOpen: () => hasLiveSelection(document),
         close: () => collapseSelection(document),
@@ -569,8 +542,7 @@ export function createCommandBus(
         overlayOpen() ||
         escStack.isOpen("menu") ||
         escStack.isOpen("cite") ||
-        escStack.isOpen("find") ||
-        escStack.isOpen("info");
+        escStack.isOpen("find");
 
     // ---------- 句游标宿主（DOM 走哨兵分句，PDF 直读 SentMapIndex） ----------
     const dualChunkOf = (seq: number): DualChunk | undefined =>
@@ -690,10 +662,6 @@ export function createCommandBus(
     return {
         reg,
         escStack,
-        shareOpen,
-        setShareOpen,
-        statsOpen,
-        setStatsOpen,
         refsOpen,
         setRefsOpen,
         setRefsDismiss,

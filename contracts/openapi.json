@@ -3641,7 +3641,7 @@
       },
       "FeedbackRequest": {
         "additionalProperties": false,
-        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示。",
+        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。",
         "properties": {
           "key": {
             "title": "Key",
@@ -3654,6 +3654,7 @@
               "unsave",
               "more",
               "less",
+              "undo",
               "hide",
               "unhide"
             ],
@@ -5955,7 +5956,7 @@
         "type": "object"
       },
       "PaperDetail": {
-        "description": "论文速览：名片、关联论文与外部链接。",
+        "description": "论文速览：名片、有关的论文与外部链接。\n\n名片上的理由提到的论文都在 ``related`` 里。库外论文的摘要有中文时给中文；还没有\n取到时 ``note`` 用一整句话说明原因，平时为空。",
         "properties": {
           "links": {
             "additionalProperties": {
@@ -5963,6 +5964,11 @@
             },
             "title": "Links",
             "type": "object"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
           },
           "paper": {
             "$ref": "#/components/schemas/PaperCard"
@@ -5978,7 +5984,8 @@
         "required": [
           "paper",
           "related",
-          "links"
+          "links",
+          "note"
         ],
         "title": "PaperDetail",
         "type": "object"
@@ -6989,7 +6996,7 @@
         "type": "object"
       },
       "RelatedPaper": {
-        "description": "与某篇论文的关系。",
+        "description": "有关的一篇，多半在库里，也可以是保存过的库外论文。\n\n``reason`` 里的「它」指正在看的那篇。",
         "properties": {
           "paper": {
             "$ref": "#/components/schemas/PaperCard"
@@ -10387,7 +10394,7 @@
     },
     "/api/explore/paper/{key}": {
       "get": {
-        "description": "论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。",
+        "description": "论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键，库外的也可以。",
         "operationId": "explore_paper_api_explore_paper__key__get",
         "parameters": [
           {
@@ -12412,7 +12419,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。",
+        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。\n\n``title`` 是页面从文件里认出的题目，没有时用文件名。",
         "operationId": "upload_api_upload_post",
         "responses": {
           "200": {

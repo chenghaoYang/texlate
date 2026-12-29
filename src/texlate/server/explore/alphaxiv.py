@@ -57,11 +57,17 @@ class AlphaXiv:
         self._http = LoopClientPool(connect, label="explore")
         self._slots = asyncio.Semaphore(_PARALLEL)
         self._paused_until = 0.0
+        self._cut = False
 
     @property
     def reachable(self) -> bool:
         """最近一次请求没有失败；据此区分「没有这篇」和「没问成」。"""
         return time.monotonic() >= self._paused_until
+
+    @property
+    def connected(self) -> bool:
+        """没有刚刚才连不上；对方答复了错误也算连得上。"""
+        return self.reachable or not self._cut
 
     async def feed(
         self, sort: Sort, interval: Interval, page: int = 0
@@ -135,7 +141,8 @@ class AlphaXiv:
             try:
                 response = await self._http.get().get(path, params=params)
             except httpx.HTTPError as error:
-                self._pause(type(error).__name__)
+                cut = isinstance(error, (httpx.NetworkError, httpx.ConnectTimeout))
+                self._pause(type(error).__name__, cut=cut)
                 return None
             if response.status_code == HTTPStatus.NOT_FOUND:
                 return absent
@@ -151,9 +158,9 @@ class AlphaXiv:
         """关闭连接。"""
         await self._http.aclose_all()
 
-    def _pause(self, why: str) -> None:
+    def _pause(self, why: str, *, cut: bool = False) -> None:
         log.info("alphaXiv 暂不可用（%s），一分钟后再试", why)
-        self._paused_until = time.monotonic() + _PAUSE
+        self._paused_until, self._cut = time.monotonic() + _PAUSE, cut
 
 
 def known_id(raw: object) -> str:

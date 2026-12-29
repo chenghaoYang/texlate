@@ -1,14 +1,19 @@
+// 书签：记下几页，点一下就翻到那里。存在这台电脑上，原文与译文分开记。
+
 import { createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { fmt, t } from "../../i18n";
 import type { PdfSession } from "../pdf/pdfSession";
 
-/** 仅在书签侧栏打开时读取。PDF 地址已包含任务、原文或译文文件名和发布版本。 */
-export default function PdfBookmarks(props: { session: PdfSession }) {
+/** 仅在书签抽屉打开时读取。PDF 地址已包含任务、原文或译文文件名和发布版本。 */
+export default function PdfBookmarks(props: {
+    session: PdfSession;
+    /** 正读到第几页 */
+    page: number;
+}) {
     const key = "texlate.reader.bookmarks:" + untrack(() => props.session.url);
     const [pages, setPages] = createSignal<number[]>([]);
     const [failed, setFailed] = createSignal(false);
-    const current = () => props.session.pageNumber();
-    const marked = () => pages().includes(current());
+    const marked = () => pages().includes(props.page);
 
     const read = () => {
         try {
@@ -29,8 +34,8 @@ export default function PdfBookmarks(props: { session: PdfSession }) {
 
     const toggle = () => {
         const next = marked()
-            ? pages().filter((n) => n !== current())
-            : [...pages(), current()].sort((a, b) => a - b);
+            ? pages().filter((n) => n !== props.page)
+            : [...pages(), props.page].sort((a, b) => a - b);
         try {
             if (next.length) localStorage.setItem(key, JSON.stringify(next));
             else localStorage.removeItem(key);
@@ -42,15 +47,15 @@ export default function PdfBookmarks(props: { session: PdfSession }) {
     };
 
     return (
-        <div class="side-fill side-body side-bookmarks">
+        <>
             <button
                 type="button"
-                class="btn-ghost bookmark-toggle"
+                class="ui-pill rd-bookmark"
                 disabled={!props.session.loaded()}
                 onClick={toggle}
             >
                 {fmt(marked() ? t.pane.removeBookmark : t.pane.addBookmark, {
-                    n: current(),
+                    n: props.page,
                 })}
             </button>
             <Show when={failed()}>
@@ -58,15 +63,14 @@ export default function PdfBookmarks(props: { session: PdfSession }) {
                     {t.pane.bookmarkError}
                 </p>
             </Show>
-            <ul class="att-list" aria-label={t.pane.bookmarks}>
+            <ul class="rd-list" aria-label={t.pane.bookmarks}>
                 <For each={pages()}>
                     {(n) => (
                         <li>
                             <button
                                 type="button"
-                                class="att-item"
                                 aria-current={
-                                    current() === n ? "page" : undefined
+                                    props.page === n ? "page" : undefined
                                 }
                                 disabled={!props.session.loaded()}
                                 onClick={() => props.session.gotoPage(n)}
@@ -77,7 +81,7 @@ export default function PdfBookmarks(props: { session: PdfSession }) {
                     )}
                 </For>
             </ul>
-            <p class="side-empty muted">{t.pane.bookmarkHint}</p>
-        </div>
+            <p class="rd-drawer-none">{t.pane.bookmarkHint}</p>
+        </>
     );
 }

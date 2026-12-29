@@ -416,7 +416,7 @@ describe("页面上的命令", () => {
 });
 
 describe("访达里拖来的单个文件", () => {
-    it("写上文件名，开始后显示上传到哪里", async () => {
+    it("写上文件名，开始后显示上传到哪里；认出的题目一起发给服务", async () => {
         const server = await openTranslate();
         await dropIn([
             file(
@@ -447,6 +447,9 @@ describe("访达里拖来的单个文件", () => {
         done();
         await settle();
         expect(phase()).toBe("running");
+        expect(server.upload.mock.lastCall?.[1]?.title).toBe(
+            "Attention, Again",
+        );
         expect(server.translate).not.toHaveBeenCalled();
     });
 });

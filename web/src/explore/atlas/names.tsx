@@ -3,7 +3,7 @@
 // 换排列、筛选或选中时一次算好，之后逐帧只比较比例、移动位置。
 
 import type { Rect } from "./cells";
-import { headOf, type Chart, type Paper } from "./chart";
+import { headOf, type Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
@@ -21,23 +21,25 @@ import { CLOSEST, dotScale, TITLES } from "./levels";
 import { clamp } from "./motion";
 import type { Stage } from "./stage";
 import { s } from "./strings";
+import type { Survey } from "./survey";
 import { createTags, type Item, type Target } from "./tags";
-import { veil } from "./veil";
+import { veil, type Veiled } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
     /**
-     * 换排列、筛选或焦点时重新安排一遍，由之后的 follow 动手；筛掉的论文，名字马上收起。
+     * 换排列、筛选或焦点时重新安排一遍，由之后的 follow 动手；不该再写的马上收起。
      * gutter 是行首有多宽，没有分行时为 0
      */
     write(view: NamesView, gutter: number): void;
     /** 指针停在什么上：题目或介绍盖在最上层，不挤开别人。
         land 表示停在陆地上而不是岛名上，这时只补没有写出来的岛名 */
     point(target: Target | undefined, land?: boolean): void;
-    /** 跟着镜头走；room 是没有被浮层挡住的区域。返回真时还没有安排完，要再来一帧 */
-    follow(room: Rect): boolean;
-    /** 全部退场，换排列时用 */
-    hush(): void;
+    /**
+     * 跟着镜头走；room 是没有被浮层挡住的区域。away 为真时论文还在路上，先安排着，一个字
+     * 也不写。返回真时还没有安排完，要再来一帧
+     */
+    follow(room: Rect, away: boolean): boolean;
     /** 指针落在哪个标签上 */
     at(x: number, y: number): Target | undefined;
     /** 换了字体或色板 */
@@ -49,6 +51,7 @@ export interface Names {
 const SHARE = 6;
 /** 筛选连续变化时，排完一遍至少歇这么久再排，毫秒 */
 const BEAT = 120;
+const NONE: Veiled[] = [];
 /** 介绍一座岛的小卡片最宽多少 */
 const CARD = 250;
 /** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
@@ -63,12 +66,15 @@ const same = (a: Target, b: Target | undefined): boolean =>
 export function createNames(
     host: HTMLElement,
     stage: Stage,
-    chart: Chart,
+    survey: Survey,
 ): Names {
+    const { chart } = survey;
     const wording = createWording(host);
-    const drafts = createDrafts(chart, wording);
+    const drafts = createDrafts(survey, wording);
     const tags = createTags(host, () => stage.wake());
     let items: Item[] = [];
+    /** 岛名底下的点，岛名写出来时才藏 */
+    let veiled = NONE;
     let pointed: Target | undefined;
     let onLand = false;
     /** 已经安排好的那一份 */
@@ -289,7 +295,7 @@ export function createNames(
         const base = stage.camera.base();
         const frame = stage.camera.frame();
         const seen = stage.camera.seen();
-        const list = drafts.list(next, base, frame, seen);
+        const list = yield* drafts.list(next, base, frame, seen);
         // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
         const shrink = dotScale(layout.near * base);
         const dots = [...next.present].map((paper): Dot => {
@@ -326,7 +332,7 @@ export function createNames(
         );
         view = next;
         traced = 0;
-        stage.veil(veil(list, slots, dots));
+        veiled = veil(list, slots, dots);
         items = list.flatMap(({ own, x, y, ...one }, i) =>
             slots[i].map(({ form, spot, from, to }): Item => {
                 const [dx, dy] = one.forms[form].spots[spot];
@@ -350,13 +356,16 @@ export function createNames(
         );
         items.push(...rowItems(layout, next.present, gutter, base));
     }
-    /** 正在排的可能是上一份：后来又筛掉的论文，名字不写 */
+    /** 又有了新的要安排：换了排列的全部收起，筛掉的论文收起名字，其余的先留着 */
     const keep = () => {
         if (!waiting) return;
-        const [{ present }] = waiting;
+        const [{ layout, present }] = waiting;
+        const same = view?.layout === layout;
         items = items.filter(
-            ({ own }) => own === undefined || present.has(chart.papers[own]),
+            ({ own }) =>
+                same && (own === undefined || present.has(chart.papers[own])),
         );
+        if (!same) veiled = NONE;
     };
     /** 接着安排一会儿；还没有排完时为真 */
     const proceed = (): boolean => {
@@ -383,37 +392,30 @@ export function createNames(
             pointed = target;
             onLand = land;
         },
-        follow(room) {
+        follow(room, away) {
             area = room;
             const more = proceed();
-            const extra = hovering(room);
+            stage.veil(away ? NONE : veiled);
+            const extra = away ? undefined : hovering(room);
             const bare = tags.follow(
-                extra
-                    ? [
-                          ...items.filter(
-                              ({ target }) => !same(extra.target!, target),
-                          ),
-                          extra,
-                      ]
-                    : items,
+                away
+                    ? []
+                    : extra
+                      ? [
+                            ...items.filter(
+                                ({ target }) => !same(extra.target!, target),
+                            ),
+                            extra,
+                        ]
+                      : items,
                 stage.camera.scale(),
                 room,
             );
             stage.part(crossed(bare));
             return more;
         },
-        hush() {
-            work = waiting = undefined;
-            rested = 0;
-            items = [];
-            stage.veil([]);
-            tags.follow([], 1, { x: 0, y: 0, w: 0, h: 0 });
-        },
         at: tags.at,
-        restyle() {
-            wording.forget();
-            drafts.forget();
-        },
+        restyle: wording.forget,
         dispose: tags.dispose,
     };
 }

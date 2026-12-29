@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, expect, it, vi } from "vitest";
 import { fmt, t } from "../i18n";
-import { PdfSidebar } from "../reader/panes/PdfChrome";
+import PdfBookmarks from "../reader/panes/PdfBookmarks";
 import type { PdfSession } from "../reader/pdf/pdfSession";
 
 let dispose: () => void;
@@ -18,52 +18,30 @@ function mount(url: string) {
     const gotoPage = vi.fn((n: number) => setPage(n));
     const session = {
         url,
-        pageNumber,
         gotoPage,
         loaded: () => true,
-        annotationEditorMode: () => 0,
-        hasAnnot: () => false,
     } as unknown as PdfSession;
     dispose = render(
-        () => (
-            <PdfSidebar
-                session={() => session}
-                onOpenFind={() => {}}
-                onToggleInfo={() => {}}
-            />
-        ),
+        () => <PdfBookmarks session={session} page={pageNumber()} />,
         document.body,
     );
-    const open = () =>
-        document
-            .querySelector<HTMLButtonElement>(
-                `.rail-btn[aria-label="${t.pane.bookmarks}"]`,
-            )!
-            .click();
     const toggle = () =>
-        document.querySelector<HTMLButtonElement>(".bookmark-toggle")!.click();
+        document.querySelector<HTMLButtonElement>(".rd-bookmark")!.click();
     const rows = () => [
-        ...document.querySelectorAll<HTMLButtonElement>(
-            ".side-bookmarks li button",
-        ),
+        ...document.querySelectorAll<HTMLButtonElement>(".rd-list button"),
     ];
-    return { open, toggle, rows, setPage, gotoPage };
+    return { toggle, rows, setPage, gotoPage };
 }
 
 const translated = "/api/files/t_1/zh.pdf?version=1";
 
-it("只在打开书签时读取，重开后按页码列出并支持跳转和取消", () => {
-    const read = vi.spyOn(Storage.prototype, "getItem");
+it("记下的几页按页码列出，重开后还在，可以跳过去，也可以取消", () => {
     const first = mount(translated);
-    expect(read).not.toHaveBeenCalledWith(expect.stringContaining(translated));
-    first.open();
-    expect(read).toHaveBeenCalledWith(expect.stringContaining(translated));
     first.toggle();
     first.setPage(3);
     first.toggle();
     dispose();
     const second = mount(translated);
-    second.open();
     expect(second.rows().map((item) => item.textContent)).toEqual(
         [3, 12].map((n) => fmt(t.pane.bookmarkPage, { n })),
     );
@@ -73,7 +51,6 @@ it("只在打开书签时读取，重开后按页码列出并支持跳转和取�
     second.toggle();
     dispose();
     const third = mount(translated);
-    third.open();
     expect(third.rows()).toHaveLength(1);
     expect(third.rows()[0].textContent).toBe(
         fmt(t.pane.bookmarkPage, { n: 12 }),
@@ -82,7 +59,6 @@ it("只在打开书签时读取，重开后按页码列出并支持跳转和取�
 
 it("原文、其他任务与重新编译的译文不沿用旧页码", () => {
     const initial = mount(translated);
-    initial.open();
     initial.toggle();
     for (const url of [
         "/api/files/t_1/en.pdf?version=1",
@@ -91,14 +67,12 @@ it("原文、其他任务与重新编译的译文不沿用旧页码", () => {
     ]) {
         dispose();
         const other = mount(url);
-        other.open();
         expect(other.rows()).toHaveLength(0);
     }
 });
 
 it("浏览器拒绝存储时提示失败，不显示未保存的页码", () => {
     const panel = mount(translated);
-    panel.open();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
         throw new DOMException("Quota exceeded");
     });
