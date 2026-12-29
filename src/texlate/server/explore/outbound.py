@@ -65,7 +65,7 @@ class _Guard:
         papers = list(corpus.papers.values())
         labels = [*corpus.groups.values(), *map(_file_name, papers)]
         titles = [paper.card.title for paper in papers]
-        names = [name for paper in papers for name in names_of(paper)]
+        names = [name for paper in papers for name in names_of(paper.card)]
         coined = [term for text in (*asked, *titles) for term in _JOINED.findall(text)]
         self._copied = [_words(text) for text in (*asked, *titles)]
         self._whole = {

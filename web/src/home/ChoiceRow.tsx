@@ -19,8 +19,8 @@ const nameOf = (lang: string): string =>
     (s.langs as Record<string, string>)[lang] ?? lang;
 
 function Choice(props: {
-    /** 选的是什么，读屏和悬停时说；文字自己说得清时不用给 */
-    label?: string;
+    /** 选的是什么、现在是哪个，读屏和悬停时说 */
+    name: string;
     /** 现在选的 */
     text: string;
     ref?: (el: HTMLButtonElement) => void;
@@ -31,8 +31,8 @@ function Choice(props: {
         <button
             ref={(el) => props.ref?.(el)}
             type="button"
-            title={props.label}
-            aria-label={[props.label, props.text].filter(Boolean).join(lib.of)}
+            title={props.name}
+            aria-label={props.name}
             aria-haspopup={props.expanded === undefined ? "menu" : "dialog"}
             aria-expanded={props.expanded}
             disabled={!!stage.sending}
@@ -83,26 +83,28 @@ export default function ChoiceRow() {
                   },
               ]),
     ];
+    const language = () => s.into(nameOf(langOf()));
+    const model = () =>
+        chosenModel() ||
+        (choices.typed ? s.modelName : defaultModel() || s.byDefault(""));
     return (
         <div class="home-choices">
             <Choice
-                label={s.language}
-                text={s.into(nameOf(langOf()))}
+                name={s.language + lib.of + language()}
+                text={language()}
                 onPress={(at) => showMenu(at, languages())}
             />
             <Choice
-                label={s.model}
-                text={
-                    chosenModel() ||
-                    (choices.typed
-                        ? s.modelName
-                        : defaultModel() || s.byDefault(""))
-                }
+                name={s.model + lib.of + model()}
+                text={model()}
                 onPress={(at) => showMenu(at, models())}
             />
             <Choice
                 ref={(el) => (more = el)}
-                text={changedCount() ? s.changed(changedCount()) : s.options}
+                name={changedCount() ? s.changed(changedCount()) : s.options}
+                text={
+                    changedCount() ? s.optionsWith(changedCount()) : s.options
+                }
                 expanded={open()}
                 onPress={() => setOpen(true)}
             />
@@ -111,10 +113,14 @@ export default function ChoiceRow() {
                     open
                     onClose={() => setOpen(false)}
                     anchor={() => more}
+                    // 上面宽敞，展开更多选项时往上长，不会盖住按钮
+                    side="top"
                     label={s.options}
-                    class="home-options"
+                    class="home-options-pop"
                 >
-                    <Options />
+                    <div class="home-options">
+                        <Options />
+                    </div>
                 </Popover>
             </Show>
         </div>

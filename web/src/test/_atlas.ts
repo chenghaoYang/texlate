@@ -91,3 +91,10 @@ export function sketch({
 }
 
 export const chartOf = (it: Sketch) => readChart(sketch(it), true);
+
+/** 分段做的事一口气做完，给出结果 */
+export function finish<T>(work: Generator<void, T>): T {
+    let step = work.next();
+    while (!step.done) step = work.next();
+    return step.value;
+}

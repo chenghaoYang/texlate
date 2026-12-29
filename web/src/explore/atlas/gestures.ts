@@ -80,7 +80,10 @@ export function listen(host: HTMLElement, hands: Hands): () => void {
             // 按下即接住还在进行的飞行与惯性
             hands.pan(0, 0);
             const held = new AbortController();
-            const signal = AbortSignal.any([held.signal, done.signal]);
+            const { signal } = held;
+            done.signal.addEventListener("abort", () => held.abort(), {
+                signal,
+            });
             const move = (m: PointerEvent) => {
                 if (m.pointerId !== e.pointerId) return;
                 const [x, y] = at(m);

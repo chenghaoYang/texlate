@@ -1052,7 +1052,7 @@ button.atlas-origin:hover {
 .atlas-outline-row:hover {
     background: var(--fill-4);
 }
-.atlas-outline-row[aria-selected="true"] {
+.atlas-outline :is([aria-selected="true"], [aria-pressed="true"]) {
     background: var(--accent-soft);
 }
 button.atlas-outline-row {

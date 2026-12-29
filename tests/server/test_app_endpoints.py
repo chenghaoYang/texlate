@@ -455,6 +455,18 @@ class TestUploadEdges:
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert "empty" in r.json()["detail"]
 
+    def test_the_title_read_from_the_file_names_the_task(
+        self, client: TestClient
+    ) -> None:
+        """页面从文件里认出的题目就是任务的题目；没有认出时用文件名。"""
+        file = {"file": ("main.tex", MINI_TEX.encode(), "text/plain")}
+        named = client.post(
+            "/api/upload", files=file, data={"title": " A Paper\n With a Title "}
+        ).json()
+        unnamed = client.post("/api/upload", files=file).json()
+        assert get_row(client, named["task_id"])["title"] == "A Paper With a Title"
+        assert get_row(client, unnamed["task_id"])["title"] == "main.tex"
+
     def test_file_text_field_400(self, client: TestClient) -> None:
         """file 字段给文本而非文件 → 400 file required。"""
         r = client.post("/api/upload", data={"file": "just text"})

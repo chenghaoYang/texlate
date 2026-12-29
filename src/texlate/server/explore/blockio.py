@@ -128,14 +128,27 @@ def guide(*types: str, numbered: bool = False) -> str:
 # ---------- 从输出流里取出对象 ----------
 
 _BAD_ESCAPE = re.compile(r'\\(?!["\\/bfnrtu])')
+#: 双引号依次分为：已经转义的、像字符串开头的、像结尾的，其余的漏了转义
+_QUOTE = re.compile(
+    r'(\\.|[{\[,:]\s*"|"(?=\s*(?:[}\]:]|,\s*(?:["{\[\d-]|true|false|null))))|"'
+)
+_JSON = json.JSONDecoder(strict=False)
 
 
 class ObjectStream:
-    """从任意切分的文本里依次取出顶层 JSON 对象，围栏、说明与数组括号一律跳过。"""
+    """从任意切分的文本里依次取出顶层 JSON 对象，围栏、说明与数组括号一律跳过。
 
-    def __init__(self) -> None:
-        """从空缓冲开始；``broken`` 记录无法解析的对象数。"""
+    约定每个对象独占一行。字符串里漏了转义的双引号会让程序找不到对象的结尾；遇到下一行
+    开头的 ``{`` 就重新认起，写坏的那一个补得好就补，补不好才丢掉。
+    """
+
+    def __init__(self, last: str = "") -> None:
+        """``last`` 是结尾那一行才有的字段名，例如追问建议；不关心有没有写完时不给。"""
+        #: 无法解析的对象数
         self.broken = 0
+        #: 收到过结尾那一行；没有收到就是没写完
+        self.ended = False
+        self._last = last
         self._text = ""
         self._at = 0
         self._depth = 0
@@ -149,17 +162,39 @@ class ObjectStream:
         while self._at < len(self._text):
             char = self._text[self._at]
             self._at += 1
-            if self._depth:
+            if line := self._next_line(char):
+                found.extend(self._decode(self._text[:line]))
+                self._begin(line)
+            elif self._depth:
                 self._scan(char)
                 if self._depth == 0:
                     found.extend(self._decode(self._text[: self._at]))
                     self._text, self._at = self._text[self._at :], 0
             elif char == "{":
-                self._text = self._text[self._at - 1 :]
-                self._at = self._depth = 1
+                self._begin(self._at - 1)
         if self._depth == 0:
             self._text, self._at = "", 0
         return found
+
+    def close(self) -> list[dict[str, Any]]:
+        """输出到此为止。写到一半的对象补得好就返回，补不好的计入 ``broken``。"""
+        rest = self._text if self._depth else ""
+        self._text, self._at, self._depth = "", 0, 0
+        return self._decode(rest) if rest else []
+
+    def _begin(self, start: int) -> None:
+        """从 ``start`` 处的左花括号开始认一个新对象。"""
+        self._text = self._text[start:]
+        self._at = self._depth = 1
+        self._quoted = self._escaped = False
+
+    def _next_line(self, char: str) -> int:
+        """以为还在字符串里、其实已经另起一行写下一个对象时，那一行的起点；否则为 0。"""
+        if char == '"' and self._quoted and not self._escaped:
+            line = self._text.rfind("\n{", 0, self._at) + 1
+            if not self._text[line + 1 : self._at - 1].strip():
+                return line
+        return 0
 
     def _scan(self, char: str) -> None:
         """对象内部逐字推进，只跟踪字符串边界与括号层数。"""
@@ -174,12 +209,14 @@ class ObjectStream:
             self._depth += {"{": 1, "}": -1}.get(char, 0)
 
     def _decode(self, chunk: str) -> list[dict[str, Any]]:
-        """解析一个对象；公式里漏转义的反斜杠先补上再试一次。"""
-        for text in (chunk, _BAD_ESCAPE.sub(r"\\\\", chunk)):
+        """解析一个对象；漏了转义的反斜杠和双引号依次补上再试。"""
+        slashed = _BAD_ESCAPE.sub(r"\\\\", chunk)
+        for text in (chunk, slashed, _QUOTE.sub(lambda m: m[1] or r"\"", slashed)):
             try:
-                value = json.loads(text, strict=False)
+                value, _ = _JSON.raw_decode(text)
             except ValueError:
                 continue
+            self.ended = self.ended or self._last in value
             return [value]
         self.broken += 1
         return []

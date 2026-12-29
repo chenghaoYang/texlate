@@ -80,6 +80,7 @@ export const turn = (
     steps: [],
     blocks: [prose(`${question}的回答。`)],
     followups: [],
+    missing: [],
     dropped: 0,
     error: "",
     agent: "claude",
