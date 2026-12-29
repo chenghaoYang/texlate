@@ -216,7 +216,7 @@ export default function CiteChip(props: {
                         {citeLabel(
                             blocks(),
                             first(),
-                            props.named ?? blocks().named.has(first()),
+                            props.named ?? !!blocks().named?.has(first()),
                         )}
                     </button>
                     <Show when={card.shown()}>
