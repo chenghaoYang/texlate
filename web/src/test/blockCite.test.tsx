@@ -183,6 +183,46 @@ describe("标签上的字", () => {
         expect(bars.map(label)).toEqual(["p.7", "p.8"]);
     });
 
+    const charted = (title: string, ...cites: Cite[]): Block => ({
+        type: "bars",
+        title,
+        unit: "ms",
+        better: "lower",
+        note: "",
+        items: cites.map((cite, i) => ({
+            label: ["甲", "乙"][i],
+            group: "",
+            value: i + 1,
+            highlight: false,
+            cite,
+        })),
+    });
+    const words = (chips: Element[]) => chips.map((chip) => chip.textContent);
+
+    it("图表里的数都出自同一篇时各自只写页码，论文的名字写在图下", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        expect(words(draw(charted("甲更快", ...pages)))).toEqual([
+            "p.7",
+            "p.8",
+        ]);
+        expect(document.querySelector(".bk-from")?.textContent).toBe(
+            `${s.from("")}Agentless`,
+        );
+    });
+
+    it("图的标题说清了是哪篇时，图下也不再写", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        draw(charted("Agentless 里甲更快", ...pages));
+        expect(document.querySelector(".bk-from")).toBeNull();
+    });
+
+    it("图表里的数出自几篇时，每一处都写名字", () => {
+        expect(words(draw(charted("甲更快", cite(), other)))).toEqual([
+            "Agentless p.7",
+            "Cost-Aware Pretraining p.3",
+        ]);
+    });
+
     it("相邻又同页的几处合成一个", () => {
         const chips = draw(
             prose("一句话[1][2]。", [cite(), cite({ quote: "Another." })]),

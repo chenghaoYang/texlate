@@ -13,7 +13,7 @@ import Heading from "./Heading";
 import { identifies } from "./naming";
 import { Inline } from "./Rich";
 import { s } from "./strings";
-import { PaperName } from "./Story";
+import PaperName from "./PaperName";
 import Viewer from "./Viewer";
 
 const shelves = new Map<string, Promise<PaperFigure[]>>();

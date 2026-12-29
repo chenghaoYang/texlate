@@ -15,9 +15,10 @@ import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
 import { doubtOf, type About, type Doubt } from "./backing";
 import CiteChip from "./Cite";
-import { useBlocks } from "./context";
+import { soleOf, useBlocks } from "./context";
 import { createEntrance } from "./focus";
 import Heading from "./Heading";
+import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import { s } from "./strings";
 import type { DataTable, RowSource } from "./tables";
@@ -38,17 +39,32 @@ interface Origin {
     about?: About;
 }
 
-/** 图下的一行：条件与出处 */
+/** 图下的一行：条件与出处。各处只写了页码的，这里写明是哪一篇 */
 export function Notes(props: Origin) {
+    const blocks = useBlocks();
+    const sole = () => soleOf(blocks());
     const cited = () => [props.cite ?? []].flat().length > 0;
+    const paper = () => (cited() ? undefined : sole());
     return (
-        <Show when={props.note || cited()}>
+        <Show when={props.note || cited() || paper()}>
             <figcaption class="bk-note">
                 <Inline
                     text={props.note ?? ""}
                     cite={props.cite}
                     about={props.about}
+                    named={!!sole() || undefined}
                 />
+                <Show when={paper()}>
+                    {(paper) => (
+                        <>
+                            {" "}
+                            <span class="bk-from">
+                                {s.from("")}
+                                <PaperName paper={paper()} />
+                            </span>
+                        </>
+                    )}
+                </Show>
             </figcaption>
         </Show>
     );

@@ -11,6 +11,7 @@ import {
     isMixed,
     openingOf,
     paperOf,
+    soleOf,
     placeOf,
     shortName,
     type BlockContext,
@@ -79,11 +80,10 @@ function writer(context: BlockSurroundings) {
                 );
             })
             .join(s.comma);
+    const aside = (text: string): string => text && s.aside(text);
     /** 跟在字后面的出处 */
-    const after = (cites: Cites, about?: About): string => {
-        const found = places(cites, about);
-        return found && s.aside(found);
-    };
+    const after = (cites: Cites, about?: About): string =>
+        aside(places(cites, about));
     const marked = (text: string, cites: readonly Cite[]): string => {
         const source = listed(text);
         const tokens = parse(source);
@@ -106,12 +106,14 @@ function writer(context: BlockSurroundings) {
             ),
         ].join("\n");
     };
-    /** 图下的一行：条件与出处 */
+    /** 图下的一行：条件与出处。各处只写了页码的，这里写明是哪一篇 */
     const foot = (notes: (string | false)[], cites?: Cites): string => {
         const note = notes.filter(Boolean).join(s.semicolon);
-        const from = places(cites);
-        if (note) return note + (from && s.aside(from));
-        return from && (from === s.missing ? from : s.from(from));
+        const sole = soleOf(context);
+        const at = places(cites, { named: !!sole || undefined });
+        const who = sole ? s.from(shortName(sole)) : "";
+        if (note) return note + aside(at || who);
+        return at && at !== s.missing ? s.from(at) : at || who;
     };
     const tree = (node: TreeBlock["root"], depth = 0): string =>
         [
@@ -279,7 +281,7 @@ export function markdownOf(
         blocks.map((block, i) =>
             writer({
                 ...context,
-                named: introduced(block),
+                ...introduced(block, context.papers),
                 mixed,
                 plain: !mixed && i > opening,
             })(block),
