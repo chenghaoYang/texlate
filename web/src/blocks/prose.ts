@@ -148,25 +148,6 @@ markdown.use({ extensions: [math, cite, strong] });
 export const langOf = (text: string): "en" | undefined =>
     /\p{Script=Han}/u.test(text) ? undefined : "en";
 
-/** 不能从中间断开的外文超过这么多字母，或者外文占了太多宽度，这一段就不两端对齐：
- *  一行里能匀的地方少，字距会被拉得稀稀落落 */
-const UNBROKEN = 12;
-const MOSTLY = 0.88;
-
-/** 几乎全是汉字的段落，两端可以对齐 */
-export function even(source: string): boolean {
-    const text = source.replace(/\[\d[^\]]*\]|\*\*/g, "");
-    const wide =
-        text.match(/[\p{Script=Han}，。、；：？！（）《》]/gu)?.length ?? 0;
-    const foreign =
-        text.match(/[^\s\p{Script=Han}，。、；：？！（）《》]+/gu) ?? [];
-    const narrow = foreign.reduce((sum, word) => sum + word.length, 0) / 2;
-    return (
-        foreign.every((word) => word.length <= UNBROKEN) &&
-        wide >= MOSTLY * (wide + narrow)
-    );
-}
-
 const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
 const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";
 const loose = (west: string) =>

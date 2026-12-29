@@ -106,23 +106,6 @@ describe("段落", () => {
         ).toEqual(["en", null, "en", null]);
     });
 
-    it("几乎全是汉字的段落两端对齐，夹着长英文名或西文太多的靠左", () => {
-        const han =
-            "先把每一帧各自编码，再用一个很小的网络把相邻几帧合在一起，这样编码器只要跑一遍就够了";
-        const root = draw(
-            [
-                `${han}，耗时少了 40%。`,
-                `${han}，它不动 Image-FirstEncoder。`,
-                "从 669.8 减到 327.4 ms，比 SPIN 和 MARS 都快。",
-            ].join("\n\n"),
-        );
-        expect(
-            [...root.querySelectorAll("p")].map((p) =>
-                p.classList.contains("bk-even"),
-            ),
-        ).toEqual([true, false, false]);
-    });
-
     it("段首加粗、后面空一格的几个字是写在段里的小标题", () => {
         const root = draw(
             "**怎么做** 先分段再打分。\n\n**先分段**再打分。\n\n**《甲书》** 是一本。",

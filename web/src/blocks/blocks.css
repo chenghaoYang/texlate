@@ -58,9 +58,12 @@
 
 /* ---------- 正文 ---------- */
 
+/* 左对齐：行尾常有不能拆开的长词和出处标签，两端对齐会把字距撑得很松。放不下的标点挂到
+   行外，右边才齐 */
 .bk-prose {
     max-width: var(--measure);
     overflow-wrap: break-word;
+    hanging-punctuation: allow-end;
 }
 .bk-prose > * + * {
     margin-top: 0.6lh !important;
@@ -80,13 +83,6 @@
 }
 .bk-open {
     margin-inline-start: -0.5em;
-}
-/* 一行够长、又几乎全是汉字才两端对齐，否则字距会撑出大空 */
-@container block (min-width: 612px) {
-    .bk-prose .bk-even {
-        text-align: justify;
-        hanging-punctuation: allow-end;
-    }
 }
 /* 整段英文：左对齐，自动断词 */
 .block :is(.bk-prose, .bk-callout) [lang|="en"] {

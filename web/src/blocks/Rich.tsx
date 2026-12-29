@@ -22,7 +22,6 @@ import {
     arrange,
     closed,
     decode,
-    even,
     hasMarkup,
     langOf,
     marksIn,
@@ -82,12 +81,7 @@ function Runs(props: {
             {(token) => (
                 <Switch>
                     <Match when={token.type === "paragraph"}>
-                        <p
-                            lang={langOf(token.raw)}
-                            classList={{ "bk-even": even(token.raw) }}
-                        >
-                            {inner(token)}
-                        </p>
+                        <p lang={langOf(token.raw)}>{inner(token)}</p>
                     </Match>
                     <Match when={token.type === "heading" && token}>
                         {(heading) => (
