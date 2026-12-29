@@ -1,3 +1,4 @@
+import type { InsightPace } from "../api/client";
 import { pick } from "../i18n/pick";
 
 const clockZh = (seconds: number) =>
@@ -6,6 +7,30 @@ const clockZh = (seconds: number) =>
         : `${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, "0")} 秒`;
 const clockEn = (seconds: number) =>
     `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** 估计的时长取整：不到一分钟按十秒，十分钟内按半分钟，一个半小时以上按半小时 */
+function roughly(seconds: number) {
+    const minutes = seconds / 60;
+    if (seconds < 55)
+        return {
+            n: Math.max(1, Math.round(seconds / 10)) * 10,
+            unit: "second",
+        };
+    if (minutes < 10) return { n: Math.round(minutes * 2) / 2, unit: "minute" };
+    if (minutes < 90) return { n: Math.round(minutes), unit: "minute" };
+    return { n: Math.round(minutes / 30) / 2, unit: "hour" };
+}
+function spanZh(seconds: number): string {
+    const { n, unit } = roughly(seconds);
+    const half = n % 1 > 0;
+    if (unit === "second") return `${n} 秒`;
+    if (unit === "minute") return `${Math.floor(n)} 分${half ? "半" : ""}钟`;
+    return `${Math.floor(n)} ${half ? "个半小时" : "小时"}`;
+}
+function spanEn(seconds: number): string {
+    const { n, unit } = roughly(seconds);
+    return `${Math.floor(n)}${n % 1 ? "½" : ""} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 export const s = pick(
     {
@@ -31,8 +56,10 @@ export const s = pick(
         next: "接着可以问",
 
         emptyTitle: "还没有精读",
-        emptyText: (agent: string) =>
-            `${agent} 会通读全文，写成一页：结论、关键数字、做法、证据和疑点，每处都能点回原文。大约一分钟，会用掉一些账号额度。`,
+        emptyText: (agent: string, pace: InsightPace | null) =>
+            `${agent} 会通读全文，写成一页：结论、关键数字、做法、证据和疑点，每处都能点回原文。${
+                pace ? `通常 ${spanZh(pace.whole)}左右写完，` : ""
+            }会用掉一些账号额度。`,
         start: "开始精读",
         loadFailed: "没能读到这篇的精读",
         retry: "再试一次",
@@ -41,11 +68,19 @@ export const s = pick(
         queued: "马上开始",
         ahead: (n: number) => `前面还有 ${n} 篇，轮到时自动开始`,
         extracting: "正在取出原文",
-        readingPages: (n: number) => `正在通读 ${n} 页`,
+        readingPages: (agent: string, n: number) => `${agent} 正在通读 ${n} 页`,
         thought: (n: number) => `已想约 ${n} 个词元`,
         writing: (part: string) => `正在写「${part}」`,
         elapsed: clockZh,
-        leave: "开始后约 40 秒出现第一段，一分钟左右写完。可以先去做别的，写好的都会留着。",
+        usual: ({ first, whole }: InsightPace) => {
+            const [some, all] = [spanZh(first), spanZh(whole)];
+            return some === all
+                ? `通常 ${all}左右写完。`
+                : `通常约 ${some}后出现第一段，${all}左右写完。`;
+        },
+        gradual: "写好一段出现一段。",
+        late: "这次比平时久一些。",
+        leave: (note: string) => `${note}可以先去做别的，写好的都会留着。`,
         stop: "停止",
 
         failedTitle: "这次没有写成",
@@ -85,18 +120,20 @@ export const s = pick(
         failed: "没写完",
         todo: "未精读",
         batchPitch: (n: number, agent: string) =>
-            `为当前筛选的 ${n} 篇论文各写一页精读，每篇约一分钟。由 ${agent} 撰写，会用掉账号额度，写好的跳过。`,
-        batchBusy: (running: number, waiting: number) =>
+            `为当前筛选的 ${n} 篇论文各写一页精读。由 ${agent} 撰写，会用掉账号额度，写好的跳过。`,
+        batchBusy: (running: number, waiting: number, time: string) =>
             [
                 `正在写 ${running} 篇`,
-                waiting ? `${waiting} 篇在排队` : "",
-                "可以关掉窗口，写好后都在这里",
+                waiting && `${waiting} 篇在排队`,
+                time && `还要${time}`,
             ]
                 .filter(Boolean)
-                .join("，") + "。",
+                .join("，") + "。可以关掉窗口，写好后都在这里。",
+        batchTime: (seconds: number) => `约 ${spanZh(seconds)}`,
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
-        renewCost: "换成新版每篇约一分钟，会用掉账号额度。",
+        renewCost: (time: string) =>
+            `换成新版${time && `要${time}，`}会用掉账号额度。`,
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
@@ -143,8 +180,10 @@ export const s = pick(
         next: "Worth Asking Next",
 
         emptyTitle: "No Close Reading Yet",
-        emptyText: (agent: string) =>
-            `${agent} reads the whole paper and writes one page: the conclusion, key numbers, method, evidence, and doubts, each linked to its page in the paper. It takes about a minute and uses some of your account’s quota.`,
+        emptyText: (agent: string, pace: InsightPace | null) =>
+            `${agent} reads the whole paper and writes one page: the conclusion, key numbers, method, evidence, and doubts, each linked to its page in the paper. It ${
+                pace ? `usually takes about ${spanEn(pace.whole)} and ` : ""
+            }uses some of your account’s quota.`,
         start: "Start Close Reading",
         loadFailed: "Couldn’t load the close reading",
         retry: "Try Again",
@@ -156,12 +195,21 @@ export const s = pick(
                 ? "One paper is ahead of this one. It starts automatically."
                 : `${n} papers are ahead of this one. It starts automatically.`,
         extracting: "Extracting the text",
-        readingPages: (n: number) =>
-            n === 1 ? "Reading 1 page" : `Reading ${n} pages`,
+        readingPages: (agent: string, n: number) =>
+            `${agent} is reading ${n} page${n === 1 ? "" : "s"}`,
         thought: (n: number) => `about ${n} tokens of thinking so far`,
         writing: (part: string) => `Writing “${part}”`,
         elapsed: clockEn,
-        leave: "The first part appears about 40 seconds after it starts, and the whole page takes about a minute. You can leave and come back, because everything written is kept.",
+        usual: ({ first, whole }: InsightPace) => {
+            const [some, all] = [spanEn(first), spanEn(whole)];
+            return some === all
+                ? `It usually takes about ${all}. `
+                : `The first part usually appears in about ${some}, and the whole page in about ${all}. `;
+        },
+        gradual: "Each part appears as soon as it’s written. ",
+        late: "This one is taking longer than usual. ",
+        leave: (note: string) =>
+            `${note}You can leave and come back, because everything written is kept.`,
         stop: "Stop",
 
         failedTitle: "The Close Reading Wasn’t Finished",
@@ -205,17 +253,25 @@ export const s = pick(
         failed: "Unfinished",
         todo: "Not Started",
         batchPitch: (n: number, agent: string) =>
-            `Write a one-page close reading for ${n === 1 ? "the paper" : `each of the ${n} papers`} in the current filter, about a minute apiece. ${agent} does the writing and uses some of your account’s quota. Finished ones are skipped.`,
-        batchBusy: (running: number, waiting: number) =>
-            `Writing ${running}${waiting ? `, ${waiting} waiting` : ""}. You can close this window. Finished readings will be here.`,
+            `Write a one-page close reading for ${n === 1 ? "the paper" : `each of the ${n} papers`} in the current filter. ${agent} does the writing and uses some of your account’s quota. Finished ones are skipped.`,
+        batchBusy: (running: number, waiting: number, time: string) =>
+            [
+                `Writing ${running}`,
+                waiting && `${waiting} waiting`,
+                time && `${time} to go`,
+            ]
+                .filter(Boolean)
+                .join(", ") +
+            ". You can close this window. Finished readings will be here.",
+        batchTime: (seconds: number) => `about ${spanEn(seconds)}`,
         batchDone: (n: number) =>
             n === 1 ? "This one is done." : `All ${n} are done.`,
         renewAll: (n: number) =>
             n === 1
                 ? "Replace 1 Early Text-Only Version"
                 : `Replace ${n} Early Text-Only Versions`,
-        renewCost:
-            " Replacing an early one takes about a minute and uses some of your account’s quota.",
+        renewCost: (time: string) =>
+            ` Replacing the early ones ${time && `takes ${time} and `}uses some of your account’s quota.`,
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",

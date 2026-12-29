@@ -54,6 +54,7 @@ export const reading = (
     legacy: false,
     abstract_only: false,
     started_at: 100,
+    first_at: 140,
     finished_at: 160,
     ...over,
 });
@@ -61,8 +62,9 @@ export const writing = (over: Partial<InsightReading> = {}): InsightReading =>
     reading({
         status: "running",
         stage: "reading",
-        finished_at: null,
         started_at: seconds(),
+        first_at: null,
+        finished_at: null,
         sections: [],
         ...over,
     });
@@ -92,6 +94,7 @@ export function serveInsight(given: Partial<InsightState> = {}) {
         thread: [],
         papers: { [KEY]: card(KEY, { task_id: ID, title: "LiteFrame" }) },
         ahead: 0,
+        pace: null,
         ...given,
     };
     const copy = () => Promise.resolve(structuredClone(state));

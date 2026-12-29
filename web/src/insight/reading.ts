@@ -5,6 +5,7 @@ import {
     api,
     errText,
     type AskTurn,
+    type InsightPace,
     type InsightReading,
     type InsightRequest,
     type InsightSection,
@@ -28,13 +29,15 @@ export interface View {
     papers: Record<string, PaperCard>;
     /** 排队时前面还有几篇 */
     ahead: number;
+    /** 所选助手通常写多久；没有用它写过时为空 */
+    pace: InsightPace | null;
 }
 
 export function viewOf(state: InsightState): View {
-    const { reading, draft, thread, papers, ahead } = state;
+    const { reading, draft, thread, papers, ahead, pace } = state;
     const shown = isLive(draft) ? draft : (reading ?? draft);
     const failed = shown === reading ? (draft?.error ?? "") : "";
-    return { shown, failed, thread, papers, ahead };
+    return { shown, failed, thread, papers, ahead, pace };
 }
 
 /** 刚送出的追问：还没得到答复就先摆上 */
@@ -123,7 +126,7 @@ export function stepOf(reading: InsightReading, ahead: number): string {
     if (reading.stage === "writing" && reading.writing)
         return s.writing(s[reading.writing]);
     if (reading.stage === "text" || !reading.pages) return s.extracting;
-    return s.readingPages(reading.pages);
+    return s.readingPages(agentName(reading.agent), reading.pages);
 }
 
 /** 一节的名字；公式那一节里放的是滑杆时换个叫法 */

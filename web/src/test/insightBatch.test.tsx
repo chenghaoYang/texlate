@@ -5,6 +5,7 @@ import {
     api,
     type InsightBatchRequest,
     type InsightBrief,
+    type InsightPace,
 } from "../api/client";
 import InsightBatch from "../insight/InsightBatch";
 import { s } from "../insight/strings";
@@ -31,8 +32,12 @@ const brief = (over: Partial<InsightBrief> = {}): InsightBrief => ({
 });
 
 /** 内存里的批量服务：开始的排上队，停下的停在原处 */
-function serve(papers: Record<string, InsightBrief>) {
-    const copy = () => Promise.resolve(structuredClone({ papers }));
+function serve(
+    papers: Record<string, InsightBrief>,
+    pace: InsightPace | null = null,
+) {
+    const copy = () =>
+        Promise.resolve(structuredClone({ papers, pace, abreast: 3 }));
     return {
         papers,
         load: vi.spyOn(api, "insights").mockImplementation(copy),
@@ -99,7 +104,7 @@ describe("批量精读", () => {
         button(s.startRest(2))!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(asked("analyze", "b", "c"));
-        expect(words(".insight-batch > p")).toEqual([s.batchBusy(0, 2)]);
+        expect(words(".insight-batch > p")).toEqual([s.batchBusy(0, 2, "")]);
         server.papers.b = brief({ takeaway: "刚写好。" });
         await pass(1000);
         expect(words(".insight-row small")).toContain("刚写好。");
@@ -142,7 +147,7 @@ describe("批量精读", () => {
     it("都写好了才提换掉早期的文字版，并说明要花多少", async () => {
         const server = serve({ a: brief(), b: brief({ legacy: true }) });
         await open("a", "b");
-        expect(words(".insight-batch > p")[0]).toContain(s.renewCost);
+        expect(words(".insight-batch > p")[0]).toContain(s.renewCost(""));
         button(s.renewAll(1))!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(asked("refresh", "b"));
@@ -155,7 +160,34 @@ describe("批量精读", () => {
         await pass(1000);
         expect(words(".insight-batch > p")).toEqual([s.offline]);
         await pass(4000);
-        expect(words(".insight-batch > p")).toEqual([s.batchBusy(1, 0)]);
+        expect(words(".insight-batch > p")).toEqual([s.batchBusy(1, 0, "")]);
+    });
+
+    it("要写多久按同时写几篇来算，跟着勾选和进度变", async () => {
+        const time = () => words(".insight-batch > footer > small");
+        serve({}, { first: 40, whole: 60 });
+        await open("a", "b", "c", "d", "e", "f", "g");
+        expect(time()).toEqual(["约 3 分钟"]);
+        document.querySelector<HTMLElement>("#insight-pick-b")!.click();
+        expect(time()).toEqual(["约 1 分钟"]);
+        button(s.unpick)!.click();
+        button(s.startAll(7))!.click();
+        await pass();
+        expect(words(".insight-batch > p")).toEqual([
+            s.batchBusy(0, 7, "约 3 分钟"),
+        ]);
+    });
+
+    it.each([
+        [38, "约 40 秒"],
+        [71, "约 1 分钟"],
+        [92, "约 1 分半钟"],
+        [325, "约 5 分半钟"],
+        [800, "约 13 分钟"],
+        [6000, "约 1 个半小时"],
+        [10_900, "约 3 小时"],
+    ])("%i 秒说成%s", (seconds, told) => {
+        expect(s.batchTime(seconds)).toBe(told);
     });
 
     it("点一篇写好的，打开它的精读", async () => {

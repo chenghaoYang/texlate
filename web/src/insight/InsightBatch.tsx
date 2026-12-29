@@ -190,14 +190,25 @@ function Batch(props: { papers: Entry[] }) {
         if (goal().every((entry) => briefOf(entry))) return s.resumeAll(n);
         return n === props.papers.length ? s.startAll(n) : s.startRest(n);
     };
+    /** 写完这么多篇大约要多久；没有用所选助手写过就不猜 */
+    const timeFor = (n: number): string => {
+        const index = polled.data();
+        return index?.pace
+            ? s.batchTime(Math.ceil(n / index.abreast) * index.pace.whole)
+            : "";
+    };
     const summary = () => {
         const n = props.papers.length;
         if (polled.error()) return s.offline;
         if (count("active"))
-            return s.batchBusy(live("running"), live("queued"));
-        if (count("done") === n)
-            return s.batchDone(n) + (early().length ? s.renewCost : "");
-        return s.batchPitch(n, chosenAgent());
+            return s.batchBusy(
+                live("running"),
+                live("queued"),
+                timeFor(count("active")),
+            );
+        if (count("done") < n) return s.batchPitch(n, chosenAgent());
+        const old = early().length;
+        return s.batchDone(n) + (old ? s.renewCost(timeFor(old)) : "");
     };
 
     const send = async (
@@ -326,9 +337,13 @@ function Batch(props: { papers: Entry[] }) {
                             </button>
                         </Show>
                         <Show when={goal().length}>
+                            <small id="insight-time">
+                                {timeFor(goal().length)}
+                            </small>
                             <button
                                 type="button"
                                 class="ui-pill solid lg"
+                                aria-describedby="insight-time"
                                 onClick={() => void send("analyze", goal())}
                             >
                                 {goalText()}

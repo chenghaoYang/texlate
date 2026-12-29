@@ -713,7 +713,13 @@ export interface components {
       written: number;
     };
     InsightIndex: {
+      abreast: number;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
+    };
+    InsightPace: {
+      first: number;
+      whole: number;
     };
     InsightReading: {
       abstract_only: boolean;
@@ -721,6 +727,7 @@ export interface components {
       dropped: number;
       error: string;
       finished_at: number | null;
+      first_at: number | null;
       followups: string[];
       legacy: boolean;
       model: string;
@@ -744,6 +751,7 @@ export interface components {
     InsightState: {
       ahead: number;
       draft: components["schemas"]["InsightReading"] | null;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
       reading: components["schemas"]["InsightReading"] | null;
       thread: components["schemas"]["AskTurn"][];

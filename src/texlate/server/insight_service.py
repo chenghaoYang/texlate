@@ -14,6 +14,8 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
+from operator import itemgetter
+from statistics import median
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
@@ -32,6 +34,7 @@ from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import (
     InsightBrief,
     InsightIndex,
+    InsightPace,
     InsightReading,
     InsightState,
 )
@@ -48,6 +51,8 @@ _SOURCE = "en_pdf"
 #: 批量精读同时跑几篇；追问另算，不必等在整批之后
 _MAX_READINGS = 3
 _MAX_ANSWERS = 2
+#: 按最近几篇的用时估计要等多久
+_RECENT = 5
 _LIVE = ("queued", "running")
 
 _Kind = Literal["reading", "answer"]
@@ -65,6 +70,16 @@ class _Paper:
     jobs: dict[_Kind, asyncio.Task[None]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, slots=True)
+class _Glance:
+    """列表里要用到的那几样：一行概况，以及写完这篇用了多久。"""
+
+    brief: InsightBrief | None = None
+    agent: str = ""
+    finished_at: float = 0
+    pace: InsightPace | None = None
+
+
 class InsightService:
     """只能在事件循环线程使用。"""
 
@@ -76,7 +91,7 @@ class InsightService:
             "answer": asyncio.Semaphore(_MAX_ANSWERS),
         }
         self._live: dict[str, _Paper] = {}
-        self._briefs: dict[str, tuple[int, int, InsightBrief | None]] = {}
+        self._glances: dict[str, tuple[int, int, _Glance]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
     # ---------- 读取 ----------
@@ -84,19 +99,24 @@ class InsightService:
     def state(self, row: dict[str, Any]) -> InsightState:
         """当前修订的精读、追问与进度。"""
         file = self._open(row)
+        waiting = file.reading is None or self._running(row["id"], "reading")
         return InsightState(
             reading=file.reading,
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
             ahead=self._ahead(row["id"], file),
+            pace=self._pace(self._glance_all(row["tenant"])) if waiting else None,
         )
 
     def index(self, tenant: str) -> InsightIndex:
         """全部有精读或正在精读的论文。"""
-        rows = self._deps.store.library.editions(tenant)
-        briefs = {row["id"]: self._brief(row) for row in rows if row["published_rev"]}
-        return InsightIndex(papers={k: v for k, v in briefs.items() if v})
+        glances = self._glance_all(tenant)
+        return InsightIndex(
+            papers={key: seen.brief for key, seen in glances.items() if seen.brief},
+            pace=self._pace(glances),
+            abreast=_MAX_READINGS,
+        )
 
     # ---------- 操作 ----------
 
@@ -206,6 +226,7 @@ class InsightService:
             return
         draft.agent = agent = self._agent()
         draft.status, draft.stage = "running", "text"
+        draft.started_at = time.time()
         saved()
         material, total = await self._gather(row, file)
         draft.pages, draft.abstract_only = total, material.abstract_only
@@ -280,20 +301,40 @@ class InsightService:
 
     # ---------- 视图 ----------
 
-    def _brief(self, row: dict[str, Any]) -> InsightBrief | None:
-        """列表里的一行；没有作业时只在文件变化后重读。"""
+    def _glance_all(self, tenant: str) -> dict[str, _Glance]:
+        rows = self._deps.store.library.editions(tenant)
+        return {row["id"]: self._glance(row) for row in rows if row["published_rev"]}
+
+    def _glance(self, row: dict[str, Any]) -> _Glance:
+        """没有作业时只在文件变化后重读。"""
         task_id, rev = row["id"], row["published_rev"]
         if task_id in self._live:
-            return _brief(self._open(row))
+            return _glance(self._open(row))
         try:
             changed = (self._deps.task_dir(task_id) / FILE_NAME).stat().st_mtime_ns
         except OSError:
-            return None
-        cached = self._briefs.get(task_id)
+            return _Glance()
+        cached = self._glances.get(task_id)
         if cached is None or cached[:2] != (rev, changed):
-            cached = (rev, changed, _brief(self._open(row)))
-            self._briefs[task_id] = cached
+            cached = (rev, changed, _glance(self._open(row)))
+            self._glances[task_id] = cached
         return cached[2]
+
+    def _pace(self, glances: dict[str, _Glance]) -> InsightPace | None:
+        """各种助手快慢差得远，只看所选的这一种。"""
+        agent = self._agent()
+        own = [
+            (seen.finished_at, seen.pace)
+            for seen in glances.values()
+            if seen.pace and seen.agent == agent
+        ]
+        recent = sorted(own, key=itemgetter(0), reverse=True)[:_RECENT]
+        if not recent:
+            return None
+        return InsightPace(
+            first=median(pace.first for _, pace in recent),
+            whole=median(pace.whole for _, pace in recent),
+        )
 
     def _cards(self, row: dict[str, Any], file: InsightFile) -> dict[str, PaperCard]:
         """当前论文与正文提到的论文；已经删掉的不列。"""
@@ -368,6 +409,17 @@ def _mentioned(file: InsightFile) -> list[str]:
     ]
     picks = [item for b in blocks if isinstance(b, PapersBlock) for item in b.items]
     return list(dict.fromkeys(item.paper for item in picks))
+
+
+def _glance(file: InsightFile) -> _Glance:
+    done = file.reading
+    if done is None or done.first_at is None or done.finished_at is None:
+        return _Glance(_brief(file))
+    pace = InsightPace(
+        first=done.first_at - done.started_at,
+        whole=done.finished_at - done.started_at,
+    )
+    return _Glance(_brief(file), done.agent, done.finished_at, pace)
 
 
 def _brief(file: InsightFile) -> InsightBrief | None:
