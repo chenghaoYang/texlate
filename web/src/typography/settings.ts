@@ -280,3 +280,20 @@ export function resize(by?: number): void {
     const size = Math.min(Math.max(next, min), max);
     if (size !== now) tune({ size });
 }
+
+/**
+ * 纸色以前单独存一份，两种外观共用。头一次启动时记到当前预设上，旧的随即删掉。
+ * 「跟随界面」是那时的默认值，不算选过。
+ */
+function adoptPaper(): void {
+    const key = "texlate-paper-theme";
+    try {
+        const old = localStorage.getItem(key);
+        localStorage.removeItem(key);
+        const paper = PAPER_THEME_IDS.find((id) => id === old);
+        if (paper && paper !== "auto") edit({ light: paper, dark: paper });
+    } catch {
+        // 隐私模式下没有存过
+    }
+}
+adoptPaper();

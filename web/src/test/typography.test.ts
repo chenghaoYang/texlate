@@ -89,6 +89,33 @@ describe("预设与改动", () => {
     });
 });
 
+describe("接过旧版单独存的纸色", () => {
+    const OLD = "texlate-paper-theme";
+
+    it("选过的纸色记到当前预设的两种外观上，旧的那份删掉，之后照新设置来", async () => {
+        await choose("letter");
+        localStorage.setItem(OLD, "jade");
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["jade", "jade"]);
+        expect(type.lookOf("paper").light).toBe("ivory");
+        expect(localStorage.getItem(OLD)).toBeNull();
+        type.tune({ light: "snow" });
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["snow", "jade"]);
+    });
+
+    it("没选过、停在旧默认值、或认不出的，都用预设自己的纸", async () => {
+        for (const old of ["auto", "parchment", null]) {
+            localStorage.clear();
+            if (old) localStorage.setItem(OLD, old);
+            await reopen();
+            expect(type.look().light).toBe("ivory");
+            expect(type.changed()).toBe(false);
+            expect(localStorage.getItem(OLD)).toBeNull();
+        }
+    });
+});
+
 describe("显示方式", () => {
     it("选「对照精读」就逐段对照，离开后回到只看译文", async () => {
         await choose("bilingual");
