@@ -34,7 +34,11 @@ def _cite(quote: str = ROW, page: int = 3) -> dict[str, Any]:
     return {"page": page, "quote": quote}
 
 
-CLAIM = {"part": "claim", "type": "prose", "text": "看八倍的帧反而更快。"}
+CLAIM = {
+    "part": "claim",
+    "type": "prose",
+    "text": "看八倍的帧反而更快。\n\n代价是蒸馏 21 天。",
+}
 NUMBERS = {
     "part": "numbers",
     "type": "stats",
@@ -63,7 +67,7 @@ EVIDENCE = {
 TRUST = {
     "part": "trust",
     "type": "prose",
-    "text": "- **推断** LVBench 反而下降。[1]\n- **推断** 没有误差范围。",
+    "text": "### 推断\n- **准确率优势很薄**：LVBench 反而下降。[1]\n- 没有误差范围。",
     "cites": [_cite("drops from 58.7 to 58.3", 4)],
 }
 NEXT = {"part": "next", "questions": ["LVBench 为什么下降?", "", "蒸馏要多少卡时?"]}
@@ -95,16 +99,23 @@ EARLY = {
 
 
 class Agent:
-    """按脚本逐段输出的助手：字典是写完的一块，字符串是半截输出；``None`` 停住等放行。"""
+    """按脚本行事的助手：字典是写完的一块，字符串是半截输出，整数是动笔前想了多少词元；
+    ``None`` 停住等放行。
+    """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.script: tuple[dict[str, Any] | str | Exception | None, ...] = FULL
+        self.script: tuple[dict[str, Any] | str | int | Exception | None, ...] = FULL
         self.prompts: list[str] = []
         self.gate = asyncio.Event()
         monkeypatch.setattr(insight_writer, "run_agent", self.run)
 
     async def run(
-        self, prompt: str, *, agent: str, on_text: Callable[[str], None]
+        self,
+        prompt: str,
+        *,
+        agent: str,
+        on_text: Callable[[str], None],
+        on_think: Callable[[int], None],
     ) -> AgentReply:
         self.prompts.append(prompt)
         for line in self.script:
@@ -112,6 +123,8 @@ class Agent:
                 await self.gate.wait()
             elif isinstance(line, Exception):
                 raise line
+            elif isinstance(line, int):
+                on_think(line)
             elif isinstance(line, str):
                 on_text(line)
             else:
@@ -202,7 +215,20 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert points is not None
     assert points.takeaway == "省约三成时延。"
     assert "$0.067" in points.method
-    assert points.limitations[:2] == EARLY["result"]["limitations"]
+    assert points.insight == "价值主要在省时。"
+
+
+def test_other_features_read_the_headline_the_first_doubt_and_the_questions(
+    client: TestClient, agent: Agent
+) -> None:
+    del agent
+    paper = Paper(client)
+    paper.read()
+    points = load_points(paper.folder, 1)
+    assert points is not None
+    assert points.takeaway == "看八倍的帧反而更快。"
+    assert points.insight == "准确率优势很薄：LVBench 反而下降。"
+    assert points.questions == ["LVBench 为什么下降?", "蒸馏要多少卡时?"]
 
 
 def test_early_answers_are_kept_when_the_file_is_rewritten(
@@ -247,6 +273,16 @@ def test_blocks_appear_while_the_agent_is_still_writing(
         "trust",
     ]
     assert state["reading"]["followups"] == ["LVBench 为什么下降?", "蒸馏要多少卡时?"]
+
+
+def test_the_wait_before_the_first_word_shows_how_much_was_thought(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (600, 1200, None)
+    paper.post("analyze")
+    draft = paper.wait(lambda s: s["draft"] and s["draft"]["thought"])["draft"]
+    assert (draft["stage"], draft["thought"]) == ("reading", 1200)
 
 
 def test_numbers_missing_from_the_paper_are_removed_and_counted(
@@ -382,6 +418,21 @@ def test_papers_run_side_by_side_and_the_rest_queue_up(
     client.portal.call(agent.gate.set)
     for paper in papers[:4]:
         paper.wait(lambda s: s["reading"])
+
+
+def test_early_readings_are_renewed_together_and_stay_readable_until_then(
+    client: TestClient, agent: Agent
+) -> None:
+    papers = [Paper(client, f"Paper {i}") for i in range(2)]
+    for paper in papers:
+        (paper.folder / FILE_NAME).write_text(json.dumps(EARLY), encoding="utf-8")
+    agent.script = (CLAIM, None, METHOD, TRUST)
+    body = {"action": "refresh", "tasks": [paper.id for paper in papers]}
+    index = client.post("/api/insights", json=body).raise_for_status().json()["papers"]
+    assert {brief["takeaway"] for brief in index.values()} == {"省约三成时延。"}
+    client.portal.call(agent.gate.set)
+    for paper in papers:
+        paper.wait(lambda s: s["draft"] is None and not s["reading"]["legacy"])
 
 
 def test_readings_survive_slim_but_belong_to_one_revision(

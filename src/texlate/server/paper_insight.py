@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from texlate.server.schemas.blocks import (
+    MAX_CITES,
     Block,
     Cite,
     ProseBlock,
@@ -32,10 +33,13 @@ if TYPE_CHECKING:
 FILE_NAME = "insight.json"
 
 _BLOCK: TypeAdapter[Block] = TypeAdapter(Block)
-_MAX_CITES = 12
 _MARKUP = re.compile(r"([\\`*_$<~])")
 _MARK = re.compile(r"\s?\[(\d{1,2})\]")
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
+#: 「哪里要当心」里的小标题，下面是助手自己看出来的，不是作者说的
+_GUESSES = "### 推断"
+#: 早期的结论常把条件也写在同一句里，从这里断开，前半句才当得了标题
+_BREAK = re.compile(r"(?<=.{12})(?:[：；。](?=.)|，(?=但))")
 
 
 class Evidence(BaseModel):
@@ -53,16 +57,16 @@ class Finding(BaseModel):
 
 
 class Insight(BaseModel):
-    """一篇精读的要点，纯文字，供语料、画像与检索使用；早期存档的正文也是这个结构。"""
+    """一篇精读的要点，除引文外都是纯文字，供语料、画像、检索与全库提问使用。"""
 
     takeaway: str
-    problem: str = ""
     method: str = ""
     findings: list[Finding] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    #: 还没有定论的一条推断
     insight: str = ""
-    scope: str = ""
-    model: str = ""
+    #: 值得接着问的问题，早期精读没有
+    questions: list[str] = Field(default_factory=list)
 
 
 class InsightFile(BaseModel):
@@ -135,6 +139,14 @@ def _readable(item: object) -> bool:
     return True
 
 
+class _EarlyReading(Insight):
+    """早期精读的正文就是要点，另加三项。"""
+
+    problem: str = ""
+    scope: str = ""
+    model: str = ""
+
+
 class _EarlyTurn(BaseModel):
     """早期的一轮追问。"""
 
@@ -149,7 +161,7 @@ class _Early(BaseModel):
     """早期的 ``insight.json``。"""
 
     rev: int
-    result: Insight
+    result: _EarlyReading
     thread: list[_EarlyTurn] = Field(default_factory=list)
 
 
@@ -157,18 +169,17 @@ def _convert(early: _Early) -> InsightFile:
     """把早期的几段纯文字和引文排进固定的小节，文字与引文一处不少。"""
     old = early.result
     total = re.search(r"共 (\d+) 页", old.scope)
-    method = [("卡在哪", old.problem), ("怎么做", old.method)]
-    trust = "\n".join(f"- {_literal(item)}" for item in old.limitations)
-    if old.insight:
-        trust += f"\n\n**推断** {_literal(old.insight)}"
+    method = [("### 卡在哪", old.problem), ("### 办法", old.method)]
+    trust = ["\n".join(f"- {_literal(item)}" for item in old.limitations)]
+    trust += [_GUESSES, _literal(old.insight)] if old.insight else []
     sections: list[tuple[SectionName, list[Block]]] = [
-        ("claim", _prose(_literal(old.takeaway))),
+        ("claim", _prose("\n\n".join(_BREAK.split(_literal(old.takeaway), 1)))),
         (
             "method",
-            _prose("\n\n".join(f"**{k}** {_literal(v)}" for k, v in method if v)),
+            _prose("\n\n".join(f"{k}\n\n{_literal(v)}" for k, v in method if v)),
         ),
         ("evidence", _findings(old.findings)),
-        ("trust", _prose(trust)),
+        ("trust", _prose("\n\n".join(trust))),
     ]
     reading = InsightReading(
         status="done",
@@ -185,7 +196,7 @@ def _convert(early: _Early) -> InsightFile:
 
 def _findings(findings: list[Finding]) -> list[Block]:
     blocks: list[Block] = []
-    for group in batched(findings, _MAX_CITES):
+    for group in batched(findings, MAX_CITES):
         lines = [f"- {_literal(f.claim)}[{i}]" for i, f in enumerate(group, 1)]
         blocks += _prose("\n".join(lines), [f.evidence for f in group])
     return blocks
@@ -195,7 +206,7 @@ def _convert_turn(turn: _EarlyTurn) -> AskTurn:
     """早期回答没有标明哪句对应哪处引文，出处统一放在末尾。"""
     text = _literal(turn.answer)
     blocks = [] if turn.evidence else _prose(text)
-    for group in batched(turn.evidence, _MAX_CITES):
+    for group in batched(turn.evidence, MAX_CITES):
         marks = "".join(f"[{i}]" for i in range(1, len(group) + 1))
         blocks += _prose(text + marks, group)
         text = ""
@@ -250,7 +261,8 @@ def points(reading: InsightReading) -> Insight:
             if cite.page is not None
         ],
         limitations=_paragraphs(reading, "trust"),
-        model=reading.model,
+        insight=next(iter(_paragraphs(reading, "trust", _GUESSES)), ""),
+        questions=reading.followups,
     )
 
 
@@ -258,13 +270,14 @@ def _blocks(reading: InsightReading, name: str) -> list[Block]:
     return [b for s in reading.sections if s.name == name for b in s.blocks]
 
 
-def _paragraphs(reading: InsightReading, name: str) -> list[str]:
+def _paragraphs(reading: InsightReading, name: str, under: str = "") -> list[str]:
+    """一节里的各段与各条，不含小标题；``under`` 只取某个小标题下面的。"""
+    blocks = _blocks(reading, name)
+    whole = "\n".join(block.text for block in blocks if isinstance(block, ProseBlock))
     return [
         text
-        for block in _blocks(reading, name)
-        if isinstance(block, ProseBlock)
-        for line in block.text.splitlines()
-        if (text := plain(_BULLET.sub("", line)))
+        for line in (whole.partition(under)[2] if under else whole).splitlines()
+        if not line.startswith("#") and (text := plain(_BULLET.sub("", line)))
     ]
 
 
