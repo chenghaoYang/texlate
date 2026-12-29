@@ -18,7 +18,7 @@ export type Route =
           originalPage?: number;
           from?: string;
       }
-    | { page: "settings" };
+    | { page: "settings"; section?: string };
 
 const READER_HASH_RE = /^#\/reader\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
 
@@ -89,7 +89,12 @@ export function parseHash(hash: string): Route {
         if (scope.length) out.scope = scope;
         return out;
     }
-    if (/^#\/settings(?:[/?#]|$)/.test(hash)) return { page: "settings" };
+    if (/^#\/settings(?:[/?#]|$)/.test(hash)) {
+        const section = /^#\/settings\/([a-z]+)$/.exec(path);
+        return section
+            ? { page: "settings", section: section[1] }
+            : { page: "settings" };
+    }
     return { page: "home" };
 }
 
@@ -118,7 +123,7 @@ export function hrefOf(to: Route): string {
             return sp.size ? `${base}?${sp}` : base;
         }
         case "settings":
-            return "#/settings";
+            return to.section ? `#/settings/${to.section}` : "#/settings";
         case "reader": {
             const sp = new URLSearchParams();
             if (to.seq !== undefined) sp.set("seq", String(to.seq));
@@ -192,7 +197,7 @@ const initRoute = parseHash(lastHash);
 const [route, setRoute] = createSignal<Route>(initRoute);
 /** 单调导航序号：每次 navigate()（含同 hash）及外部 hashchange/popstate 均自增 */
 const [navSeq, setNavSeq] = createSignal(0);
-/** 沉浸态：仅阅读器 Toolbar 挂载期间为 true，隐藏全站 .topnav */
+/** 沉浸态：仅阅读器 Toolbar 挂载期间为 true，侧栏改用阅读时的收起状态 */
 const [immersive, setImmersive] = createSignal(false);
 /** 最近一次非阅读器路由 hash（纯内存，供直开深链时 goBack 回退离开阅读器） */
 const [lastNonReaderHref, setLastNonReaderHref] = createSignal<string>(
