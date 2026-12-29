@@ -15,7 +15,7 @@ import {
     peekPaper,
     type Step,
 } from "../explore/papers";
-import { firstSentence, gistOf } from "../paper/gist";
+import { claimOf, gistOf } from "../paper/gist";
 import { keyNumbers, setSide } from "../paper/glance";
 import PeekHost from "../paper/PeekHost";
 import { frameOf } from "../paper/peekFrame";
@@ -240,7 +240,18 @@ describe("写在旁边的", () => {
         expect(gistOf(card("甲", { summary: long, abstract })).rest).toBe(
             "后半句。",
         );
-        expect(firstSentence("")).toEqual(["", ""]);
+        expect(claimOf("")).toEqual({ line: "", rest: "" });
+    });
+
+    it("摘要先讲背景时，取说自己做了什么的那句，全文仍接着写", () => {
+        const zh = "大模型很慢。我们提出一种新方法。它更快。";
+        expect(claimOf(zh)).toEqual({ line: "我们提出一种新方法。", rest: zh });
+        const en = "Models by Li et al. are slow. We propose a new one.";
+        expect(claimOf(en).line).toBe("We propose a new one.");
+        expect(claimOf("模型很慢。原因不明。")).toEqual({
+            line: "模型很慢。",
+            rest: "原因不明。",
+        });
     });
 
     it("只知道年份时写年份，日期写到月", () => {

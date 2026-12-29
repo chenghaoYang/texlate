@@ -116,13 +116,18 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+/** 后台还在编排时打开，返回的 server 可以改成编排完的样子 */
+async function openRunning() {
+    vi.useFakeTimers();
+    const job = { ...idle, status: "running", stage: "撰写" } as const;
+    const opening = open(state({ job }));
+    await vi.advanceTimersByTimeAsync(10);
+    return opening;
+}
+
 describe("新的一期", () => {
     it("写好后不换掉正在看的，点了才换", async () => {
-        vi.useFakeTimers();
-        const running = { ...idle, status: "running" as const, stage: "撰写" };
-        const opening = open(state({ job: running }));
-        await vi.advanceTimersByTimeAsync(10);
-        const { server } = await opening;
+        const { server } = await openRunning();
         expect($(".today-job")?.textContent).toContain("撰写");
         server.now = state({ edition: edition(2, "新的一期") });
         await vi.advanceTimersByTimeAsync(1100);
@@ -266,6 +271,41 @@ describe("书架", () => {
         expect(toast.toasts()[0].text).toBe("以后少推荐“推理”");
         undo();
         await vi.waitFor(() => expect(shelf()).toEqual(["甲", "乙", "丙"]));
+    });
+});
+
+describe("故事没变、书架换了", () => {
+    const shelf = () => texts(".today-shelf .paper-lockup-open");
+    const stories = () => [...document.querySelectorAll(".story")];
+    /** 还是这一期，联网之后书架上多了一篇 */
+    const restocked = () => {
+        const next = edition(1);
+        next.shelves[0].papers = ["丁", "甲"];
+        next.papers["丁"] = card("丁");
+        return state({ edition: next });
+    };
+
+    it("书架不在眼前就直接换上，故事一张也不重画", async () => {
+        const { server } = await openRunning();
+        const before = stories();
+        server.now = restocked();
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(shelf()).toEqual(["丁", "甲"]);
+        expect(stories().every((card, i) => card === before[i])).toBe(true);
+        expect(button("书架有新论文")).toBeUndefined();
+    });
+
+    it("书架正在眼前就先说一声，点了才换", async () => {
+        const { server } = await openRunning();
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+            new DOMRect(0, 0, 100, 100),
+        );
+        server.now = restocked();
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(shelf()).toEqual(["甲", "乙", "丙"]);
+        button("书架有新论文")!.click();
+        expect(shelf()).toEqual(["丁", "甲"]);
+        expect(button("书架有新论文")).toBeUndefined();
     });
 });
 
