@@ -363,6 +363,30 @@ describe("选中以后", () => {
     });
 });
 
+it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", async () => {
+    const desk = await openDesk(atlasOf(57));
+    /** 写着整个题目的：选中的那篇，和指着的那篇 */
+    const lit = () =>
+        document.querySelectorAll(".atlas-tag.is-paper-on:not([data-gone])")
+            .length;
+    await desk.click(desk.at(biggest(desk)[0]));
+    const [row] = document.querySelectorAll<HTMLElement>(
+        ".atlas-panel .atlas-row",
+    );
+    const [title] = rows();
+    row.dispatchEvent(new PointerEvent("pointerenter"));
+    await pass(600);
+    expect(lit()).toBe(2);
+    // 点下去以后这一行就没了，指针也没有再动过
+    row.click();
+    await pass(600);
+    expect(panel()).toBe(title);
+    await press("ArrowRight");
+    await pass(600);
+    expect(panel()).not.toBe(title);
+    expect(lit()).toBe(1);
+});
+
 it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
     const { chart } = await openDesk(atlasOf(80));
     const before = written();
