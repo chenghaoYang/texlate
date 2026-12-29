@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.candidates import Report
     from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.stories.desk import Draft
     from texlate.server.schemas.explore import Edition, TodayState
 
 #: 周三上午十点：当天的新论文已经公布
@@ -118,6 +119,19 @@ async def desktop(
     await machine.today.close()
 
 
+@pytest.fixture
+def written(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """每动手写一次故事就多一项。"""
+    compose, calls = today_mod.compose, []
+
+    async def counted(*args: Any) -> list[Draft]:  # noqa: ANN401 -- 原样转交
+        calls.append(args)
+        return await compose(*args)
+
+    monkeypatch.setattr(today_mod, "compose", counted)
+    return calls
+
+
 def _formats(edition: Edition) -> list[str]:
     return [story.format for story in edition.stories]
 
@@ -147,17 +161,13 @@ async def test_first_visit_lays_out_an_issue_from_the_library(desktop: Desktop) 
 
 @pytest.mark.asyncio
 async def test_nothing_is_done_again_while_nothing_changed(
-    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+    desktop: Desktop, written: list[object]
 ) -> None:
     first = await desktop.edition()
-
-    async def never(*_args: object) -> None:
-        pytest.fail("材料没变，不该重排")
-
-    monkeypatch.setattr(today_mod, "compose", never)
     desktop.now += timedelta(hours=1)
     desktop.start()
     assert await desktop.edition() == first
+    assert len(written) == 1
 
 
 @pytest.mark.asyncio

@@ -64,8 +64,8 @@ class Pool(BaseModel):
     """``explore/pool.json``：最近一次收集到的 arXiv 编号。"""
 
     #: 上次查到新论文的时刻；``filled`` 是收集并补全资料的时刻，内容变了它就变
-    at: float = 0
-    filled: float = 0
+    at: float = 0.0
+    filled: float = 0.0
     #: 收集时库里有哪些论文
     library: list[str] = Field(default_factory=list)
     fresh: list[str] = Field(default_factory=list)
