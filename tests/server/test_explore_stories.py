@@ -183,14 +183,13 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
 
 
 def test_number_comes_with_what_it_measures_and_its_discount() -> None:
-    cite = Cite(page=6, quote="3.3x faster on average")
+    cite = Cite(page=6, quote="3.3x faster on average", found=True)
     stat = Stat(value="3.3x", label="平均加速", note="比自回归解码", cite=cite)
     read = reading(stats=[stat], limitations=["3.3 倍是平均值：长文本只有 1.4 倍。"])
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
     assert (draft.title, draft.dek) == ("3.3×", "平均加速，比自回归解码")
-    assert block_of(draft, StatsBlock).items[0].cite == Cite(
-        paper="task:a", page=6, quote=cite.quote
-    )
+    owned = cite.model_copy(update={"paper": "task:a"})
+    assert block_of(draft, StatsBlock).items[0].cite == owned
     assert "长文本只有1.4倍" in str(draft.blocks[-1])
 
 

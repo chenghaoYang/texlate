@@ -229,7 +229,12 @@ class Answering:
             reason = steps.say("unfinished" if answered else "malformed")
             steps.fail(step, reason)
             raise AskError(reason)
-        cited = {cite.quote for block in turn.blocks for cite in iter_cites(block)}
+        cited = {
+            cite.quote
+            for block in turn.blocks
+            for cite in iter_cites(block)
+            if cite.found
+        }
         steps.end(step, steps.say("wrote", n=len(turn.blocks), k=len(cited)))
 
     async def _brief(self, plan: Plan) -> Brief:

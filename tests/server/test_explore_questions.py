@@ -79,7 +79,10 @@ def test_question_the_insight_asked_brings_the_doubt_about_the_same_numbers() ->
 
 def test_caveats_know_who_raised_them_and_keep_their_sources() -> None:
     text = "### 推断\n- **优势很薄**：只高 0.4。[1]\n\n### 作者承认\n- 只测了视频。[2]"
-    cites = [Cite(page=8, quote="+0.4"), Cite(page=22, quote="only video")]
+    cites = [
+        Cite(page=8, quote="+0.4", found=True),
+        Cite(page=22, quote="only video", found=True),
+    ]
     block = ProseBlock(type="prose", text=text, cites=cites)
     sections = [InsightSection(name="trust", blocks=[block])]
     read = InsightReading(status="done", sections=sections)
