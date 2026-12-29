@@ -183,12 +183,18 @@ const clickLeft = (el: Element | null | undefined) => {
     );
 };
 
+const openFromLibrary = (id: string) => {
+    const paper = document.body.querySelector(`[data-paper="${id}"]`);
+    if (!paper) throw new Error(`论文库里没有 ${id}`);
+    paper.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+};
+
 /** 侧栏此刻的样子：docked 占一栏，folded 收起，floating 浮在页面上 */
 const side = () =>
     document.body.querySelector<HTMLElement>(".shell")!.dataset.side;
 
 describe("<App /> 端到端导航与阅读时的侧栏", () => {
-    it("贯穿 #/ → #/tasks → TaskRow → #/reader/t1 → 桌面/移动「任务」 → #/discover → #/settings", async () => {
+    it("从翻译页到论文库，双击论文进入阅读，再经菜单返回，去今日与设置", async () => {
         dispose = render(() => App(), document.body);
         await settle();
 
@@ -207,12 +213,8 @@ describe("<App /> 端到端导航与阅读时的侧栏", () => {
         expect(route()).toEqual({ page: "tasks" });
         expect(side()).toBe("docked");
 
-        // 点击 TaskRow 进入 #/reader/t1（Toolbar 挂载 → 侧栏收起，把宽度让给论文）
-        const row = document.body.querySelector<HTMLAnchorElement>(
-            'a.task-row[href="#/reader/t1"]',
-        );
-        expect(row).not.toBeNull();
-        clickLeft(row);
+        // 双击论文进入 #/reader/t1（Toolbar 挂载 → 侧栏收起，把宽度让给论文）
+        openFromLibrary("t1");
         await vi.waitFor(
             () => {
                 expect(
@@ -248,9 +250,7 @@ describe("<App /> 端到端导航与阅读时的侧栏", () => {
         expect(side()).toBe("docked");
 
         // 再次进入 #/reader/t1，通过 ⋯ 溢出菜单的「任务」<Link> 返回
-        clickLeft(
-            document.body.querySelector('a.task-row[href="#/reader/t1"]'),
-        );
+        openFromLibrary("t1");
         await vi.waitFor(() => {
             expect(
                 document.body.querySelector(".reader-toolbar"),

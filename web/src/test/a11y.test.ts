@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// a11y 散点回归：DocInfo 弹层 Escape 关闭；TaskList 行进度条
-// role=progressbar 带任务名 aria-label。
+// 文档信息弹层的无障碍属性与关闭方式。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,11 +18,9 @@ vi.mock("../api/client", async (importOriginal) =>
 
 import { render } from "solid-js/web";
 import { DocInfo } from "../reader/panes/PdfChrome";
-import TaskList from "../components/TaskList";
-import type { TaskSnapshot } from "../api/client";
 import { flush, resetHomeMocks } from "./_homekit";
 
-// 本文件直挂 DocInfo/TaskList（非经 mountHome）——dispose/afterEach 仍自留；
+// 本文件直挂 DocInfo（非经 mountHome）——dispose/afterEach 仍自留；
 // _homekit 顶层 afterEach 只摘 mountHome 的件并清 body，与本件互补
 let dispose: (() => void) | undefined;
 
@@ -59,31 +56,5 @@ describe("DocInfo 文档信息弹层", () => {
             .querySelector<HTMLButtonElement>(".docinfo .fb-btn")
             ?.click();
         expect(onClose).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe("TaskList 进度条 a11y", () => {
-    it(".task-bar 有 role=progressbar + 任务名 aria-label", () => {
-        const task: TaskSnapshot = {
-            task_id: "t_aa",
-            kind: "arxiv",
-            status: "translating",
-            progress: 36,
-            message: "",
-            counters: {},
-            error: null,
-            artifacts: {},
-            warnings: [],
-            published_rev: 1,
-            last_seq: 0,
-            title: "My Paper",
-            created_at: 1_700_000_000,
-            updated_at: 1_700_000_000,
-        };
-        dispose = render(() => TaskList({ tasks: [task] }), document.body);
-        const bar = document.body.querySelector(".task-bar");
-        expect(bar?.getAttribute("role")).toBe("progressbar");
-        expect(bar?.getAttribute("aria-label")).toBe("My Paper");
-        expect(bar?.getAttribute("aria-valuenow")).toBe("36");
     });
 });

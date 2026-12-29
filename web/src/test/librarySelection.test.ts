@@ -1,6 +1,6 @@
 // 选中状态机与网格方向键：用户在封面墙上会做的组合动作。
 import { describe, expect, it } from "vitest";
-import { walk, type Walk } from "../library/gridNav";
+import { rowsOf, walk, type Walk } from "../library/gridNav";
 import {
     extendTo,
     NOTHING,
@@ -68,8 +68,9 @@ describe("选中", () => {
 
 describe("网格里的方向键", () => {
     // 三列七项：末行只有一项
+    const rows = rowsOf([7], 3);
     const go = (from: Walk, ...keys: string[]) =>
-        keys.reduce((at, key) => walk(at, `Arrow${key}`, 3, 7), from);
+        keys.reduce((at, key) => walk(at, `Arrow${key}`, rows), from);
     const at = (index: number): Walk => ({ index, column: index % 3 });
 
     it("左右按阅读顺序跨行，到头就停住", () => {
@@ -80,13 +81,26 @@ describe("网格里的方向键", () => {
     });
 
     it("往下走进短的末行再回来，仍在原来的列", () => {
-        const down = go(at(5), "Down");
-        expect(down.index).toBe(6);
-        expect(go(down, "Up").index).toBe(5);
+        expect(go(at(5), "Down").index).toBe(6);
+        expect(go(at(5), "Down", "Up").index).toBe(5);
+        expect(go(at(6), "Down").index).toBe(6);
     });
 
     it("还没有光标时，任何方向键都从第一项开始", () => {
         expect(go({ index: -1, column: 0 }, "Down").index).toBe(0);
-        expect(walk(at(1), "End", 3, 7).index).toBe(6);
+        expect(walk(at(1), "End", rows).index).toBe(6);
+    });
+
+    it("分段显示时每段另起一行，上下键照样按列走到下一段", () => {
+        // 甲组四篇、乙组三篇：第二行只有一项，第三行从乙组开始
+        const grouped = rowsOf([4, 3], 3);
+        expect(grouped).toEqual([3, 1, 3]);
+        const down = (from: Walk) => walk(from, "ArrowDown", grouped);
+        expect(down(at(2)).index).toBe(3);
+        expect(down(down(at(2))).index).toBe(6);
+        expect(walk(at(3), "ArrowRight", grouped)).toEqual({
+            index: 4,
+            column: 0,
+        });
     });
 });

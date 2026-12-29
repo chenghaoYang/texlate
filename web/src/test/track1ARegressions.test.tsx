@@ -644,9 +644,6 @@ describe("Track 1A: keymap 缩放键与 i18n 单复数", () => {
 
     it("英文单复数键与 retxDone 成功说明就绪", () => {
         expect(tEn.home.activeLineOne).toBe("{n} task in progress");
-        expect(tEn.home.purgeNOne).toBe("{n} item");
-        expect(tEn.home.purgeDoOne).toBe("Delete {n} item");
-        expect(tEn.home.purgeDoneOne).toBe("Deleted {n} item");
         expect(tEn.cite.citedByOne).toBe("{n} citation");
         expect(tEn.citeTran.failedChunksOne).toBe("{n} chunk failed");
         expect(tEn.usages.countOne).toBe("{n} usage");
