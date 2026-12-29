@@ -84,7 +84,10 @@ export const s = pick(
         more: "更多操作",
         remove: "删除这段提问",
         removed: (title: string) => `已删除“${title}”`,
-        gone: "打不开这段提问",
+        unread: "没能打开这段提问",
+        missing: "这段提问不在了",
+        missingWhy: "可能已经删掉，或者是在另一台电脑上问的。",
+        another: "问一个新问题",
     },
     {
         greeting: "What do you want to know?",
@@ -160,6 +163,9 @@ export const s = pick(
         more: "More",
         remove: "Delete This Question",
         removed: (title: string) => `Deleted “${title}”`,
-        gone: "Can’t open this question",
+        unread: "Couldn’t open this question",
+        missing: "This question isn’t here",
+        missingWhy: "It may have been deleted, or asked on another computer.",
+        another: "Ask Something New",
     },
 );

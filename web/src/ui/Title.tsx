@@ -89,27 +89,40 @@ export default function Title(props: {
 }) {
     const text = () => tidySpaces(props.text);
     const tail = children(() => props.children);
-    const clauses = createMemo(() => titleClauses(text()));
+    /** 换行写的标题照样换行，每行各自分句 */
+    const lines = createMemo(() =>
+        text()
+            .split(/\s*\n\s*/)
+            .map(titleClauses),
+    );
+    const last = () => lines().at(-1)!.at(-1);
     return (
         <span class="ui-words">
             <Show
                 when={props.clauses}
                 fallback={<Words words={titleWords(text())} tail={tail()} />}
             >
-                <For each={clauses()}>
-                    {(words) => (
-                        <span class="ui-clause">
-                            <span>
-                                <Words
-                                    words={words}
-                                    tail={
-                                        words === clauses().at(-1)
-                                            ? tail()
-                                            : undefined
-                                    }
-                                />
-                            </span>
-                        </span>
+                <For each={lines()}>
+                    {(clauses, line) => (
+                        <>
+                            {line() > 0 && <br />}
+                            <For each={clauses}>
+                                {(words) => (
+                                    <span class="ui-clause">
+                                        <span>
+                                            <Words
+                                                words={words}
+                                                tail={
+                                                    words === last()
+                                                        ? tail()
+                                                        : undefined
+                                                }
+                                            />
+                                        </span>
+                                    </span>
+                                )}
+                            </For>
+                        </>
                     )}
                 </For>
             </Show>

@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import spaced, width
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.notes import cited, method_of, stats_of
 from texlate.server.explore.questions import doubts_of, puzzles
 from texlate.server.explore.rank import pick
@@ -54,9 +54,9 @@ _DAY: Final = 86400
 _TEXT: Final = {
     "zh": {
         "today": "今天刚收进来，还没打开过。",
-        "days": "收进来 {n} 天了，还没打开过。",
-        "often": "{citer}提到 {n} 次的{name}",
-        "many": "你库里 {n} 篇都引用的{name}",
+        "days": "收进来{n}天了，还没打开过。",
+        "often": "{citer}提到{n}次的{name}",
+        "many": "你库里{n}篇都引用的{name}",
         "missing": "你还没有收进来。",
         "what": "**它讲了什么** {text}",
         "problem": "要解决的",
@@ -67,7 +67,7 @@ _TEXT: Final = {
         "doubt": "读的时候留意",
         "near": "你库里和它最近的几篇",
         "relation": "它和你库里论文的关系",
-        "mentions": "正文 {n} 次提到它",
+        "mentions": "正文{n}次提到它",
         "cites": "引用了它",
         "ask": "带着这个问题去读",
         "asked": "{name}没有说清的：{question}",
@@ -249,7 +249,7 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
         blocks += _question(desk, teller, " ".join(row.plain for row in rows))
         lead = desk.gist(key) if brief else whole(rows[0].plain, desk.lang, 1)
         count = len(citers) if many else often
-        title = spaced(title.format(citer=citer, n=count, name=name))
+        title = title.format(citer=citer, n=count, name=name)
         yield Draft(
             format="cover",
             title=title,

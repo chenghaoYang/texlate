@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from itertools import zip_longest
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.passages import read_passages
+from texlate.server.explore.rounds import rounds
 from texlate.server.explore.text import tokens
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ def glimpses(
             shown = zh if lang == "zh" and zh else en
             found[page].append((-hits, page, clip(_HUSK.sub("", shown), _LINE)))
     best = sorted(sorted(lines, key=itemgetter(0)) for lines in found.values())
-    return [(page, text) for _, page, text in _rounds(best)]
+    return [(page, text) for _, page, text in rounds(best)]
 
 
 def _translated(paper: LibraryPaper) -> Iterator[tuple[int, str, str]]:
@@ -101,12 +101,7 @@ def _printed(
 def in_turn(readings: Iterable[Reading]) -> list[Evidence]:
     """已经摘到的原文，各篇轮流一条。"""
     told = ([quote for quote in reading.quotes if quote.says] for reading in readings)
-    return _rounds(told)
-
-
-def _rounds[T](groups: Iterable[Iterable[T]]) -> list[T]:
-    """各组轮流出一个。"""
-    return [item for row in zip_longest(*groups) for item in row if item is not None]
+    return [*rounds(told)]
 
 
 __all__ = ["gist", "glimpses", "in_turn"]

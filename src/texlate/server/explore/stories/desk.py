@@ -13,7 +13,7 @@ from functools import reduce
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import nickname, short_title, spaced
+from texlate.server.explore.excerpt import nickname, short_title, tight
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
 from texlate.server.explore.text import tokens
@@ -102,6 +102,11 @@ class Draft:
     leads: list[str] = field(default_factory=list)
     #: 配它的一张原图；图目录要读源码，选中这则故事以后才去找
     figure_of: str = ""
+
+    def __post_init__(self) -> None:
+        """精读和译文里常有手打的空格，标题与说明里都不留。"""
+        self.title, self.dek = tight(self.title), tight(self.dek)
+        self.teaser = tight(self.teaser)
 
 
 @dataclass(slots=True)
@@ -288,7 +293,7 @@ def prose(text: str, cites: Sequence[Cite] = ()) -> ProseBlock:
 def paragraph(lead: str, note: Note) -> ProseBlock:
     """一段正文，角标留在原来的位置；``lead`` 是开头加粗的小标题，有它时文中不再加粗。"""
     text = f"**{lead}** {note.text.replace('**', '')}" if lead else note.text
-    return ProseBlock(type="prose", text=spaced(text), cites=note.cites)
+    return ProseBlock(type="prose", text=tight(text), cites=note.cites)
 
 
 def listing(rows: Iterable[Note]) -> ProseBlock:
@@ -301,14 +306,14 @@ def caveat(title: str, note: Note) -> Block:
     """一条保留意见：有出处的写成正文，好点开核对；没有的写成提示。"""
     if note.cites:
         return paragraph(title, note)
-    return callout("warning", title, spaced(note.plain))
+    return callout("warning", title, note.plain)
 
 
 def callout(
     tone: Literal["insight", "warning", "question", "idea"], title: str, text: str
 ) -> CalloutBlock:
     """一条提示。"""
-    return CalloutBlock(type="callout", tone=tone, title=title, text=text)
+    return CalloutBlock(type="callout", tone=tone, title=tight(title), text=tight(text))
 
 
 def picks(title: str, rows: Iterable[tuple[str, str]]) -> PapersBlock:

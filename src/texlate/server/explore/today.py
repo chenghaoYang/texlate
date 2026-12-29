@@ -77,7 +77,7 @@ _BACK_OFF: Final = 10 * 60.0
 _TEXT: Final = {
     "zh": {
         "compose": "正在从你的论文库里找今天的话题",
-        "arxiv": "正在查 arXiv 上的新论文",
+        "arxiv": "正在查arXiv上的新论文",
         "alphaxiv": "正在看同行在读什么",
         "references": "正在核对你的论文引用了谁",
         "details": "正在补全入围论文的资料",

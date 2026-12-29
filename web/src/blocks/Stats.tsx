@@ -77,6 +77,7 @@ export default function Stats(props: { block: StatsBlock }) {
                                             text={item.note}
                                             cite={own()}
                                             about="number"
+                                            beside={[item.label]}
                                         />
                                     </p>
                                 </Show>
@@ -85,7 +86,11 @@ export default function Stats(props: { block: StatsBlock }) {
                     }}
                 </For>
             </ul>
-            <Notes cite={sources().common} about="number" />
+            <Notes
+                note={sources().common && s.allFrom}
+                cite={sources().common}
+                about="number"
+            />
         </figure>
     );
 }
