@@ -26,6 +26,8 @@ export default function Turn(props: {
     untitled: boolean;
     /** 这次打开页面以后才问的；它的题目要能滚到窗口顶上 */
     fresh: boolean;
+    /** 正在重答，眼前还是上一次的半份 */
+    former: boolean;
     unfolded: boolean;
     offline: boolean;
     /** 只有最后一问可以重答、接着写、接着问 */
@@ -44,6 +46,14 @@ export default function Turn(props: {
         sourcesOf(props.turn.blocks, props.context),
     );
     const live = () => isLive(props.turn);
+    /** 新的第一块一到就整篇换掉，不在旧的那块上改 */
+    const edition = createMemo(
+        (last: { former: boolean; n: number }) => ({
+            former: props.former,
+            n: last.n + Number(last.former && !props.former && live()),
+        }),
+        { former: false, n: 1 },
+    );
     return (
         // 过程与来源里的页码标签也按这份上下文来
         <BlockScope value={context}>
@@ -51,6 +61,7 @@ export default function Turn(props: {
                 class="ask-turn"
                 data-live={live() || undefined}
                 data-fresh={props.fresh || undefined}
+                data-former={props.former || undefined}
             >
                 <Show when={!props.untitled}>
                     <h2 class={sizeOf(props.turn.question)}>
@@ -61,17 +72,22 @@ export default function Turn(props: {
                     turn={props.turn}
                     cited={sources().length}
                     open={props.unfolded}
+                    former={props.former}
                     offline={props.offline}
                 />
                 <For each={unused(props.turn, props.context.papers)}>
                     {(line) => <p class="ask-aside">{line}</p>}
                 </For>
                 <div class="ask-answer">
-                    <BlockList
-                        blocks={props.turn.blocks}
-                        context={context()}
-                    />
-                    <Show when={live()}>
+                    <Show when={edition().n} keyed>
+                        {(_) => (
+                            <BlockList
+                                blocks={props.turn.blocks}
+                                context={context()}
+                            />
+                        )}
+                    </Show>
+                    <Show when={live() && !props.former}>
                         <Show
                             when={props.turn.blocks.length}
                             fallback={<Ghost />}

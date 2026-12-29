@@ -519,6 +519,14 @@ main.page.headed.ask {
 .ask-process ~ .ask-aside {
     margin-top: 4px;
 }
+/* 正在重答：上一次的半份先淡下去，新的写出来就换掉 */
+.ask-turn > .ask-sources,
+.ask-answer > .blocks {
+    transition: opacity var(--fade);
+}
+.ask-turn[data-former] :is(.blocks, .ask-sources) {
+    opacity: 0.45;
+}
 /* 停在这里：原因一行，下面两个去处 */
 .ask-halted {
     margin-top: var(--gap-6);

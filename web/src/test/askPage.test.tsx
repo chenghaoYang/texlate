@@ -25,7 +25,7 @@ import {
     words,
 } from "./_askkit";
 import { flush } from "./_taskkit";
-import { mountToBody } from "./helpers";
+import { mountToBody, unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
@@ -267,6 +267,68 @@ describe("停下与没答完", () => {
             sent({ question: "问题", thread_id: "a" }),
         );
         expect(document.querySelectorAll(".ask-turn")).toHaveLength(1);
+    });
+
+    describe("重新回答", () => {
+        const old = () => document.querySelector(".ask-turn[data-former]");
+        const titles = () => words(".block .ui-headline");
+        /** 服务那边有了变化，等页面来读 */
+        const change = async (
+            server: ReturnType<typeof serve>,
+            over: Partial<AskTurn>,
+        ) => {
+            Object.assign(server.threads.get("a")!.turns.at(-1)!, over);
+            await vi.advanceTimersByTimeAsync(1100);
+        };
+        const again = async () => {
+            vi.useFakeTimers();
+            const server = serve(halted({ status: "error", error: "断了" }));
+            window.location.hash = "#/ask/a";
+            resetRouterForTest();
+            mountToBody(() => <AskPage />);
+            await vi.advanceTimersByTimeAsync(20);
+            const block = $(".block");
+            button(s.again)!.click();
+            // 上一次的半份还在原处，过程那一行开始走
+            expect($(".block")).toBe(block);
+            expect(old()).toBeTruthy();
+            expect(document.querySelector(".ask-process time")).toBeTruthy();
+            expect(document.querySelector(".ask-growing")).toBeNull();
+            await vi.advanceTimersByTimeAsync(20);
+            expect($(".block")).toBe(block);
+            return { server, block };
+        };
+
+        it("先留着上一次的半份，新的写出第一块才换下", async () => {
+            const { server, block } = await again();
+            await change(server, { blocks: [bars("新写的")] });
+            expect(old()).toBeNull();
+            expect(titles()).toEqual(["新写的"]);
+            expect($(".block")).not.toBe(block);
+            expect(document.querySelector(".ask-growing")).toBeTruthy();
+        });
+
+        it("什么也没写成时，上一次的半份照原样放回来", async () => {
+            const { server, block } = await again();
+            await change(server, { status: "error", error: "又断了" });
+            expect(old()).toBeNull();
+            expect($(".block")).toBe(block);
+            expect(words(".ask-halted p")).toEqual(["又断了"]);
+            // 接着写是在它后面加，不是重来
+            button(s.resume)!.click();
+            expect(old()).toBeNull();
+        });
+
+        it("去了别处再回来，也认得出哪些是上一次的", async () => {
+            vi.useRealTimers();
+            serve(halted({ status: "stopped" }));
+            await open("#/ask/a");
+            button(s.again)!.click();
+            await flush();
+            unmountLast();
+            await open("#/ask/a");
+            expect(old()).toBeTruthy();
+        });
     });
 
     it("重问较早没答完的一句，它移到最后，答完后照样更新", async () => {

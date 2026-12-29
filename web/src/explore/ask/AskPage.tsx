@@ -330,6 +330,7 @@ export default function AskPage() {
                                 context={context()}
                                 untitled={i === 0}
                                 fresh={i > 0 && i === asked()}
+                                former={session.isFormer(turn())}
                                 unfolded={
                                     isLive(turn()) &&
                                     (session.threads()?.length ?? NOVICE) <
