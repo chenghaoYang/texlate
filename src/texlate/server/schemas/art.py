@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import zlib
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
 
@@ -12,8 +12,10 @@ Motif = Literal[
     "field", "orbit", "lattice", "wave", "strata", "bloom", "circuit", "terrain"
 ]
 
+Hue = Literal[255, 45, 165, 85, 350, 145, 295, 25]
+
 #: 八种主题色相，按此顺序分配；相邻两种在色弱模拟下仍可区分，不要重排
-HUES = (255, 45, 165, 85, 350, 145, 295, 25)
+HUES: tuple[Hue, ...] = get_args(Hue)
 
 #: 图案、缺省色相与命中的主题词，先命中者为准：越具体的方向越靠前
 _TOPICS: tuple[tuple[Motif, int, str], ...] = (
@@ -56,4 +58,4 @@ def art_of(key: str, text: str, hue: int | None = None) -> Art:
     )
 
 
-__all__ = ["HUES", "Art", "Motif", "art_of"]
+__all__ = ["HUES", "Art", "Hue", "Motif", "art_of"]

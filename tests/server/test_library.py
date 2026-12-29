@@ -119,7 +119,7 @@ def test_library_scope_and_missing_groups(client: TestClient) -> None:
     tid = _paper(client, "Example", "2412.00444")
     store = client.app.state.store
     other = store_call(client, partial(mk_task_row, store, tenant="other"))
-    store_call(client, store.library.create, "other", "Group", None)
+    store_call(client, store.library.create, "other", "Group")
     foreign = next(iter(store_call(client, store.library.groups, "other")))
     view = _edit(client, "create", name="Group")
     assert view["groups"][0]["id"] != foreign
