@@ -66,6 +66,7 @@ _MAX_ANSWERS = 2
 #: 按最近几篇的用时估计要等多久
 _RECENT = 5
 _LIVE = ("queued", "running")
+_DISK = "写不进磁盘，请先腾出一些空间"
 
 _Kind = Literal["reading", "answer"]
 
@@ -177,7 +178,7 @@ class InsightService:
             return
         job.cancel()
         _halt(paper.file, kind)
-        with suppress(_Gone):
+        with suppress(_Gone, InsightError):
             self._save(row["id"], paper.file)
         self._release(row["id"])
 
@@ -198,9 +199,14 @@ class InsightService:
         kind: _Kind,
         work: Callable[[], Awaitable[None]],
     ) -> None:
+        """先存下这一次再开始；存不下就当没有开始过，免得写完才发现放不进去。"""
         task_id = row["id"]
-        set_aside(self._edition(row))
-        self._save(task_id, file)
+        try:
+            set_aside(self._edition(row))
+            self._save(task_id, file)
+        except (OSError, InsightError) as exc:
+            _halt(file, kind)
+            raise _api_error(507, _DISK, "storage_full") from exc
         paper = self._live.setdefault(task_id, _Paper(file))
         task = asyncio.create_task(self._run(task_id, paper, kind, work))
         paper.jobs[kind] = task
@@ -215,26 +221,31 @@ class InsightService:
         work: Callable[[], Awaitable[None]],
     ) -> None:
         """排队执行一项作业并记下结局；被停止时由 ``stop`` 收尾。"""
-        error = ""
         try:
             async with self._slots[kind]:
                 await work()
-            _settle(paper.file, kind)
-            self._save(task_id, paper.file)
+            self._finish(task_id, paper.file, kind)
         except (InsightError, AgentError, ExtractError) as exc:
-            error = str(exc)
+            self._finish(task_id, paper.file, kind, str(exc))
         except _Gone:
             logger.info("精读结果已无处可写 task=%s", task_id)
         except Exception as exc:  # noqa: BLE001
             # 异常文本可能夹带原文或凭据，日志只记录类型。
             logger.warning("精读失败 task=%s: %s", task_id, type(exc).__name__)
-            error = "没有完成，请稍后重试"
-        if error:
-            _settle(paper.file, kind, error)
-            with suppress(_Gone):
-                self._save(task_id, paper.file)
-        paper.jobs.pop(kind, None)
-        self._release(task_id)
+            self._finish(task_id, paper.file, kind, "没有完成，请稍后重试")
+        finally:
+            # 停下后可能已经重新开始，只撤下自己这一项。
+            if paper.jobs.get(kind) is asyncio.current_task():
+                del paper.jobs[kind]
+                self._release(task_id)
+
+    def _finish(
+        self, task_id: str, file: InsightFile, kind: _Kind, error: str = ""
+    ) -> None:
+        """记下一项作业的结局；存不进去时，磁盘上的那份以后按停在半路处理。"""
+        _settle(file, kind, error)
+        with suppress(_Gone, InsightError):
+            self._save(task_id, file)
 
     async def _read(
         self, row: dict[str, Any], file: InsightFile, *, fresh: bool
@@ -322,7 +333,10 @@ class InsightService:
         used = {f"task:{task_id}", *_mentioned(file)}
         cards = {key: card for key, card in file.papers.items() if key in used}
         data = file.model_copy(update={"papers": cards}).model_dump(mode="json")
-        atomic_json(edition.folder / FILE_NAME, data)
+        try:
+            atomic_json(edition.folder / FILE_NAME, data)
+        except OSError as exc:
+            raise InsightError(_DISK) from exc
 
     def _release(self, task_id: str) -> None:
         paper = self._live.get(task_id)

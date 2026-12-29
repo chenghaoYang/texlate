@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import time
 from functools import partial
@@ -28,6 +29,7 @@ from insight_kit import (
     names,
 )
 
+from texlate.server import insight_service
 from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
@@ -37,6 +39,10 @@ if TYPE_CHECKING:
 @pytest.fixture
 def agent(monkeypatch: pytest.MonkeyPatch) -> Agent:
     return Agent(monkeypatch)
+
+
+def _full(*_: object) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device")
 
 
 def test_early_files_are_shown_as_blocks_without_losing_a_word(
@@ -360,6 +366,41 @@ def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(
     assert (torn["status"], "没有写完整" in torn["error"]) == ("error", True)
     whole = ask(fast, slow, NEXT)
     assert (whole["status"], whole["error"], len(whole["blocks"])) == ("done", "", 2)
+
+
+def test_a_full_disk_at_the_end_does_not_keep_the_paper_busy(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None, NEXT)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["blocks"])
+    with monkeypatch.context() as disk:
+        disk.setattr(insight_service, "atomic_json", _full)
+        client.portal.call(agent.gate.set)
+        turn = paper.wait(lambda s: s["thread"][0]["status"] != "running")["thread"][0]
+    # 存进去的部分都在；腾出空间就能再问。
+    assert (turn["status"], len(turn["blocks"])) == ("stopped", 1)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["status"] == "done")
+
+
+def test_nothing_starts_on_a_full_disk_and_the_reason_is_given(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["blocks"])
+    monkeypatch.setattr(insight_service, "atomic_json", _full)
+    refused = client.post(paper.url, json={"action": "analyze"})
+    assert refused.status_code == HTTPStatus.INSUFFICIENT_STORAGE
+    assert "磁盘" in refused.json()["detail"]
+    batch = {"action": "analyze", "tasks": [paper.id]}
+    assert client.post("/api/insights", json=batch).status_code == refused.status_code
+    # 正在进行的回答不受影响，也没有留下一篇永远在排队的精读。
+    state = paper.get()
+    assert (state["draft"], state["thread"][0]["status"]) == (None, "running")
 
 
 def test_a_second_question_waits_for_the_first(
