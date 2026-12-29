@@ -43,7 +43,8 @@ interface Stage {
     front: number;
     /** 已经有论文了，再把输入框请回来 */
     adding: boolean;
-    sending?: { id: number; at: number; total: number; percent?: number };
+    /** 正在提交哪一篇，是这一回的第几篇 */
+    sending?: { id: number; at: number; percent?: number };
     /** 台上正在翻译或刚译完的任务 */
     task: string;
     /** 渠道没有接受密钥，等用户填一个 */
@@ -203,10 +204,10 @@ export function drop(id: number): void {
     const at = stage.items.findIndex((item) => item.id === id);
     if (at < 0) return;
     forgetCover(stage.items[at]);
-    const rest = stage.items.filter((item) => item.id !== id);
+    const next = stage.items[at + 1] ?? stage.items[at - 1];
     setStage({
-        items: rest,
-        front: rest[Math.min(at, rest.length - 1)]?.id ?? 0,
+        items: stage.items.filter((item) => item.id !== id),
+        front: frontItem()?.id === id ? (next?.id ?? 0) : stage.front,
         needsKey: "",
         notice: "",
     });
@@ -229,8 +230,8 @@ export const existingOf = ({ arxivId, own }: Item): TaskSnapshot | undefined =>
     arxivId && !own ? editionOf(arxivId) : undefined;
 
 /** 按下按钮就会翻译的那些；已经译好的不算，除非说了另译一版 */
-export const wanted = (): Item[] =>
-    stage.items.filter((item) => item.again || !existingOf(item));
+export const wanted = (items: Item[] = stage.items): Item[] =>
+    items.filter((item) => item.again || !existingOf(item));
 
 // ---------------------------------------------------------------- 提交
 
@@ -274,11 +275,15 @@ async function follow(taskId: string, arxivId?: string): Promise<void> {
     }
 }
 
-/** 现在还能从台上拿走：没在提交，或还没轮到它 */
-export const removable = (id: number): boolean =>
-    !stage.sending ||
-    stage.items.findIndex((item) => item.id === id) >
-        stage.items.findIndex((item) => item.id === stage.sending?.id);
+/** 还能从台上拿走的：没在提交时是全部，提交时是还没轮到的 */
+const upcoming = (): Item[] =>
+    stage.items.slice(
+        stage.items.findIndex((item) => item.id === stage.sending?.id) + 1,
+    );
+export const removable = (item: Item): boolean => upcoming().includes(item);
+/** 这一回一共提交几篇，中途拿走的不算 */
+export const sendingTotal = (): number =>
+    (stage.sending?.at ?? 0) + wanted(upcoming()).length;
 
 /**
  * 依次提交，一篇没成不影响后面的，还没轮到的随时可以拿走。送走一篇，台上就少一篇，
@@ -292,16 +297,18 @@ export async function start(): Promise<void> {
     /** 已经开始翻译的：items 里的 id 对任务编号 */
     const started = new Map<number, string>();
     let needsKey = "";
+    let at = 0;
     setStage({ needsKey: "", notice: "" });
-    for (const [index, item] of queue.entries()) {
+    for (const item of queue) {
         const { items } = stage;
         // 前面几篇提交的时候，这一篇被拿走了
         if (!items.some(({ id }) => id === item.id)) continue;
+        at += 1;
         batch(() => {
             setStage({
                 items: items.filter(({ id }) => !started.has(id)),
                 front: item.id,
-                sending: { id: item.id, at: index + 1, total: queue.length },
+                sending: { id: item.id, at },
             });
             change(item.id, { problem: undefined });
         });
