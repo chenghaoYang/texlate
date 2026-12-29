@@ -139,6 +139,7 @@ export function createReading(id: string) {
         /** 开始，或接着上次停下的地方写 */
         write: () => send({ action: "analyze", question: "" }),
         rewrite: () => send({ action: "refresh", question: "" }),
+        /** 停下；重写的停下，或者没写成又不想要了，都退回之前那版 */
         stop: () => send({ action: "stop", question: "" }),
         ask: (question: string) => {
             setSent(asking(question));

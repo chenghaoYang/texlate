@@ -68,6 +68,7 @@ _MAX_ANSWERS = 2
 _RECENT = 5
 _LIVE = ("queued", "running")
 _DISK = "写不进磁盘，请先腾出一些空间"
+_LEFT = "上次退出时还没有写完"
 
 _Kind = Literal["reading", "answer"]
 
@@ -149,9 +150,12 @@ class InsightService:
     # ---------- 操作 ----------
 
     def analyze(self, row: dict[str, Any], *, fresh: bool = False) -> None:
-        """把精读写完：已有则不动，停下的接着写；``fresh`` 时从头重写。"""
+        """接着写没写完的，重写到一半的也算；已经写完的不动。``fresh`` 时从头重写。"""
         file = self._open(row)
-        if self._running(row["id"], "reading") or (file.reading and not fresh):
+        half = file.draft and file.draft.sections
+        if self._running(row["id"], "reading") or (
+            file.reading and not (fresh or half)
+        ):
             return
         self._require_source(row, file)
         if file.draft is None or (fresh and file.reading):
@@ -185,15 +189,16 @@ class InsightService:
         self._start(row, file, "answer", partial(self._answer, row, file))
 
     def stop(self, row: dict[str, Any], kind: _Kind) -> None:
-        """停止精读或回答，已收到的内容保留。"""
-        paper = self._live.get(row["id"])
+        """停止精读或回答，已收到的内容保留；重写停下或没写成又不想要了，都退回上一份。"""
+        file, paper = self._open(row), self._live.get(row["id"])
         job = paper.jobs.pop(kind, None) if paper else None
-        if paper is None or job is None:
+        if job:
+            job.cancel()
+        elif kind == "answer" or not (file.reading and file.draft):
             return
-        job.cancel()
-        _halt(paper.file, kind)
+        _halt(file, kind)
         with suppress(_Gone, InsightError):
-            self._save(row["id"], paper.file)
+            self._save(row["id"], file)
         self._release(row["id"])
 
     async def close(self) -> None:
@@ -332,7 +337,10 @@ class InsightService:
             with suppress(OSError):
                 stamp(edition)
         if file.draft and file.draft.status in _LIVE:
-            _halt(file, "reading")
+            if file.reading and file.draft.sections:
+                _settle(file, "reading", _LEFT)
+            else:
+                _halt(file, "reading")
         if file.thread and file.thread[-1].status in _LIVE:
             _halt(file, "answer")
         return file
