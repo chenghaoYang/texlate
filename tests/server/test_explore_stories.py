@@ -187,7 +187,7 @@ def test_number_comes_with_what_it_measures_and_its_discount() -> None:
     stat = Stat(value="3.3x", label="平均加速", note="比自回归解码", cite=cite)
     read = reading(stats=[stat], limitations=["3.3 倍是平均值：长文本只有 1.4 倍。"])
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
-    assert (draft.title, draft.dek) == ("3.3×", "平均加速，比自回归解码")
+    assert (draft.title, draft.dek) == ("3.3×", "TreeDraft的平均加速：比自回归解码。")
     assert block_of(draft, StatsBlock).items[0].cite == Cite(
         paper="task:a", page=6, quote=cite.quote
     )
@@ -200,7 +200,7 @@ def test_older_readings_give_the_number_in_their_claims() -> None:
     ]
     read = reading(findings=findings)
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
-    assert draft.title == "67%"
+    assert (draft.title, draft.dek) == ("67%", "TreeDraft把延迟从90 ms降到30 ms。")
     bars = block_of(draft, BarsBlock)
     assert [(bar.label, bar.value) for bar in bars.items] == [
         ("之前", 90),
@@ -220,6 +220,42 @@ def test_number_that_cannot_be_checked_or_questioned_is_not_told(
     read: InsightReading,
 ) -> None:
     assert list(numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))) == []
+
+
+def test_number_is_told_once_and_the_body_starts_with_how_it_was_measured() -> None:
+    claim = "单张 H200 上：延迟从 90 降至 30 ms，降低 67%；长文本没有测。"
+    read = reading(findings=[(claim, 4, "latency drops from 90 to 30, 67%")])
+    (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
+    assert text_of(draft) == "测试条件：单张H200。长文本没有测。[1]"
+    alone = reading(findings=[("速度提升 2 倍", 3, "2x faster")])
+    (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=alone)))
+    assert draft.dek == "TreeDraft：速度提升2倍。"
+    assert text_of(draft) == "它写在原文第3页。[1]"
+
+
+def test_reservation_about_something_else_is_not_called_a_discount() -> None:
+    findings = [("速度提升 5.3 倍", 3, "5.3x faster")]
+    about, other = "5.3 倍只在长文本上成立。", "只测了一个模型。"
+    drafts = numbers(
+        desk_of(
+            *(
+                paper(
+                    key,
+                    name,
+                    "spec",
+                    reading=reading(findings=findings, limitations=[x]),
+                )
+                for key, name, x in (
+                    ("a", "TreeDraft", other),
+                    ("b", "LineDraft", about),
+                )
+            )
+        )
+    )
+    told = [(draft.papers, draft.teaser, str(draft.blocks[-1])) for draft in drafts]
+    assert [papers for papers, *_ in told] == [["task:b"], ["task:a"]]
+    assert ["打什么折扣" in teaser for _, teaser, _ in told] == [True, False]
+    assert ["打什么折扣" in block for *_, block in told] == [True, False]
 
 
 # ---------- 想一想、补一课、空白 ----------
