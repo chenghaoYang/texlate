@@ -2,24 +2,23 @@
 
 提问、今日故事与单篇精读都经过这里，块的格式和「原文可查」的含义因此全站
 一致：``found`` 表示引文逐字见于某一页，``numbers`` 表示所配数值也写在引文里。
-两者都不证明结论成立，界面措辞须以此为限。
+两者都不证明结论成立，界面措辞须以此为限。出处与数值怎么核对见 ``grounding``。
 """
 
 from __future__ import annotations
 
-import ast
 import json
-import math
-import operator
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
+from texlate.server.explore.expression import evaluate
+from texlate.server.explore.grounding import Sources, expand, settle
 from texlate.server.schemas.blocks import (
+    BarsBlock,
     Block,
-    Cite,
     EquationBlock,
     ExplorerBlock,
     FigureBlock,
@@ -30,13 +29,9 @@ from texlate.server.schemas.blocks import (
     ProseBlock,
     QuoteBlock,
     ScatterBlock,
+    StatsBlock,
     TableBlock,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
-
-    from texlate.server.evidence import Pages
 
 # ---------- 写作说明 ----------
 
@@ -48,12 +43,19 @@ _RULES = """\
 - 能用图、表、流程说清的就不写长段落; 同一组数据只出现一次; 不写客套和总结套话。
 - 图表标题直接写结论, 例如「超过 32K 后准确率下降」, 不写「准确率变化图」。
 - 数字只能来自资料, 照抄数值与单位, 不换算、不估读曲线; 没有对照基线的数字不单独放大。
-- 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序; quote 从该页逐字复制
-  同一行里连续的一小段, 保留原语言与标点, 含有所配的数字更好。程序会逐字核对,
-  对不上的出处会被去掉。
-- 你自己的推论以「推断」开头, 不配 cite。
+{cite}
+- 你自己的推论以「推断」开头, 不配出处。
 - 用简明中文, 术语可保留英文; 不确定就少写一块, 不要凑数。
 """
+
+_QUOTED = """\
+- 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序; quote 从该页逐字复制
+  连续的一小段 (表格只抄同一行), 保留原语言与标点, 含有所配的数字更好。程序会逐字核对,
+  对不上的出处会被去掉。"""
+_NUMBERED = """\
+- 每个来自论文的数字和论断都配出处, 写资料里那条原文的编号, 例如 "cite":"E3"; 正文写在
+  句末方括号里, 两处就写 [E3][E7]。选句子里就写着这个数的那一条; 图表里的数如果没写在
+  所配的原文里会被去掉, 所以找不到编号可配的数字不要写。"""
 
 _CITE = '{"paper":"","page":3,"quote":"原文片段"}'
 _SHAPES = {
@@ -106,10 +108,27 @@ _SHAPES = {
 }
 
 
-def guide(*types: str) -> str:
-    """给模型的写作说明；``types`` 限定可用的块，缺省为全部。"""
-    shapes = "\n".join(_SHAPES[name] for name in (types or _SHAPES))
-    return f"{_RULES}可用的块（字段名照抄，不需要的可省略）:\n{shapes}\n"
+_NUMBERED_PROSE = (
+    '{"type":"prose","text":"支持 **加粗**、- 列表和 $公式$。[E3]"}  句末写编号'
+)
+
+
+def guide(*types: str, numbered: bool = False) -> str:
+    """给模型的写作说明；``types`` 限定可用的块，缺省为全部。
+
+    ``numbered`` 为真时资料里的原文已编好号，模型只写编号，不再自己抄引文。
+    """
+    shapes = [_SHAPES[name] for name in (types or _SHAPES)]
+    if numbered:
+        shapes = [
+            _NUMBERED_PROSE
+            if shape == _SHAPES["prose"]
+            else shape.replace(_CITE, '"E3"')
+            for shape in shapes
+        ]
+    rules = _RULES.replace("{cite}", _NUMBERED if numbered else _QUOTED)
+    listed = "\n".join(shapes)
+    return f"{rules}可用的块（字段名照抄，不需要的可省略）:\n{listed}\n"
 
 
 # ---------- 从输出流里取出对象 ----------
@@ -175,8 +194,6 @@ class ObjectStream:
 # ---------- 核对 ----------
 
 _BLOCK: TypeAdapter[Block] = TypeAdapter(Block)
-_MARK = re.compile(r"\s?\[(\d{1,2})\]")
-_NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 #: 合法转义恰好与 LaTeX 命令同形时，JSON 解析会把它们变成控制字符
 _CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f"})
 _LATEX_CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f", "\t": r"\t", "\r": r"\r"})
@@ -184,53 +201,32 @@ _LATEX_NEWLINE = re.compile(r"\n(?=(?:u|abla|eq?|ot|i|parallel|mid)(?![a-z]))")
 
 
 @dataclass(frozen=True, slots=True)
-class Sources:
-    """一次生成所依据的资料。
+class Checked:
+    """一块的核对结果。
 
-    ``papers`` 是可供引用的分页原文；``current`` 为出处省略论文键时所指的论文；
-    ``known`` 是块里允许出现的论文键，缺省同 ``papers``；``figures`` 是可引用的
-    ``(论文键, 图编号)``。
+    ``block`` 为 ``None`` 表示格式不符或失去依据；``dropped`` 是因此去掉的处数，
+    整块去掉至少计一处。
     """
 
-    papers: Mapping[str, Pages]
-    current: str = ""
-    known: Collection[str] = ()
-    figures: Collection[tuple[str, str]] = ()
+    block: Block | None
+    dropped: int = 0
 
-    def names(self, key: str) -> bool:
-        """块里能否出现这个论文键。"""
-        return key in self.papers or key in self.known
 
-    def confirm(self, cite: Cite) -> bool:
-        """在原文中定位一处引文，命中时回填真实页码。"""
-        cite.found = cite.numbers = False
-        cite.paper = cite.paper or self.current
-        pages = self.papers.get(cite.paper)
-        page = pages.locate(cite.quote, cite.page) if pages else None
-        if page is None:
-            return False
-        cite.page, cite.found = page, True
-        return True
+def check_block(record: dict[str, Any], sources: Sources) -> Checked:
+    """把一个对象校验成块，核对出处与数值。"""
+    try:
+        block = _BLOCK.validate_python(expand(_mend(record), sources))
+    except ValidationError:
+        return Checked(None, 1)
+    if not _sound(block, sources):
+        return Checked(None, 1)
+    dropped = settle(block, sources)
+    return Checked(block, dropped) if _drawable(block) else Checked(None, dropped or 1)
 
 
 def read_block(record: dict[str, Any], sources: Sources) -> Block | None:
-    """把一个对象校验成块并核对出处；格式不符或失去依据时返回 ``None``。"""
-    try:
-        block = _BLOCK.validate_python(_mend(record))
-    except ValidationError:
-        return None
-    if not _sound(block, sources):
-        return None
-    if isinstance(block, ProseBlock):
-        _settle_prose(block, sources)
-        return block if block.text else None
-    if isinstance(block, QuoteBlock):
-        return block if sources.confirm(block.cite) else None
-    if isinstance(block, PapersBlock):
-        block.items = [item for item in block.items if sources.names(item.paper)]
-        return block if block.items else None
-    _settle(block, sources)
-    return block
+    """只要块、不计处数时的 ``check_block``。"""
+    return check_block(record, sources).block
 
 
 def _mend(value: Any, *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
@@ -247,61 +243,6 @@ def _mend(value: Any, *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 
             for key, item in value.items()
         }
     return value
-
-
-def _settle_prose(block: ProseBlock, sources: Sources) -> None:
-    """去掉查无原文的出处，并把正文里的角标改到新的序号。"""
-    order: dict[int, int] = {}
-    kept: list[Cite] = []
-    for index, cite in enumerate(block.cites, 1):
-        if sources.confirm(cite):
-            kept.append(cite)
-            order[index] = len(kept)
-
-    def renumber(mark: re.Match[str]) -> str:
-        index = order.get(int(mark[1]))
-        return f"[{index}]" if index else ""
-
-    block.text = _MARK.sub(renumber, block.text).strip()
-    block.cites = kept
-
-
-def _settle(part: BaseModel, sources: Sources) -> None:
-    """逐层核对出处并清掉未知的论文键。"""
-    for name in type(part).model_fields:
-        value = getattr(part, name)
-        if isinstance(value, Cite):
-            if sources.confirm(value):
-                value.numbers = _numbers_match(part, value.quote)
-            else:
-                setattr(part, name, None)
-        elif name == "paper" and value and not sources.names(value):
-            setattr(part, name, "")
-        elif isinstance(value, BaseModel):
-            _settle(value, sources)
-        elif isinstance(value, list):
-            for item in value:
-                if isinstance(item, BaseModel):
-                    _settle(item, sources)
-
-
-def _numbers(text: str) -> list[float]:
-    return [float(found.replace(",", "")) for found in _NUMBER.findall(text)]
-
-
-def _numbers_match(part: BaseModel, quote: str) -> bool:
-    """构件自己的数值是否都写在引文里；允许小数与百分数两种写法。"""
-    claimed = [
-        number
-        for name in ("value", "x", "y", "text")
-        if (value := getattr(part, name, None)) not in (None, "")
-        for number in _numbers(str(value))
-    ]
-    written = _numbers(quote)
-    return bool(claimed) and all(
-        any(math.isclose(n * scale, w) for w in written for scale in (1, 100, 0.01))
-        for n in claimed
-    )
 
 
 def _sound_flow(block: FlowBlock) -> bool:
@@ -360,55 +301,25 @@ def _sound(block: Block, sources: Sources) -> bool:
     return check is None or check(block)
 
 
-# ---------- 可调小模型的表达式 ----------
-
-_BINARY: dict[type[ast.operator], Callable[[float, float], float]] = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-}
-_CALLS: dict[str, Callable[..., float]] = {
-    "exp": math.exp,
-    "log": math.log,
-    "log2": math.log2,
-    "sqrt": math.sqrt,
-    "min": min,
-    "max": max,
-    "abs": abs,
+#: 去掉对不上的部分以后，至少还要剩这么多项才撑得起一块
+_LEAST: dict[type[Block], tuple[str, int]] = {
+    StatsBlock: ("items", 1),
+    PapersBlock: ("items", 1),
+    BarsBlock: ("items", 2),
+    ScatterBlock: ("points", 2),
+    LinesBlock: ("series", 1),
 }
 
 
-def evaluate(expr: str, names: Mapping[str, float]) -> float | None:
-    """计算块内表达式；写法越界、结果无穷或不是实数时返回 ``None``。"""
-
-    def walk(node: ast.AST) -> float:
-        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-            return float(node.value)
-        if isinstance(node, ast.Name) and node.id in names:
-            return names[node.id]
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
-            value = walk(node.operand)
-            return -value if isinstance(node.op, ast.USub) else value
-        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
-            return _BINARY[type(node.op)](walk(node.left), walk(node.right))
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in _CALLS
-            and node.args
-            and not node.keywords
-        ):
-            return _CALLS[node.func.id](*map(walk, node.args))
-        raise ValueError(expr)
-
-    try:
-        value = walk(ast.parse(expr.replace("^", "**").strip(), mode="eval").body)
-    except (ArithmeticError, SyntaxError, TypeError, ValueError, RecursionError):
-        return None
-    # 负数的分数次幂得到复数
-    return value if isinstance(value, float) and math.isfinite(value) else None
+def _drawable(block: Block) -> bool:
+    if isinstance(block, ProseBlock):
+        return bool(block.text)
+    if isinstance(block, QuoteBlock):
+        return bool(block.cite)
+    if isinstance(block, HeatmapBlock):
+        return any(cell is not None for row in block.values for cell in row)
+    name, least = _LEAST.get(type(block), ("type", 0))
+    return len(getattr(block, name)) >= least
 
 
 def _sound_explorer(block: ExplorerBlock) -> bool:
@@ -428,4 +339,11 @@ def _sound_explorer(block: ExplorerBlock) -> bool:
     return all(evaluate(item.expr, names) is not None for item in block.outputs)
 
 
-__all__ = ["ObjectStream", "Sources", "evaluate", "guide", "read_block"]
+__all__ = [
+    "Checked",
+    "ObjectStream",
+    "Sources",
+    "check_block",
+    "guide",
+    "read_block",
+]

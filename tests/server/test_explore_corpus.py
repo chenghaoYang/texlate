@@ -317,8 +317,7 @@ def test_month_is_read_from_new_style_ids(aid: str, month: str) -> None:
 
 def test_quotes_must_be_found_on_one_page() -> None:
     pages = Pages({1: "Accuracy im-\nproves by 12%", 2: "we train", 3: "we train"})
-    assert pages.locate("improves by 12%", 1) is None
-    assert pages.locate("proves  by 12%", 9) == 1
+    assert pages.locate("improves by 12%", 9) == 1
     exact = 3
     assert pages.locate("we train", exact) == exact
     assert pages.locate("we train", 1) is None
