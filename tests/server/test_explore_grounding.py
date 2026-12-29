@@ -68,10 +68,13 @@ class TestNumberedEvidence:
         assert checked.dropped == 1
 
     def test_too_many_citations_do_not_cost_the_whole_paragraph(self) -> None:
-        copied = [{"paper": FAST, "page": 4, "quote": SPEED}] * (MAX_CITES + 3)
-        checked = check(type="prose", text="快 35%。[1]", cites=copied)
+        marks = [f"[{number}]" for number in range(1, MAX_CITES + 2)]
+        copied = [{"paper": FAST, "page": 4, "quote": SPEED}] * len(marks)
+        checked = check(type="prose", text="快 35%" + "".join(marks), cites=copied)
         assert checked.block is not None
         assert len(checked.block.cites) == MAX_CITES
+        assert checked.block.text == "快 35%" + "".join(marks[:-1])
+        assert checked.dropped == 0
 
     def test_short_names_become_paper_keys_and_stray_marks_vanish(self) -> None:
         checked = check(
@@ -174,6 +177,15 @@ class TestNumbersNeedASource:
         )
         assert grid.block is not None
         assert grid.block.values == [[4.3, 61.2], [5.8, None]]
+        mostly_made_up = check(
+            type="heatmap",
+            title="t",
+            x_labels=["a", "b", "c"],
+            y_labels=["d"],
+            values=[[4.3, 98, 99]],
+            cite="E2",
+        )
+        assert mostly_made_up.block is None
         cells = [
             {"text": "快 35%", "cite": "E1"},
             {"text": "99.9%", "cite": "E1"},

@@ -5,6 +5,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { menuRoving } from "../components/menuNav";
 import Icon, { type IconName } from "../components/Icon";
+import { keysText } from "./keys";
 
 export interface MenuItem {
     label: string;
@@ -71,8 +72,12 @@ function native(at: Shown): Promise<number | null> | undefined {
     });
 }
 
-/** 在指针处或元素下方弹出菜单 */
-export function showMenu(at: MouseEvent | Element, entries: MenuEntry[]): void {
+/** 在指针处或元素下方弹出菜单；由右键弹出的按右键菜单的规范精简 */
+export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
+    const entries =
+        at instanceof MouseEvent && at.type === "contextmenu"
+            ? concise(items)
+            : items;
     const point =
         at instanceof Element
             ? {
@@ -157,7 +162,7 @@ function Row(props: { item: MenuItem; close: () => void }) {
             </Show>
             <span>{props.item.label}</span>
             <Show when={props.item.keys}>
-                <kbd>{props.item.keys}</kbd>
+                {(keys) => <kbd>{keysText(keys())}</kbd>}
             </Show>
         </button>
     );

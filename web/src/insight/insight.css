@@ -233,7 +233,7 @@
 }
 .insight-next button:focus-visible {
     border-radius: var(--radius-xs);
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -308,7 +308,7 @@
     color: var(--panel);
 }
 .insight-send:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -385,7 +385,7 @@
 }
 .insight-outline button:focus-visible {
     border-radius: var(--radius-xs);
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
 }
 
 /* ---------- 宽处：左边一栏放封面和目录，题目、正文、提问框共用右边一条左缘 ---------- */

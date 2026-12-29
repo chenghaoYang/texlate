@@ -1,9 +1,10 @@
 // 块的共用上下文：论文名片、短名，以及点开出处之后去哪里。
 
 import { createContext, useContext } from "solid-js";
-import type { Cite, PaperCard } from "../api/client";
+import type { Block, Cite, PaperCard } from "../api/client";
 import { peekPaper } from "../explore/papers";
 import { navigate } from "../router";
+import { s } from "./strings";
 
 /** 一处出处的位置；onCite 收到的和 active 传回的是同一种 */
 export interface CiteTarget {
@@ -23,9 +24,18 @@ export interface BlockContext {
     active?: CiteTarget;
 }
 
-const Scope = createContext<() => BlockContext>(() => ({ papers: {} }));
+/** 一块之内看到的上下文 */
+export interface BlockSurroundings extends BlockContext {
+    /** 要带上论文名字的出处；其余的只写页码 */
+    named: ReadonlySet<Cite>;
+}
+
+const Scope = createContext<() => BlockSurroundings>(() => ({
+    papers: {},
+    named: new Set<Cite>(),
+}));
 export const BlockScope = Scope.Provider;
-export const useBlocks = (): (() => BlockContext) => useContext(Scope);
+export const useBlocks = (): (() => BlockSurroundings) => useContext(Scope);
 
 export const paperOf = (
     context: BlockContext,
@@ -48,15 +58,39 @@ export function shortName(paper: PaperCard): string {
     return family ? [family, year].filter(Boolean).join(" ") : paper.title;
 }
 
-/** 页码标签上的字；只谈一篇论文时不必重复它的名字 */
-export function citeLabel(context: BlockContext, cite: CiteTarget): string {
+/** 只谈一篇论文时不必写它的名字 */
+const alone = (context: BlockContext, paper: PaperCard) =>
+    paper.key === context.current?.key ||
+    Object.keys(context.papers).length < 2;
+
+/** 出处标签上的字：页码，前面按需带上论文的名字 */
+export function citeLabel(
+    context: BlockContext,
+    cite: CiteTarget,
+    named: boolean,
+): string {
     const paper = paperOf(context, cite.paper);
-    const only =
-        !paper ||
-        paper.key === context.current?.key ||
-        Object.keys(context.papers).length < 2;
-    const page = cite.page ? `p.${cite.page}` : "";
-    return only ? page || "↗" : `${shortName(paper)} ${page}`.trim();
+    const place = cite.page ? s.page(cite.page) : s.abstract;
+    return named && paper && !alone(context, paper)
+        ? `${shortName(paper)} ${place}`
+        : place;
+}
+
+const citesIn = (value: unknown): Cite[] =>
+    !value || typeof value !== "object"
+        ? []
+        : "quote" in value && "found" in value
+          ? [value as Cite]
+          : Object.values(value).flatMap(citesIn);
+
+/**
+ * 一块里哪些出处要写论文的名字：都出自同一篇时只写第一处，出自几篇时处处都写。
+ * 正文是连着读的，另按上文提到的是不是同一篇来定，见 Rich。
+ */
+export function introduced(block: Block): ReadonlySet<Cite> {
+    const cites = citesIn(block).filter((cite) => cite.found);
+    const several = cites.some((cite) => cite.paper !== cites[0].paper);
+    return new Set(several ? cites : cites.slice(0, 1));
 }
 
 export const targetOf = (cite: Cite): CiteTarget => ({

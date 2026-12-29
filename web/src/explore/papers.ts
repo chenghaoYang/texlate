@@ -20,15 +20,23 @@ const s = pick(
         saved: "已加入稍后读",
         unsaved: "已移出稍后读",
         hidden: "不再推荐这篇",
-        less: "会少推荐这类论文",
-        more: "会多推荐这类论文",
+        less: (topic?: string) =>
+            topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
+        more: (topic?: string) =>
+            topic ? `以后多推荐“${topic}”` : "以后多推荐这类论文",
     },
     {
         saved: "Saved for later",
         unsaved: "Removed from saved",
         hidden: "This paper won’t be suggested again",
-        less: "You’ll see fewer papers like this",
-        more: "You’ll see more papers like this",
+        less: (topic?: string) =>
+            topic
+                ? `You’ll see less on “${topic}”`
+                : "You’ll see fewer papers like this",
+        more: (topic?: string) =>
+            topic
+                ? `You’ll see more on “${topic}”`
+                : "You’ll see more papers like this",
     },
 );
 
@@ -41,14 +49,19 @@ const UNDO: Partial<Record<Signal, Signal>> = {
     less: "more",
     more: "less",
 };
+const TEXT: Partial<Record<Signal, (paper: PaperCard) => string>> = {
+    save: () => s.saved,
+    unsave: () => s.unsaved,
+    hide: () => s.hidden,
+    less: (paper) => s.less(paper.topics[0]),
+    more: (paper) => s.more(paper.topics[0]),
+};
 /** 之后是否从推荐里收起这一篇；没有写的不改变 */
-const HIDES: Partial<Record<Signal, boolean>> = { hide: true, unhide: false };
-const TEXT: Partial<Record<Signal, string>> = {
-    save: s.saved,
-    unsave: s.unsaved,
-    hide: s.hidden,
-    less: s.less,
-    more: s.more,
+const HIDES: Partial<Record<Signal, boolean>> = {
+    hide: true,
+    less: true,
+    unhide: false,
+    more: false,
 };
 
 /** 稍后读列表；还没读到过时为空 */
@@ -150,11 +163,12 @@ export async function react(
         return;
     }
     const back = UNDO[signal];
-    const label = TEXT[signal];
+    const label = TEXT[signal]?.(paper);
     if (quiet || !label || !back) return;
     did({
         label,
         key: `paper:${paper.key}`,
+        merge: `paper:${paper.key}`,
         undo: () => send(paper, back),
         redo: () => send(paper, signal),
     });
@@ -197,10 +211,14 @@ export function stepPeek(key: string): boolean {
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */
-export function openPaper(paper: PaperCard, origin?: Element | null): void {
+export function openPaper(
+    paper: PaperCard,
+    origin?: Element | null,
+    step?: Step,
+): void {
     void react(paper, "open", true);
     if (paper.task_id) navigate({ page: "reader", taskId: paper.task_id });
-    else peekPaper(paper, origin);
+    else peekPaper(paper, origin, step);
 }
 
 /** 展示用标题：中文界面优先译名 */

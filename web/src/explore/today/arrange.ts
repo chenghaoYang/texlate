@@ -1,4 +1,4 @@
-// 大卡的排布：每行一宽一窄，逐行互换位置；单数时第一张独占整行。
+// 大卡的排布：每行一宽一窄，逐行互换位置，第一张在两列时独占整行。
 // 尽量照着原来的先后排，只在同一行里调换，把宽的位置让给需要横向铺开的版式。
 
 import type { Story } from "../../api/client";
@@ -27,17 +27,21 @@ export const columnsFor = (width: number): number =>
           ? 2
           : 1;
 
-/** 每行放几张：三张一行放不整齐时用两张一行补齐，不留单独一张 */
+const pairs = (count: number): number[] =>
+    Array.from({ length: count / 2 }, () => 2);
+
+/** 每行放几张。凑不满的行用两张一行补齐，不留单独一张跟在后面 */
 function rowSizes(count: number, columns: number): number[] {
     if (columns < 2) return Array.from({ length: count }, () => 1);
-    if (columns === 2 || count < 3)
-        return count % 2
-            ? [1, ...rowSizes(count - 1, 2)]
-            : Array.from({ length: count / 2 }, () => 2);
-    const pairs = (3 - (count % 3)) % 3;
+    if (columns === 2 || count < 3) {
+        if (count % 2) return [1, ...pairs(count - 1)];
+        // 双数时隔一行再来一张整行的，第一张才能照样铺满
+        return count < 6 ? pairs(count) : [1, 2, 1, ...pairs(count - 4)];
+    }
+    const spare = (3 - (count % 3)) % 3;
     return [
-        ...Array.from({ length: (count - pairs * 2) / 3 }, () => 3),
-        ...Array.from({ length: pairs }, () => 2),
+        ...Array.from({ length: (count - spare * 2) / 3 }, () => 3),
+        ...pairs(spare * 2),
     ];
 }
 
@@ -50,18 +54,26 @@ export function arrange<T extends { format: Format }>(
 ): Cell<T>[][] {
     const rest = [...items];
     let turn = 0;
-    return rowSizes(items.length, columns).map((size) => {
-        const first = rest.shift()!;
+    /** 从后面几张里取一张合适的，没有就取下一张 */
+    const take = (fits: (item: T) => boolean): T => {
+        const at = rest.slice(0, LOOKAHEAD).findIndex(fits);
+        return rest.splice(Math.max(0, at), 1)[0];
+    };
+    return rowSizes(items.length, columns).map((size, index) => {
+        if (columns < 2) return [{ item: rest.shift()!, span: "wide" }];
         if (size === 1)
-            return [{ item: first, span: columns < 2 ? "wide" : "full" }];
+            return [
+                {
+                    item: index ? take(needsWidth) : rest.shift()!,
+                    span: "full",
+                },
+            ];
+        const first = rest.shift()!;
         const row = [first];
         let wide = needsWidth(first) ? first : undefined;
         while (row.length < size) {
-            // 一行里最多一张要横着铺开的，其余从后面几张里挑合适的
-            const fit = rest
-                .slice(0, LOOKAHEAD)
-                .findIndex((item) => needsWidth(item) !== !!wide);
-            const [next] = rest.splice(Math.max(0, fit), 1);
+            // 一行里最多一张要横着铺开的
+            const next = take((item) => needsWidth(item) !== !!wide);
             row.push(next);
             if (!wide && needsWidth(next)) wide = next;
         }
@@ -93,50 +105,4 @@ export function refill(
             if (i < shown.length) shown[i] = last;
         }
     return shown;
-}
-
-export interface Box {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-}
-
-const between = (low: number, high: number, from: number, to: number) =>
-    Math.max(0, low - to, from - high);
-
-/** 方向键该去哪一个：先看那个方向上离得最近的，再看有没有对齐；没有时返回 −1 */
-export function nearest(
-    from: Box,
-    boxes: readonly Box[],
-    key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
-): number {
-    const across = key === "ArrowLeft" || key === "ArrowRight";
-    let best = -1;
-    let least = Infinity;
-    boxes.forEach((box, i) => {
-        const gap =
-            key === "ArrowUp"
-                ? from.top - box.bottom
-                : key === "ArrowDown"
-                  ? box.top - from.bottom
-                  : key === "ArrowLeft"
-                    ? from.left - box.right
-                    : box.left - from.right;
-        if (gap < -4) return;
-        const aside = across
-            ? between(from.top, from.bottom, box.top, box.bottom)
-            : between(from.left, from.right, box.left, box.right);
-        // 横着走不换行，竖着走可以落到没有正对着的那一个
-        if (across && aside > 0) return;
-        const shift = across
-            ? Math.abs(box.top - from.top)
-            : Math.abs(box.left - from.left);
-        const cost = gap + aside * 3 + shift * 0.2;
-        if (cost < least) {
-            least = cost;
-            best = i;
-        }
-    });
-    return best;
 }

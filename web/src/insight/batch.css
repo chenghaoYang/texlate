@@ -56,7 +56,7 @@
     cursor: default;
 }
 .insight-row-about:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 .insight-row .paper-face {

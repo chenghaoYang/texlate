@@ -90,6 +90,6 @@
     /* 展开中的闭合控件保持聚焦框（焦点在弹层里，控件不该显得失焦） */
     select.tx-select:open {
         border-color: var(--cinnabar);
-        box-shadow: 0 0 0 3px var(--ring);
+        outline: var(--ring);
     }
 }
