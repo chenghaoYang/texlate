@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from texlate.xlat.validate import check_veto, validate_pair
+from texlate.xlat.validate import (
+    check_veto,
+    pair_feedback,
+    tex_pair_feedback,
+    validate_pair,
+)
 
 
 @pytest.mark.parametrize(
@@ -52,3 +57,41 @@ def test_unsafe_literal_preserves_valid_source(src: str, zh: str) -> None:
     assert not any(i.rule == "unsafe_literal" for i in validate_pair(src, zh).issues)
     veto = check_veto(src, zh)
     assert not veto or veto[0] != "unsafe_literal"
+
+
+@pytest.mark.parametrize(
+    ("src", "zh"),
+    [
+        (r"Research \& development.", "研发 R&D。"),
+        ("Version five.", "版本 #5。"),
+        ("Squared error.", "平方误差 x^2。"),
+        ("Next line.", r"下一行 \\& 更多。"),
+        (r"$x^2$ is squared.", r"$x$ 是 x^2。"),
+    ],
+)
+def test_tex_rejects_added_text_symbols(src: str, zh: str) -> None:
+    assert "文本域裸字符" in tex_pair_feedback(src, zh)
+
+
+@pytest.mark.parametrize(
+    ("src", "zh"),
+    [
+        (r"Read \& \# \^{}.", r"读取 \& \# \^{}。"),
+        (r"Given $x$ and \ensuremath{x}.", r"设 $x^2$ 和 \ensuremath{x^3}。"),
+        (r"See \verb|x| and \lstinline|y|.", r"见 \verb|#x| 和 \lstinline|x^y&z|。"),
+        (r"See \href{a?x=1&y=2#z}{text}.", r"见 \href{a?x=1&y=2#z}{文本}。"),
+        (
+            r"\begin{tabular}{cc}A & B\end{tabular}",
+            r"\begin{tabular}{cc}甲 & 乙\end{tabular}",
+        ),
+        ("Read [[VERB_1]].", "见 [[VERB_1]]。% # & ^\n"),
+    ],
+)
+def test_tex_allows_protected_symbols(src: str, zh: str) -> None:
+    assert not tex_pair_feedback(src, zh)
+
+
+def test_non_tex_feedback_and_shared_cache_allow_plain_symbols() -> None:
+    src, zh = "Research and development.", "研发 R&D #5。"
+    assert not pair_feedback(src, zh)
+    assert check_veto(src, zh) is None

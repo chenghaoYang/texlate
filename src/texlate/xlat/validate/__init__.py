@@ -20,6 +20,7 @@ from texlate.xlat.validate.main import (
     _CHECKERS,
     CACHE_VETO_RULES,
     pair_feedback,
+    tex_pair_feedback,
     validate_pair,
 )
 from texlate.xlat.validate.ph import PH_ANY_LIKE_RX
@@ -64,5 +65,6 @@ __all__ = [
     "check_veto",
     "has_veto",
     "pair_feedback",
+    "tex_pair_feedback",
     "validate_pair",
 ]

@@ -64,7 +64,7 @@ from texlate.xlat.pipeline import (
     XlatPipeline,
 )
 from texlate.xlat.state import StateStore
-from texlate.xlat.validate import pair_feedback
+from texlate.xlat.validate import tex_pair_feedback
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -295,7 +295,7 @@ async def run_tex_pipeline(  # noqa: C901, PLR0912, PLR0913, PLR0915 -- 完整 L
                 ),
                 glossary=glossary,
                 state=state_store,
-                validator=pair_feedback,
+                validator=tex_pair_feedback,
                 cache=cache,
                 on_result=_on_chunk_result,
             )

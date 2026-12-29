@@ -51,7 +51,7 @@ from texlate.xlat.pipeline import (
     XlatPipeline,
     chunk_to_in,
 )
-from texlate.xlat.validate import pair_feedback
+from texlate.xlat.validate import tex_pair_feedback
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -203,7 +203,7 @@ async def retranslate_chunk(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 -
             tgt_lang=tgt_lang_name(config.target_lang),
         ),
         glossary=glossary,
-        validator=pair_feedback,
+        validator=tex_pair_feedback,
         prefix=eff_prefix,
     )
     _check_cancelled(cb)

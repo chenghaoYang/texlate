@@ -44,7 +44,7 @@ from texlate.xlat.pipeline import (
     PipelineConfig,
     XlatPipeline,
 )
-from texlate.xlat.validate import pair_feedback
+from texlate.xlat.validate import pair_feedback, tex_pair_feedback
 
 if TYPE_CHECKING:
     import threading
@@ -292,7 +292,9 @@ async def run_translate_stage(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
         prefix=prefix,
         glossary=glossary,
         state=cast("Any", state),
-        validator=pair_feedback,
+        validator=pair_feedback
+        if row.get("kind") == "arxiv_html"
+        else tex_pair_feedback,
         cache=cast("Any", seg_cache),
         on_result=on_result,
     )

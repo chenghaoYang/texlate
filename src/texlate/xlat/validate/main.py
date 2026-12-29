@@ -21,7 +21,7 @@ from texlate.xlat.validate.guard import (
     _check_protocol_echo,
 )
 from texlate.xlat.validate.lex import _Ctx
-from texlate.xlat.validate.literal import _check_unsafe_literal
+from texlate.xlat.validate.literal import _bare_chars, _check_unsafe_literal
 from texlate.xlat.validate.ph import _check_placeholder
 from texlate.xlat.validate.prose import (
     _check_length,
@@ -97,3 +97,13 @@ def pair_feedback(src: str, zh: str) -> str:
     适配；反馈文本语义归本层。
     """
     return validate_pair(src, zh).feedback()
+
+
+def tex_pair_feedback(src: str, zh: str) -> str:
+    """只有 TeX 正文需要检查新增的裸符号，HTML 和文档导出允许 R&D、#5 等文本。"""
+    if any(ch in zh for ch in "^&#"):
+        added = _bare_chars(zh) - _bare_chars(src)
+        for ch in "^&#":
+            if added[ch]:
+                return f"译文新增文本域裸字符 {ch}，请保留原文转义或改用文字表达。"
+    return pair_feedback(src, zh)

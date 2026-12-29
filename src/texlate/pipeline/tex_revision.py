@@ -32,7 +32,7 @@ from texlate.xlat.pipeline import (
     chunk_to_in,
 )
 from texlate.xlat.resid import sweep_chunks
-from texlate.xlat.validate import pair_feedback
+from texlate.xlat.validate import tex_pair_feedback
 
 if TYPE_CHECKING:
     import asyncio
@@ -118,7 +118,7 @@ async def compile_and_align_revision(  # noqa: C901, PLR0913, PLR0915 -- 编排�
         )
         _check_cancelled(callbacks)
         for cid, text in updates.items():
-            if not pair_feedback(sources[cid], text):
+            if not tex_pair_feedback(sources[cid], text):
                 if revised.get(cid) != text:
                     resid_mutated.add(cid)
                 revised[cid] = text
@@ -176,7 +176,7 @@ async def compile_and_align_revision(  # noqa: C901, PLR0913, PLR0915 -- 编排�
                 tgt_lang=tgt_lang_name(config.target_lang),
             ),
             glossary=glossary,
-            validator=pair_feedback,
+            validator=tex_pair_feedback,
             cache=cache,
             prefix=eff_prefix,
         )
