@@ -34,7 +34,10 @@ export default function Quarters(props: {
         interfacePaper();
         const small = createSmall(props.chart, props.layout, readLook(host));
         props.quarters.forEach(({ papers }, i) =>
-            small?.draw(canvases[i], { papers, backdrop: true }),
+            small?.draw(canvases[i], {
+                papers,
+                backdrop: props.model.kept(),
+            }),
         );
         small?.dispose();
     });

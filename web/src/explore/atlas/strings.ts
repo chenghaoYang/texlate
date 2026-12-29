@@ -158,7 +158,7 @@ export const s = pick(
         bareText:
             "论文按内容远近聚成一座座岛，常被它们引用的论文也会补进来。论文越多，看得越清楚。",
         addPaper: "添加论文",
-        filteredOut: "这段时间里没有论文",
+        filteredOut: "没有符合条件的论文",
 
         help: "方向键在论文之间移动，按住 Shift 再按是多选；回车打开，空格速览，0 看全图，斜杠搜索，L 换成列表，Esc 退回一步。",
         /** 快捷键帮助里不是命令的那几行 */
@@ -325,7 +325,7 @@ export const s = pick(
         bareText:
             "Papers gather into islands by how alike they are, and the papers they often cite are added too. The more you have, the clearer it gets.",
         addPaper: "Add a paper",
-        filteredOut: "No papers in this period",
+        filteredOut: "No papers match",
 
         help: "Arrow keys move between papers, hold Shift to select several. Return opens, Space is a quick look, 0 shows the whole map, slash searches, L switches to the list, Esc goes back a step.",
         keys: {

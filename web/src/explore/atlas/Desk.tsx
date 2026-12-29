@@ -96,7 +96,7 @@ export default function Desk(props: {
                   : "map",
         });
     });
-    const player = createPlayer(() => chart, model);
+    const player = createPlayer(model);
     const [handle, setHandle] = createSignal<MapHandle>();
     const [outline, setOutline] = createSignal<OutlineHandle>();
     const [flat, setFlat] = createSignal(false);
@@ -108,9 +108,11 @@ export default function Desk(props: {
     const quarters = createMemo(() => {
         const calendar = model.calendar();
         return calendar
-            ? quartersOf(chart.papers, chart.isles, calendar[1])
+            ? quartersOf(model.kept(), chart.isles, calendar[1])
             : [];
     });
+    /** 小图正开着；筛得只剩一个季度时没有可比的，先收起 */
+    const compared = () => comparing() && quarters().length > 0;
     const panel = () => Math.min(PANEL, Math.round(width() * 0.46));
     const rowed = () => model.lens() !== "meaning";
     const gutter = () => (rowed() ? GUTTER[width() < 860 ? 1 : 0] : 0);
@@ -119,7 +121,7 @@ export default function Desk(props: {
             BAR + EDGE + (rowed() ? TICKS : 0),
             model.choice() ? panel() + EDGE * 2 : EDGE * 2,
             (model.calendar() ? STRIP + EDGE : 0) +
-                (comparing() ? QUARTERS + EDGE : 0) +
+                (compared() ? QUARTERS + EDGE : 0) +
                 EDGE +
                 LEGEND,
             EDGE * 2 + gutter(),
@@ -187,7 +189,7 @@ export default function Desk(props: {
     const back = () => {
         if (model.clock() !== undefined) player.stop();
         else if (model.query()) model.setQuery("");
-        else if (comparing()) setComparing(false);
+        else if (compared()) setComparing(false);
         else if (model.choice()) model.setChoice(undefined);
         else if (listing()) setListing(false);
         else if (away()) handle()?.home();
@@ -423,7 +425,7 @@ export default function Desk(props: {
                         </div>
                     </Show>
                 </div>
-                <Show when={comparing()}>
+                <Show when={compared()}>
                     <Quarters
                         chart={chart}
                         layout={props.home}
@@ -442,7 +444,7 @@ export default function Desk(props: {
                             quarters={
                                 quarters().length
                                     ? {
-                                          open: comparing(),
+                                          open: compared(),
                                           toggle: () =>
                                               setComparing(!comparing()),
                                       }
