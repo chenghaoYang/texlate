@@ -70,17 +70,18 @@ class Outline:
 
 def outline(pages: Mapping[int, str]) -> Outline:
     """逐页认标题；认不出的一律沿用上一页所在的部分。"""
-    current: Kind = "opening"
+    passed: list[Kind] = ["opening"]
     kinds: dict[int, frozenset[Kind]] = {}
     exhibits: dict[int, tuple[str, ...]] = {}
     for number, text in pages.items():
         found = [*_headings(text)]
-        here: set[Kind] = set()
-        if not 0 < len(found) < _CONTENTS or found[0][0] > _HEADER:
-            here.add(current)
-        for _, mark, title in found if len(found) < _CONTENTS else ():
-            current = _kind(mark, title, current)
-            here.add(current)
+        if len(found) >= _CONTENTS:
+            found = []
+        carried = not found or found[0][0] > _HEADER
+        here = {passed[-1]} if carried else set()
+        for _, mark, title in found:
+            passed.append(_kind(mark, title, passed[-1]))
+            here.add(passed[-1])
         kinds[number] = frozenset(here)
         exhibits[number] = _exhibits(text)
     return Outline(kinds, exhibits)

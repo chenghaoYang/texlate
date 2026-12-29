@@ -197,7 +197,7 @@
 }
 .story-next:focus-visible {
     border-radius: var(--radius-sm);
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 4px;
 }
 
