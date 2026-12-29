@@ -588,11 +588,11 @@ async def test_a_reading_list_that_cannot_be_read_right_now_is_not_replaced(
     desktop: Desktop,
 ) -> None:
     for key in ("task:a", "task:b"):
-        await desktop.papers.react("local", key, "save")
+        await desktop.papers.react("local", [key], "save")
     kept = desktop.root / "explore" / "taste.json"
     kept.chmod(0)
     with pytest.raises(_ApiError, match="一时读不出来"):
-        await desktop.papers.react("local", "task:c", "more")
+        await desktop.papers.react("local", ["task:c"], "more")
     kept.chmod(0o600)
     after = ExploreStore(desktop.root).kept(Taste, "taste")
     assert after.saved() == ["task:b", "task:a"]
