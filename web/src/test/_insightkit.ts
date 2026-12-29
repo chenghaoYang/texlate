@@ -88,9 +88,12 @@ export const turn = (
     ...over,
 });
 
-/** 装了 Codex 和 Antigravity，换谁来写都存得上 */
+/** 现在由 Codex 来写，另外还装了 Antigravity；换谁来写都存得上 */
 export function installAssistants() {
     vi.spyOn(settingsStore, "loaded").mockReturnValue(true);
+    vi.spyOn(settingsStore, "settings").mockReturnValue({
+        explore_agent: "codex",
+    });
     vi.spyOn(settingsStore, "agents").mockReturnValue(["codex", "agy"]);
     vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
     return vi.spyOn(settingsStore, "save").mockResolvedValue({});

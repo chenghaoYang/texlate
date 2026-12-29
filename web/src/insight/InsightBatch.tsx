@@ -88,7 +88,13 @@ function Row(props: {
                     when={startable(props.brief)}
                     fallback={
                         <Show when={phaseOf(props.brief) === "active"}>
-                            <i class="insight-pulse" aria-hidden="true" />
+                            <i
+                                class="insight-pulse"
+                                classList={{
+                                    still: props.brief?.status === "queued",
+                                }}
+                                aria-hidden="true"
+                            />
                         </Show>
                     }
                 >

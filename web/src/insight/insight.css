@@ -171,6 +171,10 @@
     background: var(--accent);
     animation: insight-pulse 1.8s ease-in-out infinite;
 }
+.insight-pulse.still {
+    background: var(--fill-1);
+    animation: none;
+}
 @keyframes insight-pulse {
     50% {
         opacity: 0.25;
