@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js";
 import Icon from "../components/Icon";
 import { currentLang } from "../i18n";
 import { settingsStore } from "../stores/settings";
+import { navigate } from "../router";
 import InsightPanel from "./InsightPanel";
 
 export default function InsightButton(props: {
@@ -34,6 +35,12 @@ export default function InsightButton(props: {
                     id={props.id}
                     title={props.title}
                     onClose={() => setOpen(false)}
+                    onPage={(originalPage) => {
+                        navigate(
+                            { page: "reader", taskId: props.id, originalPage },
+                            { replace: props.reader },
+                        );
+                    }}
                 />
             </Show>
         </Show>

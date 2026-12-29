@@ -440,9 +440,11 @@ main.shelf.paper-library {
     .paper-commands .topic-labels button:focus-visible {
         outline-offset: -2px;
     }
+    .paper-open-index:last-child {
+        margin-right: -8px;
+    }
     .paper-open-index {
         height: 28px;
-        margin-right: -8px;
         padding: 0 8px;
         border-radius: 7px;
         font-size: 12px;

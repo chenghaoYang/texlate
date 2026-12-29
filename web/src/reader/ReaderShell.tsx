@@ -222,7 +222,14 @@ export default function ReaderShell(props: ReaderShellProps) {
         };
         const pj = nav.consumePendingJump();
         const rp = store.consumePendingRestorePos(side);
-        if (pj) {
+        const op = nav.consumeOriginalPage(side);
+        if (op) {
+            // 原文页优先于 seq/reading；压住同步，避免反向覆盖另一栏
+            queueMicrotask(() => {
+                nav.holdAfterJump();
+                safeJump(op);
+            });
+        } else if (pj) {
             const target =
                 pj.from === side ? pj.pos : store.mapper()(pj.pos, pj.from);
             const rafId = requestAnimationFrame(() => {

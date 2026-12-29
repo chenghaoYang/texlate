@@ -17,6 +17,7 @@ import {
     currentHistoryIdx,
     hrefOf,
     navigate,
+    navSeq,
     route,
 } from "../../router";
 import { taskStore } from "../../stores/tasks";
@@ -424,6 +425,32 @@ export function createNavController(store: ReaderStore) {
         if (r.page !== "reader" || r.taskId !== store.taskId()) return null;
         return r.from && r.from !== store.taskId() ? r.from : null;
     });
+    // ?originalPage=N：每次导航生成新请求，每侧窗格至多消费一次
+    const pageRequest = createMemo(() => {
+        const r = route();
+        if (r.page !== "reader" || r.taskId !== store.taskId()) return null;
+        if (r.originalPage === undefined) return null;
+        navSeq(); // 同 hash 重复点击也重新触发
+        return {
+            page: r.originalPage,
+            started: false,
+            pending: new Set<DocId>(["original", "translated"]),
+        };
+    });
+    /** 有效的原文 PDF 物理页；无原文、非 PDF 或越界时为 null */
+    const originalPage = createMemo<number | null>(() => {
+        const n = pageRequest()?.page ?? 0;
+        if (!Number.isSafeInteger(n) || n < 1 || store.view() !== "pdf")
+            return null;
+        return n <= (store.info()?.documents.original?.pages ?? 0) ? n : null;
+    });
+    /** 取出该侧尚未执行的原文页目标；译文页数可不同，经 mapper 换算 */
+    const consumeOriginalPage = (side: DocId): Pos | null => {
+        const page = originalPage();
+        if (page == null || !pageRequest()?.pending.delete(side)) return null;
+        const pos: Pos = { page, fraction: 0 };
+        return side === "original" ? pos : store.mapper()(pos, "original");
+    };
     const deepSeq = createMemo<number | null>(() => {
         const r = route();
         if (r.page !== "reader" || r.taskId !== store.taskId()) return null;
@@ -706,6 +733,42 @@ export function createNavController(store: ReaderStore) {
         ),
     );
 
+    // 原文页定位：info 就绪后每次导航只启动一次，不干预用户随后切换模式
+    createEffect(
+        on([pageRequest, originalPage], ([req, page]) => {
+            if (!req || page == null || req.started) return;
+            req.started = true;
+            clearAllMirrorTimers();
+            navEpoch++;
+            if (store.mode() === "split" || store.mode() === "original") {
+                if (modeJumpRaf) window.cancelAnimationFrame(modeJumpRaf);
+                pendingJump = null;
+                onNavBegin();
+                store.setActive("original");
+            } else {
+                planModeChange("original", { skipAutoJump: true });
+            }
+            modeJumpRaf = window.requestAnimationFrame(() => {
+                modeJumpRaf = window.requestAnimationFrame(() => {
+                    modeJumpRaf = 0;
+                    if (pageRequest() !== req) return;
+                    engine?.holdAfterJump();
+                    for (const side of ["original", "translated"] as const) {
+                        const h = store.handles()[side];
+                        // 未就绪的窗格留给 paneReady 消费
+                        const pos = h ? consumeOriginalPage(side) : null;
+                        if (!h || !pos || !store.paneVisible(side)) continue;
+                        try {
+                            h.jump(pos);
+                        } catch {
+                            req.pending.add(side); // 会话重建中，交还 paneReady
+                        }
+                    }
+                });
+            });
+        }),
+    );
+
     // 同任务切换 ?seq=N 时立即跳转已挂载窗格（初始挂载交由 paneReady 处理）
     let prevDeepSeq = untrack(deepSeq);
     createEffect(
@@ -715,6 +778,7 @@ export function createNavController(store: ReaderStore) {
                 const prevSeq = prevDeepSeq;
                 prevDeepSeq = nextSeq;
                 if (nextSeq == null || nextSeq === prevSeq) return;
+                if (originalPage() != null) return; // 有效原文页优先
                 clearAllMirrorTimers();
                 navEpoch++;
                 onNavBegin();
@@ -779,6 +843,7 @@ export function createNavController(store: ReaderStore) {
         navBack,
         navFwd,
         deepSeqTarget,
+        consumeOriginalPage,
         fromTask,
         returnToSrc,
         saveNow,

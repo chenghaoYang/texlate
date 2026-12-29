@@ -468,7 +468,7 @@
     /* 主题按钮只有图标，因此不在隐藏之列 */
     .app > .sidebar-toggle,
     .app > nav.topnav > #library-sidebar,
-    .app > nav.topnav > :is(.primary-nav, .nav-preferences) > a > svg {
+    .app > nav.topnav > .primary-nav > a > svg {
         display: none;
     }
 

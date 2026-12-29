@@ -7,6 +7,7 @@
 //   - i18n: 中英文标点助手 parity
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSignal, untrack } from "solid-js";
 import { createRoot } from "solid-js";
 import { render } from "solid-js/web";
 import type { TaskSnapshot } from "../api/client";
@@ -30,7 +31,7 @@ import {
 } from "../taskStats";
 import { StatsDetails, WarningsList } from "../reader/chrome/ResultViews";
 import TaskRow from "../components/TaskRow";
-import { resetRouterForTest } from "../router";
+import { hrefOf, navigate, parseHash, resetRouterForTest } from "../router";
 import FetchModelsModal from "../channels/FetchModelsModal";
 import type { FetchState } from "../channels/model";
 import {
@@ -352,6 +353,111 @@ describe("P0 #19: PDF view chunk hitContext, retx capability & ?seq=N deep link"
                 fraction: 0.2,
             });
         });
+    });
+});
+
+describe("?originalPage evidence links", () => {
+    const base = { page: "reader", taskId: "t_1" } as const;
+    const at = (page: number, fraction = 0) => ({ page, fraction });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("round-trips with seq/from and drops unsafe pages", () => {
+        const to = { ...base, seq: 2, originalPage: 7, from: "t_0" };
+        expect(hrefOf(to)).toBe("#/reader/t_1?seq=2&originalPage=7&from=t_0");
+        expect(parseHash(hrefOf(to))).toEqual(to);
+        for (const bad of ["0", "-1", "1.5", "x", "9007199254740992"])
+            expect(parseHash(`#/reader/t_1?originalPage=${bad}`)).toEqual(base);
+    });
+
+    it("jumps once per navigation and leaves later mode changes alone", () => {
+        vi.useFakeTimers({
+            toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+        });
+        const to = { ...base, seq: 15, originalPage: 7 };
+        window.location.hash = hrefOf(to);
+        resetRouterForTest();
+        // 未声明的成员返回空函数，不绑定无关实现
+        const loose = (known: object, result?: unknown) =>
+            new Proxy(known, {
+                get: (t, k) => (k in t ? Reflect.get(t, k) : () => result),
+            });
+        const doc = (pages?: number) => ({
+            documents: { original: pages ? { pages } : null },
+        });
+        const [s, set] = createSignal({
+            info: null,
+            view: "loading",
+            mode: "split",
+            active: "translated",
+            handles: {},
+        });
+        const patch = (p: object) => set((prev) => ({ ...prev, ...p }));
+        const store = loose({
+            taskId: () => "t_1",
+            info: () => s().info,
+            view: () => s().view,
+            mode: () => s().mode,
+            active: () => s().active,
+            handles: () => s().handles,
+            paneVisible: (side: string) => [side, "split"].includes(s().mode),
+            pageCounts: () => ({ original: 9, translated: 12 }),
+            seqposMap: () => ({}),
+            mapper: () => (p: { page: number }, from: string) =>
+                at(p.page + 2, from === "original" ? 0.5 : 0),
+            setMode: (mode: string) => patch({ mode }),
+            setActive: (active: string) => patch({ active }),
+        });
+        const nav = createRoot((d) => {
+            dispose = d;
+            return createNavController(
+                store as unknown as Parameters<typeof createNavController>[0],
+            );
+        });
+
+        // info 与 reading 同批次就绪：译文转原文，未就绪窗格各消费一次
+        patch({ info: doc(9), view: "pdf", mode: "translated" });
+        expect(untrack(s)).toMatchObject({
+            mode: "original",
+            active: "original",
+        });
+        expect(nav.consumeOriginalPage("original")).toEqual(at(7));
+        expect(nav.consumeOriginalPage("original")).toBeNull();
+        expect(nav.consumeOriginalPage("translated")).toEqual(at(9, 0.5));
+
+        // 用户可自由切走；重复点击同页重新定位，split 保留并激活原文
+        const jump = vi.fn();
+        const handles = { original: loose({ jump }, at(1)) };
+        for (const [from, shown] of [
+            ["translated", "original"],
+            ["split", "split"],
+        ]) {
+            jump.mockClear();
+            patch({ mode: from, active: "translated", handles });
+            expect(untrack(s).mode).toBe(from);
+            navigate(to);
+            expect(untrack(s)).toMatchObject({
+                mode: shown,
+                active: "original",
+            });
+            vi.advanceTimersByTime(16);
+            expect(jump).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(16);
+            expect(jump.mock.calls).toEqual([[at(7)]]);
+        }
+
+        // 越界、无原文、非 PDF 均不误跳
+        for (const bad of [
+            { info: doc(6) },
+            { info: doc() },
+            { info: doc(9), view: "html" },
+        ]) {
+            patch({ ...bad, mode: "translated" });
+            navigate(to);
+            expect(untrack(s).mode).toBe("translated");
+            expect(nav.consumeOriginalPage("original")).toBeNull();
+        }
     });
 });
 

@@ -8,7 +8,13 @@ export type Route =
     | { page: "home"; arxivId?: string }
     | { page: "tasks"; query?: string }
     | { page: "discover" }
-    | { page: "reader"; taskId: string; seq?: number; from?: string }
+    | {
+          page: "reader";
+          taskId: string;
+          seq?: number;
+          originalPage?: number;
+          from?: string;
+      }
     | { page: "settings" };
 
 const READER_HASH_RE = /^#\/reader\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
@@ -37,8 +43,12 @@ export function parseHash(hash: string): Route {
         const fromRaw = sp?.get("from");
         const from =
             fromRaw && /^[A-Za-z0-9_-]+$/.test(fromRaw) ? fromRaw : undefined;
+        const pageRaw = sp?.get("originalPage");
+        const pageNum =
+            pageRaw && /^[1-9]\d*$/.test(pageRaw) ? Number(pageRaw) : NaN;
         const out: Route = { page: "reader", taskId: m[1] };
         if (seq !== undefined) out.seq = seq;
+        if (Number.isSafeInteger(pageNum)) out.originalPage = pageNum;
         if (from !== undefined) out.from = from;
         return out;
     }
@@ -74,6 +84,9 @@ export function hrefOf(to: Route): string {
         case "reader": {
             const sp = new URLSearchParams();
             if (to.seq !== undefined) sp.set("seq", String(to.seq));
+            const n = to.originalPage ?? 0;
+            if (n > 0 && Number.isSafeInteger(n))
+                sp.set("originalPage", String(n));
             if (to.from) sp.set("from", to.from);
             const qs = sp.toString();
             return `#/reader/${to.taskId}${qs ? `?${qs}` : ""}`;

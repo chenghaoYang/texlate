@@ -15,6 +15,7 @@ import {
     type InsightState as State,
     type TaskSnapshot,
 } from "../api/client";
+import { navigate } from "../router";
 import Dialog from "../components/Dialog";
 import { paperLabel } from "../library";
 import InsightPanel from "./InsightPanel";
@@ -712,6 +713,13 @@ export default function InsightBatch(props: { tasks: TaskSnapshot[] }) {
                         id={paper.id}
                         title={paper.title}
                         onClose={leave}
+                        onPage={(originalPage) =>
+                            navigate({
+                                page: "reader",
+                                taskId: paper.id,
+                                originalPage,
+                            })
+                        }
                     />
                 )}
             </Show>
