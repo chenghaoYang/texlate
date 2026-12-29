@@ -226,7 +226,7 @@ _ENOUGH = 0.25
 #: 属于这个方向主要领域的主题优先
 _AT_HOME = 1.5
 #: 各方向都会谈到的侧面，可以当关键词，但不该排在前面代表一个方向
-_ASIDES = frozenset(
+ASIDES = frozenset(
     [
         "cost-quality",
         "efficient-inference",
@@ -275,9 +275,15 @@ def _representative(corpus: Corpus, home: Cluster) -> list[Topic]:
 
 def _fit(tid: str, main: str) -> float:
     """一个主题适不适合代表主要领域为 ``main`` 的方向。"""
-    return (_AT_HOME if TOPICS[tid].area == main else 1) * (
-        0.5 if tid in _ASIDES else 1
-    )
+    return (_AT_HOME if TOPICS[tid].area == main else 1) * (0.5 if tid in ASIDES else 1)
 
 
-__all__ = ["Centre", "Cluster", "centre_of", "cluster", "features", "weigh"]
+__all__ = [
+    "ASIDES",
+    "Centre",
+    "Cluster",
+    "centre_of",
+    "cluster",
+    "features",
+    "weigh",
+]
