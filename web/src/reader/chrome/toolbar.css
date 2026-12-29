@@ -306,12 +306,8 @@
 
 /* ---------- 重排：栏盖在纸面上，往下读就让开 ---------- */
 
-/* 用纸面自己的颜色，看起来就是纸的上缘 */
+/* 底色就是纸，看起来是纸的上缘；胶囊比纸深一点点 */
 .reader[data-over] .rd-bar {
-    --ink: var(--page-fg);
-    --ink-2: var(--page-fg-2);
-    --ink-3: var(--page-fg-3);
-    --panel: var(--page-bg-color);
     --glass: color-mix(in srgb, var(--page-bg-color) 82%, var(--page-chip));
     position: absolute;
     inset: 0 0 auto;
@@ -327,6 +323,19 @@
 .reader[data-over] .read-scroll {
     padding-top: var(--bar-height);
     scroll-padding-top: var(--bar-height);
+}
+/* 侧栏键压在同一张纸上，但它在阅读器外面，取不到纸的颜色，用半透明的黑或白 */
+.shell[data-side="folded"]:has(.reader[data-over]) .shell-toggle {
+    --on: #000;
+    color: color-mix(in srgb, var(--on) 62%, transparent);
+}
+.shell[data-side="folded"]:has(.reader[data-over][data-page-theme="dark"])
+    .shell-toggle {
+    --on: #fff;
+}
+.shell[data-side="folded"]:has(.reader[data-over]) .shell-toggle:hover {
+    background: color-mix(in srgb, var(--on) 10%, transparent);
+    color: var(--on);
 }
 .shell-toggle {
     transition: opacity var(--fade);
