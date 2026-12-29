@@ -20,11 +20,15 @@ export interface Command extends MenuItem {
     children?(): Command[] | Promise<Command[]>;
     /** 下一层是现成的短名单，菜单栏里直接展开成子菜单。会取数据的不要设 */
     submenu?: boolean;
+    /** 在下一层打了字却没有相同的一项时，末尾多给这一条，如用这些字新建分组 */
+    otherwise?(typed: string): Command;
 }
 
 export interface CommandSet {
     /** 这组命令作用的对象，如论文标题；有对象时面板从它开始 */
     subject?: string;
+    /** 对象是论文时它们的键（见 PaperCard.key）；从面板提问时只看这几篇 */
+    papers?: string[];
     commands: Command[];
 }
 
