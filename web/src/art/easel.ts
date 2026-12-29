@@ -1,0 +1,105 @@
+// 画架：静止时整幅画是一张画布；拆开后每层纸各占一张，按深浅错动几个像素。
+// 只在指针停留或缓慢漂移时拆开，用完就合上，不长期占显存。
+
+import type { Art } from "../api/client";
+import { compose, type Frame } from "./compose";
+import { paperPalette, type Scheme } from "./paper";
+import { blank, brush, lay, texture, type Table } from "./press";
+import type { Composition } from "./scene";
+
+export interface Subject {
+    art: Art;
+    frame: Frame;
+    /** 文字区在上方时整幅上下翻转 */
+    flip: boolean;
+    scheme: Scheme;
+}
+
+/** 最里一层错动的最大距离，CSS 像素 */
+const SWAY = 7;
+
+const density = () => Math.min(2, window.devicePixelRatio || 1);
+
+export function easel(canvas: HTMLCanvasElement) {
+    let subject: Subject | undefined;
+    let picture: Composition | undefined;
+    let layers: HTMLCanvasElement[] | undefined;
+
+    const table = (pad: number): Table => {
+        const { width, height } = subject!.frame;
+        const short = Math.min(width, height);
+        return {
+            width: Math.round(width * density()) + pad * 2,
+            height: Math.round(height * density()) + pad * 2,
+            unit: (short / 100) * density(),
+            pad,
+            flip: subject!.flip,
+            rim: Math.min(1.1, Math.max(0.5, short * 0.0016)) * density(),
+        };
+    };
+    /** 颗粒只给看得清纸面的尺寸 */
+    const finish = (g: CanvasRenderingContext2D) => {
+        const { width, height } = subject!.frame;
+        if (Math.min(width, height) >= 90)
+            texture(g, canvas.width, canvas.height);
+    };
+
+    const close = () => {
+        for (const layer of layers ?? []) layer.width = layer.height = 0;
+        layers = undefined;
+    };
+
+    const paint = (next: Subject) => {
+        close();
+        subject = next;
+        picture = compose(next.art, next.frame);
+        const flat = table(0);
+        canvas.width = flat.width;
+        canvas.height = flat.height;
+        const g = brush(canvas);
+        const colors = paperPalette(next.art.hue, next.scheme);
+        for (const sheet of picture.sheets)
+            lay(g, sheet, flat, colors, picture.focus, next.scheme);
+        finish(g);
+    };
+
+    const open = () => {
+        if (!subject || !picture || layers) return;
+        const colors = paperPalette(subject.art.hue, subject.scheme);
+        const roomy = table(Math.ceil(SWAY * density()) + 2);
+        layers = [];
+        let g: CanvasRenderingContext2D | undefined;
+        for (const sheet of picture.sheets) {
+            if (!g || !sheet.rests) {
+                const layer = blank(roomy.width, roomy.height);
+                layers.push(layer);
+                g = brush(layer);
+            }
+            lay(g, sheet, roomy, colors, picture.focus, subject.scheme);
+        }
+    };
+
+    /** x、y 在 −1 到 1 之间。最前一层不动，越往里动得越多，像在看一只有深度的盒子 */
+    const sway = (x: number, y: number) => {
+        open();
+        if (!layers) return;
+        const g = brush(canvas);
+        const pad = Math.ceil(SWAY * density()) + 2;
+        const reach = SWAY * density();
+        layers.forEach((layer, i) => {
+            const deep = 1 - i / Math.max(1, layers!.length - 1);
+            g.drawImage(layer, x * reach * deep - pad, y * reach * deep - pad);
+        });
+        finish(g);
+    };
+
+    return {
+        paint,
+        sway,
+        close,
+        dispose() {
+            close();
+            canvas.width = canvas.height = 0;
+        },
+    };
+}

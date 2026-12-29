@@ -1,0 +1,153 @@
+// 纸张配色 —— 从一个色相推出一叠纸的颜色。封面与星图的岛屿共用，浅深两套界面各一套：
+// 白天是浮雕，最前一层近白、越往里越深；夜里是纸雕灯，最前一层沉下去，光从最里面透出来。
+
+export type Scheme = "light" | "dark";
+
+/** 亮度 0–1、彩度、色相角 */
+type Lch = readonly [l: number, c: number, h: number];
+
+/** 从最里一层到最前一层的亮度与彩度，中间层按位置插值 */
+const RAMP: Record<Scheme, readonly (readonly [number, number])[]> = {
+    light: [
+        [0.31, 0.1],
+        [0.43, 0.135],
+        [0.565, 0.16],
+        [0.7, 0.145],
+        [0.835, 0.088],
+        [0.945, 0.03],
+    ],
+    dark: [
+        [0.83, 0.1],
+        [0.7, 0.135],
+        [0.565, 0.135],
+        [0.44, 0.11],
+        [0.335, 0.078],
+        [0.255, 0.046],
+    ],
+};
+
+/** 八种主题色相各配一个点睛色，按色环上看着舒服的组合手工挑选 */
+const COMPANION: readonly (readonly [hue: number, companion: number])[] = [
+    [255, 45],
+    [45, 235],
+    [165, 45],
+    [85, 25],
+    [350, 75],
+    [145, 75],
+    [295, 65],
+    [25, 220],
+];
+
+/** 色环上从 a 转到 b 的最短角度，带方向 */
+const turn = (a: number, b: number) => ((b - a + 540) % 360) - 180;
+
+/** 离黄色有多近，0–1。黄色天生偏亮，压暗就发绿发脏，要单独照顾 */
+const goldness = (hue: number) => Math.exp(-((turn(hue, 88) / 26) ** 2));
+
+/** 画画的老办法：暗处偏蓝紫，亮处偏黄。返回该亮度下应偏转到的色相 */
+function lean(hue: number, l: number): number {
+    const h = ((hue % 360) + 360) % 360;
+    const warm = h < 90 || h > 270;
+    const side = l < 0.6 ? 270 : 90;
+    const distance = Math.abs(turn(h, side));
+    // 暖色向红、紫一侧走，冷色向蓝、绿一侧走，都不穿过对面
+    const sign = (side === 270) === warm ? -1 : 1;
+    const amount =
+        Math.min(18, distance) * Math.min(1, Math.abs(l - 0.6) / 0.3);
+    // 金色变暗时要走向赭红，像琥珀，而不是橄榄
+    const amber = goldness(h) * 34 * Math.max(0, Math.min(1, (0.9 - l) / 0.45));
+    return (h + sign * amount * (1 - goldness(h)) - amber + 360) % 360;
+}
+
+/** OKLCH 换算成线性 Display P3 的三个分量 */
+export function toLinearP3([l, c, h]: Lch): [number, number, number] {
+    const a = c * Math.cos((h * Math.PI) / 180);
+    const b = c * Math.sin((h * Math.PI) / 180);
+    const L = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const M = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const S = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const x = 1.2268798759 * L - 0.5578149945 * M + 0.281391045 * S;
+    const y = -0.0405757452 * L + 1.1122868033 * M - 0.0717110581 * S;
+    const z = -0.0763729367 * L - 0.4214933324 * M + 1.5869240198 * S;
+    return [
+        2.4934969119 * x - 0.9313836179 * y - 0.4027107845 * z,
+        -0.8294889696 * x + 1.7626640603 * y + 0.0236246858 * z,
+        0.0358458302 * x - 0.0761723893 * y + 0.956884524 * z,
+    ];
+}
+
+const inGamut = (color: Lch) =>
+    toLinearP3(color).every((v) => v >= -0.0005 && v <= 1.0005);
+
+/** 屏幕显示不了的彩度就收到能显示为止，避免浏览器截断时把颜色带偏 */
+function fit(l: number, c: number, h: number): Lch {
+    if (inGamut([l, c, h])) return [l, c, h];
+    let low = 0;
+    let high = c;
+    for (let i = 0; i < 12; i++) {
+        const mid = (low + high) / 2;
+        if (inGamut([l, mid, h])) low = mid;
+        else high = mid;
+    }
+    return [l, low, h];
+}
+
+/** 一层纸的颜色；depth 0 在最里面，1 在最前面 */
+export function paperLch(hue: number, depth: number, scheme: Scheme): Lch {
+    const ramp = RAMP[scheme];
+    const at = Math.min(1, Math.max(0, depth)) * (ramp.length - 1);
+    const i = Math.min(ramp.length - 2, Math.floor(at));
+    const mix = (k: 0 | 1) =>
+        ramp[i][k] + (ramp[i + 1][k] - ramp[i][k]) * (at - i);
+    const bright =
+        goldness(hue) * 0.07 * Math.sin((Math.PI * at) / (ramp.length - 1));
+    return fit(mix(0) + bright, mix(1), lean(hue, mix(0)));
+}
+
+/** 点睛色的色相：取离得最近的那种主题色相配好的搭档 */
+export const companionHue = (hue: number): number =>
+    COMPANION.reduce((best, next) =>
+        Math.abs(turn(hue, next[0])) < Math.abs(turn(hue, best[0]))
+            ? next
+            : best,
+    )[1];
+
+export const css = ([l, c, h]: Lch, alpha = 1): string =>
+    `oklch(${l.toFixed(4)} ${c.toFixed(4)} ${h.toFixed(1)}${alpha < 1 ? ` / ${alpha}` : ""})`;
+
+export interface PaperPalette {
+    /** 一层纸的颜色；shift 微调亮度，用来画同一张纸上的明暗 */
+    sheet(depth: number, shift?: number): string;
+    /** 点睛的那张纸 */
+    accent(shift?: number): string;
+    /** 受光的切口亮多少、背光的暗多少，都是相对纸色的亮度差 */
+    rim: number;
+    crease: number;
+    /** 贴着纸边的近影，与落得更远的柔影 */
+    contact: string;
+    shadow: string;
+    /** 印在最前一层上的字：标题与说明 */
+    ink: string;
+    inkSoft: string;
+}
+
+export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
+    const day = scheme === "light";
+    const spot = companionHue(hue);
+    const [spotL, spotC] = day ? [0.72, 0.17] : [0.78, 0.15];
+    const dark = (l: number, c: number, alpha: number) =>
+        css(fit(l, c, lean(hue, l)), alpha);
+    return {
+        sheet(depth, shift = 0) {
+            const [l, c, h] = paperLch(hue, depth, scheme);
+            return css(fit(l + shift, c, h));
+        },
+        accent: (shift = 0) => css(fit(spotL + shift, spotC, spot)),
+        rim: 0.16,
+        crease: 0.09,
+        contact: day ? dark(0.16, 0.06, 0.4) : "rgb(0 0 0 / 0.5)",
+        shadow: day ? dark(0.16, 0.06, 0.42) : "rgb(0 0 0 / 0.5)",
+        ink: day ? css(fit(0.25, 0.07, hue)) : css(fit(0.965, 0.012, hue)),
+        inkSoft: day ? css(fit(0.43, 0.075, hue)) : css(fit(0.8, 0.035, hue)),
+    };
+}
