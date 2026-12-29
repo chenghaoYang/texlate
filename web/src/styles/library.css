@@ -466,6 +466,9 @@ main.page.headed.lib {
 .lib-cover > .lib-offer .lib-offer-name {
     flex-basis: 100%;
 }
+.lib-cover > .lib-offer .ui-pill {
+    margin-left: 0;
+}
 
 /* 落下、撤销之后亮一下，告诉人动的是哪几篇 */
 @keyframes lib-flash {
@@ -568,6 +571,9 @@ main.page.headed.lib {
 
 .lib-list[data-layout="list"] {
     margin-inline: -10px;
+}
+.lib-list[data-layout="list"] .lib-section {
+    container: lib-rows / inline-size;
 }
 .lib-list[data-layout="list"] .lib-section-head {
     margin: 0 10px var(--gap-2);
@@ -707,6 +713,32 @@ main.page.headed.lib {
 .lib-list:focus-visible .lib-row[data-cursor]:not([aria-selected="true"]) {
     outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
     outline-offset: -2px;
+}
+/* 窄的时候把宽度留给题目：分组只剩色点，悬停的按钮盖在状态上 */
+@container lib-rows (max-width: 860px) {
+    .lib-row {
+        grid-template-columns: 30px minmax(0, 1fr) 8px 58px 84px;
+    }
+    .lib-row-group > span {
+        display: none;
+    }
+    .lib-row-tools {
+        position: absolute;
+        right: 6px;
+    }
+    .lib-row[aria-selected="true"]:not(:hover) .lib-row-tools,
+    .lib-row:hover .lib-row-state {
+        visibility: hidden;
+    }
+    .lib-row:has(> .lib-offer) {
+        grid-template-columns: 30px minmax(0, 1fr) auto;
+    }
+    .lib-row > .lib-offer {
+        grid-column: auto;
+    }
+    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-state, .lib-row-tools) {
+        display: none;
+    }
 }
 
 /* ---------- 命中的章节 ---------- */
