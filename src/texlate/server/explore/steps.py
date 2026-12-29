@@ -189,8 +189,7 @@ class Steps:
         ``lines`` 要用时才在工作线程里取。
         """
 
-        async def tell() -> None:
-            shown = step.detail
+        async def tell(shown: str) -> None:
             await asyncio.sleep(_QUIET)
             for line in await asyncio.to_thread(lambda: list(lines())):
                 if step.detail != shown:
@@ -198,7 +197,7 @@ class Steps:
                 step.detail = shown = line
                 await asyncio.sleep(_QUIET)
 
-        telling = asyncio.create_task(tell())
+        telling = asyncio.create_task(tell(step.detail))
         try:
             yield
         finally:
