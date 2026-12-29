@@ -1229,7 +1229,6 @@ html[data-theme="dark"] :is(.settings, .ch-drawer) {
 .settings > h1 {
     margin-bottom: 26px;
     font: 700 26px/1.2 var(--font-ui);
-    letter-spacing: -0.015em;
 }
 .settings > h2,
 .settings .chs > h2,

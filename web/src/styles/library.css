@@ -8,7 +8,6 @@ main.discover .page-title {
     font-size: clamp(20px, 5vw, 24px);
     font-weight: 620;
     margin-bottom: 18px;
-    letter-spacing: -0.03em;
     align-items: center;
 }
 .task-count {
@@ -207,7 +206,6 @@ main.discover .page-title {
 }
 .paper-entry .task-title {
     font: 600 17px/1.45 var(--font-ui);
-    letter-spacing: -0.015em;
 }
 .paper-entry .task-read {
     color: var(--ink);
@@ -387,7 +385,6 @@ main.discover .page-title {
 .index-body h2 {
     font-size: 22px;
     line-height: 1.35;
-    letter-spacing: -0.02em;
     margin: 24px 0 18px;
 }
 .index-body h3,

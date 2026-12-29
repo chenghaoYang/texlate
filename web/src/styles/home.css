@@ -1101,7 +1101,6 @@ main.home .drop-surface > strong {
     align-self: end;
     font-size: 18px;
     line-height: 1.35;
-    letter-spacing: -0.01em;
 }
 main.home .drop-surface > span:last-child {
     align-self: start;
@@ -1255,7 +1254,6 @@ main.home .reading-history header {
 main.home .reading-history h2 {
     font-size: 17px;
     line-height: 1.4;
-    letter-spacing: -0.01em;
 }
 main.home .reading-cards {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);

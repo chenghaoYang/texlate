@@ -115,7 +115,6 @@
     font-size: clamp(9px, 8.6cqw, 26px);
     font-weight: 650;
     line-height: 1.17;
-    letter-spacing: -0.012em;
     overflow-wrap: anywhere;
 }
 .paper-cover-note {

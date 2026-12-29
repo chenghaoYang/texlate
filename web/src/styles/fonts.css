@@ -1,0 +1,42 @@
+/* 中英混排用的西文字体。浏览器按 font-family 的先后逐字取字形，西文必须排在中文前面，
+   否则字母和数字会取宋体自带的那套，比汉字小一圈。
+   unicode-range 只让它管字母与数字，引号、省略号、破折号仍由中文字体给；
+   size-adjust 让小写字母与宋体汉字看起来一样大。 */
+
+@font-face {
+    font-family: "TX Charter";
+    src: local("Charter-Roman");
+    font-weight: 400;
+    size-adjust: 105%;
+    unicode-range:
+        U+20-7E, U+A0-B6, U+B8-24F, U+370-3FF, U+1E00-1EFF, U+2010-2013,
+        U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
+}
+@font-face {
+    font-family: "TX Charter";
+    src: local("Charter-Italic");
+    font-style: italic;
+    font-weight: 400;
+    size-adjust: 105%;
+    unicode-range:
+        U+20-7E, U+A0-B6, U+B8-24F, U+370-3FF, U+1E00-1EFF, U+2010-2013,
+        U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
+}
+@font-face {
+    font-family: "TX Charter";
+    src: local("Charter-Bold");
+    font-weight: 700;
+    size-adjust: 105%;
+    unicode-range:
+        U+20-7E, U+A0-B6, U+B8-24F, U+370-3FF, U+1E00-1EFF, U+2010-2013,
+        U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
+}
+@font-face {
+    font-family: "TX Charter";
+    src: local("Charter-Black");
+    font-weight: 900;
+    size-adjust: 105%;
+    unicode-range:
+        U+20-7E, U+A0-B6, U+B8-24F, U+370-3FF, U+1E00-1EFF, U+2010-2013,
+        U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
+}

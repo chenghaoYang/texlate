@@ -981,7 +981,6 @@ html[data-native="mac"] .reader .tb-title {
 
 /* 翻译进度（有时不在 .reader 里）：已完成退为浅蓝，当前阶段最醒目 */
 .task-progress .tp-title {
-    letter-spacing: -0.01em;
     text-wrap: balance;
 }
 .task-progress .stage-stepper li {
@@ -1015,7 +1014,6 @@ body :where(.task-progress) .tp-bar i {
 
 /* 导读 */
 .guide .guide-title {
-    letter-spacing: -0.012em;
     text-wrap: balance;
 }
 .guide .guide-card {

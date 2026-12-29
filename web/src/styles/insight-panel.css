@@ -246,7 +246,6 @@ dialog.tx-dialog.tx-dialog-modal.insight-panel {
     font-weight: 600;
     line-height: 1.5;
     overflow-wrap: anywhere;
-    text-wrap: pretty;
     white-space: pre-line;
 }
 
@@ -812,11 +811,9 @@ dialog.tx-dialog.tx-dialog-modal.insight-panel {
 
 .ip-blank > p:not(.ip-hint, .ip-detail) {
     color: var(--ink-2);
-    text-wrap: pretty;
 }
 
 .ip-blank > .ip-hint {
-    text-wrap: pretty;
 }
 
 .ip-primary {

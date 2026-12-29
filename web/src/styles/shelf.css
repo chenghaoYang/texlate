@@ -60,7 +60,6 @@ main.shelf.paper-library {
         padding: 0;
         border: 0;
         font: 700 26px/1.25 var(--font-ui);
-        letter-spacing: -0.022em;
     }
     .task-count {
         margin: 0;
@@ -339,9 +338,7 @@ main.shelf.paper-library {
         margin: 0;
         white-space: normal;
         font: 600 15.5px/1.42 var(--font-ui);
-        letter-spacing: -0.012em;
         color: var(--ink);
-        text-wrap: pretty;
     }
     .task-title {
         grid-area: title;
@@ -1020,7 +1017,6 @@ main.shelf.paper-library {
     .index-body h2 {
         margin: 22px 0 14px;
         font: 680 21px/1.36 var(--font-ui);
-        letter-spacing: -0.018em;
         text-wrap: balance;
     }
     .index-body h3,

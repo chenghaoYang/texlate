@@ -353,10 +353,8 @@
     margin: 4px 0 0;
     font-size: 17px;
     font-weight: 650;
-    letter-spacing: -0.01em;
     line-height: 1.38;
     overflow-wrap: anywhere;
-    text-wrap: pretty;
 }
 .atlas .atlas-body {
     flex: 0 1 auto;
