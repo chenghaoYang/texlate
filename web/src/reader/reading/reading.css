@@ -1,4 +1,5 @@
-/* 重排阅读的版面。尺寸都从正文字号算起，换一套字体、改一次字号，整页一起变。
+/* 重排阅读的版面。字体、字号、行高这些取自 --font-read 与 --type-*，由 typography/publish.ts
+   按用户选的预设写好；这里的尺寸都从正文字号算起，换一套字体、改一次字号，整页一起变。
    登记成长度的几个变量在 .read-page 上算出像素值再往下传，小字号的图注里引用的也是正文的那个数。 */
 
 @property --read-em {
@@ -21,25 +22,15 @@
     inherits: true;
     initial-value: 0px;
 }
+@property --read-gutter {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 54px;
+}
 
 .read-type {
-    --read-size: 18;
-    --read-scale: 1;
-    --read-line: 1.8;
-    --read-measure: 38;
-    --read-math: 1.1;
-    /* 段与段之间空几行，首行缩进几个字，二者取其一 */
-    --read-gap: 0.6;
-    --read-indent: 0;
-    --read-align: justify;
-    --read-weight: 400;
-    --read-weight-head: 700;
-    --read-weight-title: 900;
-    --read-zh:
-        "TX Charter", "TX Songti", "Songti SC", "Noto Serif CJK SC", serif;
-    --read-en: "TX Charter EN", Georgia, serif;
-    --read-head: var(--read-zh);
-    --read-kai: "TX Charter", "Kaiti SC", "STKaiti", serif;
+    /* 几倍行高。每一级字号可以各写各的，缺省与正文相同 */
+    --read-line: var(--type-line);
 
     --read-paper: var(--page-bg-color, var(--paper));
     --read-ink: var(--page-fg, var(--ink));
@@ -49,8 +40,9 @@
     --read-link: color-mix(in srgb, var(--accent-text) 78%, var(--read-ink));
 
     color: var(--read-ink);
-    font-family: var(--read-zh);
-    font-weight: var(--read-weight);
+    font-family: var(--font-read);
+    font-weight: var(--type-weight);
+    letter-spacing: var(--type-track);
     text-autospace: normal;
     line-break: strict;
     overflow-wrap: break-word;
@@ -59,6 +51,7 @@
 }
 [data-page-theme="dark"] .read-type {
     /* 深底上的浅色字会显得过粗 */
+    font-weight: var(--type-weight-night);
     -webkit-font-smoothing: antialiased;
     --read-ink-2: color-mix(in srgb, var(--read-ink) 74%, var(--read-paper));
 }
@@ -79,7 +72,7 @@
     --read-pad: clamp(20px, 5cqw, 48px);
     --read-em: 1em;
     --read-lh: round(nearest, calc(var(--read-line) * 1em), 1px);
-    --read-column: calc(var(--read-measure) * 1em);
+    --read-column: calc(var(--type-measure) * 1em);
     --read-bleed: clamp(
         0px,
         calc((100cqw - var(--read-column)) / 2 - var(--read-pad)),
@@ -88,7 +81,7 @@
     inline-size: min(100% - 2 * var(--read-pad), var(--read-column));
     margin-inline: auto;
     padding-block: 72px 45vh;
-    font-size: calc(var(--read-size) * var(--read-scale) * 1px);
+    font-size: var(--type-size);
     line-height: var(--read-lh);
     hanging-punctuation: first allow-end;
     /* 目标那一段还没排到时先不露面，只看见骨架 */
@@ -136,18 +129,82 @@
     display: none;
 }
 .read-type [lang|="en"] {
-    font-family: var(--read-en);
+    font-family: var(--font-read-en);
 }
 .read-type p[lang|="en"] {
-    --read-line: 1.55;
-    hyphens: auto;
+    --read-line: var(--type-line-en);
+    hyphens: var(--type-hyphens);
     -webkit-hyphenate-limit-before: 3;
     -webkit-hyphenate-limit-after: 3;
     -webkit-hyphenate-limit-lines: 2;
     text-wrap: pretty;
 }
-.read-type[data-view="en"] {
-    --read-measure: 34;
+
+/* 对照：译文是主，原文小一点、淡一点，紧跟在后面 */
+.read-type:is([data-view="pair"], [data-view="side"]) {
+    --type-gap: 1;
+    --type-indent: 0;
+}
+.read-type:is([data-view="pair"], [data-view="side"])
+    .read-pair
+    > [lang|="en"] {
+    color: var(--read-ink-2);
+    font-size: calc(var(--type-second) * 1em);
+}
+.read-type:is([data-view="pair"], [data-view="side"])
+    .read-pair
+    > :is(p, div)[lang|="en"] {
+    margin-block-start: calc(0.35 * var(--read-lh));
+}
+/* 标题的原文另起一行，不与译文抢 */
+.read-type:is([data-view="pair"], [data-view="side"])
+    :is(.read-h, .read-box-title)
+    > [lang|="en"] {
+    display: block;
+    font-size: 0.8em;
+    font-weight: var(--type-weight);
+}
+/* 左右对照要放得下两栏，放不下就照上下对照排 */
+@container (min-width: 940px) {
+    .read-type[data-view="side"] .read-page {
+        --read-column: 64em;
+        --read-gutter: calc(var(--read-em) * 3);
+    }
+    .read-type[data-view="side"] .read-pair {
+        display: grid;
+        /* 左边有缩进时右栏补上一半，整页的右栏才在一条线上 */
+        grid-template-columns:
+            minmax(0, 1fr)
+            calc(50% + (var(--read-in, 0px) - var(--read-gutter)) / 2);
+        column-gap: var(--read-gutter);
+        align-items: first baseline;
+    }
+    .read-type[data-view="side"] .read-pair > :is(p, div)[lang|="en"] {
+        margin-block-start: 0;
+    }
+    .read-type[data-view="side"] .read-list {
+        --read-in: 1.5em;
+    }
+    .read-type[data-view="side"] .read-list .read-list {
+        --read-in: 3em;
+    }
+    .read-type[data-view="side"] .read-notes {
+        --read-in: 2.4em;
+    }
+    /* 编号与标题同在左栏 */
+    .read-type[data-view="side"] .read-h.read-pair {
+        grid-template-columns:
+            auto minmax(0, 1fr)
+            calc(50% - var(--read-gutter) / 2);
+        column-gap: 0;
+    }
+    .read-type[data-view="side"] .read-h > [lang|="zh"] {
+        grid-area: 1 / 2;
+        padding-inline-end: var(--read-gutter);
+    }
+    .read-type[data-view="side"] .read-h > [lang|="en"] {
+        grid-area: 1 / 3;
+    }
 }
 
 /* ---------- 题头 ---------- */
@@ -162,7 +219,7 @@
     margin-block-end: calc(var(--read-em) * 1.1);
     color: var(--read-ink-2);
     font-size: 0.78em;
-    font-family: var(--read-en);
+    font-family: var(--font-read-en);
 }
 .read-kicker a {
     color: inherit;
@@ -173,9 +230,9 @@
 }
 .read-title {
     --read-line: 1.35;
-    font-family: var(--read-head);
+    font-family: var(--type-head);
     font-size: 1.78em;
-    font-weight: var(--read-weight-title);
+    font-weight: var(--type-weight-title);
     text-wrap: balance;
 }
 .read-title[lang|="en"] {
@@ -207,9 +264,12 @@
 .read-type p {
     text-align: start;
 }
+.read-type[data-align="justify"] .read-body p,
+.read-type[data-align="han"] .read-body p[lang|="zh"] {
+    text-align: justify;
+}
 .read-type p[lang|="zh"] {
-    text-align: var(--read-align);
-    text-indent: calc(var(--read-indent) * 1em);
+    text-indent: calc(var(--type-indent) * 1em);
 }
 .read-type .cont > p[lang|="zh"],
 .read-type .read-p.cont > :first-child > p[lang|="zh"] {
@@ -222,12 +282,12 @@
     :is(.read-theorem, .read-proof, .read-quote, .read-box, li > div)
     > *
     + * {
-    margin-block-start: calc(var(--read-gap) * var(--read-lh));
+    margin-block-start: calc(var(--type-gap) * var(--read-lh));
 }
 .read-lead {
     margin-inline-end: 1em;
-    font-family: var(--read-head);
-    font-weight: 700;
+    font-family: var(--type-head);
+    font-weight: var(--type-weight-bold);
 }
 [lang|="en"] > .read-lead {
     font-family: inherit;
@@ -235,19 +295,20 @@
 }
 /* 中文的强调换成楷体，与译文 PDF 一致。着重号会把行距撑开，整句强调时也太密 */
 .read-em {
-    font-family: var(--read-kai);
+    font-family: var(--type-em);
     font-style: normal;
 }
 .read-caps {
     font-variant-caps: small-caps;
 }
 .read-type :is(strong, b) {
-    font-weight: 700;
+    font-weight: var(--type-weight-bold);
 }
 .read-type code,
 .read-raw {
     font-family: var(--font-mono);
-    font-size: 0.87em;
+    font-size: calc(var(--type-code) * 1em);
+    letter-spacing: 0;
     text-autospace: no-autospace;
     hanging-punctuation: none;
 }
@@ -259,8 +320,8 @@
 /* ---------- 标题 ---------- */
 
 .read-h {
-    font-family: var(--read-head);
-    font-weight: var(--read-weight-head);
+    font-family: var(--type-head);
+    font-weight: var(--type-weight-head);
     text-wrap: balance;
     hanging-punctuation: none;
     break-after: avoid;
@@ -316,7 +377,8 @@
 /* ---------- 公式 ---------- */
 
 .read-type .katex {
-    font-size: calc(var(--read-math) * 1em);
+    font-size: calc(var(--type-math) * 1em);
+    letter-spacing: 0;
     text-autospace: no-autospace;
     hanging-punctuation: none;
 }
@@ -412,7 +474,7 @@
 }
 .read-cap-no {
     margin-inline-end: 1em;
-    font-weight: 600;
+    font-weight: var(--type-weight-bold);
 }
 [lang|="en"] > .read-cap-no {
     margin-inline-end: 0.6em;
@@ -454,7 +516,7 @@
     inline-size: max-content;
 }
 .read-frame th {
-    font-weight: 600;
+    font-weight: var(--type-weight-bold);
 }
 .read-frame tr.rule {
     border-block-start: 0.75px solid var(--read-rule);
@@ -485,7 +547,7 @@
     display: none;
 }
 .read-mark {
-    font-family: var(--read-en);
+    font-family: var(--font-read-en);
     font-variant-numeric: lining-nums tabular-nums;
 }
 .read-theorem,
@@ -506,7 +568,7 @@
     font-size: 0.94em;
 }
 .read-box-title {
-    font-weight: 700;
+    font-weight: var(--type-weight-bold);
 }
 .read-abstract {
     --read-line: 1.75;
@@ -517,9 +579,9 @@
 }
 .read-abstract-title {
     margin-block-end: calc(var(--read-em) * 0.4);
-    font-family: var(--read-head);
+    font-family: var(--type-head);
     font-size: 1em;
-    font-weight: 700;
+    font-weight: var(--type-weight-bold);
 }
 
 /* ---------- 代码与算法 ---------- */
@@ -531,7 +593,8 @@
     border-radius: 8px;
     background: var(--read-wash);
     font-family: var(--font-mono);
-    font-size: 0.8em;
+    font-size: calc(var(--type-code) * 0.92em);
+    letter-spacing: 0;
     /* 多半是提示词和短程序，折行比横着拖更好读 */
     white-space: pre-wrap;
     overflow-wrap: anywhere;
