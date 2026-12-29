@@ -21,16 +21,16 @@ export const s = pick(
         copy: "复制链接",
         copied: "已复制链接",
         copyFailed: "没能写入剪贴板，请再试一次",
-        support: (n: number) => (n > 1 ? `依据这 ${n} 篇` : "依据这一篇"),
+        support: (n: number) => (n > 1 ? `依据这${n}篇` : "依据这一篇"),
 
         // 速览
         side: "首页",
         zh: "译文",
         en: "原文",
         numbers: "关键数字",
-        figure: (label: string) => (label ? `图 ${label}` : "原图"),
+        figure: (label: string) => (label ? `图${label}` : "原图"),
         authors: (names: string[], all: boolean) =>
-            names.join("、") + (all ? "" : " 等"),
+            names.join("、") + (all ? "" : "等"),
     },
     {
         open: "Open",

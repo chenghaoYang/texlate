@@ -1,0 +1,92 @@
+/* 新功能：上半张是一幅剪纸，线上挂着四张海报 */
+
+.news {
+    --scene: 330px;
+    --rail: 36px;
+}
+/* 只有「开始使用」一个出口，Esc 与点外面照常 */
+.news .ui-sheet-close {
+    display: none;
+}
+.news-scene {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--scene);
+}
+.news-scene .paper-art {
+    position: absolute;
+    inset: 0;
+}
+.news-scene h2 {
+    position: absolute;
+    inset: 26px var(--rail) auto;
+    margin: 0;
+    font: 700 var(--text-title-lg) var(--font-title);
+    text-align: center;
+}
+.news-posters {
+    position: relative;
+    display: grid;
+    grid-template: var(--scene) auto / repeat(4, 1fr);
+    gap: 22px 28px;
+    margin: 0;
+    padding: 0 var(--rail);
+    list-style: none;
+}
+.news-poster {
+    position: relative;
+    width: min(150px, 100%);
+    height: 200px;
+    /* 每张都挂在线垂到这里的那一点上 */
+    margin: calc(var(--scene) * var(--drop)) auto 0;
+    rotate: var(--turn);
+    transform-origin: 50% 0;
+}
+/* 海报挂得有高有低，下面的说明仍从同一行开始 */
+.news-posters li {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+}
+/* 夹子 */
+.news-poster::before {
+    content: "";
+    position: absolute;
+    top: -10px;
+    left: 50%;
+    z-index: 1;
+    width: 9px;
+    height: 24px;
+    translate: -50%;
+    border-radius: 2.5px;
+    background: linear-gradient(90deg, #e9b46f, #cf914a);
+    box-shadow:
+        inset 0 0 0 0.5px rgb(0 0 0 / 0.18),
+        0 1px 3px rgb(0 0 0 / 0.3);
+}
+.news-poster .paper-art {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 5px;
+    box-shadow: var(--lift-paper);
+}
+.news-poster h3 {
+    position: absolute;
+    inset: 24px 0 auto;
+    margin: 0;
+    font: 700 var(--text-title) var(--font-title);
+    text-align: center;
+}
+.news-posters p {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    /* 每段只有三四行，末行不剩一两个字 */
+    text-wrap: balance;
+}
+.news-end {
+    display: flex;
+    justify-content: center;
+    padding: 24px 0 30px;
+}

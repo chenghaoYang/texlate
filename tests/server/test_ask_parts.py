@@ -61,6 +61,7 @@ class TestPlanning:
         assert (plan.kind, plan.title) == ("compare", "两种提速")
         assert _keys(plan) == ["task:attn"]
         assert plan.papers[0].look == ["latency"]
+        assert not plan.guessed
 
     def test_each_paper_is_reported_as_soon_as_it_is_picked(
         self, assistant: Assistant
@@ -86,6 +87,7 @@ class TestPlanning:
         assert _keys(plan)[0] == "task:video"
         assert "speculative decoding" in plan.search
         assert plan.title
+        assert plan.guessed
 
     def test_papers_read_together_look_for_the_same_measures(
         self, assistant: Assistant

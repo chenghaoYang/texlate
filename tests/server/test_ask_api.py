@@ -140,6 +140,16 @@ class TestAnswering:
         assert "读FrameLite第1–4页 | 摘出1处原文" in lines
         assert lines[-1] == "写回答 | 1块，引用1处原文"
 
+    def test_papers_picked_without_the_assistant_say_so(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [AgentError("Claude Code超过1分钟没有完成，已停止")]
+        turn = settle(client, ask(client, "FrameLite 快多少？")["id"])
+        assert turn["status"] == "done"
+        label = "助手没给出判断，按检索从2篇里挑出2篇"
+        assert turn["steps"][0]["label"] == label
+
     def test_each_passage_shows_up_the_moment_it_is_found(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
@@ -209,6 +219,24 @@ class TestAnswering:
             assistant.nudge(client)
         assert settle(client, thread)["status"] == "done"
 
+    @pytest.mark.parametrize(
+        ("agent", "effort"), [("claude", "medium"), ("agy", "low")]
+    )
+    def test_an_assistant_slow_to_start_is_asked_to_think_less(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        agent: str,
+        effort: str,
+    ) -> None:
+        del keys
+        client.put("/api/settings", json={"explore_agent": agent})
+        turn = settle(client, ask(client, "快多少？")["id"])
+        assert (turn["agent"], turn["model"]) == (agent, f"{agent}-test")
+        steps = {"plan": "low", "read": effort, "write": effort}
+        assert dict(assistant.efforts) == steps
+
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
@@ -260,6 +288,24 @@ class TestReading:
         finds = [step["detail"] for step in steps if step["label"].startswith("读")]
         assert len(finds) > 1
         assert set(finds) == {"摘出1处原文"}
+
+    def test_a_comparison_also_reads_where_the_hardware_is_named(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        del keys
+        appendix = {5: "Our prompts are listed here. ", 6: "We used one H200 GPU. "}
+        for page, text in appendix.items():
+            monkeypatch.setitem(TEXTS[LITE], page, text * 5)
+        monkeypatch.setattr(study, "_ROOM", 400)
+        for kind, pages in (("compare", "1–4、6"), ("explain", "1–5")):
+            assistant.plan = [plan_line(LITE, DRAFT, kind=kind)]
+            turn = settle(client, ask(client, "两篇哪个更快？")["id"])
+            labels = [step["label"] for step in turn["steps"]]
+            assert f"读FrameLite第{pages}页" in labels
 
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

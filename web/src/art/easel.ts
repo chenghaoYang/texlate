@@ -3,16 +3,15 @@
 
 import type { Art } from "../api/client";
 import { compose, type Frame } from "./compose";
-import { paperPalette, type Scheme } from "./paper";
+import { paperPalette, type Scheme, type Tone } from "./paper";
 import { blank, brush, lay, texture, type Table } from "./press";
 import type { Composition, Design } from "./scene";
 
 export interface Subject {
     art: Art;
     frame: Frame;
-    /** 文字区在上方时整幅上下翻转 */
-    flip: boolean;
     scheme: Scheme;
+    tone: Tone;
     /** 不用主题图案，换一种剪法 */
     design?: Design;
 }
@@ -28,15 +27,15 @@ export function easel(canvas: HTMLCanvasElement) {
     let layers: HTMLCanvasElement[] | undefined;
 
     const table = (pad: number): Table => {
-        const { width, height, plate, beside } = subject!.frame;
+        const { width, height, plate, at } = subject!.frame;
         const short = Math.min(width, height);
         return {
             width: Math.round(width * density()) + pad * 2,
             height: Math.round(height * density()) + pad * 2,
             unit: (short / 100) * density(),
             pad,
-            left: beside ? width * plate * density() : 0,
-            flip: subject!.flip,
+            left: at === "left" ? width * plate * density() : 0,
+            flip: at === "top",
             rim: Math.min(1.1, Math.max(0.5, short * 0.0016)) * density(),
         };
     };
@@ -60,7 +59,7 @@ export function easel(canvas: HTMLCanvasElement) {
         canvas.width = flat.width;
         canvas.height = flat.height;
         const g = brush(canvas);
-        const colors = paperPalette(next.art.hue, next.scheme);
+        const colors = paperPalette(next.art.hue, next.scheme, next.tone);
         for (const sheet of picture.sheets)
             lay(g, sheet, flat, colors, picture.focus, next.scheme);
         finish(g);
@@ -68,7 +67,8 @@ export function easel(canvas: HTMLCanvasElement) {
 
     const open = () => {
         if (!subject || !picture || layers) return;
-        const colors = paperPalette(subject.art.hue, subject.scheme);
+        const { art, scheme, tone } = subject;
+        const colors = paperPalette(art.hue, scheme, tone);
         const roomy = table(Math.ceil(SWAY * density()) + 2);
         layers = [];
         let g: CanvasRenderingContext2D | undefined;
@@ -78,7 +78,7 @@ export function easel(canvas: HTMLCanvasElement) {
                 layers.push(layer);
                 g = brush(layer);
             }
-            lay(g, sheet, roomy, colors, picture.focus, subject.scheme);
+            lay(g, sheet, roomy, colors, picture.focus, scheme);
         }
     };
 

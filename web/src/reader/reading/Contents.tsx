@@ -2,6 +2,7 @@
 
 import { createMemo, For, Show } from "solid-js";
 
+import Title from "../../ui/Title";
 import type { Entry } from "./page";
 import type { Lang } from "./inline";
 import { rd } from "./strings";
@@ -88,7 +89,7 @@ export default function Contents(props: {
                                             {entry.number}
                                         </span>
                                     </Show>
-                                    <span>{label(entry)}</span>
+                                    <Title text={label(entry)} />
                                 </button>
                             </li>
                         )}

@@ -94,7 +94,8 @@ class Pick(BaseModel):
 class Plan(BaseModel):
     """怎样回答一个问题。
 
-    ``measures`` 是各篇都要去找的量；``search`` 已过滤，可以直接发给 arXiv。
+    ``measures`` 是各篇都要去找的量；``search`` 已过滤，可以直接发给 arXiv。``guessed``
+    为真时助手没有给出判断，这些论文是本机检索挑的。
     """
 
     kind: Kind = "other"
@@ -102,6 +103,7 @@ class Plan(BaseModel):
     papers: list[Pick] = Field(default_factory=list)
     measures: list[str] = Field(default_factory=list)
     search: list[str] = Field(default_factory=list)
+    guessed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +195,7 @@ def guess(inquiry: Inquiry) -> Plan:
             for key in keys
         ],
         search=known_phrases(question),
+        guessed=True,
     )
 
 

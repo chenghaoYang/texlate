@@ -12,6 +12,7 @@ import {
     type Command,
 } from "../ui/commands";
 import { toggleKeyHelp } from "./helpState";
+import { openNews } from "./news/state";
 import { EXPLORE, SHELVES } from "./places";
 import { docked, floating, toggleSide } from "./sideState";
 import { sh } from "./strings";
@@ -175,6 +176,15 @@ const others = (): Command[] => [
         rare: true,
         menu: "help",
         run: toggleKeyHelp,
+    },
+    {
+        id: "news",
+        label: sh.news,
+        icon: "sparkle",
+        aliases: ["what's new", "release notes", "更新"],
+        rare: true,
+        menu: "help",
+        run: openNews,
     },
 ];
 

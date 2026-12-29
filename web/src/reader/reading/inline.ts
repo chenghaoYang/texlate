@@ -80,7 +80,7 @@ function citeLink(refs: readonly DocReference[], text: string): HTMLElement {
     return link;
 }
 
-/** `[3, 5–7]`：括号和相邻的编号不拆到两行 */
+/** `[3, 5–7]`：括号跟着旁边的编号，只在逗号后面断行 */
 function numbers(
     refs: readonly DocReference[],
     lost: readonly string[],

@@ -258,8 +258,10 @@ export function plan(
     const latest: Block[] = [];
     /** prompt 时只放此刻就放得下、又不压线的 */
     const place = (label: number, index: number, prompt: boolean) => {
-        const { forms, must, solid, over, to = Infinity } = labels[label];
+        const { forms, solid, over, to = Infinity } = labels[label];
         const form = forms[index];
+        /** 压住别人也要写的只有最短的写法，展开成更长的照样要等放得下 */
+        const must = labels[label].must && !index;
         /** 此刻就要看得见 */
         const urgent = !!over || now !== undefined;
         const last = slots[label].at(-1);
@@ -308,24 +310,31 @@ export function plan(
             to: end,
         });
     };
-    // 让位的先占一块虚的，再等别人都放好
-    const late = new Set<number>();
-    labels.forEach(({ yields, must, forms }, label) => {
-        if (!yields || must) return;
-        late.add(label);
-        put({ ...blockOf(label, forms[0], 0), soft: true });
-    });
-    const most = Math.max(0, ...labels.map(({ forms }) => forms.length));
-    for (let index = 0; index < most; index++)
-        for (const prompt of [true, false])
-            labels.forEach(({ forms }, label) => {
-                if (
-                    index < forms.length &&
-                    !late.has(label) &&
-                    slots[label].at(-1)?.form !== index
-                )
-                    place(label, index, prompt);
-            });
-    for (const label of late) place(label, 0, false);
+    /** 轮流放好这几个标签的每种写法 */
+    const settle = (group: number[]) => {
+        const most = Math.max(
+            0,
+            ...group.map((label) => labels[label].forms.length),
+        );
+        for (let index = 0; index < most; index++)
+            for (const prompt of [true, false])
+                for (const label of group)
+                    if (
+                        index < labels[label].forms.length &&
+                        slots[label].at(-1)?.form !== index
+                    )
+                        place(label, index, prompt);
+    };
+    // 非写不可的先把每种写法都占好，别的字才知道往后也要让开；让位的占一块虚的，
+    // 等别人都放好再说
+    const [musts, rest, late]: number[][] = [[], [], []];
+    labels.forEach(({ yields, must }, label) =>
+        (must ? musts : yields ? late : rest).push(label),
+    );
+    for (const label of late)
+        put({ ...blockOf(label, labels[label].forms[0], 0), soft: true });
+    for (const label of musts) place(label, 0, false);
+    for (const label of rest) if (labels[label].over) place(label, 0, false);
+    for (const group of [musts, rest, late]) settle(group);
     return slots.map((list) => list.filter(({ from, to }) => from < to));
 }

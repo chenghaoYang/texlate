@@ -23,6 +23,7 @@ _TEXT: Final = {
         "about": "{name}：{text}",
         "picking": "挑中{names}",
         "picked": "从{n}篇里挑出{k}篇",
+        "guessed": "助手没给出判断，按检索从{n}篇里挑出{k}篇",
         "given": "按你选的{k}篇回答",
         "nothing": "库里没有直接相关的论文",
         "empty": "论文库还是空的，想想该查什么",
@@ -58,6 +59,7 @@ _TEXT: Final = {
         "about": "{name}: {text}",
         "picking": "Chose {names}",
         "picked": "Picked {k} of {n} papers",
+        "guessed": "The assistant did not choose; search picked {k} of {n} papers",
         "given": "Answering from the {k} papers you chose",
         "nothing": "No paper in the library deals with this directly",
         "empty": "The library is empty; working out what to search for",
@@ -189,8 +191,7 @@ class Steps:
         ``lines`` 要用时才在工作线程里取。
         """
 
-        async def tell() -> None:
-            shown = step.detail
+        async def tell(shown: str) -> None:
             await asyncio.sleep(_QUIET)
             for line in await asyncio.to_thread(lambda: list(lines())):
                 if step.detail != shown:
@@ -198,7 +199,7 @@ class Steps:
                 step.detail = shown = line
                 await asyncio.sleep(_QUIET)
 
-        telling = asyncio.create_task(tell())
+        telling = asyncio.create_task(tell(step.detail))
         try:
             yield
         finally:

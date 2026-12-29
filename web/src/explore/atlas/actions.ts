@@ -30,12 +30,12 @@ import { s } from "./strings";
 
 /** 带着论文去提问；超出上限时留下最有代表性的，并说明 */
 export function ask(papers: readonly Paper[], question?: string): void {
-    const scope = [...papers]
-        .sort(byStanding)
-        .slice(0, ASK_LIMIT)
-        .map(({ key }) => key);
-    if (papers.length > ASK_LIMIT) toast.ok(s.askLimit(ASK_LIMIT));
-    navigate({ page: "ask", question, scope });
+    let kept = papers;
+    if (papers.length > ASK_LIMIT) {
+        kept = [...papers].sort(byStanding).slice(0, ASK_LIMIT);
+        toast.ok(s.askLimit(ASK_LIMIT));
+    }
+    navigate({ page: "ask", question, scope: kept.map(({ key }) => key) });
 }
 
 export const askIsle = (isle: Isle): void =>
