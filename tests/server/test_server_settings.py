@@ -6,8 +6,12 @@ settings load 字段级容错 / server_salt 空文件重生成。
 
 from __future__ import annotations
 
+import json
 from http import HTTPStatus
 from typing import TYPE_CHECKING
+
+import pytest
+from conftest import get_row, mk_api_task
 
 from texlate.server.auth import server_salt
 from texlate.server.settings import SettingsStore
@@ -15,7 +19,6 @@ from texlate.server.settings import SettingsStore
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
     from starlette.testclient import TestClient
 
 
@@ -41,6 +44,22 @@ class TestAuthOncePerRequest:
             f"一次 translate 请求读了 {calls} 次 settings.json"
             "（_auth/model/target_lang/quota 应共享同一快照）"
         )
+
+
+class TestNewTaskDefaults:
+    """设置里选的引擎是新任务的缺省值，单次任务仍可另选。"""
+
+    @pytest.mark.parametrize(
+        ("options", "engine"),
+        [({}, "xelatex"), ({"engine": "hjfy-pdflatex"}, "hjfy-pdflatex")],
+    )
+    def test_engine(
+        self, client: TestClient, options: dict[str, str], engine: str
+    ) -> None:
+        client.put("/api/settings", json={"engine": "xelatex"})
+        row = get_row(client, mk_api_task(client, "2401.00022", options=options))
+        assert row is not None
+        assert json.loads(row["config_json"])["engine"] == engine
 
 
 class TestSettingsLoadTolerant:

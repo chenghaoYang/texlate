@@ -234,6 +234,30 @@
         "title": "AskList",
         "type": "object"
       },
+      "AskQuote": {
+        "description": "读论文时摘到的一处原文；``says`` 说它讲了什么，``at`` 是它的位置，如 ``表 2``。",
+        "properties": {
+          "at": {
+            "default": "",
+            "title": "At",
+            "type": "string"
+          },
+          "cite": {
+            "$ref": "#/components/schemas/Cite"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "says",
+          "at",
+          "cite"
+        ],
+        "title": "AskQuote",
+        "type": "object"
+      },
       "AskRequest": {
         "additionalProperties": false,
         "description": "提问；带 ``thread_id`` 即为追问。",
@@ -270,7 +294,7 @@
         "type": "object"
       },
       "AskStep": {
-        "description": "回答过程中的一步。",
+        "description": "回答过程中的一步；``quotes`` 是这一步摘到的原文，摘到一处加一处。",
         "properties": {
           "detail": {
             "default": "",
@@ -280,6 +304,13 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/AskQuote"
+            },
+            "title": "Quotes",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -294,7 +325,8 @@
         "required": [
           "label",
           "detail",
-          "state"
+          "state",
+          "quotes"
         ],
         "title": "AskStep",
         "type": "object"
@@ -1029,8 +1061,16 @@
         "type": "object"
       },
       "CalloutBlock": {
-        "description": "提示：洞见、风险、疑问或可做的事。",
+        "description": "提示：洞见、风险、疑问或可做的事。``text`` 与 ``cites`` 的写法同正文。",
         "properties": {
+          "cites": {
+            "items": {
+              "$ref": "#/components/schemas/Cite"
+            },
+            "maxItems": 12,
+            "title": "Cites",
+            "type": "array"
+          },
           "text": {
             "minLength": 1,
             "title": "Text",
@@ -1062,7 +1102,8 @@
           "type",
           "tone",
           "title",
-          "text"
+          "text",
+          "cites"
         ],
         "title": "CalloutBlock",
         "type": "object"
@@ -3865,6 +3906,43 @@
         "title": "FrontMatterOptions",
         "type": "object"
       },
+      "GlossaryTable": {
+        "description": "用户自己的术语表，按写下的顺序排列；同一个词写了几次时以最后一次为准。",
+        "properties": {
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/GlossaryTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terms"
+        ],
+        "title": "GlossaryTable",
+        "type": "object"
+      },
+      "GlossaryTerm": {
+        "description": "一个词的固定译法。``target`` 留空表示保留原文。",
+        "properties": {
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "GlossaryTerm",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5088,8 +5166,21 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
         "properties": {
+          "agents": {
+            "items": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ],
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
           "commit": {
             "title": "Commit",
             "type": "string"
@@ -5120,6 +5211,7 @@
           "commit",
           "started_at",
           "compilers",
+          "agents",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -5702,6 +5794,16 @@
       "PaperPick": {
         "description": "推荐的一篇论文及理由。",
         "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paper": {
             "minLength": 1,
             "title": "Paper",
@@ -5715,7 +5817,8 @@
         },
         "required": [
           "paper",
-          "reason"
+          "reason",
+          "cite"
         ],
         "title": "PaperPick",
         "type": "object"
@@ -7323,6 +7426,35 @@
         "title": "StatsBlock",
         "type": "object"
       },
+      "StorageResponse": {
+        "description": "数据目录各部分的字节数。译本与源文件共用的插图只算在译本里。\n\n``papers`` 是论文库里的译文、PDF 与阅读记录，``trash`` 是「最近删除」，\n``downloads`` 是能重新下载的 arXiv 源文件，``other`` 是数据库、排版工具与日志。",
+        "properties": {
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "other": {
+            "title": "Other",
+            "type": "integer"
+          },
+          "papers": {
+            "title": "Papers",
+            "type": "integer"
+          },
+          "trash": {
+            "title": "Trash",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "trash",
+          "downloads",
+          "other"
+        ],
+        "title": "StorageResponse",
+        "type": "object"
+      },
       "Story": {
         "description": "今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。",
         "properties": {
@@ -8574,6 +8706,16 @@
       "TimelineItem": {
         "description": "时间线节点；``date`` 可为年、年月或日期。",
         "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date": {
             "minLength": 1,
             "title": "Date",
@@ -8599,7 +8741,8 @@
           "date",
           "title",
           "detail",
-          "paper"
+          "paper",
+          "cite"
         ],
         "title": "TimelineItem",
         "type": "object"
@@ -8760,6 +8903,16 @@
             "title": "Children",
             "type": "array"
           },
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "detail": {
             "default": "",
             "title": "Detail",
@@ -8780,6 +8933,7 @@
           "label",
           "detail",
           "paper",
+          "cite",
           "children"
         ],
         "title": "TreeNode",
@@ -9382,7 +9536,7 @@
         "summary": "Explore Asks"
       },
       "post": {
-        "description": "发起提问或追问，后台回答并立即返回对话。",
+        "description": "发起提问或追问，后台回答并立即返回对话；重问停下或失败的同一问时就地重答。",
         "operationId": "explore_ask_api_explore_asks_post",
         "requestBody": {
           "content": {
@@ -9421,7 +9575,7 @@
     },
     "/api/explore/asks/{thread_id}": {
       "delete": {
-        "description": "删除一段对话，返回剩余列表。",
+        "description": "删除一段对话，返回剩余列表；一个月内可以恢复。",
         "operationId": "explore_ask_delete_api_explore_asks__thread_id__delete",
         "parameters": [
           {
@@ -9495,6 +9649,86 @@
           }
         },
         "summary": "Explore Ask Get"
+      }
+    },
+    "/api/explore/asks/{thread_id}/restore": {
+      "post": {
+        "description": "恢复删除的对话，返回新的列表。",
+        "operationId": "explore_ask_restore_api_explore_asks__thread_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Restore"
+      }
+    },
+    "/api/explore/asks/{thread_id}/resume": {
+      "post": {
+        "description": "接着写停下或失败的最后一轮，不重读论文，也不改已有的块。",
+        "operationId": "explore_ask_resume_api_explore_asks__thread_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Resume"
       }
     },
     "/api/explore/asks/{thread_id}/stop": {
@@ -9932,9 +10166,71 @@
         "summary": "File Get"
       }
     },
+    "/api/glossary": {
+      "get": {
+        "description": "读取用户自己的术语表；它优先于随包词表和自动抽取的术语。",
+        "operationId": "glossary_get_api_glossary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Glossary Get",
+        "tags": [
+          "local-data"
+        ]
+      },
+      "put": {
+        "description": "整表替换，新开始的翻译按它来译；已经译好的论文不变。",
+        "operationId": "glossary_put_api_glossary_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryTable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Glossary Put",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加 ``version/commit/started_at/compilers/data_dir``。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -10181,6 +10477,50 @@
           }
         },
         "summary": "Share Import"
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "description": "各类内容占的空间。",
+        "operationId": "storage_get_api_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Get",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
+    "/api/storage/downloads": {
+      "delete": {
+        "description": "清掉下载的 arXiv 源文件，以后需要时重新下载；正在翻译时不清。",
+        "operationId": "storage_clear_downloads_api_storage_downloads_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Clear Downloads",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}": {

@@ -27,10 +27,9 @@ const FIXTURE = `
 <textarea id="ta"></textarea>
 <select id="selEl"><option>1</option></select>
 <div id="ce" contenteditable="true" tabindex="-1">editable</div>
-<div class="cite-card"><button id="cardClose" type="button">x</button></div>
-<div class="kbd-help"><button type="button">h</button></div>`;
+<div class="cite-card"><button id="cardClose" type="button">x</button></div>`;
 
-type LayerName = "cite" | "find" | "menu" | "info" | "help";
+type LayerName = "cite" | "find" | "menu" | "info";
 interface St {
     armed: boolean;
     selected: boolean;
@@ -70,7 +69,6 @@ beforeEach(() => {
         find: false,
         menu: false,
         info: false,
-        help: false,
     };
     st = { armed: false, selected: false, editorExists: false };
     log = [];
@@ -179,10 +177,6 @@ const CTX: Record<string, Setup> = {
         layers.cite = true;
         return q("#cardClose");
     },
-    help: () => {
-        layers.help = true;
-        return document.body;
-    },
     menu: () => {
         layers.menu = true;
         return document.body;
@@ -235,20 +229,23 @@ const CELLS: Cell[] = [
     { ctx: "body", key: "t", P: "pass" },
     { ctx: "body", key: "l", P: "noop:sel" },
     { ctx: "body", key: "c", P: "noop:sel" },
-    { ctx: "body", key: "[", P: "page:-1" },
-    { ctx: "body", key: "]", P: "page:+1" },
+    // 翻页、换视图、缩放登记在命令表里，分发器不碰
+    ...["[", "]", "1", "4", "s", "+", "-", "0", "?"].map((key) => ({
+        ctx: "body",
+        key,
+        P: "pass",
+        prevented: false,
+    })),
     { ctx: "body", key: "Escape", P: "pass" },
     { ctx: "selZh", key: "t", P: "pass" },
     { ctx: "selZh", key: "l", P: "sel:lookup" },
     { ctx: "selZh", key: "c", P: "sel:copy" },
     { ctx: "selZh", key: "T", P: "pass" },
-    { ctx: "selZh", key: "[", P: "page:-1" },
     { ctx: "selZh", key: "Escape", P: "esc:sel", selGone: true },
     { ctx: "selZhBtn", key: "t", P: "pass" },
     { ctx: "selZhBtn", key: "c", P: "sel:copy" },
     { ctx: "fbInput", key: "t", P: "pass" },
     { ctx: "fbInput", key: "c", P: "pass" },
-    { ctx: "fbInput", key: "[", P: "pass" },
     { ctx: "fbInput", key: "Enter", P: "find:again" },
     { ctx: "fbInput", key: "Escape", P: "esc:find", closed: ["find"] },
     // WebKit 里用 Esc 取消候选词：isComposing 已是 false，只剩 keyCode 229
@@ -263,17 +260,12 @@ const CELLS: Cell[] = [
     { ctx: "ce", key: "Escape", P: "pass" },
     { ctx: "setInput", key: "Escape", P: "pass" },
     { ctx: "btn", key: "t", P: "pass" },
-    { ctx: "btn", key: "[", P: "page:-1" },
     { ctx: "btn", key: "Escape", P: "pass" },
     { ctx: "citeA", key: "c", P: "cite:open" },
     { ctx: "citeA", key: "t", P: "pass" },
     { ctx: "viewer", key: "t", P: "pass" },
-    { ctx: "viewer", key: "[", P: "page:-1" },
     { ctx: "card", key: "Escape", P: "esc:cite", closed: ["cite"] },
     { ctx: "card", key: "c", P: "noop:sel" },
-    { ctx: "help", key: "Escape", P: "esc:help", closed: ["help"] },
-    { ctx: "help", key: "[", P: "pass" },
-    { ctx: "help", key: "t", P: "pass" },
     { ctx: "menu", key: "Escape", P: "esc:menu", closed: ["menu"] },
     {
         ctx: "body",
@@ -290,8 +282,8 @@ const CELLS: Cell[] = [
         prevented: false,
     },
     { ctx: "setInput", key: "f", P: "ui:find", opts: { ctrlKey: true } },
+    { ctx: "body", key: "f", P: "pass", opts: { metaKey: true } },
     { ctx: "selZh", key: "t", P: "pass", opts: { repeat: true } },
-    { ctx: "viewer", key: "[", P: "page:-1", opts: { repeat: true } },
     { ctx: "selZh", key: "t", P: "pass", opts: { isComposing: true } },
     { ctx: "body", key: "ArrowLeft", P: "nav:back", opts: { altKey: true } },
     { ctx: "body", key: "Backspace", P: "pass", opts: { repeat: true } },
@@ -299,7 +291,6 @@ const CELLS: Cell[] = [
     { ctx: "edSel", key: "Delete", P: "pdfjs:own", pdfjs: "delete" },
     { ctx: "edSel", key: "Escape", P: "esc:editor", pdfjs: "unselect" },
     { ctx: "edOn", key: "Backspace", P: "nav:back", pdfjs: "delete" },
-    { ctx: "edSel", key: "[", P: "page:-1", pdfjs: null },
     { ctx: "edSel", key: "t", P: "pass", pdfjs: null },
     { ctx: "edSel", key: "l", P: "noop:sel", pdfjs: null },
     { ctx: "edSel", key: "ArrowLeft", P: "pass", pdfjs: "translate" },
@@ -408,18 +399,6 @@ describe("STACKS — Esc 层叠剧本（每 Esc 恰塌一层）", () => {
         return seq;
     };
 
-    it("cite+help → [[cite],[help]]", () => {
-        expect(escSeq(["cite", "help"], { focusBody: true })).toEqual([
-            ["cite"],
-            ["help"],
-        ]);
-    });
-    it("menu+help → [[menu],[help]]（legacy 双塌修复点）", () => {
-        expect(escSeq(["menu", "help"], { focusBody: true })).toEqual([
-            ["menu"],
-            ["help"],
-        ]);
-    });
     it("info+menu → [[menu],[info]]", () => {
         expect(escSeq(["info", "menu"], { focusBody: true })).toEqual([
             ["menu"],
@@ -458,7 +437,6 @@ describe("ctxName", () => {
         expect(ctxName(q("#fbHl"))).toBe("fbCheck");
         expect(ctxName(q("#fbBtn"))).toBe("fbBtn");
         expect(ctxName(q("#cardClose"))).toBe("cardBtn");
-        expect(ctxName(q(".kbd-help button"))).toBe("helpOv");
         expect(ctxName(q("#ce"))).toBe("ce");
         expect(ctxName(q("#ta"))).toBe("ta");
         expect(ctxName(q("#selEl"))).toBe("sel");

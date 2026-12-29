@@ -11,6 +11,7 @@ import re
 from collections import Counter, defaultdict
 from typing import TYPE_CHECKING, Final
 
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.sections import outline
 from texlate.server.explore.text import counts, tokens
@@ -31,6 +32,8 @@ _ENOUGH: Final = 3
 #: 名字太短会撞上普通单词
 _NAME: Final = 3
 _NAME_WORDS: Final = 4
+#: 读者把整个题目贴进来时，不拿它当称呼
+_LONGEST_NAME: Final = 14
 _SPACES: Final = re.compile(r" {3,}")
 _BLANKS: Final = re.compile(r"\n\s*\n+")
 #: 各部分的页在挑选时的分量；参考文献从不读
@@ -88,11 +91,39 @@ def names_of(paper: LibraryPaper) -> list[str]:
     return [name for name in dict.fromkeys(names) if len(name) >= _NAME]
 
 
+def called(question: str, paper: LibraryPaper, proposed: str = "") -> str:
+    """读者在问题里怎么叫这篇论文，写法以题目里的为准；没有点名时为空。
+
+    ``proposed`` 是助手认为的叫法，确实出自这篇的题目、又在问题里出现才算数。
+    """
+    card = paper.card
+    names = [name for name in names_of(paper) if name != card.arxiv_id]
+    for name in sorted({*names, proposed}, key=len):
+        if name and width(name) <= _LONGEST_NAME and _mentions(question, name):
+            for title in (card.title, card.title_zh):
+                if found := _find(title, name):
+                    return found
+            if name.isupper() and name == _initials(card.title):
+                return name
+    return ""
+
+
+def _initials(title: str) -> str:
+    """题目冒号前各词的首字母，如 Elastic Threshold Attention 简称 ETA。"""
+    head = title.partition(":")[0]
+    return "".join(word[0].upper() for word in re.findall(r"[A-Za-z]+", head))
+
+
 def _mentions(question: str, name: str) -> bool:
-    """连字符与空格写法不同也算；英文名字前后须有词界。"""
+    return bool(_find(question, name))
+
+
+def _find(text: str, name: str) -> str:
+    """``name`` 在 ``text`` 里的写法；连字符与空格不同也算，英文前后须有词界。"""
     words = [re.escape(word) for word in re.split(r"[\s-]+", name) if word]
     pattern = rf"(?<![A-Za-z0-9]){r'[\s-]*'.join(words)}(?![A-Za-z0-9])"
-    return re.search(pattern, question, re.IGNORECASE) is not None
+    found = re.search(pattern, text, re.IGNORECASE)
+    return found[0] if found else ""
 
 
 def _by_body(wide: str, papers: Iterable[str], body: Body) -> list[str]:
@@ -190,6 +221,7 @@ def _worth(
 
 
 __all__ = [
+    "called",
     "choose_pages",
     "compact",
     "find_papers",
