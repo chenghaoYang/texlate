@@ -8,7 +8,7 @@ import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
 import { CARDS, dotScale, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
-import { seats, type Seat } from "./seats";
+import { AIR, seats, type Seat } from "./seats";
 import { s } from "./strings";
 import type { Survey } from "./survey";
 import type { Side, Target } from "./tags";
@@ -87,6 +87,8 @@ export const SIDES: Side[] = [
     "end",
     "end",
 ];
+/** 关键词说的是一片，离题目远一点，不会连着读成一句 */
+const ALONE = [16, 5] as const;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
@@ -460,6 +462,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                         ),
                     ],
                     must: !only,
+                    apart: [AIR, AIR],
                     yields: true,
                     target: { isle },
                 },
@@ -494,6 +497,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                             WORDS / layout.near,
                         ),
                     ],
+                    apart: ALONE,
                 },
             ];
         });
