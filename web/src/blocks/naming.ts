@@ -7,6 +7,10 @@ const PROPER =
     /^(?=\S*(?:\p{L}-|\d|\p{Ll}\p{Lu}))[\p{L}\p{N}][\p{L}\p{N}.+-]{3,}/u;
 const WEST = "[\\p{Script=Latin}\\p{N}]";
 
+/** 图和表里整个标签就是一个题名时，不必再加书名号 */
+export const bare = (label: string): string =>
+    label.replace(/^《([^《》]+)》$/, "$1");
+
 const patterns = new WeakMap<PaperCard, RegExp>();
 
 /** 一篇论文在文字里可能的写法；SPIN 不算出现在 spinning 里 */
