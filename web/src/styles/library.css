@@ -252,7 +252,7 @@ main.page.headed.lib {
     transition: scale var(--spring-quick);
 }
 :is(.lib-hero, .lib-again):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 4px;
 }
 
@@ -324,7 +324,7 @@ main.page.headed.lib {
     color: var(--ink);
 }
 :is(.lib-chip, .lib-sort, .lib-search button, .lib-offer-more):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -398,10 +398,11 @@ main.page.headed.lib {
     outline: 3px solid var(--pick);
     outline-offset: 3px;
 }
-.lib-list:focus-visible
+/* 没有选中时，当前项描一圈焦点环，快捷键作用于它 */
+.lib-list:not([data-quiet])
     .lib-cover[data-cursor]:not([aria-selected="true"])
     :is(.paper-face, .proof) {
-    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    outline: var(--ring);
     outline-offset: 3px;
 }
 .lib-cover > .lib-thread {
@@ -710,9 +711,9 @@ main.page.headed.lib {
 .lib-list:not([data-quiet]) .lib-row[aria-selected="true"] .lib-thread > i {
     background: var(--accent-ink);
 }
-.lib-list:focus-visible .lib-row[data-cursor]:not([aria-selected="true"]) {
-    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    outline-offset: -2px;
+.lib-list:not([data-quiet]) .lib-row[data-cursor]:not([aria-selected="true"]) {
+    outline: var(--ring);
+    outline-offset: -3px;
 }
 /* 窄的时候把宽度留给题目：分组只剩色点，悬停的按钮盖在状态上 */
 @container lib-rows (max-width: 860px) {
@@ -884,7 +885,7 @@ main.page.headed.lib {
     padding: 0;
 }
 .lib-bar button:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: -1px;
 }
 

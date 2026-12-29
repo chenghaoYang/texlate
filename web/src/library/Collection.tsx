@@ -25,6 +25,7 @@ import RowItem from "./RowItem";
 import { isKept, keep } from "./saved";
 import {
     extendTo,
+    leave,
     pickAll,
     pickBoxed,
     pickOne,
@@ -37,8 +38,10 @@ import { groupOf } from "./shelf";
 import { s } from "./strings";
 import { size, type Layout } from "./view";
 
-/** 焦点在这些地方时，选中的条目变灰，表示按键不归它们 */
-const ELSEWHERE = "input, textarea, select, .shell-side";
+/** 焦点到这些地方只是暂时的，清单仍是按键的主人 */
+const PASSING = "dialog, [popover], .ui-menu, .lib-bar";
+/** 工具栏盖在内容上面的高度 */
+const TOOLBAR = 52;
 
 export default function Collection(props: {
     desk: Desk;
@@ -48,7 +51,6 @@ export default function Collection(props: {
 }) {
     let list!: HTMLDivElement;
     const { desk, actions } = props;
-    const [quiet, setQuiet] = createSignal(false);
     const [dragging, setDragging] = createSignal(false);
 
     /** 封面墙各列此刻的宽度 */
@@ -67,12 +69,27 @@ export default function Collection(props: {
         watch.observe(list);
         onCleanup(() => watch.disconnect());
 
-        const focus = (e: FocusEvent) =>
-            setQuiet(
-                e.target instanceof Element && !!e.target.closest(ELSEWHERE),
-            );
-        document.addEventListener("focusin", focus);
-        onCleanup(() => document.removeEventListener("focusin", focus));
+        const look = () => {
+            const at = document.activeElement ?? document.body;
+            if (!at.closest(PASSING))
+                desk.setQuiet(at !== document.body && !list.contains(at));
+        };
+        // 离开一个控件时，焦点落到哪里要等这一轮事件过去才知道
+        const later = () => setTimeout(look);
+        document.addEventListener("focusin", look);
+        document.addEventListener("focusout", later);
+        // 点过工具栏的按钮之后没有控件拿着焦点，按键仍归清单
+        const stray = (e: KeyboardEvent) => {
+            if (e.target !== document.body) return;
+            onKey(e);
+            if (e.defaultPrevented) list.focus({ preventScroll: true });
+        };
+        document.body.addEventListener("keydown", stray);
+        onCleanup(() => {
+            document.removeEventListener("focusin", look);
+            document.removeEventListener("focusout", later);
+            document.body.removeEventListener("keydown", stray);
+        });
 
         let before: Selection;
         let keptPicks: ReadonlySet<string> = new Set();
@@ -91,8 +108,9 @@ export default function Collection(props: {
                     ),
                 ),
             click: () => {
-                desk.select(release(desk.selection()));
+                const next = leave(desk.selection());
                 list.focus({ preventScroll: true });
+                desk.select(next);
             },
             cancel: () => desk.select(before),
         });
@@ -135,6 +153,8 @@ export default function Collection(props: {
         if (!entry) return;
         const button = control(e);
         if (button) {
+            // 焦点还给清单，否则接着按空格是再按一次这个按钮
+            list.focus({ preventScroll: true });
             if ("menu" in button.dataset) {
                 e.stopPropagation();
                 openMenu(entry, button);
@@ -151,7 +171,12 @@ export default function Collection(props: {
     };
     const openMenu = (entry: Entry, at: MouseEvent | Element) => {
         if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
-        showMenu(at, actions.menu(desk.picked(), at));
+        showMenu(
+            at,
+            at instanceof Element
+                ? actions.menu(desk.picked(), at)
+                : actions.shortMenu(desk.picked(), at),
+        );
     };
 
     const drag = (e: DragEvent) => {
@@ -171,12 +196,21 @@ export default function Collection(props: {
         setTimeout(() => setDragging(true), 0);
     };
 
+    /** 画面里最靠上的一篇 */
+    const topmost = (): string | undefined => {
+        const edge = props.page().getBoundingClientRect().top + TOOLBAR;
+        return [...list.querySelectorAll<HTMLElement>("[data-paper]")].find(
+            (el) => el.getBoundingClientRect().top >= edge,
+        )?.dataset.paper;
+    };
     const onKey = (e: KeyboardEvent) => {
         if (composing(e) || overlayOpen()) return;
         const now = desk.selection();
         const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
         if (plain && isWalkKey(e.key)) {
-            const id = desk.stride(e.key);
+            const id =
+                (!now.anchor && e.key.startsWith("Arrow") && topmost()) ||
+                desk.stride(e.key);
             if (id)
                 desk.select(
                     e.shiftKey ? extendTo(now, id, desk.ids()) : pickOne(id),
@@ -189,7 +223,7 @@ export default function Collection(props: {
         else if (e.key === "Escape" && now.picked.size)
             desk.select(release(now));
         else if (e.metaKey && e.key === "Backspace")
-            void actions.remove(desk.picked());
+            void actions.remove(desk.current());
         else return;
         e.preventDefault();
         e.stopPropagation();
@@ -207,14 +241,20 @@ export default function Collection(props: {
             }
             tabindex="0"
             data-layout={props.layout}
-            data-quiet={quiet() ? "" : undefined}
+            data-quiet={desk.quiet() ? "" : undefined}
             data-dragging={dragging() ? "" : undefined}
             style={{ "--cover": `${size.get()}px` }}
-            onFocus={() => {
-                if (!desk.selection().cursor && desk.ids().length)
+            onFocus={(e) => {
+                // 用键盘走进来时要看得见停在哪一篇，鼠标点进来的不必
+                const now = desk.selection();
+                if (
+                    !now.cursor &&
+                    e.relatedTarget &&
+                    list.matches(":focus-visible")
+                )
                     desk.select({
-                        ...desk.selection(),
-                        cursor: desk.ids()[0],
+                        ...now,
+                        cursor: now.anchor ?? desk.ids()[0],
                     });
             }}
             onPointerDown={press}
