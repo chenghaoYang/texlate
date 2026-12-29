@@ -2,6 +2,7 @@
 // 看什么由 model 决定，这里只管怎么画、怎么走。
 
 import {
+    batch,
     createEffect,
     createMemo,
     createSignal,
@@ -18,21 +19,24 @@ import { bridgesOf } from "./bridges";
 import type { View, Viewport } from "./camera";
 import type { Rect } from "./cells";
 import type { Chart, Isle, Paper } from "./chart";
+import type { Coast } from "./coast";
 import { listen } from "./gestures";
-import { citation, meaning, time, type Box, type Lens } from "./lenses";
+import type { Box, Layout, Lens } from "./lenses";
 import { TITLES } from "./levels";
 import { readLook } from "./look";
 import type { Choice, Model } from "./model";
-import { createNames, type Names, type Target } from "./names";
-import { compose } from "./scene";
+import { createNames, type Names } from "./names";
+import { compose, gapLine } from "./scene";
 import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
+import type { Target } from "./tags";
+import { citation, time } from "./timeline";
 
 export interface MapHandle {
     home(): void;
     zoom(factor: number): void;
     /** 让选中的东西进入视野；closer 时顺便推近到看得清题目 */
-    reveal(choice: Choice, closer: boolean): void;
+    reveal(choice: Choice, closer?: boolean): void;
     /** 从当前论文出发，沿方向走到最近的一篇 */
     step(dx: number, dy: number): Paper | undefined;
 }
@@ -41,20 +45,31 @@ export interface MapHandle {
 const BEAT = 120;
 /** 离圆点多近算点中，像素 */
 const TOUCH = 14;
-/** 第一次停在论文上等一下再写出题目，免得指针路过时闪个不停，毫秒 */
-const PAUSE = 120;
+/** 停多久才写出题目，毫秒；刚看过一个时下一个只等 NEXT，免得指针路过时闪个不停 */
+const PAUSE = 300;
+const NEXT = 150;
+/** 选中的论文和它的邻里离左右、上下两边至少这么远，像素；名字写在点的旁边，也要留出来 */
+const AIR = [84, 44] as const;
 
 let opened = false;
 /** 从阅读器回来时，仍看着离开前的那一处 */
 let left: { built: number; lens: Lens; view: View } | undefined;
 
+const focusOf = (target: Target | undefined): unknown =>
+    target && ("isle" in target ? target.isle : "gap" in target && target.gap);
+
 export default function AtlasMap(props: {
     chart: Chart;
+    /** 按相似排列的位置，和那时的海岸 */
+    home: Layout;
+    coast: Coast;
     /** 数据的版本，换了就不再沿用离开前的视角 */
     built: number;
     model: Model;
     /** 四边被浮层挡住的宽度：上、右、下、左 */
     inset: Viewport["inset"];
+    /** 左边挡住的部分里，行首占多宽；没有分行时为 0 */
+    gutter: number;
     ready(handle: MapHandle): void;
     /** 画不出 WebGL，改用列表 */
     unable(): void;
@@ -77,18 +92,24 @@ export default function AtlasMap(props: {
     let stale = true;
     let written = 0;
     const [loop, setLoop] = createSignal<[number, number][]>();
+    /** 指针停在岛或问号上；停在论文上的另记在 model.hover，与列表、搜索共用 */
+    const [glance, setGlance] = createSignal<
+        { target: Exclude<Target, { paper: Paper }>; land: boolean } | undefined
+    >(undefined, {
+        equals: (a, b) =>
+            a?.land === b?.land && focusOf(a?.target) === focusOf(b?.target),
+    });
 
     const model = () => props.model;
-    const layouts = createMemo(() => {
-        const home = meaning(props.chart);
-        return {
-            meaning: home,
-            time: time(props.chart, home),
-            citation: citation(props.chart),
-        };
-    });
+    const layouts = createMemo(() => ({
+        meaning: props.home,
+        time: time(props.chart, props.home),
+        citation: citation(props.chart),
+    }));
     const layout = () => layouts()[model().lens()];
-    const bridges = createMemo(() => bridgesOf(props.chart, layouts().meaning));
+    const bridges = createMemo(() =>
+        bridgesOf(props.chart, props.home, props.coast),
+    );
     const picture = createMemo(() =>
         compose(
             props.chart,
@@ -158,16 +179,20 @@ export default function AtlasMap(props: {
         }
         const now = performance.now();
         if (stale && now - written > BEAT) {
-            const { only, isles, bridges, captions } = picture();
-            names.write({
-                layout: layout(),
-                present: model().present(),
-                chosen: model().chosen(),
-                only,
-                isles,
-                bridges,
-                captions,
-            });
+            const { only, isles, bridges, arcs } = picture();
+            names.write(
+                {
+                    layout: layout(),
+                    coast: props.coast,
+                    present: model().present(),
+                    chosen: model().chosen(),
+                    only,
+                    isles,
+                    bridges,
+                    arcs,
+                },
+                props.gutter,
+            );
             stale = false;
             written = now;
         }
@@ -183,14 +208,11 @@ export default function AtlasMap(props: {
         props.onView(k > 1.05, props.chart.isles[here]);
     };
 
-    const paperAt = (x: number, y: number): Paper | undefined => {
-        const tag = names?.at(x, y);
-        if (tag) return "paper" in tag ? tag.paper : undefined;
-        return stage?.nearest(x, y, TOUCH);
-    };
     const targetAt = (x: number, y: number): Target | undefined => {
         const tag = names?.at(x, y);
         if (tag) return tag;
+        // 行首盖住的那一条不能点
+        if (props.gutter && x < props.inset[3] - 8) return undefined;
         const paper = stage?.nearest(x, y, TOUCH);
         if (paper) return { paper };
         const isle = props.chart.isles[stage?.isleAt(x, y) ?? -1];
@@ -227,46 +249,65 @@ export default function AtlasMap(props: {
         stage?.camera.fly(view, calmMotion());
         stage?.wake();
     };
+    /** 用户自己放大到的比例。为了看全一篇的邻里而缩小过时记着，取消选择后放大回来 */
+    let before: number | undefined;
+    /** 让这些论文都进入视野。centred 时摆到正中，否则能不动就不动 */
+    const gather = (
+        papers: readonly Paper[],
+        scale: number,
+        centred = false,
+    ) => {
+        const { camera } = stage!;
+        const { x, y, k } = camera.goal();
+        const next = camera.holding(
+            boxOf(papers, 0),
+            AIR,
+            scale / camera.base(),
+            centred,
+        );
+        if (
+            Math.abs(next.k / k - 1) > 1e-3 ||
+            Math.hypot(next.x - x, next.y - y) * camera.base() * k > 1
+        )
+            go(next);
+        return next.k * camera.base();
+    };
     const handle: MapHandle = {
         home() {
+            before = undefined;
             if (stage) go(stage.camera.framing(layout().box));
         },
         zoom(factor) {
             if (!stage) return;
-            const { x, y, k } = stage.camera.view;
+            before = undefined;
+            const { x, y, k } = stage.camera.goal();
             go({ x, y, k: k * factor });
         },
         reveal(choice, closer) {
             if (!stage) return;
             const { camera } = stage;
-            const { reach, x, y, near } = layout();
+            const { reach, near } = layout();
             if (choice.kind !== "papers") {
+                before = undefined;
                 const isles =
                     choice.kind === "isle" ? [choice.isle] : choice.gap.isles;
                 const papers = isles.flatMap((isle) => isle.papers);
                 go(camera.framing(boxOf(papers, reach * 0.9)));
                 return;
             }
-            const [paper, more] = choice.papers;
-            if (more) {
-                go(camera.framing(boxOf(choice.papers, reach * 0.5)));
-                return;
-            }
-            const spot = stage.spot(paper);
-            const area = room();
-            const safe =
-                spot.x > area.x + 70 &&
-                spot.y > area.y + 40 &&
-                spot.x < area.x + area.w - 70 &&
-                spot.y < area.y + area.h - 40;
-            // 题目放得下的那一档
-            const readable = (TITLES * 1.1) / near / camera.base();
-            if (safe && !(closer && camera.view.k < readable)) return;
-            go({
-                x: x[paper.index],
-                y: y[paper.index],
-                k: closer ? Math.max(camera.view.k, readable) : camera.view.k,
-            });
+            // 有关系的几篇一起看得见，光看见它自己没有用
+            const ties = [...model().ties(), ...(model().path() ?? [])];
+            const own = before ?? camera.base() * camera.goal().k;
+            const got = gather(
+                [
+                    ...choice.papers,
+                    ...ties.flatMap(({ from, to }) => [from, to]),
+                ],
+                // 推近时到题目放得下的那一档
+                closer ? Math.max(own, (TITLES * 1.1) / near) : own,
+                closer,
+            );
+            before = got < own * 0.99 ? own : undefined;
         },
         step(dx, dy) {
             if (!stage) return undefined;
@@ -321,7 +362,22 @@ export default function AtlasMap(props: {
         resize();
         const watch = new ResizeObserver(resize);
         watch.observe(host);
-        createEffect(on(() => props.inset, resize, { defer: true }));
+        // 信息栏开合会改变可见区，先量好再让选中的几篇进去，两件事放在一起才有先后
+        createEffect(
+            on(
+                [() => props.inset, model().choice],
+                ([inset, choice], was) => {
+                    if (inset !== was?.[0]) resize();
+                    const old = was?.[1];
+                    if (choice === old) return;
+                    if (choice?.kind === "papers") handle.reveal(choice);
+                    else if (!choice && before && old?.kind === "papers")
+                        gather(old.papers.slice(-1), before);
+                    if (!choice) before = undefined;
+                },
+                { defer: true },
+            ),
+        );
 
         createEffect(() => {
             if (!interfacePaper()) return;
@@ -330,59 +386,77 @@ export default function AtlasMap(props: {
             stage?.dress(readLook(host));
         });
         createEffect(
-            on(layout, (next, before) => {
-                stage?.arrange(next, !before || calmMotion());
+            on(layout, (next, old) => {
+                before = undefined;
+                stage?.arrange(next, !old || calmMotion());
                 if (
-                    !before &&
+                    !old &&
                     left?.built === props.built &&
                     left.lens === next.lens
                 )
                     camera.fly(left.view, true);
             }),
         );
-        // 本次会话第一次打开：岛屿从水面升起来
-        let first = !opened && !calmMotion();
-        opened = true;
+        let first = true;
         createEffect(() => {
-            const { scene } = picture();
-            if (first)
-                stage?.show(
-                    {
-                        ...scene,
-                        present: new Float32Array(scene.present.length),
-                    },
-                    true,
-                );
-            stage?.show(scene, !first && calmMotion());
+            stage?.show(picture().scene, first || calmMotion());
+            // 本次会话第一次打开：一层一层把纸放下
+            if (first && !opened && !calmMotion()) stage?.unfold();
             first = false;
+            opened = true;
             rewrite();
         });
 
         let wait: ReturnType<typeof setTimeout> | undefined;
-        let rested = 0;
+        /** 介绍是不是正写着；上一个是什么时候收起的 */
+        let told = false;
+        let closed = -Infinity;
         createEffect(
-            on(model().hover, (paper) => {
+            on([model().hover, glance], ([paper, near]) => {
                 clearTimeout(wait);
-                stage?.point(paper);
-                const tell = () => {
-                    names?.point(paper);
-                    wake();
-                };
-                // 刚看过别的题目时立刻接着显示
-                if (!paper || performance.now() - rested < 300) tell();
-                else wait = setTimeout(tell, PAUSE);
-                if (paper) rested = Infinity;
-                else rested = performance.now();
+                const now = performance.now();
+                if (told) closed = now;
+                told = false;
+                const { target, land } = near ?? {};
+                stage?.point(
+                    paper
+                        ? { paper }
+                        : !target
+                          ? {}
+                          : "isle" in target
+                            ? { isles: [target.isle.index] }
+                            : {
+                                  isles: target.gap.isles.map(
+                                      ({ index }) => index,
+                                  ),
+                                  line: gapLine(target.gap),
+                              },
+                );
+                names?.point(undefined);
+                wake();
+                if (!paper && !target) return;
+                wait = setTimeout(
+                    () => {
+                        told = true;
+                        names?.point(paper ? { paper } : target, land);
+                        wake();
+                    },
+                    now - closed < PAUSE ? NEXT : PAUSE,
+                );
             }),
         );
         onCleanup(() => clearTimeout(wait));
 
+        /** 上一次点按：双击的第一下可能已经让地图动了，第二下不再按新位置重认 */
+        let struck: { paper?: Paper; flew: boolean } = { flew: false };
         const stop = listen(host, {
             pan(dx, dy) {
+                if (dx || dy) before = undefined;
                 camera.pan(dx, dy);
                 wake();
             },
             zoom(factor, x, y) {
+                before = undefined;
                 camera.zoom(factor, x, y);
                 wake();
             },
@@ -390,16 +464,30 @@ export default function AtlasMap(props: {
                 camera.release(vx, vy);
                 wake();
             },
-            hover: (at) => model().setHover(at && paperAt(...at)),
+            hover(at) {
+                const target = at && targetAt(...at);
+                const paper = target && "paper" in target;
+                batch(() => {
+                    model().setHover(paper ? target.paper : undefined);
+                    setGlance(
+                        !target || paper
+                            ? undefined
+                            : { target, land: !names?.at(...at) },
+                    );
+                });
+            },
             tap(x, y, e) {
                 host.focus({ preventScroll: true });
+                if (e.detail > 1) return;
                 const target = targetAt(x, y);
+                struck = { flew: false };
                 if (!target) {
                     if (!e.shiftKey) model().setChoice(undefined);
                     return;
                 }
                 if ("paper" in target) {
                     const { paper } = target;
+                    struck.paper = paper;
                     if (e.shiftKey || e.metaKey) model().toggle(paper);
                     else model().choose([paper]);
                     return;
@@ -408,16 +496,14 @@ export default function AtlasMap(props: {
                     "gap" in target
                         ? { kind: "gap", gap: target.gap }
                         : { kind: "isle", isle: target.isle };
-                const whole = camera.view.k < 1.2;
+                struck.flew = camera.view.k < 1.2 || "gap" in target;
                 model().setChoice(choice);
-                if (whole || "gap" in target) handle.reveal(choice, false);
+                if (struck.flew) handle.reveal(choice);
             },
             twice(x, y) {
-                const paper = paperAt(x, y);
-                if (paper) {
-                    props.onOpen(paper);
-                    return;
-                }
+                if (struck.paper) props.onOpen(struck.paper);
+                if (struck.paper || struck.flew) return;
+                before = undefined;
                 const [wx, wy] = camera.toWorld(x, y);
                 const { view } = camera;
                 go({
@@ -488,7 +574,7 @@ export default function AtlasMap(props: {
                 hidden
                 onClick={() => {
                     const choice = model().choice();
-                    if (choice) handle.reveal(choice, false);
+                    if (choice) handle.reveal(choice);
                 }}
             >
                 <Icon name="chevronRight" size={15} />

@@ -1,8 +1,8 @@
-// 坐标轴：时间与引用两种排列才有。细线垫在岛屿下面，刻度字贴在地图边上；
-// 放大时年份之间逐渐补出季度和月份。
+// 坐标轴：时间与引用两种排列才有。年份线垫在岛屿下面，刻度字写在地图上沿；放大时年份之间
+// 逐渐补出季度和月份。没有日期的论文那一列另垫一块底，写明「日期不详」，免得读成最早的。
 
-import type { Layout } from "./lenses";
 import type { Rect } from "./cells";
+import type { Layout } from "./lenses";
 import type { Stage } from "./stage";
 import { s } from "./strings";
 
@@ -17,110 +17,118 @@ interface Tick {
     rank: number;
     line: HTMLElement;
     text: HTMLElement;
-    /** 画布上的位置 */
-    at(): number;
+    month: number;
 }
 
 /** 相邻刻度至少隔这么宽才写得下 */
 const APART = 58;
+/** 刻度字离地图上沿多远 */
+const RISE = 20;
 
 export function createAxes(
     under: HTMLElement,
     over: HTMLElement,
     stage: Stage,
 ): Axes {
-    let across: Tick[] = [];
-    let up: Tick[] = [];
+    let layout: Layout | undefined;
+    let ticks: Tick[] = [];
+    /** 引用排列里两行之间的线，与它的纵坐标 */
+    let rules: { line: HTMLElement; y: number }[] = [];
+    let column: { band: HTMLElement; text: HTMLElement } | undefined;
 
-    const make = (
-        axis: "x" | "y",
-        rank: number,
-        label: string,
-        at: () => number,
-    ): Tick => {
-        const line = document.createElement("i");
-        const text = document.createElement("span");
-        line.className = text.className = `atlas-tick is-${axis}`;
-        line.dataset.rank = text.dataset.rank = String(Math.min(rank, 1));
-        text.textContent = label;
-        under.append(line);
-        over.append(text);
-        return { rank, line, text, at };
+    const make = (host: HTMLElement, tag: string, name: string) => {
+        const el = document.createElement(tag);
+        el.className = name;
+        host.append(el);
+        return el;
     };
-    const put = (tick: Tick, on: boolean, transform: string, side: string) => {
-        const flag = on ? "1" : "0";
-        if (tick.line.dataset.on !== flag)
-            tick.line.dataset.on = tick.text.dataset.on = flag;
-        if (!on) return;
-        tick.line.style.transform = transform;
-        tick.text.style.transform = side;
+    const tickOf = (month: number): Tick => {
+        const m = month % 12;
+        const rank = m === 0 ? 0 : m === 6 ? 1 : m % 3 === 0 ? 2 : 3;
+        const line = make(under, "i", "atlas-tick is-x");
+        const text = make(over, "span", "atlas-tick");
+        text.textContent = rank ? s.month(m) : s.year(month / 12);
+        return { rank, line, text, month };
+    };
+    /** 只有状态变了才碰页面 */
+    const flag = (el: HTMLElement, on: boolean) => {
+        const now = on ? "1" : "0";
+        if (el.dataset.on !== now) el.dataset.on = now;
     };
 
     return {
-        show(layout) {
+        show(next) {
+            layout = next;
             under.replaceChildren();
             over.replaceChildren();
-            across = [];
-            up = [];
-            const scale = layout?.time;
-            if (!scale) return;
-            for (let month = scale.first; month < scale.last; month++) {
-                const m = month % 12;
-                const rank = m === 0 ? 0 : m === 6 ? 1 : m % 3 === 0 ? 2 : 3;
-                across.push(
-                    make(
-                        "x",
-                        rank,
-                        rank ? s.month(m) : s.year(month / 12),
-                        () => stage.project(scale.x(month), 0)[0],
-                    ),
-                );
+            over.classList.toggle("has-rows", !!next?.rows);
+            ticks = [];
+            rules = [];
+            column = undefined;
+            if (next?.undated) {
+                column = {
+                    band: make(under, "i", "atlas-undated"),
+                    text: make(over, "span", "atlas-tick is-undated"),
+                };
+                column.text.textContent = s.undated;
             }
+            const scale = next?.time;
+            if (scale)
+                for (let month = scale.first; month < scale.last; month++)
+                    ticks.push(tickOf(month));
             // 不满一年时没有一月，至少让第一个月写出年份
-            if (!across.some((tick) => !tick.rank) && across[0]) {
-                across[0].rank = 0;
-                across[0].text.textContent = s.when(
-                    Math.floor(scale.first / 12),
-                    scale.first % 12,
-                );
+            if (ticks[0] && !ticks.some(({ rank }) => !rank)) {
+                const [{ month, text }] = ticks;
+                ticks[0].rank = 0;
+                text.textContent = s.when(Math.floor(month / 12), month % 12);
             }
-            across.sort((a, b) => a.rank - b.rank);
-            for (const { count, y } of layout.counts ?? [])
-                up.push(
-                    make(
-                        "y",
-                        count ? 1 : 0,
-                        s.citedLine(count),
-                        () => stage.project(0, y)[1],
-                    ),
+            ticks.sort((a, b) => a.rank - b.rank);
+            for (const { line, text, rank } of ticks)
+                line.dataset.rank = text.dataset.rank = String(
+                    Math.min(rank, 1),
                 );
+            rules = (next?.rows ?? []).flatMap(({ cited, y, height }, i) =>
+                cited && i
+                    ? [
+                          {
+                              line: make(under, "i", "atlas-tick is-y"),
+                              y: y - height / 2,
+                          },
+                      ]
+                    : [],
+            );
         },
         follow(room) {
+            const { time, undated } = layout ?? {};
+            const right = room.x + room.w;
             const used: number[] = [];
-            for (const tick of across) {
-                const x = Math.round(tick.at());
+            for (const { line, text, month } of ticks) {
+                const x = Math.round(stage.project(time!.x(month), 0)[0]);
                 const on =
-                    x > room.x &&
-                    x < room.x + room.w - 24 &&
+                    x > room.x - 1 &&
+                    x < right - 24 &&
                     used.every((other) => Math.abs(other - x) >= APART);
-                if (on) used.push(x);
-                put(
-                    tick,
-                    on,
-                    `translateX(${x}px)`,
-                    `translate(${x + 6}px, ${room.y}px)`,
-                );
+                flag(line, on);
+                flag(text, on);
+                if (!on) continue;
+                used.push(x);
+                line.style.transform = `translateX(${x}px)`;
+                text.style.transform = `translate(${x + 6}px, ${room.y - RISE}px)`;
             }
-            for (const tick of up) {
-                const y = Math.round(tick.at());
-                const on = y > room.y + 24 && y < room.y + room.h;
-                put(
-                    tick,
-                    on,
-                    `translateY(${y}px)`,
-                    `translate(${room.x + 4}px, ${tick.rank ? y - 18 : y + 4}px)`,
-                );
+            for (const { line, y } of rules) {
+                const at = Math.round(stage.project(0, y)[1]);
+                flag(line, at > room.y && at < room.y + room.h);
+                line.style.transform = `translateY(${at}px)`;
             }
+            if (!column || !undated) return;
+            const [a] = stage.project(undated[0], 0);
+            const [b] = stage.project(undated[1], 0);
+            const on = b > room.x + 24 && a < right;
+            flag(column.band, on);
+            flag(column.text, on);
+            column.band.style.width = `${Math.round(b - a)}px`;
+            column.band.style.transform = `translateX(${Math.round(a)}px)`;
+            column.text.style.transform = `translate(${Math.round((a + b) / 2)}px, ${room.y - RISE}px) translateX(-50%)`;
         },
     };
 }

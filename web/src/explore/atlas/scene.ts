@@ -1,8 +1,15 @@
 // 由页面状态推出画面：谁在场、谁退后、画哪些线、写哪些说明。纯计算，不碰画布。
 
 import type { Bridge } from "./bridges";
-import { otherEnd, type Chart, type Isle, type Paper, type Tie } from "./chart";
-import type { Arc, Scene } from "./stage";
+import {
+    otherEnd,
+    type Chart,
+    type Gap,
+    type Isle,
+    type Paper,
+    type Tie,
+} from "./chart";
+import type { Line, Scene } from "./stage";
 import { s } from "./strings";
 import type { Model } from "./model";
 
@@ -16,21 +23,32 @@ export interface Picture {
     only?: Map<Paper, string>;
     /** 与焦点有关的岛 */
     isles?: Set<Isle>;
-    /** 写在弧线中点的说明 */
-    captions: { from: Paper; to: Paper; text: string }[];
+    /** 画出来的关系；text 写在弧线最高处 */
+    arcs: { from: Paper; to: Paper; text?: string }[];
     bridges: Bridge[];
 }
 
-/** 接口没有给出说明时，按关系种类写一句 */
-export function tieNote(tie: Tie, from: Paper): string {
-    if (tie.note) return tie.note;
-    if (tie.kind === "cites") return tie.from === from ? s.fromIt : s.toIt;
-    return s[tie.kind];
-}
+/** 按关系的种类写一句，站在 from 这一头说 */
+const tieKind = ({ kind, ...tie }: Tie, from: Paper): string =>
+    kind === "cites" ? (tie.from === from ? s.fromIt : s.toIt) : s[kind];
 
-const arcOf = (tie: Tie, alpha: number): Arc => {
+export const tieNote = (tie: Tie, from: Paper): string =>
+    tie.note || tieKind(tie, from);
+
+/** 列在这篇名下时，引用只留原句：谁引用谁，那一组的标题已经说了 */
+export const tieWhy = (tie: Tie, from: Paper): string =>
+    (tie.kind === "cites" && /“.+”/s.exec(tie.note)?.[0]) || tieNote(tie, from);
+
+/** 地图上写得下的一句；接口给的说明太长时只说是哪种关系 */
+const BRIEF = 18;
+export const tieBrief = (tie: Tie, from: Paper): string => {
+    const [first] = tie.note.split(/[；;]/, 1);
+    return first && first.length <= BRIEF ? first : tieKind(tie, from);
+};
+
+const lineOf = (tie: Tie, alpha: number): Line => {
     const { kind, from, to } = tie;
-    const base = { id: `${from.index}>${to.index}`, from, to, alpha };
+    const base = { id: `${from.index}>${to.index}`, way: { from, to }, alpha };
     if (kind === "cocited")
         return { ...base, style: "dashed", width: 1.5, taper: false };
     if (kind === "similar")
@@ -43,7 +61,13 @@ const arcOf = (tie: Tie, alpha: number): Arc => {
     };
 };
 
-/** bridges 是这种排列下的全部桥；没有就传空 */
+/** 航线从问号中心量起，长的一头至少这么长才画，像素；再短只是问号边上的一点毛刺 */
+const STUB = 28;
+
+/** 一处空白的航线叫什么，悬停时据此让它变深 */
+export const gapLine = (gap: Gap): string => `gap:${gap.id}`;
+
+/** bridges 是这种排列下的全部航线；没有就传空 */
 export function compose(
     chart: Chart,
     model: Model,
@@ -60,10 +84,10 @@ export function compose(
         ring: new Float32Array(count),
         lifted: [],
         dim: 0,
-        arcs: [],
+        lines: [],
     };
     for (const { index } of present) scene.present[index] = 1;
-    const captions: Picture["captions"] = [];
+    let arcs: Picture["arcs"] = [];
     let only: Picture["only"];
     let isles: Picture["isles"];
     /** 只留下这些论文，其余退后 */
@@ -99,13 +123,14 @@ export function compose(
         const [paper] = chosen;
         const ties = model.ties();
         only = new Map(
-            ties.map((tie) => [otherEnd(tie, paper), tieNote(tie, paper)]),
+            ties.map((tie) => [otherEnd(tie, paper), tieBrief(tie, paper)]),
         );
+        arcs = ties.map(({ from, to }) => ({ from, to }));
         isles = new Set(
             [paper, ...only.keys()].map(({ isle }) => chart.isles[isle]),
         );
         spotlight([paper, ...only.keys()], FADED);
-        scene.arcs = ties.map((tie) => arcOf(tie, 0.72));
+        scene.lines = ties.map((tie) => lineOf(tie, 0.72));
         scene.dim = 0.5;
     }
     if (chosen.length === 2) {
@@ -116,13 +141,12 @@ export function compose(
             [...chosen, ...stops].map(({ isle }) => chart.isles[isle]),
         );
         spotlight([...chosen, ...stops], FADED);
-        scene.arcs = path.map((tie) => arcOf(tie, 0.85));
-        for (const tie of path)
-            captions.push({
-                from: tie.from,
-                to: tie.to,
-                text: tieNote(tie, tie.from),
-            });
+        scene.lines = path.map((tie) => lineOf(tie, 0.85));
+        arcs = path.map((tie) => ({
+            from: tie.from,
+            to: tie.to,
+            text: tie.kind === "cites" ? s.citing : tieBrief(tie, tie.from),
+        }));
         scene.dim = 0.5;
     }
     if (chosen.length > 2) spotlight(chosen, 0.4);
@@ -135,16 +159,15 @@ export function compose(
     }
     if (isles && scene.dim === 0) scene.dim = 0.6;
     if (isles) scene.lifted = [...isles].map(({ index }) => index);
-    for (const { gap, ends, bend } of shown)
-        scene.arcs.push({
-            id: `gap:${gap.id}`,
-            from: ends[0],
-            to: ends[1],
-            bend,
+    for (const { gap, path, leg } of shown)
+        scene.lines.push({
+            id: gapLine(gap),
+            way: { path },
+            from: STUB / leg,
             style: "dashed",
             width: 2,
             alpha: choice ? 0.8 : 0.42,
             taper: false,
         });
-    return { scene, only, isles, captions, bridges: shown };
+    return { scene, only, isles, arcs, bridges: shown };
 }
