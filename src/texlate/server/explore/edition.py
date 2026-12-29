@@ -276,7 +276,7 @@ def opening(
         text = text[:1].upper() + text[1:]
     else:
         names = [theme.name for theme in themes if not theme.muted][:3]
-        named = "".join(f"「{x}」" for x in names) if lang == "zh" else ", ".join(names)
+        named = "".join(f"“{x}”" for x in names) if lang == "zh" else ", ".join(names)
         headline = words["bare"].format(names=named)
         text = words["invite"].format(names=named)
     if moment.away >= _AWAY and stories:

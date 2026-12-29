@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from texlate.server.evidence import TABLES
 from texlate.server.explore.blockio import ObjectStream
+from texlate.server.explore.excerpt import curled
 from texlate.server.explore.numerals import measured, missing, numerals
 from texlate.server.explore.pace import effort
 from texlate.server.explore.retrieval import compact
@@ -210,7 +211,8 @@ def enough(says: str, quote: str, page: str) -> str:
 
 def _told(record: dict[str, Any], colon: str) -> str:
     """说明；讲的不是论文自己时，先说是谁。"""
-    says, of = (str(record.get(name) or "").strip() for name in ("says", "of"))
+    texts = (curled(str(record.get(name) or "")) for name in ("says", "of"))
+    says, of = map(str.strip, texts)
     own = of.lower().startswith(_OWN) or of in says
     return says if own else colon.join(filter(None, (of, says)))
 

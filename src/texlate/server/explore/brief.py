@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.server.explore.blockio import Sources, guide
-from texlate.server.explore.excerpt import clip
+from texlate.server.explore.excerpt import clip, curled
 from texlate.server.explore.numerals import measured, missing, numerals
 from texlate.server.explore.outside import is_outside
 from texlate.server.insight_writer import gist
@@ -224,7 +224,10 @@ class Brief:
         }
 
     def named(self, value: Any, field_name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
-        """把漏在正文里的「论文3」「E4」换成那篇的称呼；``paper`` 字段留给核对时处理。"""
+        """整理助手写的话：漏在正文里的「论文3」「E4」换成那篇的称呼，引号换成弯的。
+
+        ``paper`` 字段留给核对时处理。
+        """
         if isinstance(value, dict):
             return {key: self.named(item, key) for key, item in value.items()}
         if isinstance(value, list):
@@ -243,7 +246,7 @@ class Brief:
 
         text = _CODE.sub(name, value)
         text = _SOURCE.sub(source, text) if field_name in _SPOKEN else text
-        return _GAP.sub(r"\1", text)
+        return curled(_GAP.sub(r"\1", text))
 
     def _real(self, name: str) -> bool:
         """问题或论文里真有叫这个名字的东西，它就不是原文编号。"""

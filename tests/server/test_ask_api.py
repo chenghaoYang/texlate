@@ -123,7 +123,7 @@ class TestAnswering:
         turn = settle(client, ask(client, "快多少？")["id"])
         note, prose = turn["blocks"]
         assert (note["type"], note["tone"]) == ("callout", "warning")
-        assert note["title"] == "没有画出「时延降了三分之一」"
+        assert note["title"] == "没有画出：时延降了三分之一"
         assert "查不到" in note["text"]
         assert prose["type"] == "prose"
         assert turn["dropped"] == len(items)

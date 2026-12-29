@@ -74,8 +74,8 @@ def test_a_direction_with_several_papers_is_checked_for_agreement() -> None:
     corpus = library(*_pair(opened=NOW), third, lone, groups=_GROUPS)
     found = _asked(suggestions(corpus, ()))
     [question] = [q for q, papers in found.items() if len(papers) > len(_GROUPS)]
-    assert "「推理加速」这3篇" in question
-    assert not any("「视频」" in q for q in found)
+    assert "“推理加速”这3篇" in question
+    assert not any("“视频”" in q for q in found)
 
 
 def test_what_one_direction_does_is_carried_over_to_another() -> None:

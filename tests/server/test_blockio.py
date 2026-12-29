@@ -248,6 +248,22 @@ class TestShapes:
         assert block is not None
         assert block.x_scale == "linear"
 
+    def test_corner_brackets_become_curly_marks_except_in_a_quote(self) -> None:
+        """中文引号全应用只用弯的；原文照抄，才对得上。"""
+        japanese = Pages({1: "提案手法は「注意の再利用」により高速化する。"})
+        block = read_block(
+            {
+                "type": "prose",
+                "text": "它把「重用注意力」叫作『捷径』[1]。",
+                "cites": [{"page": 1, "quote": "「注意の再利用」により高速化"}],
+            },
+            replace(SOURCES, papers={PAPER: japanese}),
+        )
+        assert block
+        assert block.text == "它把“重用注意力”叫作‘捷径’[1]。"
+        [found] = iter_cites(block)
+        assert (found.quote, found.found) == ("「注意の再利用」により高速化", True)
+
     def test_latex_commands_survive_json_escapes(self) -> None:
         # 模型少写一个反斜杠时，\beta、\frac、\nu 会被 JSON 读成控制字符
         record = json.loads(

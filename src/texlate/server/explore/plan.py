@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from texlate.server.explore.blockio import ObjectStream
-from texlate.server.explore.excerpt import clip
+from texlate.server.explore.excerpt import clip, curled
 from texlate.server.explore.outbound import known_phrases, sendable
 from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
@@ -238,7 +238,7 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
         for pick in _list(record.get("papers"))
         if isinstance(pick, dict) and (name := str(pick.get("paper"))) in shown
     }
-    title = " ".join(str(record.get("title") or "").split()).strip("。，,.!！?？")
+    title = " ".join(curled(str(record.get("title") or "")).split())
     fallback = local.papers[0].look if local.papers else []
     papers = [
         Pick(
@@ -254,7 +254,7 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
     ]
     return Plan(
         kind=kinds.get(str(record.get("kind")), "other"),
-        title=clip(title, _TITLE) or local.title,
+        title=clip(title.strip("。，,.!！?？"), _TITLE) or local.title,
         papers=papers,
         measures=_texts(record.get("measures"))[:_MEASURES] if len(papers) > 1 else [],
         search=sendable(
