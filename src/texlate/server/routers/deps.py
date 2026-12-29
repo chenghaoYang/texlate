@@ -27,6 +27,7 @@ from texlate.server.auth import (
     resolve_auth,
     routed_auth,
 )
+from texlate.server.explore.corpus import CorpusLoader
 from texlate.server.http import _api_error, _options_json_checked
 from texlate.server.runner import Secrets, artifact_urls
 from texlate.server.schemas.common import TARGET_LANGS
@@ -66,6 +67,12 @@ class AppDeps:
     spool_dir: Path
     babeldoc: str | None
     ip_quota: OrderedDict[str, list[int]] = field(default_factory=OrderedDict)
+    #: 今日、画像、星图、提问与精读共用的论文库语料，解析结果只留一份
+    corpus: CorpusLoader = field(init=False)
+
+    def __post_init__(self) -> None:
+        """语料读取器要用到存储与设置，装配好以后再建。"""
+        self.corpus = CorpusLoader(self)
 
     def auth(self, request: Request) -> AuthContext:
         """BYOK 逐项决议（§4.1）：key 走 header > 渠道 key_env > provider env，其余 header > env > 缺省；非法 header 值 → 400。

@@ -1,19 +1,23 @@
 """论文原图目录：从 LaTeX 源码找出插图，配上双语图注与正文位置。
 
-目录只量尺寸，图片在第一次被请求时才转换，并存进任务目录里可随时重建的缓存。
+源码里没有图片文件的图（TikZ 画的、文字拼的）从原文 PDF 裁出来，整张算一幅。目录只量
+尺寸，图片在第一次被请求时才转换，并存进任务目录里可随时重建的缓存。
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections import OrderedDict
+import re
+from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root, task_file_path
+from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
+from texlate.server.reading.pages import letters
 from texlate.server.reading.paper import (
     Paper,
     open_paper,
@@ -30,6 +34,8 @@ if TYPE_CHECKING:
     from texlate.server.routers.deps import AppDeps
 
 _CACHED_PAPERS: Final = 32
+#: 能直接放进地址的编号：3、A1、2.4、S3。
+_NUMBER: Final = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*")
 _slots = asyncio.Semaphore(3)
 _measuring = ThreadPoolExecutor(max_workers=4, thread_name_prefix="figure")
 
@@ -45,7 +51,11 @@ class Panel:
 
 @dataclass(frozen=True, slots=True)
 class CatalogFigure:
-    """目录里的一张图；``id`` 在同一次发布内不变。"""
+    """目录里的一张图。
+
+    ``id`` 会写进长期保存的文章里，所以取自论文自己的编号；没有编号或编号重复时取图注
+    （没有图注就取图片文件名）的哈希。目录里多出或少掉别的图，它都不变。
+    """
 
     id: str
     figure: SourceFigure
@@ -55,20 +65,60 @@ class CatalogFigure:
 _catalogs: OrderedDict[tuple[str, int], list[CatalogFigure]] = OrderedDict()
 
 
-def build_catalog(paper: Paper) -> list[CatalogFigure]:
-    """给每张图编号并量出尺寸；没有一张能显示的图不进目录。"""
-    out: list[CatalogFigure] = []
-    graphics = [g for f in paper.figures for g in f.graphics]
-    boxes = dict(zip(map(id, graphics), _measuring.map(measure, graphics), strict=True))
+def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
+    """给每张图编号并量出尺寸；没有一张能显示的图不进目录。
+
+    ``original`` 是原文 PDF；没有它时，只列出有图片文件的图。
+    """
+    panels = list(_measuring.map(_panels, paper.figures))
+    short = [
+        figure
+        for figure, found in zip(paper.figures, panels, strict=True)
+        if figure.caption and (figure.drawn or len(found) < len(figure.graphics))
+    ]
+    whole: dict[int, tuple[Panel, ...]] = {}
+    if original and short:
+        crop = Cropper(paper, original).crop_figure
+        for figure, graphic in zip(short, _measuring.map(crop, short), strict=True):
+            if graphic and (panel := _panel(graphic)):
+                whole[id(figure)] = (panel,)
+    names = _names(paper)
+    shown = (
+        (name, figure, whole.get(id(figure), found))
+        for name, figure, found in zip(names, paper.figures, panels, strict=True)
+    )
+    return [CatalogFigure(*entry) for entry in shown if entry[2]]
+
+
+def _names(paper: Paper) -> list[str]:
+    """给全部图取 id，包括这次没能取到图片的，免得它们以后出现时挤掉别人的。"""
+    counts = Counter(figure.number for figure in paper.figures)
+    names: list[str] = []
     for figure in paper.figures:
-        panels = tuple(
-            Panel(graphic, box, output_size(graphic, box))
-            for graphic in figure.graphics
-            if (box := boxes[id(graphic)])
-        )
-        if panels:
-            out.append(CatalogFigure(f"f{len(out) + 1}", figure, panels))
-    return out
+        number = figure.number
+        if counts[number] > 1 or not _NUMBER.fullmatch(number):
+            number = _fingerprint(figure, paper.source.text)
+        repeat = names.count(number)
+        names.append(f"{number}-{repeat + 1}" if repeat else number)
+    return names
+
+
+def _fingerprint(figure: SourceFigure, text: str) -> str:
+    """只用源码里的字母和数字，不受命令解析规则变化的影响。"""
+    if figure.caption:
+        words = letters(text[figure.caption.start : figure.caption.end])
+    else:
+        words = " ".join(graphic.path.name for graphic in figure.graphics)
+    return "x" + hashlib.sha256(words.encode()).hexdigest()[:10]
+
+
+def _panels(figure: SourceFigure) -> tuple[Panel, ...]:
+    return tuple(filter(None, map(_panel, figure.graphics)))
+
+
+def _panel(graphic: Graphic) -> Panel | None:
+    box = measure(graphic)
+    return Panel(graphic, box, output_size(graphic, box)) if box else None
 
 
 async def load_catalog(
@@ -84,7 +134,8 @@ async def load_catalog(
         return None, []
     key = (task_id, rev)
     if key not in _catalogs:
-        _catalogs[key] = await asyncio.to_thread(build_catalog, paper)
+        original = task_file_path(deps, task_id, "en_pdf")
+        _catalogs[key] = await asyncio.to_thread(build_catalog, paper, original)
         while len(_catalogs) > _CACHED_PAPERS:
             _catalogs.popitem(last=False)
     _catalogs.move_to_end(key)

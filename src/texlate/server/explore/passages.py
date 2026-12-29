@@ -1,0 +1,174 @@
+r"""译本里的段落：原文与译文对照，带所在小节和原文页码。
+
+``dual.json`` 用 ``[[CITE_3]]``、``[[MATH_7]]`` 一类占位符代替 TeX 命令，这里还原成
+能读的文字。页码是原文 PDF 的，取自阅读器的定位缓存；没有定位的段落沿用同一文件里
+的上一段。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+MARK = re.compile(r"\[\[([A-Z]+)_\d+\]\]")
+#: 不带参数的自定义命令，例如作者给方法起名用的 ``\\ours{}``
+BARE_COMMAND = re.compile(r"\\[a-zA-Z]+\s*(?:\{\})?\s*")
+_COMMAND = re.compile(r"\\([a-zA-Z]+)\*?\s*")
+_FRACTION = re.compile(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+#: 参数不是正文的命令，连参数一起去掉
+_SILENT = re.compile(
+    r"\\(?:begin|end|label|(?:text|page)?color|href|url|[hv]space|input|(?:eq|page)?ref)"
+    r"\*?\s*\{[^{}]*\}"
+)
+#: 其余带参数的命令只留参数：多半是字体或作者自定义的小标题
+_WRAPPER = re.compile(r"\\(?!sqrt)[a-zA-Z]+\*?\s*\{")
+
+#: 常见数学命令的可读写法；其余命令直接去掉反斜杠
+_SYMBOLS: Final = {
+    "times": "×",
+    "cdot": "·",
+    "pm": "±",
+    "approx": "≈",
+    "sim": "~",
+    "le": "≤",
+    "leq": "≤",
+    "ge": "≥",
+    "geq": "≥",
+    "neq": "≠",
+    "ne": "≠",
+    "to": "→",
+    "rightarrow": "→",
+    "infty": "∞",
+    "in": "∈",
+    "sum": "Σ",
+    "sqrt": "√",
+    "prod": "Π",
+    "partial": "∂",
+    "nabla": "∇",
+    "ldots": "…",
+    "dots": "…",
+    "cdots": "…",
+    "alpha": "α",
+    "beta": "β",
+    "gamma": "γ",
+    "delta": "δ",
+    "Delta": "Δ",
+    "epsilon": "ε",
+    "varepsilon": "ε",
+    "eta": "η",
+    "theta": "θ",
+    "lambda": "λ",
+    "mu": "μ",
+    "pi": "π",
+    "rho": "ρ",
+    "sigma": "σ",
+    "tau": "τ",
+    "phi": "φ",
+    "varphi": "φ",
+    "omega": "ω",
+    "Omega": "Ω",
+}
+_LAYOUT = """left right big Big bigl bigr mathrm mathbf mathcal mathbb mathit mathsf
+text textrm textbf textit textsc texttt emph operatorname boldsymbol bm quad qquad
+displaystyle limits underline noindent paragraph small xspace"""
+_DROPPED = frozenset(_LAYOUT.split())
+
+
+@dataclass(frozen=True, slots=True)
+class Passage:
+    """译本里的一段。``section`` 是所在小节的译名，``page`` 是原文页码。"""
+
+    seq: int
+    kind: str
+    section: str
+    en: str
+    zh: str
+    page: int | None = None
+
+
+def read_passages(dual: Path) -> list[Passage]:
+    """按译本顺序读出全部段落；译本缺失或损坏时为空。"""
+    pages = _pages(dual)
+    out: list[Passage] = []
+    source, section, page = "", "", None
+    for chunk in read_chunks(dual):
+        if chunk["src_file"] != source:
+            source, page = chunk["src_file"], None
+        marks = chunk.get("ph") or {}
+        en, zh = readable(chunk.get("en"), marks), readable(chunk.get("zh"), marks)
+        page = pages.get(str(chunk["seq"]), page)
+        if chunk["kind"] == "section_title":
+            section = zh or en
+        out.append(Passage(chunk["seq"], chunk["kind"], section, en, zh, page))
+    return out
+
+
+def _pages(dual: Path) -> dict[str, int]:
+    """各段在原文 PDF 里的页码。缺了就算没有：译文 PDF 的页码对不上，不能顶替。"""
+    try:
+        cached = json.loads(dual.with_name("seqpos.json").read_text(encoding="utf-8"))
+        return {
+            seq: int(entry["o"]["page"])
+            for seq, entry in cached["seqpos"].items()
+            if entry.get("o")
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def read_chunks(dual: Path) -> list[dict[str, Any]]:
+    """译本的原始段落，占位符未还原；译本缺失或损坏时为空。"""
+    try:
+        return list(json.loads(dual.read_text(encoding="utf-8"))["chunks"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def readable(text: str | None, marks: Mapping[str, str]) -> str:
+    """把占位符与 TeX 命令换成能读的文字；引用、编号和注释直接去掉。"""
+    if not text:
+        return ""
+
+    def fill(match: re.Match[str]) -> str:
+        value = marks.get(match[0], "")
+        shown = {"MATH", "DMATH", "VERB", "CMD"}
+        return (
+            ""
+            if match[1] not in shown or BARE_COMMAND.fullmatch(value)
+            else _plain(value)
+        )
+
+    text = _plain(MARK.sub(fill, text))
+    text = re.sub(r"[(（]\s*[;；,，]*\s*[)）]", "", text)
+    text = re.sub(r"\s+(?=[，。；：、！？）]|[.,;:!?)](?:\s|$))", "", text)
+    text = re.sub(r"(?<=[一-鿿])\s+(?=[一-鿿])", "", text)
+    return " ".join(text.split())
+
+
+def _plain(text: str) -> str:
+    text = re.sub(r"\\([%&#$_{}])", r"\1", text)
+    text = _FRACTION.sub(r"\1/\2", _SILENT.sub(" ", text))
+    text = _WRAPPER.sub("{", text)
+    text = _COMMAND.sub(
+        lambda m: "" if m[1] in _DROPPED else _SYMBOLS.get(m[1], m[1] + " "), text
+    )
+    text = re.sub(r"\\[ ,;:!\\]?", " ", text)
+    return text.replace("---", "——").translate(_SYNTAX)
+
+
+_SYNTAX: Final = str.maketrans({"~": " ", "$": None, "{": None, "}": None})
+
+__all__ = [
+    "BARE_COMMAND",
+    "MARK",
+    "Passage",
+    "read_chunks",
+    "read_passages",
+    "readable",
+]

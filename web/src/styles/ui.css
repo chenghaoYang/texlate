@@ -521,6 +521,18 @@ main.page.headed.wide {
     width: 15px;
     color: var(--ink-2);
 }
+.ui-menu button > i {
+    flex: none;
+    width: 15px;
+}
+.ui-menu-dot {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin-right: 1px;
+    border-radius: 50%;
+    background: var(--theme);
+}
 .ui-menu button > span {
     flex: 1;
     overflow: hidden;

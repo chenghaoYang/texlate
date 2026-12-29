@@ -166,6 +166,7 @@ class TaskListItem(BaseModel):
     last_seq: int
     readable: bool = False
     last_read_at: float | None = omit_none()
+    trashed_at: float | None = omit_none()
 
 
 class TaskListResponse(BaseModel):
@@ -248,6 +249,22 @@ class TaskDeleteResponse(BaseModel):
     status: Literal["deleted"] = "deleted"
 
 
+class TaskTrashRequest(BaseModel):
+    """``POST /api/tasks/trash`` 请求体；``trashed`` 为假时放回论文库。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_ids: list[str] = Field(min_length=1, max_length=5000)
+    trashed: bool
+
+
+class TaskTrashResponse(BaseModel):
+    """``POST /api/tasks/trash`` 响应。"""
+
+    task_ids: list[str]
+    trashed: bool
+
+
 class RetranslateChunkResponse(BaseModel):
     """``POST /api/task/{task_id}/chunk/{seq}/retranslate`` 响应。"""
 
@@ -280,6 +297,8 @@ __all__ = [
     "TaskListResponse",
     "TaskOptions",
     "TaskSnapshot",
+    "TaskTrashRequest",
+    "TaskTrashResponse",
     "TaskUsage",
     "TranslateRequest",
 ]

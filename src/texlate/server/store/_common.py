@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   published_input TEXT,
   published_options_json TEXT,
   created_at    REAL NOT NULL, updated_at REAL NOT NULL,
-  started_at REAL, finished_at REAL
+  started_at REAL, finished_at REAL,
+  trashed_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status  ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_tenant  ON tasks(tenant, created_at DESC);
@@ -176,6 +177,8 @@ CREATE TABLE IF NOT EXISTS paper_groups (
   id TEXT PRIMARY KEY,
   tenant TEXT NOT NULL,
   name TEXT NOT NULL COLLATE NOCASE,
+  hue INTEGER NOT NULL DEFAULT 255,
+  position INTEGER NOT NULL DEFAULT 0,
   UNIQUE (tenant, name)
 );
 -- 以论文为单位记录人工决定。空分组表示用户已忽略建议或主动移出。
@@ -183,6 +186,14 @@ CREATE TABLE IF NOT EXISTS paper_choices (
   tenant TEXT NOT NULL,
   paper_key TEXT NOT NULL,
   group_id TEXT REFERENCES paper_groups(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant, paper_key)
+);
+-- 用户亲手标的「已读」或「未读」。没有记录时按读到的位置判断。
+CREATE TABLE IF NOT EXISTS paper_reads (
+  tenant TEXT NOT NULL,
+  paper_key TEXT NOT NULL,
+  finished INTEGER NOT NULL,
+  marked_at REAL NOT NULL,
   PRIMARY KEY (tenant, paper_key)
 );
 CREATE TABLE IF NOT EXISTS paper_insights (

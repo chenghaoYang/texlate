@@ -85,17 +85,29 @@ class Space:
         }
 
     def embed(self, parts: Iterable[tuple[str, float]]) -> Vector:
-        """把空间外的文本投影进来。"""
-        return self._scale(_weigh(parts))
+        """把空间外的文本投影进来，空间里没出现过的词不算。
+
+        这些词占一篇新论文向量长度的八成以上，又不可能与谁相同，留着只会冲淡相似度。
+        """
+        return self._scale({t: n for t, n in _weigh(parts).items() if t in self._df})
+
+    def shared(self, key: str) -> Vector:
+        """某篇文档里别的文档也用到的词；拿它与其他文档比较，同样是为了不被冲淡。"""
+        return _unit({t: v for t, v in self.vectors[key].items() if self._df[t] > 1})
 
     def _scale(self, tf: Vector) -> Vector:
-        out = {
-            term: (1 + math.log(count))
-            * math.log((1 + self._total) / (1 + self._df.get(term, 0)) + 1)
-            for term, count in tf.items()
-        }
-        norm = math.sqrt(sum(v * v for v in out.values())) or 1.0
-        return {term: value / norm for term, value in out.items()}
+        return _unit(
+            {
+                term: (1 + math.log(count))
+                * math.log((1 + self._total) / (1 + self._df.get(term, 0)) + 1)
+                for term, count in tf.items()
+            }
+        )
+
+
+def _unit(vector: Vector) -> Vector:
+    norm = math.sqrt(sum(v * v for v in vector.values())) or 1.0
+    return {term: value / norm for term, value in vector.items()}
 
 
 def _weigh(parts: Iterable[tuple[str, float]]) -> Vector:
@@ -135,5 +147,4 @@ def mean(vectors: Iterable[tuple[Vector, float]]) -> Vector:
     for vector, weight in vectors:
         for term, value in vector.items():
             total[term] = total.get(term, 0.0) + value * weight
-    norm = math.sqrt(sum(v * v for v in total.values())) or 1.0
-    return {term: value / norm for term, value in total.items()}
+    return _unit(total)

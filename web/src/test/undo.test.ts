@@ -46,6 +46,29 @@ describe("撤销栈", () => {
         expect(second).not.toHaveBeenCalled();
     });
 
+    it("撤销之后的提示可以重做，多步能一路重做回来", async () => {
+        const seen: string[] = [];
+        const step = (name: string) => ({
+            label: name,
+            key: "move",
+            undo: () => void seen.push(`-${name}`),
+            redo: () => void seen.push(`+${name}`),
+        });
+        did(step("甲"));
+        did(step("乙"));
+        undo();
+        await vi.waitFor(() => expect(seen).toEqual(["-乙"]));
+        undo();
+        await vi.waitFor(() => expect(seen).toEqual(["-乙", "-甲"]));
+        toast.act(toast.toasts()[0].id);
+        await vi.waitFor(() => expect(seen.at(-1)).toBe("+甲"));
+        await vi.waitFor(() => expect(canUndo()).toBe(true));
+        expect(canRedo()).toBe(true);
+        redo();
+        await vi.waitFor(() => expect(seen.at(-1)).toBe("+乙"));
+        expect(canRedo()).toBe(false);
+    });
+
     it("没有操作时不响应", () => {
         expect(undo()).toBe(false);
         expect(redo()).toBe(false);
