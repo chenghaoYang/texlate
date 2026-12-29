@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from texlate.server.explore.facts import Candidate, Facts
+from texlate.server.explore.facts import BELONGS, Candidate, Facts
 from texlate.server.explore.text import cosine
 
 if TYPE_CHECKING:
@@ -60,8 +60,6 @@ _LATELY = 90
 _HALF_KNOWN = 0.6
 
 # ---- 跨方向 ----
-#: 对两个方向都要达到这个程度，否则只是沾边
-_BOTH = 0.45
 #: 与两边的论文都有几条相同的参考文献，关系是实的
 _ROOTS, _ROOTED = 2, 1.3
 _SURVEY = re.compile(r"\bsurvey\b|\breview\b|\broadmap\b|综述", re.IGNORECASE)
@@ -187,7 +185,7 @@ class Judge:
             each = self.of(aid)
             title = each.card.title
             if (
-                each.second_fit < _BOTH
+                each.second_fit < BELONGS
                 or _SURVEY.search(title)
                 or _REPORT.search(title)
             ):

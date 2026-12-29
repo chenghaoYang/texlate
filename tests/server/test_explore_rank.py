@@ -172,7 +172,7 @@ def test_fewer_like_this_sinks_similar_papers_until_undone() -> None:
         "Group Policy Rewards",
         "More Tree Drafts",
     ]
-    corpus.taste.react(cards[0], "more", "fast")
+    corpus.taste.react(cards[0], "undo", "fast")
     assert _titles(Shelf(cards).judge(corpus).fresh()) == before
 
 

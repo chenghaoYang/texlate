@@ -13,6 +13,7 @@ import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -29,7 +30,8 @@ from texlate.server.paper_insight import Insight, load_insight, points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
+    from datetime import date
 
     from texlate.server.explore.references import Reference
     from texlate.server.library_entry import Entry
@@ -132,6 +134,11 @@ class Corpus:
         self._index = self.index or Index(self.papers)
         self.space = self._index.space
 
+    @property
+    def today(self) -> date:
+        """这份快照是哪一天的，按本机时区。"""
+        return datetime.fromtimestamp(self.now).astimezone().date()
+
     def vector(self, key: str) -> Vector:
         """某篇库内论文的内容向量。"""
         return self.space.vectors[key]
@@ -204,6 +211,10 @@ class Corpus:
     def reference(self, ref: str) -> Reference:
         """一条文献写得最好的一份。"""
         return self._index.known[ref]
+
+    def cited_as(self, names: Iterable[str]) -> str:
+        """库内论文的参考文献里，文献键是这几个之一的那条；都没引用过时为空。"""
+        return next((name for name in names if name in self._index.known), "")
 
     def citations_within(self) -> list[tuple[str, str]]:
         """库内论文之间的引用关系 ``(引用者, 被引者)``。"""

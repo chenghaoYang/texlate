@@ -216,7 +216,7 @@ async def test_story_about_a_paper_you_want_less_of_gives_way_and_comes_back(
     after = await desktop.edition()
     assert (_formats(after)[0], after.stories[0].papers[0]) == ("cover", "task:d")
     assert _ids(after)[1:] == _ids(before)[1:]
-    desktop.corpus.taste.react(card, "more", "")
+    desktop.corpus.taste.react(card, "undo", "")
     assert _ids(await desktop.edition()) == _ids(before)
 
 

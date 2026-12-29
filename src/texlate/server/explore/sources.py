@@ -81,6 +81,11 @@ class Sources:
         self._fetcher = fetcher
         self._lock = asyncio.Lock()
 
+    @property
+    def online(self) -> bool:
+        """连得上网；离线，或刚刚连不上时为假。"""
+        return not env_flag(ENV_OFFLINE, default=False) and self.alphaxiv.connected
+
     # ---- arXiv ----
 
     async def search(
@@ -135,6 +140,19 @@ class Sources:
             for key, aid in wanted.items()
             if (card := self.known(aid)) is not None
         }
+
+    async def fill(self, arxiv_id: str) -> None:
+        """把一篇的资料取全：题目、作者、摘要、中文介绍与参考文献。
+
+        先问 alphaXiv，它一次就能答全；还缺摘要或作者时才用 arXiv 有限的次数。
+        """
+
+        async def introduce() -> None:
+            card = await self.describe(arxiv_id)
+            if card is None or not (card.abstract and card.authors):
+                await self.lookup([f"arxiv:{arxiv_id}"])
+
+        await asyncio.gather(introduce(), self.references(arxiv_id))
 
     async def about(
         self, arxiv_id: str, version: int | None = None
@@ -300,6 +318,15 @@ class Sources:
     def digest(self, arxiv_id: str) -> dict[str, str]:
         """中文题目 ``title``、摘要 ``abstract`` 与要点 ``summary``，缺的键不出现。"""
         return self.cache.get("digest", arxiv_id) or {}
+
+    def translated(self, card: PaperCard) -> PaperCard:
+        """换上中文的要点与摘要；还没有中文的保留原文。"""
+        told = self.digest(card.arxiv_id)
+        abstract = told.get("abstract", "")
+        summary = told.get("summary") or abstract or card.summary
+        return card.model_copy(
+            update={"summary": summary, "abstract": abstract or card.abstract}
+        )
 
     def annotate(self, arxiv_id: str, **texts: str) -> None:
         """记下助手写的中文题目或要点；站方已有的内容优先。"""

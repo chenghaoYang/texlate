@@ -63,6 +63,7 @@ class _Words:
     within: str
     followed: str
     picked: str
+    alongside: str
     both: str
     ago: Mapping[int, str]
 
@@ -85,6 +86,7 @@ _WORDS: Final = {
         within="，属于「{theme}」",
         followed="你关注「{theme}」，它研究{topic}",
         picked="从「{theme}」近{days}天{n}篇里选出",
+        alongside="和{}同属「{theme}」",
         both="同时研究{one}和{other}",
         ago={0: "今天提交，{}", 1: "昨天提交，{}", 2: "前天提交，{}"},
     ),
@@ -108,6 +110,7 @@ _WORDS: Final = {
         within="; in {theme}",
         followed="On {topic}; you follow {theme}",
         picked="From {n} new {theme} papers in {days} days",
+        alongside="In {theme}, like {}",
         both="Both {one} and {other}",
         ago={0: "{}; new today", 1: "{}; one day old", 2: "{}; two days old"},
     ),
@@ -146,18 +149,55 @@ class Explainer:
 
     def between(self, key: str, other: str) -> Reason | None:
         """库内两篇的关系，写给 ``other`` 的名片：谁引用谁、相同的参考文献、同一个主题。"""
-        words, corpus, links = self._words, self._corpus, self._links
-        if (key, other) in links:
-            name, times = _mentions_of(corpus, key, other)
-            said = said_about(corpus, key, name)
-            often = words.mentions if times >= _OFTEN else words.cited
-            text, quote = self._say(often, key, n=times), said.text if said else ""
-            return _reason("cocited", text, [key], quote)
-        shared = len(corpus.coupling(key, other)[1])
-        topic = self._shared_topic(corpus.papers[other].topics, key)
+        corpus, links = self._corpus, self._links
+        if (key, other) in links and (
+            reason := self._cited_in(key, *_mentions_of(corpus, key, other))
+        ):
+            return reason
+        return self._tied(
+            key,
+            cites=(other, key) in links,
+            shared=len(corpus.coupling(key, other)[1]),
+            topic=self._shared_topic(corpus.papers[other].topics, key),
+        )
+
+    def toward(self, each: Candidate, key: str) -> Reason | None:
+        """库外的一篇和库内论文 ``key`` 的关系，取最实在的一条。"""
+        times = each.citing.get(key)
+        if times and (reason := self._cited_in(key, each.ref, times)):
+            return reason
+        return self._tied(
+            key,
+            cites=key in each.cites,
+            shared=each.shared.get(key, 0),
+            authors=key in each.authors,
+            topic=self.common(each, key),
+        )
+
+    def alongside(self, key: str, theme: str) -> Reason | None:
+        """说不出更具体的关系时，只说它和 ``key`` 同属一个方向。"""
+        name = self._themes[theme].name
+        text = self._say(self._words.alongside, key, theme=name)
+        return _reason("theme", text, [key]) if text else None
+
+    def _cited_in(self, key: str, ref: str, times: int) -> Reason | None:
+        """库内论文 ``key`` 引用了它，附上引用它的那句话。"""
+        words = self._words
+        template = words.mentions if times >= _OFTEN else words.cited
+        text = self._say(template, key, n=times)
+        said = said_about(self._corpus, key, ref) if text else None
+        quote = said.text if said else ""
+        return _reason("cocited", text, [key], quote) if text else None
+
+    def _tied(
+        self, key: str, *, cites: bool, shared: int, topic: str, authors: bool = False
+    ) -> Reason | None:
+        """与 ``key`` 的几种关系里最实在、又写得下的一条。"""
+        words = self._words
         for fact, template in (
-            ((other, key) in links, words.cites),
+            (cites, words.cites),
             (shared >= _REFS, words.refs),
+            (authors, words.authors),
             (topic, words.topic),
         ):
             if fact and (text := self._say(template, key, n=shared, topic=topic)):

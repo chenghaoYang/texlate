@@ -11,9 +11,17 @@ from explore_library import library, paper, reading, reference
 from explore_upstream import Upstream, atom
 
 from texlate.server.explore import candidates as candidates_mod
-from texlate.server.explore.candidates import Pool, gather, match_topics, recall
+from texlate.server.explore.candidates import (
+    Pool,
+    gather,
+    match_topics,
+    outside,
+    recall,
+    recall_one,
+)
 from texlate.server.explore.profile import edit, themes_of
-from texlate.server.schemas.explore import ProfileAction
+from texlate.server.library_index import title_key
+from texlate.server.schemas.explore import PaperCard, ProfileAction
 
 if TYPE_CHECKING:
     from texlate.server.explore.corpus import Corpus
@@ -128,6 +136,29 @@ def test_references_never_looked_up_fall_back_to_the_bibliography() -> None:
     card = material.cards["2501.33333"]
     assert (card.title, card.published) == ("A Shared Root", "2025-01")
     assert material.cited == {"2501.33333": "arxiv:2501.33333"}
+
+
+def test_one_paper_is_introduced_by_whoever_knows_it_best() -> None:
+    corpus, sources = _library(), Upstream().sources()
+    assert outside(corpus, "2612.00001", sources) is None
+    cited = outside(corpus, "2501.33333", sources)
+    assert cited is not None
+    assert cited.title == "A Shared Root"
+    known = cited.model_copy(update={"title": "A Shared Root, Revised"})
+    sources._remember([known])  # noqa: SLF001 -- 当作联网查到过
+    assert outside(corpus, "2501.33333", sources) == known
+
+
+def test_one_paper_is_matched_to_the_reference_that_names_only_its_title() -> None:
+    corpus, sources = _library(), Upstream().sources()
+    title = "A Conference Paper Without a Number"
+    card = PaperCard(key="arxiv:2502.00002", arxiv_id="2502.00002", title=title)
+    renamed = card.model_copy(update={"title": "A Journal Paper"})
+    ((_, ref),) = recall_one(corpus, card, sources).cited.items()
+    assert corpus.reference(ref).title == title
+    assert recall_one(corpus, renamed, sources).cited == {}
+    sources.cache.put("title", title_key(title), card.arxiv_id)
+    assert recall_one(corpus, renamed, sources).cited == {card.arxiv_id: ref}
 
 
 @pytest.mark.asyncio

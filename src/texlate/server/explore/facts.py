@@ -35,6 +35,8 @@ _VIEWS = 20
 _COUPLED, _DIRECT = 5.0, 3.0
 #: 两篇论文有这么多位共同作者才算同一批人，一位多半是重名
 _COAUTHORS = 2
+#: 与一个方向接近到这个程度才算属于它，否则只是沾边
+BELONGS = 0.45
 
 
 @dataclass(slots=True)
@@ -72,6 +74,11 @@ class Candidate:
     #: 从所属方向近几天的多少篇新论文里选出：``(天数, 篇数)``
     among: tuple[int, int] | None = None
     score: float = 0
+
+    @property
+    def home(self) -> str:
+        """属于哪个方向；和哪个都只是沾边时为空。"""
+        return self.theme if self.fit >= BELONGS else ""
 
     @property
     def warmth(self) -> float | None:
@@ -281,4 +288,4 @@ def _references(corpus: Corpus) -> dict[str, list[str]]:
     return dict(out)
 
 
-__all__ = ["Candidate", "Facts", "age_of", "topics_of"]
+__all__ = ["BELONGS", "Candidate", "Facts", "age_of", "topics_of"]

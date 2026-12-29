@@ -138,6 +138,11 @@ class TodayService:
         await self._settled()
         return self._state("")
 
+    def shown(self, key: str) -> PaperCard | None:
+        """最近一期里它的名片，带着排那一期时写的理由。"""
+        issue = self._issue(next(iter(self._dates()), ""))
+        return issue.papers.get(key) if issue else None
+
     async def close(self) -> None:
         """停下后台的事；已经存好的不受影响。"""
         tasks = [w.task for w in (self._composing, self._collecting) if w.task]
@@ -149,9 +154,13 @@ class TodayService:
         if self._composing.task:
             await asyncio.wait({self._composing.task}, timeout=_PATIENCE)
 
-    def _state(self, day: str) -> TodayState:
+    def _dates(self) -> list[str]:
+        """出过的各期，新的在前。"""
         names = self._store.names(_FOLDER)
-        dates = [name.rpartition("/")[2] for name in reversed(names)]
+        return [name.rpartition("/")[2] for name in reversed(names)]
+
+    def _state(self, day: str) -> TodayState:
+        dates = self._dates()
         issue = self._issue(day or next(iter(dates), ""))
         if issue and self._corpus:
             issue = presented(issue, self._corpus)
@@ -283,12 +292,11 @@ class TodayService:
     ) -> Desk:
         """摊开材料；词表匹配与打分较慢，放在工作线程里。"""
         material = recall(corpus, pool, self._sources)
-        today = datetime.fromtimestamp(corpus.now).astimezone().date()
 
         def prepare() -> Desk:
             match_topics(pool, material)
             themes = themes_of(corpus)
-            judge = Judge(corpus, themes, material, today=today, shown=shown)
+            judge = Judge(corpus, themes, material, today=corpus.today, shown=shown)
             return Desk(corpus, themes, material, judge, Explainer(corpus, themes))
 
         return await asyncio.to_thread(prepare)

@@ -38,6 +38,11 @@ def claimed(cache: Cache, title: str) -> str:
     return cache.get("title", title_key(title)) or ""
 
 
+def titles_of(cache: Cache, arxiv_id: str) -> list[str]:
+    """认领到这个编号的各种题目，都是标题键。"""
+    return [key for key, found in cache.items("title") if found == arxiv_id]
+
+
 async def claim(sources: Sources, refs: Iterable[Reference], *, limit: int) -> None:
     """认领没有编号的文献，结果由 ``claimed`` 读出。
 
@@ -119,4 +124,4 @@ def _mentions(card: PaperCard, name: str) -> bool:
     return re.search(rf"\b{re.escape(name)}\b", text, re.IGNORECASE) is not None
 
 
-__all__ = ["claim", "claimed"]
+__all__ = ["claim", "claimed", "titles_of"]
