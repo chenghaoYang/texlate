@@ -215,6 +215,9 @@ def test_reading_to_the_end_finishes_a_paper_unless_the_user_disagrees(
     assert _view(client, task)["finished"]
     _read_until(client, task, 1)
     assert _edit(client, "read", task_ids=[task])["papers"][task]["finished"]
+    # 撤回标记后，回到按阅读位置判断
+    paper = _edit(client, "unmark", task_ids=[task])["papers"][task]
+    assert (paper["finished"], paper["place"]["page"]) == (False, 1)
 
 
 def test_existing_groups_gain_colours_and_order_when_the_database_upgrades(

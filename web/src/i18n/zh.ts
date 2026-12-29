@@ -5,8 +5,6 @@ export const t = {
     tagline: "arXiv 双语对照阅读",
     workspace: {
         studio: "素白",
-        dark: "切换到深色模式",
-        light: "切换到浅色模式",
         upload: "点击或拖入文档，开始翻译",
         release: "松开文件，开始翻译",
         formats: "PDF、TeX、Word、EPUB 或源码包 · 单个文件不超过 80 MB",
@@ -58,10 +56,7 @@ export const t = {
         latest: "最近使用",
     },
     nav: {
-        translate: "翻译",
         tasks: "论文库",
-        discover: "发现",
-        settings: "设置",
     },
     home: {
         heading: "翻译论文",
