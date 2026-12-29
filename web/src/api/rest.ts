@@ -11,6 +11,7 @@ import {
     type AgentTrial,
     type AgentTrials,
     type ArxivPaper,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -301,6 +302,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),

@@ -1,18 +1,14 @@
 // 回答旁边的来源：引用了哪几篇、哪几页。指着一篇，正文里它的页码亮起来；
 // 指着正文里的页码，这里对应的那篇也亮起来。
 
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import type { Block, Cite, PaperCard } from "../../api/client";
 import CiteChip, { merged } from "../../blocks/Cite";
-import {
-    BlockScope,
-    citesIn,
-    paperOf,
-    type BlockContext,
-} from "../../blocks/context";
+import { citesIn, paperOf, type BlockContext } from "../../blocks/context";
 import { currentLang } from "../../i18n";
 import PaperFace from "../../paper/PaperFace";
 import { dragPapers, openPaper, shortOf, titleOf } from "../papers";
+import { isOutside } from "./library";
 import { s } from "./strings";
 
 export interface Source {
@@ -45,57 +41,51 @@ const fullTitle = (paper: PaperCard, zh: boolean): string | undefined =>
 
 export default function Sources(props: {
     sources: Source[];
-    context: BlockContext;
     /** 正文里正指着哪一篇 */
     pointed?: string;
     onPoint(key?: string): void;
 }) {
     const zh = currentLang() === "zh";
-    const scope = () => ({ ...props.context, named: new Set<Cite>() });
     return (
         <aside class="ask-sources" aria-label={s.sources}>
             <h2>{s.sources}</h2>
-            <BlockScope value={scope}>
-                <ul>
-                    <For each={props.sources}>
-                        {({ paper, pages }) => (
-                            <li
-                                data-lit={
-                                    props.pointed === paper.key || undefined
+            <ul>
+                <For each={props.sources}>
+                    {({ paper, pages }) => (
+                        <li
+                            data-lit={props.pointed === paper.key || undefined}
+                            draggable="true"
+                            onDragStart={(e) => dragPapers(e, [paper])}
+                            onPointerEnter={() => props.onPoint(paper.key)}
+                            onPointerLeave={() => props.onPoint()}
+                        >
+                            <button
+                                type="button"
+                                title={titleOf(paper, zh)}
+                                onClick={(e) =>
+                                    openPaper(paper, e.currentTarget)
                                 }
-                                draggable="true"
-                                onDragStart={(e) => dragPapers(e, [paper])}
-                                onPointerEnter={() => props.onPoint(paper.key)}
-                                onPointerLeave={() => props.onPoint()}
                             >
-                                <button
-                                    type="button"
-                                    title={titleOf(paper, zh)}
-                                    onClick={(e) =>
-                                        openPaper(paper, e.currentTarget)
-                                    }
-                                >
-                                    <PaperFace paper={paper} />
-                                    <span>
-                                        <strong>{shortOf(paper, zh)}</strong>
-                                        <small>{fullTitle(paper, zh)}</small>
-                                    </span>
-                                </button>
-                                <p>
-                                    <For each={pages}>
-                                        {(cites) => (
-                                            <CiteChip
-                                                cite={cites}
-                                                named={false}
-                                            />
-                                        )}
-                                    </For>
-                                </p>
-                            </li>
-                        )}
-                    </For>
-                </ul>
-            </BlockScope>
+                                <PaperFace paper={paper} />
+                                <span>
+                                    <strong>{shortOf(paper, zh)}</strong>
+                                    <small>{fullTitle(paper, zh)}</small>
+                                </span>
+                            </button>
+                            <p>
+                                <For each={pages}>
+                                    {(cites) => (
+                                        <CiteChip cite={cites} named={false} />
+                                    )}
+                                </For>
+                                <Show when={isOutside(paper.key)}>
+                                    <small>{s.unread}</small>
+                                </Show>
+                            </p>
+                        </li>
+                    )}
+                </For>
+            </ul>
         </aside>
     );
 }

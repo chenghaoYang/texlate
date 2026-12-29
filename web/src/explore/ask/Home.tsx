@@ -7,7 +7,7 @@ import { currentLang } from "../../i18n";
 import { flyFrom, SNAPPY } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
 import PageHeader from "../../ui/PageHeader";
-import { dragPapers, titleOf } from "../papers";
+import { dragPapers, readableTask, titleOf } from "../papers";
 import {
     addPapers,
     dropPaper,
@@ -17,6 +17,7 @@ import {
     web,
 } from "./draft";
 import { Threads, Unlisted } from "./History";
+import { isOutside } from "./library";
 import Question from "./Question";
 import type { Session } from "./session";
 import { s } from "./strings";
@@ -86,6 +87,9 @@ export default function Home(props: {
                 title={s.greeting}
                 note={s.reach({
                     picked: papers().length,
+                    outside: papers().filter(
+                        (paper) => isOutside(paper.key) && !readableTask(paper),
+                    ).length,
                     library: props.library.length,
                     web: web(),
                 })}

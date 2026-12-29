@@ -205,12 +205,14 @@ const lines: LinesBlock = {
     series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
 };
 
-/** 切到数据表，读出各行 */
+/** 切到数据表，读出各行；标签前面只管折行的零宽空格不算 */
 const table = async () => {
     document.querySelector<HTMLButtonElement>(".bk-swap")!.click();
     await flush();
     return [...document.querySelectorAll(".bk-data tr")].map((row) =>
-        Array.from(row.children, (cell) => cell.textContent),
+        Array.from(row.children, (cell) =>
+            cell.textContent.replaceAll("\u200b", ""),
+        ),
     );
 };
 

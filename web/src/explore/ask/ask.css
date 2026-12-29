@@ -23,7 +23,7 @@ main.page.headed.ask {
     .ask-desk ul,
     .ask-questions,
     .ask-threads,
-    .ask-process ol,
+    .ask-process :is(ol, ul),
     .ask-sources ul
 ) {
     margin: 0;
@@ -169,7 +169,7 @@ main.page.headed.ask {
 .ask-threads a[aria-current] {
     color: var(--accent-text);
 }
-:is(.ask-questions button, .ask-threads a, .ask-process button):focus-visible {
+:is(.ask-questions button, .ask-threads a, .ask-fold):focus-visible {
     border-radius: var(--radius-xs);
     outline: var(--ring);
     outline-offset: 2px;
@@ -515,6 +515,10 @@ main.page.headed.ask {
     padding: 0 4px;
     font: inherit;
 }
+/* 没用上的论文，紧跟在过程后面 */
+.ask-process ~ .ask-aside {
+    margin-top: 4px;
+}
 /* 停在这里：原因一行，下面两个去处 */
 .ask-halted {
     margin-top: var(--gap-6);
@@ -539,7 +543,8 @@ main.page.headed.ask {
 .ask-process {
     position: relative;
 }
-.ask-process button {
+/* 点开看下一层的一行 */
+.ask-fold {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -552,12 +557,12 @@ main.page.headed.ask {
     text-align: left;
     cursor: default;
 }
-.ask-process button > :is(span, small) {
+.ask-fold > :is(span, small) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.ask-process button > span {
+.ask-fold > span {
     flex: none;
     max-width: 100%;
 }
@@ -570,28 +575,31 @@ main.page.headed.ask {
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
 }
-.ask-process svg {
+.ask-fold svg {
     flex: none;
     color: var(--ink-3);
     transition: rotate var(--spring-quick);
 }
-.ask-process [aria-expanded="true"] svg {
+.ask-fold[aria-expanded="true"] svg {
     rotate: 90deg;
 }
-.ask-process button:not(:disabled):hover {
+.ask-fold:not(:disabled):hover {
     color: var(--ink);
-}
-.ask-process li {
-    position: relative;
-    padding: 4px 0 4px 18px;
-    color: var(--ink-2);
-    font: 400 var(--text-body) var(--font-ui);
 }
 .ask-process ol {
     margin-top: 6px;
 }
+.ask-process ol > li {
+    position: relative;
+    padding: 2px 0 2px 18px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ask-process ol > li:not(:has(> .ask-fold)) {
+    padding-block: 4px;
+}
 /* 一串点连成一条线：做过的实心，正在做的亮着 */
-.ask-process li::before {
+.ask-process ol > li::before {
     content: "";
     position: absolute;
     top: 11px;
@@ -601,13 +609,13 @@ main.page.headed.ask {
     border-radius: 50%;
     background: var(--ink-3);
 }
-.ask-process li + li::after {
+.ask-process ol > li:not(:last-child)::after {
     content: "";
     position: absolute;
-    top: -12px;
+    top: 18px;
+    bottom: -9px;
     left: 5px;
     width: 1px;
-    height: 21px;
     background: var(--hairline);
 }
 .ask-process li[data-state="running"] {
@@ -621,8 +629,22 @@ main.page.headed.ask {
     background: none;
     box-shadow: inset 0 0 0 1px var(--ink-3);
 }
-.ask-process li small {
+.ask-process li > small {
     margin-left: 8px;
+}
+/* 从论文里摘出来的话 */
+.ask-process ul {
+    margin: 2px 0 10px;
+}
+.ask-process ul li {
+    padding: 4px 0;
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+.ask-at {
+    color: var(--ink-3);
+    font-size: 12px;
+    white-space: nowrap;
 }
 .ask-pulse {
     flex: none;
@@ -726,7 +748,8 @@ main.page.headed.ask {
 .ask-sources li > p {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    align-items: baseline;
+    gap: 4px 6px;
     margin: 6px 0 0 44px;
 }
 
@@ -790,8 +813,10 @@ main.page.headed.ask {
     .ask:not(.home) > :is(header, .ask-column, .ask-dock) {
         max-width: calc(var(--column) + 280px);
     }
+    /* 左边至多五行：题目、过程、两句没用上的、正文。来源比它们高时，多出来的归最后一行，
+       正文不会被撑开 */
     .ask-turn {
-        grid-template-columns: minmax(0, var(--column)) 224px;
+        grid-template: repeat(5, auto) 1fr / minmax(0, var(--column)) 224px;
         column-gap: 56px;
     }
     .ask-turn > * {
@@ -800,7 +825,7 @@ main.page.headed.ask {
     .ask-turn > .ask-sources {
         position: sticky;
         top: calc(var(--bar-height) + 12px);
-        grid-area: 1 / 2 / span 4;
+        grid-area: 1 / 2 / -1;
         align-self: start;
         max-height: calc(100dvh - var(--bar-height) - 150px);
         margin-top: 2px;

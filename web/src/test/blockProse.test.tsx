@@ -19,10 +19,12 @@ const draw = (text: string, pages: number[] = []) => {
 };
 const texts = (root: Element, selector: string) =>
     [...root.querySelectorAll(selector)].map((el) => el.textContent);
+/** 看得见的字；标签前面那个只管折行的零宽空格不算 */
+const words = (el: Element) => el.textContent.replaceAll("\u200b", "");
 /** 每个标签和它同在一行、不会拆开的那几个字 */
 const seats = (root: Element) =>
-    [...root.querySelectorAll(".bk-cite")].map(
-        (chip) => chip.closest(".bk-keep")!.textContent,
+    [...root.querySelectorAll(".bk-cite")].map((chip) =>
+        words(chip.closest(".bk-keep")!),
     );
 
 describe("出处标签", () => {
@@ -45,7 +47,7 @@ describe("出处标签", () => {
     it("和后面那句之间留空，段末不留", () => {
         const root = draw("甲方更强。[1]乙方更快。[2]", [1, 2]);
         expect(root.querySelectorAll(".bk-gap")).toHaveLength(1);
-        expect(root.textContent).toBe("甲方更强。p.1 乙方更快。p.2");
+        expect(words(root)).toBe("甲方更强。p.1 乙方更快。p.2");
     });
 
     it("后面紧跟着标点时，标点和标签在同一行，不另留空", () => {
