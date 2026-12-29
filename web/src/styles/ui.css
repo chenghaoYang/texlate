@@ -49,10 +49,23 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
+/* 一个分句是一格：放得下就整句一行，放不下才在句内均匀换行。WebKit 量出的宽度常比排出来的
+   窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，末尾就会多折一行。文字的外边距把格子撑宽
+   半个字，百分比宽度再让文字占满整格，多出来的由分句的负边距收回。
+   不能用浮动来撑：行里有浮动，WebKit 就不做 text-wrap: balance */
 .ui-clause {
-    display: inline-block;
+    display: inline-grid;
+    grid-template-columns: minmax(0, max-content);
+    max-width: 100%;
+    margin-inline-end: -0.5em;
 }
-.ui-whole {
+.ui-clause > span {
+    width: 100%;
+    min-width: 0;
+    margin-inline-end: 0.5em;
+}
+.ui-whole,
+.ui-last {
     white-space: nowrap;
 }
 .gap-s {
@@ -67,6 +80,13 @@
 .gap-0::before,
 .gap-0::after {
     content: "\200b";
+}
+/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符。标题的断点另由 wbr 给，
+   间隙处也不许断，否则间隙会落到下一行的行首 */
+.ui-whole.gap-s::before,
+.ui-whole.gap-e::after,
+.ui-words .gap-e::after {
+    content: "\2060";
 }
 .squeeze {
     margin-inline-end: -0.5em;
@@ -373,6 +393,13 @@ main.page.headed.wide {
     text-underline-offset: 3px;
 }
 
+/* 换个助手来写：一个推荐的按钮，其余的收进菜单 */
+.ui-switch-assistant {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-3);
+}
+
 :is(
     .ui-pill,
     .ui-icon,
@@ -429,6 +456,10 @@ main.page.headed.wide {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
     animation: ui-fade-in 0.22s ease-out;
+    transition: opacity 0.2s ease-out;
+}
+.ui-sheet[data-leaving]::backdrop {
+    opacity: 0;
 }
 @keyframes ui-fade-in {
     from {
@@ -882,7 +913,8 @@ main.page.headed.wide {
     gap: 2px;
     min-width: 0;
 }
-.paper-lockup-open,
+/* WebKit 的按钮不能限制行数，题目的限制写在按钮里面那层 */
+.paper-lockup-open > span,
 .paper-lockup-gist,
 .paper-lockup-note {
     display: -webkit-box;
@@ -965,6 +997,10 @@ main.page.headed.wide {
 }
 .paper-why-papers {
     width: 360px;
+}
+/* 原话要读得完整 */
+.paper-why-papers .paper-lockup-note {
+    -webkit-line-clamp: 5;
 }
 
 .paper-rank {

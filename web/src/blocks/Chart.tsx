@@ -4,12 +4,12 @@
 import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
-import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import CiteChip, { type About } from "./Cite";
 import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
+import Heading from "./Heading";
 import { Inline } from "./Rich";
 import { s } from "./strings";
 
@@ -29,12 +29,15 @@ interface Origin {
 
 /** 图下的一行：条件与出处 */
 export function Notes(props: Origin) {
-    const found = () => [props.cite ?? []].flat().filter((cite) => cite.found);
+    const cited = () => [props.cite ?? []].flat().some((cite) => cite.found);
     return (
-        <Show when={props.note || found().length}>
+        <Show when={props.note || cited()}>
             <figcaption class="bk-note">
-                <Inline text={props.note ?? ""} />
-                <CiteChip cite={found()} about={props.about} />
+                <Inline
+                    text={props.note ?? ""}
+                    cite={props.cite}
+                    about={props.about}
+                />
             </figcaption>
         </Show>
     );
@@ -131,9 +134,7 @@ export default function Chart(props: ChartProps) {
             }}
         >
             <header class="bk-chart-head">
-                <h3 id={id} class="ui-headline">
-                    <Title text={props.title} />
-                </h3>
+                <Heading id={id} text={props.title} />
                 <button
                     type="button"
                     class="ui-icon bk-swap"
@@ -150,26 +151,31 @@ export default function Chart(props: ChartProps) {
                 fallback={<DataView data={props.data} label={props.title} />}
             >
                 <Show when={props.rest !== null}>
-                    <p class="bk-read" aria-live="polite">
-                        <Show when={props.readout} fallback={props.rest}>
-                            {(now) => (
-                                <>
-                                    <b>{now().value}</b>{" "}
-                                    <span>{now().name}</span>
-                                    <Show when={now().note}>
-                                        <i>{now().note}</i>
-                                    </Show>
-                                    <Show when={now().cite}>
-                                        {(cite) => (
-                                            <CiteChip
-                                                cite={cite()}
-                                                about="number"
-                                            />
-                                        )}
-                                    </Show>
-                                </>
-                            )}
-                        </Show>
+                    <p class="bk-read">
+                        {/* 只念读数；移开后回到的那句说明不必再念一遍 */}
+                        <span class="bk-reading" aria-live="polite">
+                            <Show when={props.readout}>
+                                {(now) => (
+                                    <>
+                                        <b>{now().value}</b>{" "}
+                                        <span>{now().name}</span>
+                                        <Show when={now().note}>
+                                            <i>{now().note}</i>
+                                        </Show>
+                                        <Show when={now().cite}>
+                                            {(cite) => (
+                                                <CiteChip
+                                                    cite={cite()}
+                                                    about="number"
+                                                    named
+                                                />
+                                            )}
+                                        </Show>
+                                    </>
+                                )}
+                            </Show>
+                        </span>
+                        <Show when={!props.readout}>{props.rest}</Show>
                     </p>
                 </Show>
                 <div

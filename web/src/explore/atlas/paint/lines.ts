@@ -1,6 +1,7 @@
 // 线：论文之间的关系是一条弧，两岛之间的航线由许多小段首尾相接。
 // 有方向的关系从起点到终点由粗变细。
 
+import type { Rect } from "../cells";
 import { createProgram } from "./program";
 import { SIGHT, sightUniforms, type Sight } from "./sight";
 import type { Rgb } from "./tones";
@@ -11,6 +12,8 @@ export const LINE_SIZE = 16;
 export const STYLES = { solid: 0, dashed: 1, dotted: 2 } as const;
 
 const STEPS = 48;
+/** 最多为这么多处文字断开 */
+const TEXTS = 24;
 
 const VERTEX = `
 precision highp float;
@@ -54,7 +57,20 @@ in float vHalf;
 flat in vec2 vStyle;
 uniform vec3 uInk;
 uniform float uDpr;
+uniform vec2 uSize;
+uniform vec4 uTexts[${TEXTS}];  // 中心、半宽与半高，设备像素
 out vec4 color;
+// 从字底下经过时淡到看不清，出了字再接上
+float beside() {
+    vec2 at = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
+    float away = 1.0;
+    for (int i = 0; i < ${TEXTS}; i++) {
+        if (uTexts[i].z == 0.0) break;
+        vec2 gap = abs(at - uTexts[i].xy) - uTexts[i].zw;
+        away = min(away, smoothstep(0.0, 7.0 * uDpr, max(gap.x, gap.y)));
+    }
+    return mix(0.1, 1.0, away);
+}
 void main() {
     float cover = clamp(vHalf - abs(vSide) + 0.5, 0.0, 1.0);
     if (vStyle.x > 0.5) {
@@ -65,16 +81,24 @@ void main() {
         float far = length(vec2(max(abs(x) - filled * 0.5, 0.0), vSide));
         cover = clamp(vHalf - far + 0.5, 0.0, 1.0);
     }
-    float alpha = cover * vStyle.y;
+    float alpha = cover * vStyle.y * beside();
     color = vec4(uInk * alpha, alpha);
 }`;
 
 export interface Lines {
-    draw(sight: Sight, ink: Rgb, data: Float32Array, count: number): void;
+    /** texts 是压着线的文字，线到那里断开 */
+    draw(
+        sight: Sight,
+        ink: Rgb,
+        data: Float32Array,
+        count: number,
+        texts: readonly Rect[],
+    ): void;
 }
 
 export function createLines(gl: WebGL2RenderingContext): Lines {
     const program = createProgram(gl, VERTEX, FRAGMENT);
+    const boxes = new Float32Array(TEXTS * 4);
     const array = gl.createVertexArray();
     const buffer = gl.createBuffer();
     gl.bindVertexArray(array);
@@ -86,10 +110,22 @@ export function createLines(gl: WebGL2RenderingContext): Lines {
     }
     gl.bindVertexArray(null);
     return {
-        draw(sight, ink, data, count) {
+        draw(sight, ink, data, count, texts) {
             if (!count) return;
+            boxes.fill(0);
+            texts.slice(0, TEXTS).forEach(({ x, y, w, h }, i) => {
+                const box = [x + w / 2, y + h / 2, w / 2, h / 2];
+                boxes.set(
+                    box.map((side) => side * sight.dpr),
+                    i * 4,
+                );
+            });
             program.use();
-            program.set({ ...sightUniforms(sight), uInk: ink });
+            program.set({
+                ...sightUniforms(sight),
+                uInk: ink,
+                uTexts: boxes,
+            });
             gl.bindVertexArray(array);
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(

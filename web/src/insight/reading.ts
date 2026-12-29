@@ -1,23 +1,21 @@
 // 一篇精读的状态：眼前该显示哪一版、正在做哪一步、能做哪些操作。
 
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import {
     api,
     errText,
     type AskTurn,
+    type InsightPace,
     type InsightReading,
     type InsightRequest,
     type InsightSection,
     type InsightState,
     type PaperCard,
 } from "../api/client";
-import { createPolled } from "../explore/polled";
-import { settingsStore } from "../stores/settings";
+import { createPolled, keepTrying } from "../explore/polled";
+import { assistantName } from "../stores/assistants";
 import { toast } from "../stores/toastStore";
 import { s } from "./strings";
-
-/** 与本机服务断开后，隔多久再连一次 */
-const RECONNECT_MS = 4000;
 
 export const isLive = (item?: { status: string } | null): boolean =>
     item?.status === "queued" || item?.status === "running";
@@ -25,19 +23,46 @@ export const isLive = (item?: { status: string } | null): boolean =>
 export interface View {
     /** 眼前这一版：正在写的优先，其次是写完的，最后是停下或失败的 */
     shown: InsightReading | null;
-    /** 重写没成功、退回旧版时，那一次的原因 */
-    failed: string;
+    /** 重写没成功、退回旧版时，没写成的那一次 */
+    failed?: InsightReading;
     thread: AskTurn[];
     papers: Record<string, PaperCard>;
     /** 排队时前面还有几篇 */
     ahead: number;
+    /** 所选助手通常写多久；没有用它写过时为空 */
+    pace: InsightPace | null;
 }
 
 export function viewOf(state: InsightState): View {
-    const { reading, draft, thread, papers, ahead } = state;
+    const { reading, draft, thread, papers, ahead, pace } = state;
     const shown = isLive(draft) ? draft : (reading ?? draft);
-    const failed = shown === reading ? (draft?.error ?? "") : "";
-    return { shown, failed, thread, papers, ahead };
+    const failed = shown === reading && draft?.error ? draft : undefined;
+    return { shown, failed, thread, papers, ahead, pace };
+}
+
+/** 刚送出的追问：还没得到答复就先摆上 */
+const asking = (question: string): AskTurn => ({
+    question,
+    status: "queued",
+    steps: [],
+    blocks: [],
+    followups: [],
+    dropped: 0,
+    error: "",
+    agent: "",
+    model: "",
+    started_at: Date.now() / 1000,
+    finished_at: null,
+});
+
+/** 接上刚送出的一问；重问没答成的同一句时，就地换掉那一轮 */
+function withTurn(view: View, turn: AskTurn): View {
+    const last = view.thread.at(-1);
+    const again =
+        last?.question === turn.question &&
+        (last.status === "error" || last.status === "stopped");
+    const before = again ? view.thread.slice(0, -1) : view.thread;
+    return { ...view, thread: [...before, turn] };
 }
 
 export type Reading = ReturnType<typeof createReading>;
@@ -48,32 +73,41 @@ export function createReading(id: string) {
         async () => viewOf(await api.getInsight(id)),
         (view) => isLive(view.shown) || isLive(view.thread.at(-1)),
     );
+    const [sent, setSent] = createSignal<AskTurn>();
+    const view = createMemo(() => {
+        const now = polled.data();
+        const turn = sent();
+        return now && turn ? withTurn(now, turn) : now;
+    });
     const send = async (body: InsightRequest): Promise<boolean> => {
         try {
-            polled.accept(viewOf(await api.requestInsight(id, body)));
+            const next = viewOf(await api.requestInsight(id, body));
+            batch(() => {
+                setSent(undefined);
+                polled.accept(next);
+            });
             return true;
         } catch (cause) {
+            setSent(undefined);
             toast.err(errText(cause), { key: `insight:${id}` });
             return false;
         }
     };
     void polled.refresh();
-    // 内容已经在眼前时断开，自己接着连，不用人去点
-    createEffect(() => {
-        if (polled.loading() || !polled.error() || !polled.data()) return;
-        const timer = setTimeout(() => void polled.refresh(), RECONNECT_MS);
-        onCleanup(() => clearTimeout(timer));
-    });
+    keepTrying(polled);
     return {
         id,
-        view: polled.data,
+        view,
         error: polled.error,
         retry: () => void polled.refresh(),
         /** 开始，或接着上次停下的地方写 */
         write: () => send({ action: "analyze", question: "" }),
         rewrite: () => send({ action: "refresh", question: "" }),
         stop: () => send({ action: "stop", question: "" }),
-        ask: (question: string) => send({ action: "ask", question }),
+        ask: (question: string) => {
+            setSent(asking(question));
+            return send({ action: "ask", question });
+        },
         stopAnswer: () => send({ action: "stop_answer", question: "" }),
     };
 }
@@ -92,7 +126,7 @@ export function stepOf(reading: InsightReading, ahead: number): string {
     if (reading.stage === "writing" && reading.writing)
         return s.writing(s[reading.writing]);
     if (reading.stage === "text" || !reading.pages) return s.extracting;
-    return s.readingPages(reading.pages);
+    return s.readingPages(assistantName(reading.agent), reading.pages);
 }
 
 /** 一节的名字；公式那一节里放的是滑杆时换个叫法 */
@@ -101,10 +135,3 @@ export const nameOf = (section: InsightSection): string =>
     !section.blocks.some((block) => block.type === "equation")
         ? s.explorer
         : s[section.name];
-
-export const agentName = (agent: string): string =>
-    s.agents[agent as keyof typeof s.agents] ?? s.someAgent;
-
-/** 会来写精读的助手 */
-export const chosenAgent = (): string =>
-    agentName(settingsStore.settings()?.explore_agent ?? "claude");

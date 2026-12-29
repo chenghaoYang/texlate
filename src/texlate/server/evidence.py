@@ -35,6 +35,8 @@ _PROSE, _JOINTS = 20, 6
 #: 表格的一行至少两格有数，上面至多带两行表头；比 ``_CELL`` 还长的是旁边一栏的正文
 _NUMBERS, _HEADER, _CELL = 2, 2, 40
 _GAP = re.compile(r"\s{2,}")
+#: 一页的表格另外按行列出时，前面隔着这一行
+TABLES = "[本页表格, 按行]"
 _KEYS = {
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -66,6 +68,7 @@ async def run_quietly(
     data: bytes = b"",
     *,
     cwd: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> bytes | None:
     """运行子进程并返回标准输出，失败返回 ``None``；取消时回收整个进程组。"""
     try:
@@ -75,7 +78,7 @@ async def run_quietly(
             stdout=PIPE,
             stderr=DEVNULL,
             cwd=cwd,
-            env=child_env(),
+            env=child_env() | (env or {}),
             start_new_session=True,
         )
     except OSError:
@@ -126,7 +129,7 @@ def _readable(layout: str, flow: str) -> str:
     if not _woven(layout, flow):
         return layout
     rows = _table_rows(layout)
-    return "\n".join((flow, "[本页表格, 按行]", *rows)) if rows else flow
+    return "\n".join((flow, TABLES, *rows)) if rows else flow
 
 
 def _woven(layout: str, flow: str) -> bool:

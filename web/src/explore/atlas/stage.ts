@@ -2,7 +2,7 @@
 // 外面只说「该是什么样」，过渡都在这里逐帧完成；没有东西在动时不出帧。
 
 import { createCamera, type Camera, type Viewport } from "./camera";
-import { createCells, type Cells } from "./cells";
+import { createCells, type Cells, type Rect } from "./cells";
 import type { Chart, Kind, Paper } from "./chart";
 import { bendOf, type Point } from "./curve";
 import { createField, islandAt, layerAt, raise, type Points } from "./field";
@@ -14,7 +14,7 @@ import { createDots, DOT_SIZE } from "./paint/dots";
 import type { Sight } from "./paint/sight";
 import { createTerrain } from "./paint/terrain";
 import { LAYERS, tonesOf, type Rgb } from "./paint/tones";
-import type { Veil } from "./seats";
+import type { Veil } from "./veil";
 
 export interface Look {
     dark: boolean;
@@ -77,14 +77,18 @@ export interface Stage {
     /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
     unfold(): void;
     point(at: Pointed): void;
-    /** 每篇论文在哪段比例里被岛名压着，压着时退淡 */
+    /** 每篇论文在哪段比例里被字压着，压着时退淡 */
     veil(names: Veil | undefined): void;
+    /** 这些字压着线，线到那里断开；画布上的位置，CSS 像素 */
+    part(texts: readonly Rect[]): void;
     /** 世界坐标在画布上的位置，CSS 像素 */
     project(x: number, y: number, layer?: number): [number, number];
     spot(paper: Paper): Spot;
     /** 指针附近最近的在场论文 */
     nearest(px: number, py: number, within: number): Paper | undefined;
     isleAt(px: number, py: number): number;
+    /** 这一处看见的那层纸比海面近多少倍。缩放以它为准，指着的东西才不会漂走 */
+    nearAt(px: number, py: number): number;
     /** 点还在换位置的途中 */
     travelling(): boolean;
     /** 安排下一帧 */
@@ -97,7 +101,7 @@ const TRAVEL = 0.82;
 const STAGGER = 0.16;
 /** 每高一层纸，平移时多走的比例 */
 const DEPTH = 0.007;
-/** 被岛名压着的点退淡多少 */
+/** 被字压着的点退淡多少 */
 const VEILED = 0.8;
 /** 第一次露面时每秒放下几层纸 */
 const LAYING = 6.5;
@@ -136,6 +140,7 @@ export function createStage(
     const shade = new Float32Array(count);
     const shadeGoal = new Float32Array(count);
     let veiled: Veil | undefined;
+    let texts: readonly Rect[] = [];
     const layer = new Float32Array(count);
     const layerGoal = new Float32Array(count);
     const lift = new Float32Array(isles.length);
@@ -319,7 +324,7 @@ export function createStage(
             }
             n = writeLine(item.line, glide(item.grow), item.alpha, n);
         }
-        if (look) brushes.lines.draw(sight, look.ink, lineData, n);
+        if (look) brushes.lines.draw(sight, look.ink, lineData, n, texts);
         return moving;
     };
     const drawDots = (sight: Sight) => {
@@ -519,6 +524,20 @@ export function createStage(
             veiled = names;
             wake();
         },
+        part(next) {
+            const same =
+                next.length === texts.length &&
+                next.every(
+                    ({ x, y, w, h }, i) =>
+                        x === texts[i].x &&
+                        y === texts[i].y &&
+                        w === texts[i].w &&
+                        h === texts[i].h,
+                );
+            if (same) return;
+            texts = next;
+            wake();
+        },
         project,
         spot(paper) {
             const [x, y] = project(
@@ -550,6 +569,15 @@ export function createStage(
         isleAt(px, py) {
             if (layout?.lens === "citation") return -1;
             return islandAt(field, ...camera.toWorld(px, py));
+        },
+        nearAt(px, py) {
+            // 从最上层往下找，第一层盖住这一处的就是看见的
+            for (let z = LAYERS - 1; z > 0; z--) {
+                const near = 1 + DEPTH * z;
+                if (layerAt(field, ...camera.toWorld(px, py, near)) >= z)
+                    return near;
+            }
+            return 1;
         },
         travelling: () => spent <= TRAVEL + STAGGER || laid < LAYERS / 2,
         wake,

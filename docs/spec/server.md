@@ -26,7 +26,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/task/{task_id}/passage?page=&quote=` 在原文的这一页上找这句话，返回每行的位置（占页宽、页高的比例）；同路径加 `/image` 返回这一处的截图，是一张自带白底、标好引文的 SVG，表格会一直带到表头。这一页上找不到时返回 404。
 
-`GET /api/task/{task_id}/cover?rev={published_rev}` 返回当前发布版本的首页 JPEG，优先使用原文。修订号匹配时允许浏览器私有缓存。无 PDF、未安装 `pdftoppm` 或无法渲染时返回 404，界面使用标题封面。
+`GET /api/task/{task_id}/cover?rev={published_rev}` 返回当前发布版本的首页 JPEG，优先使用原文，长边 560 像素。`side=en` 或 `side=zh` 指定原文或译文，没有这一份时返回 404，不用另一份代替；`px` 指定长边像素，200 到 2400，按屏幕像素取图才清楚。修订号匹配时允许浏览器私有缓存。无 PDF、未安装 `pdftoppm` 或无法渲染时返回 404，界面使用标题封面。
 
 `POST /api/library` 按 `action` 编辑并返回更新后的库。`create` 可随 `task_id` 将论文归入新组，`rename` 和 `delete` 按 `group_id` 操作，解散组不删除任务。`move` 须显式提供 `group_id`，传 `null` 或执行 `dismiss` 都会记录用户保留该论文在「未分组」的选择，停止对它的推荐。
 

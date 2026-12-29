@@ -26,6 +26,14 @@ describe("tidySpaces", () => {
         );
         expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2% 以上");
     });
+
+    it("短书名里的空格不让断行，长英文题名照常断", () => {
+        expect(tidySpaces("《Gemma 4》在做后者")).toBe(
+            "《Gemma\u00a04》在做后者",
+        );
+        const long = "《Attention Is All You Need》";
+        expect(tidySpaces(long)).toBe(long);
+    });
 });
 
 describe("titleWords", () => {
@@ -38,6 +46,12 @@ describe("titleWords", () => {
         const parts = titleWords("稀疏注意力（MoE）为何有效？《综述》与实验");
         expect(parts.some((part) => /^[）？》]/.test(part))).toBe(false);
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
+    });
+
+    it("引号里的短语整个留在一行", () => {
+        expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
+            "“试过什么”，",
+        );
     });
 
     it("纯英文标题不切", () => {
@@ -58,6 +72,20 @@ describe("titleWords", () => {
     it("助词跟着前一个词，不单独落到行首", () => {
         const parts = titleWords("验证器自己答错了，多想还有用吗");
         expect(parts.some((part) => /^[了吗]/.test(part))).toBe(false);
+    });
+
+    it.each([
+        ["近端策略优化算法", "近端|策略|优化|算法"],
+        ["推理与测试时算力", "推理|与|测试时|算力"],
+        ["思维链提示激发大语言模型的推理能力", "大语言模型的"],
+        ["冻结图像编码器的图文预训练", "图文|预训练"],
+        ["无需微调的两比特键值缓存量化", "两比特|键值|缓存|量化"],
+        ["《FlashAttention》的算子与硬件", "》的|算子|与|硬件"],
+        ["第3页的高分辨率图像", "第3页的|高分辨率|图像"],
+        ["智能体的上下文学习，值不值", "智能体的|上下文|学习，|值|不值"],
+    ])("分词器切碎的术语接回原样：%s", (title, cut) => {
+        expect(titleWords(title).join("")).toBe(title);
+        expect(titleWords(title).join("|")).toContain(cut);
     });
 });
 
@@ -131,6 +159,12 @@ describe("typeset", () => {
         expect(root.textContent).toBe(text);
     });
 
+    it("词与词之间的断点不占位置，间隙照样补上", () => {
+        const root = render("使用<wbr><b>Adam</b><wbr>优化");
+        expect(root.querySelector("b")!.className).toBe("gap-s gap-e");
+        expect(root.querySelector("wbr")!.className).toBe("");
+    });
+
     it("代码里不动", () => {
         const root = render(
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",
@@ -168,5 +202,80 @@ describe("Title", () => {
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
         dispose();
+    });
+
+    it.each([
+        [
+            "短语整个不拆",
+            "收益来自记住“试过什么”，还是归因正确？",
+            ["“试过什么”，"],
+        ],
+        [
+            "长句可以拆，引号跟着挨着的词",
+            "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
+            ["“以前", "结果”，"],
+        ],
+    ])("引号里：%s", (_, text, kept) => {
+        const root = document.createElement("h1");
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it("数字与前后的汉字各留一份间隙", () => {
+        const root = document.createElement("h1");
+        const text = "直接训练高约2–5个百分点，第3-5步最明显";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const gaps = [...root.querySelectorAll(".ui-whole")].map((el) => [
+            el.textContent,
+            // 前一个词已经带着间隙的，数字这边不再给
+            el.classList.contains("gap-s"),
+            el.classList.contains("gap-e"),
+        ]);
+        expect(gaps).toEqual([
+            ["2–5", false, true],
+            ["3-5", true, true],
+        ]);
+        dispose();
+    });
+
+    it("跟在标题后面的标签和最后一个词连在一起，中文外文都一样", () => {
+        const kept = (text: string, clauses: boolean) => {
+            const root = document.createElement("h1");
+            const dispose = renderSolid(
+                () =>
+                    createComponent(Title, {
+                        text,
+                        clauses,
+                        get children() {
+                            const chip = document.createElement("button");
+                            chip.textContent = "p.8";
+                            return chip;
+                        },
+                    }),
+                root,
+            );
+            const whole = root.querySelector("button")!.parentElement!;
+            const kept = [whole.className, whole.textContent];
+            dispose();
+            return kept;
+        };
+        expect(kept("对比着总结教训，奖牌比例达到一半", true)).toEqual([
+            "ui-last",
+            "一半p.8",
+        ]);
+        expect(kept("Beats every baseline tested", false)).toEqual([
+            "ui-last",
+            "testedp.8",
+        ]);
     });
 });

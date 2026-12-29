@@ -13,14 +13,25 @@ import {
     Switch,
     type JSX,
 } from "solid-js";
+import CiteChip, { merged } from "../../blocks/Cite";
+import { BlockScope } from "../../blocks/context";
 import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
+import { a } from "../../library/strings";
 import { play, QUICK } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
-import { showMenu } from "../../ui/menu";
+import { showMenu, type MenuEntry } from "../../ui/menu";
 import Title from "../../ui/Title";
 import { dragPapers, isSaved, toggleSaved } from "../papers";
-import { ask, askGap, askIsle, compare, paperMenu, readOn } from "./actions";
+import {
+    ask,
+    askGap,
+    askIsle,
+    compare,
+    groupable,
+    readOn,
+    regroup,
+} from "./actions";
 import {
     KINDS,
     otherEnd,
@@ -35,6 +46,7 @@ import { MOST_TIES, type Choice, type Model } from "./model";
 import { PaperRow, Swatch } from "./parts";
 import { tieNote, tieWhy } from "./scene";
 import { kindName, s, spanText } from "./strings";
+import "../../blocks/blocks.css";
 
 interface Shared {
     chart: Chart;
@@ -43,6 +55,8 @@ interface Shared {
     go(choice: Choice): void;
     /** 在地图里找这个词 */
     search(word: string): void;
+    /** 对这几篇能做的其他事，菜单从 at 弹出 */
+    menu(papers: readonly Paper[], at: Element): MenuEntry[];
 }
 
 const hueOf = (chart: Chart, paper: Paper) => chart.isles[paper.isle].hue;
@@ -66,6 +80,31 @@ function Rows(props: Shared & { papers: readonly Paper[]; title: string }) {
         </section>
     );
 }
+
+const More = (props: Shared & { papers: readonly Paper[] }) => (
+    <button
+        type="button"
+        class="ui-icon"
+        aria-label={s.more}
+        aria-haspopup="menu"
+        onClick={({ currentTarget }) =>
+            showMenu(currentTarget, props.menu(props.papers, currentTarget))
+        }
+    >
+        <Icon name="moreHorizontal" size={18} />
+    </button>
+);
+
+/** 这条关系是照哪几句原话说的 */
+const Proof = (props: { tie: Tie }) => (
+    <Show when={props.tie.evidence.length}>
+        <p class="atlas-proof">
+            <For each={merged(props.tie.evidence)}>
+                {(cites) => <CiteChip cite={cites} named />}
+            </For>
+        </p>
+    </Show>
+);
 
 /** 先给一句话贡献，点「更多」再看整段 */
 function Gist(props: { text: string }) {
@@ -169,22 +208,9 @@ function OnePaper(props: Shared & { paper: Paper }) {
                     class="ui-pill lg"
                     onClick={() => ask([props.paper])}
                 >
-                    {s.askTitle}
+                    {a.askShort}
                 </button>
-                <button
-                    type="button"
-                    class="ui-icon"
-                    aria-label={s.more}
-                    aria-haspopup="menu"
-                    onClick={(e) =>
-                        showMenu(
-                            e.currentTarget,
-                            paperMenu(props.paper, props.model),
-                        )
-                    }
-                >
-                    <Icon name="moreHorizontal" size={18} />
-                </button>
+                <More {...props} papers={[props.paper]} />
             </div>
             <Show when={card().summary || card().abstract}>
                 {(text) => <Gist text={text()} />}
@@ -203,18 +229,21 @@ function OnePaper(props: Shared & { paper: Paper }) {
                             {(tie) => {
                                 const other = otherEnd(tie, props.paper);
                                 return (
-                                    <PaperRow
-                                        paper={other}
-                                        hue={hueOf(props.chart, other)}
-                                        model={props.model}
-                                        note={tieWhy(tie, props.paper)}
-                                        onPick={(paper) =>
-                                            props.go({
-                                                kind: "papers",
-                                                papers: [paper],
-                                            })
-                                        }
-                                    />
+                                    <>
+                                        <PaperRow
+                                            paper={other}
+                                            hue={hueOf(props.chart, other)}
+                                            model={props.model}
+                                            note={tieWhy(tie, props.paper)}
+                                            onPick={(paper) =>
+                                                props.go({
+                                                    kind: "papers",
+                                                    papers: [paper],
+                                                })
+                                            }
+                                        />
+                                        <Proof tie={tie} />
+                                    </>
                                 );
                             }}
                         </For>
@@ -266,8 +295,9 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
                     class="ui-pill lg"
                     onClick={() => compare(props.papers)}
                 >
-                    {s.compareTwo}
+                    {a.compareShort}
                 </button>
+                <More {...props} />
             </div>
             <ol class="atlas-chain">
                 <For each={stops() ?? props.papers.map((paper) => ({ paper }))}>
@@ -285,7 +315,12 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
                                 }
                             />
                             <Show when={stop.tie}>
-                                {(tie) => <p>{tieNote(tie(), tie().from)}</p>}
+                                {(tie) => (
+                                    <>
+                                        <p>{tieNote(tie(), tie().from)}</p>
+                                        <Proof tie={tie()} />
+                                    </>
+                                )}
                             </Show>
                         </li>
                     )}
@@ -298,22 +333,33 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
 function ManyPapers(props: Shared & { papers: readonly Paper[] }) {
     return (
         <>
-            <h2>{s.chosen(props.papers.length)}</h2>
+            <h2>{a.picked(props.papers.length)}</h2>
             <div class="atlas-actions">
                 <button
                     type="button"
                     class="ui-pill solid lg"
                     onClick={() => compare(props.papers)}
                 >
-                    {s.compare}
+                    {a.compareShort}
                 </button>
                 <button
                     type="button"
                     class="ui-pill lg"
                     onClick={() => ask(props.papers)}
                 >
-                    {s.askThese}
+                    {a.askShort}
                 </button>
+                <Show when={groupable(props.papers)}>
+                    <button
+                        type="button"
+                        class="ui-pill lg"
+                        aria-haspopup="menu"
+                        onClick={(e) => regroup(props.papers, e.currentTarget)}
+                    >
+                        {s.moveTo}
+                    </button>
+                </Show>
+                <More {...props} />
             </div>
             <section>
                 <For each={props.papers}>
@@ -439,12 +485,24 @@ function OneGap(props: Shared & { gap: Gap }) {
     );
 }
 
-export default function Inspector(props: Shared & { choice: Choice }) {
+export default function Inspector(
+    props: Shared & {
+        choice: Choice;
+        /** 本来就开着，不做进场动画 */
+        still: boolean;
+    },
+) {
     let panel!: HTMLElement;
     let scroller!: HTMLDivElement;
     const papers = () =>
         props.choice.kind === "papers" ? props.choice.papers : [];
-    onMount(() =>
+    const cards = createMemo(() => ({
+        papers: Object.fromEntries(
+            props.chart.papers.map(({ key, card }) => [key, card]),
+        ),
+    }));
+    onMount(() => {
+        if (props.still) return;
         play(
             panel,
             [
@@ -452,8 +510,8 @@ export default function Inspector(props: Shared & { choice: Choice }) {
                 { opacity: 1, transform: "none" },
             ],
             QUICK,
-        ),
-    );
+        );
+    });
     // 换了一样东西，从头看起
     createEffect(
         on(
@@ -491,7 +549,7 @@ export default function Inspector(props: Shared & { choice: Choice }) {
             aria-label={s.panel}
         >
             <div ref={(el) => (scroller = el)} class="atlas-panel-scroll">
-                {body()}
+                <BlockScope value={cards}>{body()}</BlockScope>
             </div>
             <button
                 type="button"

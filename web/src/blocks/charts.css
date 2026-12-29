@@ -26,15 +26,15 @@
     font: 400 var(--text-body) var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
-.bk-read b {
+.bk-reading > b {
     color: var(--ink);
     font-weight: 600;
 }
-.bk-read > b + span {
+.bk-reading > span {
     margin-left: 0.35em;
     color: var(--ink);
 }
-.bk-read > span + i {
+.bk-reading > i {
     margin-left: 0.75em;
     font-style: normal;
 }
@@ -53,7 +53,7 @@
 }
 .bk-plot:focus-visible {
     border-radius: 6px;
-    outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    outline: var(--ring);
     outline-offset: 8px;
 }
 .bk-canvas {
@@ -136,9 +136,11 @@
     align-items: center;
     column-gap: 12px;
     min-height: 28px;
+    padding-block: 4px;
     font: 400 var(--text-body) var(--font-ui);
 }
 .bk-bar-name {
+    word-break: keep-all;
     overflow-wrap: anywhere;
     color: var(--ink-2);
     transition: color var(--fade);
@@ -151,24 +153,24 @@
     font-weight: 600;
 }
 .bk-bar-track {
+    /* 条末离零点多远 */
+    --end: calc(var(--size) * var(--unit));
     position: relative;
     height: 14px;
-    margin-right: calc(var(--value) + 10px);
-}
-.signed .bk-bar-track {
-    margin-left: calc(var(--value) + 10px);
 }
 .bk-bar-track > i {
     position: absolute;
     inset-block: 0;
-    left: calc(var(--from) * 100%);
-    width: max(2px, calc(var(--size) * 100%));
+    left: var(--zero);
+    width: max(2px, var(--end));
     border-radius: 0 4px 4px 0;
     background: var(--mark);
     transform-origin: 0 50%;
     transition: background-color var(--fade);
 }
 .bk-bar-track.minus > i {
+    right: calc(100% - var(--zero));
+    left: auto;
     border-radius: 4px 0 0 4px;
     transform-origin: 100% 50%;
 }
@@ -182,14 +184,14 @@
     content: "";
     position: absolute;
     inset-block: -7px;
-    left: calc(var(--zero) * 100%);
+    left: var(--zero);
     width: 1px;
     background: var(--line-strong);
 }
 .bk-bar-track > b {
     position: absolute;
     top: 50%;
-    left: calc((var(--from) + var(--size)) * 100% + 8px);
+    left: calc(var(--zero) + var(--end) + 8px);
     color: var(--ink-2);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
@@ -197,7 +199,7 @@
     transform: translateY(-50%);
 }
 .bk-bar-track.minus > b {
-    right: calc((1 - var(--from)) * 100% + 8px);
+    right: calc(100% - var(--zero) + var(--end) + 8px);
     left: auto;
 }
 .bk-bar.lead .bk-bar-track > b {
@@ -207,14 +209,14 @@
 @container block (min-width: 560px) {
     .grouped .bk-bars-group {
         position: relative;
-        padding-left: 112px;
+        padding-left: calc(var(--group) + 20px);
     }
     .block .grouped .bk-bars-group > p {
         position: absolute;
+        top: 5px;
         left: 0;
-        width: 100px;
+        width: var(--group);
         margin: 0;
-        line-height: 28px;
     }
 }
 [data-phase="wait"] .bk-bar-track > i {
@@ -237,6 +239,9 @@
 
 /* ---------- 折线 ---------- */
 
+.bk-line {
+    transition: opacity var(--fade);
+}
 .bk-line path {
     fill: none;
     stroke: var(--mark);
@@ -244,39 +249,59 @@
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.bk-line circle {
+.bk-line circle,
+.bk-line-spot {
     fill: var(--mark);
     stroke: var(--ground);
     stroke-width: 1.5;
 }
+.bk-line-spot {
+    fill: var(--mark-strong);
+    stroke-width: 2;
+}
+.bk-line.on path {
+    stroke: var(--mark-strong);
+}
+.bk-line.on circle {
+    fill: var(--mark-strong);
+}
 .bk-line.hued path {
     stroke: var(--theme);
 }
-.bk-line.hued circle {
+.bk-line.hued circle,
+.bk-line-spot.hued {
     fill: var(--theme);
 }
 .bk-line.lead path {
     stroke: var(--accent);
     stroke-width: 2.5;
 }
-.bk-line.lead circle {
+.bk-line.lead circle,
+.bk-line-spot.lead {
     fill: var(--accent);
 }
-.bk-line circle.on {
-    stroke-width: 2;
+/* 名字被挤开时，从线尾引一根细线过去 */
+.bk-line path.bk-leader {
+    stroke-width: 1;
+    opacity: 0.6;
 }
-.bk-line:not(.lead, .hued) circle.on {
-    fill: var(--mark-strong);
+.aimed .bk-line:not(.on, .lead) {
+    opacity: 0.35;
 }
 .bk-end {
     position: absolute;
+    display: -webkit-box;
     overflow: hidden;
     color: var(--ink-2);
-    font: 400 var(--text-note) var(--font-ui);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font: 400 12px/15px var(--font-ui);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--rows);
     transform: translateY(-50%);
-    pointer-events: none;
+    transition:
+        color var(--fade),
+        opacity var(--fade);
 }
 .bk-end.lead {
     color: var(--ink);
@@ -285,6 +310,12 @@
 .bk-end.hued {
     color: var(--theme-ink);
     font-weight: 500;
+}
+.bk-end.on:not(.hued) {
+    color: var(--ink);
+}
+.aimed .bk-end:not(.on, .lead) {
+    opacity: 0.5;
 }
 
 /* ---------- 散点 ---------- */
@@ -318,6 +349,11 @@
     white-space: nowrap;
     pointer-events: none;
 }
+/* 图上的字描一圈纸色，从线上经过时也读得清 */
+:is(.bk-spot, .bk-end, .bk-better) {
+    -webkit-text-stroke: 3px var(--ground);
+    paint-order: stroke fill;
+}
 .bk-spot[data-side="right"] {
     transform: translateY(-50%);
 }
@@ -347,15 +383,40 @@
 
 /* ---------- 热图 ---------- */
 
-.bk-heat {
+.bk-heatmap {
     --pole: oklch(var(--hue-mark) 45);
+    /* 两种颜色都从这个不偏色的浅灰起，最深也只到七成，格里的字始终用文字色就读得清 */
+    --even: color-mix(in oklab, var(--ink) 5%, var(--ground));
+}
+:root:not([data-palette="studio"]) .bk-heatmap {
+    --pole: oklch(var(--hue-mark) 240);
+}
+/* 图例：左右两端是最小与最大的数 */
+.bk-ramp i {
+    display: inline-block;
+    width: 72px;
+    height: 8px;
+    margin-inline: 7px;
+    border-radius: 4px;
+    background: linear-gradient(
+        90deg in oklab,
+        var(--even),
+        color-mix(in oklab, var(--accent) 70%, var(--even))
+    );
+}
+.bk-ramp.signed i {
+    background: linear-gradient(
+        90deg in oklab,
+        color-mix(in oklab, var(--pole) calc(var(--from) * 70%), var(--even)),
+        var(--even) var(--zero),
+        color-mix(in oklab, var(--accent) calc(var(--to) * 70%), var(--even))
+    );
+}
+.bk-heat {
     display: grid;
     gap: 2px;
     font: 400 var(--text-note) var(--font-ui);
     font-variant-numeric: tabular-nums;
-}
-:root:not([data-palette="studio"]) .bk-heat {
-    --pole: oklch(var(--hue-mark) 240);
 }
 .bk-heat-x {
     display: grid;
@@ -391,7 +452,6 @@
 :is(.bk-heat-x, .bk-heat-y).on {
     color: var(--ink);
 }
-/* 最深一档也只到七成，格里的字始终用文字色就读得清 */
 .bk-cell {
     display: grid;
     place-items: center;
@@ -399,17 +459,13 @@
     border-radius: 4px;
     background: color-mix(
         in oklab,
-        var(--accent) calc(6% + var(--depth) * 64%),
-        var(--ground)
+        var(--tone, var(--accent)) calc(var(--depth) * 70%),
+        var(--even)
     );
     color: var(--ink);
 }
 .bk-cell.minus {
-    background: color-mix(
-        in oklab,
-        var(--pole) calc(6% + var(--depth) * 64%),
-        var(--ground)
-    );
+    --tone: var(--pole);
 }
 .bk-cell.none {
     background: repeating-linear-gradient(
@@ -723,7 +779,7 @@
 }
 .bk-canvas.grab:focus-visible {
     border-radius: 6px;
-    outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    outline: var(--ring);
     outline-offset: 6px;
 }
 .bk-now {

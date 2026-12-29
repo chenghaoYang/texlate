@@ -3,13 +3,12 @@
 import { createMemo, For, Show } from "solid-js";
 import type { TableBlock } from "../api/client";
 import { openPaper, peekPaper } from "../explore/papers";
-import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip from "./Cite";
 import { Notes } from "./Chart";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
+import Heading from "./Heading";
 import { betterOf, readNumber, type Better } from "./numbers";
 import { Inline } from "./Rich";
 import { s } from "./strings";
@@ -67,19 +66,10 @@ function CellView(props: { cell: Cell }) {
                     </span>
                 )}
             </Show>
-            <Show
-                when={props.cell.text}
-                fallback={
-                    <Show when={!props.cell.mark}>
-                        <span class="bk-absent">{s.unknown}</span>
-                    </Show>
-                }
-            >
-                <Inline text={props.cell.text} />
+            <Show when={!props.cell.text && !props.cell.mark}>
+                <span class="bk-absent">{s.unknown}</span>
             </Show>
-            <Show when={props.cell.cite}>
-                {(cite) => <CiteChip cite={cite()} />}
-            </Show>
+            <Inline text={props.cell.text} cite={props.cell.cite} />
         </>
     );
 }
@@ -166,11 +156,7 @@ export default function Table(props: { block: TableBlock }) {
                 },
             ])}
         >
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading text={props.block.title} />
             <Show
                 when={!stacked()}
                 fallback={

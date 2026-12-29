@@ -3,7 +3,7 @@ import type { Art } from "../api/client";
 import { compose, levelsFor } from "../art/compose";
 import {
     blockLch,
-    companionHue,
+    matchOf,
     paperLch,
     paperPalette,
     toLinearP3,
@@ -176,8 +176,8 @@ describe("纸张配色", () => {
 
     it("点睛色与主色相拉得开", () => {
         for (let hue = 0; hue < 360; hue += 5) {
-            const gap = Math.abs(((companionHue(hue) - hue + 540) % 360) - 180);
-            expect(gap).toBeGreaterThan(30);
+            const gap = ((matchOf(hue).accent - hue + 540) % 360) - 180;
+            expect(Math.abs(gap)).toBeGreaterThan(30);
         }
     });
 });

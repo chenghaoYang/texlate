@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from datetime import date
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -24,6 +25,7 @@ from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
 from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import Month, PaperCard
+from texlate.server.schemas.translate import ArxivPaper
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -46,6 +48,10 @@ _MAX_PHRASES = 6
 _MOST_WORDS = 14
 #: arXiv 失败时改由 alphaXiv 逐篇查，篇数太多就算了
 _FALLBACK = 12
+
+#: 名片与首页信息里意思相同的字段
+_SHARED = {"arxiv_id", "title", "authors", "abstract", "published"}
+_PAGES = re.compile(r"(\d{1,4})[ ~-]*pages?\b", re.IGNORECASE)
 
 #: 只由程序在响应时填写的字段不进缓存
 _VOLATILE = {"art", "reasons", "match", "saved", "seen", "task_id"}
@@ -77,14 +83,17 @@ class Sources:
 
     # ---- arXiv ----
 
-    async def search(self, phrases: Sequence[str], *, limit: int) -> list[PaperCard]:
-        """题目或摘要含任一短语的论文，最新的在前。"""
-        clauses = [c for p in phrases[:_MAX_PHRASES] if (c := _clause(p))]
-        if not clauses:
+    async def search(
+        self, phrases: Sequence[str], *, limit: int, since: float = 0
+    ) -> list[PaperCard]:
+        """题目或摘要含任一短语的论文，最新的在前。
+
+        ``since`` 是最近一次公布新论文的时刻，在它以后查到的一直可用；不给时按时效。
+        """
+        if not (query := _any_of(phrases)):
             return []
-        query = f"({' OR '.join(clauses)}) AND {FIELDS}"
         key = f"{limit} {query}"
-        ids = self.cache.get("search", key, _FRESH)
+        ids = self.cache.get("search", key, _age(since))
         if ids is None:
             found = await self._arxiv(
                 lambda f: search_metadata(query, fetcher=f, limit=limit)
@@ -96,6 +105,12 @@ class Sources:
                 self._remember(map(_card, found[0]))
                 self.cache.put("search", key, ids)
         return [card for aid in ids if (card := self.known(aid)) is not None]
+
+    def searched(self, phrases: Sequence[str], *, limit: int, since: float) -> bool:
+        """``since`` 以后已经查过这组短语，再 ``search`` 一次不会联网。"""
+        query = _any_of(phrases)
+        key = f"{limit} {query}"
+        return not query or self.cache.get("search", key, _age(since)) is not None
 
     async def lookup(self, keys: Iterable[str]) -> dict[str, PaperCard]:
         """按 ``arxiv:<编号>`` 批量取名片，查不到的键不出现在结果里。"""
@@ -121,6 +136,27 @@ class Sources:
             if (card := self.known(aid)) is not None
         }
 
+    async def about(
+        self, arxiv_id: str, version: int | None = None
+    ) -> ArxivPaper | None:
+        """某一版的首页信息；arXiv 没有回应时用旧记录或名片里已有的部分。"""
+        name = f"{arxiv_id}v{version}" if version else arxiv_id
+        saved = self.cache.get("record", name, DAY)
+        if saved is None:
+            found = await self._arxiv(lambda f: fetch_metadata_batch([name], fetcher=f))
+            if paper := (found or {}).get(arxiv_id):
+                self._remember([_card(paper)])
+                saved = _record(paper).model_dump()
+                self.cache.put("record", name, saved)
+            else:
+                saved = self.cache.get("record", name)
+        if saved is not None:
+            return ArxivPaper.model_validate(saved)
+        card = self.known(arxiv_id) or await self.describe(arxiv_id)
+        if card is None:
+            return None
+        return ArxivPaper(**card.model_dump(include=_SHARED), version=version)
+
     async def query(self, query: str, *, limit: int) -> list[PaperCard] | None:
         """按相关度查 arXiv，``query`` 是完整的检索式；请求没有成功时为 ``None``。"""
         found = await self._arxiv(
@@ -139,11 +175,10 @@ class Sources:
 
         过去的月份不会再变，长期缓存；请求中断时返回已经拿到的部分。
         """
-        clauses = [c for p in phrases[:_MAX_PHRASES] if (c := _clause(p))]
         out: list[Month] = []
         current = f"{date.today():%Y-%m}"  # noqa: DTZ011 -- 与用户所见日期一致
-        for month in months if clauses else ():
-            query = f"({' OR '.join(clauses)}) AND {FIELDS} AND {_within(month)}"
+        for month in months if (base := _any_of(phrases)) else ():
+            query = f"{base} AND {_within(month)}"
             count = self.cache.get("month", query, DAY if month >= current else None)
             if count is None:
                 found = await self._arxiv(
@@ -303,6 +338,17 @@ def _card(paper: PaperMeta) -> PaperCard:
     )
 
 
+def _record(paper: PaperMeta) -> ArxivPaper:
+    # 「9 页正文，共 23 页」这样写了不止一个数的，不猜是哪一个
+    counts = _PAGES.findall(paper.comment)
+    return ArxivPaper(
+        **_card(paper).model_dump(include=_SHARED),
+        version=paper.resolved_version,
+        category=paper.primary_category,
+        pages=int(counts[0]) if len(counts) == 1 else None,
+    )
+
+
 def plain(phrase: str) -> str:
     """去掉检索式里有含义的符号，只留词。"""
     return " ".join(re.findall(r"[\w.+-]*\w", phrase)[:_MOST_WORDS])
@@ -319,6 +365,17 @@ def _clause(phrase: str) -> str:
     if words.count(" ") <= 2:  # noqa: PLR2004 -- 三个词以内
         return f'abs:"{words}" OR ti:"{words}"'
     return "(" + " AND ".join(f"abs:{word}" for word in words.split()) + ")"
+
+
+def _any_of(phrases: Sequence[str]) -> str:
+    """命中任一短语、又属于计算机与 AI 相关分类的检索式；没有可查的短语时为空。"""
+    clauses = [clause for p in phrases[:_MAX_PHRASES] if (clause := _clause(p))]
+    return f"({' OR '.join(clauses)}) AND {FIELDS}" if clauses else ""
+
+
+def _age(since: float) -> float:
+    """检索结果最多可以有多旧，以秒计。"""
+    return time.time() - since if since else _FRESH
 
 
 def _within(month: str) -> str:

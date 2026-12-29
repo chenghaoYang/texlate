@@ -1,7 +1,6 @@
 // 今日大卡的剪法。封面故事用论文主题的八种图案，其余几种版式各有自己的一叠纸：
 // 两色对开、一道空隙、镂空的数字、掀起一角的色纸、摆书的拱窗、挂论文的线。
 
-import type { Scheme } from "../../art/paper";
 import type { Dice } from "../../art/random";
 import {
     BLEED,
@@ -66,49 +65,37 @@ export const chasm =
         return { sheets, focus: [w * 0.5, (h * (from + to)) / 2] };
     };
 
-/** 两张色纸对开，中间一道亮缝。upright 为左右对开，否则上下；at 是缝的位置 */
+/** 另一半用的浅纸，印深色字 */
+export const PALE = 0.9;
+
+/** 两张纸一深一浅对开，中间撕开一道口子，一层层露到底下的点睛色。
+    upright 为左右对开，否则上下；at 是口子的位置 */
 export const seam =
-    (other: number, scheme: Scheme, upright: boolean, at = 0.5): Design =>
+    (partner: number, upright: boolean, at = 0.5): Design =>
     (scene) => {
         const { w, h, dice } = scene;
         const cut = ripple(dice, upright ? 2.2 : 1.6);
         const middle = (upright ? w : h) * at;
-        // 白天缝里最亮的是最前一档的浅纸，夜里是最里面透出来的光
-        const glow = scheme === "light" ? [1, 0.8, 0.6] : [0, 0.22, 0.45];
+        const [near, far] = upright ? [leftOf, rightOf] : [over, below];
         const sheets: Sheet[] = [
-            { solid: [wholeSheet(scene)], depth: glow[0] },
+            { solid: [wholeSheet(scene)], depth: 0, accent: true },
         ];
-        const pair = upright
-            ? ([leftOf, rightOf] as const)
-            : ([over, below] as const);
-        for (const [i, inset] of [0.7, 2.1, 3.7].entries()) {
-            const half = 3.7 - inset + 0.7;
-            const own = ripple(dice, i === 2 ? 0 : 0.3);
+        // 越靠上的一层口子越宽，两边各自往中间色过渡
+        for (const [i, gap] of [0.9, 2.5, 4.2].entries()) {
             const front = i === 2;
-            const layer = {
-                depth: glow[Math.min(2, i + 1)],
-                block: front,
-                rise: front ? 1.1 : 0.5,
-            };
+            const own = ripple(dice, front ? 0 : 0.35);
             sheets.push(
                 {
-                    ...layer,
-                    solid: [
-                        pair[0](
-                            (t) => middle + cut(t) + own(t) - (3.7 - half),
-                            scene,
-                        ),
-                    ],
+                    solid: [near((t) => middle + cut(t) + own(t) - gap, scene)],
+                    depth: 0.62 - i * 0.22,
+                    block: front,
+                    rise: front ? 1.1 : 0.6,
                 },
                 {
-                    ...layer,
-                    solid: [
-                        pair[1](
-                            (t) => middle + cut(t) - own(t) + (3.7 - half),
-                            scene,
-                        ),
-                    ],
-                    hue: other,
+                    solid: [far((t) => middle + cut(t) - own(t) + gap, scene)],
+                    depth: front ? PALE : 0.42 + i * 0.22,
+                    hue: partner,
+                    rise: front ? 1.1 : 0.6,
                     rests: true,
                 },
             );
@@ -208,7 +195,11 @@ export const alcove =
         const { w, h, levels } = scene;
         const steps = levels - 1;
         const tread = 2.5;
-        const half = Math.min(w * 0.37, h * (base - top) * 0.62);
+        // 不越过右边，左边留给文字
+        const half = Math.min(
+            w * Math.min(0.37, 1 - at),
+            h * (base - top) * 0.62,
+        );
         // 画面再高，门洞也不拉成一条缝
         const crown = Math.max(h * top, h * base - half * 3.1);
         const arch = (inset: number): string => {
@@ -261,7 +252,7 @@ function hills(scene: Scene, dice: Dice, levels: number): Sheet[] {
     const count = Math.min(3, levels - 3);
     return Array.from({ length: count }, (_, i) => {
         const curve = ripple(dice, 2.2);
-        const base = h * (0.845 + i * 0.055);
+        const base = h * (0.89 + i * 0.045);
         return {
             solid: [below((x) => base + curve(x), scene)],
             depth: 0.9 - i * 0.09,

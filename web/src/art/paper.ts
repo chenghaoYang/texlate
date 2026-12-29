@@ -47,16 +47,17 @@ const GOLD: Record<Scheme, readonly Lch[]> = {
     ],
 };
 
-/** 八种主题色相各配一个点睛色，按色环上看着舒服的组合手工挑选 */
-const COMPANION: readonly (readonly [hue: number, companion: number])[] = [
-    [255, 45],
-    [45, 235],
-    [165, 45],
-    [85, 25],
-    [350, 75],
-    [145, 75],
-    [295, 65],
-    [25, 220],
+/** 八种主题色相各配两个搭档，按色环上看着舒服的组合手工挑选：点睛色只露一小块，
+    两张纸各占半幅时另一半用 partner 的浅色 */
+const MATCHES: readonly { hue: number; accent: number; partner: number }[] = [
+    { hue: 255, accent: 45, partner: 45 },
+    { hue: 45, accent: 235, partner: 255 },
+    { hue: 165, accent: 45, partner: 85 },
+    { hue: 85, accent: 25, partner: 255 },
+    { hue: 350, accent: 75, partner: 85 },
+    { hue: 145, accent: 75, partner: 85 },
+    { hue: 295, accent: 65, partner: 45 },
+    { hue: 25, accent: 220, partner: 220 },
 ];
 
 /** 色环上从 a 转到 b 的最短角度，带方向 */
@@ -130,13 +131,13 @@ export function paperLch(hue: number, depth: number, scheme: Scheme): Lch {
     return fit(...blend([l, c, lean(hue, l)], gold, goldness(hue)));
 }
 
-/** 点睛色的色相：取离得最近的那种主题色相配好的搭档 */
-export const companionHue = (hue: number): number =>
-    COMPANION.reduce((best, next) =>
-        Math.abs(turn(hue, next[0])) < Math.abs(turn(hue, best[0]))
+/** 离得最近的那种主题色相配好的两个搭档 */
+export const matchOf = (hue: number): { accent: number; partner: number } =>
+    MATCHES.reduce((best, next) =>
+        Math.abs(turn(hue, next.hue)) < Math.abs(turn(hue, best.hue))
             ? next
             : best,
-    )[1];
+    );
 
 export const css = ([l, c, h]: Lch, alpha = 1): string =>
     `oklch(${l.toFixed(4)} ${c.toFixed(4)} ${h.toFixed(1)}${alpha < 1 ? ` / ${alpha}` : ""})`;
@@ -174,7 +175,7 @@ export function blockLch(hue: number, scheme: Scheme, shift = 0): Lch {
 
 export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
     const day = scheme === "light";
-    const spot = companionHue(hue);
+    const spot = matchOf(hue).accent;
     const [spotL, spotC] = day ? [0.72, 0.17] : [0.78, 0.15];
     const dark = (l: number, c: number, alpha: number) =>
         css(fit(l, c, lean(hue, l)), alpha);

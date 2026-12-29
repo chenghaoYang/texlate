@@ -734,609 +734,728 @@
         "target": "task:t_fx220111903",
         "kind": "extends",
         "weight": 0.92,
-        "note": "对同一道题采样多条思维链，再对答案投票。"
+        "note": "对同一道题采样多条思维链，再对答案投票。",
+        "evidence": [
+          {
+            "page": 1,
+            "quote": "It first samples a diverse set of reasoning paths instead of only taking the greedy one, and then selects the most consistent answer by marginalizing out the sampled reasoning paths.",
+            "paper": "arxiv:2203.11171",
+            "found": true,
+            "numbers": false
+          }
+        ]
       },
       {
         "source": "arxiv:2305.10601",
         "target": "task:t_fx220111903",
         "kind": "extends",
         "weight": 0.86,
-        "note": "把一条思维链扩展成可以回溯的搜索树。"
+        "note": "把一条思维链扩展成可以回溯的搜索树。",
+        "evidence": [
+          {
+            "page": 1,
+            "quote": "which generalizes over the popular Chain of Thought approach to prompting language models, and enables exploration over coherent units of text (thoughts) that serve as intermediate steps toward problem solving.",
+            "paper": "arxiv:2305.10601",
+            "found": true,
+            "numbers": false
+          }
+        ]
       },
       {
         "source": "task:t_fx221003629",
         "target": "task:t_fx220111903",
         "kind": "extends",
         "weight": 0.84,
-        "note": "在思维链里插入行动与观察。"
+        "note": "在思维链里插入行动与观察。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.20050",
         "target": "arxiv:2110.14168",
         "kind": "extends",
         "weight": 0.8,
-        "note": "把给整道题打分改成给每一步打分。"
+        "note": "把给整道题打分改成给每一步打分。",
+        "evidence": [
+          {
+            "page": 1,
+            "quote": "process supervision significantly outperforms outcome supervision when training models to solve problems from the challenging MATH dataset.",
+            "paper": "arxiv:2305.20050",
+            "found": true,
+            "numbers": false
+          }
+        ]
       },
       {
         "source": "task:t_fx240803314",
         "target": "arxiv:2305.20050",
         "kind": "applies",
         "weight": 0.82,
-        "note": "用给每一步打分的模型引导作答时的搜索。"
+        "note": "用给每一步打分的模型引导作答时的搜索。",
+        "evidence": []
       },
       {
         "source": "task:t_fx240803314",
         "target": "arxiv:2203.11171",
         "kind": "cites",
         "weight": 0.6,
-        "note": "把多次采样后投票当作对比基线。"
+        "note": "把多次采样后投票当作对比基线。",
+        "evidence": []
       },
       {
         "source": "task:t_fx240803314",
         "target": "task:t_fx220111903",
         "kind": "cites",
         "weight": 0.55,
-        "note": "以思维链为基本的作答方式。"
+        "note": "以思维链为基本的作答方式。",
+        "evidence": []
       },
       {
         "source": "task:t_fx240803314",
         "target": "task:t_fx220315556",
         "kind": "similar",
         "weight": 0.5,
-        "note": "都在问同一笔算力该花在哪里。"
+        "note": "都在问同一笔算力该花在哪里。",
+        "evidence": []
       },
       {
         "source": "arxiv:2501.19393",
         "target": "task:t_fx240803314",
         "kind": "extends",
         "weight": 0.84,
-        "note": "同样研究作答时多算，做法更简单。"
+        "note": "同样研究作答时多算，做法更简单。",
+        "evidence": []
       },
       {
         "source": "arxiv:2501.19393",
         "target": "task:t_fx250112948",
         "kind": "contrasts",
         "weight": 0.7,
-        "note": "只用一千条样本微调，不做大规模强化学习。"
+        "note": "只用一千条样本微调，不做大规模强化学习。",
+        "evidence": []
       },
       {
         "source": "arxiv:2312.08935",
         "target": "arxiv:2305.20050",
         "kind": "extends",
         "weight": 0.88,
-        "note": "用自动标注代替人工给每一步打分。"
+        "note": "用自动标注代替人工给每一步打分。",
+        "evidence": []
       },
       {
         "source": "arxiv:2312.08935",
         "target": "task:t_fx240203300",
         "kind": "similar",
         "weight": 0.5,
-        "note": "都在数学题上用奖励改进模型。"
+        "note": "都在数学题上用奖励改进模型。",
+        "evidence": []
       },
       {
         "source": "arxiv:2009.01325",
         "target": "arxiv:1707.06347",
         "kind": "applies",
         "weight": 0.7,
-        "note": "用近端策略优化来最大化奖励模型的分数。"
+        "note": "用近端策略优化来最大化奖励模型的分数。",
+        "evidence": []
       },
       {
         "source": "arxiv:2203.02155",
         "target": "arxiv:2009.01325",
         "kind": "extends",
         "weight": 0.9,
-        "note": "把人类反馈从摘要推广到一般指令。"
+        "note": "把人类反馈从摘要推广到一般指令。",
+        "evidence": []
       },
       {
         "source": "arxiv:2203.02155",
         "target": "arxiv:1707.06347",
         "kind": "applies",
         "weight": 0.72,
-        "note": "第三步用近端策略优化训练。"
+        "note": "第三步用近端策略优化训练。",
+        "evidence": []
       },
       {
         "source": "arxiv:2203.02155",
         "target": "arxiv:2005.14165",
         "kind": "cites",
         "weight": 0.66,
-        "note": "以 GPT-3 为起点微调。"
+        "note": "以 GPT-3 为起点微调。",
+        "evidence": []
       },
       {
         "source": "arxiv:2212.08073",
         "target": "arxiv:2203.02155",
         "kind": "contrasts",
         "weight": 0.7,
-        "note": "用模型自己的批评代替一部分人工标注。"
+        "note": "用模型自己的批评代替一部分人工标注。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230518290",
         "target": "arxiv:2203.02155",
         "kind": "contrasts",
         "weight": 0.8,
-        "note": "去掉单独的奖励模型和强化学习循环。"
+        "note": "去掉单独的奖励模型和强化学习循环。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230518290",
         "target": "arxiv:2009.01325",
         "kind": "cites",
         "weight": 0.58,
-        "note": "在同一个摘要任务上比较。"
+        "note": "在同一个摘要任务上比较。",
+        "evidence": []
       },
       {
         "source": "task:t_fx240203300",
         "target": "arxiv:1707.06347",
         "kind": "extends",
         "weight": 0.8,
-        "note": "GRPO 由它改来，去掉了价值网络。"
+        "note": "GRPO 由它改来，去掉了价值网络。",
+        "evidence": []
       },
       {
         "source": "task:t_fx240203300",
         "target": "task:t_fx230518290",
         "kind": "cites",
         "weight": 0.5,
-        "note": "把直接偏好优化放进同一个框架里讨论。"
+        "note": "把直接偏好优化放进同一个框架里讨论。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250112948",
         "target": "task:t_fx240203300",
         "kind": "applies",
         "weight": 0.92,
-        "note": "用其中提出的 GRPO 做强化学习。"
+        "note": "用其中提出的 GRPO 做强化学习。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250112948",
         "target": "arxiv:2412.19437",
         "kind": "extends",
         "weight": 0.8,
-        "note": "以 DeepSeek-V3 的基座模型为起点训练。"
+        "note": "以 DeepSeek-V3 的基座模型为起点训练。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250112948",
         "target": "task:t_fx220111903",
         "kind": "cites",
         "weight": 0.5,
-        "note": "长思维链不靠提示，由强化学习自己产生。"
+        "note": "长思维链不靠提示，由强化学习自己产生。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250112948",
         "target": "arxiv:2305.20050",
         "kind": "contrasts",
         "weight": 0.52,
-        "note": "尝试过给每一步打分，最后没有采用。"
+        "note": "尝试过给每一步打分，最后没有采用。",
+        "evidence": []
       },
       {
         "source": "arxiv:2503.20783",
         "target": "task:t_fx250112948",
         "kind": "contrasts",
         "weight": 0.9,
-        "note": "重新检查 R1-Zero 的训练细节。"
+        "note": "重新检查 R1-Zero 的训练细节。",
+        "evidence": []
       },
       {
         "source": "arxiv:2503.20783",
         "target": "task:t_fx240203300",
         "kind": "contrasts",
         "weight": 0.8,
-        "note": "认为 GRPO 的归一方式偏向更长的错误回答。"
+        "note": "认为 GRPO 的归一方式偏向更长的错误回答。",
+        "evidence": []
       },
       {
         "source": "arxiv:2503.14476",
         "target": "task:t_fx250112948",
         "kind": "extends",
         "weight": 0.84,
-        "note": "公开复现并改进了它的强化学习做法。"
+        "note": "公开复现并改进了它的强化学习做法。",
+        "evidence": []
       },
       {
         "source": "arxiv:2503.14476",
         "target": "task:t_fx240203300",
         "kind": "extends",
         "weight": 0.76,
-        "note": "在 GRPO 的基础上改进裁剪和采样。"
+        "note": "在 GRPO 的基础上改进裁剪和采样。",
+        "evidence": []
       },
       {
         "source": "task:t_fx220514135",
         "target": "task:t_fx170603762",
         "kind": "extends",
         "weight": 0.82,
-        "note": "注意力的结果不变，只改读写显存的方式。"
+        "note": "注意力的结果不变，只改读写显存的方式。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230906180",
         "target": "task:t_fx220514135",
         "kind": "cocited",
         "weight": 0.7,
-        "note": "常被同一批论文一起引用。"
+        "note": "常被同一批论文一起引用。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230906180",
         "target": "task:t_fx221117192",
         "kind": "cocited",
         "weight": 0.6,
-        "note": "常被同一批论文一起引用。"
+        "note": "常被同一批论文一起引用。",
+        "evidence": []
       },
       {
         "source": "task:t_fx221117192",
         "target": "task:t_fx170603762",
         "kind": "cites",
         "weight": 0.55,
-        "note": "加速的对象就是它提出的逐词生成。"
+        "note": "加速的对象就是它提出的逐词生成。",
+        "evidence": []
       },
       {
         "source": "arxiv:2401.15077",
         "target": "task:t_fx221117192",
         "kind": "extends",
         "weight": 0.9,
-        "note": "改在特征层面写草稿，被接受的词更多。"
+        "note": "改在特征层面写草稿，被接受的词更多。",
+        "evidence": []
       },
       {
         "source": "arxiv:2306.14048",
         "target": "arxiv:2309.17453",
         "kind": "similar",
         "weight": 0.82,
-        "note": "都靠只留少数键值来压缩缓存。"
+        "note": "都靠只留少数键值来压缩缓存。",
+        "evidence": []
       },
       {
         "source": "arxiv:2309.17453",
         "target": "arxiv:2004.05150",
         "kind": "cites",
         "weight": 0.5,
-        "note": "和它一样只看局部窗口，再补上最前面几个词。"
+        "note": "和它一样只看局部窗口，再补上最前面几个词。",
+        "evidence": []
       },
       {
         "source": "arxiv:2306.14048",
         "target": "task:t_fx230906180",
         "kind": "similar",
         "weight": 0.58,
-        "note": "一个减少缓存内容，一个减少缓存浪费。"
+        "note": "一个减少缓存内容，一个减少缓存浪费。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.13245",
         "target": "task:t_fx170603762",
         "kind": "extends",
         "weight": 0.74,
-        "note": "让多个查询头共用一组键值。"
+        "note": "让多个查询头共用一组键值。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.13245",
         "target": "arxiv:2306.14048",
         "kind": "similar",
         "weight": 0.52,
-        "note": "都让 KV 缓存变小。"
+        "note": "都让 KV 缓存变小。",
+        "evidence": []
       },
       {
         "source": "arxiv:2312.00752",
         "target": "task:t_fx170603762",
         "kind": "contrasts",
         "weight": 0.8,
-        "note": "用状态空间代替注意力。"
+        "note": "用状态空间代替注意力。",
+        "evidence": []
       },
       {
         "source": "arxiv:2312.00752",
         "target": "task:t_fx220514135",
         "kind": "cites",
         "weight": 0.5,
-        "note": "与它优化过的注意力比较速度。"
+        "note": "与它优化过的注意力比较速度。",
+        "evidence": []
       },
       {
         "source": "arxiv:2004.05150",
         "target": "task:t_fx170603762",
         "kind": "extends",
         "weight": 0.7,
-        "note": "把全局注意力换成局部窗口加少量全局位置。"
+        "note": "把全局注意力换成局部窗口加少量全局位置。",
+        "evidence": []
       },
       {
         "source": "arxiv:2010.11929",
         "target": "task:t_fx170603762",
         "kind": "applies",
         "weight": 0.86,
-        "note": "把 Transformer 原样搬到图像上。"
+        "note": "把 Transformer 原样搬到图像上。",
+        "evidence": []
       },
       {
         "source": "arxiv:2103.00020",
         "target": "arxiv:2010.11929",
         "kind": "applies",
         "weight": 0.78,
-        "note": "图像编码器之一就是它。"
+        "note": "图像编码器之一就是它。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230408485",
         "target": "arxiv:2103.00020",
         "kind": "applies",
         "weight": 0.86,
-        "note": "直接用它的视觉编码器。"
+        "note": "直接用它的视觉编码器。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230408485",
         "target": "arxiv:2302.13971",
         "kind": "applies",
         "weight": 0.72,
-        "note": "语言部分来自由它微调的模型。"
+        "note": "语言部分来自由它微调的模型。",
+        "evidence": []
       },
       {
         "source": "task:t_fx230408485",
         "target": "arxiv:2301.12597",
         "kind": "contrasts",
         "weight": 0.68,
-        "note": "连接部分更简单，只用一层映射。"
+        "note": "连接部分更简单，只用一层映射。",
+        "evidence": []
       },
       {
         "source": "arxiv:2301.12597",
         "target": "arxiv:2204.14198",
         "kind": "cites",
         "weight": 0.62,
-        "note": "同样冻结两端，参数更少。"
+        "note": "同样冻结两端，参数更少。",
+        "evidence": []
       },
       {
         "source": "arxiv:2301.12597",
         "target": "arxiv:2103.00020",
         "kind": "applies",
         "weight": 0.6,
-        "note": "用它训练出的视觉编码器。"
+        "note": "用它训练出的视觉编码器。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250213923",
         "target": "task:t_fx230408485",
         "kind": "similar",
         "weight": 0.74,
-        "note": "同为视觉编码器接语言模型的结构。"
+        "note": "同为视觉编码器接语言模型的结构。",
+        "evidence": []
       },
       {
         "source": "task:t_fx250213923",
         "target": "arxiv:2010.11929",
         "kind": "cites",
         "weight": 0.52,
-        "note": "视觉编码器沿用它的切块方式。"
+        "note": "视觉编码器沿用它的切块方式。",
+        "evidence": []
       },
       {
         "source": "arxiv:2304.07193",
         "target": "arxiv:2010.11929",
         "kind": "applies",
         "weight": 0.7,
-        "note": "以它为骨干做自监督训练。"
+        "note": "以它为骨干做自监督训练。",
+        "evidence": []
       },
       {
         "source": "arxiv:2304.07193",
         "target": "arxiv:2103.00020",
         "kind": "contrasts",
         "weight": 0.56,
-        "note": "不靠文字监督也学到通用特征。"
+        "note": "不靠文字监督也学到通用特征。",
+        "evidence": []
       },
       {
         "source": "arxiv:2307.15818",
         "target": "task:t_fx230408485",
         "kind": "similar",
         "weight": 0.48,
-        "note": "都在图文模型后面接新的输出。"
+        "note": "都在图文模型后面接新的输出。",
+        "evidence": []
       },
       {
         "source": "arxiv:2307.15818",
         "target": "task:t_fx221003629",
         "kind": "similar",
         "weight": 0.4,
-        "note": "都让语言模型直接产生动作。"
+        "note": "都让语言模型直接产生动作。",
+        "evidence": []
       },
       {
         "source": "arxiv:2303.11366",
         "target": "task:t_fx221003629",
         "kind": "extends",
         "weight": 0.88,
-        "note": "失败后加一段自我反思，再试一次。"
+        "note": "失败后加一段自我反思，再试一次。",
+        "evidence": []
       },
       {
         "source": "arxiv:2302.04761",
         "target": "task:t_fx221003629",
         "kind": "similar",
         "weight": 0.72,
-        "note": "都让模型在生成途中调用外部工具。"
+        "note": "都让模型在生成途中调用外部工具。",
+        "evidence": []
       },
       {
         "source": "arxiv:2405.15793",
         "target": "task:t_fx231006770",
         "kind": "applies",
         "weight": 0.88,
-        "note": "在它的题目上设计和评测智能体。"
+        "note": "在它的题目上设计和评测智能体。",
+        "evidence": []
       },
       {
         "source": "arxiv:2405.15793",
         "target": "task:t_fx221003629",
         "kind": "cites",
         "weight": 0.66,
-        "note": "沿用边想边做的循环。"
+        "note": "沿用边想边做的循环。",
+        "evidence": []
       },
       {
         "source": "arxiv:2407.01489",
         "target": "arxiv:2405.15793",
         "kind": "contrasts",
         "weight": 0.86,
-        "note": "不用智能体循环，只分定位和修复两步。"
+        "note": "不用智能体循环，只分定位和修复两步。",
+        "evidence": []
       },
       {
         "source": "arxiv:2407.01489",
         "target": "task:t_fx231006770",
         "kind": "applies",
         "weight": 0.74,
-        "note": "同样以它为评测。"
+        "note": "同样以它为评测。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.16291",
         "target": "task:t_fx221003629",
         "kind": "cites",
         "weight": 0.7,
-        "note": "把它当作对比基线。"
+        "note": "把它当作对比基线。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.16291",
         "target": "arxiv:2303.11366",
         "kind": "cites",
         "weight": 0.6,
-        "note": "把它当作对比基线。"
+        "note": "把它当作对比基线。",
+        "evidence": []
       },
       {
         "source": "arxiv:2112.10752",
         "target": "arxiv:2006.11239",
         "kind": "extends",
         "weight": 0.88,
-        "note": "把扩散过程搬到压缩后的潜空间。"
+        "note": "把扩散过程搬到压缩后的潜空间。",
+        "evidence": []
       },
       {
         "source": "task:t_fx221209748",
         "target": "arxiv:2112.10752",
         "kind": "extends",
         "weight": 0.86,
-        "note": "沿用潜空间，把主干换成 Transformer。"
+        "note": "沿用潜空间，把主干换成 Transformer。",
+        "evidence": []
       },
       {
         "source": "task:t_fx221209748",
         "target": "arxiv:2010.11929",
         "kind": "applies",
         "weight": 0.74,
-        "note": "按它的方式切块处理图像。"
+        "note": "按它的方式切块处理图像。",
+        "evidence": []
       },
       {
         "source": "task:t_fx221209748",
         "target": "task:t_fx170603762",
         "kind": "applies",
         "weight": 0.6,
-        "note": "主干就是 Transformer。"
+        "note": "主干就是 Transformer。",
+        "evidence": []
       },
       {
         "source": "arxiv:2210.02747",
         "target": "arxiv:2006.11239",
         "kind": "similar",
         "weight": 0.7,
-        "note": "都在学一条从噪声到数据的路径。"
+        "note": "都在学一条从噪声到数据的路径。",
+        "evidence": []
       },
       {
         "source": "arxiv:2403.03206",
         "target": "arxiv:2210.02747",
         "kind": "applies",
         "weight": 0.84,
-        "note": "用流匹配的目标训练。"
+        "note": "用流匹配的目标训练。",
+        "evidence": []
       },
       {
         "source": "arxiv:2403.03206",
         "target": "task:t_fx221209748",
         "kind": "extends",
         "weight": 0.78,
-        "note": "在它的结构上给文字和图像各留一套权重。"
+        "note": "在它的结构上给文字和图像各留一套权重。",
+        "evidence": []
       },
       {
         "source": "arxiv:2303.01469",
         "target": "arxiv:2006.11239",
         "kind": "contrasts",
         "weight": 0.74,
-        "note": "把多步去噪压成一两步。"
+        "note": "把多步去噪压成一两步。",
+        "evidence": []
       },
       {
         "source": "arxiv:2005.14165",
         "target": "task:t_fx170603762",
         "kind": "applies",
         "weight": 0.78,
-        "note": "用它的解码器结构放大到一千七百五十亿参数。"
+        "note": "用它的解码器结构放大到一千七百五十亿参数。",
+        "evidence": []
       },
       {
         "source": "arxiv:2005.14165",
         "target": "arxiv:2001.08361",
         "kind": "applies",
         "weight": 0.8,
-        "note": "按缩放律的预测把模型做大。"
+        "note": "按缩放律的预测把模型做大。",
+        "evidence": []
       },
       {
         "source": "task:t_fx220315556",
         "target": "arxiv:2001.08361",
         "kind": "contrasts",
         "weight": 0.9,
-        "note": "重新拟合，得出数据应当更多的结论。"
+        "note": "重新拟合，得出数据应当更多的结论。",
+        "evidence": []
       },
       {
         "source": "task:t_fx220315556",
         "target": "arxiv:2005.14165",
         "kind": "cites",
         "weight": 0.6,
-        "note": "用更小的模型超过它。"
+        "note": "用更小的模型超过它。",
+        "evidence": []
       },
       {
         "source": "arxiv:2302.13971",
         "target": "task:t_fx220315556",
         "kind": "applies",
         "weight": 0.84,
-        "note": "照它的思路少加参数、多训数据。"
+        "note": "照它的思路少加参数、多训数据。",
+        "evidence": []
       },
       {
         "source": "arxiv:2302.13971",
         "target": "task:t_fx170603762",
         "kind": "cites",
         "weight": 0.5,
-        "note": "沿用它的基本结构。"
+        "note": "沿用它的基本结构。",
+        "evidence": []
       },
       {
         "source": "arxiv:2305.14314",
         "target": "arxiv:2106.09685",
         "kind": "extends",
         "weight": 0.92,
-        "note": "在量化后的模型上做低秩微调。"
+        "note": "在量化后的模型上做低秩微调。",
+        "evidence": [
+          {
+            "page": 1,
+            "quote": "QLoRA backpropagates gradients through a frozen, 4-bit quantized pretrained language model into Low Rank Adapters (LoRA).",
+            "paper": "arxiv:2305.14314",
+            "found": true,
+            "numbers": false
+          }
+        ]
       },
       {
         "source": "arxiv:2305.14314",
         "target": "arxiv:2302.13971",
         "kind": "applies",
         "weight": 0.5,
-        "note": "主要在这一系列模型上做实验。"
+        "note": "主要在这一系列模型上做实验。",
+        "evidence": []
       },
       {
         "source": "arxiv:2106.09685",
         "target": "arxiv:2005.14165",
         "kind": "applies",
         "weight": 0.6,
-        "note": "在它上面演示低秩微调。"
+        "note": "在它上面演示低秩微调。",
+        "evidence": []
       },
       {
         "source": "arxiv:2401.04088",
         "target": "arxiv:2101.03961",
         "kind": "extends",
         "weight": 0.74,
-        "note": "每个词从只送一个专家改为送两个。"
+        "note": "每个词从只送一个专家改为送两个。",
+        "evidence": []
       },
       {
         "source": "arxiv:2412.19437",
         "target": "arxiv:2101.03961",
         "kind": "cites",
         "weight": 0.62,
-        "note": "同样靠混合专家扩大参数量。"
+        "note": "同样靠混合专家扩大参数量。",
+        "evidence": []
       },
       {
         "source": "arxiv:2412.19437",
         "target": "arxiv:2401.04088",
         "kind": "similar",
         "weight": 0.66,
-        "note": "都是开放权重的混合专家模型。"
+        "note": "都是开放权重的混合专家模型。",
+        "evidence": []
       },
       {
         "source": "arxiv:2101.03961",
         "target": "arxiv:2001.08361",
         "kind": "cites",
         "weight": 0.55,
-        "note": "按缩放律的思路继续放大。"
+        "note": "按缩放律的思路继续放大。",
+        "evidence": []
       },
       {
         "source": "arxiv:2101.03961",
         "target": "task:t_fx170603762",
         "kind": "extends",
         "weight": 0.56,
-        "note": "把其中的前馈层换成一组专家。"
+        "note": "把其中的前馈层换成一组专家。",
+        "evidence": []
       },
       {
         "source": "task:t_fx220111903",
         "target": "arxiv:2005.14165",
         "kind": "extends",
         "weight": 0.7,
-        "note": "在少样本提示里加入中间步骤。"
+        "note": "在少样本提示里加入中间步骤。",
+        "evidence": []
       },
       {
         "source": "arxiv:2110.14168",
         "target": "arxiv:2005.14165",
         "kind": "cites",
         "weight": 0.5,
-        "note": "在它上面微调和采样候选解。"
+        "note": "在它上面微调和采样候选解。",
+        "evidence": []
       }
     ],
     "clusters": [

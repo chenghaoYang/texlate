@@ -9,6 +9,10 @@ import { printed } from "./StoryCard";
 import { s } from "./strings";
 
 const ART: Art = { motif: "terrain", hue: 255, seed: 1229 };
+/** 助手在设置的「通用」里选 */
+export const toSettings = () =>
+    navigate({ page: "settings", section: "general" });
+
 /** 故事少于这么多则，多半是论文库还小 */
 const FEW = 3;
 
@@ -17,6 +21,8 @@ export default function End(props: {
     /** 还有几则没看 */
     left: number;
     past: boolean;
+    /** 这台电脑上一家助手都没装 */
+    alone: boolean;
 }) {
     const total = () => props.edition.stories.length;
     return (
@@ -52,6 +58,18 @@ export default function End(props: {
                     >
                         {s.addPaper}
                     </button>
+                </Show>
+                <Show when={props.alone}>
+                    <p>
+                        {s.alone}
+                        <button
+                            type="button"
+                            class="ui-link"
+                            onClick={toSettings}
+                        >
+                            {s.toSettings}
+                        </button>
+                    </p>
                 </Show>
             </div>
         </footer>

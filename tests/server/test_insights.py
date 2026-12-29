@@ -37,7 +37,8 @@ def _cite(quote: str = ROW, page: int = 3) -> dict[str, Any]:
 CLAIM = {
     "part": "claim",
     "type": "prose",
-    "text": "看八倍的帧反而更快。\n\n代价是蒸馏 21 天。",
+    "text": "看八倍的帧反而更快。[1, 2]\n\n代价是蒸馏 21 天。",
+    "cites": [_cite(), _cite("InternVL3-8B 65.3")],
 }
 NUMBERS = {
     "part": "numbers",
@@ -284,6 +285,52 @@ def test_the_wait_before_the_first_word_shows_how_much_was_thought(
     paper.post("analyze")
     draft = paper.wait(lambda s: s["draft"] and s["draft"]["thought"])["draft"]
     assert (draft["stage"], draft["thought"]) == ("reading", 1200)
+
+
+def test_the_usual_wait_comes_from_recent_readings_by_the_chosen_assistant(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    assert paper.get()["pace"] is None
+    reading = paper.read()["reading"]
+    # 从轮到这篇时算起，写好第一块、全部写完各记一次。
+    assert reading["started_at"] <= reading["first_at"] <= reading["finished_at"]
+
+    def record(name: str, first: float | None, whole: float, at: float) -> None:
+        done = reading | {
+            "agent": name,
+            "started_at": at,
+            "first_at": first and at + first,
+            "finished_at": at + whole,
+        }
+        file = {"version": 2, "rev": 1, "reading": done, "draft": None}
+        text = json.dumps(file | {"thread": [], "papers": {}})
+        (Paper(client, f"{name} {at}").folder / FILE_NAME).write_text(text)
+
+    now = time.time() + 1000
+    for step, first in enumerate((20, 30, 40, 50, 60)):
+        record("claude", first, first * 2, now + step)
+    record("claude", None, 5, now + 10)  # 停下后接着写的，用时不完整
+    record("codex", 200, 300, now + 11)  # 换了助手，快慢不能相互参考
+    record("claude", 900, 990, now - 5000)  # 只看最近五篇，更早的不算
+    assert Paper(client).get()["pace"] == {"first": 40, "whole": 80}
+    index = client.get("/api/insights").json()
+    assert (index["pace"], index["abreast"]) == ({"first": 40, "whole": 80}, 3)
+    # 写好之后不用再等，也就不必算。
+    assert paper.get()["pace"] is None
+    del agent
+
+
+def test_a_reading_written_in_two_goes_is_not_timed(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, NUMBERS, None)
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"] and s["draft"]["first_at"])
+    paper.post("stop")
+    agent.script = (METHOD, EVIDENCE, TRUST)
+    assert paper.read()["reading"]["first_at"] is None
 
 
 def test_numbers_missing_from_the_paper_are_removed_and_counted(

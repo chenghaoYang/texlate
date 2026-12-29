@@ -1,4 +1,4 @@
-// 图的公共计算：文字宽度估计、标签避让、键盘走点。不依赖 DOM。
+// 图的公共计算：文字宽度估计、标签避让、条的长短、键盘走点。不依赖 DOM。
 
 import { titleWords } from "../text/typeset";
 
@@ -21,48 +21,122 @@ export function textWidth(text: string, size: number): number {
     return Math.ceil(em * size);
 }
 
-/** 按词折行时要占几行；一个词比一行还长时照样占满几行 */
-export function wrappedLines(
-    text: string,
-    size: number,
-    width: number,
-): number {
+/** 一段话按词折行时占几行；一个词比一行还长时照样占满几行 */
+export function linesIn(text: string, room: number, size: number): number {
     let lines = 1;
     let used = 0;
     for (const word of titleWords(text).flatMap(
-        (part) => part.match(/\s*[^\s-]+-*/g) ?? [],
+        (part) => part.match(/\s*[^\s\u200b]+/gu) ?? [],
     )) {
         const wide = textWidth(word, size);
-        if (used && used + wide > width) {
+        if (used && used + wide > room) {
             lines++;
             used = 0;
         }
-        lines += Math.max(0, Math.ceil(wide / width) - 1);
-        used += wide > width ? wide % width : wide;
+        lines += Math.max(0, Math.ceil(wide / room) - 1);
+        used += wide > room ? wide % room : wide;
     }
     return lines;
 }
 
-/** 把挤在一起的标签上下推开，保持原来的先后，并留在 [min, max] 之内 */
+/**
+ * 把挤在一起的标签上下推开，保持原来的先后，整体留在 [min, max] 之内。
+ * places 是各自中线想在的位置，sizes 是各自的高度；挤在一处的几个各让一点，不全推给最后一个。
+ */
 export function spread(
     places: readonly number[],
-    gap: number,
+    sizes: readonly number[],
     min: number,
     max: number,
 ): number[] {
-    const order = places.map((_, i) => i).sort((a, b) => places[a] - places[b]);
+    const order = [...places.keys()].sort((a, b) => places[a] - places[b]);
+    let total = 0;
+    const offsets = order.map((i) => {
+        total += sizes[i];
+        return total - sizes[i] / 2;
+    });
+    // 减去前面各项占的高度后，只要不倒序就不重叠；倒序的几项并成一组，取平均
+    const groups: { sum: number; count: number }[] = [];
+    order.forEach((i, k) => {
+        let group = { sum: places[i] - offsets[k], count: 1 };
+        for (
+            let last = groups.at(-1);
+            last && last.sum / last.count > group.sum / group.count;
+            last = groups.at(-1)
+        ) {
+            groups.pop();
+            group = {
+                sum: last.sum + group.sum,
+                count: last.count + group.count,
+            };
+        }
+        groups.push(group);
+    });
     const out = [...places];
-    let edge = min;
-    for (const i of order) {
-        out[i] = Math.max(out[i], edge);
-        edge = out[i] + gap;
-    }
-    edge = max;
-    for (const i of order.reverse()) {
-        out[i] = Math.min(out[i], edge);
-        edge = out[i] - gap;
-    }
+    let k = 0;
+    for (const { sum, count } of groups)
+        for (let n = 0; n < count; n++, k++)
+            out[order[k]] =
+                Math.max(min, Math.min(max - total, sum / count)) + offsets[k];
     return out;
+}
+
+/** 一根条：占满刻度的几分之几（负数朝左），条末要写的字有多宽 */
+interface Extent {
+    size: number;
+    room: number;
+}
+
+/** 只留可能把别人挤窄的：条更短、字也更窄的不会先碰到边 */
+const tightest = (bars: Extent[]) =>
+    bars.filter(
+        (a, i) =>
+            !bars.some(
+                (b, k) =>
+                    b.size >= a.size &&
+                    b.room >= a.room &&
+                    (b.size > a.size || b.room > a.room || k < i),
+            ),
+    );
+
+/**
+ * 满刻度画多长、零点放在哪，写成跟着容器变的 CSS 长度。
+ * 每根条加上它自己末尾的字刚好放得下，不为最长的那个数给所有条都留空。
+ */
+export function barScale(bars: Extent[]): { unit: string; zero: string } {
+    const right = tightest(bars.filter((bar) => bar.size >= 0));
+    const left = tightest(
+        bars
+            .filter((bar) => bar.size < 0)
+            .map((bar) => ({ ...bar, size: -bar.size })),
+    );
+    const none = [{ size: 0, room: 0 }];
+    const limits = (left.length ? left : none).flatMap((a) =>
+        (right.length ? right : none).map((b) => ({
+            size: a.size + b.size,
+            room: a.room + b.room,
+        })),
+    );
+    const pick = (name: "min" | "max", items: string[]) =>
+        `${items.length > 1 ? name : "calc"}(${items.join(", ")})`;
+    return {
+        unit: pick(
+            "min",
+            tightest(limits).map(
+                ({ size, room }) =>
+                    `(100% - ${room}px) / ${+(size || 1).toFixed(4)}`,
+            ),
+        ),
+        zero: left.length
+            ? pick(
+                  "max",
+                  left.map(
+                      ({ size, room }) =>
+                          `var(--unit) * ${+size.toFixed(4)} + ${room}px`,
+                  ),
+              )
+            : "0px",
+    };
 }
 
 /** 离 value 最近的一项的序号 */

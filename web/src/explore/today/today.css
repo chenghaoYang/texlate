@@ -162,6 +162,30 @@
 .story-cover.full h2 {
     font: 700 var(--text-display) var(--font-title);
 }
+.story-cover.full [data-size="m"] h2 {
+    font: 700 38px/48px var(--font-title);
+}
+.story-cover.full [data-size="s"] h2 {
+    font: 700 var(--text-large) var(--font-title);
+}
+/* 名字与后面的话分两级。名字不断开，栏太窄时整个收小：--long 是最长的词有几个字宽 */
+.story h2 > :is(.story-name, .story-rest) {
+    display: block;
+}
+.story h2 > .story-name {
+    font-size: min(1em, var(--column) / var(--long));
+}
+.story h2 > .story-rest {
+    margin-top: 2px;
+    font: 600 var(--text-headline) var(--font-title);
+}
+.story.wide h2 > .story-rest {
+    font: 600 var(--text-title) var(--font-title);
+}
+.story.full h2 > .story-rest {
+    margin-top: 4px;
+    font: 600 var(--text-title-lg) var(--font-title);
+}
 .story-kicker {
     margin-bottom: 4px !important;
     color: var(--print-soft);
@@ -178,18 +202,22 @@
     max-width: 34em;
     font: 400 var(--text-lead) var(--font-ui);
 }
+/* --column 是一行字有多宽 */
 .story-words {
+    --column: calc(100cqw - 44px);
     position: absolute;
     inset: auto 0 0;
     padding: 20px 22px 22px;
 }
 .story.wide .story-words {
+    --column: calc(100cqw - 56px);
     padding: 22px 28px 26px;
 }
 
 /* ---------- 封面故事 ---------- */
 
 .story-cover.full .story-words {
+    --column: calc(42cqw - 60px);
     inset: 0 auto 0 0;
     display: flex;
     flex-direction: column;
@@ -198,6 +226,7 @@
     padding: 32px 24px 32px 36px;
 }
 .story-cover.wide .story-words:has(+ .story-fan) {
+    --column: calc(100cqw - 224px);
     padding-right: 196px;
 }
 .story-fan {
@@ -215,8 +244,14 @@
 .story-fan > span + span {
     margin-left: -22px;
 }
+/* 排在标题上面：题目与导语多占几行时，露出来的就少一截 */
 .story-cover.full .story-fan {
-    inset: 44px auto auto 42px;
+    position: relative;
+    inset: auto;
+    flex: 0 1 auto;
+    align-items: flex-start;
+    min-height: 0;
+    margin: 12px 0 auto 6px;
 }
 .story-cover.full .story-fan > span {
     width: 100px;
@@ -269,6 +304,17 @@
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
 }
+/* 没有短名的论文写整个题目，太长时截断 */
+.story-steps span > b,
+.story-spread figcaption > :is(b, span) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.story-spread figcaption > span {
+    -webkit-line-clamp: 3;
+}
 .story-thread.narrow .story-words {
     padding: 20px 22px 0;
 }
@@ -302,95 +348,137 @@
 
 /* ---------- 两种看法 ---------- */
 
+/* 左右两半各有一段开头和一篇论文，两篇从同一条线开始排 */
 .story-spread {
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template: auto minmax(0, 1fr) / 1fr 1fr;
+    row-gap: 22px;
+    padding: 26px 0;
     color: var(--print-block);
 }
 .story-spread > div {
-    position: relative;
-    padding: 26px 28px;
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    padding: 0 28px;
 }
 .story-spread > div + div {
     padding-left: 34px;
 }
-.story-spread :is(.story-kicker, .story-dek) {
+.story-spread :is(.story-kicker, .story-dek, figcaption) {
     color: var(--print-block-soft);
 }
-.story-spread > div + div :is(.story-dek, figcaption) {
+/* 另一半是浅纸，印深色字 */
+.story-spread > div + div {
     color: var(--print-other);
 }
-.story-spread > div + div .story-dek {
-    margin-top: 21px !important;
+.story-spread > div + div :is(.story-dek, figcaption) {
+    color: var(--print-other-soft);
+}
+/* 与左边题目的第一行对齐 */
+.story-spread .story-dek {
+    margin-top: 25px !important;
 }
 .story-spread figure {
-    position: absolute;
-    inset: auto 28px 26px;
-    display: grid;
-    gap: 14px 18px;
-}
-.story-spread > div + div figure {
-    left: 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
 }
 .story-spread .paper-face {
-    width: clamp(112px, 24cqw, 184px);
-    rotate: 2deg;
+    flex: none;
+    width: min(100%, 100cqh - 316px);
+    rotate: 1.5deg;
 }
 .story-spread > div:first-child .paper-face {
-    rotate: -2deg;
-}
-@container story (min-width: 860px) {
-    .story-spread figure {
-        grid-template-columns: auto 1fr;
-        align-items: end;
-    }
+    rotate: -1.5deg;
 }
 .story-spread figcaption {
-    color: var(--print-block-soft);
     font: 400 var(--text-body) var(--font-ui);
 }
 .story-spread figcaption > b {
-    margin-bottom: 2px;
+    margin-bottom: 4px;
     color: var(--print-block);
 }
+.story-spread > div + div figcaption > b {
+    color: var(--print-other);
+}
+/* 够宽时封面有整张卡片那么高，结论紧挨着题目写在旁边 */
+@container story (min-width: 860px) {
+    .story-spread figure {
+        flex-direction: row;
+        gap: 24px;
+        align-self: center;
+    }
+    .story-spread .paper-face {
+        width: min(50%, 250px);
+    }
+    .story-spread figcaption {
+        font: 400 var(--text-lead) var(--font-ui);
+    }
+    .story-spread figcaption > b {
+        margin-bottom: 8px;
+        font: 600 var(--text-title) var(--font-title);
+        -webkit-line-clamp: 4;
+    }
+    /* 没有短名、写着整个题目的，小一级 */
+    .story-spread figcaption > .whole {
+        font: 600 var(--text-headline) var(--font-title);
+    }
+    .story-spread figcaption > span {
+        -webkit-line-clamp: 6;
+    }
+}
 .story-spread.stacked {
-    grid-template: 56% 44% / 1fr;
+    display: block;
+    padding: 0;
 }
 .story-spread.stacked > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 56%;
     padding: 20px 22px;
 }
-.story-spread.stacked figure {
-    inset: auto 22px 20px;
-    grid-template-columns: auto 1fr;
-    align-items: end;
-}
 .story-spread.stacked > div + div {
+    height: 44%;
     padding-top: 30px;
+}
+.story-spread.stacked .story-dek {
+    margin-top: 0 !important;
+}
+.story-spread.stacked figure {
+    flex-direction: row;
+    gap: 18px;
+    align-items: end;
 }
 .story-spread.stacked .paper-face {
     width: 84px;
 }
 /* 故事页的封面：两张论文隔着缝，一左一右 */
 .story-spread.bare {
+    display: grid;
     grid-template: 1fr 1fr / 1fr;
+    padding: 0;
 }
 .story-spread.bare > div {
-    display: grid;
+    grid-row: auto;
+    grid-template: none;
     place-items: center start;
     padding: 0 12%;
 }
 .story-spread.bare > div + div {
     justify-items: end;
-    padding: 0 12%;
 }
 .story-spread.bare figure {
-    position: static;
+    display: block;
     width: 58%;
 }
 .story-spread.bare .paper-face {
     width: 100%;
+    height: auto;
 }
 
 /* ---------- 空白 ---------- */
@@ -563,7 +651,8 @@
     transform: matrix(1, -0.0699, 1, 0.2493, 0, 0);
     transform-origin: 0 100%;
 }
-.story-words.beside {
+.story .story-words.beside {
+    --column: calc(46cqw - 56px);
     inset: 0 auto 0 0;
     display: flex;
     flex-direction: column;
@@ -686,7 +775,7 @@
 .today-shelf {
     margin-top: var(--gap-6);
 }
-.today-rows + .today-shelf {
+.today-rows + div > .today-shelf:first-child {
     margin-top: var(--gap-7);
 }
 

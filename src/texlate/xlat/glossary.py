@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from texlate.core.fs import (
+    atomic_write,
     data_root,
     safe_is_file,
     safe_resolve,
@@ -42,6 +43,8 @@ log = logging.getLogger(__name__)
 
 #: 随包分发的种子术语表目录
 DEFAULT_TERMS_DIR = Path(__file__).resolve().parent / "terms"
+#: 用户级术语表文件名，放在数据目录下
+USER_GLOSSARY_NAME = "glossary.yaml"
 #: 论文级覆盖文件名（优先级介于 user 与 category 之间）
 LOCAL_GLOSSARY_NAME = "glossary.local.yaml"
 
@@ -52,7 +55,7 @@ def user_glossary_path() -> Path:
     调用点现读——``TEXLATE_DATA_DIR`` > ``~/.texlate``（``data_root`` 同口径）；
     ``--data-dir`` 等运行期 env 写入也命中，import 期冻结的常量形会错过。
     """
-    return data_root() / "glossary.yaml"
+    return data_root() / USER_GLOSSARY_NAME
 
 
 #: 用户级术语表覆盖钩（None 时实时求值 ``user_glossary_path()``）。
@@ -212,8 +215,15 @@ class Glossary:
         return g
 
     def _merge(self, table: Mapping[str, str], source: str) -> None:
+        # 命中时不分大小写：人写过的词，随包词表换个大小写也不能再给出另一种译法
+        written = {
+            en.lower()
+            for en, entry in self.terms.items()
+            if entry.source in ("user", "local")
+        }
         for en, zh in table.items():
-            self.terms.setdefault(en, TermEntry(en, zh, source))
+            if en.lower() not in written:
+                self.terms.setdefault(en, TermEntry(en, zh, source))
 
     # ------------------------------------------------------------ 文档级过滤
 
@@ -304,6 +314,15 @@ def load_yaml(path: Path) -> dict[str, str]:
     """YAML 术语表：`en: zh` 平表 或 ieeA 结构体 `en: {target, context, ...}`。"""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return flatten_terms(data, name=str(path))
+
+
+def save_yaml(path: Path, terms: Mapping[str, str]) -> None:
+    """写成 `en: zh` 平表。译法与原文相同表示保留原文，记作空值；空表删掉文件。"""
+    if not terms:
+        path.unlink(missing_ok=True)
+        return
+    table = {en: None if zh == en else zh for en, zh in terms.items()}
+    atomic_write(path, yaml.safe_dump(table, allow_unicode=True, sort_keys=False))
 
 
 def load_index(path: Path) -> dict[str, list[str]]:

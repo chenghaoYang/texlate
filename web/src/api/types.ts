@@ -26,6 +26,7 @@ export type InsightSection = S["InsightSection"];
 export type InsightRequest = S["InsightRequest"];
 export type InsightBrief = S["InsightBrief"];
 export type InsightIndex = S["InsightIndex"];
+export type InsightPace = S["InsightPace"];
 export type InsightBatchRequest = S["InsightBatchRequest"];
 
 // 探索：今日刊、画像、星图、提问与可视化块
@@ -54,6 +55,7 @@ export type AtlasGap = S["AtlasGap"];
 export type Atlas = S["Atlas"];
 export type AtlasState = S["AtlasState"];
 export type AtlasAction = S["AtlasAction"];
+export type AskQuote = S["AskQuote"];
 export type AskStep = S["AskStep"];
 export type AskTurn = S["AskTurn"];
 export type AskThread = S["AskThread"];
@@ -90,6 +92,8 @@ export type ExplorerBlock = S["ExplorerBlock"];
 export type FigureBlock = S["FigureBlock"];
 export type Block = AskTurn["blocks"][number];
 export type AgentName = TodayState["agent"];
+export type AgentTrial = S["AgentTrial"];
+export type AgentTrials = S["AgentTrials"];
 
 export type LibraryResponse = S["LibraryResponse"];
 export type LibraryAction = S["LibraryAction"];
@@ -136,6 +140,9 @@ export type TranslateOptions = S["TranslateRequest"];
 export type TranslateResponse = S["AcceptedResponse"];
 export type SharePackResponse = S["SharePackResponse"];
 export type SlimReport = S["SlimReport"];
+export type StorageUsage = S["StorageResponse"];
+export type GlossaryTerm = S["GlossaryTerm"];
+export type GlossaryTable = S["GlossaryTable"];
 export type TaskTrashResponse = S["TaskTrashResponse"];
 export type LatexCutRequest = S["LatexCutRequest"];
 export type LatexCutResponse = S["LatexCutResponse"];

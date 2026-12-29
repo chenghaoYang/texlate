@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 import time
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -20,6 +21,7 @@ from texlate.pipeline.config import (
 )
 from texlate.pipeline.share import reconcile_share_chunks
 from texlate.pipeline.tex_base import build_chunk_inputs, collect_blocked_env_cids
+from texlate.server.reading.paper import reading_order
 from texlate.server.runner.state import (
     PROGRESS,
     DBStateBridge,
@@ -134,8 +136,12 @@ async def run_translate_stage(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
     extra_ph_frags: Mapping[str, dict[str, str]] | None = None,
     translator: Translator | None = None,
     usage_meter: tuple[dict[str, Any], Callable[[UsageRecord], None]] | None = None,
+    main: str = "",
 ) -> tuple[PaperPromptPrefix | None, SegmentCache | NullSegmentCache]:
-    """驱动 ``XlatPipeline`` 翻译待译块，周期性刷新进度与用量，返回冻结前缀与段级缓存供后续阶段复用。"""
+    """驱动 ``XlatPipeline`` 翻译待译块，周期性刷新进度与用量，返回冻结前缀与段级缓存供后续阶段复用。
+
+    ``main`` 是主文件名；给出时按正文先后翻译，读者最先看到的几页最先译好。
+    """
     rows = working.rows if working is not None else runner.store.all_chunks(task_id)
     if not rows:
         runner.emit_stage(
@@ -202,6 +208,14 @@ async def run_translate_stage(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917
     )
     seq_map = {str(r["chunk_id"]): int(r["seq"]) for r in rows}
     status_map = {str(r["chunk_id"]): str(r["status"]) for r in rows}
+    if main:
+        # 序号按文件名排：拆成多个文件的论文，附录常常排在引言前面。
+        # 先后只影响读者先看到什么，源码读不懂时照原来的顺序译。
+        with contextlib.suppress(Exception):
+            place = await asyncio.to_thread(
+                reading_order, task_root / "base", main, rows
+            )
+            inputs.sort(key=lambda c: place.get(seq_map[c.chunk_id], math.inf))
     state = DBStateBridge(
         runner.store,
         task_id,

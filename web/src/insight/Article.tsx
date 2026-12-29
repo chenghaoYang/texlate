@@ -1,17 +1,20 @@
 // 一篇精读的正文，按一篇短文来排：结论用大字，关键数字紧跟其后，其余各节有小标题。
 // 写作途中写好一段显示一段，已显示的不再挪动。
 
+import type { Token } from "marked";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { InsightReading, InsightSection } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
-import CiteChip, { merged } from "../blocks/Cite";
+import CiteChip from "../blocks/Cite";
 import { BlockScope } from "../blocks/context";
+import { decode, parseInline } from "../blocks/prose";
+import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
+import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import Title from "../ui/Title";
 import {
-    agentName,
-    chosenAgent,
     createElapsed,
     isLive,
     nameOf,
@@ -19,12 +22,14 @@ import {
     type Reading,
     type View,
 } from "./reading";
+import Step from "./Step";
 import { s } from "./strings";
+import Trouble from "./Trouble";
 
-/** 过了这么多秒才显示用时，短的等待不必提 */
-const LONG_WAIT = 5;
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
+/** 等到平时的这么多倍还没有第一段，就说明比平时久 */
+const LATE = 1.5;
 /** 大段文字超过这么多字才收起来，再短就一眼看得完 */
 const GLANCE = 120;
 
@@ -54,24 +59,35 @@ const holds = (section: InsightSection, { active }: BlockContext): boolean =>
         ),
     );
 
+/** 一行里的字，不含角标；夹着公式或代码时排不成标题，返回空 */
+function wordsOf(tokens: readonly Token[]): string | undefined {
+    const parts = tokens
+        .filter(({ type }) => type !== "cite")
+        .map((token) =>
+            token.type === "strong"
+                ? wordsOf(token.tokens ?? [])
+                : token.type === "text" || token.type === "escape"
+                  ? decode(token.text)
+                  : undefined,
+        );
+    return parts.includes(undefined) ? undefined : parts.join("");
+}
+
 /** 结论的第一段按标题来排：大字，放不下时先在分句处换行。其余几段照正文排 */
 function Verdict(props: { section: InsightSection; context: BlockContext }) {
     const parts = createMemo(() => {
         const [first, ...others] = props.section.blocks;
         if (first?.type !== "prose") return undefined;
-        const [title, ...rest] = first.text.split(/\n\s*\n/);
-        const cites = [...title.matchAll(/\[(\d{1,2})\]/g)].flatMap(
-            ([, mark]) => first.cites[Number(mark) - 1] ?? [],
-        );
+        const [line, ...rest] = first.text.split(/\n\s*\n/);
+        const tokens = parseInline(line);
+        // 只有一句时，末尾的句号和标题放在一起显得多余
+        const title = wordsOf(tokens)?.replace(/^([^。]+)。$/, "$1");
+        if (!title) return undefined;
+        const text = rest.join("\n\n");
         return {
-            title: title
-                .replace(/\s?\[\d{1,2}\]|\*\*/g, "")
-                .replace(/\\([\\`*_$<~])/g, "$1"),
-            cites: merged(cites),
-            rest: [
-                ...(rest.length ? [{ ...first, text: rest.join("\n\n") }] : []),
-                ...others,
-            ],
+            title,
+            pages: [...resolve(tokens, first.cites).values()].flat(),
+            rest: text ? [{ ...first, text }, ...others] : others,
         };
     });
     return (
@@ -87,11 +103,12 @@ function Verdict(props: { section: InsightSection; context: BlockContext }) {
             {(parts) => (
                 <>
                     <h2 class="insight-verdict">
-                        <Title text={parts().title} clauses />
                         <BlockScope value={() => props.context}>
-                            <For each={parts().cites}>
-                                {(cites) => <CiteChip cite={cites} />}
-                            </For>
+                            <Title text={parts().title} clauses>
+                                <For each={parts().pages}>
+                                    {({ cites }) => <CiteChip cite={cites} />}
+                                </For>
+                            </Title>
                         </BlockScope>
                     </h2>
                     <BlockList blocks={parts().rest} context={props.context} />
@@ -165,16 +182,28 @@ function Section(props: {
 function Progress(props: {
     reading: Reading;
     shown: InsightReading;
-    ahead: number;
+    view: View;
 }) {
+    const queued = () => props.shown.status === "queued";
     const seconds = createElapsed(() => props.shown.started_at);
     const step = () =>
-        props.reading.error() ? s.offline : stepOf(props.shown, props.ahead);
+        props.reading.error()
+            ? s.offline
+            : stepOf(props.shown, props.view.ahead);
     /** 动笔前唯一在变的真实进展 */
-    const thought = () =>
-        props.shown.stage === "reading"
-            ? Math.floor(props.shown.thought / ROUGH) * ROUGH
-            : 0;
+    const thought = () => {
+        const tokens = Math.floor(props.shown.thought / ROUGH) * ROUGH;
+        return props.shown.stage === "reading" && tokens
+            ? s.thought(tokens)
+            : undefined;
+    };
+    /** 第一段大约什么时候出现；没有用这个助手写过就不猜 */
+    const usual = () => {
+        const { pace } = props.view;
+        if (queued()) return "";
+        if (!pace) return s.gradual;
+        return seconds() > pace.first * LATE ? s.late : s.usual(pace);
+    };
     return (
         <div class="insight-progress">
             <Show when={!props.shown.sections.length}>
@@ -184,19 +213,11 @@ function Progress(props: {
                     <i />
                 </div>
             </Show>
-            <p>
-                <i class="insight-pulse" aria-hidden="true" />
-                <span role="status">{step()}</span>
-                <Show when={seconds() >= LONG_WAIT}>
-                    <span class="insight-elapsed" aria-hidden="true">
-                        {[
-                            s.elapsed(seconds()),
-                            thought() && s.thought(thought()),
-                        ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                    </span>
-                </Show>
+            <Step
+                text={step()}
+                since={queued() ? undefined : props.shown.started_at}
+                more={thought()}
+            >
                 <button
                     type="button"
                     class="ui-link"
@@ -204,9 +225,9 @@ function Progress(props: {
                 >
                     {s.stop}
                 </button>
-            </p>
+            </Step>
             <Show when={!props.shown.sections.length}>
-                <p class="insight-aside">{s.leave}</p>
+                <p class="insight-aside">{s.leave(usual())}</p>
             </Show>
         </div>
     );
@@ -226,6 +247,12 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                     >
                         {s.retry}
                     </button>
+                    <SwitchAssistant
+                        reason={props.shown.error}
+                        agent={props.shown.agent}
+                        onRetry={() => props.reading.write()}
+                        large
+                    />
                 </Empty>
             }
         >
@@ -238,6 +265,11 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                 >
                     {s.resume}
                 </button>
+                <SwitchAssistant
+                    reason={props.shown.error}
+                    agent={props.shown.agent}
+                    onRetry={() => props.reading.write()}
+                />
                 <button
                     type="button"
                     class="ui-link"
@@ -258,7 +290,7 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 {(at) => (
                     <p>
                         {s.written(
-                            agentName(props.shown.agent),
+                            assistantName(props.shown.agent),
                             props.shown.pages,
                             dayOf(at()),
                         )}
@@ -269,15 +301,21 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 <p>{s.dropped(props.shown.dropped)}</p>
             </Show>
             <Show when={props.shown.unread.length}>
-                <p>{s.unread(props.shown.unread.join("、"))}</p>
+                <p>{s.unread(props.shown.unread)}</p>
             </Show>
         </footer>
     );
 }
 
-export function Invitation(props: { reading: Reading }) {
+export function Invitation(props: { reading: Reading; view: View }) {
     return (
-        <Empty title={s.emptyTitle} text={s.emptyText(chosenAgent())}>
+        <Empty
+            title={s.emptyTitle}
+            text={s.emptyText(
+                assistantName(currentAssistant()),
+                props.view.pace,
+            )}
+        >
             <button
                 type="button"
                 class="ui-pill solid lg"
@@ -302,16 +340,13 @@ export default function Article(props: {
             data-early={props.shown.legacy || undefined}
         >
             <Show when={props.view.failed}>
-                <p class="insight-aside" role="status">
-                    {s.rewriteFailed(props.view.failed)}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+                {(failed) => (
+                    <Trouble
+                        text={s.rewriteFailed(failed().error)}
+                        of={failed()}
+                        again={{ label: s.retry, run: props.reading.rewrite }}
+                    />
+                )}
             </Show>
             <Show when={props.shown.legacy && !props.view.failed}>
                 <p class="insight-aside">
@@ -346,7 +381,7 @@ export default function Article(props: {
                     <Progress
                         reading={props.reading}
                         shown={props.shown}
-                        ahead={props.view.ahead}
+                        view={props.view}
                     />
                 </Match>
                 <Match when={props.shown.status === "done"}>

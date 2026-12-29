@@ -14,57 +14,70 @@ export function needsGap(before: string, after: string): boolean {
 }
 
 /** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。
- *  单位符号后面的空格保留：浏览器不在那里加间隙。 */
+ *  单位符号后面的空格保留：浏览器不在那里加间隙。《Gemma 4》这样的短书名不在空格处断开。 */
 export function tidySpaces(text: string): string {
     return text
         .replace(/(\p{Script=Han}) +(?=[\p{Script=Latin}\p{Nd}])/gu, "$1")
-        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1");
+        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1")
+        .replace(/《[^》]{1,20}》/g, (name) => name.replaceAll(" ", "\u00a0"));
 }
 
 // ---------------------------------------------------------------- 标题断行
 
 const NO_START = /^[\p{Pe}\p{Pf}，。、；：！？…—·,.;:!?%]/u;
 const NO_END = /[\p{Ps}\p{Pi}]$/u;
-/** 助词跟着前一个词走，不落到行首 */
-const PARTICLE = /^[了着的们吗呢吧啊]$/;
 const PAUSE = /[，。；：？！]$/;
-/** 一个字就是一个词的，前后都可以断行 */
-const WORD =
-    /^[一不与且中为之也于从以但使其到及只在型对将就已并很或把按是更最有未来比用由而能至若被要让该跨还这那都问]$/;
-/** 管着后一个词的：大语言模型、自回归、预训练 */
-const PREFIX = /^[大小多单双超预微自反可非无高低半全新元零弱强长短深]$/;
-const SINGLE = /^\p{Script=Han}$/u;
 let words: Intl.Segmenter | undefined;
 
-/** 词典不认识的词会被拆成单字，「反思式」成了三段，这些单字要接回去 */
-function broken(last: string, segment: string): boolean {
-    const lone = (text: string) => SINGLE.test(text) && !WORD.test(text);
-    if (lone(last)) return HAN.test(segment) && !WORD.test(segment);
-    return (
-        lone(segment) &&
-        !PREFIX.test(segment) &&
-        /\p{Script=Han}$/u.test(last) &&
-        !WORD.test(last.slice(-1)) &&
-        !PARTICLE.test(last.slice(-1))
-    );
-}
+// 浏览器的分词器不认得论文里的术语，会切成“优|化”“测试|时|算|力”“大|语言|模型”。
+// 边界切错的几个词直接列出，其余零散的单字按下面三条接回去。
+// 引号里的短语也不拆：“试过什么”。
+const TERMS =
+    /(“[^“”]{1,6}”|大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
+/** 跟在后面的字：助词、词尾与方位，接在前一个词上 */
+const TAIL =
+    /^[了着的地得们吗呢吧啊儿化性率度器机型式者体人头集链树律点题值时中上下内里间]$/;
+/** 打头的字接在后一个词上 */
+const HEAD =
+    /^[\p{Ps}\p{Pi}]?[大小多少高低长短新单双两全每第更最不无非反自可再预超跨子元流潜]$/u;
+/** 自成一词的单字，不和旁边的单字并在一起 */
+const ALONE = /^[与和及或在从让把将被由对向按比是而为用给也都]$/;
+const SINGLE = /^\p{Script=Han}$/u;
+/** 3-5、1/100 这样的数，前面带着汉字时也不拆开 */
+const NUMERIC = [/[\d/–-]$/, /^[\d/–-]/] as const;
 
-/** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词。 */
+/** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词 */
 export function titleWords(text: string): string[] {
     if (!HAN.test(text)) return [text];
-    words ??= new Intl.Segmenter("zh", { granularity: "word" });
+    const cutter = (words ??= new Intl.Segmenter("zh", {
+        granularity: "word",
+    }));
+    const pieces = text
+        .split(TERMS)
+        .flatMap((piece, i) =>
+            i % 2
+                ? [piece]
+                : Array.from(cutter.segment(piece), ({ segment }) => segment),
+        );
     const parts: string[] = [];
-    for (const { segment } of words.segment(text)) {
+    /** 最后一段到目前为止全是零散的单字 */
+    let loose = false;
+    for (const piece of pieces) {
         const last = parts.at(-1);
-        const joined =
+        const tail = TAIL.test(piece);
+        const single = SINGLE.test(piece) && !tail && !ALONE.test(piece);
+        const joined: boolean =
             last !== undefined &&
-            (NO_START.test(segment) ||
-                PARTICLE.test(segment) ||
+            (NO_START.test(piece) ||
                 NO_END.test(last) ||
-                !(HAN.test(last) || HAN.test(segment)) ||
-                broken(last, segment));
-        if (joined) parts[parts.length - 1] = last + segment;
-        else parts.push(segment);
+                !(HAN.test(last) || HAN.test(piece)) ||
+                (NUMERIC[0].test(last) && NUMERIC[1].test(piece)) ||
+                (HEAD.test(last) && /^[\p{L}\p{N}]/u.test(piece)) ||
+                (tail && !/\s$/.test(last) && !PAUSE.test(last)) ||
+                (single && (loose || /\d$/.test(last))));
+        if (joined) parts[parts.length - 1] = last + piece;
+        else parts.push(piece);
+        loose = single && (loose || !joined);
     }
     return parts;
 }

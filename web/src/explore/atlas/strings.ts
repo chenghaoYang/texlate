@@ -94,18 +94,11 @@ export const s = pick(
         quarters: "近四个季度",
         lead: (name: string, n: number) => `${name} ${n} 篇`,
 
-        open: "打开",
         read: "继续阅读",
         translate: "翻译并收入",
         save: "稍后读",
         saved: "已保存",
-        unsave: "移出稍后读",
-        peek: "速览",
-        ask: "问问这篇论文",
-        askTitle: "提问",
-        copyLink: "拷贝 arXiv 链接",
-        copied: "已拷贝链接",
-        copyFailed: "没有拷贝成功，请再试一次",
+        moveTo: "移到分组",
         authors: (names: string[]) =>
             names.length > 2
                 ? `${names[0]} 等 ${names.length} 人`
@@ -132,15 +125,8 @@ export const s = pick(
         noLink: "在星图里没有路径把这两篇连起来。",
         askLink: "这两篇论文之间有什么联系？",
         askLinkShort: "问问它们的联系",
-        compareTwo: "对比",
 
-        chosen: (n: number) => `已选 ${n} 篇`,
-        compare: "对比这几篇",
-        compareAsk:
-            "对比这几篇论文：各自解决什么问题，做法有什么不同，结论是否一致？",
-        askThese: "就这几篇提问",
         askLimit: (n: number) => `一次最多带 ${n} 篇，已留下最有代表性的`,
-        clearChosen: "取消选择",
         addOne: "加入多选",
         dropOne: "移出多选",
         chooseAll: "选中这里的全部论文",
@@ -160,18 +146,35 @@ export const s = pick(
 
         refresh: "重新计算",
         annotate: (who: string) => `请 ${who} 命名方向、标注关系`,
-        working: "正在计算星图",
-        loading: "正在读取星图",
+        working: "正在重画星图",
+        drawing: "正在画你的研究地图",
+        drawingText: "把内容相近的论文聚成岛，再补上它们常引用的论文。",
         failed: "星图没有画出来",
-        retry: "重试",
-        none: "你的研究地图会出现在这里",
-        noneText:
+        retry: "再试一次",
+        soon: "等第一篇论文译好",
+        soonText: "译好以后，它会自己出现在这张地图上。",
+        soonGo: "看看翻译进度",
+        bare: "你的研究地图会出现在这里",
+        bareText:
             "论文按内容远近聚成一座座岛，常被它们引用的论文也会补进来。论文越多，看得越清楚。",
-        drawIt: "画出星图",
-        addFirst: "先翻译一篇论文",
+        addPaper: "添加论文",
         filteredOut: "这段时间里没有论文",
 
         help: "方向键在论文之间移动，按住 Shift 再按是多选；回车打开，空格速览，0 看全图，斜杠搜索，L 换成列表，Esc 退回一步。",
+        /** 快捷键帮助里不是命令的那几行 */
+        keys: {
+            shiftArrows: "⇧ 方向键",
+            shiftClick: "⇧ 点按",
+            metaClick: "⌘ 点按",
+            shiftDrag: "⇧ 拖动",
+            doubleClick: "双击",
+            walk: "走到那个方向上最近的论文",
+            gather: "把走到的论文也选上",
+            toggle: "加选或去掉一篇",
+            lasso: "圈选一片论文",
+            dive: "打开论文，在空白处是放大",
+            back: "退回一步",
+        },
         mapLabel: "研究星图",
         paperSpoken: (title: string, isle: string, kind: string, n: number) =>
             `${title}。${isle}，${kind}${n ? `，${n} 条关系` : ""}`,
@@ -256,18 +259,11 @@ export const s = pick(
         quarters: "Last four quarters",
         lead: (name: string, n: number) => `${name} ${n}`,
 
-        open: "Open",
         read: "Continue reading",
         translate: "Translate and add",
         save: "Save for later",
         saved: "Saved",
-        unsave: "Remove from saved",
-        peek: "Quick look",
-        ask: "Ask about this paper",
-        askTitle: "Ask",
-        copyLink: "Copy arXiv link",
-        copied: "Link copied",
-        copyFailed: "Couldn’t copy. Try again",
+        moveTo: "Move to group",
         authors: (names: string[]) =>
             names.length > 2
                 ? `${names[0]} and ${names.length - 1} others`
@@ -294,16 +290,9 @@ export const s = pick(
         noLink: "No path on the map links these two.",
         askLink: "How are these two papers related?",
         askLinkShort: "Ask how they relate",
-        compareTwo: "Compare",
 
-        chosen: (n: number) => `${papers(n)} selected`,
-        compare: "Compare these",
-        compareAsk:
-            "Compare these papers: what problem does each solve, how do the methods differ, and do the conclusions agree?",
-        askThese: "Ask about these",
         askLimit: (n: number) =>
             `Up to ${n} papers at a time; the most representative ones were kept`,
-        clearChosen: "Clear selection",
         addOne: "Add to selection",
         dropOne: "Remove from selection",
         chooseAll: "Select every paper here",
@@ -323,18 +312,35 @@ export const s = pick(
 
         refresh: "Recalculate",
         annotate: (who: string) => `Ask ${who} to name fields and links`,
-        working: "Working on the atlas",
-        loading: "Loading the atlas",
+        working: "Redrawing the atlas",
+        drawing: "Drawing your research map",
+        drawingText:
+            "Gathering similar papers into islands, then adding the ones they often cite.",
         failed: "The atlas couldn’t be drawn",
         retry: "Try again",
-        none: "Your research map will appear here",
-        noneText:
+        soon: "Waiting for your first paper",
+        soonText: "It will appear on this map once it’s translated.",
+        soonGo: "See the progress",
+        bare: "Your research map will appear here",
+        bareText:
             "Papers gather into islands by how alike they are, and the papers they often cite are added too. The more you have, the clearer it gets.",
-        drawIt: "Draw the atlas",
-        addFirst: "Translate a first paper",
+        addPaper: "Add a paper",
         filteredOut: "No papers in this period",
 
         help: "Arrow keys move between papers, hold Shift to select several. Return opens, Space is a quick look, 0 shows the whole map, slash searches, L switches to the list, Esc goes back a step.",
+        keys: {
+            shiftArrows: "⇧ Arrow keys",
+            shiftClick: "⇧ Click",
+            metaClick: "⌘ Click",
+            shiftDrag: "⇧ Drag",
+            doubleClick: "Double-click",
+            walk: "Go to the nearest paper that way",
+            gather: "Select the papers you pass, too",
+            toggle: "Add or remove a paper",
+            lasso: "Circle a group of papers",
+            dive: "Open a paper, or zoom in on empty space",
+            back: "Go back a step",
+        },
         mapLabel: "Research atlas",
         paperSpoken: (title: string, isle: string, kind: string, n: number) =>
             `${title}. ${isle}, ${kind}${n ? `, ${n} links` : ""}`,

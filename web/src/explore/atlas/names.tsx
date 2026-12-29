@@ -7,20 +7,22 @@ import type { Chart, Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
+    BEADS,
     createDrafts,
+    dotReach,
     gapSign,
     SIDES,
     wiresOf,
     type NamesView,
 } from "./drafts";
-import { plan } from "./labels";
+import { plan, type Dot } from "./labels";
 import type { Layout } from "./lenses";
-import { CLOSEST, TITLES } from "./levels";
+import { CLOSEST, dotScale, TITLES } from "./levels";
 import { clamp } from "./motion";
-import { veil } from "./seats";
 import type { Stage } from "./stage";
 import { s } from "./strings";
 import { createTags, type Item, type Target } from "./tags";
+import { veil } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
@@ -42,6 +44,8 @@ export interface Names {
 
 /** 介绍一座岛的小卡片最宽多少 */
 const CARD = 250;
+/** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
+const NEAR = 12;
 
 const same = (a: Target, b: Target | undefined): boolean =>
     !!b &&
@@ -61,6 +65,10 @@ export function createNames(
     let pointed: Target | undefined;
     let onLand = false;
     let view: NamesView | undefined;
+    /** 画着的线经过哪些地方，世界坐标；放大以后取得更密 */
+    let wires: Point[] = [];
+    /** wires 是照哪个比例取的 */
+    let traced = 0;
     /** 没有被浮层挡住的区域；行首在它左边 */
     let area: Rect = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -240,50 +248,70 @@ export function createNames(
             : (overIsle(pointed, room) ?? overGap(pointed, room));
     };
 
+    /** 哪些字压着线 */
+    const crossed = (texts: Rect[]): Rect[] => {
+        const scale = stage.camera.scale();
+        if (view && Math.abs(Math.log(scale / traced)) > 0.35) {
+            traced = scale;
+            wires = wiresOf(view, NEAR / scale);
+        }
+        const under = wires.map(([x, y]) => stage.project(x, y));
+        return texts.filter(({ x, y, w, h }) =>
+            under.some(
+                ([px, py]) =>
+                    px > x - NEAR &&
+                    px < x + w + NEAR &&
+                    py > y - NEAR &&
+                    py < y + h + NEAR,
+            ),
+        );
+    };
+
     return {
         write(next, gutter) {
             view = next;
+            traced = 0;
             const { layout } = next;
             const base = stage.camera.base();
             const frame = stage.camera.frame();
-            const list = drafts.list(next, base, frame);
-            const lit = next.only
-                ? [...next.only.keys(), ...next.chosen]
-                : [...next.present];
+            const seen = stage.camera.seen();
+            const list = drafts.list(next, base, frame, seen);
+            // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
+            const shrink = dotScale(layout.near * base);
+            const dots = [...next.present].map((paper): Dot => {
+                const faint = next.alpha[paper.index] < 1;
+                return {
+                    x: layout.x[paper.index],
+                    y: layout.y[paper.index],
+                    r: dotReach(paper, shrink),
+                    own: paper.index,
+                    // 退后的点能让才让
+                    soft: !!next.only && faint,
+                    faint,
+                };
+            });
+            const beads = wiresOf(next, BEADS).map(([x, y]) => ({
+                x,
+                y,
+                r: 1,
+                soft: true,
+            }));
             const slots = plan(
                 list,
-                [
-                    ...lit.map(({ index, r }) => ({
-                        x: layout.x[index],
-                        y: layout.y[index],
-                        r: r + 1,
-                        own: index,
-                    })),
-                    ...wiresOf(next),
-                ],
+                [...dots, ...beads],
                 base,
                 CLOSEST / layout.near,
-                // 有焦点时，几个题目都写在此刻看得见的地方
-                next.only ? stage.camera.seen() : frame,
-            );
-            stage.veil(
-                veil(
-                    list.flatMap(({ id, x, y, bodies: [{ w, h }] }, i) =>
-                        id.startsWith("isle:")
-                            ? slots[i].map(({ from, to }) => ({
-                                  x,
-                                  y,
-                                  w,
-                                  h,
-                                  from: from <= base ? 0 : from,
-                                  to,
-                              }))
-                            : [],
-                    ),
-                    chart.papers,
-                    layout,
+                next.framed ? seen : frame,
+                next.isles || next.named.length
+                    ? base * stage.camera.goal().k
+                    : undefined,
+            ).map((own) =>
+                // 缩到比全图还小时会弹回来，这期间照旧显示
+                own.map((one) =>
+                    one.from <= base ? { ...one, from: 0 } : one,
                 ),
             );
+            stage.veil(veil(list, slots, dots, chart.papers.length));
             items = list.flatMap(({ own, x, y, ...one }, i) =>
                 slots[i].map(({ form, spot, from, to }): Item => {
                     const [dx, dy] = one.forms[form].spots[spot];
@@ -293,8 +321,7 @@ export function createNames(
                         side: one.sides?.[spot] ?? "middle",
                         dx,
                         dy,
-                        // 缩到比全图还小时会弹回来，这期间照旧显示
-                        from: from <= base ? 0 : from,
+                        from,
                         to,
                         own,
                         target: one.target,
@@ -315,7 +342,7 @@ export function createNames(
         follow(room) {
             area = room;
             const extra = hovering(room);
-            tags.follow(
+            const bare = tags.follow(
                 extra
                     ? [
                           ...items.filter(
@@ -327,6 +354,7 @@ export function createNames(
                 stage.camera.scale(),
                 room,
             );
+            stage.part(crossed(bare));
         },
         hush() {
             items = [];
