@@ -284,6 +284,17 @@ class TestWriting:
             "《LiteFrame》每段 532.3 毫秒，《LiteFrame》没测更长的[1]。"
         )
 
+    def test_source_numbers_used_as_names_become_the_paper(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        text = "E1是单卡时延，E9 和 E2E 不动。[E1]"
+        equation = {"type": "equation", "latex": "E1 + b", "text": "E1 的时延"}
+        _write(assistant, _brief(), turn, {"type": "prose", "text": text}, equation)
+        prose, formula = turn.blocks
+        assert prose.text == "《LiteFrame》是单卡时延，E9 和 E2E 不动[1]。"
+        assert (formula.latex, formula.text) == ("E1 + b", "《LiteFrame》的时延")
+
     def test_a_chart_in_the_wrong_shape_says_so_in_place(
         self, assistant: Assistant
     ) -> None:
