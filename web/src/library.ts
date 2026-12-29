@@ -28,7 +28,11 @@ export function searchWords(query: string): string[] {
         .filter(Boolean);
 }
 
-export function matchesPaper(task: TaskSnapshot, words: string[]): boolean {
+export function matchesPaper(
+    task: TaskSnapshot,
+    words: string[],
+    extra = "",
+): boolean {
     const text = [
         task.title,
         task.arxiv_id,
@@ -36,6 +40,7 @@ export function matchesPaper(task: TaskSnapshot, words: string[]): boolean {
         task.source_name,
         task.model,
         task.published_engine,
+        extra,
     ]
         .join(" ")
         .toLowerCase();
