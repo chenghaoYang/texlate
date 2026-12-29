@@ -12403,7 +12403,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。",
+        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。\n\n``title`` 是页面从文件里认出的题目，没有时用文件名。",
         "operationId": "upload_api_upload_post",
         "responses": {
           "200": {
