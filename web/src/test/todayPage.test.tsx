@@ -416,6 +416,9 @@ describe("请本机助手撰写", () => {
 
     it("助手没写成时可以直接换一家来写", async () => {
         vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
+        const chosen = { explore_agent: "codex" } as const;
+        vi.spyOn(api, "getSettings").mockResolvedValue(chosen);
+        await settingsStore.refresh();
         const save = vi.spyOn(api, "putSettings").mockResolvedValue({});
         const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
         const { build } = await open(
