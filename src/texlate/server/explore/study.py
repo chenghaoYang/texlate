@@ -15,10 +15,13 @@ from texlate.server.evidence import Pages
 from texlate.server.explore.brief import spans
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.extract import Assignment, Evidence, extract
+from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.retrieval import choose_pages, compact
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
 from texlate.server.local_agents import AgentError
+from texlate.server.schemas.blocks import Cite
+from texlate.server.schemas.explore import AskQuote
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -130,6 +133,7 @@ class Study:
 
             def found(evidence: Evidence) -> None:
                 reading.quotes.append(evidence)
+                step.quotes.append(_shown(evidence))
                 place = steps.say("place", page=evidence.page or 1)
                 where = " ".join(filter(None, (place, evidence.at)))
                 says = clip(evidence.says, _SAYS)
@@ -175,6 +179,18 @@ class Study:
             if reading.quotes:
                 self.work.readings[key] = reading
         return count
+
+
+def _shown(evidence: Evidence) -> AskQuote:
+    """步骤里给读者看的一条摘录。"""
+    cite = Cite(
+        paper=evidence.paper,
+        page=evidence.page,
+        quote=evidence.quote,
+        found=True,
+        numbers=stated(numerals(evidence.says), numerals(evidence.quote)),
+    )
+    return AskQuote(says=evidence.says, at=evidence.at, cite=cite)
 
 
 def _split(pages: Pages, chosen: Sequence[int]) -> list[list[int]]:

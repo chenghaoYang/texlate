@@ -60,6 +60,10 @@ def _written(turn: dict[str, Any]) -> bool:
     return bool(turn["blocks"])
 
 
+def _quotes(step: dict[str, Any]) -> list[dict[str, Any]]:
+    return step["quotes"]
+
+
 def _states(turn: dict[str, Any]) -> list[str]:
     return [step["state"] for step in turn["steps"]]
 
@@ -122,6 +126,24 @@ class TestAnswering:
         assert lines[0] == "从 2 篇里挑出 2 篇 | 《FrameLite》《Second Chance》"
         assert "读《FrameLite》第 1–4 页 | 摘出 1 处原文" in lines
         assert lines[-1] == "写回答 | 1 块，引用 1 处原文"
+
+    def test_each_passage_shows_up_the_moment_it_is_found(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        assistant.plan = [plan_line(LITE)]
+        assistant.quotes[LITE] = [LITE_ROW, None, TEACHER_ROW]
+        thread = ask(client, "快多少？")["id"]
+        turn = until(client, thread, lambda turn: any(map(_quotes, turn["steps"])))
+        ((quote,),) = filter(None, map(_quotes, turn["steps"]))
+        assert (quote["says"], quote["at"]) == ("时延 532.3 毫秒", "表 1")
+        cite = quote["cite"]
+        assert (cite["paper"], cite["page"]) == (keys[LITE], 3)
+        assert cite["found"]
+        assert cite["numbers"]
+        assistant.release(client)
+        (first, second) = _quotes(settle(client, thread)["steps"][1])
+        assert first == quote
+        assert second["cite"]["quote"] == "Teacher 65.3 814.5"
 
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
