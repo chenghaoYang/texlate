@@ -141,7 +141,12 @@ export function exploreFixtures(): Plugin {
                 const key = decodeURIComponent(m[1]);
                 const detail = load<PaperDetail>("paper");
                 const card = load<TodayState>("today").edition?.papers[key];
-                return card ? { ...detail, paper: card } : detail;
+                // 论文库里的论文没有样例，交给后端回答
+                return card
+                    ? { ...detail, paper: card }
+                    : key === detail.paper.key
+                      ? detail
+                      : undefined;
             },
         ],
         [
@@ -215,6 +220,7 @@ export function exploreFixtures(): Plugin {
                         req.method ?? "GET",
                         JSON.parse(raw) as never,
                     );
+                    if (body === undefined) return next();
                     res.setHeader("content-type", "application/json");
                     res.end(JSON.stringify(body));
                 });

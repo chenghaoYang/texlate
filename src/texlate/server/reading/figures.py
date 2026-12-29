@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.latex.tables import strip_fname_quotes
+from texlate.server.reading.commands import DRAWING_ENVS
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
     FIGURE_ENVS,
@@ -37,8 +38,7 @@ _GRAPHIC: Final = re.compile(
 )
 #: 由 TeX 直接画出、没有图片文件的内容。
 _DRAWING: Final = re.compile(
-    r"\\begin\s*\{(?:tikzpicture|axis|forest|circuitikz|pspicture|picture|tikzcd)\}"
-    r"|\\tikz(?![A-Za-z@])"
+    rf"\\begin\s*\{{(?:{'|'.join(sorted(DRAWING_ENVS))})\}}|\\tikz(?![A-Za-z@])"
 )
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
 _LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
@@ -115,7 +115,10 @@ class _Finder:
         self.macros = {
             name: macro
             for name, macro in macros.items()
-            if macro.simple and _GRAPHIC.search(expand(macro.body, macros))
+            # 带 @ 的是改写版式的内部命令，常常互相引用，不是作者的画图命令
+            if macro.simple
+            and "@" not in name
+            and _GRAPHIC.search(expand(macro.body, macros))
         }
         self.folders = self._folders()
 
@@ -179,7 +182,7 @@ class _Finder:
             box = _caption_box(caption, [caption], outline.root) or caption.env
             start, end = box.start, box.end
             if box is outline.root:
-                start, end = self._paragraph(caption.at)
+                start, end = self._surroundings(caption.at)
             figure = SourceFigure(start, end, caption.number, caption)
             self._fill(figure, self.graphics(start, end))
             taken.append((start, end))
@@ -208,6 +211,17 @@ class _Finder:
         rest = _GRAPHIC.sub(" ", self.view[start:end])
         words = re.sub(r"\\[A-Za-z@]+\*?|\[[^\]]*\]|\{[^{}]*\}|[^A-Za-z]", " ", rest)
         return graphic.width >= _ALONE_WIDTH and len(words.split()) < _ALONE_WORDS
+
+    def _surroundings(self, at: int) -> tuple[int, int]:
+        """题注所在的段落；写在导言区时是包着它的那对花括号。"""
+        if at >= self.source.body:
+            return self._paragraph(at)
+        depth = 0
+        for start in range(at, -1, -1):
+            depth += {"}": 1, "{": -1}.get(self.view[start], 0)
+            if depth < 0:
+                return start, match_brace(self.view, start) or self.source.body
+        return at, self.source.body
 
     def _paragraph(self, at: int) -> tuple[int, int]:
         breaks = re.compile(r"\n[ \t]*\n")

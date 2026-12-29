@@ -46,6 +46,7 @@ import {
     type Settings,
     type SharePackResponse,
     type SlimReport,
+    type TaskTrashResponse,
     type TaskChunksPage,
     type TaskListResponse,
     type TaskRow,
@@ -303,8 +304,9 @@ export const api = {
     /**
      * 任务列表全量拉取——服务端 ``limit`` 默认 100（上限 1000），裸调
      * 会静默截断长列表；按 ``{tasks,total}`` 信封 offset 翻页收全。
+     * ``trashed`` 改列「最近删除」。
      */
-    tasks: async (status?: string): Promise<TaskRow[]> => {
+    tasks: async (status?: string, trashed = false): Promise<TaskRow[]> => {
         const PAGE = 1000;
         // 防御页数上限：无 total 且对端无视 offset（恒回满页）时防无限翻页
         const MAX_PAGES = 100;
@@ -315,6 +317,7 @@ export const api = {
                 offset: String(out.length),
             });
             if (status) q.set("status", status);
+            if (trashed) q.set("trashed", "1");
             const res = await request<TaskListResponse>(`/tasks?${q}`);
             const page = res.tasks ?? [];
             out.push(...page);
@@ -423,6 +426,9 @@ export const api = {
         request<void>(`/task/${encodeURIComponent(taskId)}`, {
             method: "DELETE",
         }),
+    /** 移到「最近删除」或放回论文库，三十天内都能放回 */
+    trash: (task_ids: string[], trashed: boolean) =>
+        postJson<TaskTrashResponse>("/tasks/trash", { task_ids, trashed }),
     /** 批量瘦身：终态任务 workdir 清未登记字节——产物/记录全留，非破坏；
      *  dry=true 只算不删，给清理 UI 出「约可释放 X」预估 */
     slimTasks: (opts?: { dry?: boolean }) =>

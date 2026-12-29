@@ -9,6 +9,7 @@ from texlate.arxiv.meta import (
     degrade,
     fetch_metadata,
     resolve_version,
+    search_metadata,
 )
 from texlate.arxiv.ratelimit import RateLimiter
 
@@ -471,3 +472,37 @@ def test_fetch_metadata_atom_nover_kept_when_oai_fails() -> None:
     assert meta.source == "atom"
     assert meta.resolved_version is None
     assert meta.title == "Adam: A Method for Stochastic Optimization"
+
+
+def test_search_metadata_returns_entries_and_the_total_count() -> None:
+    total = 999
+    feed = ATOM_FEED.replace(
+        "<entry>",
+        '<opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">'
+        f"{total}</opensearch:totalResults><entry>",
+    )
+    seen: list[httpx.URL] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url)
+        return httpx.Response(HTTP_OK, content=feed.encode())
+
+    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
+    found = search_metadata('abs:"speculative decoding"', fetcher=f, limit=0)
+    assert found is not None
+    papers, count = found
+    assert [p.arxiv_id for p in papers] == ["1412.6980"]
+    assert count == total
+    query = seen[0].params
+    assert query["search_query"] == 'abs:"speculative decoding"'
+    # 上游对 max_results=0 固定回 500
+    assert query["max_results"] == "1"
+    assert query["sortBy"] == "submittedDate"
+
+
+def test_search_metadata_none_on_bad_body() -> None:
+    f = mk_fetcher(
+        httpx.MockTransport(lambda _: httpx.Response(HTTP_OK, content=b"<html>")),
+        FakeClock(),
+    )
+    assert search_metadata("all:x", fetcher=f) is None
