@@ -173,10 +173,15 @@ class Pages:
 
     def locate(self, quote: str, page: int | None) -> int | None:
         """返回引文所在的真实页码，无法唯一确定时返回 ``None``。"""
-        needle = squash(quote)
-        if not needle:
-            return None
-        hits = [n for n, text in self._plain.items() if needle in text]
+        hits = self._hits(quote)
         if page in hits:
             return page
         return hits[0] if len(hits) == 1 else None
+
+    def moved(self, quote: str, page: int) -> int:
+        """换了排版以后，原来在 ``page`` 的引文在哪一页；几页都有时取最近的，找不到就不动。"""
+        return min(self._hits(quote), key=lambda n: abs(n - page), default=page)
+
+    def _hits(self, quote: str) -> list[int]:
+        needle = squash(quote)
+        return [n for n, text in self._plain.items() if needle and needle in text]
