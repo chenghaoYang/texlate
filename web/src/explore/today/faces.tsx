@@ -296,31 +296,6 @@ export function setNumeral(text: string, widthOf: Measure, box: Room) {
     });
 }
 
-/** 竖长的画面里数字与单位各占一行，字才大得起来 */
-export function stackNumeral(
-    text: string,
-    widthOf: Measure,
-    { w, h }: Pick<Room, "w" | "h">,
-) {
-    const [digits, unit] = splitNumeral(text);
-    const x = w * 0.08;
-    const across = w - 2 * x;
-    if (!unit) return setNumeral(digits, widthOf, { x, y: 0, w: across, h });
-    const [upper] = setNumeral(digits, widthOf, {
-        x,
-        y: h * 0.12,
-        w: across,
-        h: h * 0.36,
-    });
-    const [lower] = setNumeral(unit, widthOf, {
-        x,
-        y: h * 0.52,
-        w: across,
-        h: Math.min(h * 0.3, upper.size * RISE),
-    });
-    return [upper, lower];
-}
-
 function letterWidth(text: string): number {
     const g = document.createElement("canvas").getContext("2d");
     if (!g) return text.length * 0.5;
@@ -334,14 +309,10 @@ export function NumberFace(props: FaceProps) {
         const { bare } = props;
         return (scene) => {
             const { w, h } = scene;
-            if (bare && h > w * 1.2)
-                return numeral(stackNumeral(title, letterWidth, scene), [
-                    w / 2,
-                    h * 0.4,
-                ])(scene);
             const box = {
                 x: w * 0.07,
-                y: h * (bare ? 0.2 : 0.12),
+                // 单独一张时放在略高于正中的地方，看着才居中
+                y: h * (bare ? 0.14 : 0.12),
                 w: w * 0.86,
                 h: h * (bare ? 0.6 : 0.5),
             };
