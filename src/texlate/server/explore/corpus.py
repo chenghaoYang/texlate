@@ -41,13 +41,18 @@ _NOT_TITLE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class Reference:
-    """一条参考文献。``key`` 优先用 arXiv 编号，否则用规范化标题。"""
+    r"""一条参考文献。
+
+    ``key`` 优先用 arXiv 编号，否则用规范化标题；``cite_keys`` 是源码里 ``\cite`` 用的
+    键名，凭它找到正文在哪一句引用了这篇。
+    """
 
     key: str
     title: str
     arxiv_id: str = ""
     year: int | None = None
     authors: str = ""
+    cite_keys: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -233,6 +238,13 @@ def read_references(src: Path | None) -> tuple[Reference, ...]:
     r"""从论文源码包解析参考文献；没有 ``.bib`` 时退回 ``\bibitem`` 排版文字。"""
     index = load_src_index(src)
     out: dict[str, Reference] = {}
+
+    def keep(cite_key: str, ref: Reference | None) -> None:
+        # 同一篇文献可能以两个键名各列一次。
+        if ref:
+            first = out.setdefault(ref.key, ref)
+            out[ref.key] = replace(first, cite_keys=(*first.cite_keys, cite_key))
+
     # 模板自带的示例 .bib 会混入无关条目；有 .bbl 时只认真正被引用的键。
     used = {k.lower() for k in index.bibitems}
     for key, (_, raw) in index.bib.items():
@@ -244,15 +256,12 @@ def read_references(src: Path | None) -> tuple[Reference, ...]:
             _bib_field(raw, "year") or _bib_field(raw, "date"),
             _bib_field(raw, "author"),
         )
-        if ref:
-            out.setdefault(ref.key, ref)
+        keep(key, ref)
     known = {k.lower() for k in index.bib}
     for key, text in index.bibitems.items():
         if key.lower() in known:
             continue
-        ref = _reference(_bibitem_title(text), text, text, text[:80])
-        if ref:
-            out.setdefault(ref.key, ref)
+        keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
     return tuple(out.values())
 
 
