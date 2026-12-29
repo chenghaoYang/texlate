@@ -201,6 +201,7 @@ describe("选项", () => {
         await sent();
         expect(server.upload.mock.calls[0].slice(1, 3)).toEqual([
             {
+                title: "source",
                 model: "glm-5.2",
                 target_lang: undefined,
                 main: "paper/main.tex",
