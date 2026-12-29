@@ -1,9 +1,9 @@
-// 在左边的原文上标出一句话：等那一页到了眼前，把这句话涂黄，再滚到顺眼的高度。
+// 在左边的原文上标出引用的句子：等那一页到了眼前，把它们涂黄，再滚到顺眼的高度。
 // pdf.js 重画页面时会清掉页里的东西，标记没了就补上。
 
 import { api, type PassageSpot } from "../api/client";
-import type { CiteTarget } from "../blocks/BlockView";
 import { calmMotion } from "../motion/spring";
+import type { Spot } from "./column";
 
 type Line = PassageSpot["lines"][number];
 
@@ -69,14 +69,18 @@ function reveal(page: HTMLElement, line: Line, smooth: boolean): void {
     });
 }
 
-/** 标出一处出处，返回撤掉它的办法；这一页上找不到这句话时只翻页，不标 */
-export function spotlight(taskId: string, target: CiteTarget): () => void {
-    const { page: number, quote } = target;
+/** 标出一处出处，返回撤掉它的办法；这一页上找不到那几句时只翻页，不标 */
+export function spotlight({ taskId, target, also }: Spot): () => void {
+    const number = target.page;
     if (!number) return () => {};
-    const lines = api
-        .passage(taskId, number, quote)
-        .then((spot) => spot.lines)
-        .catch(() => []);
+    const passages = Promise.all(
+        [target, ...also].map(({ quote }) =>
+            api
+                .passage(taskId, number, quote)
+                .then(({ lines }) => lines)
+                .catch((): Line[] => []),
+        ),
+    );
     const near = pageInView(number);
     const deadline = performance.now() + PATIENCE_MS;
     let alive = true;
@@ -90,7 +94,7 @@ export function spotlight(taskId: string, target: CiteTarget): () => void {
     });
 
     const show = async () => {
-        const found = await lines;
+        const found = (await passages).flat();
         const page = pageOf(number);
         if (!alive || !found.length || !page) return;
         mark = draw(found);

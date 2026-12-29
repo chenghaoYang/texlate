@@ -18,6 +18,7 @@ from texlate.server.schemas.blocks import (
     MAX_CITES,
     BarsBlock,
     Block,
+    CalloutBlock,
     Cite,
     HeatmapBlock,
     LinesBlock,
@@ -42,6 +43,8 @@ _ID: Final = re.compile(r"E\d+")
 _SENTENCE_END: Final = re.compile(r"[。！？；;\n]|[.!?](?=\s|$)")
 _LETTER: Final = re.compile(r"[^\W\d_]")
 _DIGIT: Final = re.compile(r"\d")
+#: 用角标带出处的两种块
+_MARKED: Final = (ProseBlock, CalloutBlock)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,8 +93,10 @@ class Sources:
 def expand(value: Any, sources: Sources, name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
     """把短代号换成论文键、把编号换成已核对的原文；``name`` 是所在的字段。"""
     if isinstance(value, dict):
-        if value.get("type") == "prose":
+        if value.get("type") in {"prose", "callout"}:
             value = _number_marks(value, sources)
+        elif sources.evidence:
+            value = _lift(value)
         return {
             key: expand(item, sources, key)
             for key, item in value.items()
@@ -111,7 +116,7 @@ def _expand_text(value: str, sources: Sources, name: str) -> str | Cite:
         return _numbered(value, sources)
     if name == "paper":
         return sources.aliases.get(value.strip(), value)
-    # 这些字段没有地方放出处，漏在里面的编号读者看不懂。
+    # 这些字段里显示不了出处，漏在里面的编号读者看不懂。
     return _IDS.sub("", value) if sources.evidence else value
 
 
@@ -120,6 +125,13 @@ def _numbered(text: str, sources: Sources) -> Cite:
     found = _ID.search(text)
     cite = sources.evidence.get(found[0]) if found else None
     return cite.model_copy() if cite else Cite()
+
+
+def _lift(record: dict[str, Any]) -> dict[str, Any]:
+    """编号漏写在说明文字里、没有写进 ``cite`` 时，替它补上。"""
+    texts = (value for value in record.values() if isinstance(value, str))
+    marks = [mark for text in texts for mark in _IDS.findall(text)]
+    return record if record.get("cite") or not marks else record | {"cite": marks[0]}
 
 
 def _number_marks(record: dict[str, Any], sources: Sources) -> dict[str, Any]:
@@ -167,7 +179,7 @@ def _parts(value: object) -> Iterator[BaseModel]:
 
 def _confirm(part: BaseModel, sources: Sources) -> None:
     """标出一个构件的引文是否在原文里、所配的数是否也写着。"""
-    if isinstance(part, ProseBlock):
+    if isinstance(part, _MARKED):
         for number, cite in enumerate(part.cites, 1):
             if sources.confirm(cite):
                 cite.numbers = _said(part.text, number, numerals(cite.quote))
@@ -190,7 +202,7 @@ def _claims(part: BaseModel) -> list[float | Numeral]:
     if isinstance(part, HeatmapBlock):
         return [cell for row in part.values for cell in row if cell is not None]
     claims: list[float | Numeral] = []
-    for name in ("value", "x", "y", "text"):
+    for name in ("value", "x", "y", "text", "detail", "reason"):
         value = getattr(part, name, None)
         claims += numerals(value) if isinstance(value, str) else []
         claims += [value] if isinstance(value, float) else []
@@ -213,7 +225,7 @@ def _said(text: str, number: int, written: list[Numeral]) -> bool:
 
 def _strip(part: BaseModel, sources: Sources) -> int:
     """去掉查无原文的出处和不认识的论文键，返回去掉几处出处。"""
-    if isinstance(part, ProseBlock):
+    if isinstance(part, _MARKED):
         return _strip_marks(part)
     lost = 0
     for name in type(part).model_fields:
@@ -226,7 +238,7 @@ def _strip(part: BaseModel, sources: Sources) -> int:
     return lost
 
 
-def _strip_marks(block: ProseBlock) -> int:
+def _strip_marks(block: ProseBlock | CalloutBlock) -> int:
     """去掉查无原文的出处，并把正文里的角标改到新的序号。"""
     order: dict[int, int] = {}
     kept: list[Cite] = []

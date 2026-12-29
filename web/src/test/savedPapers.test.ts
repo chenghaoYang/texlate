@@ -140,6 +140,23 @@ describe("稍后读", () => {
         expect(app.isSaved(card("arxiv:2501.1"))).toBe(true);
     });
 
+    it("保存之后收入论文库，从库里也移得出去", async () => {
+        const before = card("arxiv:2501.1", { arxiv_id: "2501.1" });
+        const after = card("task:1", { arxiv_id: "2501.1v2" });
+        void app.toggleSaved(before);
+        await app.answer(true);
+        // 清单里那张名片也带着编号
+        app.kept.set(before.key, before);
+        void app.loadSaved(true);
+        await app.answer(true);
+        expect(app.isSaved(after)).toBe(true);
+        void app.toggleSaved(after);
+        await app.answer(true);
+        expect(app.sent.at(-1)).toBe("unsave arxiv:2501.1");
+        expect(app.isSaved(after)).toBe(false);
+        expect(app.isSaved(before)).toBe(false);
+    });
+
     it("撤销没写成时保留这一步，可以再撤销一次", async () => {
         void app.toggleSaved(paper);
         await app.answer(true);

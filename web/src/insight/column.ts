@@ -7,6 +7,8 @@ import type { CiteTarget } from "../blocks/BlockView";
 export interface Spot {
     taskId: string;
     target: CiteTarget;
+    /** 同一页上一起引的几句 */
+    also: CiteTarget[];
 }
 
 const [columnOpen, setColumnOpen] = createSignal(false);
@@ -14,8 +16,8 @@ const [spot, setSpot] = createSignal<Spot>();
 export { columnOpen, setColumnOpen, setSpot, spot };
 
 /** 打开右栏，指着这一处 */
-export function follow(taskId: string, target: CiteTarget): void {
-    setSpot({ taskId, target });
+export function follow(at: Spot): void {
+    setSpot(at);
     setColumnOpen(true);
 }
 

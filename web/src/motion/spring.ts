@@ -93,13 +93,25 @@ export function play(
     return el.animate(frames, { ...motion, ...options });
 }
 
-/** 把元素从自己的位置盖到另一处矩形上的变换 */
-function onto(el: HTMLElement, there: DOMRect): string | undefined {
+/** 把元素挪到让 part 盖住另一处矩形的变换：等比缩放、中心对齐，内容不变形 */
+export function onto(
+    el: HTMLElement,
+    there: DOMRect,
+    part: Element = el,
+): string | undefined {
     const here = el.getBoundingClientRect();
-    if (!here.width || !here.height || !there.width) return undefined;
-    const x = there.left + there.width / 2 - (here.left + here.width / 2);
-    const y = there.top + there.height / 2 - (here.top + here.height / 2);
-    return `translate(${x}px, ${y}px) scale(${there.width / here.width}, ${there.height / here.height})`;
+    const own = part === el ? here : part.getBoundingClientRect();
+    if (!own.width || !own.height || !there.width) return undefined;
+    const scale = Math.max(there.width / own.width, there.height / own.height);
+    const middle = (box: DOMRect) => ({
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+    });
+    const [centre, piece, target] = [here, own, there].map(middle);
+    // 缩放以整个元素的中心为准，part 不在正中时要把它偏出去的那段算回来
+    const x = target.x - centre.x - scale * (piece.x - centre.x);
+    const y = target.y - centre.y - scale * (piece.y - centre.y);
+    return `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
 /** 让元素从另一处矩形飞到自己当前的位置，等价于匹配几何过渡 */
@@ -107,30 +119,45 @@ export function flyFrom(
     el: HTMLElement,
     from: DOMRect,
     motion: Spring = SMOOTH,
+    part?: Element,
 ): Animation | undefined {
-    const transform = onto(el, from);
+    const transform = onto(el, from, part);
     return transform
         ? play(el, [{ transform }, { transform: "none" }], motion)
         : undefined;
 }
 
-/** 反过来：缩回另一处矩形并淡出，停在终点等调用方撤下它 */
+/** 停在半路时的样子 */
+export interface Pose {
+    transform: string;
+    opacity: string;
+}
+
+/** 停下正在播放的动画并记住停在哪里，接下来的动画从这里走 */
+export function halt(el: HTMLElement): Pose {
+    const { transform, opacity } = getComputedStyle(el);
+    for (const running of el.getAnimations?.() ?? []) running.cancel();
+    el.style.transform = "";
+    return { transform, opacity };
+}
+
+/** 反过来：从停住的样子缩回另一处矩形并淡出，停在终点等调用方撤下它 */
 export function flyInto(
     el: HTMLElement,
     to: DOMRect,
-    duration = 190,
+    from: Pose,
+    part?: Element,
 ): Animation | undefined {
-    const transform = onto(el, to);
-    return transform
-        ? play(
-              el,
-              [
-                  { opacity: 1, transform: "none" },
-                  { opacity: 1, offset: 0.55 },
-                  { opacity: 0, transform },
-              ],
-              { duration, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
-              { fill: "forwards" },
-          )
-        : undefined;
+    const transform = onto(el, to, part);
+    if (!transform) return undefined;
+    const { opacity } = from;
+    play(el, [{ transform: from.transform }, { transform }], QUICK, {
+        fill: "forwards",
+    });
+    return play(
+        el,
+        [{ opacity }, { opacity, offset: 0.4 }, { opacity: 0 }],
+        { duration: 210, easing: "linear" },
+        { fill: "forwards" },
+    );
 }

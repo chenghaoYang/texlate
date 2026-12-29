@@ -70,23 +70,23 @@ function Column(props: { id: string; title: string }) {
     const { id } = props;
     const reading = createReading(id);
     let scroller!: HTMLDivElement;
-    const target = () => (spot()?.taskId === id ? spot()!.target : undefined);
+    const here = () => (spot()?.taskId === id ? spot() : undefined);
 
     createEffect(() => {
-        const at = target();
-        if (at) onCleanup(spotlight(id, at));
+        const at = here();
+        if (at) onCleanup(spotlight(at));
     });
 
-    const look = (at: CiteTarget) => {
-        setSpot({ taskId: id, target: at });
-        if (!at.page || pageInView(at.page)) return;
-        const here = route();
+    const look = (target: CiteTarget, also: CiteTarget[]) => {
+        setSpot({ taskId: id, target, also });
+        if (!target.page || pageInView(target.page)) return;
+        const now = route();
         navigate(
             {
                 page: "reader",
                 taskId: id,
-                originalPage: at.page,
-                from: here.page === "reader" ? here.from : undefined,
+                originalPage: target.page,
+                from: now.page === "reader" ? now.from : undefined,
             },
             { replace: true },
         );
@@ -108,7 +108,7 @@ function Column(props: { id: string; title: string }) {
         const onKey = (e: KeyboardEvent) => {
             if (e.key !== "Escape" || e.defaultPrevented) return;
             if (composing(e) || overlayOpen()) return;
-            if (target()) setSpot(undefined);
+            if (here()) setSpot(undefined);
             else setColumnOpen(false);
         };
         window.addEventListener("keydown", onKey);
@@ -116,7 +116,7 @@ function Column(props: { id: string; title: string }) {
     });
     onCleanup(() => {
         places.set(id, scroller.scrollTop);
-        if (target()) setSpot(undefined);
+        if (here()) setSpot(undefined);
     });
 
     return (
@@ -144,7 +144,11 @@ function Column(props: { id: string; title: string }) {
                 class="insight-scroll"
                 tabindex="-1"
             >
-                <Insight reading={reading} onCite={look} active={target()} />
+                <Insight
+                    reading={reading}
+                    onCite={look}
+                    active={here()?.target}
+                />
             </div>
         </aside>
     );

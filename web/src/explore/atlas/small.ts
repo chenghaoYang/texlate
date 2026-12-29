@@ -12,6 +12,8 @@ import { LAYERS, tonesOf, type Rgb, type Tones } from "./paint/tones";
 import type { Look } from "./stage";
 
 const KIND = { library: 0, cited: 1, candidate: 2 } as const;
+/** 四周留给投影的空，像素 */
+const EDGE = 9;
 
 export interface Small {
     draw(canvas: HTMLCanvasElement, view: View): void;
@@ -109,8 +111,8 @@ export function createSmall(
                 camera: [(left + right) / 2, (top + bottom) / 2],
                 eye: [width / 2, height / 2],
                 scale: Math.min(
-                    width / (right - left),
-                    height / (bottom - top),
+                    (width - EDGE * 2 * dpr) / (right - left),
+                    (height - EDGE * 2 * dpr) / (bottom - top),
                 ),
                 depth: 0,
             };

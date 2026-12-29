@@ -47,6 +47,11 @@ export interface components {
       suggestions: string[];
       threads: components["schemas"]["AskSummary"][];
     };
+    AskQuote: {
+      at: string;
+      cite: components["schemas"]["Cite"];
+      says: string;
+    };
     AskRequest: {
       question: string;
       scope?: string[];
@@ -56,6 +61,7 @@ export interface components {
     AskStep: {
       detail: string;
       label: string;
+      quotes: components["schemas"]["AskQuote"][];
       state: "running" | "done" | "error";
     };
     AskSummary: {
@@ -168,6 +174,7 @@ export interface components {
       unit: string;
     };
     CalloutBlock: {
+      cites: components["schemas"]["Cite"][];
       text: string;
       title: string;
       tone: "insight" | "warning" | "question" | "idea";
@@ -938,6 +945,7 @@ export interface components {
       figures: components["schemas"]["PaperFigure"][];
     };
     PaperPick: {
+      cite: components["schemas"]["Cite"] | null;
       paper: string;
       reason: string;
     };
@@ -1432,6 +1440,7 @@ export interface components {
       type: "timeline";
     };
     TimelineItem: {
+      cite: components["schemas"]["Cite"] | null;
       date: string;
       detail: string;
       paper: string;
@@ -1462,6 +1471,7 @@ export interface components {
     };
     TreeNode: {
       children: components["schemas"]["TreeNode"][];
+      cite: components["schemas"]["Cite"] | null;
       detail: string;
       label: string;
       paper: string;
