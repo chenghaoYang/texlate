@@ -104,7 +104,7 @@ def _papers(app: FastAPI, deps: AppDeps) -> None:
 
     @app.get("/api/explore/paper/{key:path}")
     async def explore_paper(request: Request, key: str) -> PaperDetail:
-        """论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。"""
+        """论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键，库外的也可以。"""
         require_local(deps, request)
         raise _api_error(404, f"没有找到论文{key}", "not_found")
 

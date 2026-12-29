@@ -616,7 +616,7 @@ export interface components {
     };
     FeedbackRequest: {
       key: string;
-      signal: "open" | "save" | "unsave" | "more" | "less" | "hide" | "unhide";
+      signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {
       figure: string;
@@ -976,6 +976,7 @@ export interface components {
     };
     PaperDetail: {
       links: Record<string, string>;
+      note: string;
       paper: components["schemas"]["PaperCard"];
       related: components["schemas"]["RelatedPaper"][];
     };

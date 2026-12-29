@@ -232,12 +232,12 @@ class ProfileAction(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    """对一篇论文的反馈；``open`` 只记打开，不改变显示。"""
+    """对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。"""
 
     model_config = ConfigDict(extra="forbid")
 
     key: str
-    signal: Literal["open", "save", "unsave", "more", "less", "hide", "unhide"]
+    signal: Literal["open", "save", "unsave", "more", "less", "undo", "hide", "unhide"]
 
 
 class SavedPapers(_Out):
@@ -247,18 +247,26 @@ class SavedPapers(_Out):
 
 
 class RelatedPaper(_Out):
-    """与某篇论文的关系。"""
+    """有关的一篇，多半在库里，也可以是保存过的库外论文。
+
+    ``reason`` 里的「它」指正在看的那篇。
+    """
 
     paper: PaperCard
     reason: Reason
 
 
 class PaperDetail(_Out):
-    """论文速览：名片、关联论文与外部链接。"""
+    """论文速览：名片、有关的论文与外部链接。
+
+    名片上的理由提到的论文都在 ``related`` 里。库外论文的摘要有中文时给中文；还没有
+    取到时 ``note`` 用一整句话说明原因，平时为空。
+    """
 
     paper: PaperCard
     related: list[RelatedPaper]
     links: dict[str, str]
+    note: str = ""
 
 
 class AtlasNode(_Out):
