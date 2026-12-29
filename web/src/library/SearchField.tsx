@@ -2,6 +2,7 @@
 
 import { onCleanup, onMount, Show } from "solid-js";
 import Icon from "../components/Icon";
+import { composing } from "../ui/ime";
 import type { Desk } from "./desk";
 import { groupOf } from "./shelf";
 import { s } from "./strings";
@@ -45,7 +46,7 @@ export default function SearchField(props: {
                 }}
                 onCompositionEnd={(e) => desk.search(e.currentTarget.value)}
                 onKeyDown={(e) => {
-                    if (e.isComposing || e.keyCode === 229) return;
+                    if (composing(e)) return;
                     if (e.key === "Escape") {
                         if (desk.query()) desk.search("");
                         else props.leave();

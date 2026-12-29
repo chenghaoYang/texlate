@@ -4,6 +4,7 @@
 // 逐层塌陷，不再在卡片/面板/DocInfo/ContextMenu 里各自挂零散 Escape 监听。
 
 import { collapseSelection, hasLiveSelection } from "./hitContext";
+import { composing } from "../../ui/ime";
 
 // ---------------------------------------------------------------- EscStack
 
@@ -209,7 +210,7 @@ export function attachReaderKeys(
             return;
         }
         // 2. IME 组合期
-        if (e.isComposing) {
+        if (composing(e)) {
             pass();
             return;
         }

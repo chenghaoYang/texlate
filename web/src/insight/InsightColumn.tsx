@@ -7,6 +7,7 @@ import Icon from "../components/Icon";
 import { navigate, route } from "../router";
 import { settingsStore } from "../stores/settings";
 import { provideCommands } from "../ui/commands";
+import { composing } from "../ui/ime";
 import {
     columnOpen,
     LIMITS,
@@ -105,7 +106,7 @@ function Column(props: { id: string; title: string }) {
     onMount(() => {
         // 阅读器自己的浮层先收，轮到这里时先撤标记，再收起整栏
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing)
+            if (e.key !== "Escape" || e.defaultPrevented || composing(e))
                 return;
             if (document.querySelector("dialog[open], .ui-popover, .ui-menu"))
                 return;
