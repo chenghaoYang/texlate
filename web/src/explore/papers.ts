@@ -7,14 +7,19 @@ import {
     api,
     errText,
     type FeedbackRequest,
+    isTerminal,
     type PaperCard,
     type SavedPapers,
+    type TaskSnapshot,
 } from "../api/client";
 import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
+import { canRead } from "../library";
 import { navigate } from "../router";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { did } from "../stores/undo";
+import { plainMath } from "../text/plainMath";
 
 const s = pick(
     {
@@ -229,24 +234,64 @@ export function stepPeek(key: string): boolean {
     return !!next;
 }
 
+/** 能直接读的译本。名片做好以后才译完的，也按编号找得到 */
+export function readableTask(paper: PaperCard): string | null {
+    if (paper.task_id) return paper.task_id;
+    const row = taskStore.taskByArxiv(paper.arxiv_id);
+    return row && canRead(row) ? row.task_id : null;
+}
+
+/** 正在进行的那次翻译 */
+export function runningTask(paper: PaperCard): TaskSnapshot | undefined {
+    const row = taskStore.taskByArxiv(paper.arxiv_id);
+    return row && !isTerminal(row.status) ? row : undefined;
+}
+
+/** 只在 alphaXiv 发布的文章。没有 arXiv 编号，不能翻译、保存和提问，只能去原页看 */
+export const onlyOnAlphaxiv = (paper: PaperCard): boolean =>
+    !paper.arxiv_id && !paper.task_id;
+
+/** 论文在 alphaXiv 上的页面；上传的文件没有 */
+export function alphaxivOf({ arxiv_id, key }: PaperCard): string {
+    const id = arxiv_id || /^alphaxiv:(.+)$/.exec(key)?.[1];
+    return id ? `https://www.alphaxiv.org/abs/${encodeURI(id)}` : "";
+}
+
+/** 论文的原页，多半在 arXiv 上 */
+export const linkOf = (paper: PaperCard): string =>
+    paper.arxiv_id
+        ? `https://arxiv.org/abs/${paper.arxiv_id}`
+        : alphaxivOf(paper);
+
+/** 去翻译页，这篇已经摆好；正在译时去看进度 */
+export function translatePaper(paper: PaperCard): void {
+    const taskId = runningTask(paper)?.task_id;
+    navigate(
+        taskId
+            ? { page: "reader", taskId }
+            : { page: "home", arxivId: paper.arxiv_id },
+    );
+}
+
 /** 打开论文：库内直接进阅读器，库外先看速览 */
 export function openPaper(
     paper: PaperCard,
     origin?: Element | null,
     step?: Step,
 ): void {
-    void react(paper, "open", true);
-    if (paper.task_id) navigate({ page: "reader", taskId: paper.task_id });
+    if (!onlyOnAlphaxiv(paper)) void react(paper, "open", true);
+    const taskId = readableTask(paper);
+    if (taskId) navigate({ page: "reader", taskId });
     else peekPaper(paper, origin, step);
 }
 
 /** 展示用标题：中文界面优先译名 */
 export const titleOf = (paper: PaperCard, zh: boolean): string =>
-    (zh && paper.title_zh) || paper.title;
+    plainMath((zh && paper.title_zh) || paper.title);
 
 /** 放不下整个题目时怎么叫它：有名字用名字，没有时是题目里能单独看懂的一截 */
 export const shortOf = (paper: PaperCard, zh: boolean): string =>
-    zh ? paper.short_zh : paper.short;
+    plainMath(zh ? paper.short_zh : paper.short);
 
 export const byline = (paper: PaperCard): string =>
     [
@@ -261,15 +306,16 @@ export const byline = (paper: PaperCard): string =>
 /** 应用内拖放论文的数据类型；分组、提问框与星图都认它 */
 export const PAPER_DRAG = "application/x-texlate-papers";
 
-/** 开始拖动一篇或多篇论文；拖到别的应用时是 arXiv 链接与题目 */
+/** 开始拖动一篇或多篇论文；拖到别的应用时是原页的链接与题目 */
 export function dragPapers(e: DragEvent, papers: PaperCard[]): void {
     const data = e.dataTransfer;
     if (!data) return;
     data.effectAllowed = "copyMove";
-    data.setData(PAPER_DRAG, JSON.stringify(papers.map((paper) => paper.key)));
-    const links = papers.flatMap((paper) =>
-        paper.arxiv_id ? [`https://arxiv.org/abs/${paper.arxiv_id}`] : [],
+    const keys = papers.flatMap((paper) =>
+        onlyOnAlphaxiv(paper) ? [] : [paper.key],
     );
+    if (keys.length) data.setData(PAPER_DRAG, JSON.stringify(keys));
+    const links = papers.flatMap((paper) => linkOf(paper) || []);
     if (links.length) data.setData("text/uri-list", links.join("\r\n"));
     data.setData("text/plain", papers.map((paper) => paper.title).join("\n"));
 }

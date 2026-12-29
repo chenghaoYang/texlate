@@ -3,6 +3,13 @@
 import { currentLang } from "../i18n";
 import { pick } from "../i18n/pick";
 
+const compact = new Intl.NumberFormat(currentLang() === "zh" ? "zh-CN" : "en", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+});
+const plural = (n: number, one: string, many: string) =>
+    `${compact.format(n)} ${n === 1 ? one : many}`;
+
 export const s = pick(
     {
         open: "打开",
@@ -14,14 +21,23 @@ export const s = pick(
         saved: "已保存",
         unsave: "移出稍后读",
         translate: "翻译",
+        translating: (percent: number) =>
+            percent ? `翻译中${percent}%` : "翻译中",
+        progress: "看翻译进度",
         ask: "提问",
         more: "多推荐这类",
         less: "少推荐这类",
-        hide: "不再显示",
+        hide: "不再推荐这篇",
+        site: "在alphaXiv上看",
+        siteBrief: "看原页",
+        sameTopic: "同一方向的榜单",
         copy: "复制链接",
         copied: "已复制链接",
         copyFailed: "没能写入剪贴板，请再试一次",
         support: (n: number) => (n > 1 ? `依据这${n}篇` : "依据这一篇"),
+        views: (n: number) => `${compact.format(n)}次浏览`,
+        likes: (n: number) => `${compact.format(n)}个赞`,
+        stars: (n: number) => `${compact.format(n)}颗星`,
 
         // 速览
         side: "首页",
@@ -31,6 +47,12 @@ export const s = pick(
         figure: (label: string) => (label ? `图${label}` : "原图"),
         authors: (names: string[], all: boolean) =>
             names.join("、") + (all ? "" : "等"),
+        guide: {
+            originalProblem: "解决什么问题",
+            solution: "怎么做",
+            results: "得到什么",
+        },
+        guideFrom: "导读来自alphaXiv",
     },
     {
         open: "Open",
@@ -41,14 +63,23 @@ export const s = pick(
         saved: "Saved",
         unsave: "Remove from Saved",
         translate: "Translate",
+        translating: (percent: number) =>
+            percent ? `Translating ${percent}%` : "Translating",
+        progress: "See Translation Progress",
         ask: "Ask",
         more: "Suggest More Like This",
         less: "Suggest Less Like This",
-        hide: "Don’t Show Again",
+        hide: "Don’t Suggest Again",
+        site: "View on alphaXiv",
+        siteBrief: "View",
+        sameTopic: "Charts on the Same Topic",
         copy: "Copy Link",
         copied: "Link copied",
         copyFailed: "Couldn’t write to the clipboard. Try again.",
         support: (n: number) => (n > 1 ? `Based on these ${n}` : "Based on"),
+        views: (n: number) => plural(n, "view", "views"),
+        likes: (n: number) => plural(n, "like", "likes"),
+        stars: (n: number) => plural(n, "star", "stars"),
 
         side: "First page",
         zh: "Translation",
@@ -57,6 +88,12 @@ export const s = pick(
         figure: (label: string) => (label ? `Figure ${label}` : "Figure"),
         authors: (names: string[], all: boolean) =>
             names.join(", ") + (all ? "" : " et al."),
+        guide: {
+            originalProblem: "The problem",
+            solution: "The approach",
+            results: "What came of it",
+        },
+        guideFrom: "Guide from alphaXiv",
     },
 );
 
