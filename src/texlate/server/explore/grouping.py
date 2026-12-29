@@ -108,16 +108,16 @@ class Centre:
         """一篇论文与这个方向的接近程度，0 到 1：主题和用词各占一半。"""
         common = sum(term in self.words for term in words)
         alike = _WORDS * cosine(words, self.words) * common / (common + _SPARSE)
-        topical = cosine(_features(topics), self.topics)
+        topical = cosine(features(topics), self.topics)
         return 0.5 * topical + 0.5 * min(1.0, alike)
 
 
 def centre_of(corpus: Corpus, name: str, papers: Iterable[str]) -> Centre:
     """由名字和论文得出方向的中心；名字也是用户给出的线索，按一篇论文计。"""
-    topics = [_features(weigh([(name, 1.0)]))]
+    topics = [features(weigh([(name, 1.0)]))]
     words = [corpus.space.embed([(name, 1.0)])]
     for key in papers:
-        topics.append(_features(corpus.papers[key].topics))
+        topics.append(features(corpus.papers[key].topics))
         words.append(corpus.vector(key))
     return Centre(mean((v, 1.0) for v in topics), mean((v, 1.0) for v in words))
 
@@ -126,7 +126,7 @@ def _closeness(corpus: Corpus, key: str, centre: Centre) -> float:
     return centre.closeness(corpus.papers[key].topics, corpus.space.shared(key))
 
 
-def _features(topics: Mapping[str, float]) -> dict[str, float]:
+def features(topics: Mapping[str, float]) -> dict[str, float]:
     """主题分量加上所属大方向，归一化；主题不同但同属一个大方向的也算有些接近。"""
     out = dict(topics)
     for tid, weight in topics.items():
@@ -280,4 +280,4 @@ def _fit(tid: str, main: str) -> float:
     )
 
 
-__all__ = ["Centre", "Cluster", "centre_of", "cluster", "weigh"]
+__all__ = ["Centre", "Cluster", "centre_of", "cluster", "features", "weigh"]

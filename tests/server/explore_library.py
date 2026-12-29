@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
 
 #: 固定的「现在」，2026-12-30
 NOW = 1798560000.0
+TODAY = date(2026, 12, 30)
 DAY = 86400.0
 
 _ABSTRACTS = {
@@ -81,7 +83,28 @@ def reading(
     )
 
 
-def reference(title: str, aid: str = "", year: int = 2025) -> Reference:
-    """一条参考文献。"""
+def reference(
+    title: str, aid: str = "", year: int = 2025, mentions: int = 1
+) -> Reference:
+    """一条参考文献；``mentions`` 是正文提到它的次数。"""
     key = f"arxiv:{aid}" if aid else f"title:{title.lower().replace(' ', '')}"
-    return Reference(key=key, title=title, arxiv_id=aid, year=year)
+    return Reference(key=key, title=title, arxiv_id=aid, year=year, mentions=mentions)
+
+
+def outside(
+    aid: str,
+    title: str,
+    about: str = "",
+    *,
+    days: int = 1,
+    **fields: Any,  # noqa: ANN401 -- 名片的可选字段
+) -> PaperCard:
+    """一篇库外论文；``about`` 是预置摘要的名字，``days`` 是提交至今的天数。"""
+    return PaperCard(
+        key=f"arxiv:{aid}",
+        arxiv_id=aid,
+        title=title,
+        abstract=_ABSTRACTS.get(about, about),
+        published=f"{TODAY - timedelta(days=days)}",
+        **fields,
+    )

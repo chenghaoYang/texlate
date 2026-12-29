@@ -40,6 +40,8 @@ _NEW_ID = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}$")
 _MIN_TITLE = 12
 #: 两篇的接近程度里，共同引用占的分量，其余看内容
 REFERENCES = 0.4
+#: 提到这么多次才说得上反复；每条都只提一两次的论文，并没有特别看重哪一条
+_OFTEN = 6
 #: 期刊、会议名常被写进 title 字段，或被当作条目标题解析出来
 _NOT_TITLE = re.compile(
     r"^(advances in neural|proceedings|international conference|conference on"
@@ -192,24 +194,34 @@ class Corpus:
     def emphasis(self, key: str, ref: str) -> float:
         """一篇论文有多看重某条文献，0 到 1：正文提到的次数，与提得最多的那条相比。"""
         refs = self._index.refs[key]
-        most = max((entry.mentions for entry in refs.values()), default=0)
-        if not most or ref not in refs:
+        if ref not in refs:
             return 0.0
+        most = max(_OFTEN, *(entry.mentions for entry in refs.values()))
         return math.log2(1 + refs[ref].mentions) / math.log2(1 + most)
+
+    def missing(self) -> list[tuple[str, dict[str, int]]]:
+        """库内论文引用了、但库里没有的文献键，以及各篇正文提到它的次数。"""
+        owned = self.owned()
+        refs, known = self._index.refs, self._index.known
+        return [
+            (ref, {key: refs[key][ref].mentions for key in sorted(citing)})
+            for ref, citing in self._index.cited.items()
+            if ref not in owned and title_key(known[ref].title) not in owned
+        ]
 
     def cocited(self, minimum: int = 2) -> list[tuple[Reference, list[str]]]:
         """被至少 ``minimum`` 篇库内论文引用、但自己不在库中的文献，按引用数降序。"""
-        cited, known = self._index.cited, self._index.known
-        owned = self.owned()
         rows = [
-            (known[key], sorted(papers))
-            for key, papers in cited.items()
-            if len(papers) >= minimum
-            and key not in owned
-            and title_key(known[key].title) not in owned
+            (self._index.known[ref], list(citing))
+            for ref, citing in self.missing()
+            if len(citing) >= minimum
         ]
         rows.sort(key=lambda r: (-len(r[1]), -(r[0].year or 0), r[0].title))
         return rows
+
+    def reference(self, ref: str) -> Reference:
+        """一条文献写得最好的一份。"""
+        return self._index.known[ref]
 
     def citations_within(self) -> list[tuple[str, str]]:
         """库内论文之间的引用关系 ``(引用者, 被引者)``。"""
