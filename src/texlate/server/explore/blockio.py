@@ -43,6 +43,7 @@ _RULES = """\
 - 能用图、表、流程说清的就不写长段落; 同一组数据只出现一次; 不写客套和总结套话。
 - 图表标题直接写结论, 例如「超过 32K 后准确率下降」, 不写「准确率变化图」。
 - 数字只能来自资料, 照抄数值与单位, 不换算、不估读曲线; 没有对照基线的数字不单独放大。
+  图表的标题、名称和 note 里的数也要查得到, 自己算的写明「推算」, 不然连那句话一起去掉。
 {cite}
 - 你自己的推论以「推断」开头, 不配出处。
 - 用简明中文, 术语可保留英文; 不确定就少写一块, 不要凑数。
@@ -51,7 +52,7 @@ _RULES = """\
 _QUOTED = """\
 - 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序; quote 从该页逐字复制
   连续的一小段 (表格只抄同一行), 保留原语言与标点, 含有所配的数字更好。程序会逐字核对,
-  对不上的出处会被去掉。正文里的 [1] 指 cites 第一项。"""
+  对不上的会在读者面前标成没找到出处。正文里的 [1] 指 cites 第一项。"""
 _NUMBERED = """\
 - 每个来自论文的数字和论断都配出处, 写资料里那条原文的编号, 例如 "cite":"E3"; 正文写在
   句末方括号里, 两处就写 [E3][E7]。选句子里就写着这个数的那一条; 图表里的数如果没写在
@@ -362,6 +363,7 @@ _LEAST: dict[type[Block], tuple[str, int]] = {
     BarsBlock: ("items", 2),
     ScatterBlock: ("points", 2),
     LinesBlock: ("series", 1),
+    TableBlock: ("rows", 1),
 }
 
 
@@ -369,7 +371,7 @@ def _drawable(block: Block) -> bool:
     if isinstance(block, ProseBlock):
         return bool(block.text)
     if isinstance(block, QuoteBlock):
-        return bool(block.cite)
+        return bool(block.cite) and block.cite.found
     if isinstance(block, HeatmapBlock):
         return any(cell is not None for row in block.values for cell in row)
     name, least = _LEAST.get(type(block), ("type", 0))
