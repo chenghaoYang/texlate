@@ -125,12 +125,13 @@ class Assistant:
         client.portal.call(self.gate.set)
 
 
-def plan_line(
-    *titles: str, kind: str = "compare", search: tuple[str, ...] = ()
-) -> dict[str, Any]:
+def plan_line(*titles: str, called: str = "", **fields: Any) -> dict[str, Any]:  # noqa: ANN401 -- 计划的其他字段
     """安排读哪几篇的一行；``titles`` 是论文题目，作答时换成提示词里的代号。"""
-    picks = [{"paper": title, "look": ["latency"]} for title in titles]
-    return {"kind": kind, "title": "两种提速", "papers": picks, "search": [*search]}
+    picks = [
+        {"paper": title, "called": called, "look": ["latency"]} for title in titles
+    ]
+    line = {"kind": "compare", "title": "两种提速", "papers": picks, "search": []}
+    return line | fields
 
 
 def _coded(line: Line, prompt: str) -> Line:

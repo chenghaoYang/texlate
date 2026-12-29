@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from texlate.server.explore.blockio import ObjectStream
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.outbound import known_phrases, sendable
-from texlate.server.explore.retrieval import named_papers, widen
+from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
 
 if TYPE_CHECKING:
@@ -38,7 +38,8 @@ _PROMPT: Final = """\
 读者的问题: {question}
 {scope}
 只输出一个 JSON 对象, 不加任何说明:
-{{"kind":"compare","title":"","papers":[{{"paper":"论文3","look":["",""]}}],"search":["",""]}}
+{{"kind":"compare","title":"","papers":[{{"paper":"论文3","called":"","look":["",""]}}],
+"measures":["",""],"search":["",""]}}
 - kind 只能是下面之一:
   compare 对比几篇或几种做法; explain 解释一个方法、概念或结果; conflict 各篇说法是否一致;
   history 来龙去脉; estimate 要算一算, 或换个条件推演; next 接下来读什么、做什么;
@@ -46,8 +47,12 @@ _PROMPT: Final = """\
 - title 是这段对话的名字, 不超过 14 个字的名词短语, 不带标点。
 - papers 按用处从大到小排, 至多 {most} 篇, 只选回答时真的要引用的, 宁少勿凑; 与哪篇都无关就给
   空数组。
+- called 是读者在问题里对这一篇的叫法, 照抄问题里的写法; 只在读者点名这一篇时写, 泛指一个方向的
+  词不算, 没有点名就留空。
 - look 是那篇英文原文里会出现的 2 到 5 个词或短语, 程序据此找到该读的页, 例如
   "frame encoding latency"。
+- measures 是值得在这几篇之间比的 1 到 3 个量, 写英文并带单位, 例如 "end-to-end latency (ms)";
+  读每一篇时都会去找它们。只读一篇, 或者问题用不着比数字时给空数组。
 - search 是查 arXiv 用的 2 到 3 个英文学术短语, 各 2 到 4 个词, 要通用: 不写论文名和方法名,
   不照抄问题。只问某一篇里写了什么、不需要别的论文时给空数组。
 """
@@ -69,21 +74,31 @@ _CANDIDATES: Final = 40
 MOST_PAPERS: Final = 6
 _GIST: Final = 60
 _TITLE: Final = 16
+_MEASURES: Final = 3
 
 
 class Pick(BaseModel):
-    """该读的一篇，``look`` 是在原文里会出现的词，用来找页。"""
+    """该读的一篇。
+
+    ``called`` 是读者对它的叫法，没有点名时为空；``look`` 是在原文里会出现的词，
+    用来找页。
+    """
 
     paper: str
+    called: str = ""
     look: list[str] = Field(default_factory=list)
 
 
 class Plan(BaseModel):
-    """怎样回答一个问题。``search`` 已过滤，可以直接发给 arXiv。"""
+    """怎样回答一个问题。
+
+    ``measures`` 是各篇都要去找的量；``search`` 已过滤，可以直接发给 arXiv。
+    """
 
     kind: Kind = "other"
     title: str = ""
     papers: list[Pick] = Field(default_factory=list)
+    measures: list[str] = Field(default_factory=list)
     search: list[str] = Field(default_factory=list)
 
 
@@ -143,10 +158,14 @@ def guess(inquiry: Inquiry) -> Plan:
         picked = (*named, *inquiry.recent, *inquiry.ranked[:room])
         keys = list(dict.fromkeys(picked))[:MOST_PAPERS]
     look = widen(question).split("; ")[1:]
+    papers = inquiry.corpus.papers
     return Plan(
         kind=kind,
         title=clip(question, _TITLE),
-        papers=[Pick(paper=key, look=look) for key in keys],
+        papers=[
+            Pick(paper=key, called=called(question, papers[key]), look=look)
+            for key in keys
+        ],
         search=known_phrases(question),
     )
 
@@ -169,20 +188,30 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
     """核对助手的判断；缺的、写错的用本机的补上。"""
     local, shown = guess(inquiry), inquiry.shown()
     kinds: dict[str, Kind] = {kind: kind for kind, _ in _GUESS}
-    looks = {
-        shown[name]: _texts(pick.get("look"))
+    chosen = {
+        shown[name]: pick
         for pick in _list(record.get("papers"))
         if isinstance(pick, dict) and (name := str(pick.get("paper"))) in shown
     }
     title = " ".join(str(record.get("title") or "").split()).strip("。，,.!！?？")
     fallback = local.papers[0].look if local.papers else []
+    papers = [
+        Pick(
+            paper=key,
+            called=called(
+                inquiry.question,
+                inquiry.corpus.papers[key],
+                str(chosen.get(key, {}).get("called") or "").strip(),
+            ),
+            look=_texts(chosen.get(key, {}).get("look")) or fallback,
+        )
+        for key in inquiry.scope or [*chosen][:MOST_PAPERS]
+    ]
     return Plan(
         kind=kinds.get(str(record.get("kind")), "other"),
         title=clip(title, _TITLE) or local.title,
-        papers=[
-            Pick(paper=key, look=looks.get(key) or fallback)
-            for key in inquiry.scope or [*looks][:MOST_PAPERS]
-        ],
+        papers=papers,
+        measures=_texts(record.get("measures"))[:_MEASURES] if len(papers) > 1 else [],
         search=sendable(
             _texts(record.get("search")),
             [*inquiry.asked, inquiry.question],

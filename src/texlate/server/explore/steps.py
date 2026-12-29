@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 _TEXT: Final = {
     "zh": {
         "pick": "从 {n} 篇里挑相关的论文",
-        "leading": "先看到{names}",
+        "leading": "先看到 {names}",
         "picked": "从 {n} 篇里挑出 {k} 篇",
         "given": "按你选的 {k} 篇回答",
         "nothing": "库里没有直接相关的论文",

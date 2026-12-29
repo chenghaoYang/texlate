@@ -127,8 +127,8 @@ class TestAnswering:
         turn = settle(client, ask(client, "快多少？")["id"])
         assert set(_states(turn)) == {"done"}
         lines = [f"{step['label']} | {step['detail']}" for step in turn["steps"]]
-        assert lines[0] == "从 2 篇里挑出 2 篇 | 《FrameLite》《Second Chance》"
-        assert "读《FrameLite》第 1–4 页 | 摘出 1 处原文" in lines
+        assert lines[0] == "从 2 篇里挑出 2 篇 | FrameLite、Second Chance"
+        assert "读 FrameLite 第 1–4 页 | 摘出 1 处原文" in lines
         assert lines[-1] == "写回答 | 1 块，引用 1 处原文"
 
     def test_each_passage_shows_up_the_moment_it_is_found(
@@ -457,6 +457,23 @@ class TestDeleting:
         with TestClient(make_app(tmp_path)) as client:
             client.get(URL)
         assert not path.exists()
+
+
+class TestNames:
+    def test_a_paper_keeps_the_name_the_reader_gave_it(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [plan_line(DRAFT, called="better drafts")]
+        assistant.quotes[DRAFT] = [DRAFT_ROW]
+        assistant.blocks = [{"type": "prose", "text": "论文1 猜两次。[E1]"}]
+        thread = ask(client, "better drafts 快在哪？")["id"]
+        turn = settle(client, thread)
+        assert turn["steps"][1]["label"].startswith("读 Better Drafts 第")
+        assert turn["blocks"][0]["text"] == "Better Drafts 猜两次。[1]"
+        assistant.plan = [plan_line(DRAFT)]
+        ask(client, "它在代码上呢？", thread_id=thread)
+        assert settle(client, thread)["blocks"][0]["text"].startswith("Better Drafts")
 
 
 class TestFollowUp:

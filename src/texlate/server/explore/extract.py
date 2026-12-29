@@ -28,7 +28,7 @@ _PROMPT: Final = """\
 
 问题: {question}
 这一篇里重点找: {focus}
-
+{measures}
 <论文>
 标题: {title}
 {pages}
@@ -57,6 +57,10 @@ _FOCUS: Final[dict[Kind, str]] = {
     "survey": "它解决什么问题、用什么办法、最重要的一两个数字和一条局限",
     "other": "能直接回答问题的说法、数字和条件",
 }
+_MEASURES: Final = """\
+同时在读的几篇都要找这几个量: {names}。这一篇报告了就摘出数值所在的那一行, 连同它自己的基线
+那一行, says 里写清是哪种方法、什么模型、什么硬件; 没有报告就在小结里说没有。
+"""
 _NOTE: Final = 160
 _LONG_NOTE: Final = 300
 #: 一篇正常情况下一分钟读完；再久多半是卡住了
@@ -83,7 +87,10 @@ class Evidence(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class Assignment:
-    """读一篇的几页，替一个问题找依据；``look`` 是值得留意的词。"""
+    """读一篇的几页，替一个问题找依据。
+
+    ``look`` 是值得留意的词，``measures`` 是几篇都要找的量。
+    """
 
     paper: str
     title: str
@@ -92,6 +99,7 @@ class Assignment:
     question: str
     kind: Kind
     look: Sequence[str] = ()
+    measures: Sequence[str] = ()
     most: int = 10
 
     def prompt(self) -> str:
@@ -100,6 +108,9 @@ class Assignment:
         return _PROMPT.format(
             question=self.question,
             focus=_FOCUS[self.kind] + look,
+            measures=_MEASURES.format(names="; ".join(self.measures))
+            if self.measures
+            else "",
             title=self.title,
             pages="\n".join(
                 f"[第 {page} 页]\n{compact(self.pages.pages[page])}"

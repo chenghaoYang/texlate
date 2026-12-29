@@ -59,10 +59,14 @@ class Work(BaseModel):
 
 
 class Record(BaseModel):
-    """一段对话的存档；``work`` 与 ``talk.turns`` 一一对应。"""
+    """一段对话的存档；``work`` 与 ``talk.turns`` 一一对应。
+
+    ``names`` 是读者对各篇论文的叫法，整段对话都照着叫。
+    """
 
     talk: AskThread
     work: list[Work] = Field(default_factory=list)
+    names: dict[str, str] = Field(default_factory=dict)
     deleted_at: float | None = None
 
     @model_validator(mode="before")

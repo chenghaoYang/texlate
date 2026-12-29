@@ -14,6 +14,7 @@ from texlate.server.explore.answer import Progress, write
 from texlate.server.explore.brief import Brief, recap, spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.plan import Inquiry, Plan, make_plan
+from texlate.server.explore.retrieval import called
 from texlate.server.explore.threads import Reading
 from texlate.server.local_agents import AgentError
 from texlate.server.schemas.explore import AskTurn, PaperCard
@@ -71,6 +72,15 @@ class TestPlanning:
         assert "speculative decoding" in plan.search
         assert plan.title
 
+    def test_papers_read_together_look_for_the_same_measures(
+        self, assistant: Assistant
+    ) -> None:
+        titles = [item.card.title for item in _CORPUS.papers.values()]
+        assistant.plan = [plan_line(*titles[:2], measures=["latency (ms)"])]
+        assert _plan("谁更快？").measures == ["latency (ms)"]
+        assistant.plan = [plan_line(titles[0], measures=["latency (ms)"])]
+        assert _plan("它多快？").measures == []
+
     def test_every_paper_the_reader_chose_is_read(self, assistant: Assistant) -> None:
         assistant.plan = [plan_line("Sparse Attention for Long Context")]
         chosen = ("task:spec", "task:attn")
@@ -94,6 +104,33 @@ class TestPlanning:
         assert _plan(question).kind == kind
 
 
+class TestNaming:
+    @pytest.mark.parametrize(
+        ("question", "proposed", "name"),
+        [
+            ("image first 和它比呢？", "image first", "Image-First"),
+            ("图像优先那篇怎么做的？", "图像优先", "图像优先"),
+            ("IFVE 快在哪？", "IFVE", "IFVE"),
+            ("FastVID 快在哪？", "FastVID", ""),
+            ("视频编码怎么更快？", "这篇", ""),
+            ("怎么更快？", "Image-First", ""),
+        ],
+    )
+    def test_only_a_name_from_the_title_that_the_reader_used_counts(
+        self, question: str, proposed: str, name: str
+    ) -> None:
+        item = paper("v", "Image-First Video Encoding")
+        item.card.title_zh = "图像优先视频编码"
+        assert called(question, item, proposed) == name
+
+    def test_a_method_name_needs_no_help_but_a_pasted_title_is_no_name(self) -> None:
+        item = paper("v", "LiteFrame: Efficient Vision Encoders Unlock Frame Scaling")
+        assert called("liteframe 为什么快？", item) == "LiteFrame"
+        assert called(f"{item.card.title} 讲了什么？", item) == "LiteFrame"
+        long = paper("v", "Learning to Encode Very Long Videos on One Card")
+        assert called(f"{long.card.title} 讲了什么？", long) == ""
+
+
 _PAGES = Pages(
     {
         2: "The encoder takes 532.3 ms per clip on one GPU.",
@@ -102,16 +139,21 @@ _PAGES = Pages(
 )
 
 
-def _extract(assistant: Assistant, *lines: Line) -> tuple[list[Evidence], str]:
-    assistant.quotes = {"LiteFrame": list(lines)}
-    task = Assignment(
+def _task(measures: Sequence[str] = ()) -> Assignment:
+    return Assignment(
         paper="task:video",
         title="LiteFrame",
         pages=_PAGES,
         chosen=[2, 5],
         question="多快？",
         kind="other",
+        measures=measures,
     )
+
+
+def _extract(assistant: Assistant, *lines: Line) -> tuple[list[Evidence], str]:
+    assistant.quotes = {"LiteFrame": list(lines)}
+    task = _task()
     found: list[Evidence] = []
     return found, asyncio.run(extract(task, "claude", found.append))
 
@@ -151,10 +193,13 @@ class TestExtraction:
             "LiteFrame": [{"quote": "Ours 65.7 532.3"}, AgentError("断了")]
         }
         found: list[Evidence] = []
-        task = Assignment("task:video", "LiteFrame", _PAGES, [5], "多快？", "other")
         with pytest.raises(AgentError):
-            asyncio.run(extract(task, "claude", found.append))
+            asyncio.run(extract(_task(), "claude", found.append))
         assert len(found) == 1
+
+    def test_the_reader_is_told_which_measures_to_bring_back(self) -> None:
+        assert "peak memory (GB)" in _task(["peak memory (GB)"]).prompt()
+        assert "同时在读的几篇" not in _task().prompt()
 
 
 def _turn() -> AskTurn:

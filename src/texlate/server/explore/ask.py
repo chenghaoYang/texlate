@@ -66,6 +66,7 @@ class Answering:
         self._desk = desk
         self._corpus = corpus
         self._talk = record.talk
+        self._names = record.names
         self._turn: AskTurn = record.talk.turns[index]
         self._work = record.work[index]
         self._index = index
@@ -109,6 +110,7 @@ class Answering:
         self._work.plan = plan = await make_plan(inquiry, self._agent)
         if not self._index:
             self._talk.title = plan.title
+        self._names |= {pick.paper: pick.called for pick in plan.papers if pick.called}
         keys = [pick.paper for pick in plan.papers]
         self._talk.papers |= {key: papers[key].card for key in keys}
         name = "picked" if keys else "nothing" if papers else "outside"
@@ -132,7 +134,7 @@ class Answering:
         picks = [pick for pick in plan.papers if pick.paper in self._corpus.papers]
         study = Study(
             question=self._turn.question,
-            kind=plan.kind,
+            plan=plan,
             shelf=self._shelf,
             work=self._work,
             steps=self._steps,

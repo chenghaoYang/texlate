@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     type Lang = Literal["zh", "en"]
 
 _NAME: Final = 14
+#: 再长的英文就是题目，不是方法名
+_NAME_WORDS: Final = 2
 _FIGURES: Final = 8
 _FIGURE_WAIT: Final = 20
 
@@ -42,28 +44,38 @@ class Shelf:
     """一轮回答用到的论文，原文和原图取来后留在这里。"""
 
     def __init__(self, desk: Desk, corpus: Corpus, record: Record, work: Work) -> None:
-        """``record`` 与 ``work`` 只用来认出已经不在库里的论文。"""
+        """``record`` 里有读者的叫法和已经不在库里的论文。"""
         self.desk = desk
         self.corpus = corpus
         self.pages: dict[str, Pages] = {}
         self.figures: dict[str, Sequence[PaperFigure]] = {}
-        self._talk = record.talk
+        self._record = record
         self._work = work
 
     def card(self, key: str) -> PaperCard | None:
         """库里现在的名片；已经删掉的用对话里留着的，库外的用检索到的。"""
         paper = self.corpus.papers.get(key)
-        return paper.card if paper else (self._work.found | self._talk.papers).get(key)
+        return (
+            paper.card
+            if paper
+            else (self._work.found | self._record.talk.papers).get(key)
+        )
 
     def name(self, key: str, lang: Lang | None = None) -> str:
-        """怎么称呼一篇论文；``lang`` 省略时用界面语言。"""
+        """怎么称呼一篇论文：读者有叫法就照着叫；``lang`` 省略时用界面语言。
+
+        方法名直接写，题目加书名号。
+        """
         card, lang = self.card(key), lang or self.corpus.lang
-        name = short_title(card, lang, _NAME) if card else key
+        name = self._record.names.get(key, "")
+        name = name or (short_title(card, lang, _NAME) if card else key)
+        if name.isascii() and name.count(" ") < _NAME_WORDS:
+            return name
         return f"《{name}》" if lang == "zh" else f"“{name}”"
 
     def names(self, keys: Iterable[str]) -> str:
         """几篇连着称呼。"""
-        joint = "" if self.corpus.lang == "zh" else ", "
+        joint = "、" if self.corpus.lang == "zh" else ", "
         return joint.join(map(self.name, keys))
 
     async def fetch(self, keys: Iterable[str]) -> None:

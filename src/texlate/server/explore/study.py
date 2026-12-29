@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from texlate.server.explore.corpus import LibraryPaper
-    from texlate.server.explore.plan import Kind, Pick
+    from texlate.server.explore.plan import Pick, Plan
     from texlate.server.explore.shelf import Shelf
     from texlate.server.explore.steps import Steps
     from texlate.server.explore.threads import Work
@@ -52,7 +52,7 @@ class Study:
     """一轮回答里读论文的部分；``past`` 是上一轮的材料。"""
 
     question: str
-    kind: Kind
+    plan: Plan
     shelf: Shelf
     work: Work
     steps: Steps
@@ -103,8 +103,9 @@ class Study:
             pages=pages,
             chosen=chosen,
             question=self.question,
-            kind=self.kind,
+            kind=self.plan.kind,
             look=pick.look,
+            measures=self.plan.measures,
             most=max(_SHARED_QUOTES, _QUOTES // len(parts))
             if alone
             else _SHARED_QUOTES,
