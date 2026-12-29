@@ -6,12 +6,14 @@ import io
 import json
 import tarfile
 from functools import partial
+from http import HTTPStatus
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 import pytest
 from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
+from library_kit import read_library
 
 from texlate.server import library_entry
 from texlate.server.library_entry import Entry, EntryLoader
@@ -134,6 +136,53 @@ def test_section_places_appear_once_the_alignment_is_ready(
     (_folder(client, paper) / "seqpos.json").write_text(json.dumps(spots), "utf-8")
     for fresh in (loader, _loader(client)):
         assert _load(client, fresh).outline.marks == {"translated": [(0.5, "Method")]}
+
+
+@pytest.mark.parametrize(
+    "broken", ["", "[]", '{"seqpos": []}', '{"seqpos": {"1": [6]}}']
+)
+def test_a_broken_alignment_file_only_costs_the_section_places(
+    client: TestClient, paper: str, broken: str
+) -> None:
+    (_folder(client, paper) / "seqpos.json").write_text(broken, "utf-8")
+    entry = _load(client, _loader(client))
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+    assert entry.outline.pages == {"translated": 10}
+    assert not entry.outline.marks.get("translated")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(f"\\setcounter{{equation}}{{{'9' * 5000}}}", id="超长数字"),
+        pytest.param("\\begin{center}" * 1200 + "\\end{center}" * 1200, id="嵌套过深"),
+    ],
+)
+def test_a_paper_that_cannot_be_read_keeps_its_title_and_spares_the_others(
+    client: TestClient, paper: str, body: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = client.app.state.store
+    make = partial(mk_task_row, store, title="Unreadable", arxiv_id="2412.00010")
+    bad = store_call(client, make)["id"]
+    publish = partial(store.tasks.update_fields, bad, published_rev=1)
+    store_call(client, partial(publish, main_tex="main.tex"))
+    force_status(client, bad, "done")
+    base = _folder(client, bad).parent / "base"
+    base.mkdir(parents=True)
+    (base / "main.tex").write_text(
+        f"\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}", "utf-8"
+    )
+    build = Mock(side_effect=library_entry.build_paper)
+    monkeypatch.setattr(library_entry, "build_paper", build)
+
+    for _ in range(2):
+        papers = read_library(client)["papers"]
+        assert set(papers) == {paper, bad}
+        assert [section["title"] for section in papers[paper]["sections"]] == ["Method"]
+        assert not papers[bad]["sections"]
+    assert build.call_count == 2  # noqa: PLR2004 -- 每篇只试一次
+    for url in ("/api/explore/atlas", "/api/explore/profile"):
+        assert client.get(url).status_code == HTTPStatus.OK
 
 
 def test_unpublished_papers_have_no_entry(client: TestClient, paper: str) -> None:

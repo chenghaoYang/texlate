@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import logging
 import math
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -25,14 +27,14 @@ from texlate.server.explore.references import (
 )
 from texlate.server.library_index import build_paper
 from texlate.server.library_place import Outline, read_outline
-from texlate.server.schemas.library import (
-    LibraryPaper,  # noqa: TC001 -- pydantic 运行时按字段类型校验
-)
+from texlate.server.schemas.library import LibraryPaper
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from texlate.server.routers.deps import AppDeps
+
+log = logging.getLogger(__name__)
 
 #: 存在译稿旁边的文件名
 FILE_NAME: Final = "library.json"
@@ -139,19 +141,23 @@ class EntryLoader:
     def _parse(
         self, row: dict[str, Any], chunks: list[dict[str, Any]], source: Path | None
     ) -> Entry:
-        """解析一篇并存到译稿旁边，写不进去只是下次再解析。"""
+        """解析一篇并存到译稿旁边，写不进去只是下次再解析。
+
+        出错的那篇只给题名，也不存盘：别的论文照常，它等下次启动或重新发布后再试。
+        """
         dual = self._dual(row)
-        paper = build_paper(self._deps.task_dir(row["id"]), row, chunks)
         rules, rev, title = _made_from(row)
-        entry = Entry(
-            rules=rules,
-            rev=rev,
-            title=title,
-            located=_located(dual),
-            paper=paper,
-            outline=read_outline(dual, paper.sections),
-            references=read_references(source, count_mentions(dual)),
-        )
+        made = partial(Entry, rules=rules, rev=rev, title=title, located=_located(dual))
+        try:
+            paper = build_paper(self._deps.task_dir(row["id"]), row, chunks)
+            entry = made(
+                paper=paper,
+                outline=read_outline(dual, paper.sections),
+                references=read_references(source, count_mentions(dual)),
+            )
+        except Exception:
+            log.exception("论文读不出来，论文库里先只有题名 task=%s", row["id"])
+            return made(paper=LibraryPaper(), outline=Outline({}, {}), references=())
         if dual is not None:
             with contextlib.suppress(OSError):
                 atomic_write(dual.with_name(FILE_NAME), entry.model_dump_json())
