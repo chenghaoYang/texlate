@@ -44,13 +44,31 @@ const innerOf = (token: Token): Token[] | undefined =>
           ? token.tokens
           : undefined;
 
-/** 正文里的角标，按阅读的先后 */
-export const marksIn = (tokens: readonly Token[]): CiteToken[] =>
-    tokens.flatMap((token) => [
-        ...marksIn(innerOf(token) ?? []),
-        ...(token.type === "cite" ? [token as CiteToken] : []),
-        ...(token.type === "keep" ? [(token as KeepToken).cite] : []),
-    ]);
+/** 这些里面的字自成一段 */
+const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
+
+/** 正文里的角标，按阅读的先后。words 是同一段里从上一个角标到它的那些字 */
+export function marksIn(
+    tokens: readonly Token[],
+): { mark: CiteToken; words: string }[] {
+    const found: { mark: CiteToken; words: string }[] = [];
+    let words = "";
+    const walk = (list: readonly Token[]) => {
+        for (const token of list) {
+            if (BLOCKS.test(token.type)) words = "";
+            const inner = innerOf(token);
+            if (inner) walk(inner);
+            else if ("text" in token) words += token.text;
+            const mark =
+                token.type === "keep" ? (token as KeepToken).cite : token;
+            if (mark.type !== "cite") continue;
+            found.push({ mark: mark as CiteToken, words });
+            words = "";
+        }
+    };
+    walk(tokens);
+    return found;
+}
 
 const seek = (pattern: RegExp) => (src: string) => {
     const at = src.search(pattern);
@@ -178,8 +196,6 @@ function tightenAll(tokens: Token[]): Token[] {
                 .join("");
     return tokens;
 }
-const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
-
 const STOPS = "，。、；：？！）」』》”’.,;:!?)\\]";
 const ALL_STOPS = new RegExp(`[${STOPS}]`, "gu");
 const ONLY_STOPS = new RegExp(`^[${STOPS}]*$`, "u");

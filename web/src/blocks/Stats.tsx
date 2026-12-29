@@ -77,6 +77,7 @@ export default function Stats(props: { block: StatsBlock }) {
                                             text={item.note}
                                             cite={own()}
                                             about="number"
+                                            beside={[item.label]}
                                         />
                                     </p>
                                 </Show>

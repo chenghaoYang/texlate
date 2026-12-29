@@ -4,7 +4,10 @@ import { createContext, useContext } from "solid-js";
 import type { Block, Cite, PaperCard } from "../api/client";
 import { peekPaper } from "../explore/papers";
 import { navigate } from "../router";
+import { identifies, shortName } from "./naming";
 import { s } from "./strings";
+
+export { shortName };
 
 /** 一处出处的位置；onCite 收到的和 active 传回的是同一种 */
 export interface CiteTarget {
@@ -44,6 +47,8 @@ export interface BlockContext {
 export interface BlockSurroundings extends BlockContext {
     /** 要带上论文名字的出处；其余的只写页码。只谈一篇论文的页面不必给 */
     named?: ReadonlySet<Cite>;
+    /** 整篇引用的论文不止一篇，论文原图下面要写明出自哪篇 */
+    mixed?: boolean;
 }
 
 const Scope = createContext<() => BlockSurroundings>(() => ({ papers: {} }));
@@ -59,34 +64,53 @@ export const paperOf = (
           (context.current?.key === key ? context.current : undefined))
         : context.current;
 
-const NICK_MAX = 24;
-
-/** 论文短名：冒号前的方法名，没有就用第一作者的姓加年份 */
-export function shortName(paper: PaperCard): string {
-    const nick = /^([^:：]+)[:：]/.exec(paper.title)?.[1].trim();
-    if (nick && nick.length <= NICK_MAX && nick.split(/\s+/).length <= 4)
-        return nick;
-    const family = paper.authors[0]?.trim().split(/\s+/).at(-1);
-    const year = paper.published.slice(0, 4);
-    return family ? [family, year].filter(Boolean).join(" ") : paper.title;
+/** 这处出处的论文；只谈一篇论文时不必写它的名字，返回空 */
+export function elsewhere(
+    context: BlockContext,
+    key: string,
+): PaperCard | undefined {
+    const paper = paperOf(context, key);
+    return paper?.key === context.current?.key ||
+        Object.keys(context.papers).length < 2
+        ? undefined
+        : paper;
 }
 
-/** 只谈一篇论文时不必写它的名字 */
-const alone = (context: BlockContext, paper: PaperCard) =>
-    paper.key === context.current?.key ||
-    Object.keys(context.papers).length < 2;
+/** 出处标签旁边已经写着什么；说清了是哪篇论文，标签就只写页码 */
+export interface Naming {
+    /** 旁边的几处字，如列名、组名、这一项自己；有一处说清就够了 */
+    beside?: readonly string[];
+    /** 这一列、这一项就是这篇论文 */
+    of?: string;
+    /** 旁边谁也没提时写不写；缺省时一块里按 introduced 来 */
+    named?: boolean;
+}
+
+/** 只看旁边的字，看不看得出是哪一篇：看得出是 true，会当成别的一篇是 false */
+function told(
+    { papers }: BlockContext,
+    key: string,
+    { beside = [], of }: Naming,
+): boolean | undefined {
+    const said = beside.map((text) => identifies(text, key, papers));
+    if (of === key || said.includes(true)) return true;
+    return of || said.includes(false) ? false : undefined;
+}
 
 /** 出处标签上的字：页码，前面按需带上论文的名字 */
 export function citeLabel(
-    context: BlockContext,
-    cite: CiteTarget,
-    named: boolean,
-): string {
-    const paper = paperOf(context, cite.paper);
-    const place = cite.page ? s.page(cite.page) : s.abstract;
-    return named && paper && !alone(context, paper)
-        ? `${shortName(paper)} ${place}`
-        : place;
+    context: BlockSurroundings,
+    cite: Cite,
+    naming: Naming,
+): { name: string; place: string } {
+    const known =
+        told(context, cite.paper, naming) ??
+        !(naming.named ?? context.named?.has(cite));
+    const paper = known ? undefined : elsewhere(context, cite.paper);
+    return {
+        name: paper ? shortName(paper) : "",
+        place: cite.page ? s.page(cite.page) : s.abstract,
+    };
 }
 
 /** 一块里的全部出处，按出现的先后 */
@@ -105,6 +129,15 @@ export function introduced(block: Block): ReadonlySet<Cite> {
     const cites = citesIn(block).filter((cite) => cite.found);
     const several = cites.some((cite) => cite.paper !== cites[0].paper);
     return new Set(several ? cites : cites.slice(0, 1));
+}
+
+/** 这些块的出处和原图是不是来自几篇论文 */
+export function isMixed(blocks: readonly Block[]): boolean {
+    const papers = blocks.flatMap((block) => [
+        ...citesIn(block).flatMap((cite) => (cite.found ? [cite.paper] : [])),
+        ...(block.type === "figure" ? [block.paper] : []),
+    ]);
+    return new Set(papers).size > 1;
 }
 
 export const targetOf = (cite: Cite): CiteTarget => ({

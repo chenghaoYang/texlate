@@ -81,8 +81,85 @@ describe("标签上的字", () => {
         expect(chips.map((chip) => chip.textContent)).toEqual([
             "Agentless p.7",
             "p.9",
-            "Lovelace 2026 p.3",
+            "Cost-Aware Pretraining p.3",
         ]);
+    });
+
+    const other = cite({ paper: "arxiv:2", page: 3 });
+    const label = (cell: Element | null) =>
+        cell?.querySelector(".bk-cite")?.textContent;
+
+    it("这句话自己说清了是哪篇，只写页码；同时提到两篇的要写明", () => {
+        const chips = draw(
+            prose(
+                "Agentless 只要一步[1]。Cost-Aware Pretraining 先算成本[2]。" +
+                    "和 Agentless 比，Cost-Aware Pretraining 更省[3]。",
+                [cite(), other, cite({ paper: "arxiv:2", page: 5 })],
+            ),
+        );
+        expect(chips.map((chip) => chip.textContent)).toEqual([
+            "p.7",
+            "p.3",
+            "Cost-Aware Pretraining p.5",
+        ]);
+    });
+
+    it("这句话说的是甲，数字却出自乙，要写明是乙", () => {
+        const chips = draw(
+            prose("训练更省[1]。Agentless 的成绩在这里也有[2]。", [
+                other,
+                cite({ paper: "arxiv:2", page: 5 }),
+            ]),
+        );
+        expect(chips[1].textContent).toBe("Cost-Aware Pretraining p.5");
+    });
+
+    it("这一列就是那篇论文时只写页码，出自别的论文时写名字", () => {
+        draw({
+            type: "table",
+            title: "",
+            note: "",
+            columns: ["甲", "乙"].map((name, i) => ({
+                label: name,
+                paper: `arxiv:${i + 1}`,
+                align: "left",
+            })),
+            rows: [
+                {
+                    label: "做法",
+                    highlight: false,
+                    cells: [cite(), cite()].map((found) => ({
+                        text: "先算成本",
+                        mark: "",
+                        cite: found,
+                    })),
+                },
+            ],
+        });
+        const cells = [...document.querySelectorAll("tbody td")];
+        expect(cells.map(label)).toEqual(["p.7", "Agentless p.7"]);
+    });
+
+    it("条形图按论文分组时只写页码", () => {
+        draw({
+            type: "bars",
+            title: "",
+            unit: "%",
+            better: "higher",
+            note: "",
+            items: [
+                ["Agentless", "arxiv:1"],
+                ["Cost-Aware", "arxiv:2"],
+            ].map(([group, key], i) => ({
+                label: "准确率",
+                group,
+                value: 50 + i,
+                highlight: false,
+                cite: cite({ paper: key, page: 7 + i }),
+            })),
+        });
+        const bars = [...document.querySelectorAll(".bk-bar")];
+        expect(bars.map(label)).toEqual(["p.7", "p.8"]);
     });
 
     it("相邻又同页的几处合成一个", () => {
@@ -90,6 +167,18 @@ describe("标签上的字", () => {
             prose("一句话[1][2]。", [cite(), cite({ quote: "Another." })]),
         );
         expect(chips).toHaveLength(1);
+    });
+
+    it("隔着别的页也合成一个，几页按先后排", () => {
+        const chips = draw(
+            prose("一句话[1][2][3]。", [
+                cite({ page: 9 }),
+                cite(),
+                cite({ page: 9, quote: "Another." }),
+            ]),
+            { papers: { "arxiv:1": PAPERS["arxiv:1"] } },
+        );
+        expect(chips.map((chip) => chip.textContent)).toEqual(["p.7", "p.9"]);
     });
 
     it("在摘要里的写摘要，没对上原文的不出标签", () => {

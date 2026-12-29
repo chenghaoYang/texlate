@@ -16,6 +16,7 @@ import type { Cite } from "../api/client";
 import { titleWords, typeset } from "../text/typeset";
 import { Words } from "../ui/Title";
 import CiteChip, { merged, type About } from "./Cite";
+import type { Naming } from "./context";
 import { fitFormula } from "./fit";
 import {
     arrange,
@@ -188,23 +189,23 @@ function List(props: { list: Tokens.List }) {
 }
 
 /** 一个角标指的几页；同一页的引文合成一处 */
-type Pages = { cites: Cite[]; named: boolean }[];
+type Pages = ({ cites: Cite[] } & Naming)[];
 
-/** 每个角标落到哪几页。上一处说的已经是同一篇论文时，不再写它的名字 */
+/** 每个角标落到哪几页。这句话自己说清了是哪篇，或者上一处说的就是它，都不再写论文的名字 */
 export function resolve(
     tokens: readonly Token[],
     cites: readonly Cite[],
 ): Map<CiteToken, Pages> {
     let last: string | undefined;
     return new Map(
-        marksIn(tokens).map((token) => [
-            token,
-            merged(token.marks.flatMap((mark) => cites[mark - 1] ?? [])).map(
+        marksIn(tokens).map(({ mark, words }) => [
+            mark,
+            merged(mark.marks.flatMap((number) => cites[number - 1] ?? [])).map(
                 (page) => {
-                    const { paper, found } = page[0];
+                    const { paper } = page[0];
                     const named = paper !== last;
-                    if (found) last = paper;
-                    return { cites: page, named };
+                    if (page.some((cite) => cite.found)) last = paper;
+                    return { cites: page, named, beside: [words] };
                 },
             ),
         ]),
@@ -229,10 +230,10 @@ function Marks(props: {
                 <span class="bk-keep">
                     {props.word}
                     <Show when={pages()[0]} keyed fallback={props.token.raw}>
-                        {({ cites, named }) => (
+                        {({ cites, ...naming }) => (
                             <CiteChip
                                 cite={cites}
-                                named={named}
+                                {...naming}
                                 tight={props.tight}
                             />
                         )}
@@ -241,12 +242,12 @@ function Marks(props: {
                 </span>
             </span>
             <For each={pages().slice(1)}>
-                {({ cites, named }, i) => (
+                {({ cites, ...naming }, i) => (
                     <>
                         {" "}
                         <span>
                             <span class="bk-keep">
-                                <CiteChip cite={cites} named={named} tight />
+                                <CiteChip cite={cites} {...naming} tight />
                                 {after(i() === pages().length - 2)}
                             </span>
                         </span>
@@ -300,7 +301,10 @@ export function Inline(props: {
     text: string;
     cite?: Cite | readonly Cite[] | null;
     about?: About;
-}) {
+}
+
+/** 一行说明：可以有加粗与公式，末尾可以跟着出处。短的按词换行，不把一个词拆到两行 */
+export function Inline(props: InlineProps) {
     const cites = createMemo(() =>
         [props.cite ?? []].flat().filter((cite) => cite.found),
     );
@@ -331,6 +335,12 @@ export function Inline(props: {
                                         <CiteChip
                                             cite={cites()}
                                             about={props.about}
+                                            of={props.of}
+                                            named={props.named}
+                                            beside={[
+                                                props.text,
+                                                ...(props.beside ?? []),
+                                            ]}
                                             tight={word().tight}
                                         />
                                     </span>

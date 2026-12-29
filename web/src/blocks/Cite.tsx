@@ -3,11 +3,15 @@
 import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Cite } from "../api/client";
+import { titleOf } from "../explore/papers";
+import { currentLang } from "../i18n";
 import { play, QUICK } from "../motion/spring";
 import { createHoverCard } from "../ui/hover";
 import { place } from "../ui/Popover";
+import Title from "../ui/Title";
 import {
     citeLabel,
+    elsewhere,
     openCite,
     paperOf,
     sameTarget,
@@ -15,8 +19,11 @@ import {
     targetOf,
     useBlocks,
     type BlockContext,
+    type BlockSurroundings,
+    type Naming,
 } from "./context";
 import { evidenceOf, type Evidence } from "./evidence";
+import { textWidth } from "./plot";
 import { langOf } from "./prose";
 import { s } from "./strings";
 
@@ -139,8 +146,14 @@ function Card(
             onPointerEnter={(e) => props.onEnter(e)}
             onPointerLeave={() => props.onLeave()}
         >
-            <Show when={paperOf(blocks(), first().paper)}>
-                {(paper) => <p class="bk-cite-paper">{shortName(paper())}</p>}
+            <Show when={elsewhere(blocks(), first().paper)}>
+                {(paper) => (
+                    <p class="bk-cite-paper">
+                        <Title
+                            text={titleOf(paper(), currentLang() === "zh")}
+                        />
+                    </p>
+                )}
             </Show>
             <Quotes cites={props.cites} evidence={props.evidence} />
             <p class="bk-cite-foot">
@@ -151,14 +164,14 @@ function Card(
     );
 }
 
-export default function CiteChip(props: {
+interface ChipProps extends Naming {
     cite: Cite | readonly Cite[];
     about?: About;
-    /** 要不要写论文的名字；缺省时同一块里只写第一次 */
-    named?: boolean;
     /** 前面的全角标点右边本来就空着，不再加空格 */
     tight?: boolean;
-}) {
+}
+
+export default function CiteChip(props: ChipProps) {
     const blocks = useBlocks();
     const id = `bk-cite-${++ids}`;
     const cites = () => [props.cite].flat().filter((cite) => cite.found);
@@ -174,75 +187,96 @@ export default function CiteChip(props: {
     });
     return (
         <Show when={cites()[0]}>
-            {(first) => (
-                <>
-                    {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截 */}
-                    {props.tight ? "" : " "}
-                    <button
-                        ref={(el) => (chip = el)}
-                        type="button"
-                        class="bk-cite"
-                        data-lit={first().paper === blocks().lit || undefined}
-                        aria-current={
-                            cites().some((cite) =>
-                                sameTarget(cite, blocks().active),
-                            ) || undefined
-                        }
-                        aria-describedby={card.shown() ? id : undefined}
-                        aria-label={s.openCite(
-                            nameOf(blocks(), first()),
-                            first().page,
-                        )}
-                        onPointerEnter={(e) => {
-                            card.enter(e);
-                            blocks().onPoint?.(targetOf(first()));
-                        }}
-                        onPointerMove={card.enter}
-                        onPointerLeave={() => {
-                            card.leave();
-                            blocks().onPoint?.();
-                        }}
-                        onBlur={() => card.shown()?.byKey && card.close()}
-                        // 空格看原句，回车打开那一页
-                        onKeyDown={(e) => {
-                            if (e.key !== " ") return;
-                            e.preventDefault();
-                            card.toggle();
-                        }}
-                        onKeyUp={(e) => e.key === " " && e.preventDefault()}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            card.close();
-                            openCite(blocks(), cites());
-                        }}
-                    >
-                        {citeLabel(
-                            blocks(),
-                            first(),
-                            props.named ?? !!blocks().named?.has(first()),
-                        )}
-                    </button>
-                    <Show when={card.shown()}>
-                        {(shown) => (
-                            <Portal>
-                                <Card
-                                    ref={(el) => (panel = el)}
-                                    cites={cites()}
-                                    evidence={shown().content}
-                                    about={props.about}
-                                    id={id}
-                                    anchor={chip}
-                                    still={shown().byKey}
-                                    onEnter={card.enter}
-                                    onLeave={card.leave}
-                                />
-                            </Portal>
-                        )}
-                    </Show>
-                </>
-            )}
+            {(first) => {
+                const label = () => citeLabel(blocks(), first(), props);
+                return (
+                    <>
+                        {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截 */}
+                        {props.tight ? "" : " "}
+                        <button
+                            ref={(el) => (chip = el)}
+                            type="button"
+                            class="bk-cite"
+                            data-lit={
+                                first().paper === blocks().lit || undefined
+                            }
+                            aria-current={
+                                cites().some((cite) =>
+                                    sameTarget(cite, blocks().active),
+                                ) || undefined
+                            }
+                            aria-describedby={card.shown() ? id : undefined}
+                            aria-label={s.openCite(
+                                nameOf(blocks(), first()),
+                                first().page,
+                            )}
+                            onPointerEnter={(e) => {
+                                card.enter(e);
+                                blocks().onPoint?.(targetOf(first()));
+                            }}
+                            onPointerMove={card.enter}
+                            onPointerLeave={() => {
+                                card.leave();
+                                blocks().onPoint?.();
+                            }}
+                            onBlur={() => card.shown()?.byKey && card.close()}
+                            // 空格看原句，回车打开那一页
+                            onKeyDown={(e) => {
+                                if (e.key !== " ") return;
+                                e.preventDefault();
+                                card.toggle();
+                            }}
+                            onKeyUp={(e) => e.key === " " && e.preventDefault()}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                card.close();
+                                openCite(blocks(), cites());
+                            }}
+                        >
+                            <Show when={label().name}>
+                                {(name) => (
+                                    <>
+                                        <span class="bk-cite-name">
+                                            {name()}
+                                        </span>{" "}
+                                    </>
+                                )}
+                            </Show>
+                            {label().place}
+                        </button>
+                        <Show when={card.shown()}>
+                            {(shown) => (
+                                <Portal>
+                                    <Card
+                                        ref={(el) => (panel = el)}
+                                        cites={cites()}
+                                        evidence={shown().content}
+                                        about={props.about}
+                                        id={id}
+                                        anchor={chip}
+                                        still={shown().byKey}
+                                        onEnter={card.enter}
+                                        onLeave={card.leave}
+                                    />
+                                </Portal>
+                            )}
+                        </Show>
+                    </>
+                );
+            }}
         </Show>
     );
+}
+
+/** 标签连同它前面的空占多宽；论文名太长时照 .bk-cite-name 截断 */
+export function chipWidth(
+    context: BlockSurroundings,
+    cite: Cite,
+    naming: Naming,
+): number {
+    const { name, place } = citeLabel(context, cite, naming);
+    const label = textWidth(place, 11) + 14;
+    return name ? label + Math.min(textWidth(name, 11), 14 * 11) + 4 : label;
 }
 
 const nameOf = (context: BlockContext, cite: Cite) => {
@@ -250,18 +284,21 @@ const nameOf = (context: BlockContext, cite: Cite) => {
     return paper ? shortName(paper) : "";
 };
 
-const samePage = (a: Cite, b: Cite) => a.paper === b.paper && a.page === b.page;
-
-/** 相邻而又同页的出处并成一处，免得连着写几个一样的页码 */
-export const merged = (cites: readonly Cite[]): Cite[][] => {
-    const out: Cite[][] = [];
+/** 同一页的几处并成一处，一篇论文的几页按先后排，免得一句话后面跟着几个一样的页码 */
+export function merged(cites: readonly Cite[]): Cite[][] {
+    const papers = new Map<string, Map<number, Cite[]>>();
     for (const cite of cites) {
-        const last = out.at(-1);
-        if (last && samePage(last[0], cite)) last.push(cite);
-        else out.push([cite]);
+        const pages = papers.get(cite.paper) ?? new Map<number, Cite[]>();
+        const page = cite.page ?? 0;
+        papers.set(
+            cite.paper,
+            pages.set(page, [...(pages.get(page) ?? []), cite]),
+        );
     }
-    return out;
-};
+    return [...papers.values()].flatMap((pages) =>
+        [...pages].sort(([a], [b]) => a - b).map(([, group]) => group),
+    );
+}
 
 /** 一组数字的出处怎样摆：全指向同一页时合成一处，否则各自跟在数字后面 */
 export interface Sourcing {

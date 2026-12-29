@@ -188,7 +188,9 @@
 
 .bk-cite {
     position: relative;
-    display: inline-block;
+    display: inline-flex;
+    gap: 0.35em;
+    max-width: 100%;
     padding: 0 5px;
     border: 0;
     border-radius: var(--radius-xs);
@@ -202,6 +204,17 @@
     transition:
         background-color var(--fade),
         color var(--fade);
+}
+/* 论文名太长时截断，题目在停留时的卡片里；页码总是写全 */
+.bk-cite-name {
+    overflow: hidden;
+    max-width: 14em;
+    text-overflow: ellipsis;
+}
+@container block (max-width: 420px) {
+    .bk-cite-name {
+        max-width: 9em;
+    }
 }
 /* 一个词和它后面的出处、标点写在同一行。用行内块：写成 nowrap 的行内元素时，旁边有 <wbr>
    WebKit 会把前一个词画两遍。它外面还包着一层 span，中西间隙加在那层上，落在断点前面，
