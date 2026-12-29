@@ -449,8 +449,16 @@ export function arrange(tokens: Token[]): Token[] {
     return out;
 }
 
+/** 中文里列表的横线和序号常常紧挨着字写，标准语法认不出来，替它们隔开 */
+const BULLET =
+    /^([ \t]*)(?:[-•·]|(\d{1,2})[.、）)])(?=[\p{Script=Han}《「『“（【])/gmu;
+export const listed = (source: string): string =>
+    source.replace(BULLET, (_, indent: string, number?: string) =>
+        number ? `${indent}${number}. ` : `${indent}- `,
+    );
+
 export const parse = (source: string): Token[] =>
-    tightenAll(markdown.lexer(source));
+    tightenAll(markdown.lexer(listed(source)));
 
 /** 只解析行内语法，用于图注、说明与单元格 */
 export function parseInline(source: string): Token[] {
