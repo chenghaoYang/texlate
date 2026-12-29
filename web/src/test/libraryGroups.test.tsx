@@ -252,3 +252,29 @@ it("索引只链接有坐标的章节，用户确认渠道后才请求提炼", a
         summary,
     );
 });
+
+it("编辑一篇论文后，保留其它论文的分组选择，并显示新组的名字", async () => {
+    const other = { id: "video", name: "视频理解" };
+    const a = paper({ group_id: group.id });
+    const edit = await openLibrary({
+        groups: [group, other],
+        papers: { a, b: paper() },
+    });
+    const menus = () => [
+        ...document.querySelectorAll<HTMLSelectElement>(".paper-group select"),
+    ];
+    expect(menus().map((m) => m.value)).toEqual(["rl", ""]);
+    edit.mockResolvedValueOnce({
+        groups: [{ ...group }, { ...other }],
+        papers: { a: { ...a }, b: paper({ group_id: other.id }) },
+    });
+    const select = menus()[1];
+    select.value = other.id;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    expect(menus().map((m) => m.value)).toEqual(["rl", "video"]);
+    expect(menus().map((m) => m.selectedOptions[0].textContent)).toEqual([
+        group.name,
+        other.name,
+    ]);
+});

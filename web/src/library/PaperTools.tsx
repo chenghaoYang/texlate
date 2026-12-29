@@ -264,7 +264,6 @@ export default function PaperTools(props: {
                                 class="tx-select"
                                 aria-label={w.move}
                                 disabled={c().busy()}
-                                value={paper().group_id ?? ""}
                                 onChange={(e) => {
                                     const id = e.currentTarget.value;
                                     e.currentTarget.value =
@@ -272,10 +271,22 @@ export default function PaperTools(props: {
                                     void move(id);
                                 }}
                             >
-                                <option value="">{w.unfiled}</option>
-                                <For each={c().groups()}>
-                                    {(g) => (
-                                        <option value={g.id}>{g.name}</option>
+                                <option value="" selected={!paper().group_id}>
+                                    {w.unfiled}
+                                </option>
+                                {/* 更新译稿后保留同一组的原生选项，避免 WebKit 切回第一项。 */}
+                                <For
+                                    each={c()
+                                        .groups()
+                                        .map((g) => g.id)}
+                                >
+                                    {(id) => (
+                                        <option
+                                            value={id}
+                                            selected={paper().group_id === id}
+                                        >
+                                            {c().groupName(id)}
+                                        </option>
                                     )}
                                 </For>
                                 <option value="create">＋ {w.addGroup}</option>
