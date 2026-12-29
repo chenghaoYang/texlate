@@ -12,8 +12,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import BaseModel
 
 from texlate.server.explore.answer import Progress, write
-from texlate.server.explore.brief import Brief, spoken
-from texlate.server.explore.excerpt import clip
+from texlate.server.explore.brief import Brief, recap, spoken
 from texlate.server.explore.extract import Evidence
 from texlate.server.explore.plan import MOST_PAPERS, Inquiry, make_plan
 from texlate.server.explore.retrieval import find_papers, widen
@@ -24,11 +23,10 @@ from texlate.server.explore.study import Study, sentences
 from texlate.server.explore.text import cosine
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
-from texlate.server.insight_writer import gist
 from texlate.server.schemas.blocks import iter_cites
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable
 
     from texlate.server.explore.corpus import Corpus, LibraryPaper
     from texlate.server.explore.plan import Plan
@@ -45,9 +43,6 @@ _BROAD: Final = frozenset({"survey", "next"})
 _FOUND: Final = 20
 _ABSTRACTS: Final = 5
 _ABSTRACT_QUOTES: Final = 8
-#: 追问时带上最近几轮，每轮的要点不超过这么长
-_TURNS: Final = 4
-_GIST: Final = 700
 
 
 class AskError(RuntimeError):
@@ -108,7 +103,7 @@ class Answering:
             ranked=ranked,
             scope=scope,
             asked=[turn.question for turn in self._talk.turns[: self._index]],
-            earlier=gist_of(self._talk.turns[: self._index]),
+            earlier=self._earlier(),
             recent=[key for key in self._studied_before() if key in papers],
         )
         self._work.plan = plan = await make_plan(inquiry, self._agent)
@@ -125,6 +120,10 @@ class Answering:
         """上一轮细读过的论文。"""
         past = self._past.readings if self._past else {}
         return [key for key, reading in past.items() if reading.pages]
+
+    def _earlier(self) -> str:
+        """此前几轮说过什么。"""
+        return recap(self._talk.turns[: self._index], self._shelf.name)
 
     # ---------- 找依据 ----------
 
@@ -212,7 +211,7 @@ class Answering:
             names={key: self._shelf.name(key, spoken(turn.question)) for key in cards},
             originals=self._shelf.pages,
             figures=self._shelf.figures,
-            earlier=gist_of(self._talk.turns[: self._index]),
+            earlier=self._earlier(),
         )
 
         def wrote() -> None:
@@ -259,13 +258,4 @@ def mentioned(value: object) -> set[str]:
     return set().union(*map(mentioned, value)) if isinstance(value, list) else set()
 
 
-def gist_of(turns: Sequence[AskTurn]) -> str:
-    """此前几轮的要点，追问时只需让助手知道已经说过什么。"""
-    answered = [turn for turn in turns if turn.blocks][-_TURNS:]
-    return "\n\n".join(
-        clip(f"问: {turn.question}\n答: " + "\n".join(map(gist, turn.blocks)), _GIST)
-        for turn in answered
-    )
-
-
-__all__ = ["Answering", "AskError", "gist_of", "mentioned"]
+__all__ = ["Answering", "AskError", "mentioned"]

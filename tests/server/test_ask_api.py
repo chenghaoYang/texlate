@@ -472,6 +472,7 @@ class TestFollowUp:
         turn = settle(client, thread)
         assert turn["status"] == "done"
         assert "问: FrameLite 有多快？" in assistant.heard("plan")[-1]
+        assert "看八倍的帧更快。" in assistant.heard("plan")[-1]
         prompt = assistant.heard("write")[-1]
         assert "这是追问" in prompt
         assert "Teacher 65.3 814.5" in prompt

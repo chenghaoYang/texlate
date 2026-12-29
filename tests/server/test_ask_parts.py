@@ -11,7 +11,7 @@ from explore_library import library, paper
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.answer import Progress, write
-from texlate.server.explore.brief import Brief, spans
+from texlate.server.explore.brief import Brief, recap, spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.plan import Inquiry, Plan, make_plan
 from texlate.server.explore.threads import Reading
@@ -243,6 +243,28 @@ class TestWriting:
         written = prompt.split("<已经写好的部分>")[1]
         assert "每段 532.3 毫秒" in written
         assert "Ours 65.7" not in written
+
+
+def test_the_last_answer_is_recalled_in_full_and_older_ones_in_brief(
+    assistant: Assistant,
+) -> None:
+    first, second = _turn(), _turn()
+    chart = {
+        "type": "bars",
+        "title": "更快",
+        "items": [
+            {"label": "准确率", "value": 65.7, "cite": "E1"},
+            {"label": "时延", "value": 532.3, "cite": "E1"},
+        ],
+    }
+    for turn in (first, second):
+        _write(assistant, _brief(), turn, chart)
+    told = recap([first, second], lambda key: f"《{key}》")
+    before, after = told.split("\n\n")
+    assert "更快" in before
+    assert "532.3" not in before
+    assert "532.3" in after
+    assert "Ours 65.7" not in after
 
 
 @pytest.mark.parametrize(

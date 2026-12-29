@@ -9,16 +9,17 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.server.explore.blockio import Sources, guide
 from texlate.server.explore.excerpt import clip
+from texlate.server.insight_writer import gist
 from texlate.server.schemas.blocks import Cite
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from texlate.server.evidence import Pages
     from texlate.server.explore.plan import Kind
     from texlate.server.explore.threads import Reading
     from texlate.server.schemas.blocks import Block
-    from texlate.server.schemas.explore import PaperCard, PaperFigure
+    from texlate.server.schemas.explore import AskTurn, PaperCard, PaperFigure
 
 _PROMPT: Final = """\
 你在替一位做大模型研究的人回答问题。他时间很少, 想一屏之内看明白, 并且能把每个数字点回原文。
@@ -108,7 +109,12 @@ _SHAPE: Final[dict[Kind, str]] = {
 _ENGLISH: Final = "- 读者用英文提问, 标题、正文和建议的问题全部用英文写。"
 _CJK: Final = re.compile(r"[一-鿿]")
 _CODE: Final = re.compile(r"[《“]?论文\s?(\d{1,2})[》”]?(?!\d)")
+_MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
+#: 追问时带上最近几轮；最近一轮给得全，更早的每轮只留这么长的要点
+_TURNS: Final = 4
+_LAST: Final = 3000
+_GIST: Final = 400
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,11 +141,11 @@ class Brief:
 
     def prompt(self, written: Sequence[Block]) -> str:
         """给助手的说明；``written`` 是上次停下前已经写好的块。"""
-        done = "\n".join(map(self._bare, written))
+        done = "\n".join(map(self._written, written))
         return _PROMPT.format(
             materials=self._materials(),
-            earlier=f"\n<此前问答>\n{self.earlier}\n</此前问答>\n这是追问, 此前"
-            "说过的不再重复。\n"
+            earlier=f"\n<此前问答>\n{self.earlier}\n</此前问答>\n这是追问, 直接"
+            "回答新问的部分, 此前说过的不再重复。\n"
             if self.earlier
             else "",
             written=f"\n<已经写好的部分>\n{done}\n</已经写好的部分>\n上次写到这里停下了, "
@@ -219,23 +225,45 @@ class Brief:
         about = " | ".join(filter(None, (card.title, card.published[:7], read)))
         return f"## {code} 称呼 {self.names[reading.paper]} | {about}"
 
-    def _bare(self, block: Block) -> str:
-        """一块的内容，不带出处：接着写时只需要知道写过什么。"""
+    def _written(self, block: Block) -> str:
         codes = {key: code for code, key in self._codes().items()}
+        return bare(block, lambda key: codes.get(key, key))
 
-        def strip(value: Any, name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
-            if isinstance(value, dict):
-                return {
-                    key: strip(item, key)
-                    for key, item in value.items()
-                    if key not in {"cite", "cites"}
-                }
-            if isinstance(value, list):
-                return [strip(item) for item in value]
-            return codes.get(value, value) if name == "paper" else value
 
-        content = strip(block.model_dump(exclude_defaults=True))
-        return json.dumps(content, ensure_ascii=False)
+def bare(block: Block, paper: Callable[[str], str]) -> str:
+    """一块的内容，不带出处；``paper`` 把论文键换成资料里的说法。"""
+
+    def strip(value: Any, name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
+        if isinstance(value, dict):
+            return {
+                key: strip(item, key)
+                for key, item in value.items()
+                if key not in {"cite", "cites"}
+            }
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        if name == "text" and block.type == "prose":
+            return _MARK.sub("", value)
+        return paper(value) if name == "paper" and value else value
+
+    content = strip(block.model_dump(exclude_defaults=True))
+    return json.dumps(content, ensure_ascii=False)
+
+
+def recap(turns: Sequence[AskTurn], paper: Callable[[str], str]) -> str:
+    """此前几轮说过什么：最近一轮连图表里的数一起给出，更早的只留要点。"""
+    answered = [turn for turn in turns if turn.blocks][-_TURNS:]
+    return "\n\n".join(
+        clip(
+            f"问: {turn.question}\n答: "
+            + "\n".join(
+                bare(block, paper) if turn is answered[-1] else gist(block)
+                for block in turn.blocks
+            ),
+            _LAST if turn is answered[-1] else _GIST,
+        )
+        for turn in answered
+    )
 
 
 def spoken(question: str) -> Literal["zh", "en"]:
@@ -254,4 +282,4 @@ def spans(pages: Sequence[int]) -> str:
     return "、".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
 
 
-__all__ = ["Brief", "spans", "spoken"]
+__all__ = ["Brief", "recap", "spans", "spoken"]
