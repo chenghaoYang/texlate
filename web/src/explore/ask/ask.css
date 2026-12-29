@@ -136,6 +136,13 @@ main.page.headed.ask {
     text-decoration: none;
     cursor: default;
 }
+/* 问的是哪几篇 */
+.ask-questions small {
+    display: block;
+    margin-top: 1px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
 .ask-questions svg {
     flex: none;
     align-self: center;
