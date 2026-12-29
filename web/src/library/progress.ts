@@ -144,6 +144,9 @@ const WHY = pick<Record<string, string>>(
     },
 );
 
+/** 一种错误的原因与办法，写成一句话 */
+export const reasonOf = (code: string): string => WHY[code] ?? s.unknown;
+
 const REMEDY: Record<string, Remedy> = {
     provider_auth: "key",
     auth_required: "key",
@@ -181,11 +184,6 @@ export const percentOf = (task: TaskSnapshot): number =>
     isTerminal(task.status)
         ? 100
         : Math.max(0, Math.min(100, Math.round(task.progress ?? 0)));
-
-/** 有数可报的进度：已经开始逐段翻译，或译完了正在排版 */
-export const isCounted = (task: TaskSnapshot): boolean =>
-    task.status === "compiling" ||
-    (task.status === "translating" && !!task.counters?.total);
 
 export interface Trouble {
     /** 一两个词，放在封面和列表里 */
@@ -234,7 +232,7 @@ export function troubleOf(task: TaskSnapshot): Trouble | undefined {
                 : remedy === "engine"
                   ? s.short.engine
                   : s.short.other,
-        text: WHY[code] ?? s.unknown,
+        text: reasonOf(code),
         remedy,
     };
 }

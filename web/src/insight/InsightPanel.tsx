@@ -9,7 +9,6 @@ import Sheet from "../ui/Sheet";
 import Title from "../ui/Title";
 import { follow, setColumnOpen } from "./column";
 import Insight from "./Insight";
-import More from "./More";
 import { createReading, type Reading } from "./reading";
 import { s } from "./strings";
 
@@ -41,7 +40,6 @@ function Heading(props: { reading: Reading; title: string }) {
                 >
                     {s.openPaper}
                 </button>
-                <More reading={props.reading} />
             </div>
         </header>
     );
@@ -69,6 +67,7 @@ export default function InsightPanel(props: {
         >
             <Insight
                 reading={reading}
+                away
                 onCite={(target, also) => {
                     follow({ taskId: reading.id, target, also });
                     props.onPage(target.page ?? 1);

@@ -38,7 +38,7 @@ export const s = pick(
         nameOf: (title: string) => `精读：${title}`,
         openColumn: "打开精读栏",
         closeColumn: "关闭精读栏",
-        more: "更多操作",
+        seeInPaper: "在原文里看",
         outline: "目录",
         resize: "精读栏宽度",
         openPaper: "打开论文",
@@ -57,10 +57,24 @@ export const s = pick(
 
         emptyTitle: "还没有精读",
         emptyText: (agent: string, pace: InsightPace | null) =>
-            `${agent} 会通读全文，写成一页：结论、关键数字、做法、证据和疑点，每处都能点回原文。${
+            `${agent} 会通读全文，写成一页：结论、关键数字、做法、证据和疑点，都标明出自第几页。${
                 pace ? `通常 ${spanZh(pace.whole)}左右写完，` : ""
             }会用掉一些账号额度。`,
         start: "开始精读",
+        unready: {
+            pending: {
+                title: "译完就能精读",
+                text: "这篇还在翻译。翻译完成后，就可以在这里开始精读。",
+            },
+            failed: {
+                title: "还不能精读",
+                text: "这篇的翻译没有完成，还没有可以对照的原文。重新翻译后就能开始。",
+            },
+            missing: {
+                title: "这篇没有原文 PDF",
+                text: "精读里的每一处都要对回原文 PDF 的页码，这篇没有 PDF，写不了。",
+            },
+        },
         loadFailed: "没能读到这篇的精读",
         retry: "再试一次",
         offline: "连不上本机服务，正在重试",
@@ -154,7 +168,7 @@ export const s = pick(
         nameOf: (title: string) => `Close reading: ${title}`,
         openColumn: "Show Close Reading",
         closeColumn: "Hide Close Reading",
-        more: "More",
+        seeInPaper: "See in Paper",
         outline: "Contents",
         resize: "Close reading width",
         openPaper: "Open Paper",
@@ -176,6 +190,20 @@ export const s = pick(
                 pace ? `usually takes about ${spanEn(pace.whole)} and ` : ""
             }uses some of your account’s quota.`,
         start: "Start Close Reading",
+        unready: {
+            pending: {
+                title: "Ready After Translation",
+                text: "This paper is still being translated. Once that’s done, you can start its close reading here.",
+            },
+            failed: {
+                title: "Not Ready Yet",
+                text: "The translation didn’t finish, so there’s no original to read from. Translate the paper again to start its close reading.",
+            },
+            missing: {
+                title: "No Original PDF",
+                text: "Everything in a close reading links to a page of the original PDF, and this paper doesn’t have one.",
+            },
+        },
         loadFailed: "Couldn’t load the close reading",
         retry: "Try Again",
         offline: "Can’t reach the local service. Retrying…",

@@ -8,6 +8,7 @@ import {
     type AgentName,
     type AgentTrial,
     type AgentTrials,
+    type ArxivPaper,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -45,6 +46,7 @@ import {
     type ProbeReport,
     type Profile,
     type ProfileAction,
+    type Proof,
     type ReaderInfo,
     type ReadingDocument,
     type ReadingState,
@@ -369,6 +371,9 @@ export const api = {
         throw new Error("Incomplete task list");
     },
 
+    /** 开始翻译之前认一认是哪篇：题目、作者、页数与摘要 */
+    arxivPaper: (arxivId: string) =>
+        request<ArxivPaper>(`/arxiv/${encodeURIComponent(arxivId)}`),
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),
@@ -455,6 +460,11 @@ export const api = {
             { headers: cursor ? { [RETRANSLATE_CURSOR]: cursor } : {} },
         );
     },
+    /** 翻译中的一页校样；不给页码时是正在译的那一页 */
+    proof: (taskId: string, page?: number) =>
+        request<Proof>(
+            `/task/${encodeURIComponent(taskId)}/proof${page === undefined ? "" : `?page=${page}`}`,
+        ),
     cancel: (taskId: string) =>
         request(`/task/${encodeURIComponent(taskId)}/cancel`, {
             method: "POST",

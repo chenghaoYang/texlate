@@ -20,7 +20,7 @@ const settle = async () => {
 
 type Listener = EventListenerOrEventListenerObject;
 
-/** 数出还挂在窗口上的监听 */
+/** 数出还挂在窗口上的监听，一个不剩的类型不列 */
 function watchWindow(): () => Record<string, number> {
     const held = new Map<string, Set<unknown>>();
     const of = (type: string) => {
@@ -42,7 +42,9 @@ function watchWindow(): () => Record<string, number> {
     );
     return () =>
         Object.fromEntries(
-            [...held].map(([type, fns]) => [type, fns.size] as const),
+            [...held]
+                .filter(([, fns]) => fns.size)
+                .map(([type, fns]) => [type, fns.size] as const),
         );
 }
 
@@ -125,7 +127,8 @@ describe("侧栏里的论文分组", () => {
             expect(mounted()).toEqual({ heads: 1, groups: 2, commands: 1 });
             close();
             expect(mounted()).toEqual({ heads: 0, groups: 0, commands: 0 });
-            expect(listening()).toMatchObject({ dragend: 0, drop: 0 });
+            expect(listening()).not.toHaveProperty("dragend");
+            expect(listening()).not.toHaveProperty("drop");
         }
     });
 });

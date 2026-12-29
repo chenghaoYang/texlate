@@ -1,8 +1,10 @@
-// 精读栏开着没有，以及正在看哪一处出处。论文库的大面板与阅读器共用这份状态：
-// 从大面板点开出处进入阅读器后，右栏仍停在那一处。
+// 精读栏开着没有，以及正指着原文的哪一处。大面板、整页与右栏共用这份状态：
+// 在哪里点的出处，换到原文旁边都还指着它。
 
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { CiteTarget } from "../blocks/BlockView";
+import { navigate, route } from "../router";
+import { composing, overlayOpen } from "../ui/keys";
 
 export interface Spot {
     taskId: string;
@@ -21,8 +23,50 @@ export function follow(at: Spot): void {
     setColumnOpen(true);
 }
 
-/** 每篇读到哪里，收起右栏再打开时还在那里 */
-export const places = new Map<string, number>();
+/** 在阅读器里翻到原文的某一页，不多留一条后退记录 */
+export function turnTo(taskId: string, page: number): void {
+    const now = route();
+    navigate(
+        {
+            page: "reader",
+            taskId,
+            originalPage: page,
+            from: now.page === "reader" ? now.from : undefined,
+        },
+        { replace: true },
+    );
+}
+
+/**
+ * 这篇里正指着的那一处。按 Esc 或离开这篇就不再指着，只换个视图时留着。
+ * 没有指着什么时，Esc 归 `otherwise`。须在组件内调用。
+ */
+export function useSpot(
+    id: () => string | undefined,
+    otherwise?: () => void,
+): () => Spot | undefined {
+    const here = () => (spot()?.taskId === id() ? spot() : undefined);
+    createEffect(() => {
+        const mine = id();
+        onCleanup(() => {
+            const now = route();
+            const stays = now.page === "reader" && now.taskId === mine;
+            if (!stays && spot()?.taskId === mine) setSpot(undefined);
+        });
+    });
+    onMount(() => {
+        // 阅读器自己的浮层先收，之后才轮到这里
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || e.defaultPrevented) return;
+            if (composing(e) || overlayOpen()) return;
+            if (here()) setSpot(undefined);
+            else otherwise?.();
+        };
+        window.addEventListener("keydown", onKey);
+        onCleanup(() => window.removeEventListener("keydown", onKey));
+    });
+    return here;
+}
 
 export const LIMITS = { min: 360, max: 680, usual: 440 };
 const KEY = "texlate-insight-width";

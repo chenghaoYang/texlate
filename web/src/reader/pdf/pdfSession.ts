@@ -7,13 +7,11 @@ import { createSignal, untrack } from "solid-js";
 import {
     AnnotationEditorType,
     getDocument,
-    GlobalWorkerOptions,
     normalizeUnicode,
     PDFDateString,
     type PDFDocumentLoadingTask,
     type PDFDocumentProxy,
 } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
     DownloadManager,
     EventBus,
@@ -22,6 +20,7 @@ import {
     PDFViewer,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 
+import { PDF_ASSETS } from "../../pdfAssets";
 import {
     applyPdfTheme,
     patchPdfDocument,
@@ -31,9 +30,6 @@ import {
     type PdfThemeTarget,
 } from "./pdfTheme";
 import type { PageSizeInfo } from "../logic/paneUtils";
-
-// 模块顶层一次性配置 workerSrc
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface PdfOutlineNode {
     title: string;
@@ -253,13 +249,7 @@ export function createPdfSession(opts: {
             setError(err instanceof Error ? err.message : String(err));
     };
 
-    loadingTask = getDocument({
-        url: opts.url,
-        cMapUrl: "/pdfjs/cmaps/",
-        cMapPacked: true,
-        standardFontDataUrl: "/pdfjs/standard_fonts/",
-        wasmUrl: "/pdfjs/wasm/",
-    });
+    loadingTask = getDocument({ url: opts.url, ...PDF_ASSETS });
 
     void loadingTask.promise
         .then(async (pdfDocument) => {

@@ -1,8 +1,8 @@
 // 悬停卡，全站只用这一套节奏：停 150 毫秒先去取内容，停满 400 弹出，离开 300 关上；
 // 已经有一张开着、或刚关上不久时，移到下一个只要停 150 就换。
 //
-// 「现在开着哪张」由所有卡片共用，弹出新的就关掉旧的。按下、滚动、拖动、打字都当场收起；
-// 键盘走到触发处不弹，按空格才看。
+// 「现在开着哪张」由所有卡片共用，弹出新的就关掉旧的。按下、滚动、拖动、打字、改窗口大小都当场
+// 收起；键盘走到触发处不弹，按空格才看。点开的一直留着，指针移开不关，别处的悬停也顶不掉。
 
 import { createSignal, onCleanup } from "solid-js";
 
@@ -17,6 +17,7 @@ interface Live {
     trigger(): Element | undefined;
     panel(): Element | undefined;
     shown(): unknown;
+    held(): boolean;
     close(): void;
 }
 
@@ -29,6 +30,12 @@ const live = new Set<Live>();
 const quiet = (e: KeyboardEvent) =>
     e.metaKey || e.ctrlKey || e.key === "Shift" || e.key === "Alt";
 
+/** 按在触发处上的这几下由它自己处理，否则先关上又弹出来 */
+const presses = (e: Event) =>
+    e instanceof KeyboardEvent
+        ? e.key === " " || e.key === "Enter"
+        : e.type === "pointerdown";
+
 function interrupt(e: Event) {
     const key = e instanceof KeyboardEvent ? e : undefined;
     if (key && quiet(key)) return;
@@ -36,14 +43,17 @@ function interrupt(e: Event) {
         e.target instanceof Node && !!el?.contains(e.target);
     for (const card of [...live]) {
         if (inside(card.panel())) continue;
-        if (key?.key === " " && inside(card.trigger())) continue;
+        if (presses(e) && inside(card.trigger())) continue;
         // Esc 一次只退一层：先收起卡片，后面的面板留着
-        if (key?.key === "Escape" && card.shown()) key.stopPropagation();
+        if (key?.key === "Escape" && card.shown()) {
+            key.preventDefault();
+            key.stopPropagation();
+        }
         card.close();
     }
 }
 
-const SIGNS = ["pointerdown", "scroll", "dragstart", "keydown"];
+const SIGNS = ["pointerdown", "scroll", "dragstart", "keydown", "resize"];
 
 function watch(card: Live, on: boolean) {
     const had = live.size > 0;
@@ -68,7 +78,8 @@ export interface HoverCard<T> {
     /** 指针进入触发处或卡片。跟着页面滚到指针底下的不算 */
     enter(e: PointerEvent): void;
     leave(): void;
-    toggle(): void;
+    /** 点一下或按空格：当场弹出并一直留着，再来一次收起 */
+    toggle(byKey?: boolean): void;
     close(): void;
 }
 
@@ -80,6 +91,7 @@ export function createHoverCard<T>(spec: {
     const [shown, setShown] = createSignal<{ content?: T; byKey: boolean }>();
     let timer = 0;
     let waiting = false;
+    let held = false;
     /** 每次进出换一个号，过时的等待据此作废 */
     let turn = 0;
 
@@ -90,13 +102,14 @@ export function createHoverCard<T>(spec: {
     };
     const close = () => {
         halt();
+        held = false;
         watch(self, false);
         if (current !== self) return;
         current = undefined;
         shutAt = performance.now();
         setShown(undefined);
     };
-    const self: Live = { ...spec, shown, close };
+    const self: Live = { ...spec, shown, held: () => held, close };
 
     const show = async (
         work: Promise<T | undefined> | undefined,
@@ -111,7 +124,8 @@ export function createHoverCard<T>(spec: {
         setShown({ content, byKey });
     };
     const enter = (e: PointerEvent) => {
-        if (waiting || (e.movementX === 0 && e.movementY === 0)) return;
+        if (waiting || held || current?.held()) return;
+        if (e.movementX === 0 && e.movementY === 0) return;
         halt();
         if (shown()) return;
         waiting = true;
@@ -128,15 +142,17 @@ export function createHoverCard<T>(spec: {
         }, HOVER_FETCH);
     };
     const leave = () => {
+        if (held) return;
         halt();
         if (shown()) timer = window.setTimeout(close, HOVER_CLOSE);
         else watch(self, false);
     };
-    const toggle = () => {
-        if (shown()) return close();
+    const toggle = (byKey = true) => {
+        if (held) return close();
         halt();
+        held = true;
         watch(self, true);
-        void show(spec.load?.(), true);
+        if (!shown()) void show(spec.load?.(), byKey);
     };
     onCleanup(close);
     return { shown, enter, leave, toggle, close };

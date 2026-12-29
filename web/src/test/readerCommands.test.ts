@@ -26,7 +26,7 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
-function open({ arxivId = "2601.00001", reflow = true } = {}) {
+function open({ insight = true, reflow = true } = {}) {
     const [mode, setMode] = createSignal<Mode>("split");
     const [zoom, setZoom] = createSignal("page-width");
     const [syncing, setSync] = createSignal(true);
@@ -37,7 +37,7 @@ function open({ arxivId = "2601.00001", reflow = true } = {}) {
         mode,
         zoom,
         syncing,
-        task: () => ({ arxiv_id: arxivId }),
+        canInsight: () => insight,
         info: () => ({ reflow }),
         active: () => "original",
         handles: () => ({ original: { openFind } }),
@@ -66,9 +66,9 @@ describe("阅读页的命令", () => {
         expect(page.mode()).toBe("reading");
     });
 
-    it("没有 arXiv 编号的论文不给导读，没有源码的不给重排", () => {
-        const page = open({ arxivId: "", reflow: false });
-        expect(named("reader-guide")).toBeUndefined();
+    it("不能精读的不给精读，没有源码的不给重排", () => {
+        const page = open({ insight: false, reflow: false });
+        expect(named("reader-insight")).toBeUndefined();
         expect(named("reader-reading")).toBeUndefined();
         press({ key: "4" });
         expect(page.mode()).toBe("split");
