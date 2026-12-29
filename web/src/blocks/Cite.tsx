@@ -9,6 +9,7 @@ import { foundIn, mismatched, type Backed } from "./backing";
 import CiteCard from "./CiteCard";
 import {
     citeLabel,
+    elsewhere,
     openCite,
     sameTarget,
     shortName,
