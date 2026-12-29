@@ -169,17 +169,25 @@ export default function PeekBody(props: {
                     <Show when={facts().length || links().length}>
                         <p class="peek-by">
                             <For each={facts()}>
-                                {(part) => <span>{part}</span>}
+                                {(part) => (
+                                    <>
+                                        <span>{part}</span>
+                                        <wbr />
+                                    </>
+                                )}
                             </For>
                             <For each={links()}>
                                 {({ name, href }) => (
-                                    <a
-                                        href={href}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                    >
-                                        {name}
-                                    </a>
+                                    <>
+                                        <a
+                                            href={href}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            {name}
+                                        </a>
+                                        <wbr />
+                                    </>
                                 )}
                             </For>
                         </p>

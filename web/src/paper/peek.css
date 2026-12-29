@@ -134,21 +134,20 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
-/* 每项前面的点放在它左边的空当里；换行后排在行首的那个落到外面，正好裁掉 */
+/* 每项前面的点放在它左边的空当里；换行后排在行首的那个落到外面，正好裁掉。
+   不用弹性布局：WebKit 量宽度时漏算中西间隙，各项之间会宽窄不一 */
 .peek-by {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 15px;
     margin: 10px 0 0;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
     clip-path: inset(-4px);
 }
-.peek-by > * {
+.peek-by > :not(wbr) {
     position: relative;
+    margin-inline-end: 15px;
     white-space: nowrap;
 }
-.peek-by > * + *::before {
+.peek-by > :not(wbr, :first-child)::before {
     content: "·";
     position: absolute;
     left: -9px;

@@ -219,6 +219,33 @@ describe("Title", () => {
 
     it.each([
         [
+            "行尾不留半角括号，编号跟着后面的字",
+            "Large language models (LLMs) cite it [12], and (RL), too.",
+            ["(LLMs)", "[12],", "(RL),"],
+        ],
+        [
+            "指标不从 @ 后面分开",
+            "实现了33.69%的pass@20，高于Recall@5。",
+            ["pass@20，", "Recall@5。"],
+        ],
+        [
+            "版本号跟着名字",
+            "给Gemini Omni 1.1和Seedance 2.5加示例，常能降错4 倍",
+            ["Omni 1.1", "Seedance 2.5"],
+        ],
+    ])("外文里：%s", (_, text, kept) => {
+        const root = document.createElement("p");
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it.each([
+        [
             "短语整个不拆",
             "收益来自记住“试过什么”，还是归因正确？",
             ["“试过什么”，"],
