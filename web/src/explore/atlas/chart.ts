@@ -81,6 +81,7 @@ export interface Chart {
     gaps: Gap[];
     /** 每篇论文的关系，从强到弱 */
     ties: Tie[][];
+    /** 库外的论文收入以后键会变，用原来的 arxiv: 键照样找得到 */
     paper(key: string): Paper | undefined;
     isle(id: string): Isle | undefined;
 }
@@ -174,6 +175,9 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     }
     for (const list of ties) list.sort((a, b) => b.weight - a.weight);
     const isleById = (id: string) => isles.find((isle) => isle.id === id);
+    const outside = new Map(
+        papers.map((paper) => [`arxiv:${paper.card.arxiv_id}`, paper]),
+    );
     const gaps = atlas.gaps.flatMap((gap): Gap[] => {
         const [a, b] = gap.clusters.map(isleById);
         if (!a || !b) return [];
@@ -186,7 +190,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         isles,
         gaps,
         ties,
-        paper: (key) => byKey.get(key),
+        paper: (key) => byKey.get(key) ?? outside.get(key),
         isle: isleById,
     };
 }
