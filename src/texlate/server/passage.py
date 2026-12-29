@@ -90,17 +90,22 @@ def locate(pdf: Path, page: int, quote: str) -> Passage | None:
     """在指定页上找引文；页码越界、没有文字层或找不到时返回 ``None``。
 
     先按行从左到右找，与核对引文时读到的版面文字一致；引文跨行而版面分栏时，
-    再按阅读顺序找一遍。
+    再按阅读顺序找一遍；最后找跳过了一格的表格行。
     """
     width, height, words = _read(pdf, page)
     rows, needle = _rows(words), squash(quote)
     if not needle:
         return None
-    for order in ([word for row in rows for word in row], words):
-        if hit := _match(order, needle):
-            frame = _frame(rows, hit, Area(0, 0, width, height))
-            return Passage(page, width, height, _lines(hit), frame)
-    return None
+    orders = ([word for row in rows for word in row], words)
+    found = (
+        *(_match(order, needle) for order in orders),
+        *(_pick(row, needle) for row in rows),
+    )
+    hit = next(filter(None, found), None)
+    if hit is None:
+        return None
+    frame = _frame(rows, hit, Area(0, 0, width, height))
+    return Passage(page, width, height, _lines(hit), frame)
 
 
 def picture(pdf: Path, passage: Passage) -> bytes | None:
@@ -199,6 +204,20 @@ def _match(words: Sequence[_Word], needle: str) -> list[_Word]:
         owner += [index] * len(piece)
     at = text.find(needle)
     return [] if at < 0 else [*words[owner[at] : owner[at + len(needle) - 1] + 1]]
+
+
+def _pick(row: Sequence[_Word], needle: str) -> list[_Word]:
+    """一行里依次拼成 ``needle`` 的词，中间可以隔着没引的词。
+
+    分栏的页提取表格时略去过长的格子，引文照抄的是略去之后的那一行。
+    """
+    hit: list[_Word] = []
+    for word in row:
+        piece = squash(word.text)
+        if piece and needle.startswith(piece):
+            hit.append(word)
+            needle = needle.removeprefix(piece)
+    return [] if needle else hit
 
 
 def _lines(words: Iterable[_Word]) -> list[Area]:

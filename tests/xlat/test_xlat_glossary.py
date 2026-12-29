@@ -63,6 +63,17 @@ class TestTieredMerge:
         assert g.terms["model"].zh == "本地模型"
         assert g.terms["loss"].zh == "本地损失"
 
+    @pytest.mark.parametrize("layer", ["user_path", "local_path"])
+    def test_written_term_wins_in_any_letter_case(
+        self, terms_dir: Path, tmp_path: Path, layer: str
+    ) -> None:
+        """随包词表写作 attention，用户写 Attention，提示里只留用户的译法。"""
+        mine = tmp_path / "mine.yaml"
+        mine.write_text("Attention: 注意\n", encoding="utf-8")
+        layers = {"user_path": NO_USER, layer: mine}
+        g = gl.Glossary.load(terms_dir=terms_dir, **layers)
+        assert g.doc_filter(["attention is all you need"]) == {"Attention": "注意"}
+
     def test_csv_single_column_is_identity(self, tmp_path: Path) -> None:
         f = tmp_path / "t.csv"
         f.write_text("Transformer\n", encoding="utf-8")
@@ -220,3 +231,25 @@ class TestLoadCsv:
         f = tmp_path / "g.csv"
         f.write_text("attention,注意力\nmodel,模型\n", encoding="utf-8-sig")
         assert gl.load_csv(f) == {"attention": "注意力", "model": "模型"}
+
+
+class TestSaveYaml:
+    def test_reads_back_what_was_written(self, tmp_path: Path) -> None:
+        """译法可以是 YAML 会误读的词；与原文相同的条目存成空值，读回仍是保留原文。"""
+        path = tmp_path / "glossary.yaml"
+        terms = {
+            "yes": "是",
+            "agent": "智能体",
+            "k-NN: fast": "快速近邻",
+            "BERT": "BERT",
+        }
+        gl.save_yaml(path, terms)
+        assert "BERT: null" in path.read_text(encoding="utf-8")
+        assert gl.load_yaml(path) == terms
+
+    def test_empty_table_removes_the_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "glossary.yaml"
+        gl.save_yaml(path, {"agent": "智能体"})
+        gl.save_yaml(path, {})
+        gl.save_yaml(path, {})
+        assert not path.exists()

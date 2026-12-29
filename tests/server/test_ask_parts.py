@@ -245,7 +245,7 @@ class TestWriting:
         text = "论文1 每段 532.3 毫秒，《论文1》没测更长的。[E1]"
         _write(assistant, _brief(), turn, {"type": "prose", "text": text})
         assert turn.blocks[0].text == (
-            "《LiteFrame》 每段 532.3 毫秒，《LiteFrame》没测更长的。[1]"
+            "《LiteFrame》每段 532.3 毫秒，《LiteFrame》没测更长的[1]。"
         )
 
     def test_a_chart_in_the_wrong_shape_says_so_in_place(

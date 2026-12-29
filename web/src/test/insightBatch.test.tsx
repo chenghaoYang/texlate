@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+// 批量精读窗口：每篇写到哪一步，挑几篇写、写完其余的、全部停下、旧版换新版。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    api,
+    type InsightBatchRequest,
+    type InsightBrief,
+} from "../api/client";
+import InsightBatch from "../insight/InsightBatch";
+import { s } from "../insight/strings";
+import type { Entry } from "../library/entries";
+import { snap } from "./_taskkit";
+import { mountToBody } from "./helpers";
+import { serveInsight } from "./_insightkit";
+
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+
+const entry = (id: string): Entry => {
+    const task = snap(id, { title: id.toUpperCase() });
+    return { id, task, editions: [task] };
+};
+const brief = (over: Partial<InsightBrief> = {}): InsightBrief => ({
+    status: "done",
+    takeaway: "又快又准。",
+    error: "",
+    written: 6,
+    questions: 0,
+    legacy: false,
+    finished_at: 100,
+    ...over,
+});
+
+/** 内存里的批量服务：开始的排上队，停下的停在原处 */
+function serve(papers: Record<string, InsightBrief>) {
+    const copy = () => Promise.resolve(structuredClone({ papers }));
+    return {
+        papers,
+        load: vi.spyOn(api, "insights").mockImplementation(copy),
+        send: vi
+            .spyOn(api, "batchInsights")
+            .mockImplementation(({ action, tasks }) => {
+                for (const id of tasks)
+                    papers[id] = brief({
+                        status: action === "stop" ? "stopped" : "queued",
+                        takeaway: "",
+                        written: 0,
+                    });
+                return copy();
+            }),
+    };
+}
+
+const words = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((el) =>
+        el.textContent.replaceAll("\u200b", "").trim(),
+    );
+const button = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
+        [el.textContent, el.getAttribute("aria-label")].includes(name),
+    );
+const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const asked = (action: InsightBatchRequest["action"], ...tasks: string[]) => ({
+    action,
+    tasks,
+});
+
+async function open(...ids: string[]) {
+    mountToBody(() => <InsightBatch papers={ids.map(entry)} />);
+    button(s.batchOpen)!.click();
+    await pass();
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
+
+describe("批量精读", () => {
+    it("写好的给一句结论，没写完的说停在哪里，按钮只算还没写好的", async () => {
+        serve({
+            a: brief(),
+            b: brief({ status: "stopped", written: 2 }),
+            c: brief({ status: "error", error: "额度用完了" }),
+        });
+        await open("a", "b", "c", "d");
+        expect(words(".insight-row strong")).toEqual(["A", "B", "C", "D"]);
+        expect(words(".insight-row small")).toEqual([
+            "又快又准。",
+            s.rowStopped(2),
+            "额度用完了",
+        ]);
+        expect(button(s.startRest(3))).toBeTruthy();
+    });
+
+    it("一次写完其余的：排上队，写好一篇更新一篇", async () => {
+        const server = serve({ a: brief() });
+        await open("a", "b", "c");
+        button(s.startRest(2))!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("analyze", "b", "c"));
+        expect(words(".insight-batch > p")).toEqual([s.batchBusy(0, 2)]);
+        server.papers.b = brief({ takeaway: "刚写好。" });
+        await pass(1000);
+        expect(words(".insight-row small")).toContain("刚写好。");
+    });
+
+    it("勾了几篇就只写这几篇", async () => {
+        const server = serve({});
+        await open("a", "b", "c");
+        document.querySelector<HTMLElement>("#insight-pick-b")!.click();
+        button(s.startPicked(1))!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("analyze", "b"));
+    });
+
+    it("全部停止只停正在写和排着队的", async () => {
+        const server = serve({
+            a: brief(),
+            b: brief({ status: "running" }),
+            c: brief({ status: "queued" }),
+        });
+        await open("a", "b", "c", "d");
+        button(s.stopAll)!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("stop", "b", "c"));
+    });
+
+    it("按进度筛选后，按钮只管眼前这些", async () => {
+        const server = serve({
+            a: brief(),
+            b: brief({ status: "stopped" }),
+        });
+        await open("a", "b", "c");
+        button(`${s.failed} 1`)!.click();
+        expect(words(".insight-row strong")).toEqual(["B"]);
+        button(s.resumeAll(1))!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("analyze", "b"));
+    });
+
+    it("都写好了才提换掉早期的文字版，并说明要花多少", async () => {
+        const server = serve({ a: brief(), b: brief({ legacy: true }) });
+        await open("a", "b");
+        expect(words(".insight-batch > p")[0]).toContain(s.renewCost);
+        button(s.renewAll(1))!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("refresh", "b"));
+    });
+
+    it("写到一半断开，说明情况，自己重新连上", async () => {
+        const server = serve({ a: brief({ status: "running" }) });
+        await open("a");
+        server.load.mockRejectedValueOnce(new Error("断开了"));
+        await pass(1000);
+        expect(words(".insight-batch > p")).toEqual([s.offline]);
+        await pass(4000);
+        expect(words(".insight-batch > p")).toEqual([s.batchBusy(1, 0)]);
+    });
+
+    it("点一篇写好的，打开它的精读", async () => {
+        serve({ a: brief() });
+        const { load } = serveInsight();
+        await open("a");
+        document.querySelector<HTMLElement>(".insight-row-about")!.click();
+        await pass();
+        expect(load).toHaveBeenCalledWith("a");
+        expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+    });
+
+    it("筛选里没有能精读的论文时说明这里会有什么", async () => {
+        serve({});
+        await open();
+        expect(document.body.textContent).toContain(s.batchNoneText);
+    });
+});

@@ -265,6 +265,45 @@ def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
     ]
 
 
+def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None:
+    def table(cell: str) -> str:
+        return f"\\begin{{tabular}}{{l}}{cell}\\\\\\end{{tabular}}"
+
+    above, below = "\\caption{Caption above it.}", "\\caption{Caption below it.}"
+    write_paper(tmp_path, "")
+    (tmp_path / "base" / "a.png").write_bytes(b"\x89PNG")
+    body = (
+        f"\\begin{{table}}{above}{table('one')}{above}{table('two')}\\end{{table}}\n"
+        f"\\begin{{table}}{table('one')}{below}{table('two')}{below}\\end{{table}}\n"
+        f"\\begin{{figure}}\\includegraphics{{a.png}}{below}"
+        f"\\captionof{{table}}{{Caption above it.}}{table('three')}\\end{{figure}}"
+    )
+    assert _lines(tmp_path, body, "\\usepackage{caption,graphicx}") == [
+        "table 1: 译Caption above it.",
+        "  one",
+        "table 2: 译Caption above it.",
+        "  two",
+        "table 3: 译Caption below it.",
+        "  one",
+        "table 4: 译Caption below it.",
+        "  two",
+        "figure 1: 译Caption below it.",
+        "  a.png",
+        "table 5: 译Caption above it.",
+        "  three",
+    ]
+
+
+def test_restyled_floats_still_hide_their_placement(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{table}[!ht]\\caption{A table with a placement.}"
+        "\\begin{tabular}{l}one\\\\\\end{tabular}\\end{table}",
+        "\\makeatletter\\renewenvironment{table}{\\@float{table}}{\\end@float}",
+    )
+    assert lines == ["table 1: 译A table with a placement.", "  one"]
+
+
 def test_table_captions_outside_floats_still_show(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,

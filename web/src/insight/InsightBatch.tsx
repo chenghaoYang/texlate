@@ -11,7 +11,7 @@ import {
 } from "../api/client";
 import Icon from "../components/Icon";
 import Segmented from "../components/Segmented";
-import { createPolled } from "../explore/polled";
+import { createPolled, keepTrying } from "../explore/polled";
 import { cardOf } from "../library/card";
 import { titleOf, type Entry } from "../library/entries";
 import PaperFace from "../paper/PaperFace";
@@ -141,6 +141,7 @@ function Batch(props: { papers: Entry[] }) {
         Object.values(index.papers).some(isLive),
     );
     void polled.refresh();
+    keepTrying(polled);
     const [view, setView] = createSignal<View>("all");
     const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
     const [shown, setShown] = createSignal<{ entry: Entry; from: Element }>();
@@ -191,6 +192,7 @@ function Batch(props: { papers: Entry[] }) {
     };
     const summary = () => {
         const n = props.papers.length;
+        if (polled.error()) return s.offline;
         if (count("active"))
             return s.batchBusy(live("running"), live("queued"));
         if (count("done") === n)

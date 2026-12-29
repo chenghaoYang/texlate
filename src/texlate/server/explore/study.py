@@ -127,7 +127,7 @@ class Study:
     async def _read(self, task: Assignment, reading: Reading) -> AgentError | None:
         """一位读者读分到的几页，摘到的原文并进 ``reading``；没读成时返回原因。"""
         async with self._slots:
-            steps, before = self.steps, len(reading.quotes)
+            steps = self.steps
             step = steps.begin(
                 "read", name=self.shelf.name(task.paper), pages=spans(task.chosen)
             )
@@ -150,7 +150,7 @@ class Study:
                 steps.fail(step, str(exc))
                 return exc
             reading.note = "\n".join(filter(None, (reading.note, note)))
-            count = len(reading.quotes) - before
+            count = len(step.quotes)
             steps.end(step, steps.say("quotes" if count else "no_quotes", n=count))
             return None
 

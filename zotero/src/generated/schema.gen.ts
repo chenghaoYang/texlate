@@ -184,6 +184,7 @@ export interface components {
       unit: string;
     };
     CalloutBlock: {
+      cites: components["schemas"]["Cite"][];
       text: string;
       title: string;
       tone: "insight" | "warning" | "question" | "idea";
@@ -678,6 +679,13 @@ export interface components {
       author?: boolean;
       title?: boolean;
     };
+    GlossaryTable: {
+      terms: components["schemas"]["GlossaryTerm"][];
+    };
+    GlossaryTerm: {
+      source: string;
+      target?: string;
+    };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
     };
@@ -849,6 +857,7 @@ export interface components {
       y_label: string;
     };
     LocalHealthResponse: {
+      agents: ("claude" | "codex" | "agy" | "zcode")[];
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
@@ -954,6 +963,7 @@ export interface components {
       figures: components["schemas"]["PaperFigure"][];
     };
     PaperPick: {
+      cite: components["schemas"]["Cite"] | null;
       paper: string;
       reason: string;
     };
@@ -1273,6 +1283,12 @@ export interface components {
       title: string;
       type: "stats";
     };
+    StorageResponse: {
+      downloads: number;
+      other: number;
+      papers: number;
+      trash: number;
+    };
     Story: {
       art: components["schemas"]["Art"];
       blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
@@ -1465,6 +1481,7 @@ export interface components {
       type: "timeline";
     };
     TimelineItem: {
+      cite: components["schemas"]["Cite"] | null;
       date: string;
       detail: string;
       paper: string;
@@ -1495,6 +1512,7 @@ export interface components {
     };
     TreeNode: {
       children: components["schemas"]["TreeNode"][];
+      cite: components["schemas"]["Cite"] | null;
       detail: string;
       label: string;
       paper: string;
