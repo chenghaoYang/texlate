@@ -124,6 +124,13 @@
             "title": "Pairs",
             "type": "array"
           },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/AlignmentReference"
+            },
+            "title": "References",
+            "type": "array"
+          },
           "regions": {
             "items": {
               "$ref": "#/components/schemas/AlignmentRegion"
@@ -178,6 +185,33 @@
           "translated"
         ],
         "title": "AlignmentPair",
+        "type": "object"
+      },
+      "AlignmentReference": {
+        "description": "同一个标签在两份 PDF 里的落点，次序对不上、没有进入滚动对齐的也在内。",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "original": {
+            "$ref": "#/components/schemas/LabelPlace"
+          },
+          "translated": {
+            "$ref": "#/components/schemas/LabelPlace"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "original",
+          "translated"
+        ],
+        "title": "AlignmentReference",
         "type": "object"
       },
       "AlignmentRegion": {
@@ -4801,6 +4835,30 @@
           "kept"
         ],
         "title": "KeptRefsResponse",
+        "type": "object"
+      },
+      "LabelPlace": {
+        "description": "一个标签在其中一份 PDF 里的落点。",
+        "properties": {
+          "dest": {
+            "title": "Dest",
+            "type": "string"
+          },
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dest",
+          "page",
+          "fraction"
+        ],
+        "title": "LabelPlace",
         "type": "object"
       },
       "LatexCutRequest": {

@@ -47,6 +47,25 @@ class AlignmentRegion(BaseModel):
     translated: RegionCoord
 
 
+class LabelPlace(BaseModel):
+    """一个标签在其中一份 PDF 里的落点。"""
+
+    dest: str
+    page: int
+    fraction: float
+
+
+class AlignmentReference(BaseModel):
+    """同一个标签在两份 PDF 里的落点，次序对不上、没有进入滚动对齐的也在内。"""
+
+    #: 源码里 ``\label`` 的名字；文献条目是引用键。
+    key: str
+    #: PDF 锚点的种类，如 section、figure、table、equation、cite。
+    kind: str
+    original: LabelPlace
+    translated: LabelPlace
+
+
 class AlignmentHeights(BaseModel):
     """原文与译文 PDF 各页高度数组。"""
 
@@ -61,6 +80,7 @@ class Alignment(BaseModel):
     heights: AlignmentHeights | None = omit_none()
     pairs: list[AlignmentPair] | None = omit_none()
     regions: list[AlignmentRegion] | None = omit_none()
+    references: list[AlignmentReference] | None = omit_none()
 
 
 class ReaderDoc(BaseModel):
