@@ -226,6 +226,30 @@
         "title": "AskList",
         "type": "object"
       },
+      "AskQuote": {
+        "description": "读论文时摘到的一处原文；``says`` 说它讲了什么，``at`` 是它的位置，如 ``表 2``。",
+        "properties": {
+          "at": {
+            "default": "",
+            "title": "At",
+            "type": "string"
+          },
+          "cite": {
+            "$ref": "#/components/schemas/Cite"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "says",
+          "at",
+          "cite"
+        ],
+        "title": "AskQuote",
+        "type": "object"
+      },
       "AskRequest": {
         "additionalProperties": false,
         "description": "提问；带 ``thread_id`` 即为追问。",
@@ -262,7 +286,7 @@
         "type": "object"
       },
       "AskStep": {
-        "description": "回答过程中的一步。",
+        "description": "回答过程中的一步；``quotes`` 是这一步摘到的原文，摘到一处加一处。",
         "properties": {
           "detail": {
             "default": "",
@@ -272,6 +296,13 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/AskQuote"
+            },
+            "title": "Quotes",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -286,7 +317,8 @@
         "required": [
           "label",
           "detail",
-          "state"
+          "state",
+          "quotes"
         ],
         "title": "AskStep",
         "type": "object"

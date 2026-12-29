@@ -54,6 +54,7 @@ export type AtlasGap = S["AtlasGap"];
 export type Atlas = S["Atlas"];
 export type AtlasState = S["AtlasState"];
 export type AtlasAction = S["AtlasAction"];
+export type AskQuote = S["AskQuote"];
 export type AskStep = S["AskStep"];
 export type AskTurn = S["AskTurn"];
 export type AskThread = S["AskThread"];
