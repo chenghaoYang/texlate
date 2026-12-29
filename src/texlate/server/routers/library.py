@@ -10,16 +10,10 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Request  # noqa: TC002 -- FastAPI 运行时解析请求参数
 from pydantic import BaseModel, ConfigDict, Field
 
-from texlate.server._common import confine_task_path
 from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
-from texlate.server.library_index import build_paper, paper_key, suggest
-from texlate.server.library_place import (
-    Outline,
-    last_read,
-    read_outline,
-    reading_state,
-)
+from texlate.server.library_index import paper_key, suggest
+from texlate.server.library_place import Outline, last_read, reading_state
 from texlate.server.paper_insight import load_points
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
@@ -198,44 +192,25 @@ def _annotate(
     paper.place, paper.finished = reading_state(mark, *last_read(folder, outline))
 
 
-def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 端点与共用的目录缓存同闭包
-    """按租户查询，按任务修订复用目录。"""
+def register(app: FastAPI, deps: AppDeps) -> None:
+    """按租户查询和编辑论文库。"""
     library = deps.store.library
-    cache: dict[str, tuple[int, LibraryPaper, Outline]] = {}
-
-    async def indexed(row: dict[str, Any]) -> tuple[LibraryPaper, Outline]:
-        tid, rev = row["id"], row["published_rev"]
-        if rev and tid in cache and cache[tid][0] == rev:
-            return cache[tid][1].model_copy(), cache[tid][2]
-        chunks = library.headings(tid) if rev else []
-        folder = deps.task_dir(tid)
-
-        def build() -> tuple[LibraryPaper, Outline]:
-            paper = build_paper(folder, row, chunks)
-            path = row.get("path")
-            dual = confine_task_path(folder, path) if path else None
-            return paper, read_outline(dual, paper.sections)
-
-        paper, outline = await asyncio.to_thread(build)
-        if rev:
-            cache[tid] = (rev, paper, outline)
-        return paper.model_copy(), outline
 
     @app.get("/api/library")
     async def library_get(request: Request) -> LibraryResponse:
         """返回双语索引、阅读位置、用户分组和建议。"""
         tenant = deps.auth(request).tenant
         rows = {row["id"]: row for row in library.editions(tenant)}
-        found = {tid: await indexed(row) for tid, row in rows.items()}
-        papers = {tid: paper for tid, (paper, _) in found.items()}
+        entries = await deps.entries.load(rows.values())
+        papers = {tid: entry.paper.model_copy() for tid, entry in entries.items()}
         keys = {tid: paper_key(row) for tid, row in rows.items()}
         titles = {tid: row["title"] or row["source_name"] for tid, row in rows.items()}
         groups, hues = library.groups(tenant), library.group_hues(tenant)
         choices, marks = library.choices(tenant), library.read_marks(tenant)
 
         def annotate() -> None:
-            for tid, (paper, outline) in found.items():
-                key = keys[tid]
+            for tid, paper in papers.items():
+                key, outline = keys[tid], entries[tid].outline
                 _annotate(paper, outline, rows[tid], deps.task_dir(tid), marks.get(key))
                 paper.decided = key in choices
             suggest(papers, keys, groups, choices, titles)
@@ -256,7 +231,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 端点与共
             row = deps.get_task(request, payload.task_id or "")
             rec = deps.store.files.file_record(row["id"], "dual_json")
             row["path"] = rec["path"] if rec else None
-            await _enrich(deps, request, row, (await indexed(row))[0])
+            entry = (await deps.entries.load([row]))[row["id"]]
+            await _enrich(deps, request, row, entry.paper)
         else:
             _edit(deps, request, payload)
         return await library_get(request)

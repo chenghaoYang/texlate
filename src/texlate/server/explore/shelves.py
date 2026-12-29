@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title
 from texlate.server.explore.rank import pick
 from texlate.server.schemas.explore import Shelf
 
@@ -60,8 +59,8 @@ _TEXT: Final = {
         "fresh_until": "上次联网查到{month}月{day}日为止",
         "cocited": "你的论文反复提到",
         "cocited_note": "还没收进论文库",
-        "similar_opened": "接着《{}》往下读",
-        "similar_added": "《{}》周围还有这些",
+        "similar_opened": "接着{}往下读",
+        "similar_added": "{}周围还有这些",
         "trending": "同行正在读",
         "trending_note": "alphaXiv上近来的热度，只留和你方向有关的",
         "bridge": "离你平时读的远一点",
@@ -211,7 +210,7 @@ def _similar(desk: Desk, used: set[str]) -> Row | None:
     kept = dict(list(rows.items())[: _MOST["similar"]])
     moment = paper.opened if opened else paper.added
     days = (_day(desk.corpus.now) - _day(moment)).days
-    name = short_title(paper.card, desk.lang)
+    name = desk.name(paper.key)
     title = words["similar_opened" if opened else "similar_added"].format(name)
     note = _SINCE[desk.lang, opened][min(max(days, 0), 2)].format(n=days)
     return _row("similar", title, note, kept)

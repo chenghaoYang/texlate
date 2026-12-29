@@ -10,7 +10,7 @@ import re
 from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title, tight, titled, width
+from texlate.server.explore.excerpt import mention, tight, width
 from texlate.server.explore.gaps import ASIDES, gaps
 from texlate.server.explore.islands import islands_of
 from texlate.server.explore.lexicon import TOPICS
@@ -210,8 +210,7 @@ class _Ideas:
         return next(fits, ideas[-1])
 
     def _name(self, key: str) -> str:
-        lang = self._corpus.lang
-        return titled(short_title(self._corpus.papers[key].card, lang), lang)
+        return mention(self._corpus.papers[key].card, self._corpus.lang)
 
 
 def _left_open(paper: LibraryPaper) -> list[str]:

@@ -7,10 +7,11 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.candidates import Material
-from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.explore.corpus import Corpus, LibraryPaper
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
 from texlate.server.explore.reasons import Explainer
+from texlate.server.explore.references import Reference
 from texlate.server.explore.stories.desk import Desk
 from texlate.server.paper_insight import points
 from texlate.server.schemas.blocks import Block, Cite, ProseBlock, Stat, StatsBlock

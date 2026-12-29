@@ -140,7 +140,7 @@ def test_translated_sentence_keeps_its_original_and_a_trace(tmp_path: Path) -> N
     )
     dual = write_dual(tmp_path, [row], s0={"o": 4, "t": 5})
     (said,) = mentions(dual, 1, "zh")["main"]
-    assert said.text == "我们沿用推测解码的接受规则，它把步长设为 k。"
+    assert said.text == said.whole == "我们沿用推测解码的接受规则，它把步长设为 k。"
     assert said.original == (
         "We follow the acceptance rule of speculative decoding with step k per token."
     )
@@ -166,18 +166,84 @@ def test_common_words_before_a_mark_are_not_names(tmp_path: Path, word: str) -> 
     assert not said.called
 
 
-def test_sentence_with_the_authors_own_command_is_not_quoted_whole(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("zh", "en"),
+    [
+        (
+            "两者都沿用了推测解码的接受规则 [[CITE_1]]。",
+            r"Both \name{} and ours follow the rule of speculative decoding [[CITE_1]].",
+        ),
+        (
+            "两者都沿用了推测解码的接受规则 [[CITE_1]]",
+            "Both of them follow the acceptance rule of speculative decoding [[CITE_1]]",
+        ),
+        (
+            "两者都沿用了表里推测解码的接受规则 [[CITE_1]]。",
+            "Both follow the rule of speculative decoding [[CITE_1]] in [[REF_1]].",
+        ),
+        (
+            "它也沿用了推测解码的接受规则 [[CITE_1]]。",
+            "and it follows the acceptance rule of speculative decoding [[CITE_1]].",
+        ),
+    ],
+    ids=["own command", "no full stop", "points at a table", "starts halfway"],
+)
+def test_sentence_that_cannot_be_read_in_full_is_not_quoted(
+    tmp_path: Path, zh: str, en: str
 ) -> None:
-    """自定义命令多半是方法名，译本里看不出显示成什么；整句读不全，只留认得出的一段。"""
-    row = marked("两者都沿用了推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
+    """照录的原话必须是完整的一句；读不全的只能转述，仍然留着在 PDF 里认出它的一段。"""
+    row = marked(zh, CITE_1=r"\cite{Main}", REF_1=r"\ref{t}") | {"en": en}
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    assert (said.original, said.whole) == ("", "")
+    assert said.text
+    assert "speculative decoding" in said.trace
+
+
+def test_name_that_cannot_be_read_does_not_show_as_a_command(tmp_path: Path) -> None:
+    """译文里照抄了作者自定义的命令，这句话就不拿给读者看。"""
+    row = marked(
+        r"我们在 \systemname 里沿用了推测解码的接受规则 [[CITE_1]]。",
+        CITE_1=r"\cite{Main}",
+    )
+    assert mentions(write_dual(tmp_path, [row]), 1, "zh") == {}
+
+
+_SCORE = "TreeDraft 在同一套题上取得了 54.1 的得分。"
+_BETTER = "这一得分超过了此前表现最好的方法 Medusa [[CITE_1]]。"
+
+
+@pytest.mark.parametrize(
+    ("before", "quoted"),
+    [
+        ("TreeDraft scores 54.1 on the same tasks.", True),
+        ("We also report the speed of every baseline.", False),
+        ("", False),
+    ],
+    ids=["same sentence", "another sentence", "nothing before it"],
+)
+def test_sentence_pointing_back_is_quoted_with_the_one_before_it(
+    tmp_path: Path, before: str, *, quoted: bool
+) -> None:
+    """「这一得分」说的是上一句里的事，要连上一句一起照录，两种语言得是同一句。"""
+    row = marked(_SCORE + _BETTER, CITE_1=r"\cite{Main}")
+    better = "This surpasses the previous best method, Medusa [[CITE_1]]."
+    row["en"] = f"{before} {better}"
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    assert said.text == "这一得分超过了此前表现最好的方法 Medusa。"
+    assert said.original == (
+        f"{before} This surpasses the previous best method, Medusa." if quoted else ""
+    )
+    assert said.whole == (f"{_SCORE}{said.text}" if quoted else "")
+
+
+def test_abbreviation_does_not_end_a_sentence(tmp_path: Path) -> None:
+    """``et al.``、``vs.`` 后面的大写字母不是下一句。"""
+    row = marked("我们的方法比 Medusa 的做法快一倍 [[CITE_1]]。", CITE_1=r"\cite{Main}")
     row["en"] = (
-        r"Both \systemname{} and ours follow the acceptance rule of speculative"
-        " decoding [[CITE_1]]."
+        "Ours is faster in the setting of Cai et al. A100 vs. Medusa [[CITE_1]]."
     )
     (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
-    assert "systemname" not in said.original
-    assert said.original == said.trace
+    assert said.original.startswith("Ours is faster")
 
 
 def test_original_too_short_to_find_has_no_trace(tmp_path: Path) -> None:
