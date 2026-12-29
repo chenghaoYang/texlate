@@ -21,6 +21,7 @@ from texlate.latex.chars import (
 )
 from texlate.server.reading.commands import (
     ACCENTS,
+    AMOUNTS,
     DINGS,
     DRAWING_ENVS,
     DRAWS,
@@ -32,6 +33,7 @@ from texlate.server.reading.commands import (
     SWITCHES,
     SYMBOLS,
 )
+from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
 from texlate.server.reading.mathrows import MATH_ENVS, display
 
 if TYPE_CHECKING:
@@ -46,31 +48,71 @@ _CITE: Final = re.compile(
     r"(?:[Cc]ite\w*|[Pp]arencite|[Tt]extcite|[Aa]utocite|[Ss]martcite|supercite"
     r"|footcite|fullcite|shortcite\w*|onlinecite)$"
 )
+#: 引文命令的显示方式：``text`` 写出作者与年份，``author``、``year`` 只写其中一项，
+#: 其余放在括号里（``paren``）。
+_CITE_STYLES: Final = {
+    **dict.fromkeys(("citet", "citealt", "textcite", "newcite"), "text"),
+    **dict.fromkeys(("citeauthor", "citefullauthor"), "author"),
+    **dict.fromkeys(("citeyear", "citeyearpar", "citedate"), "year"),
+}
 #: 逐字写法；占位符里的这类内容不能当作 LaTeX 解析。
 LITERAL: Final = re.compile(
     r"\\(?:verb\*?|lstinline(?:\s*\[[^\]]*\])?"
     r"|mintinline(?:\s*\[[^\]]*\])?\s*\{[^{}]*\})(?![A-Za-z@])\s*(.)",
     re.DOTALL,
 )
+#: ``AMOUNTS`` 后面的长度：``=3pt plus 1pt``、``-2\\baselineskip``、``10000``。
+_AMOUNT: Final = re.compile(
+    r"\s*=?\s*[-+]?(?:(?:\d+\.?\d*|\.\d+)\s*"
+    r"(?:(?:pt|em|ex|cm|mm|in|bp|pc|sp|mu|fil+)(?![A-Za-z])|\\[A-Za-z@]+)?|\\[A-Za-z@]+)"
+    r"(?:\s*(?:plus|minus)\s*[-+]?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|fil+))*"
+)
+_WIDTH: Final = re.compile(r"\s*(\d*\.?\d+)\s*(em|ex|pt|cm|mm|in)")
+#: 间距达到这么宽才当作空格显示，约合半个字。
+_WIDE: Final = {"em": 0.5, "ex": 1.0, "pt": 5.0, "cm": 0.2, "mm": 2.0, "in": 0.08}
+#: 没有收录的命令里显然不是文字的参数：标签、文件名与长度。
+_SETTING: Final = re.compile(
+    r"\s*(?:[A-Za-z]{2,12}:[\w:.\-]+|[\w/.\-]+\.(?:pdf|png|jpe?g|eps|svg|tex|sty|fd|cfg)"
+    r"|-?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|\\[A-Za-z@]+))\s*"
+)
 _SPECIAL: Final = re.compile(r"[\\{}$%~\n\t`'\[-]")
 
 
-@dataclass(slots=True)
-class Cursor:
-    """解析位置，以及还原占位符和公式要用到的表。"""
+@dataclass(frozen=True, slots=True)
+class Chunk:
+    """混在原文里的一个译块，已经单独解析好。"""
 
-    text: str
+    seq: int
+    children: list[Inline]
+
+
+@dataclass(frozen=True, slots=True)
+class Known:
+    r"""还原占位符、公式、引用与环境要用到的表。"""
+
     ph: Mapping[str, str] = field(default_factory=dict)
     labels: Mapping[str, Label] = field(default_factory=dict)
     #: 公式占位符 → 各行编号；列在这里的占位符保持原样，由 ``parse`` 直接生成公式块。
     equations: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    chunks: Mapping[str, Chunk] = field(default_factory=dict)
+    environments: Mapping[str, EnvSpec] = field(default_factory=dict)
+    #: 不带说明的 ``\cite`` 是否写成行文里的「某某 (2020)」。
+    cites_in_text: bool = False
+
+
+@dataclass(slots=True)
+class Cursor:
+    """解析位置。"""
+
+    text: str
+    known: Known = field(default_factory=Known)
     pos: int = 0
     #: 当前命令的反斜杠位置。
     start: int = 0
 
     def within(self, text: str) -> Cursor:
         """同一组表、另一段文字。"""
-        return Cursor(text, self.ph, self.labels, self.equations)
+        return Cursor(text, self.known)
 
 
 def parse(cur: Cursor, stop: str | None = None) -> list[Inline]:
@@ -173,7 +215,7 @@ def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
     if not tex.strip():
         return ()
     if block:
-        return (display("", tex, cur.labels),)
+        return (display("", tex, cur.known.labels),)
     return ({"type": "math", "tex": tex.strip()},)
 
 
@@ -182,9 +224,11 @@ def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
 
 def _placeholder(cur: Cursor, key: str) -> Iterable[Inline]:
     """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。"""
-    raw = cur.ph.get(key, "")
-    if key in cur.equations:
-        return _equation(cur, raw.strip(), cur.equations[key])
+    raw = cur.known.ph.get(key, "")
+    if chunk := cur.known.chunks.get(key):
+        return ({"type": "chunk", "seq": chunk.seq, "children": chunk.children},)
+    if key in cur.known.equations:
+        return _equation(cur, raw.strip(), cur.known.equations[key])
     if key.startswith("[[URL"):
         group = raw.find("{")
         end = match_brace(raw, group, verbatim=True) if group >= 0 else None
@@ -196,9 +240,9 @@ def _placeholder(cur: Cursor, key: str) -> Iterable[Inline]:
 def _equation(cur: Cursor, raw: str, numbers: Sequence[str]) -> Iterable[Inline]:
     begin = re.match(r"\\begin\s*\{([^{}]*)\}", raw)
     if begin is None:  # \[…\] 与 $$…$$，两端各两个字符
-        return (display("", raw[2:-2], cur.labels),)
+        return (display("", raw[2:-2], cur.known.labels),)
     body = raw[begin.end() : raw.rfind("\\end")]
-    return (display(begin[1], body, cur.labels, numbers),)
+    return (display(begin[1], body, cur.known.labels, numbers),)
 
 
 def read_literal(text: str, at: int) -> tuple[tuple[Inline, ...], int]:
@@ -286,7 +330,15 @@ def _literal(cur: Cursor, _name: str) -> Iterable[Inline]:
 def _space(cur: Cursor, name: str) -> Iterable[Inline]:
     if name.isalpha():
         cur.pos = ws_skip(cur.text, cur.pos)
-    return (" ",)
+    return (SPACES[name],)
+
+
+def _wide_space(cur: Cursor, _name: str) -> Iterable[Inline]:
+    r"""``\hspace{1em}``：够宽的留出一个空格的位置，其余只是微调。"""
+    _skip_star(cur)
+    size = _WIDTH.match("".join(_arguments(cur, 1)))
+    wide = size is not None and float(size[1]) >= _WIDE[size[2]]
+    return (SPACES["quad"],) if wide else ()
 
 
 def _line_break(cur: Cursor, _name: str) -> Iterable[Inline]:
@@ -311,10 +363,27 @@ def _accent(cur: Cursor, name: str) -> Iterable[Inline]:
 
 def _silent(cur: Cursor, name: str) -> Iterable[Inline]:
     _skip_star(cur)
-    if SILENT[name]:
-        _arguments(cur, SILENT[name], bare=False)
-    elif name.isalpha():
+    begin = cur.pos
+    for kind in SILENT[name]:
+        if kind == "o":
+            _optional(cur)
+        else:
+            _arguments(cur, 1, bare=False)
+    if cur.pos == begin and name.isalpha():
         _skip_blank(cur)
+    return ()
+
+
+def _amount(cur: Cursor, _name: str) -> Iterable[Inline]:
+    if match := _AMOUNT.match(cur.text, cur.pos):
+        cur.pos = match.end()
+    return ()
+
+
+def _computed_name(cur: Cursor, _name: str) -> Iterable[Inline]:
+    r"""``\csname…\endcsname`` 拼出的命令名没法照字面显示。"""
+    end = cur.text.find("\\endcsname", cur.pos)
+    cur.pos = end if end >= 0 else cur.pos
     return ()
 
 
@@ -327,7 +396,8 @@ def _styled(cur: Cursor, name: str) -> Iterable[Inline]:
 
 def _last_argument(cur: Cursor, name: str) -> Iterable[Inline]:
     args = _arguments(cur, LAST_ARGUMENT[name])
-    return _inside(cur, args[-1]) if args else ()
+    # 参数不全时，后面那组括号里另有表格等内容，由外层接着读
+    return _inside(cur, args[-1]) if len(args) == LAST_ARGUMENT[name] else ()
 
 
 def _first_argument(cur: Cursor, _name: str) -> Iterable[Inline]:
@@ -341,11 +411,22 @@ def _citation(cur: Cursor, name: str) -> Iterable[Inline]:
     keys = _keys(_arguments(cur, 1, bare=False))
     if not keys or name.lower() == "nocite":
         return ()
-    node: dict[str, Any] = {"type": "cite", "style": name.lower(), "keys": keys}
+    style = _CITE_STYLES.get(name.lower(), "paren")
+    if name == "cite" and cur.known.cites_in_text and not notes:
+        style = "text"
+    node: dict[str, Any] = {"type": "cite", "style": style, "keys": keys}
     for side, note in zip(("after", "before"), reversed(notes), strict=False):
         if note.strip():
             node[side] = _inside(cur, note)
-    return (node,)
+    return ("(", node, ")") if name.endswith("yearpar") else (node,)
+
+
+def _cite_text(cur: Cursor, _name: str) -> Iterable[Inline]:
+    r"""``\citetext{另见 \citealp{…}}``：括号里自由书写的引文。"""
+    _skip_star(cur)
+    return [
+        part for tex in _arguments(cur, 1) for part in ("(", *_inside(cur, tex), ")")
+    ]
 
 
 def _keys(args: list[str]) -> list[str]:
@@ -396,6 +477,8 @@ def _environment(cur: Cursor, name: str) -> Iterable[Inline]:
     end = cur.text.find(close, cur.pos)
     base = env.rstrip("*")
     if end < 0 or (base not in MATH_ENVS and env not in DRAWING_ENVS):
+        spec = spec_of(env, cur.known.environments)
+        _, cur.pos = read_arguments(cur.text, cur.pos, spec.signature)
         return (" ",)
     body = cur.text[cur.pos : end]
     cur.pos = end + len(close)
@@ -403,7 +486,7 @@ def _environment(cur: Cursor, name: str) -> Iterable[Inline]:
         return ()
     if base == "math":
         return _math(cur, body, block=False)
-    return (display(env, body, cur.labels),)
+    return (display(env, body, cur.known.labels),)
 
 
 def _drawing(cur: Cursor, _name: str) -> Iterable[Inline]:
@@ -426,7 +509,8 @@ def _unknown(cur: Cursor, name: str) -> Iterable[Inline]:
             break
         args += found
     if args:
-        return [part for tex in args if tex.strip() for part in _inside(cur, tex)]
+        shown = (tex for tex in args if tex.strip() and not _SETTING.fullmatch(tex))
+        return [part for tex in shown for part in _inside(cur, tex)]
     if not name.isalpha():
         return ()
     _skip_blank(cur)
@@ -438,6 +522,9 @@ _HANDLERS: Final[Mapping[str, _Handler]] = {
     **dict.fromkeys(ACCENTS, _accent),
     **dict.fromkeys(SPACES, _space),
     **dict.fromkeys(SILENT, _silent),
+    **dict.fromkeys(AMOUNTS, _amount),
+    **dict.fromkeys(("csname", "ifcsname"), _computed_name),
+    "hspace": _wide_space,
     **dict.fromkeys(STYLES, _styled),
     **dict.fromkeys(LAST_ARGUMENT, _last_argument),
     **dict.fromkeys(REFERENCES, _reference),
@@ -448,8 +535,19 @@ _HANDLERS: Final[Mapping[str, _Handler]] = {
     **dict.fromkeys(("href", "url", "nolinkurl", "path"), _link),
     **dict.fromkeys(("footnote", "thanks", "footnotetext"), _note),
     **dict.fromkeys(("begin", "end"), _environment),
+    "citetext": _cite_text,
     "hyperref": _label_link,
     "ensuremath": _ensure_math,
     "ding": _ding,
     "texorpdfstring": _first_argument,
 }
+
+
+def understands(name: str) -> bool:
+    """解析器自己认识这条命令，不需要、也不该换成论文宏包里的定义。"""
+    return name in _HANDLERS or name in SWITCHES or is_citation(name)
+
+
+def is_citation(name: str) -> bool:
+    """是不是引文命令。"""
+    return _CITE.match(name) is not None
