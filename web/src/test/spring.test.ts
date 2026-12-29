@@ -66,6 +66,19 @@ describe("浮层定位", () => {
         expect(at.top).toBe(600 - 8 - 200);
     });
 
+    it("上下都放不下时去宽敞的一侧，只占那一侧的高度，不盖住按钮", () => {
+        const tall = { width: 300, height: 700 };
+        const at = place(new DOMRectLike(400, 500, 40, 30), tall, view);
+        expect(at.side).toBe("top");
+        expect(at.room).toBe(500 - 8 - 12);
+        expect(at.top).toBe(12);
+        expect(at.top + at.room).toBeLessThanOrEqual(500);
+        const low = place(new DOMRectLike(400, 200, 40, 30), tall, view, "top");
+        expect(low.side).toBe("bottom");
+        expect(low.top).toBe(230 + 8);
+        expect(low.top + low.room).toBeLessThanOrEqual(view.height);
+    });
+
     it("靠近窗口边缘时整体留在可见范围内", () => {
         const at = place(new DOMRectLike(980, 100, 20, 20), size, view);
         expect(at.left + size.width).toBeLessThanOrEqual(view.width - 12);

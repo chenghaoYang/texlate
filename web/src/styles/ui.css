@@ -532,7 +532,7 @@ main.page.headed.wide {
 }
 .ui-popover {
     max-width: min(420px, calc(100vw - 24px));
-    max-height: calc(100dvh - 24px);
+    max-height: var(--room, calc(100dvh - 24px));
     padding: var(--gap-4);
     overflow: auto;
 }
