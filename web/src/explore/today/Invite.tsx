@@ -20,7 +20,7 @@ export default function Invite(props: {
     /** 这台电脑上装了的，排在最前的是缺省的那一家 */
     agents: readonly AgentName[];
     /** 答应下来、或没答应成时兑现 */
-    onAccept(agent: AgentName): Promise<void>;
+    onAccept(agent: AgentName): Promise<unknown>;
     onDecline(): void;
 }) {
     const [picked, setPicked] = createSignal<AgentName>();
