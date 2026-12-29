@@ -14,6 +14,8 @@ import type {
     TodayState,
 } from "../src/api/types.ts";
 
+import { FIGURES } from "./figures.ts";
+
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T =>
     JSON.parse(readFileSync(path.join(dir, "explore", `${name}.json`), "utf8"));
@@ -144,6 +146,7 @@ export function exploreFixtures(): Plugin {
                 return card ? { ...detail, paper: card } : detail;
             },
         ],
+        [/^\/api\/task\/t_fx\w+\/figures/, () => ({ figures: FIGURES })],
         [
             /^\/api\/explore\/atlas/,
             (_, method) => {
