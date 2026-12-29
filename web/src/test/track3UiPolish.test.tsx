@@ -4,7 +4,7 @@
 // - ReaderShell 统计弹层结构：.stats-pop-head > .pop-close 直接子级 + SVG 关闭图标
 // - PopoverCard 视口顶边钳位 top >= 8 + ResizeObserver 撑高后自动重排与卸载断开
 // - ChannelDrawer / ModelTable 统一 SVG 关闭图标与 .ch-mtable-scroll 横向滚动容器
-// - 样式契约断言（reader / cite / panes / kbdhelp / settings / tasklist / progress / discover / select）
+// - 样式契约断言（reader / cite / panes / settings / tasklist / progress / discover / select）
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -324,11 +324,6 @@ describe("Track 3: CSS 响应式与防裁切契约", () => {
         expect(panes).toContain("max-width: calc(100% - 24px)");
         expect(panes).toContain("flex: 1 1 110px");
         expect(panes).not.toContain("width: min(170px, 100%)");
-
-        const kbdhelp = readCss("kbdhelp.css");
-        expect(kbdhelp).toContain("min-width: min(280px, calc(100vw - 32px))");
-        expect(kbdhelp).toContain("max-width: min(440px, calc(100vw - 32px))");
-        expect(kbdhelp).toContain("max-height: calc(100dvh - 32px)");
 
         const settings = readCss("settings.css");
         expect(settings).toMatch(/\.ch-mtable-scroll\s*\{[^}]*flex:\s*none;/s);

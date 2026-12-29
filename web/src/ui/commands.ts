@@ -22,7 +22,9 @@ export interface Command extends MenuItem {
     aliases?: string[];
     /** 不常用的命令，同分时排在后面 */
     rare?: boolean;
-    /** 按住不放时连续执行，如翻页、缩放和撤销；其余的按住只算一次 */
+    /** 效果相同的另外几种按法。菜单和面板里只写 keys，帮助里都写 */
+    also?: string[];
+    /** 按住不放时连续执行，如翻页和撤销；其余的按住只算一次 */
     holds?: boolean;
     /** 归到菜单栏的哪一项。缺省时有对象的归「论文」，其余归「显示」；false 表示只在面板里 */
     menu?: MenuPlace | false;
@@ -45,7 +47,7 @@ export interface CommandSet {
     subject?: string;
     /** 对象是论文时它们的键（见 PaperCard.key）；从面板提问时只看这几篇 */
     papers?: string[];
-    /** 在快捷键帮助里的小标题，没写的归到「通用」 */
+    /** 在快捷键帮助里的小标题，没写的归到当前页面名下 */
     title?: string;
     hints?: KeyHint[];
     commands: Command[];
@@ -77,6 +79,10 @@ export function invoke(command: Command): void {
     if (command.children) openPalette(command);
     else command.run();
 }
+
+/** 一条命令的全部按法，写在菜单里的那种在前 */
+export const bindingsOf = (command: Command): string[] =>
+    [command.keys ?? "", ...(command.also ?? [])].filter(Boolean);
 
 /** 按键是否等于展示用写法，如 ⇧⌘Z、E、⌘↩ */
 export function matches(e: KeyboardEvent, keys: string): boolean {
@@ -118,8 +124,11 @@ export function bindCommandKeys(): void {
         const covered = overlayOpen();
         for (const set of commandSets())
             for (const command of set.commands) {
-                const { keys } = command;
-                if (!keys || command.disabled || !matches(e, keys)) continue;
+                if (command.disabled) continue;
+                const keys = bindingsOf(command).find((keys) =>
+                    matches(e, keys),
+                );
+                if (!keys) continue;
                 const chord = keys.includes("⌘") || keys.includes("⌃");
                 if (inText && (!chord || EDITING.test(keys))) return;
                 if (!chord && covered) return;
