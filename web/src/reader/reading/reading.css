@@ -34,10 +34,14 @@
 
     --read-paper: var(--page-bg-color, var(--paper));
     --read-ink: var(--page-fg, var(--ink));
-    --read-ink-2: color-mix(in srgb, var(--read-ink) 80%, var(--read-paper));
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 82%, var(--read-paper));
     --read-rule: color-mix(in srgb, var(--read-ink) 16%, transparent);
     --read-wash: color-mix(in srgb, var(--read-ink) 4%, transparent);
-    --read-link: color-mix(in srgb, var(--accent-text) 78%, var(--read-ink));
+    --read-link: color-mix(
+        in srgb,
+        var(--page-accent, var(--accent-text)) 78%,
+        var(--read-ink)
+    );
 
     color: var(--read-ink);
     font-family: var(--font-read);
@@ -53,7 +57,7 @@
     /* 深底上的浅色字会显得过粗 */
     font-weight: var(--type-weight-night);
     -webkit-font-smoothing: antialiased;
-    --read-ink-2: color-mix(in srgb, var(--read-ink) 74%, var(--read-paper));
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 78%, var(--read-paper));
 }
 
 /* ---------- 页面 ---------- */
@@ -793,8 +797,8 @@
 }
 .read-progress {
     margin: 10px 8px 0;
+    color: var(--page-fg-3);
     font-variant-numeric: tabular-nums;
-    opacity: 0.8;
 }
 .read-toc:not(.roomy) {
     display: none;
