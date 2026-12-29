@@ -195,7 +195,6 @@
     margin-top: 8px !important;
     color: var(--print-soft);
     font: 400 var(--text-body) var(--font-ui);
-    text-wrap: pretty;
 }
 .story.wide .story-dek,
 .story.full .story-dek {

@@ -103,9 +103,19 @@ describe("图写成它背后的数据", () => {
         const loose = { ...cite("a", 3), numbers: false };
         const text = write(bars(cite("a", 3), loose, null));
         expect(text.split("\n").slice(4, 7)).toEqual([
-            "| 甲 | 1 | GRPO p.3 |",
+            "| 甲 | 1 | p.3 |",
             "| 乙 | 2 | p.3，数和引文对不上 |",
             "| 丙 | 3 | 没找到出处 |",
+        ]);
+    });
+
+    it("都出自同一篇的几页时，论文的名字只在表下写一次", () => {
+        const text = write(bars(cite("a", 3), cite("a", 4)));
+        expect(text.split("\n").slice(4)).toEqual([
+            "| 甲 | 1 | p.3 |",
+            "| 乙 | 2 | p.4 |",
+            "",
+            "越低越好；同一张卡（出处：GRPO）",
         ]);
     });
 

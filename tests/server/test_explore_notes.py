@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.corpus import LibraryPaper
     from texlate.server.schemas.blocks import Block
 
-_CITES = [Cite(page=page, quote=f"quote {page}") for page in (3, 5, 8)]
+_CITES = [Cite(page=page, quote=f"quote {page}", found=True) for page in (3, 5, 8)]
 
 
 def _read(name: SectionName, *blocks: Block) -> LibraryPaper:
@@ -46,6 +46,21 @@ def test_each_line_keeps_only_its_own_sources() -> None:
     assert (first.heading, third.heading) == ("推断", "作者承认")
     assert second.cites == []
     assert third.text == "只测了视频"
+
+
+def test_a_source_that_was_not_found_goes_no_further() -> None:
+    """精读里标着没找到出处的引文，别处取用时当作没有。"""
+    lost = Cite(quote="nowhere in the paper")
+    block = ProseBlock(
+        type="prose", text="快了三倍[1]，也更省[2]", cites=[lost, *_CITES]
+    )
+    (note,) = notes(_read("trust", block), "trust")
+    assert (note.text, _pages(note)) == ("快了三倍，也更省[1]", [3])
+    assert block.cites[0] == lost
+    items = [Stat(value="3×", label="提速", cite=cite) for cite in (lost, _CITES[0])]
+    found = stats_of(_read("numbers", StatsBlock(type="stats", items=items)))
+    assert found is not None
+    assert [item.cite for item in found.items] == [_CITES[0]]
 
 
 def test_shortened_note_is_whole_sentences_with_their_sources() -> None:

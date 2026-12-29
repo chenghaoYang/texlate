@@ -102,56 +102,62 @@ export function createNames(
         present: ReadonlySet<Paper>,
         gutter: number,
         base: number,
-    ): Item[] =>
-        rows.flatMap(({ isle, cited, papers, y, height }, i) => {
-            const count = papers.filter((paper) => present.has(paper)).length;
-            if (!count) return [];
-            // 行矮的时候先省掉篇数，再省掉第二行
-            const tall = height * base;
-            const name = isle ? isle.label : s.citedRow(...cited!);
-            const body = wording.compose(
-                "row",
-                name,
-                gutter - 12,
-                tall < 56 ? 1 : 2,
-                tall < 36
-                    ? []
-                    : isle
-                      ? [isle.twin ? isle.field : "", s.count(count)]
-                      : [s.countPapers(count)],
-            );
-            return [
-                {
-                    ...body,
-                    id: `row:${i}`,
-                    side: "start",
-                    dx: 0,
-                    dy: -body.h / 2,
-                    from: 0,
-                    to: Infinity,
-                    target: isle && { isle },
-                    pinned: true,
-                    anchor: () => {
-                        const [, top] = stage.project(0, y - height / 2);
-                        const [, bottom] = stage.project(0, y + height / 2);
-                        const seen =
-                            (Math.max(top, area.y) +
-                                Math.min(bottom, area.y + area.h)) /
-                            2;
-                        const [low, high] = [
-                            top + body.h / 2,
-                            bottom - body.h / 2,
-                        ];
-                        return [
-                            area.x - gutter,
-                            low > high
-                                ? (top + bottom) / 2
-                                : clamp(seen, low, high),
-                        ];
-                    },
-                },
-            ];
+    ): Item[] => {
+        const list = rows.flatMap((row, i) => {
+            const count = row.papers.filter((it) => present.has(it)).length;
+            return count ? [{ ...row, i, count }] : [];
         });
+        const written = (lines: number, noted: boolean) =>
+            list.map(({ isle, cited, count }) =>
+                wording.compose(
+                    "row",
+                    isle ? isle.label : s.citedRow(...cited!),
+                    gutter - 12,
+                    lines,
+                    !noted
+                        ? []
+                        : isle
+                          ? [isle.twin ? isle.field : "", s.count(count)]
+                          : [s.countPapers(count)],
+                ),
+            );
+        // 每一行都写得下，才写篇数、才折行；有的写有的不写，看着像两种东西
+        const bodies =
+            [true, false]
+                .map((noted) => written(2, noted))
+                .find((bodies) =>
+                    bodies.every(({ h }, k) => h + 4 < list[k].height * base),
+                ) ?? written(1, false);
+        return list.map(({ isle, i, y, height }, k): Item => {
+            const body = bodies[k];
+            return {
+                ...body,
+                id: `row:${i}`,
+                side: "start",
+                dx: 0,
+                dy: -body.h / 2,
+                from: 0,
+                to: Infinity,
+                target: isle && { isle },
+                pinned: true,
+                anchor: () => {
+                    const [, top] = stage.project(0, y - height / 2);
+                    const [, bottom] = stage.project(0, y + height / 2);
+                    const seen =
+                        (Math.max(top, area.y) +
+                            Math.min(bottom, area.y + area.h)) /
+                        2;
+                    const [low, high] = [top + body.h / 2, bottom - body.h / 2];
+                    return [
+                        area.x - gutter,
+                        low > high
+                            ? (top + bottom) / 2
+                            : clamp(seen, low, high),
+                    ];
+                },
+            };
+        });
+    };
 
     // ---------- 指针停在哪里 ----------
 

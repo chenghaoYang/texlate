@@ -1,7 +1,7 @@
 // publish —— 把排版设置写成根节点上的变量，长文的样式都从这里取值。
 
 import { createRenderEffect, createRoot } from "solid-js";
-import { registerFaces, stacks } from "./faces";
+import { addStyle, registerFaces, stacks } from "./faces";
 import { hyphens, look, measure } from "./settings";
 import { pairingOf } from "./table";
 
@@ -41,9 +41,17 @@ function variables(): Record<string, string | number> {
     };
 }
 
+/**
+ * 一篇论文里八成的节点在公式内部，那里用不到这些变量。在公式门口断开，
+ * 改一次字号就不必把它们逐个重算。
+ */
+const shieldFormulas = (names: string[]) =>
+    addStyle(`.katex > *{${names.map((name) => `${name}:initial`).join(";")}}`);
+
 /** 启动时调用一次，之后随设置变化 */
 export function publishType(root: HTMLElement): void {
     registerFaces();
+    shieldFormulas(Object.keys(variables()));
     createRoot(() =>
         createRenderEffect(() => {
             for (const [name, value] of Object.entries(variables()))

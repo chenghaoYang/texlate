@@ -529,6 +529,26 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "几篇论文各引各的，每处都写名字",
+            block: bars({
+                title: "同一套竞赛题上，三种做法差不到三个百分点",
+                unit: "%",
+                better: "higher",
+                items: [
+                    bar("按难度分配算力", 57.8, {
+                        highlight: true,
+                        cite: cite(9, "57.8%"),
+                    }),
+                    bar("强行多想一会儿", 56.7, {
+                        cite: cite(4, "56.7%", { paper: S1 }),
+                    }),
+                    bar("逐步打分", 55.1, {
+                        cite: cite(6, "55.1%", { paper: STEP }),
+                    }),
+                ],
+            }),
+        },
+        {
             what: "正负都有",
             block: bars({
                 title: "去掉任何一个模块都会掉分，去掉重排反而略升",

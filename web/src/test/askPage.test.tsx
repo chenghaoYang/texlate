@@ -14,6 +14,7 @@ import AskPage from "../explore/ask/AskPage";
 import { setPapers, setText, setItem, setWeb } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
 import { navigate, resetRouterForTest, route } from "../router";
+import { toast } from "../stores/toastStore";
 import { clearUndo, undo } from "../stores/undo";
 import { commandSets } from "../ui/commands";
 import { card } from "./_papers";
@@ -662,21 +663,59 @@ describe("问过的", () => {
     });
 });
 
-it("删除正在看的提问后回到首页，撤销就回到它", async () => {
-    const server = serve(thread("a", [turn("问题")]));
-    await open("#/ask/a");
-    const remove = commandSets()
-        .flatMap(({ commands }) => commands)
-        .find(({ id }) => id === "ask.remove")!;
-    remove.run();
-    await flush();
-    expect(server.remove).toHaveBeenCalledWith("a");
-    expect(location.hash).toBe("#/ask");
-    expect(words(".ask-threads a")).toEqual([]);
-    undo();
-    await flush();
-    await flush();
-    expect(server.restore).toHaveBeenCalledWith("a");
-    expect(location.hash).toBe("#/ask/a");
-    expect(words("h1")).toEqual(["问题"]);
+describe("删除正在看的提问", () => {
+    const remove = () =>
+        commandSets()
+            .flatMap(({ commands }) => commands)
+            .find(({ id }) => id === "ask.remove")!
+            .run();
+    const settled = async () => {
+        await flush();
+        await flush();
+    };
+
+    it("回到首页，撤销就回到它", async () => {
+        const server = serve(thread("a", [turn("问题")]));
+        await open("#/ask/a");
+        remove();
+        await flush();
+        expect(server.remove).toHaveBeenCalledWith("a");
+        expect(location.hash).toBe("#/ask");
+        expect(words(".ask-threads a")).toEqual([]);
+        undo();
+        await settled();
+        expect(server.restore).toHaveBeenCalledWith("a");
+        expect(location.hash).toBe("#/ask/a");
+        expect(words("h1")).toEqual(["问题"]);
+    });
+
+    it("还没删完就按 ⌘Z，撤的是这次删除", async () => {
+        const server = serve(thread("a", [turn("问题")]));
+        const gate = later<void>();
+        const drop = server.remove.getMockImplementation()!;
+        server.remove.mockImplementationOnce((id) =>
+            gate.promise.then(() => drop(id)),
+        );
+        await open("#/ask/a");
+        remove();
+        await flush();
+        expect(location.hash).toBe("#/ask");
+        expect(words(".ask-threads a")).toEqual([]);
+        expect(undo()).toBe(true);
+        gate.resolve();
+        await settled();
+        expect(server.restore).toHaveBeenCalledWith("a");
+        expect(location.hash).toBe("#/ask/a");
+    });
+
+    it("没删成时回到它，说明原因，也没有什么可撤销", async () => {
+        const server = serve(thread("a", [turn("问题")]));
+        server.remove.mockRejectedValueOnce(new ApiError(500, "磁盘写不进去"));
+        await open("#/ask/a");
+        remove();
+        await settled();
+        expect(location.hash).toBe("#/ask/a");
+        expect(toast.toasts().at(-1)?.text).toBe("磁盘写不进去");
+        expect(undo()).toBe(false);
+    });
 });

@@ -191,8 +191,6 @@ export default function Toolbar(props: {
                         >
                             <Icon name="search" size={17} />
                         </button>
-                    </Show>
-                    <Show when={paged() || reflowed()}>
                         <Look store={props.store} nav={props.nav} />
                     </Show>
                     <Show when={reflowed() || mode() === "insight"}>
