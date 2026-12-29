@@ -4,12 +4,12 @@
 import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
-import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import CiteChip, { type About } from "./Cite";
 import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
+import Heading from "./Heading";
 import { Inline } from "./Rich";
 import { s } from "./strings";
 
@@ -134,9 +134,7 @@ export default function Chart(props: ChartProps) {
             }}
         >
             <header class="bk-chart-head">
-                <h3 id={id} class="ui-headline">
-                    <Title text={props.title} />
-                </h3>
+                <Heading id={id} text={props.title} />
                 <button
                     type="button"
                     class="ui-icon bk-swap"

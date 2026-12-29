@@ -15,6 +15,7 @@ import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
 import CiteChip from "./Cite";
 import { paperOf, shortName, useBlocks } from "./context";
+import Heading from "./Heading";
 import { yearOf } from "./numbers";
 import { langOf } from "./prose";
 import { Inline, Rich } from "./Rich";
@@ -70,9 +71,7 @@ export function Timeline(props: { block: TimelineBlock }) {
     );
     return (
         <figure class="bk-timeline">
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
+            <Heading text={props.block.title} />
             <ol>
                 <For each={props.block.items}>
                     {(item, i) => (
@@ -190,9 +189,7 @@ const FOLD_ABOVE = 28;
 export function Tree(props: { block: TreeBlock }) {
     return (
         <figure class="bk-tree">
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
+            <Heading text={props.block.title} />
             <ul role="tree" aria-label={props.block.title}>
                 <Branch
                     node={props.block.root}
@@ -210,11 +207,7 @@ export function Papers(props: { block: PapersBlock }) {
     const blocks = useBlocks();
     return (
         <section class="bk-papers">
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading text={props.block.title} />
             <div>
                 <For each={props.block.items}>
                     {(item) => (
