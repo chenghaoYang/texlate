@@ -16,6 +16,7 @@ import {
 } from "../explore/atlas/drafts";
 import { plan } from "../explore/atlas/labels";
 import { CLOSEST, dotScale } from "../explore/atlas/levels";
+import type { Survey } from "../explore/atlas/survey";
 import { veil } from "../explore/atlas/veil";
 import { createWording } from "../explore/atlas/wording";
 import { atlasOf, finish, sketch, surveyOf } from "./_atlas";
@@ -44,14 +45,22 @@ vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     return { font, lineHeight: line } as CSSStyleDeclaration;
 });
 
-/** 窗口高 900，缺省宽 1440，看的是全图；shown 是放大到某个比例时写着的字，像素坐标 */
-function mapOf(atlas: Atlas, over: Partial<NamesView> = {}, width = 1440) {
-    const survey = surveyOf(atlas);
+/**
+ * 窗口高 900，缺省宽 1440，看的是全图；panel 是右侧信息栏占去多宽。shown 是放大到某个比例
+ * 时写着的字，像素坐标
+ */
+function mapOf(
+    it: Atlas | Survey,
+    over: Partial<NamesView> = {},
+    width = 1440,
+    panel = 0,
+) {
+    const survey = "chart" in it ? it : surveyOf(it);
     const { chart, home, coast, bridges } = survey;
     const camera = createCamera();
     const closest = CLOSEST / home.near;
     camera.fit(
-        { width, height: 900, inset: [64, 24, 146, 24] },
+        { width, height: 900, inset: [64, 24 + panel, 146, 24] },
         home.box,
         closest,
     );
@@ -119,6 +128,21 @@ function mapOf(atlas: Atlas, over: Partial<NamesView> = {}, width = 1440) {
                 const [dx, dy] = spots[slot.spot];
                 return [{ id, x: x * scale + dx, y: y * scale + dy, w, h }];
             }),
+    };
+}
+
+/** 同一份样例，岛换个名字 */
+function renamed(
+    count: number,
+    name: (old: string, i: number) => string,
+): Atlas {
+    const atlas = atlasOf(count);
+    return {
+        ...atlas,
+        clusters: atlas.clusters.map((cluster, i) => ({
+            ...cluster,
+            name: name(cluster.name, i),
+        })),
     };
 }
 
@@ -220,6 +244,32 @@ it.each([5, 18, 57, 80])(
     },
 );
 
+it("信息栏打开后全图缩小，岛名也不互相压着；摆得下的留在原处，关上以后全部回到原来的位置", () => {
+    const survey = surveyOf(
+        renamed(1500, (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`),
+    );
+    const opened = (panel: number) => {
+        const { list, base, shown } = mapOf(survey, {}, 1440, panel);
+        const names = list.filter(({ id }) => id.startsWith("isle:"));
+        return {
+            places: names.map(
+                ({ x, y, forms }) => `${x} ${y} ${forms[0].spots}`,
+            ),
+            boxes: shown(base).filter(({ id }) => id.startsWith("isle:")),
+        };
+    };
+    const { places } = opened(0);
+    const beside = opened(340);
+    for (const [i, one] of beside.boxes.entries())
+        for (const other of beside.boxes.slice(i + 1))
+            expect(overlaps(one, other), `${one.id} 与 ${other.id}`).toBe(
+                false,
+            );
+    const kept = beside.places.filter((place) => places.includes(place));
+    expect(kept.length).toBeGreaterThan(places.length / 3);
+    expect(opened(0).places).toEqual(places);
+});
+
 it("打开时选中着论文、没有画航线，岛名也给它们留出地方，取消选中以后不用挪", () => {
     const places = (over: Partial<NamesView>) =>
         mapOf(atlasOf(57), over)
@@ -243,26 +293,19 @@ describe.each([720, 1440])("窗口宽 %i 时", (width) => {
             };
         });
     };
-    const renamed = (count: number, name: (old: string, i: number) => string) =>
-        written({
-            ...atlasOf(count),
-            clusters: atlasOf(count).clusters.map((cluster, i) => ({
-                ...cluster,
-                name: name(cluster.name, i),
-            })),
-        });
-
     it("再长的岛名也写全，折成几行就是，不以省略号收尾", () => {
         const long =
             "面向长上下文与多轮工具调用的高效推理、显存管理与注意力机制";
-        for (const { label, text } of renamed(18, (old, i) => (i ? old : long)))
-            expect(text).toBe(label);
+        const atlas = renamed(18, (old, i) => (i ? old : long));
+        for (const { label, text } of written(atlas)) expect(text).toBe(label);
     });
 
     it("几座岛同名时写明各属哪个大方向；写不下的只写篇数，名字不能少", () => {
-        const names = renamed(
-            300,
-            (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`,
+        const names = written(
+            renamed(
+                300,
+                (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`,
+            ),
         );
         expect(names.map(({ text }) => text)).toEqual(
             names.map(() => "机器学习工程"),

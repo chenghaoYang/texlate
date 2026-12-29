@@ -7,7 +7,6 @@ import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
 import { CARDS, dotScale, NAMES, TITLES, WORDS } from "./levels";
-import { clamp } from "./motion";
 import { AIR, seats, type Seat } from "./seats";
 import { s } from "./strings";
 import type { Survey } from "./survey";
@@ -56,10 +55,19 @@ export interface Drafts {
     ): Generator<void, Draft[]>;
 }
 
-/** 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找 */
+/** 全图是某个比例、看得见某个范围时，岛名各在哪里 */
+interface Places {
+    base: number;
+    frame: Box;
+    seats: (Seat | undefined)[];
+}
+/**
+ * 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找。best 是
+ * 全图最大时挑的；last 是上一次用的，信息栏开着时全图缩小一点，有几个名字得另找地方。
+ */
 const homes = new WeakMap<
     Survey,
-    { base: number; sizes: string; seats: (Seat | undefined)[] }
+    { sizes: string; best: Places; last: Places }
 >();
 
 /** 线上隔这么远取一点，文字绕开它们；世界坐标 */
@@ -396,12 +404,20 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             .map(({ w, h }) => `${w} ${h}`)
             .join();
         const known = homes.get(survey);
-        // 信息栏开合只让全图缩放一点，名字留在原处；换了字体才重新找
-        if (
-            known?.sizes === sizes &&
-            Math.abs(Math.log(base / known.base)) < 0.3
-        )
-            return known.seats;
+        const usable = known?.sizes === sizes ? known : undefined;
+        for (const places of usable ? [usable.last, usable.best] : [])
+            if (
+                places.base === base &&
+                places.frame.every((side, i) => side === frame[i])
+            )
+                return places.seats;
+        // 全图大了就有更好的位置，从头找；小得太多，留着也没有几个放得下
+        const best =
+            usable &&
+            base < usable.best.base * 1.05 &&
+            base > usable.best.base * 0.7
+                ? usable.best
+                : undefined;
         const { bridges } = survey;
         const found = yield* seats({
             isles: chart.isles,
@@ -414,8 +430,10 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             frame,
             marks: bridges.map(({ middle }) => middle),
             lines: bridges.flatMap(({ path }) => along(path, BEADS)),
+            settled: best?.seats,
         });
-        homes.set(survey, { base, sizes, seats: found });
+        const last = { base, frame, seats: found };
+        homes.set(survey, { sizes, best: best ?? last, last });
         return found;
     }
     function* namesOf(
@@ -434,17 +452,6 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                 recipesOf(isle)[seat.form],
                 here[i].length,
             );
-            /** 左或上边离锚点多远；信息栏打开后全图缩小了一点，靠边的往里收，不会被挡住 */
-            const edge = (axis: 0 | 1, size: number): number => {
-                const at = seat.at[axis] * base;
-                return (
-                    clamp(
-                        at + seat.lean[axis] - size / 2,
-                        frame[axis] * base,
-                        frame[axis + 2] * base - size,
-                    ) - at
-                );
-            };
             return [
                 {
                     x: seat.at[0],
@@ -460,7 +467,12 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                     forms: [
                         formOf(
                             body,
-                            [[edge(0, body.w), edge(1, body.h)]],
+                            [
+                                [
+                                    seat.lean[0] - body.w / 2,
+                                    seat.lean[1] - body.h / 2,
+                                ],
+                            ],
                             seat.from,
                         ),
                     ],
