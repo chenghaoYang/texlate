@@ -193,6 +193,27 @@ export const SAMPLES: Samples = {
             },
         },
         {
+            what: "句中的页码标签，中英文各一段",
+            block: {
+                type: "prose",
+                text:
+                    "这套方法在 56.0% 的题上拿到奖牌，最强的对照是 37.8%。[1]它还多花了一半的调用费用，每道题的时限两边相同。[2]作者自己提醒，有些题目可能已经出现在训练语料里 [3]，所以分数要打折扣看。难题上差距更大吗？[4]论文没有分开报告。\n\n" +
+                    "The method wins a medal on 56.0% of the tasks; the strongest baseline reaches 37.8%. [1] It also spends half as much again on model calls [2], while the time limit is the same for both. The authors warn that some of the competitions may already be in the training data. [3][4]",
+                cites: [
+                    cite(8, "56.0% of tasks"),
+                    cite(9, "1.5x the API cost", { paper: VOTE }),
+                    cite(12, "may appear in pre-training corpora", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
+                    cite(13, "results by difficulty", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
+                ],
+            },
+        },
+        {
             what: "极端：长英文词、长公式、代码、嵌套列表",
             block: {
                 type: "prose",

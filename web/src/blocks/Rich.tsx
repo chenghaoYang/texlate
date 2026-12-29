@@ -13,42 +13,72 @@ import {
     type JSX,
 } from "solid-js";
 import type { Cite } from "../api/client";
-import { typeset } from "../text/typeset";
-import CiteChip, { merged } from "./Cite";
+import { titleWords, typeset } from "../text/typeset";
+import { Words } from "../ui/Title";
+import CiteChip, { merged, type About } from "./Cite";
+import { fitFormula } from "./fit";
 import {
+    closed,
     decode,
     hasMarkup,
+    langOf,
     marksIn,
     mathHtml,
     parse,
     parseInline,
+    seat,
+    text,
     tighten,
     type CiteToken,
+    type KeepToken,
     type MathToken,
 } from "./prose";
 
-function Formula(props: { token: MathToken }) {
+function Formula(props: { tex: string }) {
     return (
         <span
-            class="bk-math"
-            classList={{ display: props.token.display }}
             // KaTeX 自己转义输入，且未开放 \href 等可执行命令
             // eslint-disable-next-line solid/no-innerhtml
-            innerHTML={mathHtml(props.token.text, props.token.display)}
+            innerHTML={mathHtml(props.tex)}
         />
     );
 }
 
-function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
-    const inner = (token: Token) => (
-        <Runs tokens={"tokens" in token ? token.tokens : undefined} />
+/** 独占一行的公式 */
+function Display(props: { tex: string }) {
+    let root!: HTMLSpanElement;
+    fitFormula(() => root);
+    return (
+        <span
+            ref={(el) => (root = el)}
+            class="bk-display bk-slide"
+            // eslint-disable-next-line solid/no-innerhtml
+            innerHTML={mathHtml(props.tex, true)}
+        />
     );
+}
+
+function Runs(props: {
+    tokens: Token[] | undefined;
+    /** 文字只在词与词之间换行 */
+    words?: boolean;
+}): JSX.Element {
+    const inner = (token: Token) => (
+        <Runs
+            tokens={"tokens" in token ? token.tokens : undefined}
+            words={props.words}
+        />
+    );
+    const written = (token: Token) => {
+        const text = decode((token as Tokens.Text).text);
+        return props.words ? <Words words={titleWords(text)} /> : text;
+    };
     return (
         <For each={props.tokens}>
             {(token) => (
                 <Switch>
                     <Match when={token.type === "paragraph"}>
-                        <p>{inner(token)}</p>
+                        <p lang={langOf(token.raw)}>{inner(token)}</p>
                     </Match>
                     <Match when={token.type === "heading"}>
                         <h3 class="ui-headline">{inner(token)}</h3>
@@ -67,7 +97,9 @@ function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
                     </Match>
                     <Match when={token.type === "code"}>
                         <pre>
-                            <code>{(token as Tokens.Code).text}</code>
+                            <code class="bk-slide">
+                                {(token as Tokens.Code).text}
+                            </code>
                         </pre>
                     </Match>
                     <Match when={token.type === "blockquote"}>
@@ -82,17 +114,41 @@ function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
                             target="_blank"
                             rel="noreferrer"
                         >
-                            {inner(token)}
+                            {token.raw === (token as Tokens.Link).href
+                                ? bareUrl(token.raw)
+                                : inner(token)}
                         </a>
                     </Match>
                     <Match when={token.type === "br"}>
                         <br />
                     </Match>
                     <Match when={token.type === "math"}>
-                        <Formula token={token as MathToken} />
+                        {(token as MathToken).display ? (
+                            <Display tex={(token as MathToken).text} />
+                        ) : (
+                            <Formula tex={(token as MathToken).text} />
+                        )}
                     </Match>
                     <Match when={token.type === "cite"}>
                         <Marks token={token as CiteToken} />
+                    </Match>
+                    <Match when={token.type === "keep"}>
+                        <Marks
+                            token={(token as KeepToken).cite}
+                            word={inner(token)}
+                            tight={(token as KeepToken).tight}
+                        />
+                    </Match>
+                    <Match when={token.type === "whole"}>
+                        <span>
+                            <span class="bk-keep">{inner(token)}</span>
+                        </span>
+                    </Match>
+                    <Match when={token.type === "gap"}>
+                        <span class="bk-gap"> </span>
+                    </Match>
+                    <Match when={token.type === "squeeze"}>
+                        <span class="squeeze">{token.raw}</span>
                     </Match>
                     <Match when={token.type === "html"}>
                         {/^<br\s*\/?>/i.test(token.raw) ? <br /> : ""}
@@ -100,9 +156,7 @@ function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
                     <Match when={"tokens" in token && token.tokens}>
                         {inner(token)}
                     </Match>
-                    <Match when={"text" in token}>
-                        {decode((token as Tokens.Text).text)}
-                    </Match>
+                    <Match when={"text" in token}>{written(token)}</Match>
                 </Switch>
             )}
         </For>
@@ -111,12 +165,15 @@ function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
 
 const safeHref = (href: string): string | undefined =>
     /^https?:\/\//i.test(href) ? href : undefined;
+/** 直接写在正文里的网址，不写协议 */
+const bareUrl = (href: string): string =>
+    href.replace(/^https?:\/\/(?:www\.)?/i, "");
 
 function List(props: { list: Tokens.List }) {
     const items = () => (
         <For each={props.list.items}>
             {(item) => (
-                <li>
+                <li lang={langOf(item.raw)}>
                     <Runs tokens={item.tokens} />
                 </li>
             )}
@@ -155,16 +212,47 @@ export function resolve(
 
 const Sources = createContext<Map<CiteToken, Pages>>(new Map());
 
-/** [1] 换成页码标签；没有对应出处的照原样写出 */
-function Marks(props: { token: CiteToken }) {
+/** [1] 换成页码标签；没有对应出处的照原样写出。第一个标签和前面的词、最后一个和后面的标点
+ *  各写在同一行 */
+function Marks(props: {
+    token: CiteToken;
+    word?: JSX.Element;
+    tight?: boolean;
+}) {
     const sources = useContext(Sources);
     const pages = () => sources.get(props.token) ?? [];
+    const after = (last: boolean) => (last ? props.token.after : "");
     return (
-        <Show when={pages().length} fallback={props.token.raw}>
-            <For each={pages()}>
-                {(page) => <CiteChip cite={page.cites} named={page.named} />}
+        <>
+            <span>
+                <span class="bk-keep">
+                    {props.word}
+                    <Show when={pages()[0]} keyed fallback={props.token.raw}>
+                        {({ cites, named }) => (
+                            <CiteChip
+                                cite={cites}
+                                named={named}
+                                tight={props.tight}
+                            />
+                        )}
+                    </Show>
+                    {after(pages().length < 2)}
+                </span>
+            </span>
+            <For each={pages().slice(1)}>
+                {({ cites, named }, i) => (
+                    <>
+                        {" "}
+                        <span>
+                            <span class="bk-keep">
+                                <CiteChip cite={cites} named={named} tight />
+                                {after(i() === pages().length - 2)}
+                            </span>
+                        </span>
+                    </>
+                )}
             </For>
-        </Show>
+        </>
     );
 }
 
@@ -203,19 +291,51 @@ export function Rich(props: {
     );
 }
 
-/** 一行说明里的加粗与公式；没有标记时就是普通文字 */
-export function Inline(props: { text: string }) {
-    const tokens = createMemo(() =>
-        hasMarkup(props.text) ? parseInline(props.text) : undefined,
+/** 比这长的说明当正文排，按字换行 */
+const SHORT = 60;
+
+/** 一行说明：可以有加粗与公式，末尾可以跟着出处。短的按词换行，不把一个词拆到两行 */
+export function Inline(props: {
+    text: string;
+    cite?: Cite | readonly Cite[] | null;
+    about?: About;
+}) {
+    const cites = createMemo(() =>
+        [props.cite ?? []].flat().filter((cite) => cite.found),
     );
+    const short = () => props.text.length <= SHORT;
+    const parts = createMemo(() => {
+        const tokens = hasMarkup(props.text)
+            ? parseInline(props.text)
+            : [text(tighten(props.text))];
+        if (cites().length) return seat(tokens);
+        return [short() ? tokens : closed(tokens), undefined] as const;
+    });
     return (
-        <Show when={tokens()} keyed fallback={tighten(props.text)}>
-            {(list) => {
+        <Show when={props.text || cites().length ? parts() : undefined} keyed>
+            {([rest, word]) => {
                 let root!: HTMLSpanElement;
                 onMount(() => typeset(root));
                 return (
-                    <span ref={(el) => (root = el)}>
-                        <Runs tokens={list} />
+                    <span
+                        ref={(el) => (root = el)}
+                        classList={{ "bk-words": short() }}
+                    >
+                        <Runs tokens={rest} words={short()} />
+                        <Show when={word}>
+                            {(word) => (
+                                <span>
+                                    <span class="bk-keep">
+                                        <Runs tokens={word().tokens} />
+                                        <CiteChip
+                                            cite={cites()}
+                                            about={props.about}
+                                            tight={word().tight}
+                                        />
+                                    </span>
+                                </span>
+                            )}
+                        </Show>
                     </span>
                 );
             }}

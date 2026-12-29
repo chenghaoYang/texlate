@@ -66,6 +66,17 @@
         hanging-punctuation: allow-end;
     }
 }
+/* 整段英文：左对齐，自动断词 */
+.block :is(.bk-prose, .bk-callout) [lang|="en"] {
+    font-family: "TX Charter EN", var(--font-read);
+    line-height: 1.55;
+    text-align: start;
+    text-wrap: pretty;
+    hyphens: auto;
+    -webkit-hyphenate-limit-before: 3;
+    -webkit-hyphenate-limit-after: 3;
+    -webkit-hyphenate-limit-lines: 2;
+}
 .block :is(.bk-prose, .bk-callout) :is(ul, ol) {
     padding-left: 1.35em;
 }
@@ -89,13 +100,16 @@
         transparent
     );
     text-underline-offset: 0.22em;
+    hyphens: manual;
 }
 /* 中文没有斜体 */
 .block :is(.bk-prose, .bk-callout) em {
     font-style: normal;
     font-weight: 600;
 }
+/* 自成一格，两端对齐时里面的空格不跟着撑开 */
 .block code {
+    display: inline-block;
     padding: 0.1em 0.32em;
     border-radius: var(--radius-xs);
     background: var(--fill-4);
@@ -188,6 +202,21 @@
     transition:
         background-color var(--fade),
         color var(--fade);
+}
+/* 一个词和它后面的出处、标点写在同一行。用行内块：写成 nowrap 的行内元素时，旁边有 <wbr>
+   WebKit 会把前一个词画两遍。它外面还包着一层 span，中西间隙加在那层上，落在断点前面，
+   折到下一行时行首不会多出空 */
+.bk-keep {
+    display: inline-block;
+    white-space: nowrap;
+}
+/* 句号后面的半个字收掉大半，留一丝不让标签碰到它 */
+.bk-keep .squeeze {
+    margin-inline-end: -0.36em;
+}
+/* 出处和后面那句之间的空，比它和前一句之间的宽；落在行尾时自己消失 */
+.bk-gap {
+    word-spacing: 0.14em;
 }
 /* 字小，点击范围往外放一圈 */
 .bk-cite::after {
