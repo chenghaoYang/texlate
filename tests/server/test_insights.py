@@ -622,6 +622,22 @@ def test_early_readings_are_renewed_together_and_stay_readable_until_then(
         paper.wait(lambda s: s["draft"] is None and not s["reading"]["legacy"])
 
 
+def test_the_list_tells_who_failed_to_replace_a_reading_and_why(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY)
+    client.put("/api/settings", json={"explore_agent": "codex"}).raise_for_status()
+    agent.script = (CLAIM, AgentError("Codex 额度用完了"))
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"]["status"] == "error")
+    brief = client.get("/api/insights").json()["papers"][paper.id]
+    assert (brief["agent"], brief["error"]) == ("codex", "Codex 额度用完了")
+    # 其余说的还是留着的那一份。
+    assert (brief["status"], brief["legacy"]) == ("done", True)
+    assert brief["takeaway"] == "省约三成时延。"
+
+
 def test_a_block_that_can_no_longer_be_read_does_not_take_the_rest_with_it(
     client: TestClient, agent: Agent
 ) -> None:

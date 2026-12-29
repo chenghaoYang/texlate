@@ -513,20 +513,21 @@ def _glance(file: InsightFile) -> _Glance:
 
 
 def _brief(file: InsightFile) -> InsightBrief | None:
-    """重写时显示新的进度，否则显示已写完的那份。"""
+    """重写时显示新的进度，否则显示已写完的那份；没写成的重写另外说明是谁、为什么。"""
     draft = file.draft
     shown = draft if draft and draft.status in _LIVE else file.reading or draft
     if shown is None:
         return None
+    last = draft or shown
     return InsightBrief(
         status=shown.status,
-        agent=shown.agent,
+        agent=last.agent,
         written=len(shown.sections),
         takeaway=takeaway(file.reading or shown),
-        error=draft.error if draft else "",
+        error=last.error,
         questions=len(file.thread),
         legacy=shown.legacy,
-        finished_at=shown.finished_at,
+        finished_at=last.finished_at,
     )
 
 

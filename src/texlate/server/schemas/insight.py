@@ -110,7 +110,11 @@ class InsightRequest(BaseModel):
 
 
 class InsightBrief(_Out):
-    """精读列表中的一行；``written`` 是这一次已写好的小节数，``agent`` 是由谁写的。"""
+    """精读列表中的一行；``written`` 是这一次已写好的小节数。
+
+    ``agent``、``error`` 与 ``finished_at`` 说的是最近一次，哪怕是没写成的重写，这时
+    其余各项仍是写完的那一份。
+    """
 
     status: InsightStatus
     agent: str

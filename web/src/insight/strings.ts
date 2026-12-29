@@ -159,6 +159,7 @@ export const s = pick(
             n ? `正在写，已写好 ${n} 节` : "正在通读原文",
         rowWaiting: "排队中",
         rowStopped: (n: number) => `停在第 ${n} 节之后`,
+        rowKept: (why: string) => `重写没有完成：${why}`,
         open: "打开",
         startOne: "精读",
         startAll: (n: number) => `精读全部 ${n} 篇`,
@@ -313,6 +314,7 @@ export const s = pick(
         rowWaiting: "Waiting",
         rowStopped: (n: number) =>
             `Stopped after ${n} part${n === 1 ? "" : "s"}`,
+        rowKept: (why: string) => `The rewrite didn’t finish: ${why}`,
         open: "Open",
         startOne: "Read",
         startAll: (n: number) => `Read All ${n}`,
