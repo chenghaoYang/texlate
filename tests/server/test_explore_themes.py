@@ -147,12 +147,12 @@ def test_model_summary_yields_to_the_users_own_name() -> None:
 def test_questions_come_from_what_the_insight_left_open() -> None:
     unsure = reading("收益可能来自加深，而非挑得准。可做对照。")
     corpus = library(
-        paper("a", "Drafter: Second Chance", "spec", insight=unsure),
-        paper("b", "Drafts", "spec", insight=reading("复现它只需要一张卡。")),
+        paper("a", "Drafter: Second Chance", "spec", reading=unsure),
+        paper("b", "Drafts", "spec", reading=reading("复现它只需要一张卡。")),
         groups={},
     )
     (theme,) = themes_of(corpus)
-    assert theme.questions == ["《Drafter》：收益可能来自加深，而非挑得准，是这样吗？"]
+    assert theme.questions == ["Drafter 的收益来自加深，还是挑得准？"]
 
 
 @pytest.mark.parametrize(
@@ -162,12 +162,14 @@ def test_questions_come_from_what_the_insight_left_open() -> None:
         ([20, 20, 22, 20, 10, 9], "fading"),
         ([20, 21, 19, 20, 21, 20], "steady"),
         ([0, 0, 1, 0, 8, 9], "new"),
-        ([5, 9], "steady"),
+        ([5, 9], None),
+        ([], None),
     ],
 )
 def test_trend_compares_recent_months_with_earlier_ones(
-    counts: list[int], trend: str
+    counts: list[int], trend: str | None
 ) -> None:
+    """月份不够时不下结论，不能写成「平稳」。"""
     months = [Month(month=f"2026-{i + 1:02}", count=n) for i, n in enumerate(counts)]
     assert trend_of(months) == trend
 

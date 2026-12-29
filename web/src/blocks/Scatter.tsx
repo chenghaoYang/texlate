@@ -169,6 +169,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
         const card = paper(i);
         if (card) openPaper(card, from);
         else if (i >= 0) focus.pin(i);
+        return !!card;
     };
 
     return (
@@ -188,6 +189,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
             }}
             note={props.block.note}
             cite={sources().common}
+            about="number"
             onKey={(e) => {
                 if (e.key === "Enter" && focus.at() >= 0) {
                     e.preventDefault();
@@ -208,7 +210,10 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 classList={{ aimed: focus.at() >= 0 }}
                 style={{ height: `${height()}px` }}
                 onPointerMove={aim}
-                onClick={(e) => open(focus.at(), e.currentTarget)}
+                // 打开了论文就不再当作指着这一点来问
+                onClick={(e) =>
+                    open(focus.at(), e.currentTarget) && e.stopPropagation()
+                }
             >
                 <svg width={width()} height={height()} aria-hidden="true">
                     <For each={ticksY()}>

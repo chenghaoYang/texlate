@@ -1,0 +1,193 @@
+/* 侧栏里的论文分组与新建分组的小面板。行的样子来自 shell.css 的 .shell-row。 */
+
+.side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.side-head button {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+/* 收起与展开的箭头平时不显，和系统侧栏一样；收起之后一直留着 */
+.side-head > button > svg {
+    transition: rotate var(--spring-quick);
+}
+.side-head > button[aria-expanded] > svg {
+    opacity: 0;
+}
+.side-head:hover > button[aria-expanded] > svg,
+.side-head > button:focus-visible > svg {
+    opacity: 1;
+}
+.side-head > button[aria-expanded="false"] > svg {
+    opacity: 1;
+    rotate: -90deg;
+}
+.side-head .side-add {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin: -3px -2px -3px 0;
+    color: var(--ink-3);
+}
+.side-head .side-add:is(:hover, [data-over]) {
+    background: var(--fill-2);
+    color: var(--ink);
+}
+.side-head button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 0;
+}
+
+.side-group {
+    position: relative;
+}
+/* 侧栏的行默认拖不动，分组要能拖着排序 */
+.side-group[draggable="true"] {
+    -webkit-user-drag: element;
+}
+/* 能放下的一行：描边加一层浅底，不改变大小 */
+.side-group[data-over] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+.side-group.hued[data-over] {
+    background: color-mix(in srgb, var(--theme) 14%, transparent);
+    box-shadow: inset 0 0 0 2px var(--theme);
+}
+.side-group[data-landed] {
+    animation: side-landed 0.7s ease-out;
+}
+@keyframes side-landed {
+    from,
+    35% {
+        background: color-mix(
+            in srgb,
+            var(--theme, var(--accent)) 42%,
+            transparent
+        );
+    }
+}
+.side-group[data-moving] {
+    opacity: 0.4;
+}
+/* 排序时的插入位置：一根线加一个圆点，其他行不挪动 */
+:is(.side-group, .side-end)[data-slot]::before {
+    content: "";
+    position: absolute;
+    inset: -1px 4px auto 10px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+}
+:is(.side-group, .side-end)[data-slot]::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: 4px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--paper);
+}
+.side-end {
+    position: relative;
+    display: block;
+}
+.side-name {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    margin: 0 0 0 -4px;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 4px;
+    outline: var(--ring);
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+}
+.side-note {
+    margin: 4px 6px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* ---------- 新建分组 ---------- */
+
+.side-editor form {
+    display: grid;
+    gap: var(--gap-3);
+    width: 256px;
+}
+.side-editor-name {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    background: var(--fill-3);
+}
+.side-editor-name > i {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--theme);
+}
+.side-editor-name input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 500 var(--text-lead) var(--font-ui);
+}
+.side-hues {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0 2px;
+    border: 0;
+}
+.side-hues input {
+    appearance: none;
+    display: block;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border-radius: 50%;
+    background: var(--theme);
+}
+.side-hues input:checked {
+    outline: 2px solid var(--theme);
+    outline-offset: 2px;
+}
+.side-hues input:focus-visible {
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+.side-editor-foot {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    gap: var(--gap-3);
+}
+.side-editor-foot > span {
+    flex: 1;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}

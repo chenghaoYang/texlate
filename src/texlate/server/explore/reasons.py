@@ -6,30 +6,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
+from texlate.server.explore.citing import said_about
 from texlate.server.explore.excerpt import short_title, width
 from texlate.server.explore.grouping import ASIDES
 from texlate.server.explore.lexicon import TOPICS
+from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import Reason
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.facts import Candidate
     from texlate.server.schemas.explore import ReasonKind, Theme
-
-    #: 库内论文键与文献键 → 正文引用它的那句原话
-    type Quote = Callable[[str, str], str]
 
 #: 一条理由的宽度，以汉字计；书名至少留这么宽，最多写这么宽
 _LIMIT: Final = 28
 _TIGHT, _ROOMY = 5, 16
 #: 一张名片上最多写几条
 _MOST: Final = 3
-#: 正文提到这么多次才报次数
+#: 正文提到这么多次才报次数；引用它的有这么多篇时，先说有几篇
 _OFTEN: Final = 4
+_MANY: Final = 3
 #: 相同的参考文献有这么多篇才值得说；内容不相近的两篇要更多，几篇人人都引的说明不了什么
 _REFS, _DISTANT_REFS = 3, 5
 #: 着重谈到的主题：分量至少是最重那个的一半，而且不是在摘要里只提过一次
@@ -112,16 +113,20 @@ _WORDS: Final = {
 
 
 class Explainer:
-    """替候选写理由；同一篇在不同的排里，先说与那一排有关的一条。"""
+    """替候选写理由；同一篇在不同的排里，先说与那一排有关的一条。
 
-    def __init__(
-        self, corpus: Corpus, themes: Sequence[Theme], quote: Quote | None = None
-    ) -> None:
-        """``quote`` 给出正文引用某条文献的原话，没有时只写次数。"""
+    引用原话取自译本，首次读每篇约需几十毫秒，因此在工作线程里用。
+    """
+
+    def __init__(self, corpus: Corpus, themes: Sequence[Theme]) -> None:
+        """``themes`` 是当前的研究方向。"""
         self._corpus = corpus
         self._words = _WORDS[corpus.lang]
         self._themes = {theme.id: theme for theme in themes}
-        self._quote = quote or (lambda _paper, _ref: "")
+
+    @cached_property
+    def _links(self) -> set[tuple[str, str]]:
+        return set(self._corpus.citations_within())
 
     def of(self, each: Candidate, *first: ReasonKind, near: str = "") -> list[Reason]:
         """这篇候选的理由，``first`` 所列种类在前；``near`` 指定先比哪一篇库内论文。"""
@@ -137,6 +142,26 @@ class Explainer:
         found.sort(key=lambda reason: order.get(reason.kind, len(order)))
         return found[:_MOST]
 
+    def between(self, key: str, other: str) -> Reason | None:
+        """库内两篇的关系，写给 ``other`` 的名片：谁引用谁、相同的参考文献、同一个主题。"""
+        words, corpus, links = self._words, self._corpus, self._links
+        if (key, other) in links:
+            name, times = _mentions_of(corpus, key, other)
+            said = said_about(corpus, key, name)
+            often = words.mentions if times >= _OFTEN else words.cited
+            text, quote = self._say(often, key, n=times), said.text if said else ""
+            return Reason(kind="cocited", text=text, papers=[key], quote=quote)
+        shared = len(corpus.coupling(key, other)[1])
+        topic = self._shared_topic(corpus.papers[other].topics, key)
+        for fact, template in (
+            ((other, key) in links, words.cites),
+            (shared >= _REFS, words.refs),
+            (topic, words.topic),
+        ):
+            if fact and (text := self._say(template, key, n=shared, topic=topic)):
+                return Reason(kind="similar", text=text, papers=[key])
+        return None
+
     # ---- 引用 ----
 
     def _citing(self, each: Candidate) -> Iterator[Reason]:
@@ -144,15 +169,27 @@ class Explainer:
         citers = sorted(each.citing, key=lambda key: (-each.citing[key], key))
         if not citers:
             return
-        top, count = citers[0], each.citing[citers[0]]
-        quote = self._quote(top, each.ref)
-        if count >= _OFTEN and (text := self._say(self._words.mentions, top, n=count)):
-            yield Reason(kind="cocited", text=text, papers=[top], quote=quote)
-        if len(citers) > 1:
-            text = self._words.citers.format(n=len(citers))
-            yield Reason(kind="cocited", text=text, papers=citers, quote=quote)
-        elif count < _OFTEN and (text := self._say(self._words.cited, top)):
-            yield Reason(kind="cocited", text=text, papers=[top], quote=quote)
+        words, top = self._words, citers[0]
+        said = {
+            key: found.text
+            for key in citers
+            if (found := said_about(self._corpus, key, each.ref))
+        }
+        often = each.citing[top]
+        found = []
+        if often >= _OFTEN:
+            found.append((self._say(words.mentions, top, n=often), [top]))
+        if citers[1:]:
+            quoted = sorted(citers, key=lambda key: key not in said)
+            found.append((words.citers.format(n=len(citers)), quoted))
+        elif often < _OFTEN:
+            found.append((self._say(words.cited, top), [top]))
+        if len(citers) >= _MANY:
+            found.reverse()
+        for text, papers in found:
+            if text:
+                quote = said.get(papers[0], "")
+                yield Reason(kind="cocited", text=text, papers=papers, quote=quote)
 
     def _relations(self, each: Candidate, near: str) -> Iterator[Reason]:
         """它与某一篇库内论文的关系：引用、相同的参考文献、同一批作者、同一个主题。"""
@@ -264,7 +301,10 @@ class Explainer:
 
     def common(self, each: Candidate, key: str) -> str:
         """它和某篇库内论文都着重在谈的主题；没有则为空。"""
-        mine, theirs = each.topics, self._corpus.papers[key].topics
+        return self._shared_topic(each.topics, key)
+
+    def _shared_topic(self, mine: Mapping[str, float], key: str) -> str:
+        theirs = self._corpus.papers[key].topics
         both = central(mine) & central(theirs)
         best = min(both, key=lambda t: (-mine[t] * theirs[t], t), default="")
         return self._name(best) if best else ""
@@ -281,6 +321,18 @@ class Explainer:
         card = paper.card if paper else self._corpus.taste.papers[key].card
         title = short_title(card, self._corpus.lang, min(room, _ROOMY))
         return template.format(title, **facts)
+
+
+def _mentions_of(corpus: Corpus, key: str, other: str) -> tuple[str, int]:
+    """库内论文 ``key`` 引用库内论文 ``other`` 的那条文献，和正文提到它的次数。"""
+    owned = corpus.owned()
+    found = (
+        (name, ref.mentions)
+        for name, ref in corpus.references_of(key).items()
+        if other in (owned.get(name), owned.get(title_key(ref.title)))
+    )
+    # 同一篇文献以两种题目各列一次时，合并后留下的题目可能对不上。
+    return next(found, ("", 0))
 
 
 def central(topics: Mapping[str, float]) -> set[str]:

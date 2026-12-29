@@ -1,133 +1,356 @@
-// 论文库使用全站任务索引，切换页面时复用已加载的任务。
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
-import { taskStore } from "../stores/tasks";
-import { createLibrary } from "../library/controller";
-import Groups from "../library/Groups";
-import { tintOf } from "../library/ShelfViews";
-import { groupPapers } from "../library";
-import TaskList from "../components/TaskList";
-import { labelColon, t } from "../i18n";
-import "../styles/shelf.css";
+// 论文库：继续阅读、筛选与清单。分组在侧栏里，见 library/SidebarGroups。
 
-/** 排版密度跟随内容区实际宽度：侧栏开合时视口不变，媒体查询感知不到。 */
-type Room = "compact" | "regular" | "wide";
+import {
+    createMemo,
+    createSignal,
+    For,
+    onCleanup,
+    onMount,
+    Show,
+} from "solid-js";
+import Icon from "../components/Icon";
+import { loadSaved } from "../explore/papers";
+import { createActions } from "../library/actions";
+import Collection from "../library/Collection";
+import ContinueReading from "../library/ContinueReading";
+import {
+    coverElement,
+    createDesk,
+    keepPlace,
+    readable,
+    REVIEW,
+    UNFILED,
+} from "../library/desk";
+import Editions from "../library/Editions";
+import { stateOf, titleOf } from "../library/entries";
+import FilterBar from "../library/FilterBar";
+import InsightBatch from "../insight/InsightBatch";
+import InsightPanel from "../insight/InsightPanel";
+import Nothing from "../library/Nothing";
+import PaperInfo from "../library/PaperInfo";
+import RecentlyDeleted from "../library/RecentlyDeleted";
+import SearchField from "../library/SearchField";
+import { pickAll } from "../library/selection";
+import SelectionBar from "../library/SelectionBar";
+import { draftGroup, groupOf, keepShelfFresh } from "../library/shelf";
+import { a, s } from "../library/strings";
+import Suggestion from "../library/Suggestion";
+import { measure, slim, spare, trash } from "../library/upkeep";
+import { layout, LAYOUTS, zoom } from "../library/view";
+import { keepTime } from "../library/when";
+import { navigate } from "../router";
+import { settingsStore } from "../stores/settings";
+import { taskStore } from "../stores/tasks";
+import { fmtBytes } from "../taskFiles";
+import { provideCommands, type Command } from "../ui/commands";
+import { edgeScroll } from "../ui/edgeScroll";
+import { showMenu, type MenuEntry } from "../ui/menu";
+import PageHeader from "../ui/PageHeader";
+import "../styles/library.css";
+
+const VIEW_ICON = { covers: "grid", list: "list" } as const;
 
 export default function Tasks() {
-    let page: HTMLElement | undefined;
-    let actions: HTMLDivElement | undefined;
-    onMount(() => void taskStore.ensureFresh());
-    const catalog = createLibrary(() => taskStore.state.tasks);
-    const [room, setRoom] = createSignal<Room>("regular");
-    const [host, setHost] = createSignal<HTMLElement>();
+    let page!: HTMLElement;
+    let focusSearch = () => {};
+    const desk = createDesk();
+    const actions = createActions(desk);
+    const [binOpen, setBinOpen] = createSignal(false);
+    const list = () => page.querySelector<HTMLElement>(".lib-list");
 
+    keepTime();
+    keepShelfFresh();
+    keepPlace(() => page, desk);
     onMount(() => {
-        const root = page;
-        if (!root || typeof ResizeObserver === "undefined") return;
-        let watched: HTMLElement | null = null;
-        const measure = (observer: ResizeObserver) => {
-            const el = document.getElementById("library-sidebar");
-            if (el !== watched) {
-                if (watched) observer.unobserve(watched);
-                if (el) observer.observe(el);
-                watched = el;
-            }
-            setHost(
-                el &&
-                    el.offsetWidth > 0 &&
-                    getComputedStyle(el).visibility !== "hidden"
-                    ? el
-                    : undefined,
-            );
-            const width = root.offsetWidth;
-            if (width)
-                setRoom(
-                    width < 620 ? "compact" : width < 1140 ? "regular" : "wide",
-                );
-        };
-        const observer = new ResizeObserver((_entries, self) => measure(self));
-        observer.observe(root);
-        measure(observer);
-        onCleanup(() => observer.disconnect());
+        void taskStore.ensureFresh();
+        if (!settingsStore.serverMode()) void loadSaved();
+        onCleanup(actions.closeAll);
+        onCleanup(edgeScroll(page));
+        // 从别的页面回来时，方向键直接可用
+        if (document.activeElement === document.body)
+            list()?.focus({ preventScroll: true });
     });
 
-    const scope = () =>
-        catalog.groups().find((group) => group.id === catalog.selected());
-    const groups = (inline: boolean) => (
-        <div class="shelf-groups" classList={{ inline }}>
-            <Groups catalog={catalog} />
-        </div>
+    const group = () => groupOf(desk.scope());
+    const title = () =>
+        group()?.name ??
+        (desk.scope() === UNFILED
+            ? s.unfiled
+            : desk.scope() === REVIEW
+              ? s.review
+              : s.library);
+    const note = createMemo(() => {
+        const papers = desk.inScope();
+        const count = (state: string) =>
+            papers.filter((entry) => stateOf(entry) === state).length;
+        if (!papers.length) return "";
+        if (desk.scope() === REVIEW) return s.reviewNote;
+        return [
+            s.total(papers.length),
+            count("reading") ? s.totalReading(count("reading")) : "",
+            count("active") ? s.totalActive(count("active")) : "",
+        ]
+            .filter(Boolean)
+            .join(s.of);
+    });
+    const failed = createMemo(() =>
+        desk.inScope().filter((entry) => stateOf(entry) === "failed"),
     );
+    const readablePapers = createMemo(() =>
+        desk
+            .all()
+            .filter((entry) => readable(entry))
+            .map((entry) => entry.task)
+            .filter((task) => task.published_rev && task.kind !== "arxiv_html"),
+    );
+
+    const more = (): MenuEntry[] => [
+        {
+            label: a.all,
+            keys: "⌘A",
+            disabled: !desk.ids().length,
+            run: () => desk.select(pickAll(desk.selection(), desk.ids())),
+        },
+        {
+            label: s.newGroupMenu,
+            icon: "folderPlus",
+            run: () => draftGroup(),
+        },
+        "-",
+        {
+            label: trash().length ? s.trashMenu(trash().length) : s.trash,
+            icon: "trash",
+            run: () => setBinOpen(true),
+        },
+        {
+            label: spare() ? s.slimSize(fmtBytes(spare())) : s.slim,
+            icon: "slim",
+            disabled: spare() === 0,
+            run: () => void slim(),
+        },
+        ...(failed().length
+            ? [
+                  "-" as const,
+                  {
+                      label: s.removeFailed(failed().length),
+                      danger: true,
+                      run: () => void actions.remove(failed()),
+                  },
+              ]
+            : []),
+    ];
+
+    // -------------------------------------------------------- 命令
+
+    provideCommands(() => {
+        const papers = desk.current();
+        return {
+            subject:
+                papers.length > 1
+                    ? a.picked(papers.length)
+                    : papers[0] && titleOf(papers[0]),
+            commands: papers.length
+                ? actions
+                      .parts(
+                          papers,
+                          () =>
+                              coverElement(desk.selection().cursor ?? "") ??
+                              document.body,
+                      )
+                      .flat()
+                : [],
+        };
+    });
+    provideCommands(() => {
+        const views: Command[] = LAYOUTS.map((mode) => ({
+            id: `library.view.${mode}`,
+            label: mode === "covers" ? s.asCovers : s.asList,
+            icon: VIEW_ICON[mode],
+            checked: layout.get() === mode,
+            run: () => layout.set(mode),
+        }));
+        const covers = layout.get() === "covers";
+        return {
+            commands: [
+                {
+                    id: "library.search",
+                    label: s.search,
+                    icon: "search",
+                    keys: "⌘F",
+                    menu: "edit",
+                    run: () => focusSearch(),
+                },
+                {
+                    id: "library.all",
+                    label: a.all,
+                    keys: "⌘A",
+                    menu: false,
+                    run: () =>
+                        desk.select(pickAll(desk.selection(), desk.ids())),
+                },
+                ...views,
+                {
+                    id: "library.bigger",
+                    label: s.bigger,
+                    icon: "zoomIn",
+                    keys: "⌘+",
+                    disabled: !covers,
+                    run: () => zoom(1),
+                },
+                {
+                    id: "library.smaller",
+                    label: s.smaller,
+                    icon: "zoomOut",
+                    keys: "⌘-",
+                    disabled: !covers,
+                    run: () => zoom(-1),
+                },
+                {
+                    id: "library.trash",
+                    label: s.trash,
+                    icon: "trash",
+                    menu: "file",
+                    aliases: ["trash", "restore", "废纸篓", "找回"],
+                    run: () => setBinOpen(true),
+                },
+                {
+                    id: "library.slim",
+                    label: s.slim,
+                    icon: "slim",
+                    menu: "file",
+                    rare: true,
+                    aliases: ["disk", "空间", "磁盘"],
+                    run: () => void slim(),
+                },
+            ],
+        };
+    });
 
     return (
         <main
-            class="page paper-library shelf"
-            data-room={room()}
+            class="page headed wide lib"
             ref={(el) => (page = el)}
+            data-ready={taskStore.state.loaded ? "" : undefined}
         >
-            <header class="shelf-head">
-                <h1 class="page-title">
-                    {t.home.tasks}
-                    <Show
-                        when={
-                            taskStore.state.loaded &&
-                            taskStore.state.tasks.length > 0
-                        }
-                    >
-                        <span class="task-count">
-                            {groupPapers(taskStore.state.tasks).size}
-                        </span>
+            <PageHeader
+                title={title()}
+                over={group() && s.groups}
+                note={note()}
+                aside={
+                    <Show when={desk.scope() !== REVIEW}>
+                        <Suggestion desk={desk} />
                     </Show>
-                </h1>
-                <Show when={scope()}>
-                    {(group) => (
-                        <p
-                            class="shelf-scope"
-                            data-tint={tintOf(catalog, group().id)}
-                        >
-                            {group().name}
-                        </p>
-                    )}
-                </Show>
-                <div ref={(el) => (actions = el)} />
-            </header>
-            <Show when={taskStore.state.loadError}>
-                {(err) => (
-                    <p class="form-error">
-                        {labelColon(t.home.loadFailed)}
-                        {err()}{" "}
-                        <button
-                            type="button"
-                            class="btn-ghost"
-                            onClick={() => void taskStore.refresh()}
-                        >
-                            {t.home.retry}
-                        </button>
-                    </p>
-                )}
-            </Show>
-            {/* 未加载完成先骨架——防闪「还没有任务」空态 */}
-            <Show
-                when={taskStore.state.loaded}
-                fallback={
-                    <div class="skel-rows" aria-hidden="true">
-                        <i />
-                        <i />
-                        <i />
-                    </div>
                 }
+                tools={
+                    <>
+                        <SearchField
+                            desk={desk}
+                            ref={(focus) => (focusSearch = focus)}
+                            leave={() => list()?.focus({ preventScroll: true })}
+                        />
+                        <Show
+                            when={
+                                !settingsStore.serverMode() &&
+                                readablePapers().length > 0
+                            }
+                        >
+                            <InsightBatch tasks={readablePapers()} />
+                        </Show>
+                        <div
+                            class="ui-tools"
+                            role="group"
+                            aria-label={s.layout}
+                        >
+                            <For each={LAYOUTS}>
+                                {(mode) => (
+                                    <button
+                                        type="button"
+                                        class="ui-icon"
+                                        aria-label={s[mode]}
+                                        title={s[mode]}
+                                        aria-pressed={layout.get() === mode}
+                                        onClick={() => layout.set(mode)}
+                                    >
+                                        <Icon
+                                            name={VIEW_ICON[mode]}
+                                            size={18}
+                                            weight={
+                                                layout.get() === mode
+                                                    ? "fill"
+                                                    : "regular"
+                                            }
+                                        />
+                                    </button>
+                                )}
+                            </For>
+                        </div>
+                        <div class="ui-tools">
+                            <button
+                                type="button"
+                                class="ui-icon"
+                                aria-label={s.more}
+                                title={s.more}
+                                aria-haspopup="menu"
+                                onPointerEnter={measure}
+                                onFocus={measure}
+                                onClick={(e) =>
+                                    showMenu(e.currentTarget, more())
+                                }
+                            >
+                                <Icon name="moreHorizontal" size={18} />
+                            </button>
+                        </div>
+                    </>
+                }
+            />
+            <Show when={!desk.scope() && !desk.filtered()}>
+                <ContinueReading desk={desk} actions={actions} />
+            </Show>
+            <Show
+                when={taskStore.state.loaded || taskStore.state.loadError}
+                fallback={<div class="lib-waiting" aria-hidden="true" />}
             >
-                <div class="library-layout">
-                    {/* 侧栏可见时研究组住进侧栏；收起、窄屏或独立挂载时留在正文 */}
-                    <Show when={host()} keyed fallback={groups(true)}>
-                        {(el) => <Portal mount={el}>{groups(false)}</Portal>}
-                    </Show>
-                    <TaskList
-                        tasks={catalog.visible()}
-                        catalog={catalog}
+                <Show when={desk.inScope().length}>
+                    <FilterBar desk={desk} />
+                </Show>
+                <Show
+                    when={desk.ids().length}
+                    fallback={<Nothing desk={desk} />}
+                >
+                    <Collection
+                        desk={desk}
                         actions={actions}
+                        layout={layout.get()}
+                        page={() => page}
                     />
-                </div>
+                </Show>
+            </Show>
+            <SelectionBar desk={desk} actions={actions} />
+            <Editions
+                shown={actions.editions()}
+                onClose={() => actions.setEditions(undefined)}
+            />
+            <PaperInfo desk={desk} actions={actions} />
+            <RecentlyDeleted
+                open={binOpen()}
+                onClose={() => setBinOpen(false)}
+            />
+            <Show when={actions.insight()} keyed>
+                {(entry) => (
+                    <InsightPanel
+                        id={entry.task.task_id}
+                        title={titleOf(entry)}
+                        origin={() => coverElement(entry.id)}
+                        onClose={() => actions.setInsight(undefined)}
+                        onPage={(originalPage) =>
+                            navigate({
+                                page: "reader",
+                                taskId: entry.task.task_id,
+                                originalPage,
+                            })
+                        }
+                    />
+                )}
             </Show>
         </main>
     );

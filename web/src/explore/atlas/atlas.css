@@ -390,7 +390,7 @@ main.page.atlas {
     color: var(--ink-2);
 }
 .atlas-finder label:focus-within {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 0;
 }
 .atlas-finder input {
@@ -884,7 +884,7 @@ button.atlas-origin:hover {
     opacity: 1;
 }
 .atlas-strip-edge:focus-visible::after {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
 }
 .atlas-strip-now {
     position: absolute;

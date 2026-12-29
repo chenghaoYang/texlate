@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from functools import partial
 from http import HTTPStatus
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, Mock
@@ -312,11 +313,44 @@ def test_uploaded_pdf_indexes_original_without_guessing_positions(
         ("2 Background", 1, None),
         ("2.1 Sensor Calibration Pipeline", 2, None),
     ]
+    read = extract.call_count
     client.get("/api/library")
-    extract.assert_called_once()
-    command = extract.call_args.args[0]
+    assert extract.call_count == read
+    command = extract.call_args_list[0].args[0]
     assert command[command.index("-l") + 1] == "32"
     assert command[-2].endswith("en.pdf")
+
+
+def test_uploaded_pdf_takes_its_translated_title_from_the_same_place(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def line(top: float, bottom: float, *words: str) -> str:
+        body = "".join(f'<word xMin="1">{word}</word>' for word in words)
+        return f'<line xMin="1" yMin="{top}" xMax="9" yMax="{bottom}">{body}</line>'
+
+    pages = {
+        "en.pdf": line(40, 48, "Preprint")
+        + line(80, 94, "Field", "Sensors")
+        + line(96, 110, "&amp;", "Weather"),
+        "zh.pdf": line(40, 48, "预印本")
+        + line(82, 97, "野外传感器与天气")
+        + line(120, 130, "作者"),
+    }
+
+    def extract(command: list[str], **_: object) -> tuple[int, str, float, bool]:
+        name = Path(command[-2]).name
+        return 0, pages[name] if "-bbox-layout" in command else "", 0.1, False
+
+    tid = _published_pdf(client)
+    store = client.app.state.store
+    folder = "builds/rev-1-babeldoc"
+    reg_artifact(client, tid, "zh_pdf", f"{folder}/zh.pdf")
+    title = "Field Sensors & Weather"
+    store_call(client, partial(store.tasks.update_fields, tid, title=title))
+    monkeypatch.setattr(library_index, "find_tool", lambda _: "pdftotext")
+    monkeypatch.setattr(library_index, "run_process", extract)
+    paper = client.get("/api/library").json()["papers"][tid]
+    assert paper["title_zh"] == "野外传感器与天气"
 
 
 def test_uploaded_pdf_without_poppler_keeps_title_index(
@@ -461,8 +495,8 @@ def test_input_abstract_uses_published_paragraphs_only(client: TestClient) -> No
         {
             "kind": "para",
             "src_file": "sections/00_abstract.tex",
-            "en": "We report results.",
-            "zh": "报告实验结果。",
+            "en": "We report ``frozen'' results.",
+            "zh": "报告``冻结''结果。",
         },
         {
             "kind": "para",
@@ -482,8 +516,9 @@ def test_input_abstract_uses_published_paragraphs_only(client: TestClient) -> No
         json.dumps({"content": {"main": "main.tex"}}), encoding="utf-8"
     )
     paper = client.get("/api/library").json()["papers"][tid]
-    assert paper["abstract_original"] == "We study video encoding. We report results."
-    assert paper["abstract"] == "我们研究视频编码。 报告实验结果。"
+    original = "We study video encoding. We report “frozen” results."
+    assert paper["abstract_original"] == original
+    assert paper["abstract"] == "我们研究视频编码。报告“冻结”结果。"
 
 
 def test_queued_title_and_subsection_do_not_direct_the_report(

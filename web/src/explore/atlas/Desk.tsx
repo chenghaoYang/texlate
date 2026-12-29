@@ -15,6 +15,7 @@ import Segmented from "../../components/Segmented";
 import { navigate, route } from "../../router";
 import { toast } from "../../stores/toastStore";
 import { provideCommands, type Command } from "../../ui/commands";
+import { composing, overlayOpen } from "../../ui/keys";
 import { contextMenu, showMenu, type MenuEntry } from "../../ui/menu";
 import {
     ask,
@@ -195,14 +196,10 @@ export default function Desk(props: {
         else model.choose([next]);
     };
     const onKey = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || e.isComposing) return;
+        if (e.defaultPrevented || composing(e) || overlayOpen()) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         const target = e.target as HTMLElement;
-        if (
-            target.closest("input, textarea, [role=radiogroup], [role=menu]") ||
-            document.querySelector("dialog[open]")
-        )
-            return;
+        if (target.closest("input, textarea, [role=radiogroup]")) return;
         const way = ARROWS[e.key];
         if (way) step(...way, e.shiftKey);
         else if (e.key === "Escape") back();

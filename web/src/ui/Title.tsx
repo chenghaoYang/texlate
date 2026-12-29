@@ -9,7 +9,22 @@ import {
     titleWords,
 } from "../text/typeset";
 
-function Words(props: { words: string[]; next?: string }) {
+/** 1/100、3-5 这样的数，浏览器会从符号处断行，这里把它们收成一段 */
+const NUMBER = /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?)/;
+
+function Word(props: { text: string }) {
+    return (
+        <For each={props.text.split(NUMBER)}>
+            {(part, index) => (
+                <Show when={index() % 2} fallback={part}>
+                    <span class="ui-whole">{part}</span>
+                </Show>
+            )}
+        </For>
+    );
+}
+
+function Words(props: { words: string[] }) {
     return (
         <For each={props.words}>
             {(word, index) => (
@@ -18,9 +33,11 @@ function Words(props: { words: string[]; next?: string }) {
                     {/* 断点会让浏览器漏掉中西间隙，这里自己给。放在前一个词的末尾，换行后行首不留空 */}
                     <Show
                         when={needsGap(word, props.words[index() + 1] ?? "")}
-                        fallback={word}
+                        fallback={<Word text={word} />}
                     >
-                        <span class="gap-e">{word}</span>
+                        <span class="gap-e">
+                            <Word text={word} />
+                        </span>
                     </Show>
                 </>
             )}

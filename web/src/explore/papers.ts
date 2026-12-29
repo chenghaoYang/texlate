@@ -1,13 +1,14 @@
 // 论文动作的唯一入口：打开、速览、稍后读与推荐反馈。任何页面里的论文都走这里，
 // 因此「已保存」状态和撤销行为全站一致。
 
-import { createSignal } from "solid-js";
-import { createStore } from "solid-js/store";
+import { batch, createSignal } from "solid-js";
+import { createStore, produce } from "solid-js/store";
 import {
     api,
     errText,
     type FeedbackRequest,
     type PaperCard,
+    type SavedPapers,
 } from "../api/client";
 import { pick } from "../i18n/pick";
 import { navigate } from "../router";
@@ -19,15 +20,23 @@ const s = pick(
         saved: "已加入稍后读",
         unsaved: "已移出稍后读",
         hidden: "不再推荐这篇",
-        less: "会少推荐这类论文",
-        more: "会多推荐这类论文",
+        less: (topic?: string) =>
+            topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
+        more: (topic?: string) =>
+            topic ? `以后多推荐“${topic}”` : "以后多推荐这类论文",
     },
     {
         saved: "Saved for later",
         unsaved: "Removed from saved",
         hidden: "This paper won’t be suggested again",
-        less: "You’ll see fewer papers like this",
-        more: "You’ll see more papers like this",
+        less: (topic?: string) =>
+            topic
+                ? `You’ll see less on “${topic}”`
+                : "You’ll see fewer papers like this",
+        more: (topic?: string) =>
+            topic
+                ? `You’ll see more on “${topic}”`
+                : "You’ll see more papers like this",
     },
 );
 
@@ -40,72 +49,128 @@ const UNDO: Partial<Record<Signal, Signal>> = {
     less: "more",
     more: "less",
 };
-const TEXT: Partial<Record<Signal, string>> = {
-    save: s.saved,
-    unsave: s.unsaved,
-    hide: s.hidden,
-    less: s.less,
-    more: s.more,
+const TEXT: Partial<Record<Signal, (paper: PaperCard) => string>> = {
+    save: () => s.saved,
+    unsave: () => s.unsaved,
+    hide: () => s.hidden,
+    less: (paper) => s.less(paper.topics[0]),
+    more: (paper) => s.more(paper.topics[0]),
+};
+/** 之后是否从推荐里收起这一篇；没有写的不改变 */
+const HIDES: Partial<Record<Signal, boolean>> = {
+    hide: true,
+    less: true,
+    unhide: false,
+    more: false,
 };
 
-const [savedList, setSavedList] = createSignal<PaperCard[]>([]);
-/** 本次会话内的即时状态，压过列表接口里稍旧的 saved 字段 */
+/** 稍后读列表；还没读到过时为空 */
+const [savedList, setSavedList] = createSignal<PaperCard[]>();
+/** 本次会话内的即时状态，压过名片上稍旧的 saved 字段 */
 const [marks, setMarks] = createStore<
     Record<string, { saved?: boolean; hidden?: boolean }>
 >({});
-let loaded = false;
 
-const receive = (papers: PaperCard[]) => {
-    setSavedList(papers);
-    for (const paper of papers) setMarks(paper.key, { saved: true });
-};
+/** 每次改动加一；只有它没变时才采用服务端的答复，免得旧答复盖住后来的改动 */
+let edits = 0;
+/** 读写排成一队，依次发送 */
+let queue: Promise<unknown> = Promise.resolve();
+/** 服务端最近一次答复的列表，界面可能走在它前面 */
+let stored: PaperCard[] | undefined;
+/** 收没收起不在列表里，读不回来：记下每篇最后一次改动的编号，和已经存上的结果 */
+const folds = new Map<string, { at: number; stored: boolean }>();
 
-/** 读取稍后读列表；同一会话只在首次真正请求 */
-export async function loadSaved(force = false): Promise<void> {
-    if (loaded && !force) return;
-    loaded = true;
-    try {
-        receive((await api.savedPapers()).papers);
-    } catch {
-        loaded = false;
-    }
+/** 收入论文库以后键会变，arXiv 编号不变 */
+const names = (paper: PaperCard): string[] =>
+    paper.arxiv_id ? [paper.key, `arxiv:${paper.arxiv_id}`] : [paper.key];
+
+/** 界面回到服务端的样子：列表里没有的就是没保存 */
+const settle = () =>
+    batch(() => {
+        const kept = stored && new Set(stored.flatMap(names));
+        setSavedList(stored);
+        setMarks(
+            produce((draft) => {
+                for (const key of new Set([
+                    ...Object.keys(draft),
+                    ...(kept ?? []),
+                ]))
+                    draft[key] = { ...draft[key], saved: kept?.has(key) };
+            }),
+        );
+    });
+
+/** 排队发一次请求；等待期间没有新的改动才采用答复 */
+async function sync(call: () => Promise<SavedPapers>): Promise<void> {
+    const at = edits;
+    const answer = queue.then(call);
+    queue = answer.catch(() => {});
+    stored = (await answer).papers;
+    if (at === edits) settle();
 }
 
-export const savedPapers = savedList;
+let reading: Promise<void> | undefined;
+/** 读取稍后读列表；同一会话只在首次真正请求 */
+export function loadSaved(force = false): Promise<void> {
+    if (force || !reading)
+        reading = sync(api.savedPapers).catch(() => {
+            reading = undefined;
+        });
+    return reading;
+}
+
+export const savedPapers = (): PaperCard[] => savedList() ?? [];
 export const isSaved = (paper: PaperCard): boolean =>
-    marks[paper.key]?.saved ?? paper.saved;
+    marks[paper.key]?.saved ?? (!savedList() && paper.saved);
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
-const apply = (key: string, signal: Signal) => {
+/** 先改界面再写入；没写成时还原并抛出原因 */
+async function send(paper: PaperCard, signal: Signal): Promise<void> {
+    const { key } = paper;
+    const at = ++edits;
+    const hidden = HIDES[signal];
     if (signal === "save" || signal === "unsave")
         setMarks(key, { saved: signal === "save" });
-    if (signal === "hide" || signal === "unhide")
-        setMarks(key, { hidden: signal === "hide" });
-};
+    if (hidden !== undefined) {
+        folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
+        setMarks(key, { hidden });
+    }
+    try {
+        await sync(() => api.feedback({ key, signal }));
+        if (hidden !== undefined) folds.get(key)!.stored = hidden;
+    } catch (cause) {
+        const fold = folds.get(key);
+        if (hidden !== undefined && fold?.at === at)
+            setMarks(key, { hidden: fold.stored });
+        // 后面还有改动在排队时，由最后一次来还原
+        if (at === edits) settle();
+        void loadSaved(true);
+        throw cause;
+    }
+}
 
-/** 立即更新界面再写入；失败时还原并说明，成功时给出可撤销的提示 */
+/** 记下反馈并给出可撤销的提示；没写成时说明原因 */
 export async function react(
     paper: PaperCard,
     signal: Signal,
     quiet = false,
 ): Promise<void> {
-    const back = UNDO[signal];
-    apply(paper.key, signal);
     try {
-        receive((await api.feedback({ key: paper.key, signal })).papers);
+        await send(paper, signal);
     } catch (cause) {
-        if (back) apply(paper.key, back);
         if (signal !== "open") toast.err(errText(cause));
         return;
     }
-    const label = TEXT[signal];
+    const back = UNDO[signal];
+    const label = TEXT[signal]?.(paper);
     if (quiet || !label || !back) return;
     did({
         label,
         key: `paper:${paper.key}`,
-        undo: () => react(paper, back, true),
-        redo: () => react(paper, signal, true),
+        merge: `paper:${paper.key}`,
+        undo: () => send(paper, back),
+        redo: () => send(paper, signal),
     });
 }
 
@@ -146,10 +211,14 @@ export function stepPeek(key: string): boolean {
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */
-export function openPaper(paper: PaperCard, origin?: Element | null): void {
+export function openPaper(
+    paper: PaperCard,
+    origin?: Element | null,
+    step?: Step,
+): void {
     void react(paper, "open", true);
     if (paper.task_id) navigate({ page: "reader", taskId: paper.task_id });
-    else peekPaper(paper, origin);
+    else peekPaper(paper, origin, step);
 }
 
 /** 展示用标题：中文界面优先译名 */

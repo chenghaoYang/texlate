@@ -25,7 +25,7 @@ from texlate.server.reading.outline import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Container, Iterable, Mapping
 
     from texlate.server.reading.source import PaperSource
 
@@ -40,6 +40,10 @@ _GRAPHIC: Final = re.compile(
 _DRAWING: Final = re.compile(
     rf"\\begin\s*\{{(?:{'|'.join(sorted(DRAWING_ENVS))})\}}|\\tikz(?![A-Za-z@])"
 )
+#: 题注说明的内容：图片、绘图或表格。
+_CONTENT: Final = re.compile(
+    rf"{_GRAPHIC.pattern.replace('?P<cmd>', '?:')}|{_DRAWING.pattern}|\\begin\s*\{{[a-zN]*tabu"
+)
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
 _LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
 _BP: Final = {
@@ -49,8 +53,16 @@ _BP: Final = {
     "mm": 7.2 / 2.54,
     "in": 72.0,
 }
+#: 没有子题注、图片又比这多时，图片之间的排法和标注都在 TeX 里，拆开就看不懂了。
+_PLAIN_IMAGES: Final = 3
+#: 比这窄的是跟着文字走的图标。
+_ICON_WIDTH: Final = 0.06
+#: 画在别处内容上面的标记，例如给表格的几格描边。
+_OVERLAY: Final = re.compile(r"remember\s+picture|\boverlay\b")
 #: 正文里独占一段的图至少占这么宽，旁边的文字少于这么多词，才算论文插图。
 _ALONE_WIDTH: Final = 0.4
+#: 一个 ``em`` 约占行宽的这么多。
+_EM: Final = 0.025
 _ALONE_WORDS: Final = 4
 _DOCUMENT_ENVS: Final = frozenset({"document", "center", "flushleft", "flushright"})
 
@@ -74,6 +86,7 @@ class SourceFigure:
     start: int
     end: int
     number: str = ""
+    kind: str = "figure"
     caption: Caption | None = None
     graphics: list[Graphic] = field(default_factory=list)
     panels: list[Caption] = field(default_factory=list)
@@ -95,6 +108,40 @@ def find_figures(
     figures = [f for f in figures if f.graphics or f.drawn]
     figures.sort(key=lambda f: f.start)
     return figures
+
+
+def find_drawn(
+    source: PaperSource, outline: Outline, macros: Mapping[str, Macro]
+) -> list[SourceFigure]:
+    """表格与算法里排不成文字的那些：放着图片，或者在表格之外另有绘图。"""
+    finder = _Finder(source, macros)
+    out: list[SourceFigure] = []
+    for env in _outermost(outline.root, {"table", "algorithm"}):
+        mains = [
+            c
+            for c in outline.captions
+            if env.start <= c.at < env.end and c.kind != "sub"
+        ]
+        spans = (
+            caption_spans(env, mains)
+            if len(mains) > 1
+            else [(caption, (env.start, env.end)) for caption in mains]
+        )
+        out += [
+            SourceFigure(*span, caption.number, caption.kind, caption, drawn=True)
+            for caption, span in spans
+            if caption.kind != "figure" and finder.beyond_text(env, *span)
+        ]
+    return out
+
+
+def _outermost(env: Env, kinds: Container[str]) -> Iterable[Env]:
+    """题注属于 ``kinds`` 的最外层环境。"""
+    for child in env.children:
+        if child.caption in kinds:
+            yield child
+        else:
+            yield from _outermost(child, kinds)
 
 
 def _figure_envs(outline: Outline) -> Iterable[Env]:
@@ -147,19 +194,12 @@ class _Finder:
         panels: list[Caption],
         graphics: list[Graphic],
     ) -> list[SourceFigure]:
-        """几条题注并排：同一小页内的图归它，其余归紧随其后的题注。"""
-        spans: list[tuple[int, int]] = []
-        previous = env.inner
-        for caption in mains:
-            box = _caption_box(caption, mains, env)
-            span = (box.start, box.end) if box else (previous, caption.end + 1)
-            spans.append(span)
-            previous = max(previous, span[1])
+        """几条题注并排：各自成图。"""
         out: list[SourceFigure] = []
-        for caption, (start, end) in zip(mains, spans, strict=True):
+        for caption, (start, end) in caption_spans(env, mains):
             if caption.kind != "figure":
                 continue
-            figure = SourceFigure(start, end, caption.number, caption)
+            figure = SourceFigure(start, end, caption.number, caption=caption)
             figure.panels = [p for p in panels if start <= p.at < end]
             self._fill(figure, [g for g in graphics if start <= g.at < end])
             out.append(figure)
@@ -170,7 +210,19 @@ class _Finder:
         span = figure.start, figure.end
         figure.graphics = graphics or self._named_files(*span)
         captioned = figure.caption is not None and not figure.graphics
-        figure.drawn = captioned or bool(_DRAWING.search(self.view, *span))
+        crowded = len(figure.graphics) > _PLAIN_IMAGES and not figure.panels
+        figure.drawn = captioned or crowded or bool(_DRAWING.search(self.view, *span))
+
+    def beyond_text(self, env: Env, start: int, end: int) -> bool:
+        """``env`` 的这一段里有没有图片（小图标不算）、描边一类的标记，或表格外的绘图。"""
+        if any(graphic.width > _ICON_WIDTH for graphic in self.graphics(start, end)):
+            return True
+        tables = [e for e in env.walk() if "tabular" in e.name]
+        return any(
+            _OVERLAY.search(self.view, match.end(), match.end() + 60)
+            or not any(table.start <= match.start() < table.end for table in tables)
+            for match in _DRAWING.finditer(self.view, start, end)
+        )
 
     def loose(self, outline: Outline, covered: list[Env]) -> list[SourceFigure]:
         r"""插图环境之外的图：带 ``\captionof{figure}`` 的，或独占一段的大图。"""
@@ -179,11 +231,9 @@ class _Finder:
         for caption in outline.captions:
             if caption.kind != "figure" or _inside(caption.at, taken):
                 continue
-            box = _caption_box(caption, [caption], outline.root) or caption.env
-            start, end = box.start, box.end
-            if box is outline.root:
-                start, end = self._surroundings(caption.at)
-            figure = SourceFigure(start, end, caption.number, caption)
+            box = content_box(self.view, caption)
+            start, end = (box.start, box.end) if box else self._surroundings(caption.at)
+            figure = SourceFigure(start, end, caption.number, caption=caption)
             self._fill(figure, self.graphics(start, end))
             taken.append((start, end))
             out.append(figure)
@@ -303,7 +353,7 @@ class _Finder:
             at=at,
             page=int(page[1]) if page else 1,
             trim=_trim(options),
-            width=_relative_width(options),
+            width=relative_width(options),
         )
 
     def resolve(self, name: str) -> Path | None:
@@ -327,6 +377,30 @@ class _Finder:
 
 def _inside(at: int, spans: Iterable[tuple[int, int]]) -> bool:
     return any(start <= at < end for start, end in spans)
+
+
+def content_box(view: str, caption: Caption) -> Env | None:
+    """写在浮动体之外的题注：同时装着它和它说明的内容的最小环境；没有时为 ``None``。"""
+    for env in caption.env.ancestors():
+        if env.name == "document":
+            break
+        if _CONTENT.search(view, env.inner, env.inner_end):
+            return env
+    return None
+
+
+def caption_spans(
+    env: Env, mains: list[Caption]
+) -> list[tuple[Caption, tuple[int, int]]]:
+    """一个环境里并排放了几条题注：同一小页内的归它，其余归紧随其后的题注。"""
+    out: list[tuple[Caption, tuple[int, int]]] = []
+    previous = env.inner
+    for caption in mains:
+        box = _caption_box(caption, mains, env)
+        span = (box.start, box.end) if box else (previous, caption.end + 1)
+        out.append((caption, span))
+        previous = max(previous, span[1])
+    return out
 
 
 def _caption_box(caption: Caption, mains: list[Caption], outer: Env) -> Env | None:
@@ -354,7 +428,10 @@ def _trim(options: str) -> tuple[float, float, float, float] | None:
     return left, bottom, right, top
 
 
-def _relative_width(options: str) -> float:
+def relative_width(options: str) -> float:
+    """图片选项里写的宽度占行宽的比例；没有写时按半行算，按字号定大小的是图标。"""
+    if em := re.search(r"\b(?:width|height)\s*=\s*([\d.]+)\s*(?:em|ex)\b", options):
+        return float(em[1]) * _EM
     match = re.search(
         r"\bwidth\s*=\s*([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth|hsize)", options
     )

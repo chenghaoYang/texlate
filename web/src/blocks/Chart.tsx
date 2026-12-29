@@ -7,7 +7,8 @@ import Icon, { type IconName } from "../components/Icon";
 import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip from "./Cite";
+import CiteChip, { type About } from "./Cite";
+import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
 import { Inline } from "./Rich";
 import { s } from "./strings";
@@ -23,8 +24,7 @@ export interface Readout {
 interface Origin {
     note?: string;
     cite?: Cite | readonly Cite[] | null;
-    /** 出处管的是整块的数据，不是某一个数字 */
-    whole?: boolean;
+    about?: About;
 }
 
 /** 图下的一行：条件与出处 */
@@ -34,7 +34,7 @@ export function Notes(props: Origin) {
         <Show when={props.note || found().length}>
             <figcaption class="bk-note">
                 <Inline text={props.note ?? ""} />
-                <CiteChip cite={found()} whole={props.whole} />
+                <CiteChip cite={found()} about={props.about} />
             </figcaption>
         </Show>
     );
@@ -90,8 +90,15 @@ interface ChartProps extends Origin {
 export default function Chart(props: ChartProps) {
     const [listed, setListed] = createSignal(false);
     const id = createUniqueId();
+    const blocks = useBlocks();
     let root!: HTMLElement;
     let pressed = false;
+    const pick = () => {
+        const now = props.readout;
+        if (!now) return;
+        const { name, value } = now;
+        blocks().onPick?.({ title: props.title, name, value });
+    };
     const phase = createEntrance(() => root);
     const actions = (): MenuEntry[] => [
         {
@@ -153,7 +160,12 @@ export default function Chart(props: ChartProps) {
                                         <i>{now().note}</i>
                                     </Show>
                                     <Show when={now().cite}>
-                                        {(cite) => <CiteChip cite={cite()} />}
+                                        {(cite) => (
+                                            <CiteChip
+                                                cite={cite()}
+                                                about="number"
+                                            />
+                                        )}
                                     </Show>
                                 </>
                             )}
@@ -166,7 +178,11 @@ export default function Chart(props: ChartProps) {
                     aria-roledescription={s.chartRole}
                     aria-labelledby={id}
                     tabindex="0"
-                    onKeyDown={(e) => props.onKey?.(e)}
+                    onKeyDown={(e) => {
+                        props.onKey?.(e);
+                        if (e.key === "Enter") pick();
+                    }}
+                    onClick={pick}
                     onPointerLeave={() => props.onLeave?.()}
                     // 去点读数里的出处时图会失去焦点，正在看的点要留着
                     onBlur={() => pressed || props.onBlur?.()}
@@ -174,7 +190,7 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
-            <Notes note={props.note} cite={props.cite} whole={props.whole} />
+            <Notes note={props.note} cite={props.cite} about={props.about} />
         </figure>
     );
 }

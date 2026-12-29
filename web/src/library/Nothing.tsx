@@ -1,0 +1,96 @@
+// 没有论文可以显示时：从来没有、这一组是空的、被条件筛光了，或者没读出来，各说各的。
+
+import { Match, Show, Switch } from "solid-js";
+import Link from "../components/Link";
+import { listJoin } from "../i18n";
+import { taskStore } from "../stores/tasks";
+import { did } from "../stores/undo";
+import { Empty } from "../ui/controls";
+import { REVIEW, UNFILED, type Desk } from "./desk";
+import { groupOf } from "./shelf";
+import { s } from "./strings";
+
+export default function Nothing(props: { desk: Desk }) {
+    const { desk } = props;
+    const conditions = () =>
+        listJoin([
+            ...(desk.query().trim()
+                ? [s.noMatchQuery(desk.query().trim())]
+                : []),
+            ...[...desk.tags()].map((tag) => s.tags[tag]),
+        ]);
+    const clear = () => {
+        const restore = desk.clearFilters();
+        did({
+            key: "library:filters",
+            label: s.filtersCleared,
+            undo: restore,
+            redo: () => void desk.clearFilters(),
+        });
+    };
+    const back = () => (
+        <Link class="btn-ghost" to={{ page: "tasks" }}>
+            {s.toLibrary}
+        </Link>
+    );
+    return (
+        <Switch
+            fallback={
+                <Empty title={s.empty} text={s.emptyText}>
+                    <Link class="btn-primary" to={{ page: "home" }}>
+                        {s.toTranslate}
+                    </Link>
+                    <Link class="btn-ghost" to={{ page: "discover" }}>
+                        {s.toDiscover}
+                    </Link>
+                </Empty>
+            }
+        >
+            <Match when={taskStore.state.loadError && !desk.all().length}>
+                <Empty
+                    title={s.readFailed}
+                    text={s.readFailedText(taskStore.state.loadError!)}
+                >
+                    <button
+                        type="button"
+                        class="btn-primary"
+                        onClick={() => void taskStore.refresh()}
+                    >
+                        {s.retry}
+                    </button>
+                </Empty>
+            </Match>
+            <Match when={desk.inScope().length > 0}>
+                <Empty title={s.noMatch} text={s.noMatchText(conditions())}>
+                    <button type="button" class="btn-primary" onClick={clear}>
+                        {s.clearFilters}
+                    </button>
+                    <Show when={desk.scope() && desk.query().trim()}>
+                        <Link
+                            class="btn-ghost"
+                            to={{ page: "tasks", query: desk.query().trim() }}
+                        >
+                            {s.searchAll}
+                        </Link>
+                    </Show>
+                </Empty>
+            </Match>
+            <Match when={desk.scope() === UNFILED && desk.all().length}>
+                <Empty title={s.emptyUnfiled}>{back()}</Empty>
+            </Match>
+            <Match when={desk.scope() === REVIEW && desk.all().length}>
+                <Empty title={s.emptyReview}>{back()}</Empty>
+            </Match>
+            <Match when={groupOf(desk.scope())}>
+                {(group) => (
+                    <Empty
+                        title={s.emptyGroup(group().name)}
+                        text={s.emptyGroupText}
+                    >
+                        {back()}
+                    </Empty>
+                )}
+            </Match>
+        </Switch>
+    );
+}

@@ -149,7 +149,11 @@ class Month(_Out):
 
 
 class Theme(_Out):
-    """一个研究兴趣。``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词。"""
+    """一个研究兴趣。
+
+    ``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿
+    统计时为空，表示还不知道。
+    """
 
     id: str
     name: str
@@ -159,7 +163,7 @@ class Theme(_Out):
     queries: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     weight: float
-    trend: Literal["new", "rising", "steady", "fading"] = "steady"
+    trend: Literal["new", "rising", "steady", "fading"] | None = None
     pinned: bool = False
     muted: bool = False
     hue: int

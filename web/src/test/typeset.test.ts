@@ -145,4 +145,17 @@ describe("Title", () => {
         ]);
         dispose();
     });
+
+    it("分数和数字区间不从中间断行，文字不变", () => {
+        const root = document.createElement("h1");
+        const text = "成本降至原来的1/100：3-5步采样，兼容LLM/VLM";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
+        dispose();
+    });
 });

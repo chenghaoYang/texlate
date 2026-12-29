@@ -1,12 +1,18 @@
 // BlockView —— 可视化内容块的渲染入口。提问、今日故事与单篇精读共用。
 // 每一块自成一个容器，按自己的宽度排版；块与块之间的距离见 blocks.css。
 
-import { ErrorBoundary, For, Show, type JSX } from "solid-js";
+import { createMemo, ErrorBoundary, For, Show, type JSX } from "solid-js";
 import type { Block, ProseBlock } from "../api/client";
 import Bars from "./Bars";
 import "./blocks.css";
 import "./charts.css";
-import { BlockScope, type BlockContext, type CiteTarget } from "./context";
+import {
+    BlockScope,
+    introduced,
+    type BlockContext,
+    type CiteTarget,
+    type Picked,
+} from "./context";
 import Equation from "./Equation";
 import Explorer from "./Explorer";
 import Figure from "./Figure";
@@ -19,7 +25,7 @@ import Stats from "./Stats";
 import { Callout, Papers, Quote, Timeline, Tree } from "./Story";
 import Table from "./Table";
 
-export type { BlockContext, CiteTarget };
+export type { BlockContext, CiteTarget, Picked };
 
 function Prose(props: { block: ProseBlock }) {
     return (
@@ -58,9 +64,11 @@ export default function BlockView(props: {
     block: Block;
     context: BlockContext;
 }) {
+    const named = createMemo(() => introduced(props.block));
+    const scope = createMemo(() => ({ ...props.context, named: named() }));
     return (
         <section class={`block block-${props.block.type}`}>
-            <BlockScope value={() => props.context}>
+            <BlockScope value={scope}>
                 {/* 一块画不出来时只少这一块，不拖垮整篇 */}
                 <ErrorBoundary
                     fallback={(error) => {

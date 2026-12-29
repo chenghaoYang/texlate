@@ -11,7 +11,7 @@ export const STATES = [
     "active",
     "failed",
 ] as const;
-export const MARKS = ["saved", "editions", "review"] as const;
+export const MARKS = ["saved", "editions"] as const;
 export type Tag = (typeof STATES)[number] | (typeof MARKS)[number];
 
 const isState = (tag: Tag): tag is (typeof STATES)[number] =>
@@ -24,7 +24,6 @@ export function hasTag(
 ): boolean {
     if (tag === "saved") return isSaved(entry);
     if (tag === "editions") return entry.editions.length > 1;
-    if (tag === "review") return !!entry.paper?.suggestion;
     const state: State = stateOf(entry);
     return (state === "file" ? "unread" : state) === tag;
 }

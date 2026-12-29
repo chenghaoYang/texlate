@@ -286,10 +286,22 @@ export const api = {
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
     stopAsk: (id: string) =>
         postJson<AskThread>(`/explore/asks/${encodeURIComponent(id)}/stop`, {}),
+    /** 接着写停下或没答完的最后一问，已有的内容不动 */
+    resumeAsk: (id: string) =>
+        postJson<AskThread>(
+            `/explore/asks/${encodeURIComponent(id)}/resume`,
+            {},
+        ),
     deleteAsk: (id: string) =>
         request<AskList>(`/explore/asks/${encodeURIComponent(id)}`, {
             method: "DELETE",
         }),
+    /** 找回删除的对话，30 天内有效 */
+    restoreAsk: (id: string) =>
+        postJson<AskList>(
+            `/explore/asks/${encodeURIComponent(id)}/restore`,
+            {},
+        ),
     figures: (taskId: string) =>
         request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */

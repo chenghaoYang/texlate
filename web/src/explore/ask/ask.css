@@ -1,0 +1,793 @@
+/* 提问页。首页是一张桌子：一句话、一个大输入框、几篇论文。问了以后是一篇文章，
+   输入框吸在底部。块怎么画归 blocks.css，这里只管块以外的事。 */
+
+main.page.headed.ask {
+    /* 工具栏通到窗口两边，正文自己收成居中的一栏 */
+    --page-inset: var(--page-x);
+    container: ask / inline-size;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+}
+.ask > * {
+    flex: none;
+}
+.ask > :is(header, section, p, .ask-seat, .ask-column, .ask-dock) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 720px;
+    margin-inline: auto;
+}
+:is(
+    .ask-desk ul,
+    .ask-questions,
+    .ask-threads,
+    .ask-process ol,
+    .ask-sources ul
+) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+/* 换行写的问题照样换行 */
+.ask :is(h1, .ask-turn > h2) {
+    white-space: pre-line;
+}
+
+/* ---------- 首页 ---------- */
+
+.ask.home .ui-page-title {
+    margin-block: clamp(16px, 9vh, 96px) var(--gap-5);
+}
+.ask.home .ui-page-title h1 {
+    font: 700 var(--text-display) var(--font-title);
+}
+.ask.home .ui-page-title h1 + p {
+    margin-top: 8px;
+    font: 400 var(--text-lead) var(--font-ui);
+}
+
+.ask-desk {
+    margin-top: var(--gap-6);
+}
+.ask-desk ul {
+    display: flex;
+    justify-content: space-between;
+    margin-inline: 6px;
+}
+.ask-desk li {
+    width: 78px;
+    rotate: var(--lean);
+}
+.ask-desk li:nth-child(4n + 1) {
+    --lean: -2.4deg;
+}
+.ask-desk li:nth-child(4n + 2) {
+    --lean: 1.6deg;
+    translate: 0 5px;
+}
+.ask-desk li:nth-child(4n + 3) {
+    --lean: -0.8deg;
+    translate: 0 -2px;
+}
+.ask-desk li:nth-child(4n) {
+    --lean: 2.6deg;
+    translate: 0 3px;
+}
+.ask-desk button {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    cursor: default;
+    transition:
+        opacity var(--fade),
+        scale var(--spring-quick);
+}
+.ask-desk button:active {
+    scale: 0.96;
+}
+/* 选中的已经在输入框里，桌上只留个影子 */
+.ask-desk button[aria-pressed="true"] {
+    opacity: 0.32;
+}
+.ask-desk button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 3px;
+}
+.ask-desk p {
+    margin: 18px 0 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+.ask-section {
+    margin-top: var(--gap-7);
+}
+.ask-section:last-of-type {
+    margin-bottom: var(--gap-8);
+}
+.ask-section > h2,
+.ask-next > h2 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0 0 4px;
+    font: 600 var(--text-headline) var(--font-title);
+}
+
+/* ---------- 一列问题，一列问过的 ---------- */
+
+.ask-questions li + li,
+.ask-threads li + li {
+    border-top: 1px solid var(--hairline);
+}
+.ask-questions button,
+.ask-threads a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 10px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    text-align: left;
+    text-decoration: none;
+    cursor: default;
+}
+.ask-questions svg {
+    flex: none;
+    align-self: center;
+    color: var(--ink-3);
+    transition: color var(--fade);
+}
+.ask-questions button:hover svg {
+    color: var(--accent-text);
+}
+.ask-threads span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ask-threads small {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.ask-threads a[aria-current] {
+    color: var(--accent-text);
+}
+:is(.ask-questions button, .ask-threads a, .ask-process button):focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+
+/* ---------- 提问框 ---------- */
+
+.ask-composer {
+    position: relative;
+}
+.ask-box {
+    display: grid;
+    grid-template:
+        "scope scope scope scope" auto
+        "add text web send" auto / auto minmax(0, 1fr) auto auto;
+    align-items: end;
+    gap: 0 4px;
+    padding: 8px;
+    border-radius: 24px;
+}
+.ask-box textarea {
+    grid-area: text;
+    min-height: 32px;
+    max-height: min(9lh, 40vh);
+    padding: 5px 4px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    resize: none;
+    field-sizing: content;
+}
+.ask-box textarea:focus {
+    outline: none;
+}
+.ask-box textarea::placeholder {
+    color: var(--ink-3);
+}
+.ask-box:focus-within {
+    outline: 3px solid color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.ask-box[data-over] {
+    outline: 2px solid var(--accent);
+    background: var(--accent-soft);
+}
+.ask-add {
+    grid-area: add;
+    width: 32px;
+    height: 32px;
+    color: var(--ink-2);
+}
+.ask-web {
+    grid-area: web;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--ink-3);
+    font: 500 var(--text-body) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade);
+}
+.ask-web:hover {
+    background: var(--fill-3);
+}
+.ask-web[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+}
+.ask-send {
+    grid-area: send;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade),
+        scale var(--spring-quick);
+}
+.ask-send:active {
+    scale: 0.94;
+}
+.ask-send:disabled {
+    background: var(--fill-2);
+    color: var(--ink-3);
+}
+.ask-send.stop {
+    background: var(--ink);
+    color: var(--paper);
+}
+:is(.ask-send, .ask-web, .ask-paper, .ask-item):focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+.ask-composer.large .ask-box {
+    grid-template:
+        "scope scope scope scope" auto
+        "text text text text" auto
+        "add web . send" auto / auto auto minmax(0, 1fr) auto;
+    padding: 14px 12px 12px;
+    border-radius: 26px;
+}
+.ask-composer.large textarea {
+    min-height: 88px;
+    padding: 2px 8px 8px;
+    font: 400 17px/26px var(--font-ui);
+}
+/* 选好的论文占去的一行从留白里出，下面的封面不会被挤走 */
+.ask-composer.large .ask-scope ~ textarea {
+    min-height: 44px;
+}
+
+/* 选好的论文与图上的一项 */
+.ask-scope {
+    grid-area: scope;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 0 8px;
+}
+.large .ask-scope {
+    padding: 0 6px 10px;
+}
+.ask-paper,
+.ask-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    max-width: 260px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 500 var(--text-note) var(--font-ui);
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.ask-item b {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+:is(.ask-paper, .ask-item):hover {
+    background: var(--fill-1);
+}
+:is(.ask-paper, .ask-item) span:not(.paper-face) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+:is(.ask-paper, .ask-item) svg {
+    flex: none;
+    color: var(--ink-3);
+}
+.ask-paper .paper-face {
+    width: 21px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.18);
+}
+
+/* 打 @ 时的名单 */
+.ask-picker {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    width: min(440px, 100%);
+    max-height: 300px;
+    padding: 5px;
+    overflow: hidden auto;
+    border-radius: 16px;
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--lift-2);
+}
+.ask-dock .ask-picker {
+    bottom: calc(100% + 8px);
+}
+.large .ask-picker {
+    top: calc(100% + 8px);
+}
+.ask-picker > div {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 10px 6px 8px;
+    border-radius: 11px;
+}
+.ask-picker > div[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+.ask-picker .paper-face {
+    border-radius: 2px;
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.18);
+}
+.ask-picker :is(strong, small) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ask-picker strong {
+    font: 500 var(--text-body) var(--font-ui);
+}
+.ask-picker small {
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-ui);
+}
+.ask-picker > div[aria-selected="true"] small {
+    color: color-mix(in srgb, var(--accent-ink) 78%, transparent);
+}
+.ask-picker p {
+    margin: 0;
+    padding: 8px 10px;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+
+/* ---------- 底部的一条：正文从它下面滑过 ---------- */
+
+.ask-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: 32px 0 18px;
+    pointer-events: none;
+}
+/* 渐隐的底子通到窗口两边，右边的来源也从它下面过 */
+.ask-dock::before {
+    content: "";
+    position: absolute;
+    inset: 0 calc((100% - 100cqi) / 2 - var(--page-x));
+    z-index: -1;
+    background: linear-gradient(to top, var(--paper) 42%, transparent);
+}
+.ask-dock > * {
+    pointer-events: auto;
+}
+.ask-latest {
+    position: absolute;
+    bottom: calc(100% - 22px);
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px 0 11px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    color: var(--ink);
+    font: 500 var(--text-body) var(--font-ui);
+    translate: -50% 0;
+    cursor: default;
+}
+
+/* ---------- 一问一答 ---------- */
+
+.ask-turn {
+    display: grid;
+    align-content: start;
+}
+.ask-turn + .ask-turn {
+    margin-top: var(--gap-8);
+    padding-top: var(--gap-6);
+    border-top: 1px solid var(--hairline);
+}
+/* 新问的一问要能升到窗口顶上，下面得有地方 */
+.ask-turn[data-fresh]:last-child {
+    min-height: calc(100dvh - var(--bar-height) - 108px);
+}
+.ask-turn > h2 {
+    margin: 0 0 8px;
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.ask:not(.home) .ui-page-title {
+    margin-bottom: 8px;
+}
+/* 问得长的不必那么大 */
+.ask.long .ui-page-title h1 {
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.ask.wordy .ui-page-title h1 {
+    font: 600 var(--text-headline) var(--font-title);
+}
+.ask-answer {
+    min-width: 0;
+    margin-top: var(--gap-5);
+}
+/* 到一块显现一块，只变透明度，已在眼前的不动 */
+.ask-turn[data-live] .block {
+    animation: ui-fade-in 0.4s ease-out;
+}
+.ask-aside {
+    max-width: 38em;
+    margin: 14px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ask-aside .ui-link {
+    padding: 0 4px;
+    font: inherit;
+}
+/* 停在这里：原因一行，下面两个去处 */
+.ask-halted {
+    margin-top: var(--gap-6);
+}
+.ask-halted p {
+    max-width: 38em;
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.ask-halted div {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+}
+.ask-next {
+    margin-top: var(--gap-7);
+}
+
+/* 过程。给读屏听的那句是绝对定位的，得有个落脚处，不然会把外壳撑得能滚动 */
+.ask-process {
+    position: relative;
+}
+.ask-process button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: left;
+    cursor: default;
+}
+.ask-process button > :is(span, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ask-process button > span {
+    flex: none;
+    max-width: 100%;
+}
+.ask-process small {
+    color: var(--ink-3);
+    font: inherit;
+}
+.ask-process time {
+    flex: none;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.ask-process svg {
+    flex: none;
+    color: var(--ink-3);
+    transition: rotate var(--spring-quick);
+}
+.ask-process [aria-expanded="true"] svg {
+    rotate: 90deg;
+}
+.ask-process button:not(:disabled):hover {
+    color: var(--ink);
+}
+.ask-process li {
+    position: relative;
+    padding: 4px 0 4px 18px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ask-process ol {
+    margin-top: 6px;
+}
+/* 一串点连成一条线：做过的实心，正在做的亮着 */
+.ask-process li::before {
+    content: "";
+    position: absolute;
+    top: 11px;
+    left: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--ink-3);
+}
+.ask-process li + li::after {
+    content: "";
+    position: absolute;
+    top: -12px;
+    left: 5px;
+    width: 1px;
+    height: 21px;
+    background: var(--hairline);
+}
+.ask-process li[data-state="running"] {
+    color: var(--ink);
+}
+.ask-process li[data-state="running"]::before {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.ask-process li[data-state="error"]::before {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+.ask-process li small {
+    margin-left: 8px;
+}
+.ask-pulse {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: ask-pulse 1.8s ease-in-out infinite;
+}
+@keyframes ask-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+.ask-growing {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: var(--gap-5) 0 0;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+
+/* 第一块来之前先占住它的位置；很快就到的话不闪 */
+.ask-ghost {
+    display: grid;
+    gap: 13px;
+    animation: ui-fade-in 0.2s ease-out 0.2s backwards;
+}
+.ask-ghost i {
+    height: 18px;
+    border-radius: 6px;
+    background: var(--fill-3);
+}
+.ask-ghost i:nth-child(1) {
+    width: 96%;
+}
+.ask-ghost i:nth-child(3) {
+    width: 58%;
+}
+
+/* ---------- 引用的论文 ---------- */
+
+.ask-sources {
+    margin-top: var(--gap-7);
+}
+.ask-sources h2 {
+    margin: 0 0 10px;
+    color: var(--ink-3);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.ask-sources ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+    gap: 4px var(--gap-5);
+}
+.ask-sources li {
+    padding: 8px;
+    margin: 0 -8px;
+    border-radius: var(--radius-md);
+    transition: background-color var(--fade);
+}
+.ask-sources li:is(:hover, [data-lit]) {
+    background: var(--fill-4);
+}
+.ask-sources button:not(.bk-cite) {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    text-align: left;
+    cursor: default;
+}
+.ask-sources .paper-face {
+    border-radius: 2px;
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16);
+}
+.ask-sources strong {
+    display: block;
+    overflow: hidden;
+    font: 600 var(--text-body) var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ask-sources small {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.ask-sources li > p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 6px 0 0 44px;
+}
+
+/* ---------- 问过的 ---------- */
+
+.ask-history {
+    width: 340px;
+    padding: 8px;
+}
+.ask-history label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: var(--fill-3);
+    color: var(--ink-3);
+}
+.ask-history label:focus-within {
+    outline: var(--ring);
+}
+.ask-history input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ask-history input:focus {
+    outline: none;
+}
+.ask-history ul {
+    max-height: 380px;
+    margin-top: 6px;
+    overflow: hidden auto;
+}
+.ask-history .ask-threads li + li {
+    border: 0;
+}
+.ask-history .ask-threads a {
+    padding: 7px 10px;
+    border-radius: 9px;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ask-history .ask-threads a:hover {
+    background: var(--fill-3);
+}
+.ask-history > p {
+    margin: 0;
+    padding: 18px 10px 12px;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: center;
+}
+
+/* ---------- 宽处：来源移到右边，跟着这一问走 ---------- */
+
+@container ask (min-width: 1080px) {
+    .ask:not(.home) > :is(header, .ask-column, .ask-dock) {
+        max-width: 1000px;
+    }
+    .ask-turn {
+        grid-template-columns: minmax(0, 720px) 224px;
+        column-gap: 56px;
+    }
+    .ask-turn > * {
+        grid-column: 1;
+    }
+    .ask-turn > .ask-sources {
+        position: sticky;
+        top: calc(var(--bar-height) + 12px);
+        grid-area: 1 / 2 / span 4;
+        align-self: start;
+        max-height: calc(100dvh - var(--bar-height) - 150px);
+        margin-top: 2px;
+        overflow: hidden auto;
+    }
+    .ask-turn > .ask-sources ul {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ask:not(.home) .ask-composer {
+        max-width: 720px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ask-pulse,
+    .ask-turn[data-live] .block {
+        animation: none;
+    }
+}

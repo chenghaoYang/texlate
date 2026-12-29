@@ -457,6 +457,17 @@ def test_run_process_timeout_reap_bounded(
 
 
 @requires_posix
+def test_run_process_returns_soon_after_output_closes(tmp_path: Path) -> None:
+    """进程先关输出、稍后才退出时，一退出就返回，不等满半秒的轮询间隔。"""
+    late = "import os, time; os.close(1); os.close(2); time.sleep(0.05)"
+    rc, _out, seconds, timed_out = run_process(
+        [sys.executable, "-c", late], cwd=tmp_path, env={}, timeout=10
+    )
+    assert (rc, timed_out) == (0, False)
+    assert seconds < 0.4  # noqa: PLR2004 -- 低于一个轮询间隔
+
+
+@requires_posix
 def test_rc_to_signal_wrapper_128n() -> None:
     """bwrap 把子死信号上报为 128+N：128+SIGPIPE 在 env/off 下按字面
     退出码、bwrap/sandbox-exec 下解码回信号号；>192 按字面退出码。"""

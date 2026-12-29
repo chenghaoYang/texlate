@@ -2,6 +2,14 @@
 // 页面或组件用 provideCommands 登记，卸载时自动撤下；后登记的优先响应按键。
 
 import { createSignal, onCleanup } from "solid-js";
+import {
+    composing,
+    isSingle,
+    NAMED,
+    overlayOpen,
+    singleKeys,
+    typing,
+} from "./keys";
 import type { MenuItem } from "./menu";
 
 /** 命令在系统菜单栏里的位置 */
@@ -14,17 +22,32 @@ export interface Command extends MenuItem {
     aliases?: string[];
     /** 不常用的命令，同分时排在后面 */
     rare?: boolean;
+    /** 按住不放时连续执行，如翻页、缩放和撤销；其余的按住只算一次 */
+    holds?: boolean;
     /** 归到菜单栏的哪一项。缺省时有对象的归「论文」，其余归「显示」；false 表示只在面板里 */
     menu?: MenuPlace | false;
     /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
     children?(): Command[] | Promise<Command[]>;
     /** 下一层是现成的短名单，菜单栏里直接展开成子菜单。会取数据的不要设 */
     submenu?: boolean;
+    /** 在下一层打了字却没有相同的一项时，末尾多给这一条，如用这些字新建分组 */
+    otherwise?(typed: string): Command;
+}
+
+/** 写进快捷键帮助、却不是命令的按键，如方向键与 ⌘ 单击。几种按法并列时各占一项 */
+export interface KeyHint {
+    keys: string[];
+    label: string;
 }
 
 export interface CommandSet {
     /** 这组命令作用的对象，如论文标题；有对象时面板从它开始 */
     subject?: string;
+    /** 对象是论文时它们的键（见 PaperCard.key）；从面板提问时只看这几篇 */
+    papers?: string[];
+    /** 在快捷键帮助里的小标题，没写的归到「通用」 */
+    title?: string;
+    hints?: KeyHint[];
     commands: Command[];
 }
 
@@ -55,17 +78,6 @@ export function invoke(command: Command): void {
     else command.run();
 }
 
-const NAMED: Record<string, string> = {
-    "↩": "enter",
-    "⌫": "backspace",
-    "⎋": "escape",
-    "␣": " ",
-    "←": "arrowleft",
-    "→": "arrowright",
-    "↑": "arrowup",
-    "↓": "arrowdown",
-};
-
 /** 按键是否等于展示用写法，如 ⇧⌘Z、E、⌘↩ */
 export function matches(e: KeyboardEvent, keys: string): boolean {
     const held = /^[⌃⌥⇧⌘]*/.exec(keys)?.[0] ?? "";
@@ -74,7 +86,8 @@ export function matches(e: KeyboardEvent, keys: string): boolean {
     // 标点本身就可能要按住 Shift 才能打出，不比较这一位
     const shifted = /^[a-z0-9]$/.test(key) || key.length > 1;
     return (
-        e.key.toLowerCase() === key &&
+        // 放大写作 ⌘+，按的往往是同一个键上的 =
+        (e.key.toLowerCase() === key || (key === "+" && e.key === "=")) &&
         e.metaKey === held.includes("⌘") &&
         e.ctrlKey === held.includes("⌃") &&
         e.altKey === held.includes("⌥") &&
@@ -84,11 +97,6 @@ export function matches(e: KeyboardEvent, keys: string): boolean {
 
 /** 光标在文字里时，编辑类组合键留给输入框 */
 const EDITING = /^⇧?⌘[ACVXZ]$/;
-
-const typing = (target: EventTarget | null): boolean =>
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-        /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /** 焦点在按钮或链接上时，回车与空格是「按下它」 */
 const presses = (e: KeyboardEvent): boolean =>
@@ -100,19 +108,26 @@ const presses = (e: KeyboardEvent): boolean =>
 /** 挂在应用根部一次 */
 export function bindCommandKeys(): void {
     const onKey = (e: KeyboardEvent) => {
-        // 输入法组字时的按键不是快捷键
-        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-        if (presses(e)) return;
+        if (composing(e)) {
+            // 用 Esc 取消候选词时，浏览器会顺手关掉开着的对话框
+            if (e.key === "Escape") e.preventDefault();
+            return;
+        }
+        if (e.defaultPrevented || presses(e)) return;
         const inText = typing(e.target);
-        const modal = !!document.querySelector("dialog[open]");
+        const covered = overlayOpen();
         for (const set of commandSets())
             for (const command of set.commands) {
                 const { keys } = command;
                 if (!keys || command.disabled || !matches(e, keys)) continue;
                 const chord = keys.includes("⌘") || keys.includes("⌃");
                 if (inText && (!chord || EDITING.test(keys))) return;
-                if (modal && !chord) return;
+                if (!chord && covered) return;
+                if (isSingle(keys) && singleKeys.get() === "off") return;
                 e.preventDefault();
+                if (e.repeat && !command.holds) return;
+                // 面板开着时按了别的组合键：先收起，焦点回到页面再执行
+                if (palette() && command.id !== "palette") closePalette();
                 invoke(command);
                 return;
             }

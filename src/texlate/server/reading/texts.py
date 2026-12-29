@@ -1,0 +1,233 @@
+r"""源码区间 → 双语文字：译块用译文，译块之间的零散文字照原文显示。
+
+一段正文常被脚注切成几个译块。这里先把区间写成译块、公式与原文交替的一行文字，再
+一起解析，脚注和强调才能套对层次。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any, Final
+
+from texlate.core.nets import PH_RX
+from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.server.reading.fragments import Chunk, Inline
+from texlate.server.reading.inline import trim, unmask
+from texlate.server.reading.macros import definition_spans
+from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from texlate.server.reading.environments import Span
+    from texlate.server.reading.naming import Lang
+    from texlate.server.reading.paper import Paper
+
+type Text = dict[str, Any]
+
+_ENVIRONMENT: Final = re.compile(r"\s*\\begin\s*\{([a-z]+)\}")
+#: 译块占位符；``HEAD`` 只指译块开头的那组括号。
+_CHUNK: Final = re.compile(r"\[\[(CHUNK|HEAD)_(\d+)\]\]")
+_BRACKETS: Final = {"[": match_bracket, "{": match_brace}
+
+
+class TextReader:
+    """按源码区间取双语文字，并记下用过哪些译块。
+
+    结果写作 ``{"seq", "en", "zh"}``：``seq`` 是第一个译块的序号，没有译块时为
+    ``None``；没有译文时 ``zh`` 为 ``None``。
+    """
+
+    def __init__(self, paper: Paper, rows: Mapping[int, Mapping[str, Any]]) -> None:
+        """``rows`` 是译本里的双语译块。"""
+        self.paper = paper
+        self.rows = rows
+        self.used: set[int] = set()
+        #: 开头那组括号已经作为标题另外取走的译块。
+        self._headless: set[int] = set()
+        #: 不随正文显示的区间，例如题注与作者栏；读取它们内部时不受影响。
+        self.hidden: list[Span] = []
+        #: 带编号的公式：起点 → （终点，各行编号）。
+        self.equations = {
+            at: (_environment_end(paper.source.view, at), rows)
+            for at, rows in sorted(paper.outline.equations.items())
+        }
+
+    def pair(self, start: int, end: int, skip: Iterable[Span] = ()) -> Text | None:
+        """区间里的文字；``skip`` 中的部分不要。没有可见内容时为 ``None``。"""
+        return self.read(self.compose(start, end, skip))
+
+    def compose(self, start: int, end: int, skip: Iterable[Span] = ()) -> str:
+        """区间 → 一行 LaTeX，译块与带编号的公式写成占位符，供 ``read`` 解析。
+
+        译块归它起点所在的区间，超出区间末尾的部分也一起取走。
+        """
+        holes = sorted([*skip, *(h for h in self.hidden if _hides(h, (start, end)))])
+        before = self.paper.chunks_in(0, start)
+        pos = max(start, before[-1].end if before else start)
+        parts: list[str] = []
+        for chunk in self.paper.chunks_in(pos, end):
+            if chunk.start < pos or any(a <= chunk.start < b for a, b in holes):
+                continue
+            parts += (self._between(pos, chunk.start, holes), f"[[CHUNK_{chunk.seq}]]")
+            pos = chunk.end
+        parts.append(self._between(pos, end, holes))
+        return "".join(parts)
+
+    def argument(self, span: Span) -> str:
+        """参数里的文字，写法同 ``compose``；``span`` 不含两端的括号。
+
+        译块常从参数的括号开始、一直写到正文，例如定理的 ``[标题]`` 后面接着内容。
+        这时只取开头那组括号，余下的留给之后读取的正文。
+        """
+        chunk = next(iter(self.paper.chunks_in(span[0] - 1, span[0])), None)
+        if chunk is None:
+            return self.compose(*span)
+        self._headless.add(chunk.seq)
+        return f"[[HEAD_{chunk.seq}]]"
+
+    def read(self, tex: str) -> Text | None:
+        """解析 ``compose`` 写出的文字。"""
+        found = _CHUNK.findall(tex)
+        seqs = [int(seq) for _, seq in found]
+        self.used.update(int(seq) for kind, seq in found if kind == "CHUNK")
+        english = self._side(tex, "en")
+        if not english:
+            return None
+        translated = any(map(self._translated, seqs))
+        chinese = self._side(tex, "zh") if translated else None
+        return {
+            "seq": seqs[0] if seqs else None,
+            "en": _unwrap(english),
+            "zh": _unwrap(chinese) if chinese else None,
+        }
+
+    def _between(self, start: int, end: int, holes: Sequence[Span]) -> str:
+        """两个译块之间的原文，去掉命令定义与 ``holes``，公式换成占位符。"""
+        if start >= end:
+            return ""
+        source = self.paper.source
+        cuts = [(a, b, " ") for a, b in holes if a < end and b > start]
+        cuts += [
+            (start + a, start + b, "")
+            for a, b in definition_spans(source.view[start:end])
+        ]
+        cuts += [
+            (at, stop, f"[[EQ_{at}]]")
+            for at, (stop, _) in self.equations.items()
+            if start <= at < end
+        ]
+        parts: list[str] = []
+        pos = start
+        for a, b, shown in sorted(cuts):
+            if b > pos:
+                parts += (source.shown[pos : max(a, pos)], shown)
+                pos = b
+        parts.append(source.shown[pos:end])
+        text = "".join(parts)
+        for name, value in source.counts(end).items():
+            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
+        return text
+
+    def _side(self, tex: str, lang: Lang) -> list[Inline]:
+        """一种语言的完整文字。"""
+        reader, shown = self.paper.reader, self.paper.source.shown
+        chunks = {
+            f"[[{kind}_{seq}]]": Chunk(int(seq), self._chunk(kind, int(seq), lang))
+            for kind, seq in _CHUNK.findall(tex)
+        }
+        inside = {
+            key: self.equations[int(key[5:-2])]
+            for key in PH_RX.findall(tex)
+            if key.startswith("[[EQ_")
+        }
+        table = {key: shown[int(key[5:-2]) : end] for key, (end, _) in inside.items()}
+        numbers = {key: rows for key, (_, rows) in inside.items()}
+        return reader.finish(reader.parse(tex, table, numbers, chunks), lang)
+
+    def _chunk(self, kind: str, seq: int, lang: Lang) -> list[Inline]:
+        """一个译块在某种语言下的内容；译本里没有它时取源码。"""
+        placed = self.paper.placed[seq]
+        row = self.rows.get(seq, {})
+        original = self.paper.source.shown[placed.start : placed.end]
+        text = str(row.get(lang) or row.get("en") or original)
+        if seq in self._headless:
+            head, rest = _split_head(text)
+            text = head if kind == "HEAD" else rest
+        numbers = self._chunk_equations(seq, row)
+        counts = self.paper.source.counts(placed.end)
+        return self.paper.reader.parse(text, row.get("ph"), numbers, counts=counts)
+
+    def _chunk_equations(
+        self, seq: int, row: Mapping[str, Any]
+    ) -> dict[str, Sequence[str]]:
+        """译块里公式占位符各行的编号：按原文先后与源码里的公式一一对应。"""
+        table: Mapping[str, str] = row.get("ph") or {}
+        blocks = {key for key in table if key.startswith("[[DMATH")}
+        if not blocks:
+            return {}
+        chunk = self.paper.placed[seq]
+        numbers = iter(
+            [
+                r
+                for at, (_, r) in self.equations.items()
+                if chunk.start <= at < chunk.end
+            ]
+        )
+        order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
+        return {
+            key: next(numbers, ()) if _is_numbered(table[key]) else ()
+            for key in order
+            if key in blocks
+        }
+
+    def _translated(self, seq: int) -> bool:
+        row = self.rows.get(seq) or {}
+        zh = str(row.get("zh") or "").strip()
+        return bool(zh) and zh != str(row.get("en") or "").strip()
+
+
+def _hides(hidden: Span, span: Span) -> bool:
+    """``hidden`` 与 ``span`` 有重叠，而且 ``span`` 不是它里面的一部分。"""
+    return (hidden[0] < span[1] and span[0] < hidden[1]) and (
+        hidden == span or hidden[0] > span[0] or hidden[1] < span[1]
+    )
+
+
+def _environment_end(view: str, at: int) -> int:
+    match = _ENVIRONMENT.match(view, at)
+    close = f"\\end{{{match[1] if match else ''}}}"
+    end = view.find(close, at)
+    return end + len(close) if end >= 0 else at
+
+
+def _split_head(text: str) -> tuple[str, str]:
+    """拆出开头的一组括号；开头不是括号时第一项为空。"""
+    at = ws_skip(text, 0)
+    match = None if PH_RX.match(text, at) else _BRACKETS.get(text[at : at + 1])
+    end = match(text, at) if match else None
+    return (text[at + 1 : end - 1], text[end:]) if end else ("", text)
+
+
+def _is_numbered(raw: str) -> bool:
+    match = _ENVIRONMENT.match(raw)
+    return match is not None and match[1] in ROW_NUMBERED | ONE_NUMBERED
+
+
+def _unwrap(parts: list[Inline]) -> list[Inline]:
+    """整段就是一个译块时去掉外面那层标记。"""
+    match parts:
+        case [{"type": "chunk", "children": list(children)}]:
+            return trim(children)
+    return parts
+
+
+def has_words(parts: Iterable[Inline]) -> bool:
+    """有没有值得单独成段的内容；只剩标点或排版命令时没有。"""
+    return any(
+        any(map(str.isalnum, part))
+        if isinstance(part, str)
+        else part["type"] in {"math", "display", "chunk", "link"}
+        or has_words(part.get("children", ()))
+        for part in parts
+    )

@@ -42,6 +42,7 @@
 /* ---------- 页面区 ---------- */
 
 .shell-main {
+    container: page / inline-size;
     position: relative;
     display: flex;
     flex: 1;
@@ -255,7 +256,7 @@
 }
 
 .shell :is(.shell-row, .shell-brand, .shell-search):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: -1px;
 }
 

@@ -1,12 +1,13 @@
 // Sidebar —— 去处、论文分组与底部的进度和设置。论文分组由论文库的代码放进
 // #library-sidebar：节点在任何页面都在，里面照样用 h2 与 .shell-row，行距与左缘就都对得上。
 
-import { For } from "solid-js";
+import { For, onCleanup } from "solid-js";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
 import { t } from "../i18n";
 import { route, type Route } from "../router";
 import { openPalette } from "../ui/commands";
+import { edgeScroll } from "../ui/edgeScroll";
 import ActiveTask from "./ActiveTask";
 import { EXPLORE, SHELVES, type Place } from "./places";
 import { sh } from "./strings";
@@ -87,7 +88,11 @@ export default function Sidebar(props: { ref(el: HTMLElement): void }) {
                     <kbd>⌘K</kbd>
                 </button>
             </div>
-            <div class="shell-scroll" onKeyDown={walk}>
+            <div
+                class="shell-scroll"
+                ref={(el) => onCleanup(edgeScroll(el))}
+                onKeyDown={walk}
+            >
                 <h2>{sh.explore}</h2>
                 <For each={EXPLORE}>{(place) => <Row place={place} />}</For>
                 <h2>{sh.library}</h2>

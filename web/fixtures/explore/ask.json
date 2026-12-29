@@ -8,23 +8,28 @@
             "status": "done",
             "steps": [
                 {
-                    "label": "理解问题",
-                    "detail": "关键词：测试时算力、难度、验证器",
+                    "label": "从 15 篇里挑出 5 篇",
+                    "detail": "",
                     "state": "done"
                 },
                 {
-                    "label": "挑选论文",
-                    "detail": "从 15 篇里选出 5 篇",
+                    "label": "读《Scaling LLM Test-Time Compute》第 1–12、18 页",
+                    "detail": "",
                     "state": "done"
                 },
                 {
-                    "label": "阅读原文",
-                    "detail": "共 148 页",
+                    "label": "读《s1》第 1–9 页",
+                    "detail": "",
                     "state": "done"
                 },
                 {
-                    "label": "撰写并核对引文",
-                    "detail": "5 处引文均已在原文找到",
+                    "label": "读《Tree of Thoughts》第 1–8 页",
+                    "detail": "原文没有下载成功，回答里没有用到它",
+                    "state": "error"
+                },
+                {
+                    "label": "写回答",
+                    "detail": "",
                     "state": "done"
                 }
             ],
@@ -377,36 +382,12 @@
                 {
                     "type": "heatmap",
                     "title": "模型大小与采样次数（示例数据）",
-                    "x_labels": [
-                        "1",
-                        "4",
-                        "16",
-                        "64"
-                    ],
-                    "y_labels": [
-                        "3B",
-                        "8B",
-                        "32B"
-                    ],
+                    "x_labels": ["1", "4", "16", "64"],
+                    "y_labels": ["3B", "8B", "32B"],
                     "values": [
-                        [
-                            38.0,
-                            46.0,
-                            52.0,
-                            53.0
-                        ],
-                        [
-                            49.0,
-                            58.0,
-                            64.0,
-                            66.0
-                        ],
-                        [
-                            61.0,
-                            67.0,
-                            71.0,
-                            null
-                        ]
+                        [38.0, 46.0, 52.0, 53.0],
+                        [49.0, 58.0, 64.0, 66.0],
+                        [61.0, 67.0, 71.0, null]
                     ],
                     "unit": "%",
                     "note": "示例数据，仅用于界面开发。",
@@ -696,20 +677,12 @@
             "task_id": "t_fx240803314",
             "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
             "title_zh": "优化测试时算力可以比扩大参数更有效",
-            "authors": [
-                "Charlie Snell",
-                "Coauthor One",
-                "Coauthor Two"
-            ],
+            "authors": ["Charlie Snell", "Coauthor One", "Coauthor Two"],
             "org": "",
             "published": "2024-08-24",
             "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
             "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 75320,
             "likes": 885,
             "stars": null,
@@ -731,19 +704,12 @@
             "task_id": "",
             "title": "s1: Simple test-time scaling",
             "title_zh": "s1：简单的测试时扩展",
-            "authors": [
-                "Niklas Muennighoff",
-                "Coauthor One"
-            ],
+            "authors": ["Niklas Muennighoff", "Coauthor One"],
             "org": "",
             "published": "2025-01-04",
             "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
             "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 1120,
             "likes": 1566,
             "stars": null,
@@ -765,18 +731,12 @@
             "task_id": "",
             "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
             "title_zh": "自洽性提升语言模型的思维链推理",
-            "authors": [
-                "Xuezhi Wang"
-            ],
+            "authors": ["Xuezhi Wang"],
             "org": "",
             "published": "2022-03-17",
             "summary": "采样多条思维链再投票，比只走一条更稳。",
             "abstract": "示例摘要。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 8201,
             "likes": 2187,
             "stars": null,
@@ -798,18 +758,12 @@
             "task_id": "",
             "title": "Let's Verify Step by Step",
             "title_zh": "让我们逐步验证",
-            "authors": [
-                "Hunter Lightman"
-            ],
+            "authors": ["Hunter Lightman"],
             "org": "",
             "published": "2023-05-11",
             "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
             "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 24957,
             "likes": 204,
             "stars": null,
@@ -831,18 +785,12 @@
             "task_id": "",
             "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
             "title_zh": "思维树：让大语言模型审慎解题",
-            "authors": [
-                "Shunyu Yao"
-            ],
+            "authors": ["Shunyu Yao"],
             "org": "",
             "published": "2023-05-06",
             "summary": "把推理变成可回溯的搜索，用模型自评决定往哪走。",
             "abstract": "示例摘要。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 81372,
             "likes": 197,
             "stars": null,
@@ -864,19 +812,12 @@
             "task_id": "t_fx220111903",
             "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
             "title_zh": "思维链提示激发大语言模型的推理能力",
-            "authors": [
-                "Jason Wei",
-                "Coauthor One"
-            ],
+            "authors": ["Jason Wei", "Coauthor One"],
             "org": "",
             "published": "2022-01-04",
             "summary": "在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
             "abstract": "示例摘要。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 25910,
             "likes": 987,
             "stars": null,

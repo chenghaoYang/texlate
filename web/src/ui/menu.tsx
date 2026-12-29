@@ -5,6 +5,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { menuRoving } from "../components/menuNav";
 import Icon, { type IconName } from "../components/Icon";
+import { keysText } from "./keys";
 
 export interface MenuItem {
     label: string;
@@ -26,6 +27,8 @@ interface Shown {
     entries: MenuEntry[];
     x: number;
     y: number;
+    /** 往下放不开时，菜单的底边落在这里 */
+    foot: number;
     back: HTMLElement | null;
 }
 
@@ -71,15 +74,22 @@ function native(at: Shown): Promise<number | null> | undefined {
     });
 }
 
-/** 在指针处或元素下方弹出菜单 */
-export function showMenu(at: MouseEvent | Element, entries: MenuEntry[]): void {
+const beside = ({ left, top, bottom }: DOMRect) => ({
+    x: left,
+    y: bottom + 4,
+    foot: top - 4,
+});
+
+/** 在指针处或元素下方弹出菜单；由右键弹出的按右键菜单的规范精简 */
+export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
+    const entries =
+        at instanceof MouseEvent && at.type === "contextmenu"
+            ? concise(items)
+            : items;
     const point =
         at instanceof Element
-            ? {
-                  x: at.getBoundingClientRect().left,
-                  y: at.getBoundingClientRect().bottom + 4,
-              }
-            : { x: at.clientX, y: at.clientY };
+            ? beside(at.getBoundingClientRect())
+            : { x: at.clientX, y: at.clientY, foot: at.clientY };
     const next: Shown = {
         entries,
         ...point,
@@ -95,11 +105,32 @@ export function showMenu(at: MouseEvent | Element, entries: MenuEntry[]): void {
     });
 }
 
+/** 苹果的规范：右键菜单不写快捷键，也不列出现在不能用的项，要查这些去菜单栏 */
+function concise(entries: MenuEntry[]): MenuEntry[] {
+    const usable = (items: MenuItem[]): MenuItem[] =>
+        items
+            .filter((item) => !item.disabled)
+            .map((item) => ({ ...item, keys: undefined }));
+    return entries
+        .flatMap((entry): MenuEntry[] => {
+            if (entry === "-") return [entry];
+            if (!("group" in entry)) return usable([entry]);
+            const items = usable(entry.items);
+            return items.length ? [{ ...entry, items }] : [];
+        })
+        .filter(
+            (entry, i, all) =>
+                entry !== "-" ||
+                (i > 0 && all[i - 1] !== "-" && all.slice(i).some(isItem)),
+        );
+}
+const isItem = (entry: MenuEntry): boolean => entry !== "-";
+
 /** onContextMenu={contextMenu(() => [...])}；返回空数组时保留系统默认菜单 */
 export const contextMenu =
     (entries: () => MenuEntry[]) =>
     (e: MouseEvent): void => {
-        const list = entries();
+        const list = concise(entries());
         if (!list.length) return;
         e.preventDefault();
         e.stopPropagation();
@@ -136,7 +167,7 @@ function Row(props: { item: MenuItem; close: () => void }) {
             </Show>
             <span>{props.item.label}</span>
             <Show when={props.item.keys}>
-                <kbd>{props.item.keys}</kbd>
+                {(keys) => <kbd>{keysText(keys())}</kbd>}
             </Show>
         </button>
     );
@@ -154,7 +185,7 @@ function Menu(props: { menu: Shown }) {
         const x = Math.min(props.menu.x, innerWidth - width - 8);
         const y =
             props.menu.y + height + 8 > innerHeight
-                ? Math.max(8, props.menu.y - height)
+                ? Math.max(8, props.menu.foot - height)
                 : props.menu.y;
         panel.style.left = `${Math.max(8, x)}px`;
         panel.style.top = `${y}px`;

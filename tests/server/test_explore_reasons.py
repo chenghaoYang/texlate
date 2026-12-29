@@ -5,15 +5,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from dual_kit import marked, write_dual
 from explore_library import Shelf, library, outside, paper, reference
 
-from texlate.server.explore.excerpt import clip, short_title, width
+from texlate.server.explore.excerpt import clip, nickname, short_title, width
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.reasons import Explainer
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from texlate.server.explore.corpus import Corpus
+    from pathlib import Path
+
+    from texlate.server.explore.corpus import Corpus, Reference
     from texlate.server.schemas.explore import Reason
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
@@ -50,7 +53,7 @@ def _explain(
 ) -> list[Reason]:
     judge = Shelf([card], **sources).judge(corpus)
     judge.fresh()
-    explainer = Explainer(corpus, themes_of(corpus), lambda key, ref: f"{key} {ref}")
+    explainer = Explainer(corpus, themes_of(corpus))
     return explainer.of(judge.of(card.arxiv_id), *first, near=near)
 
 
@@ -58,12 +61,26 @@ def _texts(reasons: list[Reason]) -> list[str]:
     return [reason.text for reason in reasons]
 
 
-def test_repeated_mentions_are_counted_and_quote_the_paper() -> None:
+def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> None:
+    said = "我们沿用 LOTUS 的语义算子来过滤整张表格。"
+    ref = reference(_LOTUS, "2407.11111", mentions=12, cite_keys=("Lotus24",))
+    a = paper("a", "TreeDraft: Faster Decoding", "spec", refs=(ref,))
+    row = marked(said.replace("来", " [[CITE_1]] 来"), CITE_1=r"\cite{lotus24}")
+    a.dual = write_dual(tmp_path, [row])
     card = outside("2407.11111", _LOTUS, days=400)
-    reason = _explain(_library(), card)[0]
+    reason = _explain(library(a, groups={}), card)[0]
     assert reason.text == "《TreeDraft》正文 12 次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
-    assert reason.quote == "task:a arxiv:2407.11111"
+    assert reason.quote == said
+
+
+def test_when_many_cite_it_their_number_comes_first() -> None:
+    refs = (reference("A Root", "2504.22222", mentions=9),)
+    papers = [paper(key, f"Paper {key}", "spec", refs=refs) for key in "abc"]
+    card = outside("2504.22222", "A Root", days=400)
+    reasons = _explain(library(*papers, groups={}), card)
+    assert reasons[0].text == "你库里 3 篇都引用了它"
+    assert len(reasons[0].papers) == len(papers)
 
 
 def test_paper_cited_by_several_lists_them_all() -> None:
@@ -186,6 +203,41 @@ def test_nothing_in_common_means_nothing_to_say() -> None:
     assert _explain(library(groups={}), card) == []
 
 
+def _between(a_refs: tuple[Reference, ...], b_refs: tuple[Reference, ...]) -> list[str]:
+    """两篇主题不同的库内论文，从 a 看 b 的那句话。"""
+    corpus = library(
+        paper("a", "TreeDraft: Faster Decoding", "spec", aid="2611.00001", refs=a_refs),
+        paper("b", "RuleRL: GRPO with Rewards", "rl", aid="2611.00002", refs=b_refs),
+        groups={},
+    )
+    reason = Explainer(corpus, []).between("task:a", "task:b")
+    return [reason.kind, reason.text] if reason else []
+
+
+def test_two_library_papers_are_related_by_who_cites_whom() -> None:
+    """引用优先于相同的参考文献；反复提到时说次数。"""
+    roots = tuple(reference(f"Root {i}", aid) for i, aid in enumerate(_ROOTS[:3]))
+    a = reference("TreeDraft: Faster Decoding", "2611.00001")
+    b = reference("RuleRL: GRPO with Rewards", "2611.00002")
+    often = reference("RuleRL: GRPO with Rewards", "2611.00002", mentions=7)
+    assert _between((b, *roots), roots) == ["cocited", "《TreeDraft》引用了它"]
+    assert _between((often,), ()) == ["cocited", "《TreeDraft》正文 7 次提到它"]
+    assert _between(roots, (a, *roots)) == ["similar", "引用了你库里的《TreeDraft》"]
+    assert _between(roots, roots) == ["similar", "和《TreeDraft》有 3 篇相同的参考文献"]
+    assert _between((), ()) == []
+
+
+def test_two_library_papers_on_one_topic_say_which() -> None:
+    corpus = library(
+        paper("a", "TreeDraft: Faster Speculative Decoding", "spec"),
+        paper("b", "Second Drafts for Speculative Decoding", "spec"),
+        groups={},
+    )
+    reason = Explainer(corpus, []).between("task:a", "task:b")
+    assert reason is not None
+    assert reason.text == "和《TreeDraft》都研究投机解码"
+
+
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_reasons_fit_on_one_line_and_never_flatter(lang: str) -> None:
     long = "Speculative Decoding With a Very Long and Winding Title That Never Ends"
@@ -234,6 +286,16 @@ def test_short_titles_still_tell_the_papers_apart(
 ) -> None:
     card = PaperCard(key="k", title=title, title_zh=title_zh)
     assert short_title(card, "zh") == short
+
+
+@pytest.mark.parametrize(("title", "name"), [
+    ("LiteFrame: Efficient Vision Encoders", "LiteFrame"),
+    ("Qwen3 Technical Report", "Qwen3"),
+    ("Attention Is All You Need", ""),
+    ("Who Watches the Drafter: A Study of Verification", ""),
+])  # fmt: skip
+def test_only_names_the_authors_gave_are_nicknames(title: str, name: str) -> None:
+    assert nickname(title) == name
 
 
 def test_clipped_text_ends_on_a_whole_word() -> None:
