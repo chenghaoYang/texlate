@@ -1,0 +1,171 @@
+/* alphaXiv 导读：一栏长文，先是四块要点，再是正文。 */
+
+.rd-overview {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--gap-8) var(--gap-6) 72px;
+    color: var(--ink);
+}
+.rd-overview h1 {
+    margin: 0;
+    font: 700 var(--text-title-lg) var(--font-title);
+    text-wrap: balance;
+}
+.rd-overview h2 {
+    margin: 0 0 var(--gap-2);
+    font: 600 var(--text-headline) var(--font-ui);
+}
+.rd-overview a {
+    color: var(--accent-text);
+    text-decoration: none;
+}
+.rd-overview a:hover {
+    text-decoration: underline;
+}
+.rd-overview-from {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--gap-3);
+    margin: 0 0 var(--gap-3);
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.rd-overview-lead {
+    margin: var(--gap-3) 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.rd-overview-parts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--gap-6) var(--gap-7);
+    margin-top: var(--gap-7);
+}
+.rd-overview-parts h2 {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.rd-overview-parts ul {
+    margin: 0;
+    padding-inline-start: 1.1em;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.rd-overview-parts li + li {
+    margin-top: 6px;
+}
+.rd-overview nav {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    margin: var(--gap-7) -8px 0;
+    padding-top: var(--gap-5);
+    border-top: 1px solid var(--hairline);
+}
+.rd-overview nav button {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: start;
+    cursor: default;
+}
+.rd-overview nav button:hover {
+    background: var(--fill-3);
+    color: var(--ink);
+}
+.rd-overview nav button:focus-visible {
+    outline: var(--ring);
+}
+
+.rd-overview-body {
+    margin-top: var(--gap-7);
+    font: 400 16px/1.75 var(--font-read);
+    text-autospace: normal;
+}
+.rd-overview-body :is(h1, h2, h3, h4) {
+    margin: 1.6em 0 0.5em;
+    font-family: var(--font-title);
+    line-height: 1.35;
+    text-wrap: balance;
+}
+.rd-overview-body :is(h1, h2) {
+    font-size: 21px;
+}
+.rd-overview-body :is(h3, h4) {
+    font-size: 17px;
+}
+.rd-overview-body :is(p, ul, ol, table, blockquote, pre) {
+    margin: 0.7em 0;
+}
+.rd-overview-body :is(ul, ol) {
+    padding-inline-start: 1.4em;
+}
+.rd-overview-body img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: var(--gap-4) auto;
+    border-radius: 4px;
+    background: #fff;
+}
+.rd-overview-body blockquote {
+    padding-inline-start: var(--gap-4);
+    border-inline-start: 2px solid var(--hairline);
+    color: var(--ink-2);
+}
+.rd-overview-body pre {
+    padding: var(--gap-3);
+    border-radius: var(--radius-sm);
+    background: var(--fill-4);
+    font: 400 13px/1.6 var(--font-mono);
+    overflow: auto;
+}
+.rd-overview-body code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+}
+.rd-overview-body table {
+    display: block;
+    border-collapse: collapse;
+    font: 400 var(--text-body) var(--font-ui);
+    overflow: auto;
+}
+.rd-overview-body :is(th, td) {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--hairline);
+    text-align: start;
+}
+
+.rd-overview footer {
+    margin-top: var(--gap-7);
+    padding-top: var(--gap-5);
+    border-top: 1px solid var(--hairline);
+}
+.rd-overview footer ul {
+    display: grid;
+    gap: var(--gap-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.rd-overview footer :is(a, b) {
+    font: 500 var(--text-lead) var(--font-paper);
+}
+.rd-overview footer p {
+    margin: 4px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+
+@container page (max-width: 640px) {
+    .rd-overview-parts {
+        grid-template-columns: 1fr;
+    }
+}
+@media (max-width: 640px) {
+    .rd-overview-parts {
+        grid-template-columns: 1fr;
+    }
+}
