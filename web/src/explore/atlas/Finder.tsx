@@ -3,7 +3,7 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import Icon from "../../components/Icon";
 import { searchText, searchWords } from "../../library";
-import { composing } from "../../ui/ime";
+import { composing } from "../../ui/keys";
 import Title from "../../ui/Title";
 import { byline } from "../papers";
 import type { Chart } from "./chart";

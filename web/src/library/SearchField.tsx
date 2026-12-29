@@ -2,7 +2,7 @@
 
 import { onCleanup, onMount, Show } from "solid-js";
 import Icon from "../components/Icon";
-import { composing } from "../ui/ime";
+import { composing } from "../ui/keys";
 import type { Desk } from "./desk";
 import { groupOf } from "./shelf";
 import { s } from "./strings";
