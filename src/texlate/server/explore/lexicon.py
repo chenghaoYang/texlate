@@ -28,6 +28,10 @@ class Topic:
     broad: bool = False
     area: str = ""
 
+    def name(self, lang: str) -> str:
+        """界面语言里的名字。"""
+        return self.en if lang == "en" else self.zh
+
 
 #: 大方向：键 → (中文名, 英文名)
 AREAS: Final[dict[str, tuple[str, str]]] = {

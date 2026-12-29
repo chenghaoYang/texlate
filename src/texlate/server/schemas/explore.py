@@ -11,7 +11,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from texlate.server.schemas.art import Art, art_of
-from texlate.server.schemas.blocks import Block  # noqa: TC001 -- pydantic 运行时需要
+from texlate.server.schemas.blocks import (  # noqa: TC001 -- pydantic 运行时需要
+    Block,
+    Cite,
+)
 from texlate.server.schemas.common import AgentName  # noqa: TC001 -- 同上
 
 ReasonKind = Literal[
@@ -240,13 +243,18 @@ class AtlasNode(_Out):
 
 
 class AtlasEdge(_Out):
-    """节点关系。``cites`` 有方向，由 source 引用 target。"""
+    """节点关系，``note`` 是一句完整的说明。
+
+    ``cites``、``extends`` 与 ``applies`` 有方向：由 source 引用、延伸或应用 target。
+    后三种由助手标注，``evidence`` 是双方核对过的原句；缺了一方，说明就以「推断」开头。
+    """
 
     source: str
     target: str
     kind: Literal["cites", "cocited", "similar", "extends", "contrasts", "applies"]
     weight: float
     note: str = ""
+    evidence: list[Cite] = Field(default_factory=list)
 
 
 class AtlasCluster(_Out):
@@ -260,13 +268,17 @@ class AtlasCluster(_Out):
 
 
 class AtlasGap(_Out):
-    """两片星群之间值得追的空白；``question`` 可直接送去提问。"""
+    """两片星群之间值得追的空白；``question`` 可直接送去提问。
+
+    ``papers`` 是两侧的代表论文，先左后右，每侧一到两篇。
+    """
 
     id: str
     title: str
     text: str
     clusters: list[str]
     question: str
+    papers: list[str] = Field(default_factory=list)
 
 
 class Atlas(_Out):
