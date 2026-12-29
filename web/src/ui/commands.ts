@@ -4,12 +4,17 @@
 import { createSignal, onCleanup } from "solid-js";
 import type { MenuItem } from "./menu";
 
+/** 命令在系统菜单栏里的位置 */
+export type MenuPlace = "app" | "file" | "edit" | "view" | "go" | "paper";
+
 export interface Command extends MenuItem {
     id: string;
     /** 搜索时也匹配的叫法，如「归档」「archive」 */
     aliases?: string[];
     /** 不常用的命令，同分时排在后面 */
     rare?: boolean;
+    /** 归到菜单栏的哪一项。缺省时有对象的归「论文」，其余归「显示」；false 表示只在面板里 */
+    menu?: MenuPlace | false;
     /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
     children?(): Command[] | Promise<Command[]>;
 }
@@ -33,6 +38,19 @@ export const commandSets = (): CommandSet[] =>
     sets()
         .map((set) => set())
         .reverse();
+
+/** 命令面板开着时有值；at 是直接进入的那一层 */
+const [palette, setPalette] = createSignal<{ at?: Command }>();
+export { palette };
+export const openPalette = (at?: Command): void => void setPalette({ at });
+export const closePalette = (): void => void setPalette(undefined);
+
+/** 快捷键、菜单栏和按钮都从这里执行：有下一层的命令改为打开面板的那一层 */
+export function invoke(command: Command): void {
+    if (command.disabled) return;
+    if (command.children) openPalette(command);
+    else command.run();
+}
 
 const NAMED: Record<string, string> = {
     "↩": "enter",
@@ -84,7 +102,7 @@ export function bindCommandKeys(): void {
                 if (inText && (!chord || EDITING.test(keys))) return;
                 if (modal && !chord) return;
                 e.preventDefault();
-                command.run();
+                invoke(command);
                 return;
             }
     };
