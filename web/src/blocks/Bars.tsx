@@ -2,15 +2,17 @@
 
 import { createMemo, For, Show } from "solid-js";
 import type { BarsBlock } from "../api/client";
-import Chart, { type Readout } from "./Chart";
+import Chart, { Value, type Readout } from "./Chart";
 import Title from "../ui/Title";
-import CiteChip, { chipWidth, doubtful, sourcing } from "./Cite";
+import { doubtOf, sourcing } from "./backing";
+import CiteChip, { chipWidth } from "./Cite";
 import { useBlocks } from "./context";
 import { createFocus, stepping } from "./focus";
 import { bare } from "./naming";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
 import { s } from "./strings";
+import { barsTable } from "./tables";
 
 type Bar = BarsBlock["items"][number] & { index: number };
 
@@ -82,6 +84,7 @@ export default function Bars(props: { block: BarsBlock }) {
         return Math.max(0, ...values) - Math.min(0, ...values) || 1;
     });
     const sources = createMemo(() => sourcing(bars().map((bar) => bar.cite)));
+    const doubt = (bar: Bar) => doubtOf(bar.cite, sources().some);
     /** 写在这根条后面的出处；全图同一处时写在图下 */
     const own = (bar: Bar) =>
         !sources().common && bar.cite?.found ? bar.cite : undefined;
@@ -131,18 +134,8 @@ export default function Bars(props: { block: BarsBlock }) {
             title={props.block.title}
             rest={props.block.better && s[props.block.better]}
             readout={readout()}
-            data={{
-                columns: [
-                    ...(groups().length > 1 ? [s.group] : []),
-                    s.name,
-                    props.block.unit || s.value,
-                ],
-                rows: shown().map((bar) => [
-                    ...(groups().length > 1 ? [bar.group] : []),
-                    bar.label,
-                    num(bar.value, digits()),
-                ]),
-            }}
+            data={barsTable(props.block)}
+            doubts={bars().map(doubt)}
             note={props.block.note}
             cite={sources().common}
             about="number"
@@ -212,28 +205,16 @@ export default function Bars(props: { block: BarsBlock }) {
                                                 <Show when={bar.value}>
                                                     <i />
                                                 </Show>
-                                                <b
-                                                    classList={{
-                                                        doubtful: doubtful(
-                                                            bar.cite,
-                                                            sources(),
-                                                        ),
-                                                    }}
-                                                    title={
-                                                        doubtful(
-                                                            bar.cite,
-                                                            sources(),
-                                                        )
-                                                            ? s.missing
-                                                            : undefined
-                                                    }
-                                                >
-                                                    {text(bar.value)}
+                                                <b>
+                                                    <Value doubt={doubt(bar)}>
+                                                        {text(bar.value)}
+                                                    </Value>
                                                     <Show when={own(bar)}>
                                                         {(cite) => (
                                                             <CiteChip
                                                                 cite={cite()}
                                                                 about="number"
+                                                                says={`${bar.value}`}
                                                                 beside={beside(
                                                                     bar,
                                                                 )}

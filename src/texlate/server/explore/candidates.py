@@ -27,10 +27,10 @@ from texlate.server.schemas.explore import PaperCard
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
-    from texlate.server.explore.alphaxiv import Interval, Sort
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.references import Reference
     from texlate.server.explore.sources import Sources
+    from texlate.server.schemas.discover import FeedInterval, FeedSort
     from texlate.server.schemas.explore import Theme
 
     #: 做到哪一步，以及总进度；怎么写给用户看由调用方决定
@@ -41,7 +41,7 @@ _PER_THEME = 200
 Stage = Literal["arxiv", "alphaxiv", "references", "details"]
 #: alphaXiv 的两张榜：一周热门与一个月点赞，各取前几页
 Board = Literal["hot", "likes"]
-_BOARDS: dict[Board, tuple[Sort, Interval]] = {
+_BOARDS: dict[Board, tuple[FeedSort, FeedInterval]] = {
     "hot": ("Hot", "7 Days"),
     "likes": ("Likes", "30 Days"),
 }
@@ -230,10 +230,17 @@ async def enrich(ids: Iterable[str], sources: Sources, report: Report) -> None:
     await asyncio.gather(*(one(aid) for aid in ids))
 
 
-def recall(corpus: Corpus, pool: Pool, sources: Sources) -> Material:
+def recall(
+    corpus: Corpus,
+    pool: Pool,
+    sources: Sources,
+    *,
+    only: Collection[str] | None = None,
+) -> Material:
     """从缓存取出全部材料，不联网；已经在库里的论文不算候选。
 
-    名片上的简介用界面语言，还没有中文介绍的保留英文。
+    名片上的简介用界面语言，还没有中文介绍的保留英文。``only`` 给出时，库内论文引用的
+    文献只取这几篇，给一页榜单找关系时用。
     """
     corpus.taste.recollect(sources)
     owned = corpus.owned()
@@ -260,6 +267,8 @@ def recall(corpus: Corpus, pool: Pool, sources: Sources) -> Material:
         ref = corpus.reference(key)
         aid = ref.arxiv_id or claimed(sources.cache, ref.title)
         if not aid or f"arxiv:{aid}" in owned:
+            continue
+        if only is not None and aid not in only:
             continue
         if not known(aid):
             out.cards[aid] = _from_reference(aid, ref)

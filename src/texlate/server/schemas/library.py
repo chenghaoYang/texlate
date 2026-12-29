@@ -73,21 +73,36 @@ class LibrarySuggestion(BaseModel):
     reason: str
 
 
-class LibraryPaper(BaseModel):
-    """每个译本保留独立的摘要、关键词及段落定位。
+class LibraryStanding(BaseModel):
+    """一篇论文归在哪里、读到哪里。用户能改的只有这几项。
 
-    带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与
-    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的
-    精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。
+    ``decided`` 表示用户已决定过归属，包括明确留在未分组；``marked`` 表示已读或未读是
+    用户亲手标的，没有标过的按读到的位置判断。
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-    title_zh: str
-    abstract: str
-    abstract_original: str
-    sections: list[LibrarySection]
-    keywords: list[str]
+    group_id: str | None = None
+    decided: bool = False
+    place: LibraryPlace | None = None
+    finished: bool = False
+    marked: bool = False
+
+
+class LibraryPaper(LibraryStanding):
+    """每个译本保留独立的摘要、关键词及段落定位；还没整理到的论文只有归类与已读。
+
+    从 ``nick`` 往下的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与
+    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的
+    精读结论。
+    """
+
+    suggestion: LibrarySuggestion | None = None
+    title_zh: str = ""
+    abstract: str = ""
+    abstract_original: str = ""
+    sections: list[LibrarySection] = []
+    keywords: list[str] = []
     nick: str = ""
     short: str = ""
     short_zh: str = ""
@@ -95,15 +110,27 @@ class LibraryPaper(BaseModel):
     enriched: bool = False
     takeaway: str = ""
     pages: int = 0
-    place: LibraryPlace | None = None
-    finished: bool = False
-    group_id: str | None = None
-    decided: bool = False
-    suggestion: LibrarySuggestion | None = None
 
 
 class LibraryResponse(BaseModel):
-    """论文信息以任务 ID 为键，同一 arXiv 论文的不同译本共享分组。"""
+    """论文信息以任务 ID 为键，同一 arXiv 论文的不同译本共享分组。
+
+    ``pending`` 是还没整理的篇数，大于零时再读一次，会接着整理剩下的。
+    """
 
     groups: list[LibraryGroup]
     papers: dict[str, LibraryPaper]
+    pending: int
+
+
+class LibraryChange(BaseModel):
+    """一次编辑之后变了的部分。
+
+    ``papers`` 只含这次编辑涉及的论文，连同它们的其他译本和在「最近删除」里的；删除
+    分组时是组里的全部论文，撤销时据此还原。``suggestions`` 是重新得出的分组建议，
+    没有列出的论文就是没有建议；整个为空表示建议没有变。
+    """
+
+    groups: list[LibraryGroup]
+    papers: dict[str, LibraryStanding]
+    suggestions: dict[str, LibrarySuggestion] | None

@@ -64,7 +64,7 @@ class Change:
     @property
     def values(self) -> tuple[float, float]:
         """两个数的值。"""
-        return numerals(self.before)[0][0], numerals(self.after)[0][0]
+        return numerals(self.before)[0].value, numerals(self.after)[0].value
 
 
 @dataclass(frozen=True, slots=True)

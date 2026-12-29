@@ -8,19 +8,25 @@ export const s = pick(
             ["打开原文", name, n && `第 ${n} 页`].filter(Boolean).join(" "),
         found: (n: number | null) =>
             n ? `逐字见于第 ${n} 页` : "逐字见于摘要",
-        foundNumbers: (n: number | null) =>
-            n ? `句子和数字都在第 ${n} 页` : "句子和数字都在摘要里",
-        numberNearby: (n: number | null) =>
-            n
-                ? `引文逐字见于第 ${n} 页，这个数印在同一页`
-                : "引文和这个数都见于摘要",
+        numbersIn: (n: number) =>
+            n > 1 ? "这几个数都印在引文里" : "这个数印在引文里",
+        numberOut: "这个数不在引文里",
+        otherRow: "这个数在引文里，但说的像是别的一项",
+        saidIn: "说到的数也印在引文里",
+        lacks: (numbers: string[]) =>
+            `引文里没有 ${numbers.slice(0, 3).join("、")}` +
+            (numbers.length > 3 ? ` 等 ${numbers.length} 个数` : ""),
         chartPrinted: (n: number | null) =>
             n ? `图中的数都印在第 ${n} 页` : "图中的数都见于摘要",
         dataFrom: (n: number | null) =>
             n ? `数据来自第 ${n} 页` : "数据来自摘要",
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
         allFrom: "均见",
-        missing: "没在原文找到这句话",
+        missing: "没找到出处",
+        notInPaper: "没在原文里找到这句",
+        noQuote: "助手没有给出能核对的原文",
+        mismatch: "数和引文对不上",
+        marks: { missing: "虚线", mismatch: "虚框" },
         chartRole: "图表",
         table: "看数据表",
         chart: "看图",
@@ -81,6 +87,15 @@ export const s = pick(
         kind: "类型",
         detail: "说明",
         leads: "接到",
+        comma: "、",
+        pause: "，",
+        semicolon: "；",
+        colon: "：",
+        aside: (text: string) => `（${text}）`,
+        source: "出处",
+        from: (where: string) => `出处：${where}`,
+        figureIn: (name: string) => `原图见 ${name}`,
+        by: (who: string) => who && `——${who}`,
         range: (low: string, high: string) => `${low} 到 ${high}`,
         onFrontier: "在边界上",
         fold: "收起",
@@ -98,19 +113,28 @@ export const s = pick(
                 .join(" "),
         found: (n: number | null) =>
             `Quoted word for word from ${n ? `page ${n}` : "the abstract"}`,
-        foundNumbers: (n: number | null) =>
-            `The sentence and the numbers are both ${n ? `on page ${n}` : "in the abstract"}`,
-        numberNearby: (n: number | null) =>
-            n
-                ? `Quoted word for word from page ${n}, where the number is printed too`
-                : "The quote and the number are both in the abstract",
+        numbersIn: (n: number) =>
+            n > 1
+                ? "and every number is in the quote"
+                : "and the number is in the quote",
+        numberOut: "but the number isn’t in the quote",
+        otherRow:
+            "and the number is in it, but it seems to be about another item",
+        saidIn: "and the numbers are in the quote",
+        lacks: (numbers: string[]) =>
+            `but it doesn’t contain ${numbers.slice(0, 3).join(", ")}` +
+            (numbers.length > 3 ? ` and ${numbers.length - 3} more` : ""),
         chartPrinted: (n: number | null) =>
             `Every number shown is printed ${n ? `on page ${n}` : "in the abstract"}`,
         dataFrom: (n: number | null) =>
             `Data from ${n ? `page ${n}` : "the abstract"}`,
         moreQuotes: (n: number) => `${n} more on the same page`,
         allFrom: "All from",
-        missing: "This sentence wasn’t found in the paper",
+        missing: "No source found",
+        notInPaper: "This sentence wasn’t found in the paper",
+        noQuote: "The assistant gave no passage to check",
+        mismatch: "The number and the quote don’t match",
+        marks: { missing: "Dashed line", mismatch: "Dashed box" },
         chartRole: "chart",
         table: "Show Data Table",
         chart: "Show Chart",
@@ -171,6 +195,15 @@ export const s = pick(
         kind: "Type",
         detail: "Details",
         leads: "Leads to",
+        comma: ", ",
+        pause: ", ",
+        semicolon: "; ",
+        colon: ": ",
+        aside: (text: string) => ` (${text})`,
+        source: "Source",
+        from: (where: string) => `Source: ${where}`,
+        figureIn: (name: string) => `The figure is in ${name}`,
+        by: (who: string) => who && `— ${who}`,
         range: (low: string, high: string) => `${low} to ${high}`,
         onFrontier: "On the frontier",
         fold: "Collapse",

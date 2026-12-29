@@ -249,16 +249,10 @@ export function Quote(props: { block: QuoteBlock }) {
                 </p>
             </Show>
             <figcaption>
-                <Show
-                    when={props.block.cite.found}
-                    fallback={
-                        <Show when={paper()}>
-                            {(card) => <PaperName paper={card()} />}
-                        </Show>
-                    }
-                >
-                    <CiteChip cite={props.block.cite} />
+                <Show when={!props.block.cite.found && paper()}>
+                    {(card) => <PaperName paper={card()} />}
                 </Show>
+                <CiteChip cite={props.block.cite} />
             </figcaption>
         </figure>
     );

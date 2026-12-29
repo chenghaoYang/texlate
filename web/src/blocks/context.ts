@@ -107,19 +107,24 @@ function told(
     return of || said.includes(false) ? false : undefined;
 }
 
-/** 出处标签上的字：页码，前面按需带上论文的名字 */
+/** 在哪一页；只读到摘要的论文没有页码 */
+export const placeOf = ({ page }: Cite): string =>
+    page ? s.page(page) : s.abstract;
+
+/** 出处标签上的字：页码，前面按需带上论文的名字；没在原文里找到的写明没找到 */
 export function citeLabel(
     context: BlockSurroundings,
     cite: Cite,
     naming: Naming,
 ): { name: string; place: string } {
+    if (!cite.found) return { name: "", place: s.missing };
     const known =
         told(context, cite.paper, naming) ??
         (context.plain || !(naming.named ?? context.named?.has(cite)));
     const paper = known ? undefined : elsewhere(context, cite.paper);
     return {
         name: paper ? shortName(paper) : "",
-        place: cite.page ? s.page(cite.page) : s.abstract,
+        place: placeOf(cite),
     };
 }
 

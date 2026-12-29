@@ -198,7 +198,7 @@ def _picks(paper: LibraryPaper) -> Iterator[_Pick]:
         written, moved = numerals(quote), changes(claim, quote)[:_DRAWN]
         for nth, sentence in enumerate(claim):
             for match in _results(sentence):
-                values, unit = numerals(match["shown"]), match["unit"]
+                values, unit = numerals(match[0]), match["unit"]
                 if not stated(values, written):
                     continue
                 gap = "" if unit in _TIGHT else " "
@@ -207,7 +207,7 @@ def _picks(paper: LibraryPaper) -> Iterator[_Pick]:
                     finding=finding,
                     moved=moved,
                     told=tell(claim, nth, match.start(), moved),
-                    worth=_worth(max(value[0] for value in values), unit),
+                    worth=_worth(max(each.value for each in values), unit),
                 )
 
 

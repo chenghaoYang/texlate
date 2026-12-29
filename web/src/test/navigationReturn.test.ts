@@ -20,10 +20,7 @@ import { createAlignController } from "../reader/state/alignController";
 import type { CommandBus } from "../reader/state/commandBus";
 import { Registry } from "../reader/cmd/commands";
 import { EscStack } from "../reader/cmd/keymap";
-import {
-    createHtmlFallback,
-    createTaskRetry,
-} from "../reader/state/terminalActions";
+import { createTaskRetry } from "../reader/state/terminalActions";
 import {
     createPdfNav,
     resolveExplicitDestPos,
@@ -31,8 +28,7 @@ import {
 } from "../reader/pdf/pdfAnchors";
 import { destPointOf, type PdfDocLike } from "../reader/cite/citations";
 import type { ReaderStore } from "../reader/state/readerStore";
-import type { Mode } from "../reader/chrome/Toolbar";
-import { snap } from "./fakes";
+import type { Mode } from "../reader/state/views";
 
 const flush = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
@@ -246,7 +242,7 @@ describe("router history.state.texlateIdx 与 goBack()", () => {
         });
     });
 
-    it("terminalActions retry / htmlFallback 重定向时传入 replaceState，不留死失败任务在后退栈", async () => {
+    it("重试换了新任务时替换当前这一条历史，后退不会回到失败的那一次", async () => {
         navigate({ page: "reader", taskId: "failed_1" });
         const idxBefore = currentHistoryIdx();
         const pushSpy = vi.spyOn(window.history, "pushState");
@@ -266,28 +262,6 @@ describe("router history.state.texlateIdx 与 goBack()", () => {
             { texlateIdx: idxBefore },
             "",
             "#/reader/retry_2",
-        );
-
-        replaceSpy.mockClear();
-        vi.spyOn(api, "translate").mockResolvedValue({
-            task_id: "html_3",
-            status: "queued",
-        } as never);
-        const hf = createHtmlFallback({
-            task: () =>
-                snap("failed_1", {
-                    kind: "arxiv",
-                    arxiv_id: "2501.00001",
-                    status: "fault",
-                    error: { code: "no_latex_source", message: "missing" },
-                }),
-        });
-        await hf.run();
-        expect(pushSpy).not.toHaveBeenCalled();
-        expect(replaceSpy).toHaveBeenCalledWith(
-            { texlateIdx: idxBefore },
-            "",
-            "#/reader/html_3",
         );
     });
 });
@@ -436,33 +410,34 @@ describe("统一配对 NavStack（不可变 pre/post + 单栈 + clear）", () =>
         dispose();
     });
 
-    it("stepPage() 翻页保留 navStack，显式 gotoPage() 仍清空 navStack", () => {
+    it("stepPage() 翻页保留 navStack，显式 gotoPage() 仍清空 navStack", async () => {
         const orig = makeMockHandle("original", {
             initial: { page: 12, fraction: 0.1 },
         });
-        createRoot((dispose) => {
-            const store = makeFakeStore({
-                handles: () => ({ original: orig }),
-            });
-            const nav = createNavController(store);
-            nav.setPageNums({ original: 12, translated: 12 });
-            nav.recordJump(
-                "original",
-                { page: 2, fraction: 0.3 },
-                { page: 12, fraction: 0.1 },
-                "link",
-            );
-            expect(nav.navStack.canBack()).toBe(true);
+        const { nav, dispose } = createRoot((dispose) => ({
+            nav: createNavController(
+                makeFakeStore({ handles: () => ({ original: orig }) }),
+            ),
+            dispose,
+        }));
+        nav.track("original");
+        await flush();
+        nav.recordJump(
+            "original",
+            { page: 2, fraction: 0.3 },
+            { page: 12, fraction: 0.1 },
+            "link",
+        );
+        expect(nav.navStack.canBack()).toBe(true);
 
-            nav.stepPage(1);
-            expect(orig.gotoPage).toHaveBeenCalledWith(13);
-            expect(nav.navStack.canBack()).toBe(true);
+        nav.stepPage(1);
+        expect(orig.gotoPage).toHaveBeenCalledWith(13);
+        expect(nav.navStack.canBack()).toBe(true);
 
-            nav.gotoPage(5);
-            expect(orig.gotoPage).toHaveBeenCalledWith(5);
-            expect(nav.navStack.canBack()).toBe(false);
-            dispose();
-        });
+        nav.gotoPage(5);
+        expect(orig.gotoPage).toHaveBeenCalledWith(5);
+        expect(nav.navStack.canBack()).toBe(false);
+        dispose();
     });
 
     it("resolveMappedJump 在异步 resolveDestPos 期间若 navEpoch 失效或句柄更换则中止，不误跳对侧", async () => {

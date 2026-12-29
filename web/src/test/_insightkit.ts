@@ -126,7 +126,10 @@ export function serveInsight(given: Partial<InsightState> = {}) {
                     turn(question, { status: "running", blocks: [] }),
                 );
             else if (action === "stop_answer") last!.status = "stopped";
-            else if (action === "stop") state.draft!.status = "stopped";
+            else if (action === "stop")
+                state.draft = state.reading
+                    ? null
+                    : { ...state.draft!, status: "stopped" };
             else
                 state.draft = writing({
                     sections:

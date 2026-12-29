@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
-import { FindBar, type EventBusLike } from "../reader/panes/PdfChrome";
+import FindBar, { type EventBusLike } from "../reader/panes/FindBar";
 
 interface Bus {
     dispatch: ReturnType<typeof vi.fn>;

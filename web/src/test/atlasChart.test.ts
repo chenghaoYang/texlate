@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { headOf, otherEnd, route } from "../explore/atlas/chart";
 import { atlasOf, chartOf, sketch, surveyOf } from "./_atlas";
-import { survey } from "../explore/atlas/survey";
 
 describe("读进来的论文", () => {
     it("年月以发表日期为准，没有日期时用小数年份，都没有就空着", () => {
@@ -46,7 +45,7 @@ describe("读进来的论文", () => {
         });
         delete atlas.papers["没名片"];
         atlas.clusters = atlas.clusters.filter(({ id }) => id !== "乙");
-        const { chart } = survey(atlas, true);
+        const { chart } = surveyOf(atlas);
         expect(chart.papers.map(({ title }) => title)).toEqual(["甲一"]);
         expect(chart.isles.map(({ id }) => id)).toEqual(["甲"]);
     });
@@ -165,7 +164,7 @@ it("用户自己的分组保留它的颜色，自动归出来的让开", () => {
                 { cluster, x: x + (i % 3) * 0.3, y: Math.floor(i / 3) * 0.3 },
             ]),
         );
-    const { chart } = survey(
+    const { chart } = surveyOf(
         sketch({
             // 自动归出来的更大，也还是它让
             papers: {
@@ -175,7 +174,6 @@ it("用户自己的分组保留它的颜色，自动归出来的让开", () => {
             },
             clusters: { "auto-1": { hue: 145 }, 我的: { hue: 165 } },
         }),
-        true,
     );
     const hue = (id: string) => chart.isle(id)!.hue;
     expect(hue("我的")).toBe(165);
@@ -184,7 +182,7 @@ it("用户自己的分组保留它的颜色，自动归出来的让开", () => {
 
 it("样例里每篇论文都有自己的岛，每条关系两头都在图上", () => {
     const atlas = atlasOf(300);
-    const { chart } = survey(atlas, true);
+    const { chart } = surveyOf(atlas);
     expect(chart.papers).toHaveLength(300);
     for (const { index, isle } of chart.papers)
         expect(chart.isles[isle].papers).toContain(chart.papers[index]);

@@ -1,9 +1,9 @@
 // 关键数字。一排数字同一个字号，按最宽的那个定；都没有对照时只是几行陈述，不放大。
 
 import { createMemo, For, Show } from "solid-js";
-import type { StatsBlock } from "../api/client";
-import { doubtful, sourcing } from "./Cite";
-import { Notes } from "./Chart";
+import type { Cite, StatsBlock } from "../api/client";
+import { doubtOf, sourcing } from "./backing";
+import { Key, Notes, Value } from "./Chart";
 import Heading from "./Heading";
 import { splitValue } from "./numbers";
 import { textWidth } from "./plot";
@@ -23,6 +23,7 @@ export default function Stats(props: { block: StatsBlock }) {
     const sources = createMemo(() =>
         sourcing(items().map((item) => item.cite)),
     );
+    const doubt = (cite: Cite | null) => doubtOf(cite, sources().some);
     /** 最宽的一个数字连同单位，是字号的几倍 */
     const widest = () =>
         Math.max(
@@ -43,32 +44,32 @@ export default function Stats(props: { block: StatsBlock }) {
             >
                 <For each={items()}>
                     {(item) => {
-                        const unsure = () => doubtful(item.cite, sources());
                         const own = () =>
-                            sources().common ? undefined : item.cite;
+                            !sources().common && item.cite?.found
+                                ? item.cite
+                                : undefined;
                         return (
                             <li>
-                                <p
-                                    class="bk-stat"
-                                    classList={{ doubtful: unsure() }}
-                                    title={unsure() ? s.missing : undefined}
-                                >
-                                    {item.digits}
-                                    <Show when={item.small}>
-                                        <small
-                                            style={{
-                                                "font-size": `${unitScale(item.small)}em`,
-                                            }}
-                                        >
-                                            {item.small}
-                                        </small>
-                                    </Show>
+                                <p class="bk-stat">
+                                    <Value doubt={doubt(item.cite)}>
+                                        {item.digits}
+                                        <Show when={item.small}>
+                                            <small
+                                                style={{
+                                                    "font-size": `${unitScale(item.small)}em`,
+                                                }}
+                                            >
+                                                {item.small}
+                                            </small>
+                                        </Show>
+                                    </Value>
                                 </p>
                                 <p class="bk-stat-label">
                                     <Inline
                                         text={item.label}
                                         cite={item.note ? undefined : own()}
                                         about="number"
+                                        says={item.value}
                                     />
                                 </p>
                                 <Show when={item.note}>
@@ -77,6 +78,7 @@ export default function Stats(props: { block: StatsBlock }) {
                                             text={item.note}
                                             cite={own()}
                                             about="number"
+                                            says={item.value}
                                             beside={[item.label]}
                                         />
                                     </p>
@@ -91,6 +93,7 @@ export default function Stats(props: { block: StatsBlock }) {
                 cite={sources().common}
                 about="number"
             />
+            <Key doubts={items().map((item) => doubt(item.cite))} />
         </figure>
     );
 }

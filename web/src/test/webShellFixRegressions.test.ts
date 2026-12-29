@@ -4,9 +4,8 @@
 //  2. App.tsx / arxivId.ts —— parseHash %2F 解码、精确路由段匹配、hjfy.top 前缀识别
 //  3. Route ErrorBoundary —— hashchange 自动复位、恢复链接可用且顶导航存活
 //  4. ChannelsPanel / ChannelDrawer / SortModal / ModelTable —— 弹层内联错误、× 禁用与 fetchSt 清理、onDragEnd、仅删可见勾选项
-//  5. Discover —— 模块级 loading/failed 防并发与空去重终止翻页
-//  6. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
-//  7. Settings / api/rest —— 加载失败锁保存、taskId 编码
+//  5. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
+//  6. Settings / api/rest —— 加载失败锁保存、taskId 编码
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,8 +23,6 @@ const mocks = vi.hoisted(() => ({
     setChannelRoute: vi.fn(),
     getChannelPresets: vi.fn(),
     probeChannel: vi.fn(),
-    discoverFeed: vi.fn(),
-    discoverSearch: vi.fn(),
     openTaskEvents: vi.fn(),
 }));
 
@@ -34,7 +31,7 @@ vi.mock("../api/client", async (importOriginal) => {
     return clientModuleMock(importOriginal, mocks);
 });
 
-import { ApiError, type Channel, type DiscoverPaper } from "../api/client";
+import { ApiError, type Channel } from "../api/client";
 import * as router from "../router";
 import { parseHash } from "../router";
 import ChannelsPanel from "../channels/ChannelsPanel";
@@ -42,7 +39,6 @@ import ModelTable from "../channels/ModelTable";
 import SortModal from "../channels/SortModal";
 import { parseArxivId } from "../arxivId";
 import { t } from "../i18n";
-import Discover from "../pages/Discover";
 import Settings from "../pages/Settings";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
@@ -291,34 +287,6 @@ describe("P0: Channels 弹层内联错误与交互修复", () => {
         expect(onChange).toHaveBeenCalledWith([
             { model: "beta-2", enabled: true },
         ]);
-    });
-});
-
-describe("P1: Discover 模块状态与翻页空去重", () => {
-    it("翻页返回全重复条目时置 endFeed 隐藏加载更多", async () => {
-        const page1: DiscoverPaper[] = Array.from({ length: 24 }, (_, i) => ({
-            universal_paper_id: `2501.${String(i).padStart(5, "0")}`,
-            title: `P${i}`,
-        }));
-        mocks.discoverFeed
-            .mockResolvedValueOnce({ papers: page1 })
-            .mockResolvedValueOnce({ papers: page1 });
-
-        mountToBody(() => Discover());
-        await flush();
-
-        const moreBtn = [
-            ...document.body.querySelectorAll<HTMLButtonElement>(
-                ".disc-more button",
-            ),
-        ].find((b) => b.textContent === t.discover.loadMore)!;
-        expect(moreBtn).toBeTruthy();
-        moreBtn.click();
-        await flush();
-
-        expect(document.body.querySelectorAll(".disc-more button").length).toBe(
-            0,
-        );
     });
 });
 

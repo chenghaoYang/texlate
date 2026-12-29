@@ -5,6 +5,7 @@ import { ApiError, api } from "../api/client";
 import { closePeek, peek, savedPapers } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
+import { singleKeys } from "../ui/keys";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -389,6 +390,17 @@ describe("选中与键盘", () => {
         expect(picked()).toHaveLength(4);
     });
 
+    it("关掉单字母快捷键之后，X 也不起作用", async () => {
+        await openLibrary({ tasks: four });
+        singleKeys.set("off");
+        click("a");
+        press("x");
+        expect(picked()).toEqual(["a"]);
+        singleKeys.set("on");
+        press("x");
+        expect(picked()).toEqual([]);
+    });
+
     it("选中两篇以上出现操作条，一篇时不打扰", async () => {
         await openLibrary({ tasks: four });
         click("a");
@@ -618,6 +630,25 @@ describe("删除", () => {
             text(el).startsWith("删除"),
         );
         expect(remove?.disabled).toBe(true);
+    });
+
+    it("选中的里面有正在翻译的，删掉其余几篇，数字按真正删掉的写", async () => {
+        const { trashed } = await openLibrary({
+            tasks: { a: {}, b: {}, c: {}, z: { status: "translating" } },
+        });
+        press("a", { metaKey: true });
+        expect(picked()).toHaveLength(4);
+        rightClick("a");
+        expect(menuGroups().at(-1)).toEqual(["删除 3 篇"]);
+        press("Escape");
+        list().focus();
+        press("Backspace", { metaKey: true });
+        await flush();
+        expect([...trashed].sort()).toEqual(["a", "b", "c"]);
+        expect(lastToast()).toContain("已删除 3 篇");
+        press("Backspace", { metaKey: true });
+        await flush();
+        expect(lastToast()).toContain("先停止再删除");
     });
 
     it("一次删掉没有译成的几篇，只动它们", async () => {

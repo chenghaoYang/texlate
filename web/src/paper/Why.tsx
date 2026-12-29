@@ -3,6 +3,7 @@
 import { createSignal, For, Show } from "solid-js";
 import type { PaperCard, Reason } from "../api/client";
 import Popover from "../ui/Popover";
+import Title from "../ui/Title";
 import PaperLockup from "./PaperLockup";
 import { s } from "./strings";
 
@@ -21,7 +22,10 @@ export default function Why(props: {
             ? `“${props.reason.quote}”`
             : undefined;
     return (
-        <Show when={papers().length} fallback={props.reason.text}>
+        <Show
+            when={papers().length}
+            fallback={<Title text={props.reason.text} />}
+        >
             <button
                 ref={(el) => (anchor = el)}
                 type="button"
@@ -29,7 +33,7 @@ export default function Why(props: {
                 aria-expanded={open()}
                 onClick={() => setOpen(true)}
             >
-                {props.reason.text}
+                <Title text={props.reason.text} />
             </button>
             <Popover
                 open={open()}

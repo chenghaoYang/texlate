@@ -9,8 +9,8 @@ import { showMenu } from "../ui/menu";
 import { itemOf, readable } from "./desk";
 import { originalOf, titleOf, type Entry } from "./entries";
 import { openTranslatedPdf } from "./files";
+import { createGroup, groupMenu, markRead } from "./filing";
 import { isKept, keep } from "./saved";
-import { createGroup, groupMenu, markRead } from "./shelf";
 import { a } from "./strings";
 
 export type At = MouseEvent | Element;

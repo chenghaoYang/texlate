@@ -5,7 +5,7 @@ import type { ScatterBlock } from "../api/client";
 import { openPaper } from "../explore/papers";
 import { thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
-import { sourcing } from "./Cite";
+import { sourcing } from "./backing";
 import { paperOf, useBlocks } from "./context";
 import { createFocus, createWidth } from "./focus";
 import {
@@ -20,6 +20,7 @@ import {
 } from "./numbers";
 import { along, placeLabels, textWidth, walk, type Area } from "./plot";
 import { s } from "./strings";
+import { scatterTable } from "./tables";
 
 const TOP = 12;
 const BOTTOM = 26;
@@ -156,6 +157,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
             name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
+            says: `${point.x} ${point.y}`,
         };
     };
     const order = createMemo(() => {
@@ -193,14 +195,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 .filter(Boolean)
                 .join(" · ")}
             readout={readout()}
-            data={{
-                columns: [s.name, props.block.x_label, props.block.y_label],
-                rows: points().map((point) => [
-                    point.label,
-                    xText(point.x),
-                    num(point.y, yDigits()),
-                ]),
-            }}
+            data={scatterTable(props.block)}
             note={props.block.note}
             cite={sources().common}
             about="number"

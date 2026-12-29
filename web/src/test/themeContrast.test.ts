@@ -12,6 +12,7 @@ import {
     uiTheme,
     paperTheme,
 } from "../theme/preferences";
+import { TYPE_KEY } from "../typography/settings";
 
 beforeAll(() => {
     const style = document.createElement("style");
@@ -206,22 +207,26 @@ describe("界面和阅读纸色相互独立", () => {
             }
         });
     }
-    it("跨标签同步，不将命名纸色写入界面设置", () => {
+    it("跨标签同步纸色，浅色与深色外观各记一种", () => {
         const dispose = watchAppearance();
+        const elsewhere = (key: string, value: string) => {
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+        };
         try {
             uiTheme.set("light");
-            localStorage.setItem("texlate-paper-theme", "onedark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-paper-theme" }),
+            elsewhere(
+                TYPE_KEY,
+                JSON.stringify({
+                    preset: "paper",
+                    changes: { paper: { light: "onedark", dark: "mocha" } },
+                }),
             );
             expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
             expect(interfaceScheme()).toBe("light");
-            localStorage.setItem("texlate-ui-theme", "dark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-ui-theme" }),
-            );
+            elsewhere("texlate-ui-theme", "dark");
             expect(interfaceScheme()).toBe("dark");
-            expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
+            expect(currentPdfTheme()).toBe(PAPER_THEMES.mocha);
         } finally {
             dispose();
         }
@@ -244,9 +249,7 @@ describe("界面和阅读纸色相互独立", () => {
             media.dispatchEvent(new Event("change"));
             expect(pref.interfaceScheme()).toBe("light");
             pref.applyInterfaceTheme(document.documentElement);
-            expect(palette.currentPdfTheme()).toMatchObject({
-                background: "#ffffff",
-            });
+            expect(palette.currentPdfTheme()).toBe(catalog.PAPER_THEMES.ivory);
             pref.uiTheme.set("light");
             pref.paperTheme.set("sepia");
             media.matches = true;
@@ -271,15 +274,12 @@ describe("Wave 3A: CSS 与静态资源卫生契约", () => {
         expect(insp).not.toContain('[data-theme="dark"]');
     });
 
-    it("panes.css 抽离零权重共享正文排版并使用 --page-*；guide.css 复用 skel-sweep", () => {
+    it("网页版论文与 alphaXiv 导读共用一套零权重的正文排版，颜色都取纸面的", () => {
         const panes = read("src/styles/panes.css");
-        const guide = read("src/styles/guide.css");
-        expect(panes).toContain(":where(.pane-html-body, .guide-body)");
+        expect(panes).toContain(":where(.pane-html-body, .rd-overview-body)");
         expect(panes).toContain("var(--page-line)");
         expect(panes).toContain("var(--page-chip)");
         expect(panes).toContain("var(--page-danger)");
-        expect(guide).toContain("animation: skel-sweep");
-        expect(guide).not.toContain("@keyframes guide-sweep");
     });
 
     it("index.html favicon 配色同步为 #b23a1f", () => {

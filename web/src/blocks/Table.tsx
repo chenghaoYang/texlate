@@ -6,13 +6,20 @@ import { openPaper, peekPaper } from "../explore/papers";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { Notes } from "./Chart";
+import { Key, Notes, Value } from "./Chart";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
 import { Inline } from "./Rich";
-import { createSheet, markOf, type Column, type Sheet } from "./sheet";
+import {
+    backedIn,
+    createSheet,
+    gridTable,
+    markOf,
+    type Column,
+    type Sheet,
+} from "./sheet";
 import { s } from "./strings";
 
 /** 列名；对比论文时点开就是那一篇 */
@@ -45,10 +52,11 @@ function Head(props: { column: Column }) {
 function Cell(props: { sheet: Sheet; x: number; y: number }) {
     const cell = () => props.sheet.cell(props.x, props.y);
     const cite = () => props.sheet.cite(props.x, props.y);
+    const backed = () => backedIn(cell()?.text ?? "");
     const naming = () => props.sheet.naming(props.x, props.y);
     const numeric = () => props.sheet.numeric(props.x);
     return (
-        <>
+        <Value doubt={props.sheet.doubts()[props.x][props.y]}>
             <Show when={cell()?.mark}>
                 {(mark) => (
                     <span class="bk-mark" data-mark={mark()}>
@@ -61,7 +69,12 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
             </Show>
             <Switch
                 fallback={
-                    <Inline text={cell()!.text} cite={cite()} {...naming()} />
+                    <Inline
+                        text={cell()!.text}
+                        cite={cite()}
+                        {...backed()}
+                        {...naming()}
+                    />
                 }
             >
                 <Match when={!cell()?.text && !cell()?.mark}>
@@ -84,7 +97,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                                     {(cite) => (
                                         <CiteChip
                                             cite={cite()}
-                                            about="number"
+                                            {...backed()}
                                             {...naming()}
                                         />
                                     )}
@@ -94,7 +107,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                     </Show>
                 </Match>
             </Switch>
-        </>
+        </Value>
     );
 }
 
@@ -304,7 +317,7 @@ export default function Table(props: { block: TableBlock }) {
                 {
                     label: s.copyData,
                     icon: "copy",
-                    run: () => void copyTable(sheet.data()),
+                    run: () => void copyTable(gridTable(props.block)),
                 },
             ])}
         >
@@ -320,6 +333,7 @@ export default function Table(props: { block: TableBlock }) {
                 cite={sheet.common()}
                 about="number"
             />
+            <Key doubts={sheet.doubts().flat()} />
         </figure>
     );
 }

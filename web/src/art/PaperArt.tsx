@@ -10,6 +10,7 @@ import { easel } from "./easel";
 import { inSight, nearby, whenIdle } from "./nearby";
 import { paperPalette, type Tone } from "./paper";
 import type { Design } from "./scene";
+import { swaying } from "./sway";
 import "./paperArt.css";
 
 export interface PaperArtProps {
@@ -22,22 +23,20 @@ export interface PaperArtProps {
     design?: Design;
     /** 用哪种纸，缺省最前一层近白 */
     tone?: Tone;
-    /** 没有指针时也缓慢漂移，只给一屏里最大的那张 */
+    /** 没有指针时也缓慢漂移，一阵没有动作就停。只给一屏里最大的那张 */
     drift?: boolean;
     class?: string;
 }
 
 /** 短边小于这个尺寸时看不清层次，不做错动 */
 const LIVELY = 200;
-/** 指针只是路过时不拆开图层，毫秒 */
-const LINGER = 70;
 /** 每个 CSS 像素最多画几个点，再密也看不出来 */
 const DENSEST = 2;
 /** 窗口连续改变尺寸时先拉伸旧画面，停下来再重画，毫秒 */
 const SETTLE = 120;
-/** 追随指针的弹簧：角频率与阻尼比 */
-const OMEGA = 13;
-const ZETA = 0.78;
+/** 用户在用这个窗口。有了这些动作就接着漂一阵 */
+const ACTIONS = ["pointermove", "pointerdown", "scroll", "keydown", "focus"];
+const HEAR = { capture: true, passive: true };
 
 const alike = <T extends object>(a: T, b: T): boolean =>
     (Object.keys(b) as (keyof T)[]).every((key) => a[key] === b[key]);
@@ -92,6 +91,7 @@ export default function PaperArt(props: PaperArtProps) {
                 density,
             });
             painted = true;
+            sway.repainted();
         };
         createEffect(on(wanted, paint, { defer: true }));
 
@@ -107,66 +107,21 @@ export default function PaperArt(props: PaperArtProps) {
         });
         measure.observe(host);
 
-        // ---- 错动 ----
-        let frame = 0;
-        let last = 0;
-        let hovering = false;
-        let linger: number | undefined;
-        const aim = { x: 0, y: 0 };
-        const at = { x: 0, y: 0, vx: 0, vy: 0 };
         const lively = () =>
             painted &&
             !calmMotion() &&
             Math.min(size.width, size.height) >= LIVELY;
-
-        const step = (now: number) => {
-            frame = 0;
-            // 漂到一半打开了“减弱动态效果”，就回到原位停下
-            const drifting = !hovering && drift() && !calmMotion();
-            // 漂移很慢，三十帧足够；指针在上面时跟满屏幕刷新率
-            if (drifting && now - last < 30) return run();
-            const dt = Math.min(0.034, (now - last) / 1000 || 0.016);
-            last = now;
-            if (!hovering) {
-                aim.x = drifting ? Math.sin(now / 5200) * 0.7 : 0;
-                aim.y = drifting ? Math.cos(now / 7300) * 0.7 : 0;
-            }
-            for (const axis of ["x", "y"] as const) {
-                const v = axis === "x" ? "vx" : "vy";
-                const pull = OMEGA * OMEGA * (aim[axis] - at[axis]);
-                at[v] += (pull - 2 * ZETA * OMEGA * at[v]) * dt;
-                at[axis] += at[v] * dt;
-            }
-            const still =
-                Math.abs(at.x) + Math.abs(at.y) < 0.004 &&
-                Math.abs(at.vx) + Math.abs(at.vy) < 0.02;
-            if (still && !hovering && !drifting) {
-                Object.assign(at, { x: 0, y: 0, vx: 0, vy: 0 });
-                stand.sway(0, 0);
-                stand.close();
-                return;
-            }
-            stand.sway(at.x, at.y);
-            run();
-        };
-        const run = () => {
-            if (!frame) frame = requestAnimationFrame(step);
-        };
-        const halt = () => {
-            cancelAnimationFrame(frame);
-            frame = 0;
-            stand.close();
-        };
-        const wake = () => {
-            if (drift() && lively() && near) run();
-        };
+        const sway = swaying(
+            stand,
+            () => drift() && near && lively() && inSight(host),
+        );
 
         const forget = nearby(host, (next, visible) => {
             near = next;
-            if (!near) return halt();
+            if (!near) return sway.halt();
             const show = () => {
                 if (!painted) paint();
-                wake();
+                sway.stir();
             };
             if (visible) show();
             else whenIdle(host, show);
@@ -177,34 +132,33 @@ export default function PaperArt(props: PaperArtProps) {
         const move = (e: PointerEvent) => {
             if (e.pointerType !== "mouse" || !lively()) return;
             const box = stage.getBoundingClientRect();
-            aim.x = ((e.clientX - box.left) / box.width) * 2 - 1;
-            aim.y = ((e.clientY - box.top) / box.height) * 2 - 1;
-            if (hovering || linger) return;
-            linger = window.setTimeout(() => {
-                linger = undefined;
-                hovering = true;
-                run();
-            }, LINGER);
+            sway.follow(
+                ((e.clientX - box.left) / box.width) * 2 - 1,
+                ((e.clientY - box.top) / box.height) * 2 - 1,
+            );
         };
-        const leave = () => {
-            window.clearTimeout(linger);
-            linger = undefined;
-            hovering = false;
-            aim.x = aim.y = 0;
-        };
-        const pause = () => (document.hidden ? halt() : wake());
+        const pause = () => (document.hidden ? sway.halt() : sway.stir());
         stage.addEventListener("pointermove", move, { passive: true });
-        stage.addEventListener("pointerleave", leave);
+        stage.addEventListener("pointerleave", sway.release);
         document.addEventListener("visibilitychange", pause);
+        createEffect(() => {
+            if (!drift()) return;
+            for (const action of ACTIONS)
+                window.addEventListener(action, sway.stir, HEAR);
+            onCleanup(() => {
+                for (const action of ACTIONS)
+                    window.removeEventListener(action, sway.stir, HEAR);
+            });
+        });
 
         onCleanup(() => {
             measure.disconnect();
             forget();
             window.clearTimeout(resizing);
-            leave();
-            halt();
+            sway.release();
+            sway.halt();
             stage.removeEventListener("pointermove", move);
-            stage.removeEventListener("pointerleave", leave);
+            stage.removeEventListener("pointerleave", sway.release);
             document.removeEventListener("visibilitychange", pause);
             stand.dispose();
         });

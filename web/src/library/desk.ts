@@ -14,8 +14,9 @@ import { searchWords } from "../library";
 import { lookAround } from "../paper/roam";
 import { hrefOf, navigate, navSeq, route } from "../router";
 import { taskStore } from "../stores/tasks";
+import { touched } from "../stores/undo";
 import { cardOf } from "./card";
-import { entriesOf, publishedOf, stateOf, type Entry } from "./entries";
+import { publishedOf, stateOf, type Entry } from "./entries";
 import {
     hasTag,
     MARKS,
@@ -28,20 +29,14 @@ import {
 import { rowsOf, walk, type Walk } from "./gridNav";
 import { isKept } from "./saved";
 import { NOTHING, pickOne, settle, type Selection } from "./selection";
-import { groupOf, paperOf, shelf, touched } from "./shelf";
+import { entries, groupOf, REVIEW, shelf, UNFILED } from "./shelf";
 import { month, s } from "./strings";
 import { arrange, sort, type Sort } from "./view";
 
 const FLASH_MS = 700;
 
-/** 地址里代表「未分组」与「待确认」的写法 */
-export const UNFILED = "none";
-export const REVIEW = "review";
-
 const [tags, setTags] = createSignal<ReadonlySet<Tag>>(new Set());
 const [selection, setSelection] = createSignal<Selection>(NOTHING);
-/** 刚删除、列表接口还没更新的任务，先不显示 */
-const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
 /** 每个范围各记一处：最上面露出的那一篇和它离顶部多远 */
 const places = new Map<string, { id: string; offset: number }>();
 
@@ -49,17 +44,8 @@ const places = new Map<string, { id: string; offset: number }>();
 export function resetDesk(): void {
     setTags(new Set<Tag>());
     setSelection(NOTHING);
-    setGone(new Set<string>());
     places.clear();
 }
-
-const hide = (ids: readonly string[], hidden: boolean): void => {
-    setGone((now) =>
-        hidden
-            ? new Set([...now, ...ids])
-            : new Set([...now].filter((id) => !ids.includes(id))),
-    );
-};
 
 export interface Section {
     key: string;
@@ -92,20 +78,10 @@ export function createDesk() {
 
     // -------------------------------------------------------- 清单
 
-    const all = createMemo(() =>
-        entriesOf(
-            gone().size
-                ? taskStore.state.tasks.filter(
-                      (row) => !gone().has(row.task_id),
-                  )
-                : taskStore.state.tasks,
-            paperOf,
-        ),
-    );
     const inScope = createMemo(() => {
         const group = scope();
-        if (!group) return all();
-        return all().filter(({ paper }) =>
+        if (!group) return entries();
+        return entries().filter(({ paper }) =>
             group === REVIEW
                 ? !!paper?.suggestion
                 : (paper?.group_id ?? UNFILED) === group,
@@ -114,7 +90,7 @@ export function createDesk() {
     const texts = createMemo(
         () =>
             new Map(
-                all().map((entry) => [
+                entries().map((entry) => [
                     entry.id,
                     textOf(entry, groupOf(entry.paper?.group_id)?.name),
                 ]),
@@ -328,7 +304,7 @@ export function createDesk() {
 
     /** 撤销之后让受影响的那几篇回到眼前并亮一下 */
     const flash = (tasks: readonly string[]) => {
-        const items = all().filter((entry) =>
+        const items = entries().filter((entry) =>
             entry.editions.some((task) => tasks.includes(task.task_id)),
         );
         items.forEach((entry, index) => {
@@ -350,7 +326,7 @@ export function createDesk() {
         tags,
         toggleTag,
         clearFilters,
-        all,
+        all: entries,
         inScope,
         found,
         counts,
@@ -358,8 +334,6 @@ export function createDesk() {
         sections,
         ids,
         entry: (id: string) => byId().get(id),
-        hide,
-        flash,
         selection,
         select: (next: Selection) => void setSelection(next),
         picked,

@@ -236,17 +236,31 @@ def test_board_entries_become_cards() -> None:
     assert (card.views, card.likes, card.stars) == (73, 11, None)
 
 
+def test_an_article_published_on_alphaxiv_only_has_its_own_kind_of_key() -> None:
+    card = card_of(
+        _record(
+            universal_paper_id="2612.looped-weights", image_url=None, title="Looped"
+        )
+    )
+    assert card is not None
+    assert (card.key, card.arxiv_id) == ("alphaxiv:2612.looped-weights", "")
+    # 首页缩略图按 arXiv 编号存，它没有
+    assert (card.published, card.image) == ("2026-12-28", "")
+
+
 @pytest.mark.parametrize(
-    "changes",
-    [
-        {"universal_paper_id": "2612.looped-weight-space-programming"},
-        {"universal_paper_id": None},
-        {"title": ""},
-        {"withdrawn": True},
-    ],
+    "changes", [{"universal_paper_id": None}, {"title": ""}, {"withdrawn": True}]
 )
-def test_entries_without_an_arxiv_paper_are_skipped(changes: dict[str, Any]) -> None:
+def test_nameless_and_withdrawn_entries_are_skipped(changes: dict[str, Any]) -> None:
     assert card_of(_record(**changes)) is None
+
+
+@pytest.mark.asyncio
+async def test_suggestions_draw_only_on_arxiv_papers() -> None:
+    rows = [_record(universal_paper_id="2612.looped-weights"), _record()]
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
+    found = await upstream.sources().trending("Hot", "7 Days")
+    assert [card.key for card in found] == ["arxiv:2612.44397"]
 
 
 def test_damaged_cache_file_is_rebuilt(tmp_path: Path) -> None:
