@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { closePeek, peek, savedPapers } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
-import { closePalette, palette } from "../ui/commands";
+import { closePalette, commandSets, palette } from "../ui/commands";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -360,6 +360,15 @@ describe("选中与键盘", () => {
         expect(now.page === "ask" && now.question).toContain("对比这几篇");
     });
 
+    it("命令面板知道选中的是哪几篇，从那里提问只看它们", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        click("c", { metaKey: true });
+        const set = commandSets().find(({ subject }) => subject);
+        expect(set?.subject).toBe("已选 2 篇");
+        expect(set?.papers).toEqual(["task:a", "task:c"]);
+    });
+
     it("空格速览选中的那篇，方向键换篇时选中跟着走", async () => {
         await openLibrary({
             tasks: { ...four, b: { ...four.b, status: "translating" } },
@@ -388,6 +397,9 @@ describe("选中与键盘", () => {
             signal: "save",
         });
         expect(lastToast()).toBe("《A》加入稍后读");
+        rightClick("a");
+        expect(menuGroups()[1]).toContain("移出稍后读");
+        press("Escape");
         press("e");
         await flush();
         expect(data.papers.a.finished).toBe(true);
