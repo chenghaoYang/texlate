@@ -92,9 +92,14 @@ function Card(
         ref(el: HTMLDivElement): void;
         onEnter(e: PointerEvent): void;
         onLeave(): void;
+        /** 去原文 */
+        onGo(): void;
+        /** 收起，回到标签上 */
+        onBack(): void;
     },
 ) {
     let root!: HTMLDivElement;
+    let go: HTMLButtonElement | undefined;
     const blocks = useBlocks();
     const first = () => props.cites[0];
     const rest = () => props.cites.length - QUOTES;
@@ -112,7 +117,8 @@ function Card(
     onMount(() => {
         root.showPopover?.();
         settle();
-        if (!props.still)
+        if (props.still) go?.focus();
+        else
             play(
                 root,
                 [
@@ -134,19 +140,41 @@ function Card(
             }}
             id={props.id}
             popover="manual"
-            role="tooltip"
+            role={blocks().citeAction ? "dialog" : "tooltip"}
+            aria-label={blocks().citeAction && standing(props)}
             class="ui-popover bk-cite-card"
             onPointerEnter={(e) => props.onEnter(e)}
             onPointerLeave={() => props.onLeave()}
+            // Esc 收起，Tab 从标签接着往下走
+            onKeyDown={(e) => {
+                if (e.key !== "Escape" && e.key !== "Tab") return;
+                e.stopPropagation();
+                if (e.key === "Escape") e.preventDefault();
+                props.onBack();
+            }}
         >
             <Show when={paperOf(blocks(), first().paper)}>
                 {(paper) => <p class="bk-cite-paper">{shortName(paper())}</p>}
             </Show>
             <Quotes cites={props.cites} evidence={props.evidence} />
-            <p class="bk-cite-foot">
-                {standing(props)}
-                {rest() > 0 ? ` · ${s.moreQuotes(rest())}` : ""}
-            </p>
+            <div class="bk-cite-foot">
+                <p>
+                    {standing(props)}
+                    {rest() > 0 ? ` · ${s.moreQuotes(rest())}` : ""}
+                </p>
+                <Show when={blocks().citeAction}>
+                    {(label) => (
+                        <button
+                            ref={(el) => (go = el)}
+                            type="button"
+                            class="ui-link"
+                            onClick={() => props.onGo()}
+                        >
+                            {label()}
+                        </button>
+                    )}
+                </Show>
+            </div>
         </div>
     );
 }
@@ -172,6 +200,10 @@ export default function CiteChip(props: {
             return more.length ? undefined : evidenceOf(blocks(), only);
         },
     });
+    const go = () => {
+        card.close();
+        openCite(blocks(), cites());
+    };
     return (
         <Show when={cites()[0]}>
             {(first) => (
@@ -189,6 +221,12 @@ export default function CiteChip(props: {
                             ) || undefined
                         }
                         aria-describedby={card.shown() ? id : undefined}
+                        aria-haspopup={
+                            blocks().citeAction ? "dialog" : undefined
+                        }
+                        aria-expanded={
+                            blocks().citeAction ? !!card.shown() : undefined
+                        }
                         aria-label={s.openCite(
                             nameOf(blocks(), first()),
                             first().page,
@@ -202,7 +240,12 @@ export default function CiteChip(props: {
                             card.leave();
                             blocks().onPoint?.();
                         }}
-                        onBlur={() => card.shown()?.byKey && card.close()}
+                        onBlur={(e) => {
+                            const to = e.relatedTarget;
+                            if (to instanceof Node && panel?.contains(to))
+                                return;
+                            if (card.shown()?.byKey) card.close();
+                        }}
                         // 空格看原句，回车打开那一页
                         onKeyDown={(e) => {
                             if (e.key !== " ") return;
@@ -212,8 +255,9 @@ export default function CiteChip(props: {
                         onKeyUp={(e) => e.key === " " && e.preventDefault()}
                         onClick={(e) => {
                             e.stopPropagation();
-                            card.close();
-                            openCite(blocks(), cites());
+                            if (blocks().citeAction)
+                                card.toggle(e.detail === 0);
+                            else go();
                         }}
                     >
                         {citeLabel(
@@ -224,7 +268,10 @@ export default function CiteChip(props: {
                     </button>
                     <Show when={card.shown()}>
                         {(shown) => (
-                            <Portal>
+                            // 面板是模态的，挂在它外面的卡片点不动
+                            <Portal
+                                mount={chip.closest("dialog") ?? document.body}
+                            >
                                 <Card
                                     ref={(el) => (panel = el)}
                                     cites={cites()}
@@ -235,6 +282,11 @@ export default function CiteChip(props: {
                                     still={shown().byKey}
                                     onEnter={card.enter}
                                     onLeave={card.leave}
+                                    onGo={go}
+                                    onBack={() => {
+                                        card.close();
+                                        chip.focus({ preventScroll: true });
+                                    }}
                                 />
                             </Portal>
                         )}

@@ -292,9 +292,17 @@
     font: 400 14px/1.65 var(--font-read);
 }
 .bk-cite-foot {
-    margin-top: 8px !important;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 8px;
     color: var(--ink-3);
     font: 400 var(--text-caption) var(--font-ui);
+}
+.bk-cite-foot .ui-link {
+    flex: none;
+    font: 500 var(--text-note) var(--font-ui);
 }
 
 .block .bk-note {

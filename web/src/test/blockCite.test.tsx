@@ -152,6 +152,49 @@ describe("看原句", () => {
     });
 });
 
+describe("眼前没有原文的页面", () => {
+    const go = () => card()?.querySelector("button");
+    const open = () => {
+        const onCite = vi.fn();
+        const [chip] = draw(prose("一句话[1]。", [cite()]), {
+            papers: PAPERS,
+            onCite,
+            citeAction: "在原文里看",
+        });
+        return { chip, onCite };
+    };
+
+    it("点标签先留住原句，点卡片里的按钮才过去", async () => {
+        const { chip, onCite } = open();
+        chip.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, detail: 1 }),
+        );
+        await flush();
+        expect(card()?.textContent).toContain("Coverage explains 0.13 points.");
+        expect(onCite).not.toHaveBeenCalled();
+        expect(go()).not.toBe(document.activeElement);
+        go()!.click();
+        expect(onCite).toHaveBeenCalledOnce();
+        expect(card()).toBeNull();
+    });
+
+    it("用键盘点开就停在按钮上，Esc 收起后回到标签，不惊动页面", async () => {
+        const { chip, onCite } = open();
+        const outside = vi.fn();
+        window.addEventListener("keydown", outside);
+        chip.focus();
+        chip.click();
+        await flush();
+        expect(document.activeElement).toBe(go());
+        press(go()!, "Escape");
+        expect(card()).toBeNull();
+        expect(document.activeElement).toBe(chip);
+        expect(outside).not.toHaveBeenCalled();
+        expect(onCite).not.toHaveBeenCalled();
+        window.removeEventListener("keydown", outside);
+    });
+});
+
 describe("核对到了哪一步", () => {
     const stat = (over: Partial<Cite>): StatsBlock => ({
         type: "stats",
@@ -170,7 +213,7 @@ describe("核对到了哪一步", () => {
         const [chip] = draw(block);
         press(chip, " ");
         await flush();
-        return card()?.querySelector(".bk-cite-foot")?.textContent;
+        return card()?.querySelector(".bk-cite-foot p")?.textContent;
     };
 
     it("引文里就有这个数", async () => {
