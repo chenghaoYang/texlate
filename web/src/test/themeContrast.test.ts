@@ -274,15 +274,12 @@ describe("Wave 3A: CSS 与静态资源卫生契约", () => {
         expect(insp).not.toContain('[data-theme="dark"]');
     });
 
-    it("panes.css 抽离零权重共享正文排版并使用 --page-*；guide.css 复用 skel-sweep", () => {
+    it("网页版论文与 alphaXiv 导读共用一套零权重的正文排版，颜色都取纸面的", () => {
         const panes = read("src/styles/panes.css");
-        const guide = read("src/styles/guide.css");
-        expect(panes).toContain(":where(.pane-html-body, .guide-body)");
+        expect(panes).toContain(":where(.pane-html-body, .rd-overview-body)");
         expect(panes).toContain("var(--page-line)");
         expect(panes).toContain("var(--page-chip)");
         expect(panes).toContain("var(--page-danger)");
-        expect(guide).toContain("animation: skel-sweep");
-        expect(guide).not.toContain("@keyframes guide-sweep");
     });
 
     it("index.html favicon 配色同步为 #b23a1f", () => {

@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { bridgesOf } from "../explore/atlas/bridges";
 import { surveyOf } from "./_atlas";
 
 const far = ([ax, ay]: readonly number[], [bx, by]: readonly number[]) =>
     Math.hypot(ax - bx, ay - by);
 
 describe.each([57, 80, 300, 1500])("%i 篇时空白的航线", (count) => {
-    const { chart, home, coast } = surveyOf(count);
-    const bridges = bridgesOf(chart, home, coast);
+    const { chart, home, coast, bridges } = surveyOf(count);
 
     it("每处空白各有一条，两端搭在各自的岸上", () => {
         expect(bridges).toHaveLength(chart.gaps.length);

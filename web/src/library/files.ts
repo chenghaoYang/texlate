@@ -12,7 +12,7 @@ const s = pick(
 );
 
 /** 像点了一个链接那样打开或下载，Mac 应用与浏览器都认 */
-function follow(url: string, download: boolean): void {
+export function follow(url: string, download: boolean): void {
     const link = document.createElement("a");
     link.href = url;
     if (download) link.download = "";

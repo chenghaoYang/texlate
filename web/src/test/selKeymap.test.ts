@@ -29,7 +29,7 @@ const FIXTURE = `
 <div id="ce" contenteditable="true" tabindex="-1">editable</div>
 <div class="cite-card"><button id="cardClose" type="button">x</button></div>`;
 
-type LayerName = "cite" | "find" | "menu" | "info";
+type LayerName = "cite" | "find" | "menu" | "tools";
 interface St {
     armed: boolean;
     selected: boolean;
@@ -68,7 +68,7 @@ beforeEach(() => {
         cite: false,
         find: false,
         menu: false,
-        info: false,
+        tools: false,
     };
     st = { armed: false, selected: false, editorExists: false };
     log = [];
@@ -399,10 +399,10 @@ describe("STACKS — Esc 层叠剧本（每 Esc 恰塌一层）", () => {
         return seq;
     };
 
-    it("info+menu → [[menu],[info]]", () => {
-        expect(escSeq(["info", "menu"], { focusBody: true })).toEqual([
+    it("tools+menu → [[menu],[tools]]", () => {
+        expect(escSeq(["tools", "menu"], { focusBody: true })).toEqual([
             ["menu"],
-            ["info"],
+            ["tools"],
         ]);
     });
     it("cite+find(focus body) → [[cite],[find]]", () => {

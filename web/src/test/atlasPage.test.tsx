@@ -41,6 +41,8 @@ const button = (name: string) =>
 interface Given {
     /** 接口现在的答复，可以中途改；给出错误时读取失败 */
     now: AtlasState | Error;
+    /** 答复要等多久，毫秒 */
+    wait?: number;
     /** 对“重新计算”的答复，缺省是开始读取论文 */
     answer?: AtlasState | Error;
     /** 键为任务 ID，缺省一篇译好的 */
@@ -51,6 +53,7 @@ interface Given {
 /** 打开星图页；返回的 server 可以中途改，决定接口之后怎么答复 */
 async function open({
     now,
+    wait = 0,
     answer = drawing("读取论文"),
     tasks = { 甲: {} },
     webgl = true,
@@ -60,10 +63,11 @@ async function open({
     const rows = Object.entries(tasks).map(([id, over]) =>
         snap(id, { published_rev: 1, ...over }),
     );
-    const reply = (it: AtlasState | Error) =>
-        it instanceof Error
-            ? Promise.reject(it)
-            : Promise.resolve(structuredClone(it));
+    const reply = async (it: AtlasState | Error) => {
+        if (wait) await new Promise((done) => setTimeout(done, wait));
+        if (it instanceof Error) throw it;
+        return structuredClone(it);
+    };
     const read = vi
         .spyOn(api, "atlas")
         .mockImplementation(() => reply(server.now));
@@ -175,6 +179,9 @@ describe("还没有图", () => {
     });
 
     it("接口连不上时说明原因，再试一次就回来", async () => {
+        // 上一次看过的图会留着；论文库空了，就一张也不留
+        await open({ now: state(null), tasks: {} });
+        unmountLast();
         const { server, build } = await open({ now: new Error("连不上") });
         expect(text(".atlas")).toContain("连不上");
         expect(build).not.toHaveBeenCalled();
@@ -183,6 +190,21 @@ describe("还没有图", () => {
         await pass();
         expect($(".atlas-map")).toBeDefined();
     });
+});
+
+it("几百篇要分好几帧才整理得完：这期间说正在画，不当成没有图再去请求", async () => {
+    await open({ now: state(null), tasks: {} });
+    unmountLast();
+    const { build } = await open({ now: state(atlasOf(18)), wait: 500 });
+    // 每看一次钟就过去一帧那么久，一帧只做得了一步
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (clock += 16));
+    await pass(210);
+    expect($(".atlas-map")).toBeUndefined();
+    expect($(".atlas")?.getAttribute("aria-busy")).toBe("true");
+    await pass(200);
+    expect(text(".atlas-title")).toContain("18 篇论文");
+    expect(build).not.toHaveBeenCalled();
 });
 
 describe("已经有图", () => {
@@ -258,14 +280,60 @@ describe("已经有图", () => {
     });
 });
 
-describe("图重画以后", () => {
-    /** 同一批论文，换个样子再来一张 */
-    const redrawn = (atlas: Atlas): Atlas => ({
-        ...structuredClone(atlas),
-        built_at: atlas.built_at + 1,
-        nodes: atlas.nodes.map((node) => ({ ...node, x: node.x + 0.4 })),
+/** 同一批论文，换个样子再来一张 */
+const redrawn = (atlas: Atlas): Atlas => ({
+    ...structuredClone(atlas),
+    built_at: atlas.built_at + 1,
+    nodes: atlas.nodes.map((node) => ({ ...node, x: node.x + 0.4 })),
+});
+
+describe("离开再回来", () => {
+    const visit = async (now: AtlasState | Error) => {
+        unmountLast();
+        return open({ now, wait: 500 });
+    };
+
+    it("上次的图马上就在，不等接口；读到的还是那一版就不重画", async () => {
+        await open({ now: state(atlasOf(18)) });
+        const { read } = await visit(state(atlasOf(18)));
+        const map = $(".atlas-map");
+        expect(map).toBeDefined();
+        await pass(500);
+        await expect(read.mock.results[0].value).resolves.toBeDefined();
+        expect($(".atlas-map")).toBe(map);
     });
 
+    it("这期间论文库变了，就换成新的一张", async () => {
+        const atlas = atlasOf(18);
+        await open({ now: state(atlas) });
+        const { nodes, ...rest } = redrawn(atlas);
+        await visit(state({ ...rest, nodes: nodes.slice(1) }));
+        expect(text(".atlas-title")).toContain("18 篇论文");
+        await pass(500);
+        expect(text(".atlas-title")).toContain("17 篇论文");
+    });
+
+    it("接口连不上也照样能看，自己再连", async () => {
+        await open({ now: state(atlasOf(18)) });
+        const { read } = await visit(new Error("连不上"));
+        await pass(500);
+        expect($(".atlas-map")).toBeDefined();
+        const calls = read.mock.calls.length;
+        await pass(4200);
+        expect(read.mock.calls.length).toBeGreaterThan(calls);
+    });
+
+    it("论文库清空以后，不再给出从前的图", async () => {
+        await open({ now: state(atlasOf(18)) });
+        await visit(state(null));
+        await pass(500);
+        expect($(".atlas-map")).toBeUndefined();
+        await visit(state(null));
+        expect($(".atlas-map")).toBeUndefined();
+    });
+});
+
+describe("图重画以后", () => {
     it("仍选中原来那一篇，正在找的词和光标都还在", async () => {
         const atlas = atlasOf(18);
         const { server } = await open({
