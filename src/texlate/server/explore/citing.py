@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
+    from texlate.server.explore.corpus import Corpus
+
 #: 一句话里最多引用几篇
 _TOGETHER: Final = 3
 #: 指向图表、公式编号，或带着整行公式
@@ -102,6 +104,18 @@ def citing_sentences(dual: Path, _version: int, lang: str = "zh") -> Mapping[str
     return {key: text for key, (_, text) in best.items()}
 
 
+def sentence_about(corpus: Corpus, key: str, ref: str) -> str:
+    """库内论文 ``key`` 引用文献 ``ref`` 时的那句原话，按界面语言；没有合适的为空。
+
+    首次读一篇译本约需几十毫秒，在工作线程里用。
+    """
+    paper, entry = corpus.papers[key], corpus.references_of(key).get(ref)
+    if paper.dual is None or entry is None:
+        return ""
+    said = citing_sentences(paper.dual, int(paper.row["published_rev"]), corpus.lang)
+    return next((said[k.lower()] for k in entry.cite_keys if k.lower() in said), "")
+
+
 def _citations(
     chunk: dict[str, Any], style: _Style
 ) -> Iterator[tuple[set[str], float, str]]:
@@ -153,4 +167,4 @@ def _clause(raw: str, limit: int) -> str:
         low, high = min(low, step), max(high, step)
 
 
-__all__ = ["citing_sentences"]
+__all__ = ["citing_sentences", "sentence_about"]

@@ -93,6 +93,8 @@ class LibraryPaper:
     #: 入库与上次打开阅读的时间；没打开过为 0
     added: float = 0
     opened: float = 0
+    #: 已发布的译本，原文与译文逐段对照
+    dual: Path | None = None
     #: 词表主题的分量，构造时由题目、关键词与摘要算出
     topics: dict[str, float] = field(default_factory=dict)
 
@@ -508,6 +510,7 @@ class CorpusLoader:
                 keywords=list(dict.fromkeys(words)),
                 abstract_original=entry.abstract_original,
                 references=read_references(source, count_mentions(dual)),
+                dual=dual,
             )
 
         return await asyncio.to_thread(parse)

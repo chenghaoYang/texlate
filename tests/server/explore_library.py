@@ -88,11 +88,17 @@ def reading(
 
 
 def reference(
-    title: str, aid: str = "", year: int = 2025, mentions: int = 1
+    title: str,
+    aid: str = "",
+    year: int = 2025,
+    mentions: int = 1,
+    cite_keys: tuple[str, ...] = (),
 ) -> Reference:
     """一条参考文献；``mentions`` 是正文提到它的次数。"""
     key = f"arxiv:{aid}" if aid else f"title:{title.lower().replace(' ', '')}"
-    return Reference(key=key, title=title, arxiv_id=aid, year=year, mentions=mentions)
+    return Reference(
+        key, title, arxiv_id=aid, year=year, mentions=mentions, cite_keys=cite_keys
+    )
 
 
 def outside(
