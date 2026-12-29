@@ -33,7 +33,7 @@ export function coastOf({ papers, isles }: Chart, layout: Layout): Coast {
             island: Uint8Array.from(papers, (paper) => paper.isle),
         },
         isles.length,
-        layout.reach,
+        layout,
     );
     const step = field.cell * COARSE;
     const cols = Math.floor(field.cols / COARSE);

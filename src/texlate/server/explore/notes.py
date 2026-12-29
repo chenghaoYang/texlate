@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from texlate.server.explore.grounding import without_lost
 from texlate.server.paper_insight import plain
 from texlate.server.schemas.blocks import PapersBlock, ProseBlock, StatsBlock
 
@@ -153,8 +154,14 @@ def relations_of(paper: LibraryPaper) -> Iterator[PaperPick]:
 
 
 def _blocks(paper: LibraryPaper, name: SectionName) -> list[Block]:
+    """一节里的各块；精读里标着没找到出处的引文，不带到别处去。"""
     sections = paper.reading.sections if paper.reading else []
-    return [block for each in sections if each.name == name for block in each.blocks]
+    return [
+        without_lost(block)
+        for each in sections
+        if each.name == name
+        for block in each.blocks
+    ]
 
 
 __all__ = [

@@ -538,6 +538,29 @@ describe("Track 2A: pdfSession 懒加载 downloadInfo", () => {
     });
 });
 
+describe("pdfSession: 跳转之后停在目标处", () => {
+    it("PDF.js 让目标页的文字层得到焦点时，页面不跟着滚", () => {
+        const session = createRoot(() =>
+            createPdfSession({
+                url: "/api/x.pdf",
+                container: document.createElement("div"),
+                viewerEl: document.createElement("div"),
+            }),
+        );
+        const layer = document.body.appendChild(document.createElement("div"));
+        layer.tabIndex = 0;
+        const focus = vi.spyOn(HTMLElement.prototype, "focus");
+        session.eventBus.dispatch("pagerender", {
+            source: { textLayer: { div: layer } },
+            pageNumber: 2,
+        });
+        layer.focus();
+        expect(document.activeElement).toBe(layer);
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+        session.dispose();
+    });
+});
+
 describe("Track 2A: pdfCards 使用 annotationlayerrendered 替代全局 MutationObserver", () => {
     it("挂载时扫描既有链接注解，后续按事件标注并在清理时解绑", () => {
         const container = document.createElement("div");

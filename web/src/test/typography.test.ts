@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { holdPlace } from "../reader/reading/hold";
+import { holdPlace } from "../typography/hold";
 import { faceRules, stacks } from "../typography/faces";
 import { PAIRING_IDS } from "../typography/table";
 

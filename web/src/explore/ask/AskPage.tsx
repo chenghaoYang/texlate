@@ -104,10 +104,9 @@ export default function AskPage() {
     keepTime();
 
     const open = () => !!session.id() || !!session.pending();
-    const threads = () => session.list.data()?.threads;
     const title = () =>
         session.turns()[0]?.question ??
-        threads()?.find(({ id }) => id === session.id())?.title ??
+        session.threads()?.find(({ id }) => id === session.id())?.title ??
         "";
     const context = createMemo((): BlockContext => ({
         papers: cited(),
@@ -331,7 +330,8 @@ export default function AskPage() {
                                 fresh={i > 0 && i === asked()}
                                 unfolded={
                                     isLive(turn()) &&
-                                    (threads()?.length ?? NOVICE) < NOVICE
+                                    (session.threads()?.length ?? NOVICE) <
+                                        NOVICE
                                 }
                                 offline={
                                     !!session.thread.error() &&

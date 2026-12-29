@@ -1,6 +1,6 @@
 // settings —— 排版选了什么、改过什么。改动记在当前那套预设上，切走再切回来还在。
 
-import { createSignal, onCleanup, untrack } from "solid-js";
+import { createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { PAPER_THEME_IDS } from "../theme/catalog";
 import { prepare } from "./faces";
 import {
@@ -131,8 +131,9 @@ export interface LongText {
 }
 const [pages, setPages] = createSignal<readonly LongText[]>([]);
 
-/** 须在组件内调用 */
+/** 显示长文的组件都要调用（须在组件内）：备齐当前的字体，换排版时留住读到的那一行 */
 export function provideLongText(page: LongText): void {
+    onMount(() => void prepare(fonts(), page.text()));
     setPages((list) => [...list, page]);
     onCleanup(() => setPages((list) => list.filter((one) => one !== page)));
 }

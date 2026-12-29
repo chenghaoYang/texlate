@@ -210,6 +210,42 @@ describe("图表", () => {
         ]);
         expect(cells.at(-1)!.style.textAlign).toBe("end");
     });
+
+    it("带误差、单位、强调的数字都算数字，写在一行里并靠右；名字和说明不算", async () => {
+        const math = (tex: string) => [{ type: "math" as const, tex }];
+        const numbers = [
+            math("\\underline{17.5} \\pm 0.9"),
+            math("\\mathbf{37.4\\rightarrow39.8\\%}"),
+            ["45.5%"],
+            ["274 / 276 (99.3%)"],
+            ["2961.4 (+2961.4 ms)"],
+            ["18B/320B"],
+        ];
+        const words = [
+            ["GPT-5"],
+            ["36 vCPUs, 512GB of RAM"],
+            ["约 45%"],
+            math("\\alpha = 0.1"),
+        ];
+        const table = (rows: typeof numbers | typeof words): DocBlock => ({
+            type: "table",
+            id: "b1",
+            head: 0,
+            align: ["l"],
+            rows: rows.map((en) => ({ cells: [{ en }] })),
+        });
+        const cells = async (rows: typeof numbers | typeof words) => [
+            ...(await page([table(rows)])).body.querySelectorAll("td"),
+        ];
+        for (const cell of await cells(numbers)) {
+            expect([...cell.classList], cell.textContent!).toContain("number");
+            expect(cell.style.textAlign).toBe("end");
+        }
+        for (const cell of await cells(words)) {
+            expect([...cell.classList]).not.toContain("number");
+            expect(cell.style.textAlign).toBe("start");
+        }
+    });
 });
 
 describe("目录", () => {

@@ -8,7 +8,7 @@ import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
 import { CARDS, dotScale, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
-import { seats, type Seat } from "./seats";
+import { AIR, seats, type Seat } from "./seats";
 import { s } from "./strings";
 import type { Survey } from "./survey";
 import type { Side, Target } from "./tags";
@@ -87,6 +87,8 @@ export const SIDES: Side[] = [
     "end",
     "end",
 ];
+/** 关键词说的是一片，离题目远一点，不会连着读成一句 */
+const ALONE = [16, 5] as const;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
@@ -95,6 +97,16 @@ export const dotReach = ({ r }: { r: number }, shrink: number): number =>
     r * shrink + 1;
 /** 岛名的字号，从大到小 */
 const PLACES: Look[] = ["place-l", "place-m", "place-s"];
+/** 岛名一行最宽，再长就折行，像素 */
+const WIDEST = 260;
+/** 岛名的一种写法；brief 时不写它属于哪个大方向。handicap 见 seats.ts */
+interface Recipe {
+    look: Look;
+    room: number;
+    rows: number;
+    handicap: number;
+    brief?: boolean;
+}
 
 /** 点越大越先拿到名字，看的人先问的就是它；一样大的按代表性 */
 const bySize = (a: Paper, b: Paper): number =>
@@ -322,42 +334,47 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
 
     // ---------- 岛 ----------
 
-    /** 岛名的几种写法，从最想用的到最将就的；最后一种是截短的一行 */
-    const recipesOf = (isle: Isle) => {
+    /** 岛名的几种写法，从最想用的到最将就的 */
+    const recipesOf = (isle: Isle): Recipe[] => {
         const most = Math.max(
             ...chart.isles.map(({ papers }) => papers.length),
         );
         const big = Math.sqrt(isle.papers.length / most) > 0.7;
-        const whole = PLACES.slice(big ? 0 : 1).flatMap((look, i) => {
-            const one = { look, room: 400, rows: 1, handicap: i * 0.8 };
-            const { w } = compose(look, isle.label, one.room, 1);
-            // 比一行略窄，刚好断成长短相近的两行；断不开的长词只写一行
-            const two = {
+        /** 真能写成这么多行、一个字也不少 */
+        const whole = ({ look, room, rows }: Recipe): boolean => {
+            const { lines } = compose(look, isle.label, room, rows);
+            return lines.length === rows && !lines.at(-1)!.endsWith("…");
+        };
+        const natural = PLACES.slice(big ? 0 : 1).flatMap((look, i) => {
+            const { w } = compose(look, isle.label, Infinity, 1);
+            // 短名不折行，长名不排成一长条
+            const counts = w > WIDEST ? [2, 3] : w < 100 ? [1] : [1, 2];
+            return counts.map((rows) => ({
                 look,
-                room: w - 4,
-                rows: 2,
-                handicap: one.handicap + 0.3,
-            };
-            const { lines } = compose(look, isle.label, two.room, 2);
-            return w < 100 || lines.length < 2 || lines[1].endsWith("…")
-                ? [one]
-                : [one, two];
+                // 比少一行时需要的略窄，刚好断成长短相近的几行
+                room: rows > 1 ? Math.min(w / (rows - 1) - 4, WIDEST) : 400,
+                rows,
+                handicap: i * 0.8 + (rows - 1) * 0.3,
+            }));
         });
+        // 又窄又高的一种。两行还写不全的，和不说属于哪个大方向的，盖住两三个点也比它强
+        const narrow = { look: "place-s" as Look, room: 84, rows: 2 };
+        const { lines } = compose(narrow.look, isle.label, narrow.room, 2);
+        const cut = lines.at(-1)!.endsWith("…");
         return [
-            ...whole,
-            { look: "place-s" as Look, room: 84, rows: 1, handicap: 4 },
+            ...natural.filter(whole),
+            { ...narrow, handicap: cut ? 9 : 4 },
+            ...(isle.twin ? [{ ...narrow, handicap: 9, brief: true }] : []),
         ];
     };
-    const nameOf = (
-        isle: Isle,
-        { look, room, rows }: { look: Look; room: number; rows: number },
-        count: number,
-    ) =>
-        compose(look, isle.label, room, rows, [
-            [isle.twin && isle.field, s.count(count)]
+    const nameOf = (isle: Isle, recipe: Recipe, count: number) => {
+        const { look, room, rows, brief } = recipe;
+        return compose(look, isle.label, room, rows, [
+            [isle.twin && !brief && isle.field, s.count(count)]
                 .filter(Boolean)
                 .join(" · "),
         ]);
+    };
 
     /** 各岛的名字写在哪里、用哪种写法 */
     function* homesOf(
@@ -445,6 +462,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                         ),
                     ],
                     must: !only,
+                    apart: [AIR, AIR],
                     yields: true,
                     target: { isle },
                 },
@@ -479,6 +497,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                             WORDS / layout.near,
                         ),
                     ],
+                    apart: ALONE,
                 },
             ];
         });
