@@ -310,8 +310,11 @@ class TestReading:
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
-        assistant.plan = [plan_line()]
+        assistant.plan = [None, plan_line()]
         thread = ask(client, "它有多快？", scope=[keys[DRAFT]])
+        turn = until(client, thread["id"], lambda turn: turn["steps"])
+        assert turn["steps"][0]["label"] == "想想在你选的1篇里找什么"
+        assistant.release(client)
         turn = settle(client, thread["id"])
         assert turn["steps"][0]["label"] == "按你选的1篇回答"
         (prompt,) = assistant.heard("read")

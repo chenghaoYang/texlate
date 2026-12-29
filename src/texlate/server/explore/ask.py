@@ -95,7 +95,8 @@ class Answering:
     async def _plan(self) -> Plan:
         steps, papers = self._steps, self._corpus.papers
         scope = [key for key in self._work.scope if key in papers]
-        step = steps.begin("pick" if papers else "empty", n=len(papers))
+        doing = "scoped" if scope else "pick" if papers else "empty"
+        step = steps.begin(doing, n=len(scope or papers))
         ranked = await asyncio.to_thread(
             find_papers, self._turn.question, self._corpus, partial(_body, papers)
         )
@@ -125,6 +126,7 @@ class Answering:
         steps, shelf = self._steps, self._shelf
         likely = [*inquiry.shown().values()][:_FIRST]
         first = shelf.names(likely)
+        chosen = "settling" if inquiry.scope else "picking"
         if first:
             step.detail = steps.say("leading", names=first)
 
@@ -133,7 +135,7 @@ class Answering:
                 step.detail = steps.thinking("leading", tokens, names=first)
 
         def picking(keys: list[str]) -> None:
-            step.detail = steps.say("picking", names=shelf.names(keys))
+            step.detail = steps.say(chosen, names=shelf.names(keys))
 
         def about() -> list[str]:
             papers, lang = self._corpus.papers, self._corpus.lang
