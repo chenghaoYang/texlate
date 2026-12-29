@@ -40,6 +40,8 @@ const HEAD =
 /** 自成一词的单字，不和旁边的单字并在一起 */
 const ALONE = /^[与和及或在从让把将被由对向按比是而为用给也都]$/;
 const SINGLE = /^\p{Script=Han}$/u;
+/** 3-5、1/100 这样的数，前面带着汉字时也不拆开 */
+const NUMERIC = [/[\d/–-]$/, /^[\d/–-]/] as const;
 
 /** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词 */
 export function titleWords(text: string): string[] {
@@ -66,6 +68,7 @@ export function titleWords(text: string): string[] {
             (NO_START.test(piece) ||
                 NO_END.test(last) ||
                 !(HAN.test(last) || HAN.test(piece)) ||
+                (NUMERIC[0].test(last) && NUMERIC[1].test(piece)) ||
                 (HEAD.test(last) && /^[\p{L}\p{N}]/u.test(piece)) ||
                 (tail && !/\s$/.test(last) && !PAUSE.test(last)) ||
                 (single && (loose || /\d$/.test(last))));

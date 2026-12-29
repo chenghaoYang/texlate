@@ -49,15 +49,21 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
+/* 整块换行。WebKit 量出的宽度常比排出来的窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，
+   末尾就会多折一行。零高的浮动只把量出的宽度撑开，不占行里的位置，多出来的由负边距收回 */
 .ui-clause {
     display: inline-block;
+    max-width: 100%;
+    margin-inline-end: -0.5em;
 }
-.ui-whole {
-    white-space: nowrap;
+.ui-clause::before {
+    content: "";
+    float: left;
+    width: 0.5em;
+    height: 0;
 }
-/* 收成一块而不是随行排：WebKit 量宽度时算了词尾与空格的字距，排版时没算，差半个像素就会多折一行 */
+.ui-whole,
 .ui-last {
-    display: inline-block;
     white-space: nowrap;
 }
 .gap-s {
@@ -72,6 +78,11 @@
 .gap-0::before,
 .gap-0::after {
     content: "\200b";
+}
+/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符 */
+.ui-whole.gap-s::before,
+.ui-whole.gap-e::after {
+    content: "\2060";
 }
 .squeeze {
     margin-inline-end: -0.5em;
