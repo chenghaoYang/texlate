@@ -780,32 +780,26 @@ main.page.headed.wide {
 [data-theme="dark"] .paper-face img {
     filter: brightness(0.88);
 }
-.paper-face-type {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    height: 100%;
-    padding: 9%;
-    background: linear-gradient(160deg, #fdfcf9, #eeebe3);
-    color: #23211d;
-    font-family: var(--font-paper);
-}
-.paper-face-type b {
-    display: -webkit-box;
-    overflow: hidden;
-    font-weight: 600;
-    font-size: clamp(6px, 11cqi, 17px);
-    line-height: 1.22;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 6;
-}
-.paper-face-type i {
-    color: #86816f;
-    font-size: clamp(5px, 6cqi, 11px);
-    font-style: normal;
-}
 .paper-face {
     container-type: inline-size;
+}
+/* 剪纸封面上的题目，印在上半张没有剪开的纸上 */
+.paper-face-title {
+    position: absolute;
+    inset: 8% 9% auto;
+    display: -webkit-box;
+    max-height: 5lh;
+    overflow: hidden;
+    font: 700 1em/1.18 var(--font-paper);
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+}
+@container (max-width: 71px) {
+    .paper-face-title {
+        display: none;
+    }
 }
 
 .paper-lockup {
