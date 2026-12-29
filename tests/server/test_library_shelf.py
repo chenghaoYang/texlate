@@ -155,7 +155,7 @@ def test_paper_reports_translated_title_section_and_progress(
     (root / "base/main.tex").write_text(source, encoding="utf-8")
     dual = {
         "documents": {"original": {"pages": 12}, "translated": {"pages": 10}},
-        "chunks": [{"en": "Learning to {Read}", "zh": "学会\\\\阅读 BERT"}],
+        "chunks": [{"seq": 0, "en": "Learning to {Read}", "zh": "学会\\\\阅读 BERT"}],
     }
     reg_artifact(
         client, task, "dual_json", "build/dual.json", json.dumps(dual).encode()
@@ -206,12 +206,25 @@ def test_translated_title_fills_macros_from_the_known_title(
     client: TestClient, title: str, en: str, zh: str, shown: str
 ) -> None:
     task = _paper(client, title, "2412.7")
-    body = [{"en": f"Paragraph {n}.", "zh": f"第 {n} 段。"} for n in range(60)]
-    dual = {"documents": {}, "chunks": [*body, {"en": en, "zh": zh}]}
+    texts = [*((f"Paragraph {n}.", f"第 {n} 段。") for n in range(60)), (en, zh)]
+    chunks = [{"seq": n, "en": en, "zh": zh} for n, (en, zh) in enumerate(texts)]
+    dual = {"documents": {}, "chunks": chunks}
     reg_artifact(
         client, task, "dual_json", "build/dual.json", json.dumps(dual).encode()
     )
     assert _view(client, task)["title_zh"] == shown
+
+
+def test_a_paper_goes_by_the_same_name_as_on_its_card(client: TestClient) -> None:
+    named = _paper(client, "FrameLite: Small Encoders", "2412.8")
+    plain = _paper(client, "Learning to Read Tables with Very Small Encoders", "2412.9")
+    assert [
+        (paper["nick"], paper["short"], paper["short_zh"])
+        for paper in (_view(client, named), _view(client, plain))
+    ] == [
+        ("FrameLite", "FrameLite", "FrameLite"),
+        ("", "Learning to Read Tables", "Learning to Read Tables"),
+    ]
 
 
 def test_takeaway_belongs_to_the_current_revision(client: TestClient) -> None:

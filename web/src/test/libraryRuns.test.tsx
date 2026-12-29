@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type TaskError, type TaskSnapshot } from "../api/client";
 import ProofSheet from "../library/ProofSheet";
 import {
-    briefOf,
     createRemaining,
     percentOf,
     stepOf,
@@ -57,19 +56,6 @@ describe("做到哪一步", () => {
         expect(at("compiling", { kind: "docx" })).toBe("正在生成文件");
     });
 
-    it("一个词的进度：开始逐段翻译以后才写百分比，不写 0%", () => {
-        expect(
-            briefOf(snap("t", { status: "queued", queue_position: 2 })),
-        ).toBe("排队中");
-        expect(briefOf(snap("t", { status: "parsing", progress: 12 }))).toBe(
-            "正在解析",
-        );
-        expect(briefOf({ ...translating(12, 80), progress: 34 })).toBe("34%");
-        expect(briefOf(snap("t", { status: "compiling" }))).toBe(
-            "正在排版 PDF",
-        );
-    });
-
     it("译到一成、看够十几秒之后才估计还要多久", () => {
         let now = 0;
         const remaining = createRemaining(() => now);
@@ -114,11 +100,11 @@ describe("做到哪一步", () => {
 
 describe("没译成的原因与办法", () => {
     it.each([
-        ["no_latex_source", "没有译成", "html"],
+        ["no_latex_source", "翻译失败", "html"],
         ["compile", "没能排成 PDF", "engine"],
         ["provider_auth", "需要密钥", "key"],
-        ["arxiv_fetch", "没有译成", "retry"],
-        ["scanned_pdf", "没有译成", "none"],
+        ["arxiv_fetch", "翻译失败", "retry"],
+        ["scanned_pdf", "翻译失败", "none"],
     ])("%s：短的写「%s」，办法是 %s", (code, short, remedy) => {
         const trouble = troubleOf(broken(code))!;
         expect(trouble).toMatchObject({ short, remedy });

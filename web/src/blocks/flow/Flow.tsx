@@ -11,112 +11,17 @@ import {
     Show,
     type JSX,
 } from "solid-js";
-import type { FlowBlock } from "../api/client";
-import Chart from "./Chart";
-import CiteChip from "./Cite";
-import { createFocus, createWidth, type Focus } from "./focus";
-import {
-    labelWidth,
-    layersOf,
-    layoutFlow,
-    type Box,
-    type Placed,
-} from "./flowLayout";
-import Title from "../ui/Title";
-import { distinct, textWidth, wrappedLines } from "./plot";
-import { Inline } from "./Rich";
-import { s } from "./strings";
+import type { FlowBlock } from "../../api/client";
+import Title from "../../ui/Title";
+import Chart from "../Chart";
+import { createFocus, createWidth, stepping, type Focus } from "../focus";
+import { distinct } from "../plot";
+import { Inline } from "../Rich";
+import { s } from "../strings";
+import type { Placed } from "./layout";
+import { drawFlow, GUTTER, labelIn, planFlow } from "./plan";
 
 type Node = FlowBlock["nodes"][number];
-type Mode = "row" | "beside" | "below";
-
-const FONT = 13;
-const LINE = 18;
-const PAD_X = 24;
-const PAD_Y = 24;
-/** 说明的字号，和两栏说明之间的空 */
-const NOTE_FONT = 14;
-const GUTTER = 24;
-/** 横排时一栏说明的宽度范围；太长的说明在窄栏里会拖得很高，改竖排 */
-const NOTE_MIN = 132;
-const NOTE_MAX = 250;
-const NOTE_LINES = 9;
-
-const clamp = (value: number, low: number, high: number) =>
-    Math.max(low, Math.min(high, value));
-
-/** 名字按给定宽度折行后的尺寸 */
-function boxOf(node: Node, width: number): Box {
-    const lines = wrappedLines(node.label, FONT, width - PAD_X);
-    return { id: node.id, width, height: Math.min(lines, 4) * LINE + PAD_Y };
-}
-
-export interface FlowPlan {
-    mode: Mode;
-    /** 节点宽度 */
-    node: number;
-    /** 沿流程方向，层与层之间的空 */
-    between: number;
-    beside: number;
-}
-
-/** 按可用宽度挑一种排法 */
-export function planFlow(block: FlowBlock, width: number): FlowPlan {
-    const ids = block.nodes.map((node) => node.id);
-    const sizes = new Map<number, number>();
-    for (const at of layersOf(ids, block.edges).values())
-        sizes.set(at, (sizes.get(at) ?? 0) + 1);
-    const layers = sizes.size;
-    const breadth = Math.max(...sizes.values());
-    const natural = clamp(
-        Math.max(...block.nodes.map((node) => textWidth(node.label, FONT))) +
-            PAD_X +
-            8,
-        92,
-        156,
-    );
-    // 连线上写着字时，线要长到放得下它
-    const word = Math.max(
-        0,
-        ...block.edges.map(({ label }) => (label ? labelWidth(label) : 0)),
-    );
-    const gap = Math.max(40, word && word + 18);
-    const detailed = block.nodes.some((node) => node.detail);
-
-    const pitch = Math.min(
-        (width + GUTTER) / layers,
-        detailed ? NOTE_MAX + GUTTER : natural + 84,
-    );
-    const note = pitch - GUTTER;
-    const lines = Math.max(
-        ...block.nodes.map((node) => textWidth(node.detail, NOTE_FONT) / note),
-    );
-    const across = detailed
-        ? pitch - gap >= Math.min(natural, 96) &&
-          note >= NOTE_MIN &&
-          lines <= NOTE_LINES
-        : layers * Math.min(natural, 96) + (layers - 1) * gap <= width;
-    if (across) {
-        const node = Math.floor(Math.min(natural, pitch - gap));
-        return {
-            mode: "row",
-            node,
-            between: Math.floor(pitch) - node,
-            beside: word ? 28 : 18,
-        };
-    }
-    const roomy = width >= 600 || (breadth === 1 && width >= 280);
-    const mode = detailed && roomy ? "beside" : "below";
-    const share = mode === "below" ? 1 : breadth === 1 ? 0.36 : 0.52;
-    const beside = 18;
-    const room = (width * share - (breadth - 1) * beside) / breadth;
-    return {
-        mode,
-        node: Math.floor(clamp(natural, 64, Math.max(64, room))),
-        between: word ? 46 : 34,
-        beside,
-    };
-}
 
 export default function Flow(props: { block: FlowBlock }) {
     let holder!: HTMLDivElement;
@@ -131,20 +36,9 @@ export default function Flow(props: { block: FlowBlock }) {
 
     /** 旁注的实际高度，量过之后每层给它留够位置 */
     const [tall, setTall] = createSignal<Record<number, number>>({});
-    const layout = createMemo(() => {
-        const { node, between, beside } = plan();
-        const heights = mode() === "beside" ? tall() : {};
-        return layoutFlow(
-            props.block.nodes.map((item) => boxOf(item, node)),
-            links(),
-            {
-                direction: mode() === "row" ? "right" : "down",
-                between,
-                beside,
-                least: (layer) => (heights[layer] ?? 0) - 6,
-            },
-        );
-    });
+    const layout = createMemo(() =>
+        drawFlow(props.block, plan(), mode() === "beside" ? tall() : {}),
+    );
 
     const current = () => layout().order[focus.at()];
     const touches = (index: number) => {
@@ -224,7 +118,7 @@ export default function Flow(props: { block: FlowBlock }) {
                 }),
             }}
             note={props.block.note}
-            onKey={(e) => focus.key(e, layout().order.length)}
+            onKey={(e) => focus.key(e, stepping(layout().order.length))}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
@@ -317,7 +211,10 @@ export default function Flow(props: { block: FlowBlock }) {
                             >
                                 <span>
                                     <Title
-                                        text={byId().get(placed.id)!.label}
+                                        text={labelIn(
+                                            byId().get(placed.id)!.label,
+                                            placed.width,
+                                        )}
                                     />
                                 </span>
                             </div>
@@ -328,6 +225,7 @@ export default function Flow(props: { block: FlowBlock }) {
                     <div
                         class="bk-flow-row"
                         style={{
+                            "margin-left": `${layout().lead}px`,
                             "grid-template-columns": `repeat(${layers().length}, ${plan().node + plan().between}px)`,
                         }}
                     >
@@ -389,10 +287,7 @@ function Notes(props: {
                             {/* 隔一个空格，浏览器才不会把中西间隙画到名字前面 */}
                             <b>{node.label}</b>{" "}
                         </Show>
-                        <Inline text={node.detail} />
-                        <Show when={node.cite}>
-                            {(cite) => <CiteChip cite={cite()} />}
-                        </Show>
+                        <Inline text={node.detail} cite={node.cite} />
                     </p>
                 );
             }}

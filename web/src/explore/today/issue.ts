@@ -1,6 +1,7 @@
 // 今日刊的状态：正在看的这一期、写好待换的一期、往期，以及编排进行到哪一步。
 
 import {
+    batch,
     createEffect,
     createSignal,
     on,
@@ -22,12 +23,15 @@ import { canRead } from "../../library";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
+import { tidySpaces } from "../../text/typeset";
 import { createPolled } from "../polled";
 import { createOpened } from "./opened";
 import { s } from "./strings";
 
 /** 离开这么久再回来时重新读一次，也许已经是新的一天 */
 const STALE_MS = 10 * 60_000;
+/** 改了关注方向之后，这么久内排好的书架就是读者在等的，直接换上 */
+const AWAITED_MS = 10_000;
 
 /** 与设计规范里研究方向的八种颜色相同，相邻两种分得清 */
 const HUES = [255, 45, 165, 85, 350, 145, 295, 25];
@@ -48,11 +52,29 @@ export function varied(stories: readonly Story[]): Story[] {
     });
 }
 
-/** 轮询会就地改写同一份数据，正在看的这一期要留一份不变的 */
+/** 轮询会就地改写同一份数据，正在看的这一期要留一份不变的。说明文字里的书名不拆成两行 */
 const keep = (edition: Edition): Edition => {
     const copy = structuredClone(unwrap(edition));
-    return { ...copy, stories: varied(copy.stories) };
+    return {
+        ...copy,
+        headline: tidySpaces(copy.headline),
+        intro: tidySpaces(copy.intro),
+        stories: varied(copy.stories).map((story) => ({
+            ...story,
+            dek: tidySpaces(story.dek),
+        })),
+        shelves: copy.shelves.map((shelf) => ({
+            ...shelf,
+            note: tidySpaces(shelf.note),
+        })),
+    };
 };
+
+/** 哪一期；同一期里故事不会变 */
+const stampOf = (edition: Edition) => `${edition.date} ${edition.built_at}`;
+/** 书架上有什么。查到新论文、或改了关注方向，故事不动，书架会换 */
+const stockOf = (edition: Edition) =>
+    edition.shelves.map(({ id, papers }) => `${id}:${papers.join()}`).join();
 
 /** 没有一期可看时处在哪一步 */
 export type Blank =
@@ -71,6 +93,12 @@ export interface Issue {
     fresh(): Edition | undefined;
     /** 换上写好的那一期 */
     turn(): void;
+    /** 正在看的这一期，书架上有了新论文 */
+    restocked(): boolean;
+    /** 换上新的书架，故事不动 */
+    restock(): void;
+    /** 改了关注方向之后重新读，书架直接换上 */
+    reread(): Promise<void>;
     dates(): string[];
     /** 看某一天的，空串回到最近一期 */
     visit(date: string): void;
@@ -99,7 +127,9 @@ export function createIssue(): Issue {
     const [date, setDate] = createSignal("");
     const [shown, setShown] = createSignal<Edition>();
     const [fresh, setFresh] = createSignal<Edition>();
+    const [stock, setStock] = createSignal<Edition>();
     let turning = false;
+    let edited = -Infinity;
     let read = 0;
     const polled = createPolled<TodayState>(
         () => {
@@ -115,14 +145,17 @@ export function createIssue(): Issue {
 
     const show = (edition: Edition | undefined) => {
         turning = false;
-        setShown(edition);
-        setFresh(undefined);
+        batch(() => {
+            setShown(edition);
+            setFresh(undefined);
+            setStock(undefined);
+        });
     };
     createEffect(
         on(
             () => {
                 const edition = state()?.edition;
-                return edition && `${edition.date} ${edition.built_at}`;
+                return edition && stampOf(edition);
             },
             (stamp) => {
                 const next = state()?.edition;
@@ -135,9 +168,41 @@ export function createIssue(): Issue {
                     return void polled.refresh();
                 }
                 if (!stamp || !next) return show(undefined);
-                if (stamp === (now && `${now.date} ${now.built_at}`)) return;
+                if (now && stamp === stampOf(now)) return;
                 if (!now || turning) show(keep(next));
                 else setFresh(keep(next));
+            },
+            { defer: true },
+        ),
+    );
+
+    const restock = () => {
+        const next = stock();
+        const now = shown();
+        if (!next || !now) return;
+        const { shelves, sources } = next;
+        const papers = { ...now.papers, ...next.papers };
+        batch(() => {
+            setShown({ ...now, shelves, sources, papers });
+            setStock(undefined);
+        });
+    };
+    createEffect(
+        on(
+            () => {
+                const edition = state()?.edition;
+                return edition && stockOf(edition);
+            },
+            (held) => {
+                const next = state()?.edition;
+                const now = shown();
+                const later = fresh();
+                if (!next || !now) return;
+                if (later && stampOf(next) === stampOf(later))
+                    return void setFresh(keep(next));
+                if (stampOf(next) !== stampOf(now)) return;
+                setStock(held === stockOf(now) ? undefined : keep(next));
+                if (Date.now() - edited < AWAITED_MS) restock();
             },
             { defer: true },
         ),
@@ -159,9 +224,12 @@ export function createIssue(): Issue {
         if (stocked() && !untrack(first)) void compose();
     });
 
+    // 要不要出邀请得看装了哪些助手；一起到齐再显示，免得邀请后插进来把卡片挤开
+    const settled = () => settingsStore.loaded();
     const blank = (): Blank => {
         const now = state();
         if (!now) return polled.error() ? "down" : "waiting";
+        if (!settled()) return "waiting";
         if (now.job.status === "running") return "composing";
         if (now.job.status === "error" || refused()) return "failed";
         const has = stocked();
@@ -174,6 +242,7 @@ export function createIssue(): Issue {
     onMount(() => {
         void polled.refresh();
         void taskStore.ensureFresh();
+        if (!settled()) void settingsStore.refresh();
         const back = () => {
             if (!document.hidden && Date.now() - read > STALE_MS)
                 void polled.refresh();
@@ -190,9 +259,15 @@ export function createIssue(): Issue {
         }
     };
     return {
-        shown,
+        shown: () => (settled() ? shown() : undefined),
         fresh,
         turn: () => show(fresh()),
+        restocked: () => !!stock(),
+        restock,
+        reread: () => {
+            edited = Date.now();
+            return polled.refresh();
+        },
         dates: () => state()?.dates ?? [],
         date,
         visit: (next) => {

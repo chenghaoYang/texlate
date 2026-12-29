@@ -199,7 +199,16 @@ class SourceCache:
                 backup.unlink(missing_ok=True)
         return CacheEntry(arxiv_id, resolved_version, dest, meta)
 
+    def set_aside(self) -> Path:
+        """把全部条目挪进一个待删目录并返回它；改名很快，之后的取源会重新下载。"""
+        doomed = self.root / f".old-{uuid.uuid4().hex[:12]}"
+        doomed.mkdir(parents=True)
+        for entry in list(self.root.iterdir()):
+            if entry.is_dir() and entry != doomed:
+                entry.rename(doomed / entry.name)
+        return doomed
+
     @staticmethod
     def cleanup(staging: Path) -> None:
-        """清理 staging / 回滚残留目录。"""
+        """清理 staging / 回滚残留 / 待删目录。"""
         shutil.rmtree(staging, ignore_errors=True)

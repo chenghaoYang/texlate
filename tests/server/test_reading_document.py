@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -77,6 +78,23 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     (block,) = read_paper(tmp_path, body, translate=swapped)["blocks"]
     assert "relation [x = 1#1] and" in said(block["text"], "en")
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
+
+
+def test_formulas_show_numbers_for_references_and_no_row_spacing(
+    tmp_path: Path,
+) -> None:
+    body = (
+        "The bound in $r_{\\text{Eq. \\ref{b}}}$ comes from these two relations\n"
+        "\\begin{align}\n"
+        "x &= [1, 2] \\label{a} \\\\[3pt]\n"
+        "y &= 2 \\label{b} \\\\ [z] &= 3 \\nonumber\n"
+        "\\end{align}\n"
+        "which hold for every input."
+    )
+    (block,) = read_paper(tmp_path, body)["blocks"]
+    english = said(block["text"], "en")
+    assert "$r_{\\text{Eq. 2}}$" in english
+    assert "[x &= [1, 2]#1 | y &= 2#2 | [z] &= 3#]" in english
 
 
 def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
@@ -248,6 +266,45 @@ def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
     ]
 
 
+def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None:
+    def table(cell: str) -> str:
+        return f"\\begin{{tabular}}{{l}}{cell}\\\\\\end{{tabular}}"
+
+    above, below = "\\caption{Caption above it.}", "\\caption{Caption below it.}"
+    write_paper(tmp_path, "")
+    (tmp_path / "base" / "a.png").write_bytes(b"\x89PNG")
+    body = (
+        f"\\begin{{table}}{above}{table('one')}{above}{table('two')}\\end{{table}}\n"
+        f"\\begin{{table}}{table('one')}{below}{table('two')}{below}\\end{{table}}\n"
+        f"\\begin{{figure}}\\includegraphics{{a.png}}{below}"
+        f"\\captionof{{table}}{{Caption above it.}}{table('three')}\\end{{figure}}"
+    )
+    assert _lines(tmp_path, body, "\\usepackage{caption,graphicx}") == [
+        "table 1: 译Caption above it.",
+        "  one",
+        "table 2: 译Caption above it.",
+        "  two",
+        "table 3: 译Caption below it.",
+        "  one",
+        "table 4: 译Caption below it.",
+        "  two",
+        "figure 1: 译Caption below it.",
+        "  a.png",
+        "table 5: 译Caption above it.",
+        "  three",
+    ]
+
+
+def test_restyled_floats_still_hide_their_placement(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{table}[!ht]\\caption{A table with a placement.}"
+        "\\begin{tabular}{l}one\\\\\\end{tabular}\\end{table}",
+        "\\makeatletter\\renewenvironment{table}{\\@float{table}}{\\end@float}",
+    )
+    assert lines == ["table 1: 译A table with a placement.", "  one"]
+
+
 def test_table_captions_outside_floats_still_show(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
@@ -289,7 +346,7 @@ def test_pseudocode_reads_line_by_line(tmp_path: Path, package: str, code: str) 
 def _publish(client: TestClient, body: str) -> str:
     """一篇已经译好的论文，返回任务号。"""
     store = client.app.state.store
-    new = partial(mk_task_row, store, arxiv_id="2609.01234")
+    new = partial(mk_task_row, store, arxiv_id="2609.01234v2")
     tid = store_call(client, new)["id"]
     folder = client.app.state.data_dir / "tasks" / tid
     write_paper(folder, body)
@@ -310,6 +367,14 @@ def test_the_endpoint_serves_the_published_translation(client: TestClient) -> No
     document = response.json()
     assert document["published"] == "2026-09"
     assert sketch(document["blocks"]) == ["# 1 译One", f"译{LONG}"]
+
+
+def test_the_reader_offers_reflowing_only_with_source(client: TestClient) -> None:
+    tid = _publish(client, LONG)
+    url = f"/api/task/{tid}/reader"
+    assert client.get(url).json()["reflow"] is True
+    shutil.rmtree(client.app.state.data_dir / "tasks" / tid / "base")
+    assert client.get(url).json()["reflow"] is False
 
 
 def test_papers_without_source_have_no_document(client: TestClient) -> None:

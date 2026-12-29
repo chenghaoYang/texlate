@@ -5,6 +5,9 @@ import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
 import {
     ApiError,
+    type AgentName,
+    type AgentTrial,
+    type AgentTrials,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -24,6 +27,7 @@ import {
     type FeedbackRequest,
     type FileKind,
     type FileManifest,
+    type GlossaryTable,
     type Health,
     type LibraryAction,
     type LibraryResponse,
@@ -42,6 +46,7 @@ import {
     type Profile,
     type ProfileAction,
     type ReaderInfo,
+    type ReadingDocument,
     type ReadingState,
     type RefLookupItem,
     type RefsLookupResponse,
@@ -50,6 +55,7 @@ import {
     type Settings,
     type SharePackResponse,
     type SlimReport,
+    type StorageUsage,
     type TaskTrashResponse,
     type TaskChunksPage,
     type TaskListResponse,
@@ -304,6 +310,9 @@ export const api = {
         ),
     figures: (taskId: string) =>
         request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
+    /** 重排阅读的整篇文档；没有 LaTeX 源码的论文 404，code 为 no_latex_source */
+    readingDocument: (taskId: string) =>
+        request<ReadingDocument>(`/task/${encodeURIComponent(taskId)}/reading`),
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),
@@ -626,6 +635,28 @@ export const api = {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(s),
         }),
+
+    /** 每个本机助手上次试的结果；只读存档，不去问它们 */
+    agentTrials: () => request<AgentTrials>("/agents/trials"),
+    /** 问这个助手一句极短的话，最多等一分钟 */
+    tryAgent: (name: AgentName) =>
+        request<AgentTrial>(`/agents/${name}/trial`, {
+            method: "POST",
+            signal: AbortSignal.timeout(70_000),
+        }),
+
+    /** 用户自己的术语表；译法为空表示保留原文 */
+    glossary: () => request<GlossaryTable>("/glossary"),
+    putGlossary: (table: GlossaryTable) =>
+        request<GlossaryTable>("/glossary", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(table),
+        }),
+    storage: () => request<StorageUsage>("/storage"),
+    /** 清掉下载的 arXiv 源文件，答复是清理后的占用 */
+    clearDownloads: () =>
+        request<StorageUsage>("/storage/downloads", { method: "DELETE" }),
 
     // ---------- channels：BYOK 渠道（server 形态整面 403——调用方按闸隐藏） ----------
     getChannels: () => request<ChannelsView>("/channels"),

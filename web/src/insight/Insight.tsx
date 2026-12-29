@@ -6,6 +6,7 @@ import type { BlockContext, CiteTarget } from "../blocks/BlockView";
 import { calmMotion } from "../motion/spring";
 import Article, { Invitation } from "./Article";
 import Composer from "./Composer";
+import { draftOf } from "./draft";
 import "./insight.css";
 import Outline, { type Stop } from "./Outline";
 import { isLive, nameOf, type Reading } from "./reading";
@@ -14,21 +15,29 @@ import Thread from "./Thread";
 
 export default function Insight(props: {
     reading: Reading;
-    /** 点开一处出处 */
-    onCite(target: CiteTarget): void;
+    /** 点开一处出处；同一页上一起引的几句在 also 里 */
+    onCite(target: CiteTarget, also: CiteTarget[]): void;
     /** 正在看的那处出处 */
     active?: CiteTarget;
     /** 正文之前的内容，如题目 */
     children?: JSX.Element;
 }) {
     let root!: HTMLDivElement;
+    let field: HTMLTextAreaElement | undefined;
+    // eslint-disable-next-line solid/reactivity -- 换一篇时整个重新挂载
+    const draft = draftOf(props.reading.id);
     const view = () => props.reading.view();
     const answering = () => isLive(view()?.thread.at(-1));
     const context = createMemo<BlockContext>(() => ({
         papers: view()?.papers ?? {},
         current: view()?.papers[`task:${props.reading.id}`],
-        onCite: (target) => props.onCite(target),
+        onCite: (target, also) => props.onCite(target, also),
         active: props.active,
+        // 只填进提问框，问不问由人定
+        onPick: (item) => {
+            draft.setItem(item);
+            field?.focus({ preventScroll: true });
+        },
     }));
     const stops = createMemo<Stop[]>(() => {
         const { shown, thread = [] } = view() ?? {};
@@ -46,15 +55,14 @@ export default function Insight(props: {
         ];
     });
 
-    const ask = async (question: string): Promise<boolean> => {
-        const sent = await props.reading.ask(question);
-        // 把刚问的那一句带到眼前，回答从它下面长出来
-        if (sent)
-            root.querySelector(".insight-turn:last-child")?.scrollIntoView({
-                block: "start",
-                behavior: calmMotion() ? "auto" : "smooth",
-            });
-        return sent;
+    const ask = (question: string): Promise<boolean> => {
+        const sending = props.reading.ask(question);
+        // 问题这时已经摆在最后，把它带到眼前，回答从它下面长出来
+        root.querySelector(".insight-turn:last-child")?.scrollIntoView({
+            block: "start",
+            behavior: calmMotion() ? "auto" : "smooth",
+        });
+        return sending;
     };
 
     return (
@@ -100,7 +108,10 @@ export default function Insight(props: {
                                 <Show
                                     when={view().shown}
                                     fallback={
-                                        <Invitation reading={props.reading} />
+                                        <Invitation
+                                            reading={props.reading}
+                                            view={view()}
+                                        />
                                     }
                                 >
                                     {(shown) => (
@@ -125,6 +136,8 @@ export default function Insight(props: {
             </div>
             <Show when={view()}>
                 <Composer
+                    ref={(el) => (field = el)}
+                    draft={draft}
                     answering={answering()}
                     onAsk={ask}
                     onStop={() => void props.reading.stopAnswer()}

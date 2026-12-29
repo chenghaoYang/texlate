@@ -7,9 +7,9 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
-import Title from "../ui/Title";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
+import Heading from "./Heading";
 import { Inline } from "./Rich";
 import { s } from "./strings";
 import { PaperName } from "./Story";
@@ -78,11 +78,7 @@ export default function Figure(props: { block: FigureBlock }) {
     const [shown, setShown] = createSignal<{ index: number; from: Element }>();
     return (
         <figure ref={(el) => (root = el)} class="bk-figure">
-            <Show when={props.block.text}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.text} />
-                </h3>
-            </Show>
+            <Heading text={props.block.text} />
             <Show
                 when={figure()}
                 fallback={

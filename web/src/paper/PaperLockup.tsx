@@ -14,17 +14,12 @@ import {
     toggleSaved,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { pick } from "../i18n/pick";
 import { contextMenu } from "../ui/menu";
 import Title from "../ui/Title";
 import { paperMenu } from "./menu";
 import PaperFace from "./PaperFace";
 import { enroll, stepFrom } from "./roam";
-
-const s = pick(
-    { read: "阅读", save: "稍后读", saved: "已保存" },
-    { read: "Read", save: "Save", saved: "Saved" },
-);
+import { s } from "./strings";
 
 export default function PaperLockup(props: {
     paper: PaperCard;
@@ -93,7 +88,7 @@ export default function PaperLockup(props: {
                 >
                     <Show
                         when={!props.paper.task_id && isSaved(props.paper)}
-                        fallback={props.paper.task_id ? s.read : s.save}
+                        fallback={props.paper.task_id ? s.open : s.saveBrief}
                     >
                         <Icon name="bookmark" size={13} />
                         {s.saved}

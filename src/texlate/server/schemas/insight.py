@@ -37,7 +37,9 @@ class InsightReading(_Out):
     ``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：
     ``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，
     此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。
-    ``thought`` 是动笔前已经想了多少词元，由助手估计。
+    ``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。
+    ``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，
+    停下后接着写的没有。
     ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。
     ``legacy`` 表示由早期的纯文字精读转换而来。
     """
@@ -56,8 +58,19 @@ class InsightReading(_Out):
     agent: str = ""
     model: str = ""
     started_at: float = 0
+    first_at: float | None = None
     finished_at: float | None = None
     legacy: bool = False
+
+
+class InsightPace(_Out):
+    """所选助手在这台电脑上写一篇通常要几秒，取最近几篇的中位数。
+
+    ``first`` 到出现第一块为止，``whole`` 到全部写完。
+    """
+
+    first: float
+    whole: float
 
 
 class InsightState(_Out):
@@ -65,6 +78,7 @@ class InsightState(_Out):
 
     ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
     取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
+    ``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。
     """
 
     reading: InsightReading | None
@@ -72,6 +86,7 @@ class InsightState(_Out):
     thread: list[AskTurn]
     papers: dict[str, PaperCard]
     ahead: int = 0
+    pace: InsightPace | None = None
 
 
 class InsightRequest(BaseModel):
@@ -89,9 +104,10 @@ class InsightRequest(BaseModel):
 
 
 class InsightBrief(_Out):
-    """精读列表中的一行；``written`` 是这一次已写好的小节数。"""
+    """精读列表中的一行；``written`` 是这一次已写好的小节数，``agent`` 是由谁写的。"""
 
     status: InsightStatus
+    agent: str
     written: int
     takeaway: str
     error: str
@@ -101,9 +117,11 @@ class InsightBrief(_Out):
 
 
 class InsightIndex(_Out):
-    """全部有精读或正在精读的论文，键为任务 ID。"""
+    """全部有精读或正在精读的论文，键为任务 ID；``abreast`` 是最多同时写几篇。"""
 
     papers: dict[str, InsightBrief]
+    pace: InsightPace | None
+    abreast: int
 
 
 class InsightBatchRequest(BaseModel):
@@ -120,6 +138,7 @@ __all__ = [
     "InsightBatchRequest",
     "InsightBrief",
     "InsightIndex",
+    "InsightPace",
     "InsightReading",
     "InsightRequest",
     "InsightSection",

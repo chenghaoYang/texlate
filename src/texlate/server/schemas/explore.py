@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from texlate.server.explore.excerpt import nickname, short_title
 from texlate.server.schemas.art import Art, art_of
 from texlate.server.schemas.blocks import (  # noqa: TC001 -- pydantic 运行时需要
     Block,
@@ -50,7 +51,12 @@ class Reason(_Out):
 
 
 class PaperCard(_Out):
-    """论文名片。空串或空值表示未知，前端不得据此推断。"""
+    """论文名片。空串或空值表示未知，前端不得据此推断。
+
+    ``nick`` 是论文的名字，不分语言，如 LiteFrame、CLIP，没有名字时为空。放不下整个
+    题目的地方用 ``short`` 或 ``short_zh``：有名字时就是名字，没有时是题目里能单独看懂
+    的一截，不带省略号。
+    """
 
     key: str
     arxiv_id: str = ""
@@ -78,6 +84,24 @@ class PaperCard(_Out):
     def art(self) -> Art:
         """没有首页图时使用的封面图案。"""
         return art_of(self.key, " ".join((self.title, *self.topics)))
+
+    @computed_field
+    @property
+    def nick(self) -> str:
+        """论文的名字。"""
+        return nickname(self.title)
+
+    @computed_field
+    @property
+    def short(self) -> str:
+        """英文界面的短称呼。"""
+        return short_title(self, "en")
+
+    @computed_field
+    @property
+    def short_zh(self) -> str:
+        """中文界面的短称呼。"""
+        return short_title(self, "zh")
 
 
 class Story(_Out):
@@ -317,12 +341,21 @@ class AtlasAction(BaseModel):
     action: Literal["refresh", "annotate"]
 
 
+class AskQuote(_Out):
+    """读论文时摘到的一处原文；``says`` 说它讲了什么，``at`` 是它的位置，如 ``表 2``。"""
+
+    says: str
+    at: str = ""
+    cite: Cite
+
+
 class AskStep(_Out):
-    """回答过程中的一步。"""
+    """回答过程中的一步；``quotes`` 是这一步摘到的原文，摘到一处加一处。"""
 
     label: str
     detail: str = ""
     state: Literal["running", "done", "error"]
+    quotes: list[AskQuote] = Field(default_factory=list)
 
 
 class AskTurn(_Out):
@@ -413,6 +446,7 @@ class PaperFigures(_Out):
 
 __all__ = [
     "AskList",
+    "AskQuote",
     "AskRequest",
     "AskStep",
     "AskSummary",

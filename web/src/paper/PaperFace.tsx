@@ -3,6 +3,7 @@
 
 import { createSignal, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { toneOf } from "../art/look";
 import PaperArt from "../art/PaperArt";
 import { paperPalette } from "../art/paper";
 import { interfaceScheme } from "../theme/preferences";
@@ -11,9 +12,18 @@ import { interfaceScheme } from "../theme/preferences";
 const LEGIBLE = 72;
 const PLATE = 0.46;
 
-/** 题目越长字越小，单位是封面宽度的百分之一 */
-const titleSize = (title: string) =>
-    title.length > 88 ? 7.4 : title.length > 44 ? 8.2 : 10.4;
+/** 题目占的宽度，与每个字母平均多宽（字号的倍数），单位是封面宽度的百分之一 */
+const LINE = 82;
+const LETTER = 0.76;
+
+/** 题目越长字越小，最长的词也要在一行里放得下 */
+function titleSize(title: string): number {
+    const size = title.length > 88 ? 7.4 : title.length > 44 ? 8.2 : 10.4;
+    const longest = Math.max(
+        ...title.split(/[\s-]+/).map((word) => word.length),
+    );
+    return Math.min(size, LINE / (longest * LETTER));
+}
 
 /** 这次打开应用后显示过的首页，再遇到时直接出现 */
 const seen = new Set<string>();
@@ -25,11 +35,17 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
         const { task_id, image } = props.paper;
         return task_id && image !== broken() ? image : "";
     };
-    const palette = () => paperPalette(props.paper.art.hue, interfaceScheme());
+    const tone = () => toneOf(props.paper.art);
+    const palette = () =>
+        paperPalette(
+            props.paper.art.hue,
+            interfaceScheme(),
+            // 首页还在路上时是一张淡彩的纸，不是白板，也不是封面的深色
+            page() ? "white" : tone(),
+        );
     return (
         <span
             class={`paper-face ${props.class ?? ""}`}
-            // 首页还在路上时是一张淡彩的纸，不是白板
             style={{ background: palette().sheet(1) }}
             aria-hidden="true"
         >
@@ -39,6 +55,7 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                     <>
                         <PaperArt
                             art={props.paper.art}
+                            tone={tone()}
                             plate={(width) => (width < LEGIBLE ? 0 : PLATE)}
                             plateAt="top"
                         />

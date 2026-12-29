@@ -11,6 +11,14 @@ export interface components {
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth";
       task_id: string;
     };
+    AgentTrial: {
+      at: number;
+      error: string;
+      seconds: number;
+    };
+    AgentTrials: {
+      trials: Record<string, components["schemas"]["AgentTrial"]>;
+    };
     Align: "l" | "c" | "r";
     Alignment: {
       heights?: components["schemas"]["AlignmentHeights"];
@@ -43,9 +51,24 @@ export interface components {
       motif: "field" | "orbit" | "lattice" | "wave" | "strata" | "bloom" | "circuit" | "terrain";
       seed: number;
     };
+    ArxivPaper: {
+      abstract?: string;
+      arxiv_id: string;
+      authors?: string[];
+      category?: string;
+      pages?: number | null;
+      published?: string;
+      title: string;
+      version?: number | null;
+    };
     AskList: {
       suggestions: string[];
       threads: components["schemas"]["AskSummary"][];
+    };
+    AskQuote: {
+      at: string;
+      cite: components["schemas"]["Cite"];
+      says: string;
     };
     AskRequest: {
       question: string;
@@ -56,6 +79,7 @@ export interface components {
     AskStep: {
       detail: string;
       label: string;
+      quotes: components["schemas"]["AskQuote"][];
       state: "running" | "done" | "error";
     };
     AskSummary: {
@@ -168,6 +192,7 @@ export interface components {
       unit: string;
     };
     CalloutBlock: {
+      cites: components["schemas"]["Cite"][];
       text: string;
       title: string;
       tone: "insight" | "warning" | "question" | "idea";
@@ -662,6 +687,13 @@ export interface components {
       author?: boolean;
       title?: boolean;
     };
+    GlossaryTable: {
+      terms: components["schemas"]["GlossaryTerm"][];
+    };
+    GlossaryTerm: {
+      source: string;
+      target?: string;
+    };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
     };
@@ -680,6 +712,7 @@ export interface components {
       tasks: string[];
     };
     InsightBrief: {
+      agent: string;
       error: string;
       finished_at: number | null;
       legacy: boolean;
@@ -689,7 +722,13 @@ export interface components {
       written: number;
     };
     InsightIndex: {
+      abreast: number;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
+    };
+    InsightPace: {
+      first: number;
+      whole: number;
     };
     InsightReading: {
       abstract_only: boolean;
@@ -697,6 +736,7 @@ export interface components {
       dropped: number;
       error: string;
       finished_at: number | null;
+      first_at: number | null;
       followups: string[];
       legacy: boolean;
       model: string;
@@ -720,6 +760,7 @@ export interface components {
     InsightState: {
       ahead: number;
       draft: components["schemas"]["InsightReading"] | null;
+      pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
       reading: components["schemas"]["InsightReading"] | null;
       thread: components["schemas"]["AskTurn"][];
@@ -785,9 +826,12 @@ export interface components {
       finished: boolean;
       group_id: string | null;
       keywords: string[];
+      nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
       sections: components["schemas"]["LibrarySection"][];
+      short: string;
+      short_zh: string;
       suggestion: components["schemas"]["LibrarySuggestion"] | null;
       summary: string;
       takeaway: string;
@@ -833,6 +877,7 @@ export interface components {
       y_label: string;
     };
     LocalHealthResponse: {
+      agents: ("claude" | "codex" | "agy" | "zcode")[];
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
@@ -907,11 +952,14 @@ export interface components {
       key: string;
       likes: number | null;
       match: number;
+      nick: string;
       org: string;
       published: string;
       reasons: components["schemas"]["Reason"][];
       saved: boolean;
       seen: boolean;
+      short: string;
+      short_zh: string;
       stars: number | null;
       summary: string;
       task_id: string;
@@ -938,6 +986,7 @@ export interface components {
       figures: components["schemas"]["PaperFigure"][];
     };
     PaperPick: {
+      cite: components["schemas"]["Cite"] | null;
       paper: string;
       reason: string;
     };
@@ -984,6 +1033,23 @@ export interface components {
       theme_id?: string;
       weight?: number | null;
     };
+    Proof: {
+      fill: number;
+      page: number;
+      pages: number[];
+      parts: components["schemas"]["ProofPart"][];
+      sections: components["schemas"]["ProofSection"][];
+      title: string;
+    };
+    ProofPart: {
+      kind: "title" | "abstract" | "heading" | "para" | "item" | "figure" | "table";
+      number: string;
+      text: components["schemas"]["DocText"];
+    };
+    ProofSection: {
+      page: number;
+      title: string;
+    };
     ProseBlock: {
       cites: components["schemas"]["Cite"][];
       text: string;
@@ -1024,6 +1090,7 @@ export interface components {
       documents: components["schemas"]["ReaderDocuments"];
       dual_url?: string;
       reading?: components["schemas"]["ReadingState"];
+      reflow?: boolean;
       sentmap_url?: string;
       seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
       view: "pdf" | "html" | "dom";
@@ -1040,11 +1107,18 @@ export interface components {
       original?: components["schemas"]["Pos"];
       translated?: components["schemas"]["Pos"];
     };
+    ReadingSpot: {
+      block: string;
+      fraction: number;
+      part: number;
+      seq?: number;
+    };
     ReadingState: {
       active?: "original" | "translated";
       document_version?: string;
-      mode?: "original" | "translated" | "split" | "guide";
+      mode?: "original" | "translated" | "split" | "reading" | "guide";
       positions?: components["schemas"]["ReadingPositions"];
+      spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;
       sync?: boolean;
       zoom?: string;
@@ -1240,6 +1314,12 @@ export interface components {
       title: string;
       type: "stats";
     };
+    StorageResponse: {
+      downloads: number;
+      other: number;
+      papers: number;
+      trash: number;
+    };
     Story: {
       art: components["schemas"]["Art"];
       blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
@@ -1432,6 +1512,7 @@ export interface components {
       type: "timeline";
     };
     TimelineItem: {
+      cite: components["schemas"]["Cite"] | null;
       date: string;
       detail: string;
       paper: string;
@@ -1462,6 +1543,7 @@ export interface components {
     };
     TreeNode: {
       children: components["schemas"]["TreeNode"][];
+      cite: components["schemas"]["Cite"] | null;
       detail: string;
       label: string;
       paper: string;

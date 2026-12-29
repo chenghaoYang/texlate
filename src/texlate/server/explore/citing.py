@@ -213,6 +213,8 @@ def _citations(
         if len(text) > style.high:
             text = readable(_clause(raw, style.high), marks)
         text = text.rstrip("，；：")
+        if style.side == "zh" and text[-1:] not in "。！？":
+            text += "。"
         if style.low <= len(text) <= style.high and _balanced(text):
             score = len(text) / style.high - len(cited)
             score += bool(style.telling.search(text)) / 2

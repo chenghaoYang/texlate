@@ -1,0 +1,447 @@
+// 重排阅读：把论文按刊物的样子重新排在一栏里，读到哪里由 spot.ts 记。
+
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    on,
+    onCleanup,
+    onMount,
+    Show,
+    untrack,
+} from "solid-js";
+
+import {
+    ApiError,
+    type DocReference,
+    type ReadingDocument,
+    type ReadingSpot,
+} from "../../api/client";
+import { Empty } from "../../ui/controls";
+import { composing, overlayOpen, typing } from "../../ui/keys";
+import { FOCUS_LINE } from "../logic/sync";
+import Contents from "./Contents";
+import { readingDocument } from "./document";
+import { el } from "./dom";
+import { fitWide } from "./fit";
+import { holdPlace } from "./hold";
+import Masthead from "./Masthead";
+import { contentsOf, layOut, mainPart, type Page } from "./page";
+import { turn } from "./paging";
+import { heightOf, spotAt } from "./spot";
+import { rd } from "./strings";
+import "./reading.css";
+
+/** 译文、上下对照、左右对照、原文 */
+export type ReadingView = "zh" | "pair" | "side" | "en";
+
+/** 阅读器其余部分用来问「读到哪里」和「去那里」 */
+export interface ReadingHandle {
+    readonly el: HTMLElement;
+    bodyEl(): HTMLElement;
+    spot(): ReadingSpot | null;
+    /** 让那一处落在阅读线上；还没排到时先记着，排到了再过去 */
+    goTo(spot: ReadingSpot): void;
+}
+
+interface Props {
+    taskId: string;
+    /** 译文换了一版（单段重译之后）时随之变化 */
+    version: string;
+    arxivId?: string;
+    /** 源码里没写题目时用它 */
+    title: string;
+    /** 切到 PDF 时这一页留着，只是藏起来 */
+    shown: boolean;
+    view: ReadingView;
+    /** 打开时回到哪里 */
+    start: ReadingSpot | null;
+    onReady(handle: ReadingHandle): void;
+    onDispose(handle: ReadingHandle): void;
+    onScroll(): void;
+    onReferences(references: readonly DocReference[]): void;
+    /** 没有源码，回去看 PDF */
+    onPdf(): void;
+}
+
+/** 正文与公式用到的字体。先到齐再排，免得排好之后又挪动 */
+const FACES = [
+    '18px "TX Charter"',
+    '18px "TX Charter EN"',
+    "18px KaTeX_Main",
+    "italic 18px KaTeX_Math",
+    "18px KaTeX_Size1",
+    "18px KaTeX_AMS",
+];
+const FONT_WAIT = 600;
+
+const fontsReady = () =>
+    Promise.race([
+        Promise.all(
+            FACES.map((face) => document.fonts?.load(face).catch(() => [])),
+        ),
+        new Promise((resolve) => setTimeout(resolve, FONT_WAIT)),
+    ]);
+
+/** 骨架晚一点才出现，打开得快时不闪一下 */
+const SKELETON_AFTER = 200;
+
+/** 页边至少留出这么多才放得下目录：150 的文字加两侧空白，与样式里 .read-toc 一致 */
+const TOC_ROOM = 190;
+
+export default function ReadingPane(props: Props) {
+    let pane!: HTMLElement;
+    let scroller!: HTMLDivElement;
+    let article!: HTMLElement;
+    let body!: HTMLDivElement;
+
+    const [doc, setDoc] = createSignal<ReadingDocument>();
+    const [phase, setPhase] = createSignal<
+        "loading" | "ready" | "none" | "failed"
+    >("loading");
+    const [slow, setSlow] = createSignal(false);
+    const [current, setCurrent] = createSignal("");
+    const [progress, setProgress] = createSignal(0);
+    const [room, setRoom] = createSignal(0);
+
+    const entries = createMemo(() => contentsOf(doc()?.blocks ?? []));
+    const lastMain = createMemo(
+        () => mainPart(doc()?.blocks ?? []).at(-1)?.id ?? "",
+    );
+
+    let page: Page | null = null;
+    let complete = false;
+    /** 要去的地方；那一段还没排出来时留着 */
+    let target: ReadingSpot | null = untrack(() => props.start);
+    /** 最近一次看到的位置，改窗口大小时用来留在原处 */
+    let seen: ReadingSpot | null = null;
+
+    const lineY = () => {
+        const box = scroller.getBoundingClientRect();
+        return box.top + box.height * FOCUS_LINE;
+    };
+    const spot = () => page && spotAt(page.tops, lineY());
+
+    // ---------- 排版 ----------
+
+    /** 目标那一段下面排够一屏，才停得到阅读线上 */
+    const land = () => {
+        if (!target) return true;
+        const y = heightOf(body, target);
+        const below = body.getBoundingClientRect().bottom - (y ?? 0);
+        if (!complete && (y === null || below < scroller.clientHeight))
+            return false;
+        if (y !== null) scroller.scrollTop += y - lineY();
+        target = null;
+        return true;
+    };
+
+    let fresh: HTMLElement[] = [];
+    let tending = 0;
+    const tend = () => {
+        tending = 0;
+        fitWide(fresh);
+        fresh = [];
+        if (land() && phase() === "loading") {
+            setPhase("ready");
+            if (document.activeElement === document.body)
+                scroller.focus({ preventScroll: true });
+        }
+        look();
+    };
+    const grown = (next: Page) => {
+        page = next;
+        const last = next.tops.at(-1);
+        if (last) fresh.push(last);
+        if (!tending) tending = requestAnimationFrame(tend);
+    };
+
+    const open = async (gone: () => boolean) => {
+        let next: ReadingDocument;
+        try {
+            [next] = await Promise.all([
+                readingDocument(props.taskId, props.version),
+                fontsReady(),
+            ]);
+        } catch (error) {
+            if (gone()) return;
+            const missing =
+                error instanceof ApiError && error.code === "no_latex_source";
+            setPhase(missing ? "none" : "failed");
+            return;
+        }
+        if (gone()) return;
+        const again = !!page;
+        setDoc(next);
+        props.onReferences(next.references);
+        if (!again) {
+            complete = false;
+            page = await layOut(next, body, gone, grown);
+            if (gone()) return;
+            complete = true;
+            tend();
+            return;
+        }
+        // 已经排好过一版：在旁边排好新的再整个换上，读到的那一行不动
+        const spare = el("div");
+        const fresher = await layOut(next, spare, gone, () => {});
+        if (!fresher || gone()) return;
+        holdPlace(
+            scroller,
+            () => {
+                body.replaceChildren(...spare.childNodes);
+                page = fresher;
+                writeOriginals();
+                fitWide([body]);
+            },
+            spotProbe,
+        );
+    };
+
+    createEffect(
+        on(
+            () => [props.taskId, props.version],
+            () => {
+                let gone = false;
+                onCleanup(() => (gone = true));
+                if (!page) setPhase("loading");
+                void open(() => gone);
+            },
+        ),
+    );
+
+    const wait = setTimeout(() => setSlow(true), SKELETON_AFTER);
+    onCleanup(() => {
+        clearTimeout(wait);
+        cancelAnimationFrame(tending);
+        cancelAnimationFrame(looking);
+    });
+
+    // ---------- 语言 ----------
+
+    /** 原文在第一次要看时才写，只看译文的人不必等它 */
+    const writeOriginals = () => {
+        if (props.view === "zh" || !page) return;
+        for (const write of page.sheet.originals.values()) write();
+        page.sheet.originals.clear();
+    };
+    const spotProbe = () => {
+        const here = spot();
+        return here ? () => heightOf(body, here) ?? undefined : undefined;
+    };
+    createEffect(
+        on(
+            () => props.view,
+            (view) => {
+                holdPlace(
+                    scroller,
+                    () => {
+                        writeOriginals();
+                        pane.dataset.view = view;
+                        fitWide([body]);
+                    },
+                    spotProbe,
+                );
+                measure();
+            },
+        ),
+    );
+
+    // ---------- 滚动、目录与进度 ----------
+
+    let looking = 0;
+    const look = () => {
+        looking = 0;
+        if (!props.shown || !page) return;
+        const box = scroller.getBoundingClientRect();
+        seen = spot();
+        const heads = entries();
+        let passed = "";
+        for (const { id } of heads) {
+            const head = page.sheet.places.get(id);
+            if (!head || head.getBoundingClientRect().top > lineY() + 4) break;
+            passed = id;
+        }
+        setCurrent(passed || (heads[0]?.id ?? ""));
+        const from = article.getBoundingClientRect().top;
+        const end = page.sheet.places.get(lastMain());
+        const to = end?.getBoundingClientRect().bottom;
+        setProgress(
+            to === undefined
+                ? 0
+                : Math.min(
+                      Math.max(
+                          (box.top - from) /
+                              Math.max(to - from - box.height, 1),
+                          0,
+                      ),
+                      1,
+                  ),
+        );
+    };
+    const scrolled = () => {
+        looking ||= requestAnimationFrame(look);
+        props.onScroll();
+    };
+
+    /** 版心旁边还空着多少，伸出版心的宽图也算在版心里 */
+    const measure = () => {
+        const bleed =
+            getComputedStyle(article).getPropertyValue("--read-bleed");
+        const side = (scroller.clientWidth - article.offsetWidth) / 2;
+        setRoom(side - (parseFloat(bleed) || 0));
+        pane.style.setProperty("--room", `${room()}px`);
+    };
+
+    let width = 0;
+    const resized = () => {
+        if (!scroller.clientWidth || scroller.clientWidth === width) return;
+        width = scroller.clientWidth;
+        measure();
+        if (!page) return;
+        fitWide([body]);
+        target ??= seen;
+        land();
+    };
+    onMount(() => {
+        const watch = new ResizeObserver(resized);
+        watch.observe(scroller);
+        onCleanup(() => watch.disconnect());
+
+        const handle: ReadingHandle = {
+            get el() {
+                return scroller;
+            },
+            bodyEl: () => body,
+            spot: () => (props.shown ? spot() : seen),
+            goTo(next) {
+                target = next;
+                // 藏着的时候量不出高度，露出来再过去
+                if (page && props.shown) land();
+            },
+        };
+        props.onReady(handle);
+        onCleanup(() => props.onDispose(handle));
+    });
+
+    createEffect(
+        on(
+            () => props.shown,
+            (shown) => {
+                if (!shown) return;
+                resized();
+                if (page) land();
+                look();
+                scroller.focus({ preventScroll: true });
+            },
+            { defer: true },
+        ),
+    );
+
+    // ---------- 翻屏 ----------
+
+    const lineHeight = () => parseFloat(getComputedStyle(article).lineHeight);
+    const onKey = (e: KeyboardEvent) => {
+        if (!props.shown || e.defaultPrevented || e.metaKey || e.altKey) return;
+        if (e.ctrlKey || composing(e) || typing(e.target) || overlayOpen())
+            return;
+        const at = e.target instanceof Element ? e.target : null;
+        const space = e.key === " ";
+        // 焦点在按钮或链接上时，空格是按下它
+        if (space && at?.closest("button, a, summary, [role='button']")) return;
+        const direction =
+            e.key === "PageDown" || (space && !e.shiftKey)
+                ? 1
+                : e.key === "PageUp" || (space && e.shiftKey)
+                  ? -1
+                  : 0;
+        if (!direction) return;
+        e.preventDefault();
+        turn(scroller, direction, lineHeight());
+    };
+    onMount(() => {
+        document.addEventListener("keydown", onKey);
+        onCleanup(() => document.removeEventListener("keydown", onKey));
+    });
+
+    /** 目录里点一节：标题停在顶上，留一点空 */
+    const pick = (id: string) => {
+        const head = page?.sheet.places.get(id);
+        if (!head) return;
+        const box = scroller.getBoundingClientRect();
+        scroller.scrollTop += head.getBoundingClientRect().top - box.top - 28;
+        scroller.focus({ preventScroll: true });
+    };
+
+    return (
+        <section
+            ref={(node) => (pane = node)}
+            class="pane pane-reading read-type"
+            style={{ display: props.shown ? "" : "none" }}
+        >
+            <div
+                ref={(node) => (scroller = node)}
+                class="read-scroll"
+                tabindex="0"
+                role="region"
+                aria-label={props.title}
+                aria-busy={phase() === "loading"}
+                on:scroll={{ handleEvent: scrolled, passive: true }}
+            >
+                <article
+                    ref={(node) => (article = node)}
+                    class="read-page"
+                    classList={{ ready: phase() === "ready" }}
+                >
+                    <Show when={doc()}>
+                        {(shown) => (
+                            <Masthead
+                                doc={shown()}
+                                english={props.view === "en"}
+                                arxivId={props.arxivId}
+                                fallback={props.title}
+                            />
+                        )}
+                    </Show>
+                    <div ref={(node) => (body = node)} class="read-body" />
+                </article>
+            </div>
+            <Show when={phase() === "ready" && entries().length > 1}>
+                <Contents
+                    entries={entries()}
+                    lang={props.view === "en" ? "en" : "zh"}
+                    current={current()}
+                    progress={progress()}
+                    roomy={room() >= TOC_ROOM}
+                    onPick={pick}
+                />
+            </Show>
+            <Show when={phase() === "loading" && slow()}>
+                <div class="read-wait" role="status" aria-label={rd.loading}>
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                </div>
+            </Show>
+            <Show when={phase() === "none" || phase() === "failed"}>
+                <div class="read-stop">
+                    <Empty
+                        title={phase() === "none" ? rd.noSource : rd.failed}
+                        text={phase() === "none" ? rd.noSourceHint : undefined}
+                    >
+                        <button
+                            type="button"
+                            class="btn-primary"
+                            onClick={() => props.onPdf()}
+                        >
+                            {rd.toPdf}
+                        </button>
+                    </Empty>
+                </div>
+            </Show>
+        </section>
+    );
+}

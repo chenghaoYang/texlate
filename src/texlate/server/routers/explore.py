@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import Request  # noqa: TC002
 
@@ -10,10 +10,10 @@ from texlate.server.explore.cache import Cache
 from texlate.server.explore.profile import edit, profile_of
 from texlate.server.explore.sources import Sources, install
 from texlate.server.explore.storage import ExploreStore
+from texlate.server.explore.today import TodayService
 from texlate.server.http import _api_error
 from texlate.server.schemas.explore import (
     FeedbackRequest,
-    Job,
     PaperDetail,
     Profile,
     ProfileAction,
@@ -45,32 +45,27 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
     install(sources)
     app.state.explore_sources = sources
-    _today(app, deps)
+    _today(app, deps, sources)
     _profile(app, deps)
     _papers(app, deps)
 
 
-def _today(app: FastAPI, deps: AppDeps) -> None:
+def _today(app: FastAPI, deps: AppDeps, sources: Sources) -> None:
+    service = TodayService(deps, sources)
+    app.state.explore_today = service
+
     @app.get("/api/explore/today")
     async def explore_today(request: Request, date: str = "") -> TodayState:
-        """读取某天的今日刊，缺省为最近一期；不触发联网或模型。"""
-        require_local(deps, request)
-        del date
-        saved: dict[str, Any] = dict(deps.settings_store.load())
-        return TodayState(
-            edition=None,
-            dates=[],
-            consent=bool(saved["explore_daily"]),
-            agent=saved["explore_agent"],
-            job=Job(),
-        )
+        """读取某天的今日刊，缺省为最近一期；今天的还没排时在后台排好。"""
+        return await service.read(require_local(deps, request), date)
 
     @app.post("/api/explore/today")
     async def explore_build(request: Request, body: TodayAction) -> TodayState:
         """后台编排新一期，立即返回当前状态。"""
-        require_local(deps, request)
-        del body
-        raise _api_error(503, "今日刊尚未就绪", "not_ready")
+        tenant = require_local(deps, request)
+        if body.mode == "agent":
+            raise _api_error(503, "助手撰写尚未就绪", "not_ready")
+        return await service.rebuild(tenant)
 
 
 def _profile(app: FastAPI, deps: AppDeps) -> None:
@@ -116,6 +111,9 @@ def _papers(app: FastAPI, deps: AppDeps) -> None:
 
 async def aclose(app: FastAPI) -> None:
     """停止后台编排；须在 ``store.close()`` 之前调用。"""
+    today: TodayService | None = getattr(app.state, "explore_today", None)
+    if today is not None:
+        await today.close()
     sources: Sources | None = getattr(app.state, "explore_sources", None)
     if sources is not None:
         await sources.close()

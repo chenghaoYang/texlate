@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -54,6 +55,8 @@ class Scribe:
         )
 
         def place(part: str, block: Block) -> None:
+            if not (done or reading.first_at):
+                reading.first_at = time.time()
             _section(reading, part).blocks.append(block)
 
         def begin(part: str) -> None:
@@ -62,7 +65,7 @@ class Scribe:
                 reading.stage, reading.writing = "writing", name
                 self.saved()
 
-        reading.stage, reading.thought = "reading", 0
+        reading.stage, reading.thought, reading.first_at = "reading", 0, None
         self.saved()
         prompt = reading_prompt(self.material, done)
         await self._write(reading, prompt, place, begin)

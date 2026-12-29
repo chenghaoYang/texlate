@@ -1,8 +1,17 @@
-// 系统：一束平行的走线，拐弯只走 45 度，在焊盘处停下；走线一侧的纸整片沉下去一层。
+// 系统：电路板上的走线、一分再分的芯片版图，或同时往前走的几条流水线。
 
-import { channel, circle, parallel, polygon, wholeSheet } from "../shapes";
 import { BLEED } from "../scene";
-import type { Composition, Point, Scene, Sheet } from "../scene";
+import type { Composition, Design, Point, Scene, Sheet } from "../scene";
+import {
+    channel,
+    circle,
+    parallel,
+    pill,
+    polygon,
+    rect,
+    wholeSheet,
+} from "../shapes";
+import { pits, roomy, type Pit } from "../stack";
 
 interface Run {
     line: Point[];
@@ -18,7 +27,8 @@ function shorten(line: Point[], by: number): Point[] {
     return [...line.slice(0, -1), [x + (px - x) * k, y + (py - y) * k]];
 }
 
-export function circuit(scene: Scene): Composition {
+/** 一束平行的走线，拐弯只走 45 度，在焊盘处停下；走线一侧的纸整片沉下去一层 */
+function bus(scene: Scene): Composition {
     const { w, open, coarse, dice } = scene;
     const pitch = (coarse ? 17 : 8.4) * dice.between(0.95, 1.08);
     const lanes = coarse ? 2 : 5;
@@ -106,3 +116,105 @@ export function circuit(scene: Scene): Composition {
     });
     return { sheets, focus: [mirror ? w * 0.3 : w * 0.7, open * 0.4] };
 }
+
+/** 芯片的版图：一块地一分再分，各剪各的深浅 */
+function die(scene: Scene): Composition {
+    const { w, h, open, levels, coarse, dice } = scene;
+    const full = roomy(scene);
+    const floor = full ? h + 6 : open - 1;
+    const street = coarse ? 5 : 2.4;
+    const least = coarse ? 30 : 13;
+    const blocks: [x: number, y: number, w: number, h: number][] = [];
+    const split = (x: number, y: number, bw: number, bh: number) => {
+        const wide = bw >= bh * dice.between(0.85, 1.2);
+        const long = wide ? bw : bh;
+        // 大块总要再分，小块偶尔留着，大小才错落
+        if (long < least * 2 || (long < least * 3.4 && dice() < 0.4)) {
+            blocks.push([x, y, bw, bh]);
+            return;
+        }
+        const cut = long * dice.between(0.34, 0.66);
+        if (wide) {
+            split(x, y, cut, bh);
+            split(x + cut, y, bw - cut, bh);
+        } else {
+            split(x, y, bw, cut);
+            split(x, y + cut, bw, bh - cut);
+        }
+    };
+    split(-6, -6, w + 12, floor + 6);
+    const step = (least / 2 - street) / (levels + 0.4) + (coarse ? 1 : 0.5);
+    const cells = blocks.map(([x, y, bw, bh]): Pit => {
+        const room = Math.floor((Math.min(bw, bh) - street - 3) / 2 / step);
+        const most = Math.max(1, Math.min(levels - 1, room + 1));
+        return {
+            deep: dice.whole(1, most),
+            cut: (inset) => {
+                const by = street / 2 + inset;
+                return rect(x + by, y + by, bw - 2 * by, bh - 2 * by);
+            },
+        };
+    });
+    // 整块画面里最方正的一大块留给点睛色
+    const score = ([x, y, bw, bh]: (typeof blocks)[number]) =>
+        Math.min(bw, bh) -
+        (Math.abs(x + bw / 2 - w / 2) + Math.abs(y + bh / 2 - floor / 2)) *
+            0.12;
+    const best = blocks.reduce(
+        (a, b, i) => (score(b) > score(blocks[a]) ? i : a),
+        0,
+    );
+    cells[best].deep = Math.min(levels - 1, Math.max(3, cells[best].deep));
+    const [x, y, bw, bh] = blocks[best];
+    return {
+        sheets: pits(scene, cells, step, cells[best]),
+        focus: [x + bw / 2, y + bh / 2],
+    };
+}
+
+/** 几条流水线同时往前走：一段段圆头槽，长短是各步用掉的时间 */
+function lanes(scene: Scene): Composition {
+    const { w, h, open, levels, coarse, dice } = scene;
+    const floor = roomy(scene) ? h : open;
+    const rows = Math.max(3, Math.round(floor / (coarse ? 26 : 11.5)));
+    const pitch = floor / (rows + 0.35);
+    const thick = pitch * 0.68;
+    const cells: (Pit & { x: number; y: number; long: number })[] = [];
+    for (let j = 0; j < rows; j++) {
+        const y = pitch * (j + 0.35) + (pitch - thick) / 2;
+        for (let x = dice.between(-26, -4); x < w + 6;) {
+            const long = thick * (coarse ? 1.3 : 1) + dice() ** 1.7 * 46;
+            // 有的步骤要等前面的，中间空一段
+            const gap =
+                pitch * 0.32 + (dice() > 0.78 ? dice.between(6, 16) : 0);
+            const [left, top] = [x, y];
+            cells.push({
+                x: left + long / 2,
+                y: top + thick / 2,
+                long,
+                deep: dice.whole(1, levels - 1),
+                cut: (inset) =>
+                    pill(
+                        left + inset,
+                        top + inset,
+                        Math.max(0.6, long - 2 * inset),
+                        Math.max(0.6, thick - 2 * inset),
+                    ),
+            });
+            x += long + gap;
+        }
+    }
+    const inside = cells.filter(
+        ({ x, long }) => x - long / 2 > 4 && x + long / 2 < w - 4,
+    );
+    const best = (inside.length ? inside : cells).reduce((a, b) =>
+        b.long > a.long ? b : a,
+    );
+    best.deep = Math.max(3, Math.min(levels - 1, best.deep));
+    return {
+        sheets: pits(scene, cells, thick / 2 / (levels + 0.4), best, 0.6),
+        focus: [best.x, best.y],
+    };
+}
+
+export const circuit: readonly Design[] = [bus, die, lanes];

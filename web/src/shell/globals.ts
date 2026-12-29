@@ -180,6 +180,16 @@ const others = (): Command[] => [
 
 /** 须在应用根部调用一次。每组在菜单里用分隔线隔开，后登记的排在前面 */
 export function provideGlobalCommands(): void {
-    for (const commands of [others, looks, editing, search, travel, places])
-        provideCommands(() => ({ commands: commands() }));
+    provideCommands(() => ({
+        title: sh.keys.general,
+        hints: [{ keys: ["⎋"], label: sh.keys.leave }],
+        commands: others(),
+    }));
+    for (const commands of [looks, editing, search])
+        provideCommands(() => ({
+            title: sh.keys.general,
+            commands: commands(),
+        }));
+    for (const commands of [travel, places])
+        provideCommands(() => ({ title: sh.keys.go, commands: commands() }));
 }

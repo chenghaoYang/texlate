@@ -44,13 +44,12 @@ class Paper:
     outline: Outline
     macros: dict[str, Macro]
     environments: dict[str, EnvSpec]
-    figures: list[SourceFigure]
-    #: 含有图片或绘图、排不成文字的表格与算法。
-    drawn: list[SourceFigure]
     chunks: list[PlacedChunk]
     #: 译块序号 → 位置。
     placed: dict[int, PlacedChunk] = field(init=False)
     reader: InlineReader = field(init=False)
+    _figures: list[SourceFigure] | None = field(init=False, default=None)
+    _drawn: list[SourceFigure] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         """建立按序号的索引，以及共用命令、环境和标签表的行内解析器。"""
@@ -61,6 +60,20 @@ class Paper:
             self.environments,
             cites_in_text(self.source),
         )
+
+    @property
+    def figures(self) -> list[SourceFigure]:
+        """插图。找图比读文字慢得多，用到时才找。"""
+        if self._figures is None:
+            self._figures = find_figures(self.source, self.outline, self.macros)
+        return self._figures
+
+    @property
+    def drawn(self) -> list[SourceFigure]:
+        """含有图片或绘图、排不成文字的表格与算法。"""
+        if self._drawn is None:
+            self._drawn = find_drawn(self.source, self.outline, self.macros)
+        return self._drawn
 
     def chunks_in(self, start: int, end: int) -> list[PlacedChunk]:
         """起点落在区间内的译块。"""
@@ -106,8 +119,6 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
         outline=outline,
         macros=macros,
         environments=read_environments(f"{source.packages}\n{source.view}"),
-        figures=find_figures(source, outline, macros),
-        drawn=find_drawn(source, outline, macros),
         chunks=chunks,
     )
 
@@ -140,14 +151,37 @@ def spans_of(rows: Iterable[dict[str, Any]]) -> _Spans:
     )
 
 
+def reading_order(
+    base: Path, main: str, rows: Iterable[dict[str, Any]]
+) -> dict[int, int]:
+    """译块序号 → 它在正文里的位置；没有 LaTeX 源码时为空，未被主文件引用的译块不在其中。"""
+    source = load_source(base, main)
+    if source is None:
+        return {}
+    return {
+        seq: at[0]
+        for seq, file, start, end, _ in spans_of(rows)
+        if (at := source.span(file, start, end))
+    }
+
+
+def has_source(folder: Path, row: dict[str, Any]) -> bool:
+    """有没有 LaTeX 源码，也就是能不能重排。"""
+    return bool(row.get("main_tex")) and _source_dir(folder, row).is_dir()
+
+
+def _source_dir(folder: Path, row: dict[str, Any]) -> Path:
+    return published_input_root(folder, row) / "base"
+
+
 def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None:
     """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``。
 
     ``base/`` 随重新取译整体换目录，译块位置也随之改变，两者一起作缓存键即可。
     """
-    base = published_input_root(folder, row) / "base"
-    main = str(row.get("main_tex") or "")
-    return _parse(base, main, spans) if main and base.is_dir() else None
+    if not has_source(folder, row):
+        return None
+    return _parse(_source_dir(folder, row), str(row["main_tex"]), spans)
 
 
 def read_translations(path: Path | None) -> dict[int, dict[str, Any]]:

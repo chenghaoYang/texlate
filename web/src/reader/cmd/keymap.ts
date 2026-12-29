@@ -1,7 +1,6 @@
-// keymap + EscStack —— 阅读器唯一键盘分发器与统一 Esc 层栈。
-// 合并原 chrome/keymap.ts + sel/escstack.ts，删除死键 t / sel:xlat。
-// 所有浮层（editor > cite > find > menu > info > help > sel > sent）经此单一 EscStack
-// 逐层塌陷，不再在卡片/面板/DocInfo/ContextMenu 里各自挂零散 Escape 监听。
+// keymap + EscStack —— 阅读器里要看场合的键：C 与 L 看选中了什么，退格与 ⌥← 看有没有跳转过，
+// Esc 看开着哪一层。换视图、翻页、缩放这些随时可用的键登记在命令表里，见 pageCommands.ts。
+// 所有浮层（editor > cite > find > menu > info > sel > sent）都经这一个 EscStack 逐层收起。
 
 import { composing, isSingle, overlayOpen, singleKeys } from "../../ui/keys";
 import { collapseSelection, hasLiveSelection } from "./hitContext";
@@ -14,7 +13,6 @@ export const ESC_ORDER = [
     "find",
     "menu",
     "info",
-    "help",
     "sel",
     "sent",
 ] as const;
@@ -88,7 +86,6 @@ export class EscStack {
 // ---------------------------------------------------------------- Keymap
 
 const INPUT_RE = /^(INPUT|TEXTAREA|SELECT)$/;
-const REPEAT_OK = new Set(["[", "]"]);
 
 const inInput = (t: EventTarget | null): boolean => {
     const el = t as Element | null;
@@ -134,7 +131,6 @@ export function ctxName(t: EventTarget | null): string {
               ? "fbInput"
               : "fbBtn";
     if (he.closest?.(".cite-card")) return "cardBtn";
-    if (he.closest?.(".kbd-help, .help-ov")) return "helpOv";
     if (he.closest?.(".docinfo")) return "infoOv";
     if (he.isContentEditable) return "ce";
     if (he.tagName === "TEXTAREA") return "ta";
@@ -171,7 +167,7 @@ export function attachReaderKeys(
             isOpen: () => !!pdfjs().selected,
             passive: true,
         });
-        for (const layer of ["cite", "find", "menu", "info", "help"] as const)
+        for (const layer of ["cite", "find", "menu", "info"] as const)
             stack.bind(layer, {
                 isOpen: () => hooks.isOpen?.(layer) ?? false,
                 close: () => hooks.close?.(layer),
@@ -203,15 +199,15 @@ export function attachReaderKeys(
                 ms: performance.now() - t0,
             });
 
-        // 1. Ctrl/Cmd+F
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-            e.preventDefault();
-            done("ui:find");
-            return;
-        }
-        // 2. 输入法组字，或者有面板、菜单盖在上面
+        // 1. 输入法组字，或者有面板、菜单盖在上面
         if (composing(e) || overlayOpen()) {
             pass();
+            return;
+        }
+        // 2. 没有 ⌘ 键的系统上用 Ctrl+F 查找；⌘F 在命令表里
+        if (e.ctrlKey && e.key.toLowerCase() === "f") {
+            e.preventDefault();
+            done("ui:find");
             return;
         }
         // 3. 输入控件（.findbar 内 Esc 放行入统一 EscStack，按 editor > cite > find 塌层）
@@ -235,17 +231,7 @@ export function attachReaderKeys(
             done(`esc:${col.layer}`);
             return;
         }
-        // 6. help modal：'?' toggle 之外全灭 + sIP
-        if (stack.isOpen("help")) {
-            if (e.key === "?") {
-                done("ui:help");
-                return;
-            }
-            e.stopImmediatePropagation();
-            pass();
-            return;
-        }
-        // 7. Alt+←→
+        // 5. Alt+←→
         if (e.altKey && !e.ctrlKey && !e.metaKey) {
             if (e.key === "ArrowLeft") {
                 e.preventDefault();
@@ -260,27 +246,21 @@ export function attachReaderKeys(
             pass();
             return;
         }
-        // 8. 其余修饰键全放
-        if (e.ctrlKey || e.metaKey || e.altKey) {
+        // 6. 带其他修饰键的，以及按住不放的，都不归这里
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
             pass();
             return;
         }
-        // 9. 连发策略
-        if (e.repeat && !REPEAT_OK.has(e.key)) {
-            pass();
-            return;
-        }
-        // 10. pdf.js 编辑器选中态占有 Backspace/Delete
+        // 7. pdf.js 编辑器选中态占有 Backspace/Delete
         if (pdfjs().selected && (e.key === "Backspace" || e.key === "Delete")) {
             done("pdfjs:own");
             return;
         }
-        // 11. 设置里关掉了单字母快捷键
+        // 8. 设置里关掉了单字母快捷键
         if (singleKeys.get() === "off" && isSingle(e.key)) {
             pass();
             return;
         }
-        // 12. 快捷键映射表
         switch (e.key) {
             case "l":
             case "L":
@@ -297,36 +277,6 @@ export function attachReaderKeys(
                     return;
                 }
                 done("noop:sel");
-                return;
-            case "s":
-            case "S":
-                done("ui:sync");
-                return;
-            case "1":
-            case "2":
-            case "3":
-            case "4":
-                done(`mode:${e.key}`);
-                return;
-            case "[":
-                done("page:-1");
-                return;
-            case "]":
-                done("page:+1");
-                return;
-            case "+":
-            case "=":
-                done("zoom:+");
-                return;
-            case "-":
-            case "_":
-                done("zoom:-");
-                return;
-            case "0":
-                done("zoom:reset");
-                return;
-            case "?":
-                done("ui:help");
                 return;
             case "Backspace":
                 e.preventDefault();

@@ -16,7 +16,7 @@ import {
 import Equation from "./Equation";
 import Explorer from "./Explorer";
 import Figure from "./Figure";
-import Flow from "./Flow";
+import Flow from "./flow/Flow";
 import Heatmap from "./Heatmap";
 import Lines from "./Lines";
 import { Rich } from "./Rich";

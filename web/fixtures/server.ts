@@ -114,6 +114,14 @@ interface Visit {
     page: URLSearchParams;
 }
 
+/**
+ * 这次请求归真正的后端回答。请求体读过一遍就没法再转发，写操作会一直等下去，
+ * 所以要在读之前判断。
+ */
+const isLive = (url: string, fx: string, page: URLSearchParams): boolean =>
+    (/^\/api\/(tasks|library)$/.test(url) && fx !== "empty") ||
+    (url.startsWith("/api/explore/atlas") && page.get("atlas") === "live");
+
 export function exploreFixtures(): Plugin {
     let building = 0;
     let steps = WRITING;
@@ -159,7 +167,7 @@ export function exploreFixtures(): Plugin {
                 status: "error",
                 stage: "",
                 progress: 0,
-                error: "Claude Code 还没有登录。在终端运行 claude 登录后再试。",
+                error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
             };
         return state;
     };
@@ -185,12 +193,7 @@ export function exploreFixtures(): Plugin {
         ],
         [
             /^\/api\/(tasks|library)$/,
-            ([, name], _method, _body, { fx }) =>
-                fx !== "empty"
-                    ? undefined
-                    : name === "tasks"
-                      ? []
-                      : { groups: [], papers: {} },
+            ([, name]) => (name === "tasks" ? [] : { groups: [], papers: {} }),
         ],
         [
             /^\/api\/explore\/profile/,
@@ -238,7 +241,6 @@ export function exploreFixtures(): Plugin {
             /^\/api\/explore\/atlas/,
             (_, method, _body, { page }) => {
                 const want = page.get("atlas");
-                if (want === "live") return undefined;
                 const sample = atlasSample(want);
                 if (sample) return sample;
                 if (method === "POST") naming = Date.now();
@@ -289,6 +291,7 @@ export function exploreFixtures(): Plugin {
                 };
                 if (fx === "down")
                     return answer(new Refusal("本机服务没有响应"));
+                if (isLive(url, fx, page)) return next();
                 const parts: Buffer[] = [];
                 req.on("data", (part: Buffer) => parts.push(part));
                 req.on("end", () => {

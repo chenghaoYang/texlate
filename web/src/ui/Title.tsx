@@ -1,7 +1,8 @@
 // 标题文字：按词断行，不把一个词拆到两行。外层元素自己定字体和行数。
 // clauses 用于大标题：放不下时先在分句处换行，一句仍放不下才在句中换。
+// 子元素（如出处标签）跟着最后一个词走，不会单独落到下一行。
 
-import { For, Show } from "solid-js";
+import { children, createMemo, For, Show, type JSX } from "solid-js";
 import {
     needsGap,
     tidySpaces,
@@ -9,22 +10,48 @@ import {
     titleWords,
 } from "../text/typeset";
 
-/** 1/100、3-5 这样的数，浏览器会从符号处断行，这里把它们收成一段 */
-const NUMBER = /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?)/;
+/** 浏览器会从 1/100、3-5 的符号处和引号里侧断行，这里把它们收成一段 */
+const WHOLE =
+    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|\S{1,4}[”’][，。、；：！？]?)/;
 
 function Word(props: { text: string }) {
+    const parts = () => props.text.split(WHOLE);
     return (
-        <For each={props.text.split(NUMBER)}>
+        <For each={parts()}>
             {(part, index) => (
                 <Show when={index() % 2} fallback={part}>
-                    <span class="ui-whole">{part}</span>
+                    {/* 与汉字的间隙自己给：WebKit 量宽度时漏算这一处，分句会窄几个像素，多折一行 */}
+                    <span
+                        class="ui-whole"
+                        classList={{
+                            "gap-s": needsGap(parts()[index() - 1], part),
+                            "gap-e": needsGap(part, parts()[index() + 1]),
+                        }}
+                    >
+                        {part}
+                    </span>
                 </Show>
             )}
         </For>
     );
 }
 
-function Words(props: { words: string[] }) {
+/** 最后一个词和跟在后面的东西。整句外文是没切开的一段，从末一个空格分开 */
+function Last(props: { word: string; tail: JSX.Element }) {
+    const cut = () => props.word.lastIndexOf(" ") + 1;
+    return (
+        <>
+            <Word text={props.word.slice(0, cut())} />
+            <span class="ui-last">
+                {props.word.slice(cut())}
+                {props.tail}
+            </span>
+        </>
+    );
+}
+
+/** 一串不该拆开的小段，只在段与段之间换行 */
+export function Words(props: { words: string[]; tail?: JSX.Element }) {
     return (
         <For each={props.words}>
             {(word, index) => (
@@ -33,7 +60,17 @@ function Words(props: { words: string[] }) {
                     {/* 断点会让浏览器漏掉中西间隙，这里自己给。放在前一个词的末尾，换行后行首不留空 */}
                     <Show
                         when={needsGap(word, props.words[index() + 1] ?? "")}
-                        fallback={<Word text={word} />}
+                        fallback={
+                            <Show
+                                when={
+                                    index() === props.words.length - 1 &&
+                                    props.tail
+                                }
+                                fallback={<Word text={word} />}
+                            >
+                                {(tail) => <Last word={word} tail={tail()} />}
+                            </Show>
+                        }
                     >
                         <span class="gap-e">
                             <Word text={word} />
@@ -45,18 +82,33 @@ function Words(props: { words: string[] }) {
     );
 }
 
-export default function Title(props: { text: string; clauses?: boolean }) {
+export default function Title(props: {
+    text: string;
+    clauses?: boolean;
+    children?: JSX.Element;
+}) {
     const text = () => tidySpaces(props.text);
+    const tail = children(() => props.children);
+    const clauses = createMemo(() => titleClauses(text()));
     return (
         <span class="ui-words">
             <Show
                 when={props.clauses}
-                fallback={<Words words={titleWords(text())} />}
+                fallback={<Words words={titleWords(text())} tail={tail()} />}
             >
-                <For each={titleClauses(text())}>
+                <For each={clauses()}>
                     {(words) => (
                         <span class="ui-clause">
-                            <Words words={words} />
+                            <span>
+                                <Words
+                                    words={words}
+                                    tail={
+                                        words === clauses().at(-1)
+                                            ? tail()
+                                            : undefined
+                                    }
+                                />
+                            </span>
                         </span>
                     )}
                 </For>

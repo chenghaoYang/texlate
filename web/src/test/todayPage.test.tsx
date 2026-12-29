@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
+    type AgentName,
     type Edition,
+    type Health,
     type Story,
     type TaskRow,
     type TodayAction,
@@ -12,9 +14,11 @@ import {
 import { varied } from "../explore/today/issue";
 import TodayPage from "../explore/today/TodayPage";
 import { resetRouterForTest } from "../router";
+import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { clearUndo, undo } from "../stores/undo";
+import { MenuHost } from "../ui/menu";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
@@ -80,6 +84,15 @@ const texts = (selector: string) =>
         el.textContent.replaceAll("\u200b", ""),
     );
 
+/** 这台电脑上装了这些助手 */
+const install = (...agents: AgentName[]) => {
+    const health = { ok: true, compilers: {}, agents } as unknown as Health;
+    vi.spyOn(api, "health").mockResolvedValue(health);
+    vi.spyOn(api, "getSettings").mockResolvedValue({});
+    vi.spyOn(api, "getChannels").mockRejectedValue(new Error("403"));
+    return settingsStore.refresh();
+};
+
 /** 打开今日页；server 是接口现在会答复的内容，可以中途改 */
 async function open(first: TodayState, hash = "#/discover") {
     const server = { now: first };
@@ -91,12 +104,18 @@ async function open(first: TodayState, hash = "#/discover") {
         .mockImplementation(() => Promise.resolve(structuredClone(server.now)));
     window.location.hash = hash;
     resetRouterForTest();
-    mountToBody(() => <TodayPage />);
+    mountToBody(() => (
+        <>
+            <TodayPage />
+            <MenuHost />
+        </>
+    ));
     await flush();
     return { server, build };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+    await install("codex", "claude");
     localStorage.removeItem("texlate-today-declined");
     localStorage.removeItem("texlate-today-opened");
     Element.prototype.scrollIntoView = () => {};
@@ -116,13 +135,18 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+/** 后台还在编排时打开，返回的 server 可以改成编排完的样子 */
+async function openRunning() {
+    vi.useFakeTimers();
+    const job = { ...idle, status: "running", stage: "撰写" } as const;
+    const opening = open(state({ job }));
+    await vi.advanceTimersByTimeAsync(10);
+    return opening;
+}
+
 describe("新的一期", () => {
     it("写好后不换掉正在看的，点了才换", async () => {
-        vi.useFakeTimers();
-        const running = { ...idle, status: "running" as const, stage: "撰写" };
-        const opening = open(state({ job: running }));
-        await vi.advanceTimersByTimeAsync(10);
-        const { server } = await opening;
+        const { server } = await openRunning();
         expect($(".today-job")?.textContent).toContain("撰写");
         server.now = state({ edition: edition(2, "新的一期") });
         await vi.advanceTimersByTimeAsync(1100);
@@ -253,6 +277,39 @@ describe("故事页", () => {
     });
 });
 
+describe("故事后面", () => {
+    /** 打开第一则，stories 是这一期的全部故事 */
+    const read = async (...stories: Story[]) => {
+        await open(
+            state({ edition: { ...edition(1), stories } }),
+            `#/discover?story=${stories[0].id}`,
+        );
+    };
+
+    it("提问框说清接着问什么：问题、一篇还是几篇", async () => {
+        const wanted: [Story["format"], string][] = [
+            ["question", "就这个问题继续问"],
+            ["cover", "继续问这篇"],
+            ["versus", "继续问这几篇"],
+        ];
+        for (const [format, label] of wanted) {
+            await read(story("一", { format }));
+            expect($(".story-ask h2")?.textContent).toBe(label);
+            unmountLast();
+        }
+    });
+
+    it("下一则写出栏目名和导语的头一句", async () => {
+        await read(
+            story("一"),
+            story("二", { kicker: "补一课", dek: "五篇都引用了它。还没收。" }),
+        );
+        expect(texts(".story-next strong + span")).toEqual([
+            "补一课五篇都引用了它。",
+        ]);
+    });
+});
+
 describe("书架", () => {
     const shelf = () => texts(".today-shelf .paper-lockup-open");
 
@@ -269,6 +326,41 @@ describe("书架", () => {
     });
 });
 
+describe("故事没变、书架换了", () => {
+    const shelf = () => texts(".today-shelf .paper-lockup-open");
+    const stories = () => [...document.querySelectorAll(".story")];
+    /** 还是这一期，联网之后书架上多了一篇 */
+    const restocked = () => {
+        const next = edition(1);
+        next.shelves[0].papers = ["丁", "甲"];
+        next.papers["丁"] = card("丁");
+        return state({ edition: next });
+    };
+
+    it("书架不在眼前就直接换上，故事一张也不重画", async () => {
+        const { server } = await openRunning();
+        const before = stories();
+        server.now = restocked();
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(shelf()).toEqual(["丁", "甲"]);
+        expect(stories().every((card, i) => card === before[i])).toBe(true);
+        expect(button("书架有新论文")).toBeUndefined();
+    });
+
+    it("书架正在眼前就先说一声，点了才换", async () => {
+        const { server } = await openRunning();
+        vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+            new DOMRect(0, 0, 100, 100),
+        );
+        server.now = restocked();
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(shelf()).toEqual(["甲", "乙", "丙"]);
+        button("书架有新论文")!.click();
+        expect(shelf()).toEqual(["丁", "甲"]);
+        expect(button("书架有新论文")).toBeUndefined();
+    });
+});
+
 describe("请本机助手撰写", () => {
     it("第一次用时问一次，同意后当场写一期", async () => {
         const { build } = await open(state({ consent: false }));
@@ -280,6 +372,65 @@ describe("请本机助手撰写", () => {
             consent: true,
             agent: "claude",
         } satisfies TodayAction);
+    });
+
+    it("只列装了的几家，选了别家就请那一家", async () => {
+        const { build } = await open(state({ consent: false }));
+        button("换一家")!.click();
+        await flush();
+        const listed = [...document.querySelectorAll(".ui-menu [role^=menu]")];
+        expect(listed.map((el) => el.textContent.trim())).toEqual([
+            "Claude",
+            "Codex",
+        ]);
+        (listed[1] as HTMLElement).click();
+        await flush();
+        button("每天写一期")!.click();
+        expect(build.mock.lastCall?.[0].agent).toBe("codex");
+    });
+
+    it("只装了一家时就请它，不问换不换", async () => {
+        await install("zcode");
+        const { build } = await open(state({ consent: false }));
+        expect(button("换一家")).toBeUndefined();
+        button("每天写一期")!.click();
+        expect(build.mock.lastCall?.[0].agent).toBe("zcode");
+    });
+
+    it("一家都没装时不邀请，结尾说明缘由并指去设置", async () => {
+        await install();
+        await open(state({ consent: false }));
+        expect($(".story-invite")).toBeUndefined();
+        expect($(".today-end")?.textContent).toContain("没有装助手");
+        button("去设置里看看")!.click();
+        expect(window.location.hash).toBe("#/settings/general");
+    });
+
+    it("没写成时照原样说出缘由", async () => {
+        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        await open(state({ job: { ...idle, status: "error", error } }));
+        expect($(".today-notice")?.textContent).toContain(
+            `${error}。下面是本机编排的一期。`,
+        );
+    });
+
+    it("助手没写成时可以直接换一家来写", async () => {
+        vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
+        const chosen = { explore_agent: "codex" } as const;
+        vi.spyOn(api, "getSettings").mockResolvedValue(chosen);
+        await settingsStore.refresh();
+        const save = vi.spyOn(api, "putSettings").mockResolvedValue({});
+        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const { build } = await open(
+            state({
+                agent: "codex",
+                job: { ...idle, status: "error", error },
+            }),
+        );
+        button("换 Claude 写")!.click();
+        await flush();
+        expect(save).toHaveBeenCalledWith({ explore_agent: "claude" });
+        expect(build).toHaveBeenCalledWith({ mode: "agent" });
     });
 
     it("说了先不用，下次打开也不再出现", async () => {

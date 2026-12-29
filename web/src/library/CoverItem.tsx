@@ -29,7 +29,10 @@ export default function CoverItem(props: ItemProps) {
         state() === "failed" && !troubleOf(props.entry.task)?.calm;
     return (
         <>
-            <span class="lib-cover-art">
+            <span
+                class="lib-cover-art"
+                data-editions={props.entry.editions.length > 1 ? "" : undefined}
+            >
                 <Show
                     when={state() === "active"}
                     fallback={<PaperFace paper={cardOf(props.entry)} />}
@@ -50,7 +53,10 @@ export default function CoverItem(props: ItemProps) {
                     <i class="lib-dot hued" style={{ "--hue": hue() }} />
                 </Show>
                 <Show when={wrong()}>
-                    <Icon name="warning" size={12} />
+                    <Icon name="warning" size={12} class="lib-wrong" />
+                </Show>
+                <Show when={state() === "finished"}>
+                    <Icon name="check" size={12} />
                 </Show>
                 <span>{noteOf(props.entry)}</span>
                 <button
