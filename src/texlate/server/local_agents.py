@@ -1,8 +1,9 @@
 """本机助手的统一调用口：只读资料、不开工具、不走付费接口。
 
 ``run_agent`` 在空目录里启动所选命令行助手，把提示词从标准输入送入；
-``on_text`` 随输出逐段回调，供调用方边收边解析。失败一律抛 ``AgentError``，
-文本可直接展示，不含提示词、模型输出或诊断信息。不会自动换用另一家助手。
+``on_text`` 随输出逐段回调，供调用方边收边解析；动笔前 ``on_think`` 每隔一两秒
+报一次已经想了多少词元。失败一律抛 ``AgentError``，文本可直接展示，不含提示词、
+模型输出或诊断信息。不会自动换用另一家助手。
 """
 
 from __future__ import annotations
@@ -68,12 +69,13 @@ def defuse(prompt: str) -> bytes:
     return re.sub(r"(?<![0-9A-Za-z])@", "@ ", prompt).encode()
 
 
-async def run_agent(
+async def run_agent(  # noqa: PLR0913 -- 都是可省略的具名参数
     prompt: str,
     *,
     agent: AgentName = "claude",
     effort: Effort = "medium",
     on_text: Callable[[str], None] | None = None,
+    on_think: Callable[[int], None] | None = None,
     limit: float = 900,
 ) -> AgentReply:
     """运行所选助手并返回正文；超过 ``limit`` 秒或失败时抛 ``AgentError``。"""
@@ -83,14 +85,17 @@ async def run_agent(
         raise AgentError(msg)
     try:
         async with asyncio.timeout(limit):
-            return await _claude(prompt, effort, on_text)
+            return await _claude(prompt, effort, on_text, on_think)
     except TimeoutError:
         msg = f"{label} 超过 {round(limit / 60)} 分钟没有完成，已停止"
         raise AgentError(msg) from None
 
 
 async def _claude(
-    prompt: str, effort: Effort, on_text: Callable[[str], None] | None
+    prompt: str,
+    effort: Effort,
+    on_text: Callable[[str], None] | None,
+    on_think: Callable[[int], None] | None,
 ) -> AgentReply:
     failure = "Claude Code 调用失败, 请确认本机已安装、登录且额度可用"
     final: dict[str, Any] = {}
@@ -104,6 +109,8 @@ async def _claude(
                 delta = (item.get("event") or {}).get("delta") or {}
                 if delta.get("type") == "text_delta":
                     on_text(delta["text"])
+            elif on_think and item.get("subtype") == "thinking_tokens":
+                on_think(int(item.get("estimated_tokens", 0)))
 
     # 用户自己的设置可能是最高档，环境变量的优先级高于命令行参数。
     env: dict[str, str] = {"CLAUDE_CODE_EFFORT_LEVEL": effort}

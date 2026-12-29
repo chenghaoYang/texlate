@@ -527,6 +527,7 @@ export interface components {
       stage: "" | "text" | "reading" | "writing";
       started_at: number;
       status: "queued" | "running" | "done" | "stopped" | "error";
+      thought: number;
       unread: number[];
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
