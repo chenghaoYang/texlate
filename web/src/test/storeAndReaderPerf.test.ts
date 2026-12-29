@@ -4,7 +4,7 @@
 //   2. readerStore refsSig 稳定性（单段重译不清空 refMeta、不重打 POST /api/refs/lookup）
 //   3. HtmlPane buildCiteUsageMapCached WeakMap 缓存（500 段仅重解析变动 1 段）
 //   4. taskStore / mergeRichTask：error.message 防截断保护、pollListWanted 单批归并保引用、taskByArxiv O(1) 索引
-//   5. home/health fetchHealthShared 并发去重（finally 释放，绝不永久缓存失败）
+//   5. stores/health askHealth 并发去重（失败不缓存，下次照样再问）
 //   6. App.tsx prefetchReader 幂等按需预取
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,9 +18,9 @@ import {
     type ReaderInfo,
     type TaskSnapshot,
 } from "../api/client";
-import { createHomeHealth, fetchHealthShared } from "../home/health";
 import { buildCiteUsageMapCached } from "../reader/panes/HtmlPane";
 import { createReaderStore, mergeRichTask } from "../reader/state/readerStore";
+import { askHealth, health } from "../stores/health";
 import { settingsStore } from "../stores/settings";
 import { mergeTaskError, POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { snap } from "./fakes";
@@ -731,7 +731,7 @@ describe("4. taskStore error.message 保护 / pollListWanted 单批归并 / task
     });
 });
 
-describe("5. /api/health 并发去重（fetchHealthShared）", () => {
+describe("5. /api/health 并发去重", () => {
     it("并发调用只打一次 /api/health，失败结案后不永久缓存", async () => {
         const d1 = deferred<typeof localHealth>();
         const healthSpy = vi
@@ -748,22 +748,19 @@ describe("5. /api/health 并发去重（fetchHealthShared）", () => {
             cooling: [],
         });
 
-        const hh = createHomeHealth();
         const pSettings = settingsStore.refresh();
-        hh.ensure();
-        const pDirect = fetchHealthShared();
+        const pDirect = askHealth();
 
         expect(healthSpy).toHaveBeenCalledTimes(1);
 
         d1.reject(new Error("temporary outage"));
         await Promise.all([pSettings, pDirect]);
-        expect(hh.health()).toBeNull();
+        expect(health()).toBeNull();
 
         // 失败后重试应重新发起请求（未永久缓存失败）
         healthSpy.mockResolvedValueOnce(localHealth);
-        const h2 = await fetchHealthShared();
+        const h2 = await askHealth();
         expect(healthSpy).toHaveBeenCalledTimes(2);
         expect(h2?.ok).toBe(true);
-        hh.dispose();
     });
 });

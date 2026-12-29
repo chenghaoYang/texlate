@@ -20,6 +20,7 @@ import { did } from "../stores/undo";
 import { showMenu, type MenuItem } from "../ui/menu";
 import { troubleOf } from "./progress";
 import { paperOf } from "./shelf";
+import { a } from "./strings";
 
 const s = pick(
     {
@@ -108,9 +109,9 @@ export async function stop(task: TaskSnapshot): Promise<void> {
     });
 }
 
-/** 改从 arXiv 网页版取原文，另起一次翻译；其余选项照旧 */
-export async function viaHtml(task: TaskSnapshot): Promise<void> {
-    if (!task.arxiv_id) return;
+/** 改从 arXiv 网页版取原文，另起一次翻译并返回它的编号；其余选项照旧 */
+export async function viaHtml(task: TaskSnapshot): Promise<string | undefined> {
+    if (!task.arxiv_id) return undefined;
     try {
         const { options, glossary, target_lang } = await api.snapshot(
             task.task_id,
@@ -128,10 +129,32 @@ export async function viaHtml(task: TaskSnapshot): Promise<void> {
             options: kept,
         } as TranslateOptions);
         taskStore.track(task_id, { arxivId: task.arxiv_id });
-        void taskStore.refresh();
+        await taskStore.refresh();
+        return task_id;
     } catch (cause) {
         toast.err(apiErrText(cause));
+        return undefined;
     }
+}
+
+/** 把一次没有译成的翻译移到「最近删除」，三十天内可以找回 */
+export async function discard(task: TaskSnapshot): Promise<void> {
+    const write = async (trashed: boolean) => {
+        await api.trash([task.task_id], trashed);
+        await taskStore.refresh();
+    };
+    try {
+        await write(true);
+    } catch (cause) {
+        toast.err(apiErrText(cause));
+        return;
+    }
+    did({
+        key: "library:trash",
+        label: a.removed(1, nameOf(task)),
+        undo: () => write(false),
+        redo: () => write(true),
+    });
 }
 
 const ENGINE_LABEL: Record<string, string> = {
@@ -147,9 +170,10 @@ export const engineMenu = (task: TaskSnapshot): MenuItem[] =>
         run: () => void rerun(task, engine),
     }));
 
-/** 没译成时最该做的那件事；没有能做的就不给按钮 */
+/** 没译成时最该做的那件事；没有能做的就不给按钮。另起了一次翻译时把它的编号交给 follow */
 export function remedyOf(
     task: TaskSnapshot,
+    follow?: (taskId: string) => void,
 ): { label: string; run(at: MouseEvent | Element): void } | undefined {
     const trouble = troubleOf(task);
     switch (trouble?.remedy) {
@@ -170,7 +194,10 @@ export function remedyOf(
                 run: (at) => showMenu(at, engineMenu(task)),
             };
         case "html":
-            return { label: s.html, run: () => void viaHtml(task) };
+            return {
+                label: s.html,
+                run: () => void viaHtml(task).then((id) => id && follow?.(id)),
+            };
         case "retry":
             return {
                 label:
