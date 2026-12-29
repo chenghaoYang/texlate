@@ -23,6 +23,7 @@ from ask_kit import (
     read,
     settle,
     shelve,
+    spelled,
     until,
 )
 from conftest import make_app, store_call
@@ -32,6 +33,7 @@ from texlate.server.explore import study
 from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 PROSE = {"type": "prose", "text": "看八倍的帧更快。[E1]"}
@@ -163,6 +165,26 @@ class TestAnswering:
         assert turn["blocks"] == []
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
+
+    def test_waiting_shows_what_is_being_picked_and_written(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [spelled(plan_line("论文1"))[:-9], None]
+        assistant.blocks = [spelled(CHART)[:-9], None]
+        thread = ask(client, "FrameLite 快多少？")["id"]
+
+        def says(words: str) -> Callable[[dict[str, Any]], bool]:
+            return lambda turn: turn["steps"][-1:] and _now(turn) == words
+
+        until(client, thread, says("挑中 FrameLite"))
+        assistant.release(client)
+        settle(client, thread)
+        assistant.gate.clear()
+        assistant.plan = [plan_line(LITE)]
+        ask(client, "它呢？", thread_id=thread)
+        until(client, thread, says("正在画图：时延降了三分之一，写到 Teacher"))
+        assistant.release(client)
 
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
