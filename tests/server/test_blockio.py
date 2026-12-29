@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.blockio import (
@@ -243,8 +244,7 @@ class TestExplorer:
         )
 
 
-def test_every_block_type_is_documented_for_the_model_and_accepted() -> None:
-    """说明里的每个示例去掉备注后都能通过校验，免得说明与模型定义走样。"""
+def test_every_block_type_is_documented_for_the_model() -> None:
     kinds = {
         member.model_fields["type"].annotation.__args__[0]
         for member in Block.__args__[0].__args__
@@ -253,6 +253,21 @@ def test_every_block_type_is_documented_for_the_model_and_accepted() -> None:
     text = guide("prose", "bars")
     assert _SHAPES["bars"] in text
     assert _SHAPES["flow"] not in text
+
+
+@pytest.mark.parametrize("shape", _SHAPES.values(), ids=_SHAPES)
+def test_examples_never_leave_a_required_text_empty(shape: str) -> None:
+    """模型会照着样子留空，整块因此作废；列表短、几选一的写法不影响它照抄。"""
+    (example,) = ObjectStream().feed(shape)
+    assert "string_too_short" not in _complaints(example)
+
+
+def _complaints(record: dict[str, Any]) -> set[str]:
+    try:
+        TypeAdapter(Block).validate_python(record)
+    except ValidationError as exc:
+        return {error["type"] for error in exc.errors()}
+    return set()
 
 
 def test_sample_answer_used_by_the_interface_passes_the_same_checks() -> None:
