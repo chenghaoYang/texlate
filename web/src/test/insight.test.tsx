@@ -91,8 +91,8 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
     });
 
-    it.each(["pending", "failed", "missing"] as const)(
-        "没有原文可读时说明原因，不给写不成的按钮：%s",
+    it.each(["pending", "failed", "missing", "newer"] as const)(
+        "写不了时说明原因，不给写不成的按钮：%s",
         async (source) => {
             serveInsight({ source });
             await open();

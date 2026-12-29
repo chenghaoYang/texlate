@@ -74,6 +74,10 @@ export const s = pick(
                 title: "这篇没有原文 PDF",
                 text: "精读里的每一处都要对回原文 PDF 的页码，这篇没有 PDF，写不了。",
             },
+            newer: {
+                title: "这篇的精读打不开",
+                text: "它由更新版本的 TeXlate 写成，更新后就能看。文件还在，没有动过。",
+            },
         },
         loadFailed: "没能读到这篇的精读",
         retry: "再试一次",
@@ -202,6 +206,10 @@ export const s = pick(
             missing: {
                 title: "No Original PDF",
                 text: "Everything in a close reading links to a page of the original PDF, and this paper doesn’t have one.",
+            },
+            newer: {
+                title: "Can’t Open This Close Reading",
+                text: "It was written by a newer version of TeXlate. Update to read it. The file is still there, untouched.",
             },
         },
         loadFailed: "Couldn’t load the close reading",
