@@ -74,4 +74,11 @@ def short_title(card: PaperCard, lang: Literal["zh", "en"], limit: float = 12) -
     return clip(title, limit)
 
 
-__all__ = ["clip", "nickname", "short_title", "spaced", "width"]
+def titled(name: str, lang: Literal["zh", "en"]) -> str:
+    """句子里提到一篇论文时的写法：方法名直接写，题目加书名号。"""
+    if name.isascii() and name.count(" ") < _NAME_WORDS:
+        return name
+    return f"《{name}》" if lang == "zh" else f"“{name}”"
+
+
+__all__ = ["clip", "nickname", "short_title", "spaced", "titled", "width"]
