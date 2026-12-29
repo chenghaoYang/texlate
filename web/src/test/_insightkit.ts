@@ -105,6 +105,7 @@ export function serveInsight(given: Partial<InsightState> = {}) {
         draft: null,
         thread: [],
         papers: { [KEY]: card(KEY, { task_id: ID, title: "LiteFrame" }) },
+        source: "ready",
         ahead: 0,
         pace: null,
         ...given,
