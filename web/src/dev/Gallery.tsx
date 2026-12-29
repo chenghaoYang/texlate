@@ -3,8 +3,7 @@
 
 import { createSignal, For, Show, type JSX } from "solid-js";
 import ask from "../../fixtures/explore/ask.json";
-import type { Art, AskThread, PaperCard } from "../api/client";
-import PaperArt from "../art/PaperArt";
+import type { AskThread, PaperCard } from "../api/client";
 import { BlockList } from "../blocks/BlockView";
 import Icon, { type IconName } from "../components/Icon";
 import Segmented from "../components/Segmented";
@@ -17,20 +16,10 @@ import Sheet from "../ui/Sheet";
 import Shelf from "../ui/Shelf";
 import { Empty, Slider, Switch } from "../ui/controls";
 import { MenuHost, showMenu } from "../ui/menu";
+import ArtGallery from "./ArtGallery";
 
 const thread = ask as unknown as AskThread;
 const papers = Object.values(thread.papers) as PaperCard[];
-const MOTIFS: Art["motif"][] = [
-    "field",
-    "orbit",
-    "lattice",
-    "wave",
-    "strata",
-    "bloom",
-    "circuit",
-    "terrain",
-];
-const HUES = [255, 45, 165, 85, 350, 145, 295, 25];
 
 function Section(props: { id: string; title: string; children: JSX.Element }) {
     const only = location.hash.split("/")[2];
@@ -231,33 +220,7 @@ export default function Gallery() {
                 </Shelf>
             </Section>
             <Section id="art" title="封面图案">
-                <div
-                    style={{
-                        display: "grid",
-                        "grid-template-columns": "repeat(4, 1fr)",
-                        gap: "16px",
-                    }}
-                >
-                    <For each={MOTIFS}>
-                        {(motif, i) => (
-                            <figure style={{ margin: "0" }}>
-                                <div
-                                    style={{
-                                        "aspect-ratio": "4 / 3",
-                                        "border-radius": "17px",
-                                        overflow: "hidden",
-                                        background: "var(--fill-3)",
-                                    }}
-                                >
-                                    <PaperArt
-                                        art={{ motif, hue: HUES[i()], seed: 7 }}
-                                    />
-                                </div>
-                                <figcaption class="ui-note">{motif}</figcaption>
-                            </figure>
-                        )}
-                    </For>
-                </div>
+                <ArtGallery only={location.hash.split("/")[3]} />
             </Section>
             <Section id="blocks" title="内容块">
                 <BlockList
