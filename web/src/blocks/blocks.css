@@ -5,6 +5,18 @@
     container: article / inline-size;
 }
 
+/* 按 .block 的字号算好长度再往下传，里面字小的块才和正文一样宽 */
+@property --measure {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 600px;
+}
+@property --figure {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 760px;
+}
+
 .block {
     container: block / inline-size;
     /* 块所在的底色：表格固定列与图形描边要用它盖住后面的内容 */
@@ -59,9 +71,19 @@
 .block :is(.bk-prose, .bk-callout) strong {
     font-weight: 700;
 }
-/* 一行够长才两端对齐，短行对齐会撑出大空 */
+/* 段里的小标题和后面的正文隔一个字；书名号自己带着半个字的空 */
+.bk-lead {
+    margin-inline-end: 0.9em;
+}
+.bk-lead.hollow {
+    margin-inline-end: 0.35em;
+}
+.bk-open {
+    margin-inline-start: -0.5em;
+}
+/* 一行够长、又几乎全是汉字才两端对齐，否则字距会撑出大空 */
 @container block (min-width: 612px) {
-    .bk-prose p {
+    .bk-prose .bk-even {
         text-align: justify;
         hanging-punctuation: allow-end;
     }
@@ -859,6 +881,13 @@
 .block .bk-tone {
     color: var(--ink-2);
     font: 600 var(--text-note) var(--font-ui);
+}
+/* 连着几条提示共用中间的线 */
+.block-callout + .block-callout {
+    margin-top: 0;
+}
+.block-callout + .block-callout .bk-callout {
+    border-top: 0;
 }
 .bk-callout[data-tone="warning"] .bk-tone {
     color: var(--danger);

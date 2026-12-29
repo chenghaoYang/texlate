@@ -22,6 +22,7 @@ import {
     arrange,
     closed,
     decode,
+    even,
     hasMarkup,
     langOf,
     marksIn,
@@ -33,6 +34,7 @@ import {
     tighten,
     type CiteToken,
     type KeepToken,
+    type LeadToken,
     type MathToken,
 } from "./prose";
 
@@ -80,10 +82,32 @@ function Runs(props: {
             {(token) => (
                 <Switch>
                     <Match when={token.type === "paragraph"}>
-                        <p lang={langOf(token.raw)}>{inner(token)}</p>
+                        <p
+                            lang={langOf(token.raw)}
+                            classList={{ "bk-even": even(token.raw) }}
+                        >
+                            {inner(token)}
+                        </p>
                     </Match>
-                    <Match when={token.type === "heading"}>
-                        <h3 class="ui-headline">{inner(token)}</h3>
+                    <Match when={token.type === "heading" && token}>
+                        {(heading) => (
+                            <h3 class="ui-headline bk-words">
+                                <Runs
+                                    tokens={
+                                        (heading() as Tokens.Heading).tokens
+                                    }
+                                    words
+                                />
+                            </h3>
+                        )}
+                    </Match>
+                    <Match when={token.type === "lead"}>
+                        <strong
+                            class="bk-lead"
+                            classList={{ hollow: (token as LeadToken).hollow }}
+                        >
+                            {inner(token)}
+                        </strong>
                     </Match>
                     <Match when={token.type === "strong"}>
                         <strong>{inner(token)}</strong>
@@ -151,6 +175,9 @@ function Runs(props: {
                     </Match>
                     <Match when={token.type === "squeeze"}>
                         <span class="squeeze">{token.raw}</span>
+                    </Match>
+                    <Match when={token.type === "open"}>
+                        <span class="bk-open">{token.raw}</span>
                     </Match>
                     <Match when={token.type === "html"}>
                         {/^<br\s*\/?>/i.test(token.raw) ? <br /> : ""}
@@ -294,10 +321,9 @@ export function Rich(props: {
 }
 
 /** 比这长的说明当正文排，按字换行 */
-const SHORT = 60;
+const SHORT = 32;
 
-/** 一行说明：可以有加粗与公式，末尾可以跟着出处。短的按词换行，不把一个词拆到两行 */
-export function Inline(props: {
+interface InlineProps extends Naming {
     text: string;
     cite?: Cite | readonly Cite[] | null;
     about?: About;

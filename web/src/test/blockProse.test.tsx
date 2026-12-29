@@ -94,6 +94,45 @@ describe("段落", () => {
         ).toEqual(["en", null, "en", null]);
     });
 
+    it("几乎全是汉字的段落两端对齐，夹着长英文名或西文太多的靠左", () => {
+        const han =
+            "先把每一帧各自编码，再用一个很小的网络把相邻几帧合在一起，这样编码器只要跑一遍就够了";
+        const root = draw(
+            [
+                `${han}，耗时少了 40%。`,
+                `${han}，它不动 Image-FirstEncoder。`,
+                "从 669.8 减到 327.4 ms，比 SPIN 和 MARS 都快。",
+            ].join("\n\n"),
+        );
+        expect(
+            [...root.querySelectorAll("p")].map((p) =>
+                p.classList.contains("bk-even"),
+            ),
+        ).toEqual([true, false, false]);
+    });
+
+    it("段首加粗、后面空一格的几个字是写在段里的小标题", () => {
+        const root = draw(
+            "**怎么做** 先分段再打分。\n\n**先分段**再打分。\n\n**《甲书》** 是一本。",
+        );
+        expect(texts(root, ".bk-lead")).toEqual(["怎么做", "《甲书》"]);
+        expect(root.querySelectorAll(".bk-lead.hollow")).toHaveLength(1);
+        expect(texts(root, "p > strong:not(.bk-lead)")).toEqual(["先分段"]);
+    });
+
+    it("一段只有一句加粗时是小标题，写成整句的仍是正文", () => {
+        const root = draw("**怎么做**\n\n先分段。\n\n**先分段，再打分。**");
+        expect(texts(root, "h3")).toEqual(["怎么做"]);
+        expect(root.querySelectorAll("p")).toHaveLength(2);
+    });
+
+    it("段首的左括号收掉左边空着的半个字", () => {
+        const root = draw(
+            "（只比较小模型）结论一样。\n\n**「甲」** 说的是乙。",
+        );
+        expect(texts(root, ".bk-open")).toEqual(["（", "「"]);
+    });
+
     it("直接写在正文里的网址不写协议", () => {
         const link = draw("见 https://www.example.com/a/b").querySelector("a")!;
         expect(link.textContent).toBe("example.com/a/b");
