@@ -146,7 +146,6 @@ export default function Stage(props: {
                         arxivId={store.task()?.arxiv_id ?? undefined}
                         title={store.title()}
                         shown={store.mode() === "reading"}
-                        view="zh"
                         start={nav.readingStart()}
                         onReady={store.setReading}
                         onDispose={panes.readingGone}
