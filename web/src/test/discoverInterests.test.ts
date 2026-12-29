@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-    DiscoverPaper,
-    LibraryPaper,
-    LibraryResponse,
-} from "../api/client";
+import type { DiscoverPaper, LibraryResponse } from "../api/client";
 import { recommendations as matchInterests } from "../discover/interests";
+import { group, paper } from "./_librarykit";
 import { snap } from "./fakes";
 
 const topics = new Map(
@@ -20,11 +17,8 @@ const recent = snap("report", {
     title: "INTELLECT-4: Technical Report",
     last_read_at: 5,
 });
-const report: LibraryPaper = {
-    group_id: null,
+const report = paper({
     keywords: ["智能体", "强化学习", "混合专家模型"],
-    summary: "",
-    abstract: "",
     abstract_original:
         "Supervised fine-tuning on open-weight models. Long-running agentic work depends on post-training data, agent harnesses and reinforcement learning (RL).",
     sections: [
@@ -35,9 +29,7 @@ const report: LibraryPaper = {
             seq: 35,
         },
     ],
-    enriched: false,
-    suggestion: null,
-};
+});
 const library: LibraryResponse = { groups: [], papers: { report } };
 const harness: DiscoverPaper = {
     canonical_id: "2612.39739v1",
@@ -100,7 +92,7 @@ describe("发现页本地兴趣匹配", () => {
         };
         const slug: DiscoverPaper = { topics: ["solar-forecasting"] };
         const got = recommendations([harness, slug, other], [recent, grouped], {
-            groups: [{ id: "g", name: "Energy" }],
+            groups: [group("g", "Energy")],
             papers: {
                 report,
                 sun: {

@@ -85,6 +85,20 @@ describe("命令表", () => {
         expect(run).toHaveBeenCalledOnce();
     });
 
+    it("焦点在按钮上时，空格与回车是按下它，不当快捷键", () => {
+        const run = vi.fn();
+        mount([
+            { id: "peek", label: "速览", keys: "␣", run },
+            { id: "send", label: "发送", keys: "⌘↩", run },
+        ]);
+        const button = document.createElement("button");
+        document.body.append(button);
+        expect(press({ key: " " }, button)).toBe(true);
+        expect(run).not.toHaveBeenCalled();
+        press({ key: "Enter", metaKey: true }, button);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
     it("输入法组字期间一律不响应", () => {
         const run = vi.fn();
         mount([{ id: "open", label: "打开", keys: "↩", run }]);

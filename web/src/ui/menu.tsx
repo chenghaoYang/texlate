@@ -14,6 +14,8 @@ export interface MenuItem {
     checked?: boolean;
     danger?: boolean;
     disabled?: boolean;
+    /** 名字前面一个这种色相的圆点，如论文分组 */
+    hue?: number;
     run(): void;
 }
 
@@ -50,9 +52,11 @@ function native(at: Shown): Promise<number | null> | undefined {
     const plain = (item: MenuItem) => ({
         id: index++,
         label: item.label,
+        icon: item.icon ?? "",
         keys: item.keys ?? "",
         checked: !!item.checked,
         disabled: !!item.disabled,
+        hue: item.hue,
     });
     return bridge.postMessage({
         x: at.x,
@@ -123,6 +127,12 @@ function Row(props: { item: MenuItem; close: () => void }) {
                 fallback={<i />}
             >
                 {(name) => <Icon name={name()} size={15} />}
+            </Show>
+            <Show when={props.item.hue !== undefined}>
+                <b
+                    class="ui-menu-dot hued"
+                    style={{ "--hue": props.item.hue }}
+                />
             </Show>
             <span>{props.item.label}</span>
             <Show when={props.item.keys}>

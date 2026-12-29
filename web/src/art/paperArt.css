@@ -1,0 +1,14 @@
+/* 剪纸封面：画布铺满容器，圆角与裁切由容器决定 */
+.paper-art {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+.paper-art canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}

@@ -212,3 +212,12 @@ async def ask(
     turn = _parse(Turn, text, question=question)
     _verify(turn.evidence, pages)
     return turn
+
+
+def load_points(folder: Path, rev: int) -> Insight | None:
+    """读取指定修订的精读要点；缺失、损坏或已过期时返回 ``None``。"""
+    try:
+        saved = json.loads((folder / "insight.json").read_bytes())
+        return Insight.model_validate(saved["result"]) if saved["rev"] == rev else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None

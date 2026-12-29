@@ -1,0 +1,87 @@
+"""探索测试共用的小论文库：几篇题目与摘要都像样的假论文。"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.paper_insight import Evidence, Finding, Insight
+from texlate.server.schemas.explore import PaperCard
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+#: 固定的「现在」，2026-12-30
+NOW = 1798560000.0
+DAY = 86400.0
+
+_ABSTRACTS = {
+    "spec": "We accelerate decoding with speculative decoding and a small draft model.",
+    "attn": "Sparse attention reduces the KV cache for long-context language models.",
+    "rl": "We train reasoning with GRPO and verifiable rewards from a rule-based checker.",
+    "distill": "On-policy distillation moves reasoning from a teacher to a student model.",
+    "agent": "An LLM agent plans tool calls and executes them through function calling.",
+    "video": "A video understanding model compresses visual tokens of long videos.",
+    "bird": "We describe the migration of birds across two continents.",
+}
+
+
+def paper(  # noqa: PLR0913 -- 各测试只写自己关心的几项
+    key: str,
+    title: str,
+    about: str = "",
+    *,
+    group: str | None = None,
+    aid: str = "",
+    refs: tuple[Reference, ...] = (),
+    insight: Insight | None = None,
+    age: float = 10,
+    opened: float = 0,
+) -> LibraryPaper:
+    """库内论文；``about`` 是预置摘要的名字，``age`` 是入库天数。"""
+    return LibraryPaper(
+        key=f"task:{key}",
+        row={"published_rev": 1},
+        card=PaperCard(key=f"task:{key}", task_id=key, title=title, arxiv_id=aid),
+        keywords=[],
+        abstract_original=_ABSTRACTS.get(about, about),
+        group_id=group,
+        references=refs,
+        insight=insight,
+        added=NOW - age * DAY,
+        opened=opened,
+        read=bool(opened),
+    )
+
+
+def library(*papers: LibraryPaper, groups: dict[str, str], **state: Any) -> Corpus:  # noqa: ANN401 -- 转交 Corpus 的可选字段
+    """由若干论文拼成语料，时间固定在 ``NOW``。"""
+    return Corpus({p.key: p for p in papers}, groups, now=NOW, **state)
+
+
+def reading(
+    idea: str = "收益可能来自加深，而非挑得准。可做对照。",
+    *,
+    findings: Sequence[tuple[str, int, str]] = (("速度提升 2 倍", 3, "2x faster"),),
+    limitations: Sequence[str] = ("只测了一个模型：其余未知。",),
+) -> Insight:
+    """一份精读；``findings`` 每项是论点、页码与原文。"""
+    return Insight(
+        takeaway="省时但不涨点",
+        problem="逐词解码太慢",
+        method="让小模型先猜",
+        findings=[
+            Finding(claim=claim, evidence=Evidence(page=page, quote=quote))
+            for claim, page, quote in findings
+        ],
+        limitations=list(limitations),
+        insight=idea,
+        scope="全文",
+        model="test",
+    )
+
+
+def reference(title: str, aid: str = "", year: int = 2025) -> Reference:
+    """一条参考文献。"""
+    key = f"arxiv:{aid}" if aid else f"title:{title.lower().replace(' ', '')}"
+    return Reference(key=key, title=title, arxiv_id=aid, year=year)
