@@ -100,7 +100,7 @@ class PaperService:
         if noted:
             homes = await self._homes(corpus, noted)
             # 前面等待时别的反馈可能已经写过，读出来到写回去之间不能再等。
-            corpus.taste = self._store.read(Taste, "taste") or Taste()
+            corpus.taste = self._store.kept(Taste, "taste")
             corpus.taste.settle(corpus)
             corpus.taste.recollect(self._sources)
             # 后记的排在前面，倒着记，稍后读里就还是给出的先后。

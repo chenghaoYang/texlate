@@ -373,8 +373,8 @@ class CorpusLoader:
             groups,
             hues=self._deps.store.library.group_hues(tenant),
             lang="en" if lang == "en" else "zh",
-            profile=self._store.read(ProfileState, "profile") or ProfileState(),
-            taste=self._store.read(Taste, "taste") or Taste(),
+            profile=self._store.kept(ProfileState, "profile"),
+            taste=self._store.kept(Taste, "taste"),
             index=index,
         )
         corpus.taste.settle(corpus)

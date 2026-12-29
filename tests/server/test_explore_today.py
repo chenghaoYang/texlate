@@ -17,12 +17,14 @@ from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
 from texlate.server.explore.edition import Moment, Past, opening
+from texlate.server.explore.memory import Taste
 from texlate.server.explore.originals import Originals
 from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.today import TodayService
+from texlate.server.http import _ApiError
 from texlate.server.schemas.blocks import iter_cites
 from texlate.server.schemas.explore import ProfileAction
 
@@ -314,6 +316,21 @@ async def test_stories_are_written_again_only_when_their_original_is_replaced(
     assert all(story in after.stories for story in rest)
 
 
+def _cited_pages(edition: Edition) -> set[int | None]:
+    return {c.page for story in edition.stories for c in iter_cites(story.blocks)}
+
+
+async def _moved(*_args: object) -> Pages:
+    """重新排版以后，那句话从第3页挪到了第4页。"""
+    return Pages({4: "TreeDraft is 2x faster than plain decoding."})
+
+
+def _typeset_again(desktop: Desktop) -> None:
+    papers = desktop.corpus.papers
+    for key, each in papers.items():
+        papers[key] = replace(each, row={"published_rev": 2})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("later", [0, 1], ids=["today", "an earlier issue"])
 async def test_quotes_follow_their_page_when_a_paper_is_typeset_again(
@@ -322,29 +339,34 @@ async def test_quotes_follow_their_page_when_a_paper_is_typeset_again(
     written: list[object],
     later: int,
 ) -> None:
-    def pages(edition: Edition | None) -> set[int | None]:
-        assert edition is not None
-        return {c.page for s in edition.stories for c in iter_cites(s.blocks)}
-
-    async def moved(*_args: object) -> Pages:
-        return Pages({4: "TreeDraft is 2x faster than plain decoding."})
-
     before = await desktop.edition()
-    assert pages(before) == {3}
+    assert _cited_pages(before) == {3}
     desktop.now += timedelta(days=later)
     await desktop.edition()
     drafted = len(written)
-    monkeypatch.setattr(Originals, "pages", moved)
-    papers = desktop.corpus.papers
-    for key, each in papers.items():
-        papers[key] = replace(each, row={"published_rev": 2})
+    monkeypatch.setattr(Originals, "pages", _moved)
+    _typeset_again(desktop)
     after = (await desktop.read("2026-12-30")).edition
     assert after is not None
-    assert pages(after) == {4}
+    assert _cited_pages(after) == {4}
     assert (_ids(after), after.built_at) == (_ids(before), before.built_at)
     assert len(written) == drafted
     desktop.start()
     assert (await desktop.read("2026-12-30")).edition == after
+
+
+@pytest.mark.asyncio
+async def test_page_numbers_wait_until_the_new_original_can_be_read(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unreadable(*_args: object) -> None: ...
+
+    await desktop.edition()
+    _typeset_again(desktop)
+    monkeypatch.setattr(Originals, "pages", unreadable)
+    assert _cited_pages(await desktop.edition()) == {3}
+    monkeypatch.setattr(Originals, "pages", _moved)
+    assert _cited_pages(await desktop.edition()) == {4}
 
 
 @pytest.mark.asyncio
@@ -420,7 +442,7 @@ class Net:
     """假的收集过程：停在 ``gate`` 上，直到测试放行。"""
 
     def __init__(self, desktop: Desktop, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.gate = asyncio.Event()
+        self.gate, self.begun = asyncio.Event(), asyncio.Event()
         self.rounds = 0
         self.connected = True
         self.cards = [
@@ -452,6 +474,7 @@ class Net:
     ) -> Pool:
         self.rounds += 1
         report("arxiv", 0.1)
+        self.begun.set()
         await self.gate.wait()
         if not self.connected:
             return old.model_copy()
@@ -501,6 +524,22 @@ async def test_without_a_connection_the_issue_stands_and_it_does_not_insist(
 
 
 @pytest.mark.asyncio
+async def test_looking_for_changes_does_not_hide_how_far_the_collecting_is(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def slow() -> None:
+        await asyncio.sleep(60)
+
+    net = Net(desktop, monkeypatch)
+    await desktop.read()
+    await net.begun.wait()
+    desktop.loads = slow
+    monkeypatch.setattr(today_mod, "_PATIENCE", 0.01)
+    job = (await desktop.read()).job
+    assert (job.stage, job.progress) == ("正在查arXiv上的新论文", 0.1)
+
+
+@pytest.mark.asyncio
 async def test_progress_only_moves_forward_while_shelves_are_filled_twice(
     desktop: Desktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -545,6 +584,21 @@ async def test_restart_in_the_middle_of_collecting_starts_over(
 
 
 @pytest.mark.asyncio
+async def test_a_reading_list_that_cannot_be_read_right_now_is_not_replaced(
+    desktop: Desktop,
+) -> None:
+    for key in ("task:a", "task:b"):
+        await desktop.papers.react("local", key, "save")
+    kept = desktop.root / "explore" / "taste.json"
+    kept.chmod(0)
+    with pytest.raises(_ApiError, match="一时读不出来"):
+        await desktop.papers.react("local", "task:c", "more")
+    kept.chmod(0o600)
+    after = ExploreStore(desktop.root).kept(Taste, "taste")
+    assert after.saved() == ["task:b", "task:a"]
+
+
+@pytest.mark.asyncio
 async def test_failure_is_admitted_and_earlier_issues_stay_readable(
     desktop: Desktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -562,6 +616,23 @@ async def test_failure_is_admitted_and_earlier_issues_stay_readable(
     assert state.edition.date == "2026-12-30"
     state = await desktop.read()
     assert (state.job.status, state.dates[0]) == ("idle", "2026-12-31")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("left", [_papers(), []], ids=["unchanged", "emptied"])
+async def test_a_failure_is_forgotten_once_a_later_try_goes_well(
+    desktop: Desktop, written: list[object], left: list[LibraryPaper]
+) -> None:
+    async def broken() -> None:
+        raise RuntimeError
+
+    before = await desktop.edition()
+    desktop.loads = broken
+    state = await desktop.read()
+    assert (state.job.status, state.edition) == ("error", before)
+    desktop.loads, desktop.corpus = None, library(*left, groups={})
+    assert (await desktop.read()).job.status == "idle"
+    assert len(written) == 1
 
 
 @pytest.mark.asyncio

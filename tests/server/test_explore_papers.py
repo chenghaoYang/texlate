@@ -135,6 +135,20 @@ def test_several_papers_saved_together_keep_their_order(machine: Machine) -> Non
     assert machine.react_all([own, _DRAFT.key], "unsave") == [_BIRD.key]
 
 
+def test_feedback_is_refused_while_the_list_cannot_be_read(machine: Machine) -> None:
+    machine.knows(_DRAFT, _BIRD)
+    machine.react(_DRAFT.key, "save")
+    kept = machine.client.app.state.data_dir / "explore" / "taste.json"
+    kept.chmod(0)
+    body = {"key": _BIRD.key, "signal": "save"}
+    refused = machine.client.post("/api/explore/feedback", json=body)
+    assert refused.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert refused.json()["detail"] == "存在本机的探索记录一时读不出来，请再试一次"
+    kept.chmod(0o600)
+    assert machine.saved() == [_DRAFT.key]
+    assert machine.react(_BIRD.key, "save") == [_BIRD.key, _DRAFT.key]
+
+
 def test_feedback_on_one_paper_answers_with_the_whole_list(machine: Machine) -> None:
     machine.knows(_DRAFT, _BIRD)
     machine.react(_DRAFT.key, "save")

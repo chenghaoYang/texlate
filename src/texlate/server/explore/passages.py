@@ -111,13 +111,13 @@ def read_passages(translation: Translation) -> list[Passage]:
 
 
 def read_chunks(translation: Translation) -> list[dict[str, Any]]:
-    """译本的原始段落，``page`` 是原文页码；译本缺失或损坏时为空。
+    """译本的原始段落，``page`` 是原文页码；译本缺失或损坏时为空，一时读不出来照常报错。
 
     占位符未还原，但作者自定义的名字已经换成它在论文里印出来的文字。
     """
     try:
         rows = [*json.loads(translation.dual.read_text(encoding="utf-8"))["chunks"]]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
         return []
     names, pages = _own_names(translation), _pages(translation.dual)
     out, source, page = [], "", None
