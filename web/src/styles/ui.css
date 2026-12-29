@@ -421,6 +421,10 @@ main.page.headed.wide {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
     animation: ui-fade-in 0.22s ease-out;
+    transition: opacity 0.2s ease-out;
+}
+.ui-sheet[data-leaving]::backdrop {
+    opacity: 0;
 }
 @keyframes ui-fade-in {
     from {
