@@ -58,7 +58,7 @@ def test_question_says_how_to_tell_and_what_each_outcome_means() -> None:
         "若随机选点接近现方案，说明排序可以简化；若明显更差，挑选才有价值。"
     )
     (puzzle,) = puzzles(paper("a", "Drafter: Two", reading=reading(doubt)))
-    assert puzzle.doubt == "收益可能来自加深，而非挑得准。"
+    assert puzzle.doubt.plain == "收益可能来自加深，而非挑得准。"
     assert puzzle.test == "可固定权重，只换选点策略。"
     assert puzzle.outcomes == (
         ("随机选点接近现方案", "排序可以简化"),
@@ -74,7 +74,7 @@ def test_question_the_insight_asked_brings_the_doubt_about_the_same_numbers() ->
     )
     (puzzle,) = puzzles(paper("a", "Drafter", reading=read))
     assert puzzle.question == "表 5 的 87.4 与表 3 的 272.6 差在哪？"
-    assert puzzle.doubt.startswith("延迟对不上")
+    assert puzzle.doubt.plain.startswith("延迟对不上")
 
 
 def test_caveats_know_who_raised_them_and_keep_their_sources() -> None:
@@ -88,7 +88,7 @@ def test_caveats_know_who_raised_them_and_keep_their_sources() -> None:
         ("优势很薄：只高 0.4。", True),
         ("只测了视频。", False),
     ]
-    assert [each.cites[0].page for each in found] == [8, 22]
+    assert [each.note.cites[0].page for each in found] == [8, 22]
 
 
 def test_paper_without_an_insight_has_no_questions() -> None:
