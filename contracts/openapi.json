@@ -4828,7 +4828,7 @@
         "type": "object"
       },
       "Reason": {
-        "description": "推荐理由；``papers`` 是支撑它的库内论文键。",
+        "description": "推荐理由；``papers`` 是支撑它的论文键，``quote`` 是其中第一篇里的原话。\n\n原话按界面语言给出，中文取自译文；没有合适的句子时为空。",
         "properties": {
           "kind": {
             "enum": [
@@ -4851,6 +4851,11 @@
             "title": "Papers",
             "type": "array"
           },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -4859,7 +4864,8 @@
         "required": [
           "kind",
           "text",
-          "papers"
+          "papers",
+          "quote"
         ],
         "title": "Reason",
         "type": "object"
