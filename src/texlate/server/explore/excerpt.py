@@ -1,4 +1,4 @@
-"""从论文题目和精读里取出短而完整的话，供画像、理由与今日刊使用。"""
+"""论文的简称与显示宽度，供画像、理由与今日刊使用。"""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ import re
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from texlate.server.explore.corpus import LibraryPaper
     from texlate.server.schemas.explore import PaperCard
 
 _CJK = re.compile(r"[⺀-鿿豈-﫿︰-﹏＀-￯]")
+_SEAM = re.compile(r"(?<=[A-Za-z0-9])(?=[一-鿿])|(?<=[一-鿿])(?=[A-Za-z0-9])")
 #: 题目冒号前两个词以内多半是方法名，保留原文；再长就是一句话，可以用译文
 _NAME_WORDS = 2
 #: 截断后不该留在末尾的虚词
@@ -20,14 +20,6 @@ _DANGLING = re.compile(
 )
 #: 中文没有词界，截断处往前一两个字就是连接词时，退到连接词为止
 _JOINT = re.compile(r"[与和及并、，]\S{0,2}$")
-#: 半句话的边界
-_CLAUSE = re.compile(r"[。；;！？?]|：(?!\d)|\.(?=\s|$)")
-#: 精读对论文的推断都带着这些保留说法；没有的是陈述，不能改成问句
-_OPEN = re.compile(
-    r"可能|未必|能否|是否|仍未知|待验证|尚不能|还需|might|may |whether|unclear|likely",
-    re.IGNORECASE,
-)
-_QUESTION = 90
 #: 比这更短的半截题目说明不了是哪篇
 _TELLING = 4
 
@@ -35,6 +27,11 @@ _TELLING = 4
 def width(text: str) -> float:
     """显示宽度，以一个汉字为 1。"""
     return sum(1 if _CJK.match(ch) else 0.5 for ch in text)
+
+
+def spaced(text: str) -> str:
+    """拼接出来的句子里，中文与西文、数字之间补上空格。"""
+    return _SEAM.sub(" ", text)
 
 
 def clip(text: str, limit: float) -> str:
@@ -70,25 +67,4 @@ def short_title(card: PaperCard, lang: Literal["zh", "en"], limit: float = 12) -
     return clip(title, limit)
 
 
-def first_clause(text: str) -> str:
-    """第一个意思完整的分句，不含句末标点。"""
-    match = _CLAUSE.search(text)
-    return (text[: match.start()] if match else text).strip()
-
-
-def open_question(paper: LibraryPaper, lang: Literal["zh", "en"]) -> str:
-    """精读留下的一个可以继续追的问题，没有现成的就用还没定论的推断改写；没有则为空。"""
-    if paper.insight is None:
-        return ""
-    ask = next(iter(paper.insight.questions), "")
-    if not ask:
-        claim = first_clause(paper.insight.insight)
-        if not claim or len(claim) > _QUESTION or not _OPEN.search(claim):
-            return ""
-        tail = ". Does that hold up?" if lang == "en" else "，是这样吗？"
-        ask = claim + tail
-    name = short_title(paper.card, lang)
-    return f"{name}: {ask}" if lang == "en" else f"《{name}》：{ask}"
-
-
-__all__ = ["clip", "first_clause", "open_question", "short_title", "width"]
+__all__ = ["clip", "short_title", "spaced", "width"]

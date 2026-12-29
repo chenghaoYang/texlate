@@ -8,6 +8,7 @@ import {
     provideCommands,
     type Command,
 } from "../ui/commands";
+import { isSingle, overlayOpen, singleKeys } from "../ui/keys";
 
 const press = (init: KeyboardEventInit, target: EventTarget = document.body) =>
     target.dispatchEvent(
@@ -60,6 +61,28 @@ describe("快捷键写法", () => {
     });
 });
 
+describe("页面的按键让给浮层", () => {
+    it("对话框和菜单算浮层，一直挂着的提示条不算", () => {
+        expect(overlayOpen()).toBe(false);
+        document.body.innerHTML =
+            '<section class="toast-host" popover="manual"></section>';
+        expect(overlayOpen()).toBe(false);
+        document.body.innerHTML = '<div class="ui-menu"></div>';
+        expect(overlayOpen()).toBe(true);
+        document.body.innerHTML = "<dialog open></dialog>";
+        expect(overlayOpen()).toBe(true);
+    });
+});
+
+describe("单字符快捷键", () => {
+    it("字母、数字和标点算，空格、回车、方向键、Esc 与组合键不算", () => {
+        for (const keys of ["E", "⇧D", "0", "?", "/", "["])
+            expect(isSingle(keys), keys).toBe(true);
+        for (const keys of ["␣", "↩", "⌫", "⎋", "↑", "⌘K", "⌥↑", "⌃⌘S"])
+            expect(isSingle(keys), keys).toBe(false);
+    });
+});
+
 describe("命令表", () => {
     it("后登记的命令先响应，撤下后还给原来的", () => {
         const page = vi.fn();
@@ -102,6 +125,39 @@ describe("命令表", () => {
         expect(press({ key: " " }, button)).toBe(true);
         expect(run).not.toHaveBeenCalled();
         press({ key: "Enter", metaKey: true }, button);
+        expect(run).toHaveBeenCalledOnce();
+    });
+
+    it("关掉单字母快捷键后，只有带 ⌘ 的和空格、回车还管用", () => {
+        const run = vi.fn();
+        mount([
+            { id: "read", label: "标为已读", keys: "E", run },
+            { id: "help", label: "帮助", keys: "?", run },
+            { id: "peek", label: "速览", keys: "␣", run },
+            { id: "find", label: "查找", keys: "⌘F", run },
+        ]);
+        singleKeys.set("off");
+        press({ key: "e" });
+        press({ key: "?", shiftKey: true });
+        expect(run).not.toHaveBeenCalled();
+        press({ key: " " });
+        press({ key: "f", metaKey: true });
+        expect(run).toHaveBeenCalledTimes(2);
+        singleKeys.set("on");
+        press({ key: "e" });
+        expect(run).toHaveBeenCalledTimes(3);
+    });
+
+    it("菜单开着时单字母键不再作用于页面，组合键照常", () => {
+        const run = vi.fn();
+        mount([
+            { id: "read", label: "标为已读", keys: "E", run },
+            { id: "go", label: "论文库", keys: "⌘5", run },
+        ]);
+        document.body.innerHTML = '<div class="ui-menu"></div>';
+        press({ key: "e" });
+        expect(run).not.toHaveBeenCalled();
+        press({ key: "5", metaKey: true });
         expect(run).toHaveBeenCalledOnce();
     });
 

@@ -16,6 +16,7 @@ import { navigate, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { provideCommands } from "../ui/commands";
+import { composing } from "../ui/keys";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { REVIEW, UNFILED } from "./desk";
 import { entriesOf } from "./entries";
@@ -286,7 +287,7 @@ export default function SidebarGroups() {
                         e.stopPropagation();
                     }}
                     onKeyDown={(e) => {
-                        if (e.isComposing || e.keyCode === 229) return;
+                        if (composing(e)) return;
                         e.stopPropagation();
                         if (e.key === "Enter") done(e, true);
                         else if (e.key === "Escape") done(e, false);

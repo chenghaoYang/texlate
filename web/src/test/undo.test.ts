@@ -69,6 +69,50 @@ describe("撤销栈", () => {
         expect(canRedo()).toBe(false);
     });
 
+    it("一秒内对同一批对象连着做的同类操作，一次撤销、一次重做", async () => {
+        vi.useFakeTimers();
+        const seen: string[] = [];
+        const step = (name: string, merge = "tag:甲") => ({
+            label: name,
+            merge,
+            undo: () => void seen.push(`-${name}`),
+            redo: () => void seen.push(`+${name}`),
+        });
+        did(step("一"));
+        vi.advanceTimersByTime(600);
+        did(step("二"));
+        vi.advanceTimersByTime(600);
+        did(step("三"));
+        undo();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen).toEqual(["-三", "-二", "-一"]);
+        expect(canUndo()).toBe(false);
+        redo();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen.slice(3)).toEqual(["+一", "+二", "+三"]);
+        vi.useRealTimers();
+    });
+
+    it("隔得久、换了对象或没写 merge 的各算一步", () => {
+        vi.useFakeTimers();
+        const step = (merge?: string) => ({
+            label: "贴标签",
+            merge,
+            undo: () => {},
+            redo: () => {},
+        });
+        did(step("tag:甲"));
+        vi.advanceTimersByTime(1000);
+        did(step("tag:甲"));
+        did(step("tag:乙"));
+        did(step());
+        did(step());
+        let steps = 0;
+        while (undo()) steps += 1;
+        expect(steps).toBe(5);
+        vi.useRealTimers();
+    });
+
     it("没有操作时不响应", () => {
         expect(undo()).toBe(false);
         expect(redo()).toBe(false);

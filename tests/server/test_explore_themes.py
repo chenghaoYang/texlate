@@ -145,19 +145,14 @@ def test_model_summary_yields_to_the_users_own_name() -> None:
 
 
 def test_questions_come_from_what_the_insight_left_open() -> None:
-    unsure = "收益可能来自加深，而非挑得准。可做对照。"
-    asking = reading(unsure, "换成 32 个候选还划算吗？", "要训练多久？")
+    unsure = reading("收益可能来自加深，而非挑得准。可做对照。")
     corpus = library(
-        paper("a", "Drafter: Second Chance", "spec", insight=reading(unsure)),
-        paper("b", "Drafts", "spec", insight=reading("复现它只需要一张卡。")),
-        paper("c", "Sketcher: Third Chance", "spec", insight=asking),
+        paper("a", "Drafter: Second Chance", "spec", reading=unsure),
+        paper("b", "Drafts", "spec", reading=reading("复现它只需要一张卡。")),
         groups={},
     )
     (theme,) = themes_of(corpus)
-    assert theme.questions == [
-        "《Drafter》：收益可能来自加深，而非挑得准，是这样吗？",
-        "《Sketcher》：换成 32 个候选还划算吗？",
-    ]
+    assert theme.questions == ["Drafter 的收益来自加深，还是挑得准？"]
 
 
 @pytest.mark.parametrize(

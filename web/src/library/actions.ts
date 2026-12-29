@@ -3,7 +3,6 @@
 
 import { batch, createSignal } from "solid-js";
 import { api, apiErrText, isTerminal } from "../api/client";
-import { copyText } from "../blocks/capture";
 import { openPaper } from "../explore/papers";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
@@ -13,20 +12,19 @@ import { did } from "../stores/undo";
 import type { Command } from "../ui/commands";
 import { showMenu, type MenuEntry, type MenuItem } from "../ui/menu";
 import { cardOf } from "./card";
-import { coverElement, itemOf, readable, type Desk } from "./desk";
-import { originalOf, stateOf, titleOf, type Entry } from "./entries";
-import { openTranslatedPdf, showDownloads } from "./files";
+import { coverElement, readable, type Desk } from "./desk";
+import { stateOf, titleOf, type Entry } from "./entries";
+import { showDownloads } from "./files";
+import {
+    ASK_LIMIT,
+    askAbout,
+    chooseGroup,
+    paperCommands,
+    type At,
+} from "./paperCommands";
 import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
-import { isKept, keep } from "./saved";
-import { groupMenu, markRead } from "./shelf";
-import { a, s } from "./strings";
+import { a } from "./strings";
 
-type At = MouseEvent | Element;
-
-/** 一次提问最多带这么多篇，与后端一致 */
-const ASK_LIMIT = 12;
-
-const keyOf = (entry: Entry) => `task:${entry.task.task_id}`;
 const taskIds = (entries: readonly Entry[]) =>
     entries.flatMap((entry) => entry.editions.map((task) => task.task_id));
 
@@ -44,9 +42,6 @@ export function createActions(desk: Desk) {
         // 还没译好或没译成的，阅读页会显示进度、日志与原因
         else navigate({ page: "reader", taskId: entry.task.task_id });
     };
-
-    const askAbout = (entries: readonly Entry[], question?: string) =>
-        navigate({ page: "ask", question, scope: entries.map(keyOf) });
 
     const removable = (entries: readonly Entry[]) =>
         entries.filter((entry) =>
@@ -87,17 +82,6 @@ export function createActions(desk: Desk) {
         });
     };
 
-    const chooseGroup = (entries: readonly Entry[], at: At) => {
-        const anchor = at instanceof Element ? at : itemOf(entries[0].id);
-        showMenu(
-            at,
-            groupMenu(
-                entries.map((entry) => entry.task.task_id),
-                anchor,
-            ),
-        );
-    };
-
     /** 按「打开、高频、整理、研究、资料、复制与导出、删除」分段 */
     const parts = (entries: readonly Entry[], at: () => At): Command[][] => {
         const n = entries.length;
@@ -106,9 +90,7 @@ export function createActions(desk: Desk) {
         const state = one && stateOf(one);
         const canRead = entries.every(readable);
         const explore = !settingsStore.serverMode();
-        const kept = entries.every(isKept);
-        const finished = entries.every((entry) => entry.paper?.finished);
-        const mark = !finished;
+        const common = paperCommands(entries, at);
         const only = (test: unknown, ...commands: Command[]): Command[] =>
             test ? commands : [];
         const nested = (
@@ -171,46 +153,7 @@ export function createActions(desk: Desk) {
                     ),
                 ),
             ],
-            [
-                ...only(explore && canRead, {
-                    id: "library.keep",
-                    label: s.tags.saved,
-                    icon: "bookmark",
-                    keys: "S",
-                    checked: kept,
-                    aliases: ["save", "later", "收藏"],
-                    run: () => void keep(entries, !kept),
-                }),
-                ...only(canRead, {
-                    id: "library.read",
-                    label: mark ? a.markRead : a.markUnread,
-                    icon: "check",
-                    keys: "E",
-                    run: () =>
-                        void markRead(
-                            entries.map((entry) => entry.task.task_id),
-                            mark,
-                        ),
-                }),
-                {
-                    id: "library.group",
-                    label: a.moveTo,
-                    icon: "folder",
-                    keys: "G",
-                    submenu: true,
-                    aliases: ["group", "move", "移动", "分组", "归类"],
-                    run: () => chooseGroup(entries, at()),
-                    children: () =>
-                        groupMenu(
-                            entries.map((entry) => entry.task.task_id),
-                            itemOf(entries[0].id),
-                        ).flatMap((entry, index) =>
-                            typeof entry === "string" || "group" in entry
-                                ? []
-                                : [{ ...entry, id: `library.group:${index}` }],
-                        ),
-                },
-            ],
+            [...common.keep, ...common.read, ...common.group],
             [
                 ...only(explore && canRead && one, {
                     id: "library.insight",
@@ -226,20 +169,8 @@ export function createActions(desk: Desk) {
                     disabled: n > ASK_LIMIT,
                     run: () => askAbout(entries, a.compareQuestion),
                 }),
-                ...only(explore && canRead, {
-                    id: "library.ask",
-                    label: a.ask(n),
-                    icon: "ask",
-                    disabled: n > ASK_LIMIT,
-                    aliases: ["ask", "提问"],
-                    run: () => askAbout(entries),
-                }),
-                ...only(explore && canRead && one, {
-                    id: "library.atlas",
-                    label: a.atlas,
-                    icon: "atlas",
-                    run: () => navigate({ page: "atlas", focus: keyOf(one!) }),
-                }),
+                ...common.ask,
+                ...common.atlas,
             ],
             [
                 ...only(one, {
@@ -271,41 +202,9 @@ export function createActions(desk: Desk) {
                 }),
             ],
             [
-                ...only(
-                    entries.some((entry) => entry.task.arxiv_id),
-                    {
-                        id: "library.link",
-                        label: a.copyLink(n),
-                        icon: "link",
-                        keys: "⇧⌘C",
-                        run: () =>
-                            void copyText(
-                                entries
-                                    .flatMap((entry) =>
-                                        entry.task.arxiv_id
-                                            ? [
-                                                  `https://arxiv.org/abs/${entry.task.arxiv_id}`,
-                                              ]
-                                            : [],
-                                    )
-                                    .join("\n"),
-                            ),
-                    },
-                ),
-                ...only(one, {
-                    id: "library.title",
-                    label: a.copyTitle,
-                    icon: "copy",
-                    rare: true,
-                    run: () => void copyText(originalOf(one!) || titleOf(one!)),
-                }),
-                ...only(canRead && one && task!.kind !== "arxiv_html", {
-                    id: "library.pdf",
-                    label: a.pdf,
-                    icon: "pdf",
-                    rare: true,
-                    run: () => openTranslatedPdf(task!),
-                }),
+                ...common.link,
+                ...common.title,
+                ...common.pdf,
                 ...only(task && isTerminal(task.status) && state !== "failed", {
                     id: "library.files",
                     label: a.files,
