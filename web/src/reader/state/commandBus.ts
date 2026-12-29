@@ -588,6 +588,12 @@ export function createCommandBus(
         cursorHost.syncSentmap();
     });
 
+    // 句游标在捕获阶段收键，藏起来的那一栏不收掉，方向键和回车就到不了眼前这一页
+    createEffect(() => {
+        for (const side of ["original", "translated"] as const)
+            if (!store.paneVisible(side)) cursorHost.leave(side);
+    });
+
     // ---------- 键盘分发 + ⌘-Inspect + 公式点击委托 ----------
     const dispatchAction = (action: string) => {
         switch (action) {

@@ -97,3 +97,41 @@ describe("刚滚动完就离开", () => {
         expect(mocks.putPosition).not.toHaveBeenCalled();
     });
 });
+
+describe("逐句阅读时换视图", () => {
+    /** 这一页没有用掉这个键，浏览器会照常滚动 */
+    const free = (key: string) => {
+        const event = new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+        });
+        (document.activeElement ?? document.body).dispatchEvent(event);
+        return !event.defaultPrevented;
+    };
+    const begin = async () => {
+        await open("split");
+        pane("translated").focus();
+        press("v");
+        expect($$(".cursor-on")).toHaveLength(1);
+    };
+
+    it("那一栏藏起来之后，方向键和回车归露出来的这一页", async () => {
+        await begin();
+        await choose(s.short.reading);
+        await laidOut();
+        expect(["ArrowDown", "End", "Enter"].map(free)).toEqual([
+            true,
+            true,
+            true,
+        ]);
+        expect($$(".cursor-on")).toHaveLength(0);
+    });
+
+    it("那一栏还看得见时接着逐句读", async () => {
+        await begin();
+        await choose(s.short.translated);
+        expect(free("ArrowDown")).toBe(false);
+        expect($$(".cursor-on")).toHaveLength(1);
+    });
+});
