@@ -820,50 +820,6 @@ main.home {
     }
 }
 
-/* ---------- 全站按钮 ---------- */
-
-.btn-primary,
-.btn-ghost {
-    border-radius: 8px;
-    font-size: 14px;
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.btn-primary {
-    padding: 10px 22px;
-    background: var(--cinnabar);
-    color: var(--on-accent);
-    border: 1px solid var(--cinnabar-deep);
-    font-weight: 600;
-}
-
-.btn-primary:hover {
-    background: var(--cinnabar-deep);
-}
-
-.btn-primary:disabled {
-    opacity: 0.55;
-    cursor: default;
-}
-
-.btn-ghost {
-    padding: 10px 16px;
-    background: transparent;
-    color: var(--ink-2);
-    border: 1px solid var(--line-strong);
-}
-
-.btn-ghost:hover:not(:disabled) {
-    color: var(--ink);
-    border-color: var(--ink-3);
-}
-
-.btn-ghost:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
 /* ---------- 上传进度 ---------- */
 
 .up-progress {

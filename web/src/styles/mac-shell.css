@@ -3,8 +3,6 @@
 /* ---------- 全站变量 ---------- */
 
 :root {
-    --accent: #007aff;
-    --accent-soft: #e8f2ff;
     --font-ui:
         -apple-system, BlinkMacSystemFont, system-ui, "SF Pro Text",
         "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Microsoft YaHei",
@@ -23,8 +21,6 @@
 
 :root[data-theme="dark"],
 [data-theme="dark"] {
-    --accent: #0a84ff;
-    --accent-soft: rgba(10, 132, 255, 0.18);
     --mac-tint: rgba(255, 255, 255, 0.03);
     --mac-hover: rgba(118, 118, 128, 0.16);
     --mac-selected: rgba(118, 118, 128, 0.3);
@@ -37,13 +33,11 @@
 
 @media (prefers-contrast: more) {
     :root {
-        --accent: #0040dd;
         --mac-selected: rgba(118, 118, 128, 0.28);
     }
 
     :root[data-theme="dark"],
     [data-theme="dark"] {
-        --accent: #409cff;
         --mac-selected: rgba(118, 118, 128, 0.46);
     }
 }

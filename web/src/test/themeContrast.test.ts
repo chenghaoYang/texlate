@@ -238,7 +238,7 @@ describe("界面和阅读纸色相互独立", () => {
             expect(pref.interfaceScheme()).toBe("dark");
             pref.applyInterfaceTheme(document.documentElement);
             expect(palette.currentPdfTheme()).toMatchObject({
-                background: "#141517",
+                background: "#1c1c1e",
             });
             media.matches = false;
             media.dispatchEvent(new Event("change"));

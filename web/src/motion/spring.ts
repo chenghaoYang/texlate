@@ -48,14 +48,31 @@ export function spring(response = 0.5, bounce = 0): Spring {
     };
 }
 
-/** 三档预设：布局平移、按压与切换、需要一点性格的进入 */
+/** 与 SwiftUI 同名预设取值一致：布局平移、切换与归位、需要一点性格的进入 */
 export const SMOOTH = spring(0.5, 0);
-export const SNAPPY = spring(0.35, 0.15);
+export const SNAPPY = spring(0.5, 0.15);
 export const BOUNCY = spring(0.5, 0.3);
+/** 按压、悬停等贴着手指的反馈 */
+export const QUICK = spring(0.22, 0);
 
 export const calmMotion = (): boolean =>
     typeof window !== "undefined" &&
     !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** 写成 CSS 变量，样式表里用 transition: transform var(--spring-snappy) */
+export function publishSprings(root: HTMLElement): void {
+    const presets = {
+        quick: QUICK,
+        smooth: SMOOTH,
+        snappy: SNAPPY,
+        bouncy: BOUNCY,
+    };
+    for (const [name, { duration, easing }] of Object.entries(presets))
+        root.style.setProperty(
+            `--spring-${name}`,
+            calmMotion() ? "1ms linear" : `${duration}ms ${easing}`,
+        );
+}
 
 /** 播放一段动画并在结束时兑现；减少动态效果时只保留透明度变化 */
 export function play(

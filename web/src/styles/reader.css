@@ -280,27 +280,6 @@
     background: var(--cinnabar);
 }
 
-.reader-toolbar .segmented {
-    display: inline-flex;
-    align-items: center;
-    height: 30px;
-    padding: 2px;
-    box-sizing: border-box;
-    border-radius: 8px;
-}
-
-.reader-toolbar .segmented-item {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 24px;
-    padding: 0 12px;
-    font-size: 12.5px;
-    line-height: 1;
-    border-radius: 6px;
-    white-space: nowrap;
-}
-
 /* toggle-on 态用松绿——朱砂是警示/品牌色，押在开关态上读作「出错」 */
 .tb-btn.on,
 .reader-toolbar .tb-btn.on {
@@ -813,26 +792,6 @@
 .reader .tb-page input:focus {
     background: var(--paper);
 }
-.reader .reader-toolbar .segmented {
-    background: var(--rd-fill);
-    border-color: transparent;
-}
-.reader
-    .reader-toolbar
-    .segmented-item:is(
-        .on,
-        .active,
-        .selected,
-        [aria-pressed="true"],
-        [aria-selected="true"],
-        [aria-checked="true"]
-    ) {
-    color: var(--ink);
-    background: var(--rd-raised);
-    box-shadow:
-        var(--rd-edge),
-        0 1px 2.5px rgb(0 0 0 / 0.14);
-}
 
 /* 纸面与分栏。页阴影向上最多伸出 8px，小于页间距，不会压到上一页 */
 .reader .pdf-container .pdfViewer .page {
@@ -942,9 +901,6 @@
         :is(.tb-btn, .tb-select):where(:not(:disabled)):hover {
         color: var(--ink);
         background: var(--rd-fill);
-    }
-    .reader .reader-toolbar .segmented-item:where(:not(:disabled)):hover {
-        color: var(--ink);
     }
     .reader :is(.rail-btn, .thumb-btn, .ol-item, .att-item):hover {
         background: var(--rd-fill);

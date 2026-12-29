@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { createEffect, For, onCleanup, onMount } from "solid-js";
 
 interface Props<T extends string> {
     options: { value: T; label: string }[];
@@ -35,8 +35,34 @@ export default function Segmented<T extends string>(props: Props<T>) {
         )?.focus();
     };
 
+    let group!: HTMLDivElement;
+    /** 把滑块摆到选中项下面；现值越表时宽度为 0，滑块不显示 */
+    const place = () => {
+        const on = group.querySelector<HTMLElement>(".on");
+        group.style.setProperty("--thumb-x", `${on?.offsetLeft ?? 0}px`);
+        group.style.setProperty("--thumb-w", `${on?.offsetWidth ?? 0}px`);
+    };
+    createEffect(() => {
+        void props.value;
+        place();
+    });
+    onMount(() => {
+        // 首次就位不播动画，之后切换才滑动
+        const frame = requestAnimationFrame(() => (group.dataset.placed = ""));
+        const watch =
+            typeof ResizeObserver === "function"
+                ? new ResizeObserver(place)
+                : undefined;
+        watch?.observe(group);
+        onCleanup(() => {
+            cancelAnimationFrame(frame);
+            watch?.disconnect();
+        });
+    });
+
     return (
         <div
+            ref={(el) => (group = el)}
             class="segmented"
             role="radiogroup"
             aria-label={props.ariaLabel}

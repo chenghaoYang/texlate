@@ -39,7 +39,7 @@
     outline-offset: -2px;
 }
 
-/* 与 base.css 的 .segmented 暗色同一配比：滑块恒亮于槽 */
+/* 暗色里滑块恒亮于槽 */
 html[data-theme="dark"] .disc-controls .task-chips {
     background: color-mix(in srgb, var(--ink) 5%, var(--paper));
 }
