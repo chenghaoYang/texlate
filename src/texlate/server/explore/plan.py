@@ -18,7 +18,7 @@ from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus, LibraryPaper
     from texlate.server.schemas.common import AgentName
@@ -70,6 +70,7 @@ _GUESS: Final[tuple[tuple[Kind, re.Pattern[str]], ...]] = tuple(
         ("explain", r"解释|怎么|为什么|原理|是什么|如何|explain|how |why "),
     )
 )
+_PICKED: Final = re.compile(r'"paper"\s*:\s*"(论文\d+)"')
 #: 送给助手挑选的论文篇数上限；再多也读不过来，先由本机检索筛一遍
 _CANDIDATES: Final = 40
 MOST_PAPERS: Final = 6
@@ -125,12 +126,29 @@ class Inquiry:
         return {f"论文{n}": k for n, k in enumerate([*keys][:_CANDIDATES], 1)}
 
 
-async def make_plan(inquiry: Inquiry, agent: AgentName) -> Plan:
-    """请助手判断；失败时用本机检索的结果。"""
+async def make_plan(
+    inquiry: Inquiry,
+    agent: AgentName,
+    *,
+    thinking: Callable[[int], None],
+    picking: Callable[[list[str]], None],
+) -> Plan:
+    """请助手判断；失败时用本机检索的结果。
+
+    ``thinking`` 收到已经想了多少词元；助手每写下一篇，``picking`` 收到到此为止挑中的。
+    """
+    shown, said = inquiry.shown(), ""
+
+    def hear(text: str) -> None:
+        nonlocal said
+        before, said = _chosen(said, shown), said + text
+        if (now := _chosen(said, shown)) != before:
+            picking(now)
+
     prompt = _PROMPT.format(
         library="\n".join(
             _line(name, inquiry.corpus.papers[key], inquiry.corpus)
-            for name, key in inquiry.shown().items()
+            for name, key in shown.items()
         )
         or "(还是空的, papers 给空数组, search 必须写)",
         earlier=f"\n<此前问答>\n{inquiry.earlier}\n</此前问答>\n"
@@ -141,7 +159,14 @@ async def make_plan(inquiry: Inquiry, agent: AgentName) -> Plan:
         most=len(inquiry.scope) or MOST_PAPERS,
     )
     try:
-        reply = await run_agent(prompt, agent=agent, effort="low", limit=60)
+        reply = await run_agent(
+            prompt,
+            agent=agent,
+            effort="low",
+            on_text=hear,
+            on_think=thinking,
+            limit=60,
+        )
     except AgentError:
         return guess(inquiry)
     records = ObjectStream().feed(reply.text)
@@ -169,6 +194,11 @@ def guess(inquiry: Inquiry) -> Plan:
         ],
         search=known_phrases(question),
     )
+
+
+def _chosen(said: str, shown: Mapping[str, str]) -> list[str]:
+    """还没写完的回话里已经挑中的论文。"""
+    return [shown[name] for name in _PICKED.findall(said) if name in shown]
 
 
 def _line(name: str, paper: LibraryPaper, corpus: Corpus) -> str:

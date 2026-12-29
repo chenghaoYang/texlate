@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 
 _TYPE: Final = re.compile(r'"type"\s*:\s*"(\w+)"')
 _TITLE: Final = re.compile(r'"title"\s*:\s*"([^"\\]{2,60})"')
+_NAMED: Final = re.compile(r'"(label|title|paper)"\s*:\s*"([^"\\]{1,60})"')
+#: 一块里的各项用哪个字段称呼；没有列出的块用 label
+_ITEM: Final = {"timeline": "title", "papers": "paper"}
 #: 作废时要在原处说明的块：少了它，读者会觉得漏了一张图
 _VISUAL: Final = frozenset(
     {"bars", "lines", "scatter", "heatmap", "table", "stats", "flow", "explorer"}
@@ -51,12 +54,12 @@ class Progress:
     """写作的进展告诉谁。
 
     每收下一块就调用 ``wrote``；``thinking`` 收到动笔前已经想了多少词元，``writing``
-    收到正在写的块的类型与标题。
+    收到正在写的块的类型、标题，和写到了其中哪一项。
     """
 
     wrote: Callable[[], None]
     thinking: Callable[[int], None]
-    writing: Callable[[str, str], None]
+    writing: Callable[[str, str, str], None]
 
 
 async def write(
@@ -64,7 +67,7 @@ async def write(
 ) -> None:
     """写完一轮回答，逐块放进 ``turn``。"""
     sources, stream = brief.sources(), ObjectStream()
-    draft = _Draft(progress.writing)
+    draft = _Draft()
     heard = False
 
     def take(text: str) -> None:
@@ -76,7 +79,8 @@ async def write(
             else:
                 _place(brief.named(record), sources, turn, _LOST[brief.lang])
             progress.wrote()
-        draft.hear(text)
+        if now := draft.hear(text):
+            progress.writing(*map(brief.named, now))
 
     prompt = brief.prompt(turn.blocks)
     reply = await run_agent(
@@ -110,21 +114,27 @@ def _place(
 
 
 class _Draft:
-    """从还没写完的输出里认出正在写什么；没有变化就不再报。"""
+    """从还没写完的输出里认出正在写什么。"""
 
-    def __init__(self, tell: Callable[[str, str], None]) -> None:
-        self._tell = tell
+    def __init__(self) -> None:
         self._line = ""
-        self._last = ("", "")
+        self._last = ("", "", "")
 
-    def hear(self, text: str) -> None:
+    def hear(self, text: str) -> tuple[str, str, str] | None:
+        """正在写的块的类型、标题和写到的那一项；和上次说的一样就为空。"""
         self._line = (self._line + text).rpartition("\n")[2]
-        kinds, title = _TYPE.findall(self._line), _TITLE.search(self._line)
         # 图的内部也有 type 字段，第一个才是块的类型。
-        now = (kinds[0] if kinds else "", title[1] if title else "")
-        if now[0] and now != self._last:
-            self._last = now
-            self._tell(*now)
+        kind, title = _TYPE.search(self._line), _TITLE.search(self._line)
+        if kind is None:
+            return None
+        rest = self._line[title.end() :] if title else ""
+        field = _ITEM.get(kind[1], "label")
+        items = [value for name, value in _NAMED.findall(rest) if name == field]
+        now = (kind[1], title[1] if title else "", items[-1] if items else "")
+        if now == self._last:
+            return None
+        self._last = now
+        return now
 
 
 def _questions(value: object) -> list[str]:

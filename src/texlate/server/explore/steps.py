@@ -17,6 +17,7 @@ _TEXT: Final = {
     "zh": {
         "pick": "从 {n} 篇里挑相关的论文",
         "leading": "先看到 {names}",
+        "picking": "挑中 {names}",
         "picked": "从 {n} 篇里挑出 {k} 篇",
         "given": "按你选的 {k} 篇回答",
         "nothing": "库里没有直接相关的论文",
@@ -39,6 +40,7 @@ _TEXT: Final = {
         "resume": "接着写回答",
         "sorting": "从 {n} 处原文里挑用得上的",
         "thought": "{doing}，已想约 {tokens} 个词元",
+        "reached": "{doing}，写到 {item}",
         "wrote": "{n} 块，引用 {k} 处原文",
         "listed": "、",
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
@@ -48,6 +50,7 @@ _TEXT: Final = {
     "en": {
         "pick": "Looking through {n} papers for the relevant ones",
         "leading": "Starting with {names}",
+        "picking": "Chose {names}",
         "picked": "Picked {k} of {n} papers",
         "given": "Answering from the {k} papers you chose",
         "nothing": "No paper in the library deals with this directly",
@@ -70,6 +73,7 @@ _TEXT: Final = {
         "resume": "Continuing the answer",
         "sorting": "Choosing among {n} passages",
         "thought": "{doing}, about {tokens} tokens of thinking so far",
+        "reached": "{doing}, now at {item}",
         "wrote": "{n} blocks citing {k} passages",
         "listed": ", ",
         "no_library": "Your library is empty. Turn on “Find new papers” and ask again,"
@@ -143,10 +147,13 @@ class Steps:
         doing, rough = self.say(name, **facts), tokens // _ROUGH * _ROUGH
         return self.say("thought", doing=doing, tokens=f"{rough:,}") if rough else doing
 
-    def writing(self, kind: str, title: str) -> str:
-        """正在写哪一种块；图表的标题已经写出来时一并说。不认识的块为空。"""
+    def writing(self, kind: str, title: str, item: str) -> str:
+        """正在写哪一种块；标题和写到的那一项已经有了就一并说。不认识的块为空。"""
         doing = self._writing.get(kind, "")
-        return self.say("colon").join(filter(None, (doing, title))) if doing else ""
+        if not doing:
+            return ""
+        doing = self.say("colon").join(filter(None, (doing, title)))
+        return self.say("reached", doing=doing, item=item) if item else doing
 
     def begin(self, name: str, /, **facts: Any) -> AskStep:  # noqa: ANN401 -- 填进文字的事实
         """开始一步；之后直接改 ``detail`` 就能更新进展。"""

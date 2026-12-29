@@ -101,7 +101,7 @@ class Assistant:
                 if on_think:
                     on_think(line)
             else:
-                text = line if isinstance(line, str) else json.dumps(line) + "\n"
+                text = line if isinstance(line, str) else spelled(line) + "\n"
                 said += text
                 if on_text:
                     on_text(text)
@@ -123,6 +123,11 @@ class Assistant:
     def release(self, client: TestClient) -> None:
         """放行停住的作答。"""
         client.portal.call(self.gate.set)
+
+
+def spelled(line: dict[str, Any]) -> str:
+    """助手写出来的一行，中文照原样。"""
+    return json.dumps(line, ensure_ascii=False)
 
 
 def plan_line(*titles: str, called: str = "", **fields: Any) -> dict[str, Any]:  # noqa: ANN401 -- 计划的其他字段
