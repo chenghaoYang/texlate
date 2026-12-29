@@ -138,6 +138,21 @@ def test_a_picture_set_into_the_title_is_the_first_figure(images: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        pytest.param("cut.jpg", b"\xff\xd8\xff", id="cut before its size"),
+        pytest.param("cut.png", _png(40, 20)[:20], id="cut within its size"),
+        pytest.param("flat.png", _png(0, 20), id="without any width"),
+    ],
+)
+def test_damaged_pictures_do_not_hide_the_others(
+    images: Path, name: str, content: bytes
+) -> None:
+    (images / "img" / name).write_bytes(content)
+    assert _ids(images, _numbered(name) + _numbered("a")) == {"a": "2"}
+
+
 def test_small_inline_icons_are_not_figures(images: Path) -> None:
     body = (
         "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"
