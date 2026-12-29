@@ -288,6 +288,8 @@ class TestNumbersNeedASource:
         (".88", "ρ = 0.88", True),
         ("4 倍", "four times cheaper", True),
         ("20", "10,20,30", True),
+        ("1000万", "a 10-million row table", True),
+        ("2 千万", "20M tokens", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
         ("没有数", "12 runs", False),

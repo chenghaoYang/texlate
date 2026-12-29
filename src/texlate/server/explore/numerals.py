@@ -15,17 +15,19 @@ type Numeral = tuple[float, ...]
 _SCALES: Final = {
     **dict.fromkeys(("k", "K", "千", "thousand"), 1e3),
     **dict.fromkeys(("万",), 1e4),
+    **dict.fromkeys(("十万",), 1e5),
     **dict.fromkeys(("m", "M", "百万", "million"), 1e6),
+    **dict.fromkeys(("千万",), 1e7),
     **dict.fromkeys(("亿",), 1e8),
     **dict.fromkeys(("b", "B", "十亿", "billion"), 1e9),
     **dict.fromkeys(("T", "万亿", "trillion"), 1e12),
 }
 _UNITS: Final = "|".join(sorted(_SCALES, key=len, reverse=True))
-#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数
+#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数；量级前可以有连字符（10-million）
 _NUMERAL: Final = re.compile(
     r"(?<![A-Za-z0-9_.])"
     r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
-    rf"(?:\s?({_UNITS})(?![A-Za-z]))?"
+    rf"(?:[\s-]?({_UNITS})(?![A-Za-z]))?"
 )
 _PERCENT: Final = 100
 #: 我们自己写的话里，字母后面带连字符的也是名字（INTELLECT-4）；原文里则可能是 top-38%
