@@ -14,6 +14,7 @@ from ask_kit import (
     DRAFT_ROW,
     LITE,
     LITE_ROW,
+    TEXTS,
     URL,
     Arxiv,
     Assistant,
@@ -29,7 +30,7 @@ from ask_kit import (
 from conftest import make_app, store_call
 from starlette.testclient import TestClient
 
-from texlate.server.explore import study
+from texlate.server.explore import steps, study
 from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
@@ -69,6 +70,11 @@ def _quotes(step: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _now(turn: dict[str, Any]) -> str:
     return turn["steps"][-1]["detail"]
+
+
+def _says(words: str) -> Callable[[dict[str, Any]], bool]:
+    """最后一步正说着这句话。"""
+    return lambda turn: turn["steps"][-1:] and _now(turn) == words
 
 
 def _states(turn: dict[str, Any]) -> list[str]:
@@ -159,9 +165,7 @@ class TestAnswering:
         assistant.blocks = [1640, None, PROSE]
         thread = ask(client, "快多少？")["id"]
         seen = "从 2 处原文里挑用得上的，已想约 1,600 个词元"
-        turn = until(
-            client, thread, lambda turn: turn["steps"][-1:] and _now(turn) == seen
-        )
+        turn = until(client, thread, _says(seen))
         assert turn["blocks"] == []
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
@@ -173,18 +177,37 @@ class TestAnswering:
         assistant.plan = [spelled(plan_line("论文1"))[:-9], None]
         assistant.blocks = [spelled(CHART)[:-9], None]
         thread = ask(client, "FrameLite 快多少？")["id"]
-
-        def says(words: str) -> Callable[[dict[str, Any]], bool]:
-            return lambda turn: turn["steps"][-1:] and _now(turn) == words
-
-        until(client, thread, says("挑中 FrameLite"))
+        until(client, thread, _says("挑中 FrameLite"))
         assistant.release(client)
         settle(client, thread)
         assistant.gate.clear()
         assistant.plan = [plan_line(LITE)]
         ask(client, "它呢？", thread_id=thread)
-        until(client, thread, says("正在画图：时延降了三分之一，写到 Teacher"))
+        until(client, thread, _says("正在画图：时延降了三分之一，写到 Teacher"))
         assistant.release(client)
+
+    def test_a_silent_assistant_leaves_the_reader_something_to_read(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(steps, "_QUIET", 0.01)
+        enrich, task_id = client.app.state.store.library.enrich, keys[LITE][5:]
+        store_call(client, enrich, task_id, 1, "小编码器能看更多帧。", [])
+        assistant.plan = [None, plan_line(LITE)]
+        assistant.quotes[LITE] = [None, LITE_ROW]
+        assistant.blocks = [None, PROSE]
+        thread = ask(client, "FrameLite 快多少？")["id"]
+        for line in (
+            "FrameLite：小编码器能看更多帧。",
+            f"第 3 页：{' '.join(TEXTS[LITE][3].split())}",
+            "已摘到 FrameLite 第 3 页 表 1：时延 532.3 毫秒",
+        ):
+            until(client, thread, _says(line))
+            assistant.nudge(client)
+        assert settle(client, thread)["status"] == "done"
 
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

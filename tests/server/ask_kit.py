@@ -121,8 +121,17 @@ class Assistant:
         return [prompt for name, prompt in self.prompts if name == step]
 
     def release(self, client: TestClient) -> None:
-        """放行停住的作答。"""
+        """放行停住的作答，以后也不再停。"""
         client.portal.call(self.gate.set)
+
+    def nudge(self, client: TestClient) -> None:
+        """只放行此刻停住的，后面的照样停。"""
+
+        def pulse() -> None:
+            self.gate.set()
+            self.gate.clear()
+
+        client.portal.call(pulse)
 
 
 def spelled(line: dict[str, Any]) -> str:

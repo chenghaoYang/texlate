@@ -11,8 +11,8 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.brief import spans
-from texlate.server.explore.excerpt import clip
 from texlate.server.explore.extract import Assignment, Evidence, extract
+from texlate.server.explore.meanwhile import glimpses
 from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.retrieval import choose_pages, compact
 from texlate.server.explore.skimming import summary
@@ -39,7 +39,6 @@ _READERS: Final = 5
 #: 一篇至多摘几条；论文多时每篇少摘，写的人才看得过来
 _QUOTES: Final = 24
 _SHARED_QUOTES: Final = 10
-_SAYS: Final = 44
 
 
 @dataclass(slots=True)
@@ -131,17 +130,15 @@ class Study:
             def found(evidence: Evidence) -> None:
                 reading.quotes.append(evidence)
                 step.quotes.append(_shown(evidence))
-                place = steps.say("place", page=evidence.page or 1)
-                where = " ".join(filter(None, (place, evidence.at)))
-                says = clip(evidence.says, _SAYS)
-                step.detail = steps.say("colon").join(filter(None, (where, says)))
+                step.detail = steps.passage(evidence)
 
             def thinking(tokens: int) -> None:
                 if not step.quotes:
                     step.detail = steps.thinking("skimming", tokens)
 
             try:
-                note = await extract(task, self.agent, found, thinking)
+                async with steps.meanwhile(step, lambda: self._glimpses(task)):
+                    note = await extract(task, self.agent, found, thinking)
             except AgentError as exc:
                 steps.fail(step, str(exc))
                 return exc
@@ -149,6 +146,17 @@ class Study:
             count = len(step.quotes)
             steps.end(step, steps.say("quotes" if count else "no_quotes", n=count))
             return None
+
+    def _glimpses(self, task: Assignment) -> list[str]:
+        """等助手读的时候先给读者看的句子。"""
+        steps, corpus = self.steps, self.shelf.corpus
+        paper, wanted = corpus.papers[task.paper], [task.question, *task.look]
+        return [
+            steps.say("colon").join((steps.say("place", page=page), text))
+            for page, text in glimpses(
+                paper, task.pages, task.chosen, wanted, corpus.lang
+            )
+        ]
 
     def _remembered(self, reading: Reading) -> list[Evidence]:
         """上一轮从同一篇里摘过、这次没有再摘的原文。"""
