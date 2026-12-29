@@ -45,8 +45,6 @@ _OFTEN: Final = 3
 #: 说明里列举两个，再多只报总数；英文词短于此说明不了什么
 _NAMED: Final = 2
 _BRIEF: Final = 5
-#: 书名写全一些，说明才看得懂
-_NAME: Final = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,15 +235,12 @@ class _Writer:
     # ---- 用词 ----
 
     def _short(self, key: str) -> str:
-        return short_title(self.sky.stars[key].card, self.corpus.lang, _NAME)
+        return short_title(self.sky.stars[key].card, self.corpus.lang)
 
     def _names(self, cards: Sequence[PaperCard]) -> str:
         """列出头两篇的简称，其余只报总数。"""
         words, lang = self.words, self.corpus.lang
-        shown = [
-            words.title.format(short_title(card, lang, _NAME))
-            for card in cards[:_NAMED]
-        ]
+        shown = [words.title.format(short_title(card, lang)) for card in cards[:_NAMED]]
         if len(cards) > _NAMED:
             return words.many.format(*shown, n=len(cards))
         return words.pair.join(shown)

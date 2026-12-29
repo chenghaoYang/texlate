@@ -23,9 +23,8 @@ if TYPE_CHECKING:
     from texlate.server.explore.facts import Candidate
     from texlate.server.schemas.explore import ReasonKind, Theme
 
-#: 一条理由的宽度，以汉字计；书名至少留这么宽，最多写这么宽
+#: 一条理由的宽度，以汉字计
 _LIMIT: Final = 28
-_TIGHT, _ROOMY = 5, 16
 #: 一张名片上最多写几条
 _MOST: Final = 3
 #: 正文提到这么多次才报次数；引用它的有这么多篇时，先说有几篇
@@ -338,14 +337,11 @@ class Explainer:
         return TOPICS[topic].name(self._corpus.lang)
 
     def _say(self, template: str, key: str, **facts: object) -> str:
-        """把书名填进模板，长短以剩下的宽度为限；太挤了就不说。"""
-        room = _LIMIT - width(template.format("", **facts))
-        if room < _TIGHT:
-            return ""
+        """把书名填进模板；写不下就不说。"""
         paper = self._corpus.papers.get(key)
         card = paper.card if paper else self._corpus.taste.papers[key].card
-        title = short_title(card, self._corpus.lang, min(room, _ROOMY))
-        return template.format(title, **facts)
+        text = template.format(short_title(card, self._corpus.lang), **facts)
+        return text if width(text) <= _LIMIT else ""
 
 
 def _reason(kind: ReasonKind, text: str, papers: list[str], quote: str = "") -> Reason:

@@ -27,8 +27,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.corpus import Corpus, LibraryPaper
 
 _MOST: Final = 6
-#: 论文名与一整句的宽度，以汉字计
-_NAME: Final = {"zh": 14, "en": 20}
+#: 一问最宽这么多，以汉字计
 _LONGEST: Final = {"zh": 44, "en": 64}
 #: 近一个月入库的算刚加进来；一次至多问这么多篇
 _NEW: Final = 30 * 86400
@@ -51,7 +50,6 @@ _TEXT: Final = {
     "zh": {
         "pair": "{a}和{b}",
         "these": "这两篇",
-        "this": "这篇",
         "versus": "{pair}都谈到{topics}，做法差在哪，哪种更好？",
         "and": "和",
         "batch": "最近加进来还没读的 {n} 篇，各解决什么问题，先读哪篇？",
@@ -63,7 +61,6 @@ _TEXT: Final = {
     "en": {
         "pair": "{a} and {b}",
         "these": "These two",
-        "this": "this paper",
         "versus": "{pair} both deal with {topics}. How do they differ, and which"
         " works better?",
         "and": " and ",
@@ -185,7 +182,7 @@ class _Ideas:
         for question in _left_open(paper):
             if self._readable(question):
                 yield AskSuggestion(question=question, papers=[paper.key])
-        name = self._name(paper.key) or self._words["this"]
+        name = self._name(paper.key)
         if not paper.read:
             yield self._idea("look", [paper.key], name=name)
         yield self._idea("proof", [paper.key], name=name)
@@ -200,24 +197,21 @@ class _Ideas:
         return AskSuggestion(question=spaced(text), papers=papers)
 
     def _contrast(self, one: str, other: str, topics: list[str]) -> AskSuggestion:
-        """比较两篇；几个主题写不下时只留最能说明问题的一个。"""
-        pair, joint = self._pair(one, other), self._words["and"]
-        full, brief = (
-            self._idea("versus", [one, other], pair=pair, topics=joint.join(names))
-            for names in (topics, topics[:1])
-        )
-        return full if width(full.question) <= _LONGEST[self._corpus.lang] else brief
-
-    def _pair(self, one: str, other: str) -> str:
-        a, b = self._name(one), self._name(other)
+        """比较两篇；写不下时先少说一个主题，再把名字换成「这两篇」。"""
         words = self._words
-        return words["pair"].format(a=a, b=b) if a and b else words["these"]
+        pair = words["pair"].format(a=self._name(one), b=self._name(other))
+        forms = ((pair, topics), (pair, topics[:1]), (words["these"], topics[:1]))
+        ideas = [
+            self._idea("versus", [one, other], pair=who, topics=words["and"].join(what))
+            for who, what in forms
+        ]
+        most = _LONGEST[self._corpus.lang]
+        fits = (idea for idea in ideas if width(idea.question) <= most)
+        return next(fits, ideas[-1])
 
     def _name(self, key: str) -> str:
-        """论文的叫法；只剩半截题目时为空，界面上另有它的名字。"""
         lang = self._corpus.lang
-        name = short_title(self._corpus.papers[key].card, lang, _NAME[lang])
-        return "" if name.endswith("…") else titled(name, lang)
+        return titled(short_title(self._corpus.papers[key].card, lang), lang)
 
 
 def _left_open(paper: LibraryPaper) -> list[str]:

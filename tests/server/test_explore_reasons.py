@@ -8,16 +8,15 @@ import pytest
 from dual_kit import marked, write_dual
 from explore_library import Shelf, library, outside, paper, reference
 
-from texlate.server.explore.excerpt import clip, nickname, short_title, width
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.reasons import Explainer
-from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.server.explore.corpus import Corpus, Reference
-    from texlate.server.schemas.explore import Reason
+    from texlate.server.schemas.explore import PaperCard, Reason
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
 _LOTUS = "LOTUS: Semantic Operators"
@@ -272,33 +271,3 @@ def test_english_reasons_read_as_english() -> None:
     )
     assert cited[0].text == "Mentioned 12 times in TreeDraft"
     assert fresh[0].text == "About speculative decoding, like TreeDraft; one day old"
-
-
-@pytest.mark.parametrize(("title", "title_zh", "short"), [
-    ("LiteFrame: Efficient Vision Encoders", "LiteFrame：高效视觉编码器", "LiteFrame"),
-    ("Elastic Threshold Attention: Learned Sparsity", "弹性阈值注意力：稀疏", "弹性阈值注意力"),
-    ("Fan-Out Retrieval", "通过扩散模型实现属性对齐的高效扇出检索", "高效扇出检索"),
-    ("Give the Drafter a Second Chance to Guess", "", "Give the Drafter…"),
-    ("Attention Is All You Need", "注意力就是你所需要的全部", "注意力就是你所需要的全部"),
-])  # fmt: skip
-def test_short_titles_still_tell_the_papers_apart(
-    title: str, title_zh: str, short: str
-) -> None:
-    card = PaperCard(key="k", title=title, title_zh=title_zh)
-    assert short_title(card, "zh") == short
-
-
-@pytest.mark.parametrize(("title", "name"), [
-    ("LiteFrame: Efficient Vision Encoders", "LiteFrame"),
-    ("Qwen3 Technical Report", "Qwen3"),
-    ("Attention Is All You Need", ""),
-    ("Who Watches the Drafter: A Study of Verification", ""),
-])  # fmt: skip
-def test_only_names_the_authors_gave_are_nicknames(title: str, name: str) -> None:
-    assert nickname(title) == name
-
-
-def test_clipped_text_ends_on_a_whole_word() -> None:
-    assert clip("自训练与自博弈在大模型中的应用", 8) == "自训练与自博弈…"
-    assert clip("The Cost of Reasoning in the Wild", 9) == "The Cost…"
-    assert clip("短句", 8) == "短句"

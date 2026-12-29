@@ -49,7 +49,6 @@ _SHARED: Final = 3
 _CELL: Final = 84
 _FEW: Final = 24
 _ROOTS: Final = 3
-_TITLE: Final = 12
 #: 精读写两篇关系时开头的词，和指代另一篇的说法
 _OPPOSED: Final = "对立"
 _IT = re.compile(r"对方|^它")
@@ -183,15 +182,13 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
         blocks.append(prose(words["opposed"].format(text=opposed)))
     if roots[_ROOTS:]:
         names = "".join(
-            f"《{short_title(desk.titled(ref), 'zh', 22)}》" for ref in roots[:_ROOTS]
+            f"《{short_title(desk.titled(ref), 'zh')}》" for ref in roots[:_ROOTS]
         )
         blocks.append(prose(words["roots"].format(names=names, n=len(roots))))
     if topic:
         title = words["both" if alike else "one"].format(topic=TOPICS[topic].name("zh"))
     else:
-        title = words["contrast"].format(
-            one=_short_name(desk, one), other=_short_name(desk, other)
-        )
+        title = words["contrast"].format(one=desk.label(one), other=desk.label(other))
     return Draft(
         format="versus",
         title=title,
@@ -202,11 +199,6 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
         teaser=words["teaser"].format(one=desk.name(one), other=desk.name(other)),
         leads=[one, other],
     )
-
-
-def _short_name(desk: Desk, key: str) -> str:
-    """标题里的称呼：有名字用名字，没有就用短题目。"""
-    return desk.called(key) or short_title(desk.card(key), desk.lang, _TITLE)
 
 
 def _table(desk: Desk, papers: list[LibraryPaper]) -> TableBlock:
@@ -229,10 +221,7 @@ def _table(desk: Desk, papers: list[LibraryPaper]) -> TableBlock:
     return TableBlock(
         type="table",
         title=words["table"],
-        columns=[
-            TableColumn(label=short_title(p.card, "zh", _TITLE), paper=p.key)
-            for p in papers
-        ],
+        columns=[TableColumn(label=desk.label(p.key), paper=p.key) for p in papers],
         rows=rows,
     )
 
@@ -318,9 +307,7 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
     blocks.append(prose(words["side"].format(one=one, other=other)))
     return Draft(
         format="versus",
-        title=words["contrast"].format(
-            one=_short_name(desk, teller), other=_short_name(desk, key)
-        ),
+        title=words["contrast"].format(one=desk.label(teller), other=desk.label(key)),
         dek=words["said" if often > 1 else "said_once"].format(
             one=one, other=other, n=often
         ),

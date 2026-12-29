@@ -1,8 +1,11 @@
-// 剪纸封面陈列：八种图案在卡片、故事页、书架与列表里的真实尺寸，改图案时在这里核对。
+// 剪纸封面陈列：八种图案在卡片、故事页、书架与列表里的真实尺寸，以及每种图案的各种剪法
+// 配上四种纸的样子。改图案时在这里核对。
 
 import { For } from "solid-js";
 import type { Art } from "../api/client";
+import { CUTS } from "../art/look";
 import PaperArt from "../art/PaperArt";
+import { TONES } from "../art/paper";
 
 /** 图案与它缺省的色相，与服务端 art.py 一致 */
 const SET: readonly (readonly [Art["motif"], number])[] = [
@@ -90,6 +93,31 @@ export default function ArtGallery(props: { only?: string }) {
                         )}
                     </For>
                 </div>
+            )}
+            {show("cuts") && (
+                <For each={SET}>
+                    {([motif, hue]) => (
+                        <div style={row}>
+                            <For each={CUTS[motif]}>
+                                {(design, i) => (
+                                    <For each={TONES}>
+                                        {(tone) => (
+                                            <div style={tile(102, 132, 4)}>
+                                                <PaperArt
+                                                    art={art(motif, hue, i())}
+                                                    design={design}
+                                                    tone={tone}
+                                                    plate={0.46}
+                                                    plateAt="top"
+                                                />
+                                            </div>
+                                        )}
+                                    </For>
+                                )}
+                            </For>
+                        </div>
+                    )}
+                </For>
             )}
             {show("seeds") && (
                 <For each={SET}>

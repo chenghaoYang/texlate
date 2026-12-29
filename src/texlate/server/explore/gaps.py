@@ -45,7 +45,6 @@ _SHARED: Final = 3
 #: 主题在论文里的分量至少是最重那个的一半，才算这篇论文的主题
 _CENTRAL: Final = 0.5
 _REPRESENTATIVES: Final = 2
-_NAME: Final = 20
 
 _TEXT: Final = {
     "zh": {
@@ -211,8 +210,8 @@ class _Finder:
         papers = self.corpus.papers
         x, y = TOPICS[bridge.technique], TOPICS[bridge.scene]
         names = {
-            "a": short_title(papers[bridge.means].card, self.lang, _NAME),
-            "b": short_title(papers[bridge.setting].card, self.lang, _NAME),
+            "a": short_title(papers[bridge.means].card, self.lang),
+            "b": short_title(papers[bridge.setting].card, self.lang),
             "x": x.name(self.lang),
             "y": y.name(self.lang),
         }
@@ -241,7 +240,7 @@ class _Finder:
 
     def _titles(self, refs: list[PaperCard]) -> str:
         words = _TEXT[self.lang]
-        shown = [short_title(ref, self.lang, _NAME) for ref in refs[:2]]
+        shown = [short_title(ref, self.lang) for ref in refs[:2]]
         if len(refs) > len(shown):
             return words["many"].format(*shown, n=len(refs))
         return words["pair" if len(shown) > 1 else "one"].format(*shown)

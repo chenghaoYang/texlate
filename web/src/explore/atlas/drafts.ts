@@ -2,7 +2,13 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
-import { byStanding, type Chart, type Isle, type Paper } from "./chart";
+import {
+    byStanding,
+    dotSize,
+    type Chart,
+    type Isle,
+    type Paper,
+} from "./chart";
 import type { Coast } from "./coast";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
@@ -70,13 +76,13 @@ export const SIDES: Side[] = [
     "end",
     "end",
 ];
-/** 名字可以盖住比自己的点小这么多的点 */
-const LESSER = 0.75;
+/** 名字可以盖住被引不到自己几成的点 */
+const LESSER = 0.5;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
 /** 点占的半径，连同外圈的纸边；shrink 是画成几成大 */
-export const dotReach = ({ r }: Paper, shrink: number): number =>
+export const dotReach = ({ r }: { r: number }, shrink: number): number =>
     r * shrink + 1;
 /** 岛名的字号，从大到小 */
 const PLACES: Look[] = ["place-l", "place-m", "place-s"];
@@ -284,7 +290,12 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 ? [near(full), cardForm]
                 : [near(short), beside(full, fullFrom), cardForm],
             sides: SIDES,
-            over: leading ? dotReach(paper, shrink * LESSER) : undefined,
+            over: leading
+                ? dotReach(
+                      { r: dotSize((paper.cited / chart.most) * LESSER) },
+                      shrink,
+                  )
+                : undefined,
             target: { paper },
         };
     };
@@ -367,12 +378,21 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 recipesOf(isle)[seat.form],
                 here[i].length,
             );
-            // 信息栏打开后全图缩小了一点，靠边的名字往里收，不会被挡住
-            const [halfW, halfH] = [body.w / 2 / base, body.h / 2 / base];
+            /** 左或上边离锚点多远；信息栏打开后全图缩小了一点，靠边的往里收，不会被挡住 */
+            const edge = (axis: 0 | 1, size: number): number => {
+                const at = seat.at[axis] * base;
+                return (
+                    clamp(
+                        at + seat.lean[axis] - size / 2,
+                        frame[axis] * base,
+                        frame[axis + 2] * base - size,
+                    ) - at
+                );
+            };
             return [
                 {
-                    x: clamp(seat.at[0], frame[0] + halfW, frame[2] - halfW),
-                    y: clamp(seat.at[1], frame[1] + halfH, frame[3] - halfH),
+                    x: seat.at[0],
+                    y: seat.at[1],
                     // 近得在看单篇时退场，改在左上角写「在哪座岛」；有焦点时留着，
                     // 看得出有关的几篇各在哪个方向
                     to: only
@@ -381,7 +401,13 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                     id: `isle:${i}`,
                     faint: !near,
                     bodies: [body],
-                    forms: [formOf(body, [centred(body)], seat.from)],
+                    forms: [
+                        formOf(
+                            body,
+                            [[edge(0, body.w), edge(1, body.h)]],
+                            seat.from,
+                        ),
+                    ],
                     must: !only,
                     yields: true,
                     target: { isle },

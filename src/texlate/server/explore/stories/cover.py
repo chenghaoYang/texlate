@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import clip, spaced, width
+from texlate.server.explore.excerpt import spaced, width
 from texlate.server.explore.notes import cited, method_of, stats_of
 from texlate.server.explore.questions import doubts_of, puzzles
 from texlate.server.explore.rank import pick
@@ -233,7 +233,7 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
         )
         if not rows:
             continue
-        citer, name = desk.name(citers[0]), desk.name(key, 20)
+        citer, name = desk.name(citers[0]), desk.name(key)
         title = words["many" if many else "often"]
         blocks: list[Block] = []
         brief = desk.brief(key)
@@ -276,13 +276,12 @@ def _said(desk: Desk, each: Candidate, citers: list[str]) -> tuple[str, list[Not
 
 
 def headline(desk: Desk, card: PaperCard) -> str:
-    """一篇论文当标题时的写法：题目放得下就用全的，否则取冒号后讲内容的半句。"""
+    """一篇论文当标题时的写法：题目太长时只留冒号后讲内容的半句，不从中间截断。"""
     title = card.title_zh if desk.lang == "zh" and card.title_zh else card.title
     if width(title) <= _TITLE[desk.lang]:
         return title
-    head, _, rest = re.sub(r"\s*[:：]\s*", "：", title, count=1).partition("：")
-    rest = rest[:1].upper() + rest[1:]
-    return clip(rest if width(rest) >= _TELLING else head, _TITLE[desk.lang])
+    rest = re.split(r"\s*[:：]\s*", title, maxsplit=1)[-1]
+    return rest[:1].upper() + rest[1:] if width(rest) >= _TELLING else title
 
 
 __all__ = ["covers", "headline"]

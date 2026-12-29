@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
     type Lang = Literal["zh", "en"]
 
-_NAME: Final = 14
 _FIGURES: Final = 8
 _FIGURE_WAIT: Final = 20
 
@@ -66,7 +65,7 @@ class Shelf:
         """
         card, lang = self.card(key), lang or self.corpus.lang
         name = self._record.names.get(key, "")
-        return titled(name or (short_title(card, lang, _NAME) if card else key), lang)
+        return titled(name or (short_title(card, lang) if card else key), lang)
 
     def names(self, keys: Iterable[str]) -> str:
         """几篇连着称呼。"""
