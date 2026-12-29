@@ -1,7 +1,8 @@
 """提问的后台调度：排队、逐块落盘、停止、接着写、删除与恢复。
 
 一次只回答一问，其余排队。内容每写成一块就存盘，所以停止、失败或重启都不丢已有的块；
-重启后没答完的一律视为已停止，不会残留「进行中」。只能在事件循环线程使用。
+重启后没答完的一律视为已停止，不会残留「进行中」。磁盘写不进去时，新的一问不开始，正在
+答的停下并说明原因。只能在事件循环线程使用。
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import asyncio
 import logging
 import secrets
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -40,6 +42,10 @@ _TITLE: Final = 16
 _UNFINISHED: Final = {
     "zh": "没有答完，请重试",
     "en": "The answer was not finished. Please retry",
+}
+_FULL: Final = {
+    "zh": "写不进磁盘，请先腾出一些空间",
+    "en": "Could not write to the disk. Please free some space first",
 }
 
 
@@ -72,10 +78,10 @@ class AskService:
         self._store = ExploreStore(deps.root)
         self._index: dict[str, _Entry] = {}
         self._opened = False
-        #: 有回答在跑或排队的对话，此时以内存里的存档为准
+        #: 有回答在跑、在排队，或者最后没能存进盘的对话，此时以内存里的存档为准
         self._live: dict[str, Record] = {}
         self._queue: list[str] = []
-        self._job: tuple[str, asyncio.Task[None]] | None = None
+        self._job: tuple[str, asyncio.Task[bool]] | None = None
 
     # ---------- 读取 ----------
 
@@ -113,19 +119,23 @@ class AskService:
                     updated_at=0,
                 )
             )
-        record.talk.papers |= self._cards(scope, corpus)
+        cards = self._cards(scope, corpus)
         missing = [key for key in chosen if key not in scope]
-        record.add(body.question, scope=scope, web=body.web, missing=missing)
-        self._enqueue(tenant, record)
+
+        def add(to: Record) -> None:
+            to.talk.papers |= cards
+            to.add(body.question, scope=scope, web=body.web, missing=missing)
+
+        self._enqueue(tenant, record, add)
         return _view(record, corpus)
 
     async def resume(self, tenant: str, thread_id: str) -> AskThread:
         """接着写停下或失败的最后一轮，已经写好的块保留。"""
         corpus = await self._open(tenant)
         record = self._record(thread_id)
-        if not record.reopen():
+        if not record.broken_off:
             raise _api_error(409, "这一轮没有停下，不用接着写", "conflict")
-        self._enqueue(tenant, record)
+        self._enqueue(tenant, record, Record.reopen)
         return _view(record, corpus)
 
     async def stop(self, tenant: str, thread_id: str) -> AskThread:
@@ -138,18 +148,16 @@ class AskService:
     async def delete(self, tenant: str, thread_id: str) -> AskList:
         """从列表里拿掉一段对话；一个月内可以恢复。"""
         corpus = await self._open(tenant)
-        record = self._record(thread_id)
+        record, now = self._record(thread_id), time.time()
         self._halt(record)
-        record.deleted_at = time.time()
-        self._save(record)
+        self._change(record, lambda it: setattr(it, "deleted_at", now))
         return await self._list(corpus)
 
     async def restore(self, tenant: str, thread_id: str) -> AskList:
         """恢复删掉的对话。"""
         corpus = await self._open(tenant)
         record = self._record(thread_id, deleted=True)
-        record.deleted_at = None
-        self._save(record)
+        self._change(record, lambda it: setattr(it, "deleted_at", None))
         return await self._list(corpus)
 
     async def close(self) -> None:
@@ -162,11 +170,13 @@ class AskService:
 
     # ---------- 排队 ----------
 
-    def _enqueue(self, tenant: str, record: Record) -> None:
-        thread_id = record.talk.id
-        self._live[thread_id] = record
-        self._save(record)
-        self._queue.append(thread_id)
+    def _enqueue(
+        self, tenant: str, record: Record, change: Callable[[Record], None]
+    ) -> None:
+        """``change`` 给这段对话添上或重开一问，存下以后排队。"""
+        self._change(record, change)
+        self._live[record.talk.id] = record
+        self._queue.append(record.talk.id)
         self._next(tenant)
 
     def _next(self, tenant: str) -> None:
@@ -177,25 +187,32 @@ class AskService:
         task = asyncio.create_task(self._run(tenant, self._live[thread_id]))
         self._job = (thread_id, task)
 
-        def done(_: asyncio.Task[None]) -> None:
+        def done(ended: asyncio.Task[bool]) -> None:
             self._job = None
-            if thread_id not in self._queue:
+            unsaved = not (ended.cancelled() or ended.exception()) and ended.result()
+            if not unsaved and thread_id not in self._queue:
                 self._live.pop(thread_id, None)
             self._next(tenant)
 
         task.add_done_callback(done)
 
-    async def _run(self, tenant: str, record: Record) -> None:
-        """回答这段对话里最早排队的一问，并记下结局；被停止时由 ``_halt`` 收尾。"""
+    async def _run(self, tenant: str, record: Record) -> bool:
+        """回答这段对话里最早排队的一问，并记下结局；被停止时由 ``_halt`` 收尾。
+
+        结局没能存进盘时返回真，此时答到的内容和原因只在内存里。
+        """
 
         def keep() -> None:
             record.touch()
-            self._save(record)
+            try:
+                self._save(record)
+            except OSError as exc:
+                raise AskError(_FULL[lang]) from exc
 
         agent = self._deps.settings_store.load()["explore_agent"]
         turn, error, lang = record.begin(agent), "", "zh"
-        keep()
         try:
+            keep()
             corpus = await self._deps.corpus.load(tenant)
             lang = corpus.lang
             await Answering(
@@ -206,26 +223,40 @@ class AskService:
                 agent=agent,
                 saved=keep,
             ).run()
-        except (AgentError, AskError) as exc:
-            error = str(exc)
         except Exception as exc:  # noqa: BLE001 -- 一问失败不能让后面排队的都停下
-            # 异常文本可能夹带原文，日志只记录类型。
-            logger.warning("提问没有答完 error=%s", _cause(exc))
+            cause = _cause(exc)
             error = _UNFINISHED[lang]
-        if turn.status == "running":
-            record.finish(turn, "error" if error else "done", error)
+            if isinstance(cause, AgentError | AskError):
+                error = str(cause)
+            else:
+                # 异常文本可能夹带原文，日志只记录类型。
+                logger.warning("提问没有答完 error=%s", type(cause).__name__)
+        if turn.status != "running":
+            return False
+        place = record.place(turn)
+        record.finish(turn, "error" if error else "done", error)
+        try:
             keep()
+        except AskError as exc:
+            ended = record.talk.turns[place]
+            ended.status, ended.error = "error", str(exc)
+            self._index[record.talk.id] = _Entry.of(record)
+            return True
+        return False
 
     def _halt(self, record: Record) -> None:
-        """停下这段对话里排队的和正在跑的。"""
+        """停下这段对话里排队的和正在跑的；都没有就不动。"""
+        if not record.halt():
+            return
         thread_id = record.talk.id
         self._queue = [other for other in self._queue if other != thread_id]
         if self._job and self._job[0] == thread_id:
             self._job[1].cancel()
         else:
             self._live.pop(thread_id, None)
-        if record.halt():
-            record.touch()
+        record.touch()
+        # 存不进去也照样停下；盘上那份读出来时按停下处理。
+        with suppress(OSError):
             self._save(record)
 
     # ---------- 存档 ----------
@@ -248,9 +279,7 @@ class AskService:
             if record.deleted_at and record.deleted_at < time.time() - KEPT:
                 self._store.delete(name)
                 continue
-            # 程序没来得及收尾就退出了，最后一次存盘就是停下的时候。
-            if record.halt(at=record.talk.updated_at):
-                self._store.write(name, record)
+            _wake(record)
             index[record.talk.id] = _Entry.of(record)
         return index
 
@@ -258,16 +287,28 @@ class AskService:
         """取一段对话；没有，或删没删除与所要的不符时报 404。"""
         entry = self._index.get(thread_id)
         if entry and entry.deleted == deleted:
-            record = self._live.get(thread_id) or self._store.read(
-                Record, f"{FOLDER}/{thread_id}"
-            )
-            if record is not None:
+            if live := self._live.get(thread_id):
+                return live
+            if record := self._store.read(Record, f"{FOLDER}/{thread_id}"):
+                _wake(record)
                 return record
         raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
 
-    def _save(self, record: Record) -> None:
-        self._store.write(f"{FOLDER}/{record.talk.id}", record)
+    def _change(self, record: Record, change: Callable[[Record], None]) -> None:
+        """改一段对话：先存下改好的一份，存得进去才算数，不会留下一半的改动。"""
+        trial = record.model_copy(deep=True)
+        change(trial)
+        try:
+            self._store.write(f"{FOLDER}/{trial.talk.id}", trial)
+        except OSError as exc:
+            raise _api_error(507, _FULL["zh"], "storage_full") from exc
+        change(record)
         self._index[record.talk.id] = _Entry.of(record)
+
+    def _save(self, record: Record) -> None:
+        """存下这段对话；存不进盘时，列表里也已经是现在的样子。"""
+        self._index[record.talk.id] = _Entry.of(record)
+        self._store.write(f"{FOLDER}/{record.talk.id}", record)
 
     def _cards(self, keys: Iterable[str], corpus: Corpus) -> dict[str, PaperCard]:
         """几篇论文的名片；库外的只用已经存下的，没有就等取到摘要时再补。"""
@@ -296,11 +337,16 @@ class AskService:
         )
 
 
-def _cause(exc: BaseException) -> str:
-    """异常的类型；几件事同时做时，取出里面真正的那个。"""
+def _wake(record: Record) -> None:
+    """刚从盘上读出来的对话没有哪一问在答；还写着在答的，是最后一次存盘以后就停下了。"""
+    record.halt(at=record.talk.updated_at)
+
+
+def _cause(exc: BaseException) -> BaseException:
+    """几件事同时做时，取出里面真正的那个异常。"""
     while isinstance(exc, BaseExceptionGroup):
         exc = exc.exceptions[0]
-    return type(exc).__name__
+    return exc
 
 
 def _view(record: Record, corpus: Corpus) -> AskThread:

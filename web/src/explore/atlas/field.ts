@@ -27,12 +27,21 @@ export interface Points {
     island: Uint8Array;
 }
 
+/** 论文撑起什么样的陆地 */
+export interface Land {
+    /** 一篇论文撑起的陆地半径，世界坐标 */
+    reach: number;
+    /** 岸线裁歪的幅度：1 有大湾大岬。岛小时要跟着小，不然上层的纸会被推到岛外 */
+    cut: number;
+}
+
 export interface Field {
     readonly cols: number;
     readonly rows: number;
     readonly cell: number;
     readonly left: number;
     readonly top: number;
+    cut: number;
     height: Float32Array;
     /** 每格归哪座岛；水面上是离得最近的那座 */
     owner: Uint8Array;
@@ -44,6 +53,7 @@ export const createField = (): Field => ({
     cell: CELL,
     left: (-COLS * CELL) / 2,
     top: (-ROWS * CELL) / 2,
+    cut: 1,
     height: new Float32Array(COLS * ROWS),
     owner: new Uint8Array(COLS * ROWS),
 });
@@ -51,14 +61,15 @@ export const createField = (): Field => ({
 const own = new Float32Array(COLS * ROWS);
 const rival = new Float32Array(COLS * ROWS);
 
-/** 重算整张高度场。reach 是一篇论文撑起的陆地半径，单位为世界坐标 */
+/** 重算整张高度场 */
 export function raise(
     field: Field,
     points: Points,
     islands: number,
-    reach: number,
+    { reach, cut }: Land,
 ): void {
     const { cols, rows, cell, left, top, height, owner } = field;
+    field.cut = cut;
     height.fill(0);
     rival.fill(0);
     owner.fill(0);
@@ -142,7 +153,8 @@ export function layerAt(field: Field, x: number, y: number): number {
     let layer = -1;
     while (
         layer + 1 < LEVELS.length &&
-        splineAt(field, ...cutAt(x, y, layer + 1)) > LEVELS[layer + 1]
+        splineAt(field, ...cutAt(x, y, layer + 1, field.cut)) >
+            LEVELS[layer + 1]
     )
         layer++;
     return layer;
@@ -150,7 +162,7 @@ export function layerAt(field: Field, x: number, y: number): number {
 
 /** 某处是哪座岛，水面返回 -1；岸线与画面上的一致 */
 export function islandAt(field: Field, x: number, y: number): number {
-    const [u, v] = cutAt(x, y, 0);
+    const [u, v] = cutAt(x, y, 0, field.cut);
     if (splineAt(field, u, v) <= LEVELS[0]) return -1;
     const { cols, rows, cell, left, top, owner } = field;
     const i = Math.floor((u - left) / cell);

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 
 import pytest
 
 from texlate.server import evidence
-from texlate.server.evidence import Pages, read_pages
+from texlate.server.evidence import Pages, read_pages, run_quietly
 
 _LEFT = [
     "We study how small encoders learn com-",
@@ -154,3 +155,14 @@ def test_a_quote_neither_cuts_nor_joins_numbers(quote: str, *, found: bool) -> N
 
 def test_number_ranges_are_not_joined_into_one_number() -> None:
     assert Pages({1: "between 10-20 samples"}).locate("between 1020 samples", 1) is None
+
+
+def test_a_tool_that_hangs_is_given_up_with_everything_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(evidence, "_LIMIT_S", 0.2)
+    late = tmp_path / "late"
+    command = ["/bin/sh", "-c", f"(sleep 0.8; touch {late}) & wait"]
+    assert asyncio.run(run_quietly(command)) is None
+    time.sleep(1)
+    assert not late.exists()

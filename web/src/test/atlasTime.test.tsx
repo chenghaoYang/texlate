@@ -281,6 +281,18 @@ describe("近四个季度", () => {
     });
 });
 
+it("窗口矮了，行首的篇数要么每行都写，要么都不写", async () => {
+    await openDesk(atlasOf(57));
+    await press("2");
+    const noted = () =>
+        all(".atlas-tag.is-row:not([data-gone])").map(
+            (row) => !!row.querySelector("small"),
+        );
+    expect(new Set(noted())).toEqual(new Set([true]));
+    await reshape({ height: 600 });
+    expect(new Set(noted())).toEqual(new Set([false]));
+});
+
 it("图重画后一篇有日期的都没有：不按时间筛，也不停在按时间排列上", async () => {
     await openDesk(halfYear());
     await press("2");

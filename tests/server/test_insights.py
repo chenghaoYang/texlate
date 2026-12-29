@@ -299,7 +299,7 @@ def test_a_refresh_interrupted_by_quitting_can_be_continued(
     assert (state["reading"], names(state["draft"])) == (first, ["claim", "method"])
     assert (state["draft"]["status"], state["draft"]["error"]) == (
         "error",
-        "上次退出时还没有写完",
+        "写到一半时应用退出了",
     )
 
 

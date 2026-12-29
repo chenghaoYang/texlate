@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { holdPlace } from "../reader/reading/hold";
+import { holdPlace } from "../typography/hold";
 import { faceRules, stacks } from "../typography/faces";
 import { PAIRING_IDS } from "../typography/table";
 
@@ -86,6 +86,33 @@ describe("预设与改动", () => {
         expect(type.preset()).toBe("clear");
         await vi.waitFor(() => expect(type.swapping()).toBe(false));
         expect(shown).toEqual(["clear"]);
+    });
+});
+
+describe("接过旧版单独存的纸色", () => {
+    const OLD = "texlate-paper-theme";
+
+    it("选过的纸色记到当前预设的两种外观上，旧的那份删掉，之后照新设置来", async () => {
+        await choose("letter");
+        localStorage.setItem(OLD, "jade");
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["jade", "jade"]);
+        expect(type.lookOf("paper").light).toBe("ivory");
+        expect(localStorage.getItem(OLD)).toBeNull();
+        type.tune({ light: "snow" });
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["snow", "jade"]);
+    });
+
+    it("没选过、停在旧默认值、或认不出的，都用预设自己的纸", async () => {
+        for (const old of ["auto", "parchment", null]) {
+            localStorage.clear();
+            if (old) localStorage.setItem(OLD, old);
+            await reopen();
+            expect(type.look().light).toBe("ivory");
+            expect(type.changed()).toBe(false);
+            expect(localStorage.getItem(OLD)).toBeNull();
+        }
     });
 });
 
@@ -169,6 +196,40 @@ describe("字体", () => {
                     id,
                 ).toBe(true);
         }
+    });
+
+    it("选的字体这台电脑没装，正文照宋体排，选择仍记着", async () => {
+        /** 打开应用，按需下载的系统字体装着或没装 */
+        const start = async (installed: boolean) => {
+            const load = () =>
+                installed ? Promise.resolve() : Promise.reject(new Error());
+            vi.stubGlobal(
+                "FontFace",
+                class {
+                    load = load;
+                },
+            );
+            await reopen();
+            const { publishType } = await import("../typography/publish");
+            const root = document.createElement("div");
+            publishType(root);
+            return (name: string) => root.style.getPropertyValue(name);
+        };
+        type.tune({ fonts: "fang" });
+
+        const plain = await start(false);
+        await vi.waitFor(() =>
+            expect(plain("--font-read")).toBe(stacks("paper").mixed),
+        );
+        expect(plain("--type-line")).toBe("1.8");
+        expect(type.fonts()).toBe("fang");
+
+        const full = await start(true);
+        await vi.waitFor(() =>
+            expect(full("--font-read")).toBe(stacks("fang").mixed),
+        );
+        expect(full("--type-line")).toBe("1.7");
+        vi.unstubAllGlobals();
     });
 
     it("思源宋体的引号从带有它们的分片里取", () => {

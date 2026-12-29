@@ -1,16 +1,31 @@
 // 表格：三条横线，数字列右对齐，比版面宽时在自己的框里横着滑。
 
-import type { DocBlock } from "../../api/client";
+import type { DocBlock, DocInline } from "../../api/client";
 import { el } from "./dom";
 import { fill, plain, type Tables } from "./inline";
 
 type Table = Extract<DocBlock, { type: "table" }>;
 type Cell = Table["rows"][number]["cells"][number];
 
-/** 数字、百分比、带误差或箭头的结果；空格子和横杠不表态 */
-const NUMBER =
-    /^[^\p{L}\d]*\d[\d.,:/×x%‰±()\s−–+*†‡↑↓-]*(?:[KMBGTks]|ms|GB|MB)?$/u;
-const BLANK = /^[\s–—−\-/✓✗✔✘×]*$/u;
+/* 公式的源码比印出来的长得多，认数字、量长短都要先还原：管字体的命令不占地方，
+   运算和箭头是一个符号，其余命令（希腊字母之类）当一个字母看。 */
+const STYLE = /\\(?:text|math|bold|under|over|bm|bf|rm)[a-z]*|\\[,;:!]/gi;
+const SIGN =
+    /\\(?:pm|mp|times|cdot|sim|approx|[lg]eq?|ll|gg|to|ast|d?dagger|infty|checkmark|[a-z]*arrow)(?![a-z])/gi;
+const printed = (parts: readonly DocInline[]): string =>
+    plain(parts)
+        .replace(STYLE, "")
+        .replace(SIGN, "·")
+        .replace(/\\[a-z]+/gi, "x")
+        .replace(/[\\{}$_^]/g, "")
+        .trim();
+
+/** 有数字，除了紧跟着的单位没有别的字母：百分比、误差、前后对比都算 */
+const UNIT = /(?<=\d\s?)(?:[KMBGTkmsx]|ms|GB|MB|pp)(?!\p{L})/gu;
+const isNumber = (text: string): boolean =>
+    /\d/.test(text) && !/\p{L}/u.test(text.replace(UNIT, ""));
+/** 空格子、横杠和对错号不表态 */
+const BLANK = /^[\s–—−\-/✓✗✔✘×·]*$/u;
 const NUMERIC_SHARE = 0.7;
 
 /** 每一格落在第几列，要算上面几行向下合并过来的 */
@@ -39,11 +54,11 @@ function numericColumns(table: Table, at: Map<Cell, number>): Set<number> {
     for (const row of table.rows.slice(table.head))
         for (const cell of row.cells) {
             if ((cell.span ?? 1) > 1) continue;
-            const text = plain(cell.en ?? []).replace(/\\[a-z]+|[{}$_^]/gi, "");
+            const text = printed(cell.en ?? []);
             if (BLANK.test(text)) continue;
             const column = (seen[at.get(cell)!] ??= { numbers: 0, total: 0 });
             column.total++;
-            if (NUMBER.test(text.trim())) column.numbers++;
+            if (isNumber(text)) column.numbers++;
         }
     return new Set(
         [...seen.entries()]
@@ -52,7 +67,7 @@ function numericColumns(table: Table, at: Map<Cell, number>): Set<number> {
     );
 }
 
-/** 汉字算两格，字母算一格；不超过这么多的格子不折行，模型名不会从连字符处断开 */
+/** 汉字算两格，字母算一格；不超过这么多的格子尽量不折行，模型名不会从连字符处断开 */
 const SHORT = 20;
 const cells = (text: string): number =>
     text.length + (text.match(/\p{Script=Han}/gu)?.length ?? 0);
@@ -76,8 +91,10 @@ export function table(block: Table, tables: Tables): HTMLElement {
             if (span > 1) box.colSpan = span;
             if ((cell.rows ?? 1) > 1) box.rowSpan = cell.rows!;
             if (cell.tint) box.classList.add("tint");
-            if (cells(plain(cell.zh ?? cell.en ?? [])) <= SHORT)
-                box.classList.add("short");
+            if (!column) box.classList.add("first");
+            const text = printed(cell.zh ?? cell.en ?? []);
+            if (isNumber(text)) box.classList.add("number");
+            else if (cells(text) <= SHORT) box.classList.add("short");
             const align = cell.align ?? block.align[column] ?? "l";
             // 横跨几列的表头居中，数字列连同表头靠右
             box.style.textAlign =

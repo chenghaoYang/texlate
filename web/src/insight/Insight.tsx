@@ -12,6 +12,7 @@ import Outline, { type Stop } from "./Outline";
 import { isLive, nameOf, type Reading } from "./reading";
 import { s } from "./strings";
 import Thread from "./Thread";
+import Unloaded from "./Unloaded";
 
 export default function Insight(props: {
     reading: Reading;
@@ -30,8 +31,11 @@ export default function Insight(props: {
     const draft = draftOf(props.reading.id);
     const view = () => props.reading.view();
     const answering = () => isLive(view()?.thread.at(-1));
-    /** 还什么都没有，整页只放一段邀请 */
-    const blank = () => !!view() && !view()!.shown && !view()!.thread.length;
+    /** 整页只放一段话：还没写过的邀请，或者没读到的说明 */
+    const blank = () => {
+        const now = view();
+        return now ? !now.shown && !now.thread.length : !!props.reading.error();
+    };
     const context = createMemo<BlockContext>(() => ({
         papers: view()?.papers ?? {},
         current: view()?.papers[`task:${props.reading.id}`],
@@ -92,19 +96,11 @@ export default function Insight(props: {
                                     </div>
                                 }
                             >
-                                <div class="insight-halted" role="alert">
-                                    <p>
-                                        {s.loadFailed}
-                                        <small>{props.reading.error()}</small>
-                                    </p>
-                                    <button
-                                        type="button"
-                                        class="ui-pill"
-                                        onClick={() => props.reading.retry()}
-                                    >
-                                        {s.retry}
-                                    </button>
-                                </div>
+                                <Unloaded
+                                    title={s.loadFailed}
+                                    why={props.reading.error()}
+                                    onRetry={props.reading.retry}
+                                />
                             </Show>
                         }
                     >

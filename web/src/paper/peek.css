@@ -217,13 +217,11 @@
 .peek-lead {
     color: var(--ink);
     font: 500 var(--text-lead) var(--font-ui);
-    text-wrap: balance;
 }
 .peek-rest,
 .peek-guide {
     color: var(--ink-2);
     font: 400 13px/21px var(--font-ui);
-    text-wrap: pretty;
 }
 .peek-guide h3 {
     margin: 0 0 4px;
@@ -238,6 +236,9 @@
     margin: 0;
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
+}
+.peek-guide p:not(:last-child) {
+    margin-bottom: var(--gap-3);
 }
 .peek-numbers {
     display: grid;

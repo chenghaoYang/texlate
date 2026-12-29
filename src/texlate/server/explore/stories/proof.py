@@ -9,17 +9,16 @@ import asyncio
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from texlate.server._common import task_file_path
-from texlate.server.evidence import ExtractError, Pages, read_pages, squash
+from texlate.server.evidence import Pages, squash
 from texlate.server.explore.blockio import Sources, read_block
 from texlate.server.schemas.blocks import QuoteBlock, iter_cites
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.originals import Originals
     from texlate.server.explore.stories.desk import Draft
-    from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.blocks import Block, Cite
 
 #: 引文截短后至少还剩这么多个词、这么多个字符，才认得出是哪一句
@@ -27,23 +26,15 @@ _WORDS, _CHARS = 5, 24
 
 
 async def read_originals(
-    deps: AppDeps, corpus: Corpus, drafts: Iterable[Draft], known: Collection[str] = ()
+    originals: Originals, corpus: Corpus, keys: Iterable[str]
 ) -> dict[str, Pages]:
-    """草稿引到的各篇论文的分页原文，``known`` 是已经读过的；读不出来的给空的。"""
-    cited = {cite.paper for draft in drafts for cite in iter_cites(draft.blocks)}
-    keys = sorted((cited & corpus.papers.keys()) - set(known))
-    found = await asyncio.gather(
-        *(_original(deps, corpus.papers[key].row["id"]) for key in keys)
-    )
-    return dict(zip(keys, found, strict=True))
-
-
-async def _original(deps: AppDeps, task_id: str) -> Pages:
-    pdf = task_file_path(deps, task_id, "en_pdf")
-    try:
-        return Pages((await read_pages(pdf))[0] if pdf else {})
-    except ExtractError:
-        return Pages({})
+    """这几篇里库内论文的分页原文；读不出来的给空的。"""
+    papers = [corpus.papers[key] for key in sorted(corpus.papers.keys() & set(keys))]
+    found = await asyncio.gather(*(originals.pages(paper) for paper in papers))
+    return {
+        paper.key: pages or Pages({})
+        for paper, pages in zip(papers, found, strict=True)
+    }
 
 
 def proven(draft: Draft, originals: Mapping[str, Pages]) -> Draft | None:

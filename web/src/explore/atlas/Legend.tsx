@@ -33,7 +33,11 @@ export default function Legend(props: { chart: Chart; model: Model }) {
                     </For>
                 </div>
             </Show>
-            <p>{s[`${props.model.lens()}Hint`]}</p>
+            <p>
+                <For each={s.hint[props.model.lens()]}>
+                    {(half) => <span>{half}</span>}
+                </For>
+            </p>
         </div>
     );
 }

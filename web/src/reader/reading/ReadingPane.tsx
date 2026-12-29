@@ -18,6 +18,7 @@ import {
     type ReadingSpot,
 } from "../../api/client";
 import { prepare } from "../../typography/faces";
+import { holdPlace } from "../../typography/hold";
 import {
     fonts,
     look as typeLook,
@@ -26,18 +27,20 @@ import {
 } from "../../typography/settings";
 import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
+import type { DocId } from "../logic/alignment";
+import { bringToTop, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
 import Contents from "./Contents";
 import { readingDocument } from "./document";
 import { el } from "./dom";
-import { fitWide } from "./fit";
-import { holdPlace } from "./hold";
+import { fitWide, outgrown } from "./fit";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
 import { heightOf, spotAt } from "./spot";
 import { rd } from "./strings";
 import "./reading.css";
+import "./lost.css";
 
 /** 阅读器其余部分用来问「读到哪里」和「去那里」 */
 export interface ReadingHandle {
@@ -57,23 +60,25 @@ interface Props {
     title: string;
     /** 切到 PDF 时这一页留着，只是藏起来 */
     shown: boolean;
-    /** 由排版设置接管了，等 ReaderShell 不再传就删掉 */
-    view?: string;
     /** 打开时回到哪里 */
     start: ReadingSpot | null;
     onReady(handle: ReadingHandle): void;
     onDispose(handle: ReadingHandle): void;
     onScroll(): void;
     onReferences(references: readonly DocReference[]): void;
-    /** 没有源码，回去看 PDF */
-    onPdf(): void;
+    /** 这里看不了，去左右两栏看；放不下两栏时看 `side` 那一栏，`at` 指定看哪一处 */
+    onPanes(side: DocId, at?: ReadingSpot): void;
 }
 
 const FORMULAS = [
     "18px KaTeX_Main",
+    "bold 18px KaTeX_Main",
     "italic 18px KaTeX_Math",
+    "italic bold 18px KaTeX_Math",
     "18px KaTeX_Size1",
+    "18px KaTeX_Size2",
     "18px KaTeX_AMS",
+    "18px KaTeX_Caligraphic",
 ];
 /** 正文与公式用到的字体先到齐再排，免得排好之后又挪动 */
 const fontsReady = (doc: ReadingDocument) =>
@@ -236,6 +241,7 @@ export default function ReadingPane(props: Props) {
     provideLongText({
         text: () => body.textContent ?? "",
         bilingual: () => props.shown,
+        layout: () => props.shown,
         hold(change) {
             if (!props.shown) {
                 change();
@@ -256,7 +262,7 @@ export default function ReadingPane(props: Props) {
     const look = () => {
         looking = 0;
         if (!props.shown || !page) return;
-        const box = scroller.getBoundingClientRect();
+        const sight = sightOf(scroller);
         seen = spot();
         const heads = entries();
         let passed = "";
@@ -274,8 +280,8 @@ export default function ReadingPane(props: Props) {
                 ? 0
                 : Math.min(
                       Math.max(
-                          (box.top - from) /
-                              Math.max(to - from - box.height, 1),
+                          (sight.top - from) /
+                              Math.max(to - from - sight.height, 1),
                           0,
                       ),
                       1,
@@ -322,10 +328,19 @@ export default function ReadingPane(props: Props) {
         target ??= seen;
         land();
     };
+    /** 少见的公式字体用到时才去取，取来后表格会变宽 */
+    const inked = () => {
+        if (page && props.shown && outgrown(body))
+            holdPlace(scroller, () => fitWide([body]), spotProbe);
+    };
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
         onCleanup(() => watch.disconnect());
+        document.fonts?.addEventListener("loadingdone", inked);
+        onCleanup(() =>
+            document.fonts?.removeEventListener("loadingdone", inked),
+        );
 
         const handle: ReadingHandle = {
             get el() {
@@ -383,13 +398,21 @@ export default function ReadingPane(props: Props) {
         onCleanup(() => document.removeEventListener("keydown", onKey));
     });
 
-    /** 目录里点一节：标题停在顶上，留一点空 */
+    /** 目录里点一节：标题停在顶上 */
     const pick = (id: string) => {
         const head = page?.sheet.places.get(id);
         if (!head) return;
-        const box = scroller.getBoundingClientRect();
-        scroller.scrollTop += head.getBoundingClientRect().top - box.top - 28;
+        bringToTop(scroller, head);
         scroller.focus({ preventScroll: true });
+    };
+
+    /** 没排出来的一段：去看它的原文 */
+    const onBodyClick = ({ target }: MouseEvent) => {
+        if (!page || !(target instanceof Element)) return;
+        const lost = target.closest("button")?.closest(".read-lost");
+        if (!lost) return;
+        const { top } = lost.getBoundingClientRect();
+        props.onPanes("original", spotAt(page.tops, top) ?? undefined);
     };
 
     return (
@@ -422,7 +445,11 @@ export default function ReadingPane(props: Props) {
                             />
                         )}
                     </Show>
-                    <div ref={(node) => (body = node)} class="read-body" />
+                    <div
+                        ref={(node) => (body = node)}
+                        class="read-body"
+                        on:click={onBodyClick}
+                    />
                 </article>
             </div>
             <Show when={phase() === "ready" && entries().length > 1}>
@@ -454,9 +481,9 @@ export default function ReadingPane(props: Props) {
                         <button
                             type="button"
                             class="btn-primary"
-                            onClick={() => props.onPdf()}
+                            onClick={() => props.onPanes("translated")}
                         >
-                            {rd.toPdf}
+                            {rd.toSplit}
                         </button>
                     </Empty>
                 </div>

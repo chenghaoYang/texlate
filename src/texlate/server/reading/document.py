@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.server.reading.blocks import Block, BlockReader
 from texlate.server.reading.front import Front, read_front
 from texlate.server.reading.references import read_references
+from texlate.server.reading.texts import mark
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -71,7 +72,7 @@ def _recover(
             continue
         if any(a <= chunk.start < b for a, b in done):
             continue
-        if text := reader.texts.read(f"[[CHUNK_{chunk.seq}]]"):
+        if text := reader.texts.read(mark("CHUNK", chunk.seq)):
             index = bisect_right(blocks, chunk.start, key=lambda b: b["at"])
             blocks.insert(index, {"type": "para", "at": chunk.start, "text": text})
             log.info("reading: chunk %d placed by its position", chunk.seq)

@@ -800,6 +800,8 @@ export interface CursorHostDeps {
 export interface CursorHost {
     wire(side: DocId): void;
     unwire(side: DocId): void;
+    /** 这一栏藏起来了：结束逐句阅读，回来时从看得见的第一句重新开始 */
+    leave(side: DocId): void;
     /** sentmapIndex 到达或更新时刷新所有 PDF 侧游标，不触碰 DOM 侧 */
     syncSentmap(): void;
     dispose(): void;
@@ -1063,9 +1065,17 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
         dropCursor(side);
     };
 
+    const leave = (side: DocId) => {
+        const cur = cursors[side];
+        if (!cur || cur.state.mode === "idle") return;
+        cur.exit(false);
+        cur.state.cur = -1;
+    };
+
     return {
         wire,
         unwire,
+        leave,
         syncSentmap,
         dispose() {
             for (const s of ["original", "translated"] as const) unwire(s);
