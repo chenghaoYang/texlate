@@ -212,8 +212,15 @@ class Glossary:
         return g
 
     def _merge(self, table: Mapping[str, str], source: str) -> None:
+        # 命中时不分大小写：人写过的词，随包词表换个大小写也不能再给出另一种译法
+        written = {
+            en.lower()
+            for en, entry in self.terms.items()
+            if entry.source in ("user", "local")
+        }
         for en, zh in table.items():
-            self.terms.setdefault(en, TermEntry(en, zh, source))
+            if en.lower() not in written:
+                self.terms.setdefault(en, TermEntry(en, zh, source))
 
     # ------------------------------------------------------------ 文档级过滤
 

@@ -63,6 +63,17 @@ class TestTieredMerge:
         assert g.terms["model"].zh == "本地模型"
         assert g.terms["loss"].zh == "本地损失"
 
+    @pytest.mark.parametrize("layer", ["user_path", "local_path"])
+    def test_written_term_wins_in_any_letter_case(
+        self, terms_dir: Path, tmp_path: Path, layer: str
+    ) -> None:
+        """随包词表写作 attention，用户写 Attention，提示里只留用户的译法。"""
+        mine = tmp_path / "mine.yaml"
+        mine.write_text("Attention: 注意\n", encoding="utf-8")
+        layers = {"user_path": NO_USER, layer: mine}
+        g = gl.Glossary.load(terms_dir=terms_dir, **layers)
+        assert g.doc_filter(["attention is all you need"]) == {"Attention": "注意"}
+
     def test_csv_single_column_is_identity(self, tmp_path: Path) -> None:
         f = tmp_path / "t.csv"
         f.write_text("Transformer\n", encoding="utf-8")
