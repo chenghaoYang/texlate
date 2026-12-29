@@ -2,13 +2,15 @@
    每一块怎么画归 blocks.css，这里只管节与节、块与块之外的事。 */
 
 .insight {
+    /* 底下那一面的颜色，图表里的留白和淡出都用它 */
+    --insight-ground: var(--panel);
     container: insight / inline-size;
     display: flex;
     flex-direction: column;
     min-height: 100%;
 }
 .insight .block {
-    --ground: var(--panel);
+    --ground: var(--insight-ground);
 }
 .insight-page {
     padding: 24px 24px 12px;
@@ -97,7 +99,6 @@
         grid-template-columns: 4.4em minmax(0, 1fr);
         gap: 0.75lh 1em;
         align-items: baseline;
-        max-width: var(--figure);
     }
     .insight .bk-prose:has(> h3) > * {
         grid-column: 2;
@@ -132,12 +133,34 @@
     right: 0;
     bottom: 0;
     padding: 4px 0 4px 4em;
-    background: linear-gradient(to right, transparent, var(--panel) 2.5em);
+    background: linear-gradient(
+        to right,
+        transparent,
+        var(--insight-ground) 2.5em
+    );
 }
 
 /* 写好一块显现一块，只变透明度，已在眼前的不动 */
 [data-live] .block {
     animation: ui-fade-in 0.4s ease-out;
+}
+
+/* 还没写过：邀请摆在正中，不留目录的位置 */
+.insight-page.blank {
+    display: grid;
+    flex: 1;
+    grid-template-columns: none;
+    align-content: center;
+    padding-inline: 24px;
+}
+.insight-page.blank > .insight-outline {
+    display: none;
+}
+.insight-page.blank .ui-empty {
+    margin-block: 8vh;
+}
+.insight-page.blank ~ .insight-composer {
+    padding-inline: max(24px, 50cqw - 342px);
 }
 
 /* ---------- 正在写 ---------- */
@@ -312,7 +335,7 @@
     z-index: 2;
     margin-top: auto;
     padding: 28px 24px 16px;
-    background: linear-gradient(transparent, var(--panel) 28px);
+    background: linear-gradient(transparent, var(--insight-ground) 28px);
     pointer-events: none;
 }
 .insight-ask {
@@ -543,6 +566,9 @@
     }
     .insight-composer {
         padding: 32px 56px 20px 184px;
+    }
+    .insight-ask {
+        max-width: 684px;
     }
 
     .insight-outline {

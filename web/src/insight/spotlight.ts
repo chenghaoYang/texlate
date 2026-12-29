@@ -69,8 +69,12 @@ function reveal(page: HTMLElement, line: Line, smooth: boolean): void {
     });
 }
 
+/** 已经带人看过的那一处：换个视图回来只补上标记，不再滚动 */
+let visited: Spot | undefined;
+
 /** 标出一处出处，返回撤掉它的办法；这一页上找不到那几句时只翻页，不标 */
-export function spotlight({ taskId, target, also }: Spot): () => void {
+export function spotlight(spot: Spot): () => void {
+    const { taskId, target, also } = spot;
     const number = target.page;
     if (!number) return () => {};
     const passages = Promise.all(
@@ -99,7 +103,8 @@ export function spotlight({ taskId, target, also }: Spot): () => void {
         if (!alive || !found.length || !page) return;
         mark = draw(found);
         attach(mark, page);
-        reveal(page, found[0], near);
+        if (visited !== spot) reveal(page, found[0], near);
+        visited = spot;
         const view = viewOf(page);
         if (view) watch.observe(view, { childList: true, subtree: true });
     };

@@ -32,7 +32,9 @@ export default function Outline(props: { stops: Stop[] }) {
 
     const page = () => nav.closest<HTMLElement>(".insight");
     const scroller = () =>
-        nav.closest<HTMLElement>(".ui-sheet-scroll, .insight-scroll");
+        nav.closest<HTMLElement>(
+            ".ui-sheet-scroll, .insight-scroll, .insight-view",
+        );
     const partOf = (name: string) =>
         page()?.querySelector<HTMLElement>(`[data-part="${name}"]`);
 

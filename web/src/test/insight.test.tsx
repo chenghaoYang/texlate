@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // 单篇精读：开始、写作途中、停下与没写成、旧版换新版、结论的排法、目录、追问。
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BarsBlock } from "../api/client";
+import type { BarsBlock, TaskSnapshot } from "../api/client";
 import { s as asking } from "../explore/ask/strings";
 import { columnOpen, setColumnOpen, setSpot, spot } from "../insight/column";
 import { draftOf } from "../insight/draft";
@@ -9,8 +10,10 @@ import Insight from "../insight/Insight";
 import InsightPanel from "../insight/InsightPanel";
 import { createReading } from "../insight/reading";
 import { s } from "../insight/strings";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { tidySpaces } from "../text/typeset";
+import { snap } from "./fakes";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
@@ -86,6 +89,35 @@ describe("开始与写作途中", () => {
             question: "",
         });
         expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
+    });
+
+    it.each(["pending", "failed", "missing"] as const)(
+        "没有原文可读时说明原因，不给写不成的按钮：%s",
+        async (source) => {
+            serveInsight({ source });
+            await open();
+            expect(document.body.textContent).toContain(
+                tidySpaces(s.unready[source].text),
+            );
+            expect(document.querySelectorAll("button, textarea")).toHaveLength(
+                0,
+            );
+        },
+    );
+
+    it("翻译一完成，眼前就换成可以开始", async () => {
+        const [status, setStatus] =
+            createSignal<TaskSnapshot["status"]>("translating");
+        vi.spyOn(taskStore, "task").mockImplementation((id) =>
+            snap(id, { status: status() }),
+        );
+        const server = serveInsight({ source: "pending" });
+        await open();
+        expect(button(s.start)).toBeUndefined();
+        server.state.source = "ready";
+        setStatus("done");
+        await pass();
+        expect(button(s.start)).toBeTruthy();
     });
 
     it("写好一段显示一段，已经在眼前的不重画，写完就不再去取", async () => {
@@ -201,6 +233,18 @@ describe("停下、没写成与重写", () => {
         expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
     });
 
+    it("写完的可以从文末重写", async () => {
+        const server = serveInsight({ reading: reading() });
+        await open();
+        button(s.rewrite)!.click();
+        await pass();
+        expect(server.send).toHaveBeenLastCalledWith(ID, {
+            action: "refresh",
+            question: "",
+        });
+        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
+    });
+
     it("什么都没写出来时说明原因，给一个再试的按钮", async () => {
         serveInsight({
             draft: reading({
@@ -305,6 +349,7 @@ describe("早期的文字版", () => {
         await open();
         await pass(5000);
         expect(server.send).not.toHaveBeenCalled();
+        expect(button(s.rewrite)).toBeUndefined();
         button(s.renew)!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(ID, {
@@ -528,7 +573,7 @@ describe("追问", () => {
 });
 
 describe("论文库的大面板", () => {
-    it("点出处去原文那一页，右栏跟着打开，停在那一处", async () => {
+    it("点出处先看原句，再从卡片去原文那一页，右栏跟着打开停在那一处", async () => {
         serveInsight({ reading: reading() });
         const onPage = vi.fn();
         mountToBody(() => (
@@ -542,6 +587,9 @@ describe("论文库的大面板", () => {
         await pass();
         expect(words(".insight-heading h1")).toEqual(["LiteFrame"]);
         document.querySelector<HTMLElement>(".bk-cite")!.click();
+        await pass(200);
+        expect(onPage).not.toHaveBeenCalled();
+        button(s.seeInPaper)!.click();
         expect(onPage).toHaveBeenCalledWith(8);
         expect(columnOpen()).toBe(true);
         expect(spot()?.target.page).toBe(8);
