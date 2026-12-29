@@ -2,12 +2,14 @@
 
 import type { Token, Tokens } from "marked";
 import {
+    createContext,
     createMemo,
     For,
     Match,
     onMount,
     Show,
     Switch,
+    useContext,
     type JSX,
 } from "solid-js";
 import type { Cite } from "../api/client";
@@ -16,6 +18,7 @@ import CiteChip, { merged } from "./Cite";
 import {
     decode,
     hasMarkup,
+    marksIn,
     mathHtml,
     parse,
     parseInline,
@@ -36,15 +39,9 @@ function Formula(props: { token: MathToken }) {
     );
 }
 
-function Runs(props: {
-    tokens: Token[] | undefined;
-    cites: readonly Cite[];
-}): JSX.Element {
+function Runs(props: { tokens: Token[] | undefined }): JSX.Element {
     const inner = (token: Token) => (
-        <Runs
-            tokens={"tokens" in token ? token.tokens : undefined}
-            cites={props.cites}
-        />
+        <Runs tokens={"tokens" in token ? token.tokens : undefined} />
     );
     return (
         <For each={props.tokens}>
@@ -77,12 +74,7 @@ function Runs(props: {
                         <blockquote>{inner(token)}</blockquote>
                     </Match>
                     <Match when={token.type === "list" && token}>
-                        {(list) => (
-                            <List
-                                list={list() as Tokens.List}
-                                cites={props.cites}
-                            />
-                        )}
+                        {(list) => <List list={list() as Tokens.List} />}
                     </Match>
                     <Match when={token.type === "link"}>
                         <a
@@ -100,7 +92,7 @@ function Runs(props: {
                         <Formula token={token as MathToken} />
                     </Match>
                     <Match when={token.type === "cite"}>
-                        <Marks token={token as CiteToken} cites={props.cites} />
+                        <Marks token={token as CiteToken} />
                     </Match>
                     <Match when={token.type === "html"}>
                         {/^<br\s*\/?>/i.test(token.raw) ? <br /> : ""}
@@ -120,12 +112,12 @@ function Runs(props: {
 const safeHref = (href: string): string | undefined =>
     /^https?:\/\//i.test(href) ? href : undefined;
 
-function List(props: { list: Tokens.List; cites: readonly Cite[] }) {
+function List(props: { list: Tokens.List }) {
     const items = () => (
         <For each={props.list.items}>
             {(item) => (
                 <li>
-                    <Runs tokens={item.tokens} cites={props.cites} />
+                    <Runs tokens={item.tokens} />
                 </li>
             )}
         </For>
@@ -137,14 +129,40 @@ function List(props: { list: Tokens.List; cites: readonly Cite[] }) {
     );
 }
 
+/** 一个角标指的几页；同一页的引文合成一处 */
+type Pages = { cites: Cite[]; named: boolean }[];
+
+/** 每个角标落到哪几页。上一处说的已经是同一篇论文时，不再写它的名字 */
+export function resolve(
+    tokens: readonly Token[],
+    cites: readonly Cite[],
+): Map<CiteToken, Pages> {
+    let last: string | undefined;
+    return new Map(
+        marksIn(tokens).map((token) => [
+            token,
+            merged(token.marks.flatMap((mark) => cites[mark - 1] ?? [])).map(
+                (page) => {
+                    const { paper, found } = page[0];
+                    const named = paper !== last;
+                    if (found) last = paper;
+                    return { cites: page, named };
+                },
+            ),
+        ]),
+    );
+}
+
+const Sources = createContext<Map<CiteToken, Pages>>(new Map());
+
 /** [1] 换成页码标签；没有对应出处的照原样写出 */
-function Marks(props: { token: CiteToken; cites: readonly Cite[] }) {
-    const cites = () =>
-        props.token.marks.flatMap((mark) => props.cites[mark - 1] ?? []);
+function Marks(props: { token: CiteToken }) {
+    const sources = useContext(Sources);
+    const pages = () => sources.get(props.token) ?? [];
     return (
-        <Show when={cites().length} fallback={props.token.raw}>
-            <For each={merged(cites())}>
-                {(page) => <CiteChip cite={page} />}
+        <Show when={pages().length} fallback={props.token.raw}>
+            <For each={pages()}>
+                {(page) => <CiteChip cite={page.cites} named={page.named} />}
             </For>
         </Show>
     );
@@ -169,11 +187,18 @@ export function Rich(props: {
 }) {
     return (
         <Show when={props.text} keyed>
-            {(text) => (
-                <Settled class={props.class}>
-                    <Runs tokens={parse(text)} cites={props.cites ?? []} />
-                </Settled>
-            )}
+            {(text) => {
+                const tokens = parse(text);
+                return (
+                    <Sources.Provider
+                        value={resolve(tokens, props.cites ?? [])}
+                    >
+                        <Settled class={props.class}>
+                            <Runs tokens={tokens} />
+                        </Settled>
+                    </Sources.Provider>
+                );
+            }}
         </Show>
     );
 }
@@ -190,7 +215,7 @@ export function Inline(props: { text: string }) {
                 onMount(() => typeset(root));
                 return (
                     <span ref={(el) => (root = el)}>
-                        <Runs tokens={list} cites={[]} />
+                        <Runs tokens={list} />
                     </span>
                 );
             }}

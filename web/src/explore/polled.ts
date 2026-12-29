@@ -1,7 +1,7 @@
 // 后台作业的轮询读取：作业进行时持续刷新，结束即停；窗口隐藏时放慢。
 // 数据用 reconcile 合并进同一份 store，逐块到达的内容不会让已渲染的部分重建。
 
-import { createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { errText } from "../api/client";
 
@@ -10,8 +10,10 @@ export interface Polled<T> {
     error(): string;
     loading(): boolean;
     refresh(): Promise<void>;
-    /** 用操作接口的返回值更新，并在作业已开始时接着轮询 */
+    /** 用操作接口的返回值更新，并在作业已开始时接着轮询；还在路上的读取作废 */
     accept(value: T): void;
+    /** 换成读另一份：清空眼前的，还在路上的读取作废 */
+    reset(): void;
 }
 
 export function createPolled<T extends object>(
@@ -26,7 +28,7 @@ export function createPolled<T extends object>(
     let alive = true;
     let round = 0;
 
-    const accept = (value: T) => {
+    const take = (value: T) => {
         if (!alive) return;
         setState("value", reconcile(value, { merge: true }));
         clearTimeout(timer);
@@ -45,16 +47,39 @@ export function createPolled<T extends object>(
             const value = await load();
             if (mine !== round) return;
             setError("");
-            accept(value);
+            take(value);
         } catch (cause) {
             if (alive && mine === round) setError(errText(cause));
         } finally {
             if (alive && mine === round) setLoading(false);
         }
     };
+    const supersede = () => {
+        round++;
+        setLoading(false);
+        setError("");
+    };
+    const accept = (value: T) => {
+        supersede();
+        take(value);
+    };
+    const reset = () => {
+        supersede();
+        clearTimeout(timer);
+        setState("value", undefined);
+    };
     onCleanup(() => {
         alive = false;
         clearTimeout(timer);
     });
-    return { data: () => state.value, error, loading, refresh, accept };
+    return { data: () => state.value, error, loading, refresh, accept, reset };
+}
+
+/** 内容已经在眼前时断开了连接，隔一会儿自己再连，不用人去点。须在组件内调用 */
+export function keepTrying(polled: Polled<object>, every = 4000): void {
+    createEffect(() => {
+        if (polled.loading() || !polled.error() || !polled.data()) return;
+        const timer = setTimeout(() => void polled.refresh(), every);
+        onCleanup(() => clearTimeout(timer));
+    });
 }

@@ -53,7 +53,12 @@ export default function Stats(props: { block: StatsBlock }) {
                                 <p class="bk-stat-label">
                                     {item.label}
                                     <Show when={!sources().common && item.cite}>
-                                        {(cite) => <CiteChip cite={cite()} />}
+                                        {(cite) => (
+                                            <CiteChip
+                                                cite={cite()}
+                                                about="number"
+                                            />
+                                        )}
                                     </Show>
                                 </p>
                                 <Show when={item.note}>
@@ -66,7 +71,7 @@ export default function Stats(props: { block: StatsBlock }) {
                     }}
                 </For>
             </ul>
-            <Notes cite={sources().common} />
+            <Notes cite={sources().common} about="number" />
         </figure>
     );
 }

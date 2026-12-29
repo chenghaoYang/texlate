@@ -23,23 +23,13 @@ const draw = async (block: Block, width: number) => {
     return document.querySelector<HTMLElement>("section.block")!;
 };
 
-/** jsdom 没有这两种观察器 */
-class Watcher {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-}
-
 let errors: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
-    vi.stubGlobal("ResizeObserver", Watcher);
-    vi.stubGlobal("IntersectionObserver", Watcher);
     errors = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(api, "figures").mockResolvedValue({ figures: FIGURES });
 });
 afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
 });
 
 describe.each(Object.keys(SAMPLES) as Block["type"][])("%s 块", (type) => {
