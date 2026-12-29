@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 阅读器右侧的精读栏：开合、点出处标出原文、Esc 一层层退、栏宽。
+import { For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type PassageSpot } from "../api/client";
 import {
@@ -49,16 +50,18 @@ const esc = () =>
 const settle = () =>
     vi.waitFor(() => expect(marks().length).toBeGreaterThan(0));
 
-/** 左边的原文：第 1 到 9 页，都在眼前 */
+/** 左边的原文：三页都在眼前 */
 function Original() {
     return (
         <div data-side="original">
             <div class="pdf-container">
-                {[1, 8, 9].map((page) => (
-                    <div class="page" data-page-number={page}>
-                        <div class="textLayer" />
-                    </div>
-                ))}
+                <For each={[1, 8, 9]}>
+                    {(page) => (
+                        <div class="page" data-page-number={page}>
+                            <div class="textLayer" />
+                        </div>
+                    )}
+                </For>
             </div>
         </div>
     );
