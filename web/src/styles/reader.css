@@ -766,3 +766,374 @@
         display: none;
     }
 }
+
+/* 阅读器精修层：追加在 reader.css 末尾。
+   纸面是主角：蓝色表示选中与当前位置，朱色只留给书签。
+   - 不写 display：工具按钮靠断点逐级隐藏，写了会把它们重新放出来。
+   - 不改工具栏的高度和 padding：PDF 可视区尺寸、原生标题栏安全区都依赖它们。
+   - 工具栏不加 backdrop-filter / filter / transform：会形成层叠上下文，下拉菜单会被阅读区盖住。 */
+
+.reader,
+.task-progress,
+.guide {
+    --rd-accent: var(--accent, #0a7aff);
+    --rd-accent-soft: var(
+        --accent-soft,
+        color-mix(in srgb, var(--rd-accent) 13%, transparent)
+    );
+    /* 小字用的蓝：掺一点墨色，浅色下更深、深色下更亮 */
+    --rd-accent-ink: color-mix(in srgb, var(--rd-accent) 74%, var(--ink));
+    --rd-hair: color-mix(in srgb, var(--ink) 11%, transparent);
+    --rd-edge: 0 0 0 0.5px color-mix(in srgb, var(--ink) 16%, transparent);
+    --rd-fill: color-mix(in srgb, var(--ink) 6%, transparent);
+    --rd-fill-2: color-mix(in srgb, var(--ink) 11%, transparent);
+    --rd-chrome: color-mix(in srgb, var(--panel) 96.5%, var(--ink));
+    /* 掺白而不写死白色：浅色得到白瓷，深色得到比底槽亮一档的石墨 */
+    --rd-raised: color-mix(in srgb, var(--panel) 82%, white);
+}
+
+/* 工具栏 */
+.reader .reader-toolbar {
+    border-bottom-color: var(--rd-hair);
+}
+.reader .tb-title {
+    color: var(--ink);
+    font-weight: 600;
+}
+.reader .tb-sep {
+    background: var(--rd-fill-2);
+    opacity: 1;
+}
+.reader .tb-page input {
+    color: var(--ink);
+    background: var(--rd-fill);
+    border-color: transparent;
+    border-radius: 6px;
+}
+.reader .tb-page input:focus {
+    background: var(--paper);
+}
+.reader .reader-toolbar .segmented {
+    background: var(--rd-fill);
+    border-color: transparent;
+}
+.reader
+    .reader-toolbar
+    .segmented-item:is(
+        .on,
+        .active,
+        .selected,
+        [aria-pressed="true"],
+        [aria-selected="true"],
+        [aria-checked="true"]
+    ) {
+    color: var(--ink);
+    background: var(--rd-raised);
+    box-shadow:
+        var(--rd-edge),
+        0 1px 2.5px rgb(0 0 0 / 0.14);
+}
+
+/* 纸面与分栏。页阴影向上最多伸出 8px，小于页间距，不会压到上一页 */
+.reader .pdf-container .pdfViewer .page {
+    box-shadow:
+        var(--rd-edge),
+        0 1px 2px rgb(0 0 0 / 0.06),
+        0 6px 20px -6px rgb(0 0 0 / 0.2);
+}
+/* 两栏之间像书脊：一根发丝线，两侧带极浅的暗部 */
+.reader .pane-divider {
+    background:
+        linear-gradient(var(--rd-hair), var(--rd-hair)) center / 1px 100%
+            no-repeat,
+        linear-gradient(90deg, transparent, var(--rd-fill), transparent);
+}
+.reader .pane-divider:is(:hover, :active, :focus-visible) {
+    background: linear-gradient(var(--rd-accent), var(--rd-accent)) center / 2px
+        100% no-repeat;
+}
+/* 当前操作的一栏：顶端一枚短标，代替横贯整栏的色条 */
+.reader .panes:not(.single) .pane.active::before {
+    left: calc(50% - 20px);
+    right: auto;
+    width: 40px;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--rd-accent);
+}
+
+/* 浮层：只有这两处压在纸面上，用半透明材质 */
+.reader :is(.jump-back, .findbar) {
+    background: color-mix(in srgb, var(--panel) 84%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(1.7);
+    backdrop-filter: blur(24px) saturate(1.7);
+}
+.reader .jump-back {
+    color: var(--ink);
+    font-weight: 500;
+    box-shadow:
+        var(--rd-edge),
+        0 2px 6px rgb(0 0 0 / 0.1),
+        0 10px 30px -8px rgb(0 0 0 / 0.32);
+}
+.reader .jump-back svg {
+    color: var(--rd-accent);
+}
+.reader .findbar {
+    border-color: var(--rd-hair);
+    border-radius: 12px;
+}
+.reader .fb-input {
+    background: var(--rd-fill);
+    border-color: transparent;
+    border-radius: 7px;
+}
+
+/* 侧栏。改写局部 --panel，里面的吸顶标题和按钮会跟着一起变 */
+.reader :is(.pane-rail, .pane-side) {
+    --panel: var(--rd-chrome);
+    border-inline-end-color: var(--rd-hair);
+}
+.reader :is(.rail-btn, .ol-item, .att-item) {
+    border-radius: 7px;
+}
+.reader .ol-item {
+    padding-inline: 6px;
+}
+.reader .att-item {
+    background: transparent;
+    border-color: transparent;
+}
+/* 缩略图画好后去掉外框，只留一张带影子的小纸；未渲染时仍保留占位框 */
+.reader .thumb-btn {
+    border-radius: 8px;
+}
+.reader .thumb-btn:has(canvas, img) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+.reader .thumb-btn :is(canvas, img) {
+    border-radius: 2px;
+    box-shadow:
+        var(--rd-edge),
+        0 1px 4px rgb(0 0 0 / 0.14);
+}
+.reader .side-bookmarks .bookmark-toggle {
+    background: color-mix(in srgb, var(--cinnabar) 9%, var(--rd-chrome));
+    border-color: transparent;
+    border-radius: 8px;
+    box-shadow: 0 0 0 6px var(--rd-chrome); /* 吸顶时遮住圆角旁露出的列表 */
+}
+/* 书签丝带；行内已有图标时不重复画 */
+.reader .side-bookmarks .att-item:not(:has(svg))::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 12px;
+    background: var(--cinnabar);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 70%, 0 100%);
+}
+
+/* 交互状态。悬停在前、选中在后：同权重时选中态不会被悬停盖掉 */
+@media (hover: hover) {
+    .reader
+        .reader-toolbar
+        :is(.tb-btn, .tb-select):where(:not(:disabled)):hover {
+        color: var(--ink);
+        background: var(--rd-fill);
+    }
+    .reader .reader-toolbar .segmented-item:where(:not(:disabled)):hover {
+        color: var(--ink);
+    }
+    .reader :is(.rail-btn, .thumb-btn, .ol-item, .att-item):hover {
+        background: var(--rd-fill);
+        border-color: transparent;
+    }
+    .reader .side-bookmarks .bookmark-toggle:hover {
+        background: color-mix(in srgb, var(--cinnabar) 15%, var(--rd-chrome));
+    }
+    .reader .jump-back:hover {
+        background: var(--panel);
+    }
+}
+.reader
+    .reader-toolbar
+    :is(.tb-btn, .tb-select):is(:active, [aria-expanded="true"]):where(
+        :not(:disabled)
+    ) {
+    color: var(--ink);
+    background: var(--rd-fill-2);
+}
+.reader .reader-toolbar .tb-btn:is(.on, .active, [aria-pressed="true"]) {
+    color: var(--rd-accent-ink);
+    background: var(--rd-accent-soft);
+}
+.reader .rail-btn.on,
+.reader .thumb-item.selected .thumb-btn,
+.reader .side-bookmarks .att-item[aria-current],
+.reader
+    .ol-item:is(
+        [aria-current]:not([aria-current="false"]),
+        .on,
+        .active,
+        .current
+    ),
+.reader .ol-row:is(.on, .active, .current) .ol-item {
+    color: var(--rd-accent-ink);
+    background: var(--rd-accent-soft);
+    border-color: transparent;
+}
+.reader
+    :is(
+        .tb-btn,
+        .tb-select,
+        .segmented-item,
+        .rail-btn,
+        .thumb-btn,
+        .ol-item,
+        .att-item,
+        .bookmark-toggle,
+        .jump-back,
+        .fb-input,
+        .tb-page input
+    ):focus-visible {
+    outline: 2px solid var(--rd-accent);
+    outline-offset: 1px;
+}
+/* 原生窗口里按钮用箭头光标，标题不可选中 */
+html[data-native="mac"]
+    .reader
+    :is(
+        .tb-title,
+        .tb-btn,
+        .tb-select,
+        .segmented-item,
+        .rail-btn,
+        .thumb-btn,
+        .ol-item,
+        .att-item,
+        .bookmark-toggle,
+        .jump-back
+    ) {
+    cursor: default;
+}
+html[data-native="mac"] .reader .tb-title {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* 翻译进度（有时不在 .reader 里）：已完成退为浅蓝，当前阶段最醒目 */
+.task-progress .tp-title {
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+}
+.task-progress .stage-stepper li {
+    padding: 0 0 9px;
+    border-bottom-width: 3px;
+    border-radius: 2px;
+    text-align: start;
+}
+.task-progress .stage-stepper li.done {
+    color: var(--ink-2);
+    border-color: color-mix(in srgb, var(--rd-accent) 40%, transparent);
+}
+.task-progress .stage-stepper li.on {
+    color: var(--ink);
+    border-color: var(--rd-accent);
+}
+.task-progress .tp-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--rd-fill-2);
+}
+/* 权重只比基础规则高一点，失败等状态类仍能改颜色 */
+body :where(.task-progress) .tp-bar i {
+    background: var(--rd-accent);
+    border-radius: inherit;
+}
+.task-progress .tp-details {
+    border-color: var(--rd-hair);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+}
+
+/* 导读 */
+.guide .guide-title {
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+}
+.guide .guide-card {
+    border-color: var(--rd-hair);
+    border-radius: 12px;
+}
+.guide .guide-body {
+    text-autospace: normal;
+} /* 中英混排自动留间隙 */
+.guide
+    .guide-toc
+    :is(a, button):is(
+        [aria-current]:not([aria-current="false"]),
+        .on,
+        .active
+    ) {
+    color: var(--rd-accent-ink);
+}
+
+/* 字号只在桌面放大，窄窗口和手机沿用原值 */
+@media (min-width: 901px) {
+    .task-progress .tp-title {
+        margin-bottom: 28px;
+        font-size: 26px;
+    }
+    .guide .guide-title {
+        font-size: 28px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .reader
+        :is(
+            .tb-btn,
+            .tb-select,
+            .segmented-item,
+            .rail-btn,
+            .thumb-btn,
+            .ol-item,
+            .att-item,
+            .bookmark-toggle
+        ) {
+        transition:
+            background-color 0.14s ease-out,
+            color 0.14s ease-out;
+    }
+    .reader :is(.jump-back, .findbar) {
+        animation: reader-refine-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .reader .findbar {
+        --rd-from: -6px;
+    }
+}
+/* 用独立的 translate，不碰 .jump-back 自己用来居中的 transform */
+@keyframes reader-refine-in {
+    from {
+        opacity: 0;
+        translate: 0 var(--rd-from, 8px);
+    }
+}
+
+@media (prefers-contrast: more) {
+    .reader,
+    .task-progress,
+    .guide {
+        --rd-hair: var(--line-strong);
+        --rd-edge: 0 0 0 1px var(--line-strong);
+        --rd-fill: color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .reader :is(.jump-back, .findbar) {
+        background: var(--panel);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
