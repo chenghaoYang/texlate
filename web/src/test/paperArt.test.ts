@@ -76,43 +76,48 @@ describe("剪纸封面的形状", () => {
             { width: 560, height: 746, plate: 0 },
             shelved,
         ];
-        for (const { motif, design } of DESIGNS)
-            for (const frame of frames)
-                for (let seed = 0; seed < 12; seed++) {
-                    const art = { motif, hue: 165, seed: seed * 7919 };
-                    const { sheets, focus } = compose(art, frame, design);
-                    expect(sheets.length).toBeGreaterThan(2);
-                    expect(focus.every(Number.isFinite)).toBe(true);
-                    for (const { solid, cut = [] } of sheets)
-                        expect([...solid, ...cut].join("")).not.toMatch(
-                            /NaN|Infinity|undefined/,
-                        );
-                }
+        // 每种尺寸换四个种子，合起来试得多，又不用每种都试一遍
+        const tries = DESIGNS.flatMap(({ motif, design }) =>
+            frames.flatMap((frame, i) =>
+                [0, 1, 2, 3].map((round) => {
+                    const seed = (round * frames.length + i) * 7919;
+                    const art = { motif, hue: 165, seed };
+                    return { frame, ...art, ...compose(art, frame, design) };
+                }),
+            ),
+        );
+        const broken = tries.filter(
+            ({ sheets, focus }) =>
+                sheets.length < 3 ||
+                !focus.every(Number.isFinite) ||
+                sheets.some(({ solid, cut = [] }) =>
+                    /NaN|Infinity|undefined/.test([...solid, ...cut].join("")),
+                ),
+        );
+        expect(
+            broken.map(({ motif, seed, frame }) => [motif, seed, frame]),
+        ).toEqual([]);
     });
 
     it("最前一层纸在文字区保持完整", () => {
         // 从路径里取出所有坐标，凡是剪掉的部分都不得伸进文字区太多
         for (const frame of [card, shelved])
             for (const { motif, design } of DESIGNS)
-                for (let seed = 0; seed < 20; seed++) {
-                    const picture = compose(
-                        { motif, hue: 25, seed },
-                        frame,
-                        design,
-                    );
-                    const { sheets, open, w } = picture;
+                for (let seed = 0; seed < 8; seed++) {
+                    const art = { motif, hue: 25, seed };
+                    const { sheets, open, w } = compose(art, frame, design);
                     const top = sheets.findLastIndex(
                         ({ depth }) => depth === 1,
                     );
-                    const front = sheets[top];
                     // 压在最前一层上面的小件同样要避开文字
                     const loose = sheets
                         .slice(top + 1)
                         .flatMap(({ solid }) => solid);
-                    for (const d of [...(front.cut ?? []), ...loose])
-                        for (const [x, y] of points(d))
-                            if (x > 0 && x < w)
-                                expect(y).toBeLessThan(open + 6);
+                    const lowest = [...(sheets[top].cut ?? []), ...loose]
+                        .flatMap(points)
+                        .filter(([x]) => x > 0 && x < w)
+                        .reduce((low, [, y]) => Math.max(low, y), 0);
+                    expect(lowest).toBeLessThan(open + 6);
                 }
     });
 

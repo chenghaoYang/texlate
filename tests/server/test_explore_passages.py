@@ -59,6 +59,8 @@ def test_placeholders_and_commands_become_readable_text(
         (r"Both \ours and \eg{} drafting", r"Both [[OWN_0]] and \eg{} drafting"),
         (r"\textbf{Drafts} are cheap", r"\textbf{Drafts} are cheap"),
         (r"a step of \alpha", r"a step of \alpha"),
+        (r"like \ours [[CITE_1]]", "like [[OWN_0]] [[CITE_1]]"),
+        (r"\linebreak[2] here", r"\linebreak[2] here"),
     ],
 )
 def test_names_only_the_author_knows_are_marked_as_unknown(

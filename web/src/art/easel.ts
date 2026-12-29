@@ -14,12 +14,12 @@ export interface Subject {
     tone: Tone;
     /** 不用主题图案，换一种剪法 */
     design?: Design;
+    /** 每个 CSS 像素画几个点 */
+    density: number;
 }
 
 /** 最里一层错动的最大距离，CSS 像素 */
 const SWAY = 7;
-
-const density = () => Math.min(2, window.devicePixelRatio || 1);
 
 export function easel(canvas: HTMLCanvasElement) {
     let subject: Subject | undefined;
@@ -27,16 +27,17 @@ export function easel(canvas: HTMLCanvasElement) {
     let layers: HTMLCanvasElement[] | undefined;
 
     const table = (pad: number): Table => {
+        const { density } = subject!;
         const { width, height, plate, at } = subject!.frame;
         const short = Math.min(width, height);
         return {
-            width: Math.round(width * density()) + pad * 2,
-            height: Math.round(height * density()) + pad * 2,
-            unit: (short / 100) * density(),
+            width: Math.round(width * density) + pad * 2,
+            height: Math.round(height * density) + pad * 2,
+            unit: (short / 100) * density,
             pad,
-            left: at === "left" ? width * plate * density() : 0,
+            left: at === "left" ? width * plate * density : 0,
             flip: at === "top",
-            rim: Math.min(1.1, Math.max(0.5, short * 0.0016)) * density(),
+            rim: Math.min(1.1, Math.max(0.5, short * 0.0016)) * density,
         };
     };
     /** 颗粒只给看得清纸面的尺寸 */
@@ -67,9 +68,9 @@ export function easel(canvas: HTMLCanvasElement) {
 
     const open = () => {
         if (!subject || !picture || layers) return;
-        const { art, scheme, tone } = subject;
+        const { art, scheme, tone, density } = subject;
         const colors = paperPalette(art.hue, scheme, tone);
-        const roomy = table(Math.ceil(SWAY * density()) + 2);
+        const roomy = table(Math.ceil(SWAY * density) + 2);
         layers = [];
         let g: CanvasRenderingContext2D | undefined;
         for (const sheet of picture.sheets) {
@@ -85,10 +86,10 @@ export function easel(canvas: HTMLCanvasElement) {
     /** x、y 在 −1 到 1 之间。最前一层不动，越往里动得越多，像在看一只有深度的盒子 */
     const sway = (x: number, y: number) => {
         open();
-        if (!layers) return;
+        if (!subject || !layers) return;
         const g = brush(canvas);
-        const pad = Math.ceil(SWAY * density()) + 2;
-        const reach = SWAY * density();
+        const reach = SWAY * subject.density;
+        const pad = Math.ceil(reach) + 2;
         layers.forEach((layer, i) => {
             const deep = 1 - i / Math.max(1, layers!.length - 1);
             g.drawImage(layer, x * reach * deep - pad, y * reach * deep - pad);

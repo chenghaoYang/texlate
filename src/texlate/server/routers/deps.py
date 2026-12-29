@@ -29,6 +29,7 @@ from texlate.server.auth import (
 )
 from texlate.server.explore.corpus import CorpusLoader
 from texlate.server.http import _api_error, _options_json_checked
+from texlate.server.library_entry import EntryLoader
 from texlate.server.runner import Secrets, artifact_urls
 from texlate.server.schemas.common import TARGET_LANGS
 from texlate.server.settings import server_mode
@@ -67,11 +68,14 @@ class AppDeps:
     spool_dir: Path
     babeldoc: str | None
     ip_quota: OrderedDict[str, list[int]] = field(default_factory=OrderedDict)
-    #: 今日、画像、星图、提问与精读共用的论文库语料，解析结果只留一份
+    #: 每篇解析好的目录与参考文献，论文库与下面的语料共用一份
+    entries: EntryLoader = field(init=False)
+    #: 今日、画像、星图、提问与精读共用的论文库语料
     corpus: CorpusLoader = field(init=False)
 
     def __post_init__(self) -> None:
-        """语料读取器要用到存储与设置，装配好以后再建。"""
+        """读取器要用到存储与设置，装配好以后再建。"""
+        self.entries = EntryLoader(self)
         self.corpus = CorpusLoader(self)
 
     def auth(self, request: Request) -> AuthContext:

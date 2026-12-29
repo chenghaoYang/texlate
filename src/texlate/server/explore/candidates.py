@@ -26,7 +26,8 @@ from texlate.server.schemas.explore import PaperCard
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.sources import Sources
     from texlate.server.schemas.discover import FeedInterval, FeedSort
     from texlate.server.schemas.explore import Theme

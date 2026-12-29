@@ -19,13 +19,20 @@ export default function Invite(props: {
     span: Span;
     /** 这台电脑上装了的，排在最前的是缺省的那一家 */
     agents: readonly AgentName[];
-    onAccept(agent: AgentName): void;
+    /** 答应下来、或没答应成时兑现 */
+    onAccept(agent: AgentName): Promise<void>;
     onDecline(): void;
 }) {
     const [picked, setPicked] = createSignal<AgentName>();
+    const [asking, setAsking] = createSignal(false);
     const plate = createPlate();
     const beside = () => props.span !== "narrow";
     const agent = () => picked() ?? props.agents[0];
+    const accept = async () => {
+        setAsking(true);
+        await props.onAccept(agent());
+        setAsking(false);
+    };
     const choose = (e: MouseEvent & { currentTarget: Element }) =>
         showMenu(
             e.currentTarget,
@@ -76,7 +83,8 @@ export default function Invite(props: {
                     <button
                         type="button"
                         class="ui-pill solid lg"
-                        onClick={() => props.onAccept(agent())}
+                        disabled={asking()}
+                        onClick={() => void accept()}
                     >
                         {s.inviteYes}
                     </button>

@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 
-from texlate.server.explore.excerpt import clip, nickname, short_title
+from texlate.server.explore.excerpt import (
+    clip,
+    naming,
+    nickname,
+    short_title,
+    titled,
+)
 from texlate.server.schemas.explore import PaperCard
 
 
@@ -18,6 +26,8 @@ from texlate.server.schemas.explore import PaperCard
     ("iPDB -- Optimizing Semantic SQL Queries", "iPDB"),
     ("Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models", "SPIN"),
     ("Who Watches the Drafter: A Study of Verification", ""),
+    ("GTPO and GRPO-S: Token and Sequence-Level Reward Shaping", "GTPO"),
+    ("Encoder-Heavy and Sparse: Allocating Capacity", ""),
     ("Beyond Consensus: Anchoring Self-Evolving Reasoning in Code Execution", ""),
     ("Position: Will We Run Out of Data?", ""),
     ("Image-First Video Encoding", ""),
@@ -66,6 +76,33 @@ def test_a_named_paper_goes_by_its_name_in_both_languages() -> None:
         key="k", title="CLIP: Learning", title_zh="对比语言图像预训练：学习"
     )
     assert (card.nick, card.short, card.short_zh) == ("CLIP", "CLIP", "CLIP")
+
+
+@pytest.mark.parametrize(("name", "zh", "en"), [
+    ("LiteFrame", "LiteFrame", "LiteFrame"),
+    ("π0.5", "π0.5", "π0.5"),
+    ("Nemotron 3 Nano Omni", "Nemotron 3 Nano Omni", "Nemotron 3 Nano Omni"),
+    ("Property-Aligned Fan-Out Retrieval", "《Property-Aligned Fan-Out Retrieval》", "“Property-Aligned Fan-Out Retrieval”"),
+    ("自训练与自博弈", "《自训练与自博弈》", "“自训练与自博弈”"),
+])  # fmt: skip
+def test_only_titles_are_quoted_in_a_sentence(name: str, zh: str, en: str) -> None:
+    assert (titled(name, "zh"), titled(name, "en")) == (zh, en)
+
+
+def test_naming_many_papers_stops_after_a_few_and_says_how_many() -> None:
+    def called(lang: Literal["zh", "en"], *titles: str) -> str:
+        return naming([PaperCard(key=t, title=t) for t in titles], lang)
+
+    assert called("zh", "SPIN: Self-Play") == "SPIN"
+    assert (
+        called("zh", "SPIN: Self-Play", "自训练与自博弈") == "SPIN和《自训练与自博弈》"
+    )
+    assert called("zh", "自训练与自博弈", "高效扇出检索", "SPIN: x") == (
+        "《自训练与自博弈》《高效扇出检索》等3篇"
+    )
+    assert called("en", "SPIN: x", "MARS: x", "CLIP: x") == (
+        "SPIN, MARS and others (3 in all)"
+    )
 
 
 def test_clipped_text_ends_on_a_whole_word() -> None:

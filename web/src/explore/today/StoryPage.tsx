@@ -33,6 +33,8 @@ import "./story.css";
 export interface StoryPageProps {
     story: Story;
     edition: Edition;
+    /** 这一期是往期 */
+    past: boolean;
     /** 为假时收回卡片，收完后 onGone */
     open: boolean;
     /** 今日页里的那张卡；reveal 时先把它滚进画面 */
@@ -88,12 +90,13 @@ export default function StoryPage(props: StoryPageProps) {
         const next = beside(by);
         if (next) props.onTurn(next);
     };
+    const back = () => (props.past ? s.backPast : s.back);
     provideCommands(() => ({
         subject: props.story.title,
         commands: [
             {
                 id: "story-back",
-                label: s.back,
+                label: back(),
                 icon: "chevronLeft",
                 keys: "⎋",
                 disabled: !props.open,
@@ -144,12 +147,12 @@ export default function StoryPage(props: StoryPageProps) {
                             <button
                                 type="button"
                                 class="ui-icon story-back"
-                                aria-label={s.back}
-                                title={`${s.back} ⎋`}
+                                aria-label={back()}
+                                title={`${back()} ⎋`}
                                 onClick={() => props.onLeave()}
                             >
                                 <Icon name="chevronLeft" size={17} />
-                                {s.title}
+                                {props.past ? s.past : s.title}
                             </button>
                         </span>
                         <span class="ui-bar-title" aria-hidden="true">
