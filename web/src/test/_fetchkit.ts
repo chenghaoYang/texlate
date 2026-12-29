@@ -25,11 +25,13 @@ export function stubFetch(impl?: typeof fetch) {
     return spy;
 }
 
-/** 第 i 次（默认最后一次）fetch 调用的 headers（RequestInit.headers 平面对象） */
+/** 第 i 次（默认最后一次）请求的 headers；连不上之后探测服务的那几次不算 */
 export function sentHeaders(
     spy: ReturnType<typeof stubFetch>,
     i = -1,
 ): Record<string, string> {
-    const init = spy.mock.calls.at(i)?.[1];
+    const init = spy.mock.calls
+        .filter(([input]) => input !== "/api/health")
+        .at(i)?.[1];
     return (init?.headers ?? {}) as Record<string, string>;
 }

@@ -321,8 +321,8 @@ describe("ToastHost 自卸载 <Link> 导航", () => {
     });
 });
 
-describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
-    it("同 hash #/ 点击 <Link> 与外部 hashchange 均能复位 ErrorBoundary", async () => {
+describe("页面出错之后", () => {
+    it("点「回到今日」、浏览器后退、再点侧栏里已选中的一行，都会让出错的部分重新来过", async () => {
         const [boom, setBoom] = createSignal(true);
         const Broken = () => {
             if (boom()) throw new Error("boom!");
@@ -332,6 +332,7 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
             return el;
         };
 
+        navigate({ page: "discover" });
         dispose = render(
             () =>
                 ErrorBoundary({
@@ -342,22 +343,21 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
                 }),
             document.body,
         );
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
 
-        // 1. 同 hash #/ 点击恢复链接（navSeq 递增触发复位）
+        // 本来就在今日，点它也算一次导航
         setBoom(false);
         clickLeft(
             document.body.querySelector<HTMLAnchorElement>(
-                '.reader-fatal a[href="#/"]',
+                '.broken a[href="#/discover"]',
             ),
         );
         expect(document.body.querySelector(".recovered")?.textContent).toBe(
             "OK",
         );
 
-        // 2. 再次抛出后，外部浏览器后退（history.replaceState + hashchange）同样复位
         setBoom(true);
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         setBoom(false);
         window.history.replaceState(null, "", "#/tasks");
         window.dispatchEvent(new Event("hashchange"));
@@ -365,9 +365,8 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
             "OK",
         );
 
-        // 3. navigate 同 hash 再次复位（模拟点击侧栏里已选中的那一行）
         setBoom(true);
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         setBoom(false);
         navigate({ page: "tasks" });
         expect(document.body.querySelector(".recovered")?.textContent).toBe(
@@ -394,7 +393,7 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
         // Toolbar 已挂载并进入沉浸态后，子组件 PdfPane 抛错 → ErrorBoundary 卸载 Toolbar → 侧栏恢复
         setBoom(true);
         await settle();
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         expect(immersive()).toBe(false);
         expect(side()).toBe("docked");
 
@@ -403,7 +402,7 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
         clickLeft(document.body.querySelector('.shell-side a[href="#/tasks"]'));
         await settle();
         expect(window.location.hash).toBe("#/tasks");
-        expect(document.body.querySelector(".reader-fatal")).toBeNull();
+        expect(document.body.querySelector(".broken")).toBeNull();
         expect(route()).toEqual({ page: "tasks" });
     });
 });
