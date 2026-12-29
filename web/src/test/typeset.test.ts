@@ -48,6 +48,12 @@ describe("titleWords", () => {
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
     });
 
+    it("引号里的短语整个留在一行", () => {
+        expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
+            "“试过什么”，",
+        );
+    });
+
     it("纯英文标题不切", () => {
         expect(titleWords("Attention Is All You Need")).toHaveLength(1);
     });
@@ -187,16 +193,26 @@ describe("Title", () => {
         dispose();
     });
 
-    it("引号和它挨着的词不分到两行", () => {
+    it.each([
+        [
+            "短语整个不拆",
+            "收益来自记住“试过什么”，还是归因正确？",
+            ["“试过什么”，"],
+        ],
+        [
+            "长句可以拆，引号跟着挨着的词",
+            "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
+            ["“以前", "结果”，"],
+        ],
+    ])("引号里：%s", (_, text, kept) => {
         const root = document.createElement("h1");
-        const text = "收益来自记住“试过什么”，还是归因正确？";
         const dispose = renderSolid(
             () => createComponent(Title, { text, clauses: true }),
             root,
         );
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
-        expect(whole.map((el) => el.textContent)).toEqual(["“试过", "什么”，"]);
+        expect(whole.map((el) => el.textContent)).toEqual(kept);
         dispose();
     });
 
