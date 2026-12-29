@@ -185,7 +185,7 @@ def _asked(claim: str, paper: LibraryPaper) -> str:
 
 
 def _fit(question: str) -> str:
-    """补上中英文之间的空格；太长的不要。"""
+    """去掉中文旁边手打的空格；太长的不要。"""
     question = tight(question)
     return question if width(question) <= _LONGEST else ""
 

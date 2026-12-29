@@ -8,7 +8,14 @@ import { flyFrom, SNAPPY } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
 import PageHeader from "../../ui/PageHeader";
 import { dragPapers, titleOf } from "../papers";
-import { addPapers, dropPaper, isPicked, papers, web } from "./draft";
+import {
+    addPapers,
+    dropPaper,
+    isPicked,
+    papers,
+    setPapers,
+    web,
+} from "./draft";
 import { Threads } from "./History";
 import type { Session } from "./session";
 import { s } from "./strings";
@@ -70,6 +77,14 @@ export default function Home(props: {
 }) {
     const list = () => props.session.list.data();
     const threads = () => list()?.threads ?? [];
+    const ideas = () => list()?.suggestions ?? [];
+    /** 建议讲的是哪几篇，就只问那几篇 */
+    const take = (question: string) => {
+        const idea = ideas().find((each) => each.question === question);
+        const cards = list()?.papers ?? {};
+        setPapers((idea?.papers ?? []).map((key) => cards[key]));
+        props.onAsk(question);
+    };
     return (
         <>
             <PageHeader
@@ -86,12 +101,12 @@ export default function Home(props: {
             <Show when={props.library.length > 1}>
                 <Desk papers={props.library.slice(0, DESK)} />
             </Show>
-            <Show when={list()?.suggestions.length}>
+            <Show when={ideas().length}>
                 <section class="ask-section">
                     <h2>{s.ideas}</h2>
                     <Questions
-                        items={list()!.suggestions}
-                        onAsk={props.onAsk}
+                        items={ideas().map(({ question }) => question)}
+                        onAsk={take}
                     />
                 </section>
             </Show>

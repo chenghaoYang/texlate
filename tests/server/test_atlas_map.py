@@ -216,7 +216,7 @@ def test_gap_rests_on_shared_ground_and_asks_about_real_papers() -> None:
     assert "两边都引用了《A Shared Classic Work Number 1》" in gap.text
     corpus = _small()
     titles = [corpus.papers[key].card.title for key in gap.papers]
-    assert all(f"《{title}》" in gap.question for title in titles)
+    assert all(title in gap.question for title in titles)
 
 
 def test_no_gap_without_evidence() -> None:

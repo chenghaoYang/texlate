@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.ask import Answering, AskError, mentioned
-from texlate.server.explore.cards import dressed
+from texlate.server.explore.cards import dressed, library_cards
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.originals import Originals
 from texlate.server.explore.shelf import Desk
@@ -48,12 +48,16 @@ class _Entry:
 
     summary: AskSummary
     questions: tuple[str, ...]
+    #: 各问一起读过的几篇
+    read: tuple[frozenset[str], ...]
     deleted: bool
 
     @classmethod
     def of(cls, record: Record) -> _Entry:
         asked = tuple(turn.question for turn in record.talk.turns)
-        return cls(record.summary, asked, record.deleted_at is not None)
+        plans = [work.plan for work in record.work if work.plan]
+        read = tuple(frozenset(pick.paper for pick in plan.papers) for plan in plans)
+        return cls(record.summary, asked, read, record.deleted_at is not None)
 
 
 class AskService:
@@ -76,7 +80,7 @@ class AskService:
 
     async def threads(self, tenant: str) -> AskList:
         """未删除的对话，最近的在前，附上提问建议。"""
-        return self._list(await self._open(tenant))
+        return await self._list(await self._open(tenant))
 
     async def thread(self, tenant: str, thread_id: str) -> AskThread:
         """一段对话的当前内容。"""
@@ -132,7 +136,7 @@ class AskService:
         self._halt(record)
         record.deleted_at = time.time()
         self._save(record)
-        return self._list(corpus)
+        return await self._list(corpus)
 
     async def restore(self, tenant: str, thread_id: str) -> AskList:
         """恢复删掉的对话。"""
@@ -140,7 +144,7 @@ class AskService:
         record = self._record(thread_id, deleted=True)
         record.deleted_at = None
         self._save(record)
-        return self._list(corpus)
+        return await self._list(corpus)
 
     async def close(self) -> None:
         """停下正在进行的回答并等它收尾；已经写好的块都已落盘。"""
@@ -256,13 +260,19 @@ class AskService:
         self._store.write(f"{FOLDER}/{record.talk.id}", record)
         self._index[record.talk.id] = _Entry.of(record)
 
-    def _list(self, corpus: Corpus) -> AskList:
+    async def _list(self, corpus: Corpus) -> AskList:
         shown = [entry for entry in self._index.values() if not entry.deleted]
         shown.sort(key=lambda entry: entry.summary.updated_at, reverse=True)
         asked = {question for entry in shown for question in entry.questions}
+        covered = {papers for entry in shown for papers in entry.read}
+        # 上百篇的库要算零点一秒，放在工作线程里，不耽误别的请求。
+        found = await asyncio.to_thread(suggestions, corpus, asked, covered)
         return AskList(
             threads=[entry.summary for entry in shown],
-            suggestions=suggestions(corpus, asked),
+            suggestions=found,
+            papers=library_cards(
+                corpus, {key for each in found for key in each.papers}
+            ),
         )
 
 

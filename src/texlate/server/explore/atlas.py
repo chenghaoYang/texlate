@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.relations import Sentences
 
 #: 画法有实质改动时加一，旧图因此会重画
-_RULES: Final = 1
+_RULES: Final = 2
 _KEYWORDS: Final = 8
 #: 库内论文的关键词比文献的更能说明一座岛
 _ASIDE: Final = 0.5

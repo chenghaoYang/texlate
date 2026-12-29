@@ -345,7 +345,7 @@ class Explainer:
 
 
 def _reason(kind: ReasonKind, text: str, papers: list[str], quote: str = "") -> Reason:
-    """一条理由；主题名常以英文开头，拼进中文时补上空格。"""
+    """一条理由；引用的题目里常有手打的空格，这里去掉。"""
     return Reason(kind=kind, text=tight(text), papers=papers, quote=quote)
 
 

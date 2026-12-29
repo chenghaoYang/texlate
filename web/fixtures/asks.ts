@@ -96,6 +96,7 @@ export function askSamples(load: <T>(name: string) => T) {
 
     const all = (): AskList => ({
         suggestions: list.suggestions,
+        papers: list.papers,
         threads: [...threads.keys()]
             .map((id) => advance(id)!)
             .sort((a, b) => b.updated_at - a.updated_at)

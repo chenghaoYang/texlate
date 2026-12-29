@@ -51,6 +51,8 @@ _TOPIC = re.compile(
     re.IGNORECASE,
 )
 _REPORT = re.compile(r"\s+technical report$", re.IGNORECASE)
+#: 句子里不加书名号的英文名最多几个词，再长就是题目了；带版本号的产品名不限
+_BARE: Final = 2
 
 # ---- 从题目里取称呼 ----
 #: 立场文章在题目前面注明的体裁
@@ -137,6 +139,13 @@ def short_title(card: PaperCard, lang: Literal["zh", "en"]) -> str:
     return nickname(card.title) or _telling_part(title)
 
 
+def titled(name: str, lang: Literal["zh", "en"]) -> str:
+    """句子里提到一篇论文时的写法：方法名直接写，题目加书名号。"""
+    if name.isascii() and (name.count(" ") < _BARE or _VERSIONED.fullmatch(name)):
+        return name
+    return f"《{name}》" if lang == "zh" else f"“{name}”"
+
+
 @lru_cache(maxsize=_TITLES)
 def _telling_part(title: str) -> str:
     """题目里单独看也成立的一截，不是截断，所以不带省略号；取不出来就用冒号前的一整段。"""
@@ -187,4 +196,4 @@ def _from_english(parts: Sequence[str]) -> Iterator[str]:
                 yield cut
 
 
-__all__ = ["clip", "nickname", "own_name", "short_title", "tight", "width"]
+__all__ = ["clip", "nickname", "own_name", "short_title", "tight", "titled", "width"]
