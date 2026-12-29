@@ -1,16 +1,19 @@
 """论文原文的逐页提取与引文核对。
 
-解读、提问和今日刊都用这里的口径：引文去掉空白后必须逐字出现在某一页；
-页码写错但全文只有一处命中时改用真实页码，命中零处或多处都算核对失败。
+解读、提问和今日刊都用这里的口径：引文除空白、断词和引号写法外必须逐字出现在
+某一页；页码写错但全文只有一处命中时改用真实页码，命中零处或多处都算核对失败。
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 import signal
+import unicodedata
 from asyncio.subprocess import DEVNULL, PIPE
 from contextlib import suppress
+from itertools import pairwise, zip_longest
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -18,6 +21,20 @@ if TYPE_CHECKING:
 
 # LaTeX 合字 U+FB00 至 U+FB04；模型抄录时常自行拆开，先行展开以免误拒引文。
 _LIGATURES = dict(enumerate(("ff", "fi", "fl", "ffi", "ffl"), 0xFB00))
+#: 横线与引号的不同写法，模型抄录时常换成另一种
+_SPELLING = {
+    ord(mark): plain
+    for marks, plain in (("‐‑\u00ad–—−", "-"), ("“”", '"'), ("‘’`´", "'"))
+    for mark in marks
+}
+#: 词里的连字符：断行时加上的与原有的分不清，一律不比；数字之间的保留
+_HYPHEN = re.compile(r"(?<=[^\W\d_])-|(?<=\d)-(?!\d)")
+_LETTER = re.compile(r"[^\W\d_]")
+#: 一行有这么多字母才算正文；一页有这么多处相连的正文才判断分栏
+_PROSE, _JOINTS = 20, 6
+#: 表格的一行至少两格有数，上面至多带两行表头；比 ``_CELL`` 还长的是旁边一栏的正文
+_NUMBERS, _HEADER, _CELL = 2, 2, 40
+_GAP = re.compile(r"\s{2,}")
 _KEYS = {
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -75,12 +92,15 @@ async def run_quietly(
 
 
 async def read_pages(pdf: Path) -> tuple[dict[int, str], int]:
-    """按物理页提取文字，返回非空页及总页数；没有可读文字时抛 ``ExtractError``。"""
-    output = await run_quietly(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"])
-    if output is None:
+    """按物理页提取文字，返回非空页及总页数；没有可读文字时抛 ``ExtractError``。
+
+    分栏的页按阅读顺序给出正文，表格再按行附在页末；其余的页保留版式。
+    """
+    layout, flow = await asyncio.gather(_sheets(pdf, "-layout"), _sheets(pdf))
+    if not layout or not flow:
         msg = "PDF 提取失败, 请确认已安装 pdftotext 且文件未损坏或加密"
         raise ExtractError(msg)
-    sheets = output.decode(errors="replace").removesuffix("\f").split("\f")
+    sheets = [_readable(*both) for both in zip_longest(layout, flow, fillvalue="")]
     pages = {
         page: text.translate(_LIGATURES)
         for page, text in enumerate(sheets, 1)
@@ -92,9 +112,53 @@ async def read_pages(pdf: Path) -> tuple[dict[int, str], int]:
     return pages, len(sheets)
 
 
+async def _sheets(pdf: Path, *mode: str) -> list[str]:
+    output = await run_quietly(["pdftotext", *mode, "-enc", "UTF-8", str(pdf), "-"])
+    return (output or b"").decode(errors="replace").removesuffix("\f").split("\f")
+
+
+def _readable(layout: str, flow: str) -> str:
+    """一页文字的两种提取结果取其一。
+
+    版式提取保住表格的行，却把左右两栏逐行交错；按阅读顺序提取则相反。
+    """
+    if not _woven(layout, flow):
+        return layout
+    rows = _table_rows(layout)
+    return "\n".join((flow, "[本页表格, 按行]", *rows)) if rows else flow
+
+
+def _woven(layout: str, flow: str) -> bool:
+    """两栏是否逐行交错：阅读时相连的两行正文，在版式文字里多半不相连。"""
+    page = squash(layout)
+    joints = [
+        squash(f"{above}\n{below}")
+        for above, below in pairwise(flow.split("\n"))
+        if min(len(_LETTER.findall(line)) for line in (above, below)) >= _PROSE
+    ]
+    intact = sum(joint in page for joint in joints)
+    return len(joints) >= _JOINTS and intact * 2 < len(joints)
+
+
+def _table_rows(layout: str) -> list[str]:
+    """版式文字里像表格的行，连同紧挨在上面的表头；旁边一栏的正文去掉。"""
+    rows: list[str] = []
+    header: list[str] = []
+    for line in layout.split("\n"):
+        cells = [cell for cell in _GAP.split(line.strip()) if 0 < len(cell) <= _CELL]
+        row = "  ".join(cells)
+        if sum(any(map(str.isdigit, cell)) for cell in cells) >= _NUMBERS:
+            rows += [*header, row]
+            header = []
+        else:
+            header = [*header, row][-_HEADER:] if len(cells) > 1 else []
+    return rows
+
+
 def squash(text: str) -> str:
-    """去除全部空白，使比对只取决于非空白字符。"""
-    return "".join(text.split())
+    """去掉空白和词中的连字符，并统一引号、横线与字形，使比对只取决于内容。"""
+    plain = unicodedata.normalize("NFKC", text.translate(_SPELLING))
+    return "".join(_HYPHEN.sub("", plain).split())
 
 
 class Pages:
