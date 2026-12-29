@@ -3,6 +3,7 @@
 
 import { createSignal, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { toneOf } from "../art/look";
 import PaperArt from "../art/PaperArt";
 import { paperPalette } from "../art/paper";
 import { interfaceScheme } from "../theme/preferences";
@@ -34,11 +35,17 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
         const { task_id, image } = props.paper;
         return task_id && image !== broken() ? image : "";
     };
-    const palette = () => paperPalette(props.paper.art.hue, interfaceScheme());
+    const tone = () => toneOf(props.paper.art);
+    const palette = () =>
+        paperPalette(
+            props.paper.art.hue,
+            interfaceScheme(),
+            // 首页还在路上时是一张淡彩的纸，不是白板，也不是封面的深色
+            page() ? "white" : tone(),
+        );
     return (
         <span
             class={`paper-face ${props.class ?? ""}`}
-            // 首页还在路上时是一张淡彩的纸，不是白板
             style={{ background: palette().sheet(1) }}
             aria-hidden="true"
         >
@@ -48,6 +55,7 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                     <>
                         <PaperArt
                             art={props.paper.art}
+                            tone={tone()}
                             plate={(width) => (width < LEGIBLE ? 0 : PLATE)}
                             plateAt="top"
                         />

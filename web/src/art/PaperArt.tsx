@@ -7,7 +7,7 @@ import { calmMotion } from "../motion/spring";
 import { interfaceScheme } from "../theme/preferences";
 import { easel } from "./easel";
 import { inSight, nearby, whenIdle } from "./nearby";
-import { paperPalette } from "./paper";
+import { paperPalette, type Tone } from "./paper";
 import type { Design } from "./scene";
 import "./paperArt.css";
 
@@ -19,6 +19,8 @@ export interface PaperArtProps {
     plateAt?: "top" | "bottom" | "left";
     /** 不用主题图案，换一种剪法；art 仍决定颜色与种子 */
     design?: Design;
+    /** 用哪种纸，缺省最前一层近白 */
+    tone?: Tone;
     /** 没有指针时也缓慢漂移，只给一屏里最大的那张 */
     drift?: boolean;
     class?: string;
@@ -51,6 +53,7 @@ export default function PaperArt(props: PaperArtProps) {
             plate: props.plate ?? 0,
             plateAt: props.plateAt,
             design: props.design,
+            tone: props.tone ?? ("white" as const),
             scheme: interfaceScheme(),
         }),
         undefined,
@@ -67,7 +70,7 @@ export default function PaperArt(props: PaperArtProps) {
 
         const paint = () => {
             if (!near || !size.width || !size.height) return;
-            const { plate, plateAt, design, scheme, ...art } = wanted();
+            const { plate, plateAt, design, scheme, tone, ...art } = wanted();
             stand.paint({
                 art,
                 frame: {
@@ -76,10 +79,10 @@ export default function PaperArt(props: PaperArtProps) {
                         typeof plate === "number"
                             ? plate
                             : plate(size.width, size.height),
-                    beside: plateAt === "left",
+                    at: plateAt,
                 },
-                flip: plateAt === "top",
                 scheme,
+                tone,
                 design,
             });
             painted = true;
@@ -208,6 +211,7 @@ export default function PaperArt(props: PaperArtProps) {
                 background: paperPalette(
                     props.art.hue,
                     interfaceScheme(),
+                    props.tone,
                 ).sheet(1),
             }}
             aria-hidden="true"

@@ -16,7 +16,16 @@ import { interfaceScheme } from "../../theme/preferences";
 import Title from "../../ui/Title";
 import { titleOf } from "../papers";
 import type { Span } from "./arrange";
-import { alcove, chasm, lineAt, numeral, peel, seam, washline } from "./cuts";
+import {
+    alcove,
+    chasm,
+    lineAt,
+    numeral,
+    peel,
+    seam,
+    washline,
+    type Numeral,
+} from "./cuts";
 import Headline from "./Headline";
 import { namesIn, splitName, strung } from "./names";
 import { createPlate } from "./plate";
@@ -310,6 +319,8 @@ export function GapFace(props: FaceProps) {
 
 /** 单位比数字小一号，数字才能更大 */
 const UNIT = 0.56;
+/** 数字与单位之间空出字号的几成 */
+const APART = 0.05;
 /** 大写字高占字号的比例 */
 const RISE = 0.72;
 
@@ -327,24 +338,25 @@ const splitNumeral = (text: string): [digits: string, unit: string] => {
 };
 
 /** 把「2.8×」分成数字与单位，按卡片能用的宽高定字号，整体居中 */
-export function setNumeral(text: string, widthOf: Measure, box: Room) {
+export function setNumeral(text: string, widthOf: Measure, box: Room): Numeral {
     const [digits, unit] = splitNumeral(text);
-    const parts = [
-        { text: digits, scale: 1 },
-        { text: unit, scale: UNIT },
-    ].filter((part) => part.text);
-    const total = parts.reduce(
-        (sum, part) => sum + widthOf(part.text) * part.scale,
-        0,
-    );
+    const main = widthOf(digits);
+    const total = main + (unit ? APART + widthOf(unit) * UNIT : 0);
     const size = Math.min(box.w / total, box.h / RISE);
-    const base = box.y + (box.h + size * RISE) / 2;
-    let x = box.x + (box.w - total * size) / 2;
-    return parts.map(({ text, scale }) => {
-        const run = { text, size: size * scale, at: [x, base] as const };
-        x += widthOf(text) * size * scale;
-        return run;
-    });
+    const x = box.x + (box.w - total * size) / 2;
+    const y = box.y + (box.h + size * RISE) / 2;
+    return {
+        digits: [{ text: digits, size, at: [x, y] }],
+        unit: unit
+            ? [
+                  {
+                      text: unit,
+                      size: size * UNIT,
+                      at: [x + (main + APART) * size, y],
+                  },
+              ]
+            : [],
+    };
 }
 
 function letterWidth(text: string): number {
@@ -358,6 +370,7 @@ export function NumberFace(props: FaceProps) {
     const design = createMemo((): Design => {
         const { title } = props.story;
         const { bare } = props;
+        const scheme = interfaceScheme();
         return (scene) => {
             const { w, h } = scene;
             const box = {
@@ -367,10 +380,9 @@ export function NumberFace(props: FaceProps) {
                 w: w * 0.86,
                 h: h * (bare ? 0.6 : 0.5),
             };
-            return numeral(setNumeral(title, letterWidth, box), [
-                w / 2,
-                box.y + box.h / 2,
-            ])(scene);
+            const middle = [w / 2, box.y + box.h / 2] as const;
+            const runs = setNumeral(title, letterWidth, box);
+            return numeral(runs, middle, scheme)(scene);
         };
     });
     const source = () => props.papers[0];

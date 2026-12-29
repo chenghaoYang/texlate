@@ -1,19 +1,22 @@
-// 表示与多模态：同一处生出的几重花瓣，从画面一角展开，里外两种颜色叠在一起。
+// 表示与多模态：几种东西合成一个 —— 一角展开的重瓣、往里旋的花心，或两枚交叠的圆。
 
-import { below, circle, petal, wholeSheet } from "../shapes";
-import type { Composition, Point, Scene, Sheet } from "../scene";
+import { matchOf } from "../paper";
+import type { Composition, Design, Point, Scene, Sheet } from "../scene";
+import { below, circle, lens, petal, polygon, wholeSheet } from "../shapes";
+import { ground, medal, roomy, sink } from "../stack";
 
 /** 往里一圈，花瓣短到外圈的几成 */
 const SHRINK = 0.72;
 
-export function bloom(scene: Scene): Composition {
+/** 同一处生出的几重花瓣，从画面一角展开 */
+function corner(scene: Scene): Composition {
     const { w, h, open, levels, coarse, dice } = scene;
-    const roomy = open > h * 0.86;
+    const full = roomy(scene);
     const side = dice.pick([-1, 1]);
     // 花心总在画外或文字区后面，只看见展开的那一面
     const focus: Point = [
         w * (0.5 + side * dice.between(0.24, 0.42)),
-        (roomy ? h : open) * dice.between(1.02, 1.1),
+        (full ? h : open) * dice.between(1.02, 1.1),
     ];
     const reach =
         Math.max(focus[1], Math.hypot(w * 0.62, focus[1] * 0.62)) *
@@ -40,7 +43,7 @@ export function bloom(scene: Scene): Composition {
         return pieces;
     };
     const rings = Math.max(1, Math.floor((levels - 1) / 2));
-    const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 0 }];
+    const sheets: Sheet[] = [ground(scene)];
     for (let index = 0; index < rings; index++)
         // 一圈分两张纸剪，单数瓣压着双数瓣，瓣与瓣之间才有影子
         for (const half of [0, 1] as const)
@@ -52,8 +55,74 @@ export function bloom(scene: Scene): Composition {
             });
     // 最里一圈与文字区是同一张纸
     sheets.push({
-        solid: [...ring(rings), ...(roomy ? [] : [below(() => open, scene)])],
+        solid: [...ring(rings), ...(full ? [] : [below(() => open, scene)])],
         depth: 1,
     });
     return { sheets, focus };
 }
+
+/** 一朵往里旋的花：每往下一层，花瓣转过一点、收小一圈 */
+function rosette(scene: Scene): Composition {
+    const { coarse, dice } = scene;
+    const { centre, radius: reach } = medal(scene);
+    const count = coarse ? 5 : dice.whole(6, 9);
+    const start = dice.between(0, Math.PI * 2);
+    const twist = dice.between(0.9, 1.5) * dice.pick([1, -1]);
+    const opening = (u: number, margin: number) => {
+        const turn = start + ((1 - u) * twist * Math.PI) / count;
+        return [
+            polygon(
+                Array.from({ length: count * 26 }, (_, i): Point => {
+                    const angle = (i / (count * 26)) * Math.PI * 2;
+                    // 瓣尖圆、瓣与瓣之间收成一道尖口
+                    const lobe = Math.abs(Math.cos((angle * count) / 2)) ** 0.7;
+                    const r =
+                        reach * (0.17 + 0.83 * u) * (0.72 + 0.28 * lobe) -
+                        margin;
+                    return [
+                        centre[0] + Math.cos(angle + turn) * r,
+                        centre[1] + Math.sin(angle + turn) * r,
+                    ];
+                }),
+            ),
+        ];
+    };
+    return { sheets: sink(scene, opening), focus: centre };
+}
+
+/** 两叠颜色不同的圆片，交叠的地方露出第三种颜色 */
+function pair(scene: Scene): Composition {
+    const { w, h, open, levels, coarse, dice, hue } = scene;
+    const floor = roomy(scene) ? h : open;
+    const r = Math.min(w * 0.33, floor * 0.45);
+    const apart = r * dice.between(0.92, 1.12);
+    const turn = dice.between(-0.42, 0.42) + (floor > w ? Math.PI / 2 : 0);
+    const middle: Point = [w / 2, floor * 0.5];
+    const centre = (sign: 1 | -1): Point => [
+        middle[0] + (Math.cos(turn) * apart * sign) / 2,
+        middle[1] + (Math.sin(turn) * apart * sign) / 2,
+    ];
+    const [a, b] = [centre(-1), centre(1)];
+    const rings = coarse ? 2 : Math.min(4, levels - 2);
+    const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 1 }];
+    const stack = (at: Point, tint?: number) => {
+        for (let k = 0; k < rings; k++)
+            sheets.push({
+                solid: [circle(...at, r * (1 - (k * 0.86) / rings))],
+                depth: 0.72 - (0.5 * k) / Math.max(1, rings - 1),
+                hue: tint,
+                rise: 0.9,
+            });
+    };
+    stack(a);
+    stack(b, matchOf(hue).partner);
+    sheets.push({
+        solid: [lens(a, b, r)],
+        depth: 0.5,
+        accent: true,
+        rise: 0.8,
+    });
+    return { sheets, focus: middle };
+}
+
+export const bloom: readonly Design[] = [corner, rosette, pair];

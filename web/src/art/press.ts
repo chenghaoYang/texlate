@@ -183,7 +183,9 @@ export function lay(
 ) {
     const { width, unit } = table;
     const own =
-        sheet.hue === undefined ? colors : paperPalette(sheet.hue, scheme);
+        sheet.hue === undefined
+            ? colors
+            : paperPalette(sheet.hue, scheme, colors.tone);
     const paper = cutOut(sheet, table, own, focus, scheme);
     const rise = sheet.rise ?? 1;
     /** 纸画在画布外，只让影子落进来，切口的抗锯齿因此不会被叠粗 */
