@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from hashlib import blake2b
+from itertools import batched
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
@@ -49,8 +50,8 @@ _PAGES = 2
 _NEIGHBOURS = 12
 #: 每次给多少条没有编号的文献按标题认领 arXiv 论文；查过的记着，几天之内轮完
 _CLAIMS = 50
-#: 需要补全摘要的引用文献，一次请求取完
-_LOOKUPS = 90
+#: 引用文献的题目和摘要一次请求取这么多，每轮最多请求几次；还缺的下一轮接着取
+_LOOKUPS, _ROUNDS = 90, 3
 #: 隔了这么久，即使没有新论文也再查一次热度
 _STALE = 20 * 3600.0
 #: 词表的指纹：改过词表后，先前匹配好的主题作废
@@ -209,9 +210,10 @@ def _unnumbered(corpus: Corpus) -> list[Reference]:
 
 
 async def _look_up(sources: Sources, ids: Iterable[str]) -> None:
-    """取来这些论文的题目、作者与摘要；太多就只取前面的。"""
-    named = [aid for aid in dict.fromkeys(ids) if aid][:_LOOKUPS]
-    await sources.lookup(f"arxiv:{aid}" for aid in named)
+    """取来这些论文的题目、作者与摘要，排在前面的先取；已经有的不占名额。"""
+    wanted = [aid for aid in dict.fromkeys(ids) if aid and sources.lacks(aid)]
+    for some in batched(wanted[: _LOOKUPS * _ROUNDS], _LOOKUPS):
+        await sources.lookup(f"arxiv:{aid}" for aid in some)
 
 
 async def enrich(ids: Iterable[str], sources: Sources, report: Report) -> None:

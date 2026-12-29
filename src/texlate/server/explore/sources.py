@@ -123,17 +123,16 @@ class Sources:
         wanted = {
             key: aid for key in keys if (aid := known_id(key.removeprefix("arxiv:")))
         }
-        missing = [
-            aid
-            for aid in dict.fromkeys(wanted.values())
-            if (card := self.known(aid)) is None or not (card.abstract and card.authors)
-        ]
+        missing = [aid for aid in dict.fromkeys(wanted.values()) if self.lacks(aid)]
         if missing:
             found = await self._arxiv(
                 lambda f: fetch_metadata_batch(missing, fetcher=f)
             )
             self._remember(map(_card, (found or {}).values()))
             left = [aid for aid in missing if aid not in (found or {})]
+            # 一篇也没答上来的多半是请求没成功，不算查过。
+            for aid in left if found else []:
+                self.cache.put("unlisted", aid, "")
             if len(left) <= _FALLBACK:
                 await asyncio.gather(*(self.describe(aid) for aid in left))
         return {
@@ -149,9 +148,8 @@ class Sources:
         """
 
         async def introduce() -> None:
-            card = await self.describe(arxiv_id)
-            if card is None or not (card.abstract and card.authors):
-                await self.lookup([f"arxiv:{arxiv_id}"])
+            await self.describe(arxiv_id)
+            await self.lookup([f"arxiv:{arxiv_id}"])
 
         await asyncio.gather(introduce(), self.references(arxiv_id))
 
@@ -315,6 +313,13 @@ class Sources:
         card = PaperCard.model_validate(saved)
         card.title_zh = self.digest(arxiv_id).get("title", "")
         return card
+
+    def lacks(self, arxiv_id: str) -> bool:
+        """名片还缺摘要或作者，值得去查；近两天查过、arXiv 上没有的不算。"""
+        card = self.known(arxiv_id)
+        if card is not None and card.abstract and card.authors:
+            return False
+        return self.cache.get("unlisted", arxiv_id, _ABSENT) is None
 
     def digest(self, arxiv_id: str) -> dict[str, str]:
         """中文题目 ``title``、摘要 ``abstract`` 与要点 ``summary``，缺的键不出现。"""
