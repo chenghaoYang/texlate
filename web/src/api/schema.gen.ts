@@ -1110,6 +1110,7 @@ export interface components {
       target_lang: "zh-CN" | "zh-TW" | "en";
       task_id: string;
       title: string;
+      trashed_at?: number;
       updated_at: number;
     };
     TaskListResponse: {
@@ -1168,6 +1169,14 @@ export interface components {
       updated_at: number;
       usage?: components["schemas"]["TaskUsage"];
       warnings: string[];
+    };
+    TaskTrashRequest: {
+      task_ids: string[];
+      trashed: boolean;
+    };
+    TaskTrashResponse: {
+      task_ids: string[];
+      trashed: boolean;
     };
     TaskUsage: {
       by_stage?: Record<string, components["schemas"]["StageUsage"]>;
