@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -281,6 +282,35 @@ async def test_new_paper_only_adds_what_the_issue_was_missing(desktop: Desktop) 
     assert _formats(after) == ["cover", "number", "question", "versus"]
     assert set(_ids(before)) < set(_ids(after))
     assert after.built_at > before.built_at
+
+
+@pytest.mark.asyncio
+async def test_stories_are_written_again_only_when_their_original_is_replaced(
+    desktop: Desktop, written: list[object]
+) -> None:
+    before = await desktop.edition()
+    papers = desktop.corpus.papers
+    (lead, *_) = next(s for s in before.stories if s.format == "number").papers
+    told = [s for s in before.stories if lead in s.papers]
+
+    # 只重译了一段：修订号变了，原文没变。
+    card = papers[lead].card.model_copy(update={"image": "/cover?rev=2"})
+    papers[lead] = replace(papers[lead], row={"published_rev": 2}, card=card)
+    after = await desktop.edition()
+    assert (after.stories, after.built_at) == (before.stories, before.built_at)
+    assert after.papers[lead].image == "/cover?rev=2"
+    assert len(written) == 1
+
+    new = reading(findings=[("速度提升 3 倍", 3, "2x faster")])
+    papers[lead] = replace(papers[lead], original="第二版", reading=new)
+    after = await desktop.edition()
+    assert len(written) > 1
+    assert after.built_at > before.built_at
+    assert not [story for story in told if story in after.stories]
+    # 没有提到它的，读到一半也不会被换掉。
+    rest = [story for story in before.stories if story not in told]
+    assert rest
+    assert all(story in after.stories for story in rest)
 
 
 @pytest.mark.asyncio

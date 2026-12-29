@@ -1,7 +1,7 @@
 """今日刊的编排与存放：每天第一次打开时在本机排一期，联网查到新论文后换上新的书架。
 
 一天一份，存在 ``explore/editions/<日期>.json``。同一天里材料变了只补不换：读过的故事都还
-在，编号也不变；用户自己要求重排时才换掉。作业只在内存里，重启后自然结束。
+在，编号也不变；论文换了原文，或用户自己要求重排时才换掉。作业只在内存里，重启后自然结束。
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from texlate.server.explore.edition import (
     file,
     lay_out,
     presented,
+    stands,
 )
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
@@ -266,9 +267,15 @@ class TodayService:
         renew: bool,
     ) -> list[Filed]:
         """留下今天已经排好的，只补缺的版式；要求换一批时，换得出新的才换。"""
-        kept = old.stories if old and old.lang == desk.lang else []
+        kept: list[Filed] = []
+        if old and old.lang == desk.lang:
+            kept = [story for story in old.stories if stands(story, desk.corpus)]
         told |= {story.about for story in kept}
-        have = presented(old, desk.corpus).stories if old and kept and not renew else []
+        have: list[Filed] = []
+        if old and not renew:
+            # 用户不想看的几则这会儿登不出来，也要有别的补上。
+            left = old.model_copy(update={"stories": kept})
+            have = presented(left, desk.corpus).stories
         missing = [kind for kind in order if kind not in {s.format for s in have}]
         leads = {key for story in have for key in story.leads}
         drafts = await compose(self._deps, desk, missing, told, leads)
@@ -378,8 +385,7 @@ def _finish(
 
 def _same(old: Issue, new: Issue) -> bool:
     """故事一则没变，语言也没变。"""
-    told = [[story.id for story in issue.stories] for issue in (old, new)]
-    return old.lang == new.lang and told[0] == told[1]
+    return old.lang == new.lang and old.stories == new.stories
 
 
 def _announced(now: float) -> float:
@@ -412,12 +418,8 @@ def _seen(corpus: Corpus, past: list[Past]) -> Counter[str]:
 def _material(corpus: Corpus, pool: Pool) -> str:
     """故事所依据的材料：论文和精读、联网收集到的，去掉用户不想看的。"""
     papers = [
-        (
-            paper.key,
-            paper.row["published_rev"],
-            paper.reading.finished_at if paper.reading else 0,
-        )
-        for paper in corpus.papers.values()
+        (p.key, p.original, p.reading.finished_at if p.reading else 0)
+        for p in corpus.papers.values()
     ]
     return _digest(corpus.lang, papers, pool.filled, sorted(corpus.taste.unwanted()))
 

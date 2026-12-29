@@ -57,6 +57,8 @@ class LibraryPaper:
     card: PaperCard
     keywords: list[str]
     abstract_original: str
+    #: 原文的指纹：译文怎么重做都不变，换了原文才变；没有原文可认时是修订号
+    original: str = ""
     group_id: str | None = None
     #: 写完的精读，以及从中提炼的要点
     reading: InsightReading | None = None
@@ -347,17 +349,19 @@ class CorpusLoader:
 
     def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
         """精读文件的版本、正文与要点；文件没变就不重读。"""
-        tid, rev = row["id"], int(row["published_rev"])
-        folder = self._deps.task_dir(tid)
-        edition = Edition(folder, rev, row["en_path"], row["en_sha"])
-        stamp = (_modified(folder / "insight.json"), edition)
-        cached = self._readings.get(tid)
+        edition = self._edition(row)
+        stamp = (_modified(edition.folder / "insight.json"), edition)
+        cached = self._readings.get(row["id"])
         if cached is None or cached[0] != stamp:
             file = load_insight(edition)
             reading = file.reading if file else None
             found = (reading, points(reading) if reading else None)
-            cached = self._readings[tid] = (stamp, found)
+            cached = self._readings[row["id"]] = (stamp, found)
         return cached
+
+    def _edition(self, row: dict[str, Any]) -> Edition:
+        folder, rev = self._deps.task_dir(row["id"]), int(row["published_rev"])
+        return Edition(folder, rev, row["en_path"], row["en_sha"])
 
     def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
         """重建条目换过、或题名与关键词改过的论文。"""
@@ -389,6 +393,7 @@ class CorpusLoader:
             ),
             keywords=list(dict.fromkeys(words)),
             abstract_original=indexed.abstract_original,
+            original=self._edition(row).original or str(row["published_rev"]),
             references=entry.references,
             dual=confine_task_path(folder, row["path"]) if row["path"] else None,
             base=published_input_root(folder, row) / "base",
