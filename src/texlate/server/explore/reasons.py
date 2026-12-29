@@ -60,6 +60,7 @@ class _Words:
     boards: Mapping[str, str]
     views: str
     also: str
+    akin: str
     within: str
     followed: str
     picked: str
@@ -83,6 +84,7 @@ _WORDS: Final = {
         boards={"hot": "alphaXiv本周第{n}", "likes": "alphaXiv本月点赞第{n}"},
         views="{days}天里{n}次浏览",
         also="，也研究{topic}",
+        akin="，和你想看的{}相近",
         within="，属于「{theme}」",
         followed="你关注「{theme}」，它研究{topic}",
         picked="从「{theme}」近{days}天{n}篇里选出",
@@ -107,6 +109,7 @@ _WORDS: Final = {
         },
         views="{n} views in {days} days",
         also="; also {topic}",
+        akin="; like {}",
         within="; in {theme}",
         followed="On {topic}; you follow {theme}",
         picked="From {n} new {theme} papers in {days} days",
@@ -290,14 +293,20 @@ class Explainer:
             text = self._words.views.format(days=each.age, n=f"{each.card.views:,}")
         else:
             return
-        topic = self.common(each, each.near) if each.near else ""
-        related = self._words.also.format(topic=topic) if topic else ""
-        if not related and each.theme in self._themes:
-            related = self._words.within.format(theme=self._themes[each.theme].name)
+        related, papers = self._bearing(each)
         if width(text + related) > _LIMIT:
-            related = ""
-        papers = [each.near] if topic and related else []
+            related, papers = "", []
         yield _reason("trending", text + related, papers)
+
+    def _bearing(self, each: Candidate) -> tuple[str, list[str]]:
+        """热门的一篇和用户有什么关系，以及说的是哪一篇；只是沾边的不说。"""
+        words = self._words
+        if each.favoured and each.liked >= _LIKED:
+            return self._say(words.akin, each.liked_key), [each.liked_key]
+        if each.near and (topic := self.common(each, each.near)):
+            return words.also.format(topic=topic), [each.near]
+        theme = self._themes.get(each.home)
+        return (words.within.format(theme=theme.name) if theme else ""), []
 
     def _bridge(self, each: Candidate) -> Iterator[Reason]:
         """两个方向各取一个它着重谈到的主题，和各自最相关的一篇论文。"""

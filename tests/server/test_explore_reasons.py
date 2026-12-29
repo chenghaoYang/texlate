@@ -155,6 +155,28 @@ def test_popular_paper_without_a_common_topic_names_its_direction() -> None:
     assert reason.papers == []
 
 
+def test_popular_paper_far_from_every_direction_claims_no_link() -> None:
+    card = outside("2612.00001", "Where Birds Go in Winter", "bird", days=9)
+    reason = _explain(_library(), card, "trending", hot=[card.arxiv_id])[0]
+    assert (reason.text, reason.papers) == ("alphaXiv本周第1", [])
+
+
+@pytest.mark.parametrize(
+    ("lang", "said"),
+    [
+        ("zh", "alphaXiv本周第1，和你想看的LongReel相近"),
+        ("en", "No. 1 on alphaXiv this week; like LongReel"),
+    ],
+)
+def test_popular_paper_close_to_a_saved_one_says_so(lang: str, said: str) -> None:
+    corpus = _library(lang=lang)
+    saved = outside("2612.00009", "LongReel: Videos", "video", days=30)
+    corpus.taste.react(saved, "save", "")
+    card = outside("2612.00001", "Token Pruning for Long Videos", "video", days=9)
+    reason = _explain(corpus, card, "trending", hot=[card.arxiv_id])[0]
+    assert (reason.text, reason.papers) == (said, [saved.key])
+
+
 def test_views_of_old_papers_are_not_news() -> None:
     corpus = _library()
     fresh = outside("2612.00001", "Tree Drafts", "spec", days=9, views=640)

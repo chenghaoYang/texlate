@@ -81,6 +81,11 @@ class Candidate:
         return self.theme if self.fit >= BELONGS else ""
 
     @property
+    def favoured(self) -> bool:
+        """比起库里的论文，更像用户保存过或想多看的那一篇。"""
+        return self.liked > self.alike
+
+    @property
     def warmth(self) -> float | None:
         """同龄论文里浏览量超过了多少，0 到 1；没有浏览数据时为空。"""
         if self.heat is None:

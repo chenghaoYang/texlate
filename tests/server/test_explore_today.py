@@ -17,6 +17,7 @@ from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
 from texlate.server.explore.edition import Moment, Past, opening
+from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
@@ -70,6 +71,7 @@ class Desktop:
             settings_store=SimpleNamespace(load=lambda: self.saved),
         )
         self.today = TodayService(deps, self.sources)  # ty: ignore[invalid-argument-type] -- 只用到这几样
+        self.papers = PaperService(deps, self.sources, self.today.shown)  # ty: ignore[invalid-argument-type] -- 同上
 
     def clock(self) -> float:
         """服务看到的时间：跟着 ``now`` 走，每看一次过去一毫秒。"""
@@ -229,6 +231,31 @@ async def test_hidden_paper_leaves_its_shelf_at_once(desktop: Desktop) -> None:
     )
     (left,) = (await desktop.edition()).shelves
     assert gone not in left.papers
+
+
+@pytest.mark.asyncio
+async def test_feedback_shapes_the_next_shelves_until_it_is_taken_back(
+    desktop: Desktop,
+) -> None:
+    new = [outside(f"2612.0000{i}", f"NewDraft{i}: Trees", "spec") for i in range(8)]
+    video = outside("2612.00011", "Token Pruning for Long Videos", "video")
+    wanted = outside("2611.00009", "LongReel: Videos", "video", days=40)
+    desktop.sources._remember([*new, video, wanted])  # noqa: SLF001 -- 当作联网收集过
+    fresh = [card.arxiv_id for card in (*new, video)]
+    ExploreStore(desktop.root).write("pool", Pool(at=1, filled=1, fresh=fresh))
+    before = await desktop.edition()
+    assert video.key not in before.papers
+
+    await desktop.papers.react("local", wanted.key, "more")
+    after = await desktop.edition()
+    assert video.key in {key for shelf in after.shelves for key in shelf.papers}
+    assert after.papers[video.key].reasons[0].text == "因为你想多看LongReel这样的"
+    # 理由里提到的那篇也有名片，点开理由找得到它。
+    assert after.papers[wanted.key].title == wanted.title
+    assert _ids(after) == _ids(before)
+
+    await desktop.papers.react("local", wanted.key, "undo")
+    assert (await desktop.edition()).shelves == before.shelves
 
 
 @pytest.mark.asyncio
