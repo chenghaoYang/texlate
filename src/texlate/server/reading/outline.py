@@ -60,12 +60,14 @@ _TOKEN: Final = re.compile(
     r"|(?P<subfloat>subfloat|subfigure|phantomsubcaption)(?![A-Za-z@*])"
     r"|(?:captionsetup\s*\{[^{}]*?\btype\s*=\s*|def\s*\\@captype\s*\{)(?P<captype>[a-z]+))"
 )
-#: 每种记号由同名的 ``_on_…`` 方法处理；导言区里只有计数器设置起作用。
+#: 每种记号由同名的 ``_on_…`` 方法处理；导言区里只有计数器设置和首页大图起作用。
 _KINDS: Final = (
     *("edge", "section", "caption", "subfloat", "label", "captype", "appendix"),
     *("count", "within", "format"),
 )
 _PREAMBLE_KINDS: Final = frozenset({"count", "within", "format"})
+#: 导言区里的标签离题注这么近，才认作那张首页大图的标签。
+_NEAR: Final = 200
 _NEW_ENV: Final = re.compile(r"\\(?:re)?newenvironment\*?\s*\{(?P<name>[^{}]*)\}")
 #: 自定义环境里能说明题注种类的写法。
 _WRAPS: Final = re.compile(
@@ -171,12 +173,31 @@ class _Walker:
         self._theorems()
         for match in _TOKEN.finditer(self.view, 0, self.source.end):
             kind = next(name for name in _KINDS if match[name])
-            if match.start() >= self.source.body or kind in _PREAMBLE_KINDS:
+            if (
+                match.start() >= self.source.body
+                or kind in _PREAMBLE_KINDS
+                or self._teaser(match)
+            ):
                 getattr(self, f"_on_{kind}")(match)
         while (outer := self.env.parent) is not None:
             self.env.inner_end = self.env.end = self.source.end
             self.env = outer
         return self.out
+
+    def _teaser(self, match: re.Match[str]) -> bool:
+        r"""导言区里改写 ``\maketitle`` 时放进去的首页大图：它的题注与标签。
+
+        带 ``#1`` 的是自定义命令的定义，不是真的题注。
+        """
+        if match["label"]:
+            last = self.out.captions[-1] if self.out.captions else None
+            return last is not None and match.start() - last.end < _NEAR
+        end = self.view.find("\n\n", match.end())
+        return (
+            match["caption"] == "captionof"
+            and "#"
+            not in self.view[match.start() : end if end > 0 else self.source.body]
+        )
 
     # ---------------------------------------------------------- 计数器
 
