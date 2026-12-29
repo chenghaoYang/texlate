@@ -358,12 +358,15 @@ class CorpusLoader:
         return bool(opened) or mark is not None, opened
 
     def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
-        """精读文件的版本、正文与要点；文件没变就不重读。"""
+        """精读文件的版本、正文与要点；文件没变就不重读，读不出来的这次先当没有。"""
         edition = Edition.of(self._deps.task_dir(row["id"]), row)
         stamp = (_modified(edition.folder / "insight.json"), edition)
         cached = self._readings.get(row["id"])
         if cached is None or cached[0] != stamp:
-            file = load_insight(edition)
+            try:
+                file = load_insight(edition)
+            except OSError:
+                return (0.0, edition), (None, None)
             reading = file.reading if file else None
             found = (reading, points(reading) if reading else None)
             cached = self._readings[row["id"]] = (stamp, found)

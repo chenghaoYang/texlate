@@ -141,18 +141,21 @@ def model_index(row: Mapping[str, Any], edition: Edition) -> tuple[str, list[str
 
 
 def load_insight(edition: Edition) -> InsightFile | None:
-    """读取存档；缺失、损坏或依据的原文已经换掉时返回 ``None``。"""
+    """读取存档；缺失、损坏或依据的原文已经换掉时返回 ``None``。
+
+    文件还在、只是一时读不出来时抛出 ``OSError``：当成没有的话，下次写入就把它盖掉了。
+    """
     file = _load(edition)
     return file if file and holds(file, edition) else None
 
 
 def load_points(edition: Edition) -> Insight | None:
-    """读取精读要点；没有写完的精读时返回 ``None``。"""
+    """读取精读要点；没有写完的精读，或一时读不出来时返回 ``None``。"""
     try:
         changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
+        return _points_at(edition, changed)
     except OSError:
         return None
-    return _points_at(edition, changed)
 
 
 @lru_cache(maxsize=1024)
@@ -178,17 +181,22 @@ def repage(file: InsightFile, pages: Pages, rev: int) -> None:
 
 
 def set_aside(edition: Edition) -> None:
-    """依据的原文已经换掉的存档改名留下，不让新写的盖掉它。"""
-    file = _load(edition)
+    """依据的原文已经换掉的、已经损坏的存档改名留下，不让新写的盖掉它。"""
+    path, file = edition.folder / FILE_NAME, _load(edition)
     if file and not holds(file, edition):
-        path = edition.folder / FILE_NAME
         path.replace(path.with_name(f"insight.rev-{file.rev}.json"))
+    elif file is None and path.exists():
+        path.replace(path.with_name("insight.damaged.json"))
 
 
 def _load(edition: Edition) -> InsightFile | None:
     try:
-        return _parse(json.loads((edition.folder / FILE_NAME).read_bytes()))
-    except (OSError, ValueError, TypeError):
+        raw = (edition.folder / FILE_NAME).read_bytes()
+    except FileNotFoundError:
+        return None
+    try:
+        return _parse(json.loads(raw))
+    except (ValueError, TypeError):
         return None
 
 

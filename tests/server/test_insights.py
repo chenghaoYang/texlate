@@ -5,8 +5,11 @@ from __future__ import annotations
 import errno
 import json
 import time
+from contextlib import contextmanager
 from functools import partial
 from http import HTTPStatus
+from itertools import count
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -31,8 +34,11 @@ from insight_kit import (
 
 from texlate.server import insight_service
 from texlate.server.local_agents import AgentError
+from texlate.server.paper_insight import FILE_NAME
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastapi.testclient import TestClient
 
 
@@ -43,6 +49,22 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> Agent:
 
 def _full(*_: object) -> None:
     raise OSError(errno.ENOSPC, "No space left on device")
+
+
+@contextmanager
+def _unreadable(paper: Paper, *times: int) -> Iterator[None]:
+    """这篇的存档读不出来，例如打开的文件一时太多；``times`` 限定只有第几次。"""
+    real, turn = Path.read_bytes, count(1)
+
+    def read_bytes(path: Path) -> bytes:
+        ours = (path.parent.name, path.name) == (paper.id, FILE_NAME)
+        if ours and (next(turn) in times or not times):
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(path)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(Path, "read_bytes", read_bytes)
+        yield
 
 
 def test_early_files_are_shown_as_blocks_without_losing_a_word(
@@ -495,6 +517,58 @@ def test_nothing_starts_on_a_full_disk_and_the_reason_is_given(
     # 正在进行的回答不受影响，也没有留下一篇永远在排队的精读。
     state = paper.get()
     assert (state["draft"], state["thread"][0]["status"]) == (None, "running")
+
+
+@pytest.mark.parametrize("nth", [1, 2, 3])
+def test_a_reading_that_cannot_be_read_just_now_is_not_written_over(
+    client: TestClient, agent: Agent, nth: int
+) -> None:
+    del agent
+    paper = Paper(client)
+    paper.read()
+    kept = paper.saved()
+    with _unreadable(paper, nth):
+        question = {"action": "ask", "question": "多快?"}
+        refused = client.post(paper.url, json=question)
+    assert refused.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert "没能从磁盘读出来" in refused.json()["detail"]
+    assert paper.saved() == kept
+    paper.post("ask", "多快?")
+    state = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
+    assert state["reading"] == kept["reading"]
+
+
+def test_one_unreadable_file_does_not_hold_up_the_other_papers(
+    client: TestClient, agent: Agent
+) -> None:
+    paper, other = Paper(client), Paper(client, "Other")
+    paper.read()
+    both = {"action": "refresh", "tasks": [paper.id, other.id]}
+    with _unreadable(paper):
+        assert client.get(paper.url).status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        index = client.post("/api/insights", json=both).raise_for_status().json()
+        assert set(index["papers"]) == {other.id}
+        other.wait(lambda s: s["reading"])
+        assert "看八倍的帧反而更快。" not in agent.prompts[-1]
+    # 没有记成「没有」：读得出来以后，列表和别的论文的提示词里都照常有它。
+    assert set(client.get("/api/insights").json()["papers"]) == {paper.id, other.id}
+    other.post("refresh")
+    other.wait(lambda s: s["draft"] is None)
+    assert "看八倍的帧反而更快。" in agent.prompts[-1]
+
+
+def test_a_damaged_file_is_put_aside_before_a_new_one_is_written(
+    client: TestClient, agent: Agent
+) -> None:
+    del agent
+    paper = Paper(client)
+    torn = '{"version": 2, "rev": 1, "reading": {"status": "do'
+    paper.path.write_text(torn, encoding="utf-8")
+    assert paper.get()["reading"] is None
+    paper.read()
+    client.post("/api/tasks/slim").raise_for_status()
+    kept = paper.path.with_name("insight.damaged.json")
+    assert kept.read_text(encoding="utf-8") == torn
 
 
 def test_a_second_question_waits_for_the_first(

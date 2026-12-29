@@ -65,8 +65,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             except HTTPException:
                 continue  # 已经删除
             except _ApiError as exc:
-                # 只有这一篇读不了的跳过；磁盘满了则哪篇都写不了，要说清楚。
-                if exc.status != HTTPStatus.CONFLICT:
+                # 只有这一篇不行的跳过；磁盘满了则哪篇都写不了，要说清楚。
+                if exc.status == HTTPStatus.INSUFFICIENT_STORAGE:
                     raise
         return service.index(deps.auth(request).tenant)
 
