@@ -209,16 +209,19 @@ main.page.headed.lib {
 .lib-hero-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--gap-3);
     margin-top: 10px;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
+    white-space: nowrap;
 }
 .lib-hero-foot > span {
     overflow: hidden;
+    color: var(--ink);
     text-overflow: ellipsis;
-    white-space: nowrap;
+}
+.lib-hero-foot > b {
+    margin-left: auto;
 }
 .lib-again {
     width: 118px;
@@ -249,7 +252,7 @@ main.page.headed.lib {
     transition: scale var(--spring-quick);
 }
 :is(.lib-hero, .lib-again):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 4px;
 }
 
@@ -321,7 +324,7 @@ main.page.headed.lib {
     color: var(--ink);
 }
 :is(.lib-chip, .lib-sort, .lib-search button, .lib-offer-more):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -368,19 +371,20 @@ main.page.headed.lib {
 
 /* ---------- 封面墙 ---------- */
 
+/* 列距不变，封面随列宽长大；--cover 是最窄的一档，--tile 是眼下的实际宽度 */
 .lib-list[data-layout="covers"] .lib-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, var(--cover));
-    justify-content: space-between;
-    gap: var(--gap-6) var(--gap-4);
+    grid-template-columns: repeat(auto-fill, minmax(var(--cover), 1fr));
+    gap: var(--gap-6);
 }
-/* 外扩一圈再缩回来，免得屏幕外不绘制的优化把投影和选中框裁掉 */
+/* 外扩一圈再缩回来，免得屏幕外不绘制的优化把投影和选中框裁掉。屏幕外的条目按实际
+   大小占位：封面、细线、两行题目加一行说明，往回滚动时才不会跳 */
 .lib-cover {
     margin: -14px;
     padding: 14px;
     content-visibility: auto;
-    contain-intrinsic-size: calc(var(--cover) + 28px)
-        calc(var(--cover) * 22 / 17 + 112px);
+    contain-intrinsic-size: var(--cover)
+        calc(var(--tile, var(--cover)) * 22 / 17 + 80px);
     /* 空隙不算在条目里，从那里可以拖出选框 */
     pointer-events: none;
 }
@@ -461,6 +465,9 @@ main.page.headed.lib {
 }
 .lib-cover > .lib-offer .lib-offer-name {
     flex-basis: 100%;
+}
+.lib-cover > .lib-offer .ui-pill {
+    margin-left: 0;
 }
 
 /* 落下、撤销之后亮一下，告诉人动的是哪几篇 */
@@ -564,6 +571,9 @@ main.page.headed.lib {
 
 .lib-list[data-layout="list"] {
     margin-inline: -10px;
+}
+.lib-list[data-layout="list"] .lib-section {
+    container: lib-rows / inline-size;
 }
 .lib-list[data-layout="list"] .lib-section-head {
     margin: 0 10px var(--gap-2);
@@ -703,6 +713,32 @@ main.page.headed.lib {
 .lib-list:focus-visible .lib-row[data-cursor]:not([aria-selected="true"]) {
     outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
     outline-offset: -2px;
+}
+/* 窄的时候把宽度留给题目：分组只剩色点，悬停的按钮盖在状态上 */
+@container lib-rows (max-width: 860px) {
+    .lib-row {
+        grid-template-columns: 30px minmax(0, 1fr) 8px 58px 84px;
+    }
+    .lib-row-group > span {
+        display: none;
+    }
+    .lib-row-tools {
+        position: absolute;
+        right: 6px;
+    }
+    .lib-row[aria-selected="true"]:not(:hover) .lib-row-tools,
+    .lib-row:hover .lib-row-state {
+        visibility: hidden;
+    }
+    .lib-row:has(> .lib-offer) {
+        grid-template-columns: 30px minmax(0, 1fr) auto;
+    }
+    .lib-row > .lib-offer {
+        grid-column: auto;
+    }
+    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-state, .lib-row-tools) {
+        display: none;
+    }
 }
 
 /* ---------- 命中的章节 ---------- */
@@ -847,7 +883,7 @@ main.page.headed.lib {
     padding: 0;
 }
 .lib-bar button:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: -1px;
 }
 

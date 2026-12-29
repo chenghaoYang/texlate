@@ -152,10 +152,12 @@ def _questions(corpus: Corpus, each: Cluster) -> list[str]:
     return [found[0].question for paper in papers if (found := puzzles(paper))]
 
 
-def trend_of(months: list[Month]) -> Literal["new", "rising", "steady", "fading"]:
-    """按近月投稿量判断升降；没有统计时不下结论。"""
+def trend_of(
+    months: list[Month],
+) -> Literal["new", "rising", "steady", "fading"] | None:
+    """按近月投稿量判断升降；统计的月份不够时不下结论。"""
     if len(months) < _LATE + _EARLY:
-        return "steady"
+        return None
     counts = [month.count for month in months]
     late = sum(counts[-_LATE:]) / _LATE
     early = sum(counts[-_LATE - _EARLY : -_LATE]) / _EARLY

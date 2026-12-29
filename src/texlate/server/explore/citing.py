@@ -16,6 +16,7 @@ from texlate.server.explore.passages import (
     BARE_COMMAND,
     MARK,
     read_chunks,
+    read_passages,
     readable,
 )
 
@@ -27,6 +28,9 @@ if TYPE_CHECKING:
 
 #: 一句话里最多引用几篇
 _TOGETHER: Final = 3
+#: 原文片段至少这么长，才够在 PDF 里认出是哪一句
+_TRACEABLE: Final = 24
+_HOLE = re.compile(r"\[\[[A-Z]+_\d+\]\]")
 #: 指向图表、公式编号，或带着整行公式
 _POINTER = re.compile(r"\[\[(?:REF|DMATH)_")
 #: 段首与正文连写的小标题，例如 ``\\textbf{Latent Reasoning.}``
@@ -87,40 +91,75 @@ _STYLES: Final = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class Said:
+    """引用一篇文献时说的一句话。
+
+    ``original`` 是原文里对应的一段，``page`` 是它大致所在的页，供到 PDF 里核对；
+    原文里找不到合适的一段时为空。
+    """
+
+    text: str
+    original: str = ""
+    page: int | None = None
+
+
+def citing_sentences(dual: Path, version: int, lang: str = "zh") -> Mapping[str, str]:
+    r"""每篇文献各取一句，键为小写的 ``\cite`` 键名；没有合适句子的文献不在其中。"""
+    return {key: said.text for key, said in citations(dual, version, lang).items()}
+
+
 @lru_cache(maxsize=512)
-def citing_sentences(dual: Path, _version: int, lang: str = "zh") -> Mapping[str, str]:
-    r"""每篇文献各取一句，键为小写的 ``\cite`` 键名；没有合适句子的文献不在其中。
+def citations(dual: Path, _version: int, lang: str) -> Mapping[str, Said]:
+    r"""每篇文献各取一句，连同它在原文里的位置，键为小写的 ``\cite`` 键名。
 
     被引用多次时，取引用最专一、最能说明关系的一句。``_version`` 是译本修订号，
     重新发布后不再使用旧结果。
     """
     style = _STYLES[lang]
-    best: dict[str, tuple[float, str]] = {}
+    best: dict[str, tuple[float, str, str, dict[str, Any]]] = {}
     for chunk in read_chunks(dual):
         if chunk["kind"] != "para":
             continue
-        for keys, score, text in _citations(chunk, style):
+        for keys, score, text, raw in _citations(chunk, style):
             for key in keys:
                 if key not in best or score > best[key][0]:
-                    best[key] = (score, text)
-    return {key: text for key, (_, text) in best.items()}
+                    best[key] = (score, text, raw, chunk)
+    pages = {passage.seq: passage.page for passage in read_passages(dual)}
+    return {
+        key: Said(text, _original(raw, chunk), pages.get(chunk["seq"]))
+        for key, (_, text, raw, chunk) in best.items()
+    }
 
 
-def sentence_about(corpus: Corpus, key: str, ref: str) -> str:
-    """库内论文 ``key`` 引用文献 ``ref`` 时的那句原话，按界面语言；没有合适的为空。
+def said_about(corpus: Corpus, key: str, ref: str) -> Said | None:
+    """库内论文 ``key`` 引用文献 ``ref`` 时的那句话，按界面语言；没有合适的为空。
 
     首次读一篇译本约需几十毫秒，在工作线程里用。
     """
     paper, entry = corpus.papers[key], corpus.references_of(key).get(ref)
     if paper.dual is None or entry is None:
-        return ""
-    said = citing_sentences(paper.dual, int(paper.row["published_rev"]), corpus.lang)
-    return next((said[k.lower()] for k in entry.cite_keys if k.lower() in said), "")
+        return None
+    said = citations(paper.dual, int(paper.row["published_rev"]), corpus.lang)
+    return next((said[k.lower()] for k in entry.cite_keys if k.lower() in said), None)
+
+
+def _original(raw: str, chunk: dict[str, Any]) -> str:
+    """原文里引用同一处的那句话，取其中最长的一段。
+
+    角标和公式在 PDF 里是另一种写法，一段话在它们那里断开。
+    """
+    tags = [tag[0] for tag in MARK.finditer(raw) if tag[1] == "CITE"]
+    sentences = (m[0] for m in _STYLES["en"].sentence.finditer(chunk.get("en") or ""))
+    said = next((s for s in sentences if any(tag in s for tag in tags)), "")
+    parts = (readable(part, {}).strip(" ,;:()") for part in _HOLE.split(said))
+    longest = max(parts, key=len)
+    return longest if len(longest) >= _TRACEABLE else ""
 
 
 def _citations(
     chunk: dict[str, Any], style: _Style
-) -> Iterator[tuple[set[str], float, str]]:
+) -> Iterator[tuple[set[str], float, str, str]]:
     marks = chunk.get("ph") or {}
     for match in style.sentence.finditer(chunk.get(style.side) or ""):
         raw = _without_heading(match[0].strip(), marks)
@@ -140,7 +179,7 @@ def _citations(
             score += bool(style.telling.search(text)) / 2
             # 带公式的句子离开上文多半读不懂。
             score -= ("[[MATH_" in raw) / 2
-            yield cited, score - bool(style.vague.match(text)), text
+            yield cited, score - bool(style.vague.match(text)), text, raw
 
 
 def _without_heading(raw: str, marks: Mapping[str, str]) -> str:
@@ -179,4 +218,4 @@ def _clause(raw: str, limit: int) -> str:
         low, high = min(low, step), max(high, step)
 
 
-__all__ = ["citing_sentences", "sentence_about"]
+__all__ = ["Said", "citations", "citing_sentences", "said_about"]

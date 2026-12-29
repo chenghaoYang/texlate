@@ -177,6 +177,43 @@ def test_paper_reports_translated_title_section_and_progress(
     assert _view(client, task)["place"]["section"] == "Results"
 
 
+@pytest.mark.parametrize(
+    ("title", "en", "zh", "shown"),
+    [
+        (
+            "Mull-Tokens: Latent Thinking",
+            "[[CMD_1]]: Latent Thinking",
+            "[[CMD_1]]：潜在思维",
+            "Mull-Tokens：潜在思维",
+        ),
+        (
+            "INTELLECT-4: Technical Report",
+            "\\INTELLECT: Technical Report",
+            "\\INTELLECT 技术报告",
+            "INTELLECT-4 技术报告",
+        ),
+        (
+            "Training on the Tsallis Loss Continuum",
+            "\\LARGE Training on the [[MATH_1]] Loss Continuum",
+            "\\LARGE 在 [[MATH_1]] 损失连续谱上训练",
+            "在 Tsallis 损失连续谱上训练",
+        ),
+        ("Cost Report", "[[CMD_1]] Loss Report", "[[CMD_1]] 损失报告", ""),
+        ("A Very Long Name: Report", "[[CMD_1]] Report", "[[CMD_1]] 报告", ""),
+    ],
+)
+def test_translated_title_fills_macros_from_the_known_title(
+    client: TestClient, title: str, en: str, zh: str, shown: str
+) -> None:
+    task = _paper(client, title, "2412.7")
+    body = [{"en": f"Paragraph {n}.", "zh": f"第 {n} 段。"} for n in range(60)]
+    dual = {"documents": {}, "chunks": [*body, {"en": en, "zh": zh}]}
+    reg_artifact(
+        client, task, "dual_json", "build/dual.json", json.dumps(dual).encode()
+    )
+    assert _view(client, task)["title_zh"] == shown
+
+
 def test_takeaway_belongs_to_the_current_revision(client: TestClient) -> None:
     task = _paper(client, "Insightful", "2412.8")
     root = client.app.state.data_dir / "tasks" / task
