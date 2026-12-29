@@ -5,7 +5,7 @@
 //  3. Route ErrorBoundary —— hashchange 自动复位、恢复链接可用且顶导航存活
 //  4. ChannelsPanel / ChannelDrawer / SortModal / ModelTable —— 弹层内联错误、× 禁用与 fetchSt 清理、onDragEnd、仅删可见勾选项
 //  5. Discover —— 模块级 loading/failed 防并发与空去重终止翻页
-//  6. taskStore / TaskRow / TaskList —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast、TaskRow preventDefault、精确 hash 删除回跳
+//  6. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
 //  7. Settings / SuggestList / home/health / api/rest —— 加载失败锁保存、SuggestList 点击收起、health 快速重挂自愈、taskId 编码与 abort listener 清理
 
 import { readFileSync } from "node:fs";
@@ -40,7 +40,6 @@ import { parseHash } from "../router";
 import ChannelsPanel from "../channels/ChannelsPanel";
 import ModelTable from "../channels/ModelTable";
 import SortModal from "../channels/SortModal";
-import TaskRow from "../components/TaskRow";
 import { createHomeHealth } from "../home/health";
 import { parseArxivId } from "../home/search";
 import { createHomeSuggest } from "../home/search";
@@ -412,37 +411,6 @@ describe("P1: taskStore 防复活 / 短退避 / 静音 toast", () => {
             stats: {},
         });
         expect(toast.toasts()).toHaveLength(0);
-    });
-
-    it("TaskRow 左键点击调用 preventDefault 并通过 router.navigate 跳转", () => {
-        const navSpy = vi.spyOn(router, "navigate");
-        mountToBody(() =>
-            TaskRow({
-                task: snap("row1", "done"),
-                now: () => Date.now(),
-                acting: () => null,
-                deleting: () => null,
-                cleaning: () => false,
-                retryMenu: () => null,
-                setRetryMenu: vi.fn(),
-                onCancel: vi.fn(),
-                onRetry: vi.fn(),
-                onDelete: vi.fn(),
-            }),
-        );
-        const link =
-            document.body.querySelector<HTMLAnchorElement>("a.task-row")!;
-        const ev = new MouseEvent("click", {
-            bubbles: true,
-            cancelable: true,
-            button: 0,
-        });
-        link.dispatchEvent(ev);
-        expect(ev.defaultPrevented).toBe(true);
-        expect(navSpy).toHaveBeenCalledWith("#/reader/row1", {
-            replace: undefined,
-        });
-        navSpy.mockRestore();
     });
 });
 

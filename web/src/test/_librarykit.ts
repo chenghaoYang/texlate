@@ -45,7 +45,8 @@ export const filed = (
 
 function apply(
     { groups, papers }: LibraryResponse,
-    read: Record<string, LibraryPaper["place"]>,
+    /** 编辑之前每篇的样子：撤回标记后阅读位置要回来，撤回归类后建议要回来 */
+    before: Record<string, LibraryPaper>,
     action: LibraryAction,
 ): void {
     const ids = [
@@ -54,7 +55,12 @@ function apply(
     ];
     const at = groups.findIndex((item) => item.id === action.group_id);
     const file = (group_id: string | null, decided = true) => {
-        for (const id of ids) Object.assign(papers[id], { group_id, decided });
+        for (const id of ids)
+            Object.assign(papers[id], {
+                group_id,
+                decided,
+                suggestion: decided ? null : before[id].suggestion,
+            });
     };
     if (action.action === "create") {
         const id = action.group_id || `g${groups.length + 1}`;
@@ -75,7 +81,8 @@ function apply(
     else
         for (const id of ids) {
             papers[id].finished = action.action === "read";
-            papers[id].place = action.action === "unread" ? null : read[id];
+            papers[id].place =
+                action.action === "unread" ? null : before[id].place;
         }
 }
 
@@ -83,16 +90,14 @@ function apply(
 export function libraryServer(data: LibraryResponse) {
     resetShelf();
     clearUndo();
-    const read = Object.fromEntries(
-        Object.entries(data.papers).map(([id, item]) => [id, item.place]),
-    );
+    const before = structuredClone(data.papers);
     const edits: LibraryAction[] = [];
     vi.spyOn(api, "library").mockImplementation(() =>
         Promise.resolve(structuredClone(data)),
     );
     const edit = vi.spyOn(api, "editLibrary").mockImplementation((action) => {
         edits.push(action);
-        apply(data, read, action);
+        apply(data, before, action);
         return Promise.resolve(structuredClone(data));
     });
     return { data, edits, edit };

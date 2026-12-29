@@ -275,6 +275,10 @@
     border: 1px solid var(--line);
 }
 
+.progress-grid i.clickable {
+    cursor: pointer;
+}
+
 .progress-grid i.cell-ok {
     background: var(--pine);
     border-color: var(--pine);

@@ -7,15 +7,12 @@
 @import "./tokens.css"; /* 字号、间距、圆角、材质、投影与动效 token */
 @import "./ui.css"; /* src/ui 公共件与论文条目 */
 @import "./home.css"; /* Home：hero / 表单 / 上传进度 / 健康指示 */
-@import "./tasklist.css"; /* 任务列表：行 / 工具行 / 快捷臂 / 行内下载 */
 @import "./discover.css"; /* 发现页：alphaXiv 榜单网格 / 快搜结果行 */
 @import "./settings.css"; /* Settings 表单 / 渠道管理 */
 @import "./select.css"; /* .tx-select 弹层皮肤（base-select 渐进增强） */
 @import "./taskopts.css"; /* Home 任务选项 details 折叠区 */
 @import "./states.css"; /* 路由懒加载 veil / 空态 / 骨架行 */
-@import "./retrymenu.css"; /* 任务行 ↻ 重试迷你菜单 / 维护菜单 */
 @import "./responsive.css"; /* Shell 响应式 */
 @import "./motion.css"; /* 减少动态效果 */
 @import "./toast.css"; /* app 级 toast 栈（ToastHost + toastStore） */
-@import "./library.css";
 @import "./topics.css";
