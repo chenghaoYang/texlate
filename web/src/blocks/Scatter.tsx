@@ -110,19 +110,19 @@ export default function Scatter(props: { block: ScatterBlock }) {
     });
     // 先给要突出的和边界上的点找位置，挤不下的名字留到指到时再看
     const labels = createMemo(() => {
-        const rank = (i: number) =>
-            points()[i].highlight ? 0 : edge().includes(i) ? 1 : 2;
-        const order = points()
-            .map((_, i) => i)
-            .sort((a, b) => rank(a) - rank(b));
+        const [best, all] = [edge(), spots()];
+        const ranks = points().map((point, i) =>
+            point.highlight ? 0 : best.includes(i) ? 1 : 2,
+        );
+        const order = [...ranks.keys()].sort((a, b) => ranks[a] - ranks[b]);
         const bounds = {
             left: left(),
             right: width(),
             top: 0,
             bottom: height() - BOTTOM,
         };
-        return placeLabels(spots(), order, bounds, [
-            ...along(edge().map((i) => spots()[i])),
+        return placeLabels(all, order, bounds, [
+            ...along(best.map((i) => all[i])),
             ...(corner() ? [corner()!] : []),
         ]);
     });
@@ -146,11 +146,10 @@ export default function Scatter(props: { block: ScatterBlock }) {
             cite: point.cite,
         };
     };
-    const order = createMemo(() =>
-        points()
-            .map((_, i) => i)
-            .sort((a, b) => points()[a].x - points()[b].x),
-    );
+    const order = createMemo(() => {
+        const at = points().map((point) => point.x);
+        return [...at.keys()].sort((a, b) => at[a] - at[b]);
+    });
     const aim = (e: PointerEvent) => {
         const box = plot.getBoundingClientRect();
         const [mx, my] = [e.clientX - box.left, e.clientY - box.top];

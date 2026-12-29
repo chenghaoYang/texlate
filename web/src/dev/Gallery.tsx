@@ -4,7 +4,6 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import ask from "../../fixtures/explore/ask.json";
 import type { AskThread, PaperCard } from "../api/client";
-import { BlockList } from "../blocks/BlockView";
 import Icon, { type IconName } from "../components/Icon";
 import Segmented from "../components/Segmented";
 import { GLYPHS } from "../components/glyphs";
@@ -17,6 +16,7 @@ import Shelf from "../ui/Shelf";
 import { Empty, Slider, Switch } from "../ui/controls";
 import { MenuHost, showMenu } from "../ui/menu";
 import ArtGallery from "./ArtGallery";
+import BlockGallery from "./BlockGallery";
 
 const thread = ask as unknown as AskThread;
 const papers = Object.values(thread.papers) as PaperCard[];
@@ -223,9 +223,9 @@ export default function Gallery() {
                 <ArtGallery only={location.hash.split("/")[3]} />
             </Section>
             <Section id="blocks" title="内容块">
-                <BlockList
-                    blocks={thread.turns[0].blocks}
-                    context={{ papers: thread.papers }}
+                <BlockGallery
+                    type={location.hash.split("/")[3]}
+                    width={location.hash.split("/")[4]}
                 />
             </Section>
             <Section id="empty" title="空状态">

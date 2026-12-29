@@ -15,6 +15,8 @@ import type {
 } from "../src/api/types.ts";
 import { atlasSample } from "./atlasSample.ts";
 
+import { FIGURES } from "./figures.ts";
+
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T =>
     JSON.parse(readFileSync(path.join(dir, "explore", `${name}.json`), "utf8"));
@@ -151,6 +153,7 @@ export function exploreFixtures(): Plugin {
                       : undefined;
             },
         ],
+        [/^\/api\/task\/t_fx\w+\/figures/, () => ({ figures: FIGURES })],
         [
             /^\/api\/explore\/atlas/,
             (_, method, _body, page) => {

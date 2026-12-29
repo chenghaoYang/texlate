@@ -5,7 +5,7 @@ import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
 import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
 import Title from "../ui/Title";
-import { contextMenu } from "../ui/menu";
+import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import CiteChip from "./Cite";
 import { createEntrance } from "./focus";
@@ -20,16 +20,21 @@ export interface Readout {
     cite?: Cite | null;
 }
 
-export function Notes(props: { note?: string; cite?: Cite | null }) {
+interface Origin {
+    note?: string;
+    cite?: Cite | readonly Cite[] | null;
+    /** 出处管的是整块的数据，不是某一个数字 */
+    whole?: boolean;
+}
+
+/** 图下的一行：条件与出处 */
+export function Notes(props: Origin) {
+    const found = () => [props.cite ?? []].flat().filter((cite) => cite.found);
     return (
-        <Show when={props.note || props.cite?.found}>
+        <Show when={props.note || found().length}>
             <figcaption class="bk-note">
-                <Show when={props.note}>
-                    <Inline text={props.note!} />
-                </Show>
-                <Show when={props.cite}>
-                    {(cite) => <CiteChip cite={cite()} />}
-                </Show>
+                <Inline text={props.note ?? ""} />
+                <CiteChip cite={found()} whole={props.whole} />
             </figcaption>
         </Show>
     );
@@ -55,14 +60,9 @@ export function DataView(props: { data: DataTable; label: string }) {
                     <For each={props.data.rows}>
                         {(row) => (
                             <tr>
-                                <For each={row}>
-                                    {(text, i) =>
-                                        i() ? (
-                                            <td>{text}</td>
-                                        ) : (
-                                            <th scope="row">{text}</th>
-                                        )
-                                    }
+                                <th scope="row">{row[0]}</th>
+                                <For each={row.slice(1)}>
+                                    {(text) => <td>{text}</td>}
                                 </For>
                             </tr>
                         )}
@@ -73,29 +73,27 @@ export function DataView(props: { data: DataTable; label: string }) {
     );
 }
 
-export default function Chart(props: {
+interface ChartProps extends Origin {
     kind: string;
     title: string;
     icon?: IconName;
-    /** 没有指到任何一点时的说明：单位、方向与坐标；为空表示读数另有去处 */
-    rest: string | null;
+    /** 没有指到任何一点时的说明：单位、方向与图例；null 表示不留这一行 */
+    rest: JSX.Element | null;
     readout: Readout | undefined;
     data: DataTable;
-    note?: string;
-    cite?: Cite | null;
     onKey?(e: KeyboardEvent): void;
     onLeave?(): void;
     onBlur?(): void;
     children: JSX.Element;
-    /** 图形下方、注释之前的内容，如滑杆 */
-    after?: JSX.Element;
-}) {
+}
+
+export default function Chart(props: ChartProps) {
     const [listed, setListed] = createSignal(false);
     const id = createUniqueId();
     let root!: HTMLElement;
     let pressed = false;
     const phase = createEntrance(() => root);
-    const menu = contextMenu(() => [
+    const actions = (): MenuEntry[] => [
         {
             label: s.copyImage,
             icon: "image",
@@ -112,14 +110,14 @@ export default function Chart(props: {
             icon: listed() ? (props.icon ?? "chartBar") : "table",
             run: () => setListed((on) => !on),
         },
-    ]);
+    ];
     return (
         <figure
             ref={(el) => (root = el)}
             class={`bk-chart bk-${props.kind}`}
             data-phase={phase() || undefined}
             aria-labelledby={id}
-            onContextMenu={menu}
+            onContextMenu={(e) => contextMenu(actions)(e)}
             onPointerDown={() => {
                 pressed = true;
                 setTimeout(() => (pressed = false));
@@ -175,9 +173,8 @@ export default function Chart(props: {
                 >
                     {props.children}
                 </div>
-                {props.after}
             </Show>
-            <Notes note={props.note} cite={props.cite} />
+            <Notes note={props.note} cite={props.cite} whole={props.whole} />
         </figure>
     );
 }
