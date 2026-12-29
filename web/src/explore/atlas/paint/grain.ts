@@ -35,8 +35,13 @@ const speck = (i: number, j: number, channel: number): number =>
 
 const ease = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 
-/** 第 level 层纸画在 (x, y) 的一点，高度取自哪里 */
-export function cutAt(x: number, y: number, level: number): [number, number] {
+/** 第 level 层纸画在 (x, y) 的一点，高度取自哪里。cut 是裁歪的幅度，1 最歪 */
+export function cutAt(
+    x: number,
+    y: number,
+    level: number,
+    cut: number,
+): [number, number] {
     const at: [number, number] = [x, y];
     for (const { pitch, shift, reach } of [BAY, NICK]) {
         const px = x * pitch + level * shift;
@@ -50,7 +55,7 @@ export function cutAt(x: number, y: number, level: number): [number, number] {
             const b = speck(i + 1, j, channel) - a;
             const c = speck(i, j + 1, channel) - a;
             const d = speck(i + 1, j + 1, channel) - a - b - c;
-            at[channel] += (a + b * u + c * v + d * u * v - 0.5) * reach;
+            at[channel] += (a + b * u + c * v + d * u * v - 0.5) * reach * cut;
         }
     }
     return at;

@@ -87,6 +87,16 @@ describe("titleWords", () => {
         ["第3页的高分辨率图像", "第3页的|高分辨率|图像"],
         ["智能体的上下文学习，值不值", "智能体的|上下文|学习，|值|不值"],
         ["它们省的是哪一步，这一步值不值", "是|哪一步，|这一步"],
+        ["省约三成编码加prefill时延", "prefill|时延"],
+        ["验证器的强弱决定了一场博弈", "决定了|一场|博弈"],
+        ["梯度的后验形式", "梯度的|后验|形式"],
+        ["有助于摆脱冷启动", "有助于|摆脱|冷启动"],
+        ["并提出新的集合级目标", "并提出|新的|集合级|目标"],
+        ["结果见表7的上半部分", "表7的"],
+        // 几个词的边上正好拼得出别的词
+        ["生成对抗网络", "生成|"],
+        ["直接对数据集去重", "对|数据"],
+        ["先生成再验证", "先生成|再验证"],
     ])("分词器切碎的术语接回原样：%s", (title, cut) => {
         expect(titleWords(title).join("")).toBe(title);
         expect(titleWords(title).join("|")).toContain(cut);
@@ -186,6 +196,24 @@ describe("typeset", () => {
     });
 });
 
+/** 把题目渲染出来，| 是可以换行的地方，~ 是标点后面被接住、不许换行的地方 */
+function breaksOf(text: string, clauses = false): string {
+    const root = document.createElement("h1");
+    const dispose = renderSolid(
+        () => createComponent(Title, { text, clauses }),
+        root,
+    );
+    const drawn = root.innerHTML
+        .replace(/<wbr>/g, "|")
+        .replace(/<span class="ui-join[^>]*>/g, "~")
+        .replace(/<[^>]+>/g, "")
+        .replaceAll("&nbsp;", "\u00a0")
+        .replaceAll("&amp;", "&");
+    expect(root.textContent).toBe(drawn.replace(/[|~]/g, ""));
+    dispose();
+    return drawn;
+}
+
 describe("Title", () => {
     it("读出来是完整标题，中西相接处的间隙放在前一个词末尾", () => {
         const root = document.createElement("h1");
@@ -204,81 +232,89 @@ describe("Title", () => {
         dispose();
     });
 
-    it("分数和数字区间不从中间断行，文字不变", () => {
-        const root = document.createElement("h1");
-        const text = "成本降至原来的1/100：3-5步采样，兼容LLM/VLM";
-        const dispose = renderSolid(
-            () => createComponent(Title, { text }),
-            root,
-        );
-        expect(root.textContent).toBe(text);
-        const whole = [...root.querySelectorAll(".ui-whole")];
-        expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
-        dispose();
+    it.each([
+        ["分数和区间", "成本降至原来的1/100：3-5步采样", "1/~100：|3-~5步"],
+        ["小数和版本号", "从v1.5升到v2.0，提升12.5%。", "v1.~5"],
+        ["百分号和句号", "延迟最多降了30%。", "30%~。"],
+        ["@ 后面的数", "实现了33.69%的pass@20，高于Recall@5。", "pass@~20，"],
+        ["千分位", "审计了3,611条记录", "3,~611"],
+        ["误差", "达到88.0%±2.9%才算稳", "88.~0%~±~2.~9%"],
+        ["倍数和比值", "快2.15×，占10:1", "2.~15×~，|占10:~1"],
+        ["很短的缩写", "按i.i.d.采样的Q&A", "i.~i.~d."],
+        ["半角括号", "用大语言模型 (LLMs) 来做", "(~LLMs)"],
+        ["全角括号", "先看（A），再看结果有多好", "（~A）~，"],
+        ["书名号里的省略号", "《模型应以多快的速度…》等5篇都引用了它", "…~》"],
+        ["短引语", "收益来自记住“试过什么”，还是归因正确？", "“~试过什么”~，"],
+    ])("不从中间断开：%s", (_, text, kept) => {
+        expect(breaksOf(text)).toContain(kept);
     });
 
-    it.each([
-        [
-            "短语整个不拆",
-            "收益来自记住“试过什么”，还是归因正确？",
-            ["“试过什么”，"],
-        ],
-        [
-            "长句可以拆，引号跟着挨着的词",
-            "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
-            ["“以前", "结果”，"],
-        ],
-        [
-            "省略号不和后面的括号分开",
-            "《模型应以多快的速度…》等5篇都引用了它",
-            ["《模型应", "的速度…》"],
-        ],
-        [
-            "括号跟着里面的头尾",
-            "先看（A），再看轨迹采样（verifiers）：代价多大？",
-            ["（A），", "（ver", "iers）："],
-        ],
-    ])("引号和括号里：%s", (_, text, kept) => {
+    it("长的引语可以拆，引号跟着挨着的词", () => {
+        const drawn = breaksOf(
+            "收益来自记住“以前试过哪些做法和结果”，还是运气？",
+        );
+        expect(drawn).toContain("|“~以前|试过|");
+        expect(drawn).toMatch(/\|结果”~，\|/);
+    });
+
+    it("不长的名字带着版本号，长名字后面可以断开，窄处不至于整串放不下", () => {
+        expect(breaksOf("给Gemini Omni 1.1加示例")).toContain("Omni\u00a01.~1");
+        expect(breaksOf("EmbeddingGemma 2：统一的嵌入")).toContain(
+            "EmbeddingGemma 2：",
+        );
+    });
+
+    it("不许换行的只有一两个字，放不下的时候总有地方可断", () => {
         const root = document.createElement("h1");
+        const text =
+            "《超越组相对策略优化》：Llama-3.1-70B-Instruct（v1.5）省约30%";
         const dispose = renderSolid(
-            () => createComponent(Title, { text, clauses: true }),
+            () =>
+                createComponent(Title, {
+                    text,
+                    get children() {
+                        return document.createElement("button");
+                    },
+                }),
             root,
         );
-        expect(root.textContent).toBe(text);
-        const whole = [...root.querySelectorAll(".ui-whole")];
-        expect(whole.map((el) => el.textContent)).toEqual(kept);
+        const stiff = [...root.querySelectorAll(".ui-open, .ui-last")];
+        expect(stiff.map((el) => el.textContent)).toEqual(["《", "（", "0%"]);
         dispose();
     });
 
     it("很长的模型名放不下时在连字符后面断，短的整个留着", () => {
-        const root = document.createElement("h1");
-        const text = "换成Llama-3.1-70B-Instruct以后，Image-First更快";
-        const dispose = renderSolid(
-            () => createComponent(Title, { text }),
-            root,
+        const drawn = breaksOf(
+            "换成Llama-3.1-70B-Instruct以后，Image-First更快",
         );
-        expect(root.textContent).toBe(text);
-        const broken = root.innerHTML
-            .replace(/<wbr>/g, "|")
-            .replace(/<[^>]+>/g, "");
-        expect(broken).toContain("Llama-|3.1-|70B-|Instruct");
-        expect(broken).toContain("Image-First");
-        dispose();
+        expect(drawn).toContain("Llama-|3.~1-|70B-|Instruct");
+        expect(drawn).toContain("Image-First");
     });
 
-    it("前括号左边的空要收掉，在行首时才和别的行对齐", () => {
+    it("前括号左边的空要收掉，在行首时才和别的行对齐；前面是外文时也能另起一行", () => {
         const root = document.createElement("h1");
-        const text = "稀疏注意力（MoE）与《超越组相对策略优化》比";
+        const text = "用MoE（混合专家）与《超越组相对策略优化》比";
         const dispose = renderSolid(
             () => createComponent(Title, { text }),
             root,
         );
-        expect(root.textContent).toBe(text);
-        const whole = [...root.querySelectorAll(".ui-whole.ui-open")];
-        expect(whole.map((el) => el.textContent)).toEqual([
-            "（MoE）",
-            "《超越组",
-        ]);
+        expect(
+            [...root.querySelectorAll(".ui-open")].map((el) => el.textContent),
+        ).toEqual(["（", "《"]);
+        dispose();
+        expect(breaksOf(text)).toContain("MoE|（~");
+    });
+
+    it("右括号紧跟着逗号时，收掉两个标点之间多出的半个字", () => {
+        const root = document.createElement("p");
+        const text = "这是一个大型语言模型（LLM），《它》。也叫（R1）模型";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(
+            [...root.querySelectorAll(".squeeze")].map((el) => el.textContent),
+        ).toEqual(["LLM）", "它》"]);
         dispose();
     });
 
@@ -297,28 +333,7 @@ describe("Title", () => {
         dispose();
     });
 
-    it("数字与前后的汉字各留一份间隙", () => {
-        const root = document.createElement("h1");
-        const text = "直接训练高约2–5个百分点，第3-5步最明显";
-        const dispose = renderSolid(
-            () => createComponent(Title, { text }),
-            root,
-        );
-        expect(root.textContent).toBe(text);
-        const gaps = [...root.querySelectorAll(".ui-whole")].map((el) => [
-            el.textContent,
-            // 前一个词已经带着间隙的，数字这边不再给
-            el.classList.contains("gap-s"),
-            el.classList.contains("gap-e"),
-        ]);
-        expect(gaps).toEqual([
-            ["2–5", false, true],
-            ["3-5", true, true],
-        ]);
-        dispose();
-    });
-
-    it("跟在标题后面的标签和最后一个词连在一起，中文外文都一样", () => {
+    it("跟在标题后面的标签和最后两个字连在一起，中文外文都一样", () => {
         const kept = (text: string, clauses: boolean) => {
             const root = document.createElement("h1");
             const dispose = renderSolid(
@@ -336,6 +351,7 @@ describe("Title", () => {
             );
             const whole = root.querySelector("button")!.parentElement!;
             const kept = [whole.className, whole.textContent];
+            expect(root.textContent).toBe(`${text}p.8`);
             dispose();
             return kept;
         };
@@ -345,7 +361,23 @@ describe("Title", () => {
         ]);
         expect(kept("Beats every baseline tested", false)).toEqual([
             "ui-last",
-            "testedp.8",
+            "edp.8",
         ]);
+    });
+
+    it("说明文字的最后一行不会只剩一两个字", () => {
+        const last = (text: string) => breaksOf(text).split("|").at(-1);
+        expect(last("比原版省约三成编码加prefill时延，均分仅略升。")).toBe(
+            "均分仅略升。",
+        );
+        expect(last("我们又重新做了一遍长期对弈。")).toBe("长期对弈。");
+        // 末一个词够长就不再往前连
+        expect(last("现在换成了LiteFrame。")).toBe("LiteFrame。");
+        // 连上前一个词就太长时不连
+        expect(last("推理时延低于Llama-3.1-70B-Instruct吗")).toBe("Instruct吗");
+        // 题目照旧，每句内由浏览器匀开
+        expect(breaksOf("我们又重新做了一遍长期对弈。", true)).toContain(
+            "长期|",
+        );
     });
 });

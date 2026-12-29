@@ -65,6 +65,8 @@ export type AskRequest = S["AskRequest"];
 export type AskSummary = S["AskSummary"];
 export type AskSuggestion = S["AskSuggestion"];
 export type AskList = S["AskList"];
+/** 可以问的问题，和问题里那几篇论文的名片 */
+export type AskIdeas = Pick<AskList, "suggestions" | "papers">;
 export type FigureImage = S["FigureImage"];
 export type PaperFigure = S["PaperFigure"];
 export type PaperFigures = S["PaperFigures"];
@@ -105,6 +107,7 @@ export type ProofPart = S["ProofPart"];
 export type ProofSection = S["ProofSection"];
 
 export type LibraryResponse = S["LibraryResponse"];
+export type LibraryChange = S["LibraryChange"];
 export type LibraryAction = S["LibraryAction"];
 export type LibraryPaper = S["LibraryPaper"];
 export type LibraryGroup = S["LibraryGroup"];

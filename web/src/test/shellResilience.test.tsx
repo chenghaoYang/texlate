@@ -20,6 +20,7 @@ vi.mock("../stores/tasks", () => ({ taskStore: { refresh: mocks.refresh } }));
 vi.mock("../stores/settings", () => ({
     settingsStore: { refresh: mocks.refresh },
 }));
+vi.mock("../library/shelf", () => ({ loadShelf: mocks.refresh }));
 
 const [up, setUp] = createSignal(true);
 vi.mock("../api/reach", () => ({
@@ -78,7 +79,8 @@ describe("本机服务断开与恢复", () => {
         expect(toast.toasts()).toMatchObject([
             { kind: "ok", text: sh.reconnected },
         ]);
-        expect(mocks.refresh).toHaveBeenCalledTimes(2);
+        // 任务、设置与论文库
+        expect(mocks.refresh).toHaveBeenCalledTimes(3);
         expect(mocks.reload).not.toHaveBeenCalled();
     });
 

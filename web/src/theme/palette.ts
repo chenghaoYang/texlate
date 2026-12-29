@@ -77,11 +77,21 @@ export function resolvePaper(choice: PaperThemeChoice): PaperSlot | null {
     return PAPER_THEMES[choice];
 }
 
+/**
+ * 纸面上的链接和选中状态。界面外观与纸的深浅可以不一样，所以按纸来定强调色的明暗：
+ * 深纸上够亮，浅纸上够深，每种纸上都到 4.5:1。
+ */
+const ACCENT = {
+    light: "oklch(from var(--accent-text) min(l, 0.51) c h)",
+    dark: "oklch(from var(--accent-text) max(l, 0.7) min(c, 0.16) h)",
+};
+
 export function readerPalette(theme: PaperSlot | null) {
     const { background: bg, foreground: fg } = theme ?? ORIGINAL;
     const dark = relLum(bg) < 0.5;
+    const scheme = dark ? "dark" : "light";
     return {
-        scheme: dark ? "dark" : "light",
+        scheme,
         style: {
             "--page-bg-color": bg,
             "--page-fg": fg,
@@ -89,6 +99,7 @@ export function readerPalette(theme: PaperSlot | null) {
             "--page-fg-3": mixForContrast(fg, bg, dark ? 57 : 56),
             "--page-line": mixHex(bg, fg, dark ? 82 : 88),
             "--page-chip": mixHex(bg, fg, dark ? 90 : 94),
+            "--page-accent": ACCENT[scheme],
             "--page-danger": dark ? "#f08c73" : "#9e2a16",
             "--gutter": theme
                 ? (theme.gutter ?? mixHex(bg, "#000000", 92))

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
+from texlate.latex.chars import strip_brace_comments
 from texlate.server.reading.fragments import (
     LITERAL,
     Chunk,
@@ -88,8 +89,8 @@ class InlineReader:
         这里的取值，用来写出 ``\thefinding``。
         """
         table, numbered = dict(ph or {}), equations or {}
-        for key in numbered:
-            table[key] = expand(table[key], self.macros)
+        for key in numbered:  # 注释里的换行会让公式多出一行，编号跟着错位
+            table[key] = expand(strip_brace_comments(table[key]), self.macros)
         text = expand(unmask(tex, table, numbered), self.macros)
         for name, value in (counts or {}).items():
             text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)

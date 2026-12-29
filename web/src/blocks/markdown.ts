@@ -4,13 +4,14 @@
 import type { Block, Cite, TreeBlock } from "../api/client";
 import { titleOf } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { doubtful, merged, sourcing } from "./Cite";
+import { doubtOf, mismatched, pagesOf, sourcing, type Backed } from "./backing";
 import {
     citeLabel,
     introduced,
     isMixed,
     openingOf,
     paperOf,
+    soleOf,
     placeOf,
     shortName,
     type BlockContext,
@@ -21,7 +22,7 @@ import { splitValue, withUnit } from "./numbers";
 import { givenOf } from "./params";
 import { listed, parse, withMarks } from "./prose";
 import { resolve } from "./Rich";
-import { commonIn, gridTable } from "./sheet";
+import { backedIn, gridTable, sourcesIn } from "./sheet";
 import { s } from "./strings";
 import {
     barsTable,
@@ -31,10 +32,13 @@ import {
     linesTable,
     scatterTable,
     type DataTable,
+    type RowSource,
 } from "./tables";
 
 type Of<T extends Block["type"]> = Extract<Block, { type: T }>;
 type Cites = Cite | readonly Cite[] | null | undefined;
+/** 出处配的是哪句话、哪个数，旁边写着什么 */
+type About = Omit<Backed, "cites"> & Naming;
 
 /** 一块分成几段，空着的不写 */
 type Parts = (string | false | undefined)[];
@@ -63,58 +67,63 @@ export function linked(context: BlockContext, key: string): string {
 }
 
 function writer(context: BlockSurroundings) {
-    /** 出处写成「GRPO p.8」，几处用顿号隔开；没有对上原文的不写 */
-    const places = (cites: Cites, naming: Naming = {}): string =>
-        merged([cites ?? []].flat().filter(({ found }) => found))
-            .map(([cite]) => {
-                const { name, place } = citeLabel(context, cite, naming);
-                return [name, place].filter(Boolean).join(" ");
+    /** 出处写成「GRPO p.8」，几处用顿号隔开；没找到的、和数对不上的都写明 */
+    const places = (cites: Cites, about: About = {}): string =>
+        pagesOf([cites ?? []].flat())
+            .map((page) => {
+                const { name, place } = citeLabel(context, page[0], about);
+                return (
+                    [name, place].filter(Boolean).join(" ") +
+                    (mismatched({ ...about, cites: page })
+                        ? s.pause + s.mismatch
+                        : "")
+                );
             })
             .join(s.comma);
+    const aside = (text: string): string => text && s.aside(text);
     /** 跟在字后面的出处 */
-    const after = (cites: Cites, naming?: Naming): string => {
-        const found = places(cites, naming);
-        return found && s.aside(found);
-    };
+    const after = (cites: Cites, about?: About): string =>
+        aside(places(cites, about));
     const marked = (text: string, cites: readonly Cite[]): string => {
         const source = listed(text);
         const tokens = parse(source);
         const pages = resolve(tokens, cites);
         const written = withMarks(source, tokens, (mark) => {
             const own = pages.get(mark) ?? [];
-            const found = own
-                .map(({ cites, ...naming }) => places(cites, naming))
-                .filter(Boolean);
-            return found.length
-                ? s.aside(found.join(s.comma))
-                : own.length
-                  ? ""
-                  : mark.raw;
+            const said = own.map(({ cites, ...about }) => places(cites, about));
+            return own.length ? s.aside(said.join(s.comma)) : mark.raw;
         });
         return written.replace(LOOSE, "");
     };
-    const grid = ({ columns, rows, cites }: DataTable): string => {
-        const own = (cite: Cite | null, beside: string[]) =>
-            cite?.found ? places(cite, { beside }) : s.missing;
+    const grid = ({ columns, rows, sources }: DataTable): string => {
+        const own = ({ cite, says }: RowSource, beside: string[]) =>
+            places(cite, { about: "number", says, beside }) || s.missing;
         return [
-            row([...columns, ...(cites ? [s.source] : [])]),
-            row([...columns, ...(cites ? [""] : [])].map(() => "---")),
+            row([...columns, ...(sources ? [s.source] : [])]),
+            row([...columns, ...(sources ? [""] : [])].map(() => "---")),
             ...rows.map((cells, y) =>
-                row([...cells, ...(cites ? [own(cites[y], cells)] : [])]),
+                row([...cells, ...(sources ? [own(sources[y], cells)] : [])]),
             ),
         ].join("\n");
     };
-    /** 图下的一行：条件与出处 */
+    /** 图下的一行：条件与出处。各处只写了页码的，这里写明是哪一篇 */
     const foot = (notes: (string | false)[], cites?: Cites): string => {
         const note = notes.filter(Boolean).join(s.semicolon);
-        const from = places(cites);
-        return note ? note + (from && s.aside(from)) : from && s.from(from);
+        const sole = soleOf(context);
+        const at = places(cites, { named: !!sole || undefined });
+        const who = sole ? s.from(shortName(sole)) : "";
+        if (note) return note + aside(at || who);
+        return at && at !== s.missing ? s.from(at) : at || who;
     };
     const tree = (node: TreeBlock["root"], depth = 0): string =>
         [
             `${"    ".repeat(depth)}- **${node.label}**` +
                 (node.detail && s.colon + node.detail) +
-                after(node.cite, { of: node.paper, beside: [node.label] }),
+                after(node.cite, {
+                    says: node.detail,
+                    of: node.paper,
+                    beside: [node.label],
+                }),
             ...node.children.map((child) => tree(child, depth + 1)),
         ].join("\n");
 
@@ -122,12 +131,12 @@ function writer(context: BlockSurroundings) {
         prose: ({ text, cites }) => [marked(text, cites)],
         stats: ({ title, items }) => {
             const sources = sourcing(items.map(({ cite }) => cite));
-            const from = (cite: Cite | null, label: string) =>
-                doubtful(cite, sources)
+            const from = (cite: Cite | null, says: string, label: string) =>
+                doubtOf(cite, sources.some) === "missing"
                     ? s.aside(s.missing)
                     : sources.common
                       ? ""
-                      : after(cite, { beside: [label] });
+                      : after(cite, { about: "number", says, beside: [label] });
             return [
                 heading(title),
                 bullets(
@@ -136,7 +145,7 @@ function writer(context: BlockSurroundings) {
                         return (
                             `**${withUnit(digits, small)}** ${label}` +
                             (note && s.pause + note) +
-                            from(cite, label)
+                            from(cite, value, label)
                         );
                     }),
                 ),
@@ -171,9 +180,11 @@ function writer(context: BlockSurroundings) {
             foot([block.note], block.cite),
         ],
         table: (block) => {
-            const common = commonIn(block);
-            const table = gridTable(block, (cite, naming) =>
-                common?.includes(cite) ? "" : after(cite, naming),
+            const { common } = sourcesIn(block);
+            const table = gridTable(block, ({ text, cite }, naming) =>
+                cite && common?.includes(cite)
+                    ? ""
+                    : after(cite, { ...backedIn(text), ...naming }),
             );
             return [
                 heading(block.title),
@@ -196,7 +207,11 @@ function writer(context: BlockSurroundings) {
                     ({ date, title, detail, paper, cite }) =>
                         `**${date}** ${title}` +
                         (detail && s.colon + detail) +
-                        after(cite, { of: paper, beside: [title] }),
+                        after(cite, {
+                            says: detail,
+                            of: paper,
+                            beside: [title],
+                        }),
                 ),
             ),
         ],
@@ -208,7 +223,7 @@ function writer(context: BlockSurroundings) {
                     ({ paper, reason, cite }) =>
                         linked(context, paper) +
                         (reason && s.colon + reason) +
-                        after(cite, { of: paper }),
+                        after(cite, { says: reason, of: paper }),
                 ),
             ),
         ],
@@ -216,7 +231,7 @@ function writer(context: BlockSurroundings) {
             const paper = paperOf(context, cite.paper);
             const from = [
                 paper && shortName(paper),
-                cite.found && placeOf(cite),
+                cite.found ? placeOf(cite) : s.missing,
             ];
             return [
                 [text, translation, s.by(from.filter(Boolean).join(" "))]
@@ -266,7 +281,7 @@ export function markdownOf(
         blocks.map((block, i) =>
             writer({
                 ...context,
-                named: introduced(block),
+                ...introduced(block, context.papers),
                 mixed,
                 plain: !mixed && i > opening,
             })(block),

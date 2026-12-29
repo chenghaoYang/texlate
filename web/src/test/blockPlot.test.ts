@@ -185,10 +185,12 @@ describe("横条画多长", () => {
             { size: 0.5, room: 90 },
             { size: 0.4, room: 60 },
         ];
-        expect(barScale(bars)).toEqual({
-            unit: "min((100% - 40px) / 1, (100% - 90px) / 0.5)",
-            zero: "0px",
-        });
+        const { unit, zero, reach } = barScale(bars);
+        expect([unit, zero]).toEqual([
+            "min((100% - 40px) / 1, (100% - 90px) / 0.5)",
+            "0px",
+        ]);
+        expect([reach(400), reach(120)]).toEqual([360, 60]);
     });
 
     it("有正有负时两边各留各的，零点让到最长的负条写得下", () => {
@@ -196,10 +198,12 @@ describe("横条画多长", () => {
             { size: -0.6, room: 50 },
             { size: 0.4, room: 70 },
         ];
-        expect(barScale(bars)).toEqual({
-            unit: "calc((100% - 120px) / 1)",
-            zero: "calc(var(--unit) * 0.6 + 50px)",
-        });
+        const { unit, zero, reach } = barScale(bars);
+        expect([unit, zero]).toEqual([
+            "calc((100% - 120px) / 1)",
+            "calc(var(--unit) * 0.6 + 50px)",
+        ]);
+        expect(reach(400)).toBe(280);
     });
 
     it("全是零也算得出长度", () => {

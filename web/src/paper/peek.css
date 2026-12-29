@@ -134,21 +134,20 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
-/* 每项前面的点放在它左边的空当里；换行后排在行首的那个落到外面，正好裁掉 */
+/* 每项前面的点放在它左边的空当里；换行后排在行首的那个落到外面，正好裁掉。
+   不用弹性布局：WebKit 量宽度时漏算中西间隙，各项之间会宽窄不一 */
 .peek-by {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 15px;
     margin: 10px 0 0;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
     clip-path: inset(-4px);
 }
-.peek-by > * {
+.peek-by > :not(wbr) {
     position: relative;
+    margin-inline-end: 15px;
     white-space: nowrap;
 }
-.peek-by > * + *::before {
+.peek-by > :not(wbr, :first-child)::before {
     content: "·";
     position: absolute;
     left: -9px;
@@ -218,13 +217,11 @@
 .peek-lead {
     color: var(--ink);
     font: 500 var(--text-lead) var(--font-ui);
-    text-wrap: balance;
 }
 .peek-rest,
 .peek-guide {
     color: var(--ink-2);
     font: 400 13px/21px var(--font-ui);
-    text-wrap: pretty;
 }
 .peek-guide h3 {
     margin: 0 0 4px;
@@ -239,6 +236,9 @@
     margin: 0;
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
+}
+.peek-guide p:not(:last-child) {
+    margin-bottom: var(--gap-3);
 }
 .peek-numbers {
     display: grid;

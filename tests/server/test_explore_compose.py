@@ -13,6 +13,7 @@ from texlate.server.evidence import Pages
 from texlate.server.explore import compose as compose_mod
 from texlate.server.explore.arrivals import announcement, latest
 from texlate.server.explore.compose import compose, running_order
+from texlate.server.explore.originals import Originals
 from texlate.server.explore.stories.desk import Draft
 from texlate.server.explore.stories.proof import proven
 from texlate.server.schemas.blocks import Cite, ProseBlock, QuoteBlock
@@ -57,19 +58,20 @@ def newsroom(monkeypatch: pytest.MonkeyPatch) -> Newsroom:
     def source(kind: Format) -> Any:  # noqa: ANN401 -- 与真的来源一样，收下编辑台给出草稿
         return lambda _desk: iter(waiting.get(kind, []))
 
-    async def originals(*_args: object) -> dict[str, Pages]:
-        return {"task:a": Pages({1: _PAGE})}
+    async def pages(*_args: object) -> Pages:
+        return Pages({1: _PAGE})
 
     sources = {kind: source(kind) for kind in running_order(quiet=False)}
     monkeypatch.setattr(compose_mod, "_SOURCES", sources)
-    monkeypatch.setattr(compose_mod, "read_originals", originals)
+    monkeypatch.setattr(Originals, "pages", pages)
     return waiting
 
 
 async def _compose(corpus: Corpus | None = None, **before: list[str]) -> list[str]:
     desk: Desk = Shelf([]).desk(corpus or _corpus())
     kinds = running_order(quiet=False)
-    drafts = await compose(None, desk, kinds, **before)  # ty: ignore[invalid-argument-type] -- 原文由夹具给出
+    originals = Originals(None)  # ty: ignore[invalid-argument-type] -- 原文由夹具给出
+    drafts = await compose(originals, desk, kinds, **before)
     return [draft.about for draft in drafts]
 
 

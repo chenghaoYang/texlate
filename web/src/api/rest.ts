@@ -4,12 +4,14 @@
 import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
+import { s } from "./strings";
 import {
     ApiError,
     type AgentName,
     type AgentTrial,
     type AgentTrials,
     type ArxivPaper,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -34,6 +36,7 @@ import {
     type GlossaryTable,
     type Health,
     type LibraryAction,
+    type LibraryChange,
     type LibraryResponse,
     type InsightBatchRequest,
     type InsightIndex,
@@ -82,6 +85,9 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
 
+/** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
+const LIBRARY_TIMEOUT_MS = 60_000;
+
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -116,8 +122,12 @@ async function fetchResponse(
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
     }).catch((cause: unknown) => {
-        // 取消和超时不是这种错误；只有没连上才去探测
-        if (cause instanceof TypeError) void reportUnreachable();
+        if (cause instanceof TypeError) {
+            void reportUnreachable();
+            throw new TypeError(s.unreachable, { cause });
+        }
+        if (cause instanceof DOMException && cause.name === "TimeoutError")
+            throw new DOMException(s.slow, cause.name);
         throw cause;
     });
     if (!res.ok) {
@@ -200,7 +210,7 @@ function xhrRequest<T>(
         };
         xhr.onerror = () => {
             cleanupAbort();
-            reject(new TypeError("failed to fetch"));
+            reject(new TypeError(s.unreachable));
         };
         xhr.onabort = () => {
             cleanupAbort();
@@ -211,7 +221,7 @@ function xhrRequest<T>(
         xhr.timeout = UPLOAD_TIMEOUT_MS;
         xhr.ontimeout = () => {
             cleanupAbort();
-            reject(new TypeError("upload timeout"));
+            reject(new TypeError(s.slow));
         };
         // init.signal 接 abort——上传路此前丢 signal，取消语义传不进 XHR
         if (sig) {
@@ -292,6 +302,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
@@ -331,9 +346,18 @@ export const api = {
     insights: () => request<InsightIndex>("/insights"),
     batchInsights: (body: InsightBatchRequest) =>
         postJson<InsightIndex>("/insights", body),
-    library: () => request<LibraryResponse>("/library"),
+    /**
+     * 整座论文库。第一次要逐篇整理：最多等 wait 秒，还剩几篇写在 pending 里；
+     * 不给时等到全部做完
+     */
+    library: (wait?: number) =>
+        request<LibraryResponse>(
+            `/library${wait === undefined ? "" : `?wait=${wait}`}`,
+            { signal: AbortSignal.timeout?.(LIBRARY_TIMEOUT_MS) ?? null },
+        ),
+    /** 只答复变了的部分 */
     editLibrary: (action: LibraryAction) =>
-        request<LibraryResponse>("/library", {
+        request<LibraryChange>("/library", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(action),

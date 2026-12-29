@@ -10,14 +10,22 @@ from explore_library import NOW, outside, paper, reading, reference
 from story_kit import AGAINST, STEPS, cards_of, desk_of, pair, teller
 
 from texlate.server.explore.compose import running_order
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.stories.cover import covers
 from texlate.server.explore.stories.gap import gaps_between
 from texlate.server.explore.stories.number import numbers
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.question import questions
+from texlate.server.explore.stories.sentences import sentences
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
-from texlate.server.schemas.blocks import Cite, ProseBlock, Stat
+from texlate.server.schemas.blocks import (
+    Cite,
+    ProseBlock,
+    Stat,
+    TableBlock,
+    TimelineBlock,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -26,6 +34,13 @@ if TYPE_CHECKING:
     from texlate.server.explore.stories.desk import Desk, Draft
 
 _KINDS = (covers, numbers, threads, questions, versus, primers, gaps_between)
+#: 这么宽的才算一整句话；出处的标签最宽这么多。都以汉字计
+_WHOLE, _LABEL = 8, 14
+#: 没有给自己起名字的论文，题目又很长
+_NAMELESS = {
+    "title": "Training Language Models to Draft Several Tokens at Once in the Wild",
+    "title_zh": "面向真实负载的多词元并行起草：语言模型训练方法的系统研究",
+}
 _DOUBT = (
     "收益可能来自加深，而非挑得准。可固定权重，只换选点策略。"
     "若随机选点接近现方案，说明排序可以简化；若明显更差，挑选才有价值。"
@@ -47,6 +62,7 @@ def _cited_a_lot(folder: Path, lang: str) -> Desk:
         )
         for key, steps in (("a", STEPS), ("b", STEPS), ("c", against))
     ]
+    papers[1].card = papers[1].card.model_copy(update=_NAMELESS)
     return desk_of(*papers, cards=cards_of(*STEPS), lang=lang)
 
 
@@ -103,6 +119,27 @@ def _all_text(draft: Draft) -> str:
     return "\n".join((draft.title, draft.dek, draft.teaser, *_words(blocks)))
 
 
+def _called(draft: Draft) -> Iterator[str]:
+    """称呼论文的各处：脉络的每一步、表格的每一列，和加了书名号的。"""
+    for block in draft.blocks:
+        if isinstance(block, TimelineBlock):
+            yield from (item.title for item in block.items)
+        elif isinstance(block, TableBlock):
+            yield from (column.label for column in block.columns)
+    yield from re.findall(r"《([^》]+)》", _all_text(draft))
+
+
+def test_no_paper_is_called_by_a_title_cut_short(drafts: list[Draft]) -> None:
+    for draft in drafts:
+        assert not re.search(r"(?:…|\.\.\.)(?:[》”]|$)", _all_text(draft), re.MULTILINE)
+
+
+def test_every_name_fits_on_a_citation_label(drafts: list[Draft]) -> None:
+    names = {name for draft in drafts for name in _called(draft)}
+    assert names
+    assert not [name for name in names if width(name) > _LABEL]
+
+
 def test_sub_headings_stand_on_a_line_of_their_own(drafts: list[Draft]) -> None:
     texts = [text for draft in drafts for text in _prose(draft)]
     assert any(text.startswith("### ") for text in texts)
@@ -115,3 +152,10 @@ def test_method_names_are_written_without_quotes_throughout(
 ) -> None:
     for draft in drafts:
         assert not re.search(r"[《“][A-Z][\w-]+[》”]", _all_text(draft))
+
+
+def test_nothing_said_under_the_title_is_said_again_below(drafts: list[Draft]) -> None:
+    for draft in drafts:
+        body = "\n".join(_prose(draft))
+        said = [x for x in sentences(draft.dek) if width(x) >= _WHOLE]
+        assert not [x for x in said if x.rstrip("。.") in body], draft.title

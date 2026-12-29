@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Sequence
 
 #: 各种单位的写法，折合多少。同一种之间可以换算；不同种的，数写得一样也不是一回事
 _UNITS: Final = {
@@ -60,7 +61,13 @@ _NUMERAL: Final = re.compile(
     rf"(?:[\s-]?(?P<unit>{_NAMES})(?![A-Za-z0-9]|(?<=[×xX])\s?\d))?"
 )
 _YEAR: Final = re.compile(r"(?:199|20[0-2])\d")
+#: 写到几位有效数字，多半就是实测值
 _PRECISE: Final = 3
+#: 百分数和倍数写到两位，也说得出是哪个结果；100% 只是“全部”
+_RATIOS: Final = {"percent", "times"}
+_WHOLE: Final = 100.0
+#: 32K 常指 32768
+_BINARY: Final = {1e3: 1024.0, 1e6: 1024.0**2}
 _SMALL: Final = (
     *("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"),
     *("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"),
@@ -78,18 +85,27 @@ _WORDS: Final = {
     "half": 0.5,
 }
 _WORD: Final = re.compile(
-    rf"\b(?:({'|'.join(_TENS)})[\s-])?({'|'.join(_WORDS)})\b", re.IGNORECASE
+    rf"\b(?:({'|'.join(_TENS)})[\s-])?({'|'.join(_WORDS)})\b(?:[\s-]({_NAMES})\b)?",
+    re.IGNORECASE,
 )
 
 
 @dataclass(frozen=True, slots=True)
 class Numeral:
-    """写出来的一个数。``kind`` 是单位的种类，没写单位时为空；``sign`` 只记写明的正负。"""
+    """写出来的一个数。
+
+    ``kind`` 是单位的种类，没写单位时为空；``sign`` 只记写明的正负；``step`` 是写到了
+    哪一位，``1.53`` 是 0.01，``60`` 当作约数，是 10。``precise`` 指写到三位有效数字，
+    多半是实测值，年份和整百整千不算；``telling`` 再加上两位以上的百分数和倍数。
+    """
 
     value: float
     kind: str = ""
     size: float = 1.0
     sign: str = ""
+    step: float = 1.0
+    precise: bool = False
+    telling: bool = False
 
     @property
     def full(self) -> float:
@@ -100,50 +116,64 @@ class Numeral:
 def numerals(text: str) -> list[Numeral]:
     """文字里出现的每个数，包括英文写出的小整数。"""
     spelled = (
-        Numeral(_WORDS.get(tens.lower(), 0.0) + _WORDS[word.lower()])
-        for tens, word in _WORD.findall(text)
+        Numeral(
+            _WORDS.get(tens.lower(), 0.0) + _WORDS[word.lower()],
+            *_KINDS.get(unit, ("", 1.0)),
+        )
+        for tens, word, unit in _WORD.findall(text)
     )
-    return [*spelled, *_written(text)]
+    return [*spelled, *map(_read, _NUMERAL.finditer(text))]
 
 
-def claimed(text: str) -> list[Numeral]:
-    """助手写的一句话里要有依据的数，名字里的不算。"""
-    return [*_written(text, own=True)]
+def claimed(text: str, unit: str = "") -> list[Numeral]:
+    """助手写的一句话里要有依据的数，名字里的不算；原文里的 top-38% 则算。
+
+    ``unit`` 是另写在一处的单位，归最后一个数。
+    """
+    found = [_read(match) for match in _NUMERAL.finditer(text) if not match["name"]]
+    return claimed(f"{text} {unit}")[: len(found)] if unit else found
+
+
+def drawn(value: float, unit: str = "") -> Numeral:
+    """图里画的一个数。"""
+    digits = str(int(value)) if value % 1 == 0 else f"{Decimal(repr(value)):f}"
+    return claimed(digits, unit)[0]
 
 
 def measured(text: str) -> list[Numeral]:
-    """其中写到三位有效数字的，多半是实测值；年份和整百整千不算。"""
-    return [*_written(text, own=True, precise=True)]
+    """一句话里多半是实测值的数。"""
+    return [number for number in claimed(text) if number.precise]
 
 
-def _written(
-    text: str, *, own: bool = False, precise: bool = False
-) -> Iterator[Numeral]:
-    """``own`` 为真时是我们自己写的话，接在名字后面的数不算；原文里则可能是 top-38%。"""
-    for match in _NUMERAL.finditer(text):
-        digits, sign = match["digits"].replace(",", ""), match["sign"] or ""
-        if (own and match["name"]) or (precise and not _precise(digits)):
-            continue
-        kind, size = _KINDS.get(match["unit"] or "", ("", 1.0))
-        yield Numeral(float(digits), kind, size, "-" if sign in {"−", "–"} else sign)
+def telling(text: str) -> list[Numeral]:
+    """一句话里说得出是哪个结果的数。"""
+    return [number for number in claimed(text) if number.telling]
 
 
-def _precise(digits: str) -> bool:
-    told = digits.replace(".", "").lstrip("0") if "." in digits else digits.rstrip("0")
-    return len(told) >= _PRECISE and not _YEAR.fullmatch(digits)
+def _read(match: re.Match[str]) -> Numeral:
+    digits, sign = match["digits"].replace(",", ""), match["sign"] or ""
+    kind, size = _KINDS.get(match["unit"] or "", ("", 1.0))
+    whole, _, tail = digits.partition(".")
+    told = f"{whole}{tail}".lstrip("0") if tail else whole.rstrip("0")
+    precise = len(told) >= _PRECISE and not _YEAR.fullmatch(digits)
+    ratio = kind in _RATIOS and len(whole + tail) > 1 and float(digits) != _WHOLE
+    return Numeral(
+        float(digits),
+        kind,
+        size,
+        sign="-" if sign in {"−", "–"} else sign,
+        step=10.0 if re.fullmatch(r"\d+0", digits) else 10.0 ** -len(tail),
+        precise=precise,
+        telling=precise or ratio,
+    )
 
 
-def stated(wanted: Iterable[float | Numeral], written: Sequence[Numeral]) -> bool:
+def stated(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> bool:
     """每个数是否都写着；一个也没有时为假。
 
     两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。
     """
-    claims = [
-        Numeral(abs(item), sign="-" if item < 0 else "")
-        if isinstance(item, float | int)
-        else item
-        for item in wanted
-    ]
+    claims = [*wanted]
     return bool(claims) and all(
         any(_same(claim, each) for each in written) for claim in claims
     )
@@ -154,14 +184,56 @@ def missing(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> list[Numer
     return [claim for claim in wanted if not stated([claim], written)]
 
 
+def printed(claim: Numeral, written: Iterable[Numeral]) -> bool:
+    """离引文远的地方是否印着同一个数。
+
+    一两位的数到处都有：要写到三位有效数字，或者单位也一样才算。
+    """
+    return any(
+        _same(claim, each)
+        and (claim.precise or each.precise or claim.kind == each.kind != "")
+        for each in written
+    )
+
+
+def rounded(claim: Numeral, exact: Iterable[Numeral]) -> bool:
+    """是否由其中某个数四舍五入而来。"""
+    return any(
+        abs(claim.full - each.full) <= claim.step * claim.size / 2
+        if claim.kind == each.kind
+        else not (claim.kind and each.kind)
+        and abs(claim.value - each.value) <= claim.step / 2
+        for each in exact
+    )
+
+
 def _same(claim: Numeral, written: Numeral) -> bool:
     if {claim.sign, written.sign} == {"+", "-"}:
         return False
     if claim.kind and written.kind:
-        return claim.kind == written.kind and math.isclose(claim.full, written.full)
+        return claim.kind == written.kind and _equal(claim, written)
     return math.isclose(claim.value, written.value) or (
-        "count" in {claim.kind, written.kind} and math.isclose(claim.full, written.full)
+        "count" in {claim.kind, written.kind} and _equal(claim, written)
     )
 
 
-__all__ = ["Numeral", "claimed", "measured", "missing", "numerals", "stated"]
+def _equal(one: Numeral, other: Numeral) -> bool:
+    """连同单位一样大；32K 和 32768 也算。"""
+    return math.isclose(one.full, other.full) or any(
+        math.isclose(short.value * _BINARY.get(short.size, math.nan), long.full)
+        for short, long in ((one, other), (other, one))
+    )
+
+
+__all__ = [
+    "Numeral",
+    "claimed",
+    "drawn",
+    "measured",
+    "missing",
+    "numerals",
+    "printed",
+    "rounded",
+    "stated",
+    "telling",
+]

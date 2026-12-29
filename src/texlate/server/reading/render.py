@@ -20,6 +20,8 @@ from texlate.core.sandbox import _apply_sandbox, find_tool, run_process
 if TYPE_CHECKING:
     from texlate.server.reading.figures import Graphic
 
+#: 画法的版本：同一张图画出来会不一样时加一，磁盘上和浏览器里的旧图随之作废。
+DRAWING: Final = 2
 #: 输出图片的长边。正文最宽约 900 点，两倍屏正好够用。
 LONG_SIDE: Final = 1800
 #: 原图小于这个尺寸和体积就不再处理，直接使用。
@@ -34,11 +36,15 @@ _MIN_SIDE: Final = 4
 _JPEG_MARK: Final = 0xFF
 _TIMEOUT: Final = 25.0
 _ENV_KEYS: Final = ("PATH", "HOME", "TMPDIR", "LANG", "XDG_CACHE_HOME")
+_PAGE_SIZE: Final = re.compile(r"size:\s*([\d.]+) x ([\d.]+) pts.*\n.*rot:\s*(\d+)")
 
 
 @dataclass(frozen=True, slots=True)
 class Box:
-    """源图尺寸与要显示的区域，单位为源图自己的点或像素，原点在左上角。"""
+    """源图尺寸与要显示的区域，单位为源图自己的点或像素，原点在左上角。
+
+    PDF 按显示出来的那一页算：取裁剪框，旋转过的已经转正。
+    """
 
     width: float
     height: float
@@ -47,12 +53,16 @@ class Box:
     shown_width: float
     shown_height: float
 
+    @property
+    def factor(self) -> float:
+        """放大多少倍，显示区域的长边正好到限制。"""
+        return LONG_SIDE / max(self.shown_width, self.shown_height)
+
     def scaled(self) -> tuple[int, int]:
         """显示区域按长边限制换算后的像素尺寸。"""
-        factor = LONG_SIDE / max(self.shown_width, self.shown_height)
         return (
-            max(1, round(self.shown_width * factor)),
-            max(1, round(self.shown_height * factor)),
+            max(1, round(self.shown_width * self.factor)),
+            max(1, round(self.shown_height * self.factor)),
         )
 
 
@@ -87,9 +97,9 @@ def measure(graphic: Graphic) -> Box | None:
             if graphic.path.suffix.lower() == ".pdf"
             else _raster_size(graphic.path)
         )
-    except (OSError, ValueError, struct.error):
+    except (OSError, ValueError, IndexError, struct.error):  # 后两种是文件断在半截
         return None
-    if size is None:
+    if size is None or min(size) <= 0:
         return None
     width, height, unit = size
     left, bottom, right, top = (v / unit for v in graphic.trim or (0, 0, 0, 0))
@@ -100,18 +110,24 @@ def measure(graphic: Graphic) -> Box | None:
     return Box(width, height, left, top, shown_width, shown_height)
 
 
-def _pdf_size(path: Path, page: int) -> tuple[float, float, float] | None:
+def page_sizes(path: Path, first: int, last: int) -> list[tuple[float, float]]:
+    """PDF 各页显示出来的宽高，单位为点；``last`` 为 -1 时到末页，读不出来时为空。
+
+    取的是裁剪框，旋转过的页宽高已经互换。渲染与取字都要加 ``-cropbox``，位置才对得上。
+    """
     with tempfile.TemporaryDirectory(prefix="texlate-figure-") as tmp:
-        args = ["-f", str(page), "-l", str(page), str(path)]
+        args = ["-f", str(first), "-l", str(last), str(path)]
         ok, text = run_tool("pdfinfo", args, path, Path(tmp))
-    size = re.search(r"size:\s*([\d.]+) x ([\d.]+) pts", text)
-    if not ok or size is None:
-        return None
-    width, height = float(size[1]), float(size[2])
-    turned = re.search(r"rot:\s*(\d+)", text)
-    if turned and int(turned[1]) % 180:
-        width, height = height, width
-    return (width, height, 1.0) if width > 1 and height > 1 else None
+    return [
+        (float(high), float(wide)) if int(turn) % 180 else (float(wide), float(high))
+        for wide, high, turn in _PAGE_SIZE.findall(text if ok else "")
+    ]
+
+
+def _pdf_size(path: Path, page: int) -> tuple[float, float, float] | None:
+    for width, height in page_sizes(path, page, page):
+        return (width, height, 1.0) if width > 1 and height > 1 else None
+    return None
 
 
 def _raster_size(path: Path) -> tuple[float, float, float] | None:
@@ -185,11 +201,11 @@ def render(graphic: Graphic, box: Box, target: Path) -> Path | None:
 def _from_pdf(source: Path, page: int, box: Box, folder: Path) -> Path | None:
     """渲染 PDF 的一页或其中一块；链接的彩色边框不画出来。"""
     width, height = box.scaled()
-    factor = width / box.shown_width
     args = ["-f", str(page), "-l", str(page), "-singlefile", "-hide-annotations"]
-    args += ["-scale-to-x", str(round(box.width * factor))]
-    args += ["-scale-to-y", str(round(box.height * factor))]
-    args += ["-x", str(round(box.left * factor)), "-y", str(round(box.top * factor))]
+    # 不用 -scale-to-x/-y：它们认的是旋转之前的宽高
+    args += ["-cropbox", "-r", str(72 * box.factor)]
+    args += ["-x", str(round(box.left * box.factor))]
+    args += ["-y", str(round(box.top * box.factor))]
     args += ["-W", str(width), "-H", str(height), str(source), str(folder / "figure")]
     png = folder / "figure.png"
     ok, _ = run_tool("pdftoppm", ["-png", *args], source, folder)

@@ -13,16 +13,10 @@ import { loadSaved } from "../explore/papers";
 import { createActions } from "../library/actions";
 import Collection from "../library/Collection";
 import ContinueReading from "../library/ContinueReading";
-import {
-    coverElement,
-    createDesk,
-    keepPlace,
-    readable,
-    REVIEW,
-    UNFILED,
-} from "../library/desk";
+import { coverElement, createDesk, keepPlace, readable } from "../library/desk";
 import Editions from "../library/Editions";
 import { stateOf, titleOf } from "../library/entries";
+import { draftGroup } from "../library/filing";
 import FilterBar from "../library/FilterBar";
 import { hints } from "../library/hints";
 import InsightBatch from "../insight/InsightBatch";
@@ -34,10 +28,17 @@ import RecentlyDeleted from "../library/RecentlyDeleted";
 import SearchField from "../library/SearchField";
 import { pickAll } from "../library/selection";
 import SelectionBar from "../library/SelectionBar";
-import { draftGroup, groupOf, keepShelfFresh } from "../library/shelf";
+import {
+    groupOf,
+    keepShelfFresh,
+    REVIEW,
+    shelf,
+    UNFILED,
+} from "../library/shelf";
 import { a, s } from "../library/strings";
 import Suggestion from "../library/Suggestion";
-import { measure, slim, spare, trash } from "../library/upkeep";
+import { trash } from "../library/trash";
+import { measure, slim, spare } from "../library/upkeep";
 import { layout, LAYOUTS, zoom } from "../library/view";
 import { keepTime } from "../library/when";
 import { navigate } from "../router";
@@ -51,6 +52,8 @@ import PageHeader from "../ui/PageHeader";
 import "../styles/library.css";
 
 const VIEW_ICON = { covers: "grid", list: "list" } as const;
+/** 不到这么多篇，一眨眼就整理好了，不必说 */
+const WORTH_SAYING = 15;
 
 export default function Tasks() {
     let page!: HTMLElement;
@@ -87,10 +90,15 @@ export default function Tasks() {
             papers.filter((entry) => stateOf(entry) === state).length;
         if (!papers.length) return "";
         if (desk.scope() === REVIEW) return s.reviewNote;
+        const tidying = shelf.pending >= WORTH_SAYING;
         return [
             s.total(papers.length),
-            count("reading") ? s.totalReading(count("reading")) : "",
+            // 读到哪里也是整理时才知道的
+            !tidying && count("reading")
+                ? s.totalReading(count("reading"))
+                : "",
             count("active") ? s.totalActive(count("active")) : "",
+            tidying ? s.tidying(shelf.pending) : "",
         ]
             .filter(Boolean)
             .join(s.of);
@@ -119,6 +127,7 @@ export default function Tasks() {
         {
             label: s.newGroupMenu,
             icon: "folderPlus",
+            disabled: !shelf.loaded,
             run: () => draftGroup(),
         },
         "-",
@@ -139,7 +148,7 @@ export default function Tasks() {
                   {
                       label: s.removeFailed(failed().length),
                       danger: true,
-                      run: () => void actions.remove(failed()),
+                      run: () => actions.remove(failed()),
                   },
               ]
             : []),

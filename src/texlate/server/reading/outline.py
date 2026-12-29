@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.counters import Counters
 from texlate.server.reading.environments import read_arguments, spec_of
-from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED, split_rows
+from texlate.server.reading.mathrows import NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
 if TYPE_CHECKING:
@@ -83,6 +83,7 @@ _UNNUMBERED: Final = re.compile(r"\blabel\s*=\s*\{?none\b")
 _UNCOUNTED: Final = r"\def\LTcaptype{none}"
 #: 导言区里的标签离题注这么近，才认作那张首页大图的标签。
 _NEAR: Final = 200
+_TEASER: Final = re.compile(r"\\teaser\s*(?=\{)")
 _NEW_ENV: Final = re.compile(r"\\(?:re)?newenvironment\*?\s*\{(?P<name>[^{}]*)\}")
 #: 自定义环境里能说明题注种类的写法。
 _WRAPS: Final = re.compile(
@@ -220,6 +221,10 @@ class _Walker:
         self.saved: list[Label] = []
         self.shared: dict[str, str] = {}
         self.types = _caption_types(self.view, source.packages)
+        self.teasers = [
+            (match.end(), match_brace(self.view, match.end()) or match.end())
+            for match in _TEASER.finditer(self.view, 0, source.body)
+        ]
 
     def run(self) -> Outline:
         self._theorems()
@@ -237,13 +242,16 @@ class _Walker:
         return self.out
 
     def _teaser(self, match: re.Match[str]) -> bool:
-        r"""导言区里改写 ``\maketitle`` 时放进去的首页大图：它的题注与标签。
+        r"""导言区里的首页大图：它的题注与标签。
 
-        带 ``#1`` 的是自定义命令的定义，不是真的题注。
+        有的写在改过的 ``\maketitle`` 里，有的写在模板给的 ``\teaser{…}`` 里。带 ``#1`` 的
+        是自定义命令的定义，不是真的题注。
         """
         if match["label"]:
             last = self.out.captions[-1] if self.out.captions else None
             return last is not None and match.start() - last.end < _NEAR
+        if match["caption"] == "caption":
+            return any(a < match.start() < b for a, b in self.teasers)
         end = self.view.find("\n\n", match.end())
         return (
             match["caption"] == "captionof"
@@ -330,7 +338,7 @@ class _Walker:
             self.current = Label("theorem", env.number, match.start(), title)
         elif name == "subequations":
             number = self.counters.step("equation")
-            env.number = number
+            self.current = Label("equation", number, env.start)
             self.counters.values["parentequation"] = self.counters.values["equation"]
             self.counters.values["equation"] = 0
             self.counters.formats["equation#outer"] = self.counters.formats.get(
@@ -396,7 +404,7 @@ class _Walker:
             )
         elif env.base in _LONG_TABLES:
             self._continued(env)
-        elif env.name in ONE_NUMBERED or env.name in ROW_NUMBERED:
+        elif env.name in NUMBERED:
             self._equation(env)
 
     def _continued(self, env: Env) -> None:

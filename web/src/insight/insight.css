@@ -4,6 +4,8 @@
 .insight {
     /* 底下那一面的颜色，图表里的留白和淡出都用它 */
     --insight-ground: var(--panel);
+    /* 「Aa」里放大正文时，标题跟着放大，否则正文会和标题一样大；缩小时标题不变 */
+    --grow: max(1, var(--type-zoom, 1));
     container: insight / inline-size;
     display: flex;
     flex-direction: column;
@@ -17,6 +19,11 @@
 }
 .insight :is(h1, h2, h3, p, ul, ol) {
     margin: 0;
+}
+/* 用键盘走到哪里，就停在提问框的上方，不压在它底下。留白写在这些元素上而不写在滚动区上，
+   点进提问框时正文才不会跟着跳 */
+.insight-page :is(a, button, input, [tabindex="0"]) {
+    scroll-margin-bottom: 96px;
 }
 
 /* ---------- 题目 ---------- */
@@ -71,12 +78,12 @@
 }
 .insight-section > h2 {
     margin-bottom: 12px;
-    font: 600 var(--text-headline) var(--font-title);
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
 }
 
 /* 全文的结论，字最大；紧跟着的条件、代价与疑点回到正文大小 */
 .insight-section > .insight-verdict {
-    font: 600 21px/32px var(--font-title);
+    font: 600 calc(21px * var(--grow)) / 1.52 var(--font-title);
     text-wrap: balance;
 }
 .insight-claim + .insight-numbers {
@@ -86,7 +93,7 @@
 /* 一节里的小标题。窄处自成一行，宽处退到左边一栏，像规格表那样一眼扫得到 */
 .insight .bk-prose > h3 {
     color: var(--ink-2);
-    font: 600 var(--text-body) var(--font-ui);
+    font: 600 calc(13px * var(--grow)) / 1.46 var(--font-ui);
 }
 .insight .bk-prose > * + h3 {
     margin-top: 18px !important;
@@ -113,7 +120,7 @@
 /* ---------- 早期的文字版：结论长，字小一档；每节先露三行 ---------- */
 
 [data-early] .insight-section > .insight-verdict {
-    font: 600 var(--text-headline) var(--font-title);
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
     text-wrap: pretty;
 }
 .insight-folded {
@@ -147,7 +154,7 @@
     animation: ui-fade-in 0.4s ease-out;
 }
 
-/* 还没写过：邀请摆在正中，不留目录的位置 */
+/* 还没写过，或者没读到：一段话摆在正中，不留目录的位置 */
 .insight-page.blank {
     display: grid;
     flex: 1;
@@ -270,11 +277,6 @@
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
 }
-.insight-halted small {
-    display: block;
-    color: var(--ink-3);
-    font: 400 var(--text-note) var(--font-ui);
-}
 
 /* ---------- 追问 ---------- */
 
@@ -291,7 +293,7 @@
 }
 .insight-turn h3 {
     margin-bottom: 10px;
-    font: 600 var(--text-lead) var(--font-ui);
+    font: 600 calc(15px * var(--grow)) / 1.47 var(--font-ui);
     text-wrap: pretty;
 }
 .insight-next ul {
@@ -556,13 +558,13 @@
     }
     .insight-section > h2 {
         margin-bottom: 14px;
-        font: 700 var(--text-title) var(--font-title);
+        font: 700 calc(22px * var(--grow)) / 1.32 var(--font-title);
     }
     .insight-section > .insight-verdict {
-        font: 700 26px/39px var(--font-title);
+        font: 700 calc(26px * var(--grow)) / 1.5 var(--font-title);
     }
     [data-early] .insight-section > .insight-verdict {
-        font: 700 21px/33px var(--font-title);
+        font: 700 calc(21px * var(--grow)) / 1.57 var(--font-title);
     }
     .insight-claim + .insight-numbers {
         margin-top: 32px;
@@ -571,7 +573,7 @@
         height: 24px;
     }
     .insight-turn h3 {
-        font: 600 var(--text-headline) var(--font-ui);
+        font: 600 calc(17px * var(--grow)) / 1.41 var(--font-ui);
     }
     .insight-composer {
         padding: 32px 56px 20px;

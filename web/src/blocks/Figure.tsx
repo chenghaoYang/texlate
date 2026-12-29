@@ -13,7 +13,7 @@ import Heading from "./Heading";
 import { identifies } from "./naming";
 import { Inline } from "./Rich";
 import { s } from "./strings";
-import { PaperName } from "./Story";
+import PaperName from "./PaperName";
 import Viewer from "./Viewer";
 
 const shelves = new Map<string, Promise<PaperFigure[]>>();
@@ -70,12 +70,14 @@ export default function Figure(props: { block: FigureBlock }) {
     const width = createWidth(() => root);
     const blocks = useBlocks();
     const paper = () => paperOf(blocks(), props.block.paper);
+    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中
     const [figures] = createResource(
         () => paper()?.task_id,
         (taskId) => figuresOf(taskId).catch((): PaperFigure[] => []),
+        { initialValue: [] },
     );
     const figure = () =>
-        figures.latest?.find((item) => item.id === props.block.figure);
+        figures.latest.find((item) => item.id === props.block.figure);
     const [shown, setShown] = createSignal<{ index: number; from: Element }>();
     return (
         <figure ref={(el) => (root = el)} class="bk-figure">

@@ -564,7 +564,7 @@
         "type": "object"
       },
       "AskTurn": {
-        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。",
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，写坏了读不出来的块也算；正文里\n没找到出处的不算，那些留在原处，``found`` 为假。",
         "properties": {
           "agent": {
             "default": "",
@@ -1690,7 +1690,7 @@
         "type": "object"
       },
       "Cite": {
-        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。\n``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少\n写着一个；折线与热图整图共用一处，指每个数都印在那一页。两者只由程序核对后置真，都不\n代表结论成立。",
+        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。为假表示给了\n出处，却没在原文里找到：这时没有页码，``quote`` 是助手自己写的那句，可能为空。\n``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少\n写着一个；折线与热图整图共用一处，指每个数都印在那一页。两者只由程序核对后置真，都不\n代表结论成立。",
         "properties": {
           "found": {
             "default": false,
@@ -4308,7 +4308,7 @@
         "type": "object"
       },
       "InsightReading": {
-        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到\n出处的不算，那些留在原处，``found`` 为假。\n``legacy`` 表示由早期的纯文字精读转换而来。",
         "properties": {
           "abstract_only": {
             "default": false,
@@ -4982,6 +4982,46 @@
         "title": "LibraryAction",
         "type": "object"
       },
+      "LibraryChange": {
+        "description": "一次编辑之后变了的部分。\n\n``papers`` 只含这次编辑涉及的论文，连同它们的其他译本和在「最近删除」里的；删除\n分组时是组里的全部论文，撤销时据此还原。``suggestions`` 是重新得出的分组建议，\n没有列出的论文就是没有建议；整个为空表示建议没有变。",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LibraryStanding"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "suggestions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LibrarySuggestion"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestions"
+          }
+        },
+        "required": [
+          "groups",
+          "papers",
+          "suggestions"
+        ],
+        "title": "LibraryChange",
+        "type": "object"
+      },
       "LibraryGroup": {
         "description": "用户创建的分组。``hue`` 是主题色相，今日与星图里同一方向用同一颜色。",
         "properties": {
@@ -5007,13 +5047,15 @@
         "type": "object"
       },
       "LibraryPaper": {
-        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与\n``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
+        "description": "每个译本保留独立的摘要、关键词及段落定位；还没整理到的论文只有归类与已读。\n\n从 ``nick`` 往下的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与\n``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的\n精读结论。",
         "properties": {
           "abstract": {
+            "default": "",
             "title": "Abstract",
             "type": "string"
           },
           "abstract_original": {
+            "default": "",
             "title": "Abstract Original",
             "type": "string"
           },
@@ -5044,11 +5086,17 @@
             "title": "Group Id"
           },
           "keywords": {
+            "default": [],
             "items": {
               "type": "string"
             },
             "title": "Keywords",
             "type": "array"
+          },
+          "marked": {
+            "default": false,
+            "title": "Marked",
+            "type": "boolean"
           },
           "nick": {
             "default": "",
@@ -5071,6 +5119,7 @@
             ]
           },
           "sections": {
+            "default": [],
             "items": {
               "$ref": "#/components/schemas/LibrarySection"
             },
@@ -5108,11 +5157,18 @@
             "type": "string"
           },
           "title_zh": {
+            "default": "",
             "title": "Title Zh",
             "type": "string"
           }
         },
         "required": [
+          "group_id",
+          "decided",
+          "place",
+          "finished",
+          "marked",
+          "suggestion",
           "title_zh",
           "abstract",
           "abstract_original",
@@ -5124,12 +5180,7 @@
           "summary",
           "enriched",
           "takeaway",
-          "pages",
-          "place",
-          "finished",
-          "group_id",
-          "decided",
-          "suggestion"
+          "pages"
         ],
         "title": "LibraryPaper",
         "type": "object"
@@ -5159,7 +5210,7 @@
         "type": "object"
       },
       "LibraryResponse": {
-        "description": "论文信息以任务 ID 为键，同一 arXiv 论文的不同译本共享分组。",
+        "description": "论文信息以任务 ID 为键，同一 arXiv 论文的不同译本共享分组。\n\n``pending`` 是还没整理的篇数，大于零时再读一次，会接着整理剩下的。",
         "properties": {
           "groups": {
             "items": {
@@ -5174,11 +5225,16 @@
             },
             "title": "Papers",
             "type": "object"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
           }
         },
         "required": [
           "groups",
-          "papers"
+          "papers",
+          "pending"
         ],
         "title": "LibraryResponse",
         "type": "object"
@@ -5217,6 +5273,56 @@
           "seq"
         ],
         "title": "LibrarySection",
+        "type": "object"
+      },
+      "LibraryStanding": {
+        "description": "一篇论文归在哪里、读到哪里。用户能改的只有这几项。\n\n``decided`` 表示用户已决定过归属，包括明确留在未分组；``marked`` 表示已读或未读是\n用户亲手标的，没有标过的按读到的位置判断。",
+        "properties": {
+          "decided": {
+            "default": false,
+            "title": "Decided",
+            "type": "boolean"
+          },
+          "finished": {
+            "default": false,
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "marked": {
+            "default": false,
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group_id",
+          "decided",
+          "place",
+          "finished",
+          "marked"
+        ],
+        "title": "LibraryStanding",
         "type": "object"
       },
       "LibrarySuggestion": {
@@ -10811,8 +10917,28 @@
     },
     "/api/library": {
       "get": {
-        "description": "返回双语索引、阅读位置、用户分组和建议。",
+        "description": "返回双语索引、阅读位置、用户分组和建议。\n\n第一次打开要逐篇整理，缺省等到全部做完。``wait`` 是最多等多少秒，到时先返回\n已有的，还剩几篇写在 ``pending`` 里；分组与归类任何时候都是齐的。",
         "operationId": "library_get_api_library_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 20,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wait"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -10823,12 +10949,22 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Library Get"
       },
       "post": {
-        "description": "编辑分组与论文偏好，或显式请求模型细化索引，返回更新后的论文库。",
+        "description": "编辑分组与论文偏好，或显式请求模型细化索引，返回变了的部分。",
         "operationId": "library_edit_api_library_post",
         "requestBody": {
           "content": {
@@ -10845,7 +10981,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LibraryResponse"
+                  "$ref": "#/components/schemas/LibraryChange"
                 }
               }
             },

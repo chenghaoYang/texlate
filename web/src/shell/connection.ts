@@ -3,6 +3,7 @@
 
 import { createEffect, on } from "solid-js";
 import { reachable } from "../api/reach";
+import { loadShelf } from "../library/shelf";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -29,6 +30,7 @@ export function watchConnection(): void {
                 toast.ok(sh.reconnected, { key: KEY, ttl: 2500 });
                 void taskStore.refresh();
                 void settingsStore.refresh();
+                void loadShelf();
                 // 服务常常是因为更新才重启的
                 void outdated().then((old) => {
                     if (!old) return;

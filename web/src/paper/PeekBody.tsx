@@ -98,6 +98,8 @@ export default function PeekBody(props: {
     const guide = createMemo(() => guideOf(props.paper));
     const guideLang = () =>
         english(guide()[0]?.points[0] ?? "") ? "en" : undefined;
+    /** 没有界面这种语言的导读，给的是另一种 */
+    const foreign = () => zh === !!guideLang();
     const gist = createMemo(() => gistOf(paper()));
     /** 作者、机构、年月，有什么写什么；库外的再写有多少人在看 */
     const facts = () => {
@@ -169,17 +171,25 @@ export default function PeekBody(props: {
                     <Show when={facts().length || links().length}>
                         <p class="peek-by">
                             <For each={facts()}>
-                                {(part) => <span>{part}</span>}
+                                {(part) => (
+                                    <>
+                                        <span>{part}</span>
+                                        <wbr />
+                                    </>
+                                )}
                             </For>
                             <For each={links()}>
                                 {({ name, href }) => (
-                                    <a
-                                        href={href}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                    >
-                                        {name}
-                                    </a>
+                                    <>
+                                        <a
+                                            href={href}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                        >
+                                            {name}
+                                        </a>
+                                        <wbr />
+                                    </>
                                 )}
                             </For>
                         </p>
@@ -283,12 +293,15 @@ export default function PeekBody(props: {
                         </p>
                     </Show>
                     <Show when={guide().length}>
-                        <section class="peek-guide" lang={guideLang()}>
+                        <section class="peek-guide">
+                            <Show when={foreign()}>
+                                <p>{s.guideForeign}</p>
+                            </Show>
                             <For each={guide()}>
                                 {({ name, points }) => (
                                     <>
                                         <h3>{s.guide[name]}</h3>
-                                        <ul>
+                                        <ul lang={guideLang()}>
                                             <For each={points}>
                                                 {(point) => (
                                                     <li>
@@ -300,7 +313,9 @@ export default function PeekBody(props: {
                                     </>
                                 )}
                             </For>
-                            <p>{s.guideFrom}</p>
+                            <Show when={!foreign()}>
+                                <p>{s.guideFrom}</p>
+                            </Show>
                         </section>
                     </Show>
                 </div>
