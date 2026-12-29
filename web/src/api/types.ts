@@ -26,6 +26,7 @@ export type InsightSection = S["InsightSection"];
 export type InsightRequest = S["InsightRequest"];
 export type InsightBrief = S["InsightBrief"];
 export type InsightIndex = S["InsightIndex"];
+export type InsightPace = S["InsightPace"];
 export type InsightBatchRequest = S["InsightBatchRequest"];
 
 // 探索：今日刊、画像、星图、提问与可视化块
