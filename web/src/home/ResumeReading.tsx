@@ -1,6 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
+import PaperCover from "../components/PaperCover";
 import { t } from "../i18n";
 import { canRead, groupPapers, paperLabel } from "../library";
 import { settingsStore } from "../stores/settings";
@@ -34,25 +35,27 @@ export default function ResumeReading() {
                         {t.home.tasks} <Icon name="chevronRight" size={15} />
                     </Link>
                 </header>
-                <div class="reading-cards">
+                <div class="reading-cards" data-count={papers().length}>
                     <For each={papers()}>
                         {(paper, i) => (
                             <Link
                                 class="reading-card"
                                 classList={{
+                                    // 两篇时并排摊开，其余情况只突出首篇
+                                    "reading-feature":
+                                        i() === 0 || papers().length === 2,
                                     "home-resume":
                                         i() === 0 && !!paper.last_read_at,
                                 }}
                                 to={{ page: "reader", taskId: paper.task_id }}
                             >
                                 <span class="reading-cover" aria-hidden="true">
-                                    <i />
-                                    <i />
-                                    <i />
-                                    <i />
-                                    <i />
+                                    <PaperCover task={paper} />
                                 </span>
                                 <span class="reading-copy">
+                                    <strong title={paperLabel(paper)}>
+                                        {paperLabel(paper)}
+                                    </strong>
                                     <small>
                                         {paper.arxiv_id
                                             ? "arXiv · " + paper.arxiv_id
@@ -64,7 +67,6 @@ export default function ResumeReading() {
                                             · {paper.target_lang}
                                         </Show>
                                     </small>
-                                    <strong>{paperLabel(paper)}</strong>
                                 </span>
                                 <span class="reading-go">
                                     {paper.last_read_at
