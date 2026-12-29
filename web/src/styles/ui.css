@@ -378,6 +378,13 @@ main.page.headed.wide {
     text-underline-offset: 3px;
 }
 
+/* 换个助手来写：一个推荐的按钮，其余的收进菜单 */
+.ui-switch-assistant {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-3);
+}
+
 :is(
     .ui-pill,
     .ui-icon,
