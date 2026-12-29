@@ -268,23 +268,19 @@ it("编辑一篇论文后，保留其它论文的分组选择，并显示新组�
     ]);
 });
 
-it("切换视图保留分组，地图不展示针对列表分页的批量清理", async () => {
+it("切换封面和列表时，当前分组不变", async () => {
     await openLibrary({
         groups: [group],
         papers: { a: paper({ group_id: group.id }), b: paper() },
     });
     groupButton(group.name).click();
-    const [list, covers, map] = document.querySelectorAll<HTMLButtonElement>(
+    const [list, covers] = document.querySelectorAll<HTMLButtonElement>(
         ".view-switch button",
     );
-    const maint = document.querySelector<HTMLElement>(".task-maint")!;
     covers.click();
     expect(rows()).toEqual(["#/reader/a"]);
     expect(document.querySelectorAll(".paper-cover")).toHaveLength(1);
-    map.click();
-    expect(maint.hidden).toBe(true);
     list.click();
-    expect(maint.hidden).toBe(false);
     expect(rows()).toEqual(["#/reader/a"]);
     localStorage.removeItem("texlate-library-view");
 });

@@ -386,21 +386,20 @@ function placeWords(tracks: Track[], nodes: Placed[]): Point[] {
             const area = areaOf(spot);
             const hits = (others: Area[]) =>
                 others.filter((other) => overlaps(area, other)).length;
-            const crossed = tracks.filter(
-                ({ line }, other) =>
-                    other !== self &&
-                    line.some(
-                        ({ x, y }) =>
-                            x > area.left &&
-                            x < area.right &&
-                            y > area.top &&
-                            y < area.bottom,
-                    ),
-            ).length;
+            // 别的线被盖住多少，按压到的点数算
+            const covered = tracks
+                .flatMap(({ line }, other) => (other === self ? [] : line))
+                .filter(
+                    ({ x, y }) =>
+                        x > area.left &&
+                        x < area.right &&
+                        y > area.top &&
+                        y < area.bottom,
+                ).length;
             return (
-                hits(solid) * 100 +
-                hits(words) * 60 +
-                crossed * 20 +
+                hits(solid) * 1000 +
+                hits(words) * 500 +
+                covered * 4 +
                 Math.abs(i / (open.length - 1) - 0.5)
             );
         };
@@ -508,15 +507,18 @@ export function layoutFlow(
         return `${f(x)} ${f(y)}`;
     };
 
-    /** 顺着流程走：每两站之间一段两头平直的曲线 */
+    /** 顺着流程走：只在层与层之间拐弯，穿过中间层时走直线，不会擦到旁边的节点 */
     const forward = (chain: string[]) => {
-        const stops = chain.map((id, k): Stop => {
+        const stops = chain.flatMap((id, k): Stop[] => {
             const cross = crossOf(id);
-            if (k === 0) return { main: spans.get(id)!.to, cross };
+            if (k === 0) return [{ main: spans.get(id)!.to, cross }];
             if (k === chain.length - 1)
-                return { main: spans.get(id)!.from - ARROW, cross };
+                return [{ main: spans.get(id)!.from - ARROW, cross }];
             const row = layer.get(chain[0])! + k;
-            return { main: start[row] + depth[row] / 2, cross };
+            return [
+                { main: start[row], cross },
+                { main: start[row] + depth[row], cross },
+            ];
         });
         const legs = stops.slice(1).map((stop, k) => [stops[k], stop] as const);
         const path = legs.map(([a, b]) => {

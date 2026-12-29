@@ -171,10 +171,14 @@ describe("P1: parseHash 与 hjfy.top 前缀", () => {
         const library = {
             page: "tasks",
             query: "benchmark 翻译 & test",
+            group: "8f0c",
         } as const;
         expect(parseHash(router.hrefOf(library))).toEqual(library);
         expect(parseHash("#/discover/hot")).toEqual({ page: "discover" });
-        expect(parseHash("#/settings/channels")).toEqual({ page: "settings" });
+        expect(parseHash("#/settings/reading")).toEqual({
+            page: "settings",
+            section: "reading",
+        });
         expect(parseHash("#/reader/t_1?seq=4&from=tasks")).toEqual({
             page: "reader",
             taskId: "t_1",
