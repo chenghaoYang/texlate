@@ -12,6 +12,7 @@ import {
     type Command,
 } from "../ui/commands";
 import { toggleKeyHelp } from "./helpState";
+import { askNew } from "./inbox";
 import { EXPLORE, SHELVES } from "./places";
 import { docked, floating, toggleSide } from "./sideState";
 import { sh } from "./strings";
@@ -155,7 +156,7 @@ const others = (): Command[] => [
         keys: "⌘N",
         aliases: ["new", "translate", "import", "新建", "导入", "上传"],
         menu: "file",
-        run: () => navigate({ page: "home" }),
+        run: askNew,
     },
     {
         id: "settings",
