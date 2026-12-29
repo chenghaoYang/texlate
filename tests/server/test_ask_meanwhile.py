@@ -20,12 +20,16 @@ from texlate.server.schemas.explore import AskTurn
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from texlate.server.explore.corpus import LibraryPaper
+
 _MOMENT = 0.02
+_THIRD = "On long videos the latency of the encoder falls by a whole third."
+_GPU = "The latency was only ever measured on one GPU."
 _PAGES = Pages(
     {
         1: "FrameLite: Faster Video Encoding We distill a small video encoder.",
         2: "The student predicts merged\ntokens directly. Latency falls by a third.",
-        3: "Latency was measured on one GPU. We only test short videos.",
+        3: f"{_GPU} We test short videos.",
     }
 )
 
@@ -102,15 +106,32 @@ def test_a_paper_is_introduced_in_the_language_of_the_interface() -> None:
     assert gist(paper("bare", "Untitled"), "zh") == ""
 
 
+def _translated(folder: Path, *chunks: tuple[int, str, str]) -> LibraryPaper:
+    """一篇有译本的论文；每段是原文页码、原文和译文。"""
+    rows = [{"en": en, "zh": zh} for _, en, zh in chunks]
+    places = {f"s{seq}": {"o": page} for seq, (page, _, _) in enumerate(chunks)}
+    lite = paper("lite", "FrameLite")
+    lite.dual = write_dual(folder, rows, **places)
+    return lite
+
+
 @pytest.mark.parametrize(
     ("lang", "lines"),
     [
-        ("zh", [(3, "长视频的时延降了三分之一。"), (2, "学生直接预测合并后的词元。")]),
+        (
+            "zh",
+            [
+                (3, "长视频的时延降了三分之一。"),
+                (2, "学生直接预测词元。"),
+                (3, "只测了一种显卡的时延。"),
+            ],
+        ),
         (
             "en",
             [
-                (3, "Latency falls by a third. This holds for long videos."),
-                (2, "The student predicts merged tokens at low latency."),
+                (3, _THIRD),
+                (2, "The student predicts merged tokens at a low latency."),
+                (3, _GPU),
             ],
         ),
     ],
@@ -118,25 +139,43 @@ def test_a_paper_is_introduced_in_the_language_of_the_interface() -> None:
 def test_the_translation_is_quoted_page_by_page_starting_with_the_best_match(
     tmp_path: Path, lang: Literal["zh", "en"], lines: list[tuple[int, str]]
 ) -> None:
-    chunks = [
-        {"kind": "section_title", "en": "The latency of long videos", "zh": "时延"},
-        {
-            "en": "We start simple here. The student predicts merged tokens"
-            " at low latency.",
-            "zh": "先从简单的说起。学生直接预测合并后的词元。",
-        },
-        {
-            "en": "Latency falls by a third. This holds for long videos.",
-            "zh": "长视频的时延降了三分之一。",
-        },
-        {"en": "Latency of long videos is not our concern.", "zh": "时延不谈。"},
-    ]
-    lite = paper("lite", "FrameLite")
-    lite.dual = write_dual(
-        tmp_path, chunks, s0={"o": 2}, s1={"o": 2}, s2={"o": 3}, s3={"o": 9}
+    lite = _translated(
+        tmp_path,
+        (
+            2,
+            "We start simple. The student predicts merged tokens at a low latency.",
+            "先从简单的说起。学生直接预测词元。",
+        ),
+        (
+            3,
+            f"{_THIRD} {_GPU}",
+            "长视频的时延降了三分之一。只测了一种显卡的时延。",
+        ),
+        (
+            9,
+            "The latency of long videos on other pages is not what we read.",
+            "没读到。",
+        ),
     )
     wanted = ["latency on long videos"]
     assert glimpses(lite, _PAGES, [1, 2, 3], wanted, lang) == lines
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Latency of long video encoders.",
+        "Table shows the latency of every encoder we could get to run on long videos.",
+        "To cut the latency of long videos we introduce, a small and fast video encoder.",
+        "We define the latency of a long video as the sum of its two separate parts:",
+    ],
+    ids=["小标题", "表的编号没了", "方法名没了", "公式没了"],
+)
+def test_a_line_that_reads_as_broken_is_not_shown(
+    tmp_path: Path, sentence: str
+) -> None:
+    lite = _translated(tmp_path, (2, sentence, "译文。"))
+    assert glimpses(lite, _PAGES, [2], ["latency of long videos"], "zh") == []
 
 
 def test_without_a_translation_the_pages_themselves_are_quoted() -> None:
@@ -144,7 +183,7 @@ def test_without_a_translation_the_pages_themselves_are_quoted() -> None:
     wanted = ["student latency", "video encoder"]
     assert glimpses(lite, _PAGES, [1, 2, 3], wanted, "zh") == [
         (2, "The student predicts merged tokens directly."),
-        (3, "Latency was measured on one GPU."),
+        (3, _GPU),
     ]
 
 
@@ -154,4 +193,4 @@ def test_passages_already_found_are_told_paper_by_paper() -> None:
         return Reading(paper=key, quotes=quotes)
 
     told = in_turn([found("a", "甲一", "甲二", "甲三"), found("b", "", "乙二")])
-    assert [quote.says for quote in told] == ["甲一", "甲二", "乙二", "甲三"]
+    assert [quote.says for quote in told] == ["甲一", "乙二", "甲二", "甲三"]

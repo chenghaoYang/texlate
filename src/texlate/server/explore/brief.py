@@ -54,7 +54,8 @@ _PROMPT: Final = """\
 - 提到论文照抄它的「称呼」, 从头到尾只用这一个叫法, 不写代号「论文3」; 需要填 paper 字段的地方才写
   代号。称呼是英文的, 正文里第一次提到时可以括注中文题名, 第一块和图表里不括注。读者面前不止一篇
   论文, 图表的标签写方法名或称呼, 不写「本文」「我们的方法」。
-- 原文没有写、由你推出来的话, 另起一句以「推断」开头。资料回答不了的部分直说缺什么。
+- 原文没有写、由你推出来的话, 另起一句以「推断」开头。资料回答不了的部分直说缺什么: 写「读过的几页
+  没有提到」, 不写「资料」「所给文段」, 读者不知道那是什么。
 {language}
 {guide}
 最后单独一行 {{"followups":["","",""]}}: 看完这次回答才会想到的三个问题, 带上具体的名词或数字,
@@ -125,6 +126,12 @@ _SHAPE: Final[dict[Kind, str]] = {
 _ENGLISH: Final = "- 读者用英文提问, 标题、正文和建议的问题全部用英文写。"
 _CJK: Final = re.compile(r"[一-鿿]")
 _CODE: Final = re.compile(r"[《“]?论文\s?(\d{1,2})[》”]?(?!\d)")
+#: 说明里拿原文编号当名字：「E4 为单卡吞吐」。方括号里的是出处，核对时再处理
+_SOURCE: Final = re.compile(
+    r"[\[【][^\[\]【】]*[\]】]|(?<![A-Za-z0-9])E(\d{1,3})(?![A-Za-z0-9])"
+)
+#: 给人读的字段；其余是编号、公式和数
+_SPOKEN: Final = frozenset({"title", "text", "note", "detail", "reason", "label"})
 _GAP: Final = re.compile(r" *(《[^《》]*》) *")
 _MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
@@ -177,23 +184,27 @@ class Brief:
 
     def sources(self) -> Sources:
         """核对时的依据：编好号的原文、各篇的分页原文与可用的原图。"""
-        quotes = [quote for reading in self.readings for quote in reading.quotes]
         return Sources(
             papers=self.originals,
             known=self.cards.keys(),
             figures={(k, fig.id) for k, figs in self.figures.items() for fig in figs},
-            evidence={
-                f"E{number}": Cite(
-                    paper=quote.paper, page=quote.page, quote=quote.quote, found=True
-                )
-                for number, quote in enumerate(quotes, 1)
-            },
+            evidence=self._numbered(),
             aliases=self._codes(),
             strict=True,
         )
 
+    def _numbered(self) -> dict[str, Cite]:
+        """各编号所指的原文。"""
+        quotes = [quote for reading in self.readings for quote in reading.quotes]
+        return {
+            f"E{number}": Cite(
+                paper=quote.paper, page=quote.page, quote=quote.quote, found=True
+            )
+            for number, quote in enumerate(quotes, 1)
+        }
+
     def named(self, value: Any, field_name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
-        """把正文里漏出来的「论文3」换成称呼；``paper`` 字段留给核对时处理。"""
+        """把漏在正文里的「论文3」「E4」换成那篇的称呼；``paper`` 字段留给核对时处理。"""
         if isinstance(value, dict):
             return {key: self.named(item, key) for key, item in value.items()}
         if isinstance(value, list):
@@ -206,7 +217,13 @@ class Brief:
             key = codes.get(f"论文{code[1]}")
             return self.names[key] if key else code[0]
 
-        return _GAP.sub(r"\1", _CODE.sub(name, value))
+        def source(code: re.Match[str]) -> str:
+            cite = self._numbered().get(code[0])
+            return self.names[cite.paper] if cite else code[0]
+
+        text = _CODE.sub(name, value)
+        text = _SOURCE.sub(source, text) if field_name in _SPOKEN else text
+        return _GAP.sub(r"\1", text)
 
     def _codes(self) -> dict[str, str]:
         return {f"论文{n}": item.paper for n, item in enumerate(self.readings, 1)}
