@@ -533,7 +533,7 @@ describe("taskTransport visibilitychange 与非 pin 零 SSE", () => {
         ]);
         await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
         expect(created).toHaveLength(1);
-        expect(created[0].title).toContain("Hidden Done Paper");
+        expect(created[0].options?.body).toBe("Hidden Done Paper");
 
         // Notification.onclick 通过 navigate() 更新 route 与 hash
         created[0].onclick?.();
