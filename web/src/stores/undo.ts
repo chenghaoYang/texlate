@@ -26,10 +26,13 @@ export interface Step {
     redo(): void | Promise<void>;
     /** 同键的提示条互相替换 */
     key?: string;
+    /** 对同一批对象做同一类事时写同一个值，一秒内连着做的合成一步 */
+    merge?: string;
 }
 
 const DEPTH = 100;
 const UNDO_TTL_MS = 8000;
+const MERGE_MS = 1000;
 
 const [done, setDone] = createSignal<Step[]>([]);
 const [undone, setUndone] = createSignal<Step[]>([]);
@@ -37,12 +40,37 @@ const [undone, setUndone] = createSignal<Step[]>([]);
 export const canUndo = (): boolean => done().length > 0;
 export const canRedo = (): boolean => undone().length > 0;
 
+let latest = 0;
+
+/** 接在上一步后面：一起撤销时倒着来，一起重做时顺着来 */
+const joined = (prior: Step, step: Step): Step => ({
+    ...step,
+    undo: async () => {
+        await step.undo();
+        await prior.undo();
+    },
+    redo: async () => {
+        await prior.redo();
+        await step.redo();
+    },
+});
+
 /** 登记一步刚完成的操作，并给出可撤销的提示 */
-export function did(step: Step): void {
-    setDone((list) => [...list, step].slice(-DEPTH));
+export function did(next: Step): void {
+    const prior = done().at(-1);
+    const merges =
+        !!prior &&
+        next.merge !== undefined &&
+        prior.merge === next.merge &&
+        Date.now() - latest < MERGE_MS;
+    latest = Date.now();
+    const step = merges ? joined(prior, next) : next;
+    setDone((list) =>
+        [...(merges ? list.slice(0, -1) : list), step].slice(-DEPTH),
+    );
     setUndone([]);
     toast.ok(step.label, {
-        key: step.key,
+        key: step.key ?? step.merge,
         ttl: UNDO_TTL_MS,
         action: { label: s.undo, onClick: () => void revert(step) },
     });

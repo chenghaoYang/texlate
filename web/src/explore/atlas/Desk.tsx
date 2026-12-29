@@ -15,6 +15,7 @@ import Segmented from "../../components/Segmented";
 import { navigate, route } from "../../router";
 import { toast } from "../../stores/toastStore";
 import { provideCommands, type Command } from "../../ui/commands";
+import { composing } from "../../ui/ime";
 import { contextMenu, showMenu, type MenuEntry } from "../../ui/menu";
 import {
     ask,
@@ -188,7 +189,7 @@ export default function Desk(props: {
         handle()?.reveal({ kind: "papers", papers: [next] }, false);
     };
     const onKey = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || e.isComposing) return;
+        if (e.defaultPrevented || composing(e)) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         const target = e.target as HTMLElement;
         if (

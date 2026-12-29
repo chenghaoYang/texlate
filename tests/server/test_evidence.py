@@ -1,0 +1,122 @@
+"""原文逐页提取与引文核对：分栏的论文读得通，断词与引号写法不影响核对。"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from texlate.server import evidence
+from texlate.server.evidence import Pages, read_pages
+
+_LEFT = [
+    "We study how small encoders learn com-",
+    "pressed features from a large teacher and",
+    "measure what this costs on long videos. The",
+    "student sees every frame, the teacher only",
+    "some of them, and both share one decoder that",
+    "never changes while the student is trained.",
+    "",
+    "Model          FPS    Accuracy",
+    "Teacher (8B)   2.1    61.2",
+    "Student (ours) 5.8    60.9",
+]
+_RIGHT = [
+    "tors, which we call the “anchor” set. Each",
+    "anchor keeps its own position, so a clip of",
+    "256 frames costs no more than thirty-two did",
+    "before. We compare Gemini-2.5 with our model",
+    "on five benchmarks and report the average of",
+    "three runs; the spread stays within −0.4 to",
+    "0.6 points on all of them, which is less than",
+    "the gap between two neighbouring checkpoints",
+    "of the teacher itself during the last epoch.",
+    "",
+]
+#: 按栏提取时，表格一列一列地给出
+_TABLE_BY_COLUMN = (
+    "Model\nTeacher (8B)\nStudent (ours)\n\nFPS\n2.1\n5.8\n\nAccuracy\n61.2\n60.9"
+)
+
+
+def _pages(monkeypatch: pytest.MonkeyPatch, layout: str, flow: str) -> dict[int, str]:
+    async def extract(command: list[str]) -> bytes:
+        await asyncio.sleep(0)
+        return (layout if "-layout" in command else flow).encode()
+
+    monkeypatch.setattr(evidence, "run_quietly", extract)
+    return asyncio.run(read_pages(Path("paper.pdf")))[0]
+
+
+@pytest.fixture
+def two_columns(monkeypatch: pytest.MonkeyPatch) -> Pages:
+    """一页分两栏的论文，左栏底部有一张表。"""
+    layout = "\n".join(
+        f"{left:<50}{right}".rstrip() for left, right in zip(_LEFT, _RIGHT, strict=True)
+    )
+    prose = "\n".join(_LEFT[:6]).replace("com-\npressed", "compressed")
+    flow = "\n\n".join((prose, _TABLE_BY_COLUMN, "\n".join(_RIGHT)))
+    return Pages(_pages(monkeypatch, layout, flow))
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "measure what this costs on long videos. The student sees every frame",
+        "so a clip of 256 frames costs no more than thirty-two did before",
+        "learn compressed features from a large teacher",
+    ],
+)
+def test_sentences_running_over_lines_are_found_in_two_column_papers(
+    two_columns: Pages, quote: str
+) -> None:
+    assert two_columns.locate(quote, 1) == 1
+
+
+def test_table_rows_stay_together_in_two_column_papers(two_columns: Pages) -> None:
+    text = two_columns.pages[1]
+    assert "Model  FPS  Accuracy\nTeacher (8B)  2.1  61.2\nStudent (ours)" in text
+    assert two_columns.locate("Student (ours) 5.8 60.9", 1) == 1
+    assert "61.2  of the teacher" not in text
+
+
+def test_single_column_pages_keep_their_layout(monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = "\n".join((*_LEFT[:6], "", "Teacher (8B)      2.1     61.2"))
+    flow = "\n".join((*_LEFT[:6], "", "Teacher (8B)", "2.1", "61.2"))
+    assert _pages(monkeypatch, layout, flow) == {1: layout}
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        # 断行时加上的连字符、原有的连字符
+        ("learn compressed features", True),
+        ("learn com-pressed features", True),
+        ("compare Gemini 2.5 with", True),
+        ("than thirty two did", True),
+        # 弯引号、长横线与减号
+        ('call the "anchor" set', True),
+        ("within -0.4 to 0.6 points", True),
+        # 负号不能丢，词也不能换
+        ("within 0.4 to 0.6 points", False),
+        ("learn condensed features", False),
+        ("", False),
+    ],
+)
+def test_only_spacing_hyphens_and_quote_marks_may_differ(
+    quote: str, *, found: bool
+) -> None:
+    pages = Pages({3: "\n".join((*_LEFT[:6], *_RIGHT))})
+    assert pages.locate(quote, 3) == (3 if found else None)
+
+
+def test_a_wrong_page_is_corrected_only_when_there_is_one_match() -> None:
+    pages = Pages({1: "Costs fall by half.", 2: "See above.", 3: "See above."})
+    assert pages.locate("Costs fall by half", 7) == 1
+    assert pages.locate("See above", 1) is None
+    assert pages.locate("See above", 3) == 3  # noqa: PLR2004 -- 上面写在第 3 页
+
+
+def test_number_ranges_are_not_joined_into_one_number() -> None:
+    assert Pages({1: "between 10-20 samples"}).locate("between 1020 samples", 1) is None

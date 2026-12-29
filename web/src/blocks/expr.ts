@@ -1,4 +1,4 @@
-// 小模型的表达式：与后端 explore/blockio.evaluate 同一语法、同一结果。
+// 小模型的表达式：与后端 explore/expression.evaluate 同一语法、同一结果。
 // 四则、^ 与 **、括号、参数名，以及七个函数；不用 eval。
 
 type Env = Readonly<Record<string, number>>;

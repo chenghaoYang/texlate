@@ -2,6 +2,7 @@
 // 页面或组件用 provideCommands 登记，卸载时自动撤下；后登记的优先响应按键。
 
 import { createSignal, onCleanup } from "solid-js";
+import { composing } from "./ime";
 import type { MenuItem } from "./menu";
 
 /** 命令在系统菜单栏里的位置 */
@@ -106,7 +107,7 @@ const presses = (e: KeyboardEvent): boolean =>
 export function bindCommandKeys(): void {
     const onKey = (e: KeyboardEvent) => {
         // 输入法组字时的按键不是快捷键
-        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        if (e.defaultPrevented || composing(e)) return;
         if (presses(e)) return;
         const inText = typing(e.target);
         const modal = !!document.querySelector("dialog[open]");

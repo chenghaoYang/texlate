@@ -37,7 +37,7 @@ def _library(**state: Any) -> Corpus:  # noqa: ANN401 -- 转交语料的可选�
             group="g1",
             aid="2611.00001",
             refs=refs,
-            insight=reading("只有我知道的想法。"),
+            reading=reading("只有我知道的想法。"),
         ),
         paper("b", "Sparse Attention for Long Context", "attn", group="g1"),
         groups={"g1": "机密分组 confidential-lab"},

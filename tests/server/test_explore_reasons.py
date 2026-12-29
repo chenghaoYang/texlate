@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from dual_kit import marked, write_dual
 from explore_library import Shelf, library, outside, paper, reference
 
 from texlate.server.explore.excerpt import clip, short_title, width
@@ -13,6 +14,8 @@ from texlate.server.explore.reasons import Explainer
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.explore import Reason
 
@@ -50,7 +53,7 @@ def _explain(
 ) -> list[Reason]:
     judge = Shelf([card], **sources).judge(corpus)
     judge.fresh()
-    explainer = Explainer(corpus, themes_of(corpus), lambda key, ref: f"{key} {ref}")
+    explainer = Explainer(corpus, themes_of(corpus))
     return explainer.of(judge.of(card.arxiv_id), *first, near=near)
 
 
@@ -58,12 +61,26 @@ def _texts(reasons: list[Reason]) -> list[str]:
     return [reason.text for reason in reasons]
 
 
-def test_repeated_mentions_are_counted_and_quote_the_paper() -> None:
+def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> None:
+    said = "我们沿用 LOTUS 的语义算子来过滤整张表格。"
+    ref = reference(_LOTUS, "2407.11111", mentions=12, cite_keys=("Lotus24",))
+    a = paper("a", "TreeDraft: Faster Decoding", "spec", refs=(ref,))
+    row = marked(said.replace("来", " [[CITE_1]] 来"), CITE_1=r"\cite{lotus24}")
+    a.dual = write_dual(tmp_path, [row])
     card = outside("2407.11111", _LOTUS, days=400)
-    reason = _explain(_library(), card)[0]
+    reason = _explain(library(a, groups={}), card)[0]
     assert reason.text == "《TreeDraft》正文 12 次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
-    assert reason.quote == "task:a arxiv:2407.11111"
+    assert reason.quote == said
+
+
+def test_when_many_cite_it_their_number_comes_first() -> None:
+    refs = (reference("A Root", "2504.22222", mentions=9),)
+    papers = [paper(key, f"Paper {key}", "spec", refs=refs) for key in "abc"]
+    card = outside("2504.22222", "A Root", days=400)
+    reasons = _explain(library(*papers, groups={}), card)
+    assert reasons[0].text == "你库里 3 篇都引用了它"
+    assert len(reasons[0].papers) == len(papers)
 
 
 def test_paper_cited_by_several_lists_them_all() -> None:
