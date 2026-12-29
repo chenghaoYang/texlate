@@ -619,6 +619,23 @@ async def test_failure_is_admitted_and_earlier_issues_stay_readable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("left", [_papers(), []], ids=["unchanged", "emptied"])
+async def test_a_failure_is_forgotten_once_a_later_try_goes_well(
+    desktop: Desktop, written: list[object], left: list[LibraryPaper]
+) -> None:
+    async def broken() -> None:
+        raise RuntimeError
+
+    before = await desktop.edition()
+    desktop.loads = broken
+    state = await desktop.read()
+    assert (state.job.status, state.edition) == ("error", before)
+    desktop.loads, desktop.corpus = None, library(*left, groups={})
+    assert (await desktop.read()).job.status == "idle"
+    assert len(written) == 1
+
+
+@pytest.mark.asyncio
 async def test_slow_layout_reports_progress_instead_of_blocking(
     desktop: Desktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:

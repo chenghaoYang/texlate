@@ -229,6 +229,10 @@ class TodayService:
                     self._error = "failed"
                 else:
                     self._missed = time.time()
+            else:
+                # 材料没变、这次什么也没写，也算排成了。
+                if work is self._composing:
+                    self._error = ""
             finally:
                 work.task, work.progress = None, 0
 
@@ -257,7 +261,6 @@ class TodayService:
         old = self._issue(str(today))
         if old and old.basis == basis and not renew:
             return old
-        self._error = ""
         stage = "compose" if work is self._composing else "shelves"
         work.reach(stage, 0.2)
         past = self._past(today)
