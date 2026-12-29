@@ -24,6 +24,7 @@ import {
 } from "./reading";
 import Step from "./Step";
 import { s } from "./strings";
+import Trouble from "./Trouble";
 
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
@@ -340,23 +341,11 @@ export default function Article(props: {
         >
             <Show when={props.view.failed}>
                 {(failed) => (
-                    <div class="insight-aside">
-                        <span role="status">
-                            {s.rewriteFailed(failed().error)}
-                        </span>{" "}
-                        <button
-                            type="button"
-                            class="ui-link"
-                            onClick={() => void props.reading.rewrite()}
-                        >
-                            {s.retry}
-                        </button>{" "}
-                        <SwitchAssistant
-                            reason={failed().error}
-                            agent={failed().agent}
-                            onRetry={() => props.reading.rewrite()}
-                        />
-                    </div>
+                    <Trouble
+                        text={s.rewriteFailed(failed().error)}
+                        of={failed()}
+                        again={{ label: s.retry, run: props.reading.rewrite }}
+                    />
                 )}
             </Show>
             <Show when={props.shown.legacy && !props.view.failed}>
