@@ -77,14 +77,11 @@ export function createEntrance(el: () => Element): Accessor<string> {
             setTimeout(() => setPhase(""), 500);
         };
         setPhase("wait");
-        const watch = new IntersectionObserver(
-            ([entry]) => {
-                if (!entry.isIntersecting) return;
-                watch.disconnect();
-                start();
-            },
-            { rootMargin: "0px 0px -8% 0px" },
-        );
+        const watch = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting) return;
+            watch.disconnect();
+            start();
+        });
         watch.observe(el());
         onCleanup(() => watch.disconnect());
     });

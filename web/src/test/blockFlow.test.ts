@@ -1,16 +1,16 @@
 // 流程图排版的不变量：连线不穿过节点，字不压着节点，该直的线是直的。
 import { describe, expect, it } from "vitest";
+import type { FlowBlock } from "../api/client";
+import { settle } from "../blocks/flow/align";
 import {
-    LABEL_HEIGHT,
-    labelWidth,
-    layersOf,
     layoutFlow,
-    settle,
     type Box,
     type FlowLayout,
     type FlowOptions,
-    type Link,
-} from "../blocks/flowLayout";
+} from "../blocks/flow/layout";
+import { drawFlow, planFlow } from "../blocks/flow/plan";
+import { layersOf, type Link } from "../blocks/flow/rank";
+import { LABEL_HEIGHT, labelWidth } from "../blocks/flow/words";
 
 const boxes = (ids: string): Box[] =>
     [...ids].map((id) => ({ id, width: 100, height: 40 }));
@@ -95,6 +95,25 @@ describe("分层", () => {
         expect(layer.get("b")).toBeGreaterThan(layer.get("a")!);
         expect(layer.get("c")).toBeGreaterThan(layer.get("b")!);
         expect(layer.get("c")).toBeGreaterThan(layer.get("d")!);
+    });
+
+    it("步骤按先后列出时，回头的是指向前面的那几条", () => {
+        // 选节点 → 起草或改进 → 执行 → 打分或总结；分数回到选节点，教训回到起草与改进
+        const ids = [..."sdirvl"];
+        const all = links("sd si dr ir rv rl vs ld li");
+        const layer = layersOf(ids, all);
+        expect(ids.map((id) => layer.get(id))).toEqual([0, 1, 1, 2, 3, 3]);
+        const { routes } = layoutFlow(boxes("sdirvl"), all, DOWN);
+        expect(
+            routes.filter(({ back }) => back).map(({ index }) => index),
+        ).toEqual([6, 7, 8]);
+    });
+
+    it("步骤乱着列时，也只把真正成环的那条当作回头", () => {
+        const layer = layersOf([..."cba"], links("ab bc"));
+        expect([..."abc"].map((id) => layer.get(id))).toEqual([0, 1, 2]);
+        const { routes } = layoutFlow(boxes("cba"), links("ab bc ca"), DOWN);
+        expect(routes.filter(({ back }) => back)).toHaveLength(1);
     });
 
     it("半路加入的输入排在它去处的前一层，不从头拖一条长线", () => {
@@ -194,6 +213,105 @@ describe("连线与文字", () => {
                         label.x + half > x && label.x - half < x + width,
                 ),
             ).toBe(false);
+        }
+    });
+});
+
+describe("往回走的线", () => {
+    /** 两条横平竖直的折线有没有叠在同一段上 */
+    const shared = (a: string, b: string) => {
+        const near = (p: { x: number; y: number }, q: typeof p) =>
+            Math.hypot(p.x - q.x, p.y - q.y) < 2;
+        const other = trace(b);
+        return trace(a).filter((p) => other.some((q) => near(p, q))).length;
+    };
+
+    it.each([DOWN, RIGHT])(
+        "几条回路各走各的，不叠在一起（$direction）",
+        (options) => {
+            const all = links("sd si dr ir rv rl vs ld li");
+            const layout = layoutFlow(boxes("sdirvl"), all, options);
+            const back = layout.routes.filter((route) => route.back);
+            for (const [i, a] of back.entries())
+                for (const b of back.slice(i + 1))
+                    // 交叉处会有几个点挨得很近，叠在一段上则是几十个
+                    expect(shared(a.path, b.path)).toBeLessThan(8);
+            expect(piercing(layout, all)).toEqual([]);
+        },
+    );
+
+    it("靠左的一步从左边绕，靠右的一步从右边绕", () => {
+        const all = links("sa sb ax bx xl xr ls rs");
+        const { nodes, routes } = layoutFlow(boxes("sabxlr"), all, DOWN);
+        const left = Math.min(...nodes.map(({ x }) => x));
+        const right = Math.max(...nodes.map(({ x, width }) => x + width));
+        const xs = (index: number) =>
+            trace(routes.find((route) => route.index === index)!.path).map(
+                ({ x }) => x,
+            );
+        expect(Math.min(...xs(6))).toBeLessThan(left);
+        expect(Math.max(...xs(7))).toBeGreaterThan(right);
+    });
+
+    it("图的尺寸算上绕行的线和线上的字", () => {
+        const all = links("ab bc ca");
+        all[2].label = "不合格就退回重做";
+        for (const options of [DOWN, RIGHT]) {
+            const { routes, width, height } = layoutFlow(
+                boxes("abc"),
+                all,
+                options,
+            );
+            const { label } = routes.find(({ back }) => back)!;
+            expect(label.x + labelWidth(all[2].label) / 2).toBeLessThanOrEqual(
+                width,
+            );
+            expect(label.y + LABEL_HEIGHT / 2).toBeLessThanOrEqual(height);
+        }
+    });
+
+    it("两侧都被挡住的一步，线从层与层之间绕进来，图里给它留出空", () => {
+        const all = links("ad bd cd db");
+        const layout = layoutFlow(boxes("abcd"), all, DOWN);
+        const { path } = layout.routes.find(({ back }) => back)!;
+        for (const { x, y } of trace(path)) {
+            expect(x).toBeGreaterThanOrEqual(0);
+            expect(y).toBeGreaterThanOrEqual(0);
+            expect(x).toBeLessThanOrEqual(layout.width);
+            expect(y).toBeLessThanOrEqual(layout.height);
+        }
+        expect(layout.lead).toBeGreaterThan(0);
+        expect(piercing(layout, all)).toEqual([]);
+    });
+});
+
+describe("挑排法", () => {
+    const flow = (pairs: string, detail = "", label = ""): FlowBlock => ({
+        type: "flow",
+        title: "",
+        note: "",
+        nodes: [...new Set(pairs.replace(/ /g, ""))].map((id) => ({
+            id,
+            label: `第 ${id} 步要做的事`,
+            detail,
+            kind: "step",
+            cite: null,
+        })),
+        edges: links(pairs).map((link) => ({ ...link, label })),
+    });
+
+    it("放得下就横排，放不下竖排，又窄又有分支时说明列在图下", () => {
+        const block = flow("ab bc cd", "一句话的说明。");
+        expect(planFlow(block, 1000).mode).toBe("row");
+        expect(planFlow(block, 340).mode).toBe("beside");
+        expect(planFlow(flow("ab ac bd cd", "说明。"), 340).mode).toBe("below");
+    });
+
+    it("回路和字占掉的宽度由节点匀出来，图不会比容器宽", () => {
+        const block = flow("sd si dr ir rv rl vs ld li", "说明。", "再来一轮");
+        for (const width of [340, 480, 640]) {
+            const plan = planFlow(block, width);
+            expect(drawFlow(block, plan).width).toBeLessThanOrEqual(plan.room);
         }
     });
 });

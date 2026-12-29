@@ -912,6 +912,49 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "几条回路：自己做实验的智能体，三条线往回走",
+            block: flow({
+                title: "分数和教训都回流到下一轮",
+                nodes: [
+                    step("d", "data", "准备数据", "划分训练集与验证集。"),
+                    step(
+                        "s",
+                        "step",
+                        "选一个方案",
+                        "分数高的多选，试得少的也给机会。",
+                        cite(4, "balances exploitation and exploration"),
+                    ),
+                    step("n", "step", "从头起草", "先写思路，再拆成模块。"),
+                    step("i", "step", "定点改进", "只改指定的代码块。"),
+                    step("r", "step", "调试并执行", "出错时最多改 10 次。"),
+                    step(
+                        "v",
+                        "step",
+                        "按时间打分",
+                        "同样的分数，跑得越久奖励越低。",
+                    ),
+                    step(
+                        "l",
+                        "step",
+                        "总结教训",
+                        "和当前最好的方案比，留下最近 30 条。",
+                    ),
+                ],
+                edges: edges(
+                    "d>s",
+                    "s>n:还没有方案",
+                    "s>i:已有方案",
+                    "n>r",
+                    "i>r",
+                    "r>v",
+                    "r>l",
+                    "v>s:更新分数",
+                    "l>n",
+                    "l>i:教训",
+                ),
+            }),
+        },
+        {
             what: "极端：十六步，三路并行，名字很长",
             block: flow({
                 title: "多模态大模型的完整训练流水线",
