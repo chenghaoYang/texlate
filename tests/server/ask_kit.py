@@ -75,6 +75,7 @@ class Assistant:
             {"followups": ["训练要多少卡？"]},
         ]
         self.prompts: list[tuple[str, str]] = []
+        self.efforts: list[tuple[str, str]] = []
         self.gate = asyncio.Event()
         for module in (plan, extract, answer):
             monkeypatch.setattr(module, "run_agent", self.run)
@@ -84,6 +85,7 @@ class Assistant:
         prompt: str,
         *,
         agent: str,
+        effort: str = "medium",
         on_text: Callable[[str], None] | None = None,
         on_think: Callable[[int], None] | None = None,
         **_options: object,
@@ -91,6 +93,7 @@ class Assistant:
         """认出是哪一步在问，再逐行作答。"""
         step, script = self._script(prompt)
         self.prompts.append((step, prompt))
+        self.efforts.append((step, effort))
         said = ""
         for line in script:
             if line is None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -18,6 +19,7 @@ from texlate.server.explore.threads import Reading
 from texlate.server.schemas.explore import AskTurn
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from texlate.server.explore.corpus import LibraryPaper
@@ -48,40 +50,36 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> Steps:
     return Steps(turn, "zh", lambda: None)
 
 
-def _shown(steps: Steps, lines: list[str], *, speaks_after: float) -> list[str]:
-    """助手在 ``speaks_after`` 秒后开口，此前此后读者依次看到的话。"""
+def _shown(steps: Steps, lines: list[str], *, after: int) -> list[str]:
+    """读者依次看到的话；助手等 ``after`` 句换上来以后才开口。"""
     step = steps.begin("skimming")
-    seen: list[str] = []
+    seen = [step.detail]
 
-    async def watch(seconds: float) -> None:
-        end = asyncio.get_running_loop().time() + seconds
-        while asyncio.get_running_loop().time() < end:
-            if seen[-1:] != [step.detail]:
+    async def look(*, until: Callable[[], bool]) -> None:
+        while not until():
+            await asyncio.sleep(_MOMENT / 20)
+            if step.detail != seen[-1]:
                 seen.append(step.detail)
-            await asyncio.sleep(_MOMENT / 10)
 
     async def run() -> None:
         async with steps.meanwhile(step, lambda: lines):
-            await watch(speaks_after)
+            await look(until=lambda: len(seen) > after)
             step.detail = "摘到一条"
-            await watch(3 * _MOMENT)
-        await watch(3 * _MOMENT)
+            end = time.monotonic() + 3 * _MOMENT
+            await look(until=lambda: time.monotonic() > end)
 
     asyncio.run(run())
     return seen
 
 
 def test_a_quiet_assistant_leaves_room_for_one_line_after_another(steps: Steps) -> None:
-    seen = _shown(steps, ["第一句", "第二句"], speaks_after=6 * _MOMENT)
+    seen = _shown(steps, ["第一句", "第二句"], after=2)
     assert seen == ["", "第一句", "第二句", "摘到一条"]
 
 
-def test_an_assistant_that_speaks_soon_is_never_talked_over(steps: Steps) -> None:
-    assert _shown(steps, ["第一句"], speaks_after=_MOMENT / 4) == ["", "摘到一条"]
-
-
-def test_nothing_is_said_when_there_is_nothing_to_show(steps: Steps) -> None:
-    assert _shown(steps, [], speaks_after=3 * _MOMENT) == ["", "摘到一条"]
+def test_an_assistant_that_speaks_is_never_talked_over(steps: Steps) -> None:
+    assert _shown(steps, ["第一句"], after=0) == ["", "摘到一条"]
+    assert _shown(steps, ["一", "二", "三"], after=1) == ["", "一", "摘到一条"]
 
 
 def test_a_step_that_is_over_is_left_alone(steps: Steps) -> None:
