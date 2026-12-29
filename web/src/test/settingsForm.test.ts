@@ -93,7 +93,10 @@ describe("Settings 表单提交", () => {
     });
 
     it("saving 门：PUT 未决期间重复提交只发一次", async () => {
-        mocks.putSettings.mockImplementation(() => new Promise(() => {}));
+        let answer!: (saved: object) => void;
+        mocks.putSettings.mockImplementation(
+            () => new Promise((resolve) => (answer = resolve)),
+        );
         const { form } = mount();
         await flush();
 
@@ -103,6 +106,9 @@ describe("Settings 表单提交", () => {
         await flush();
 
         expect(mocks.putSettings).toHaveBeenCalledTimes(1);
+        // 改动排着队送，这一次一直不答复，后面的都送不出去
+        answer({});
+        await flush();
     });
 
     it("concurrency 99 → 夹到 16（与 Home 选项口径一致）", async () => {
