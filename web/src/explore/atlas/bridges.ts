@@ -48,11 +48,13 @@ interface Tide {
     via: Int32Array;
 }
 
-export function bridgesOf(
+/** 每搭好一座停一下，见 survey.ts */
+export function* bridgesOf(
     { gaps, papers }: Chart,
     { x, y, box }: Layout,
     coast: Coast,
-): Bridge[] {
+): Generator<void, Bridge[]> {
+    if (!gaps.length) return [];
     const { cols, rows, step, left, top, isle } = coast;
     const cellAt = (px: number, py: number): number =>
         Math.floor((py - top) / step) * cols + Math.floor((px - left) / step);
@@ -196,7 +198,9 @@ export function bridgesOf(
     };
     // 远的先定；近的两座岛共用一长段海岸，哪里都能搭，让得开
     const order = [...gaps].sort((a, b) => span(b) - span(a));
-    return order.map((gap): Bridge => {
+    const bridges: Bridge[] = [];
+    for (const gap of order) {
+        yield;
         const [a, b] = gap.isles.map(({ index }) => tideFrom(index));
         let best = 0;
         let least = Infinity;
@@ -239,7 +243,7 @@ export function bridgesOf(
         const way = moor(path, coast, gap.isles[0].index, gap.isles[1].index);
         const legTo = ([ex, ey]: Point) =>
             Math.hypot(ex - middle[0], ey - middle[1]);
-        return {
+        bridges.push({
             gap,
             middle,
             leg: Math.max(legTo(way[0]), legTo(way.at(-1)!), 1e-3),
@@ -247,8 +251,9 @@ export function bridgesOf(
                 (Math.atan2(here[0] - across[0], across[1] - here[1]) * 180) /
                 Math.PI,
             path: way,
-        };
-    });
+        });
+    }
+    return bridges;
 }
 
 /** 理顺沿格子走的折线要来回多少遍 */
