@@ -1,55 +1,351 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api/client";
-import { closePeek, peek, peekPaper, type Step } from "../explore/papers";
+// 论文速览：打开时放什么、没有的不占位置、哪个键做什么。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    api,
+    type InsightState,
+    type PaperCard,
+    type PaperFigures,
+    type TaskSnapshot,
+} from "../api/client";
+import {
+    closePeek,
+    isSaved,
+    peek,
+    peekPaper,
+    type Step,
+} from "../explore/papers";
+import { firstSentence, gistOf } from "../paper/gist";
+import { keyNumbers, setSide } from "../paper/glance";
 import PeekHost from "../paper/PeekHost";
+import { frameOf } from "../paper/peekFrame";
+import { published } from "../paper/strings";
+import { resetRouterForTest, route } from "../router";
 import { card } from "./_papers";
 import { mountToBody } from "./helpers";
 
-const press = (type: "keydown" | "keyup", key: string, repeat = false) =>
-    window.dispatchEvent(
-        new KeyboardEvent(type, { key, repeat, cancelable: true }),
-    );
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
+const $ = <T extends HTMLElement = HTMLElement>(css: string) =>
+    document.body.querySelector<T>(css);
+const text = (css: string) => $(css)?.textContent?.trim();
+const press = (
+    key: string,
+    { type = "keydown", on = document.body, ...init }: KeyInit = {},
+) =>
+    on.dispatchEvent(
+        new KeyboardEvent(type, {
+            key,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        }),
+    );
+type KeyInit = KeyboardEventInit & {
+    type?: "keydown" | "keyup";
+    on?: HTMLElement;
+};
+
+/** 库里的一篇，两面的首页都在 */
+const own = (over: Partial<PaperCard> = {}) =>
+    card("task:1", {
+        task_id: "1",
+        title: "Attention Is All You Need",
+        title_zh: "注意力就是你所需要的一切",
+        image: "/cover?rev=1",
+        ...over,
+    });
+
+const stats = (...items: { value: string; found?: boolean }[]): InsightState =>
+    ({
+        reading: {
+            sections: [
+                {
+                    name: "numbers",
+                    blocks: [
+                        {
+                            type: "stats",
+                            items: items.map(({ value, found = true }) => ({
+                                value,
+                                unit: "",
+                                label: `指标${value}`,
+                                note: "",
+                                cite: { found },
+                            })),
+                        },
+                    ],
+                },
+            ],
+        },
+    }) as unknown as InsightState;
+
+/** 后端有什么；没写的就是取不到 */
+interface Backend {
+    /** 有哪几面的首页 */
+    sides?: string[];
+    insight?: InsightState;
+    figures?: PaperFigures["figures"];
+}
+function serve({ sides = [], insight, figures }: Backend = {}) {
+    const gone = () => Promise.reject(new Error("没有样例"));
+    vi.spyOn(api, "paperDetail").mockImplementation(gone);
+    vi.spyOn(api, "savedPapers").mockResolvedValue({ papers: [] });
+    vi.spyOn(api, "getInsight").mockImplementation(() =>
+        insight ? Promise.resolve(insight) : gone(),
+    );
+    vi.spyOn(api, "figures").mockImplementation(() =>
+        figures ? Promise.resolve({ figures } as PaperFigures) : gone(),
+    );
+    vi.spyOn(api, "snapshot").mockResolvedValue({
+        artifacts: Object.fromEntries(
+            sides.map((side) => [`${side}_pdf`, true]),
+        ),
+    } as unknown as TaskSnapshot);
+    HTMLImageElement.prototype.decode = function (this: HTMLImageElement) {
+        return sides.some((side) => this.srcset.includes(`side=${side}`))
+            ? Promise.resolve()
+            : gone();
+    };
+}
+/** 打开一篇的速览，等内容出来 */
+async function open(paper: PaperCard, step?: Step) {
+    mountToBody(() => <PeekHost />);
+    peekPaper(paper, undefined, step);
+    await vi.waitFor(() => expect($(".peek")).not.toBeNull());
+}
+const pageImage = () =>
+    $<HTMLImageElement>(".peek-piece > img")?.srcset.match(/side=(\w+)/)?.[1];
+
+beforeEach(() => {
+    window.location.hash = "#/discover";
+    resetRouterForTest();
+    setSide("zh");
+});
 afterEach(() => {
     closePeek();
     vi.restoreAllMocks();
 });
 
-describe("论文速览", () => {
-    const open = (step?: Step) => {
-        vi.spyOn(api, "paperDetail").mockRejectedValue(new Error("没有样例"));
-        mountToBody(() => <PeekHost />);
-        peekPaper(card("甲"), undefined, step);
-    };
+describe("首页", () => {
+    it("先给译文，换成原文后，下一篇也先给原文", async () => {
+        serve({ sides: ["zh", "en"] });
+        await open(own(), () => ({ paper: own({ key: "task:2" }) }));
+        expect(pageImage()).toBe("zh");
+        const original = [...document.querySelectorAll("[role=radio]")].find(
+            (el) => el.textContent === "原文",
+        ) as HTMLElement;
+        original.click();
+        await vi.waitFor(() => expect(pageImage()).toBe("en"));
+        press("ArrowRight");
+        await vi.waitFor(() => expect(peek()?.paper.key).toBe("task:2"));
+        await vi.waitFor(() => expect(pageImage()).toBe("en"));
+    });
 
-    it("方向键在来源列表里换篇，来源说没有下一篇就留在原处", () => {
+    it("只有原文时直接放原文，不出现切换", async () => {
+        serve({ sides: ["en"] });
+        await open(own());
+        expect(pageImage()).toBe("en");
+        expect($(".peek-sides")).toBeNull();
+    });
+
+    it("首页还没取到时先放剪纸封面，到了再换上", async () => {
+        serve({ sides: ["zh"] });
+        let arrive = () => {};
+        HTMLImageElement.prototype.decode = () =>
+            new Promise((resolve) => (arrive = resolve));
+        await open(own());
+        expect($(".peek-piece .paper-face")).not.toBeNull();
+        expect(pageImage()).toBeUndefined();
+        arrive();
+        await vi.waitFor(() => expect(pageImage()).toBe("zh"));
+        expect($(".peek-piece .paper-face")).toBeNull();
+    });
+
+    it("没收进论文库的放剪纸封面，主按钮是翻译", async () => {
+        serve();
+        await open(card("arxiv:2501.1", { arxiv_id: "2501.1" }));
+        expect($(".peek-piece .paper-face")).not.toBeNull();
+        expect(text(".peek footer .solid")).toBe("翻译");
+        expect(api.snapshot).not.toHaveBeenCalled();
+    });
+});
+
+describe("写在旁边的", () => {
+    it("题目、作者与年月、一句话贡献、数字、动作依次排下来", async () => {
+        serve({ insight: stats({ value: "28.4" }, { value: "41.8" }) });
+        await open(
+            own({
+                authors: ["甲", "乙", "丙", "丁"],
+                published: "2017-06-12",
+                summary: "只用注意力就能做翻译。",
+            }),
+        );
+        const order = [
+            "h2",
+            ".peek-original",
+            ".peek-by",
+            ".peek-lead",
+            ".peek-numbers",
+            "footer",
+        ].map((css) => $(`.peek ${css}`)!);
+        for (const [i, el] of order.slice(1).entries())
+            expect(
+                order[i].compareDocumentPosition(el) &
+                    Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        expect(text(".peek-by")).toBe("甲、乙 等2017年6月");
+        expect(text(".peek-lead")).toBe("只用注意力就能做翻译。");
+        expect(
+            [...document.querySelectorAll(".peek footer button")].map((el) =>
+                el.textContent?.trim(),
+            ),
+        ).toEqual(["打开", "稍后读", "提问"]);
+    });
+
+    it("没有精读、没有图、没有作者时，各自的位置都不留", async () => {
+        serve();
+        await open(own());
+        for (const css of ["by", "lead", "numbers", "why", "figures", "rest"])
+            expect($(`.peek-${css}`)).toBeNull();
+    });
+
+    it("对得上原文的数字有两个以上才摆，最多四个", () => {
+        const values = (state: InsightState) =>
+            keyNumbers(state).map(({ value }) => value);
+        expect(
+            values(stats({ value: "1" }, { value: "2", found: false })),
+        ).toEqual([]);
+        expect(values(stats({ value: "1" }, { value: "2" }))).toEqual([
+            "1",
+            "2",
+        ]);
+        expect(
+            values(
+                stats(...["1", "2", "3", "4", "5"].map((value) => ({ value }))),
+            ),
+        ).toHaveLength(4);
+    });
+
+    it("精读写了一句话就用它，没写就取摘要的第一句，后面的接着写", () => {
+        const abstract = "我们提出一种方法。它更快。";
+        expect(gistOf(card("甲", { summary: "更快。", abstract }))).toEqual({
+            lead: "更快。",
+            rest: abstract,
+        });
+        expect(gistOf(card("甲", { abstract }))).toEqual({
+            lead: "我们提出一种方法。",
+            rest: "它更快。",
+        });
+        const long = `${"很长的概括".repeat(20)}。后半句。`;
+        expect(gistOf(card("甲", { summary: long, abstract })).rest).toBe(
+            "后半句。",
+        );
+        expect(firstSentence("")).toEqual(["", ""]);
+    });
+
+    it("只知道年份时写年份，日期写到月", () => {
+        expect(published("2017-06-12")).toBe("2017年6月");
+        expect(published("2017")).toBe("2017");
+        expect(published("")).toBe("");
+    });
+});
+
+describe("按键", () => {
+    it("方向键在来源列表里换篇，来源说没有下一篇就留在原处", async () => {
+        serve();
         const step = vi.fn((key: string) =>
             key === "ArrowDown" ? { paper: card("乙") } : undefined,
         );
-        open(step);
-        press("keydown", "ArrowDown");
+        await open(card("甲"), step);
+        press("ArrowDown");
         expect(peek()?.paper.key).toBe("乙");
-        press("keydown", "ArrowUp");
+        press("ArrowUp");
         expect(peek()?.paper.key).toBe("乙");
         expect(step).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => expect(text(".peek h2")).toBe("乙"));
     });
 
     it("轻点空格留着，再按一次收起", async () => {
-        open();
-        press("keyup", " ");
+        serve();
+        await open(card("甲"));
+        press(" ", { type: "keyup" });
         expect(peek()).toBeDefined();
-        press("keydown", " ");
+        press(" ");
         await vi.waitFor(() => expect(peek()).toBeUndefined());
     });
 
     it("按住空格看一眼，松手就收起", async () => {
+        serve();
         const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-        open();
-        press("keydown", " ", true);
+        await open(card("甲"));
+        press(" ", { repeat: true });
         expect(peek()).toBeDefined();
         now.mockReturnValue(1400);
-        press("keyup", " ");
+        press(" ", { type: "keyup" });
         await vi.waitFor(() => expect(peek()).toBeUndefined());
+    });
+
+    it("回车打开论文，S 加入稍后读", async () => {
+        serve();
+        const feedback = vi
+            .spyOn(api, "feedback")
+            .mockResolvedValue({ papers: [own({ saved: true })] });
+        await open(own());
+        press("s");
+        await vi.waitFor(() => expect(feedback).toHaveBeenCalled());
+        expect(isSaved(own())).toBe(true);
+        expect(text(".peek footer [aria-pressed]")).toBe("已保存");
+        press("Enter");
+        expect(peek()).toBeUndefined();
+        expect(route()).toMatchObject({ page: "reader", taskId: "1" });
+    });
+
+    it("焦点在别的键上时，回车按的是那个键", async () => {
+        serve();
+        await open(own());
+        const ask = document.querySelectorAll<HTMLElement>(
+            ".peek footer button",
+        )[2];
+        press("Enter", { on: ask });
+        expect(peek()).toBeDefined();
+        ask.click();
+        expect(route()).toMatchObject({ page: "ask", scope: ["task:1"] });
+    });
+
+    it("方向键在译文与原文之间切换时不换篇", async () => {
+        serve({ sides: ["zh", "en"] });
+        const step = vi.fn(() => undefined);
+        await open(own(), step);
+        await vi.waitFor(() => expect($("[role=radiogroup]")).not.toBeNull());
+        press("ArrowRight", { on: $("[role=radiogroup] [role=radio]")! });
+        expect(step).not.toHaveBeenCalled();
+    });
+});
+
+describe("多大", () => {
+    it("不超过窗口的 82% 高，宽窄都放得进窗口", () => {
+        for (const [width, height] of [
+            [1440, 900],
+            [1920, 1200],
+            [1100, 640],
+            [860, 700],
+            [820, 700],
+            [720, 480],
+        ]) {
+            const frame = frameOf({ width, height });
+            expect(frame.height).toBeLessThanOrEqual(height * 0.82);
+            expect(frame.width).toBeLessThanOrEqual(width - 48);
+        }
+        expect(frameOf({ width: 1440, height: 900 }).width).toBeCloseTo(
+            1039,
+            0,
+        );
+    });
+
+    it("窄于 860 时上图下文，图不超过面板的 45%", () => {
+        expect(frameOf({ width: 860, height: 800 }).tall).toBe(false);
+        const frame = frameOf({ width: 859, height: 800 });
+        expect(frame.tall).toBe(true);
+        expect(frame.stage).toBeLessThanOrEqual(frame.height * 0.45);
     });
 });

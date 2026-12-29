@@ -2,14 +2,9 @@
 
 import { createSignal, For, Show } from "solid-js";
 import type { PaperCard, Reason } from "../api/client";
-import { pick } from "../i18n/pick";
 import Popover from "../ui/Popover";
 import PaperLockup from "./PaperLockup";
-
-const s = pick(
-    { support: (n: number) => (n > 1 ? `依据这 ${n} 篇` : "依据这一篇") },
-    { support: (n: number) => (n > 1 ? `Based on these ${n}` : "Based on") },
-);
+import { s } from "./strings";
 
 export default function Why(props: {
     reason: Reason;
