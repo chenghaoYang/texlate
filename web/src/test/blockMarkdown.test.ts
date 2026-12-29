@@ -130,6 +130,7 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
         steps: [],
         blocks: [],
         followups: [],
+        missing: [],
         dropped: 0,
         error: "",
         agent: "claude",
