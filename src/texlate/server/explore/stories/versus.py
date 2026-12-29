@@ -16,16 +16,16 @@ from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
 from texlate.server.explore.reasons import central
+from texlate.server.explore.rounds import rounds
 from texlate.server.explore.stories.desk import (
     Draft,
     cite_finding,
     cite_said,
-    in_turn,
     listing,
     paragraph,
     prose,
-    split,
 )
+from texlate.server.explore.stories.sentences import split
 from texlate.server.schemas.blocks import (
     QuoteBlock,
     TableBlock,
@@ -115,7 +115,7 @@ _TEXT: Final = {
 
 def versus(desk: Desk) -> Iterator[Draft]:
     """两种来源各自把最值得看的放在前面。"""
-    yield from in_turn(_pairs(desk), _contrasts(desk))
+    yield from rounds([_pairs(desk), _contrasts(desk)])
 
 
 # ---------- 库里的两篇 ----------
