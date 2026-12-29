@@ -2,8 +2,7 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
-import { byStanding, headOf, type Chart, type Isle, type Paper } from "./chart";
-import type { Coast } from "./coast";
+import { byStanding, headOf, type Isle, type Paper } from "./chart";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
@@ -11,13 +10,12 @@ import { CARDS, dotScale, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
 import { seats, type Seat } from "./seats";
 import { s } from "./strings";
+import type { Survey } from "./survey";
 import type { Side, Target } from "./tags";
 import type { Body, Look, Wording } from "./wording";
 
 export interface NamesView {
     layout: Layout;
-    /** 按相似排列时的海岸，岛名据此找位置 */
-    coast: Coast;
     present: ReadonlySet<Paper>;
     /** 每篇论文的点有多不透明；小于 1 的已经退后 */
     alpha: Float32Array;
@@ -47,12 +45,22 @@ export interface Draft extends Label {
 export interface Drafts {
     /**
      * 按先后列出所有该写的字：先到的先占位置。base 是全图的比例，frame 是全图时看得见的
-     * 范围，seen 是此刻的，一定要写的几篇写在那里面。
+     * 范围，seen 是此刻的，一定要写的几篇写在那里面。量字宽、给岛名找位置都不快，每做
+     * 一样停一下。
      */
-    list(view: NamesView, base: number, frame: Box, seen: Box): Draft[];
-    /** 换了字体，岛名重新找位置 */
-    forget(): void;
+    list(
+        view: NamesView,
+        base: number,
+        frame: Box,
+        seen: Box,
+    ): Generator<void, Draft[]>;
 }
+
+/** 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找 */
+const homes = new WeakMap<
+    Survey,
+    { base: number; sizes: string; seats: (Seat | undefined)[] }
+>();
 
 /** 线上隔这么远取一点，文字绕开它们；世界坐标 */
 export const BEADS = 0.03;
@@ -164,11 +172,9 @@ const byLine = ({ month, cited }: Paper): string =>
         .filter(Boolean)
         .join(" · ");
 
-export function createDrafts(chart: Chart, wording: Wording): Drafts {
+export function createDrafts(survey: Survey, wording: Wording): Drafts {
+    const { chart, coast } = survey;
     const { compose } = wording;
-    /** 岛名的写法与位置只随排列和窗口变，选中或筛选时不挪动 */
-    let homes:
-        { of: Layout; base: number; seats: (Seat | undefined)[] } | undefined;
 
     const placeAt = (layout: Layout, { index }: Paper) => ({
         x: layout.x[index],
@@ -228,7 +234,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
     };
     /** 全图时写在这一处，有几成会落到别的岛上 */
     const astray = (
-        { layout, coast }: NamesView,
+        layout: Layout,
         { index, isle }: Paper,
         { w, h }: Body,
         [dx, dy]: Point,
@@ -280,7 +286,8 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                           (at) =>
                               [
                                   ...at,
-                                  astray(view, paper, body, at, base) * ASTRAY,
+                                  astray(layout, paper, body, at, base) *
+                                      ASTRAY,
                               ] as const,
                       )
                     : spots,
@@ -352,37 +359,52 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 .join(" · "),
         ]);
 
-    const namesOf = (
-        { layout, coast, isles, only, bridges }: NamesView,
+    /** 各岛的名字写在哪里、用哪种写法 */
+    function* homesOf(
+        layout: Layout,
+        base: number,
+        frame: Box,
+    ): Generator<void, (Seat | undefined)[]> {
+        const forms = chart.isles.map((isle) =>
+            recipesOf(isle).map((recipe) => ({
+                ...nameOf(isle, recipe, isle.papers.length),
+                handicap: recipe.handicap,
+            })),
+        );
+        const sizes = forms
+            .flat()
+            .map(({ w, h }) => `${w} ${h}`)
+            .join();
+        const known = homes.get(survey);
+        // 信息栏开合只让全图缩放一点，名字留在原处；换了字体才重新找
+        if (
+            known?.sizes === sizes &&
+            Math.abs(Math.log(base / known.base)) < 0.3
+        )
+            return known.seats;
+        const { bridges } = survey;
+        const found = yield* seats({
+            isles: chart.isles,
+            papers: chart.papers,
+            layout,
+            coast,
+            forms,
+            scale: base,
+            radius: (paper) => dotReach(paper, dotScale(layout.near * base)),
+            frame,
+            marks: bridges.map(({ middle }) => middle),
+            lines: bridges.flatMap(({ path }) => along(path, BEADS)),
+        });
+        homes.set(survey, { base, sizes, seats: found });
+        return found;
+    }
+    function* namesOf(
+        { layout, isles, only }: NamesView,
         here: Paper[][],
         base: number,
         frame: Box,
-    ): Draft[] => {
-        // 信息栏开合只让全图缩放一点，名字留在原处
-        if (homes?.of !== layout || Math.abs(Math.log(base / homes.base)) > 0.3)
-            homes = {
-                of: layout,
-                base,
-                seats: seats({
-                    isles: chart.isles,
-                    papers: chart.papers,
-                    layout,
-                    coast,
-                    forms: chart.isles.map((isle) =>
-                        recipesOf(isle).map((recipe) => ({
-                            ...nameOf(isle, recipe, isle.papers.length),
-                            handicap: recipe.handicap,
-                        })),
-                    ),
-                    scale: base,
-                    radius: (paper) =>
-                        dotReach(paper, dotScale(layout.near * base)),
-                    frame,
-                    marks: bridges.map(({ middle }) => middle),
-                    lines: bridges.flatMap(({ path }) => along(path, BEADS)),
-                }),
-            };
-        const { seats: places } = homes;
+    ): Generator<void, Draft[]> {
+        const places = yield* homesOf(layout, base, frame);
         return chart.isles.flatMap((isle, i): Draft[] => {
             const seat = places[i];
             const near = !isles || isles.has(isle);
@@ -428,7 +450,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 },
             ];
         });
-    };
+    }
 
     const wordsOf = (layout: Layout, isle: Isle, here: Paper[]): Draft[] =>
         isle.keywords.flatMap((word): Draft[] => {
@@ -513,14 +535,14 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
     };
 
     return {
-        list(view, base, frame, seen) {
+        *list(view, base, frame, seen) {
             const { layout, present, named, only, isles } = view;
             const here = chart.isles.map((isle) =>
                 isle.papers.filter((paper) => present.has(paper)),
             );
             const names =
                 layout.lens === "meaning"
-                    ? namesOf(view, here, base, frame)
+                    ? yield* namesOf(view, here, base, frame)
                     : [];
             const list = [
                 ...view.bridges.map((bridge) => gapOf(bridge, layout)),
@@ -570,20 +592,19 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             const later = order.filter((paper) => !leading.includes(paper));
             /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
             const faint = named.length > 2;
-            const titles = (papers: Paper[], early: boolean) =>
-                papers.map((paper) => ({
-                    ...titled(view, paper, early, base),
-                    faint,
-                }));
-            list.push(...names, ...titles(leading, true));
+            function* titles(papers: Paper[], early: boolean) {
+                for (const paper of papers) {
+                    list.push({ ...titled(view, paper, early, base), faint });
+                    yield;
+                }
+            }
+            list.push(...names);
+            yield* titles(leading, true);
             if (layout.lens === "meaning")
                 for (const isle of wanted)
                     list.push(...wordsOf(layout, isle, here[isle.index]));
-            list.push(...titles(later, false));
+            yield* titles(later, false);
             return list;
-        },
-        forget() {
-            homes = undefined;
         },
     };
 }

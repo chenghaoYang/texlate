@@ -56,6 +56,14 @@ const water = ({ isleAt }: DeskKit): [number, number] => {
     throw new Error("没有水面");
 };
 
+/** 系统没有要求减少动态：论文要走一段路才到新的位置 */
+const lively = () =>
+    vi.stubGlobal("matchMedia", () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+    }));
+
 /** 按住左键依次经过这些地方，每步 20 毫秒，最后松开 */
 async function drag(
     { map }: DeskKit,
@@ -191,11 +199,7 @@ describe("拖动与滚轮", () => {
     });
 
     it("推着走时上面的纸慢半拍，停稳以后每个点都回到排好的地方", async () => {
-        vi.stubGlobal("matchMedia", () => ({
-            matches: false,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-        }));
+        lively();
         const desk = await openDesk(atlasOf(57));
         await press("+");
         await press("+");
@@ -424,6 +428,26 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     expect(
         written().filter((name) => !before.includes(name)).length,
     ).toBeGreaterThan(0);
+});
+
+it("换排列的途中一个字也不写，名字在路上就排好，到了马上写出来", async () => {
+    lively();
+    await openDesk(atlasOf(57));
+    await pass(3000);
+    expect(written().length).toBeGreaterThan(20);
+    // 一帧里排不了几个，要许多帧才排得完
+    const now = performance.now.bind(performance);
+    let spent = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + spent++ / 2);
+    document.querySelectorAll<HTMLElement>(".atlas-lens button")[1].click();
+    await pass(16);
+    let frames = 0;
+    for (; document.querySelector("[data-away]"); frames++) {
+        expect(written()).toEqual([]);
+        await pass(16);
+    }
+    expect(frames).toBeGreaterThan(40);
+    expect(written().length).toBeGreaterThan(5);
 });
 
 describe("指针停着", () => {

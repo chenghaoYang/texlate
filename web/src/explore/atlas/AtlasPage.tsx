@@ -9,8 +9,12 @@ import {
     Show,
     untrack,
 } from "solid-js";
-import { unwrap } from "solid-js/store";
-import { api, errText, type AtlasAction } from "../../api/client";
+import {
+    api,
+    errText,
+    type AtlasAction,
+    type AtlasState,
+} from "../../api/client";
 import { currentLang } from "../../i18n";
 import { canRead } from "../../library";
 import { keepShelfFresh, shelf } from "../../library/shelf";
@@ -22,43 +26,78 @@ import { createPolled, keepTrying } from "../polled";
 import Blank, { type Blankness } from "./Blank";
 import Desk, { type Held } from "./Desk";
 import { agentName, s } from "./strings";
-import { survey } from "./survey";
+import { survey, type Survey } from "./survey";
 import "./atlas.css";
 
 /** 改完分组多久后去取新图，毫秒；写入在这之前已经落定 */
 const SETTLE = 500;
+/** 一帧里最多花这么久把数据整理成图，毫秒；几百篇时分几帧做完，画面不停顿 */
+const SHARE = 8;
 
+/** 图有两三兆，逐项放进 store 太慢，那里只记是哪一版；还没有图时是 0 */
+const slim = ({ atlas, job }: AtlasState) => ({
+    job,
+    version: atlas?.built_at ?? 0,
+    atlas: () => atlas,
+});
+
+/** 最近画好的一张。离开再回来时马上就有，读到的还是这一版就不用重算 */
+let latest: { version: number; survey: Survey } | undefined;
 /** 上一次提示过的画图错误。作业会一直记着它，离开再回来时不重复说 */
 let told = "";
 
 export default function AtlasPage() {
-    const zh = currentLang() === "zh";
     const state = createPolled(
-        api.atlas,
+        async () => slim(await api.atlas()),
         ({ job }) => job.status === "running",
     );
     void state.refresh();
     void taskStore.ensureFresh();
-    keepTrying(state);
     keepShelfFresh();
 
     const job = () => state.data()?.job;
     const [asking, setAsking] = createSignal(false);
     const running = () => asking() || job()?.status === "running";
-    /** 数据换了版本才重画；作业进度的变化不算 */
+
+    const [ready, setReady] = createSignal(latest);
+    /** 该画哪一版；还没读到时先当作没有变 */
+    const version = createMemo(
+        () => state.data()?.version ?? ready()?.version ?? 0,
+    );
+    /** 换了版本才重画；作业进度的变化不算。画好以前先看着旧的 */
+    createEffect(
+        on(version, (version) => {
+            if (!version) setReady((latest = undefined));
+            if (!version || version === ready()?.version) return;
+            const atlas = state.data()!.atlas()!;
+            const work = survey(atlas, currentLang() === "zh");
+            let frame = 0;
+            const carryOn = () => {
+                const start = performance.now();
+                let step = work.next();
+                while (!step.done && performance.now() - start < SHARE)
+                    step = work.next();
+                if (!step.done) frame = requestAnimationFrame(carryOn);
+                else setReady((latest = { version, survey: step.value }));
+            };
+            carryOn();
+            onCleanup(() => cancelAnimationFrame(frame));
+        }),
+    );
+    const arranging = () => version() > 0 && version() !== ready()?.version;
     const drawn = createMemo(() => {
-        const atlas = state.data()?.atlas;
-        if (!atlas?.built_at) return undefined;
-        const found = untrack(() => survey(unwrap(atlas), zh));
-        return found.chart.papers.length ? found : undefined;
+        const found = version() ? ready()?.survey : undefined;
+        return found?.chart.papers.length ? found : undefined;
     });
+    keepTrying({ ...state, data: drawn });
+
     let held: Held | undefined;
     createEffect(
         on(
             () => job()?.error,
             (error) => {
                 if (error === undefined) return;
-                if (error && error !== told && drawn()) toast.err(error);
+                if (error && error !== told && version()) toast.err(error);
                 told = error;
             },
         ),
@@ -69,7 +108,7 @@ export default function AtlasPage() {
         setAsking(true);
         setRefused("");
         try {
-            state.accept(await api.editAtlas({ action }));
+            state.accept(slim(await api.editAtlas({ action })));
         } catch (cause) {
             if (drawn()) toast.err(errText(cause));
             else setRefused(errText(cause));
@@ -121,6 +160,7 @@ export default function AtlasPage() {
     const [asked, setAsked] = createSignal(0);
     const due = () =>
         !!state.data() &&
+        !arranging() &&
         !drawn() &&
         job()?.status === "idle" &&
         readable().length !== asked();
@@ -132,12 +172,18 @@ export default function AtlasPage() {
 
     /** 接口没有答复；画图本身出错时原因在作业里 */
     const cut = () => state.error() || refused();
-    const why = (): Blankness => {
-        if (running() || state.loading() || due() || !taskStore.state.loaded)
+    const why = createMemo((): Blankness => {
+        if (
+            running() ||
+            state.loading() ||
+            arranging() ||
+            due() ||
+            !taskStore.state.loaded
+        )
             return "drawing";
         if (cut() || job()?.error || readable().length) return "failed";
         return taskStore.activeCount() ? "soon" : "bare";
-    };
+    });
     const failed = () => why() === "failed";
     // 很快读完时不闪提示
     const [slow, setSlow] = createSignal(false);
@@ -178,11 +224,9 @@ export default function AtlasPage() {
                 </main>
             }
         >
-            {({ chart, home, coast }) => (
+            {(survey) => (
                 <Desk
-                    chart={chart}
-                    home={home}
-                    coast={coast}
+                    survey={survey}
                     working={running() ? job()?.stage || s.working : ""}
                     jobs={jobs}
                     held={held}

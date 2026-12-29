@@ -543,6 +543,7 @@ export function createStage(
             wake();
         },
         veil(names) {
+            if (names === veiled) return;
             veiled = names;
             wake();
         },
