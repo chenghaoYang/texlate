@@ -126,6 +126,47 @@ export function readNumber(text: string): number | undefined {
     return Number.isFinite(value) ? value * (scale?.[0] ?? 1) : undefined;
 }
 
+/** 同一行里的单位互相能换算，换成一种再比大小 */
+const UNITS: Record<string, Record<string, number>> = {
+    个: { "": 1, K: 1e3, k: 1e3, M: 1e6, B: 1e9, T: 1e12, 万: 1e4, 亿: 1e8 },
+    "%": { "%": 1, "‰": 0.1 },
+    字节: { KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, PB: 1e15 },
+    秒: {
+        ...{ ns: 1e-9, us: 1e-6, µs: 1e-6, μs: 1e-6, ms: 1e-3, 毫秒: 1e-3 },
+        ...{ s: 1, sec: 1, 秒: 1, min: 60, 分钟: 60 },
+        ...{ h: 3600, hr: 3600, 小时: 3600, 天: 86400 },
+    },
+    倍: { "×": 1, x: 1, X: 1, 倍: 1 },
+};
+const QUANTITY =
+    /^[~≈<>≤≥\s]*([$¥€£]?)\s*([+\-−–]?\s?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?)\s*(?:±\s*[\d.]+\s*)?([^\d()（）]*)$/iu;
+
+/** 一格里的数和它的单位。数旁边还写着别的条件时没法直接比，返回空 */
+function quantity(text: string): { value: number; unit: string } | undefined {
+    const found = QUANTITY.exec(text.trim());
+    if (!found) return undefined;
+    const [, currency, digits, tail] = found;
+    const value = Number(digits.replace(/[−–]/u, "-").replace(/[,\s]/gu, ""));
+    const written = tail.trim();
+    for (const [unit, sizes] of Object.entries(UNITS))
+        if (!currency && Object.hasOwn(sizes, written))
+            return { value: value * sizes[written], unit };
+    return { value, unit: currency + written.toLowerCase() };
+}
+
+/** 几格写的数换成同一个单位，才好比大小；有一格读不准或者单位换算不了，返回空 */
+export function comparable(texts: readonly string[]): number[] | undefined {
+    const all = texts.map(quantity);
+    if (!all.every((one) => one !== undefined)) return undefined;
+    const units = new Set(all.map(({ unit }) => unit));
+    if (units.size < 2) return all.map(({ value }) => value);
+    // 有的写 71%，有的写 0.71，有的只写 71
+    if (units.size > 2 || !units.has("%") || !units.has("个")) return undefined;
+    return all.map(({ value, unit }) =>
+        unit === "个" && Math.abs(value) <= 1 ? value * 100 : value,
+    );
+}
+
 // ---------------------------------------------------------------- 坐标
 
 export interface Scale {
@@ -221,14 +262,17 @@ export function yearOf(date: string): number | undefined {
 
 export type Better = "" | "higher" | "lower";
 
+/** 「训练时间」越短越好，「发表时间」不分好坏 */
+const DURATION =
+    /(?:训练|微调|推理|运行|响应|执行|处理|计算|生成|采样|编码|解码|预填充|等待|搜索|检索|构建|收敛|端到端|单步|每步|每轮|平均|总)时间|时间\s*[（(/]\s*(?:小时|分钟?|毫?秒|天|ms|s|min|h)(?![a-z])/iu;
 const LOWER =
-    /↓|越低越好|越小越好|越少越好|lower is better|延迟|时延|耗时|时间|用时|成本|代价|费用|价格|开销|误差|错误率|幻觉率|损失|困惑度|显存|内存|参数量|算力|计算量|能耗|latency|\bcost|\bloss|\berror|perplexity|\bppl\b|\bfid\b|\bfvd\b|\bwer\b|\bcer\b|\bmae\b|\brmse\b|\bmse\b|memory|vram|flops|runtime|seconds|美元|\$/iu;
+    /↓|越低越好|越小越好|越少越好|lower is better|延迟|时延|耗时|用时|成本|代价|费用|价格|开销|误差|错误率|幻觉率|损失|困惑度|显存|内存|参数量|算力|计算量|能耗|latency|\bcost|\bloss|\berror|perplexity|\bppl\b|\bfid\b|\bfvd\b|\bwer\b|\bcer\b|\bmae\b|\brmse\b|\bmse\b|memory|vram|flops|runtime|seconds|美元|\$/iu;
 const HIGHER =
     /↑|越高越好|越大越好|越多越好|higher is better|准确率|正确率|精度|召回|胜率|成功率|通过率|得分|分数|评分|吞吐|加速|提速|命中率|保真|accuracy|\bacc\b|precision|recall|\bf1\b|bleu|rouge|\bscore|win rate|success|throughput|speedup|tokens\/s|\bpsnr\b|\bssim\b|\bmap\b|\bauc\b|\bmmlu\b|\belo\b/iu;
 
 /** 从坐标轴或行名的字面判断哪边更好；写法不明确时返回空，不猜 */
 export function betterOf(label: string): Better {
-    const lower = LOWER.test(label);
+    const lower = LOWER.test(label) || DURATION.test(label);
     const higher = HIGHER.test(label);
     return lower === higher ? "" : lower ? "lower" : "higher";
 }
