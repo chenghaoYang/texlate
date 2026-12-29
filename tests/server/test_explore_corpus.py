@@ -25,6 +25,7 @@ from texlate.server.explore.corpus import (
 from texlate.server.explore.references import Reference, count_mentions, read_references
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, cosine, shared_terms, tokens
+from texlate.server.library_entry import EntryLoader
 from texlate.server.schemas.blocks import Cite, ProseBlock, StatsBlock, iter_cites
 from texlate.server.schemas.explore import PaperCard, SavedPapers
 
@@ -218,6 +219,7 @@ def _loader(client: TestClient) -> CorpusLoader:
         settings_store=state.settings_store,
         task_dir=lambda tid: state.data_dir / "tasks" / tid,
     )
+    deps.entries = EntryLoader(cast("AppDeps", deps))
     return CorpusLoader(cast("AppDeps", deps))
 
 

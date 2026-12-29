@@ -1,7 +1,7 @@
 """论文库语料：每篇的文本、精读、参考文献与内容向量，以及用户对方向和论文的设置。
 
-``CorpusLoader`` 按任务修订缓存解析结果，首次读取每篇约需几十毫秒，之后只处理
-新增或重新发布的论文。所有解析都在工作线程内完成，存储读取留在事件循环线程。
+``CorpusLoader`` 从 ``library_entry`` 取解析好的条目，条目或论文信息变了才重建。
+耗时的计算都在工作线程内完成，存储读取留在事件循环线程。
 """
 
 from __future__ import annotations
@@ -16,14 +16,13 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, src_tar_path
+from texlate.server._common import confine_task_path
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
 from texlate.server.explore.profile import settle_hues
-from texlate.server.explore.references import count_mentions, read_references
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
-from texlate.server.library_index import build_paper, paper_key, title_key
+from texlate.server.library_index import paper_key, title_key
 from texlate.server.paper_insight import Insight, load_insight, points
 from texlate.server.schemas.explore import PaperCard
 
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.server.explore.references import Reference
+    from texlate.server.library_entry import Entry
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.insight import InsightReading
     from texlate.server.store._library import ReadMark
@@ -250,13 +250,13 @@ def published_of(arxiv_id: str) -> str:
 
 
 class CorpusLoader:
-    """按 ``(任务, 修订)`` 复用解析结果的语料读取器，只能在事件循环线程使用。"""
+    """按论文复用语料的读取器，只能在事件循环线程使用。"""
 
     def __init__(self, deps: AppDeps) -> None:
         """记录装配依赖；首次 ``load`` 时才读取数据。"""
         self._deps = deps
         self._store = ExploreStore(deps.root)
-        self._cache: dict[str, tuple[int, LibraryPaper]] = {}
+        self._cache: dict[str, tuple[Entry, LibraryPaper]] = {}
         self._readings: dict[str, tuple[tuple[float, int], _Insight]] = {}
         self._index: tuple[object, Index] | None = None
         self._lock = asyncio.Lock()
@@ -270,19 +270,17 @@ class CorpusLoader:
             for row in library.editions(tenant):
                 if row["published_rev"]:
                     editions.setdefault(paper_key(row), []).append(row)
+            newest = [rows[0] for rows in editions.values()]
+            entries = await self._deps.entries.load(newest)
+            await asyncio.to_thread(self._refresh, newest, entries)
             papers: dict[str, LibraryPaper] = {}
             version: list[object] = []
             for identity, rows in editions.items():
-                row, rev = rows[0], int(rows[0]["published_rev"])
-                cached = self._cache.get(row["id"])
-                if cached is None or cached[0] != rev:
-                    cached = self._cache[row["id"]] = (rev, await self._read(row))
-                stamp, (reading, insight) = self._insight(
-                    self._deps.task_dir(row["id"]), rev
-                )
+                tid, rev = rows[0]["id"], int(rows[0]["published_rev"])
+                stamp, (reading, insight) = self._insight(self._deps.task_dir(tid), rev)
                 read, opened = self._reading(rows, marks.get(identity))
                 paper = replace(
-                    cached[1],
+                    self._cache[tid][1],
                     group_id=choices.get(identity),
                     reading=reading,
                     insight=insight,
@@ -337,40 +335,39 @@ class CorpusLoader:
             cached = self._readings[folder.name] = (stamp, found)
         return cached
 
-    async def _read(self, row: dict[str, Any]) -> LibraryPaper:
-        deps, tid = self._deps, row["id"]
-        folder = deps.task_dir(tid)
-        chunks = deps.store.library.headings(tid)
-        source = src_tar_path(deps, tid)
+    def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
+        """重建条目换过、或题名与关键词改过的论文。"""
+        for row in rows:
+            entry, held = entries[row["id"]], self._cache.get(row["id"])
+            if held is None or held[0] is not entry or held[1].row != row:
+                self._cache[row["id"]] = (entry, self._paper(row, entry))
 
-        def parse() -> LibraryPaper:
-            entry = build_paper(folder, row, chunks)
-            dual = confine_task_path(folder, row["path"]) if row["path"] else None
-            title = " ".join(str(row["title"] or row["source_name"] or tid).split())
-            aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
-            words = [*json.loads(row["keywords"] or "[]"), *entry.keywords]
-            return LibraryPaper(
+    def _paper(self, row: dict[str, Any], entry: Entry) -> LibraryPaper:
+        tid, indexed = row["id"], entry.paper
+        folder = self._deps.task_dir(tid)
+        title = " ".join(str(row["title"] or row["source_name"] or tid).split())
+        aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
+        words = [*json.loads(row["keywords"] or "[]"), *indexed.keywords]
+        return LibraryPaper(
+            key=f"task:{tid}",
+            row=dict(row),
+            card=PaperCard(
                 key=f"task:{tid}",
-                row=dict(row),
-                card=PaperCard(
-                    key=f"task:{tid}",
-                    arxiv_id=aid,
-                    task_id=tid,
-                    title=title,
-                    title_zh=entry.title_zh,
-                    published=published_of(aid),
-                    summary=row["summary"] or "",
-                    abstract=entry.abstract or entry.abstract_original,
-                    topics=list(dict.fromkeys(words))[:8],
-                    image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
-                ),
-                keywords=list(dict.fromkeys(words)),
-                abstract_original=entry.abstract_original,
-                references=read_references(source, count_mentions(dual)),
-                dual=dual,
-            )
-
-        return await asyncio.to_thread(parse)
+                arxiv_id=aid,
+                task_id=tid,
+                title=title,
+                title_zh=indexed.title_zh,
+                published=published_of(aid),
+                summary=row["summary"] or "",
+                abstract=indexed.abstract or indexed.abstract_original,
+                topics=list(dict.fromkeys(words))[:8],
+                image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
+            ),
+            keywords=list(dict.fromkeys(words)),
+            abstract_original=indexed.abstract_original,
+            references=entry.references,
+            dual=confine_task_path(folder, row["path"]) if row["path"] else None,
+        )
 
 
 def _modified(path: Path) -> float:
