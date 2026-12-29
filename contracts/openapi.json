@@ -6478,6 +6478,10 @@
             "title": "Title",
             "type": "string"
           },
+          "trashed_at": {
+            "title": "Trashed At",
+            "type": "number"
+          },
           "updated_at": {
             "title": "Updated At",
             "type": "number"
@@ -6808,6 +6812,53 @@
           "last_seq"
         ],
         "title": "TaskSnapshot",
+        "type": "object"
+      },
+      "TaskTrashRequest": {
+        "additionalProperties": false,
+        "description": "``POST /api/tasks/trash`` 请求体；``trashed`` 为假时放回论文库。",
+        "properties": {
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Task Ids",
+            "type": "array"
+          },
+          "trashed": {
+            "title": "Trashed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_ids",
+          "trashed"
+        ],
+        "title": "TaskTrashRequest",
+        "type": "object"
+      },
+      "TaskTrashResponse": {
+        "description": "``POST /api/tasks/trash`` 响应。",
+        "properties": {
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Task Ids",
+            "type": "array"
+          },
+          "trashed": {
+            "title": "Trashed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_ids",
+          "trashed"
+        ],
+        "title": "TaskTrashResponse",
         "type": "object"
       },
       "TaskUsage": {
@@ -9577,7 +9628,7 @@
     },
     "/api/tasks": {
       "get": {
-        "description": "Tenant 过滤任务列表（``?status=`` 枚举校验再过滤；``limit``/``offset`` 分页）。\n\n``total`` = 过滤后全集大小（非本页行数），前端分页条用。\n非法 ``status`` 值 400——不校验会静默返空 200，调用方无从分辨\n「无匹配」与「参数打错」。",
+        "description": "Tenant 过滤任务列表（``?status=`` 枚举校验再过滤；``limit``/``offset`` 分页）。\n\n``?trashed=1`` 只列「最近删除」里的任务，缺省时它们不出现。\n\n``total`` = 过滤后全集大小（非本页行数），前端分页条用。\n非法 ``status`` 值 400——不校验会静默返空 200，调用方无从分辨\n「无匹配」与「参数打错」。",
         "operationId": "tasks_list_api_tasks_get",
         "parameters": [
           {
@@ -9611,6 +9662,16 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trashed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Trashed",
+              "type": "boolean"
             }
           }
         ],
@@ -9656,6 +9717,45 @@
           }
         },
         "summary": "Tasks Slim"
+      }
+    },
+    "/api/tasks/trash": {
+      "post": {
+        "description": "移到「最近删除」或放回论文库，整批一起生效。\n\n只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。\n进行中的任务 409，先取消再删。",
+        "operationId": "tasks_trash_api_tasks_trash_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskTrashResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tasks Trash"
       }
     },
     "/api/upload": {
