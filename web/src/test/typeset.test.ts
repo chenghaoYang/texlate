@@ -2,7 +2,13 @@
 import { describe, expect, it } from "vitest";
 import { createComponent } from "solid-js";
 import { render as renderSolid } from "solid-js/web";
-import { needsGap, tidySpaces, titleWords, typeset } from "../text/typeset";
+import {
+    needsGap,
+    tidySpaces,
+    titleClauses,
+    titleWords,
+    typeset,
+} from "../text/typeset";
 import Title from "../ui/Title";
 
 const render = (html: string) => {
@@ -36,6 +42,24 @@ describe("titleWords", () => {
 
     it("纯英文标题不切", () => {
         expect(titleWords("Attention Is All You Need")).toHaveLength(1);
+    });
+
+    it("助词跟着前一个词，不单独落到行首", () => {
+        const parts = titleWords("验证器自己答错了，多想还有用吗");
+        expect(parts.some((part) => /^[了吗]/.test(part))).toBe(false);
+    });
+});
+
+describe("titleClauses", () => {
+    it("在逗号、句号处分句，合起来仍是原标题", () => {
+        const title = "验证器自己答错了，多想还有用吗";
+        const clauses = titleClauses(title).map((words) => words.join(""));
+        expect(clauses).toEqual(["验证器自己答错了，", "多想还有用吗"]);
+    });
+
+    it("没有停顿的标题只有一句", () => {
+        expect(titleClauses("GRPO真的需要那么多技巧吗")).toHaveLength(1);
+        expect(titleClauses("Attention Is All You Need")).toHaveLength(1);
     });
 });
 
@@ -116,10 +140,22 @@ describe("Title", () => {
         const gaps = [...root.querySelectorAll(".gap-e")];
         expect(gaps.map((el) => el.textContent)).toEqual([
             "把",
-            "GPT-4",
             "提升",
             "72.4%",
         ]);
+        dispose();
+    });
+
+    it("分数和数字区间不从中间断行，文字不变", () => {
+        const root = document.createElement("h1");
+        const text = "成本降至原来的1/100：3-5步采样，兼容LLM/VLM";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
         dispose();
     });
 });

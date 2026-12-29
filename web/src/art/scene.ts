@@ -39,11 +39,10 @@ export interface Sheet {
     rests?: boolean;
 }
 
-/** 镂空的字：at 是基线的中点。越往里的纸 inset 越大，剪口越窄，露出一级级台阶 */
+/** 镂空的字。越往里的纸 inset 越大，剪口越窄，露出一级级台阶；inset 是字号的倍数 */
 export interface Letters {
-    text: string;
-    at: Point;
-    size: number;
+    /** 一段一段的字，各有字号；at 是基线左端 */
+    runs: readonly { text: string; at: Point; size: number }[];
     inset: number;
 }
 

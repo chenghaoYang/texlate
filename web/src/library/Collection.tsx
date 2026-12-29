@@ -1,0 +1,321 @@
+// 封面墙与列表共用的骨架：选中、键盘、框选、拖动与右键都在这里，条目只管自己长什么样。
+
+import {
+    createEffect,
+    createSignal,
+    For,
+    on,
+    onCleanup,
+    onMount,
+    Show,
+} from "solid-js";
+import { dragPapers } from "../explore/papers";
+import { showMenu } from "../ui/menu";
+import type { Actions } from "./actions";
+import { cardOf } from "./card";
+import CoverItem from "./CoverItem";
+import { coverElement, itemId, REVIEW, type Desk } from "./desk";
+import { dragStack } from "./dragStack";
+import { titleOf, type Entry } from "./entries";
+import { isWalkKey } from "./gridNav";
+import { bindMarquee } from "./marquee";
+import { spokenOf } from "./note";
+import RowItem from "./RowItem";
+import { isKept, keep } from "./saved";
+import {
+    extendTo,
+    pickAll,
+    pickBoxed,
+    pickOne,
+    release,
+    toggle,
+    toggleCursor,
+    type Selection,
+} from "./selection";
+import { groupOf } from "./shelf";
+import { s } from "./strings";
+import { size, type Layout } from "./view";
+
+/** 焦点在这些地方时，选中的条目变灰，表示按键不归它们 */
+const ELSEWHERE = "input, textarea, select, .shell-side";
+
+export default function Collection(props: {
+    desk: Desk;
+    actions: Actions;
+    layout: Layout;
+    page: () => HTMLElement;
+}) {
+    let list!: HTMLDivElement;
+    const { desk, actions } = props;
+    const [quiet, setQuiet] = createSignal(false);
+    const [dragging, setDragging] = createSignal(false);
+
+    onMount(() => {
+        desk.setColumns(() => {
+            const grid = list.querySelector(".lib-grid");
+            return grid && props.layout === "covers"
+                ? getComputedStyle(grid).gridTemplateColumns.split(" ").length
+                : 1;
+        });
+        const focus = (e: FocusEvent) =>
+            setQuiet(
+                e.target instanceof Element && !!e.target.closest(ELSEWHERE),
+            );
+        document.addEventListener("focusin", focus);
+        onCleanup(() => document.removeEventListener("focusin", focus));
+
+        let before: Selection;
+        let keptPicks: ReadonlySet<string> = new Set();
+        const unbind = bindMarquee(props.page(), {
+            items: () => list.querySelectorAll<HTMLElement>("[data-paper]"),
+            start: (more) => {
+                before = desk.selection();
+                keptPicks = more ? before.picked : new Set();
+                list.focus({ preventScroll: true });
+            },
+            cover: (hits) =>
+                desk.select(
+                    pickBoxed(
+                        hits.map((el) => el.dataset.paper!),
+                        keptPicks,
+                    ),
+                ),
+            click: () => {
+                desk.select(release(desk.selection()));
+                list.focus({ preventScroll: true });
+            },
+            cancel: () => desk.select(before),
+        });
+        onCleanup(unbind);
+    });
+    createEffect(
+        on(
+            () => props.layout,
+            () => {
+                const { cursor } = desk.selection();
+                if (cursor) queueMicrotask(() => desk.reveal(cursor));
+            },
+            { defer: true },
+        ),
+    );
+
+    const entryAt = (e: Event): Entry | undefined => {
+        const el = (e.target as Element).closest<HTMLElement>("[data-paper]");
+        return el ? desk.entry(el.dataset.paper!) : undefined;
+    };
+    const control = (e: Event) =>
+        (e.target as Element).closest<HTMLElement>("button, a");
+    const choose = (next: Selection) => {
+        desk.select(next);
+        if (next.cursor) desk.land(next.cursor);
+    };
+
+    // 按下就选中，和访达一样；已在选中里的先不动，免得刚要拖动一批就散了
+    const press = (e: PointerEvent) => {
+        const entry = entryAt(e);
+        if (!entry || e.button !== 0 || control(e)) return;
+        if (e.pointerType === "touch") return;
+        const now = desk.selection();
+        if (e.metaKey) choose(toggle(now, entry.id));
+        else if (e.shiftKey) choose(extendTo(now, entry.id, desk.ids()));
+        else if (!now.picked.has(entry.id)) choose(pickOne(entry.id));
+    };
+    const click = (e: MouseEvent) => {
+        const entry = entryAt(e);
+        if (!entry) return;
+        const button = control(e);
+        if (button) {
+            if ("menu" in button.dataset) {
+                e.stopPropagation();
+                openMenu(entry, button);
+            } else if ("keep" in button.dataset)
+                void keep([entry], !isKept(entry));
+            return;
+        }
+        if ((e as PointerEvent).pointerType === "touch") {
+            actions.open(entry);
+            return;
+        }
+        if (!e.metaKey && !e.shiftKey && desk.selection().picked.size > 1)
+            choose(pickOne(entry.id));
+    };
+    const openMenu = (entry: Entry, at: MouseEvent | Element) => {
+        if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
+        showMenu(at, actions.menu(desk.picked(), at));
+    };
+
+    const drag = (e: DragEvent) => {
+        const entry = entryAt(e);
+        if (!entry || !e.dataTransfer) return;
+        if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
+        const picked = desk.picked();
+        dragPapers(e, picked.map(cardOf));
+        dragStack(
+            e,
+            [entry, ...picked.filter((other) => other !== entry)].map((item) =>
+                coverElement(item.id),
+            ),
+            picked.length,
+        );
+        // 截图之后再变淡，否则拖着的也是淡的
+        setTimeout(() => setDragging(true), 0);
+    };
+
+    const onKey = (e: KeyboardEvent) => {
+        if (e.isComposing || document.querySelector(":popover-open")) return;
+        const now = desk.selection();
+        const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+        if (plain && isWalkKey(e.key)) {
+            const id = desk.stride(e.key);
+            if (id)
+                desk.select(
+                    e.shiftKey ? extendTo(now, id, desk.ids()) : pickOne(id),
+                );
+            const at = desk.selection().cursor;
+            if (at) desk.reveal(at);
+        } else if (e.metaKey && e.key === "a")
+            desk.select(pickAll(now, desk.ids()));
+        else if (plain && e.key === "x") desk.select(toggleCursor(now));
+        else if (e.key === "Escape" && now.picked.size)
+            desk.select(release(now));
+        else if (e.metaKey && e.key === "Backspace")
+            void actions.remove(desk.picked());
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+    };
+
+    return (
+        <div
+            ref={(el) => (list = el)}
+            class="lib-list"
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={s.library}
+            aria-activedescendant={
+                desk.selection().cursor && itemId(desk.selection().cursor!)
+            }
+            tabindex="0"
+            data-layout={props.layout}
+            data-quiet={quiet() ? "" : undefined}
+            data-dragging={dragging() ? "" : undefined}
+            style={{ "--cover": `${size.get()}px` }}
+            onFocus={() => {
+                if (!desk.selection().cursor && desk.ids().length)
+                    desk.select({
+                        ...desk.selection(),
+                        cursor: desk.ids()[0],
+                    });
+            }}
+            onPointerDown={press}
+            onClick={click}
+            onDblClick={(e) => {
+                const entry = entryAt(e);
+                if (entry && !control(e)) actions.open(entry);
+            }}
+            onAuxClick={(e) => {
+                const entry = entryAt(e);
+                if (e.button === 1 && entry)
+                    window.open(`#/reader/${entry.task.task_id}`, "_blank");
+            }}
+            onContextMenu={(e) => {
+                const entry = entryAt(e);
+                if (!entry) return;
+                e.preventDefault();
+                openMenu(entry, e);
+            }}
+            onDragStart={drag}
+            onDragEnd={() => setDragging(false)}
+            onKeyDown={onKey}
+        >
+            <For each={desk.sections().map((section) => section.key)}>
+                {(key) => {
+                    const section = () =>
+                        desk.sections().find((item) => item.key === key);
+                    return (
+                        <Show when={section()}>
+                            {(at) => (
+                                <section
+                                    class="lib-section"
+                                    role="group"
+                                    aria-label={at().title || undefined}
+                                >
+                                    <Show when={at().title}>
+                                        <h2 class="lib-section-head">
+                                            <Show when={at().hue !== undefined}>
+                                                <i
+                                                    class="lib-dot hued"
+                                                    style={{
+                                                        "--hue": at().hue,
+                                                    }}
+                                                />
+                                            </Show>
+                                            {at().title}
+                                            <small>{at().ids.length}</small>
+                                        </h2>
+                                    </Show>
+                                    <div class="lib-grid">
+                                        <For each={at().ids}>
+                                            {(id) => (
+                                                <Item
+                                                    id={id}
+                                                    desk={desk}
+                                                    layout={props.layout}
+                                                />
+                                            )}
+                                        </For>
+                                    </div>
+                                </section>
+                            )}
+                        </Show>
+                    );
+                }}
+            </For>
+        </div>
+    );
+}
+
+function Item(props: { id: string; desk: Desk; layout: Layout }) {
+    const { desk } = props;
+    const picked = () => desk.selection().picked.has(props.id);
+    const item = (entry: () => Entry) => ({
+        get entry() {
+            return entry();
+        },
+        get query() {
+            return desk.query();
+        },
+        get offer() {
+            return desk.scope() === REVIEW;
+        },
+    });
+    return (
+        <Show when={desk.entry(props.id)}>
+            {(entry) => (
+                <div
+                    id={itemId(props.id)}
+                    class={props.layout === "covers" ? "lib-cover" : "lib-row"}
+                    data-paper={props.id}
+                    data-cursor={
+                        desk.selection().cursor === props.id ? "" : undefined
+                    }
+                    role="option"
+                    aria-selected={picked()}
+                    aria-label={spokenOf(
+                        entry(),
+                        titleOf(entry()),
+                        groupOf(entry().paper?.group_id)?.name,
+                    )}
+                    draggable="true"
+                >
+                    <Show
+                        when={props.layout === "covers"}
+                        fallback={<RowItem {...item(entry)} />}
+                    >
+                        <CoverItem {...item(entry)} />
+                    </Show>
+                </div>
+            )}
+        </Show>
+    );
+}
