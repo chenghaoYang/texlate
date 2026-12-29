@@ -231,3 +231,25 @@ class TestLoadCsv:
         f = tmp_path / "g.csv"
         f.write_text("attention,注意力\nmodel,模型\n", encoding="utf-8-sig")
         assert gl.load_csv(f) == {"attention": "注意力", "model": "模型"}
+
+
+class TestSaveYaml:
+    def test_reads_back_what_was_written(self, tmp_path: Path) -> None:
+        """译法可以是 YAML 会误读的词；与原文相同的条目存成空值，读回仍是保留原文。"""
+        path = tmp_path / "glossary.yaml"
+        terms = {
+            "yes": "是",
+            "agent": "智能体",
+            "k-NN: fast": "快速近邻",
+            "BERT": "BERT",
+        }
+        gl.save_yaml(path, terms)
+        assert "BERT: null" in path.read_text(encoding="utf-8")
+        assert gl.load_yaml(path) == terms
+
+    def test_empty_table_removes_the_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "glossary.yaml"
+        gl.save_yaml(path, {"agent": "智能体"})
+        gl.save_yaml(path, {})
+        gl.save_yaml(path, {})
+        assert not path.exists()

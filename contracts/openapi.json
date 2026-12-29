@@ -3906,6 +3906,43 @@
         "title": "FrontMatterOptions",
         "type": "object"
       },
+      "GlossaryTable": {
+        "description": "用户自己的术语表，按写下的顺序排列；同一个词写了几次时以最后一次为准。",
+        "properties": {
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/GlossaryTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terms"
+        ],
+        "title": "GlossaryTable",
+        "type": "object"
+      },
+      "GlossaryTerm": {
+        "description": "一个词的固定译法。``target`` 留空表示保留原文。",
+        "properties": {
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "GlossaryTerm",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5129,8 +5166,21 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
         "properties": {
+          "agents": {
+            "items": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ],
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
           "commit": {
             "title": "Commit",
             "type": "string"
@@ -5161,6 +5211,7 @@
           "commit",
           "started_at",
           "compilers",
+          "agents",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -7373,6 +7424,35 @@
           "items"
         ],
         "title": "StatsBlock",
+        "type": "object"
+      },
+      "StorageResponse": {
+        "description": "数据目录各部分的字节数。译本与源文件共用的插图只算在译本里。\n\n``papers`` 是论文库里的译文、PDF 与阅读记录，``trash`` 是「最近删除」，\n``downloads`` 是能重新下载的 arXiv 源文件，``other`` 是数据库、排版工具与日志。",
+        "properties": {
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "other": {
+            "title": "Other",
+            "type": "integer"
+          },
+          "papers": {
+            "title": "Papers",
+            "type": "integer"
+          },
+          "trash": {
+            "title": "Trash",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "trash",
+          "downloads",
+          "other"
+        ],
+        "title": "StorageResponse",
         "type": "object"
       },
       "Story": {
@@ -10086,9 +10166,71 @@
         "summary": "File Get"
       }
     },
+    "/api/glossary": {
+      "get": {
+        "description": "读取用户自己的术语表；它优先于随包词表和自动抽取的术语。",
+        "operationId": "glossary_get_api_glossary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Glossary Get",
+        "tags": [
+          "local-data"
+        ]
+      },
+      "put": {
+        "description": "整表替换，新开始的翻译按它来译；已经译好的论文不变。",
+        "operationId": "glossary_put_api_glossary_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryTable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Glossary Put",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加 ``version/commit/started_at/compilers/data_dir``。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -10335,6 +10477,50 @@
           }
         },
         "summary": "Share Import"
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "description": "各类内容占的空间。",
+        "operationId": "storage_get_api_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Get",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
+    "/api/storage/downloads": {
+      "delete": {
+        "description": "清掉下载的 arXiv 源文件，以后需要时重新下载；正在翻译时不清。",
+        "operationId": "storage_clear_downloads_api_storage_downloads_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Clear Downloads",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}": {

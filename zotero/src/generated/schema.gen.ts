@@ -669,6 +669,13 @@ export interface components {
       author?: boolean;
       title?: boolean;
     };
+    GlossaryTable: {
+      terms: components["schemas"]["GlossaryTerm"][];
+    };
+    GlossaryTerm: {
+      source: string;
+      target?: string;
+    };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
     };
@@ -840,6 +847,7 @@ export interface components {
       y_label: string;
     };
     LocalHealthResponse: {
+      agents: ("claude" | "codex" | "agy" | "zcode")[];
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
@@ -1247,6 +1255,12 @@ export interface components {
       items: components["schemas"]["Stat"][];
       title: string;
       type: "stats";
+    };
+    StorageResponse: {
+      downloads: number;
+      other: number;
+      papers: number;
+      trash: number;
     };
     Story: {
       art: components["schemas"]["Art"];
