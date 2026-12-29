@@ -41,9 +41,6 @@ export const s = pick(
             output: "输出",
         },
         ends: "输入与输出",
-        walk: "逐步看",
-        previousStep: "上一步",
-        nextStep: "下一步",
         tones: {
             insight: "看点",
             warning: "当心",
@@ -117,9 +114,6 @@ export const s = pick(
             output: "Output",
         },
         ends: "Input and output",
-        walk: "Step through",
-        previousStep: "Previous step",
-        nextStep: "Next step",
         tones: {
             insight: "Key point",
             warning: "Watch out",
