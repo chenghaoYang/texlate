@@ -14,7 +14,7 @@ import { createDots, DOT_SIZE } from "./paint/dots";
 import type { Sight } from "./paint/sight";
 import { createTerrain } from "./paint/terrain";
 import { LAYERS, tonesOf, type Rgb } from "./paint/tones";
-import type { Veil } from "./seats";
+import type { Veil } from "./veil";
 
 export interface Look {
     dark: boolean;
@@ -77,7 +77,7 @@ export interface Stage {
     /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
     unfold(): void;
     point(at: Pointed): void;
-    /** 每篇论文在哪段比例里被岛名压着，压着时退淡 */
+    /** 每篇论文在哪段比例里被字压着，压着时退淡 */
     veil(names: Veil | undefined): void;
     /** 这些字压着线，线到那里断开；画布上的位置，CSS 像素 */
     part(texts: readonly Rect[]): void;
@@ -99,7 +99,7 @@ const TRAVEL = 0.82;
 const STAGGER = 0.16;
 /** 每高一层纸，平移时多走的比例 */
 const DEPTH = 0.007;
-/** 被岛名压着的点退淡多少 */
+/** 被字压着的点退淡多少 */
 const VEILED = 0.8;
 /** 第一次露面时每秒放下几层纸 */
 const LAYING = 6.5;
