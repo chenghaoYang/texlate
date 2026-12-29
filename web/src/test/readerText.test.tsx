@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// 在真的窗格里读一篇：离开时存下读到哪里，换视图后按键归露出来的那一页。
+// 在真的窗格里读一篇：离开时存下读到哪里，换视图后按键归露出来的那一页，重排稿没取到、
+// 没排好时怎么办，压在纸上的东西随纸取色。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,13 +19,16 @@ vi.mock("../reader/panes/PdfPane", async () => ({
     default: (await import("./_readerkit")).mkPaneStub("pdf-pane-stub"),
 }));
 
+import { ApiError, type DocBlock } from "../api/client";
 import { resetRouterForTest } from "../router";
 import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
+import { rd } from "../reader/reading/strings";
 import { lastView } from "../reader/state/views";
 import { taskStore } from "../stores/tasks";
+import { paperTheme, uiTheme } from "../theme/preferences";
 import { $$, choose, press, text } from "./_dom";
-import { resetReaderMocks, row, textPaper } from "./_readerkit";
+import { pdfInfo, resetReaderMocks, row, textPaper } from "./_readerkit";
 import { mountToBody, unmountLast } from "./helpers";
 
 const TID = "t_text";
@@ -37,14 +41,21 @@ const ROWS = [
 const pane = (side: "original" | "translated") =>
     $$(`.pane-html[data-side="${side}"]`)[0];
 const scroller = () => $$(".read-scroll")[0];
+/** 左右两栏里露出来的 */
+const shownPanes = () =>
+    $$(".pane-slot")
+        .filter((slot) => slot.style.display !== "none")
+        .map((slot) => slot.querySelector<HTMLElement>(".pane")?.dataset.side);
+/** 重排那一页第一次用到时才加载，机器忙的时候不止一秒 */
+const LOADING = { timeout: 4000 };
 const laidOut = () =>
     vi.waitFor(() => {
         expect(text($$(".read-body")[0])).toContain("石头不动");
         expect($$(".read-page.ready")).toHaveLength(1);
-    });
+    }, LOADING);
 
-async function open(mode: "split" | "reading") {
-    textPaper(mocks, TID, ROWS, { reading: { mode, sync: false } });
+async function open(mode: "split" | "reading", blocks?: DocBlock[]) {
+    textPaper(mocks, TID, ROWS, { reading: { mode, sync: false } }, blocks);
     mountToBody(() => <ReaderShell taskId={TID} />);
     if (mode === "reading") await laidOut();
     else
@@ -133,5 +144,113 @@ describe("逐句阅读时换视图", () => {
         await choose(s.short.translated);
         expect(free("ArrowDown")).toBe(false);
         expect($$(".cursor-on")).toHaveLength(1);
+    });
+});
+
+describe("没有取到重排稿", () => {
+    const fails = async (error: Error) => {
+        textPaper(mocks, TID, ROWS, { reading: { mode: "reading" } });
+        mocks.readingDocument.mockRejectedValueOnce(error);
+        mountToBody(() => <ReaderShell taskId={TID} />);
+        const said = () => expect($$(".read-stop")).toHaveLength(1);
+        await vi.waitFor(said, LOADING);
+        return text($$(".read-stop h2")[0]);
+    };
+
+    it("服务没有回应时说明原因，点「再试一次」就排好", async () => {
+        expect(await fails(new TypeError("Load failed"))).toBe(rd.unreachable);
+        await choose(rd.again);
+        await laidOut();
+        expect($$(".read-stop")).toHaveLength(0);
+    });
+
+    it("排的时候出了错，先去看对照，回来时会再取一次", async () => {
+        expect(await fails(new ApiError(500, "boom"))).toBe(rd.failed);
+        await choose(rd.toSplit);
+        expect(shownPanes()).toEqual(["original", "translated"]);
+        await choose(s.short.reading);
+        await laidOut();
+        expect(mocks.readingDocument).toHaveBeenCalledTimes(2);
+    });
+
+    it("没有源码的不给「再试一次」", async () => {
+        const none = new ApiError(404, "no source", "no_latex_source");
+        expect(await fails(none)).toBe(rd.noSource);
+        expect($$(".read-stop button").map(text)).toEqual([rd.toSplit]);
+    });
+});
+
+describe("重排里有一段没排出来", () => {
+    const whole = (seq: number): DocBlock => ({
+        type: "para",
+        id: `b${seq}`,
+        text: { seq, ...ROWS[seq] },
+    });
+    const strange = {
+        type: "float",
+        id: "b1",
+        kind: "prompt",
+        number: "1",
+        caption: { seq: 1, ...ROWS[1] },
+        blocks: [],
+    } as unknown as DocBlock;
+    const begin = () => open("reading", [whole(0), strange, whole(2)]);
+
+    beforeEach(() => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    it("点「看原文」换到左右对照", async () => {
+        await begin();
+        await choose(rd.toOriginal);
+        expect(shownPanes()).toEqual(["original", "translated"]);
+    });
+
+    it("窗口放不下两栏时只看原文", async () => {
+        await begin();
+        vi.stubGlobal("matchMedia", () => ({ matches: true }));
+        await choose(rd.toOriginal);
+        expect(shownPanes()).toEqual(["original"]);
+    });
+});
+
+describe("纸与界面一深一浅", () => {
+    /** 压在纸上的一块用纸的墨色；纸与界面不一样时，连描边也换过去 */
+    const look = (selector: string) => {
+        const [el] = $$(selector);
+        if (!el.classList.contains("on-paper")) return "界面";
+        return el.dataset.theme ?? "同界面";
+    };
+    const looks = () => [look(".rd-bar"), look(".panes")];
+
+    beforeEach(() => uiTheme.set("light"));
+    afterEach(() => {
+        for (const scheme of ["dark", "light"] as const) {
+            uiTheme.set(scheme);
+            paperTheme.set("auto");
+        }
+    });
+
+    it("压在纸上的工具栏和窗格随纸走，不看界面外观", async () => {
+        paperTheme.set("night");
+        await open("reading");
+        expect(looks()).toEqual(["dark", "dark"]);
+        paperTheme.set("sepia");
+        expect(looks()).toEqual(["同界面", "同界面"]);
+        uiTheme.set("dark");
+        paperTheme.set("none");
+        expect(looks()).toEqual(["light", "light"]);
+    });
+
+    it("工具栏不盖在纸上时用界面的颜色，精读也是", async () => {
+        paperTheme.set("night");
+        mocks.reader.mockResolvedValue(
+            pdfInfo(TID, { reading: { mode: "split" } }),
+        );
+        mountToBody(() => <ReaderShell taskId={TID} />);
+        await vi.waitFor(() => expect($$(".pane-slot")).toHaveLength(2));
+        expect(looks()).toEqual(["界面", "dark"]);
+        await choose(s.short.insight);
+        expect(looks()).toEqual(["界面", "界面"]);
     });
 });

@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from texlate.server.explore.excerpt import curled
 from texlate.server.explore.expression import evaluate
 from texlate.server.explore.grounding import Sources, expand, settle
 from texlate.server.schemas.blocks import (
@@ -284,17 +285,18 @@ def _readable(item: object) -> bool:
     return True
 
 
-def _mend(value: Any, *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
-    """还原被 JSON 转义误解成控制字符的 LaTeX 命令。"""
+def _mend(value: Any, name: str = "", *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
+    """还原被 JSON 转义误解成控制字符的 LaTeX 命令，统一引号；``name`` 是所在的字段。"""
     if isinstance(value, str):
-        if not latex:
-            return value.translate(_CONTROL)
-        return _LATEX_NEWLINE.sub(r"\\n", value).translate(_LATEX_CONTROL)
+        if latex:
+            return _LATEX_NEWLINE.sub(r"\\n", value).translate(_LATEX_CONTROL)
+        text = value.translate(_CONTROL)
+        return text if name == "quote" else curled(text)
     if isinstance(value, list):
-        return [_mend(item, latex=latex) for item in value]
+        return [_mend(item, name, latex=latex) for item in value]
     if isinstance(value, dict):
         return {
-            key: _mend(item, latex=latex or key in {"latex", "symbol"})
+            key: _mend(item, key, latex=latex or key in {"latex", "symbol"})
             for key, item in value.items()
         }
     return value

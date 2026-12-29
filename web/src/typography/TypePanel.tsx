@@ -5,18 +5,22 @@ import { createSignal, Show } from "solid-js";
 import Icon from "../components/Icon";
 import { play, QUICK } from "../motion/spring";
 import {
-    Finer,
+    Focus,
     Fonts,
+    Hyphens,
+    LetterSpacing,
+    LineLength,
+    LineSpacing,
+    OriginalSize,
     Papers,
     Paragraphs,
     Presets,
     Restore,
     Scheme,
-    Spacing,
     TextSize,
     Views,
 } from "./parts";
-import { bilingual } from "./settings";
+import { bilingual, laidOut } from "./settings";
 import { ty } from "./strings";
 
 /** 换一层时内容从去的方向滑进来一点 */
@@ -81,14 +85,26 @@ export default function TypePanel() {
                 </header>
                 <Fonts />
                 <div class="ty-group">
-                    <Spacing />
-                    <Paragraphs />
+                    <LineSpacing />
+                    <Show when={laidOut()}>
+                        <LineLength />
+                        <Paragraphs />
+                    </Show>
                 </div>
+                <Show when={laidOut()}>
+                    <div class="ty-group">
+                        <Papers />
+                    </div>
+                </Show>
                 <div class="ty-group">
-                    <Papers />
-                </div>
-                <div class="ty-group">
-                    <Finer />
+                    <LetterSpacing />
+                    <Show when={bilingual()}>
+                        <OriginalSize />
+                    </Show>
+                    <Hyphens />
+                    <Show when={laidOut()}>
+                        <Focus />
+                    </Show>
                 </div>
             </Show>
         </div>

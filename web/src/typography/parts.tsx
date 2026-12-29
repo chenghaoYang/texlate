@@ -13,7 +13,7 @@ import {
     uiTheme,
 } from "../theme/preferences";
 import { Slider, Switch } from "../ui/controls";
-import { prepare, stacks, usable } from "./faces";
+import { prepare, stacks, standIn, usable } from "./faces";
 import {
     changed,
     chooseFonts,
@@ -44,6 +44,7 @@ import {
     PRESET_IDS,
     presetOf,
     VIEWS,
+    type PairingId,
     type PresetId,
 } from "./table";
 import "./typography.css";
@@ -57,12 +58,19 @@ function Choices<T extends string>(props: {
     options: readonly T[];
     value: T;
     name(id: T): string;
+    /** 说明文字的 id */
+    describedBy?: string;
     onChoose(id: T): void;
     children(id: T): JSX.Element;
 }) {
     const group = createUniqueId();
     return (
-        <div class={props.class} role="radiogroup" aria-label={props.label}>
+        <div
+            class={props.class}
+            role="radiogroup"
+            aria-label={props.label}
+            aria-describedby={props.describedBy}
+        >
             <For each={props.options}>
                 {(id) => (
                     <label class="ty-choice" title={props.name(id)}>
@@ -110,7 +118,8 @@ export function warmUp(): void {
 /** 每张卡片用那套预设自己的纸色和字体写名字，下面一行样张 */
 export function Presets() {
     const card = (id: PresetId): JSX.CSSProperties => {
-        const { fonts, ...own } = lookOf(id);
+        const own = lookOf(id);
+        const fonts = standIn(own.fonts);
         const { head, mixed, whole } = stacks(fonts);
         const { weight } = pairingOf(fonts);
         const { style, scheme } = readerPalette(
@@ -214,34 +223,50 @@ export const Restore = () => (
 
 // ---------------------------------------------------------------- 自定
 
-/** 每种搭配用自己的字写名字；这台电脑上没有的不列 */
+/** 每种搭配用自己的字写名字。没装的不列；已经选了却没装的留着，说明现在用什么顶替 */
 export function Fonts() {
+    const note = createUniqueId();
+    const missing = (id: PairingId) => standIn(id) !== id;
     return (
-        <Choices
-            label={ty.fonts}
-            class="ty-fonts"
-            options={PAIRING_IDS.filter(usable)}
-            value={fonts()}
-            name={(id) =>
-                `${named(pairingOf(id).name)} ${pairingOf(id).latin[0]}`
-            }
-            onChoose={chooseFonts}
-        >
-            {(id) => (
-                <span
-                    class="ty-font"
-                    aria-hidden="true"
-                    style={{
-                        "--card-text": stacks(id).mixed,
-                        "--card-latin": stacks(id).whole,
-                        "--card-scale": pairingOf(id).scale,
-                    }}
-                >
-                    <strong>{pairingOf(id).name.zh}</strong>
-                    <small>{pairingOf(id).latin[0]}</small>
-                </span>
-            )}
-        </Choices>
+        <>
+            <Choices
+                label={ty.fonts}
+                class="ty-fonts"
+                options={PAIRING_IDS.filter(
+                    (id) => usable(id) || id === fonts(),
+                )}
+                value={fonts()}
+                name={(id) =>
+                    `${named(pairingOf(id).name)} ${pairingOf(id).latin[0]}`
+                }
+                describedBy={missing(fonts()) ? note : undefined}
+                onChoose={chooseFonts}
+            >
+                {(id) => (
+                    <span
+                        class="ty-font"
+                        aria-hidden="true"
+                        style={{
+                            "--card-text": stacks(standIn(id)).mixed,
+                            "--card-latin": stacks(standIn(id)).whole,
+                            "--card-scale": pairingOf(standIn(id)).scale,
+                        }}
+                    >
+                        <strong>{pairingOf(id).name.zh}</strong>
+                        <small>
+                            {missing(id)
+                                ? ty.notInstalled
+                                : pairingOf(id).latin[0]}
+                        </small>
+                    </span>
+                )}
+            </Choices>
+            <Show when={missing(fonts())}>
+                <p id={note} class="ty-note">
+                    {ty.fontsMissing(named(pairingOf(fonts()).name))}
+                </p>
+            </Show>
+        </>
     );
 }
 
@@ -277,23 +302,23 @@ const round = (value: number) => Math.round(value * 100) / 100;
 /** 一行再长，眼睛就不容易找回下一行的开头 */
 const COMFORTABLE = 40;
 
-export const Spacing = () => (
-    <>
-        <Amount
-            item="line"
-            label={ty.line}
-            value={look().line}
-            text={look().line.toFixed(2)}
-        />
-        <Amount
-            item="measure"
-            label={ty.measure}
-            value={look().measure}
-            text={(look().measure > COMFORTABLE ? ty.lettersWide : ty.letters)(
-                look().measure,
-            )}
-        />
-    </>
+export const LineSpacing = () => (
+    <Amount
+        item="line"
+        label={ty.line}
+        value={look().line}
+        text={look().line.toFixed(2)}
+    />
+);
+export const LineLength = () => (
+    <Amount
+        item="measure"
+        label={ty.measure}
+        value={look().measure}
+        text={(look().measure > COMFORTABLE ? ty.lettersWide : ty.letters)(
+            look().measure,
+        )}
+    />
 );
 
 /** 一项设置的几个选择，排成一行分段按钮 */
@@ -356,37 +381,42 @@ export function Papers() {
     );
 }
 
-export const Finer = () => (
-    <>
-        <Amount
-            item="track"
-            label={ty.track}
-            value={look().track}
-            text={
-                look().track
-                    ? `+${Math.round(look().track * 100)}%`
-                    : ty.trackNone
+export const LetterSpacing = () => (
+    <Amount
+        item="track"
+        label={ty.track}
+        value={look().track}
+        text={
+            look().track ? `+${Math.round(look().track * 100)}%` : ty.trackNone
+        }
+    />
+);
+
+export const OriginalSize = () => (
+    <Row label={ty.second}>
+        <Segmented
+            ariaLabel={ty.second}
+            options={SECOND.map((size) => ({
+                value: String(size),
+                label: ty.seconds[size],
+            }))}
+            value={String(look().second)}
+            onChange={(size) =>
+                tune({ second: Number(size) as Look["second"] })
             }
         />
-        <Row label={ty.second}>
-            <Segmented
-                ariaLabel={ty.second}
-                options={SECOND.map((size) => ({
-                    value: String(size),
-                    label: ty.seconds[size],
-                }))}
-                value={String(look().second)}
-                onChange={(size) =>
-                    tune({ second: Number(size) as Look["second"] })
-                }
-            />
-        </Row>
-        <Switch label={ty.hyphens} checked={hyphens()} onChange={setHyphens} />
-        <Switch
-            label={ty.focus}
-            note={ty.focusNote}
-            checked={focusMode()}
-            onChange={setFocusMode}
-        />
-    </>
+    </Row>
+);
+
+export const Hyphens = () => (
+    <Switch label={ty.hyphens} checked={hyphens()} onChange={setHyphens} />
+);
+
+export const Focus = () => (
+    <Switch
+        label={ty.focus}
+        note={ty.focusNote}
+        checked={focusMode()}
+        onChange={setFocusMode}
+    />
 );

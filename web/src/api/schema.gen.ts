@@ -601,7 +601,8 @@ export interface components {
       unit: string;
     };
     FeedbackRequest: {
-      key: string;
+      key?: string;
+      keys?: string[];
       signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {

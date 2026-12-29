@@ -10,11 +10,14 @@ import {
     Suspense,
     untrack,
 } from "solid-js";
+import type { ReadingSpot } from "../../api/client";
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
+import { onPaper } from "../chrome/onPaper";
+import { other, type DocId } from "../logic/alignment";
 import type { NavController } from "../state/navController";
-import { narrowWindow } from "../state/views";
+import { narrowWindow, type Mode } from "../state/views";
 import Divider, { keepSplit } from "./Divider";
 import PaneSlot, { PdfPane, type Workspace } from "./PaneSlot";
 
@@ -96,11 +99,24 @@ export default function Stage(props: {
 
     keepSplit(nav);
     const paged = () => !["reading", "insight"].includes(store.mode());
+    /** 精读不印在纸上，用界面的颜色 */
+    const surface = createMemo(() => onPaper(store.mode() !== "insight"));
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
     const readingUsed = createMemo<boolean>(
         (used) => used || store.mode() === "reading",
         false,
     );
+
+    /** 从重排去看左右两栏；窗口窄或另一栏没有内容时，只看 `side` 那一栏 */
+    const toPanes = (side: DocId, at?: ReadingSpot) => {
+        const wanted: Mode[] = [
+            narrowWindow() ? side : "split",
+            side,
+            other(side),
+        ];
+        const next = wanted.find((mode) => store.views().includes(mode));
+        if (next) nav.planModeChange(next, at && { at: { spot: at } });
+    };
 
     onMount(() => {
         if (store.isPdf()) void PdfPane.preload().catch(() => {});
@@ -123,7 +139,9 @@ export default function Stage(props: {
                 row = el;
                 untrack(() => props.ref(el));
             }}
+            data-theme={surface()["data-theme"]}
             classList={{
+                ...surface().classList,
                 swapped: store.swapped(),
                 single: store.mode() !== "split",
             }}
@@ -141,8 +159,7 @@ export default function Stage(props: {
             <Show when={readingUsed()}>
                 <Suspense>
                     <ReadingPane
-                        taskId={store.taskId()}
-                        version={store.info()?.dual_url ?? ""}
+                        reflow={store.reflow}
                         arxivId={store.task()?.arxiv_id ?? undefined}
                         title={store.title()}
                         shown={store.mode() === "reading"}
@@ -150,12 +167,7 @@ export default function Stage(props: {
                         onReady={store.setReading}
                         onDispose={panes.readingGone}
                         onScroll={nav.persistPosition}
-                        onReferences={() => {}}
-                        onPdf={() =>
-                            nav.planModeChange(
-                                narrowWindow() ? "translated" : "split",
-                            )
-                        }
+                        onPanes={toPanes}
                     />
                 </Suspense>
             </Show>

@@ -1,4 +1,4 @@
-"""探索各处给读者看的句子：中文旁边不手打空格，空隙由界面给。"""
+"""探索各处给读者看的句子：中文旁边不手打空格，引号只用“”，书名用《》。"""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ _MODULES = [
 _TYPED = re.compile(
     r"[一-鿿] +[\w{《“（]|[\w}》”）] +[一-鿿]|[，。；：、！？（《「] | [，。；：、！？）》」]"
 )
+#: 用直角引号括住了什么；只是把标点列出来的不算
+_CORNERED = re.compile(r"[「『][^「」『』]")
 #: 匹配规则、要去掉的字符和日志，读者看不到
 _UNSEEN = {"compile", "rstrip", "debug", "info", "warning", "error", "exception"}
 
@@ -63,6 +65,13 @@ def _sentences(module: Path) -> Iterator[tuple[int, str]]:
 def test_sentences_leave_the_gaps_between_scripts_to_the_page(module: Path) -> None:
     typed = [found for found in _sentences(module) if _TYPED.search(found[1])]
     assert typed == []
+
+
+@pytest.mark.parametrize("module", _MODULES, ids=lambda p: p.stem)
+def test_sentences_quote_with_curly_marks(module: Path) -> None:
+    """和界面别处一样；「」只在注释和提示词里用。"""
+    found = [found for found in _sentences(module) if _CORNERED.search(found[1])]
+    assert found == []
 
 
 @pytest.mark.parametrize(("typed", "clean"), [

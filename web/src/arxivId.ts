@@ -75,6 +75,9 @@ export function canonStrip(raw: string, strict = false): CanonStrip {
     return { base: s, ver };
 }
 
+/** 算过的匹配键。论文库每变一次就要把每篇的编号比一遍，同一个编号不必反复拆 */
+const keys = new Map<string, string>();
+
 /**
  * arXiv id 匹配键（双侧归一比对专用）：宽松口径剥壳 + 整串小写。
  * taskByArxiv / canonRefId / preflight 三处同键——服务端落库 arxiv_id
@@ -83,7 +86,12 @@ export function canonStrip(raw: string, strict = false): CanonStrip {
  */
 export function canonArxivKey(raw: string | null | undefined): string {
     if (raw == null) return "";
-    return canonStrip(raw).base.toLowerCase();
+    let key = keys.get(raw);
+    if (key === undefined) {
+        key = canonStrip(raw).base.toLowerCase();
+        keys.set(raw, key);
+    }
+    return key;
 }
 
 const ID_NEW_RX = /^(\d{2})(\d{2})\.(\d{4,5})$/;

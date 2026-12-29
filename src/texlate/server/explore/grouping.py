@@ -66,27 +66,31 @@ def weigh(parts: Iterable[tuple[str, float]]) -> dict[str, float]:
 
 
 def cluster(corpus: Corpus, custom: Mapping[str, str]) -> list[Cluster]:
-    """依次给出用户的分组、用户新增的方向（``custom``：id 到名字）和自动归出的方向。"""
-    found = [
-        Cluster(gid, name, papers=papers)
-        for gid, name in corpus.groups.items()
-        if (papers := [k for k, p in corpus.papers.items() if p.group_id == gid])
-    ]
-    loose = [k for k, p in corpus.papers.items() if p.group_id not in corpus.groups]
+    """依次给出用户的分组、用户新增的方向（``custom``：id 到名字）和自动归出的方向。
+
+    还没归类的论文，论文库建议了分组就进那一组，没有建议的看内容接近哪个方向。用户说过
+    不归入任何分组的，也不放进分组里。
+    """
+    groups = {gid: Cluster(gid, name) for gid, name in corpus.groups.items()}
+    loose = []
+    for key, paper in corpus.papers.items():
+        if paper.group_id in groups:
+            groups[paper.group_id].papers.append(key)
+        else:
+            loose.append(key)
     added = [Cluster(cid, name) for cid, name in custom.items()]
-    homes = [(h, centre_of(corpus, h.name, h.papers)) for h in (*found, *added)]
+    # 分组的中心只由用户放进去的论文决定，后来的论文不会让它挪位置。
+    centres = {
+        home.id: centre_of(corpus, home.name, home.papers)
+        for home in (*groups.values(), *added)
+        if home.papers or home.id in custom
+    }
     left: list[str] = []
     for key in loose:
-        score, best = max(
-            ((_closeness(corpus, key, centre), home) for home, centre in homes),
-            key=lambda pair: pair[0],
-            default=(0.0, None),
-        )
-        if best is not None and score >= _JOIN:
-            best.papers.append(key)
-        else:
-            left.append(key)
-    auto = _by_area(corpus, left, max(1, MAX_CLUSTERS - len(homes)))
+        home = _home(corpus, key, groups, added, centres)
+        (home.papers if home else left).append(key)
+    found = [home for home in groups.values() if home.papers]
+    auto = _by_area(corpus, left, max(1, MAX_CLUSTERS - len(found) - len(added)))
     for each in (*found, *auto):
         each.topics = _representative(corpus, each)
     for each in added:
@@ -97,6 +101,27 @@ def cluster(corpus: Corpus, custom: Mapping[str, str]) -> list[Cluster]:
         lead = each.topics[0].en if each.topics else ""
         each.name_en = AREAS.get(_area_called(each.name), ("", lead))[1]
     return [*found, *added, *auto]
+
+
+def _home(
+    corpus: Corpus,
+    key: str,
+    groups: Mapping[str, Cluster],
+    added: Sequence[Cluster],
+    centres: Mapping[str, Centre],
+) -> Cluster | None:
+    """一篇还没归类的论文进哪个分组或新增的方向；跟哪个都不接近时为空。"""
+    paper = corpus.papers[key]
+    if advised := groups.get(paper.advised or ""):
+        return advised
+    homes = [*(() if paper.apart else groups.values()), *added]
+    scores = [
+        (_closeness(corpus, key, centres[home.id]), home)
+        for home in homes
+        if home.id in centres
+    ]
+    score, best = max(scores, key=lambda pair: pair[0], default=(0.0, None))
+    return best if score >= _JOIN else None
 
 
 def named(name: str) -> list[Topic]:

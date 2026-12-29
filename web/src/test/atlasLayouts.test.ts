@@ -39,14 +39,14 @@ describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
     it("按相似和按时间排列时，每篇都在自己的岛上", () => {
         for (const layout of layouts.slice(0, 2)) {
             const coast = coastOf(chart, layout);
-            const ashore = chart.papers.filter(
+            const adrift = chart.papers.filter(
                 (paper) =>
-                    coast.at(...(spot(layout, paper) as [number, number])) ===
+                    coast.at(...(spot(layout, paper) as [number, number])) !==
                     paper.isle,
             );
             // 上千篇时，边上个别几篇会被更大的邻岛盖住
-            expect(ashore.length, layout.lens).toBeGreaterThanOrEqual(
-                count * 0.95,
+            expect(adrift.length, layout.lens).toBeLessThanOrEqual(
+                count > 1000 ? count * 0.05 : 0,
             );
         }
     });
@@ -56,16 +56,19 @@ describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
     });
 });
 
-it.each([18, 57, 80])("%i 篇时，两座岛之间总隔着水", (count) => {
-    const { cols, isle } = surveyOf(count).coast;
-    isle.forEach((owner, cell) => {
-        if (owner < 0) return;
-        for (const next of [
-            cell % cols < cols - 1 ? cell + 1 : cell,
-            cell + cols,
-        ])
-            expect([owner, -1, undefined]).toContain(isle[next]);
-    });
+it.each([18, 80, 300, 1500])("%i 篇时，岛挤得再紧，中间也隔着水", (count) => {
+    const { chart, home } = surveyOf(count);
+    for (const layout of [home, time(chart, home)]) {
+        const coast = coastOf(chart, layout);
+        let joined = 0;
+        for (let x = -1.3; x < 1.3; x += 0.05)
+            for (let y = -1, last = -1; y < 1; y += 0.002) {
+                const isle = coast.at(x, y);
+                if (isle >= 0 && last >= 0 && isle !== last) joined++;
+                last = isle;
+            }
+        expect(joined, layout.lens).toBe(0);
+    }
 });
 
 it("完全重合的几篇也分得开，而且每次打开都一样", () => {

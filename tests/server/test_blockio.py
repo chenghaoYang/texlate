@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from texlate.server.explore.blockio import (
     _SHAPES,
     ObjectStream,
     Sources,
+    check_block,
     guide,
     read_block,
 )
@@ -171,6 +173,38 @@ class TestCitations:
 
 
 class TestShapes:
+    @pytest.mark.parametrize("strict", [True, False])
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"type": ["prose"], "text": "a"},
+            {"type": {"a": 1}, "text": "a"},
+            {"text": "没有类型"},
+            {"type": "prose", "text": ["a"], "cites": {"page": 1}},
+            {"type": "prose", "text": "a[1]", "cites": [["x"]]},
+            {"type": "stats", "items": [{"value": 5, "label": "a", "cite": 7}]},
+            {"type": "stats", "items": {"value": "5"}},
+            {"type": "bars", "title": "t", "items": [{"label": "a", "value": "NaN"}]},
+            {
+                "type": "heatmap",
+                "title": "t",
+                "x_labels": ["a"],
+                "y_labels": ["b"],
+                "values": [[1e400]],
+            },
+            {"type": "papers", "items": [{"paper": ["a"], "reason": 1}]},
+            {"type": "tree", "title": "t", "root": {"label": "a", "children": "b"}},
+            {"type": "explorer", "title": "t", "inputs": [], "outputs": []},
+        ],
+        ids=lambda record: json.dumps(record)[:32] if isinstance(record, dict) else "",
+    )
+    def test_an_oddly_shaped_record_costs_only_itself(
+        self, record: dict[str, Any], *, strict: bool
+    ) -> None:
+        """助手偶尔把字段写成别的形状；那一块作废，不能连累整份回答。"""
+        checked = check_block(record, replace(SOURCES, strict=strict))
+        assert (checked.block, checked.dropped > 0) == (None, True)
+
     @pytest.mark.parametrize(
         "record",
         [
@@ -213,6 +247,22 @@ class TestShapes:
         )
         assert block is not None
         assert block.x_scale == "linear"
+
+    def test_corner_brackets_become_curly_marks_except_in_a_quote(self) -> None:
+        """中文引号全应用只用弯的；原文照抄，才对得上。"""
+        japanese = Pages({1: "提案手法は「注意の再利用」により高速化する。"})
+        block = read_block(
+            {
+                "type": "prose",
+                "text": "它把「重用注意力」叫作『捷径』[1]。",
+                "cites": [{"page": 1, "quote": "「注意の再利用」により高速化"}],
+            },
+            replace(SOURCES, papers={PAPER: japanese}),
+        )
+        assert block
+        assert block.text == "它把“重用注意力”叫作‘捷径’[1]。"
+        [found] = iter_cites(block)
+        assert (found.quote, found.found) == ("「注意の再利用」により高速化", True)
 
     def test_latex_commands_survive_json_escapes(self) -> None:
         # 模型少写一个反斜杠时，\beta、\frac、\nu 会被 JSON 读成控制字符

@@ -1,7 +1,14 @@
 // 榜单的数据：在看哪一张、取到了第几名、哪些和你有关。看过的榜十分钟内再看不重新取，
-// 从别处回来还在原来的位置，搜的词也还在。
+// 从别处回来还在原来的位置，搜的词也还在。选的排法、时间和方向刷新页面后也还在，
+// 退出应用再打开时从热门看起。
 
-import { batch, createMemo, createRoot, createSignal } from "solid-js";
+import {
+    batch,
+    createEffect,
+    createMemo,
+    createRoot,
+    createSignal,
+} from "solid-js";
 import {
     api,
     FEED_INTERVALS,
@@ -48,13 +55,44 @@ interface Status {
     until?: number;
 }
 
-const [choice, setChoice] = createSignal<Choice>({
-    sort: "Hot",
-    span: "7 Days",
-    topics: [],
-});
+const KEPT = "texlate.chart";
+type Kept = Choice & { onlyMine: boolean };
+
+/** 刷新之前选的，没有就从热门看起 */
+function kept(): Kept {
+    let old: Partial<Kept> | null = null;
+    try {
+        old = JSON.parse(
+            sessionStorage.getItem(KEPT) ?? "null",
+        ) as Partial<Kept> | null;
+    } catch {
+        // 内容坏了，或存储不可用
+    }
+    const { sort, span, topics, onlyMine } = old ?? {};
+    return {
+        sort: [...SORTS, ...MORE_SORTS].find((one) => one === sort) ?? "Hot",
+        span: SPANS.find((one) => one === span) ?? "7 Days",
+        topics: Array.isArray(topics)
+            ? topics.filter((one) => typeof one === "string")
+            : [],
+        onlyMine: onlyMine === true,
+    };
+}
+
+const { onlyMine: mine, ...first } = kept();
+const [choice, setChoice] = createSignal<Choice>(first);
 /** 只看和自己有关的 */
-const [onlyMine, setOnlyMine] = createSignal(false);
+const [onlyMine, setOnlyMine] = createSignal(mine);
+createRoot(() =>
+    createEffect(() => {
+        const now = JSON.stringify({ ...choice(), onlyMine: onlyMine() });
+        try {
+            sessionStorage.setItem(KEPT, now);
+        } catch {
+            // 存不下时刷新就忘了
+        }
+    }),
+);
 const [query, setQuery] = createSignal("");
 const [charts, setCharts] = createSignal<ReadonlyMap<string, Status>>(
     new Map(),

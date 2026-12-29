@@ -195,9 +195,9 @@ async def test_chosen_direction_fills_shelves_before_any_paper_is_added(
     (shelf,) = edition.shelves
     assert sorted(shelf.papers) == [f"arxiv:{aid}" for aid in new]
     reason = edition.papers[shelf.papers[0]].reasons[0]
-    assert reason.text == "昨天提交，你关注「推理加速」，它研究投机解码"
-    assert edition.headline == "「推理加速」近来的新论文"
-    assert edition.intro.startswith("先看看「推理加速」近来的新论文和同行在读的。")
+    assert reason.text == "昨天提交，你关注“推理加速”，它研究投机解码"
+    assert edition.headline == "“推理加速”近来的新论文"
+    assert edition.intro.startswith("先看看“推理加速”近来的新论文和同行在读的。")
 
 
 # ---------- 同一天里 ----------
@@ -257,7 +257,7 @@ async def test_feedback_shapes_the_next_shelves_until_it_is_taken_back(
     before = await desktop.edition()
     assert video.key not in before.papers
 
-    await desktop.papers.react("local", wanted.key, "more")
+    await desktop.papers.react("local", [wanted.key], "more")
     after = await desktop.edition()
     assert video.key in {key for shelf in after.shelves for key in shelf.papers}
     assert after.papers[video.key].reasons[0].text == "因为你想多看LongReel这样的"
@@ -265,7 +265,7 @@ async def test_feedback_shapes_the_next_shelves_until_it_is_taken_back(
     assert after.papers[wanted.key].title == wanted.title
     assert _ids(after) == _ids(before)
 
-    await desktop.papers.react("local", wanted.key, "undo")
+    await desktop.papers.react("local", [wanted.key], "undo")
     assert (await desktop.edition()).shelves == before.shelves
 
 

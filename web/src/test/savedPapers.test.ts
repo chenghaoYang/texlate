@@ -26,12 +26,15 @@ async function open() {
             });
         });
     vi.spyOn(api, "feedback").mockImplementation(
-        ({ key, signal }: FeedbackRequest) =>
-            reply(`${signal} ${key}`, () => {
-                if (signal === "save")
-                    kept.set(key, card(key, { saved: true }));
-                if (signal === "unsave") kept.delete(key);
-            }),
+        ({ key, keys = [], signal }: FeedbackRequest) => {
+            const all = key ? [key, ...keys] : keys;
+            return reply(`${signal} ${all.join("、")}`, () => {
+                for (const name of all)
+                    if (signal === "save")
+                        kept.set(name, card(name, { saved: true }));
+                    else if (signal === "unsave") kept.delete(name);
+            });
+        },
     );
     vi.spyOn(api, "savedPapers").mockImplementation(() =>
         reply("读取", () => {}),
@@ -155,6 +158,21 @@ describe("稍后读", () => {
         expect(app.sent.at(-1)).toBe("unsave arxiv:2501.1");
         expect(app.isSaved(after)).toBe(false);
         expect(app.isSaved(before)).toBe(false);
+    });
+
+    it("几篇一起保存只写一次，没写成就一起还原", async () => {
+        const both = [paper, card("乙")];
+        const look = () => both.map((one) => app.isSaved(one));
+        const saving = app.send(both, "save");
+        expect(look()).toEqual([true, true]);
+        await app.answer(true);
+        await saving;
+        expect(app.sent).toEqual(["save 甲、乙"]);
+        const leaving = app.send(both, "unsave").catch(() => "没写成");
+        expect(look()).toEqual([false, false]);
+        await app.answer(false);
+        expect(await leaving).toBe("没写成");
+        expect(look()).toEqual([true, true]);
     });
 
     it("撤销没写成时保留这一步，可以再撤销一次", async () => {

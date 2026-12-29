@@ -169,8 +169,7 @@ describe("播放", () => {
         expect(counts[0]).toBeLessThanOrEqual(2);
         expect(new Set(counts).size).toBeGreaterThan(4);
         expect(reading()).toEqual(["全部时间", 12]);
-        // 九秒一帧一帧地走完，机器忙时要好几秒
-    }, 20000);
+    });
 
     it("停在半途，再按接着走；Esc 退出播放", async () => {
         await openDesk(halfYear());

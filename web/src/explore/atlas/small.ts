@@ -83,7 +83,7 @@ export function createSmall(
             raised = on;
             points.mass.fill(0);
             for (const { index } of on) points.mass[index] = 1;
-            raise(field, points, isles.length, layout);
+            raise(field, points, isles.length, layout.reach);
             terrain.load(field);
             layers = on.map(({ index }) =>
                 Math.max(0, layerAt(field, layout.x[index], layout.y[index])),

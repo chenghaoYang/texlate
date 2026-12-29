@@ -13,9 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
-from texlate.server.library_index import paper_key, suggest
+from texlate.server.library_advice import advice, advise, indexed
+from texlate.server.library_index import paper_key
 from texlate.server.library_place import last_read, reading_state
-from texlate.server.paper_insight import Edition, load_points, model_index
+from texlate.server.paper_insight import Edition, load_points
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
     LibraryAction,
@@ -226,57 +227,38 @@ class _Shelf:
     def _edition(self, tid: str) -> Edition:
         return Edition.of(self._folder(tid), self._rows[tid])
 
-    def _index(self, tid: str) -> LibraryPaper:
-        """解析出的目录，有模型提炼的要点与关键词就用上。"""
-        row, entry = self._rows[tid], self._entries.get(tid)
-        paper = entry.paper.model_copy() if entry else LibraryPaper()
-        paper.summary, words = model_index(row, self._edition(tid))
-        paper.enriched = bool(paper.summary)
-        paper.keywords = list(dict.fromkeys([*words, *paper.keywords]))
-        return paper
-
-    def _advise(self, papers: dict[str, LibraryPaper]) -> None:
-        """给还没归类的论文写上建议。全部整理完才说得准。"""
-        if self.pending:
-            return
-        rows = {tid: self._rows[tid] for tid in papers}
-        keys = {tid: paper_key(row) for tid, row in rows.items()}
-        titles = {tid: row["title"] or row["source_name"] for tid, row in rows.items()}
-        suggest(papers, keys, self._names, self._choices, titles)
-
     def papers(self) -> dict[str, LibraryPaper]:
         """每篇的全部信息，包括修订之外也会变的名字与精读结论。"""
         papers = {}
         for tid, row in self._rows.items():
-            paper = self.stand(self._index(tid), tid, paper_key(row))
+            edition, entry = self._edition(tid), self._entries.get(tid)
+            paper = self.stand(indexed(row, entry, edition), tid, paper_key(row))
             title = row["title"] or row["source_name"]
             card = PaperCard(key=f"task:{tid}", title=title, title_zh=paper.title_zh)
             paper.nick, paper.short = card.nick, card.short
             paper.short_zh = card.short_zh
-            edition = self._edition(tid)
             points = load_points(edition)
             paper.takeaway = points.takeaway if points else ""
             if paper.enriched and not row["indexed_original"] and edition.original:
                 self.unnoted[tid] = edition.original
-            if tid in self._entries:
-                pages = self._entries[tid].outline.pages
-                paper.pages = max(pages.values(), default=0)
+            if entry:
+                paper.pages = max(entry.outline.pages.values(), default=0)
             papers[tid] = paper
-        self._advise(papers)
+        # 全部整理完，建议才说得准。
+        if not self.pending:
+            advise(papers, self._rows, self._names, self._choices)
         # 保留本地索引中的细分主题参与归组，列表展示时才限制标签数量。
         for paper in papers.values():
             paper.keywords = paper.keywords[:10]
         return papers
 
     def suggestions(self) -> dict[str, LibrarySuggestion] | None:
-        """重新得出的分组建议；还没整理完时说不出，都归好了类也就不必算。"""
+        """重新得出的分组建议；还没整理完时说不出。"""
         if self.pending:
             return None
-        if all(paper_key(row) in self._choices for row in self._rows.values()):
-            return {}
-        papers = {tid: self._index(tid) for tid in self._rows}
-        self._advise(papers)
-        return {tid: p.suggestion for tid, p in papers.items() if p.suggestion}
+        return advice(
+            self._rows, self._entries, self._folder, self._names, self._choices
+        )
 
 
 #: 只改这些不影响分组建议

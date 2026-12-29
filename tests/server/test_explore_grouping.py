@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from explore_library import library, paper
 
 from texlate.server.explore.grouping import MAX_CLUSTERS, cluster, weigh
 
+if TYPE_CHECKING:
+    from texlate.server.explore.corpus import LibraryPaper
+
 _GROUPS = {"g1": "高效推理", "g2": "后训练"}
 
 
-def _grouped() -> list:
+def _grouped() -> list[LibraryPaper]:
     return [
         paper("a", "Faster Speculative Decoding", "spec", group="g1"),
         paper("b", "Sparse Attention for Long Context", "attn", group="g1"),
@@ -27,6 +32,42 @@ def test_ungrouped_paper_joins_the_group_it_resembles() -> None:
     first, second = cluster(corpus, {})
     assert (first.id, first.papers) == ("g1", ["task:a", "task:b", "task:new"])
     assert "task:new" not in second.papers
+
+
+def test_the_librarys_suggestion_beats_resemblance() -> None:
+    new = paper("new", "Drafting Trees for Speculative Decoding", "spec")
+    new.advised = "g2"
+    first, second = cluster(library(*_grouped(), new, groups=_GROUPS), {})
+    assert first.papers == ["task:a", "task:b"]
+    assert second.papers == ["task:c", "task:d", "task:new"]
+
+
+def test_a_suggested_group_counts_even_when_nothing_was_filed_in_it() -> None:
+    new = paper("new", "Drafting Trees for Speculative Decoding", "spec")
+    new.advised = "g3"
+    found = cluster(library(*_grouped(), new, groups=_GROUPS | {"g3": "起草"}), {})
+    assert [each.id for each in found] == ["g1", "g2", "g3"]
+    assert found[2].papers == ["task:new"]
+
+
+def test_a_suggested_paper_does_not_shift_what_the_group_is_about() -> None:
+    def homes(*more: LibraryPaper) -> list[str]:
+        loose = paper("n", "Sparse Attention for Reasoning", "attn")
+        corpus = library(*_grouped(), loose, *more, groups=_GROUPS)
+        return [each.id for each in cluster(corpus, {}) if "task:n" in each.papers]
+
+    others = [paper(f"m{i}", f"Sparse Attention {i}", "attn") for i in range(6)]
+    for other in others:
+        other.advised = "g2"
+    assert homes(*others) == homes() == ["g1"]
+
+
+def test_a_paper_kept_out_of_every_group_gets_its_own_direction() -> None:
+    new = paper("new", "Drafting Trees for Speculative Decoding", "spec")
+    new.apart = True
+    first, second, own = cluster(library(*_grouped(), new, groups=_GROUPS), {})
+    assert "task:new" not in (*first.papers, *second.papers)
+    assert (own.id, own.papers) == ("auto-inference", ["task:new"])
 
 
 def test_unlike_paper_starts_its_own_direction_named_after_its_area() -> None:

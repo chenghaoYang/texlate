@@ -180,5 +180,7 @@ export default defineConfig({
         environment: "node",
         include: ["src/**/*.test.{ts,tsx}"],
         setupFiles: ["src/test/setup.ts"],
+        // 逐帧推进动画的用例在机器很忙时要好几秒；真的卡死照样会失败，只是晚一点
+        testTimeout: 20_000,
     },
 });

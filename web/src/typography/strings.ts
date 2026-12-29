@@ -37,6 +37,9 @@ export const ty = pick(
         back: "返回",
         restore: "恢复这套预设",
         fonts: "字体",
+        notInstalled: "未安装",
+        fontsMissing: (name: string) =>
+            `${name}没有安装，暂用宋体。可在“字体册”里下载。`,
         line: "行距",
         measure: "行宽",
         letters: (n: number) => `${n} 字`,
@@ -76,6 +79,9 @@ export const ty = pick(
         back: "Back",
         restore: "Restore This Preset",
         fonts: "Fonts",
+        notInstalled: "Not Installed",
+        fontsMissing: (name: string) =>
+            `${name} isn’t installed, so Songti is used for now. You can download it in Font Book.`,
         line: "Line spacing",
         measure: "Line length",
         letters: (n: number) => `${n} characters`,
