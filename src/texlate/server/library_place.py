@@ -80,10 +80,14 @@ def last_read(folder: Path, outline: Outline) -> tuple[LibraryPlace | None, floa
     return LibraryPlace(page=page, fraction=fraction, section=section), read_at
 
 
-def is_finished(
+def reading_state(
     mark: ReadMark | None, place: LibraryPlace | None, read_at: float
-) -> bool:
-    """用户标过就以标记为准；标为未读之后又读到末尾，重新算读完。"""
-    if mark is not None and (mark.finished or read_at <= mark.at):
-        return mark.finished
-    return place is not None and place.fraction >= _END
+) -> tuple[LibraryPlace | None, bool]:
+    """结合用户的标记，得出显示的阅读位置与是否读完。
+
+    标为未读之后没有再打开，就当作没读过；之后又读起来，按新的位置重新算。
+    """
+    if mark is not None and not mark.finished and read_at <= mark.at:
+        return None, False
+    ended = place is not None and place.fraction >= _END
+    return place, ended or (mark is not None and mark.finished)

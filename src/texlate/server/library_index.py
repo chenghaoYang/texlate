@@ -87,7 +87,12 @@ def _plain_title(text: str) -> str:
     text = re.sub(r"\\\\(\[[^\]]*\])?", " ", text)
     text = re.sub(r"\\([&%#$_])", r"\1", text)
     text = re.sub(r"``(.+?)''", r"“\1”", text)
-    return " ".join(clean_bib_text(text).split())
+    # 原题换行处的空格译成中文后不该留着，中西文之间的保留
+    return re.sub(
+        r"(?<=[一-鿿：，、！？）]) (?=[一-鿿（])",
+        "",
+        " ".join(clean_bib_text(text).split()),
+    )
 
 
 def _title_zh(dual: Path | None, title: str) -> str:
