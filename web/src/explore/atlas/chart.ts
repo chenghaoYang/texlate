@@ -8,7 +8,7 @@ import type {
     Cite,
     PaperCard,
 } from "../../api/client";
-import { titleOf } from "../papers";
+import { shortOf, titleOf } from "../papers";
 
 export type Kind = AtlasNode["kind"];
 export const KINDS: readonly Kind[] = ["library", "cited", "candidate"];
@@ -144,7 +144,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
             keywords: node.keywords,
             card,
             title,
-            short: zh ? card.short_zh : card.short,
+            short: shortOf(card, zh),
             alias: title.toLowerCase().includes(card.nick.toLowerCase())
                 ? ""
                 : card.nick,
