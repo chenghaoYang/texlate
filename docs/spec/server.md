@@ -18,9 +18,11 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/library` 返回当前租户的分组及按任务 ID 索引的论文。arXiv 按去版本号的论文 ID 共享分组选择，上传文件按任务区分。建议按不同论文的共同关键词计算，优先使用已确认的分组，不改写用户选择。章节位置 `seq` 供阅读器深链使用，缺失时为 `null`，不能用章节序号代替。
 
-`GET /api/task/{task_id}/insight` 只读本机当前修订的精读状态，返回 `status`、`result`、`thread` 和 `error`。同路径 POST 的 `action` 取 `analyze` 或 `ask`，后者要求 `question` 与已有分析。提交后轮询 GET。状态有 `empty`、`queued`、`running`、`ready`、`error`。同一任务去重，跨任务最多三篇同时运行。已有结果的分析请求默认复用，`force: true` 才刷新。刷新失败保留上次结果和问答。
+单篇精读只在本机模式提供，依据本机已发布的 `en_pdf`；没有原文时退回摘要，并以 `abstract_only` 标明。`GET /api/task/{task_id}/insight` 返回 `reading`（最近一次写完的）、`draft`（正在写、停下或失败的那次）、`thread`（追问）和 `papers`（块里提到的论文名片）。正文是 `sections`，节名固定为 `claim`、`numbers`、`method`、`evidence`、`formula`、`trust`、`related`，每节装一到几块统一的可视化块；没有内容的节不出现。
 
-分析仅针对本机已发布的 `en_pdf`。引用中的 `page` 是这个文件从 1 开始的物理页号，`quote` 是对应原文片段。任务目录的 `insight.json` 按 `published_rev` 生效，瘦身时保留，删除任务时随之删除。服务重启不恢复进行中的请求。
+同路径 POST 的 `action` 有五种：`analyze` 补全精读，已写完时直接返回，停下或失败的接着写；`refresh` 从头重写，写完之前保留旧稿；`ask` 追问，要求 `question`；`stop` 与 `stop_answer` 停止并保留已写出的部分。同一篇的精读和追问各自最多一个在途，已有追问在回答时返回 409。跨任务最多三篇精读、两个追问同时运行，`ahead` 是前面还排着几篇。模型每写出一块就核对、落盘并可读取，客户端轮询 GET。`GET /api/insights` 返回各篇的一句话结论与状态，`POST /api/insights` 批量提交或停止。
+
+块里的引文按原文逐字核对，`page` 是 `en_pdf` 从 1 开始的物理页号。对不上的引文被去掉；关键数字与图表里的数值在原文找不到时，整块去掉并计入 `dropped`。任务目录的 `insight.json` 记录格式版本与 `published_rev`，修订变化后不再生效，瘦身时保留，删除任务时随之删除。没有版本号的早期存档在读取时转换成块，原文件不改。服务重启后，进行中的请求变为已停止，写好的部分仍在。
 
 `GET /api/task/{task_id}/cover?rev={published_rev}` 返回当前发布版本的首页 JPEG，优先使用原文。修订号匹配时允许浏览器私有缓存。无 PDF、未安装 `pdftoppm` 或无法渲染时返回 404，界面使用标题封面。
 

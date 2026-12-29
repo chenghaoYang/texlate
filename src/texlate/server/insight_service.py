@@ -1,0 +1,397 @@
+"""精读与追问的后台调度：排队、逐块落盘、停止与续写。
+
+内容每写成一块就写入任务目录的 ``insight.json``，因此离开页面、停止、失败或重启都
+不丢已有内容；重启后没跑完的一律视为已停止，不会残留「进行中」。存储访问以及
+「校验 + 写盘」都在事件循环线程内同步完成，中途不让出控制权，避免过期结果写入
+新修订或重建已删除任务的目录。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from contextlib import suppress
+from dataclasses import dataclass, field
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal
+
+from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import atomic_json
+from texlate.server._common import confine_task_path
+from texlate.server.evidence import ExtractError, read_pages
+from texlate.server.explore.corpus import CorpusLoader, published_of
+from texlate.server.explore.figures import paper_figures
+from texlate.server.http import _api_error
+from texlate.server.insight_prompt import Material, neighbours
+from texlate.server.insight_writer import InsightError, Scribe
+from texlate.server.local_agents import AgentError
+from texlate.server.paper_insight import FILE_NAME, InsightFile, load_insight, takeaway
+from texlate.server.schemas.blocks import PapersBlock
+from texlate.server.schemas.explore import AskTurn, PaperCard
+from texlate.server.schemas.insight import (
+    InsightBrief,
+    InsightIndex,
+    InsightReading,
+    InsightState,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from pathlib import Path
+
+    from texlate.server.routers.deps import AppDeps
+    from texlate.server.schemas.common import AgentName
+
+logger = logging.getLogger(__name__)
+
+_SOURCE_KIND = "en_pdf"
+#: 批量精读同时跑几篇；追问另算，不必等在整批之后
+_MAX_READINGS = 3
+_MAX_ANSWERS = 2
+_LIVE = ("queued", "running")
+
+_Kind = Literal["reading", "answer"]
+
+
+class _Gone(Exception):  # noqa: N818 -- 控制流信号，不是错误
+    """任务已删除或发布了新修订，结果无处可写。"""
+
+
+@dataclass(slots=True)
+class _Paper:
+    """有作业在跑的一篇论文；此时以内存里的存档为准。"""
+
+    file: InsightFile
+    jobs: dict[_Kind, asyncio.Task[None]] = field(default_factory=dict)
+
+
+class InsightService:
+    """只能在事件循环线程使用。"""
+
+    def __init__(self, deps: AppDeps) -> None:
+        """存储此时尚未打开，只记录装配依赖。"""
+        self._deps = deps
+        self._corpus = CorpusLoader(deps)
+        self._slots: dict[_Kind, asyncio.Semaphore] = {
+            "reading": asyncio.Semaphore(_MAX_READINGS),
+            "answer": asyncio.Semaphore(_MAX_ANSWERS),
+        }
+        self._live: dict[str, _Paper] = {}
+        self._briefs: dict[str, tuple[int, int, InsightBrief | None]] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    # ---------- 读取 ----------
+
+    def state(self, row: dict[str, Any]) -> InsightState:
+        """当前修订的精读、追问与进度。"""
+        file = self._open(row)
+        return InsightState(
+            reading=file.reading,
+            draft=file.draft,
+            thread=file.thread,
+            papers=self._cards(row, file),
+            ahead=self._ahead(row["id"], file),
+        )
+
+    def index(self, tenant: str) -> InsightIndex:
+        """全部有精读或正在精读的论文。"""
+        rows = self._deps.store.library.editions(tenant)
+        briefs = {row["id"]: self._brief(row) for row in rows if row["published_rev"]}
+        return InsightIndex(papers={k: v for k, v in briefs.items() if v})
+
+    # ---------- 操作 ----------
+
+    def analyze(self, row: dict[str, Any], *, fresh: bool = False) -> None:
+        """把精读写完：已有则不动，停下的接着写；``fresh`` 时从头重写。"""
+        file = self._open(row)
+        if self._running(row["id"], "reading") or (file.reading and not fresh):
+            return
+        self._require_source(row)
+        if fresh or file.draft is None:
+            file.draft = InsightReading(status="queued")
+        file.draft.status, file.draft.error = "queued", ""
+        file.draft.started_at = time.time()
+        self._start(row["id"], file, "reading", partial(self._read, row, file))
+
+    def ask(self, row: dict[str, Any], question: str) -> None:
+        """追问；重问刚才失败或停下的同一个问题时，替换那一轮。"""
+        if not question:
+            raise _api_error(400, "请输入追问内容", "invalid_request")
+        if self._running(row["id"], "answer"):
+            raise _api_error(409, "上一个问题还在回答", "conflict")
+        self._require_source(row)
+        file = self._open(row)
+        last = file.thread[-1] if file.thread else None
+        if last and last.status in {"error", "stopped"} and last.question == question:
+            file.thread.pop()
+        file.thread.append(
+            AskTurn(
+                question=question,
+                status="queued",
+                steps=[],
+                blocks=[],
+                followups=[],
+                started_at=time.time(),
+            )
+        )
+        self._start(row["id"], file, "answer", partial(self._answer, row, file))
+
+    def stop(self, row: dict[str, Any], kind: _Kind) -> None:
+        """停止精读或回答，已收到的内容保留。"""
+        paper = self._live.get(row["id"])
+        job = paper.jobs.pop(kind, None) if paper else None
+        if paper is None or job is None:
+            return
+        job.cancel()
+        _halt(paper.file, kind)
+        with suppress(_Gone):
+            self._save(row["id"], paper.file)
+        self._release(row["id"])
+
+    async def close(self) -> None:
+        """取消并等待全部作业；已落盘的内容不受影响。"""
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._live.clear()
+
+    # ---------- 作业 ----------
+
+    def _start(
+        self,
+        task_id: str,
+        file: InsightFile,
+        kind: _Kind,
+        work: Callable[[], Awaitable[None]],
+    ) -> None:
+        self._save(task_id, file)
+        paper = self._live.setdefault(task_id, _Paper(file))
+        task = asyncio.create_task(self._run(task_id, paper, kind, work))
+        paper.jobs[kind] = task
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _run(
+        self,
+        task_id: str,
+        paper: _Paper,
+        kind: _Kind,
+        work: Callable[[], Awaitable[None]],
+    ) -> None:
+        """排队执行一项作业并记下结局；被停止时由 ``stop`` 收尾。"""
+        error = ""
+        try:
+            async with self._slots[kind]:
+                await work()
+            _settle(paper.file, kind)
+            self._save(task_id, paper.file)
+        except (InsightError, AgentError, ExtractError) as exc:
+            error = str(exc)
+        except _Gone:
+            logger.info("精读结果已无处可写 task=%s", task_id)
+        except Exception as exc:  # noqa: BLE001
+            # 异常文本可能夹带原文或凭据，日志只记录类型。
+            logger.warning("精读失败 task=%s: %s", task_id, type(exc).__name__)
+            error = "没有完成，请稍后重试"
+        if error:
+            _settle(paper.file, kind, error)
+            with suppress(_Gone):
+                self._save(task_id, paper.file)
+        paper.jobs.pop(kind, None)
+        self._release(task_id)
+
+    async def _read(self, row: dict[str, Any], file: InsightFile) -> None:
+        draft, saved = file.draft, partial(self._save, row["id"], file)
+        if draft is None:
+            return
+        draft.agent = agent = self._agent()
+        draft.status, draft.stage = "running", "text"
+        saved()
+        material, total = await self._gather(row, file)
+        draft.pages, draft.abstract_only = total, material.abstract_only
+        draft.unread = [n for n in range(1, total + 1) if n not in material.pages]
+        await Scribe(material, agent, saved).read(draft)
+
+    async def _answer(self, row: dict[str, Any], file: InsightFile) -> None:
+        turn, saved = file.thread[-1], partial(self._save, row["id"], file)
+        turn.agent = agent = self._agent()
+        turn.status = "running"
+        saved()
+        material, _ = await self._gather(row, file)
+        await Scribe(material, agent, saved).answer(file)
+
+    async def _gather(
+        self, row: dict[str, Any], file: InsightFile
+    ) -> tuple[Material, int]:
+        """提取原文并挑出库里相近的论文，名片记进存档供界面显示。"""
+        task_id, key = row["id"], f"task:{row['id']}"
+        pdf = self._source(task_id)
+        if pdf is None:
+            reason = "找不到原文 PDF，重新翻译这篇后再试"
+            raise InsightError(reason)
+        (pages, total), corpus, figures = await asyncio.gather(
+            read_pages(pdf),
+            self._corpus.load(row["tenant"]),
+            paper_figures(self._deps, task_id),
+        )
+        related = neighbours(corpus, key)
+        file.papers |= {
+            k: corpus.papers[k].card for k in (key, *related) if k in corpus.papers
+        }
+        title = row["title"] or row["source_name"] or task_id
+        abstract_only = "摘要笔记" in title or "仅摘要" in title
+        return Material(key, title, pages, abstract_only, figures, related), total
+
+    # ---------- 存档 ----------
+
+    def _open(self, row: dict[str, Any]) -> InsightFile:
+        """取一篇的存档；发布了新修订时，旧作业的结果已无处可写，一并取消。"""
+        task_id, rev = row["id"], row["published_rev"] or 0
+        paper = self._live.get(task_id)
+        if paper and paper.file.rev == rev:
+            return paper.file
+        if paper:
+            for job in paper.jobs.values():
+                job.cancel()
+            del self._live[task_id]
+        file = load_insight(self._deps.task_dir(task_id), rev) or InsightFile(rev=rev)
+        if file.draft and file.draft.status in _LIVE:
+            _halt(file, "reading")
+        if file.thread and file.thread[-1].status in _LIVE:
+            _halt(file, "answer")
+        return file
+
+    def _save(self, task_id: str, file: InsightFile) -> None:
+        """仅在任务仍在且修订未变时落盘；须保持同步，校验与写入之间不得 await。"""
+        row = self._deps.store.get(task_id)
+        folder = self._deps.task_dir(task_id)
+        # atomic_json 会按需创建父目录，目录已被删除时必须放弃写入。
+        if row is None or row["published_rev"] != file.rev or not folder.is_dir():
+            raise _Gone
+        used = {f"task:{task_id}", *_mentioned(file)}
+        cards = {key: card for key, card in file.papers.items() if key in used}
+        data = file.model_copy(update={"papers": cards}).model_dump(mode="json")
+        atomic_json(folder / FILE_NAME, data)
+
+    def _release(self, task_id: str) -> None:
+        paper = self._live.get(task_id)
+        if paper and not paper.jobs:
+            del self._live[task_id]
+
+    # ---------- 视图 ----------
+
+    def _brief(self, row: dict[str, Any]) -> InsightBrief | None:
+        """列表里的一行；没有作业时只在文件变化后重读。"""
+        task_id, rev = row["id"], row["published_rev"]
+        if task_id in self._live:
+            return _brief(self._open(row))
+        try:
+            changed = (self._deps.task_dir(task_id) / FILE_NAME).stat().st_mtime_ns
+        except OSError:
+            return None
+        cached = self._briefs.get(task_id)
+        if cached is None or cached[:2] != (rev, changed):
+            cached = (rev, changed, _brief(self._open(row)))
+            self._briefs[task_id] = cached
+        return cached[2]
+
+    def _cards(self, row: dict[str, Any], file: InsightFile) -> dict[str, PaperCard]:
+        """当前论文与正文提到的论文；已经删掉的不列。"""
+        aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
+        own = PaperCard(
+            key=f"task:{row['id']}",
+            arxiv_id=aid,
+            task_id=row["id"],
+            title=row["title"] or row["source_name"] or row["id"],
+            published=published_of(aid),
+        )
+        cards = {}
+        for key in (own.key, *_mentioned(file)):
+            card = file.papers.get(key, own if key == own.key else None)
+            entry = self._deps.store.get(card.task_id) if card else None
+            if card and entry:
+                image = f"/api/task/{entry['id']}/cover?rev={entry['published_rev']}"
+                cards[key] = card.model_copy(update={"image": image})
+        return cards
+
+    def _ahead(self, task_id: str, file: InsightFile) -> int:
+        """排队时前面还有几篇。"""
+        if not (file.draft and file.draft.status == "queued"):
+            return 0
+        readings = [key for key, paper in self._live.items() if "reading" in paper.jobs]
+        return readings.index(task_id) if task_id in readings else 0
+
+    def _running(self, task_id: str, kind: _Kind) -> bool:
+        paper = self._live.get(task_id)
+        return paper is not None and kind in paper.jobs
+
+    def _agent(self) -> AgentName:
+        return self._deps.settings_store.load()["explore_agent"]
+
+    def _source(self, task_id: str) -> Path | None:
+        """已登记且真实存在的英文原文。"""
+        entry = self._deps.store.files.list_files(task_id).get(_SOURCE_KIND)
+        if entry is None:
+            return None
+        return confine_task_path(self._deps.task_dir(task_id), entry["path"])
+
+    def _require_source(self, row: dict[str, Any]) -> None:
+        if not row["published_rev"] or self._source(row["id"]) is None:
+            raise _api_error(409, "原文 PDF 尚未就绪，暂时无法精读", "conflict")
+
+
+def _settle(file: InsightFile, kind: _Kind, error: str = "") -> None:
+    """记下一项作业的结局；精读写完后取代上一份，失败时上一份保持原样。"""
+    target = file.draft if kind == "reading" else file.thread[-1]
+    if target is None:
+        return
+    target.status, target.error = ("error" if error else "done"), error
+    target.finished_at = time.time()
+    if kind == "reading" and file.draft:
+        file.draft.stage, file.draft.writing = "", None
+        if not error:
+            file.reading, file.draft = file.draft, None
+
+
+def _halt(file: InsightFile, kind: _Kind) -> None:
+    """停在半路；还没写出内容，或上一份精读还在时，就当这一次没有开始过。"""
+    if kind == "answer":
+        file.thread[-1].status = "stopped"
+    elif file.draft and file.draft.sections and file.reading is None:
+        file.draft.status, file.draft.stage = "stopped", ""
+        file.draft.writing = None
+    else:
+        file.draft = None
+
+
+def _mentioned(file: InsightFile) -> list[str]:
+    """精读与回答里推荐到的论文键。"""
+    readings = [reading for reading in (file.reading, file.draft) if reading]
+    blocks = [
+        *(b for reading in readings for s in reading.sections for b in s.blocks),
+        *(b for turn in file.thread for b in turn.blocks),
+    ]
+    picks = [item for b in blocks if isinstance(b, PapersBlock) for item in b.items]
+    return list(dict.fromkeys(item.paper for item in picks))
+
+
+def _brief(file: InsightFile) -> InsightBrief | None:
+    """重写时显示新的进度，否则显示已写完的那份。"""
+    draft = file.draft
+    shown = draft if draft and draft.status in _LIVE else file.reading or draft
+    if shown is None:
+        return None
+    return InsightBrief(
+        status=shown.status,
+        written=len(shown.sections),
+        takeaway=takeaway(file.reading or shown),
+        error=draft.error if draft else "",
+        questions=len(file.thread),
+        legacy=shown.legacy,
+        finished_at=shown.finished_at,
+    )
+
+
+__all__ = ["InsightService"]

@@ -1,0 +1,127 @@
+"""单篇精读接口模型：骨架固定的几节，每节由统一的内容块组成。"""
+
+from __future__ import annotations
+
+from typing import Final, Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from texlate.server.schemas.blocks import Block  # noqa: TC001 -- pydantic 运行时需要
+from texlate.server.schemas.explore import AskTurn, PaperCard  # noqa: TC001 -- 同上
+
+SectionName = Literal[
+    "claim", "numbers", "method", "evidence", "formula", "trust", "related"
+]
+#: 各节的固定顺序：结论、关键数字、方法、证据、公式或小模型、可信度、库内关联
+SECTIONS: Final[tuple[SectionName, ...]] = get_args(SectionName)
+
+InsightStatus = Literal["queued", "running", "done", "stopped", "error"]
+
+
+class _Out(BaseModel):
+    """响应模型：带默认值的字段也总会返回，前端类型因此不必判空。"""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class InsightSection(_Out):
+    """一节及其内容块。"""
+
+    name: SectionName
+    blocks: list[Block]
+
+
+class InsightReading(_Out):
+    """一次精读。
+
+    ``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：
+    ``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，
+    此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。
+    ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。
+    ``legacy`` 表示由早期的纯文字精读转换而来。
+    """
+
+    status: InsightStatus
+    stage: Literal["", "text", "reading", "writing"] = ""
+    writing: SectionName | None = None
+    sections: list[InsightSection] = Field(default_factory=list)
+    followups: list[str] = Field(default_factory=list)
+    pages: int = 0
+    unread: list[int] = Field(default_factory=list)
+    abstract_only: bool = False
+    dropped: int = 0
+    error: str = ""
+    agent: str = ""
+    model: str = ""
+    started_at: float = 0
+    finished_at: float | None = None
+    legacy: bool = False
+
+
+class InsightState(_Out):
+    """一篇论文当前修订的精读，供前端轮询。
+
+    ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
+    取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
+    """
+
+    reading: InsightReading | None
+    draft: InsightReading | None
+    thread: list[AskTurn]
+    papers: dict[str, PaperCard]
+    ahead: int = 0
+
+
+class InsightRequest(BaseModel):
+    """对一篇论文的操作。
+
+    ``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，
+    写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
+    分别停止精读和回答，已收到的内容保留。
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: Literal["analyze", "refresh", "ask", "stop", "stop_answer"]
+    question: str = Field("", max_length=2000)
+
+
+class InsightBrief(_Out):
+    """精读列表中的一行；``written`` 是这一次已写好的小节数。"""
+
+    status: InsightStatus
+    written: int
+    takeaway: str
+    error: str
+    questions: int
+    legacy: bool
+    finished_at: float | None
+
+
+class InsightIndex(_Out):
+    """全部有精读或正在精读的论文，键为任务 ID。"""
+
+    papers: dict[str, InsightBrief]
+
+
+class InsightBatchRequest(BaseModel):
+    """对多篇论文做同一件事；没有原文 PDF 的跳过。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["analyze", "stop"]
+    tasks: list[str] = Field(min_length=1, max_length=500)
+
+
+__all__ = [
+    "SECTIONS",
+    "InsightBatchRequest",
+    "InsightBrief",
+    "InsightIndex",
+    "InsightReading",
+    "InsightRequest",
+    "InsightSection",
+    "InsightState",
+    "InsightStatus",
+    "SectionName",
+]
