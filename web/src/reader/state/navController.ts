@@ -798,14 +798,18 @@ export function createNavController(store: ReaderStore) {
         return pos ? crossing.toReading({ side, pos }) : null;
     };
 
-    const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
+    /** 换视图。默认停在现在读到的地方；`at` 指定要去看哪一处 */
+    const planModeChange = (
+        next: Mode,
+        opts: { skipAutoJump?: boolean; at?: Place } = {},
+    ) => {
         if (next === store.mode() || !store.views().includes(next)) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
             modeJumpRaf = 0;
         }
-        const place = here();
+        const place = opts.at ?? here();
         pendingJump.clear();
         aside = null;
         if (next === "insight") {
@@ -815,7 +819,7 @@ export function createNavController(store: ReaderStore) {
             store.setMode(next);
             return;
         }
-        if (place && !opts?.skipAutoJump) {
+        if (place && !opts.skipAutoJump) {
             if (next === "reading") {
                 pendingSpot =
                     ("side" in place && back(place.side)) ||
@@ -828,7 +832,7 @@ export function createNavController(store: ReaderStore) {
         onNavBegin();
         store.setMode(next);
         // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
-        if (!opts?.skipAutoJump && store.info()) lastView.set(next);
+        if (!opts.skipAutoJump && store.info()) lastView.set(next);
         if (next === "split") engine?.holdAfterJump();
         else if (next !== "reading") store.setActive(next);
         persistPosition();

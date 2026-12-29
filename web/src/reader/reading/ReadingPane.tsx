@@ -27,6 +27,7 @@ import {
 } from "../../typography/settings";
 import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
+import type { DocId } from "../logic/alignment";
 import { bringToTop, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
 import Contents from "./Contents";
@@ -39,6 +40,7 @@ import { turn } from "./paging";
 import { heightOf, spotAt } from "./spot";
 import { rd } from "./strings";
 import "./reading.css";
+import "./lost.css";
 
 /** 阅读器其余部分用来问「读到哪里」和「去那里」 */
 export interface ReadingHandle {
@@ -64,8 +66,8 @@ interface Props {
     onDispose(handle: ReadingHandle): void;
     onScroll(): void;
     onReferences(references: readonly DocReference[]): void;
-    /** 没有源码，回去看 PDF */
-    onPdf(): void;
+    /** 这里看不了，去左右两栏看；放不下两栏时看 `side` 那一栏，`at` 指定看哪一处 */
+    onPanes(side: DocId, at?: ReadingSpot): void;
 }
 
 const FORMULAS = [
@@ -404,6 +406,15 @@ export default function ReadingPane(props: Props) {
         scroller.focus({ preventScroll: true });
     };
 
+    /** 没排出来的一段：去看它的原文 */
+    const onBodyClick = ({ target }: MouseEvent) => {
+        if (!page || !(target instanceof Element)) return;
+        const lost = target.closest("button")?.closest(".read-lost");
+        if (!lost) return;
+        const { top } = lost.getBoundingClientRect();
+        props.onPanes("original", spotAt(page.tops, top) ?? undefined);
+    };
+
     return (
         <section
             ref={(node) => (pane = node)}
@@ -434,7 +445,11 @@ export default function ReadingPane(props: Props) {
                             />
                         )}
                     </Show>
-                    <div ref={(node) => (body = node)} class="read-body" />
+                    <div
+                        ref={(node) => (body = node)}
+                        class="read-body"
+                        on:click={onBodyClick}
+                    />
                 </article>
             </div>
             <Show when={phase() === "ready" && entries().length > 1}>
@@ -466,9 +481,9 @@ export default function ReadingPane(props: Props) {
                         <button
                             type="button"
                             class="btn-primary"
-                            onClick={() => props.onPdf()}
+                            onClick={() => props.onPanes("translated")}
                         >
-                            {rd.toPdf}
+                            {rd.toSplit}
                         </button>
                     </Empty>
                 </div>

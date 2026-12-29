@@ -190,6 +190,15 @@ describe("换视图", () => {
         dispose();
     });
 
+    it("指定去看哪一处时停在那里，切回来也回到那里", () => {
+        const { nav, panes, reading, dispose } = open("reading");
+        nav.planModeChange("original", { at: { spot: spot(3) } });
+        expect(panes.original.jump.mock.lastCall![0].page).toBe(4);
+        nav.planModeChange("reading");
+        expect(reading.goTo).toHaveBeenLastCalledWith(spot(3));
+        dispose();
+    });
+
     it("在 PDF 里滚到别处再切回来，停在新的那一段", () => {
         const { nav, panes, reading, dispose } = open("reading");
         nav.planModeChange("original");
