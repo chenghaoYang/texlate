@@ -2,6 +2,7 @@
 
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { currentLang } from "../i18n";
+import { s } from "./strings";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -27,7 +28,7 @@ export function ago(at: number, today = now()): string {
     const ms = at < 1e12 ? at * 1000 : at;
     const past = Math.max(0, today - ms);
     const days = Math.round((midnight(today) - midnight(ms)) / DAY);
-    if (past < MINUTE) return relative.format(0, "second");
+    if (past < MINUTE) return s.justNow;
     if (past < HOUR)
         return relative.format(-Math.floor(past / MINUTE), "minute");
     if (days < 1) return relative.format(-Math.floor(past / HOUR), "hour");

@@ -1,0 +1,217 @@
+/* 故事页。盖住今日页的内容区，侧栏不动；左边是吸顶的封面，右边是正文。 */
+
+.story-page {
+    position: absolute;
+    inset: 0;
+    z-index: calc(var(--z-sticky) + 1);
+}
+.story-page.leaving {
+    pointer-events: none;
+}
+.story-dim {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 0.16);
+}
+[data-theme="dark"] .story-dim {
+    background: rgb(0 0 0 / 0.4);
+}
+.story-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--paper);
+}
+/* 展开途中那张卡的影印件，字与画面分开淡出 */
+.story-copy > :not(.paper-art) {
+    opacity: var(--words);
+}
+.story-scroll {
+    container: story-page / size;
+    position: absolute;
+    inset: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+.story-scroll:focus {
+    outline: none;
+}
+.story-scroll > .ui-bar {
+    margin-inline: 0;
+}
+.story-back {
+    grid-auto-flow: column;
+    gap: 2px;
+    padding: 0 12px 0 7px;
+    font: 500 var(--text-body) var(--font-ui);
+}
+.ui-tools .story-back {
+    width: auto;
+}
+.story-pager > span {
+    align-self: center;
+    min-width: 2.6em;
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.story-columns {
+    --plate: clamp(340px, 33cqw, 520px);
+    display: grid;
+    grid-template-columns: var(--plate) minmax(0, 47.5em);
+    justify-content: center;
+    gap: clamp(36px, 5cqw, 72px);
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 8px var(--page-x) 96px;
+}
+/* 封面与窗口一样高，右边的正文从它旁边滚过去 */
+.story-plate {
+    container: story / size;
+    position: sticky;
+    top: calc(var(--bar-height) + 8px);
+    align-self: start;
+    isolation: isolate;
+    height: min(100cqh - var(--bar-height) - 32px, 2.1 * var(--plate));
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    background: var(--print-ground);
+    color: var(--print);
+    box-shadow: var(--lift-1);
+}
+:is(.story-plate, .story-next-art) > .paper-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+:is(.story-plate, .story-next-art) > .story-ledge {
+    --u: calc(100cqw / 330);
+}
+
+.story-text {
+    min-width: 0;
+    max-width: 47.5em;
+}
+.story-text > header {
+    margin: clamp(8px, 4cqh, 40px) 0 32px;
+}
+.story-text .story-kicker {
+    margin: 0 0 6px !important;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.story-text h1 {
+    margin: 0;
+    font: 700 var(--text-display) var(--font-title);
+    text-wrap: balance;
+}
+.story-lead {
+    margin: 16px 0 0;
+    color: var(--ink);
+    font: 400 19px/1.7 var(--font-read);
+    text-wrap: pretty;
+}
+.story-by {
+    margin: 14px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.story-text > section,
+.story-ask,
+.story-next {
+    margin-top: var(--gap-8);
+}
+.story-text :is(.story-papers, .story-ask) h2 {
+    margin: 0 0 var(--gap-2);
+    font: 700 var(--text-title) var(--font-title);
+}
+
+/* 继续问：一整条输入框，右端是提问键 */
+.story-ask > div {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-2);
+    margin-top: var(--gap-3);
+    padding: 6px 6px 6px 18px;
+    border-radius: var(--radius-pill);
+    background: var(--fill-4);
+    box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+.story-ask > div:focus-within {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.story-ask input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.story-ask input::placeholder {
+    color: var(--ink-3);
+}
+
+/* 下一则 */
+.story-next {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-4);
+    width: 100%;
+    padding: var(--gap-5) 0 0;
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    background: none;
+    color: var(--ink);
+    text-align: left;
+    cursor: default;
+}
+.story-next-art {
+    container: story / size;
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    width: 72px;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: 8px;
+}
+.story-next > span:nth-child(2) {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+}
+.story-next small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.story-next strong {
+    font: 600 var(--text-headline) var(--font-title);
+}
+.story-next > svg {
+    color: var(--ink-3);
+}
+.story-next:focus-visible {
+    border-radius: var(--radius-sm);
+    outline: var(--ring);
+    outline-offset: 4px;
+}
+
+@container story-page (max-width: 999px) {
+    .story-columns {
+        grid-template-columns: minmax(0, 47.5em);
+        gap: 0;
+    }
+    .story-plate {
+        position: relative;
+        top: 0;
+        height: min(56cqw, 46cqh);
+    }
+    .story-text > header {
+        margin-top: 32px;
+    }
+}

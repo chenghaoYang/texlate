@@ -290,7 +290,7 @@
 }
 .insight-next button:focus-visible {
     border-radius: var(--radius-xs);
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -365,7 +365,7 @@
     color: var(--panel);
 }
 .insight-send:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -442,7 +442,7 @@
 }
 .insight-outline button:focus-visible {
     border-radius: var(--radius-xs);
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
 }
 
 /* ---------- 窄处：节名比图题大一级；一个分句多半占不满整行，按词折行就好 ---------- */
