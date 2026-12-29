@@ -151,7 +151,7 @@ def test_place_on_the_list_is_only_told_near_the_top() -> None:
 def test_popular_paper_without_a_common_topic_names_its_direction() -> None:
     card = outside("2612.00001", "KV Cache Notes", "KV cache for decoding.", days=9)
     reason = _explain(_library(), card, "trending", hot=[card.arxiv_id])[0]
-    assert reason.text == "alphaXiv本周第1，属于「推理加速」"
+    assert reason.text == "alphaXiv本周第1，属于“推理加速”"
     assert reason.papers == []
 
 

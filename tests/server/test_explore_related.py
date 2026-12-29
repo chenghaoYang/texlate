@@ -53,7 +53,7 @@ def test_library_paper_that_leans_on_it_comes_first() -> None:
     assert ties.reasons[0].text == "TreeDraft正文12次提到它"
     assert _said(ties) == {
         "task:a": "TreeDraft正文12次提到它",
-        "task:b": "和SparseLong同属「推理加速」",
+        "task:b": "和SparseLong同属“推理加速”",
     }
 
 
@@ -86,7 +86,7 @@ def test_reasons_already_given_elsewhere_are_kept() -> None:
 @pytest.mark.parametrize(
     ("lang", "direction", "said"),
     [
-        ("zh", "推理加速", "和TreeDraft同属「推理加速」"),
+        ("zh", "推理加速", "和TreeDraft同属“推理加速”"),
         ("en", "Inference", "In Inference, like TreeDraft"),
     ],
 )
@@ -122,7 +122,7 @@ def test_sharing_a_direction_is_listed_but_is_no_reason_to_read() -> None:
     )
     ties = ties_inside(corpus, "task:a")
     assert ties.reasons == []
-    assert _said(ties) == {"task:b": "和SparseLong同属「推理加速」"}
+    assert _said(ties) == {"task:b": "和SparseLong同属“推理加速”"}
 
 
 # ---------- 属于哪个方向 ----------

@@ -195,9 +195,9 @@ async def test_chosen_direction_fills_shelves_before_any_paper_is_added(
     (shelf,) = edition.shelves
     assert sorted(shelf.papers) == [f"arxiv:{aid}" for aid in new]
     reason = edition.papers[shelf.papers[0]].reasons[0]
-    assert reason.text == "昨天提交，你关注「推理加速」，它研究投机解码"
-    assert edition.headline == "「推理加速」近来的新论文"
-    assert edition.intro.startswith("先看看「推理加速」近来的新论文和同行在读的。")
+    assert reason.text == "昨天提交，你关注“推理加速”，它研究投机解码"
+    assert edition.headline == "“推理加速”近来的新论文"
+    assert edition.intro.startswith("先看看“推理加速”近来的新论文和同行在读的。")
 
 
 # ---------- 同一天里 ----------

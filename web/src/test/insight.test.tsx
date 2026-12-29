@@ -218,6 +218,19 @@ describe("开始与写作途中", () => {
 });
 
 describe("停下、没写成与重写", () => {
+    it("一开始就没读到时说明原因，点再试一次就能看", async () => {
+        const server = serveInsight({ reading: reading() });
+        server.load.mockRejectedValueOnce(new Error("连不上 TeXlate 服务"));
+        await open();
+        const why = document.querySelector("[role=alert]")!.textContent;
+        expect(why).toContain(tidySpaces(s.loadFailed));
+        expect(why).toContain(tidySpaces("连不上 TeXlate 服务"));
+        button(s.retry)!.click();
+        await pass();
+        expect(document.querySelector("[role=alert]")).toBeNull();
+        expect(document.querySelector(".insight-article")).not.toBeNull();
+    });
+
     it("停下后留着写好的，可以接着写", async () => {
         const server = serveInsight({ draft: reading({ status: "stopped" }) });
         await open();

@@ -206,9 +206,10 @@ async def test_codex_refusing_the_session_is_a_plain_failure(install: Install) -
     assert "机密" not in str(caught.value)
 
 
+#: 真程序一启动就报出身份；它认识的工具不管给没给都列出来
 _AGY = """
-note(sys.stdin.read())
-say(event="init", init={"tools": ["search_web"]})
+say(event="init", init={"agent": "texlate-writer", "tools": ["search_web"]})
+note(sys.stdin.readline())
 for part in ("你", "好"):
     say(event="step_update", step_update={"text_delta": part})
 say(event="step_update", step_update={"state": "DONE"})
@@ -239,6 +240,28 @@ async def test_antigravity_error_is_not_taken_for_an_answer(install: Install) ->
         await run_agent("问", agent="agy")
 
 
+@pytest.mark.parametrize("role", ["", '"agent": "default", '])
+@pytest.mark.asyncio
+async def test_antigravity_in_another_role_gets_no_paper(
+    install: Install, role: str
+) -> None:
+    """没认我们给的身份，就会带着它自己的工具作答。"""
+    log = install("agy", _AGY.replace('"agent": "texlate-writer", ', role))
+    with pytest.raises(AgentError, match="Antigravity版本太旧"):
+        await run_agent("论文全文", agent="agy")
+    assert not log.exists()
+
+
+@pytest.mark.asyncio
+async def test_antigravity_reaching_for_a_tool_is_stopped(install: Install) -> None:
+    step = 'say(event="step_update", step_update={"step_type": "tool"})\n'
+    install("agy", _AGY.replace("for part in", f"{step}for part in"))
+    heard: list[str] = []
+    with pytest.raises(AgentError, match="Antigravity想动用工具"):
+        await run_agent("问", agent="agy", on_text=heard.append)
+    assert heard == []
+
+
 @pytest.fixture
 def zcode(
     install: Install, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -259,6 +282,18 @@ async def test_zcode_answers_in_one_piece(zcode: Callable[[str], Path]) -> None:
     assert "Bash" in argv[argv.index("--disallowed-tools") + 1].split()
     # 其他模式会不问就放行用户装的 MCP 工具
     assert argv[argv.index("--mode") + 1] == "build"
+
+
+@pytest.mark.asyncio
+async def test_more_than_zcode_can_take_at_once_is_said_plainly(
+    zcode: Callable[[str], Path],
+) -> None:
+    """提示词只能放在参数里，系统给参数留的地方有限。"""
+    zcode("print(json.dumps({'response': str(len(sys.argv[3]))}))")
+    assert (await run_agent("文" * 30_000, agent="zcode")).text == "30000"
+    with pytest.raises(AgentError) as caught:
+        await run_agent("文" * 400_000, agent="zcode")
+    assert str(caught.value) == "ZCode一次读不下这么多内容"
 
 
 @pytest.mark.asyncio

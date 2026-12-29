@@ -3,6 +3,7 @@
 
 import { createRoot } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { reportUnreachable } from "../api/reach";
 import { createPolled, keepTrying, type Polled } from "../explore/polled";
 
 interface Job {
@@ -32,6 +33,7 @@ beforeEach(() => {
 afterEach(() => {
     dispose();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
 });
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -72,5 +74,24 @@ it("看着的时候断开了，隔一会儿自己再连", async () => {
     await vi.advanceTimersByTimeAsync(4000);
     replies[2]({ id: "甲", busy: false });
     await settle();
+    expect(polled.error()).toBe("");
+});
+
+it("一开始就没读到的，等服务恢复了自己重读", async () => {
+    let up = false;
+    vi.stubGlobal("fetch", async () => {
+        if (!up) throw new TypeError("Load failed");
+        return new Response("{}");
+    });
+    void polled.refresh();
+    replies[0](new Error("连不上"));
+    void reportUnreachable();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(replies).toHaveLength(1);
+    up = true;
+    await vi.advanceTimersByTimeAsync(4000);
+    replies[1]({ id: "甲", busy: false });
+    await settle();
+    expect(polled.data()?.id).toBe("甲");
     expect(polled.error()).toBe("");
 });

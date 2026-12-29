@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 在真的窗格里读一篇：离开时存下读到哪里，换视图后按键归露出来的那一页。
+// 在真的窗格里读一篇：离开时存下读到哪里，换视图后按键归露出来的那一页，压在纸上的东西随纸取色。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,8 +23,9 @@ import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
 import { lastView } from "../reader/state/views";
 import { taskStore } from "../stores/tasks";
+import { paperTheme, uiTheme } from "../theme/preferences";
 import { $$, choose, press, text } from "./_dom";
-import { resetReaderMocks, row, textPaper } from "./_readerkit";
+import { pdfInfo, resetReaderMocks, row, textPaper } from "./_readerkit";
 import { mountToBody, unmountLast } from "./helpers";
 
 const TID = "t_text";
@@ -133,5 +134,46 @@ describe("逐句阅读时换视图", () => {
         await choose(s.short.translated);
         expect(free("ArrowDown")).toBe(false);
         expect($$(".cursor-on")).toHaveLength(1);
+    });
+});
+
+describe("纸与界面一深一浅", () => {
+    /** 压在纸上的一块用纸的墨色；纸与界面不一样时，连描边也换过去 */
+    const look = (selector: string) => {
+        const [el] = $$(selector);
+        if (!el.classList.contains("on-paper")) return "界面";
+        return el.dataset.theme ?? "同界面";
+    };
+    const looks = () => [look(".rd-bar"), look(".panes")];
+
+    beforeEach(() => uiTheme.set("light"));
+    afterEach(() => {
+        for (const scheme of ["dark", "light"] as const) {
+            uiTheme.set(scheme);
+            paperTheme.set("auto");
+        }
+    });
+
+    it("压在纸上的工具栏和窗格随纸走，不看界面外观", async () => {
+        paperTheme.set("night");
+        await open("reading");
+        expect(looks()).toEqual(["dark", "dark"]);
+        paperTheme.set("sepia");
+        expect(looks()).toEqual(["同界面", "同界面"]);
+        uiTheme.set("dark");
+        paperTheme.set("none");
+        expect(looks()).toEqual(["light", "light"]);
+    });
+
+    it("工具栏不盖在纸上时用界面的颜色，精读也是", async () => {
+        paperTheme.set("night");
+        mocks.reader.mockResolvedValue(
+            pdfInfo(TID, { reading: { mode: "split" } }),
+        );
+        mountToBody(() => <ReaderShell taskId={TID} />);
+        await vi.waitFor(() => expect($$(".pane-slot")).toHaveLength(2));
+        expect(looks()).toEqual(["界面", "dark"]);
+        await choose(s.short.insight);
+        expect(looks()).toEqual(["界面", "界面"]);
     });
 });

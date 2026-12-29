@@ -26,6 +26,7 @@ import "./batch.css";
 import InsightPanel from "./InsightPanel";
 import { isLive } from "./reading";
 import { s } from "./strings";
+import Unloaded from "./Unloaded";
 
 /** 与筛选条从左到右的次序一致 */
 const PHASES = ["done", "active", "failed", "todo"] as const;
@@ -286,19 +287,11 @@ function Batch(props: { papers: Entry[] }) {
                     when={polled.data()}
                     fallback={
                         <Show when={polled.error()}>
-                            <div class="insight-halted" role="alert">
-                                <p>
-                                    {s.loadFailed}
-                                    <small>{polled.error()}</small>
-                                </p>
-                                <button
-                                    type="button"
-                                    class="ui-pill"
-                                    onClick={() => void polled.refresh()}
-                                >
-                                    {s.retry}
-                                </button>
-                            </div>
+                            <Unloaded
+                                title={s.batchFailed}
+                                why={polled.error()}
+                                onRetry={() => void polled.refresh()}
+                            />
                         </Show>
                     }
                 >
