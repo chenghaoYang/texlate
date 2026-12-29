@@ -77,14 +77,18 @@ def first_clause(text: str) -> str:
 
 
 def open_question(paper: LibraryPaper, lang: Literal["zh", "en"]) -> str:
-    """精读里还没有定论的推断，写成一个可以继续追的问题；没有则为空。"""
-    claim = first_clause(paper.insight.insight) if paper.insight else ""
-    if not claim or len(claim) > _QUESTION or not _OPEN.search(claim):
+    """精读留下的一个可以继续追的问题，没有现成的就用还没定论的推断改写；没有则为空。"""
+    if paper.insight is None:
         return ""
+    ask = next(iter(paper.insight.questions), "")
+    if not ask:
+        claim = first_clause(paper.insight.insight)
+        if not claim or len(claim) > _QUESTION or not _OPEN.search(claim):
+            return ""
+        tail = ". Does that hold up?" if lang == "en" else "，是这样吗？"
+        ask = claim + tail
     name = short_title(paper.card, lang)
-    if lang == "en":
-        return f"{name}: {claim}. Does that hold up?"
-    return f"《{name}》：{claim}，是这样吗？"
+    return f"{name}: {ask}" if lang == "en" else f"《{name}》：{ask}"
 
 
 __all__ = ["clip", "first_clause", "open_question", "short_title", "width"]
