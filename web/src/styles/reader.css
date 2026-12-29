@@ -374,11 +374,11 @@
 .tb-page input {
     width: 42px;
     height: 26px;
-    line-height: 24px;
     padding: 0 4px;
     box-sizing: border-box;
     text-align: center;
     font: inherit;
+    line-height: 24px;
     border: 1px solid transparent;
     border-radius: 7px;
     background: color-mix(in srgb, var(--ink) 5%, transparent);
@@ -569,24 +569,24 @@
     display: flex;
 }
 
-.panes:not(.single) .pane-slot + .pane-slot {
-    border-inline-start: 1px solid var(--line-strong);
-}
-
-.panes.swapped .pane-slot + .pane-slot {
-    border-inline-start: 0;
-    border-inline-end: 1px solid var(--line-strong);
-}
-
-/* 分栏拖拽条：几何尺寸由 ReaderView 内联固定，这里只管可感底色 */
+/* 分栏拖拽条：几何尺寸由 ReaderShell 内联固定（宽 5px），这里管底色与正中 1px 分界。
+   分界画在条上而非 .pane-slot + .pane-slot——两栏之间隔着本条，相邻选择器从不命中 */
 .pane-divider {
+    position: relative;
     background: transparent;
     transition: background 0.15s ease;
 }
 
+.pane-divider::after {
+    content: "";
+    position: absolute;
+    inset: 0 2px;
+    background: var(--line-strong);
+}
+
 .pane-divider:hover,
 .pane-divider:active {
-    background: color-mix(in srgb, var(--cinnabar) 45%, transparent);
+    background: color-mix(in srgb, var(--cinnabar) 32%, transparent);
 }
 
 .pane {
@@ -596,14 +596,15 @@
     min-height: 0;
 }
 
-.pane.active::before {
+/* 当前窗格的顶缘标记只在双栏时有意义，单栏没有第二个可选 */
+.panes:not(.single) .pane.active::before {
     content: "";
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
     height: 2px;
-    background: var(--cinnabar);
+    background: color-mix(in srgb, var(--cinnabar) 60%, transparent);
     z-index: 5;
     pointer-events: none;
 }
@@ -677,13 +678,14 @@
         display: flex;
         height: auto;
         min-height: 44px;
-        padding: 6px 8px;
+        padding: 6px 8px 8px;
         gap: 6px;
         flex-wrap: wrap;
     }
 
+    /* 基准取 0：长标题自己省略，不把右侧动作挤到下一行 */
     .tb-left {
-        flex: 1 1 auto;
+        flex: 1 1 0;
         min-width: 0;
     }
 
@@ -698,7 +700,33 @@
     }
 
     .tb-title {
-        max-width: 160px;
+        max-width: none;
+    }
+
+    /* 触屏加高一档；模式切换整行均分，拇指好点 */
+    .reader-toolbar .tb-btn,
+    .reader-toolbar .tb-editions,
+    .reader-toolbar .segmented {
+        height: 34px;
+    }
+
+    .reader-toolbar .tb-icon-btn {
+        width: 34px;
+    }
+
+    .reader-toolbar .tb-page-btn {
+        width: 28px;
+    }
+
+    .reader-toolbar .segmented {
+        flex: 1;
+    }
+
+    .reader-toolbar .segmented-item {
+        flex: 1;
+        height: 28px;
+        padding: 0 6px;
+        font-size: 13px;
     }
 
     .panes {
@@ -713,12 +741,11 @@
         display: none;
     }
 
-    .panes .pane-slot + .pane-slot {
-        border-inline: 0;
+    .panes:not(.single) .pane-slot ~ .pane-slot {
         border-block-start: 1px solid var(--line-strong);
     }
 
-    .panes.swapped .pane-slot + .pane-slot {
+    .panes.swapped:not(.single) .pane-slot ~ .pane-slot {
         border-block-start: 0;
         border-block-end: 1px solid var(--line-strong);
     }
@@ -733,7 +760,6 @@
     width: 156px;
     flex-shrink: 1;
     text-overflow: ellipsis;
-    color: var(--pine);
 }
 @media (max-width: 900px) {
     .tb-left:has(.tb-editions) .tb-title {
