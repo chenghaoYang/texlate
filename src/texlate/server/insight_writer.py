@@ -8,22 +8,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from texlate.server.explore.blockio import ObjectStream, read_block
+from texlate.server.explore.blockio import ObjectStream, check_block
 from texlate.server.insight_prompt import answer_prompt, reading_prompt
 from texlate.server.local_agents import run_agent
 from texlate.server.paper_insight import plain
-from texlate.server.schemas.blocks import (
-    BarsBlock,
-    Block,
-    HeatmapBlock,
-    LinesBlock,
-    ProseBlock,
-    ScatterBlock,
-    StatsBlock,
-    iter_cites,
-)
+from texlate.server.schemas.blocks import Block, ProseBlock, StatsBlock
 from texlate.server.schemas.insight import SECTIONS, InsightReading, InsightSection
 
 if TYPE_CHECKING:
@@ -71,7 +62,7 @@ class Scribe:
                 reading.stage, reading.writing = "writing", name
                 self.saved()
 
-        reading.stage = "reading"
+        reading.stage, reading.thought = "reading", 0
         self.saved()
         prompt = reading_prompt(self.material, done)
         await self._write(reading, prompt, place, begin)
@@ -107,7 +98,6 @@ class Scribe:
         ``begin`` 在助手刚开始写某一节时收到节名，这一块此时还没有写完。
         """
         stream, sources = ObjectStream(), self.material.sources()
-        written = _numbers("\n".join(self.material.pages.values()))
         heard = ""
 
         def take(text: str) -> None:
@@ -117,12 +107,10 @@ class Scribe:
                     target.followups = _questions(record.get("questions"))
                     self.saved()
                     continue
-                block = read_block(record, sources)
-                lost = _count_cites(record) - (len(iter_cites(block)) if block else 0)
-                block, unreal = _grounded(block, written) if block else (None, 0)
-                target.dropped += lost + unreal or int(block is None)
-                if block is not None:
-                    place(part, block)
+                checked = check_block(record, sources)
+                target.dropped += checked.dropped
+                if checked.block:
+                    place(part, checked.block)
                 self.saved()
 
         def hear(text: str) -> None:
@@ -133,7 +121,12 @@ class Scribe:
                 begin(part)
             take(text)
 
-        reply = await run_agent(prompt, agent=self.agent, on_text=hear)
+        def think(tokens: int) -> None:
+            # 只供界面查看进度，不值得为它落盘。
+            if isinstance(target, InsightReading):
+                target.thought = tokens
+
+        reply = await run_agent(prompt, agent=self.agent, on_text=hear, on_think=think)
         if not heard:
             take(reply.text)
         target.model = reply.model
@@ -166,66 +159,6 @@ def _questions(value: object) -> list[str]:
     items = value if isinstance(value, list) else []
     texts = [item.strip() for item in items if isinstance(item, str)]
     return [text for text in texts if text][:_MAX_FOLLOWUPS]
-
-
-# ---------- 数字必须写在原文里 ----------
-
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-
-
-def _numbers(text: str) -> set[float]:
-    """文字里出现过的全部数；带逗号的既当千分位也当并列。"""
-    return {
-        round(float(piece), 6)
-        for found in _NUMBER.findall(text)
-        for piece in (found.replace(",", ""), *found.split(","))
-        if piece
-    }
-
-
-def _count_cites(value: Any) -> int:  # noqa: ANN401 -- 任意 JSON 值
-    if isinstance(value, dict):
-        own = "quote" in value and "type" not in value
-        return own + sum(map(_count_cites, value.values()))
-    return sum(map(_count_cites, value)) if isinstance(value, list) else 0
-
-
-def _grounded(block: Block, written: set[float]) -> tuple[Block | None, int]:
-    """去掉原文里查不到的数，返回剩下的块与去掉的处数；剩不下一张图时为 ``None``。"""
-
-    def real(*values: float | None) -> bool:
-        return all(
-            any(round(abs(n) * scale, 6) in written for scale in (1, 100, 0.01))
-            for n in values
-            if n is not None
-        )
-
-    if isinstance(block, StatsBlock):
-        # 没有出处的在核对引文时已经计数。
-        sourced = [item for item in block.items if item.cite]
-        block.items = [item for item in sourced if real(*_numbers(item.value))]
-        return (block if block.items else None), len(sourced) - len(block.items)
-    if isinstance(block, BarsBlock):
-        before = len(block.items)
-        block.items = [item for item in block.items if real(item.value)]
-        return (block if len(block.items) > 1 else None), before - len(block.items)
-    if isinstance(block, ScatterBlock):
-        before = len(block.points)
-        block.points = [point for point in block.points if real(point.x, point.y)]
-        return (block if len(block.points) > 1 else None), before - len(block.points)
-    if isinstance(block, LinesBlock):
-        before = sum(len(line.points) for line in block.series)
-        for line in block.series:
-            line.points = [point for point in line.points if real(point.y)]
-        kept = sum(len(line.points) for line in block.series)
-        block.series = [line for line in block.series if len(line.points) > 1]
-        return (block if block.series else None), before - kept
-    if isinstance(block, HeatmapBlock):
-        cells = [value for row in block.values for value in row if value is not None]
-        unreal = sum(not real(value) for value in cells)
-        block.values = [[v if real(v) else None for v in row] for row in block.values]
-        return (block if unreal * 2 < len(cells) else None), unreal
-    return block, 0
 
 
 __all__ = ["InsightError", "Scribe", "gist"]

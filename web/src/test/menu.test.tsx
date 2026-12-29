@@ -44,6 +44,15 @@ describe("右键菜单", () => {
         expect(names()).toEqual(["打开", "-", "移到分组"]);
     });
 
+    it("清单里自己接右键事件再弹出的菜单也一样精简", () => {
+        mountToBody(() => <MenuHost />);
+        showMenu(new MouseEvent("contextmenu"), [
+            item("打开", { keys: "↩" }),
+            item("重试", { disabled: true }),
+        ]);
+        expect(names()).toEqual(["打开"]);
+    });
+
     it("没有一项能用时留给系统默认菜单", () => {
         mountToBody(() => <MenuHost />);
         const e = rightClick([item("重试", { disabled: true }), "-"]);

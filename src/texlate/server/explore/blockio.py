@@ -70,37 +70,37 @@ _SHAPES = {
     + _CITE
     + '}],"note":"条件"}  二到十二根, 只突出一根; group 相同的归为一组',
     "lines": '{"type":"lines","title":"结论","x_label":"","y_label":"",'
-    '"x_scale":"linear|log|category","series":[{"name":"","highlight":true,'
+    '"x_scale":"linear|log|category","series":[{"name":"方法名","highlight":true,'
     '"points":[{"x":1,"y":2.5}]}],"note":"","cite":' + _CITE + "}"
     "  资料给出具体数值才用, 至少三个点",
     "scatter": '{"type":"scatter","title":"结论","x_label":"成本 (美元)",'
-    '"y_label":"准确率 (%)","x_scale":"linear","points":[{"label":"","x":1,"y":2,'
+    '"y_label":"准确率 (%)","x_scale":"linear","points":[{"label":"方法名","x":1,"y":2,'
     '"paper":"","highlight":false,"cite":' + _CITE + '}],"note":""}  两个量的取舍',
-    "heatmap": '{"type":"heatmap","title":"结论","x_labels":["",""],"y_labels":["",""],'
+    "heatmap": '{"type":"heatmap","title":"结论","x_labels":["32","64"],"y_labels":["甲","乙"],'
     '"values":[[1,null],[2,3]],"unit":"","note":"","cite":' + _CITE + "}"
     "  values 按行给出, 缺失写 null",
-    "table": '{"type":"table","title":"","columns":[{"label":"","paper":"",'
+    "table": '{"type":"table","title":"","columns":[{"label":"列名","paper":"",'
     '"align":"left"}],"rows":[{"label":"行名","cells":[{"text":"","mark":"yes|partial|no|",'
     '"cite":' + _CITE + '}],"highlight":false}],"note":""}'
     "  每行 cells 数量与 columns 相同, 不超过五列",
-    "flow": '{"type":"flow","title":"","nodes":[{"id":"a","label":"不超过 10 字",'
+    "flow": '{"type":"flow","title":"结论","nodes":[{"id":"a","label":"不超过 10 字",'
     '"detail":"点开后的说明","kind":"input|data|model|step|loss|output","cite":'
     + _CITE
     + '}],"edges":[{"source":"a","target":"b","label":""}],"note":""}  三到九个节点',
-    "timeline": '{"type":"timeline","title":"","items":[{"date":"2024-08","title":"",'
+    "timeline": '{"type":"timeline","title":"结论","items":[{"date":"2024-08","title":"事件",'
     '"detail":"","paper":""}]}',
-    "tree": '{"type":"tree","title":"","root":{"label":"","detail":"","paper":"",'
+    "tree": '{"type":"tree","title":"结论","root":{"label":"名称","detail":"","paper":"",'
     '"children":[]}}  分类或思路拆解, 不超过三层',
     "papers": '{"type":"papers","title":"","items":[{"paper":"论文键","reason":"理由"}]}',
     "quote": '{"type":"quote","text":"原文","translation":"译文","cite":' + _CITE + "}",
     "callout": '{"type":"callout","tone":"insight|warning|question|idea","title":"",'
-    '"text":""}',
+    '"text":"正文"}',
     "equation": '{"type":"equation","title":"","latex":"L = a\\\\,C^{-\\\\alpha}","terms":'
     '[{"symbol":"C","meaning":"训练算力"}],"text":"一句话说明","cite":' + _CITE + "}"
     "  symbol 须原样出现在 latex 里",
-    "explorer": '{"type":"explorer","title":"","text":"假设与适用范围","inputs":'
-    '[{"id":"n","label":"","min":1,"max":64,"step":1,"value":8,"unit":"","scale":'
-    '"linear|log"}],"outputs":[{"id":"y","label":"","expr":"1-(1-p)^n","unit":""}],'
+    "explorer": '{"type":"explorer","title":"结论","text":"假设与适用范围","inputs":'
+    '[{"id":"n","label":"样本数","min":1,"max":64,"step":1,"value":8,"unit":"","scale":'
+    '"linear|log"}],"outputs":[{"id":"y","label":"命中率","expr":"1-0.9^n","unit":""}],'
     '"x":"n","y":"y","cite":' + _CITE + "}  资料给出公式或关系时才用; expr 只能用"
     " + - * / ^ 括号、参数 id 与 exp log log2 sqrt min max abs",
     "figure": '{"type":"figure","paper":"","figure":"资料里列出的图编号",'

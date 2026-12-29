@@ -1,21 +1,25 @@
-// PaperLockup —— 论文条目：封面、标题、一行说明与动作键。榜单、书架、回答里的
-// 论文清单与星图详情共用，点条目打开，点动作键保存或进入阅读。
+// PaperLockup —— 论文条目：封面、标题、一行说明与动作键。书架、榜单、回答里的论文清单
+// 与速览共用。点条目打开，空格速览，右键有全部动作，也可以拖到分组和提问框里。
 
-import { Show, type JSX } from "solid-js";
+import { onMount, Show, type JSX } from "solid-js";
 import type { PaperCard } from "../api/client";
-import { currentLang } from "../i18n";
-import { pick } from "../i18n/pick";
 import Icon from "../components/Icon";
 import {
     byline,
+    dragPapers,
     isSaved,
     openPaper,
     peekPaper,
     titleOf,
     toggleSaved,
 } from "../explore/papers";
+import { currentLang } from "../i18n";
+import { pick } from "../i18n/pick";
+import { contextMenu } from "../ui/menu";
 import Title from "../ui/Title";
+import { paperMenu } from "./menu";
 import PaperFace from "./PaperFace";
+import { enroll, stepFrom } from "./roam";
 
 const s = pick(
     { read: "阅读", save: "稍后读", saved: "已保存" },
@@ -26,64 +30,76 @@ export default function PaperLockup(props: {
     paper: PaperCard;
     /** 说明行；缺省为一句话概括，其次作者与年份 */
     note?: JSX.Element;
+    /** 说明行另有用处时，在它上面单独写一行论文做了什么 */
+    gist?: string;
     rank?: number;
-    size?: "s" | "m" | "l";
+    /** cover 是竖排的大封面，不带动作键 */
+    size?: "s" | "m" | "l" | "cover";
     class?: string;
 }) {
     let root!: HTMLElement;
+    let stop!: HTMLButtonElement;
     const zh = currentLang() === "zh";
-    const act = (e: MouseEvent) => {
-        e.stopPropagation();
-        if (props.paper.task_id) openPaper(props.paper, root);
-        else void toggleSaved(props.paper);
-    };
+    const open = () => openPaper(props.paper, root, stepFrom(root));
+    onMount(() => enroll(stop, () => props.paper));
     return (
         <article
             ref={(el) => (root = el)}
             class={`paper-lockup size-${props.size ?? "m"} ${props.class ?? ""}`}
+            draggable={true}
+            onDragStart={(e) => dragPapers(e, [props.paper])}
+            onContextMenu={contextMenu(() => paperMenu(props.paper, root))}
         >
             <Show when={props.rank !== undefined}>
                 <span class="paper-rank">{props.rank}</span>
             </Show>
-            <button
-                type="button"
-                class="paper-lockup-main"
-                onClick={() => openPaper(props.paper, root)}
-                onKeyDown={(e) => {
-                    // 空格速览，与访达一致
-                    if (e.key !== " ") return;
-                    e.preventDefault();
-                    peekPaper(props.paper, root);
-                }}
-            >
-                <PaperFace paper={props.paper} />
-                <span class="paper-lockup-text">
-                    <strong>
-                        <Title text={titleOf(props.paper, zh)} />
-                    </strong>
-                    <span>
-                        {props.note ??
-                            (props.paper.summary || byline(props.paper))}
-                    </span>
-                </span>
-            </button>
-            <button
-                type="button"
-                class="ui-pill"
-                classList={{ on: isSaved(props.paper) }}
-                aria-pressed={
-                    props.paper.task_id ? undefined : isSaved(props.paper)
-                }
-                onClick={act}
-            >
-                <Show
-                    when={!props.paper.task_id && isSaved(props.paper)}
-                    fallback={props.paper.task_id ? s.read : s.save}
+            <PaperFace paper={props.paper} />
+            <div class="paper-lockup-text">
+                <button
+                    ref={(el) => (stop = el)}
+                    type="button"
+                    class="paper-lockup-open"
+                    data-roam
+                    onClick={open}
+                    onKeyDown={(e) => {
+                        // 空格速览，与访达一致
+                        if (e.key !== " ") return;
+                        e.preventDefault();
+                        peekPaper(props.paper, root, stepFrom(root));
+                    }}
                 >
-                    <Icon name="bookmark" size={13} />
-                    {s.saved}
+                    <Title text={titleOf(props.paper, zh)} />
+                </button>
+                <Show when={props.gist}>
+                    <span class="paper-lockup-gist">{props.gist}</span>
                 </Show>
-            </button>
+                <span class="paper-lockup-note">
+                    {props.note ?? (props.paper.summary || byline(props.paper))}
+                </span>
+            </div>
+            <Show when={props.size !== "cover"}>
+                <button
+                    type="button"
+                    class="ui-pill"
+                    classList={{ on: isSaved(props.paper) }}
+                    aria-pressed={
+                        props.paper.task_id ? undefined : isSaved(props.paper)
+                    }
+                    onClick={() =>
+                        props.paper.task_id
+                            ? open()
+                            : void toggleSaved(props.paper)
+                    }
+                >
+                    <Show
+                        when={!props.paper.task_id && isSaved(props.paper)}
+                        fallback={props.paper.task_id ? s.read : s.save}
+                    >
+                        <Icon name="bookmark" size={13} />
+                        {s.saved}
+                    </Show>
+                </button>
+            </Show>
         </article>
     );
 }

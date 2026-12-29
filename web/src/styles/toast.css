@@ -146,7 +146,7 @@
     color: var(--ink);
 }
 :is(.toast-act, .toast-close):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 0;
 }
 

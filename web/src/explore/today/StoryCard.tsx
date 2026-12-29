@@ -5,6 +5,8 @@ import { Dynamic } from "solid-js/web";
 import type { PaperCard, Story } from "../../api/client";
 import { companionHue, paperPalette } from "../../art/paper";
 import { interfaceScheme } from "../../theme/preferences";
+import { contextMenu } from "../../ui/menu";
+import { navigate } from "../../router";
 import type { Span } from "./arrange";
 import { FACES } from "./faces";
 import { s } from "./strings";
@@ -33,23 +35,39 @@ export default function StoryCard(props: {
     story: Story;
     papers: PaperCard[];
     span: Span;
-    /** keyed 为真表示由键盘触发，展开时不做动画 */
-    onOpen(card: HTMLElement, keyed: boolean): void;
+    onOpen(): void;
 }) {
-    let card!: HTMLElement;
     return (
         <article
-            ref={(el) => (card = el)}
             class={`story story-${props.story.format} ${props.span}`}
             data-story={props.story.id}
             data-stage
             style={printed(props.story.art.hue)}
+            onContextMenu={contextMenu(() => [
+                {
+                    label: s.openStory,
+                    icon: "bookOpen",
+                    keys: "↩",
+                    run: props.onOpen,
+                },
+                {
+                    label: s.askMore,
+                    icon: "ask",
+                    run: () =>
+                        navigate({
+                            page: "ask",
+                            question: props.story.title,
+                            scope: props.story.papers,
+                        }),
+                },
+            ])}
         >
             <button
                 type="button"
                 class="story-open"
+                data-roam
                 aria-label={s.open(props.story.title)}
-                onClick={(e) => props.onOpen(card, e.detail === 0)}
+                onClick={() => props.onOpen()}
             />
             <Dynamic
                 component={FACES[props.story.format]}

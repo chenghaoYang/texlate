@@ -272,11 +272,15 @@ def _ground(block: Block, sources: Sources) -> int:
 
 
 def _ground_plot(block: LinesBlock | HeatmapBlock, sources: Sources) -> int:
-    """整图只有一处出处，每个数都要印在那一页上。"""
+    """整图只有一处出处，每个数都要印在那一页上；网格大半查不到时整张作废。"""
     cite = block.cite
     written = numerals(sources.around(cite)) if cite and cite.found else []
     if isinstance(block, HeatmapBlock):
-        return _blank_grid(block, lambda cell: stated([cell], written))
+        filled = sum(cell is not None for row in block.values for cell in row)
+        lost = _blank_grid(block, lambda cell: stated([cell], written))
+        if lost * 2 > filled:
+            block.values = []
+        return lost
     lost = sum(
         _keep(line, "points", lambda point: stated([point.y], written))
         for line in block.series

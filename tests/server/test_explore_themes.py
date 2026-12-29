@@ -162,12 +162,14 @@ def test_questions_come_from_what_the_insight_left_open() -> None:
         ([20, 20, 22, 20, 10, 9], "fading"),
         ([20, 21, 19, 20, 21, 20], "steady"),
         ([0, 0, 1, 0, 8, 9], "new"),
-        ([5, 9], "steady"),
+        ([5, 9], None),
+        ([], None),
     ],
 )
 def test_trend_compares_recent_months_with_earlier_ones(
-    counts: list[int], trend: str
+    counts: list[int], trend: str | None
 ) -> None:
+    """月份不够时不下结论，不能写成「平稳」。"""
     months = [Month(month=f"2026-{i + 1:02}", count=n) for i, n in enumerate(counts)]
     assert trend_of(months) == trend
 

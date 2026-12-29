@@ -72,8 +72,12 @@ function native(at: Shown): Promise<number | null> | undefined {
     });
 }
 
-/** 在指针处或元素下方弹出菜单 */
-export function showMenu(at: MouseEvent | Element, entries: MenuEntry[]): void {
+/** 在指针处或元素下方弹出菜单；由右键弹出的按右键菜单的规范精简 */
+export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
+    const entries =
+        at instanceof MouseEvent && at.type === "contextmenu"
+            ? concise(items)
+            : items;
     const point =
         at instanceof Element
             ? {

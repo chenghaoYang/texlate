@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+// 今日页：新一期写好时不打断、故事页的打开与返回、换一篇、请助手撰写。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    api,
+    type Edition,
+    type Story,
+    type TaskRow,
+    type TodayAction,
+    type TodayState,
+} from "../api/client";
+import { varied } from "../explore/today/issue";
+import TodayPage from "../explore/today/TodayPage";
+import { resetRouterForTest } from "../router";
+import { taskStore } from "../stores/tasks";
+import { toast } from "../stores/toastStore";
+import { clearUndo, undo } from "../stores/undo";
+import { card } from "./_papers";
+import { flush, snap } from "./_taskkit";
+import { mountToBody, unmountLast } from "./helpers";
+
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+
+const story = (id: string, over: Partial<Story> = {}): Story => ({
+    id,
+    format: "question",
+    kicker: "想一想",
+    title: `问题${id}`,
+    dek: "",
+    minutes: 2,
+    art: { motif: "field", hue: 255, seed: 1 },
+    papers: ["甲"],
+    blocks: [],
+    by: "local",
+    ...over,
+});
+
+const edition = (built_at: number, title = "旧的一期"): Edition => ({
+    date: "2026-12-30",
+    lang: "zh",
+    headline: title,
+    intro: "",
+    stories: [story("一"), story("二"), story("三")],
+    shelves: [
+        {
+            id: "similar",
+            kind: "similar",
+            title: "接着往下读",
+            note: "",
+            papers: ["甲", "乙", "丙"],
+        },
+    ],
+    papers: Object.fromEntries(
+        ["甲", "乙", "丙"].map((key) => [key, card(key, { topics: ["推理"] })]),
+    ),
+    built_at,
+    agent: "",
+    model: "",
+    sources: ["本机论文库 3 篇"],
+});
+
+const idle = { status: "idle", stage: "", progress: 0, error: "" } as const;
+const state = (over: Partial<TodayState> = {}): TodayState => ({
+    edition: edition(1),
+    dates: ["2026-12-30", "2026-12-29"],
+    consent: true,
+    agent: "claude",
+    job: idle,
+    ...over,
+});
+
+const $ = (selector: string) =>
+    document.querySelector<HTMLElement>(selector) ?? undefined;
+const button = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>("button")].find(
+        (el) => (el.getAttribute("aria-label") ?? el.textContent) === name,
+    );
+const texts = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((el) =>
+        el.textContent.replaceAll("\u200b", ""),
+    );
+
+/** 打开今日页；server 是接口现在会答复的内容，可以中途改 */
+async function open(first: TodayState, hash = "#/discover") {
+    const server = { now: first };
+    vi.spyOn(api, "today").mockImplementation(() =>
+        Promise.resolve(structuredClone(server.now)),
+    );
+    const build = vi
+        .spyOn(api, "buildToday")
+        .mockImplementation(() => Promise.resolve(structuredClone(server.now)));
+    window.location.hash = hash;
+    resetRouterForTest();
+    mountToBody(() => <TodayPage />);
+    await flush();
+    return { server, build };
+}
+
+beforeEach(() => {
+    localStorage.removeItem("texlate-today-declined");
+    localStorage.removeItem("texlate-today-opened");
+    Element.prototype.scrollIntoView = () => {};
+    Element.prototype.scrollTo = () => {};
+    // 直接到终点，动画本身在 todayUnfold 里测
+    vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+    }));
+});
+afterEach(() => {
+    clearUndo();
+    toast.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+describe("新的一期", () => {
+    it("写好后不换掉正在看的，点了才换", async () => {
+        vi.useFakeTimers();
+        const running = { ...idle, status: "running" as const, stage: "撰写" };
+        const opening = open(state({ job: running }));
+        await vi.advanceTimersByTimeAsync(10);
+        const { server } = await opening;
+        expect($(".today-job")?.textContent).toContain("撰写");
+        server.now = state({ edition: edition(2, "新的一期") });
+        await vi.advanceTimersByTimeAsync(1100);
+        expect($(".ui-page-title")?.textContent).toContain("旧的一期");
+        button("新一期写好了")!.click();
+        expect($(".ui-page-title")?.textContent).toContain("新的一期");
+        expect(button("新一期写好了")).toBeUndefined();
+    });
+
+    it("没连上时说明原因，再试一次就回来", async () => {
+        const today = vi
+            .spyOn(api, "today")
+            .mockRejectedValueOnce(new Error("503"));
+        mountToBody(() => <TodayPage />);
+        await flush();
+        expect($(".today-plaque h2")?.textContent).toContain("没有连上");
+        today.mockResolvedValue(state());
+        button("再试一次")!.click();
+        await flush();
+        expect(texts(".story h2")).toHaveLength(3);
+    });
+
+    it("相邻的卡片不用同一种颜色", () => {
+        const hues = varied([1, 2, 3, 4, 5].map((n) => story(String(n)))).map(
+            ({ art }) => art.hue,
+        );
+        hues.forEach((hue, i) =>
+            expect(hues.slice(Math.max(0, i - 2), i)).not.toContain(hue),
+        );
+    });
+});
+
+describe("还没有这一期时", () => {
+    /** 论文库里有这么几篇译好的 */
+    const library = async (count: number) => {
+        const rows = Array.from({ length: count }, (_, i) =>
+            snap(`t${i}`, { status: "done" }),
+        );
+        vi.spyOn(api, "tasks").mockResolvedValue(rows as TaskRow[]);
+        await taskStore.refresh();
+    };
+    const none = () => state({ edition: null, dates: [] });
+    const title = () => texts(".today-plaque h2")[0];
+
+    it("论文库是空的，请人放进几篇，不去编排", async () => {
+        await library(0);
+        const { build } = await open(none());
+        expect(title()).toBe("今日从你的论文库出发");
+        expect(button("翻译一篇论文")).toBeDefined();
+        expect(build).not.toHaveBeenCalled();
+    });
+
+    it("论文库里有论文，自己排一期，等的时候不劝人去翻译", async () => {
+        await library(5);
+        const { build } = await open(none());
+        let done!: (next: TodayState) => void;
+        build.mockReturnValue(new Promise((resolve) => (done = resolve)));
+        unmountLast();
+        build.mockClear();
+        mountToBody(() => <TodayPage />);
+        await flush();
+        expect($(".today-waiting")?.textContent).toBe("正在排今天这一期");
+        expect(button("翻译一篇论文")).toBeUndefined();
+        expect(build.mock.calls).toEqual([[{ mode: "local" }]]);
+        done(state());
+        await flush();
+        expect(texts(".story h2")).toHaveLength(3);
+    });
+
+    it("没排成时说清原因，再试一次就排", async () => {
+        await library(5);
+        vi.spyOn(api, "today").mockResolvedValue(none());
+        const build = vi
+            .spyOn(api, "buildToday")
+            .mockRejectedValueOnce(new Error("读不了论文库"))
+            .mockResolvedValue(state());
+        mountToBody(() => <TodayPage />);
+        await flush();
+        expect(title()).toBe("这一期没有排成");
+        expect($(".today-plaque p")?.textContent).toBe("读不了论文库");
+        expect(button("翻译一篇论文")).toBeUndefined();
+        button("再试一次")!.click();
+        await flush();
+        expect(build).toHaveBeenCalledTimes(2);
+        expect(texts(".story h2")).toHaveLength(3);
+    });
+
+    it("论文太少排不出来时照实说", async () => {
+        await library(1);
+        const { build } = await open(none());
+        expect(build).toHaveBeenCalledTimes(1);
+        expect(title()).toBe("论文还少，排不出一期");
+    });
+});
+
+describe("故事页", () => {
+    it("点卡片打开，网址跟着变，返回后焦点回到那张卡", async () => {
+        await open(state());
+        button("打开故事：问题二")!.click();
+        await flush();
+        expect(window.location.hash).toBe("#/discover?story=%E4%BA%8C");
+        expect($("#story-title")?.textContent).toContain("问题二");
+        expect($("main.today")?.inert).toBe(true);
+        button("返回今日")!.click();
+        await vi.waitFor(() => expect($("#story-title")).toBeUndefined());
+        expect(window.location.hash).toBe("#/discover");
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(
+            "打开故事：问题二",
+        );
+    });
+
+    it("直接打开网址也能返回今日，看过的不再算没看", async () => {
+        await open(state(), "#/discover?story=一");
+        expect($("#story-title")?.textContent).toContain("问题一");
+        button("下一则")!.click();
+        await flush();
+        expect($("#story-title")?.textContent).toContain("问题二");
+        button("返回今日")!.click();
+        await flush();
+        expect(window.location.hash).toBe("#/discover");
+        expect($(".today-end h2")?.textContent).toContain("还有 1 则没看");
+    });
+
+    it("网址里的故事不在这一期时回到今日并说明", async () => {
+        await open(state(), "#/discover?story=没有");
+        expect(window.location.hash).toBe("#/discover");
+        expect(toast.toasts()[0].text).toContain("不在这一期里");
+    });
+});
+
+describe("书架", () => {
+    const shelf = () => texts(".today-shelf .paper-lockup-open");
+
+    it("少推荐一篇，空位由最后一篇补上，说明影响了什么，可以撤销", async () => {
+        vi.spyOn(api, "feedback").mockResolvedValue({ papers: [] });
+        await open(state());
+        expect(shelf()).toEqual(["甲", "乙", "丙"]);
+        const { react } = await import("../explore/papers");
+        await react(card("甲", { topics: ["推理"] }), "less");
+        expect(shelf()).toEqual(["丙", "乙"]);
+        expect(toast.toasts()[0].text).toBe("以后少推荐“推理”");
+        undo();
+        await vi.waitFor(() => expect(shelf()).toEqual(["甲", "乙", "丙"]));
+    });
+});
+
+describe("请本机助手撰写", () => {
+    it("第一次用时问一次，同意后当场写一期", async () => {
+        const { build } = await open(state({ consent: false }));
+        expect($(".story-invite")?.textContent).toContain("让Claude来写这一页");
+        button("每天写一期")!.click();
+        await flush();
+        expect(build).toHaveBeenCalledWith({
+            mode: "agent",
+            consent: true,
+            agent: "claude",
+        } satisfies TodayAction);
+    });
+
+    it("说了先不用，下次打开也不再出现", async () => {
+        await open(state({ consent: false }));
+        button("先不用")!.click();
+        expect($(".story-invite")).toBeUndefined();
+        unmountLast();
+        await open(state({ consent: false }));
+        expect(texts(".story h2")).toHaveLength(3);
+        expect($(".story-invite")).toBeUndefined();
+    });
+});

@@ -246,7 +246,7 @@ export default function Lines(props: { block: LinesBlock }) {
             }}
             note={props.block.note}
             cite={props.block.cite}
-            whole
+            about="chart"
             onKey={(e) => focus.key(e, axis().stops.length)}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}

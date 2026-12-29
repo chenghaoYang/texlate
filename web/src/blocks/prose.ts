@@ -22,6 +22,21 @@ export interface CiteToken {
     marks: number[];
 }
 
+const innerOf = (token: Token): Token[] | undefined =>
+    token.type === "list"
+        ? (token as Tokens.List).items
+        : "tokens" in token
+          ? token.tokens
+          : undefined;
+
+/** 正文里的角标，按阅读的先后 */
+export const marksIn = (tokens: readonly Token[]): CiteToken[] =>
+    tokens.flatMap((token) =>
+        token.type === "cite"
+            ? [token as CiteToken]
+            : marksIn(innerOf(token) ?? []),
+    );
+
 const seek = (pattern: RegExp) => (src: string) => {
     const at = src.search(pattern);
     return at < 0 ? undefined : at;
@@ -112,10 +127,7 @@ function tightenAll(tokens: Token[]): Token[] {
     let whole = "";
     const walk = (list: Token[]) => {
         for (const token of list) {
-            const inner =
-                token.type === "list"
-                    ? (token as Tokens.List).items
-                    : "tokens" in token && token.tokens;
+            const inner = innerOf(token);
             if (inner) {
                 if (BLOCKS.test(token.type)) whole += "\n";
                 walk(inner);

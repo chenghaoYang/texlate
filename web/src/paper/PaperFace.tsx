@@ -1,4 +1,5 @@
-// PaperFace —— 论文的「脸」：有首页图用首页，没有就剪一张封面，题目印在上半张。
+// PaperFace —— 论文的「脸」。收进论文库的用真实首页，一眼认得出是哪篇；还没收进来的
+// 用剪纸封面，题目印在上半张。同一个书架里，哪些是自己的因此看得出来。
 
 import { createSignal, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
@@ -14,16 +15,26 @@ const PLATE = 0.46;
 const titleSize = (title: string) =>
     title.length > 88 ? 7.4 : title.length > 44 ? 8.2 : 10.4;
 
+/** 这次打开应用后显示过的首页，再遇到时直接出现 */
+const seen = new Set<string>();
+
 export default function PaperFace(props: { paper: PaperCard; class?: string }) {
+    const [loaded, setLoaded] = createSignal("");
     const [broken, setBroken] = createSignal("");
-    const image = () =>
-        props.paper.image && props.paper.image !== broken()
-            ? props.paper.image
-            : "";
+    const page = () => {
+        const { task_id, image } = props.paper;
+        return task_id && image !== broken() ? image : "";
+    };
+    const palette = () => paperPalette(props.paper.art.hue, interfaceScheme());
     return (
-        <span class={`paper-face ${props.class ?? ""}`} aria-hidden="true">
+        <span
+            class={`paper-face ${props.class ?? ""}`}
+            // 首页还在路上时是一张淡彩的纸，不是白板
+            style={{ background: palette().sheet(1) }}
+            aria-hidden="true"
+        >
             <Show
-                when={image()}
+                when={page()}
                 fallback={
                     <>
                         <PaperArt
@@ -35,10 +46,7 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                             class="paper-face-title"
                             lang="en"
                             style={{
-                                color: paperPalette(
-                                    props.paper.art.hue,
-                                    interfaceScheme(),
-                                ).ink,
+                                color: palette().ink,
                                 "font-size": `max(7px, ${titleSize(props.paper.title)}cqi)`,
                             }}
                         >
@@ -50,11 +58,17 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                 {(src) => (
                     <img
                         src={src()}
+                        classList={{
+                            ready: seen.has(src()) || loaded() === src(),
+                        }}
                         alt=""
                         loading="lazy"
                         decoding="async"
                         draggable={false}
-                        referrerpolicy="no-referrer"
+                        onLoad={() => {
+                            seen.add(src());
+                            setLoaded(src());
+                        }}
                         onError={() => setBroken(src())}
                     />
                 )}
