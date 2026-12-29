@@ -273,7 +273,6 @@ describe("Health 形态判别与 settingsStore serverMode", () => {
                 commit: "abc",
                 started_at: "2026-01-01T00:00:00Z",
                 data_dir: "/tmp",
-                agents: [],
                 compilers: {
                     babeldoc: true,
                     "hjfy-pdflatex": true,

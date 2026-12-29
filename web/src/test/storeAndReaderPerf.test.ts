@@ -31,9 +31,8 @@ const localHealth: Health = {
     commit: "abc",
     started_at: "2026-01-01T00:00:00Z",
     data_dir: "/tmp",
-    agents: [],
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
-    agents: ["claude" as const],
+    agents: ["claude"],
 };
 
 function deferred<T>() {
