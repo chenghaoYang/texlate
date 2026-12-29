@@ -2,6 +2,14 @@
 // 页面或组件用 provideCommands 登记，卸载时自动撤下；后登记的优先响应按键。
 
 import { createSignal, onCleanup } from "solid-js";
+import {
+    composing,
+    isSingle,
+    NAMED,
+    overlayOpen,
+    singleKeys,
+    typing,
+} from "./keys";
 import type { MenuItem } from "./menu";
 
 /** 命令在系统菜单栏里的位置 */
@@ -20,11 +28,15 @@ export interface Command extends MenuItem {
     children?(): Command[] | Promise<Command[]>;
     /** 下一层是现成的短名单，菜单栏里直接展开成子菜单。会取数据的不要设 */
     submenu?: boolean;
+    /** 在下一层打了字却没有相同的一项时，末尾多给这一条，如用这些字新建分组 */
+    otherwise?(typed: string): Command;
 }
 
 export interface CommandSet {
     /** 这组命令作用的对象，如论文标题；有对象时面板从它开始 */
     subject?: string;
+    /** 对象是论文时它们的键（见 PaperCard.key）；从面板提问时只看这几篇 */
+    papers?: string[];
     commands: Command[];
 }
 
@@ -55,17 +67,6 @@ export function invoke(command: Command): void {
     else command.run();
 }
 
-const NAMED: Record<string, string> = {
-    "↩": "enter",
-    "⌫": "backspace",
-    "⎋": "escape",
-    "␣": " ",
-    "←": "arrowleft",
-    "→": "arrowright",
-    "↑": "arrowup",
-    "↓": "arrowdown",
-};
-
 /** 按键是否等于展示用写法，如 ⇧⌘Z、E、⌘↩ */
 export function matches(e: KeyboardEvent, keys: string): boolean {
     const held = /^[⌃⌥⇧⌘]*/.exec(keys)?.[0] ?? "";
@@ -86,11 +87,6 @@ export function matches(e: KeyboardEvent, keys: string): boolean {
 /** 光标在文字里时，编辑类组合键留给输入框 */
 const EDITING = /^⇧?⌘[ACVXZ]$/;
 
-const typing = (target: EventTarget | null): boolean =>
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-        /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-
 /** 焦点在按钮或链接上时，回车与空格是「按下它」 */
 const presses = (e: KeyboardEvent): boolean =>
     /^(Enter| )$/.test(e.key) &&
@@ -101,19 +97,20 @@ const presses = (e: KeyboardEvent): boolean =>
 /** 挂在应用根部一次 */
 export function bindCommandKeys(): void {
     const onKey = (e: KeyboardEvent) => {
-        // 输入法组字时的按键不是快捷键
-        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-        if (presses(e)) return;
+        if (e.defaultPrevented || composing(e) || presses(e)) return;
         const inText = typing(e.target);
-        const modal = !!document.querySelector("dialog[open]");
+        const covered = overlayOpen();
         for (const set of commandSets())
             for (const command of set.commands) {
                 const { keys } = command;
                 if (!keys || command.disabled || !matches(e, keys)) continue;
                 const chord = keys.includes("⌘") || keys.includes("⌃");
                 if (inText && (!chord || EDITING.test(keys))) return;
-                if (modal && !chord) return;
+                if (!chord && covered) return;
+                if (isSingle(keys) && singleKeys.get() === "off") return;
                 e.preventDefault();
+                // 面板开着时按了别的组合键：先收起，焦点回到页面再执行
+                if (palette() && command.id !== "palette") closePalette();
                 invoke(command);
                 return;
             }

@@ -251,6 +251,8 @@ const CELLS: Cell[] = [
     { ctx: "fbInput", key: "[", P: "pass" },
     { ctx: "fbInput", key: "Enter", P: "find:again" },
     { ctx: "fbInput", key: "Escape", P: "esc:find", closed: ["find"] },
+    // WebKit 里用 Esc 取消候选词：isComposing 已是 false，只剩 keyCode 229
+    { ctx: "fbInput", key: "Escape", P: "pass", opts: { keyCode: 229 } },
     { ctx: "fbCheck", key: "t", P: "pass" },
     { ctx: "fbCheck", key: "Escape", P: "esc:find", closed: ["find"] },
     { ctx: "body", key: "Escape", P: "esc:find", closed: ["find"] },

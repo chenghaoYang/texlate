@@ -409,6 +409,7 @@ export const a = pick(
         markRead: "标为已读",
         markUnread: "标为未读",
         moveTo: "移到分组…",
+        newGroup: (name: string) => `新建分组「${name}」`,
         insight: "AI 精读",
         compare: (n: number) => `对比这 ${n} 篇`,
         compareQuestion:
@@ -442,6 +443,7 @@ export const a = pick(
         markRead: "Mark as Read",
         markUnread: "Mark as Unread",
         moveTo: "Move to Group…",
+        newGroup: (name: string) => `New Group “${name}”`,
         insight: "AI Close Reading",
         compare: (n: number) => `Compare These ${n} Papers`,
         compareQuestion:
