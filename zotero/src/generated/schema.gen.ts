@@ -1122,7 +1122,7 @@ export interface components {
     ReadingState: {
       active?: "original" | "translated";
       document_version?: string;
-      mode?: "original" | "translated" | "split" | "reading" | "guide";
+      mode?: "original" | "translated" | "split" | "reading" | "insight";
       positions?: components["schemas"]["ReadingPositions"];
       spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;

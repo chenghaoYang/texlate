@@ -234,8 +234,8 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
         }
     });
 
-    it("stats 胶囊包裹 .tb-stats-text、桌面下载项包裹 span、guide 模式隐藏翻页与缩放、numPages=0 不写非法 max", () => {
-        const [mode, setMode] = createSignal<"split" | "guide">("split");
+    it("stats 胶囊包裹 .tb-stats-text、桌面下载项包裹 span、精读隐藏翻页与缩放、numPages=0 不写非法 max", () => {
+        const [mode, setMode] = createSignal<"split" | "insight">("split");
         const [numPages, setNumPages] = createSignal(0);
 
         dispose = render(
@@ -289,8 +289,8 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
         const dlSpan = document.querySelector(".tb-menu a > span");
         expect(dlSpan?.textContent?.trim()).toBe("双语 PDF");
 
-        // guide 模式隐藏翻页与缩放控件（含 ⋯ 窄屏菜单内缩放项）
-        setMode("guide");
+        // 精读不分页，翻页与缩放控件都不出现（含 ⋯ 窄屏菜单内缩放项）
+        setMode("insight");
         expect(document.querySelector(".tb-page")).toBeNull();
         expect(
             document.querySelector(`select[aria-label="${t.reader.zoom}"]`),
@@ -306,7 +306,7 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
         ).toBeNull();
     });
 
-    it("guide 模式无 onStats/onShare 时无孤立 .tb-sep 或重复 .tb-menu-sep", () => {
+    it("精读无 onStats/onShare 时无孤立 .tb-sep 或重复 .tb-menu-sep", () => {
         const [downloads, setDownloads] = createSignal<
             { kind: "dual.pdf"; label: string; url: string }[]
         >([]);
@@ -316,7 +316,7 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
             () => (
                 <Toolbar
                     title="Paper"
-                    mode="guide"
+                    mode="insight"
                     syncing={true}
                     zoom="100%"
                     page={1}

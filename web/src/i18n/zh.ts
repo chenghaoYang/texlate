@@ -286,7 +286,6 @@ export const t = {
         shareBusy: "打包中…",
         shareBanner: "分享本次译文到社区缓存",
         axDigest: "alphaXiv 导读",
-        guide: "导读",
         cursorNoAligned: "未找到对侧对应句",
         guideEmpty: "本篇暂无 alphaXiv 导读",
         guideOpen: "在 alphaXiv 上打开",

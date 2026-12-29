@@ -293,7 +293,6 @@ export const t = {
         shareBusy: "Packaging…",
         shareBanner: "Share this translation to the community cache",
         axDigest: "alphaXiv digest",
-        guide: "Guide",
         cursorNoAligned: "No aligned sentence on the other side",
         guideEmpty: "No alphaXiv guide for this paper yet",
         guideOpen: "Open on alphaXiv",

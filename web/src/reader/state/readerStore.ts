@@ -150,18 +150,25 @@ export const narrowWindow = (): boolean =>
     typeof window.matchMedia === "function" &&
     window.matchMedia("(max-width: 640px)").matches;
 
-/** 最近一次选的视图 */
-export const lastView = preference<Mode>("texlate-reader-view", [
-    "split",
-    "original",
-    "translated",
-    "reading",
-]);
+/** 直接看论文的几种视图 */
+const PLAIN: Mode[] = ["split", "original", "translated", "reading"];
 
-/** 打开时用哪种视图：这一篇上次用的；没看过的用最近一次选的。`reflow` 是能不能重排 */
-export function openingView(saved: Mode | undefined, reflow: boolean): Mode {
+/** 最近一次选的视图。精读不算：别的论文多半还没写过，只按篇记 */
+export const lastView = preference<Mode>("texlate-reader-view", PLAIN);
+
+/**
+ * 打开时用哪种视图：这一篇上次用的；没看过的用最近一次选的。
+ * `reflow`、`insight` 是这篇能不能重排、精读；存着的也可能是已经没有的视图。
+ */
+export function openingView(
+    saved: string | undefined,
+    reflow: boolean,
+    insight = false,
+): Mode {
     const usable = (mode: Mode) => mode !== "reading" || reflow;
-    if (saved && usable(saved)) return saved;
+    if (saved === "insight" && insight) return saved;
+    const before = PLAIN.find((mode) => mode === saved);
+    if (before && usable(before)) return before;
     const last = lastView.get();
     if (last !== "split" && usable(last)) return last;
     return narrowWindow() ? "translated" : "split";
@@ -351,7 +358,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                             .catch(() => undefined);
                     }
                     const rd = r.reading;
-                    setMode(openingView(rd?.mode, !!r.reflow));
+                    setMode(openingView(rd?.mode, !!r.reflow, canInsight()));
                     if (rd) {
                         if (rd.sync !== undefined) setSyncing(rd.sync);
                         if (rd.zoom) setZoom(rd.zoom);
@@ -821,6 +828,8 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     };
 
     const isPdf = () => view() !== "html" && view() !== "dom";
+    /** 精读由本机的助手读原文 PDF */
+    const canInsight = () => isPdf() && !settingsStore.serverMode();
 
     // ---------- 远端引用元数据批拉 ----------
     const [refMeta, setRefMeta] = createSignal<Record<string, RefMeta>>({});
@@ -986,6 +995,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         canRetranslate,
         docUrl,
         isPdf,
+        canInsight,
     };
 }
 
