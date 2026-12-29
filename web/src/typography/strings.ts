@@ -39,7 +39,7 @@ export const ty = pick(
         fonts: "字体",
         notInstalled: "未安装",
         fontsMissing: (name: string) =>
-            `${name}没有安装，暂用宋体。可在「字体册」里下载。`,
+            `${name}没有安装，暂用宋体。可在“字体册”里下载。`,
         line: "行距",
         measure: "行宽",
         letters: (n: number) => `${n} 字`,
