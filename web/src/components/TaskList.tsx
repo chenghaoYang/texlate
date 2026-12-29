@@ -11,6 +11,9 @@ import {
     Show,
     Suspense,
 } from "solid-js";
+import { Portal } from "solid-js/web";
+import InsightBatch from "../library/InsightBatch";
+import { settingsStore } from "../stores/settings";
 import type { TaskSnapshot } from "../api/client";
 import { api, errText, isFailed, isTerminal } from "../api/client";
 import { navigate, readerTaskIdOfHash, route } from "../router";
@@ -42,6 +45,7 @@ const ResearchMap = lazy(() => import("../library/ResearchMap"));
 interface Props {
     tasks: TaskSnapshot[];
     catalog?: LibraryController;
+    actions?: HTMLElement;
 }
 
 type Filter = "all" | "active" | "done" | "recent" | "failed" | "editions";
@@ -189,6 +193,13 @@ export default function TaskList(props: Props) {
         };
     });
     const visible = () => buckets()[filter()];
+    const papersForAnalysis = createMemo(() =>
+        [...visible().values()]
+            .map((editions) => editions[0])
+            .filter(
+                (t) => canRead(t) && t.published_rev && t.kind !== "arxiv_html",
+            ),
+    );
     const displayed = createMemo(() => [...visible().keys()].slice(0, limit()));
     /** 没有论文目录时（独立挂载）始终是普通列表。 */
     const mode = () => (props.catalog ? view() : "list");
@@ -330,6 +341,13 @@ export default function TaskList(props: Props) {
 
     return (
         <div class="task-list" ref={(el) => (listEl = el)}>
+            <Show when={!settingsStore.serverMode() && props.actions} keyed>
+                {(el) => (
+                    <Portal mount={el}>
+                        <InsightBatch tasks={papersForAnalysis()} />
+                    </Portal>
+                )}
+            </Show>
             <div class="task-tools">
                 <label class="library-search">
                     <Icon name="search" size={16} />

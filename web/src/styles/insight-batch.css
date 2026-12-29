@@ -1,0 +1,660 @@
+/* 论文库标题旁的入口 */
+button.ib-open {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: center;
+    gap: 7px;
+    height: 26px;
+    margin: 0;
+    padding: 0 10px 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    color: var(--ink);
+    font: 500 12.5px/1 var(--font-ui);
+    letter-spacing: normal;
+    white-space: nowrap;
+    vertical-align: middle;
+    cursor: pointer;
+    transition:
+        background-color 0.16s ease,
+        border-color 0.16s ease;
+}
+
+/* 一段文字里被划出的一行 */
+button.ib-open::before {
+    content: "";
+    width: 12px;
+    height: 11px;
+    background:
+        linear-gradient(var(--ink-3) 0 0) 0 0 / 12px 1.5px,
+        linear-gradient(var(--accent) 0 0) 0 50% / 12px 3px,
+        linear-gradient(var(--ink-3) 0 0) 0 100% / 7px 1.5px;
+    background-repeat: no-repeat;
+}
+
+button.ib-open:hover {
+    border-color: transparent;
+    background: var(--accent-soft);
+}
+
+button.ib-open:focus-visible,
+.insight-batch :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* 对话框 */
+dialog.tx-dialog.tx-dialog-modal.insight-batch {
+    --ib-bad: #b23a2c;
+    --ib-tint: color-mix(in srgb, var(--ink) 5%, transparent);
+    --ib-track: color-mix(in srgb, var(--ink) 13%, transparent);
+    width: min(680px, calc(100vw - 32px));
+    max-width: none;
+    max-height: none;
+    border-radius: 18px;
+    box-shadow: var(--shadow-modal);
+    padding: 0;
+    overflow: hidden;
+    background: var(--panel);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    color-scheme: light;
+}
+
+[data-theme="dark"] dialog.tx-dialog.tx-dialog-modal.insight-batch {
+    --ib-bad: #ff9a88;
+    color-scheme: dark;
+}
+
+/* 单篇解读叠在上面时，只保留一层遮罩 */
+dialog.tx-dialog.tx-dialog-modal.insight-batch.is-under::backdrop {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.insight-batch *,
+.insight-batch *::before,
+.insight-batch *::after {
+    box-sizing: border-box;
+}
+
+.insight-batch .ib-sheet {
+    display: flex;
+    flex-direction: column;
+    max-height: min(740px, calc(100dvh - 80px));
+}
+
+/* 论文较多时固定高度，切换状态不会让窗口跳动 */
+.insight-batch .ib-sheet.is-tall {
+    height: min(740px, calc(100dvh - 80px));
+}
+
+.insight-batch .ib-view,
+.insight-batch .ib-act,
+.insight-batch .ib-btn,
+.insight-batch .ib-link {
+    appearance: none;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 500 13px/1 var(--font-ui);
+    letter-spacing: normal;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color 0.16s ease,
+        color 0.16s ease,
+        opacity 0.16s ease;
+}
+
+/* 标题与进度 */
+.insight-batch .ib-head {
+    flex: none;
+    padding: 22px 24px 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+.insight-batch .ib-head h2 {
+    margin: 0;
+    color: var(--ink);
+    font: 600 20px/1.3 var(--font-ui);
+}
+
+.insight-batch .ib-summary {
+    margin: 5px 0 0;
+    color: var(--ink-2);
+    font-size: 13.5px;
+    line-height: 1.6;
+}
+
+/* 进度条与图例共用一套颜色 */
+.insight-batch [data-tone="done"] {
+    --tone: var(--accent);
+}
+
+.insight-batch [data-tone="active"] {
+    --tone: color-mix(in srgb, var(--accent) 45%, var(--panel));
+}
+
+.insight-batch [data-tone="failed"] {
+    --tone: var(--ib-bad);
+}
+
+.insight-batch [data-tone="todo"] {
+    --tone: var(--ib-track);
+}
+
+.insight-batch .ib-bar {
+    display: flex;
+    isolation: isolate;
+    height: 6px;
+    margin-top: 16px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--ib-track);
+}
+
+.insight-batch .ib-bar span {
+    flex: none;
+    background: var(--tone);
+    transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.insight-batch .ib-bar [data-tone="active"] {
+    animation: ib-breathe 1.4s ease-in-out infinite alternate;
+}
+
+.insight-batch .ib-tools {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.insight-batch .ib-views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+}
+
+.insight-batch .ib-view {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 7px;
+    color: var(--ink-2);
+    font-size: 12.5px;
+}
+
+.insight-batch .ib-view::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone);
+}
+
+.insight-batch .ib-view[data-tone="all"]::before {
+    content: none;
+}
+
+.insight-batch .ib-view b {
+    color: var(--ink);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.insight-batch .ib-view:hover {
+    background: var(--ib-tint);
+}
+
+.insight-batch .ib-view[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    color: var(--ink);
+}
+
+.insight-batch .ib-link {
+    flex: none;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 6px;
+    color: var(--accent);
+    font-size: 12.5px;
+}
+
+.insight-batch .ib-link:hover {
+    background: var(--ib-tint);
+}
+
+.insight-batch .ib-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--ib-bad) 10%, transparent);
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+.insight-batch .ib-notice span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* 论文列表 */
+.insight-batch .ib-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 6px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+}
+
+.insight-batch .ib-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+    margin: 0;
+    padding: 0 12px;
+    border-radius: 10px;
+}
+
+.insight-batch .ib-row:focus-visible {
+    outline-offset: -2px;
+}
+
+.insight-batch .ib-row + .ib-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 12px;
+    left: 44px;
+    height: 1px;
+    background: var(--line);
+}
+
+.insight-batch .ib-row:hover {
+    background: var(--ib-tint);
+}
+
+.insight-batch .ib-row:has(input:checked) {
+    background: var(--accent-soft);
+}
+
+.insight-batch .ib-row:hover::before,
+.insight-batch .ib-row:hover + .ib-row::before,
+.insight-batch .ib-row:has(input:checked)::before,
+.insight-batch .ib-row:has(input:checked) + .ib-row::before {
+    opacity: 0;
+}
+
+/* 相邻的已选行连成一块 */
+.insight-batch .ib-row:has(input:checked) + .ib-row:has(input:checked) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+.insight-batch .ib-row:has(input:checked):has(+ .ib-row input:checked) {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.insight-batch .ib-main {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    column-gap: 14px;
+    min-width: 0;
+    margin: 0;
+    padding: 13px 0;
+    cursor: default;
+}
+
+.insight-batch .ib-row[data-phase="unread"] .ib-main,
+.insight-batch .ib-row[data-phase="failed"] .ib-main {
+    cursor: pointer;
+}
+
+.insight-batch .ib-row[data-phase="unread"] .ib-main {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.insight-batch .ib-lead {
+    display: grid;
+    place-items: center;
+    height: 21px;
+}
+
+.insight-batch .ib-lead input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.insight-batch .ib-text {
+    display: block;
+    min-width: 0;
+}
+
+.insight-batch .ib-title,
+.insight-batch .ib-takeaway,
+.insight-batch .ib-state {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.insight-batch .ib-title {
+    color: var(--ink);
+    font: 600 14.5px/21px var(--font-ui);
+}
+
+.insight-batch .ib-takeaway {
+    margin-top: 3px;
+    color: var(--ink-2);
+    font: 400 13px/1.6 var(--font-ui);
+}
+
+.insight-batch .ib-state {
+    margin-top: 3px;
+    color: var(--ink-3);
+    font: 400 12px/1.5 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+
+.insight-batch .ib-row[data-phase="running"] .ib-state {
+    color: var(--accent);
+}
+
+.insight-batch .ib-row[data-phase="sending"] .ib-state,
+.insight-batch .ib-row[data-phase="queued"] .ib-state,
+.insight-batch .ib-row[data-phase="unknown"] .ib-state {
+    color: var(--ink-2);
+}
+
+.insight-batch .ib-row[data-phase="failed"] .ib-state {
+    color: var(--ib-bad);
+}
+
+/* 状态标记 */
+.insight-batch .ib-glyph {
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+}
+
+.insight-batch .ib-row[data-phase="checking"] .ib-glyph {
+    width: 5px;
+    height: 5px;
+    background: var(--ink-3);
+    opacity: 0.6;
+}
+
+.insight-batch .ib-row[data-phase="unknown"] .ib-glyph {
+    border: 1.5px dashed var(--ink-3);
+}
+
+.insight-batch .ib-row[data-phase="sending"] .ib-glyph,
+.insight-batch .ib-row[data-phase="queued"] .ib-glyph {
+    border: 1.5px solid var(--ink-3);
+    opacity: 0.7;
+}
+
+.insight-batch .ib-row[data-phase="running"] .ib-glyph {
+    border: 2px solid var(--ib-track);
+    border-top-color: var(--accent);
+    animation: ib-spin 0.9s linear infinite;
+}
+
+.insight-batch .ib-row[data-phase="ready"] .ib-glyph {
+    width: 6px;
+    height: 11px;
+    border: solid var(--accent);
+    border-width: 0 2px 2px 0;
+    border-radius: 0;
+    transform: translateY(-1px) rotate(45deg);
+}
+
+/* 行内操作 */
+.insight-batch .ib-acts {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.insight-batch .ib-act {
+    position: static;
+    min-width: 56px;
+    height: 28px;
+    padding: 0 13px;
+    overflow: visible;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.insight-batch .ib-act:hover {
+    background: color-mix(in srgb, var(--ink) 13%, transparent);
+}
+
+.insight-batch .ib-act.is-read {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+/* 已精读的整行都可以点开 */
+.insight-batch .ib-act.is-read::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+}
+
+.insight-batch .ib-act.is-quiet {
+    background: transparent;
+    color: var(--ink-2);
+}
+
+.insight-batch .ib-act.is-quiet:hover {
+    background: var(--ib-tint);
+    color: var(--ink);
+}
+
+.insight-batch .ib-act:active,
+.insight-batch .ib-btn:active,
+.insight-batch .ib-link:active {
+    opacity: 0.7;
+}
+
+/* 空态 */
+.insight-batch .ib-empty {
+    padding: 56px 32px 64px;
+    text-align: center;
+}
+
+.insight-batch .ib-empty strong {
+    display: block;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.insight-batch .ib-empty p {
+    margin: 6px 0 0;
+    color: var(--ink-2);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+/* 费用说明与主操作 */
+.insight-batch .ib-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 24px;
+    padding: 14px 24px 16px;
+    border-top: 1px solid var(--line);
+}
+
+.insight-batch .ib-cost {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.insight-batch .ib-foot-acts {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.insight-batch .ib-btn {
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.insight-batch .ib-btn:hover {
+    background: var(--ib-tint);
+}
+
+.insight-batch .ib-btn.is-primary {
+    border-color: transparent;
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.insight-batch .ib-btn.is-primary:enabled:hover {
+    opacity: 0.88;
+}
+
+.insight-batch .ib-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+@keyframes ib-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+@keyframes ib-breathe {
+    to {
+        opacity: 0.55;
+    }
+}
+
+@media (pointer: coarse) {
+    .insight-batch .ib-view,
+    .insight-batch .ib-link,
+    .insight-batch .ib-act {
+        height: 36px;
+    }
+
+    .insight-batch .ib-act {
+        border-radius: 18px;
+    }
+
+    .insight-batch .ib-btn {
+        height: 40px;
+    }
+}
+
+@media (max-width: 600px) {
+    dialog.tx-dialog.tx-dialog-modal.insight-batch {
+        width: calc(100vw - 20px);
+    }
+
+    .insight-batch .ib-sheet {
+        max-height: calc(100dvh - 40px);
+    }
+
+    .insight-batch .ib-sheet.is-tall {
+        height: calc(100dvh - 40px);
+    }
+
+    .insight-batch .ib-head {
+        padding: 18px 16px 12px;
+    }
+
+    .insight-batch .ib-list {
+        padding: 4px 6px;
+    }
+
+    .insight-batch .ib-row {
+        gap: 10px;
+        padding: 0 10px;
+    }
+
+    .insight-batch .ib-row + .ib-row::before {
+        right: 10px;
+        left: 38px;
+    }
+
+    .insight-batch .ib-main {
+        column-gap: 10px;
+    }
+
+    .insight-batch .ib-acts {
+        flex-direction: column-reverse;
+    }
+
+    .insight-batch .ib-foot {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        padding: 12px 16px 16px;
+    }
+
+    .insight-batch .ib-foot-acts {
+        margin-left: 0;
+    }
+
+    .insight-batch .ib-foot-acts .ib-btn {
+        flex: 1;
+    }
+
+    .insight-batch .ib-foot-acts .ib-btn.is-primary {
+        flex: 2;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    button.ib-open,
+    .insight-batch *,
+    .insight-batch *::before,
+    .insight-batch *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

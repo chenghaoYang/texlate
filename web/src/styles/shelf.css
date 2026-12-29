@@ -1137,3 +1137,7 @@ html[data-native="mac"] :is(.shelf, .shelf-groups) :is(button, a, select) {
         transform: none !important;
     }
 }
+
+.shelf .shelf-items[data-view="covers"] .paper-insight span {
+    display: none;
+}

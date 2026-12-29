@@ -3,6 +3,7 @@ import type { LibraryPaper, LibrarySection, TaskSnapshot } from "../api/client";
 import Dialog, { ConfirmDialog } from "../components/Dialog";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
+import InsightButton from "./InsightButton";
 import { fmt, t } from "../i18n";
 import { canRead, paperLabel, searchText, searchWords } from "../library";
 import { settingsStore } from "../stores/settings";
@@ -304,6 +305,18 @@ export default function PaperTools(props: {
                                 )}
                             </For>
                         </div>
+                        <Show
+                            when={
+                                props.task.published_rev &&
+                                canRead(props.task) &&
+                                props.task.kind !== "arxiv_html"
+                            }
+                        >
+                            <InsightButton
+                                id={tid()}
+                                title={paperLabel(props.task)}
+                            />
+                        </Show>
                         <Show
                             when={
                                 paper().sections.length ||

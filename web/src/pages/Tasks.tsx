@@ -15,6 +15,7 @@ type Room = "compact" | "regular" | "wide";
 
 export default function Tasks() {
     let page: HTMLElement | undefined;
+    let actions: HTMLDivElement | undefined;
     onMount(() => void taskStore.ensureFresh());
     const catalog = createLibrary(() => taskStore.state.tasks);
     const [room, setRoom] = createSignal<Room>("regular");
@@ -88,6 +89,7 @@ export default function Tasks() {
                         </p>
                     )}
                 </Show>
+                <div ref={(el) => (actions = el)} />
             </header>
             <Show when={taskStore.state.loadError}>
                 {(err) => (
@@ -120,7 +122,11 @@ export default function Tasks() {
                     <Show when={host()} keyed fallback={groups(true)}>
                         {(el) => <Portal mount={el}>{groups(false)}</Portal>}
                     </Show>
-                    <TaskList tasks={catalog.visible()} catalog={catalog} />
+                    <TaskList
+                        tasks={catalog.visible()}
+                        catalog={catalog}
+                        actions={actions}
+                    />
                 </div>
             </Show>
         </main>
