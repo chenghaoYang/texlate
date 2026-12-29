@@ -49,6 +49,9 @@ _VERSIONED = re.compile(
     r"(?=.*(?<!\S)\d+(?:\.\d+)?(?!\S))(?:[A-Z][\w-]*|\d+(?:\.\d+)?)"
     r"(?: (?:[A-Z][\w-]*|\d+(?:\.\d+)?)){1,3}"
 )
+#: 一篇论文提出两个名字时用第一个：GTPO and GRPO-S；大写字母不止一个的才是起的名字
+_COINED = r"(?=\S*[A-Z]\S*[A-Z\d])\S+"
+_TWO_NAMES = re.compile(rf"({_COINED}) (?:and|&) {_COINED}")
 #: 以这些词开头的是话题或问句，不是名字：Beyond Consensus、Position
 _TOPIC = re.compile(
     r"(?:position|perspective|survey|beyond|towards?|rethinking|revisiting|understanding"
@@ -129,6 +132,8 @@ def own_name(title: str) -> str:
     head = _REPORT.sub("", title[: end.start()] if end else title).strip()
     if head == title or _TOPIC.match(head):
         return ""
+    if both := _TWO_NAMES.fullmatch(head):
+        return both[1]
     words = _NAME_WORDS.get(end[1], 1) if end else _NAME_WORDS[":"]
     return head if head.count(" ") < words or _VERSIONED.fullmatch(head) else ""
 

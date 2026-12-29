@@ -66,6 +66,15 @@ def test_thread_orders_the_steps_by_date_in_the_words_of_your_papers(
     assert cites[1].quote.startswith("Medusa adds several decoding heads")
 
 
+def test_a_step_that_gave_two_names_goes_by_the_first(tmp_path: Path) -> None:
+    aid, _, day, *words = STEPS[3]
+    steps = (*STEPS[:3], (aid, "SEQUOIA and TreeV: Hardware-Aware Trees", day, *words))
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    draft = next(threads(desk))
+    assert draft.title == "投机解码：从SpecDec到SEQUOIA"
+    assert block_of(draft, TimelineBlock).items[-1].title == "SEQUOIA"
+
+
 def test_three_steps_are_not_a_thread(tmp_path: Path) -> None:
     desk = desk_of(teller(tmp_path, *STEPS[:3]), cards=cards_of(*STEPS[:3]))
     assert list(threads(desk)) == []

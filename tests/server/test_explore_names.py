@@ -26,6 +26,8 @@ from texlate.server.schemas.explore import PaperCard
     ("iPDB -- Optimizing Semantic SQL Queries", "iPDB"),
     ("Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models", "SPIN"),
     ("Who Watches the Drafter: A Study of Verification", ""),
+    ("GTPO and GRPO-S: Token and Sequence-Level Reward Shaping", "GTPO"),
+    ("Encoder-Heavy and Sparse: Allocating Capacity", ""),
     ("Beyond Consensus: Anchoring Self-Evolving Reasoning in Code Execution", ""),
     ("Position: Will We Run Out of Data?", ""),
     ("Image-First Video Encoding", ""),
