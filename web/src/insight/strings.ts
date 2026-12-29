@@ -45,7 +45,7 @@ export const s = pick(
         thought: (n: number) => `已想约 ${n} 个词元`,
         writing: (part: string) => `正在写「${part}」`,
         elapsed: clockZh,
-        leave: "会依次写出结论、关键数字、做法、证据和疑点，约一分钟。写好一段出现一段，可以先去做别的。",
+        leave: "开始后约 40 秒出现第一段，一分钟左右写完。可以先去做别的，写好的都会留着。",
         stop: "停止",
 
         failedTitle: "这次没有写成",
@@ -161,7 +161,7 @@ export const s = pick(
         thought: (n: number) => `about ${n} tokens of thinking so far`,
         writing: (part: string) => `Writing “${part}”`,
         elapsed: clockEn,
-        leave: "You’ll get the conclusion, key numbers, method, evidence, and doubts, in that order, in about a minute. Each part appears as soon as it’s written, and you can leave and come back.",
+        leave: "The first part appears about 40 seconds after it starts, and the whole page takes about a minute. You can leave and come back, because everything written is kept.",
         stop: "Stop",
 
         failedTitle: "The Close Reading Wasn’t Finished",
