@@ -63,6 +63,10 @@ const readSentAlign = (): boolean => {
 
 const [sentAlign, setSentAlignSig] = createSignal<boolean>(readSentAlign());
 
+// ---- 由服务保存的设置：先改眼前的值，再按改动的先后一个个送 ----
+let sending: Promise<unknown> = Promise.resolve();
+let edits = 0;
+
 export const settingsStore = {
     settings,
     loaded,
@@ -118,16 +122,29 @@ export const settingsStore = {
         }
     },
 
+    /** 立即生效；没存上时退回服务里的值并抛出原因 */
     async save(patch: Settings) {
-        const next = await api.putSettings(patch);
-        // ignored 仅在有丢弃字段时才下发——浅合并会让上一轮的非空值挂留，
-        // 显式归一到本轮回执
-        setSettings((cur) => ({
-            ...cur,
-            ...next,
-            ignored: next.ignored ?? [],
-        }));
-        return next;
+        const turn = ++edits;
+        const before = settings();
+        setSettings((now) => now && { ...now, ...patch });
+        const sent = sending.then(() => api.putSettings(patch));
+        sending = sent.catch(() => {});
+        try {
+            const next = await sent;
+            // 等答复时又改了别的，就以最后一次的答复为准
+            if (turn === edits)
+                setSettings((now) => ({
+                    ...now,
+                    ...next,
+                    // 只在有字段没被接受时才下发，不清掉会一直留着
+                    ignored: next.ignored ?? [],
+                }));
+            return next;
+        } catch (cause) {
+            if (turn === edits)
+                setSettings(await api.getSettings().catch(() => before));
+            throw cause;
+        }
     },
 
     /** 渠道路由对下一请求决议出的上游线名（未加载/无决议 → ""） */
