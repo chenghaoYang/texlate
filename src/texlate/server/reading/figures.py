@@ -40,9 +40,10 @@ _GRAPHIC: Final = re.compile(
 _DRAWING: Final = re.compile(
     rf"\\begin\s*\{{(?:{'|'.join(sorted(DRAWING_ENVS))})\}}|\\tikz(?![A-Za-z@])"
 )
-#: 题注说明的内容：图片、绘图或表格。
+#: 题注说明的内容：图片、绘图、表格、伪代码或代码。
 _CONTENT: Final = re.compile(
-    rf"{_GRAPHIC.pattern.replace('?P<cmd>', '?:')}|{_DRAWING.pattern}|\\begin\s*\{{[a-zN]*tabu"
+    rf"{_GRAPHIC.pattern.replace('?P<cmd>', '?:')}|{_DRAWING.pattern}"
+    r"|\\begin\s*\{(?:[a-zN]*tabu|algorithmic|algpseudocode|lstlisting|minted)"
 )
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
 _LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
@@ -123,7 +124,7 @@ def find_drawn(
             if env.start <= c.at < env.end and c.kind != "sub"
         ]
         spans = (
-            caption_spans(env, mains)
+            caption_spans(source.view, env, mains)
             if len(mains) > 1
             else [(caption, (env.start, env.end)) for caption in mains]
         )
@@ -196,7 +197,7 @@ class _Finder:
     ) -> list[SourceFigure]:
         """几条题注并排：各自成图。"""
         out: list[SourceFigure] = []
-        for caption, (start, end) in caption_spans(env, mains):
+        for caption, (start, end) in caption_spans(self.view, env, mains):
             if caption.kind != "figure":
                 continue
             figure = SourceFigure(start, end, caption.number, caption=caption)
@@ -390,17 +391,32 @@ def content_box(view: str, caption: Caption) -> Env | None:
 
 
 def caption_spans(
-    env: Env, mains: list[Caption]
+    view: str, env: Env, mains: list[Caption]
 ) -> list[tuple[Caption, tuple[int, int]]]:
-    """一个环境里并排放了几条题注：同一小页内的归它，其余归紧随其后的题注。"""
-    out: list[tuple[Caption, tuple[int, int]]] = []
-    previous = env.inner
-    for caption in mains:
-        box = _caption_box(caption, mains, env)
-        span = (box.start, box.end) if box else (previous, caption.end + 1)
-        out.append((caption, span))
-        previous = max(previous, span[1])
-    return out
+    """一个环境里放了几条题注时，每条说明的是哪一段。
+
+    同一小页内的归它；其余内容按先后分给各条题注，写在题注上面或下面都一样，整个环境
+    不留无主的部分。
+    """
+    boxes = [_caption_box(caption, mains, env) for caption in mains]
+    edges = [
+        (box.start, box.end) if box else (caption.at, caption.end + 1)
+        for box, caption in zip(boxes, mains, strict=True)
+    ]
+    gaps = zip(
+        [env.inner, *(end for _, end in edges)],
+        [*(start for start, _ in edges), env.inner_end],
+        strict=True,
+    )
+    bare = [_CONTENT.search(view, *gap) is None for gap in gaps]
+    # 从第一处空档起，内容改在题注下面；末尾没有内容，说明题注都在下面
+    turn = len(mains) if bare[-1] else [*bare, True].index(True)
+    cuts = [edges[i - 1][1] if i < turn else edges[i][0] for i in range(1, len(mains))]
+    shares = zip([env.inner, *cuts], [*cuts, env.inner_end], strict=True)
+    return [
+        (caption, (box.start, box.end) if box else share)
+        for caption, box, share in zip(mains, boxes, shares, strict=True)
+    ]
 
 
 def _caption_box(caption: Caption, mains: list[Caption], outer: Env) -> Env | None:
