@@ -30,6 +30,12 @@ from texlate.latex.chars import (
 )
 from texlate.latex.flatten import read_input_blob, resolve_input
 from texlate.latex.tables import MAX_INPUTS, strip_fname_quotes
+from texlate.server.reading.macros import (
+    Macro,
+    argument_spans,
+    definition_spans,
+    read_macros,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -45,6 +51,13 @@ _BARE_NAME = re.compile(r"[A-Za-z0-9._/+-]+")
 _VERBATIM_BEGIN = re.compile(
     rf"\\begin\s*\{{({'|'.join(map(re.escape, sorted(VERBATIM_ENVS)))})\}}"
 )
+#: 命令定义里出现这些写法，就说明它藏着版面结构。
+_STRUCTURE = re.compile(
+    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption)"
+    r"(?![A-Za-z@])"
+)
+#: 命令互相嵌套的最大层数。
+_NESTING: Final = 4
 _END_INPUT = re.compile(r"\\endinput(?![A-Za-z@])")
 #: 只有这些条件式以 ``\fi`` 收尾；``\ifthenelse``、``\ifstrempty`` 等带花括号参数的不在内。
 _IF_PRIMITIVES: Final = (
@@ -56,25 +69,27 @@ _IF_PRIMITIVES: Final = (
 
 @dataclass(frozen=True, slots=True)
 class _Run:
-    """线性文本里连续取自同一文件的一段。"""
+    """线性文本里连续取自同一文件的一段；``inserted`` 是命令展开后补进来的文字。"""
 
     start: int
     file: str
     offset: int
     length: int
+    inserted: bool = False
 
 
 @dataclass(slots=True)
 class PaperSource:
     r"""一篇论文的线性源码。
 
-    ``text`` 与 ``view`` 等长：查找命令用 ``view``，取内容用 ``text``。
-    ``body``、``end`` 是 ``\begin{document}`` 之后与 ``\end{document}`` 之前的位置。
+    三段文本等长：``text`` 是原样的源码；``shown`` 遮掉了注释和失效分支，取内容用它；
+    ``view`` 再遮掉逐字内容，查找命令用它。``body``、``end`` 是 ``\begin{document}`` 之后与 ``\end{document}`` 之前的位置。
     """
 
     root: Path
     main: str
     text: str
+    shown: str
     view: str
     body: int
     end: int
@@ -89,15 +104,31 @@ class PaperSource:
 
     def locate(self, file: str, offset: int) -> int | None:
         """文件内偏移 → 线性位置；文件未被主文件引用时为 ``None``。"""
+        found = self.span(file, offset, offset + 1)
+        return found[0] if found else None
+
+    def span(self, file: str, start: int, end: int) -> tuple[int, int] | None:
+        """文件内的一段 → 线性区间；其中的命令已被展开时，区间含展开后的全部文字。"""
+        first = last = None
         for run in self._by_file.get(file, ()):
-            if run.offset <= offset < run.offset + run.length:
-                return run.start + offset - run.offset
-        return None
+            if run.inserted:
+                inside = start <= run.offset < end
+                a, b = 0, run.length
+            else:
+                a = max(start - run.offset, 0)
+                b = min(end - run.offset, run.length)
+                inside = a < b
+            if inside:
+                first = run.start + a if first is None else first
+                last = run.start + b
+            elif first is not None:
+                break
+        return None if first is None or last is None else (first, last)
 
     def origin(self, pos: int) -> tuple[str, int]:
         """线性位置 → （文件，文件内偏移）。"""
         run = self._runs[max(0, bisect_right(self._runs, pos, key=_start) - 1)]
-        return run.file, run.offset + pos - run.start
+        return run.file, run.offset + (0 if run.inserted else pos - run.start)
 
     @property
     def files(self) -> set[str]:
@@ -116,6 +147,7 @@ class _Loader:
         self.root = root
         self.main_dir = root
         self.texts: list[str] = []
+        self.shown: list[str] = []
         self.views: list[str] = []
         self.runs: list[_Run] = []
         self.size = 0
@@ -126,7 +158,9 @@ class _Loader:
             text = decode_tex(read_input_blob(str(path)))
         except OSError:
             return
-        view = _show_verbatim_edges(text, mask_tex(text))
+        shown = mask_tex(text, keep_verbatim=True)
+        view = _show_verbatim_edges(text, mask_tex(text), shown)
+        layers = text, shown, view
         start, stop = 0, len(text)
         if shell and (begin := BEGIN_DOC_RX.search(view)):
             start = begin.end()
@@ -139,18 +173,22 @@ class _Loader:
         for at, after, target, own_shell in self._inputs(text, view, start, stop, path):
             if target in stack or target == path or len(stack) >= MAX_INPUTS:
                 continue
-            self._push(file, text, view, pos, at)
+            self._push(file, layers, pos, at)
             self.add(target, (*stack, path), shell=own_shell)
             pos = after
-        self._push(file, text, view, pos, stop)
+        self._push(file, layers, pos, stop)
 
-    def _push(self, file: str, text: str, view: str, start: int, stop: int) -> None:
+    def _push(
+        self, file: str, layers: tuple[str, str, str], start: int, stop: int
+    ) -> None:
         stop = min(stop, start + MAX_CHARS - self.size)
         if stop <= start:
             return
         self.runs.append(_Run(self.size, file, start, stop - start))
-        self.texts.append(text[start:stop])
-        self.views.append(view[start:stop])
+        for parts, layer in zip(
+            (self.texts, self.shown, self.views), layers, strict=True
+        ):
+            parts.append(layer[start:stop])
         self.size += stop - start
 
     def _inputs(
@@ -207,11 +245,11 @@ def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
     return (name, end) if name and "\\" not in name else None
 
 
-def _show_verbatim_edges(text: str, view: str) -> str:
+def _show_verbatim_edges(text: str, view: str, shown: str) -> str:
     r"""把逐字环境的 ``\begin``、选项与 ``\end`` 重新露出来，内容仍然遮着。"""
     parts: list[str] = []
     pos = 0
-    for match in _VERBATIM_BEGIN.finditer(mask_tex(text, keep_verbatim=True)):
+    for match in _VERBATIM_BEGIN.finditer(shown):
         if match.start() < pos or view[match.start()] != " ":
             continue
         close = text.find(f"\\end{{{match[1]}}}", match.end())
@@ -235,7 +273,8 @@ class _Branches:
 
     def __init__(self, view: str) -> None:
         self.view = view
-        self.out = list(view)
+        #: 要改成空格的区间。
+        self.blanks: list[tuple[int, int]] = []
         self.flags = dict.fromkeys(
             re.findall(r"\\newif\s*\\if([A-Za-z@]+)", view), False
         )
@@ -244,8 +283,8 @@ class _Branches:
         #: 失效分支的起点与所在层数；不在失效分支里时为 ``None``。
         self.dead: tuple[int, int] | None = None
 
-    def drop(self) -> str:
-        """返回等长的新视图。"""
+    def find(self) -> list[tuple[int, int]]:
+        """按先后给出全部要遮掉的区间：失效分支，以及取值已知的条件命令本身。"""
         names = "|".join([*(re.escape(f"if{f}") for f in self.flags), _IF_PRIMITIVES])
         switches = "|".join(map(re.escape, self.flags)) or r"(?!)"
         token = re.compile(
@@ -261,7 +300,7 @@ class _Branches:
                 self._close(match)
             elif match["flag"] and self.dead is None:
                 self.flags[match["flag"]] = match["on"] == "true"
-        return "".join(self.out)
+        return self.blanks
 
     def _open(self, match: re.Match[str]) -> None:
         name = match["if"]
@@ -289,7 +328,103 @@ class _Branches:
             self._blank(match.start(), match.end())
 
     def _blank(self, start: int, stop: int) -> None:
-        self.out[start:stop] = [c if c == "\n" else " " for c in self.view[start:stop]]
+        self.blanks.append((start, stop))
+
+
+def _blanked(text: str, spans: list[tuple[int, int]]) -> str:
+    """把这些区间换成空格，换行保留。"""
+    parts: list[str] = []
+    pos = 0
+    for start, stop in spans:
+        parts += (text[pos:start], re.sub(r"[^\n]", " ", text[start:stop]))
+        pos = max(pos, stop)
+    return "".join((*parts, text[pos:]))
+
+
+class _Structure:
+    r"""就地展开藏着版面结构的自定义命令，例如 ``\be`` 与 ``\ee``、包着引文的 ``\myquote``。
+
+    环境、条目和小节的起止要在源码里看得见才能还原版面；只换说法的命令留给行内解析。
+    """
+
+    def __init__(self, layers: tuple[str, ...], runs: list[_Run], body: int) -> None:
+        self.layers = layers
+        self.runs = runs
+        self.body = body
+
+    def expand(self) -> tuple[tuple[str, ...], list[_Run]]:
+        """返回展开后的各层文本与区段；多层嵌套的命令逐层展开。"""
+        macros = {
+            name: macro
+            for name, macro in read_macros(self.layers[-1]).items()
+            if macro.simple and "@" not in name and _STRUCTURE.search(macro.body)
+        }
+        if macros:
+            names = "|".join(map(re.escape, macros))
+            calls = re.compile(rf"\\({names})(?![A-Za-z@])")
+            for _ in range(_NESTING):
+                if not self._pass(calls, macros):
+                    break
+        return self.layers, self.runs
+
+    def _pass(self, calls: re.Pattern[str], macros: dict[str, Macro]) -> bool:
+        view = self.layers[-1]
+        pieces: list[tuple[int, int] | tuple[str, int]] = []
+        definitions = definition_spans(view)
+        pos = 0
+        for match in calls.finditer(view, self.body):
+            macro = macros[match[1]]
+            found = argument_spans(view, match.end(), macro)
+            defining = any(a <= match.start() < b for a, b in definitions)
+            if match.start() < pos or found is None or defining:
+                continue
+            spans, end = found
+            pieces.append((pos, match.start()))
+            for part in re.split(r"(#[1-9])", macro.body):
+                if not re.fullmatch(r"#[1-9]", part):
+                    pieces.append((part, match.start()))
+                elif int(part[1]) <= len(spans):
+                    pieces.append(
+                        spans[int(part[1]) - 1] or (macro.default or "", match.start())
+                    )
+            pos = end
+        if not pieces:
+            return False
+        self._assemble([*pieces, (pos, len(view))])
+        return True
+
+    def _assemble(self, pieces: list[tuple[int, int] | tuple[str, int]]) -> None:
+        """按顺序拼接：区间取自原文本，字符串是新插入的文字。"""
+        parts: list[list[str]] = [[] for _ in self.layers]
+        runs: list[_Run] = []
+        size = 0
+        for first, second in pieces:
+            if isinstance(first, str):
+                file, offset = self._origin(second)
+                runs.append(_Run(size, file, offset, len(first), inserted=True))
+                for part in parts:
+                    part.append(first)
+                size += len(first)
+                continue
+            for part, layer in zip(parts, self.layers, strict=True):
+                part.append(layer[first:second])
+            runs.extend(self._cut(first, second, size - first))
+            size += second - first
+        self.layers = tuple(map("".join, parts))
+        self.runs = [run for run in runs if run.length]
+
+    def _origin(self, pos: int) -> tuple[str, int]:
+        run = self.runs[max(0, bisect_right(self.runs, pos, key=_start) - 1)]
+        return run.file, run.offset + (0 if run.inserted else pos - run.start)
+
+    def _cut(self, start: int, stop: int, shift: int) -> Iterator[_Run]:
+        index = max(0, bisect_right(self.runs, start, key=_start) - 1)
+        for run in self.runs[index:]:
+            if run.start >= stop:
+                break
+            a, b = max(start, run.start), min(stop, run.start + run.length)
+            offset = run.offset + (0 if run.inserted else a - run.start)
+            yield _Run(a + shift, run.file, offset, b - a, run.inserted)
 
 
 def load_source(root: Path, main: str) -> PaperSource | None:
@@ -301,17 +436,24 @@ def load_source(root: Path, main: str) -> PaperSource | None:
     loader = _Loader(root)
     loader.main_dir = path.parent
     loader.add(path, (), shell=False)
-    text = "".join(loader.texts)
-    view = _Branches("".join(loader.views)).drop()
-    begin = BEGIN_DOC_RX.search(view)
+    view = "".join(loader.views)
+    dead = _Branches(view).find()
+    layers = (
+        "".join(loader.texts),
+        _blanked("".join(loader.shown), dead),
+        _blanked(view, dead),
+    )
+    begin = BEGIN_DOC_RX.search(layers[-1])
     body = begin.end() if begin else 0
+    (text, shown, view), runs = _Structure(layers, loader.runs, body).expand()
     end = END_DOC_RX.search(view, body)
     return PaperSource(
         root=root,
         main=main,
         text=text,
+        shown=shown,
         view=view,
         body=body,
-        end=end.start() if end else len(text),
-        _runs=loader.runs,
+        end=end.start() if end else len(view),
+        _runs=runs,
     )
