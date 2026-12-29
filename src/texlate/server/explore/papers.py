@@ -83,35 +83,50 @@ class PaperService:
         """稍后读的全部论文，最近保存的在前。"""
         return self._saved(tenant, await self._deps.corpus.load(tenant))
 
-    async def react(self, tenant: str, key: str, signal: Signal) -> SavedPapers:
-        """记下一次反馈并存盘，下一次读取今日、画像时就用上。"""
+    async def react(
+        self, tenant: str, keys: Sequence[str], signal: Signal
+    ) -> SavedPapers:
+        """记下对几篇论文的同一种反馈并存盘，下一次读取今日、画像时就用上。
+
+        已经找不到的跳过，其余照办；一篇都不剩时 404。
+        """
         corpus = await self._deps.corpus.load(tenant)
-        card = self._card(tenant, corpus, key)
-        if card is None:
+        found = (self._card(tenant, corpus, key) for key in keys)
+        cards = [*{card.key: card for card in found if card}.values()]
+        if not cards:
             raise _api_error(404, "没有找到这篇论文，反馈没有记下", "not_found")
-        inside = card.key in corpus.papers
         # 库内论文打开过没有，阅读记录里已经有了。
-        if not (inside and signal == "open"):
-            home = await self._home(corpus, card)
+        noted = cards if signal != "open" else self._outside(corpus, cards)
+        if noted:
+            homes = await self._homes(corpus, noted)
             # 前面等待时别的反馈可能已经写过，读出来到写回去之间不能再等。
             corpus.taste = self._store.read(Taste, "taste") or Taste()
             corpus.taste.settle(corpus)
             corpus.taste.recollect(self._sources)
-            corpus.taste.react(card, signal, home)
+            # 后记的排在前面，倒着记，稍后读里就还是给出的先后。
+            for card, home in reversed([*zip(noted, homes, strict=True)]):
+                corpus.taste.react(card, signal, home)
             self._store.write("taste", corpus.taste)
-        if card.arxiv_id and not inside:
-            self._fill(card.arxiv_id)
+        for card in self._outside(corpus, cards):
+            if card.arxiv_id:
+                self._fill(card.arxiv_id)
         return self._saved(tenant, corpus)
+
+    @staticmethod
+    def _outside(corpus: Corpus, cards: Sequence[PaperCard]) -> list[PaperCard]:
+        return [card for card in cards if card.key not in corpus.papers]
 
     def _saved(self, tenant: str, corpus: Corpus) -> SavedPapers:
         """已经删掉、又没有编号可以找回的不列，从废纸篓恢复以后还在。"""
         cards = (self._card(tenant, corpus, key) for key in corpus.taste.saved())
         return SavedPapers(papers=[self._dressed(corpus, c) for c in cards if c])
 
-    async def _home(self, corpus: Corpus, card: PaperCard) -> str:
-        """它属于哪个方向；保存、多推与少推都会牵动那个方向。"""
-        material = self._material(corpus, card)
-        return await asyncio.to_thread(direction_of, corpus, card.key, material)
+    async def _homes(self, corpus: Corpus, cards: Sequence[PaperCard]) -> list[str]:
+        """各属于哪个方向；保存、多推与少推都会牵动那个方向。"""
+        known = [(card.key, self._material(corpus, card)) for card in cards]
+        return await asyncio.to_thread(
+            lambda: [direction_of(corpus, key, material) for key, material in known]
+        )
 
     # ---------- 速览 ----------
 

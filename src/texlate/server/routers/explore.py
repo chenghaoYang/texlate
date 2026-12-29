@@ -95,7 +95,8 @@ def _papers(app: FastAPI, deps: AppDeps, service: PaperService) -> None:
     @app.post("/api/explore/feedback")
     async def explore_feedback(request: Request, body: FeedbackRequest) -> SavedPapers:
         """记录反馈并返回最新的稍后读列表。"""
-        return await service.react(require_local(deps, request), body.key, body.signal)
+        keys = [*([body.key] if body.key else []), *body.keys]
+        return await service.react(require_local(deps, request), keys, body.signal)
 
     @app.get("/api/explore/saved")
     async def explore_saved(request: Request) -> SavedPapers:
