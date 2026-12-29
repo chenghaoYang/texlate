@@ -19,7 +19,7 @@ function shorten(line: Point[], by: number): Point[] {
 }
 
 export function circuit(scene: Scene): Composition {
-    const { w, open, levels, coarse, dice } = scene;
+    const { w, open, coarse, dice } = scene;
     const pitch = (coarse ? 17 : 8.4) * dice.between(0.95, 1.08);
     const lanes = coarse ? 2 : 5;
     const mirror = dice() > 0.5;
@@ -61,14 +61,13 @@ export function circuit(scene: Scene): Composition {
             x += pitch;
         }
     }
-    const cuts = Math.min(levels - 2, 4);
-    const trench = (u: number) =>
-        runs.flatMap(({ line, pad }) => [
-            channel(line, pitch * (0.16 + 0.5 * u)),
-            ...(pad ? [circle(...pad, pitch * (0.22 + 0.4 * u))] : []),
-        ]);
+    /** 刻穿纸面的走线与焊盘 */
+    const trench = runs.flatMap(({ line, pad }) => [
+        channel(line, pitch * 0.5),
+        ...(pad ? [circle(...pad, pitch * 0.46)] : []),
+    ]);
     const sheets: Sheet[] = [
-        { solid: [wholeSheet(scene)], depth: 0 },
+        { solid: [wholeSheet(scene)], depth: 0.12 },
         {
             solid: [channel(runs[hot].line, pitch)],
             depth: 0.4,
@@ -77,13 +76,22 @@ export function circuit(scene: Scene): Composition {
             rests: true,
         },
     ];
-    for (let k = 1; k <= cuts; k++)
+    if (!coarse)
+        // 焊盘中央立着的插针，与沉下去的那层纸一样高
         sheets.push({
-            solid: [wholeSheet(scene)],
-            cut: trench(k / cuts),
-            depth: 0.1 + (0.56 * k) / cuts,
-            rise: 0.8,
+            solid: runs.flatMap(({ pad }) =>
+                pad ? [circle(...pad, pitch * 0.17)] : [],
+            ),
+            depth: 0.62,
+            rise: 0.6,
+            rests: true,
         });
+    sheets.push({
+        solid: [wholeSheet(scene)],
+        cut: trench,
+        depth: 0.62,
+        rise: 0.9,
+    });
     const brim = parallel(main, shift(0) - pitch * 0.5);
     const corners: Point[] = [
         [w + BLEED, -BLEED],
@@ -92,7 +100,7 @@ export function circuit(scene: Scene): Composition {
     const sunk = polygon([...brim, ...corners].map(place));
     sheets.push({
         solid: [wholeSheet(scene)],
-        cut: [sunk, ...trench(1.18)],
+        cut: [sunk, ...trench],
         depth: 1,
         rise: 1.2,
     });

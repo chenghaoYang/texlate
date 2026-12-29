@@ -26,6 +26,27 @@ const RAMP: Record<Scheme, readonly (readonly [number, number])[]> = {
     ],
 };
 
+/** 黄色天生偏亮，压暗就发绿发脏，所以单独配一套：越暗越走向橙红，最深也不到褐黑。
+    第三个数是色相 */
+const GOLD: Record<Scheme, readonly Lch[]> = {
+    light: [
+        [0.48, 0.14, 41],
+        [0.58, 0.165, 47],
+        [0.68, 0.172, 56],
+        [0.78, 0.158, 68],
+        [0.88, 0.098, 80],
+        [0.956, 0.034, 88],
+    ],
+    dark: [
+        [0.87, 0.118, 86],
+        [0.77, 0.155, 74],
+        [0.655, 0.16, 60],
+        [0.5, 0.132, 47],
+        [0.365, 0.086, 41],
+        [0.262, 0.038, 48],
+    ],
+};
+
 /** 八种主题色相各配一个点睛色，按色环上看着舒服的组合手工挑选 */
 const COMPANION: readonly (readonly [hue: number, companion: number])[] = [
     [255, 45],
@@ -41,7 +62,7 @@ const COMPANION: readonly (readonly [hue: number, companion: number])[] = [
 /** 色环上从 a 转到 b 的最短角度，带方向 */
 const turn = (a: number, b: number) => ((b - a + 540) % 360) - 180;
 
-/** 离黄色有多近，0–1。黄色天生偏亮，压暗就发绿发脏，要单独照顾 */
+/** 离黄色有多近，0–1；越近越用 GOLD 那一套 */
 const goldness = (hue: number) => Math.exp(-((turn(hue, 88) / 26) ** 2));
 
 /** 画画的老办法：暗处偏蓝紫，亮处偏黄。返回该亮度下应偏转到的色相 */
@@ -54,10 +75,16 @@ function lean(hue: number, l: number): number {
     const sign = (side === 270) === warm ? -1 : 1;
     const amount =
         Math.min(18, distance) * Math.min(1, Math.abs(l - 0.6) / 0.3);
-    // 金色变暗时要走向赭红，像琥珀，而不是橄榄
-    const amber = goldness(h) * 34 * Math.max(0, Math.min(1, (0.9 - l) / 0.45));
-    return (h + sign * amount * (1 - goldness(h)) - amber + 360) % 360;
+    return (h + sign * amount + 360) % 360;
 }
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** 两种颜色按色环上较近的方向混合 */
+const blend = (a: Lch, b: Lch, t: number): Lch => [
+    mix(a[0], b[0], t),
+    mix(a[1], b[1], t),
+    (a[2] + turn(a[2], b[2]) * t + 360) % 360,
+];
 
 /** OKLCH 换算成线性 Display P3 的三个分量 */
 export function toLinearP3([l, c, h]: Lch): [number, number, number] {
@@ -97,11 +124,10 @@ export function paperLch(hue: number, depth: number, scheme: Scheme): Lch {
     const ramp = RAMP[scheme];
     const at = Math.min(1, Math.max(0, depth)) * (ramp.length - 1);
     const i = Math.min(ramp.length - 2, Math.floor(at));
-    const mix = (k: 0 | 1) =>
-        ramp[i][k] + (ramp[i + 1][k] - ramp[i][k]) * (at - i);
-    const bright =
-        goldness(hue) * 0.07 * Math.sin((Math.PI * at) / (ramp.length - 1));
-    return fit(mix(0) + bright, mix(1), lean(hue, mix(0)));
+    const l = mix(ramp[i][0], ramp[i + 1][0], at - i);
+    const c = mix(ramp[i][1], ramp[i + 1][1], at - i);
+    const gold = blend(GOLD[scheme][i], GOLD[scheme][i + 1], at - i);
+    return fit(...blend([l, c, lean(hue, l)], gold, goldness(hue)));
 }
 
 /** 点睛色的色相：取离得最近的那种主题色相配好的搭档 */
@@ -140,10 +166,11 @@ const BLOCK: Record<Scheme, readonly [number, number]> = {
     light: [0.47, 0.145],
     dark: [0.36, 0.1],
 };
-export const blockLch = (hue: number, scheme: Scheme, shift = 0): Lch => {
+export function blockLch(hue: number, scheme: Scheme, shift = 0): Lch {
     const [l, c] = BLOCK[scheme];
-    return fit(l + shift, c, lean(hue, l));
-};
+    const [, , h] = blend([l, c, lean(hue, l)], [l, c, 42], goldness(hue));
+    return fit(l + shift, c, h);
+}
 
 export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
     const day = scheme === "light";

@@ -7,19 +7,19 @@ import type { Composition, Point, Scene, Sheet } from "../scene";
 export function strata(scene: Scene): Composition {
     const { w, h, open, levels, coarse, dice } = scene;
     const roomy = open > h * 0.86;
-    const floor = roomy ? h * dice.between(0.8, 0.9) : open;
-    const centre = w * dice.between(0.36, 0.64);
-    /** 井壁每下降一格往里收多少，左右不一样陡 */
-    const slope = [dice.between(0.3, 0.62), dice.between(0.3, 0.62)];
-    const well = Math.min(w, open) * dice.between(0.05, 0.08);
-    const mouth = w * (roomy ? 0.3 : 0.32);
-    const tread = coarse ? 20 : 13;
-    /** 第 k 层的开口；margin 让它四周都收窄一点 */
+    const floor = roomy ? h * dice.between(0.84, 0.94) : open;
+    const centre = w * dice.between(0.38, 0.62);
+    /** 每下降一格往里收多少：画幅越宽台阶越平缓，左右不一样陡 */
+    const spread = Math.min(1.25, (w * 0.5) / floor);
+    const slope = [0, 0].map(() => spread * dice.between(0.78, 1.15));
+    const well = coarse ? 9 : 4.5;
+    const tread = coarse ? 20 : 12;
+    /** 第 k 层的开口：两侧台阶一路往下，在底部收成窄窄一格；margin 让四周都收窄一点 */
     const opening = (k: number, margin = 0): string => {
         const u = (k - 1) / (levels - 2);
-        const bottom = floor * (0.52 + 0.48 * u);
-        const half = well + (mouth - well) * u - margin;
-        const rise = tread * (0.45 + 0.55 * u);
+        const bottom = floor * (0.5 + 0.5 * u);
+        const half = well * (0.9 + 0.9 * u) - margin * 0.5;
+        const rise = tread * (0.5 + 0.5 * u);
         const flank = (sign: 1 | -1): Point[] => {
             const points: Point[] = [];
             const lean = slope[sign === 1 ? 1 : 0];
