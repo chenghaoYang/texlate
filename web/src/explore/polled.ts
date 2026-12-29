@@ -1,9 +1,10 @@
 // 后台作业的轮询读取：作业进行时持续刷新，结束即停；窗口隐藏时放慢。
 // 数据用 reconcile 合并进同一份 store，逐块到达的内容不会让已渲染的部分重建。
 
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { errText } from "../api/client";
+import { reachable } from "../api/reach";
 
 export interface Polled<T> {
     data(): T | undefined;
@@ -75,8 +76,20 @@ export function createPolled<T extends object>(
     return { data: () => state.value, error, loading, refresh, accept, reset };
 }
 
-/** 内容已经在眼前时断开了连接，隔一会儿自己再连，不用人去点。须在组件内调用 */
+/**
+ * 断开后自己再连，不用人去点：服务一恢复，没读到的就重读；内容已经在眼前的，
+ * 其间也隔一会儿试一次。须在组件内调用
+ */
 export function keepTrying(polled: Polled<object>, every = 4000): void {
+    createEffect(
+        on(
+            reachable,
+            (up) => {
+                if (up && polled.error()) void polled.refresh();
+            },
+            { defer: true },
+        ),
+    );
     createEffect(() => {
         if (polled.loading() || !polled.error() || !polled.data()) return;
         const timer = setTimeout(() => void polled.refresh(), every);
