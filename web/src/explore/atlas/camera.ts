@@ -168,13 +168,19 @@ export function createCamera(): Camera {
             k,
         };
     };
-    /** 越界越远，同样的手指位移走得越少 */
+    /** 越界越远，同样的手指位移走得越少；最多拉出去可见区的四成 */
     const resist = (axis: 0 | 1, at: number, by: number): number => {
         const [low, high] = span(axis, clamp(view.k, 1, most));
-        const over = by < 0 ? low - at : at - high;
-        if (over <= 0) return by;
+        const free = Math.max(0, by < 0 ? at - low : high - at);
+        const more = Math.abs(by) - free;
+        if (more <= 0) return by;
+        const over = Math.max(0, by < 0 ? low - at : at - high);
         const limit = (room()[axis] / scale()) * 0.4;
-        return by * 0.55 * Math.max(0, 1 - over / limit) ** 2;
+        // 刚过界时走五成半，按 (1 - 已越界的比例)² 递减；这是它累计起来的样子，
+        // 一步拖到和分几步拖到的结果相同
+        const pulled =
+            1 / (1 - Math.min(0.99, over / limit)) + (0.55 * more) / limit;
+        return Math.sign(by) * (free + limit * (1 - 1 / pulled) - over);
     };
     /** 过了两端的极限，余下的倍率只生效三成 */
     const soften = (factor: number): number => {

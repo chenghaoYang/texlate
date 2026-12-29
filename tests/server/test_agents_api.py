@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     Calls = list[dict[str, object]]
 
-_NO_QUOTA = "Codex 额度用完了，1 月 5 日 07:43 恢复"
+_NO_QUOTA = "Codex额度用完了，1月5日07:43恢复"
 
 
 @pytest.fixture

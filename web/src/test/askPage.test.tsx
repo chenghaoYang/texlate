@@ -68,7 +68,12 @@ function serve(...known: AskThread[]) {
     const threads = new Map(known.map((item) => [item.id, item]));
     const gone = new Map<string, AskThread>();
     const list = () => ({
-        suggestions: ["GRPO 和 PPO 差在哪？"],
+        suggestions: [
+            { question: "GRPO 和 PPO 差在哪？", papers: ["arxiv:3"] },
+        ],
+        papers: {
+            "arxiv:3": card("arxiv:3", { title: "GRPO: Group Rewards" }),
+        },
         threads: [...threads.values()].map(
             ({ id, title, turns, updated_at }) => ({
                 id,
@@ -215,13 +220,13 @@ describe("发问", () => {
         expect(server.ask).not.toHaveBeenCalled();
     });
 
-    it("点一条建议就问它，写了一半的字还在", async () => {
+    it("点一条建议就只拿它问那篇论文，写了一半的字还在", async () => {
         const server = serve();
         await open();
         type("写到一半");
         button("GRPO 和 PPO 差在哪？")!.click();
         expect(server.ask).toHaveBeenCalledWith(
-            sent({ question: "GRPO 和 PPO 差在哪？" }),
+            sent({ question: "GRPO 和 PPO 差在哪？", scope: ["arxiv:3"] }),
         );
         expect(field().value).toBe("写到一半");
     });

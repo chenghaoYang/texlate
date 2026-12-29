@@ -34,7 +34,7 @@ def test_a_name_is_what_the_authors_or_everyone_calls_the_paper(
     ("通过扩散模型实现与目标属性对齐的高效扇出检索", "高效扇出检索"),
     ("面向大语言模型的样本高效的自训练与自博弈", "自训练与自博弈"),
     ("多粒度时空令牌合并用于视频大语言模型的免训练加速", "多粒度时空令牌合并"),
-    ("模型应以多快的速度采信监督信号？在 Tsallis 损失连续谱上训练推理模型", "Tsallis 损失连续谱"),
+    ("模型应以多快的速度采信监督信号？在 Tsallis 损失连续谱上训练推理模型", "Tsallis损失连续谱"),
     ("少即是多，但何在？：基于引导关键帧先验的动态标记压缩", "少即是多，但何在？"),
 ])  # fmt: skip
 def test_a_nameless_paper_goes_by_a_telling_part_of_its_chinese_title(

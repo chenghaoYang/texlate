@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import spaced
+from texlate.server.explore.excerpt import tight
 from texlate.server.explore.notes import method_of
 from texlate.server.explore.questions import puzzles
 from texlate.server.explore.stories.desk import (
@@ -65,9 +65,9 @@ def _draft(desk: Desk, paper: LibraryPaper, puzzle: Puzzle) -> Draft:
     if puzzle.doubt.cites:
         blocks.append(paragraph(_TEXT["doubt"], puzzle.doubt))
     else:
-        blocks.append(callout("question", _TEXT["doubt"], spaced(puzzle.doubt.plain)))
+        blocks.append(callout("question", _TEXT["doubt"], puzzle.doubt.plain))
     if puzzle.test:
-        blocks.append(callout("idea", _TEXT["test"], spaced(puzzle.test)))
+        blocks.append(callout("idea", _TEXT["test"], puzzle.test))
     if puzzle.outcomes:
         blocks.append(_outcomes(puzzle))
     blocks.append(prose(_TEXT["note" if puzzle.test else "note_plain"]))
@@ -104,9 +104,7 @@ def _outcomes(puzzle: Puzzle) -> TableBlock:
         title=_TEXT["outcomes"],
         columns=[TableColumn(label=_TEXT["seen"]), TableColumn(label=_TEXT["means"])],
         rows=[
-            TableRow(
-                cells=[TableCell(text=spaced(seen)), TableCell(text=spaced(means))]
-            )
+            TableRow(cells=[TableCell(text=tight(seen)), TableCell(text=tight(means))])
             for seen, means in puzzle.outcomes
         ],
     )

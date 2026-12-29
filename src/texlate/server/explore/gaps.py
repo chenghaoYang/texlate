@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import combinations, product
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title
+from texlate.server.explore.excerpt import short_title, tight, titled
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.schemas.explore import AtlasGap, PaperCard
 
@@ -35,7 +35,7 @@ _SETTINGS: Final = frozenset(
     }
 )
 #: 各方向都会提到的侧面，不算一种做法
-_ASIDES: Final = frozenset({"cost-quality", "efficient-inference", "loss-design"})
+ASIDES: Final = frozenset({"cost-quality", "efficient-inference", "loss-design"})
 
 MOST_GAPS: Final = 3
 #: 一座岛至多出现在两处空白里
@@ -51,9 +51,9 @@ _TEXT: Final = {
         "refs": "两边都引用了{names}",
         "topic": "《{a}》和《{b}》都谈到{topic}",
         "absent": "但库里没有一篇的题目、关键词或摘要同时谈到{x}和{y}，两边也没有互相引用。",
-        "question": "《{a}》的{x}，能不能用到《{b}》研究的{y}上？"
+        "question": "{a}的{x}，能不能用到{b}研究的{y}上？"
         "两篇的方法和实验里，哪些支持这样做，哪些是障碍？",
-        "many": "《{}》《{}》等 {n} 篇",
+        "many": "《{}》《{}》等{n}篇",
         "pair": "《{}》和《{}》",
         "one": "《{}》",
         "joint": "，",
@@ -63,7 +63,7 @@ _TEXT: Final = {
         "topic": "“{a}” and “{b}” both deal with {topic}",
         "absent": "yet no paper here covers both {x} and {y} in its title, keywords or"
         " abstract, and neither side cites the other.",
-        "question": "Could the {x} in “{a}” work for the {y} studied in “{b}”?"
+        "question": "Could the {x} in {a} work for the {y} studied in {b}?"
         " What in their methods and experiments supports it, and what stands in the"
         " way?",
         "many": "“{}”, “{}” and others ({n} in all)",
@@ -134,7 +134,7 @@ class _Finder:
         return {
             tid: weight / top
             for tid, weight in specific.items()
-            if weight >= _CENTRAL * top and tid not in _ASIDES
+            if weight >= _CENTRAL * top and tid not in ASIDES
         }
 
     def between(
@@ -181,7 +181,7 @@ class _Finder:
         both = {
             tid: min(mine[tid], others[tid])
             for tid in mine.keys() & others.keys()
-            if not TOPICS[tid].broad and tid not in _ASIDES
+            if not TOPICS[tid].broad and tid not in ASIDES
         }
         return min(both, key=lambda tid: (-both[tid], tid), default="")
 
@@ -226,7 +226,12 @@ class _Finder:
             title=f"{names['x']} × {names['y']}",
             text=words["joint"].join(facts),
             clusters=[near.id, far.id],
-            question=words["question"].format(**names),
+            question=tight(
+                words["question"].format(
+                    **names
+                    | {side: titled(names[side], self.lang) for side in ("a", "b")}
+                )
+            ),
             papers=[
                 *self._representatives(near, bridge.means, bridge.technique),
                 *self._representatives(far, bridge.setting, bridge.scene),
@@ -251,4 +256,4 @@ class _Finder:
         return [lead, *others][:_REPRESENTATIVES]
 
 
-__all__ = ["MOST_GAPS", "gaps"]
+__all__ = ["ASIDES", "MOST_GAPS", "gaps"]
