@@ -36,8 +36,6 @@ _BLOCK: TypeAdapter[Block] = TypeAdapter(Block)
 _MARKUP = re.compile(r"([\\`*_$<~])")
 _MARK = re.compile(r"\s?\[(\d{1,2})\]")
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
-#: 「哪里要当心」里的小标题，下面是助手自己看出来的，不是作者说的
-_GUESSES = "### 推断"
 #: 早期的结论常把条件也写在同一句里，从这里断开，前半句才当得了标题
 _BREAK = re.compile(r"(?<=.{12})(?:[：；。](?=.)|，(?=但))")
 
@@ -63,10 +61,6 @@ class Insight(BaseModel):
     method: str = ""
     findings: list[Finding] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
-    #: 还没有定论的一条推断
-    insight: str = ""
-    #: 值得接着问的问题，早期精读没有
-    questions: list[str] = Field(default_factory=list)
 
 
 class InsightFile(BaseModel):
@@ -140,9 +134,10 @@ def _readable(item: object) -> bool:
 
 
 class _EarlyReading(Insight):
-    """早期精读的正文就是要点，另加三项。"""
+    """早期精读的正文就是要点，另加四项。"""
 
     problem: str = ""
+    insight: str = ""
     scope: str = ""
     model: str = ""
 
@@ -171,7 +166,7 @@ def _convert(early: _Early) -> InsightFile:
     total = re.search(r"共 (\d+) 页", old.scope)
     method = [("### 卡在哪", old.problem), ("### 办法", old.method)]
     trust = ["\n".join(f"- {_literal(item)}" for item in old.limitations)]
-    trust += [_GUESSES, _literal(old.insight)] if old.insight else []
+    trust += ["### 推断", _literal(old.insight)] if old.insight else []
     sections: list[tuple[SectionName, list[Block]]] = [
         ("claim", _prose("\n\n".join(_BREAK.split(_literal(old.takeaway), 1)))),
         (
@@ -261,8 +256,6 @@ def points(reading: InsightReading) -> Insight:
             if cite.page is not None
         ],
         limitations=_paragraphs(reading, "trust"),
-        insight=next(iter(_paragraphs(reading, "trust", _GUESSES)), ""),
-        questions=reading.followups,
     )
 
 
@@ -270,13 +263,13 @@ def _blocks(reading: InsightReading, name: str) -> list[Block]:
     return [b for s in reading.sections if s.name == name for b in s.blocks]
 
 
-def _paragraphs(reading: InsightReading, name: str, under: str = "") -> list[str]:
-    """一节里的各段与各条，不含小标题；``under`` 只取某个小标题下面的。"""
-    blocks = _blocks(reading, name)
-    whole = "\n".join(block.text for block in blocks if isinstance(block, ProseBlock))
+def _paragraphs(reading: InsightReading, name: str) -> list[str]:
+    """一节里的各段与各条，不含小标题。"""
     return [
         text
-        for line in (whole.partition(under)[2] if under else whole).splitlines()
+        for block in _blocks(reading, name)
+        if isinstance(block, ProseBlock)
+        for line in block.text.splitlines()
         if not line.startswith("#") and (text := plain(_BULLET.sub("", line)))
     ]
 

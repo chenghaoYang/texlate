@@ -215,10 +215,12 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert points is not None
     assert points.takeaway == "省约三成时延。"
     assert "$0.067" in points.method
-    assert points.insight == "价值主要在省时。"
+    # 作者说的与助手推断的用小标题分开。
+    trust = _block(reading, "trust")["text"]
+    assert trust.endswith("\n\n### 推断\n\n价值主要在省时。")
 
 
-def test_other_features_read_the_headline_the_first_doubt_and_the_questions(
+def test_other_features_read_the_headline_and_the_doubts_without_markup(
     client: TestClient, agent: Agent
 ) -> None:
     del agent
@@ -227,8 +229,7 @@ def test_other_features_read_the_headline_the_first_doubt_and_the_questions(
     points = load_points(paper.folder, 1)
     assert points is not None
     assert points.takeaway == "看八倍的帧反而更快。"
-    assert points.insight == "准确率优势很薄：LVBench 反而下降。"
-    assert points.questions == ["LVBench 为什么下降?", "蒸馏要多少卡时?"]
+    assert points.limitations[0] == "准确率优势很薄：LVBench 反而下降。"
 
 
 def test_early_answers_are_kept_when_the_file_is_rewritten(
