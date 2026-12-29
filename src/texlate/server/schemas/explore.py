@@ -369,7 +369,12 @@ class FigureImage(_Out):
 
 
 class PaperFigure(_Out):
-    """论文原图与双语图注；``after_seq`` 是正文中位于它之前的译块序号。"""
+    """论文原图与双语图注。
+
+    ``label`` 只有编号（``3``、``A1``），没有编号时为空；图注里的公式写作
+    ``$…$``。``seq`` 是图注自己的译块序号，``after_seq`` 是正文中位于图之前的
+    译块序号。``images`` 至少一张，各子图分别列出。
+    """
 
     id: str
     label: str
