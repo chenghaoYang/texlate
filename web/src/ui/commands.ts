@@ -97,7 +97,12 @@ const presses = (e: KeyboardEvent): boolean =>
 /** 挂在应用根部一次 */
 export function bindCommandKeys(): void {
     const onKey = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || composing(e) || presses(e)) return;
+        if (composing(e)) {
+            // 用 Esc 取消候选词时，浏览器会顺手关掉开着的对话框
+            if (e.key === "Escape") e.preventDefault();
+            return;
+        }
+        if (e.defaultPrevented || presses(e)) return;
         const inText = typing(e.target);
         const covered = overlayOpen();
         for (const set of commandSets())
