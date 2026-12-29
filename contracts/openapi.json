@@ -9749,7 +9749,7 @@
     },
     "/api/explore/today": {
       "get": {
-        "description": "读取某天的今日刊，缺省为最近一期；不触发联网或模型。",
+        "description": "读取某天的今日刊，缺省为最近一期；今天的还没排时在后台排好。",
         "operationId": "explore_today_api_explore_today_get",
         "parameters": [
           {
