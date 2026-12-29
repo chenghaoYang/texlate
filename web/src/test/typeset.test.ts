@@ -173,6 +173,27 @@ describe("Title", () => {
         dispose();
     });
 
+    it("数字与前后的汉字各留一份间隙", () => {
+        const root = document.createElement("h1");
+        const text = "直接训练高约2–5个百分点，第3-5步最明显";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const gaps = [...root.querySelectorAll(".ui-whole")].map((el) => [
+            el.textContent,
+            // 前一个词已经带着间隙的，数字这边不再给
+            el.classList.contains("gap-s"),
+            el.classList.contains("gap-e"),
+        ]);
+        expect(gaps).toEqual([
+            ["2–5", false, true],
+            ["3-5", true, true],
+        ]);
+        dispose();
+    });
+
     it("跟在标题后面的标签和最后一个词连在一起，中文外文都一样", () => {
         const kept = (text: string, clauses: boolean) => {
             const root = document.createElement("h1");

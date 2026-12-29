@@ -488,7 +488,7 @@
         font: 600 var(--text-lead) var(--font-title);
     }
     .insight-verdict .ui-clause {
-        display: inline;
+        display: contents;
     }
 }
 

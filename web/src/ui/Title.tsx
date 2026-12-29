@@ -14,11 +14,21 @@ import {
 const NUMBER = /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?)/;
 
 function Word(props: { text: string }) {
+    const parts = () => props.text.split(NUMBER);
     return (
-        <For each={props.text.split(NUMBER)}>
+        <For each={parts()}>
             {(part, index) => (
                 <Show when={index() % 2} fallback={part}>
-                    <span class="ui-whole">{part}</span>
+                    {/* 与汉字的间隙自己给：WebKit 量宽度时漏算这一处，分句会窄几个像素，多折一行 */}
+                    <span
+                        class="ui-whole"
+                        classList={{
+                            "gap-s": needsGap(parts()[index() - 1], part),
+                            "gap-e": needsGap(part, parts()[index() + 1]),
+                        }}
+                    >
+                        {part}
+                    </span>
                 </Show>
             )}
         </For>
