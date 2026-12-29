@@ -16,7 +16,7 @@ class Label:
     """可被引用的位置。
 
     ``kind`` 为 section、equation、figure、table、algorithm、listing、sub 或 theorem；
-    定理类对象的具体叫法（Lemma、Remark……）记在 ``name``。
+    定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、Prompt……）记在 ``name``。
     """
 
     kind: str

@@ -110,8 +110,8 @@ class FloatReader:
         return out
 
     def _start(self, env: Env) -> int:
-        """环境参数之后、内容开始的位置。"""
-        signature = spec_of(env.name, self.paper.environments).signature
+        """环境参数之后、内容开始的位置；浮动体至少有一个位置参数。"""
+        signature = spec_of(env.name, self.paper.environments).signature or "o"
         return read_arguments(self.view, env.inner, signature)[1]
 
     def _part(
