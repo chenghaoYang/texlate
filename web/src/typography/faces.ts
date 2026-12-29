@@ -279,7 +279,7 @@ export function faceRules(): string {
     return [...out].join("\n");
 }
 
-function addStyle(css: string): void {
+export function addStyle(css: string): void {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.append(style);

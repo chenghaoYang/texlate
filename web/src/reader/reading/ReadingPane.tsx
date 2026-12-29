@@ -18,6 +18,7 @@ import {
     type ReadingSpot,
 } from "../../api/client";
 import { prepare } from "../../typography/faces";
+import { holdPlace } from "../../typography/hold";
 import {
     fonts,
     look as typeLook,
@@ -30,8 +31,7 @@ import { FOCUS_LINE } from "../logic/sync";
 import Contents from "./Contents";
 import { readingDocument } from "./document";
 import { el } from "./dom";
-import { fitWide } from "./fit";
-import { holdPlace } from "./hold";
+import { fitWide, outgrown } from "./fit";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
@@ -69,9 +69,13 @@ interface Props {
 
 const FORMULAS = [
     "18px KaTeX_Main",
+    "bold 18px KaTeX_Main",
     "italic 18px KaTeX_Math",
+    "italic bold 18px KaTeX_Math",
     "18px KaTeX_Size1",
+    "18px KaTeX_Size2",
     "18px KaTeX_AMS",
+    "18px KaTeX_Caligraphic",
 ];
 /** 正文与公式用到的字体先到齐再排，免得排好之后又挪动 */
 const fontsReady = (doc: ReadingDocument) =>
@@ -320,10 +324,19 @@ export default function ReadingPane(props: Props) {
         target ??= seen;
         land();
     };
+    /** 少见的公式字体用到时才去取，取来后表格会变宽 */
+    const inked = () => {
+        if (page && props.shown && outgrown(body))
+            holdPlace(scroller, () => fitWide([body]), spotProbe);
+    };
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
         onCleanup(() => watch.disconnect());
+        document.fonts?.addEventListener("loadingdone", inked);
+        onCleanup(() =>
+            document.fonts?.removeEventListener("loadingdone", inked),
+        );
 
         const handle: ReadingHandle = {
             get el() {
