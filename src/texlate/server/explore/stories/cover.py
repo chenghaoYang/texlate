@@ -18,14 +18,15 @@ from texlate.server.explore.stories.desk import (
     caveat,
     cite_finding,
     cite_said,
+    citers,
     closest,
     in_turn,
     lately,
     listing,
+    naming_it,
     owned_by,
     paragraph,
     picks,
-    telling,
     whole,
 )
 
@@ -66,8 +67,6 @@ _TEXT: Final = {
         "doubt": "读的时候留意",
         "near": "你库里和它最近的几篇",
         "relation": "它和你库里论文的关系",
-        "mentions": "正文{n}次提到它",
-        "cites": "引用了它",
         "ask": "带着这个问题去读",
         "asked": "{name}没有说清的：{question}",
         "end": "。",
@@ -84,8 +83,6 @@ _TEXT: Final = {
         "said": "What {citer} says about it",
         "near": "Closest in your library",
         "relation": "How it relates to your library",
-        "mentions": "Mentions it {n} times",
-        "cites": "Cites it",
         "ask": "Read it with this question",
         "asked": "{name} leaves this open: {question}",
         "end": ". ",
@@ -224,36 +221,31 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
     words = _TEXT[desk.lang]
     for each in desk.judge.cited():
         key = each.card.key
-        citers = sorted(each.citing, key=lambda k: (-each.citing[k], k))
-        often = each.citing[citers[0]] if citers else 0
-        many = len(citers) >= _CITERS
+        citing = sorted(each.citing, key=lambda k: (-each.citing[k], k))
+        often = each.citing[citing[0]] if citing else 0
+        many = len(citing) >= _CITERS
         teller, rows = (
-            _said(desk, each, citers) if many or often >= _OFTEN else ("", [])
+            _said(desk, each, citing) if many or often >= _OFTEN else ("", [])
         )
         if not rows:
             continue
-        citer, name = desk.name(citers[0]), desk.name(key)
+        citer, name = desk.name(citing[0]), desk.name(key)
         title = words["many" if many else "often"]
         blocks: list[Block] = []
         brief = desk.brief(key)
         if brief:
             blocks.append(paragraph(words["what"], cited(brief)))
         blocks.append(listing(words["said"].format(citer=desk.name(teller)), rows))
-        related = [
-            (citer, words["mentions" if times > 1 else "cites"].format(n=times))
-            for citer in citers[:_NEAR]
-            for times in (each.citing[citer],)
-        ]
-        blocks.append(picks(words["relation"], related))
+        blocks.append(citers(desk, words["relation"], each, _NEAR))
         blocks += _question(desk, teller, " ".join(row.plain for row in rows))
         lead = desk.gist(key) if brief else whole(rows[0].plain, desk.lang, 1)
-        count = len(citers) if many else often
+        count = len(citing) if many else often
         title = title.format(citer=citer, n=count, name=name)
         yield Draft(
             format="cover",
             title=title,
             dek=f"{words['missing']}{lead}",
-            papers=[key, *citers],
+            papers=[key, *citing],
             blocks=blocks,
             about=key,
             teaser=words["teaser_cited"].format(title=title),
@@ -261,13 +253,11 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
         )
 
 
-def _said(desk: Desk, each: Candidate, citers: list[str]) -> tuple[str, list[Note]]:
+def _said(desk: Desk, each: Candidate, citing: list[str]) -> tuple[str, list[Note]]:
     """提到它最多的那篇是怎么说它的：哪一篇，点了名的几句原话和出处。"""
-    name = desk.called(each.card.key).lower()
-    for citer in citers if name else []:
-        said = [x for x in telling(desk, citer, each.ref) if name in x.text.lower()]
-        if said:
-            return citer, [cited(x.text, cite_said(citer, x)) for x in said[:_SAID]]
+    for citer in citing:
+        if said := naming_it(desk, citer, each)[:_SAID]:
+            return citer, [cited(x.text, cite_said(citer, x)) for x in said]
     return "", []
 
 

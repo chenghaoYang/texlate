@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.candidates import Material
     from texlate.server.explore.citing import Said
     from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+    from texlate.server.explore.facts import Candidate
     from texlate.server.explore.notes import Note
     from texlate.server.explore.rank import Judge
     from texlate.server.explore.reasons import Explainer
@@ -75,10 +76,15 @@ _DID: Final = {
         ),
     ),
 }
-#: 以这些词开头的句子离开上文就读不懂
+#: 接着上文往下说的句子，和一开头就指着上文的句子，单独拿出来都读不懂
 _CONTINUES = re.compile(
     r"^(?:此外|另外|因此|然而|不过|最后|同时|also|and|but|moreover|furthermore"
     r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
+    re.IGNORECASE,
+)
+_POINTS = re.compile(
+    r"^(?:[这该其它此并而但也还则却]|我们[又还也]|上述|(?:this|these|those|such|it|they"
+    r"|its|their)\b)",
     re.IGNORECASE,
 )
 #: 简介最多这么长，只取完整的句子
@@ -87,6 +93,10 @@ _BRIEF: Final = {"zh": 130, "en": 320}
 _RELATED: Final = 3
 #: 一句引用至少要这样能说明问题，见 ``citing.Said.weight``
 _CLEAR: Final = -1.3
+_CITES: Final = {
+    "zh": ("引用了它", "正文{n}次提到它"),
+    "en": ("Cites it", "Mentions it {n} times"),
+}
 
 
 @dataclass(slots=True)
@@ -265,6 +275,18 @@ def telling(desk: Desk, teller: str, ref: str) -> list[Said]:
     return [x for x in everything_about(desk.corpus, teller, ref) if x.weight >= _CLEAR]
 
 
+def naming_it(desk: Desk, teller: str, each: Candidate) -> list[Said]:
+    """其中点了那篇文献的名、离开上文也读得懂的几句。"""
+    name = desk.called(each.card.key).lower()
+    said = telling(desk, teller, each.ref) if name else []
+    return [x for x in said if name in x.text.lower() and stands_alone(x.text)]
+
+
+def stands_alone(sentence: str) -> bool:
+    """一句话单独拿出来也读得懂。"""
+    return not (_CONTINUES.match(sentence) or _POINTS.match(sentence))
+
+
 # ---------- 出处 ----------
 
 
@@ -329,6 +351,16 @@ def picks(title: str, rows: Iterable[tuple[str, str]]) -> PapersBlock:
     return PapersBlock(type="papers", title=title, items=items)
 
 
+def citers(desk: Desk, title: str, each: Candidate, most: int) -> PapersBlock:
+    """库里引用它的几篇，提到得多的在前。"""
+    once, often = _CITES[desk.lang]
+    rows = sorted(each.citing.items(), key=lambda row: (-row[1], row[0]))
+    return picks(
+        title,
+        ((key, often.format(n=n) if n > 1 else once) for key, n in rows[:most]),
+    )
+
+
 __all__ = [
     "Desk",
     "Draft",
@@ -337,16 +369,19 @@ __all__ = [
     "caveat",
     "cite_finding",
     "cite_said",
+    "citers",
     "closest",
     "in_turn",
     "lately",
     "listing",
     "main_sentence",
+    "naming_it",
     "owned_by",
     "paragraph",
     "picks",
     "prose",
     "split",
+    "stands_alone",
     "telling",
     "whole",
 ]

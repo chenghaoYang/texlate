@@ -247,14 +247,37 @@ def test_primer_collects_what_each_paper_says_about_it(tmp_path: Path) -> None:
     tellers = [teller(tmp_path, step, key=key) for key in "abc"]
     (draft,) = primers(desk_of(*tellers, cards=cards_of(step)))
     assert draft.title == "Medusa"
-    assert draft.dek.endswith("都引用了它，你还没有收进来。")
+    assert draft.dek == "你库里有3篇引用了它，你还没有收进来。"
     assert text_of(draft).count(tight(step[3])) == len(tellers)
-    assert {cite.paper for cite in iter_cites(draft.blocks)} == {
-        "task:a",
-        "task:b",
-        "task:c",
-    }
+    citing = ["task:a", "task:b", "task:c"]
+    assert sorted({cite.paper for cite in iter_cites(draft.blocks)}) == citing
+    assert sorted(x.paper for x in block_of(draft, PapersBlock).items) == citing
     assert list(primers(desk_of(*tellers[:2], cards=cards_of(step)))) == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "最后，我们又增加了第三个阶段来优化潜在的思考过程",
+        "最后，我们沿用 Medusa 的做法又加了一个阶段",
+        "这与 Medusa 在主干网络上加解码头的做法一致",
+    ],
+    ids=["does not name it", "goes on from before", "points back"],
+)
+def test_primer_uses_only_sentences_that_make_sense_alone(
+    tmp_path: Path, said: str
+) -> None:
+    """没点它的名，或要靠上文才懂的话不算；剩一篇说得清的，就不列各自的说法。"""
+    aid, title, day, *told = STEPS[1]
+    tellers = [teller(tmp_path, STEPS[1], key="a")] + [
+        teller(tmp_path, (aid, title, day, said, told[1]), key=key) for key in "bc"
+    ]
+    bare, known = cards_of(STEPS[1], STEPS[1])
+    assert list(primers(desk_of(*tellers, cards=[bare]))) == []
+    known.summary = "本文提出 Medusa，在主干网络上加几个解码头。"
+    (draft,) = primers(desk_of(*tellers, cards=[known]))
+    assert "各自是怎么说的" not in text_of(draft)
+    assert "本文提出Medusa" in text_of(draft)
 
 
 def test_gap_names_both_sides_and_says_where_it_holds() -> None:
