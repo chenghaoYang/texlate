@@ -37,8 +37,11 @@ from texlate.server.explore.edition import (
     file,
     lay_out,
     presented,
+    repage,
+    reset,
     stands,
 )
+from texlate.server.explore.originals import Originals
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
 from texlate.server.explore.reasons import Explainer
@@ -46,6 +49,7 @@ from texlate.server.explore.shelves import shelves, shortlist
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.stories.desk import Desk
 from texlate.server.explore.stories.picture import picture_of
+from texlate.server.explore.stories.proof import read_originals
 from texlate.server.schemas.explore import Job, TodayState
 
 if TYPE_CHECKING:
@@ -134,6 +138,7 @@ class TodayService:
         if self._composing.task is None:
             self._start(self._composing, self._compose(tenant, self._composing))
         await self._settled()
+        await self._follow(day or next(iter(self._dates()), ""))
         return self._state(day)
 
     async def rebuild(self, tenant: str) -> TodayState:
@@ -160,6 +165,18 @@ class TodayService:
     async def _settled(self) -> None:
         if self._composing.task:
             await asyncio.wait({self._composing.task}, timeout=_PATIENCE)
+
+    async def _follow(self, day: str) -> None:
+        """这一期引到的论文重新排过版时，先把引文的页码改对。"""
+        corpus, issue = self._corpus, self._issue(day)
+        late = reset(issue, corpus) if issue and corpus else set[str]()
+        if corpus is None or not late:
+            return
+        pages = await read_originals(Originals(self._deps), corpus, late)
+        # 读原文的工夫里这一期可能又补了几则，以现在存着的为准。
+        if issue := self._issue(day):
+            repage(issue, corpus, pages)
+            self._store.write(f"{_FOLDER}/{day}", issue)
 
     def _dates(self) -> list[str]:
         """出过的各期，新的在前。"""
@@ -286,7 +303,8 @@ class TodayService:
             have = presented(left, desk.corpus).stories
         missing = [kind for kind in order if kind not in {s.format for s in have}]
         leads = {key for story in have for key in story.leads}
-        drafts = await compose(self._deps, desk, missing, told, leads)
+        originals = Originals(self._deps)
+        drafts = await compose(originals, desk, missing, told, leads)
         fresh = await asyncio.gather(*(self._file(desk, draft) for draft in drafts))
         if renew:
             made = {story.format for story in fresh}

@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 _TEXT: Final = {
     "setting": "测试条件：{}。",
-    "where": "它写在原文第{}页。",
+    "where": "点开这里的角标，可以看到原文怎么说。",
     "before": "之前",
     "after": "之后",
     "change": "从{}到{}",
@@ -175,7 +175,7 @@ def _from_claims(paper: LibraryPaper) -> _Number | None:
     chart = _chart(pick.moved, cite)
     text = (_TEXT["setting"].format(told.setting) if told.setting else "") + told.rest
     if not text and chart is None:
-        text = _TEXT["where"].format(cite.page)
+        text = _TEXT["where"]
     blocks: list[Block] = [prose(text, [cite])] if text else []
     blocks += [chart] if chart else []
     return _Number(pick.shown, told.said, pick.finding.claim, blocks)

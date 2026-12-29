@@ -17,13 +17,14 @@ from texlate.server.explore.stories.proof import proven, read_originals
 from texlate.server.explore.stories.question import questions
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
+from texlate.server.schemas.blocks import iter_cites
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 
     from texlate.server.evidence import Pages
+    from texlate.server.explore.originals import Originals
     from texlate.server.explore.stories.desk import Desk, Draft, Format
-    from texlate.server.routers.deps import AppDeps
 
 _SOURCES: Final[dict[Format, Callable[[Desk], Iterator[Draft]]]] = {
     "cover": covers,
@@ -53,7 +54,7 @@ def running_order(*, quiet: bool) -> tuple[Format, ...]:
 
 
 async def compose(
-    deps: AppDeps,
+    originals: Originals,
     desk: Desk,
     kinds: Sequence[Format],
     told: Collection[str] = (),
@@ -65,14 +66,15 @@ async def compose(
     """
     waiting = {kind: _wanted(desk, _SOURCES[kind](desk), told) for kind in kinds}
     chosen: dict[Format, Draft] = {}
-    originals: dict[str, Pages] = {}
+    pages: dict[str, Pages] = {}
     while waiting:
         drafts = await asyncio.to_thread(_next, waiting, chosen.values(), leads)
-        originals |= await read_originals(
-            deps, desk.corpus, drafts.values(), originals.keys()
-        )
+        cited = {
+            cite.paper for each in drafts.values() for cite in iter_cites(each.blocks)
+        }
+        pages |= await read_originals(originals, desk.corpus, cited - pages.keys())
         for kind, draft in drafts.items():
-            if good := proven(draft, originals):
+            if good := proven(draft, pages):
                 chosen[kind] = good
                 del waiting[kind]
     return [chosen[kind] for kind in kinds if kind in chosen]

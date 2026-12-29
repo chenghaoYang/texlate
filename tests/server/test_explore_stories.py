@@ -279,7 +279,7 @@ def test_number_is_told_once_and_the_body_starts_with_how_it_was_measured() -> N
     alone = reading(findings=[("速度提升 2 倍", 3, "2x faster")])
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=alone)))
     assert draft.dek == "TreeDraft：速度提升2倍。"
-    assert text_of(draft) == "它写在原文第3页。[1]"
+    assert text_of(draft) == "点开这里的角标，可以看到原文怎么说。[1]"
 
 
 def test_reservation_about_something_else_is_not_called_a_discount() -> None:
