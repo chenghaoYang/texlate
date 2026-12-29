@@ -1,6 +1,6 @@
-"""论文库语料：每篇的文本、精读、参考文献与内容向量。
+"""论文库语料：每篇的文本、精读、参考文献与内容向量，以及用户对方向和论文的设置。
 
-``CorpusLoader`` 按任务修订缓存解析结果，首次读取几十篇约需数秒，之后只处理
+``CorpusLoader`` 按任务修订缓存解析结果，首次读取每篇约需几十毫秒，之后只处理
 新增或重新发布的论文。所有解析都在工作线程内完成，存储读取留在事件循环线程。
 """
 
@@ -10,22 +10,29 @@ import asyncio
 import json
 import math
 import re
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, src_tar_path
+from texlate.server._common import src_tar_path
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
+from texlate.server.explore.grouping import weigh
+from texlate.server.explore.memory import ProfileState, Taste
+from texlate.server.explore.profile import settle_hues
+from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
-from texlate.server.library_index import build_paper, paper_key
-from texlate.server.paper_insight import Insight
+from texlate.server.library_index import build_paper, paper_key, title_key
+from texlate.server.paper_insight import Insight, load_points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from texlate.server.routers.deps import AppDeps
+    from texlate.server.store._library import ReadMark
 
 _FIELD = r"(?im)^\s*,?\s*{name}\s*=\s*"
 _YEAR = re.compile(r"\b(19[89]\d|20[0-4]\d)\b")
@@ -68,6 +75,18 @@ class LibraryPaper:
     insight: Insight | None = None
     references: tuple[Reference, ...] = ()
     read: bool = False
+    #: 入库与上次打开阅读的时间；没打开过为 0
+    added: float = 0
+    opened: float = 0
+    #: 词表主题的分量，构造时由题目、关键词与摘要算出
+    topics: dict[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """匹配词表较慢，只在解析论文时做一次，之后随 ``replace`` 带过去。"""
+        if not self.topics:
+            abstract = self.abstract_original or self.card.abstract
+            words = "; ".join(self.keywords)
+            self.topics = weigh(((self.card.title, 3.0), (words, 2.0), (abstract, 1.0)))
 
     def parts(self) -> list[tuple[str, float]]:
         """参与内容相似度的文本及权重。"""
@@ -81,20 +100,38 @@ class LibraryPaper:
         return parts
 
 
+class Index:
+    """只随论文内容变化的部分：词权空间与引用关系。内容没变时各次读取共用一份。"""
+
+    def __init__(self, papers: Mapping[str, LibraryPaper]) -> None:
+        """几百篇约需几百毫秒，读取器放在工作线程里建。"""
+        self.space = Space({key: p.parts() for key, p in papers.items()})
+        self.cited, self.known = _citations(papers)
+        self.refs: dict[str, set[str]] = defaultdict(set)
+        for ref, citing in self.cited.items():
+            for key in citing:
+                self.refs[key].add(ref)
+
+
 @dataclass(slots=True)
 class Corpus:
-    """同一时刻的论文库快照。"""
+    """同一时刻的论文库快照，连同用户的分组、方向设置与反馈。"""
 
     papers: dict[str, LibraryPaper]
     groups: dict[str, str]
+    hues: dict[str, int] = field(default_factory=dict)
+    lang: Literal["zh", "en"] = "zh"
+    profile: ProfileState = field(default_factory=ProfileState)
+    taste: Taste = field(default_factory=Taste)
+    now: float = field(default_factory=time.time)
+    index: Index | None = None
     space: Space = field(init=False)
-    _cited: dict[str, set[str]] | None = field(default=None, init=False)
-    _known: dict[str, Reference] = field(default_factory=dict, init=False)
-    _refs: dict[str, set[str]] = field(default_factory=dict, init=False)
+    _index: Index = field(init=False)
 
     def __post_init__(self) -> None:
-        """建立全库共享的词权空间。"""
-        self.space = Space({key: p.parts() for key, p in self.papers.items()})
+        """没有现成的索引就当场建立。"""
+        self._index = self.index or Index(self.papers)
+        self.space = self._index.space
 
     def vector(self, key: str) -> Vector:
         """某篇库内论文的内容向量。"""
@@ -102,19 +139,14 @@ class Corpus:
 
     def coupling(self, a: str, b: str) -> tuple[float, list[Reference]]:
         """两篇论文共同引用了多少：越冷门的共同文献分量越重。"""
-        if self._cited is None:
-            self._cited, self._known = self._citations()
-            self._refs = defaultdict(set)
-            for ref, papers in self._cited.items():
-                for paper in papers:
-                    self._refs[paper].add(ref)
-        mine, other = self._refs[a], self._refs[b]
+        cited, known = self._index.cited, self._index.known
+        mine, other = self._index.refs[a], self._index.refs[b]
         if not mine or not other:
             return 0.0, []
-        weight = {r: 1 / math.log2(1 + len(self._cited[r])) for r in mine & other}
+        weight = {r: 1 / math.log2(1 + len(cited[r])) for r in mine & other}
         score = sum(weight.values()) / math.sqrt(len(mine) * len(other))
         shared = sorted(weight, key=lambda r: (-weight[r], r))
-        return min(1.0, score * 4), [self._known[r] for r in shared]
+        return min(1.0, score * 4), [known[r] for r in shared]
 
     def affinity(self, a: str, b: str) -> float:
         """内容相似与共同引用合成的关系强度，范围 0 到 1。"""
@@ -132,7 +164,7 @@ class Corpus:
 
     def cocited(self, minimum: int = 2) -> list[tuple[Reference, list[str]]]:
         """被至少 ``minimum`` 篇库内论文引用、但自己不在库中的文献，按引用数降序。"""
-        cited, known = self._citations()
+        cited, known = self._index.cited, self._index.known
         owned = self.owned()
         rows = [
             (known[key], sorted(papers))
@@ -155,27 +187,25 @@ class Corpus:
                     out.add((key, target))
         return sorted(out)
 
-    def _citations(self) -> tuple[dict[str, set[str]], dict[str, Reference]]:
-        # 同一文献在不同论文里可能一处有 arXiv 编号、一处只有标题，按标题并到一起。
-        by_title: dict[str, str] = {}
-        known: dict[str, Reference] = {}
-        for paper in self.papers.values():
-            for ref in paper.references:
-                if ref.arxiv_id:
-                    by_title.setdefault(title_key(ref.title), ref.key)
-                    known.setdefault(ref.key, ref)
-        cited: dict[str, set[str]] = defaultdict(set)
-        for key, paper in self.papers.items():
-            for ref in paper.references:
-                merged = by_title.get(title_key(ref.title), ref.key)
-                known.setdefault(merged, ref)
-                cited[merged].add(key)
-        return cited, known
 
-
-def title_key(title: str) -> str:
-    """忽略大小写、标点与 LaTeX 花括号的标题键。"""
-    return "title:" + re.sub(r"[^a-z0-9一-鿿]+", "", title.lower())
+def _citations(
+    papers: Mapping[str, LibraryPaper],
+) -> tuple[dict[str, set[str]], dict[str, Reference]]:
+    """每条文献被哪些论文引用；一处有编号、一处只有标题的按标题并到一起。"""
+    by_title: dict[str, str] = {}
+    known: dict[str, Reference] = {}
+    for paper in papers.values():
+        for ref in paper.references:
+            if ref.arxiv_id:
+                by_title.setdefault(title_key(ref.title), ref.key)
+                known.setdefault(ref.key, ref)
+    cited: dict[str, set[str]] = defaultdict(set)
+    for key, paper in papers.items():
+        for ref in paper.references:
+            merged = by_title.get(title_key(ref.title), ref.key)
+            known.setdefault(merged, ref)
+            cited[merged].add(key)
+    return cited, known
 
 
 def published_of(arxiv_id: str) -> str:
@@ -265,70 +295,94 @@ def read_references(src: Path | None) -> tuple[Reference, ...]:
     return tuple(out.values())
 
 
-def _plain_title(text: str) -> str:
-    """去掉标题里的换行、转义与 TeX 引号。"""
-    text = re.sub(r"\\\\(\[[^\]]*\])?", " ", text)
-    text = re.sub(r"\\([&%#$_])", r"\1", text)
-    text = re.sub(r"``(.+?)''", r"“\1”", text)
-    return " ".join(clean_bib_text(text).split())
-
-
-def _title_zh(dual: Path | None, title: str) -> str:
-    """译本里与原标题一致的译块即中文标题。"""
-    if dual is None or not dual.is_file():
-        return ""
-    wanted = title_key(title)
-    try:
-        chunks = json.loads(dual.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
-        return ""
-    for chunk in chunks[:40]:
-        if title_key(clean_bib_text(chunk.get("en") or "")) == wanted:
-            return _plain_title(chunk.get("zh") or "")
-    return ""
-
-
 class CorpusLoader:
     """按 ``(任务, 修订)`` 复用解析结果的语料读取器，只能在事件循环线程使用。"""
 
     def __init__(self, deps: AppDeps) -> None:
         """记录装配依赖；首次 ``load`` 时才读取数据。"""
         self._deps = deps
+        self._store = ExploreStore(deps.root)
         self._cache: dict[str, tuple[int, LibraryPaper]] = {}
+        self._points: dict[str, tuple[tuple[float, int], Insight | None]] = {}
+        self._index: tuple[object, Index] | None = None
         self._lock = asyncio.Lock()
 
     async def load(self, tenant: str) -> Corpus:
         """返回当前论文库；同一篇论文的多个译本只取最新一份。"""
         async with self._lock:
             library = self._deps.store.library
-            groups, choices = library.groups(tenant), library.choices(tenant)
-            papers: dict[str, LibraryPaper] = {}
-            seen: set[str] = set()
+            choices, marks = library.choices(tenant), library.read_marks(tenant)
+            editions: dict[str, list[dict[str, Any]]] = {}
             for row in library.editions(tenant):
-                rev, identity = int(row["published_rev"] or 0), paper_key(row)
-                if not rev or identity in seen:
-                    continue
-                seen.add(identity)
+                if row["published_rev"]:
+                    editions.setdefault(paper_key(row), []).append(row)
+            papers: dict[str, LibraryPaper] = {}
+            version: list[object] = []
+            for identity, rows in editions.items():
+                row, rev = rows[0], int(rows[0]["published_rev"])
                 cached = self._cache.get(row["id"])
                 if cached is None or cached[0] != rev:
-                    paper = await self._read(row)
-                    self._cache[row["id"]] = (rev, paper)
-                else:
-                    paper = cached[1]
-                folder = self._deps.task_dir(row["id"])
-                papers[paper.key] = replace(
-                    paper,
+                    cached = self._cache[row["id"]] = (rev, await self._read(row))
+                points = self._insight(self._deps.task_dir(row["id"]), rev)
+                read, opened = self._reading(rows, marks.get(identity))
+                paper = replace(
+                    cached[1],
                     group_id=choices.get(identity),
-                    insight=_load_insight(folder, rev),
-                    read=(folder / "reading.json").is_file(),
+                    insight=points[1],
+                    read=read,
+                    opened=opened,
+                    added=min(row["created_at"] for row in rows),
                 )
-            return Corpus(papers, groups)
+                papers[paper.key] = paper
+                version.append((paper.key, points[0]))
+            if self._index is None or self._index[0] != version:
+                self._index = (version, await asyncio.to_thread(Index, papers))
+            return self._attach(tenant, papers, self._index[1])
+
+    def _attach(
+        self, tenant: str, papers: dict[str, LibraryPaper], index: Index
+    ) -> Corpus:
+        """带上分组、语言与用户在探索里的设置。"""
+        library = self._deps.store.library
+        lang = str(self._deps.settings_store.load()["target_lang"])
+        corpus = Corpus(
+            papers,
+            library.groups(tenant),
+            hues=library.group_hues(tenant),
+            lang="en" if lang == "en" else "zh",
+            profile=self._store.read(ProfileState, "profile") or ProfileState(),
+            taste=self._store.read(Taste, "taste") or Taste(),
+            index=index,
+        )
+        corpus.taste.settle(corpus)
+        if settle_hues(corpus):
+            self._store.write("profile", corpus.profile)
+        return corpus
+
+    def _reading(
+        self, rows: list[dict[str, Any]], mark: ReadMark | None
+    ) -> tuple[bool, float]:
+        """读过没有与上次打开的时间，各译本合计；标为未读后没再打开的算没读。"""
+        folders = (self._deps.task_dir(row["id"]) for row in rows)
+        opened = max(_modified(folder / "reading.json") for folder in folders)
+        if mark is not None and not mark.finished and opened <= mark.at:
+            return False, 0.0
+        return bool(opened) or mark is not None, opened
+
+    def _insight(
+        self, folder: Path, rev: int
+    ) -> tuple[tuple[float, int], Insight | None]:
+        """精读文件的版本与要点；文件没变就不重读。"""
+        stamp = (_modified(folder / "insight.json"), rev)
+        cached = self._points.get(folder.name)
+        if cached is None or cached[0] != stamp:
+            cached = self._points[folder.name] = (stamp, load_points(folder, rev))
+        return cached
 
     async def _read(self, row: dict[str, Any]) -> LibraryPaper:
         deps, tid = self._deps, row["id"]
         folder = deps.task_dir(tid)
         chunks = deps.store.library.headings(tid)
-        dual = confine_task_path(folder, row["path"]) if row.get("path") else None
         source = src_tar_path(deps, tid)
 
         def parse() -> LibraryPaper:
@@ -344,7 +398,7 @@ class CorpusLoader:
                     arxiv_id=aid,
                     task_id=tid,
                     title=title,
-                    title_zh=_title_zh(dual, title),
+                    title_zh=entry.title_zh,
                     published=published_of(aid),
                     summary=row["summary"] or "",
                     abstract=entry.abstract or entry.abstract_original,
@@ -359,10 +413,9 @@ class CorpusLoader:
         return await asyncio.to_thread(parse)
 
 
-def _load_insight(folder: Path, rev: int) -> Insight | None:
-    """读取与当前修订对应的精读；缺失或过期返回 ``None``。"""
+def _modified(path: Path) -> float:
+    """文件修改时间；不存在为 0。"""
     try:
-        saved = json.loads((folder / "insight.json").read_bytes())
-        return Insight.model_validate(saved["result"]) if saved["rev"] == rev else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0

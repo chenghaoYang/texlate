@@ -117,33 +117,8 @@ class Store:
         self._conn = conn
         try:
             ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
-            if ver < 2:  # noqa: PLR2004 -- schema 版本 2
-                with self._tx():
-                    task_cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
-                    if "is_mock" not in task_cols:
-                        conn.execute(
-                            "ALTER TABLE tasks"
-                            " ADD COLUMN is_mock INTEGER NOT NULL DEFAULT 0"
-                        )
-                        conn.execute(
-                            "UPDATE tasks SET is_mock = 1"
-                            " WHERE json_valid(options_json)"
-                            " AND json_extract(options_json, '$.mock_run') = 1"
-                        )
-                    cols = {r[1] for r in conn.execute("PRAGMA table_info(task_usage)")}
-                    for col, col_def in (
-                        ("cached_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                        ("cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                        ("reasoning_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                        ("truncated_calls", "INTEGER NOT NULL DEFAULT 0"),
-                        ("by_stage_json", "TEXT NOT NULL DEFAULT '{}'"),
-                    ):
-                        if col not in cols:
-                            conn.execute(
-                                f"ALTER TABLE task_usage ADD COLUMN {col} {col_def}"
-                            )
-                    conn.execute("PRAGMA user_version = 2")
-                ver = 2
+            if ver < 2:  # noqa: PLR2004 -- 模拟运行标记与用量明细
+                self._ensure_usage_fields()
             if ver < 3:  # noqa: PLR2004 -- schema 版本 3（段缓存淘汰索引）
                 with self._tx():
                     conn.execute(
@@ -151,7 +126,6 @@ class Store:
                         " ON translation_cache(last_hit_at)"
                     )
                     conn.execute("PRAGMA user_version = 3")
-                ver = 3
             if ver < 4:  # noqa: PLR2004 -- schema 版本 4（事件按类型回放复合索引）
                 with self._tx():
                     conn.execute(
@@ -161,11 +135,36 @@ class Store:
                     conn.execute("PRAGMA user_version = 4")
             if ver < 6:  # noqa: PLR2004 -- 执行号和已发布稿输入目录
                 self._ensure_revision_fields()
+            if ver < 7:  # noqa: PLR2004 -- 分组颜色与顺序、最近删除
+                self._ensure_library_fields()
             self._ensure_chunk_sent_groups()
         except BaseException:
             self._conn = None
             conn.close()
             raise
+
+    def _ensure_usage_fields(self) -> None:
+        with self._tx() as conn:
+            task_cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+            if "is_mock" not in task_cols:
+                conn.execute(
+                    "ALTER TABLE tasks ADD COLUMN is_mock INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.execute(
+                    "UPDATE tasks SET is_mock = 1 WHERE json_valid(options_json)"
+                    " AND json_extract(options_json, '$.mock_run') = 1"
+                )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(task_usage)")}
+            for col, col_def in (
+                ("cached_tokens", "INTEGER NOT NULL DEFAULT 0"),
+                ("cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
+                ("reasoning_tokens", "INTEGER NOT NULL DEFAULT 0"),
+                ("truncated_calls", "INTEGER NOT NULL DEFAULT 0"),
+                ("by_stage_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ):
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE task_usage ADD COLUMN {col} {col_def}")
+            conn.execute("PRAGMA user_version = 2")
 
     def _ensure_revision_fields(self) -> None:
         with self._tx() as conn:
@@ -179,6 +178,23 @@ class Store:
             if "published_options_json" not in cols:
                 conn.execute("ALTER TABLE tasks ADD COLUMN published_options_json TEXT")
             conn.execute("PRAGMA user_version = 6")
+
+    def _ensure_library_fields(self) -> None:
+        with self._tx() as conn:
+            if "trashed_at" not in {
+                r[1] for r in conn.execute("PRAGMA table_info(tasks)")
+            }:
+                conn.execute("ALTER TABLE tasks ADD COLUMN trashed_at REAL")
+            if "hue" not in {
+                r[1] for r in conn.execute("PRAGMA table_info(paper_groups)")
+            }:
+                for name in (
+                    "hue INTEGER NOT NULL DEFAULT 255",
+                    "position INTEGER NOT NULL DEFAULT 0",
+                ):
+                    conn.execute(f"ALTER TABLE paper_groups ADD COLUMN {name}")
+                self.library.number_groups()
+            conn.execute("PRAGMA user_version = 7")
 
     def _ensure_chunk_sent_groups(self) -> None:
         """幂等补齐存量 ``chunks.sent_groups`` 列（兼容所有历史 ``user_version``）。"""

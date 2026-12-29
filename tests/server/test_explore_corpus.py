@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
-from typing import TYPE_CHECKING
+from functools import partial
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
+from conftest import force_status, mk_task_row, store_call
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.corpus import (
     Corpus,
+    CorpusLoader,
     LibraryPaper,
     published_of,
     read_references,
@@ -22,6 +27,10 @@ from texlate.server.schemas.explore import PaperCard, SavedPapers
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from starlette.testclient import TestClient
+
+    from texlate.server.routers.deps import AppDeps
 
 _BIB = r"""
 @article{wei2022cot,
@@ -116,6 +125,57 @@ def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> No
     strength, shared = corpus.coupling("task:a", "task:b")
     assert strength > 0
     assert "Chain-of-Thought" in " ".join(r.title for r in shared)
+
+
+def _published(client: TestClient, title: str, aid: str) -> str:
+    store = client.app.state.store
+    row = store_call(client, partial(mk_task_row, store, title=title, arxiv_id=aid))
+    store_call(client, partial(store.tasks.update_fields, row["id"], published_rev=1))
+    force_status(client, row["id"], "done")
+    return row["id"]
+
+
+def _loader(client: TestClient) -> CorpusLoader:
+    state = client.app.state
+    deps = SimpleNamespace(
+        root=state.data_dir,
+        store=state.store,
+        settings_store=state.settings_store,
+        task_dir=lambda tid: state.data_dir / "tasks" / tid,
+    )
+    return CorpusLoader(cast("AppDeps", deps))
+
+
+def test_loader_follows_reading_marks_groups_and_new_papers(client: TestClient) -> None:
+    library = client.app.state.store.library
+    old = _published(client, "Sparse Attention Kernels", "2412.00001")
+    new = _published(client, "Sparse Attention Kernels", "2412.00001")
+    gid = store_call(client, partial(library.create, "local", "注意力", ["2412.00001"]))
+    loader = _loader(client)
+
+    def load() -> Corpus:
+        return client.portal.call(loader.load, "local")
+
+    corpus = load()
+    (paper,) = corpus.papers.values()
+    assert (paper.card.task_id, paper.group_id, paper.read) == (new, gid, False)
+    assert corpus.hues == store_call(client, library.group_hues, "local")
+
+    # 旧译本读过也算读过；用户标为未读之后，再打开才重新算
+    record = client.app.state.data_dir / "tasks" / old / "reading.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("{}", encoding="utf-8")
+    assert next(iter(load().papers.values())).opened == record.stat().st_mtime
+    store_call(
+        client, partial(library.mark_read, "local", ["2412.00001"], finished=False)
+    )
+    assert not next(iter(load().papers.values())).read
+    os.utime(record, (record.stat().st_mtime + 60,) * 2)
+    assert next(iter(load().papers.values())).read
+
+    assert load().space is corpus.space
+    _published(client, "Video Token Compression", "2412.00002")
+    assert load().space is not corpus.space
 
 
 def test_similarity_follows_topic_and_names_shared_terms() -> None:

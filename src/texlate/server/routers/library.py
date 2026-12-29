@@ -10,9 +10,17 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Request  # noqa: TC002 -- FastAPI 运行时解析请求参数
 from pydantic import BaseModel, ConfigDict, Field
 
+from texlate.server._common import confine_task_path
 from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_index import build_paper, paper_key, suggest
+from texlate.server.library_place import (
+    Outline,
+    last_read,
+    read_outline,
+    reading_state,
+)
+from texlate.server.paper_insight import load_points
 from texlate.server.schemas.library import (
     LibraryAction,
     LibraryGroup,
@@ -23,9 +31,12 @@ from texlate.server.settings import server_mode
 from texlate.xlat.client import ChatClient, ChatError, ChatOptions
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
 
     from texlate.server.routers.deps import AppDeps
+    from texlate.server.store._library import LibraryRepo, ReadMark
 
 
 _SUBSUBSECTION = 3
@@ -103,85 +114,143 @@ async def _enrich(
     deps.store.library.enrich(row["id"], row["published_rev"], insight.summary, words)
 
 
+def _edit_groups(
+    library: LibraryRepo, tenant: str, action: LibraryAction, keys: list[str]
+) -> bool:
+    """建立、改名、换色、排序或删除分组；缺少所需字段时不动并返回 ``False``。"""
+    gid, name = action.group_id, action.name
+    match action.action:
+        case "create" if name:
+            library.create(tenant, name, keys, gid=gid, hue=action.hue)
+        case "rename" if gid and name:
+            library.rename(tenant, gid, name)
+        case "color" if gid and action.hue is not None:
+            library.recolor(tenant, gid, action.hue)
+        case "arrange" if action.group_ids:
+            library.arrange(tenant, action.group_ids)
+        case "delete" if gid:
+            library.delete(tenant, gid)
+        case _:
+            return False
+    return True
+
+
+def _edit_papers(
+    library: LibraryRepo, tenant: str, action: LibraryAction, keys: list[str]
+) -> bool:
+    """调整论文的归属与已读；缺少所需字段时不动并返回 ``False``。"""
+    if not keys:
+        return False
+    match action.action:
+        case "move" if "group_id" in action.model_fields_set:
+            library.assign(tenant, keys, action.group_id)
+        case "dismiss":
+            library.assign(tenant, keys, None)
+        case "forget":
+            library.forget(tenant, keys)
+        case "read" | "unread":
+            library.mark_read(tenant, keys, finished=action.action == "read")
+        case _:
+            return False
+    return True
+
+
 def _edit(deps: AppDeps, request: Request, action: LibraryAction) -> None:
     """仅操作当前租户的分组和论文。"""
     tenant = deps.auth(request).tenant
     library = deps.store.library
-    key = paper_key(deps.get_task(request, action.task_id)) if action.task_id else None
-    gid = action.group_id
-    if gid is not None and gid not in library.groups(tenant):
+    ids = [*([action.task_id] if action.task_id else []), *action.task_ids]
+    keys = [paper_key(deps.get_task(request, tid)) for tid in ids]
+    known = {None, *library.groups(tenant)}
+    if action.action != "create" and action.group_id not in known:
         raise _api_error(404, "分组不存在", "not_found")
     try:
-        if action.action == "create" and action.name:
-            library.create(tenant, action.name, key)
-        elif action.action == "rename" and gid and action.name:
-            library.rename(tenant, gid, action.name)
-        elif action.action == "delete" and gid:
-            library.delete(tenant, gid)
-        elif action.action == "move" and key and "group_id" in action.model_fields_set:
-            library.assign(tenant, key, gid)
-        elif action.action == "dismiss" and key:
-            library.assign(tenant, key, None)
-        else:
-            raise _api_error(400, "请提供对应的论文、分组或名称", "invalid_request")
+        done = _edit_groups(library, tenant, action, keys) or _edit_papers(
+            library, tenant, action, keys
+        )
     except sqlite3.IntegrityError as exc:
         raise _api_error(409, "同名分组已存在", "invalid_request") from exc
+    if not done:
+        raise _api_error(400, "请提供对应的论文、分组或名称", "invalid_request")
 
 
-def register(app: FastAPI, deps: AppDeps) -> None:
+def _annotate(
+    paper: LibraryPaper,
+    outline: Outline,
+    row: dict[str, Any],
+    folder: Path,
+    mark: ReadMark | None,
+) -> None:
+    """补上修订之外也会变的内容：模型索引、精读结论、读到哪里。"""
+    if row["summary"]:
+        paper.summary, paper.enriched = row["summary"], True
+        words = [*json.loads(row["keywords"]), *paper.keywords]
+        paper.keywords = list(dict.fromkeys(words))
+    points = load_points(folder, row["published_rev"])
+    paper.takeaway = points.takeaway if points else ""
+    paper.pages = max(outline.pages.values(), default=0)
+    paper.place, paper.finished = reading_state(mark, *last_read(folder, outline))
+
+
+def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 端点与共用的目录缓存同闭包
     """按租户查询，按任务修订复用目录。"""
     library = deps.store.library
-    cache: dict[str, tuple[int, LibraryPaper]] = {}
+    cache: dict[str, tuple[int, LibraryPaper, Outline]] = {}
 
-    async def indexed(row: dict[str, Any]) -> LibraryPaper:
+    async def indexed(row: dict[str, Any]) -> tuple[LibraryPaper, Outline]:
         tid, rev = row["id"], row["published_rev"]
         if rev and tid in cache and cache[tid][0] == rev:
-            return cache[tid][1].model_copy()
+            return cache[tid][1].model_copy(), cache[tid][2]
         chunks = library.headings(tid) if rev else []
-        paper = await asyncio.to_thread(build_paper, deps.task_dir(tid), row, chunks)
+        folder = deps.task_dir(tid)
+
+        def build() -> tuple[LibraryPaper, Outline]:
+            paper = build_paper(folder, row, chunks)
+            path = row.get("path")
+            dual = confine_task_path(folder, path) if path else None
+            return paper, read_outline(dual, paper.sections)
+
+        paper, outline = await asyncio.to_thread(build)
         if rev:
-            cache[tid] = (rev, paper)
-        return paper.model_copy()
+            cache[tid] = (rev, paper, outline)
+        return paper.model_copy(), outline
 
     @app.get("/api/library")
     async def library_get(request: Request) -> LibraryResponse:
-        """返回双语索引、用户分组和建议。"""
+        """返回双语索引、阅读位置、用户分组和建议。"""
         tenant = deps.auth(request).tenant
-        papers = {}
-        keys = {}
-        titles = {}
-        for row in library.editions(tenant):
-            tid = row["id"]
-            paper = await indexed(row)
-            if row["summary"]:
-                paper.summary = row["summary"]
-                paper.enriched = True
-                paper.keywords = list(
-                    dict.fromkeys([*json.loads(row["keywords"]), *paper.keywords])
-                )
-            papers[tid] = paper
-            keys[tid] = paper_key(row)
-            titles[tid] = row["title"] or row["source_name"]
-        groups = library.groups(tenant)
-        await asyncio.to_thread(
-            suggest, papers, keys, groups, library.choices(tenant), titles
-        )
+        rows = {row["id"]: row for row in library.editions(tenant)}
+        found = {tid: await indexed(row) for tid, row in rows.items()}
+        papers = {tid: paper for tid, (paper, _) in found.items()}
+        keys = {tid: paper_key(row) for tid, row in rows.items()}
+        titles = {tid: row["title"] or row["source_name"] for tid, row in rows.items()}
+        groups, hues = library.groups(tenant), library.group_hues(tenant)
+        choices, marks = library.choices(tenant), library.read_marks(tenant)
+
+        def annotate() -> None:
+            for tid, (paper, outline) in found.items():
+                key = keys[tid]
+                _annotate(paper, outline, rows[tid], deps.task_dir(tid), marks.get(key))
+                paper.decided = key in choices
+            suggest(papers, keys, groups, choices, titles)
+
+        await asyncio.to_thread(annotate)
         # 保留本地索引中的细分主题参与归组，列表展示时才限制标签数量。
         for paper in papers.values():
             paper.keywords = paper.keywords[:10]
         return LibraryResponse(
-            groups=[LibraryGroup(id=k, name=v) for k, v in groups.items()],
+            groups=[LibraryGroup(id=k, name=v, hue=hues[k]) for k, v in groups.items()],
             papers=papers,
         )
 
     @app.post("/api/library")
     async def library_edit(request: Request, payload: LibraryAction) -> LibraryResponse:
-        """编辑单项偏好或显式请求模型细化索引，返回更新后的论文库。"""
+        """编辑分组与论文偏好，或显式请求模型细化索引，返回更新后的论文库。"""
         if payload.action == "enrich":
             row = deps.get_task(request, payload.task_id or "")
             rec = deps.store.files.file_record(row["id"], "dual_json")
             row["path"] = rec["path"] if rec else None
-            await _enrich(deps, request, row, await indexed(row))
+            await _enrich(deps, request, row, (await indexed(row))[0])
         else:
             _edit(deps, request, payload)
         return await library_get(request)

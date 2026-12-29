@@ -1,32 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { api, type LibraryPaper, type LibraryResponse } from "../api/client";
+import { api, type LibraryResponse } from "../api/client";
 import TaskList, { resetTaskListUiState } from "../components/TaskList";
 import { t } from "../i18n";
 import Groups from "../library/Groups";
 import { createLibrary } from "../library/controller";
 import { settingsStore } from "../stores/settings";
+import { group as groupOf, paper } from "./_librarykit";
 import { flush, snap } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
-const group = { id: "rl", name: "训练方法" };
+const group = groupOf("rl", "训练方法");
 const first = snap("a", {
     title: "Technical Report",
     arxiv_id: "2412.00001v1",
 });
 const second = snap("b", { title: "Experiments", arxiv_id: "2412.00002" });
-const paper = (over: Partial<LibraryPaper> = {}): LibraryPaper => ({
-    group_id: null,
-    abstract: "",
-    abstract_original: "",
-    summary: "",
-    keywords: [],
-    sections: [],
-    enriched: false,
-    suggestion: null,
-    ...over,
-});
-
 async function openLibrary(data: LibraryResponse, tasks = [first, second]) {
     vi.spyOn(settingsStore, "loaded").mockReturnValue(true);
     vi.spyOn(api, "library").mockResolvedValue(data);
@@ -254,7 +243,7 @@ it("索引只链接有坐标的章节，用户确认渠道后才请求提炼", a
 });
 
 it("编辑一篇论文后，保留其它论文的分组选择，并显示新组的名字", async () => {
-    const other = { id: "video", name: "视频理解" };
+    const other = groupOf("video", "视频理解");
     const a = paper({ group_id: group.id });
     const edit = await openLibrary({
         groups: [group, other],

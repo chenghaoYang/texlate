@@ -16,6 +16,7 @@ from texlate.core.sandbox import find_tool, run_process
 from texlate.core.texscan import mask_tex
 from texlate.latex.flatten import resolve_input
 from texlate.server._common import confine_task_path, published_input_root
+from texlate.server.bibexport import clean_bib_text
 from texlate.server.schemas.library import (
     LibraryPaper,
     LibrarySection,
@@ -74,6 +75,39 @@ def _plain(text: str) -> str:
     text = re.sub(r"\\[a-zA-Z@]+\*?|[{}$~\\]", "", text)
     text = re.sub(r"\(\s*\)|（\s*）", "", text)
     return " ".join(text.split())
+
+
+def title_key(title: str) -> str:
+    """忽略大小写、标点与 LaTeX 花括号的标题键。"""
+    return "title:" + re.sub(r"[^a-z0-9一-鿿]+", "", title.lower())
+
+
+def _plain_title(text: str) -> str:
+    """去掉标题里的换行、转义与 TeX 引号。"""
+    text = re.sub(r"\\\\(\[[^\]]*\])?", " ", text)
+    text = re.sub(r"\\([&%#$_])", r"\1", text)
+    text = re.sub(r"``(.+?)''", r"“\1”", text)
+    # 原题换行处的空格译成中文后不该留着，中西文之间的保留
+    return re.sub(
+        r"(?<=[一-鿿：，、！？）]) (?=[一-鿿（])",
+        "",
+        " ".join(clean_bib_text(text).split()),
+    )
+
+
+def _title_zh(dual: Path | None, title: str) -> str:
+    """译本里与原标题一致的译块即中文标题。"""
+    if dual is None or not dual.is_file():
+        return ""
+    wanted = title_key(title)
+    try:
+        chunks = json.loads(dual.read_text(encoding="utf-8")).get("chunks", [])
+    except (OSError, ValueError, AttributeError):
+        return ""
+    for chunk in chunks[:40]:
+        if title_key(clean_bib_text(chunk.get("en") or "")) == wanted:
+            return _plain_title(chunk.get("zh") or "")
+    return ""
 
 
 def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
@@ -318,14 +352,11 @@ def build_paper(
             _phrases(title)
         )
     return LibraryPaper(
-        group_id=None,
+        title_zh=_title_zh(dual, title),
         abstract=abstract,
         abstract_original=original,
         sections=headings,
         keywords=keywords,
-        summary="",
-        enriched=False,
-        suggestion=None,
     )
 
 
