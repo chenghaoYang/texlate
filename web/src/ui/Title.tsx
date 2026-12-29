@@ -15,8 +15,30 @@ import {
 const WHOLE =
     /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|[（【《〈「『〔〖]\S{1,3}[）】》〉」』〕〗]?[，。、；：！？]?|\S{1,4}[”’）】》〉」』〕〗][，。、；：！？]?)/;
 const OPEN = /^[（【《〈「『〔〖]/;
+/** 长过十四个字的连字符名字，如 Llama-3.1-70B-Instruct */
+const LONG_NAME = /((?=[\p{L}\d.-]{15})[\p{L}\d.]+(?:-[\p{L}\d.]+)+)/u;
 
+/** 长名字放不下时在连字符后面断，不从字母中间断 */
 function Word(props: { text: string }) {
+    return (
+        <For each={props.text.split(LONG_NAME)}>
+            {(part, index) => (
+                <Show when={index() % 2} fallback={<Pieces text={part} />}>
+                    <For each={part.split(/(?<=-)/)}>
+                        {(piece, i) => (
+                            <>
+                                {i() > 0 && <wbr />}
+                                {piece}
+                            </>
+                        )}
+                    </For>
+                </Show>
+            )}
+        </For>
+    );
+}
+
+function Pieces(props: { text: string }) {
     const parts = () => props.text.split(WHOLE);
     return (
         <For each={parts()}>
