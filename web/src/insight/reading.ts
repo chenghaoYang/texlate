@@ -13,7 +13,7 @@ import {
     type PaperCard,
 } from "../api/client";
 import { createPolled, keepTrying } from "../explore/polled";
-import { settingsStore } from "../stores/settings";
+import { assistantName } from "../stores/assistants";
 import { toast } from "../stores/toastStore";
 import { s } from "./strings";
 
@@ -23,8 +23,8 @@ export const isLive = (item?: { status: string } | null): boolean =>
 export interface View {
     /** 眼前这一版：正在写的优先，其次是写完的，最后是停下或失败的 */
     shown: InsightReading | null;
-    /** 重写没成功、退回旧版时，那一次的原因 */
-    failed: string;
+    /** 重写没成功、退回旧版时，没写成的那一次 */
+    failed?: InsightReading;
     thread: AskTurn[];
     papers: Record<string, PaperCard>;
     /** 排队时前面还有几篇 */
@@ -36,7 +36,7 @@ export interface View {
 export function viewOf(state: InsightState): View {
     const { reading, draft, thread, papers, ahead, pace } = state;
     const shown = isLive(draft) ? draft : (reading ?? draft);
-    const failed = shown === reading ? (draft?.error ?? "") : "";
+    const failed = shown === reading && draft?.error ? draft : undefined;
     return { shown, failed, thread, papers, ahead, pace };
 }
 
@@ -126,7 +126,7 @@ export function stepOf(reading: InsightReading, ahead: number): string {
     if (reading.stage === "writing" && reading.writing)
         return s.writing(s[reading.writing]);
     if (reading.stage === "text" || !reading.pages) return s.extracting;
-    return s.readingPages(agentName(reading.agent), reading.pages);
+    return s.readingPages(assistantName(reading.agent), reading.pages);
 }
 
 /** 一节的名字；公式那一节里放的是滑杆时换个叫法 */
@@ -135,10 +135,3 @@ export const nameOf = (section: InsightSection): string =>
     !section.blocks.some((block) => block.type === "equation")
         ? s.explorer
         : s[section.name];
-
-export const agentName = (agent: string): string =>
-    s.agents[agent as keyof typeof s.agents] ?? s.someAgent;
-
-/** 会来写精读的助手 */
-export const chosenAgent = (): string =>
-    agentName(settingsStore.settings()?.explore_agent ?? "claude");

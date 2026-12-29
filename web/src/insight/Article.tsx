@@ -10,11 +10,11 @@ import { BlockScope } from "../blocks/context";
 import { decode, parseInline } from "../blocks/prose";
 import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
+import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import Title from "../ui/Title";
 import {
-    agentName,
-    chosenAgent,
     createElapsed,
     isLive,
     nameOf,
@@ -246,6 +246,12 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                     >
                         {s.retry}
                     </button>
+                    <SwitchAssistant
+                        reason={props.shown.error}
+                        agent={props.shown.agent}
+                        onRetry={() => props.reading.write()}
+                        large
+                    />
                 </Empty>
             }
         >
@@ -258,6 +264,11 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                 >
                     {s.resume}
                 </button>
+                <SwitchAssistant
+                    reason={props.shown.error}
+                    agent={props.shown.agent}
+                    onRetry={() => props.reading.write()}
+                />
                 <button
                     type="button"
                     class="ui-link"
@@ -278,7 +289,7 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 {(at) => (
                     <p>
                         {s.written(
-                            agentName(props.shown.agent),
+                            assistantName(props.shown.agent),
                             props.shown.pages,
                             dayOf(at()),
                         )}
@@ -299,7 +310,10 @@ export function Invitation(props: { reading: Reading; view: View }) {
     return (
         <Empty
             title={s.emptyTitle}
-            text={s.emptyText(chosenAgent(), props.view.pace)}
+            text={s.emptyText(
+                assistantName(currentAssistant()),
+                props.view.pace,
+            )}
         >
             <button
                 type="button"
@@ -325,16 +339,25 @@ export default function Article(props: {
             data-early={props.shown.legacy || undefined}
         >
             <Show when={props.view.failed}>
-                <p class="insight-aside" role="status">
-                    {s.rewriteFailed(props.view.failed)}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+                {(failed) => (
+                    <div class="insight-aside">
+                        <span role="status">
+                            {s.rewriteFailed(failed().error)}
+                        </span>{" "}
+                        <button
+                            type="button"
+                            class="ui-link"
+                            onClick={() => void props.reading.rewrite()}
+                        >
+                            {s.retry}
+                        </button>{" "}
+                        <SwitchAssistant
+                            reason={failed().error}
+                            agent={failed().agent}
+                            onRetry={() => props.reading.rewrite()}
+                        />
+                    </div>
+                )}
             </Show>
             <Show when={props.shown.legacy && !props.view.failed}>
                 <p class="insight-aside">

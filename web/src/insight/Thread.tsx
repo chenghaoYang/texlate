@@ -4,6 +4,7 @@ import { createMemo, For, Index, Show } from "solid-js";
 import type { AskTurn } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import Icon from "../components/Icon";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import Title from "../ui/Title";
 import { isLive, type Reading, type View } from "./reading";
 import Step from "./Step";
@@ -43,9 +44,18 @@ function Turn(props: {
                 <Step text={step()} since={props.turn.started_at} />
             </Show>
             <Show when={props.turn.status === "error"}>
-                <p class="insight-aside" role="status">
-                    {props.turn.error} {again()}
-                </p>
+                <div class="insight-aside">
+                    <span role="status">{props.turn.error}</span> {again()}{" "}
+                    <Show when={props.onAgain}>
+                        {(run) => (
+                            <SwitchAssistant
+                                reason={props.turn.error}
+                                agent={props.turn.agent}
+                                onRetry={() => run()()}
+                            />
+                        )}
+                    </Show>
+                </div>
             </Show>
             <Show when={props.turn.status === "stopped"}>
                 <p class="insight-aside" role="status">

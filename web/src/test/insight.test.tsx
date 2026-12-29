@@ -14,6 +14,7 @@ import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
     ID,
+    installAssistants,
     prose,
     reading,
     seconds,
@@ -83,9 +84,7 @@ describe("开始与写作途中", () => {
             action: "analyze",
             question: "",
         });
-        expect(words("[role=status]")).toEqual([
-            s.readingPages("Claude Code", 12),
-        ]);
+        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
     });
 
     it("写好一段显示一段，已经在眼前的不重画，写完就不再去取", async () => {
@@ -147,7 +146,7 @@ describe("开始与写作途中", () => {
         const server = serveInsight({ pace });
         await open();
         expect(document.body.textContent).toContain(
-            s.emptyText("Claude Code", pace),
+            s.emptyText("Claude", pace),
         );
         server.state.draft = writing();
         button(s.start)!.click();
@@ -181,9 +180,7 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.offline]);
         expect(words(".insight-verdict")).toEqual(["先看这句"]);
         await pass(4000);
-        expect(words("[role=status]")).toEqual([
-            s.readingPages("Claude Code", 12),
-        ]);
+        expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
     });
 });
 
@@ -230,6 +227,35 @@ describe("停下、没写成与重写", () => {
         expect(words("[role=status]").join()).toContain(
             s.rewriteFailed("额度用完了"),
         );
+    });
+
+    const broke = {
+        status: "error",
+        error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
+        agent: "codex",
+    } as const;
+    const draft = reading({ ...broke, sections: [] });
+    it.each([
+        ["没写出来的重新写", { draft }, "analyze", ""],
+        ["写到一半的接着写", { draft: reading(broke) }, "analyze", ""],
+        ["重写没成的再重写", { reading: reading(), draft }, "refresh", ""],
+        [
+            "没答成的重问这一句",
+            { reading: reading(), thread: [turn("为什么？", broke)] },
+            "ask",
+            "为什么？",
+        ],
+    ])("额度用完时可以换个助手：%s", async (_, state, action, question) => {
+        const save = installAssistants();
+        const server = serveInsight(state);
+        await open();
+        button("换 Antigravity 写")!.click();
+        await pass();
+        expect(save).toHaveBeenCalledWith({ explore_agent: "agy" });
+        expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
+            action,
+            question,
+        });
     });
 
     it("只读到摘要、有几页是扫描图、去掉了几处，都如实写明", async () => {

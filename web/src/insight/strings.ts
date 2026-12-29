@@ -132,8 +132,7 @@ export const s = pick(
         batchTime: (seconds: number) => `约 ${spanZh(seconds)}`,
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
-        renewCost: (time: string) =>
-            `换成新版${time && `要${time}，`}会用掉账号额度。`,
+        renewCost: "换成新版会用掉账号额度。",
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
@@ -149,14 +148,6 @@ export const s = pick(
         stopAll: "全部停止",
         unpick: "取消选择",
         pickOne: (title: string) => `选中：${title}`,
-
-        agents: {
-            claude: "Claude Code",
-            codex: "Codex",
-            agy: "Antigravity",
-            zcode: "ZCode",
-        },
-        someAgent: "本机的命令行助手",
     },
     {
         name: "Close Reading",
@@ -270,8 +261,8 @@ export const s = pick(
             n === 1
                 ? "Replace 1 Early Text-Only Version"
                 : `Replace ${n} Early Text-Only Versions`,
-        renewCost: (time: string) =>
-            ` Replacing the early ones ${time && `takes ${time} and `}uses some of your account’s quota.`,
+        renewCost:
+            " Replacing the early ones uses some of your account’s quota.",
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",
@@ -291,13 +282,5 @@ export const s = pick(
         stopAll: "Stop All",
         unpick: "Deselect",
         pickOne: (title: string) => `Select: ${title}`,
-
-        agents: {
-            claude: "Claude Code",
-            codex: "Codex",
-            agy: "Antigravity",
-            zcode: "ZCode",
-        },
-        someAgent: "A command line assistant on this Mac",
     },
 );

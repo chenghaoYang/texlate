@@ -4186,8 +4186,12 @@
         "type": "object"
       },
       "InsightBrief": {
-        "description": "精读列表中的一行；``written`` 是这一次已写好的小节数。",
+        "description": "精读列表中的一行；``written`` 是这一次已写好的小节数，``agent`` 是由谁写的。",
         "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
           "error": {
             "title": "Error",
             "type": "string"
@@ -4233,6 +4237,7 @@
         },
         "required": [
           "status",
+          "agent",
           "written",
           "takeaway",
           "error",
