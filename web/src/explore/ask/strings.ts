@@ -10,26 +10,47 @@ const clockEn = (seconds: number) =>
 const characters = (n: number) =>
     `${n} ${n === 1 ? "character" : "characters"}`;
 
-/** 这次从哪里找答案：指定了几篇、库里有几篇、联不联网 */
+const titles = (names: string[]) => names.map((name) => `《${name}》`).join("");
+
+/** 这次从哪里找答案：指定了几篇、其中几篇不在库里、库里有几篇、联不联网 */
 export interface Reach {
     picked: number;
+    outside: number;
     library: number;
     web: boolean;
 }
 
+/** 库外的论文只读得到摘要，问之前就说清楚 */
+const pickedZh = ({ picked, outside, web }: Reach) => {
+    const then = web ? "，再联网找新论文" : "";
+    if (outside === picked)
+        return `选中的${picked > 1 ? ` ${picked} 篇` : "这篇"}不在库里，只读摘要${then}`;
+    if (outside)
+        return `${web ? "先看" : "只看"}选中的 ${picked} 篇，不在库里的 ${outside} 篇只读摘要${then}`;
+    return web
+        ? `先看选中的 ${picked} 篇${then}`
+        : `只看选中的 ${picked} 篇，不联网`;
+};
+const pickedEn = ({ picked, outside, web }: Reach) => {
+    const papers = picked === 1 ? "paper" : `${picked} papers`;
+    const reads = web ? "Reads" : "Reads only";
+    const then = web ? ", then looks online" : "";
+    return outside === picked
+        ? `${reads} the ${picked === 1 ? "abstract" : "abstracts"} of the ${papers} you picked, not in your library${then}`
+        : `${reads} the ${papers} you picked${outside ? ` (${outside} by abstract only)` : ""}${then}`;
+};
+
 export const s = pick(
     {
         greeting: "想弄清什么？",
-        reach: ({ picked, library, web }: Reach) =>
-            picked
-                ? web
-                    ? `先看选中的 ${picked} 篇，再联网找新论文`
-                    : `只看选中的 ${picked} 篇，不联网`
-                : library
-                  ? web
-                      ? `先看你库里的 ${library} 篇，再联网找新论文`
-                      : `只看你库里的 ${library} 篇，不联网`
-                  : web
+        reach: (from: Reach) =>
+            from.picked
+                ? pickedZh(from)
+                : from.library
+                  ? from.web
+                      ? `先看你库里的 ${from.library} 篇，再联网找新论文`
+                      : `只看你库里的 ${from.library} 篇，不联网`
+                  : from.web
                     ? "论文库还是空的，会联网找论文来回答"
                     : "论文库还是空的，打开“也找新论文”才有得可答",
 
@@ -81,10 +102,16 @@ export const s = pick(
         halted: "回答停在这里了。",
         resume: "接着写",
         again: "重新回答",
-        dropped: (n: number) => `有 ${n} 处没通过原文核对，已去掉。`,
+        dropped: (n: number) =>
+            `有 ${n} 处在原文里查不到或没写完整，没有放进来。`,
+        gone: (names: string[], n: number) =>
+            `${names.length < n ? `有 ${n} 篇没用上` : `没用上${titles(names)}`}：已经不在论文库里。`,
+        unfetched: (names: string[]) =>
+            `没用上${titles(names)}：没取到摘要，联网后可以再问一次。`,
         next: "接着可以问",
         latest: "回到最新",
         sources: "引用的论文",
+        unread: "没有读正文",
         cited: (paper: string, places: string[]) =>
             `- ${paper}：${places.join("、")}`,
         about: (title: string, name: string, value: string) =>
@@ -96,26 +123,24 @@ export const s = pick(
         copy: "复制全文",
         remove: "删除这段提问",
         removed: (title: string) => `已删除“${title}”`,
-        unread: "没能打开这段提问",
+        unopened: "没能打开这段提问",
         missing: "这段提问不在了",
         missingWhy: "可能已经删掉，或者是在另一台电脑上问的。",
         another: "问一个新问题",
     },
     {
         greeting: "What do you want to know?",
-        reach: ({ picked, library, web }: Reach) => {
-            const papers = (n: number) => (n === 1 ? "paper" : `${n} papers`);
-            return picked
+        reach: (from: Reach) => {
+            if (from.picked) return pickedEn(from);
+            const { library, web } = from;
+            const papers = library === 1 ? "paper" : `${library} papers`;
+            return library
                 ? web
-                    ? `Reads the ${papers(picked)} you picked, then looks online`
-                    : `Reads only the ${papers(picked)} you picked`
-                : library
-                  ? web
-                      ? `Reads the ${papers(library)} in your library, then looks online`
-                      : `Reads only the ${papers(library)} in your library`
-                  : web
-                    ? "Your library is empty, so this looks online"
-                    : "Your library is empty. Turn on “Find new papers” to get an answer";
+                    ? `Reads the ${papers} in your library, then looks online`
+                    : `Reads only the ${papers} in your library`
+                : web
+                  ? "Your library is empty, so this looks online"
+                  : "Your library is empty. Turn on “Find new papers” to get an answer";
         },
 
         ask: "Question",
@@ -171,10 +196,15 @@ export const s = pick(
         resume: "Continue",
         again: "Start Over",
         dropped: (n: number) =>
-            `${n} ${n === 1 ? "part was" : "parts were"} removed after failing the check against the paper.`,
+            `${n} ${n === 1 ? "part was" : "parts were"} left out: not found in the papers, or incomplete.`,
+        gone: (names: string[], n: number) =>
+            `Not used: ${names.length < n ? `${n} ${n === 1 ? "paper" : "papers"}` : names.join(", ")}. No longer in your library.`,
+        unfetched: (names: string[]) =>
+            `Not used: ${names.join(", ")}. Couldn’t get the abstract. Ask again when you’re online.`,
         next: "Ask next",
         latest: "Jump to latest",
         sources: "Papers cited",
+        unread: "Full text not read",
         cited: (paper: string, places: string[]) =>
             `- ${paper}: ${places.join(", ")}`,
         about: (title: string, name: string, value: string) =>
@@ -186,7 +216,7 @@ export const s = pick(
         copy: "Copy All",
         remove: "Delete This Question",
         removed: (title: string) => `Deleted “${title}”`,
-        unread: "Couldn’t open this question",
+        unopened: "Couldn’t open this question",
         missing: "This question isn’t here",
         missingWhy: "It may have been deleted, or asked on another computer.",
         another: "Ask Something New",
