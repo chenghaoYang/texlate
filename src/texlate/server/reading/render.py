@@ -56,8 +56,10 @@ class Box:
         )
 
 
-def _run(tool: str, args: list[str], source: Path, folder: Path) -> tuple[bool, str]:
-    """在沙箱里运行转换工具，返回（是否成功，输出）。"""
+def run_tool(
+    tool: str, args: list[str], source: Path, folder: Path
+) -> tuple[bool, str]:
+    """在沙箱里运行外部工具：只读 ``source``，只写 ``folder``；返回（是否成功，输出）。"""
     path = find_tool(tool)
     if path is None:
         return False, ""
@@ -101,7 +103,7 @@ def measure(graphic: Graphic) -> Box | None:
 def _pdf_size(path: Path, page: int) -> tuple[float, float, float] | None:
     with tempfile.TemporaryDirectory(prefix="texlate-figure-") as tmp:
         args = ["-f", str(page), "-l", str(page), str(path)]
-        ok, text = _run("pdfinfo", args, path, Path(tmp))
+        ok, text = run_tool("pdfinfo", args, path, Path(tmp))
     size = re.search(r"size:\s*([\d.]+) x ([\d.]+) pts", text)
     if not ok or size is None:
         return None
@@ -181,23 +183,23 @@ def render(graphic: Graphic, box: Box, target: Path) -> Path | None:
 
 
 def _from_pdf(source: Path, page: int, box: Box, folder: Path) -> Path | None:
-    """渲染 PDF 的一页或其中一块。"""
+    """渲染 PDF 的一页或其中一块；链接的彩色边框不画出来。"""
     width, height = box.scaled()
     factor = width / box.shown_width
-    args = ["-f", str(page), "-l", str(page), "-singlefile"]
+    args = ["-f", str(page), "-l", str(page), "-singlefile", "-hide-annotations"]
     args += ["-scale-to-x", str(round(box.width * factor))]
     args += ["-scale-to-y", str(round(box.height * factor))]
     args += ["-x", str(round(box.left * factor)), "-y", str(round(box.top * factor))]
-    args += ["-W", str(width), "-H", str(height), str(source), "figure"]
+    args += ["-W", str(width), "-H", str(height), str(source), str(folder / "figure")]
     png = folder / "figure.png"
-    ok, _ = _run("pdftocairo", ["-png", *args], source, folder)
+    ok, _ = run_tool("pdftoppm", ["-png", *args], source, folder)
     if not ok or not png.is_file():
         return None
     if png.stat().st_size <= _PNG_LIMIT:
         return png
     jpg = folder / "figure.jpg"
-    ok, _ = _run(
-        "pdftocairo", ["-jpeg", "-jpegopt", "quality=88", *args], source, folder
+    ok, _ = run_tool(
+        "pdftoppm", ["-jpeg", "-jpegopt", "quality=88", *args], source, folder
     )
     return jpg if ok and jpg.is_file() else png
 
@@ -213,7 +215,7 @@ def _resample(graphic: Graphic, box: Box, folder: Path) -> Path | None:
         args += ["--cropOffset", str(round(box.top)), str(round(box.left))]
     if max(box.shown_width, box.shown_height) > LONG_SIDE:
         args += ["-Z", str(LONG_SIDE)]
-    ok, _ = _run(
+    ok, _ = run_tool(
         "sips", [*args, str(graphic.path), "--out", str(out)], graphic.path, folder
     )
     return out if ok and out.is_file() else None

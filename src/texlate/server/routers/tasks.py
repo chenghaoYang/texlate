@@ -42,6 +42,8 @@ from texlate.server.schemas.tasks import (
     TaskDeleteResponse,
     TaskListResponse,
     TaskSnapshot,
+    TaskTrashRequest,
+    TaskTrashResponse,
     TranslateRequest,
 )
 from texlate.server.store import (
@@ -352,8 +354,12 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         status: str = "",
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
+        *,
+        trashed: bool = False,
     ) -> Response:
         """Tenant 过滤任务列表（``?status=`` 枚举校验再过滤；``limit``/``offset`` 分页）。
+
+        ``?trashed=1`` 只列「最近删除」里的任务，缺省时它们不出现。
 
         ``total`` = 过滤后全集大小（非本页行数），前端分页条用。
         非法 ``status`` 值 400——不校验会静默返空 200，调用方无从分辨
@@ -370,6 +376,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             status=status or None,
             limit=limit,
             offset=offset,
+            trashed=trashed,
         )
 
         # 与跨设备恢复阅读位置使用相同的数据源，不读取 PDF 或逐篇解析 JSON。
@@ -421,6 +428,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                             if r["id"] in read_at
                             else {}
                         ),
+                        **({"trashed_at": r["trashed_at"]} if r["trashed_at"] else {}),
                         "arxiv_id": r["arxiv_id"],
                         "source_name": r["source_name"],
                         "target_lang": r["target_lang"],
@@ -646,6 +654,26 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         # 任务目录可能是 GB 级产物树——rmtree 重 I/O 卸出 loop
         await deps.drop_task_dir(task_id)
         return JSONResponse({"task_id": task_id, "status": "deleted"})
+
+    @app.post("/api/tasks/trash", response_model=TaskTrashResponse)
+    async def tasks_trash(request: Request, payload: TaskTrashRequest) -> Response:
+        """移到「最近删除」或放回论文库，整批一起生效。
+
+        只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。
+        进行中的任务 409，先取消再删。
+        """
+        rows = [deps.get_task(request, tid) for tid in payload.task_ids]
+        busy = next((row for row in rows if row["status"] in ACTIVE_STATUSES), None)
+        if payload.trashed and busy is not None:
+            return _json_error(
+                409,
+                f"task {busy['id']} is {busy['status']}: cancel first",
+                "invalid_transition",
+            )
+        deps.store.tasks.set_trashed(
+            deps.auth(request).tenant, payload.task_ids, trashed=payload.trashed
+        )
+        return JSONResponse(payload.model_dump())
 
     @app.post("/api/tasks/slim", response_model=SlimReport)
     async def tasks_slim(request: Request) -> Response:

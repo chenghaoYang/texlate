@@ -10,6 +10,8 @@ r"""元数据层：Atom API 主源 + OAI-PMH 兜底 + §5 降级链（docs/spec/
   URL ≤8KB 分批，ADR-0008 校准）→ ``{base_id: PaperMeta}``——语料管线
   浅补全用（cat 填充等），无 OAI 逐篇兜底，要兜底走单篇
   ``fetch_metadata``。
+- ``search_metadata``：``search_query`` 检索 → 命中条目与总数，供探索功能
+  找新论文、按标题认领文献和统计月投稿量。
 - ``resolve_version``：裸 id → 最新 ``vN``；带 ``want``（或 id 自带 vN 钉）
   → 存在性校验。版本天然连续 ``1..latest``，一次拉取够两种判断。
 - ``degrade``：L1 e-print 失败后的降级裁决（§5）——解析/编译失败走 L2
@@ -31,7 +33,7 @@ from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from defusedxml import ElementTree
@@ -53,6 +55,7 @@ OAI_PREFIX: Final = "arXivRaw"
 
 _ATOM_NS: Final = "http://www.w3.org/2005/Atom"
 _ARXIV_NS: Final = "http://arxiv.org/schemas/atom"
+_SEARCH_NS: Final = "http://a9.com/-/spec/opensearch/1.1/"
 _OAI_NS: Final = "http://www.openarchives.org/OAI/2.0/"
 _RAW_NS: Final = "http://arxiv.org/OAI/arXivRaw/"
 
@@ -367,6 +370,29 @@ def fetch_metadata_batch(
         except (ElementTree.ParseError, DefusedXmlException):
             continue
     return out
+
+
+def search_metadata(
+    query: str, *, fetcher: Fetcher, limit: int = 50, newest: bool = True
+) -> tuple[list[PaperMeta], int] | None:
+    """Atom ``search_query`` 检索 → ``(命中条目, 命中总数)``；请求或解析失败返回 ``None``。
+
+    ``newest`` 为真时按首次提交时间倒序，否则按相关度。只要总数时传
+    ``limit=1``——上游对 ``max_results=0`` 固定回 500。
+    """
+    params = {"search_query": query, "max_results": str(max(1, limit))}
+    if newest:
+        params |= {"sortBy": "submittedDate", "sortOrder": "descending"}
+    resp = _get(fetcher, f"{ATOM_API}?{urlencode(params)}")
+    if resp is None:
+        return None
+    try:
+        total = _text(
+            ElementTree.fromstring(resp.content), f"{{{_SEARCH_NS}}}totalResults"
+        )
+        return _parse_atom_feed(resp.content), int(total)
+    except (ElementTree.ParseError, DefusedXmlException, ValueError):
+        return None
 
 
 def resolve_version(

@@ -5,8 +5,6 @@ export const t = {
     tagline: "arXiv bilingual side-by-side reading",
     workspace: {
         studio: "Studio",
-        dark: "Switch to dark mode",
-        light: "Switch to light mode",
         upload: "Click or drop documents to translate",
         release: "Drop to translate",
         formats: "PDF, TeX, DOCX, EPUB or source archive · 80 MB per file",
@@ -58,10 +56,7 @@ export const t = {
         latest: "Recently used",
     },
     nav: {
-        translate: "Translate",
         tasks: "Library",
-        discover: "Discover",
-        settings: "Settings",
     },
     home: {
         heading: "Translate a paper",

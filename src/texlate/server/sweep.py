@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+#: 「最近删除」保留的时间，与照片、备忘录一致
+TRASH_SECONDS = 30 * 86400
+
 
 def dir_size(d: Path) -> int:
     """统计目录树内常规文件的总字节数；目录不存在或单文件不可读时安全忽略。"""
@@ -94,12 +97,10 @@ async def _sweep_delete(  # noqa: C901 -- 两阶段保留策略淘汰顺序清�
     skip: set[str] | frozenset[str] = frozenset(),
     runner: TaskRunner | None = None,
 ) -> None:
-    """按 ``retention_days`` 与 ``retention_max_gb`` 策略淘汰过期或超容的终态任务。"""
+    """清空到期的「最近删除」，再按 ``retention_days`` 与 ``retention_max_gb`` 淘汰终态任务。"""
     st = settings_store.load()
     days = int(st.get("retention_days") or 0)
     max_gb = int(st.get("retention_max_gb") or 0)
-    if days <= 0 and max_gb <= 0:
-        return
     removed: list[str] = []
     freed_bytes = 0
 
@@ -115,6 +116,8 @@ async def _sweep_delete(  # noqa: C901 -- 两阶段保留策略淘汰顺序清�
         removed.append(tid)
         return sz
 
+    for tid in store.tasks.expired_trash(time.time() - TRASH_SECONDS):
+        freed_bytes += await _drop(tid)
     if days > 0:
         cutoff = time.time() - days * 86400
         for tid in store.tasks.retention_candidates(cutoff):

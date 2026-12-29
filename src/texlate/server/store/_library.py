@@ -1,12 +1,24 @@
-"""论文库分组、用户选择与按译本保存的增强索引。"""
+"""论文库分组、用户选择、已读标记与按译本保存的增强索引。"""
 
 from __future__ import annotations
 
 import json
+import time
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from texlate.server.schemas.art import HUES
 from texlate.server.store._common import _Repo
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+
+class ReadMark(NamedTuple):
+    """用户亲手标的已读或未读，以及标记的时间。"""
+
+    finished: bool
+    at: float
 
 
 class LibraryRepo(_Repo):
@@ -16,10 +28,11 @@ class LibraryRepo(_Repo):
         """按最新译本优先取任务元数据，增强索引仅在对应修订有效。"""
         rows = self.conn.execute(
             "SELECT t.id, t.arxiv_id, t.title, t.source_name, t.kind, t.published_rev,"
-            " t.published_input, f.path, i.summary, i.keywords FROM tasks t"
+            " t.published_input, t.created_at, f.path, i.summary, i.keywords FROM tasks t"
             " LEFT JOIN files f ON f.task_id=t.id AND f.kind='dual_json'"
             " LEFT JOIN paper_insights i ON i.task_id=t.id AND i.rev=t.published_rev"
-            " WHERE t.tenant=? ORDER BY t.created_at DESC, t.id DESC",
+            " WHERE t.tenant=? AND t.trashed_at IS NULL"
+            " ORDER BY t.created_at DESC, t.id DESC",
             (tenant,),
         )
         return [dict(r) for r in rows]
@@ -36,14 +49,92 @@ class LibraryRepo(_Repo):
         )
         return [dict(r) for r in rows]
 
+    # ------------------------------------------------------------ 分组
+
     def groups(self, tenant: str) -> dict[str, str]:
-        """分组 ID 到显示名。"""
+        """分组 ID 到显示名，按用户排好的顺序。"""
         return dict(
             self.conn.execute(
-                "SELECT id, name FROM paper_groups WHERE tenant=? ORDER BY rowid",
+                "SELECT id, name FROM paper_groups WHERE tenant=? ORDER BY position, rowid",
                 (tenant,),
             )
         )
+
+    def group_hues(self, tenant: str) -> dict[str, int]:
+        """分组 ID 到主题色相。今日、星图与论文库都用这一份，同一方向颜色不变。"""
+        return dict(
+            self.conn.execute(
+                "SELECT id, hue FROM paper_groups WHERE tenant=?", (tenant,)
+            )
+        )
+
+    def number_groups(self) -> None:
+        """给还没有颜色和顺序的旧分组按建立先后补上。"""
+        rows = self.conn.execute("SELECT id, tenant FROM paper_groups ORDER BY rowid")
+        placed: dict[str, int] = {}
+        for gid, tenant in rows.fetchall():
+            at = placed[tenant] = placed.get(tenant, -1) + 1
+            self.conn.execute(
+                "UPDATE paper_groups SET hue=?, position=? WHERE id=?",
+                (HUES[at % len(HUES)], at, gid),
+            )
+
+    def create(
+        self,
+        tenant: str,
+        name: str,
+        keys: Iterable[str] = (),
+        *,
+        gid: str | None = None,
+        hue: int | None = None,
+    ) -> str:
+        """建立分组并接纳论文，排在最后；``gid`` 用于原样恢复刚删除的分组。"""
+        gid = gid or uuid.uuid4().hex
+        used = list(self.group_hues(tenant).values())
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO paper_groups(id,tenant,name,hue,position) VALUES(?,?,?,?,"
+                " (SELECT COALESCE(MAX(position), -1) + 1 FROM paper_groups WHERE tenant=?))",
+                (
+                    gid,
+                    tenant,
+                    name,
+                    hue if hue is not None else min(HUES, key=used.count),
+                    tenant,
+                ),
+            )
+            self.assign(tenant, keys, gid)
+        return gid
+
+    def rename(self, tenant: str, gid: str, name: str) -> None:
+        """更新显示名，不改变用户已确认的归属。"""
+        self.conn.execute(
+            "UPDATE paper_groups SET name=? WHERE tenant=? AND id=?",
+            (name, tenant, gid),
+        )
+
+    def recolor(self, tenant: str, gid: str, hue: int) -> None:
+        """更换主题色相。"""
+        self.conn.execute(
+            "UPDATE paper_groups SET hue=? WHERE tenant=? AND id=?", (hue, tenant, gid)
+        )
+
+    def arrange(self, tenant: str, order: list[str]) -> None:
+        """按给定顺序排列；没有提到的分组保持相对次序，跟在后面。"""
+        rest = [gid for gid in self.groups(tenant) if gid not in order]
+        with self._tx() as conn:
+            conn.executemany(
+                "UPDATE paper_groups SET position=? WHERE tenant=? AND id=?",
+                [(at, tenant, gid) for at, gid in enumerate([*order, *rest])],
+            )
+
+    def delete(self, tenant: str, gid: str) -> None:
+        """将组内文献留在未分组状态。"""
+        self.conn.execute(
+            "DELETE FROM paper_groups WHERE tenant=? AND id=?", (tenant, gid)
+        )
+
+    # ------------------------------------------------------------ 归属与已读
 
     def choices(self, tenant: str) -> dict[str, str | None]:
         """取回包含明确排除在内的全部人工选择。"""
@@ -54,37 +145,51 @@ class LibraryRepo(_Repo):
             )
         )
 
-    def create(self, tenant: str, name: str, key: str | None) -> None:
-        """建立分组，可同时接纳一篇论文。"""
-        gid = uuid.uuid4().hex
-        with self._tx() as conn:
-            conn.execute(
-                "INSERT INTO paper_groups(id,tenant,name) VALUES(?,?,?)",
-                (gid, tenant, name),
-            )
-            if key:
-                self.assign(tenant, key, gid)
-
-    def rename(self, tenant: str, gid: str, name: str) -> None:
-        """更新显示名，不改变用户已确认的归属。"""
-        self.conn.execute(
-            "UPDATE paper_groups SET name=? WHERE tenant=? AND id=?",
-            (name, tenant, gid),
-        )
-
-    def delete(self, tenant: str, gid: str) -> None:
-        """将组内文献留在未分组状态。"""
-        self.conn.execute(
-            "DELETE FROM paper_groups WHERE tenant=? AND id=?", (tenant, gid)
-        )
-
-    def assign(self, tenant: str, key: str, gid: str | None) -> None:
+    def assign(self, tenant: str, keys: Iterable[str], gid: str | None) -> None:
         """选择分组或明确保留在未分组。"""
-        self.conn.execute(
-            "INSERT INTO paper_choices(tenant,paper_key,group_id) VALUES(?,?,?)"
-            " ON CONFLICT(tenant,paper_key) DO UPDATE SET group_id=excluded.group_id",
-            (tenant, key, gid),
+        with self._tx() as conn:
+            conn.executemany(
+                "INSERT INTO paper_choices(tenant,paper_key,group_id) VALUES(?,?,?)"
+                " ON CONFLICT(tenant,paper_key) DO UPDATE SET group_id=excluded.group_id",
+                [(tenant, key, gid) for key in keys],
+            )
+
+    def forget(self, tenant: str, keys: Iterable[str]) -> None:
+        """撤回决定，论文回到「还没归类」的状态，之后仍会得到建议。"""
+        with self._tx() as conn:
+            conn.executemany(
+                "DELETE FROM paper_choices WHERE tenant=? AND paper_key=?",
+                [(tenant, key) for key in keys],
+            )
+
+    def read_marks(self, tenant: str) -> dict[str, ReadMark]:
+        """论文键到用户的已读标记。"""
+        rows = self.conn.execute(
+            "SELECT paper_key, finished, marked_at FROM paper_reads WHERE tenant=?",
+            (tenant,),
         )
+        return {key: ReadMark(bool(done), at) for key, done, at in rows}
+
+    def mark_read(self, tenant: str, keys: Iterable[str], *, finished: bool) -> None:
+        """记下用户标的已读或未读。"""
+        now = time.time()
+        with self._tx() as conn:
+            conn.executemany(
+                "INSERT INTO paper_reads(tenant,paper_key,finished,marked_at) VALUES(?,?,?,?)"
+                " ON CONFLICT(tenant,paper_key) DO UPDATE SET"
+                " finished=excluded.finished, marked_at=excluded.marked_at",
+                [(tenant, key, int(finished), now) for key in keys],
+            )
+
+    def unmark(self, tenant: str, keys: Iterable[str]) -> None:
+        """撤回已读或未读的标记。"""
+        with self._tx() as conn:
+            conn.executemany(
+                "DELETE FROM paper_reads WHERE tenant=? AND paper_key=?",
+                [(tenant, key) for key in keys],
+            )
+
+    # ------------------------------------------------------------ 增强索引
 
     def enrich(self, task_id: str, rev: int, summary: str, keywords: list[str]) -> None:
         """只在收到有效结果后替换已有的增强索引。"""

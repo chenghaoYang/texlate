@@ -106,6 +106,7 @@ export interface components {
       summary: string;
     };
     AtlasEdge: {
+      evidence: components["schemas"]["Cite"][];
       kind: "cites" | "cocited" | "similar" | "extends" | "contrasts" | "applies";
       note: string;
       source: string;
@@ -115,6 +116,7 @@ export interface components {
     AtlasGap: {
       clusters: string[];
       id: string;
+      papers: string[];
       question: string;
       text: string;
       title: string;
@@ -564,24 +566,39 @@ export interface components {
       truncated?: boolean;
     };
     LibraryAction: {
-      action: "create" | "rename" | "delete" | "move" | "dismiss" | "enrich";
+      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "unmark" | "enrich";
       group_id?: string | null;
+      group_ids?: string[];
+      hue?: 255 | 45 | 165 | 85 | 350 | 145 | 295 | 25 | null;
       name?: string | null;
       task_id?: string | null;
+      task_ids?: string[];
     };
     LibraryGroup: {
+      hue: number;
       id: string;
       name: string;
     };
     LibraryPaper: {
       abstract: string;
       abstract_original: string;
+      decided: boolean;
       enriched: boolean;
+      finished: boolean;
       group_id: string | null;
       keywords: string[];
+      pages: number;
+      place: components["schemas"]["LibraryPlace"] | null;
       sections: components["schemas"]["LibrarySection"][];
       suggestion: components["schemas"]["LibrarySuggestion"] | null;
       summary: string;
+      takeaway: string;
+      title_zh: string;
+    };
+    LibraryPlace: {
+      fraction: number;
+      page: number;
+      section: string;
     };
     LibraryResponse: {
       groups: components["schemas"]["LibraryGroup"][];
@@ -1095,6 +1112,7 @@ export interface components {
       target_lang: "zh-CN" | "zh-TW" | "en";
       task_id: string;
       title: string;
+      trashed_at?: number;
       updated_at: number;
     };
     TaskListResponse: {
@@ -1153,6 +1171,14 @@ export interface components {
       updated_at: number;
       usage?: components["schemas"]["TaskUsage"];
       warnings: string[];
+    };
+    TaskTrashRequest: {
+      task_ids: string[];
+      trashed: boolean;
+    };
+    TaskTrashResponse: {
+      task_ids: string[];
+      trashed: boolean;
     };
     TaskUsage: {
       by_stage?: Record<string, components["schemas"]["StageUsage"]>;
