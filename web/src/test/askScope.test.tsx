@@ -6,8 +6,10 @@ import AskPage from "../explore/ask/AskPage";
 import { s } from "../explore/ask/strings";
 import { navigate, resetRouterForTest, route } from "../router";
 import {
+    $,
     button,
     field,
+    later,
     open,
     press,
     sent,
@@ -240,3 +242,69 @@ describe("库外的论文", () => {
     });
 });
 
+describe("可以从这些问起", () => {
+    /** 眼前能点的几条；隐在下面占地方的不算 */
+    const shown = () =>
+        words(".ask-ideas > :not([data-away]) button > span > :first-child");
+    const about = (...questions: string[]) => ({
+        suggestions: questions.map((question) => ({
+            question,
+            papers: ["arxiv:2", "arxiv:8"],
+        })),
+        papers: { "arxiv:8": card("arxiv:8", { short_zh: "DSparse" }) },
+    });
+
+    it("选了论文就换成围着它问的，去掉又变回来", async () => {
+        const server = serve();
+        server.ideas.mockResolvedValue(about("它和对方差在哪？"));
+        await open("#/ask?paper=arxiv%3A2");
+        expect(server.ideas).toHaveBeenCalledWith(["arxiv:2"]);
+        expect(shown()).toEqual(["它和对方差在哪？"]);
+        // 原来的几条还占着高度，下面的内容不跳
+        expect(
+            document.querySelectorAll(".ask-ideas > [data-away] li"),
+        ).toHaveLength(3);
+        $(".ask-paper").click();
+        expect(shown()).toHaveLength(3);
+        expect(document.querySelector("[data-away]")).toBeNull();
+    });
+
+    it("点了就只问它说到的那几篇，选着的那篇也认得", async () => {
+        const server = serve();
+        server.ideas.mockResolvedValue(about("它和对方差在哪？"));
+        await open("#/ask?paper=arxiv%3A2");
+        $(".ask-ideas > :not([data-away]) button").click();
+        expect(server.ask).toHaveBeenCalledWith(
+            sent({
+                question: "它和对方差在哪？",
+                scope: ["arxiv:2", "arxiv:8"],
+            }),
+        );
+    });
+
+    it("没有围着它可问的，或者取不到时，仍列论文库的", async () => {
+        const server = serve();
+        await open("#/ask?paper=arxiv%3A2");
+        expect(shown()).toHaveLength(3);
+        server.ideas.mockRejectedValue(new Error("连不上"));
+        type("@agentless");
+        press("Enter");
+        await flush();
+        expect(server.ideas).toHaveBeenLastCalledWith(["arxiv:2", "arxiv:1"]);
+        expect(shown()).toHaveLength(3);
+    });
+
+    it("连着换论文时，晚到的旧答复不算", async () => {
+        const server = serve();
+        const slow = later<ReturnType<typeof about>>();
+        server.ideas.mockReturnValueOnce(slow.promise);
+        await open("#/ask?paper=arxiv%3A2");
+        server.ideas.mockResolvedValue(about("新的"));
+        type("@agentless");
+        press("Enter");
+        await flush();
+        slow.resolve(about("旧的"));
+        await flush();
+        expect(shown()).toEqual(["新的"]);
+    });
+});

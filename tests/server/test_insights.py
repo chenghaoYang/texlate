@@ -239,10 +239,46 @@ def test_a_refresh_replaces_the_reading_only_when_it_is_complete(
     assert failed["reading"] == first
     assert failed["draft"]["error"] == "Claude Code 没有登录"
 
-    agent.script = (changed, METHOD, TRUST, NEXT)
+    agent.script = (changed, *FULL[1:])
     paper.post("refresh")
     done = paper.wait(lambda s: s["draft"] is None)
     assert block(done["reading"], "claim")["text"] == "新的结论。"
+
+
+def test_a_refresh_that_lost_whole_sections_does_not_replace_the_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    whole = paper.read()["reading"]
+    # 引文是转述的，对不上原文，「关键数字」整节被去掉；「证据」干脆没写。
+    loose = cite("LiteFrame reaches 65.7 points within 532.3 ms")
+    unproven = {"value": "532.3 ms", "label": "时延", "cite": loose}
+    changed = {**CLAIM, "text": "新的结论。"}
+    agent.script = (changed, NUMBERS | {"items": [unproven]}, METHOD, TRUST, NEXT)
+    paper.post("refresh")
+    short = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert short["reading"] == whole
+    assert short["draft"]["error"] == "助手没有写成「关键数字」「证据」"
+
+    # 接着写时告诉助手缺哪几节，补齐了才换上。
+    agent.script = (NUMBERS, EVIDENCE, NEXT)
+    paper.post("analyze")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert "numbers、evidence" in agent.prompts[-1]
+    assert names(done) == names(whole)
+    assert block(done, "claim")["text"] == "新的结论。"
+
+
+def test_a_section_the_old_reading_never_had_is_not_asked_of_the_new_one(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY)
+    agent.script = (CLAIM, METHOD, EVIDENCE, TRUST, NEXT)
+    paper.post("refresh")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert names(done) == ["claim", "method", "evidence", "trust"]
+    assert not done["legacy"]
 
 
 def test_a_refresh_that_failed_halfway_can_be_finished_or_given_up(
@@ -503,7 +539,7 @@ def test_early_readings_are_renewed_together_and_stay_readable_until_then(
     papers = [Paper(client, f"Paper {i}") for i in range(2)]
     for paper in papers:
         paper.save(EARLY)
-    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
+    agent.script = (CLAIM, None, *FULL[1:])
     body = {"action": "refresh", "tasks": [paper.id for paper in papers]}
     index = client.post("/api/insights", json=body).raise_for_status().json()["papers"]
     assert {brief["takeaway"] for brief in index.values()} == {"省约三成时延。"}

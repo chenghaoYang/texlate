@@ -12,7 +12,7 @@ from texlate.server.evidence import Pages
 from texlate.server.explore.blockio import Sources, guide
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.references import Reference
@@ -136,7 +136,10 @@ _ABSTRACT_ONLY = """\
 """
 
 _RESUME = """\
-上次写到一半停下了, 「已经写好的部分」就是当时的结果。接着写还没写完的部分, 不要重复已有的块。
+上次没有写完整, 「已经写好的部分」就是当时的结果。接着写还没写完的部分, 不要重复已有的块。
+"""
+_LOST = """\
+还缺这几节, 都要补上: {names}。上次没写, 或者写了但引文、数字在原文里对不上, 整块被去掉了。
 """
 
 _ANSWER = """\
@@ -213,8 +216,8 @@ class Material:
         return guide(*types, *figure, *papers)
 
 
-def reading_prompt(material: Material, done: str) -> str:
-    """精读的提示词；``done`` 是上次停下前已经写好的块。"""
+def reading_prompt(material: Material, done: str, lost: Sequence[str] = ()) -> str:
+    """精读的提示词；``done`` 是上次已经写好的块，``lost`` 是接着写时必须补上的小节。"""
     return "\n".join(
         (
             _ROLE,
@@ -227,6 +230,7 @@ def reading_prompt(material: Material, done: str) -> str:
             _NEXT,
             *([_ABSTRACT_ONLY] if material.abstract_only else []),
             *([_RESUME] if done else []),
+            *([_LOST.format(names="、".join(lost))] if done and lost else []),
         )
     )
 

@@ -279,7 +279,7 @@ class InsightService:
         material, total = await self._gather(row, file)
         draft.pages, draft.abstract_only = total, material.abstract_only
         draft.unread = [n for n in range(1, total + 1) if n not in material.pages]
-        await Scribe(material, agent, saved).read(draft, fresh=fresh)
+        await Scribe(material, agent, saved).read(draft, old=file.reading, fresh=fresh)
 
     async def _answer(self, row: dict[str, Any], file: InsightFile) -> None:
         turn, saved = file.thread[-1], partial(self._save, row["id"], file)

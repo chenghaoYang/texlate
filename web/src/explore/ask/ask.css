@@ -137,6 +137,17 @@ main.page.headed.ask {
     text-decoration: none;
     cursor: default;
 }
+/* 论文库的问题和围着论文的问题叠在同一处，高度照长的那份 */
+.ask-ideas {
+    display: grid;
+}
+.ask-ideas > ul {
+    grid-area: 1 / 1;
+    animation: ui-fade-in 0.2s ease-out;
+}
+.ask-ideas > [data-away] {
+    visibility: hidden;
+}
 /* 问的是哪几篇 */
 .ask-questions small {
     display: block;
@@ -518,6 +529,14 @@ main.page.headed.ask {
 /* 没用上的论文，紧跟在过程后面 */
 .ask-process ~ .ask-aside {
     margin-top: 4px;
+}
+/* 正在重答：上一次的半份先淡下去，新的写出来就换掉 */
+.ask-turn > .ask-sources,
+.ask-answer > .blocks {
+    transition: opacity var(--fade);
+}
+.ask-turn[data-former] :is(.blocks, .ask-sources) {
+    opacity: 0.45;
 }
 /* 停在这里：原因一行，下面两个去处 */
 .ask-halted {

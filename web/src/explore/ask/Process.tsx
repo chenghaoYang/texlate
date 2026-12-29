@@ -90,12 +90,15 @@ export default function Process(props: {
     cited: number;
     /** 一开始就把步骤摊开，给头几次用的人看 */
     open: boolean;
+    /** 下面还是上一次的内容 */
+    former: boolean;
     offline: boolean;
 }) {
     // eslint-disable-next-line solid/reactivity -- 只决定最初的样子
     const [open, setOpen] = createSignal(props.open);
-    /** 内容还没来。来了以后，用时跟到正文末尾去显示 */
-    const waiting = () => isLive(props.turn) && !props.turn.blocks.length;
+    /** 新的内容还没来。来了以后，用时跟到正文末尾去显示 */
+    const waiting = () =>
+        isLive(props.turn) && (props.former || !props.turn.blocks.length);
     const step = () =>
         props.turn.status === "running" && !props.offline
             ? stepOf(props.turn)

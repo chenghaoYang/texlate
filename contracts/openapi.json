@@ -3638,11 +3638,20 @@
       },
       "FeedbackRequest": {
         "additionalProperties": false,
-        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。",
+        "description": "对论文的反馈。``key`` 与 ``keys`` 合并生效，几篇一起时是同一种反馈。\n\n``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。",
         "properties": {
           "key": {
+            "default": "",
             "title": "Key",
             "type": "string"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Keys",
+            "type": "array"
           },
           "signal": {
             "enum": [
@@ -3660,7 +3669,6 @@
           }
         },
         "required": [
-          "key",
           "signal"
         ],
         "title": "FeedbackRequest",
