@@ -1,0 +1,159 @@
+"""回答过程的步骤清单：只写真正发生的事，读到哪里、摘到什么随时更新。"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+from texlate.server.schemas.explore import AskStep
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Literal
+
+    from texlate.server.schemas.explore import AskTurn
+
+_TEXT: Final = {
+    "zh": {
+        "pick": "从 {n} 篇里挑相关的论文",
+        "leading": "先看到{names}",
+        "picked": "从 {n} 篇里挑出 {k} 篇",
+        "given": "按你选的 {k} 篇回答",
+        "nothing": "库里没有直接相关的论文",
+        "empty": "论文库还是空的，想想该查什么",
+        "outside": "论文库还是空的，到 arXiv 上找",
+        "read": "读{name}第 {pages} 页",
+        "place": "第 {page} 页",
+        "colon": "：",
+        "quotes": "摘出 {n} 处原文",
+        "no_quotes": "这几页没有直接回答问题的内容",
+        "unreadable": "{name}没有可读的原文，改用已有的精读",
+        "unread": "{name}没有读成，改用已有的精读",
+        "skim": "翻另外 {n} 篇的精读",
+        "search": "查 arXiv：{terms}",
+        "searched": "只读摘要，挑出 {n} 篇：{names}",
+        "nothing_new": "没有找到更相关的新论文",
+        "offline": "没有查成，只用库里的论文回答",
+        "write": "写回答",
+        "resume": "接着写回答",
+        "thinking": "从 {n} 处原文里挑用得上的，想怎么讲",
+        "wrote": "{n} 块，引用 {k} 处原文",
+        "listed": "、",
+        "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
+        "no_evidence": "没有找到能回答这个问题的论文。换个问法，或打开“也找新论文”再试",
+        "malformed": "助手没有按约定的格式作答，请重试",
+    },
+    "en": {
+        "pick": "Looking through {n} papers for the relevant ones",
+        "leading": "Starting with {names}",
+        "picked": "Picked {k} of {n} papers",
+        "given": "Answering from the {k} papers you chose",
+        "nothing": "No paper in the library deals with this directly",
+        "empty": "The library is empty; working out what to search for",
+        "outside": "The library is empty; looking on arXiv",
+        "read": "Reading {name}, pages {pages}",
+        "place": "Page {page}",
+        "colon": ": ",
+        "quotes": "{n} passages found",
+        "no_quotes": "Nothing on these pages answers the question directly",
+        "unreadable": "{name} has no readable original; using its existing summary",
+        "unread": "{name} could not be read; using its existing summary",
+        "skim": "Going through the summaries of {n} other papers",
+        "search": "Searching arXiv for {terms}",
+        "searched": "{n} papers, abstracts only: {names}",
+        "nothing_new": "No closer new papers found",
+        "offline": "arXiv did not answer; using the library only",
+        "write": "Writing the answer",
+        "resume": "Continuing the answer",
+        "thinking": "Choosing among {n} passages and planning the answer",
+        "wrote": "{n} blocks citing {k} passages",
+        "listed": ", ",
+        "no_library": "Your library is empty. Turn on “Find new papers” and ask again,"
+        " or add some papers first",
+        "no_evidence": "No paper answers this question. Rephrase it, or turn on"
+        " “Find new papers” and try again",
+        "malformed": "The assistant did not answer in the agreed format. Please retry",
+    },
+}
+
+#: 正在写的块怎么说；键是块的类型
+_WRITING: Final = {
+    "zh": {
+        "prose": "正在写正文",
+        "stats": "正在列关键数字",
+        "bars": "正在画图",
+        "lines": "正在画图",
+        "scatter": "正在画图",
+        "heatmap": "正在画图",
+        "table": "正在列表",
+        "flow": "正在画流程",
+        "timeline": "正在排时间线",
+        "tree": "正在画分类",
+        "papers": "正在列论文",
+        "quote": "正在摘原文",
+        "callout": "正在写提醒",
+        "equation": "正在写公式",
+        "explorer": "正在做可以拨动的推算",
+        "figure": "正在配论文原图",
+    },
+    "en": {
+        "prose": "Writing a paragraph",
+        "stats": "Listing the key numbers",
+        "bars": "Drawing a chart",
+        "lines": "Drawing a chart",
+        "scatter": "Drawing a chart",
+        "heatmap": "Drawing a chart",
+        "table": "Building a table",
+        "flow": "Drawing the flow",
+        "timeline": "Laying out a timeline",
+        "tree": "Drawing a tree",
+        "papers": "Listing papers",
+        "quote": "Picking a quote",
+        "callout": "Writing a note",
+        "equation": "Writing an equation",
+        "explorer": "Building a calculator",
+        "figure": "Adding a figure from the paper",
+    },
+}
+
+
+class Steps:
+    """一轮回答的步骤；每有变化就调用 ``saved``。"""
+
+    def __init__(
+        self, turn: AskTurn, lang: Literal["zh", "en"], saved: Callable[[], None]
+    ) -> None:
+        """``lang`` 是界面语言。"""
+        self._turn = turn
+        self._words = _TEXT[lang]
+        self._writing = _WRITING[lang]
+        self.saved = saved
+
+    def say(self, name: str, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
+        """一句步骤说明。"""
+        return self._words[name].format(**facts)
+
+    def writing(self, kind: str, title: str) -> str:
+        """正在写哪一种块；图表的标题已经写出来时一并说。不认识的块为空。"""
+        doing = self._writing.get(kind, "")
+        return self.say("colon").join(filter(None, (doing, title))) if doing else ""
+
+    def begin(self, name: str, /, **facts: Any) -> AskStep:  # noqa: ANN401 -- 填进文字的事实
+        """开始一步；之后直接改 ``detail`` 就能更新进展。"""
+        step = AskStep(label=self.say(name, **facts), state="running")
+        self._turn.steps.append(step)
+        self.saved()
+        return step
+
+    def end(self, step: AskStep, detail: str = "", label: str = "") -> None:
+        """这一步做完了；``label`` 换成结果的说法。"""
+        step.state, step.detail = "done", detail
+        step.label = label or step.label
+        self.saved()
+
+    def fail(self, step: AskStep, reason: str) -> None:
+        """这一步没做成；其余的照常进行。"""
+        step.state, step.detail = "error", reason
+        self.saved()
+
+
+__all__ = ["Steps"]
