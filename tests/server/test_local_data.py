@@ -129,17 +129,11 @@ class TestStorage:
 
 
 class TestAgents:
-    @pytest.mark.parametrize(
-        ("installed", "agents"), [("/usr/bin/claude", ["claude"]), (None, [])]
-    )
+    @pytest.mark.parametrize("agents", [["claude", "agy"], []])
     def test_health_lists_assistants_that_can_be_called(
-        self,
-        client: TestClient,
-        monkeypatch: pytest.MonkeyPatch,
-        installed: str | None,
-        agents: list[str],
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, agents: list[str]
     ) -> None:
-        monkeypatch.setattr(local_agents.shutil, "which", lambda _name: installed)
+        monkeypatch.setattr(local_agents, "installed", lambda name: name in agents)
         assert client.get("/api/health").json()["agents"] == agents
 
 

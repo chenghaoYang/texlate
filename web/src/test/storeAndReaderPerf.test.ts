@@ -31,6 +31,7 @@ const localHealth = {
     started_at: "2026-01-01T00:00:00Z",
     data_dir: "/tmp",
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: ["claude" as const],
 };
 
 function deferred<T>() {
