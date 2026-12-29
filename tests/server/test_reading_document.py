@@ -182,6 +182,45 @@ def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{enumerate}}\\begin{{multicols}}{{2}}\\item {LONG}\\item {LONG}"
+            "\\begin{quote}A quote that belongs to the second item.\\end{quote}"
+            f"\\end{{multicols}}\\item {LONG}\\end{{enumerate}}",
+            [
+                *("1.", f"  译{LONG}", "2.", f"  译{LONG}", "  quote"),
+                "    译A quote that belongs to the second item.",
+                *("3.", f"  译{LONG}"),
+            ],
+            id="items set in columns",
+        ),
+        pytest.param(
+            f"\\begin{{takeaway}}{LONG}\\end{{takeaway}}",
+            [f"译{LONG}"],
+            id="item written by the environment",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\begin{{itemize}}\\item {LONG}"
+            "\\end{itemize}\\end{itemize}",
+            ["-", f"  译{LONG}"],
+            id="only a list inside",
+        ),
+        pytest.param(
+            "\\begin{itemize}\n% \\item gone\n\\end{itemize}",
+            [],
+            id="items commented out",
+        ),
+    ],
+)
+def test_lists_without_items_of_their_own_keep_their_content(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    preamble = "\\newenvironment{takeaway}{\\begin{itemize}\\item[]}{\\end{itemize}}"
+    assert _lines(tmp_path, f"{LONG}\n\n{body}", preamble) == [f"译{LONG}", *shown]
+
+
 def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
