@@ -1,0 +1,218 @@
+// 流程图排版的不变量：连线不穿过节点，字不压着节点，该直的线是直的。
+import { describe, expect, it } from "vitest";
+import {
+    LABEL_HEIGHT,
+    labelWidth,
+    layersOf,
+    layoutFlow,
+    settle,
+    type Box,
+    type FlowLayout,
+    type FlowOptions,
+    type Link,
+} from "../blocks/flowLayout";
+
+const boxes = (ids: string): Box[] =>
+    [...ids].map((id) => ({ id, width: 100, height: 40 }));
+/** 「ab bc」写成 a→b、b→c */
+const links = (pairs: string): Link[] =>
+    pairs
+        .split(" ")
+        .filter(Boolean)
+        .map(([source, target]) => ({ source, target }));
+
+const DOWN: FlowOptions = { direction: "down", between: 40, beside: 18 };
+const RIGHT: FlowOptions = { direction: "right", between: 60, beside: 16 };
+
+/** 把路径里的直线、二次与三次曲线都取成密集的点 */
+function trace(path: string): { x: number; y: number }[] {
+    const out: { x: number; y: number }[] = [];
+    let from = { x: 0, y: 0 };
+    for (const [, kind, body] of path.matchAll(/([MLCQ])([^MLCQ]*)/g)) {
+        const n = body
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+        const stops = [from];
+        for (let i = 0; i < n.length; i += 2)
+            stops.push({ x: n[i], y: n[i + 1] });
+        const end = stops[stops.length - 1];
+        if (kind !== "M")
+            for (let t = 0; t <= 1; t += 0.02) {
+                // 德卡斯特里奥算法，几次曲线都一样算
+                let level = stops;
+                while (level.length > 1)
+                    level = level.slice(1).map((b, i) => ({
+                        x: level[i].x + (b.x - level[i].x) * t,
+                        y: level[i].y + (b.y - level[i].y) * t,
+                    }));
+                out.push(level[0]);
+            }
+        from = end;
+    }
+    return out;
+}
+
+/** 穿过了无关节点内部的连线 */
+function piercing(layout: FlowLayout, all: Link[]): string[] {
+    return layout.routes.flatMap((route) => {
+        const { source, target } = all[route.index];
+        const points = trace(route.path);
+        return layout.nodes
+            .filter(({ id }) => id !== source && id !== target)
+            .filter((node) =>
+                points.some(
+                    ({ x, y }) =>
+                        x > node.x + 1 &&
+                        x < node.x + node.width - 1 &&
+                        y > node.y + 1 &&
+                        y < node.y + node.height - 1,
+                ),
+            )
+            .map((node) => `${source}${target} 穿过 ${node.id}`);
+    });
+}
+
+/** 有固定种子的随机图，含回流和跨层的连线 */
+function randomGraph(seed: number): { ids: string; all: Link[] } {
+    let state = seed;
+    const next = (below: number) => {
+        state = (state * 48271) % 2147483647;
+        return state % below;
+    };
+    const ids = "abcdefghi".slice(0, 3 + next(7));
+    const all = Array.from({ length: ids.length + next(4) }, () => ({
+        source: ids[next(ids.length)],
+        target: ids[next(ids.length)],
+    }));
+    return { ids, all };
+}
+
+describe("分层", () => {
+    it("每条连线都通向更后面的一层，回流除外", () => {
+        const layer = layersOf([..."abcd"], links("ab bc ad dc ca"));
+        expect(layer.get("a")).toBe(0);
+        expect(layer.get("b")).toBeGreaterThan(layer.get("a")!);
+        expect(layer.get("c")).toBeGreaterThan(layer.get("b")!);
+        expect(layer.get("c")).toBeGreaterThan(layer.get("d")!);
+    });
+
+    it("半路加入的输入排在它去处的前一层，不从头拖一条长线", () => {
+        const layer = layersOf([..."abcx"], links("ab bc xc"));
+        expect(layer.get("x")).toBe(1);
+    });
+});
+
+describe("对齐", () => {
+    it("一条链上的步骤在同一条直线上", () => {
+        const { nodes, routes } = layoutFlow(
+            boxes("abcd"),
+            links("ab bc cd"),
+            RIGHT,
+        );
+        expect(new Set(nodes.map((node) => node.y)).size).toBe(1);
+        for (const { path } of routes) expect(path).not.toMatch(/[CQ]/);
+    });
+
+    it("两支汇合时，汇合点在正中间", () => {
+        const { nodes } = layoutFlow(boxes("abc"), links("ac bc"), DOWN);
+        const x = (id: string) => nodes.find((node) => node.id === id)!.x;
+        expect(x("c")).toBeCloseTo((x("a") + x("b")) / 2, 0);
+    });
+
+    it("平行的两支各走直线，只有交叉的那两条拐弯", () => {
+        const all = links("qd ds dr ms mr sv rv vo");
+        const { routes } = layoutFlow(boxes("qdmsrvo"), all, RIGHT);
+        const straight = routes
+            .filter(({ path }) => !/[CQ]/.test(path))
+            .map(({ index }) => all[index].source + all[index].target);
+        expect(straight).toEqual(["qd", "ds", "mr", "vo"]);
+    });
+
+    it("位置在间距允许时等于期望，挤不下时让出最小间距", () => {
+        expect(settle([0, 100], [0, 40], [1, 1])).toEqual([0, 100]);
+        expect(settle([50, 50], [0, 40], [1, 1])).toEqual([30, 70]);
+    });
+});
+
+describe("连线与文字", () => {
+    it.each([DOWN, RIGHT])(
+        "跨层的线与回流的线都绕开无关的节点（$direction）",
+        (options) => {
+            const all = links("ab bc cd ad db ca");
+            const layout = layoutFlow(boxes("abcd"), all, options);
+            expect(layout.routes).toHaveLength(all.length);
+            expect(piercing(layout, all)).toEqual([]);
+        },
+    );
+
+    it("两百张随机图里没有一条线穿过节点，也没有节点重叠", () => {
+        for (let seed = 1; seed <= 200; seed++) {
+            const { ids, all } = randomGraph(seed);
+            for (const options of [DOWN, RIGHT]) {
+                const layout = layoutFlow(boxes(ids), all, options);
+                expect(piercing(layout, all), `种子 ${seed}`).toEqual([]);
+                const clash = layout.nodes.some((a, i) =>
+                    layout.nodes
+                        .slice(i + 1)
+                        .some(
+                            (b) =>
+                                a.x < b.x + b.width &&
+                                b.x < a.x + a.width &&
+                                a.y < b.y + b.height &&
+                                b.y < a.y + a.height,
+                        ),
+                );
+                expect(clash, `种子 ${seed}`).toBe(false);
+            }
+        }
+    });
+
+    it("连线上的字避开节点和交叉点", () => {
+        const all = links("ds dr ms mr").map((link) =>
+            link.source === "d" ? { ...link, label: "较难" } : link,
+        );
+        const { nodes, routes } = layoutFlow(boxes("dmsr"), all, {
+            direction: "right",
+            between: 84,
+            beside: 28,
+        });
+        const half = labelWidth("较难") / 2;
+        for (const { label, index } of routes.filter(
+            ({ index }) => all[index].label,
+        )) {
+            const covers = ({ x, y }: { x: number; y: number }) =>
+                Math.abs(x - label.x) < half &&
+                Math.abs(y - label.y) < LABEL_HEIGHT / 2;
+            const others = routes.filter((route) => route.index !== index);
+            expect(others.flatMap(({ path }) => trace(path)).some(covers)).toBe(
+                false,
+            );
+            expect(
+                nodes.some(
+                    ({ x, width }) =>
+                        label.x + half > x && label.x - half < x + width,
+                ),
+            ).toBe(false);
+        }
+    });
+});
+
+describe("不合常理的输入", () => {
+    it("指向自己、指向不存在的步骤和重复的连线都不会弄坏排版", () => {
+        const layout = layoutFlow(boxes("ab"), links("aa ab ab ax xb"), DOWN);
+        expect(layout.nodes).toHaveLength(2);
+        expect(layout.routes.map(({ index }) => index)).toEqual([1, 2]);
+    });
+
+    it("首尾相接的环仍能排出先后", () => {
+        const layout = layoutFlow(boxes("abc"), links("ab bc ca"), DOWN);
+        expect(layout.order).toEqual(["a", "b", "c"]);
+        expect(layout.routes.filter(({ back }) => back)).toHaveLength(1);
+    });
+
+    it("只有一步、没有连线时也给得出尺寸", () => {
+        const { width, height } = layoutFlow(boxes("a"), [], RIGHT);
+        expect([width, height]).toEqual([100, 40]);
+    });
+});
