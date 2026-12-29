@@ -89,9 +89,13 @@ export default function Outline(props: { stops: Stop[] }) {
     };
 
     return (
-        <nav ref={(el) => (nav = el)} class="insight-outline">
+        <nav
+            ref={(el) => (nav = el)}
+            class="insight-outline"
+            aria-label={s.outline}
+        >
             <Show when={props.stops.length >= ENOUGH}>
-                <ol aria-label={s.outline}>
+                <ol>
                     <Index each={props.stops}>
                         {(stop) => (
                             <li>
