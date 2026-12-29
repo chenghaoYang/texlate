@@ -198,10 +198,8 @@ def _subject(what: str, paper: LibraryPaper) -> str:
     generic = _GENERIC.match(what)
     if generic is None:
         return what
-    name = short_title(paper.card, "zh", _NAME)
-    if name.endswith("…"):
-        return generic[1]
-    return f"{name}的{generic[1]}"
+    name = short_title(paper.card, "zh")
+    return f"{name}的{generic[1]}" if width(name) <= _NAME else generic[1]
 
 
 def _plan(rest: str) -> tuple[str, tuple[tuple[str, str], ...]]:

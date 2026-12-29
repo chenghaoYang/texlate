@@ -97,7 +97,7 @@ def _by_topic(desk: Desk) -> dict[str, list[_Step]]:
             old = best.get(aid)
             if said and (old is None or said.weight > old.said.weight):
                 date = card.published[:7]
-                best[aid] = _Step(card.key, date, name, teller, said)
+                best[aid] = _Step(card.key, date, desk.label(card.key), teller, said)
     out: dict[str, list[_Step]] = defaultdict(list)
     for aid, step in best.items():
         for topic in central(desk.judge.of(aid).topics):

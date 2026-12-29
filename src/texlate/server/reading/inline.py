@@ -36,6 +36,14 @@ _KIND_WORD: Final = re.compile(
     r"|注记|假设|观察|断言|第|§+)[ \u00a0]*[(（]?$",
     re.IGNORECASE,
 )
+#: 叫法的开头 → 它说的是哪一种对象；没列出的（定理、步骤……）不作判断。
+_KIND_OF: Final = {
+    "equation": ("公式", "方程", "等式", "式", "eq"),
+    "figure": ("图", "fig"),
+    "table": ("表", "tab"),
+    "section": ("第", "§", "附录", "sec", "app"),
+    "algorithm": ("算法", "alg"),
+}
 _AFTER_NUMBER: Final = re.compile(r"[ \u00a0]*(?:[)）]|小?节|章|部分)")
 _WIDE: Final = (
     r"\u2e80-\u2fdf\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
@@ -115,10 +123,11 @@ class InlineReader:
             part["labels"] = [key for key in wanted if key in self.labels]
             if part.get("children"):
                 continue
-            name, numbers = ref_text(style, [self.labels.get(k) for k in wanted], lang)
+            found = [self.labels.get(key) for key in wanted]
+            name, numbers = ref_text(style, found, lang)
             before, after = _around(parts, index)
             said = _KIND_WORD.search(before)
-            if said is None:
+            if said is None or not _fits(said[0], found):
                 part["text"] = named(name, numbers)
                 continue
             closing = _AFTER_NUMBER.match(after)
@@ -137,6 +146,14 @@ def _around(parts: list[Inline], index: int) -> tuple[str, str]:
         before if isinstance(before, str) else "",
         after if isinstance(after, str) else "",
     )
+
+
+def _fits(word: str, labels: Sequence[Label | None]) -> bool:
+    """「提示格式（3）」末字碰巧也是叫法；与标签的种类对不上就不算叫法。"""
+    kinds = {label.kind for label in labels if label}
+    start = word.lower()
+    said = next((kind for kind, w in _KIND_OF.items() if start.startswith(w)), None)
+    return not kinds or said is None or bool(kinds & {said, "sub"})
 
 
 def _closes(opening: str, closing: str) -> bool:

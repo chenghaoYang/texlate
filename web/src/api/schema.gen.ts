@@ -712,6 +712,7 @@ export interface components {
       tasks: string[];
     };
     InsightBrief: {
+      agent: string;
       error: string;
       finished_at: number | null;
       legacy: boolean;
@@ -825,9 +826,12 @@ export interface components {
       finished: boolean;
       group_id: string | null;
       keywords: string[];
+      nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
       sections: components["schemas"]["LibrarySection"][];
+      short: string;
+      short_zh: string;
       suggestion: components["schemas"]["LibrarySuggestion"] | null;
       summary: string;
       takeaway: string;
@@ -948,11 +952,14 @@ export interface components {
       key: string;
       likes: number | null;
       match: number;
+      nick: string;
       org: string;
       published: string;
       reasons: components["schemas"]["Reason"][];
       saved: boolean;
       seen: boolean;
+      short: string;
+      short_zh: string;
       stars: number | null;
       summary: string;
       task_id: string;
@@ -1083,6 +1090,7 @@ export interface components {
       documents: components["schemas"]["ReaderDocuments"];
       dual_url?: string;
       reading?: components["schemas"]["ReadingState"];
+      reflow?: boolean;
       sentmap_url?: string;
       seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
       view: "pdf" | "html" | "dom";
@@ -1099,11 +1107,18 @@ export interface components {
       original?: components["schemas"]["Pos"];
       translated?: components["schemas"]["Pos"];
     };
+    ReadingSpot: {
+      block: string;
+      fraction: number;
+      part: number;
+      seq?: number;
+    };
     ReadingState: {
       active?: "original" | "translated";
       document_version?: string;
-      mode?: "original" | "translated" | "split" | "guide";
+      mode?: "original" | "translated" | "split" | "reading" | "guide";
       positions?: components["schemas"]["ReadingPositions"];
+      spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;
       sync?: boolean;
       zoom?: string;

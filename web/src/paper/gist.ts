@@ -16,6 +16,9 @@ function sentences(text: string): string[] {
     return Array.from(parts.segment(text), ({ segment }) => segment);
 }
 
+export const firstSentence = (text: string): string =>
+    sentences(text)[0]?.trim() ?? "";
+
 /**
  * 说自己做了什么的那句，找不到就取第一句。rest 是还没说的：那句在开头时接着往下，
  * 在中间时给出全文，免得缺一句读不通。

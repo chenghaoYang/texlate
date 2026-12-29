@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from texlate.server.evidence import TABLES
 from texlate.server.explore.blockio import ObjectStream
+from texlate.server.explore.pace import effort
 from texlate.server.explore.retrieval import compact
 from texlate.server.local_agents import run_agent
 
@@ -163,7 +164,12 @@ async def extract(
                 found(evidence)
 
     reply = await run_agent(
-        task.prompt(), agent=agent, on_text=take, on_think=thinking, limit=_LIMIT
+        task.prompt(),
+        agent=agent,
+        effort=effort(agent),
+        on_text=take,
+        on_think=thinking,
+        limit=_LIMIT,
     )
     if not heard:
         take(reply.text)

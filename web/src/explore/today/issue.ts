@@ -23,6 +23,7 @@ import { canRead } from "../../library";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
+import { tidySpaces } from "../../text/typeset";
 import { createPolled } from "../polled";
 import { createOpened } from "./opened";
 import { s } from "./strings";
@@ -51,10 +52,22 @@ export function varied(stories: readonly Story[]): Story[] {
     });
 }
 
-/** 轮询会就地改写同一份数据，正在看的这一期要留一份不变的 */
+/** 轮询会就地改写同一份数据，正在看的这一期要留一份不变的。说明文字里的书名不拆成两行 */
 const keep = (edition: Edition): Edition => {
     const copy = structuredClone(unwrap(edition));
-    return { ...copy, stories: varied(copy.stories) };
+    return {
+        ...copy,
+        headline: tidySpaces(copy.headline),
+        intro: tidySpaces(copy.intro),
+        stories: varied(copy.stories).map((story) => ({
+            ...story,
+            dek: tidySpaces(story.dek),
+        })),
+        shelves: copy.shelves.map((shelf) => ({
+            ...shelf,
+            note: tidySpaces(shelf.note),
+        })),
+    };
 };
 
 /** 哪一期；同一期里故事不会变 */

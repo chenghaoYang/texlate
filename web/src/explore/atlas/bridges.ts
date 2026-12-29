@@ -32,8 +32,9 @@ const ASIDE = 0.2;
 const LAND = 9;
 /** 离岸这么远就算宽敞，不必再让 */
 const TIGHT = 0.05;
-/** 贴着岸走，和穿过别的航线 */
+/** 贴着岸走，走出画面，和穿过别的航线 */
 const SHORE = 1.2;
+const OUTSIDE = 5;
 const TAKEN = 25;
 
 const NEXT = [-1, 0, 1].flatMap((dy) =>
@@ -89,7 +90,7 @@ function createQueue() {
 
 export function bridgesOf(
     { gaps, papers }: Chart,
-    { x, y }: Layout,
+    { x, y, box }: Layout,
     coast: Coast,
 ): Bridge[] {
     const { cols, rows, step, left, top, isle } = coast;
@@ -152,8 +153,21 @@ export function bridgesOf(
     };
     for (const { index, r } of papers)
         keepOff(x[index], y[index], MARK + r * 0.003);
-    const toll = Float32Array.from(clear, (far) =>
-        far ? 1 + SHORE * Math.max(0, 1 - far / MARK) : LAND,
+    /** 离四边不到 margin，或者已经出了全图：差多远 */
+    const outside = ([px, py]: Point, margin: number): number =>
+        Math.max(
+            0,
+            box[0] + margin - px,
+            box[1] + margin - py,
+            px + margin - box[2],
+            py + margin - box[3],
+        );
+    const toll = Float32Array.from(clear, (far, cell) =>
+        !far
+            ? LAND
+            : 1 +
+              SHORE * Math.max(0, 1 - far / MARK) +
+              (outside(middleOf(cell), 0) && OUTSIDE),
     );
 
     /** 从一座岛的岸边出发，到每一格要走多远、从哪一格来 */
@@ -224,7 +238,7 @@ export function bridgesOf(
                 0.5 * Math.abs(one - two) +
                 5 * Math.max(0, MARK - clear[cell]) +
                 2 * Math.max(0, OPEN - clear[cell]) +
-                12 * near[cell] +
+                12 * (near[cell] + outside([px, py], MARK)) +
                 marks.reduce(
                     (sum, [mx, my]) =>
                         sum + Math.max(0, ASIDE - Math.hypot(px - mx, py - my)),
@@ -263,14 +277,20 @@ export function bridgesOf(
     });
 }
 
-/** 理顺沿格子走的折线。像一根皮筋：两头不动，中间绷直，离岸太近的地方被推开 */
+/** 理顺沿格子走的折线要来回多少遍 */
+const TURNS = 80;
+
+/**
+ * 理顺沿格子走的折线。像一根皮筋：两头不动，中间绷直，离岸太近的地方被推开。两岸挨得近时
+ * 会被来回推，所以越往后推得越轻，最后只剩绷直。
+ */
 function relax(
     path: Point[],
     shoreAt: (x: number, y: number) => number,
     step: number,
 ): Point[] {
     let line = path;
-    for (let turn = 0; turn < 60; turn++)
+    for (let turn = 0; turn < TURNS; turn++)
         line = line.map((at, i): Point => {
             if (!i || i === line.length - 1) return at;
             const [x, y] = at;
@@ -279,7 +299,9 @@ function relax(
             const near = Math.max(0, 1 - shoreAt(x, y) / TIGHT);
             const east = shoreAt(x + step, y) - shoreAt(x - step, y);
             const south = shoreAt(x, y + step) - shoreAt(x, y - step);
-            const push = (near * step * 0.4) / (Math.hypot(east, south) || 1);
+            const push =
+                (near * step * 0.4 * (1 - turn / TURNS)) /
+                (Math.hypot(east, south) || 1);
             return [
                 (x * 2 + ax + bx) / 4 + east * push,
                 (y * 2 + ay + by) / 4 + south * push,

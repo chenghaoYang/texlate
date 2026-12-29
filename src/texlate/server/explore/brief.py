@@ -44,9 +44,9 @@ _PROMPT: Final = """\
 - 图里有的数正文不再念一遍; 正文只说图看不出来的: 为什么会这样, 什么时候不成立。
 - 单位不同的数不放进同一张图; 单位相同但模型、硬件或数据集不同的, 必须分组, 并写明只能在组内比。
   没有对照的数不单独画图。
-- 出处只能用资料里的 E 编号, 而且单看那条原文就能得出你写的这句话。「小结」是别人读完写的概括, 帮你
-  理解, 不能当出处: 一句话只在小结里有, 就不配编号, 不要拿同一篇的别的原文顶替。说做法配写着做法的
-  那一条, 不拿一行数字作证; 说「没有报告」「没有测」时不配, 除非原文自己这么说。
+- 出处只能用资料里的 E 编号, 而且单看那条原文就能得出你写的这句话。「小结」帮你理解, 不能当出处:
+  只在小结里有的事可以不配编号地说, 但不写其中的数, 更不要拿同一篇的别的原文顶替。说做法配写着做法
+  的那一条, 不拿一行数字作证; 说「没有报告」「没有测」时不配, 除非原文自己这么说。
 - 说明以「基线」「消融」「前人」开头的原文, 讲的是对照, 不能写成这篇论文自己的做法。
 - 正文里写了论文的数字, 句末就要有编号, 第一块也一样。
 - 标着「只有摘要」的论文没有读过正文, 说到它时写明「摘要称」。库外论文只在补得上库内论文缺的那一块时
@@ -54,11 +54,14 @@ _PROMPT: Final = """\
 - 提到论文照抄它的「称呼」, 从头到尾只用这一个叫法, 不写代号「论文3」; 需要填 paper 字段的地方才写
   代号。称呼是英文的, 正文里第一次提到时可以括注中文题名, 第一块和图表里不括注。读者面前不止一篇
   论文, 图表的标签写方法名或称呼, 不写「本文」「我们的方法」。
-- 原文没有写、由你推出来的话, 另起一句以「推断」开头。资料回答不了的部分直说缺什么。
+- 原文没有写、由你推出来的话, 另起一句以「推断」开头。资料回答不了的部分直说缺什么: 写「读过的几页
+  没有提到」, 不写「资料」「所给文段」, 读者不知道那是什么。
 {language}
 {guide}
 最后单独一行 {{"followups":["","",""]}}: 看完这次回答才会想到的三个问题, 带上具体的名词或数字,
-各不超过 28 字, 而且库里的论文能回答至少一部分。坏: 这个方法有什么局限?
+各不超过 28 字, 而且库里的论文能回答至少一部分。
+  好: 把甲的选择器接在乙的编码器后面, 还能再省多少?
+  坏: 这个方法有什么局限? (太泛)  甲在三个基准上各得多少分? (翻一眼表格就有)
 """
 
 _SHAPE: Final[dict[Kind, str]] = {
@@ -125,6 +128,12 @@ _SHAPE: Final[dict[Kind, str]] = {
 _ENGLISH: Final = "- 读者用英文提问, 标题、正文和建议的问题全部用英文写。"
 _CJK: Final = re.compile(r"[一-鿿]")
 _CODE: Final = re.compile(r"[《“]?论文\s?(\d{1,2})[》”]?(?!\d)")
+#: 说明里拿原文编号当名字：「E4 为单卡吞吐」。方括号里的是出处，核对时再处理
+_SOURCE: Final = re.compile(
+    r"[\[【][^\[\]【】]*[\]】]|(?<![A-Za-z0-9])E(\d{1,3})(?![A-Za-z0-9])"
+)
+#: 给人读的字段；其余是编号、公式和数
+_SPOKEN: Final = frozenset({"title", "text", "note", "detail", "reason", "label"})
 _GAP: Final = re.compile(r" *(《[^《》]*》) *")
 _MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
@@ -177,23 +186,27 @@ class Brief:
 
     def sources(self) -> Sources:
         """核对时的依据：编好号的原文、各篇的分页原文与可用的原图。"""
-        quotes = [quote for reading in self.readings for quote in reading.quotes]
         return Sources(
             papers=self.originals,
             known=self.cards.keys(),
             figures={(k, fig.id) for k, figs in self.figures.items() for fig in figs},
-            evidence={
-                f"E{number}": Cite(
-                    paper=quote.paper, page=quote.page, quote=quote.quote, found=True
-                )
-                for number, quote in enumerate(quotes, 1)
-            },
+            evidence=self._numbered(),
             aliases=self._codes(),
             strict=True,
         )
 
+    def _numbered(self) -> dict[str, Cite]:
+        """各编号所指的原文。"""
+        quotes = [quote for reading in self.readings for quote in reading.quotes]
+        return {
+            f"E{number}": Cite(
+                paper=quote.paper, page=quote.page, quote=quote.quote, found=True
+            )
+            for number, quote in enumerate(quotes, 1)
+        }
+
     def named(self, value: Any, field_name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
-        """把正文里漏出来的「论文3」换成称呼；``paper`` 字段留给核对时处理。"""
+        """把漏在正文里的「论文3」「E4」换成那篇的称呼；``paper`` 字段留给核对时处理。"""
         if isinstance(value, dict):
             return {key: self.named(item, key) for key, item in value.items()}
         if isinstance(value, list):
@@ -206,7 +219,13 @@ class Brief:
             key = codes.get(f"论文{code[1]}")
             return self.names[key] if key else code[0]
 
-        return _GAP.sub(r"\1", _CODE.sub(name, value))
+        def source(code: re.Match[str]) -> str:
+            cite = self._numbered().get(code[0])
+            return self.names[cite.paper] if cite else code[0]
+
+        text = _CODE.sub(name, value)
+        text = _SOURCE.sub(source, text) if field_name in _SPOKEN else text
+        return _GAP.sub(r"\1", text)
 
     def _codes(self) -> dict[str, str]:
         return {f"论文{n}": item.paper for n, item in enumerate(self.readings, 1)}

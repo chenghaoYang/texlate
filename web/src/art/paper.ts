@@ -3,6 +3,11 @@
 
 export type Scheme = "light" | "dark";
 
+/** 封面用哪种纸：最前一层近白的、浅彩的、深色的，或外面一种颜色、里面一种颜色。
+    缺省是近白的；只有论文封面按种子换着用，同一个主题放在一排才不会一个样 */
+export const TONES = ["white", "tint", "solid", "duet"] as const;
+export type Tone = (typeof TONES)[number];
+
 /** 亮度 0–1、彩度、色相角 */
 type Lch = readonly [l: number, c: number, h: number];
 
@@ -47,16 +52,40 @@ const GOLD: Record<Scheme, readonly Lch[]> = {
     ],
 };
 
-/** 八种主题色相各配一个点睛色，按色环上看着舒服的组合手工挑选 */
-const COMPANION: readonly (readonly [hue: number, companion: number])[] = [
-    [255, 45],
-    [45, 235],
-    [165, 45],
-    [85, 25],
-    [350, 75],
-    [145, 75],
-    [295, 65],
-    [25, 220],
+/** 深色纸：最前一层压暗，越往里越亮，像从背后打了光。白天用；夜里的纸本来就是这样，
+    只把整叠提亮一档 */
+const SOLID: readonly (readonly [number, number])[] = [
+    [0.93, 0.05],
+    [0.84, 0.1],
+    [0.74, 0.14],
+    [0.63, 0.155],
+    [0.52, 0.15],
+    [0.43, 0.13],
+];
+const SOLID_GOLD: readonly Lch[] = [
+    [0.95, 0.08, 92],
+    [0.89, 0.13, 84],
+    [0.81, 0.16, 74],
+    [0.71, 0.17, 60],
+    [0.6, 0.16, 49],
+    [0.5, 0.138, 43],
+];
+/** 浅彩的纸用到整叠颜色的哪里为止 */
+const TINT = 0.8;
+/** 夜里的深色纸从整叠颜色的哪里开始 */
+const LIFTED = 0.62;
+
+/** 八种主题色相各配两个搭档，按色环上看着舒服的组合手工挑选：点睛色只露一小块，
+    两张纸各占半幅时另一半用 partner 的浅色 */
+const MATCHES: readonly { hue: number; accent: number; partner: number }[] = [
+    { hue: 255, accent: 45, partner: 45 },
+    { hue: 45, accent: 235, partner: 255 },
+    { hue: 165, accent: 45, partner: 85 },
+    { hue: 85, accent: 25, partner: 255 },
+    { hue: 350, accent: 75, partner: 85 },
+    { hue: 145, accent: 75, partner: 85 },
+    { hue: 295, accent: 65, partner: 45 },
+    { hue: 25, accent: 220, partner: 220 },
 ];
 
 /** 色环上从 a 转到 b 的最短角度，带方向 */
@@ -119,29 +148,60 @@ function fit(l: number, c: number, h: number): Lch {
     return [l, low, h];
 }
 
-/** 一层纸的颜色；depth 0 在最里面，1 在最前面 */
-export function paperLch(hue: number, depth: number, scheme: Scheme): Lch {
-    const ramp = RAMP[scheme];
+/** 沿一叠颜色取一处；黄色另用 golden 那一叠 */
+function along(
+    ramp: readonly (readonly [number, number])[],
+    golden: readonly Lch[],
+    hue: number,
+    depth: number,
+): Lch {
     const at = Math.min(1, Math.max(0, depth)) * (ramp.length - 1);
     const i = Math.min(ramp.length - 2, Math.floor(at));
     const l = mix(ramp[i][0], ramp[i + 1][0], at - i);
     const c = mix(ramp[i][1], ramp[i + 1][1], at - i);
-    const gold = blend(GOLD[scheme][i], GOLD[scheme][i + 1], at - i);
+    const gold = blend(golden[i], golden[i + 1], at - i);
     return fit(...blend([l, c, lean(hue, l)], gold, goldness(hue)));
 }
 
-/** 点睛色的色相：取离得最近的那种主题色相配好的搭档 */
-export const companionHue = (hue: number): number =>
-    COMPANION.reduce((best, next) =>
-        Math.abs(turn(hue, next[0])) < Math.abs(turn(hue, best[0]))
+/** 里面透着光的一叠：越往里越亮 */
+const glow = (hue: number, depth: number, scheme: Scheme): Lch =>
+    scheme === "light"
+        ? along(SOLID, SOLID_GOLD, hue, depth)
+        : along(RAMP.dark, GOLD.dark, hue, depth);
+
+/** 一层纸的颜色；depth 0 在最里面，1 在最前面 */
+export function paperLch(
+    hue: number,
+    depth: number,
+    scheme: Scheme,
+    tone: Tone = "white",
+): Lch {
+    // 里面那种颜色总是亮的，像盒子里点着灯；压暗了与外面的颜色叠在一起会发脏
+    if (tone === "duet" && depth < 0.5)
+        return glow(matchOf(hue).accent, 0.1 + depth * 0.9, scheme);
+    if (tone === "solid")
+        return glow(hue, scheme === "light" ? depth : depth * LIFTED, scheme);
+    return along(
+        RAMP[scheme],
+        GOLD[scheme],
+        hue,
+        tone === "tint" ? depth * TINT : depth,
+    );
+}
+
+/** 离得最近的那种主题色相配好的两个搭档 */
+export const matchOf = (hue: number): { accent: number; partner: number } =>
+    MATCHES.reduce((best, next) =>
+        Math.abs(turn(hue, next.hue)) < Math.abs(turn(hue, best.hue))
             ? next
             : best,
-    )[1];
+    );
 
 export const css = ([l, c, h]: Lch, alpha = 1): string =>
     `oklch(${l.toFixed(4)} ${c.toFixed(4)} ${h.toFixed(1)}${alpha < 1 ? ` / ${alpha}` : ""})`;
 
 export interface PaperPalette {
+    tone: Tone;
     /** 一层纸的颜色；shift 微调亮度，用来画同一张纸上的明暗 */
     sheet(depth: number, shift?: number): string;
     /** 点睛的那张纸 */
@@ -172,24 +232,35 @@ export function blockLch(hue: number, scheme: Scheme, shift = 0): Lch {
     return fit(l + shift, c, h);
 }
 
-export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
+export function paperPalette(
+    hue: number,
+    scheme: Scheme,
+    tone: Tone = "white",
+): PaperPalette {
     const day = scheme === "light";
-    const spot = companionHue(hue);
-    const [spotL, spotC] = day ? [0.72, 0.17] : [0.78, 0.15];
+    // 里外两色时里面已经是搭档色，点睛就用回自己的颜色
+    const spot: Lch =
+        tone === "duet"
+            ? glow(hue, 0.35, scheme)
+            : [day ? 0.72 : 0.78, day ? 0.17 : 0.15, matchOf(hue).accent];
+    const pale = !day || tone === "solid";
     const dark = (l: number, c: number, alpha: number) =>
         css(fit(l, c, lean(hue, l)), alpha);
     return {
+        tone,
         sheet(depth, shift = 0) {
-            const [l, c, h] = paperLch(hue, depth, scheme);
+            const [l, c, h] = paperLch(hue, depth, scheme, tone);
             return css(fit(l + shift, c, h));
         },
-        accent: (shift = 0) => css(fit(spotL + shift, spotC, spot)),
+        accent: (shift = 0) => css(fit(spot[0] + shift, spot[1], spot[2])),
         rim: 0.16,
         crease: 0.09,
         contact: day ? dark(0.16, 0.06, 0.4) : "rgb(0 0 0 / 0.5)",
         shadow: day ? dark(0.16, 0.06, 0.42) : "rgb(0 0 0 / 0.5)",
-        ink: day ? css(fit(0.25, 0.07, hue)) : css(fit(0.965, 0.012, hue)),
-        inkSoft: day ? css(fit(0.43, 0.075, hue)) : css(fit(0.8, 0.035, hue)),
+        ink: pale ? css(fit(0.975, 0.012, hue)) : css(fit(0.25, 0.07, hue)),
+        inkSoft: pale
+            ? css(fit(tone === "solid" ? 0.9 : 0.8, 0.035, hue))
+            : css(fit(0.43, 0.075, hue)),
         block: (shift = 0) => css(blockLch(hue, scheme, shift)),
         blockInk: css(fit(0.985, 0.012, hue)),
         blockInkSoft: css(fit(0.9, 0.035, hue)),

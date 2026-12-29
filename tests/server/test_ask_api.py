@@ -14,6 +14,7 @@ from ask_kit import (
     DRAFT_ROW,
     LITE,
     LITE_ROW,
+    TEXTS,
     URL,
     Arxiv,
     Assistant,
@@ -29,7 +30,7 @@ from ask_kit import (
 from conftest import make_app, store_call
 from starlette.testclient import TestClient
 
-from texlate.server.explore import study
+from texlate.server.explore import steps, study
 from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
@@ -69,6 +70,11 @@ def _quotes(step: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _now(turn: dict[str, Any]) -> str:
     return turn["steps"][-1]["detail"]
+
+
+def _says(words: str) -> Callable[[dict[str, Any]], bool]:
+    """最后一步正说着这句话。"""
+    return lambda turn: turn["steps"][-1:] and _now(turn) == words
 
 
 def _states(turn: dict[str, Any]) -> list[str]:
@@ -134,6 +140,16 @@ class TestAnswering:
         assert "读 FrameLite 第 1–4 页 | 摘出 1 处原文" in lines
         assert lines[-1] == "写回答 | 1 块，引用 1 处原文"
 
+    def test_papers_picked_without_the_assistant_say_so(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [AgentError("Claude Code 超过 1 分钟没有完成，已停止")]
+        turn = settle(client, ask(client, "FrameLite 快多少？")["id"])
+        assert turn["status"] == "done"
+        label = "助手没给出判断，按检索从 2 篇里挑出 2 篇"
+        assert turn["steps"][0]["label"] == label
+
     def test_each_passage_shows_up_the_moment_it_is_found(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
@@ -159,9 +175,7 @@ class TestAnswering:
         assistant.blocks = [1640, None, PROSE]
         thread = ask(client, "快多少？")["id"]
         seen = "从 2 处原文里挑用得上的，已想约 1,600 个词元"
-        turn = until(
-            client, thread, lambda turn: turn["steps"][-1:] and _now(turn) == seen
-        )
+        turn = until(client, thread, _says(seen))
         assert turn["blocks"] == []
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
@@ -173,18 +187,55 @@ class TestAnswering:
         assistant.plan = [spelled(plan_line("论文1"))[:-9], None]
         assistant.blocks = [spelled(CHART)[:-9], None]
         thread = ask(client, "FrameLite 快多少？")["id"]
-
-        def says(words: str) -> Callable[[dict[str, Any]], bool]:
-            return lambda turn: turn["steps"][-1:] and _now(turn) == words
-
-        until(client, thread, says("挑中 FrameLite"))
+        until(client, thread, _says("挑中 FrameLite"))
         assistant.release(client)
         settle(client, thread)
         assistant.gate.clear()
         assistant.plan = [plan_line(LITE)]
         ask(client, "它呢？", thread_id=thread)
-        until(client, thread, says("正在画图：时延降了三分之一，写到 Teacher"))
+        until(client, thread, _says("正在画图：时延降了三分之一，写到 Teacher"))
         assistant.release(client)
+
+    def test_a_silent_assistant_leaves_the_reader_something_to_read(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(steps, "_QUIET", 0.01)
+        enrich, task_id = client.app.state.store.library.enrich, keys[LITE][5:]
+        store_call(client, enrich, task_id, 1, "小编码器能看更多帧。", [])
+        assistant.plan = [None, plan_line(LITE)]
+        assistant.quotes[LITE] = [None, LITE_ROW]
+        assistant.blocks = [None, PROSE]
+        thread = ask(client, "FrameLite 快多少？")["id"]
+        for line in (
+            "FrameLite：小编码器能看更多帧。",
+            f"第 3 页：{' '.join(TEXTS[LITE][3].split())}",
+            "已摘到 FrameLite 第 3 页 表 1：时延 532.3 毫秒",
+        ):
+            until(client, thread, _says(line))
+            assistant.nudge(client)
+        assert settle(client, thread)["status"] == "done"
+
+    @pytest.mark.parametrize(
+        ("agent", "effort"), [("claude", "medium"), ("agy", "low")]
+    )
+    def test_an_assistant_slow_to_start_is_asked_to_think_less(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        agent: str,
+        effort: str,
+    ) -> None:
+        del keys
+        client.put("/api/settings", json={"explore_agent": agent})
+        turn = settle(client, ask(client, "快多少？")["id"])
+        assert (turn["agent"], turn["model"]) == (agent, f"{agent}-test")
+        steps = {"plan": "low", "read": effort, "write": effort}
+        assert dict(assistant.efforts) == steps
 
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
@@ -239,6 +290,24 @@ class TestReading:
         finds = [step["detail"] for step in steps if step["label"].startswith("读")]
         assert len(finds) > 1
         assert set(finds) == {"摘出 1 处原文"}
+
+    def test_a_comparison_also_reads_where_the_hardware_is_named(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        del keys
+        appendix = {5: "Our prompts are listed here. ", 6: "We used one H200 GPU. "}
+        for page, text in appendix.items():
+            monkeypatch.setitem(TEXTS[LITE], page, text * 5)
+        monkeypatch.setattr(study, "_ROOM", 400)
+        for kind, pages in (("compare", "1–4、6"), ("explain", "1–5")):
+            assistant.plan = [plan_line(LITE, DRAFT, kind=kind)]
+            turn = settle(client, ask(client, "两篇哪个更快？")["id"])
+            labels = [step["label"] for step in turn["steps"]]
+            assert f"读 FrameLite 第 {pages} 页" in labels
 
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

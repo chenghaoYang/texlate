@@ -9,6 +9,7 @@ import {
     around,
     BEADS,
     createDrafts,
+    dotReach,
     gapSign,
     SIDES,
     wiresOf,
@@ -16,12 +17,12 @@ import {
 } from "./drafts";
 import { plan, type Dot } from "./labels";
 import type { Layout } from "./lenses";
-import { CLOSEST, TITLES } from "./levels";
+import { CLOSEST, dotScale, TITLES } from "./levels";
 import { clamp } from "./motion";
-import { veil } from "./seats";
 import type { Stage } from "./stage";
 import { s } from "./strings";
 import { createTags, type Item, type Target } from "./tags";
+import { veil } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
@@ -275,53 +276,42 @@ export function createNames(
             const frame = stage.camera.frame();
             const seen = stage.camera.seen();
             const list = drafts.list(next, base, frame, seen);
+            // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
+            const shrink = dotScale(layout.near * base);
+            const dots = [...next.present].map((paper): Dot => {
+                const faint = next.alpha[paper.index] < 1;
+                return {
+                    x: layout.x[paper.index],
+                    y: layout.y[paper.index],
+                    r: dotReach(paper, shrink),
+                    own: paper.index,
+                    // 退后的点能让才让
+                    soft: !!next.only && faint,
+                    faint,
+                };
+            });
+            const beads = wiresOf(next, BEADS).map(([x, y]) => ({
+                x,
+                y,
+                r: 1,
+                soft: true,
+            }));
             const slots = plan(
                 list,
-                [
-                    ...[...next.present].map((paper): Dot => {
-                        const faint = next.alpha[paper.index] < 1;
-                        return {
-                            x: layout.x[paper.index],
-                            y: layout.y[paper.index],
-                            r: paper.r + 1,
-                            own: paper.index,
-                            // 退后的点能让才让
-                            soft: !!next.only && faint,
-                            faint,
-                        };
-                    }),
-                    ...wiresOf(next, BEADS).map(([x, y]) => ({
-                        x,
-                        y,
-                        r: 1,
-                        soft: true,
-                    })),
-                ],
+                [...dots, ...beads],
                 base,
                 CLOSEST / layout.near,
                 next.framed ? seen : frame,
                 next.isles || next.named.length
                     ? base * stage.camera.goal().k
                     : undefined,
-            );
-            stage.veil(
-                veil(
-                    list.flatMap(({ id, x, y, bodies: [{ w, h }] }, i) =>
-                        id.startsWith("isle:")
-                            ? slots[i].map(({ from, to }) => ({
-                                  x,
-                                  y,
-                                  w,
-                                  h,
-                                  from: from <= base ? 0 : from,
-                                  to,
-                              }))
-                            : [],
-                    ),
-                    chart.papers,
-                    layout,
+            ).map((own) =>
+                // 缩到比全图还小时会弹回来，这期间照旧显示
+                own.map((one) =>
+                    one.from <= base ? { ...one, from: 0 } : one,
                 ),
             );
+            stage.veil(veil(list, slots, dots, chart.papers.length));
             items = list.flatMap(({ own, x, y, ...one }, i) =>
                 slots[i].map(({ form, spot, from, to }): Item => {
                     const [dx, dy] = one.forms[form].spots[spot];
@@ -331,8 +321,7 @@ export function createNames(
                         side: one.sides?.[spot] ?? "middle",
                         dx,
                         dy,
-                        // 缩到比全图还小时会弹回来，这期间照旧显示
-                        from: from <= base ? 0 : from,
+                        from,
                         to,
                         own,
                         target: one.target,

@@ -1,0 +1,401 @@
+// @vitest-environment jsdom
+// 地图上的手势、键盘与焦点：真实的台面，只是画不出像素。
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Paper } from "../explore/atlas/chart";
+import { otherEnd } from "../explore/atlas/chart";
+import { route } from "../router";
+import { atlasOf } from "./_atlas";
+import {
+    openDesk,
+    pass,
+    pretendScreen,
+    press,
+    written,
+    type DeskKit,
+} from "./_atlasDesk";
+
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+
+beforeEach(() => pretendScreen());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+const text = (selector: string) =>
+    document.querySelector(selector)?.textContent.replaceAll("\u200b", "");
+/** 信息栏现在说的是什么 */
+const panel = () => text(".atlas-panel h2");
+/** 信息栏里列着的论文 */
+const rows = () =>
+    [...document.querySelectorAll(".atlas-panel .atlas-row b")].map((el) =>
+        el.textContent.replaceAll("\u200b", ""),
+    );
+const focus = () => {
+    const now = route();
+    return now.page === "atlas" ? now.focus : undefined;
+};
+
+/** 每座岛上露在外面的点里最大的一篇 */
+const biggest = ({ chart, bare }: DeskKit): Paper[] =>
+    chart.isles.flatMap(
+        ({ papers }) =>
+            papers.filter(bare).sort((a, b) => b.cited - a.cited)[0] ?? [],
+    );
+/** 一处水面：不在任何岛上，附近也没有论文 */
+const water = ({ isleAt }: DeskKit): [number, number] => {
+    for (let x = 60; x < 1000; x += 20)
+        for (let y = 100; y < 700; y += 20)
+            if (
+                [-40, 0, 40].every((dx) =>
+                    [-40, 0, 40].every((dy) => isleAt(x + dx, y + dy) < 0),
+                )
+            )
+                return [x, y];
+    throw new Error("没有水面");
+};
+
+/** 按住左键依次经过这些地方，每步 20 毫秒，最后松开 */
+async function drag(
+    { map }: DeskKit,
+    path: readonly (readonly [number, number])[],
+    init: PointerEventInit = {},
+    end = "pointerup",
+) {
+    const send = (type: string, [clientX, clientY]: readonly number[]) =>
+        map.dispatchEvent(
+            new PointerEvent(type, {
+                clientX,
+                clientY,
+                isPrimary: true,
+                pointerId: 1,
+                buttons: type === "pointerup" ? 0 : 1,
+                bubbles: true,
+                ...init,
+            }),
+        );
+    send("pointerdown", path[0]);
+    for (const at of path.slice(1)) {
+        await pass(20);
+        send("pointermove", at);
+    }
+    await pass(20);
+    send(end, path.at(-1)!);
+    const [clientX, clientY] = path.at(-1)!;
+    map.dispatchEvent(
+        new MouseEvent("click", { clientX, clientY, bubbles: true, detail: 1 }),
+    );
+    await pass();
+}
+
+describe("点按", () => {
+    it("点一篇就选中它：信息栏写它的题目，网址记下它；点水面取消", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [paper] = biggest(desk);
+        await desk.click(desk.at(paper));
+        expect(panel()).toBe(paper.title);
+        expect(focus()).toBe(paper.key);
+        await desk.click(water(desk));
+        expect(panel()).toBeUndefined();
+        expect(focus()).toBeUndefined();
+    });
+
+    it("⌘ 或 ⇧ 点按是加选，再点一次去掉；⇧ 点偏了也不清空", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [a] = biggest(desk);
+        await desk.click(desk.at(a));
+        const [, b] = biggest(desk);
+        await desk.click(desk.at(b), { metaKey: true });
+        const c = biggest(desk).find((one) => one !== a && one !== b)!;
+        await desk.click(desk.at(c), { shiftKey: true });
+        expect(panel()).toContain("3");
+        expect(rows()).toEqual([a.title, b.title, c.title]);
+        await desk.click(water(desk), { shiftKey: true });
+        expect(rows()).toHaveLength(3);
+        await desk.click(desk.at(b), { shiftKey: true });
+        // 只剩两篇时说的是两篇之间的联系
+        expect(panel()).toBe("两篇之间");
+    });
+
+    it("双击库里的论文就打开", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const paper = biggest(desk).find(({ kind }) => kind === "library")!;
+        await desk.click(desk.at(paper));
+        const [clientX, clientY] = desk.at(paper);
+        desk.map.dispatchEvent(
+            new MouseEvent("dblclick", { clientX, clientY, bubbles: true }),
+        );
+        expect(route()).toMatchObject({
+            page: "reader",
+            taskId: paper.card.task_id,
+        });
+    });
+
+    it("双击空白处就地放大一倍，那一处不动", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [x, y] = water(desk);
+        const [paper] = biggest(desk);
+        const before = desk.at(paper);
+        desk.map.dispatchEvent(
+            new MouseEvent("dblclick", { clientX: x, clientY: y }),
+        );
+        await pass();
+        expect(desk.zoom()).toBeCloseTo(2, 1);
+        const after = desk.at(paper);
+        // 每篇离那一处都远了一倍；上层纸的透视差让它差一点点
+        expect(after[0] - x).toBeCloseTo((before[0] - x) * 2, -2);
+        expect(after[1] - y).toBeCloseTo((before[1] - y) * 2, -2);
+    });
+});
+
+describe("拖动与滚轮", () => {
+    it("放大以后，按住拖动时论文跟着手走，松手不算点按", async () => {
+        const desk = await openDesk(atlasOf(57));
+        await press("+");
+        await press("+");
+        const [paper] = biggest(desk);
+        const before = desk.at(paper);
+        const [x, y] = [700, 400];
+        await drag(desk, [
+            [x, y],
+            [x + 30, y + 10],
+            [x + 60, y + 20],
+        ]);
+        const after = desk.at(paper);
+        // 松手后还会滑一小段，方向一致
+        expect(after[0] - before[0]).toBeGreaterThan(50);
+        expect(after[1] - before[1]).toBeGreaterThan(15);
+        expect(panel()).toBeUndefined();
+    });
+
+    it("按住 ⌘ 滚动或捏合时，指针下的论文不动", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [, paper] = biggest(desk);
+        const [clientX, clientY] = desk.at(paper);
+        for (let i = 0; i < 12; i++) {
+            desk.map.dispatchEvent(
+                new WheelEvent("wheel", {
+                    deltaY: -20,
+                    ctrlKey: true,
+                    clientX,
+                    clientY,
+                    cancelable: true,
+                }),
+            );
+            await pass(16);
+        }
+        expect(desk.zoom()).toBeGreaterThan(2);
+        const [x, y] = desk.at(paper);
+        expect(Math.hypot(x - clientX, y - clientY)).toBeLessThan(2);
+    });
+
+    it("⇧ 拖一圈，圈住的都选上；中途被打断就不算", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const isle = desk.chart.isles[0];
+        const at = isle.papers.map((paper) => desk.at(paper));
+        const [xs, ys] = [at.map(([x]) => x), at.map(([, y]) => y)];
+        const [left, right] = [Math.min(...xs) - 12, Math.max(...xs) + 12];
+        const [top, bottom] = [Math.min(...ys) - 12, Math.max(...ys) + 12];
+        const loop = [
+            [left, top],
+            [right, top],
+            [right, bottom],
+            [left, bottom],
+        ] as const;
+        await drag(desk, loop, { shiftKey: true }, "pointercancel");
+        expect(panel()).toBeUndefined();
+        await drag(desk, loop, { shiftKey: true });
+        for (const { title } of isle.papers) expect(rows()).toContain(title);
+    });
+});
+
+describe("键盘", () => {
+    it("方向键走到那个方向上的论文，⇧ 把走到的也选上", async () => {
+        const desk = await openDesk(atlasOf(57));
+        desk.map.focus();
+        await press("ArrowRight");
+        const first = desk.chart.paper(focus()!)!;
+        await press("ArrowRight");
+        const second = desk.chart.paper(focus()!)!;
+        expect(desk.at(second)[0]).toBeGreaterThan(desk.at(first)[0]);
+        await press("ArrowDown", { shiftKey: true });
+        expect(panel()).toBe("两篇之间");
+    });
+
+    it("Esc 一次退一步：先清搜索，再取消选中，最后回到全图", async () => {
+        const desk = await openDesk(atlasOf(57));
+        await press("+");
+        await desk.click(desk.at(biggest(desk)[0]));
+        const field = document.querySelector<HTMLInputElement>(
+            ".atlas-finder input",
+        )!;
+        field.value = desk.chart.isles[0].keywords[0];
+        field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        await pass();
+        desk.map.focus();
+        await press("Escape");
+        expect(field.value).toBe("");
+        expect(panel()).toBeTruthy();
+        await press("Escape");
+        expect(panel()).toBeUndefined();
+        expect(desk.zoom()).toBeGreaterThan(1.05);
+        await press("Escape");
+        expect(desk.zoom()).toBeCloseTo(1);
+    });
+
+    it("在搜索框里按方向键和数字，不会动到地图", async () => {
+        await openDesk(atlasOf(57));
+        await press("/");
+        expect(document.activeElement?.matches(".atlas-finder input")).toBe(
+            true,
+        );
+        await press("2");
+        await press("ArrowDown");
+        expect(panel()).toBeUndefined();
+        expect(
+            document.querySelector(".atlas-lens [aria-checked=true]")
+                ?.textContent,
+        ).toBe("相似");
+    });
+});
+
+describe("选中以后", () => {
+    /** 没有被顶栏、信息栏和时间条挡住的区域 */
+    const room = { left: 24, top: 64, right: 1440 - 364, bottom: 900 - 146 };
+    const inRoom = ([x, y]: [number, number]) =>
+        x > room.left && x < room.right && y > room.top && y < room.bottom;
+
+    it("它和有关系的几篇都移进看得见的地方", async () => {
+        const desk = await openDesk(atlasOf(57));
+        await press("+");
+        await press("+");
+        await press("+");
+        for (const paper of biggest(desk)) {
+            await desk.click(desk.at(paper));
+            const own = desk.chart.paper(focus() ?? "");
+            if (!own) continue;
+            const ties = desk.chart.ties[own.index].slice(0, 12);
+            for (const one of [own, ...ties.map((tie) => otherEnd(tie, own))])
+                expect(inRoom(desk.at(one)), `${own.short}→${one.short}`).toBe(
+                    true,
+                );
+        }
+    });
+
+    it("它的题目写在图上，只标与它有关的论文", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [paper] = biggest(desk);
+        await desk.click(desk.at(paper));
+        const kin = desk.chart.ties[paper.index]
+            .slice(0, 12)
+            .map((tie) => otherEnd(tie, paper));
+        const names = written();
+        const start = (title: string) => title.replaceAll(" ", "").slice(0, 6);
+        expect(
+            names.some((name) =>
+                name.replaceAll(" ", "").startsWith(start(paper.title)),
+            ),
+        ).toBe(true);
+        const known = [paper, ...kin].map(({ title }) => start(title));
+        const isles = desk.chart.isles.map(({ label }) => label);
+        for (const name of names)
+            if (!isles.includes(name))
+                expect(known).toContain(start(name.replace("…", "")));
+    });
+
+    it("把它拖出画面，边上出现指向它的箭头，点了就回来", async () => {
+        const desk = await openDesk(atlasOf(57));
+        for (let i = 0; i < 4; i++) await press("+");
+        const [paper] = desk.chart.papers;
+        window.location.hash = `#/atlas?focus=${encodeURIComponent(paper.key)}`;
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+        await pass();
+        expect(panel()).toBe(paper.title);
+        const arrow = document.querySelector<HTMLElement>(".atlas-away")!;
+        expect(arrow.hidden).toBe(true);
+        for (let i = 0; i < 40 && arrow.hidden; i++) {
+            const [x] = desk.at(paper);
+            desk.map.dispatchEvent(
+                new WheelEvent("wheel", {
+                    deltaX: x < 550 ? 200 : -200,
+                    cancelable: true,
+                }),
+            );
+            await pass(16);
+        }
+        expect(arrow.hidden).toBe(false);
+        arrow.click();
+        await pass();
+        expect(arrow.hidden).toBe(true);
+        expect(inRoom(desk.at(paper))).toBe(true);
+    });
+});
+
+describe("指针停着", () => {
+    const hover = (desk: DeskKit, [clientX, clientY]: [number, number]) =>
+        desk.map.dispatchEvent(
+            new PointerEvent("pointermove", { clientX, clientY }),
+        );
+    const shown = () =>
+        [
+            ...document.querySelectorAll(
+                ".atlas-tag.is-paper-on:not([data-gone])",
+            ),
+        ].length;
+
+    it("停一会儿才写出整个题目，路过的不写", async () => {
+        const desk = await openDesk(atlasOf(57));
+        const [a, b] = biggest(desk);
+        hover(desk, desk.at(a));
+        await pass(120);
+        hover(desk, water(desk));
+        await pass(600);
+        expect(shown()).toBe(0);
+        hover(desk, desk.at(b));
+        await pass(400);
+        expect(shown()).toBe(1);
+        hover(desk, water(desk));
+        await pass(200);
+        expect(shown()).toBe(0);
+    });
+});
+
+describe("焦点框", () => {
+    const framed = ({ map }: DeskKit) => map.dataset.entered !== undefined;
+    /** 焦点是不是用键盘移进来的，由浏览器说 */
+    const enter = ({ map }: DeskKit, byKeyboard: boolean) => {
+        const matches = map.matches.bind(map);
+        vi.spyOn(map, "matches").mockImplementation((selector) =>
+            selector === ":focus-visible" ? byKeyboard : matches(selector),
+        );
+        map.focus();
+    };
+
+    it("用键盘移进来、什么都没选中时，地图四周围一圈", async () => {
+        const desk = await openDesk(atlasOf(18));
+        expect(framed(desk)).toBe(false);
+        enter(desk, true);
+        expect(framed(desk)).toBe(true);
+        desk.map.blur();
+        expect(framed(desk)).toBe(false);
+    });
+
+    it("选中一篇就不围，那个点自己有焦点样子；退回来再围上", async () => {
+        const desk = await openDesk(atlasOf(18));
+        enter(desk, true);
+        await press("ArrowRight");
+        expect(panel()).toBeTruthy();
+        expect(framed(desk)).toBe(false);
+        await press("Escape");
+        expect(framed(desk)).toBe(true);
+    });
+
+    it("点过地图再按键，不围", async () => {
+        const desk = await openDesk(atlasOf(18));
+        enter(desk, false);
+        await desk.click(water(desk));
+        await press("0");
+        expect(framed(desk)).toBe(false);
+    });
+});

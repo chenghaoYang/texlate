@@ -109,6 +109,41 @@ const MARK = new RegExp(
     "gu",
 );
 
+const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
+const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";
+const LOOSE = new RegExp(
+    `(?<=[${EAST}])[ \u00a0]+(?=[${EAST}${WEST}\\[])|(?<=[${WEST}\\]])[ \u00a0]+(?=[${EAST}])`,
+    "gu",
+);
+
+/**
+ * 去掉中文与中文、中文与西文之间手打的空格，在 `typeset` 之前调用。空格常落在加粗、
+ * 公式、引文的边上，单看一小段文字判断不出来，所以把整段连起来看，再各自改回去。
+ */
+export function tidy(root: HTMLElement): void {
+    const leaves: { node: Text; from: number }[] = [];
+    let whole = "";
+    const read = (node: Node): void => {
+        if (node instanceof Text) {
+            leaves.push({ node, from: whole.length });
+            whole += node.data;
+        } else if (node instanceof Element) {
+            if (node.matches(ATOM)) whole += "x";
+            else if (node.matches("br")) whole += "\n";
+            else node.childNodes.forEach(read);
+        }
+    };
+    root.childNodes.forEach(read);
+    const cuts = [...whole.matchAll(LOOSE)].reverse();
+    if (!cuts.length) return;
+    for (const { node, from } of leaves)
+        for (const cut of cuts) {
+            const start = Math.max(cut.index - from, 0);
+            const end = Math.min(cut.index + cut[0].length - from, node.length);
+            if (start < end) node.deleteData(start, end - start);
+        }
+}
+
 /**
  * 补两处细节，可重复调用：
  *   1. 行内元素与公式两侧的中西间隙。WebKit 会漏掉开头那个，又把结尾那个画到元素前面，

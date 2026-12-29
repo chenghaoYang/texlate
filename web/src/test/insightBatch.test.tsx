@@ -11,8 +11,8 @@ import InsightBatch from "../insight/InsightBatch";
 import { s } from "../insight/strings";
 import type { Entry } from "../library/entries";
 import { snap } from "./_taskkit";
-import { mountToBody } from "./helpers";
-import { serveInsight } from "./_insightkit";
+import { mountToBody, unmountLast } from "./helpers";
+import { installAssistants, serveInsight } from "./_insightkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
@@ -22,6 +22,7 @@ const entry = (id: string): Entry => {
 };
 const brief = (over: Partial<InsightBrief> = {}): InsightBrief => ({
     status: "done",
+    agent: "claude",
     takeaway: "又快又准。",
     error: "",
     written: 6,
@@ -144,10 +145,24 @@ describe("批量精读", () => {
         expect(server.send).toHaveBeenCalledWith(asked("analyze", "b"));
     });
 
-    it("都写好了才提换掉早期的文字版，并说明要花多少", async () => {
+    it("额度用完时可以换个助手，把没写好的都接着写完", async () => {
+        installAssistants();
+        const why = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const broke = { status: "error", error: why, agent: "codex" } as const;
+        const server = serve({ a: brief(), b: brief(broke) });
+        await open("a", "b", "c");
+        button("换 Antigravity 写")!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("analyze", "b", "c"));
+    });
+
+    it("都写好了才提换掉早期的文字版，并说明会用额度", async () => {
         const server = serve({ a: brief(), b: brief({ legacy: true }) });
+        await open("a", "b", "c");
+        expect(button(s.renewAll(1))).toBeUndefined();
+        unmountLast();
         await open("a", "b");
-        expect(words(".insight-batch > p")[0]).toContain(s.renewCost(""));
+        expect(words(".insight-batch > p")[0]).toContain(s.renewCost);
         button(s.renewAll(1))!.click();
         await pass();
         expect(server.send).toHaveBeenCalledWith(asked("refresh", "b"));

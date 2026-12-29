@@ -14,7 +14,7 @@ import { createDots, DOT_SIZE } from "./paint/dots";
 import type { Sight } from "./paint/sight";
 import { createTerrain } from "./paint/terrain";
 import { LAYERS, tonesOf, type Rgb } from "./paint/tones";
-import type { Veil } from "./seats";
+import type { Veil } from "./veil";
 
 export interface Look {
     dark: boolean;
@@ -77,7 +77,7 @@ export interface Stage {
     /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
     unfold(): void;
     point(at: Pointed): void;
-    /** 每篇论文在哪段比例里被岛名压着，压着时退淡 */
+    /** 每篇论文在哪段比例里被字压着，压着时退淡 */
     veil(names: Veil | undefined): void;
     /** 这些字压着线，线到那里断开；画布上的位置，CSS 像素 */
     part(texts: readonly Rect[]): void;
@@ -87,6 +87,8 @@ export interface Stage {
     /** 指针附近最近的在场论文 */
     nearest(px: number, py: number, within: number): Paper | undefined;
     isleAt(px: number, py: number): number;
+    /** 这一处看见的那层纸比海面近多少倍。缩放以它为准，指着的东西才不会漂走 */
+    nearAt(px: number, py: number): number;
     /** 点还在换位置的途中 */
     travelling(): boolean;
     /** 安排下一帧 */
@@ -99,7 +101,7 @@ const TRAVEL = 0.82;
 const STAGGER = 0.16;
 /** 每高一层纸，平移时多走的比例 */
 const DEPTH = 0.007;
-/** 被岛名压着的点退淡多少 */
+/** 被字压着的点退淡多少 */
 const VEILED = 0.8;
 /** 第一次露面时每秒放下几层纸 */
 const LAYING = 6.5;
@@ -567,6 +569,15 @@ export function createStage(
         isleAt(px, py) {
             if (layout?.lens === "citation") return -1;
             return islandAt(field, ...camera.toWorld(px, py));
+        },
+        nearAt(px, py) {
+            // 从最上层往下找，第一层盖住这一处的就是看见的
+            for (let z = LAYERS - 1; z > 0; z--) {
+                const near = 1 + DEPTH * z;
+                if (layerAt(field, ...camera.toWorld(px, py, near)) >= z)
+                    return near;
+            }
+            return 1;
         },
         travelling: () => spent <= TRAVEL + STAGGER || laid < LAYERS / 2,
         wake,

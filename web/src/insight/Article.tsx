@@ -10,11 +10,11 @@ import { BlockScope } from "../blocks/context";
 import { decode, parseInline } from "../blocks/prose";
 import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
+import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import Title from "../ui/Title";
 import {
-    agentName,
-    chosenAgent,
     createElapsed,
     isLive,
     nameOf,
@@ -24,6 +24,7 @@ import {
 } from "./reading";
 import Step from "./Step";
 import { s } from "./strings";
+import Trouble from "./Trouble";
 
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
@@ -246,6 +247,12 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                     >
                         {s.retry}
                     </button>
+                    <SwitchAssistant
+                        reason={props.shown.error}
+                        agent={props.shown.agent}
+                        onRetry={() => props.reading.write()}
+                        large
+                    />
                 </Empty>
             }
         >
@@ -258,6 +265,11 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
                 >
                     {s.resume}
                 </button>
+                <SwitchAssistant
+                    reason={props.shown.error}
+                    agent={props.shown.agent}
+                    onRetry={() => props.reading.write()}
+                />
                 <button
                     type="button"
                     class="ui-link"
@@ -278,7 +290,7 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 {(at) => (
                     <p>
                         {s.written(
-                            agentName(props.shown.agent),
+                            assistantName(props.shown.agent),
                             props.shown.pages,
                             dayOf(at()),
                         )}
@@ -299,7 +311,10 @@ export function Invitation(props: { reading: Reading; view: View }) {
     return (
         <Empty
             title={s.emptyTitle}
-            text={s.emptyText(chosenAgent(), props.view.pace)}
+            text={s.emptyText(
+                assistantName(currentAssistant()),
+                props.view.pace,
+            )}
         >
             <button
                 type="button"
@@ -325,16 +340,13 @@ export default function Article(props: {
             data-early={props.shown.legacy || undefined}
         >
             <Show when={props.view.failed}>
-                <p class="insight-aside" role="status">
-                    {s.rewriteFailed(props.view.failed)}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+                {(failed) => (
+                    <Trouble
+                        text={s.rewriteFailed(failed().error)}
+                        of={failed()}
+                        again={{ label: s.retry, run: props.reading.rewrite }}
+                    />
+                )}
             </Show>
             <Show when={props.shown.legacy && !props.view.failed}>
                 <p class="insight-aside">

@@ -81,9 +81,11 @@
 .gap-0::after {
     content: "\200b";
 }
-/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符 */
+/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符。标题的断点另由 wbr 给，
+   间隙处也不许断，否则间隙会落到下一行的行首 */
 .ui-whole.gap-s::before,
-.ui-whole.gap-e::after {
+.ui-whole.gap-e::after,
+.ui-words .gap-e::after {
     content: "\2060";
 }
 .squeeze {

@@ -25,7 +25,8 @@ main.page.atlas {
 .atlas-map[data-drag="lasso"] {
     cursor: crosshair;
 }
-.atlas-map:focus-visible::after {
+/* 选中的点自己有焦点样子；什么都没选中、焦点又是用键盘移进来的，才在四周围一圈 */
+.atlas-map[data-entered]::after {
     content: "";
     position: absolute;
     inset: 0;
