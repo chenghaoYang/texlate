@@ -1,6 +1,6 @@
 // 脚注：通篇连续编号，正文里只留号码，全文列在每一章的末尾。
 
-import type { DocBlock, DocInline } from "../../api/client";
+import type { DocBlock, DocInline, DocText } from "../../api/client";
 import type { NoteMark } from "./inline";
 
 export interface Note {
@@ -35,14 +35,14 @@ const seqOf = (note: NoteMark): number | undefined => {
         : undefined;
 };
 
+/** 双语文字；不成译块的没有 `seq` */
+type Text = Pick<DocText, "en"> & Partial<DocText>;
+
 /** 内容块里的全部双语文字，按阅读的先后 */
-function* textsIn(
-    value: unknown,
-): Generator<{ en: DocInline[]; zh?: DocInline[] | null }> {
+export function* textsIn(value: unknown): Generator<Text> {
     if (Array.isArray(value)) for (const item of value) yield* textsIn(item);
     else if (value && typeof value === "object") {
-        if ("en" in value && Array.isArray(value.en))
-            yield value as { en: DocInline[]; zh?: DocInline[] | null };
+        if ("en" in value && Array.isArray(value.en)) yield value as Text;
         else for (const inner of Object.values(value)) yield* textsIn(inner);
     }
 }

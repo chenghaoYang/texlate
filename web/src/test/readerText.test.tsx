@@ -18,9 +18,11 @@ vi.mock("../reader/panes/PdfPane", async () => ({
     default: (await import("./_readerkit")).mkPaneStub("pdf-pane-stub"),
 }));
 
+import type { DocBlock } from "../api/client";
 import { resetRouterForTest } from "../router";
 import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
+import { rd } from "../reader/reading/strings";
 import { lastView } from "../reader/state/views";
 import { taskStore } from "../stores/tasks";
 import { paperTheme, uiTheme } from "../theme/preferences";
@@ -38,14 +40,19 @@ const ROWS = [
 const pane = (side: "original" | "translated") =>
     $$(`.pane-html[data-side="${side}"]`)[0];
 const scroller = () => $$(".read-scroll")[0];
+/** 左右两栏里露出来的 */
+const shownPanes = () =>
+    $$(".pane-slot")
+        .filter((slot) => slot.style.display !== "none")
+        .map((slot) => slot.querySelector<HTMLElement>(".pane")?.dataset.side);
 const laidOut = () =>
     vi.waitFor(() => {
         expect(text($$(".read-body")[0])).toContain("石头不动");
         expect($$(".read-page.ready")).toHaveLength(1);
     });
 
-async function open(mode: "split" | "reading") {
-    textPaper(mocks, TID, ROWS, { reading: { mode, sync: false } });
+async function open(mode: "split" | "reading", blocks?: DocBlock[]) {
+    textPaper(mocks, TID, ROWS, { reading: { mode, sync: false } }, blocks);
     mountToBody(() => <ReaderShell taskId={TID} />);
     if (mode === "reading") await laidOut();
     else
@@ -134,6 +141,40 @@ describe("逐句阅读时换视图", () => {
         await choose(s.short.translated);
         expect(free("ArrowDown")).toBe(false);
         expect($$(".cursor-on")).toHaveLength(1);
+    });
+});
+
+describe("重排里有一段没排出来", () => {
+    const whole = (seq: number): DocBlock => ({
+        type: "para",
+        id: `b${seq}`,
+        text: { seq, ...ROWS[seq] },
+    });
+    const strange = {
+        type: "float",
+        id: "b1",
+        kind: "prompt",
+        number: "1",
+        caption: { seq: 1, ...ROWS[1] },
+        blocks: [],
+    } as unknown as DocBlock;
+    const begin = () => open("reading", [whole(0), strange, whole(2)]);
+
+    beforeEach(() => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    it("点「看原文」换到左右对照", async () => {
+        await begin();
+        await choose(rd.toOriginal);
+        expect(shownPanes()).toEqual(["original", "translated"]);
+    });
+
+    it("窗口放不下两栏时只看原文", async () => {
+        await begin();
+        vi.stubGlobal("matchMedia", () => ({ matches: true }));
+        await choose(rd.toOriginal);
+        expect(shownPanes()).toEqual(["original"]);
     });
 });
 
