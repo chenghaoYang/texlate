@@ -5,6 +5,7 @@ import {
     api,
     type Block,
     type Cite,
+    type LinesBlock,
     type PaperCard,
     type ProseBlock,
     type StatsBlock,
@@ -154,8 +155,15 @@ describe("看原句", () => {
 describe("核对到了哪一步", () => {
     const stat = (over: Partial<Cite>): StatsBlock => ({
         type: "stats",
+        title: "",
         items: [
-            { value: "0.13", label: "R²", note: "基线 0.02", cite: cite(over) },
+            {
+                value: "0.13",
+                unit: "",
+                label: "R²",
+                note: "基线 0.02",
+                cite: cite(over),
+            },
         ],
     });
     const footOf = async (block: Block) => {
@@ -174,27 +182,25 @@ describe("核对到了哪一步", () => {
     });
 
     it("整张图的数都印在那一页", async () => {
-        const lines = (numbers: boolean): Block =>
-            ({
-                type: "lines",
-                title: "随规模变化",
-                x_label: "",
-                y_label: "",
-                highlight: "",
-                note: "",
-                log_x: false,
-                log_y: false,
-                series: [
-                    {
-                        name: "甲",
-                        points: [
-                            { x: "1", y: 1 },
-                            { x: "2", y: 3 },
-                        ],
-                    },
-                ],
-                cite: cite({ numbers }),
-            }) as Block;
+        const lines = (numbers: boolean): LinesBlock => ({
+            type: "lines",
+            title: "随规模变化",
+            x_label: "",
+            x_scale: "linear",
+            y_label: "",
+            note: "",
+            series: [
+                {
+                    name: "甲",
+                    highlight: true,
+                    points: [
+                        { x: 1, y: 1 },
+                        { x: 2, y: 3 },
+                    ],
+                },
+            ],
+            cite: cite({ numbers }),
+        });
         expect(await footOf(lines(true))).toBe(s.chartPrinted(7));
         document.body.replaceChildren();
         expect(await footOf(lines(false))).toBe(s.dataFrom(7));
