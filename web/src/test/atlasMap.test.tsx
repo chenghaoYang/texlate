@@ -9,6 +9,7 @@ import {
     pass,
     pretendScreen,
     press,
+    reshape,
     written,
     type DeskKit,
 } from "./_atlasDesk";
@@ -385,6 +386,16 @@ it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", a
     await pass(600);
     expect(panel()).not.toBe(title);
     expect(lit()).toBe(1);
+});
+
+it("窗口拖到像素更密的屏幕上，画面跟着变密", async () => {
+    await openDesk(atlasOf(57));
+    const { width, height } = document.querySelector("canvas")!;
+    await reshape({ ratio: 2 });
+    const canvas = document.querySelector("canvas")!;
+    expect([canvas.width, canvas.height]).toEqual([width * 2, height * 2]);
+    await reshape({ ratio: 1 });
+    expect([canvas.width, canvas.height]).toEqual([width, height]);
 });
 
 it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {

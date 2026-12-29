@@ -20,6 +20,7 @@ import type { View, Viewport } from "./camera";
 import type { Rect } from "./cells";
 import type { Chart, Isle, Paper } from "./chart";
 import type { Coast } from "./coast";
+import { createFit } from "./fit";
 import { listen } from "./gestures";
 import type { Box, Layout } from "./lenses";
 import { TITLES } from "./levels";
@@ -98,6 +99,7 @@ export default function AtlasMap(props: {
             a?.land === b?.land && focusOf(a?.target) === focusOf(b?.target),
     });
 
+    const fit = createFit(() => host);
     const model = () => props.model;
     const layouts = createMemo(() => ({
         meaning: props.home,
@@ -381,8 +383,7 @@ export default function AtlasMap(props: {
             rewrite();
         };
         resize();
-        const watch = new ResizeObserver(resize);
-        watch.observe(host);
+        createEffect(on(fit, resize, { defer: true }));
         // 信息栏开合会改变可见区，先量好再让选中的几篇进去，两件事放在一起才有先后
         createEffect(
             on(
@@ -546,10 +547,9 @@ export default function AtlasMap(props: {
         });
         props.ready(handle);
         onCleanup(() => {
-            left = leaving(props.chart, layout(), camera);
             props.ready(undefined);
+            left = leaving(props.chart, layout(), camera);
             stop();
-            watch.disconnect();
             names?.dispose();
             stage?.dispose();
         });

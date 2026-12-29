@@ -17,11 +17,16 @@ import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
 import { mountToBody } from "./helpers";
 
+/** 屏幕的像素密度变了就响；载入时就有人开始听，所以先于别的模块准备好 */
+const { density } = vi.hoisted(() => {
+    const density = Object.assign(new EventTarget(), { matches: true });
+    window.matchMedia = () => density as unknown as MediaQueryList;
+    return { density };
+});
 /** 窗口多大，一个 CSS 像素有几个物理像素 */
 const SCREEN = { width: 1440, height: 900, ratio: 1 };
 let screen = { ...SCREEN };
 let sized = new Set<() => void>();
-let density = new EventTarget();
 
 /** 每个方法都返回它自己；当数字用时是 0 */
 const gl: unknown = new Proxy(() => gl, {
@@ -34,7 +39,6 @@ export function pretendScreen(webgl = true): void {
     vi.useFakeTimers();
     screen = { ...SCREEN };
     sized = new Set();
-    density = new EventTarget();
     vi.stubGlobal(
         "ResizeObserver",
         class {
@@ -66,11 +70,13 @@ export function pretendScreen(webgl = true): void {
     Element.prototype.scrollIntoView = () => {};
     // 直接到终点；途中的样子另有用例
     vi.stubGlobal("matchMedia", (query: string) =>
-        Object.assign(
-            query.includes("resolution") ? density : new EventTarget(),
-            { matches: query.includes("reduce") },
-        ),
+        query.includes("resolution")
+            ? density
+            : Object.assign(new EventTarget(), {
+                  matches: query.includes("reduce"),
+              }),
     );
+    density.dispatchEvent(new Event("change"));
 }
 
 /** 改窗口大小，或把窗口拖到另一块屏幕上 */

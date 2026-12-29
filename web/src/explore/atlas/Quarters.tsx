@@ -5,6 +5,7 @@ import { createEffect, createMemo, For, Show } from "solid-js";
 import Icon from "../../components/Icon";
 import { interfacePaper } from "../../theme/preferences";
 import type { Chart } from "./chart";
+import { createFit } from "./fit";
 import type { Layout } from "./lenses";
 import { readLook } from "./look";
 import type { Model } from "./model";
@@ -30,8 +31,10 @@ export default function Quarters(props: {
         const now = props.model.span();
         return !!now && now[0] === span[0] && now[1] === span[1];
     };
+    const fit = createFit(() => host);
     createEffect(() => {
         interfacePaper();
+        fit();
         const small = createSmall(props.chart, props.layout, readLook(host));
         props.quarters.forEach(({ papers }, i) =>
             small?.draw(canvases[i], {

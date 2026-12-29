@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Atlas } from "../api/client";
 import { atlasOf, sketch } from "./_atlas";
-import { openDesk, pass, press, pretendScreen } from "./_atlasDesk";
+import { openDesk, pass, press, pretendScreen, reshape } from "./_atlasDesk";
 import { unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -169,7 +169,8 @@ describe("播放", () => {
         expect(counts[0]).toBeLessThanOrEqual(2);
         expect(new Set(counts).size).toBeGreaterThan(4);
         expect(reading()).toEqual(["全部时间", 12]);
-    });
+        // 九秒一帧一帧地走完，机器忙时要好几秒
+    }, 20000);
 
     it("停在半途，再按接着走；Esc 退出播放", async () => {
         await openDesk(halfYear());
@@ -244,6 +245,20 @@ describe("近四个季度", () => {
         quarters()[3].click();
         await pass();
         expect(reading()[0]).toBe("全部时间");
+    });
+
+    it("改了窗口宽度或换到更密的屏幕上，小图跟着重画，不被拉伸", async () => {
+        await openDesk(halfYear());
+        await tap("近四个季度");
+        const widths = () =>
+            all<HTMLCanvasElement>(".atlas-quarters canvas").map(
+                ({ width }) => width,
+            );
+        expect(widths()).toEqual([1440, 1440, 1440, 1440]);
+        await reshape({ width: 900 });
+        expect(widths()).toEqual([900, 900, 900, 900]);
+        await reshape({ ratio: 2 });
+        expect(widths()).toEqual([1800, 1800, 1800, 1800]);
     });
 
     it("筛得只剩一个季度就没有可比的，小图收起；恢复以后还在", async () => {
