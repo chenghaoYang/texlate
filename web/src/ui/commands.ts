@@ -90,11 +90,19 @@ const typing = (target: EventTarget | null): boolean =>
     (target.isContentEditable ||
         /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
+/** 焦点在按钮或链接上时，回车与空格是「按下它」 */
+const presses = (e: KeyboardEvent): boolean =>
+    /^(Enter| )$/.test(e.key) &&
+    !(e.metaKey || e.ctrlKey) &&
+    e.target instanceof Element &&
+    !!e.target.closest("a[href], button, summary, [role='button']");
+
 /** 挂在应用根部一次 */
 export function bindCommandKeys(): void {
     const onKey = (e: KeyboardEvent) => {
         // 输入法组字时的按键不是快捷键
         if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        if (presses(e)) return;
         const inText = typing(e.target);
         const modal = !!document.querySelector("dialog[open]");
         for (const set of commandSets())

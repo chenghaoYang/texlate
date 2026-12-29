@@ -7,8 +7,16 @@ import { pick } from "../i18n/pick";
 import { toast } from "./toastStore";
 
 const s = pick(
-    { undo: "撤销", undone: (what: string) => `已撤销：${what}` },
-    { undo: "Undo", undone: (what: string) => `Undid: ${what}` },
+    {
+        undo: "撤销",
+        redo: "重做",
+        undone: (what: string) => `已撤销：${what}`,
+    },
+    {
+        undo: "Undo",
+        redo: "Redo",
+        undone: (what: string) => `Undid: ${what}`,
+    },
 );
 
 export interface Step {
@@ -46,7 +54,10 @@ async function revert(step: Step): Promise<void> {
     try {
         await step.undo();
         setUndone((list) => [...list, step]);
-        toast.ok(s.undone(step.label), { key: step.key ?? "undo" });
+        toast.ok(s.undone(step.label), {
+            key: step.key ?? "undo",
+            action: { label: s.redo, onClick: () => repeat(step) },
+        });
     } catch (cause) {
         setDone((list) => [...list, step]);
         toast.err(errText(cause));
@@ -60,19 +71,24 @@ export function undo(): boolean {
     return !!step;
 }
 
+/** 重做之后别的撤销记录还在，连按几次可以一路重做回来 */
+async function repeat(step: Step): Promise<void> {
+    if (!undone().includes(step)) return;
+    const rest = undone().filter((item) => item !== step);
+    setUndone(rest);
+    try {
+        await step.redo();
+        did(step);
+        setUndone(rest);
+    } catch (cause) {
+        toast.err(errText(cause));
+    }
+}
+
 export function redo(): boolean {
     const step = undone().at(-1);
-    if (!step) return false;
-    setUndone((list) => list.slice(0, -1));
-    void (async () => {
-        try {
-            await step.redo();
-            did(step);
-        } catch (cause) {
-            toast.err(errText(cause));
-        }
-    })();
-    return true;
+    if (step) void repeat(step);
+    return !!step;
 }
 
 /** 测试用：清空两侧 */
