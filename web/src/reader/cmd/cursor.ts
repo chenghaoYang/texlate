@@ -21,6 +21,7 @@ import {
 } from "../pdf/pdfSentProvider";
 import { toast } from "../../stores/toastStore";
 import { fmt, t } from "../../i18n";
+import { singleKeys } from "../../ui/keys";
 
 export { beadTextOf };
 
@@ -398,6 +399,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
         if (state.mode === "idle") {
             if (
                 !inInput &&
+                singleKeys.get() === "on" &&
                 (e.key === "v" || e.key === "V") &&
                 !e.ctrlKey &&
                 !e.metaKey &&
@@ -930,6 +932,7 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
                 e.metaKey ||
                 e.altKey ||
                 (e.key !== "v" && e.key !== "V") ||
+                singleKeys.get() === "off" ||
                 deps.suppressed()
             ) {
                 return;

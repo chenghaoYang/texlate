@@ -3,6 +3,7 @@
 // 所有浮层（editor > cite > find > menu > info > help > sel > sent）经此单一 EscStack
 // 逐层塌陷，不再在卡片/面板/DocInfo/ContextMenu 里各自挂零散 Escape 监听。
 
+import { composing, isSingle, overlayOpen, singleKeys } from "../../ui/keys";
 import { collapseSelection, hasLiveSelection } from "./hitContext";
 
 // ---------------------------------------------------------------- EscStack
@@ -208,8 +209,8 @@ export function attachReaderKeys(
             done("ui:find");
             return;
         }
-        // 2. IME 组合期
-        if (e.isComposing) {
+        // 2. 输入法组字，或者有面板、菜单盖在上面
+        if (composing(e) || overlayOpen()) {
             pass();
             return;
         }
@@ -274,7 +275,12 @@ export function attachReaderKeys(
             done("pdfjs:own");
             return;
         }
-        // 11. 快捷键映射表
+        // 11. 设置里关掉了单字母快捷键
+        if (singleKeys.get() === "off" && isSingle(e.key)) {
+            pass();
+            return;
+        }
+        // 12. 快捷键映射表
         switch (e.key) {
             case "l":
             case "L":

@@ -10,6 +10,7 @@ import {
     Show,
 } from "solid-js";
 import { dragPapers } from "../explore/papers";
+import { composing, overlayOpen } from "../ui/keys";
 import { showMenu } from "../ui/menu";
 import type { Actions } from "./actions";
 import { cardOf } from "./card";
@@ -162,7 +163,7 @@ export default function Collection(props: {
     };
 
     const onKey = (e: KeyboardEvent) => {
-        if (e.isComposing || document.querySelector(":popover-open")) return;
+        if (composing(e) || overlayOpen()) return;
         const now = desk.selection();
         const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
         if (plain && isWalkKey(e.key)) {
