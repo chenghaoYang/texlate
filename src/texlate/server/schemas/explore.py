@@ -1,0 +1,430 @@
+"""探索接口模型：兴趣画像、今日刊、星图、提问与论文原图。
+
+论文键统一写作 ``task:<任务 ID>``（库内）或 ``arxiv:<编号>``（库外），
+各接口只传键，名片集中放在响应的 ``papers`` 字典里。
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from texlate.server.schemas.blocks import Block  # noqa: TC001 -- pydantic 运行时需要
+from texlate.server.schemas.common import AgentName  # noqa: TC001 -- 同上
+
+ReasonKind = Literal[
+    "theme", "cocited", "similar", "trending", "fresh", "feedback", "bridge", "contrast"
+]
+Motif = Literal[
+    "field", "orbit", "lattice", "wave", "strata", "bloom", "circuit", "terrain"
+]
+
+
+class _Out(BaseModel):
+    """响应模型：带默认值的字段也总会返回，前端类型因此不必判空。"""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+class Job(_Out):
+    """后台作业进度。``stage`` 是可直接展示的当前动作，``progress`` 取 0 到 1。"""
+
+    status: Literal["idle", "running", "error"] = "idle"
+    stage: str = ""
+    progress: float = 0
+    error: str = ""
+
+
+class Reason(_Out):
+    """推荐理由；``papers`` 是支撑它的库内论文键。"""
+
+    kind: ReasonKind
+    text: str
+    papers: list[str] = Field(default_factory=list)
+
+
+class PaperCard(_Out):
+    """论文名片。空串或空值表示未知，前端不得据此推断。"""
+
+    key: str
+    arxiv_id: str = ""
+    task_id: str = ""
+    title: str
+    title_zh: str = ""
+    authors: list[str] = Field(default_factory=list)
+    org: str = ""
+    published: str = ""
+    summary: str = ""
+    abstract: str = ""
+    topics: list[str] = Field(default_factory=list)
+    views: int | None = None
+    likes: int | None = None
+    stars: int | None = None
+    citations: int | None = None
+    image: str = ""
+    reasons: list[Reason] = Field(default_factory=list)
+    match: float = 0
+    saved: bool = False
+    seen: bool = False
+
+
+class Art(_Out):
+    """封面图案的确定性参数：同一篇论文每次画出同一张。"""
+
+    motif: Motif
+    hue: int
+    seed: int
+
+
+class Story(_Out):
+    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。"""
+
+    id: str
+    format: Literal["cover", "thread", "versus", "gap", "number", "question", "primer"]
+    kicker: str
+    title: str
+    dek: str
+    minutes: int = 3
+    art: Art
+    papers: list[str]
+    blocks: list[Block] = Field(default_factory=list)
+    by: Literal["local", "agent"] = "local"
+
+
+class Shelf(_Out):
+    """一排同因推荐。"""
+
+    id: str
+    kind: ReasonKind
+    title: str
+    note: str = ""
+    papers: list[str]
+
+
+class Edition(_Out):
+    """一期今日刊。``agent`` 为空表示本期完全由本机规则编排。"""
+
+    date: str
+    lang: str
+    headline: str
+    intro: str = ""
+    stories: list[Story]
+    shelves: list[Shelf]
+    papers: dict[str, PaperCard]
+    built_at: float
+    agent: str = ""
+    model: str = ""
+    sources: list[str] = Field(default_factory=list)
+
+
+class TodayState(_Out):
+    """今日刊与编辑作业状态；``consent`` 为真表示用户已允许每天自动编辑。"""
+
+    edition: Edition | None
+    dates: list[str]
+    consent: bool
+    agent: AgentName
+    job: Job
+
+
+class TodayAction(BaseModel):
+    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["local", "agent"] = "agent"
+    consent: bool | None = None
+    agent: AgentName | None = None
+
+
+class Month(_Out):
+    """某月投稿数，``month`` 形如 ``2026-07``。"""
+
+    month: str
+    count: int
+
+
+class Theme(_Out):
+    """一个研究兴趣。``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词。"""
+
+    id: str
+    name: str
+    name_en: str = ""
+    summary: str = ""
+    keywords: list[str] = Field(default_factory=list)
+    queries: list[str] = Field(default_factory=list)
+    questions: list[str] = Field(default_factory=list)
+    weight: float
+    trend: Literal["new", "rising", "steady", "fading"] = "steady"
+    pinned: bool = False
+    muted: bool = False
+    hue: int
+    papers: list[str] = Field(default_factory=list)
+    months: list[Month] = Field(default_factory=list)
+
+
+class Signals(_Out):
+    """画像所用的本机信号数量。"""
+
+    papers: int = 0
+    insights: int = 0
+    groups: int = 0
+    opened: int = 0
+    saved: int = 0
+    feedback: int = 0
+
+
+class Profile(_Out):
+    """兴趣画像。用户的固定、静音、权重与改名优先于自动结果。"""
+
+    themes: list[Theme]
+    papers: dict[str, PaperCard]
+    signals: Signals
+    updated_at: float
+    agent: str = ""
+    model: str = ""
+    job: Job
+
+
+class ProfileAction(BaseModel):
+    """编辑画像；``rebuild`` 重新归纳兴趣。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    action: Literal[
+        "weight", "pin", "unpin", "mute", "unmute", "rename", "add", "remove", "rebuild"
+    ]
+    theme_id: str = ""
+    name: str = Field("", max_length=60)
+    weight: float | None = Field(None, ge=0, le=1)
+
+
+class FeedbackRequest(BaseModel):
+    """对一篇论文的反馈；``open`` 只记打开，不改变显示。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    signal: Literal["open", "save", "unsave", "more", "less", "hide", "unhide"]
+
+
+class SavedPapers(_Out):
+    """稍后读列表，最近保存的在前。"""
+
+    papers: list[PaperCard]
+
+
+class RelatedPaper(_Out):
+    """与某篇论文的关系。"""
+
+    paper: PaperCard
+    reason: Reason
+
+
+class PaperDetail(_Out):
+    """论文速览：名片、关联论文与外部链接。"""
+
+    paper: PaperCard
+    related: list[RelatedPaper]
+    links: dict[str, str]
+
+
+class AtlasNode(_Out):
+    """星图节点。``x``、``y`` 是按内容相似度给出的初始位置，范围约 -1 到 1。"""
+
+    key: str
+    kind: Literal["library", "cited", "candidate"]
+    cluster: str
+    x: float
+    y: float
+    size: float
+    year: float | None = None
+    keywords: list[str] = Field(default_factory=list)
+
+
+class AtlasEdge(_Out):
+    """节点关系。``cites`` 有方向，由 source 引用 target。"""
+
+    source: str
+    target: str
+    kind: Literal["cites", "cocited", "similar", "extends", "contrasts", "applies"]
+    weight: float
+    note: str = ""
+
+
+class AtlasCluster(_Out):
+    """一片星群。"""
+
+    id: str
+    name: str
+    summary: str = ""
+    hue: int
+    keywords: list[str] = Field(default_factory=list)
+
+
+class AtlasGap(_Out):
+    """两片星群之间值得追的空白；``question`` 可直接送去提问。"""
+
+    id: str
+    title: str
+    text: str
+    clusters: list[str]
+    question: str
+
+
+class Atlas(_Out):
+    """一张研究星图。"""
+
+    nodes: list[AtlasNode]
+    edges: list[AtlasEdge]
+    clusters: list[AtlasCluster]
+    gaps: list[AtlasGap]
+    papers: dict[str, PaperCard]
+    built_at: float
+    agent: str = ""
+    model: str = ""
+
+
+class AtlasState(_Out):
+    """星图与命名作业状态。"""
+
+    atlas: Atlas | None
+    job: Job
+
+
+class AtlasAction(BaseModel):
+    """``refresh`` 在本机重算；``annotate`` 让所选助手为星群命名并标注论文关系。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["refresh", "annotate"]
+
+
+class AskStep(_Out):
+    """回答过程中的一步。"""
+
+    label: str
+    detail: str = ""
+    state: Literal["running", "done", "error"]
+
+
+class AskTurn(_Out):
+    """一轮问答；``blocks`` 随模型输出逐块增加。"""
+
+    question: str
+    status: Literal["queued", "running", "done", "error", "stopped"]
+    steps: list[AskStep]
+    blocks: list[Block]
+    followups: list[str]
+    dropped: int = 0
+    error: str = ""
+    agent: str = ""
+    model: str = ""
+    started_at: float
+    finished_at: float | None = None
+
+
+class AskThread(_Out):
+    """一段对话。``scope`` 为空时从全库挑选相关论文。"""
+
+    id: str
+    title: str
+    scope: list[str]
+    turns: list[AskTurn]
+    papers: dict[str, PaperCard]
+    updated_at: float
+
+
+class AskRequest(BaseModel):
+    """提问；带 ``thread_id`` 即为追问。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: str = Field(min_length=1, max_length=2000)
+    thread_id: str = ""
+    scope: list[str] = Field(default_factory=list, max_length=12)
+    web: bool = True
+
+
+class AskSummary(_Out):
+    """对话列表中的一行。"""
+
+    id: str
+    title: str
+    turns: int
+    status: Literal["queued", "running", "done", "error", "stopped"]
+    updated_at: float
+
+
+class AskList(_Out):
+    """全部对话与为当前画像准备的提问建议。"""
+
+    threads: list[AskSummary]
+    suggestions: list[str]
+
+
+class FigureImage(_Out):
+    """图中的一张子图。"""
+
+    url: str
+    width: int
+    height: int
+
+
+class PaperFigure(_Out):
+    """论文原图与双语图注；``after_seq`` 是正文中位于它之前的译块序号。"""
+
+    id: str
+    label: str
+    caption: str
+    caption_zh: str
+    seq: int | None
+    after_seq: int | None
+    images: list[FigureImage]
+
+
+class PaperFigures(_Out):
+    """一篇论文的全部可用原图。"""
+
+    figures: list[PaperFigure]
+
+
+__all__ = [
+    "Art",
+    "AskList",
+    "AskRequest",
+    "AskStep",
+    "AskSummary",
+    "AskThread",
+    "AskTurn",
+    "Atlas",
+    "AtlasAction",
+    "AtlasCluster",
+    "AtlasEdge",
+    "AtlasGap",
+    "AtlasNode",
+    "AtlasState",
+    "Edition",
+    "FeedbackRequest",
+    "FigureImage",
+    "Job",
+    "Month",
+    "Motif",
+    "PaperCard",
+    "PaperDetail",
+    "PaperFigure",
+    "PaperFigures",
+    "Profile",
+    "ProfileAction",
+    "Reason",
+    "ReasonKind",
+    "RelatedPaper",
+    "SavedPapers",
+    "Shelf",
+    "Signals",
+    "Story",
+    "Theme",
+    "TodayAction",
+    "TodayState",
+]
