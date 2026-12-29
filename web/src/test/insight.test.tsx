@@ -10,6 +10,7 @@ import InsightPanel from "../insight/InsightPanel";
 import { createReading } from "../insight/reading";
 import { s } from "../insight/strings";
 import { toast } from "../stores/toastStore";
+import { tidySpaces } from "../text/typeset";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
@@ -146,7 +147,7 @@ describe("开始与写作途中", () => {
         const server = serveInsight({ pace });
         await open();
         expect(document.body.textContent).toContain(
-            s.emptyText("Claude", pace),
+            tidySpaces(s.emptyText("Claude", pace)),
         );
         server.state.draft = writing();
         button(s.start)!.click();
@@ -209,7 +210,7 @@ describe("停下、没写成与重写", () => {
             }),
         });
         await open();
-        expect(document.body.textContent).toContain("没有登录 Claude Code");
+        expect(document.body.textContent).toContain("没有登录Claude Code");
         expect(button(s.retry)).toBeTruthy();
     });
 
