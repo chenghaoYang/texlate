@@ -2,10 +2,16 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
-import { byStanding, type Chart, type Isle, type Paper } from "./chart";
+import {
+    byStanding,
+    dotSize,
+    type Chart,
+    type Isle,
+    type Paper,
+} from "./chart";
 import type { Coast } from "./coast";
 import { along, onArc, type Point } from "./curve";
-import type { Label } from "./labels";
+import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
 import { CARDS, dotScale, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
@@ -59,21 +65,49 @@ export const BEADS = 0.03;
 const TILE = { w: 214, h: 66, face: 38 };
 /** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
 const LEADING = 48;
-/** 题目依次试点的右、左、下、上 */
-export const SIDES: Side[] = ["start", "end", "middle", "middle"];
+/** 题目依次试点的右、左、下、上；都挤时再试右下、右上、左下、左上 */
+export const SIDES: Side[] = [
+    "start",
+    "end",
+    "middle",
+    "middle",
+    "start",
+    "start",
+    "end",
+    "end",
+];
+/** 名字可以盖住被引不到自己几成的点 */
+const LESSER = 0.5;
+/** 整个写在别的岛上时，有多不想要这个位置 */
+const ASTRAY = 0.4;
+
+/** 点占的半径，连同外圈的纸边；shrink 是画成几成大 */
+export const dotReach = ({ r }: { r: number }, shrink: number): number =>
+    r * shrink + 1;
 /** 岛名的字号，从大到小 */
 const PLACES: Look[] = ["place-l", "place-m", "place-s"];
 
+/** 点越大越先拿到名字，看的人先问的就是它；一样大的按代表性 */
+const bySize = (a: Paper, b: Paper): number =>
+    b.cited - a.cited || byStanding(a, b);
+
 const centred = ({ w, h }: Body, dy = 0): Point => [-w / 2, -h / 2 + dy];
 
-/** 点的右、左、下、上；有底衬的写法要给底衬和选中环多让一点 */
+/** 与 SIDES 一一对应；有底衬的写法要给底衬和选中环多让一点 */
 export const around = ({ look, w, h }: Body, r: number): Point[] => {
     const more = look === "paper-on" ? 11 : 0;
+    const beside = r + 6 + more;
+    const below = r + 3 + more;
+    const corner = (r + more) * 0.7 + 2;
     return [
-        [r + 6 + more, -h / 2],
-        [-r - 6 - more - w, -h / 2],
-        [-w / 2, r + 3 + more],
-        [-w / 2, -r - 3 - more - h],
+        [beside, -h / 2],
+        [-beside - w, -h / 2],
+        [-w / 2, below],
+        [-w / 2, -below - h],
+        [corner, corner],
+        [corner, -corner - h],
+        [-corner - w, corner],
+        [-corner - w, -corner - h],
     ];
 };
 
@@ -135,7 +169,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
         y: layout.y[index],
         own: index,
     });
-    const formOf = (body: Body, spots: Point[], from = 0) => ({
+    const formOf = (body: Body, spots: Form["spots"], from = 0): Form => ({
         w: body.w,
         h: body.h,
         spots,
@@ -178,8 +212,35 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             target: { paper },
         };
     };
-    /** 从短名、全名到小卡片 */
-    const titled = (layout: Layout, paper: Paper, first: number): Draft => {
+    /** 全图时写在这一处，有几成会落到别的岛上 */
+    const astray = (
+        { layout, coast }: NamesView,
+        { index, isle }: Paper,
+        { w, h }: Body,
+        [dx, dy]: Point,
+        base: number,
+    ): number => {
+        let out = 0;
+        for (const i of [0.1, 0.3, 0.5, 0.7, 0.9])
+            for (const j of [0.25, 0.75]) {
+                const land = coast.at(
+                    layout.x[index] + (dx + w * i) / base,
+                    layout.y[index] + (dy + h * j) / base,
+                );
+                if (land >= 0 && land !== isle) out += 0.1;
+            }
+        return out;
+    };
+    /** 从短名、全名到小卡片。leading 是全图时就要写的那几篇，base 是全图的比例 */
+    const titled = (
+        view: NamesView,
+        paper: Paper,
+        leading: boolean,
+        base: number,
+    ): Draft => {
+        const { layout } = view;
+        const shrink = dotScale(layout.near * base);
+        const first = leading ? 0 : WORDS / layout.near;
         const short = compose("paper", paper.short, 132, 2);
         const full = compose("paper", paper.title, 176, 2);
         const card: Body = {
@@ -192,6 +253,23 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
         };
         const beside = (body: Body, from: number) =>
             formOf(body, around(body, paper.r), from);
+        // 短名挨着全图时的点写；放大后点长大一点，也不会压到
+        const near = (body: Body) => {
+            const spots = around(body, Math.max(paper.r * shrink, paper.r - 4));
+            return formOf(
+                body,
+                leading && layout.lens === "meaning"
+                    ? spots.map(
+                          (at) =>
+                              [
+                                  ...at,
+                                  astray(view, paper, body, at, base) * ASTRAY,
+                              ] as const,
+                      )
+                    : spots,
+                first,
+            );
+        };
         // 封面正好盖住点
         const half = TILE.face / 2 + 8;
         const cardForm = formOf(
@@ -209,9 +287,15 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             id: `paper:${paper.index}`,
             bodies: same ? [full, card] : [short, full, card],
             forms: same
-                ? [beside(full, first), cardForm]
-                : [beside(short, first), beside(full, fullFrom), cardForm],
+                ? [near(full), cardForm]
+                : [near(short), beside(full, fullFrom), cardForm],
             sides: SIDES,
+            over: leading
+                ? dotReach(
+                      { r: dotSize((paper.cited / chart.most) * LESSER) },
+                      shrink,
+                  )
+                : undefined,
             target: { paper },
         };
     };
@@ -294,12 +378,21 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 recipesOf(isle)[seat.form],
                 here[i].length,
             );
-            // 信息栏打开后全图缩小了一点，靠边的名字往里收，不会被挡住
-            const [halfW, halfH] = [body.w / 2 / base, body.h / 2 / base];
+            /** 左或上边离锚点多远；信息栏打开后全图缩小了一点，靠边的往里收，不会被挡住 */
+            const edge = (axis: 0 | 1, size: number): number => {
+                const at = seat.at[axis] * base;
+                return (
+                    clamp(
+                        at + seat.lean[axis] - size / 2,
+                        frame[axis] * base,
+                        frame[axis + 2] * base - size,
+                    ) - at
+                );
+            };
             return [
                 {
-                    x: clamp(seat.at[0], frame[0] + halfW, frame[2] - halfW),
-                    y: clamp(seat.at[1], frame[1] + halfH, frame[3] - halfH),
+                    x: seat.at[0],
+                    y: seat.at[1],
                     // 近得在看单篇时退场，改在左上角写「在哪座岛」；有焦点时留着，
                     // 看得出有关的几篇各在哪个方向
                     to: only
@@ -308,7 +401,13 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                     id: `isle:${i}`,
                     faint: !near,
                     bodies: [body],
-                    forms: [formOf(body, [centred(body)], seat.from)],
+                    forms: [
+                        formOf(
+                            body,
+                            [[edge(0, body.w), edge(1, body.h)]],
+                            seat.from,
+                        ),
+                    ],
                     must: !only,
                     yields: true,
                     target: { isle },
@@ -428,32 +527,30 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             const wanted = chart.isles.filter(
                 (isle) => !isles || isles.has(isle),
             );
-            const rest = new Set(
-                wanted.flatMap((isle) => here[isle.index]).sort(byStanding),
-            );
-            for (const paper of named) rest.delete(paper);
-            // 全图时就有短题的代表作：各岛分到差不多的几篇；引用排列里看的是谁最高
+            const order = wanted
+                .flatMap((isle) => here[isle.index])
+                .filter((paper) => !named.includes(paper))
+                .sort(bySize);
+            // 全图时就有短题的几篇：各岛分到的差不多；引用排列里看的是谁最高
             const each = Math.max(2, Math.round(LEADING / wanted.length));
+            const given = new Uint16Array(chart.isles.length);
             const leading =
                 layout.lens === "citation"
-                    ? [...rest]
-                          .sort((a, b) => b.cited - a.cited)
-                          .slice(0, LEADING)
-                    : wanted.flatMap((isle) => here[isle.index].slice(0, each));
-            list.push(...names);
+                    ? order.slice(0, LEADING)
+                    : order.filter(({ isle }) => given[isle]++ < each);
+            const later = order.filter((paper) => !leading.includes(paper));
             /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
             const faint = named.length > 2;
-            for (const paper of leading)
-                if (rest.delete(paper))
-                    list.push({ ...titled(layout, paper, 0), faint });
+            const titles = (papers: Paper[], early: boolean) =>
+                papers.map((paper) => ({
+                    ...titled(view, paper, early, base),
+                    faint,
+                }));
+            list.push(...names, ...titles(leading, true));
             if (layout.lens === "meaning")
                 for (const isle of wanted)
                     list.push(...wordsOf(layout, isle, here[isle.index]));
-            for (const paper of rest)
-                list.push({
-                    ...titled(layout, paper, WORDS / layout.near),
-                    faint,
-                });
+            list.push(...titles(later, false));
             return list;
         },
         forget() {

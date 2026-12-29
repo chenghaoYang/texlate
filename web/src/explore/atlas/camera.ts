@@ -24,7 +24,8 @@ export interface Camera {
     scale(): number;
     /** 镜头对准的点落在画布上的位置：没被浮层挡住的部分的中心 */
     eye(): [number, number];
-    toWorld(px: number, py: number): [number, number];
+    /** 画布上一点对应世界的哪里；那里的东西比海面近多少倍由 near 说，见 Stage.nearAt */
+    toWorld(px: number, py: number, near?: number): [number, number];
     /** 正好放下全图时的比例 */
     base(): number;
     /** 全图时看得见的范围，世界坐标；放大后也只能在这里面走 */
@@ -39,8 +40,8 @@ export interface Camera {
     atHome(): boolean;
     /** 按像素平移；手指往哪边，画面就往哪边 */
     pan(dx: number, dy: number): void;
-    /** 以画布上一点为中心缩放 */
-    zoom(factor: number, px: number, py: number): void;
+    /** 以画布上一点为中心缩放，那里的东西留在原处；near 同上 */
+    zoom(factor: number, px: number, py: number, near?: number): void;
     /** 手指离开：带着速度（像素每秒）滑行，越界则弹回 */
     release(vx?: number, vy?: number): void;
     /** 飞过去；calm 时直接到位 */
@@ -167,13 +168,19 @@ export function createCamera(): Camera {
             k,
         };
     };
-    /** 越界越远，同样的手指位移走得越少 */
+    /** 越界越远，同样的手指位移走得越少；最多拉出去可见区的四成 */
     const resist = (axis: 0 | 1, at: number, by: number): number => {
         const [low, high] = span(axis, clamp(view.k, 1, most));
-        const over = by < 0 ? low - at : at - high;
-        if (over <= 0) return by;
+        const free = Math.max(0, by < 0 ? at - low : high - at);
+        const more = Math.abs(by) - free;
+        if (more <= 0) return by;
+        const over = Math.max(0, by < 0 ? low - at : at - high);
         const limit = (room()[axis] / scale()) * 0.4;
-        return by * 0.55 * Math.max(0, 1 - over / limit) ** 2;
+        // 刚过界时走五成半，按 (1 - 已越界的比例)² 递减；这是它累计起来的样子，
+        // 一步拖到和分几步拖到的结果相同
+        const pulled =
+            1 / (1 - Math.min(0.99, over / limit)) + (0.55 * more) / limit;
+        return Math.sign(by) * (free + limit * (1 - 1 / pulled) - over);
     };
     /** 过了两端的极限，余下的倍率只生效三成 */
     const soften = (factor: number): number => {
@@ -195,9 +202,10 @@ export function createCamera(): Camera {
         goal: () => trip?.end ?? view,
         seen: () => windowOf(trip?.end ?? view),
         eye,
-        toWorld(px, py) {
+        toWorld(px, py, near = 1) {
             const [ex, ey] = eye();
-            return [view.x + (px - ex) / scale(), view.y + (py - ey) / scale()];
+            const unit = scale() * near;
+            return [view.x + (px - ex) / unit, view.y + (py - ey) / unit];
         },
         fit(next, area, closest) {
             const was = scale();
@@ -231,14 +239,15 @@ export function createCamera(): Camera {
             view.x += resist(0, view.x, -dx / scale());
             view.y += resist(1, view.y, -dy / scale());
         },
-        zoom(factor, px, py) {
+        zoom(factor, px, py, near = 1) {
             stop();
             held = true;
-            const [x, y] = this.toWorld(px, py);
+            const [x, y] = this.toWorld(px, py, near);
             view.k = clamp(soften(factor), 0.6, most * 1.6);
             const [ex, ey] = eye();
-            view.x = x - (px - ex) / scale();
-            view.y = y - (py - ey) / scale();
+            const unit = scale() * near;
+            view.x = x - (px - ex) / unit;
+            view.y = y - (py - ey) / unit;
         },
         release(vx = 0, vy = 0) {
             held = false;

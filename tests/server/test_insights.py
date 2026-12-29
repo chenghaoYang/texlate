@@ -37,7 +37,8 @@ def _cite(quote: str = ROW, page: int = 3) -> dict[str, Any]:
 CLAIM = {
     "part": "claim",
     "type": "prose",
-    "text": "看八倍的帧反而更快。\n\n代价是蒸馏 21 天。",
+    "text": "看八倍的帧反而更快。[1, 2]\n\n代价是蒸馏 21 天。",
+    "cites": [_cite(), _cite("InternVL3-8B 65.3")],
 }
 NUMBERS = {
     "part": "numbers",

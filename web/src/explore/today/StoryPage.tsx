@@ -11,18 +11,22 @@ import {
     Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { Edition, Story } from "../../api/client";
+import type { Edition, PaperCard, Story } from "../../api/client";
 import { BlockList } from "../../blocks/BlockView";
 import Icon from "../../components/Icon";
 import { calmMotion } from "../../motion/spring";
+import { firstSentence } from "../../paper/gist";
 import PaperLockup from "../../paper/PaperLockup";
 import { roam } from "../../paper/roam";
 import { navigate } from "../../router";
+import { assistantName } from "../../stores/assistants";
 import { provideCommands } from "../../ui/commands";
 import Title from "../../ui/Title";
 import { FACES } from "./faces";
+import Headline from "./Headline";
+import { askLabel } from "./names";
 import { printed } from "./StoryCard";
-import { agentName, s } from "./strings";
+import { s } from "./strings";
 import { createUnfold } from "./unfold";
 import "./story.css";
 
@@ -197,10 +201,15 @@ export default function StoryPage(props: StoryPageProps) {
                             <header>
                                 <p class="story-kicker">{props.story.kicker}</p>
                                 <h1 id="story-title">
-                                    <Title text={props.story.title} clauses />
+                                    <Headline
+                                        story={props.story}
+                                        papers={papers()}
+                                    />
                                 </h1>
                                 <Show when={props.story.dek}>
-                                    <p class="story-lead">{props.story.dek}</p>
+                                    <p class="story-lead">
+                                        <Title text={props.story.dek} />
+                                    </p>
                                 </Show>
                                 <p class="story-by">
                                     {s.byline(
@@ -208,7 +217,7 @@ export default function StoryPage(props: StoryPageProps) {
                                         props.story.by === "agent" &&
                                             props.edition.agent
                                             ? s.byAgent(
-                                                  agentName(
+                                                  assistantName(
                                                       props.edition.agent,
                                                   ),
                                               )
@@ -230,7 +239,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     </For>
                                 </section>
                             </Show>
-                            <AskOn story={props.story} />
+                            <AskOn story={props.story} papers={papers()} />
                             <Show when={beside(1)}>
                                 {(next) => (
                                     <button
@@ -257,6 +266,10 @@ export default function StoryPage(props: StoryPageProps) {
                                             <strong>
                                                 <Title text={next().title} />
                                             </strong>
+                                            <span>
+                                                <b>{next().kicker}</b>
+                                                {firstSentence(next().dek)}
+                                            </span>
                                         </span>
                                         <Icon name="chevronRight" size={17} />
                                     </button>
@@ -271,8 +284,9 @@ export default function StoryPage(props: StoryPageProps) {
 }
 
 /** 带着这则故事的论文去提问 */
-function AskOn(props: { story: Story }) {
+function AskOn(props: { story: Story; papers: PaperCard[] }) {
     const [text, setText] = createSignal("");
+    const label = () => askLabel(props.story, props.papers);
     const ready = () => ASKING.includes(props.story.format);
     const question = () => text().trim() || (ready() ? props.story.title : "");
     return (
@@ -288,12 +302,14 @@ function AskOn(props: { story: Story }) {
                 });
             }}
         >
-            <h2>{s.askMore}</h2>
+            <h2>
+                <Title text={label()} />
+            </h2>
             <div>
                 <input
                     type="text"
                     value={text()}
-                    aria-label={s.askMore}
+                    aria-label={label()}
                     placeholder={ready() ? props.story.title : s.askHint}
                     onInput={(e) => setText(e.currentTarget.value)}
                 />

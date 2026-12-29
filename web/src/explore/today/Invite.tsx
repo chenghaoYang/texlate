@@ -1,16 +1,17 @@
 // Invite —— 卡片流里的说明卡：要不要每天由本机助手撰写。
 // 写清楚用哪家、会读什么、不会做什么，再让人决定。
 
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { AgentName, Art } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
+import { assistantName } from "../../stores/assistants";
 import { showMenu } from "../../ui/menu";
 import Title from "../../ui/Title";
 import type { Span } from "./arrange";
 import { manuscript } from "./cuts";
 import { createPlate } from "./plate";
 import { printed } from "./StoryCard";
-import { agentName, s } from "./strings";
+import { s } from "./strings";
 
 const ART: Art = { motif: "field", hue: 295, seed: 20261229 };
 
@@ -22,14 +23,14 @@ export default function Invite(props: {
     onDecline(): void;
 }) {
     const [picked, setPicked] = createSignal<AgentName>();
-    const [plate, words] = createPlate();
+    const plate = createPlate();
     const beside = () => props.span !== "narrow";
     const agent = () => picked() ?? props.agents[0];
     const choose = (e: MouseEvent & { currentTarget: Element }) =>
         showMenu(
             e.currentTarget,
             props.agents.map((id) => ({
-                label: agentName(id),
+                label: assistantName(id),
                 checked: id === agent(),
                 run: () => setPicked(id),
             })),
@@ -43,21 +44,34 @@ export default function Invite(props: {
             <PaperArt
                 art={ART}
                 design={manuscript}
-                plate={beside() ? 0.46 : plate()}
+                plate={beside() ? 0.46 : plate.share()}
                 plateAt={beside() ? "left" : "bottom"}
             />
             <div
                 class="story-words"
                 classList={{ beside: beside() }}
-                ref={words}
+                ref={plate.words}
             >
                 <p class="story-kicker">{s.inviteKicker}</p>
                 <h2>
-                    <Title text={s.inviteTitle(agentName(agent()))} clauses />
+                    <Title
+                        text={s.inviteTitle(assistantName(agent()))}
+                        clauses
+                    />
                 </h2>
-                <p class="story-dek">{s.inviteWho(agentName(agent()))}</p>
-                <p class="story-dek">{s.inviteReads}</p>
-                <p class="story-dek">{s.inviteNever}</p>
+                <For
+                    each={[
+                        s.inviteWho(assistantName(agent())),
+                        s.inviteReads,
+                        s.inviteNever,
+                    ]}
+                >
+                    {(line) => (
+                        <p class="story-dek">
+                            <Title text={line} />
+                        </p>
+                    )}
+                </For>
                 <div class="today-actions">
                     <button
                         type="button"

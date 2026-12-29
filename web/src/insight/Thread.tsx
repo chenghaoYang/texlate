@@ -8,6 +8,7 @@ import Title from "../ui/Title";
 import { isLive, type Reading, type View } from "./reading";
 import Step from "./Step";
 import { s } from "./strings";
+import Trouble from "./Trouble";
 
 function Turn(props: {
     turn: AskTurn;
@@ -21,15 +22,8 @@ function Turn(props: {
         if (props.turn.status === "queued") return s.queued;
         return props.turn.blocks.length ? s.answeringOn : s.answering;
     };
-    const again = () => (
-        <Show when={props.onAgain}>
-            {(run) => (
-                <button type="button" class="ui-link" onClick={() => run()()}>
-                    {s.askAgain}
-                </button>
-            )}
-        </Show>
-    );
+    const halted = () =>
+        props.turn.status === "stopped" ? s.answerStopped : props.turn.error;
     return (
         <article
             class="insight-turn"
@@ -42,15 +36,19 @@ function Turn(props: {
             <Show when={isLive(props.turn)}>
                 <Step text={step()} since={props.turn.started_at} />
             </Show>
-            <Show when={props.turn.status === "error"}>
-                <p class="insight-aside" role="status">
-                    {props.turn.error} {again()}
-                </p>
-            </Show>
-            <Show when={props.turn.status === "stopped"}>
-                <p class="insight-aside" role="status">
-                    {s.answerStopped} {again()}
-                </p>
+            <Show when={halted()}>
+                {(why) => (
+                    <Trouble
+                        text={why()}
+                        of={props.turn}
+                        again={
+                            props.onAgain && {
+                                label: s.askAgain,
+                                run: props.onAgain,
+                            }
+                        }
+                    />
+                )}
             </Show>
             <Show when={props.turn.dropped}>
                 <p class="insight-aside">{s.dropped(props.turn.dropped)}</p>

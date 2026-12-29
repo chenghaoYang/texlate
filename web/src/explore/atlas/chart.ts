@@ -30,9 +30,12 @@ export interface Paper {
     title: string;
     /** 地图上放不下全名时的短名 */
     short: string;
-    /** 点最大画多大，像素；面积按被引篇数算 */
+    /** 点最大画多大，像素；见 dotSize */
     r: number;
 }
+
+/** 点画多大，像素：面积跟着被引篇数走，share 是占全图最多那篇的几成 */
+export const dotSize = (share: number): number => 5 + 6 * Math.sqrt(share);
 
 export interface Isle {
     index: number;
@@ -79,6 +82,8 @@ export interface Chart {
     papers: Paper[];
     isles: Isle[];
     gaps: Gap[];
+    /** 被引最多的一篇有几篇引用，至少算 1 */
+    most: number;
     /** 每篇论文的关系，从强到弱 */
     ties: Tie[][];
     /** 库外的论文收入以后键会变，用原来的 arxiv: 键照样找得到 */
@@ -163,7 +168,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     });
     const papers = [...byKey.values()];
     const most = Math.max(1, ...papers.map((paper) => paper.cited));
-    for (const paper of papers) paper.r = 5 + 6 * Math.sqrt(paper.cited / most);
+    for (const paper of papers) paper.r = dotSize(paper.cited / most);
     const ties: Tie[][] = papers.map(() => []);
     for (const { source, target, ...edge } of atlas.edges) {
         const from = byKey.get(source);
@@ -189,6 +194,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         papers,
         isles,
         gaps,
+        most,
         ties,
         paper: (key) => byKey.get(key) ?? outside.get(key),
         isle: isleById,

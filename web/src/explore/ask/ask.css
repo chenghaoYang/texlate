@@ -29,10 +29,6 @@ main.page.headed.ask {
     padding: 0;
     list-style: none;
 }
-/* 换行写的问题照样换行 */
-.ask :is(h1, .ask-turn > h2) {
-    white-space: pre-line;
-}
 
 /* ---------- 首页 ---------- */
 
@@ -459,6 +455,10 @@ main.page.headed.ask {
 .ask-turn > h2 {
     margin: 0 0 8px;
     font: 700 var(--text-title-lg) var(--font-title);
+    text-wrap: balance;
+}
+.ask-turn > h2.long {
+    font: 700 var(--text-title) var(--font-title);
 }
 .ask:not(.home) .ui-page-title {
     margin-bottom: 8px;
@@ -467,8 +467,13 @@ main.page.headed.ask {
 .ask.long .ui-page-title h1 {
     font: 700 var(--text-title-lg) var(--font-title);
 }
-.ask.wordy .ui-page-title h1 {
+:is(.ask.wordy .ui-page-title h1, .ask-turn > h2.wordy) {
     font: 600 var(--text-headline) var(--font-title);
+    text-wrap: pretty;
+}
+/* 长到成了一段话，就照一段话来排，不再一句一行 */
+:is(.ask.wordy h1, .ask-turn > h2.wordy) :is(.ui-clause, .ui-clause > span) {
+    display: contents;
 }
 .ask-answer {
     min-width: 0;

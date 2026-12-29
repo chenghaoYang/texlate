@@ -16,13 +16,15 @@ import { cardOf } from "../library/card";
 import { titleOf, type Entry } from "../library/entries";
 import PaperFace from "../paper/PaperFace";
 import { navigate } from "../router";
+import { assistantName, currentAssistant } from "../stores/assistants";
 import { toast } from "../stores/toastStore";
 import { provideCommands } from "../ui/commands";
 import { Empty } from "../ui/controls";
 import Sheet from "../ui/Sheet";
+import SwitchAssistant from "../ui/SwitchAssistant";
 import "./batch.css";
 import InsightPanel from "./InsightPanel";
-import { chosenAgent, isLive } from "./reading";
+import { isLive } from "./reading";
 import { s } from "./strings";
 
 /** 与筛选条从左到右的次序一致 */
@@ -86,7 +88,13 @@ function Row(props: {
                     when={startable(props.brief)}
                     fallback={
                         <Show when={phaseOf(props.brief) === "active"}>
-                            <i class="insight-pulse" aria-hidden="true" />
+                            <i
+                                class="insight-pulse"
+                                classList={{
+                                    still: props.brief?.status === "queued",
+                                }}
+                                aria-hidden="true"
+                            />
                         </Show>
                     }
                 >
@@ -160,12 +168,6 @@ function Batch(props: { papers: Entry[] }) {
     const live = (status: string) =>
         props.papers.filter((entry) => briefOf(entry)?.status === status)
             .length;
-    const early = createMemo(() =>
-        props.papers.filter((entry) => {
-            const brief = briefOf(entry);
-            return brief?.legacy && phaseOf(brief) === "done";
-        }),
-    );
     const views = () => [
         { value: "all" as View, label: `${s.all} ${props.papers.length}` },
         ...PHASES.filter((phase) => count(phase) || view() === phase).map(
@@ -183,13 +185,35 @@ function Batch(props: { papers: Entry[] }) {
     const chosen = createMemo(() =>
         waiting().filter((entry) => picked().has(entry.id)),
     );
-    const goal = () => (chosen().length ? chosen() : waiting());
-    const goalText = () => {
-        const n = goal().length;
-        if (chosen().length) return s.startPicked(n);
-        if (goal().every((entry) => briefOf(entry))) return s.resumeAll(n);
+    const early = createMemo(() =>
+        rows().filter((entry) => {
+            const brief = briefOf(entry);
+            return brief?.legacy && phaseOf(brief) === "done";
+        }),
+    );
+    const restText = (rest: Entry[]) => {
+        const n = rest.length;
+        if (rest.every((entry) => briefOf(entry))) return s.resumeAll(n);
         return n === props.papers.length ? s.startAll(n) : s.startRest(n);
     };
+    /** 主按钮做什么：先写完没写好的，都写好了才提换掉早期的文字版 */
+    const job = createMemo(() => {
+        const [some, rest, old] = [chosen(), waiting(), early()];
+        if (some.length)
+            return { papers: some, text: s.startPicked(some.length) };
+        if (rest.length) return { papers: rest, text: restText(rest) };
+        if (old.length)
+            return { papers: old, text: s.renewAll(old.length), renew: true };
+        return undefined;
+    });
+    /** 最近一次没写成的：怪助手的话，可以换一个接着写 */
+    const trouble = createMemo(() =>
+        job()
+            ?.papers.flatMap((entry) => briefOf(entry) ?? [])
+            .filter((brief) => brief.error)
+            .sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
+            .at(0),
+    );
     /** 写完这么多篇大约要多久；没有用所选助手写过就不猜 */
     const timeFor = (n: number): string => {
         const index = polled.data();
@@ -206,9 +230,9 @@ function Batch(props: { papers: Entry[] }) {
                 live("queued"),
                 timeFor(count("active")),
             );
-        if (count("done") < n) return s.batchPitch(n, chosenAgent());
-        const old = early().length;
-        return s.batchDone(n) + (old ? s.renewCost(timeFor(old)) : "");
+        if (count("done") < n)
+            return s.batchPitch(n, assistantName(currentAssistant()));
+        return s.batchDone(n) + (early().length ? s.renewCost : "");
     };
 
     const send = async (
@@ -302,15 +326,6 @@ function Batch(props: { papers: Entry[] }) {
                         </For>
                     </ul>
                     <footer>
-                        <Show when={early().length}>
-                            <button
-                                type="button"
-                                class="ui-link"
-                                onClick={() => void send("refresh", early())}
-                            >
-                                {s.renewAll(early().length)}
-                            </button>
-                        </Show>
                         <Show when={chosen().length}>
                             <button
                                 type="button"
@@ -336,18 +351,45 @@ function Batch(props: { papers: Entry[] }) {
                                 {s.stopAll}
                             </button>
                         </Show>
-                        <Show when={goal().length}>
-                            <small id="insight-time">
-                                {timeFor(goal().length)}
-                            </small>
-                            <button
-                                type="button"
-                                class="ui-pill solid lg"
-                                aria-describedby="insight-time"
-                                onClick={() => void send("analyze", goal())}
-                            >
-                                {goalText()}
-                            </button>
+                        <Show when={job()}>
+                            {(job) => (
+                                <>
+                                    <Show when={!count("active") && trouble()}>
+                                        {(brief) => (
+                                            <SwitchAssistant
+                                                reason={brief().error}
+                                                agent={brief().agent}
+                                                onRetry={() =>
+                                                    send(
+                                                        "analyze",
+                                                        job().papers,
+                                                    )
+                                                }
+                                                large
+                                            />
+                                        )}
+                                    </Show>
+                                    <small id="insight-time">
+                                        {timeFor(job().papers.length)}
+                                    </small>
+                                    <button
+                                        type="button"
+                                        class="ui-pill lg"
+                                        classList={{ solid: !job().renew }}
+                                        aria-describedby="insight-time"
+                                        onClick={() =>
+                                            void send(
+                                                job().renew
+                                                    ? "refresh"
+                                                    : "analyze",
+                                                job().papers,
+                                            )
+                                        }
+                                    >
+                                        {job().text}
+                                    </button>
+                                </>
+                            )}
                         </Show>
                     </footer>
                 </Show>

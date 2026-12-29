@@ -2,8 +2,7 @@
 // 又窄又有分支时，说明按顺序列在图下。
 
 import type { FlowBlock } from "../../api/client";
-import { titleWords } from "../../text/typeset";
-import { textWidth } from "../plot";
+import { linesIn, textWidth } from "../plot";
 import { layoutFlow, type Box, type FlowLayout } from "./layout";
 import { layersOf } from "./rank";
 import { labelWidth } from "./words";
@@ -39,30 +38,14 @@ export const labelIn = (label: string, width: number): string =>
             : word,
     );
 
-/** 名字按词折行时占几行；一个词比一行还长时照样占满几行 */
-function linesOf(label: string, width: number): number {
-    const room = width - PAD_X;
-    let lines = 1;
-    let used = 0;
-    for (const word of titleWords(labelIn(label, width)).flatMap(
-        (part) => part.match(/\s*[^\s\u200b]+/gu) ?? [],
-    )) {
-        const wide = textWidth(word, FONT);
-        if (used && used + wide > room) {
-            lines++;
-            used = 0;
-        }
-        lines += Math.max(0, Math.ceil(wide / room) - 1);
-        used += wide > room ? wide % room : wide;
-    }
-    return lines;
-}
-
 /** 名字按给定宽度折行后的尺寸 */
 const boxOf = ({ id, label }: Node, width: number): Box => ({
     id,
     width,
-    height: Math.min(linesOf(label, width), 4) * LINE + PAD_Y,
+    height:
+        Math.min(linesIn(labelIn(label, width), width - PAD_X, FONT), 4) *
+            LINE +
+        PAD_Y,
 });
 
 export interface FlowPlan {

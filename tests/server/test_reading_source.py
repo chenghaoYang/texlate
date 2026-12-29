@@ -306,6 +306,11 @@ def test_references_read_as_names_and_numbers(tex: str, lang: str, shown: str) -
     assert (ref["type"], ref["text"]) == ("ref", shown)
 
 
+def test_a_word_that_only_ends_like_a_name_is_left_alone() -> None:
+    said, ref, rest = _read(r"不同的提示格式（\cref{s}）。", "zh")
+    assert (said, ref["text"], rest) == ("不同的提示格式（", "第2.1节", "）。")
+
+
 def test_spaces_beside_chinese_are_dropped_across_markup() -> None:
     tex = "\\textbf{概览。} MARS 将 $x$ 的\n值 与 [[CMD_1]] 比较。"
     assert plain(_read(tex, "zh", CMD_1="B C")) == "概览。MARS将$x$的值与B C比较。"

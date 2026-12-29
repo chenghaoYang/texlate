@@ -8,6 +8,7 @@
 
 import { createSignal, onCleanup } from "solid-js";
 
+import type { ReadingSpot } from "../../api/client";
 import type { DocId, Pos, PosMap, Side } from "./alignment";
 
 export type { Pos, PosMap, Side };
@@ -25,7 +26,8 @@ export interface PaneLike {
     pages(): PageGeom[];
 }
 
-const FOCUS_LINE = 0.2;
+/** 阅读线在窗口里的高度：两栏同步、重排视图记位置都用这一条 */
+export const FOCUS_LINE = 0.2;
 const IGNORE_TOP_TTL_MS = 250;
 
 /** rAF 单发调度（无 rAF 环境退 16ms setTimeout——jsdom/SSR 兜底） */
@@ -380,6 +382,8 @@ export interface NavSidePos {
 export interface NavEntry {
     original?: NavSidePos;
     translated?: NavSidePos;
+    /** 在重排视图里跳的 */
+    reading?: { pre: ReadingSpot; post: ReadingSpot };
     source?: NavJumpSource;
 }
 
@@ -398,7 +402,7 @@ export class NavStack {
 
     /** 压入一次新跳转（截断 idx 之后的前进历史） */
     push(entry: NavEntry): void {
-        if (!entry.original && !entry.translated) return;
+        if (!entry.original && !entry.translated && !entry.reading) return;
         this.entries.length = this.idx + 1;
         this.entries.push(entry);
         this.idx = this.entries.length - 1;

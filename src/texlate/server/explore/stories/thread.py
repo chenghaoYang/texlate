@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import spaced
+from texlate.server.explore.excerpt import tight
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import cited
 from texlate.server.explore.reasons import central
@@ -44,9 +44,9 @@ _OWN: Final = {
 
 _TEXT: Final = {
     "zh": {
-        "title": "{topic}：从 {first} 到 {last}",
-        "dek": "{start}到{end}，{n} 篇论文各改了哪一步。",
-        "month": "{year} 年 {month} 月",
+        "title": "{topic}：从{first}到{last}",
+        "dek": "{start}到{end}，{n}篇论文各改了哪一步。",
+        "month": "{year}年{month}月",
         "line": "{topic}，按提交时间排开",
         "source": "每一步的说法取自{names}的正文。",
         "own": "你库里的论文",
@@ -97,7 +97,7 @@ def _by_topic(desk: Desk) -> dict[str, list[_Step]]:
             old = best.get(aid)
             if said and (old is None or said.weight > old.said.weight):
                 date = card.published[:7]
-                best[aid] = _Step(card.key, date, name, teller, said)
+                best[aid] = _Step(card.key, date, desk.label(card.key), teller, said)
     out: dict[str, list[_Step]] = defaultdict(list)
     for aid, step in best.items():
         for topic in central(desk.judge.of(aid).topics):
@@ -134,7 +134,9 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
         type="timeline",
         title=words["line"].format(topic=name),
         items=[
-            TimelineItem(date=s.date, title=s.name, detail=s.said.text, paper=s.key)
+            TimelineItem(
+                date=s.date, title=s.name, detail=tight(s.said.text), paper=s.key
+            )
             for s in steps
         ],
     )
@@ -160,14 +162,12 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
         title=words["title"].format(
             topic=name, first=steps[0].name, last=steps[-1].name
         ),
-        dek=spaced(words["dek"].format(start=start, end=end, n=len(steps))),
+        dek=words["dek"].format(start=start, end=end, n=len(steps)),
         papers=[*(s.key for s in steps), *own],
         blocks=blocks,
         about=f"thread {topic}",
-        teaser=spaced(
-            words["teaser"].format(
-                topic=plain, first=steps[0].name, last=steps[-1].name
-            )
+        teaser=words["teaser"].format(
+            topic=plain, first=steps[0].name, last=steps[-1].name
         ),
     )
 

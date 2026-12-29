@@ -430,6 +430,7 @@ def _brief(file: InsightFile) -> InsightBrief | None:
         return None
     return InsightBrief(
         status=shown.status,
+        agent=shown.agent,
         written=len(shown.sections),
         takeaway=takeaway(file.reading or shown),
         error=draft.error if draft else "",

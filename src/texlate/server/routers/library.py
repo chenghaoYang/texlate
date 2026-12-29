@@ -21,6 +21,7 @@ from texlate.server.library_place import (
     reading_state,
 )
 from texlate.server.paper_insight import load_points
+from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
     LibraryAction,
     LibraryGroup,
@@ -183,7 +184,10 @@ def _annotate(
     folder: Path,
     mark: ReadMark | None,
 ) -> None:
-    """补上修订之外也会变的内容：模型索引、精读结论、读到哪里。"""
+    """补上修订之外也会变的内容：名字、模型索引、精读结论、读到哪里。"""
+    title = row["title"] or row["source_name"]
+    card = PaperCard(key=f"task:{row['id']}", title=title, title_zh=paper.title_zh)
+    paper.nick, paper.short, paper.short_zh = card.nick, card.short, card.short_zh
     if row["summary"]:
         paper.summary, paper.enriched = row["summary"], True
         words = [*json.loads(row["keywords"]), *paper.keywords]

@@ -1,0 +1,157 @@
+// 图的公共计算：标签怎样让开，刻度留哪几个，横坐标怎样排开，横条画多长。
+import { describe, expect, it } from "vitest";
+import type { LinesBlock } from "../api/client";
+import { horizontal, thin } from "../blocks/axis";
+import { barScale, linesIn, spread } from "../blocks/plot";
+
+const evenly = (labels: (string | number)[]) =>
+    labels.map((label, i) => ({
+        label: String(label),
+        at: i / (labels.length - 1),
+    }));
+const labels = (ticks: { label: string }[]) => ticks.map(({ label }) => label);
+
+describe("线尾的名字", () => {
+    it("不挤的留在原处", () => {
+        expect(spread([20, 60, 120], [16, 16, 16], 0, 200)).toEqual([
+            20, 60, 120,
+        ]);
+    });
+
+    it("挤在一起的各让一点，先后不变，互不重叠", () => {
+        expect(spread([100, 102, 98], [16, 16, 16], 0, 200)).toEqual([
+            100, 116, 84,
+        ]);
+    });
+
+    it("高矮不一时按各自的高度让，整体不出上下边", () => {
+        const sizes = [30, 16, 30];
+        const out = spread([4, 6, 8], sizes, 0, 200);
+        expect(out).toEqual([15, 38, 61]);
+        expect(spread([199, 198, 197], sizes, 0, 200).at(0)).toBe(185);
+    });
+});
+
+describe("名字占几行", () => {
+    it("按词折行，一个词比一行还长时照样占满几行", () => {
+        expect(linesIn("自回归解码", 100, 12)).toBe(1);
+        expect(linesIn("自回归解码的吞吐量", 80, 12)).toBe(2);
+        expect(linesIn("supercalifragilistic", 40, 12)).toBe(3);
+    });
+});
+
+describe("放不下的刻度", () => {
+    it("都放得下时全留着", () => {
+        expect(labels(thin(evenly([1, 2, 3, 4]), 300))).toEqual([
+            "1",
+            "2",
+            "3",
+            "4",
+        ]);
+    });
+
+    it("等距的隔几个留一个", () => {
+        const years = [2016, 2017, 2018, 2019, 2020, 2021, 2022];
+        expect(labels(thin(evenly(years), 200))).toEqual([
+            "2016",
+            "2018",
+            "2020",
+            "2022",
+        ]);
+    });
+
+    it("越来越疏的先留两头，挤在开头的去掉几个", () => {
+        const powers = [1, 2, 4, 8, 16, 32, 64];
+        const ticks = powers.map((n) => ({
+            label: String(n),
+            at: (n - 1) / 63,
+        }));
+        expect(labels(thin(ticks, 260))).toEqual(["1", "8", "16", "32", "64"]);
+    });
+
+    it("只放得下一个时留第一个", () => {
+        expect(
+            labels(thin(evenly(["很长的名字", "也很长的名字"]), 40)),
+        ).toEqual(["很长的名字"]);
+    });
+});
+
+describe("横坐标", () => {
+    const block = (
+        xs: (string | number)[],
+        scale: LinesBlock["x_scale"] = "linear",
+    ): LinesBlock => ({
+        type: "lines",
+        title: "",
+        x_label: "",
+        y_label: "",
+        x_scale: scale,
+        series: [
+            {
+                name: "",
+                highlight: false,
+                points: xs.map((x) => ({ x, y: 1 })),
+            },
+        ],
+        note: "",
+        cite: null,
+    });
+    const places = (of: LinesBlock) =>
+        horizontal(of).stops.map(({ at }) => Number(at.toFixed(2)));
+
+    it("数值按大小排开，对数刻度上翻倍的间隔相等", () => {
+        expect(places(block([1, 2, 5]))).toEqual([0, 0.25, 1]);
+        expect(places(block([1, 2, 4], "log"))).toEqual([0, 0.5, 1]);
+    });
+
+    it("年份不加千分位，其余的数在读数里写全、在刻度上写短", () => {
+        const written = (of: LinesBlock) => {
+            const { stops, ticks } = horizontal(of);
+            return [labels(stops), labels(ticks)];
+        };
+        expect(written(block([2019, 2024]))).toEqual([
+            ["2019", "2024"],
+            ["2019", "2024"],
+        ]);
+        expect(written(block([1000, 12500]))).toEqual([
+            ["1,000", "12,500"],
+            ["1,000", "12.5K"],
+        ]);
+    });
+
+    it("日期按真实间隔排开，读不懂的按先后等距", () => {
+        expect(places(block(["2020", "2021", "2024"]))).toEqual([0, 0.25, 1]);
+        expect(places(block(["小", "中", "大"]))).toEqual([0, 0.5, 1]);
+    });
+});
+
+describe("横条画多长", () => {
+    it("每根只给自己末尾的字留地方", () => {
+        const bars = [
+            { size: 1, room: 40 },
+            { size: 0.5, room: 90 },
+            { size: 0.4, room: 60 },
+        ];
+        expect(barScale(bars)).toEqual({
+            unit: "min((100% - 40px) / 1, (100% - 90px) / 0.5)",
+            zero: "0px",
+        });
+    });
+
+    it("有正有负时两边各留各的，零点让到最长的负条写得下", () => {
+        const bars = [
+            { size: -0.6, room: 50 },
+            { size: 0.4, room: 70 },
+        ];
+        expect(barScale(bars)).toEqual({
+            unit: "calc((100% - 120px) / 1)",
+            zero: "calc(var(--unit) * 0.6 + 50px)",
+        });
+    });
+
+    it("全是零也算得出长度", () => {
+        expect(barScale([{ size: 0, room: 30 }]).unit).toBe(
+            "calc((100% - 30px) / 1)",
+        );
+    });
+});

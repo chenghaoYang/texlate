@@ -7,9 +7,10 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
-import Title from "../ui/Title";
-import { paperOf, useBlocks } from "./context";
+import { elsewhere, paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
+import Heading from "./Heading";
+import { identifies } from "./naming";
 import { Inline } from "./Rich";
 import { s } from "./strings";
 import { PaperName } from "./Story";
@@ -78,11 +79,7 @@ export default function Figure(props: { block: FigureBlock }) {
     const [shown, setShown] = createSignal<{ index: number; from: Element }>();
     return (
         <figure ref={(el) => (root = el)} class="bk-figure">
-            <Show when={props.block.text}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.text} />
-                </h3>
-            </Show>
+            <Heading text={props.block.text} />
             <Show
                 when={figure()}
                 fallback={
@@ -177,47 +174,51 @@ export default function Figure(props: { block: FigureBlock }) {
     );
 }
 
+/** 图注写成一段：图号，说明，最后是切换原文 */
 function Caption(props: { figure: PaperFigure; paper?: PaperCard }) {
     const blocks = useBlocks();
-    /** 谈的不止一篇时写明这张图出自哪篇 */
-    const elsewhere = () =>
-        props.paper?.key === blocks().current?.key ? undefined : props.paper;
     const [original, setOriginal] = createSignal(false);
     const both = () => props.figure.caption_zh && props.figure.caption;
     const foreign = () => original() || !props.figure.caption_zh;
+    const text = () =>
+        foreign() ? props.figure.caption : props.figure.caption_zh;
+    /** 谈到几篇论文、说明里又没提是哪篇时，写明这张图出自谁 */
+    const owner = () => {
+        const { mixed, papers } = blocks();
+        const key = props.paper?.key ?? "";
+        return mixed && !identifies(text(), key, papers)
+            ? elsewhere(blocks(), key)
+            : undefined;
+    };
     return (
         <figcaption class="bk-caption">
-            <Show when={elsewhere()}>
-                {(paper) => (
-                    <>
-                        <PaperName paper={paper()} />{" "}
-                    </>
-                )}
-            </Show>
-            <Show when={props.figure.label}>
-                <b>{s.figure(props.figure.label)}</b>{" "}
-            </Show>
-            <span lang={foreign() ? "en" : undefined}>
-                <Inline
-                    text={
-                        foreign()
-                            ? props.figure.caption
-                            : props.figure.caption_zh
-                    }
-                />
-            </span>
-            <Show when={both()}>
-                {/* 中文句号自带半个字的空，后面不再加空格 */}
-                {foreign() ? " " : ""}
-                <button
-                    type="button"
-                    class="bk-paper-link bk-swap-text"
-                    data-no-copy
-                    onClick={() => setOriginal((on) => !on)}
-                >
-                    {original() ? s.translation : s.original}
-                </button>
-            </Show>
+            <p>
+                <Show when={props.figure.label}>
+                    <b>{s.figure(props.figure.label)}</b>{" "}
+                </Show>
+                <Show when={owner()}>
+                    {(paper) => (
+                        <>
+                            <PaperName paper={paper()} />{" "}
+                        </>
+                    )}
+                </Show>
+                <span lang={foreign() ? "en" : undefined}>
+                    <Inline text={text()} />
+                </span>
+                <Show when={both()}>
+                    {/* 中文句号自带半个字的空，后面不再加空格 */}
+                    {foreign() ? " " : ""}
+                    <button
+                        type="button"
+                        class="bk-paper-link bk-swap-text"
+                        data-no-copy
+                        onClick={() => setOriginal((on) => !on)}
+                    >
+                        {original() ? s.translation : s.original}
+                    </button>
+                </Show>
+            </p>
         </figcaption>
     );
 }

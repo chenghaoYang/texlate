@@ -10,9 +10,10 @@ import {
     titleWords,
 } from "../text/typeset";
 
-/** 浏览器会从 1/100、3-5 的符号处和引号里侧断行，这里把它们收成一段 */
+/** 按词断行时 WebKit 在任何标点后面都肯断，左括号会留在行尾，1/100、3-5 会从符号处分开，
+    这里把它们收成一段 */
 const WHOLE =
-    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|\S{1,4}[”’][，。、；：！？]?)/;
+    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|[（《【「『]\S{1,3}[）》】」』]?[，。、；：！？]?|\S{1,4}[”’）》】」』][，。、；：！？]?)/;
 
 function Word(props: { text: string }) {
     const parts = () => props.text.split(WHOLE);
@@ -89,25 +90,40 @@ export default function Title(props: {
 }) {
     const text = () => tidySpaces(props.text);
     const tail = children(() => props.children);
-    const clauses = createMemo(() => titleClauses(text()));
+    /** 换行写的标题照样换行，每行各自分句 */
+    const lines = createMemo(() =>
+        text()
+            .split(/\s*\n\s*/)
+            .map(titleClauses),
+    );
+    const last = () => lines().at(-1)!.at(-1);
     return (
         <span class="ui-words">
             <Show
                 when={props.clauses}
                 fallback={<Words words={titleWords(text())} tail={tail()} />}
             >
-                <For each={clauses()}>
-                    {(words) => (
-                        <span class="ui-clause">
-                            <Words
-                                words={words}
-                                tail={
-                                    words === clauses().at(-1)
-                                        ? tail()
-                                        : undefined
-                                }
-                            />
-                        </span>
+                <For each={lines()}>
+                    {(clauses, line) => (
+                        <>
+                            {line() > 0 && <br />}
+                            <For each={clauses}>
+                                {(words) => (
+                                    <span class="ui-clause">
+                                        <span>
+                                            <Words
+                                                words={words}
+                                                tail={
+                                                    words === last()
+                                                        ? tail()
+                                                        : undefined
+                                                }
+                                            />
+                                        </span>
+                                    </span>
+                                )}
+                            </For>
+                        </>
                     )}
                 </For>
             </Show>

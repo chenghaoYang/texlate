@@ -3,12 +3,12 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { ExplorerBlock } from "../api/client";
 import Icon from "../components/Icon";
-import Title from "../ui/Title";
 import { Slider } from "../ui/controls";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import Curve from "./Curve";
 import { compile } from "./expr";
+import Heading from "./Heading";
 import { num, withUnit } from "./numbers";
 import {
     nudged,
@@ -103,9 +103,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
             class="bk-explorer"
             onContextMenu={(e) => contextMenu(actions)(e)}
         >
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
+            <Heading text={props.block.title} />
             <Rich class="bk-explorer-text" text={props.block.text} />
             <div class="bk-lab" classList={{ curved: !!across() }}>
                 <dl class="bk-results" aria-live="polite">

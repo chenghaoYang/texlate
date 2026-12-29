@@ -31,13 +31,15 @@ let words: Intl.Segmenter | undefined;
 
 // 浏览器的分词器不认得论文里的术语，会切成“优|化”“测试|时|算|力”“大|语言|模型”。
 // 边界切错的几个词直接列出，其余零散的单字按下面三条接回去。
-const TERMS = /(大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
+// 引号里的短语也不拆：“试过什么”。
+const TERMS =
+    /(“[^“”]{1,6}”|大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
 /** 跟在后面的字：助词、词尾与方位，接在前一个词上 */
 const TAIL =
     /^[了着的地得们吗呢吧啊儿化性率度器机型式者体人头集链树律点题值时中上下内里间]$/;
 /** 打头的字接在后一个词上 */
 const HEAD =
-    /^[\p{Ps}\p{Pi}]?[大小多少高低长短新单双两全每第更最不无非反自可再预超跨子元流潜]$/u;
+    /^[\p{Ps}\p{Pi}]?[大小多少高低长短新单双两全每第哪这那更最不无非反自可再预超跨子元流潜]$/u;
 /** 自成一词的单字，不和旁边的单字并在一起 */
 const ALONE = /^[与和及或在从让把将被由对向按比是而为用给也都]$/;
 const SINGLE = /^\p{Script=Han}$/u;
@@ -106,6 +108,41 @@ const MARK = new RegExp(
     `[${CLOSE}](?=[${CLOSE}${OPEN}])|[${OPEN}](?=[${OPEN}])|[%‰°℃](?=\\p{Script=Han})`,
     "gu",
 );
+
+const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
+const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";
+const LOOSE = new RegExp(
+    `(?<=[${EAST}])[ \u00a0]+(?=[${EAST}${WEST}\\[])|(?<=[${WEST}\\]])[ \u00a0]+(?=[${EAST}])`,
+    "gu",
+);
+
+/**
+ * 去掉中文与中文、中文与西文之间手打的空格，在 `typeset` 之前调用。空格常落在加粗、
+ * 公式、引文的边上，单看一小段文字判断不出来，所以把整段连起来看，再各自改回去。
+ */
+export function tidy(root: HTMLElement): void {
+    const leaves: { node: Text; from: number }[] = [];
+    let whole = "";
+    const read = (node: Node): void => {
+        if (node instanceof Text) {
+            leaves.push({ node, from: whole.length });
+            whole += node.data;
+        } else if (node instanceof Element) {
+            if (node.matches(ATOM)) whole += "x";
+            else if (node.matches("br")) whole += "\n";
+            else node.childNodes.forEach(read);
+        }
+    };
+    root.childNodes.forEach(read);
+    const cuts = [...whole.matchAll(LOOSE)].reverse();
+    if (!cuts.length) return;
+    for (const { node, from } of leaves)
+        for (const cut of cuts) {
+            const start = Math.max(cut.index - from, 0);
+            const end = Math.min(cut.index + cut[0].length - from, node.length);
+            if (start < end) node.deleteData(start, end - start);
+        }
+}
 
 /**
  * 补两处细节，可重复调用：

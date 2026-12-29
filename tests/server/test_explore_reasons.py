@@ -8,16 +8,15 @@ import pytest
 from dual_kit import marked, write_dual
 from explore_library import Shelf, library, outside, paper, reference
 
-from texlate.server.explore.excerpt import clip, nickname, short_title, width
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.reasons import Explainer
-from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.server.explore.corpus import Corpus, Reference
-    from texlate.server.schemas.explore import Reason
+    from texlate.server.schemas.explore import PaperCard, Reason
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
 _LOTUS = "LOTUS: Semantic Operators"
@@ -69,7 +68,7 @@ def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> No
     a.dual = write_dual(tmp_path, [row])
     card = outside("2407.11111", _LOTUS, days=400)
     reason = _explain(library(a, groups={}), card)[0]
-    assert reason.text == "《TreeDraft》正文 12 次提到它"
+    assert reason.text == "《TreeDraft》正文12次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
     assert reason.quote == said
 
@@ -79,14 +78,14 @@ def test_when_many_cite_it_their_number_comes_first() -> None:
     papers = [paper(key, f"Paper {key}", "spec", refs=refs) for key in "abc"]
     card = outside("2504.22222", "A Root", days=400)
     reasons = _explain(library(*papers, groups={}), card)
-    assert reasons[0].text == "你库里 3 篇都引用了它"
+    assert reasons[0].text == "你库里3篇都引用了它"
     assert len(reasons[0].papers) == len(papers)
 
 
 def test_paper_cited_by_several_lists_them_all() -> None:
     card = outside("2504.22222", "A Paper Everyone Lists", days=400)
     reason = _explain(_library(), card)[0]
-    assert reason.text == "你库里 2 篇都引用了它"
+    assert reason.text == "你库里2篇都引用了它"
     assert reason.papers == ["task:a", "task:c"]
 
 
@@ -117,7 +116,7 @@ def test_shared_references_need_to_be_more_when_the_papers_differ(
 ) -> None:
     card = outside("2612.00001", title, about, days=9)
     reasons = _explain(_library(), card, cites={card.arxiv_id: set(_ROOTS[:shared])})
-    assert (f"和《TreeDraft》有 {shared} 篇相同的参考文献" in _texts(reasons)) is said
+    assert (f"和《TreeDraft》有{shared}篇相同的参考文献" in _texts(reasons)) is said
 
 
 def test_citing_a_library_paper_and_shared_authors_are_worth_saying() -> None:
@@ -144,14 +143,14 @@ def test_place_on_the_list_is_only_told_near_the_top() -> None:
     explain = Explainer(corpus, themes_of(corpus)).of
     top = explain(judge.of(board[4].arxiv_id), "trending")
     low = explain(judge.of(board[20].arxiv_id), "trending")
-    assert top[0].text == "alphaXiv 本周第 5，也研究投机解码"
+    assert top[0].text == "alphaXiv本周第5，也研究投机解码"
     assert "trending" not in {reason.kind for reason in low}
 
 
 def test_popular_paper_without_a_common_topic_names_its_direction() -> None:
     card = outside("2612.00001", "KV Cache Notes", "KV cache for decoding.", days=9)
     reason = _explain(_library(), card, "trending", hot=[card.arxiv_id])[0]
-    assert reason.text == "alphaXiv 本周第 1，属于「推理加速」"
+    assert reason.text == "alphaXiv本周第1，属于「推理加速」"
     assert reason.papers == []
 
 
@@ -159,7 +158,7 @@ def test_views_of_old_papers_are_not_news() -> None:
     corpus = _library()
     fresh = outside("2612.00001", "Tree Drafts", "spec", days=9, views=640)
     old = outside("2401.00001", "Old Drafts", "spec", days=700, views=640)
-    assert "9 天里 640 次浏览，也研究投机解码" in _texts(_explain(corpus, fresh))
+    assert "9天里640次浏览，也研究投机解码" in _texts(_explain(corpus, fresh))
     assert not any("浏览" in text for text in _texts(_explain(corpus, old)))
 
 
@@ -221,9 +220,9 @@ def test_two_library_papers_are_related_by_who_cites_whom() -> None:
     b = reference("RuleRL: GRPO with Rewards", "2611.00002")
     often = reference("RuleRL: GRPO with Rewards", "2611.00002", mentions=7)
     assert _between((b, *roots), roots) == ["cocited", "《TreeDraft》引用了它"]
-    assert _between((often,), ()) == ["cocited", "《TreeDraft》正文 7 次提到它"]
+    assert _between((often,), ()) == ["cocited", "《TreeDraft》正文7次提到它"]
     assert _between(roots, (a, *roots)) == ["similar", "引用了你库里的《TreeDraft》"]
-    assert _between(roots, roots) == ["similar", "和《TreeDraft》有 3 篇相同的参考文献"]
+    assert _between(roots, roots) == ["similar", "和《TreeDraft》有3篇相同的参考文献"]
     assert _between((), ()) == []
 
 
@@ -272,33 +271,3 @@ def test_english_reasons_read_as_english() -> None:
     )
     assert cited[0].text == "Mentioned 12 times in TreeDraft"
     assert fresh[0].text == "About speculative decoding, like TreeDraft; one day old"
-
-
-@pytest.mark.parametrize(("title", "title_zh", "short"), [
-    ("LiteFrame: Efficient Vision Encoders", "LiteFrame：高效视觉编码器", "LiteFrame"),
-    ("Elastic Threshold Attention: Learned Sparsity", "弹性阈值注意力：稀疏", "弹性阈值注意力"),
-    ("Fan-Out Retrieval", "通过扩散模型实现属性对齐的高效扇出检索", "高效扇出检索"),
-    ("Give the Drafter a Second Chance to Guess", "", "Give the Drafter…"),
-    ("Attention Is All You Need", "注意力就是你所需要的全部", "注意力就是你所需要的全部"),
-])  # fmt: skip
-def test_short_titles_still_tell_the_papers_apart(
-    title: str, title_zh: str, short: str
-) -> None:
-    card = PaperCard(key="k", title=title, title_zh=title_zh)
-    assert short_title(card, "zh") == short
-
-
-@pytest.mark.parametrize(("title", "name"), [
-    ("LiteFrame: Efficient Vision Encoders", "LiteFrame"),
-    ("Qwen3 Technical Report", "Qwen3"),
-    ("Attention Is All You Need", ""),
-    ("Who Watches the Drafter: A Study of Verification", ""),
-])  # fmt: skip
-def test_only_names_the_authors_gave_are_nicknames(title: str, name: str) -> None:
-    assert nickname(title) == name
-
-
-def test_clipped_text_ends_on_a_whole_word() -> None:
-    assert clip("自训练与自博弈在大模型中的应用", 8) == "自训练与自博弈…"
-    assert clip("The Cost of Reasoning in the Wild", 9) == "The Cost…"
-    assert clip("短句", 8) == "短句"

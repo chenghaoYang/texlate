@@ -3,7 +3,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type {
     CalloutBlock,
-    Cite,
     PaperCard,
     PapersBlock,
     QuoteBlock,
@@ -15,6 +14,7 @@ import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
 import CiteChip from "./Cite";
 import { paperOf, shortName, useBlocks } from "./context";
+import Heading from "./Heading";
 import { yearOf } from "./numbers";
 import { langOf } from "./prose";
 import { Inline, Rich } from "./Rich";
@@ -38,18 +38,6 @@ export function PaperName(props: { paper: PaperCard; label?: string }) {
     );
 }
 
-/** 一句说明，后面跟着它的出处 */
-function Told(props: { text: string; cite: Cite | null }) {
-    return (
-        <>
-            <Inline text={props.text} />
-            <Show when={props.cite}>
-                {(cite) => <CiteChip cite={cite()} />}
-            </Show>
-        </>
-    );
-}
-
 // ---------------------------------------------------------------- 时间线
 
 /** 相邻两件事隔得越久，中间空得越多；日期读不懂时等距 */
@@ -70,9 +58,7 @@ export function Timeline(props: { block: TimelineBlock }) {
     );
     return (
         <figure class="bk-timeline">
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
+            <Heading text={props.block.title} />
             <ol>
                 <For each={props.block.items}>
                     {(item, i) => (
@@ -99,9 +85,11 @@ export function Timeline(props: { block: TimelineBlock }) {
                                 </p>
                                 <Show when={item.detail || item.cite}>
                                     <p class="bk-event-text">
-                                        <Told
+                                        <Inline
                                             text={item.detail}
                                             cite={item.cite}
+                                            of={item.paper}
+                                            beside={[item.title]}
                                         />
                                     </p>
                                 </Show>
@@ -147,9 +135,11 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                     </b>
                     <Show when={props.node.detail || props.node.cite}>
                         <small>
-                            <Told
+                            <Inline
                                 text={props.node.detail}
                                 cite={props.node.cite}
+                                of={props.node.paper}
+                                beside={[props.node.label]}
                             />
                         </small>
                     </Show>
@@ -190,9 +180,7 @@ const FOLD_ABOVE = 28;
 export function Tree(props: { block: TreeBlock }) {
     return (
         <figure class="bk-tree">
-            <h3 class="ui-headline">
-                <Title text={props.block.title} />
-            </h3>
+            <Heading text={props.block.title} />
             <ul role="tree" aria-label={props.block.title}>
                 <Branch
                     node={props.block.root}
@@ -210,11 +198,7 @@ export function Papers(props: { block: PapersBlock }) {
     const blocks = useBlocks();
     return (
         <section class="bk-papers">
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading text={props.block.title} />
             <div>
                 <For each={props.block.items}>
                     {(item) => (
@@ -230,9 +214,10 @@ export function Papers(props: { block: PapersBlock }) {
                                 <PaperLockup
                                     paper={paper()}
                                     note={
-                                        <Told
+                                        <Inline
                                             text={item.reason}
                                             cite={item.cite}
+                                            of={item.paper}
                                         />
                                     }
                                 />

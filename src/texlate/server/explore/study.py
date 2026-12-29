@@ -7,16 +7,16 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.evidence import Pages
 from texlate.server.explore.brief import spans
-from texlate.server.explore.excerpt import clip
 from texlate.server.explore.extract import Assignment, Evidence, extract
+from texlate.server.explore.meanwhile import glimpses
 from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.plan import MOST_PAPERS
 from texlate.server.explore.retrieval import choose_pages, compact
+from texlate.server.explore.skimming import summary
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
 from texlate.server.local_agents import AgentError
@@ -26,8 +26,8 @@ from texlate.server.schemas.explore import AskQuote
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from texlate.server.explore.corpus import LibraryPaper
-    from texlate.server.explore.plan import Pick, Plan
+    from texlate.server.evidence import Pages
+    from texlate.server.explore.plan import Kind, Pick, Plan
     from texlate.server.explore.shelf import Shelf
     from texlate.server.explore.steps import Steps
     from texlate.server.explore.threads import Work
@@ -36,15 +36,14 @@ if TYPE_CHECKING:
 #: 一位读者一次读多少字；只读一篇时分给几位同时读
 _ROOM: Final = 36_000
 _ALONE: Final = 90_000
-_READERS: Final = 5
+#: 要细读的几篇同时读，谁也不用排队
+_READERS: Final = MOST_PAPERS
+#: 比数字的问题离不开实验条件，而在什么硬件上测的常常只在附录里说一次
+_MEASURED: Final[frozenset[Kind]] = frozenset({"compare", "estimate"})
+_CONDITIONS: Final = "GPU hardware"
 #: 一篇至多摘几条；论文多时每篇少摘，写的人才看得过来
 _QUOTES: Final = 24
 _SHARED_QUOTES: Final = 10
-#: 没有细读的论文，每篇只取几条
-_SKIM_QUOTES: Final = 4
-_SAYS: Final = 44
-_SENTENCE: Final = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-_SHORT: Final = 40
 
 
 @dataclass(slots=True)
@@ -95,6 +94,8 @@ class Study:
             await self._fall_back(key, "unreadable")
             return None
         wanted = [self.question, *pick.look]
+        if self.plan.kind in _MEASURED:
+            wanted.append(_CONDITIONS)
         chosen = choose_pages(pages.pages, wanted, _ALONE if alone else _ROOM)
         parts = _split(pages, chosen)
         task = Assignment(
@@ -136,17 +137,15 @@ class Study:
             def found(evidence: Evidence) -> None:
                 reading.quotes.append(evidence)
                 step.quotes.append(_shown(evidence))
-                place = steps.say("place", page=evidence.page or 1)
-                where = " ".join(filter(None, (place, evidence.at)))
-                says = clip(evidence.says, _SAYS)
-                step.detail = steps.say("colon").join(filter(None, (where, says)))
+                step.detail = steps.passage(evidence)
 
             def thinking(tokens: int) -> None:
                 if not step.quotes:
                     step.detail = steps.thinking("skimming", tokens)
 
             try:
-                note = await extract(task, self.agent, found, thinking)
+                async with steps.meanwhile(step, lambda: self._glimpses(task)):
+                    note = await extract(task, self.agent, found, thinking)
             except AgentError as exc:
                 steps.fail(step, str(exc))
                 return exc
@@ -154,6 +153,17 @@ class Study:
             count = len(step.quotes)
             steps.end(step, steps.say("quotes" if count else "no_quotes", n=count))
             return None
+
+    def _glimpses(self, task: Assignment) -> list[str]:
+        """等助手读的时候先给读者看的句子。"""
+        steps, corpus = self.steps, self.shelf.corpus
+        paper, wanted = corpus.papers[task.paper], [task.question, *task.look]
+        return [
+            steps.say("colon").join((steps.say("place", page=page), text))
+            for page, text in glimpses(
+                paper, task.pages, task.chosen, wanted, corpus.lang
+            )
+        ]
 
     def _remembered(self, reading: Reading) -> list[Evidence]:
         """上一轮从同一篇里摘过、这次没有再摘的原文。"""
@@ -180,7 +190,7 @@ class Study:
         count = 0
         for key in keys:
             paper = self.shelf.corpus.papers[key]
-            reading = _summary(paper, self.shelf.pages.get(key))
+            reading = summary(paper, self.shelf.pages.get(key))
             count += len(reading.quotes)
             if reading.quotes:
                 self.work.readings[key] = reading
@@ -213,33 +223,4 @@ def _split(pages: Pages, chosen: Sequence[int]) -> list[list[int]]:
     return parts
 
 
-def _summary(paper: LibraryPaper, pages: Pages | None) -> Reading:
-    """一篇已有精读里仍能在原文找到的摘录；没有精读时取摘要的前几句。"""
-    insight, quotes = paper.insight, []
-    for finding in insight.findings if insight and pages else ():
-        proof = finding.evidence
-        page = pages.locate(proof.quote, proof.page) if pages else None
-        if page is not None:
-            quotes.append(
-                Evidence(
-                    paper=paper.key, page=page, quote=proof.quote, says=finding.claim
-                )
-            )
-    if not quotes:
-        source = pages or Pages({0: paper.abstract_original})
-        quotes = [
-            Evidence(paper=paper.key, page=page or None, quote=text)
-            for text in sentences(paper.abstract_original)
-            if (page := source.locate(text, 1)) is not None
-        ]
-    note = insight.takeaway if insight else ""
-    return Reading(paper=paper.key, quotes=quotes[:_SKIM_QUOTES], note=note)
-
-
-def sentences(abstract: str) -> list[str]:
-    """摘要逐句拆开，太短的碎句不要。"""
-    parts = _SENTENCE.split(" ".join(abstract.split()))
-    return [part for part in parts if len(part) >= _SHORT]
-
-
-__all__ = ["Study", "sentences"]
+__all__ = ["Study"]

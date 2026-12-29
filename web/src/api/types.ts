@@ -61,10 +61,19 @@ export type AskTurn = S["AskTurn"];
 export type AskThread = S["AskThread"];
 export type AskRequest = S["AskRequest"];
 export type AskSummary = S["AskSummary"];
+export type AskSuggestion = S["AskSuggestion"];
 export type AskList = S["AskList"];
 export type FigureImage = S["FigureImage"];
 export type PaperFigure = S["PaperFigure"];
 export type PaperFigures = S["PaperFigures"];
+// 重排阅读的整篇文档
+export type ReadingDocument = S["ReadingDocument"];
+export type DocBlock = S["DocBlock"];
+export type DocInline = S["DocInline"];
+export type DocSpan = S["DocSpan"];
+export type DocText = S["DocText"];
+export type DocReference = S["DocReference"];
+
 export type Cite = S["Cite"];
 export type ProseBlock = S["ProseBlock"];
 export type StatsBlock = S["StatsBlock"];
@@ -92,7 +101,6 @@ export type ArxivPaper = S["ArxivPaper"];
 export type Proof = S["Proof"];
 export type ProofPart = S["ProofPart"];
 export type ProofSection = S["ProofSection"];
-export type DocInline = S["DocInline"];
 
 export type LibraryResponse = S["LibraryResponse"];
 export type LibraryAction = S["LibraryAction"];
@@ -165,6 +173,7 @@ export type AlignmentPair = S["AlignmentPair"];
 export type AlignmentRegion = S["AlignmentRegion"];
 export type Alignment = S["Alignment"];
 export type ReadingState = S["ReadingState"];
+export type ReadingSpot = S["ReadingSpot"];
 export type ReaderInfo = S["ReaderInfoResponse"];
 export type DualChunk = S["DualChunk"];
 export type DualJson = S["DualJson"];

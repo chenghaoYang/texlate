@@ -49,18 +49,20 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
-/* 整块换行。WebKit 量出的宽度常比排出来的窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，
-   末尾就会多折一行。零高的浮动只把量出的宽度撑开，不占行里的位置，多出来的由负边距收回 */
+/* 一个分句是一格：放得下就整句一行，放不下才在句内均匀换行。WebKit 量出的宽度常比排出来的
+   窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，末尾就会多折一行。文字的外边距把格子撑宽
+   半个字，百分比宽度再让文字占满整格，多出来的由分句的负边距收回。
+   不能用浮动来撑：行里有浮动，WebKit 就不做 text-wrap: balance */
 .ui-clause {
-    display: inline-block;
+    display: inline-grid;
+    grid-template-columns: minmax(0, max-content);
     max-width: 100%;
     margin-inline-end: -0.5em;
 }
-.ui-clause::before {
-    content: "";
-    float: left;
-    width: 0.5em;
-    height: 0;
+.ui-clause > span {
+    width: 100%;
+    min-width: 0;
+    margin-inline-end: 0.5em;
 }
 .ui-whole,
 .ui-last {
@@ -79,9 +81,11 @@
 .gap-0::after {
     content: "\200b";
 }
-/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符 */
+/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符。标题的断点另由 wbr 给，
+   间隙处也不许断，否则间隙会落到下一行的行首 */
 .ui-whole.gap-s::before,
-.ui-whole.gap-e::after {
+.ui-whole.gap-e::after,
+.ui-words .gap-e::after {
     content: "\2060";
 }
 .squeeze {
@@ -181,6 +185,7 @@ main.page.headed.wide {
 .ui-page-title h1 {
     margin: 0;
     font: 700 var(--text-large) var(--font-title);
+    text-wrap: balance;
 }
 .ui-page-title h1 + p {
     margin: 6px 0 0;

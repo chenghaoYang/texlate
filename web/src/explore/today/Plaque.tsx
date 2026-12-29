@@ -36,7 +36,9 @@ export default function Plaque(props: {
                 <h2>
                     <Title text={props.title} clauses />
                 </h2>
-                <p>{props.text}</p>
+                <p>
+                    <Title text={props.text} />
+                </p>
                 <Show when={props.job}>
                     {(job) => (
                         <div class="today-progress" role="status">

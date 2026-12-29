@@ -26,6 +26,7 @@ const nothing: InsightState = {
 };
 const brief = (status: InsightBrief["status"]): InsightBrief => ({
     status,
+    agent: "claude",
     written: 0,
     takeaway: "",
     error: "",

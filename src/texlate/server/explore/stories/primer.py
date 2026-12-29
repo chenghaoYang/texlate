@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title
 from texlate.server.explore.notes import cited
 from texlate.server.explore.stories.desk import (
     Draft,
@@ -31,12 +30,11 @@ _SAID: Final = 2
 #: 没有点名的句子，要专门引用它、又说得这么清楚才算
 _PLAIN: Final = -0.6
 _SHOWN: Final = 4
-_TITLE: Final = 26
 
 _TEXT: Final = {
     "zh": {
         "dek": "{names}都引用了它，你还没有收进来。",
-        "dek_many": "{names}等 {n} 篇都引用了它，你还没有收进来。",
+        "dek_many": "{names}等{n}篇都引用了它，你还没有收进来。",
         "what": "**它讲了什么** {brief}",
         "how": "**引用它的几篇，各自是怎么说的**",
         "row": "**{name}** {text}",
@@ -94,7 +92,7 @@ def _draft(desk: Desk, each: Candidate) -> Draft | None:
     dek = words["dek_many" if citers[_CITERS:] else "dek"]
     return Draft(
         format="primer",
-        title=short_title(each.card, desk.lang, _TITLE),
+        title=desk.label(key),
         dek=dek.format(names=names, n=len(citers)),
         papers=[key, *citers],
         blocks=blocks,

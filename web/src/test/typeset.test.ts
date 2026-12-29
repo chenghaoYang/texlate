@@ -48,8 +48,25 @@ describe("titleWords", () => {
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
     });
 
+    it("引号里的短语整个留在一行", () => {
+        expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
+            "“试过什么”，",
+        );
+    });
+
     it("纯英文标题不切", () => {
         expect(titleWords("Attention Is All You Need")).toHaveLength(1);
+    });
+
+    it("词典拆成单字的词不从中间断开，虚词前后仍可断", () => {
+        const title = "面向自动化AI研究的具备反思式搜索能力的模块化智能体";
+        const parts = titleWords(title);
+        expect(parts.join("")).toBe(title);
+        expect(parts.some((part) => part.includes("反思式"))).toBe(true);
+        expect(parts.some((part) => part.includes("模块化"))).toBe(true);
+        expect(titleWords("搜索与学习")).toEqual(["搜索", "与", "学习"]);
+        const model = titleWords("把推理写进大语言模型");
+        expect(model.some((part) => part.startsWith("大语言"))).toBe(true);
     });
 
     it("助词跟着前一个词，不单独落到行首", () => {
@@ -66,6 +83,7 @@ describe("titleWords", () => {
         ["《FlashAttention》的算子与硬件", "》的|算子|与|硬件"],
         ["第3页的高分辨率图像", "第3页的|高分辨率|图像"],
         ["智能体的上下文学习，值不值", "智能体的|上下文|学习，|值|不值"],
+        ["它们省的是哪一步，这一步值不值", "是|哪一步，|这一步"],
     ])("分词器切碎的术语接回原样：%s", (title, cut) => {
         expect(titleWords(title).join("")).toBe(title);
         expect(titleWords(title).join("|")).toContain(cut);
@@ -187,16 +205,51 @@ describe("Title", () => {
         dispose();
     });
 
-    it("引号和它挨着的词不分到两行", () => {
+    it.each([
+        [
+            "短语整个不拆",
+            "收益来自记住“试过什么”，还是归因正确？",
+            ["“试过什么”，"],
+        ],
+        [
+            "长句可以拆，引号跟着挨着的词",
+            "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
+            ["“以前", "结果”，"],
+        ],
+        [
+            "省略号不和后面的括号分开",
+            "《模型应以多快的速度…》等5篇都引用了它",
+            ["《模型", "速度…》"],
+        ],
+        [
+            "括号跟着里面的头尾",
+            "先看（A），再看轨迹采样（verifiers）：代价多大？",
+            ["（A），", "（ver", "iers）："],
+        ],
+    ])("引号和括号里：%s", (_, text, kept) => {
         const root = document.createElement("h1");
-        const text = "收益来自记住“试过什么”，还是归因正确？";
         const dispose = renderSolid(
             () => createComponent(Title, { text, clauses: true }),
             root,
         );
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
-        expect(whole.map((el) => el.textContent)).toEqual(["“试过", "什么”，"]);
+        expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it("换行写的标题照样换行，每行各自分句", () => {
+        const root = document.createElement("h1");
+        const text = "先看编码器。\n再看免训练版，\n  会不会掉？";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(
+            [...root.querySelectorAll("br, .ui-clause")].map(
+                (el) => el.textContent,
+            ),
+        ).toEqual(["先看编码器。", "", "再看免训练版，", "", "会不会掉？"]);
         dispose();
     });
 

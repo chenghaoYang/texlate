@@ -267,13 +267,46 @@ describe("故事页", () => {
         button("返回今日")!.click();
         await flush();
         expect(window.location.hash).toBe("#/discover");
-        expect($(".today-end h2")?.textContent).toContain("还有 1 则没看");
+        expect($(".today-end h2")?.textContent).toContain("还有1则没看");
     });
 
     it("网址里的故事不在这一期时回到今日并说明", async () => {
         await open(state(), "#/discover?story=没有");
         expect(window.location.hash).toBe("#/discover");
         expect(toast.toasts()[0].text).toContain("不在这一期里");
+    });
+});
+
+describe("故事后面", () => {
+    /** 打开第一则，stories 是这一期的全部故事 */
+    const read = async (...stories: Story[]) => {
+        await open(
+            state({ edition: { ...edition(1), stories } }),
+            `#/discover?story=${stories[0].id}`,
+        );
+    };
+
+    it("提问框说清接着问什么：问题、一篇还是几篇", async () => {
+        const wanted: [Story["format"], string][] = [
+            ["question", "就这个问题继续问"],
+            ["cover", "继续问“甲”"],
+            ["versus", "继续问这几篇"],
+        ];
+        for (const [format, label] of wanted) {
+            await read(story("一", { format }));
+            expect($(".story-ask h2")?.textContent).toBe(label);
+            unmountLast();
+        }
+    });
+
+    it("下一则写出栏目名和导语的头一句", async () => {
+        await read(
+            story("一"),
+            story("二", { kicker: "补一课", dek: "五篇都引用了它。还没收。" }),
+        );
+        expect(texts(".story-next strong + span")).toEqual([
+            "补一课五篇都引用了它。",
+        ]);
     });
 });
 
@@ -374,11 +407,30 @@ describe("请本机助手撰写", () => {
     });
 
     it("没写成时照原样说出缘由", async () => {
-        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const error = "Codex额度用完了，1月5日07:43恢复";
         await open(state({ job: { ...idle, status: "error", error } }));
         expect($(".today-notice")?.textContent).toContain(
             `${error}。下面是本机编排的一期。`,
         );
+    });
+
+    it("助手没写成时可以直接换一家来写", async () => {
+        vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
+        const chosen = { explore_agent: "codex" } as const;
+        vi.spyOn(api, "getSettings").mockResolvedValue(chosen);
+        await settingsStore.refresh();
+        const save = vi.spyOn(api, "putSettings").mockResolvedValue({});
+        const error = "Codex额度用完了，1月5日07:43恢复";
+        const { build } = await open(
+            state({
+                agent: "codex",
+                job: { ...idle, status: "error", error },
+            }),
+        );
+        button("换 Claude 写")!.click();
+        await flush();
+        expect(save).toHaveBeenCalledWith({ explore_agent: "claude" });
+        expect(build).toHaveBeenCalledWith({ mode: "agent" });
     });
 
     it("说了先不用，下次打开也不再出现", async () => {

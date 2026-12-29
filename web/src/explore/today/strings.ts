@@ -1,15 +1,6 @@
 import { pick } from "../../i18n/pick";
 import { currentLang } from "../../i18n";
 
-/** 本机助手的名字，两种语言写法相同 */
-const AGENTS: Record<string, string> = {
-    claude: "Claude",
-    codex: "Codex",
-    agy: "Antigravity",
-    zcode: "ZCode",
-};
-export const agentName = (agent: string): string => AGENTS[agent] ?? agent;
-
 const locale = currentLang() === "zh" ? "zh-CN" : "en-US";
 const day = new Intl.DateTimeFormat(locale, {
     month: "long",
@@ -36,8 +27,8 @@ export const s = pick(
         backToday: "回到今天",
         rebuild: "重新编排",
         rebuildLocal: "按论文库重新编排",
-        rebuildAgent: (name: string) => `请 ${name} 重写这一期`,
-        daily: (name: string) => `每天由 ${name} 撰写`,
+        rebuildAgent: (name: string) => `请${name}重写这一期`,
+        daily: (name: string) => `每天由${name}撰写`,
         dailyOff: "已停止每天撰写",
         invite: "请本机助手撰写…",
         freshReady: "新一期写好了",
@@ -63,27 +54,29 @@ export const s = pick(
         retry: "再试一次",
 
         sources: (list: readonly string[]) => `这一期用到${list.join("、")}。`,
-        left: (n: number) => `还有 ${n} 则没看`,
+        left: (n: number) => `还有${n}则没看`,
         finished: "今天的都看完了",
         finishedText: "明天打开时会有新的一期。",
         finishedPast: "这一期都看完了",
-        alone: "这台 Mac 上没有装助手，所以每一期都由本机编排。",
+        alone: "这台Mac上没有装助手，所以每一期都由本机编排。",
         toSettings: "去设置里看看",
 
         open: (title: string) => `打开故事：${title}`,
         ask: "去提问",
-        cited: (n: number) => `你库里 ${n} 篇都引用了它`,
+        cited: (n: number) => `你库里${n}篇都引用了它`,
         byline: (minutes: number, by: string) =>
-            [minutes ? `约 ${minutes} 分钟` : "", by]
-                .filter(Boolean)
-                .join("，"),
-        byAgent: (name: string) => `${name} 撰写`,
+            [minutes ? `约${minutes}分钟` : "", by].filter(Boolean).join("，"),
+        byAgent: (name: string) => `${name}撰写`,
         byLocal: "本机编排",
         back: "返回今日",
         previous: "上一则",
         next: "下一则",
         related: "相关论文",
-        askMore: "就这个问题继续问",
+        askMore: {
+            question: "就这个问题继续问",
+            paper: (name: string) => `继续问${name}`,
+            papers: "继续问这几篇",
+        },
         askHint: "想问什么",
         send: "提问",
         gone: "这则故事不在这一期里",
@@ -92,16 +85,16 @@ export const s = pick(
         openStory: "打开",
 
         inviteKicker: "每天一期",
-        inviteTitle: (name: string) => `让 ${name} 来写这一页`,
+        inviteTitle: (name: string) => `让${name}来写这一页`,
         inviteWho: (name: string) =>
-            `用这台 Mac 上已登录的 ${name}，每天第一次打开时写一期，约两三分钟。`,
+            `用这台Mac上已登录的${name}，每天第一次打开时写一期，约两三分钟。`,
         inviteReads: "会把论文的题目、摘要、分组、精读和相关的原文片段发给它。",
         inviteNever:
-            "不碰别的文件。到 arXiv 查新论文只用通用学术词，不带题目和分组名。",
+            "不碰别的文件。到arXiv查新论文只用通用学术词，不带题目和分组名。",
         inviteYes: "每天写一期",
         inviteNo: "先不用",
         inviteOther: "换一家",
-        inviteDone: (name: string) => `${name} 会每天写一期`,
+        inviteDone: (name: string) => `${name}会每天写一期`,
     },
     {
         title: "Today",
@@ -160,7 +153,11 @@ export const s = pick(
         previous: "Previous story",
         next: "Next story",
         related: "Papers in this story",
-        askMore: "Keep asking about this",
+        askMore: {
+            question: "Keep asking about this question",
+            paper: (name: string) => `Ask about ${name}`,
+            papers: "Ask about these papers",
+        },
         askHint: "What do you want to know?",
         send: "Ask",
         gone: "That story isn’t in this issue",

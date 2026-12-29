@@ -171,6 +171,10 @@
     background: var(--accent);
     animation: insight-pulse 1.8s ease-in-out infinite;
 }
+.insight-pulse.still {
+    background: var(--fill-1);
+    animation: none;
+}
 @keyframes insight-pulse {
     50% {
         opacity: 0.25;
@@ -202,18 +206,25 @@
     max-width: 38em;
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
 }
 .insight-aside .ui-link {
     padding: 0;
     font: inherit;
 }
-.insight-article > p.insight-aside {
+.insight-article > .insight-aside {
     margin-bottom: 20px;
+}
+.insight-trouble {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
 }
 .insight-article > footer.insight-aside {
     display: grid;
     gap: 2px;
-    margin-top: 32px;
+    margin-block: 32px 0;
 }
 .insight-progress > .insight-aside,
 .insight-turn > .insight-aside {
@@ -487,7 +498,7 @@
     .insight .block :not(.bk-prose) > .ui-headline {
         font: 600 var(--text-lead) var(--font-title);
     }
-    .insight-verdict .ui-clause {
+    .insight-verdict :is(.ui-clause, .ui-clause > span) {
         display: contents;
     }
 }

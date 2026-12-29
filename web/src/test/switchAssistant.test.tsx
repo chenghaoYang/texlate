@@ -123,6 +123,12 @@ it("不是助手的问题，或没有别的可换，就什么都不画", async (
     expect(buttons()).toEqual([]);
 });
 
+it("已经改由别的助手来写时不再画：再试一次就是它来写", async () => {
+    await open();
+    await settingsStore.save({ explore_agent: "claude" });
+    expect(buttons()).toEqual([]);
+});
+
 it("只看上次的结果，从不自己去试", async () => {
     await open();
     expect(mocks.ask).not.toHaveBeenCalled();

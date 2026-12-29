@@ -3,11 +3,13 @@
 import { createMemo, For, Show } from "solid-js";
 import type { ScatterBlock } from "../api/client";
 import { openPaper } from "../explore/papers";
+import { thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
 import { sourcing } from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createFocus, createWidth } from "./focus";
 import {
+    areYears,
     betterOf,
     decimals,
     linear,
@@ -16,13 +18,14 @@ import {
     short,
     type Better,
 } from "./numbers";
-import { along, placeLabels, textWidth, type Area } from "./plot";
+import { along, placeLabels, textWidth, walk, type Area } from "./plot";
 import { s } from "./strings";
-import { thin } from "./Lines";
 
 const TOP = 12;
 const BOTTOM = 26;
 const REACH = 28;
+/** 点比这多时，只写突出的和边界上的名字 */
+const CROWD = 14;
 
 /** 没有被任何一点在两个方向上同时超过的点，按横坐标排好 */
 export function frontier(
@@ -63,6 +66,15 @@ export default function Scatter(props: { block: ScatterBlock }) {
             ? log(values, 0.08)
             : linear(values, { count: 5 });
     });
+    const calendar = createMemo(() => areYears(points().map(({ x }) => x)));
+    const ticksX = createMemo(() =>
+        x()
+            .ticks.filter((tick) => !calendar() || Number.isInteger(tick))
+            .map((tick) => ({
+                label: calendar() ? String(tick) : short(tick),
+                at: x().at(tick),
+            })),
+    );
     const y = createMemo(() => linear(points().map((point) => point.y)));
     const across = () => betterOf(props.block.x_label);
     const up = () => betterOf(props.block.y_label);
@@ -108,13 +120,15 @@ export default function Scatter(props: { block: ScatterBlock }) {
         const y0 = up() === "higher" ? TOP + 5 : height() - BOTTOM - 21;
         return { left: x0, right: x0 + wide, top: y0, bottom: y0 + 16 };
     });
-    // 先给要突出的和边界上的点找位置，挤不下的名字留到指到时再看
+    // 先给要突出的和边界上的点找位置，挤不下的名字留到指到时再看；点太多时其余的都不写
     const labels = createMemo(() => {
         const [best, all] = [edge(), spots()];
         const ranks = points().map((point, i) =>
             point.highlight ? 0 : best.includes(i) ? 1 : 2,
         );
-        const order = [...ranks.keys()].sort((a, b) => ranks[a] - ranks[b]);
+        const order = [...ranks.keys()]
+            .filter((i) => ranks[i] < 2 || all.length <= CROWD)
+            .sort((a, b) => ranks[a] - ranks[b]);
         const bounds = {
             left: left(),
             right: width(),
@@ -133,6 +147,8 @@ export default function Scatter(props: { block: ScatterBlock }) {
     const xDigits = createMemo(() =>
         decimals(points().map((point) => point.x)),
     );
+    const xText = (value: number) =>
+        calendar() ? String(value) : num(value, xDigits());
     const yDigits = createMemo(() =>
         decimals(points().map((point) => point.y)),
     );
@@ -141,7 +157,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
         if (!point) return undefined;
         return {
             value: point.label,
-            name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${num(point.x, xDigits())}`,
+            name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
         };
@@ -177,13 +193,15 @@ export default function Scatter(props: { block: ScatterBlock }) {
             kind="scatter"
             icon="scatter"
             title={props.block.title}
-            rest={edge().length > 1 ? s.frontier : ""}
+            rest={[props.block.y_label, edge().length > 1 ? s.frontier : ""]
+                .filter(Boolean)
+                .join(" · ")}
             readout={readout()}
             data={{
                 columns: [s.name, props.block.x_label, props.block.y_label],
                 rows: points().map((point) => [
                     point.label,
-                    num(point.x, xDigits()),
+                    xText(point.x),
                     num(point.y, yDigits()),
                 ]),
             }}
@@ -197,13 +215,15 @@ export default function Scatter(props: { block: ScatterBlock }) {
                     return;
                 }
                 // 键盘按横坐标从左到右走
-                const at = order().indexOf(focus.at());
-                walkOrder(e, focus, order(), at);
+                const all = order();
+                focus.key(e, (key, at) => {
+                    const next = walk(key, all.indexOf(at), all.length);
+                    return next === undefined ? undefined : all[next];
+                });
             }}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
-            <p class="bk-axis top">{props.block.y_label}</p>
             <div
                 ref={(el) => (plot = el)}
                 class="bk-canvas"
@@ -274,15 +294,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
                         </span>
                     )}
                 </For>
-                <For
-                    each={thin(
-                        x().ticks.map((tick) => ({
-                            label: short(tick),
-                            at: x().at(tick),
-                        })),
-                        inner(),
-                    )}
-                >
+                <For each={thin(ticksX(), inner())}>
                     {(tick) => (
                         <span
                             class="bk-tick x"
@@ -341,28 +353,4 @@ export default function Scatter(props: { block: ScatterBlock }) {
             </p>
         </Chart>
     );
-}
-
-function walkOrder(
-    e: KeyboardEvent,
-    focus: ReturnType<typeof createFocus>,
-    order: number[],
-    at: number,
-): void {
-    if (e.key === "Escape") {
-        focus.key(e, order.length);
-        return;
-    }
-    const step = {
-        ArrowRight: 1,
-        ArrowDown: 1,
-        ArrowLeft: -1,
-        ArrowUp: -1,
-    }[e.key];
-    if (!step || e.metaKey || e.ctrlKey || e.altKey) return;
-    e.preventDefault();
-    const next = at < 0 ? (step > 0 ? 0 : order.length - 1) : at + step;
-    if (next < 0 || next >= order.length) return;
-    focus.hover(-1);
-    if (order[next] !== focus.at()) focus.pin(order[next]);
 }

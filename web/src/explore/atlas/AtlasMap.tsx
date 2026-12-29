@@ -90,6 +90,8 @@ export default function AtlasMap(props: {
     let stale = true;
     let written = 0;
     const [loop, setLoop] = createSignal<[number, number][]>();
+    /** 焦点是用键盘移进来的；点过地图再按键不算 */
+    const [entered, setEntered] = createSignal(false);
     /** 指针停在岛或问号上；停在论文上的另记在 model.hover，与列表、搜索共用 */
     const [glance, setGlance] = createSignal<
         { target: Exclude<Target, { paper: Paper }>; land: boolean } | undefined
@@ -484,7 +486,7 @@ export default function AtlasMap(props: {
             },
             zoom(factor, x, y) {
                 before = undefined;
-                camera.zoom(factor, x, y);
+                camera.zoom(factor, x, y, stage?.nearAt(x, y));
                 wake();
             },
             release(vx, vy) {
@@ -505,6 +507,7 @@ export default function AtlasMap(props: {
             },
             tap(x, y, e) {
                 host.focus({ preventScroll: true });
+                setEntered(false);
                 if (e.detail > 1) return;
                 const target = targetAt(x, y);
                 struck = { flew: false };
@@ -531,7 +534,7 @@ export default function AtlasMap(props: {
                 if (struck.paper) props.onOpen(struck.paper);
                 if (struck.paper || struck.flew) return;
                 before = undefined;
-                const [wx, wy] = camera.toWorld(x, y);
+                const [wx, wy] = camera.toWorld(x, y, stage?.nearAt(x, y));
                 const { view } = camera;
                 go({
                     x: wx + (view.x - wx) / 2,
@@ -565,6 +568,9 @@ export default function AtlasMap(props: {
                 role="application"
                 aria-label={s.mapLabel}
                 aria-describedby={props.describedBy}
+                data-entered={entered() && !model().choice() ? "" : undefined}
+                onFocus={() => setEntered(host.matches(":focus-visible"))}
+                onBlur={() => setEntered(false)}
                 onContextMenu={(e) => {
                     const box = host.getBoundingClientRect();
                     props.onMenu(

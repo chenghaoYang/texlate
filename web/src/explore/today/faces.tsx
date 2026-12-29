@@ -4,20 +4,30 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
 import type { PaperCard, Story } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
-import { companionHue, paperPalette } from "../../art/paper";
+import { matchOf, paperPalette } from "../../art/paper";
 import { LETTER_FONT } from "../../art/press";
 import { dice } from "../../art/random";
 import type { Design } from "../../art/scene";
-import { shortName } from "../../blocks/context";
 import { currentLang } from "../../i18n";
 import { visualLength } from "../../paper/gist";
 import PaperFace from "../../paper/PaperFace";
 import { navigate } from "../../router";
 import { interfaceScheme } from "../../theme/preferences";
 import Title from "../../ui/Title";
-import { titleOf } from "../papers";
+import { shortOf, titleOf } from "../papers";
 import type { Span } from "./arrange";
-import { alcove, chasm, lineAt, numeral, peel, seam, washline } from "./cuts";
+import {
+    alcove,
+    chasm,
+    lineAt,
+    numeral,
+    peel,
+    seam,
+    washline,
+    type Numeral,
+} from "./cuts";
+import Headline from "./Headline";
+import { splitName, strung } from "./names";
 import { createPlate } from "./plate";
 import { s } from "./strings";
 
@@ -38,6 +48,7 @@ const sizeOf = (title: string, [large, medium]: readonly [number, number]) => {
 
 function Words(props: {
     story: Story;
+    papers: PaperCard[];
     ref?: (el: HTMLElement) => void;
     /** 摆在文字上面的东西 */
     children?: JSX.Element;
@@ -45,16 +56,22 @@ function Words(props: {
     return (
         <div
             class="story-words"
-            data-size={sizeOf(props.story.title, [14, 24])}
+            data-size={
+                splitName(props.story.title, props.papers)
+                    ? "l"
+                    : sizeOf(props.story.title, [14, 24])
+            }
             ref={(el) => props.ref?.(el)}
         >
             {props.children}
             <p class="story-kicker">{props.story.kicker}</p>
             <h2>
-                <Title text={props.story.title} clauses />
+                <Headline story={props.story} papers={props.papers} />
             </h2>
             <Show when={props.story.dek}>
-                <p class="story-dek">{props.story.dek}</p>
+                <p class="story-dek">
+                    <Title text={props.story.dek} />
+                </p>
             </Show>
         </div>
     );
@@ -81,7 +98,7 @@ function Fan(props: { papers: PaperCard[] }) {
 }
 
 export function CoverFace(props: FaceProps) {
-    const [plate, words] = createPlate();
+    const plate = createPlate();
     const beside = () => props.span === "full" && !props.bare;
     const fan = () => (
         <Show when={props.span !== "narrow" && props.papers.length > 1}>
@@ -92,13 +109,17 @@ export function CoverFace(props: FaceProps) {
         <>
             <PaperArt
                 art={props.story.art}
-                plate={props.bare ? 0 : beside() ? 0.42 : plate()}
+                plate={props.bare ? 0 : beside() ? 0.42 : plate.share()}
                 plateAt={beside() ? "left" : "bottom"}
                 drift={props.bare || props.span !== "narrow"}
             />
             <Show when={!props.bare}>
                 {/* 整行时排在文字上面，字多了就让出地方；半行时在右下角 */}
-                <Words story={props.story} ref={words}>
+                <Words
+                    story={props.story}
+                    papers={props.papers}
+                    ref={plate.words}
+                >
                     <Show when={beside()}>{fan()}</Show>
                 </Words>
                 <Show when={!beside()}>{fan()}</Show>
@@ -107,23 +128,19 @@ export function CoverFace(props: FaceProps) {
     );
 }
 
-/** 论文自己起的短名，如 LiteFrame；没有时为空 */
-const nickOf = (paper: PaperCard): string => {
-    const name = shortName(paper);
-    return paper.title.startsWith(name) && name !== paper.title ? name : "";
-};
-
 /** 从远到近挂在一根线上；窄卡里改成一列 */
 export function ThreadFace(props: FaceProps) {
     const FROM = 0.37;
     const SAG = 0.045;
-    const strung = () =>
-        [...props.papers]
-            .sort((a, b) => a.published.localeCompare(b.published))
-            .slice(0, props.span === "full" ? 5 : 4);
+    const plate = createPlate();
+    const hung = createMemo(() => {
+        const width = plate.width();
+        const room = width >= 900 ? 5 : width && width < 560 ? 3 : 4;
+        return strung(props.story, props.papers, room);
+    });
     const swing = createMemo(() => {
         const roll = dice(props.story.art.seed);
-        return strung().map(() => roll.between(-2.6, 2.6));
+        return hung().map(() => roll.between(-2.6, 2.6));
     });
     const design = washline(FROM, SAG);
     return (
@@ -139,16 +156,17 @@ export function ThreadFace(props: FaceProps) {
                             art={props.story.art}
                             design={washline(-1, 0)}
                         />
-                        <Words story={props.story} />
+                        <Words story={props.story} papers={props.papers} />
                         <ol class="story-steps">
-                            <For each={strung()}>
+                            <For each={hung()}>
                                 {(paper) => (
                                     <li>
                                         <PaperFace paper={paper} />
                                         <span>
                                             <b>
-                                                {nickOf(paper) ||
-                                                    titleOf(paper, zh)}
+                                                <Title
+                                                    text={shortOf(paper, zh)}
+                                                />
                                             </b>
                                             {paper.published.slice(0, 4)}
                                         </span>
@@ -160,10 +178,14 @@ export function ThreadFace(props: FaceProps) {
                 }
             >
                 <PaperArt art={props.story.art} design={design} />
-                <Words story={props.story} />
-                <For each={strung()}>
+                <Words
+                    story={props.story}
+                    papers={props.papers}
+                    ref={plate.words}
+                />
+                <For each={hung()}>
                     {(paper, i) => {
-                        const u = () => (i() + 0.6) / (strung().length + 0.2);
+                        const u = () => (i() + 0.6) / (hung().length + 0.2);
                         return (
                             <figure
                                 class="story-hung"
@@ -171,14 +193,14 @@ export function ThreadFace(props: FaceProps) {
                                     left: `${u() * 100}%`,
                                     top: `${lineAt(u(), FROM, SAG) * 100}%`,
                                     "--turn": `${swing()[i()]}deg`,
-                                    "--count": strung().length,
+                                    "--count": hung().length,
                                 }}
                             >
                                 <PaperFace paper={paper} />
                                 <figcaption>
-                                    <Show when={nickOf(paper)}>
-                                        {(name) => <b>{name()}</b>}
-                                    </Show>
+                                    <b>
+                                        <Title text={shortOf(paper, zh)} />
+                                    </b>
                                     {paper.published.slice(0, 4)}
                                 </figcaption>
                             </figure>
@@ -192,7 +214,6 @@ export function ThreadFace(props: FaceProps) {
 
 export function VersusFace(props: FaceProps) {
     const upright = () => props.span !== "narrow" && !props.bare;
-    const other = () => companionHue(props.story.art.hue);
     const side = (paper: PaperCard | undefined) => (
         <Show when={paper}>
             {(one) => (
@@ -200,8 +221,12 @@ export function VersusFace(props: FaceProps) {
                     <PaperFace paper={one()} />
                     <Show when={!props.bare}>
                         <figcaption>
-                            <b>{nickOf(one()) || titleOf(one(), zh)}</b>
-                            <span>{one().summary}</span>
+                            <b>
+                                <Title text={shortOf(one(), zh)} />
+                            </b>
+                            <span>
+                                <Title text={one().summary} />
+                            </span>
                         </figcaption>
                     </Show>
                 </figure>
@@ -213,8 +238,7 @@ export function VersusFace(props: FaceProps) {
             <PaperArt
                 art={props.story.art}
                 design={seam(
-                    other(),
-                    interfaceScheme(),
+                    matchOf(props.story.art.hue).partner,
                     upright(),
                     upright() || props.bare ? 0.5 : 0.56,
                 )}
@@ -228,16 +252,20 @@ export function VersusFace(props: FaceProps) {
             >
                 <div>
                     <Show when={!props.bare}>
-                        <p class="story-kicker">{props.story.kicker}</p>
-                        <h2>
-                            <Title text={props.story.title} clauses />
-                        </h2>
+                        <header>
+                            <p class="story-kicker">{props.story.kicker}</p>
+                            <h2>
+                                <Title text={props.story.title} clauses />
+                            </h2>
+                        </header>
                     </Show>
                     {side(props.papers[0])}
                 </div>
                 <div>
                     <Show when={!props.bare}>
-                        <p class="story-dek">{props.story.dek}</p>
+                        <p class="story-dek">
+                            <Title text={props.story.dek} />
+                        </p>
                     </Show>
                     {side(props.papers[1])}
                 </div>
@@ -268,7 +296,9 @@ export function GapFace(props: FaceProps) {
                         <Title text={props.story.title} clauses />
                     </h2>
                     <div>
-                        <p class="story-dek">{props.story.dek}</p>
+                        <p class="story-dek">
+                            <Title text={props.story.dek} />
+                        </p>
                         <p>
                             <button type="button" class="ui-pill" onClick={ask}>
                                 {s.ask}
@@ -286,6 +316,8 @@ export function GapFace(props: FaceProps) {
 
 /** 单位比数字小一号，数字才能更大 */
 const UNIT = 0.56;
+/** 数字与单位之间空出字号的几成 */
+const APART = 0.05;
 /** 大写字高占字号的比例 */
 const RISE = 0.72;
 
@@ -303,24 +335,25 @@ const splitNumeral = (text: string): [digits: string, unit: string] => {
 };
 
 /** 把「2.8×」分成数字与单位，按卡片能用的宽高定字号，整体居中 */
-export function setNumeral(text: string, widthOf: Measure, box: Room) {
+export function setNumeral(text: string, widthOf: Measure, box: Room): Numeral {
     const [digits, unit] = splitNumeral(text);
-    const parts = [
-        { text: digits, scale: 1 },
-        { text: unit, scale: UNIT },
-    ].filter((part) => part.text);
-    const total = parts.reduce(
-        (sum, part) => sum + widthOf(part.text) * part.scale,
-        0,
-    );
+    const main = widthOf(digits);
+    const total = main + (unit ? APART + widthOf(unit) * UNIT : 0);
     const size = Math.min(box.w / total, box.h / RISE);
-    const base = box.y + (box.h + size * RISE) / 2;
-    let x = box.x + (box.w - total * size) / 2;
-    return parts.map(({ text, scale }) => {
-        const run = { text, size: size * scale, at: [x, base] as const };
-        x += widthOf(text) * size * scale;
-        return run;
-    });
+    const x = box.x + (box.w - total * size) / 2;
+    const y = box.y + (box.h + size * RISE) / 2;
+    return {
+        digits: [{ text: digits, size, at: [x, y] }],
+        unit: unit
+            ? [
+                  {
+                      text: unit,
+                      size: size * UNIT,
+                      at: [x + (main + APART) * size, y],
+                  },
+              ]
+            : [],
+    };
 }
 
 function letterWidth(text: string): number {
@@ -334,6 +367,7 @@ export function NumberFace(props: FaceProps) {
     const design = createMemo((): Design => {
         const { title } = props.story;
         const { bare } = props;
+        const scheme = interfaceScheme();
         return (scene) => {
             const { w, h } = scene;
             const box = {
@@ -343,10 +377,9 @@ export function NumberFace(props: FaceProps) {
                 w: w * 0.86,
                 h: h * (bare ? 0.6 : 0.5),
             };
-            return numeral(setNumeral(title, letterWidth, box), [
-                w / 2,
-                box.y + box.h / 2,
-            ])(scene);
+            const middle = [w / 2, box.y + box.h / 2] as const;
+            const runs = setNumeral(title, letterWidth, box);
+            return numeral(runs, middle, scheme)(scene);
         };
     });
     const source = () => props.papers[0];
@@ -361,7 +394,7 @@ export function NumberFace(props: FaceProps) {
                 <h2 class="sr-only">{props.story.title}</h2>
                 <div class="story-words">
                     <p class="story-claim">
-                        {props.story.dek.replace(/。$/, "")}
+                        <Title text={props.story.dek.replace(/。$/, "")} />
                     </p>
                     <Show when={source()}>
                         {(paper) => (
@@ -392,7 +425,9 @@ export function QuestionFace(props: FaceProps) {
                 <h2>
                     <Title text={props.story.title} clauses />
                 </h2>
-                <p class="story-dek">{props.story.dek}</p>
+                <p class="story-dek">
+                    <Title text={props.story.dek} />
+                </p>
             </div>
         </Show>
     );
@@ -409,14 +444,18 @@ function Book(props: { paper: PaperCard }) {
     );
 }
 
+/** 比这窄时书和文字左右摆不开，改成上下 */
+const ABREAST = 620;
+
 export function PrimerFace(props: FaceProps) {
-    const [plate, words] = createPlate();
+    const plate = createPlate();
     const book = () => props.papers[0];
     const citing = () =>
         book()?.reasons.find(({ kind }) => kind === "cocited")?.papers.length ??
         0;
-    const wide = () => props.span !== "narrow" && !props.bare;
-    const base = () => (props.bare ? 0.8 : wide() ? 0.9 : 0.985 - plate());
+    const wide = () => plate.width() >= ABREAST && !props.bare;
+    const base = () =>
+        props.bare ? 0.8 : wide() ? 0.9 : 0.985 - plate.share();
     /** 引用它的论文排在旁边，每篇一条书脊 */
     const spines = createMemo(() => {
         const roll = dice(props.story.art.seed);
@@ -463,14 +502,18 @@ export function PrimerFace(props: FaceProps) {
                 <div
                     class="story-words"
                     classList={{ beside: wide() }}
-                    ref={words}
+                    ref={plate.words}
                 >
                     <p class="story-kicker">{props.story.kicker}</p>
                     <h2>
-                        <Title text={props.story.title} clauses />
+                        <Headline story={props.story} papers={props.papers} />
                     </h2>
                     <p class="story-dek">
-                        {citing() ? s.cited(citing()) : props.story.dek}
+                        <Title
+                            text={
+                                citing() ? s.cited(citing()) : props.story.dek
+                            }
+                        />
                     </p>
                 </div>
             </Show>

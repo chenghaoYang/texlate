@@ -136,7 +136,7 @@ async def test_first_visit_lays_out_an_issue_from_the_library(desktop: Desktop) 
     assert (edition.date, state.dates) == ("2026-12-30", ["2026-12-30"])
     assert _formats(edition) == ["cover", "number", "question"]
     assert edition.headline == edition.stories[0].title
-    assert edition.sources == ["本机论文库 3 篇"]
+    assert edition.sources == ["本机论文库3篇"]
     cited = {key for story in edition.stories for key in story.papers}
     shelved = {key for shelf in edition.shelves for key in shelf.papers}
     assert cited | shelved <= edition.papers.keys()
@@ -372,7 +372,7 @@ async def test_new_papers_join_the_shelves_without_a_new_issue(
     before = state.edition
     assert before is not None
     assert [shelf.kind for shelf in before.shelves] == ["cocited"]
-    assert (state.job.status, state.job.stage) == ("running", "正在查 arXiv 上的新论文")
+    assert (state.job.status, state.job.stage) == ("running", "正在查arXiv上的新论文")
     net.gate.set()
     state = await desktop.settled()
     after = state.edition
@@ -465,7 +465,7 @@ def _story(teaser: str) -> Any:  # noqa: ANN401 -- 开篇只看题目与预告
     ("moment", "said"),
     [
         ({}, "先读甲，再想想乙。"),
-        ({"due": 9}, "先读甲，再想想乙。今天的新论文 9 点后公布。"),
+        ({"due": 9}, "先读甲，再想想乙。今天的新论文9点后公布。"),
         ({"quiet": True}, "周末没有新论文，先读甲，再想想乙。"),
         ({"away": 5}, "这几天攒下的，先读甲，再想想乙。"),
     ],

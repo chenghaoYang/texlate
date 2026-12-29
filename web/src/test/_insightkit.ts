@@ -10,6 +10,7 @@ import {
     type InsightState,
     type ProseBlock,
 } from "../api/client";
+import { settingsStore } from "../stores/settings";
 import { card } from "./_papers";
 
 export const ID = "t1";
@@ -86,6 +87,17 @@ export const turn = (
     finished_at: seconds(),
     ...over,
 });
+
+/** 现在由 Codex 来写，另外还装了 Antigravity；换谁来写都存得上 */
+export function installAssistants() {
+    vi.spyOn(settingsStore, "loaded").mockReturnValue(true);
+    vi.spyOn(settingsStore, "settings").mockReturnValue({
+        explore_agent: "codex",
+    });
+    vi.spyOn(settingsStore, "agents").mockReturnValue(["codex", "agy"]);
+    vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
+    return vi.spyOn(settingsStore, "save").mockResolvedValue({});
+}
 
 export function serveInsight(given: Partial<InsightState> = {}) {
     const state: InsightState = {
