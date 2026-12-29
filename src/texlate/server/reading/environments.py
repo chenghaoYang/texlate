@@ -33,8 +33,8 @@ BOXES: Final = frozenset(
 )
 TABULARS: Final = frozenset(
     """
-    tabular tabularx tabulary longtable supertabular xltabular tblr longtblr
-    talltblr NiceTabular NiceTabularX tabu longtabu
+    tabular tabularx tabulary longtable supertabular xtabular xltabular tblr
+    longtblr talltblr NiceTabular NiceTabularX tabu longtabu
     """.split()  # noqa: SIM905 -- 词表字面量
 )
 #: 逐行写伪代码的环境；外面的 ``algorithm`` 只管题注与编号。
@@ -58,11 +58,13 @@ _SIGNATURES: Final[Mapping[str, str]] = {
         """.split(),  # noqa: SIM905 -- 词表字面量
         "o",
     ),
-    **dict.fromkeys(("tabular", "longtable", "array", "tabu", "supertabular"), "om"),
+    **dict.fromkeys(("tabular", "longtable", "array", "supertabular"), "om"),
+    **dict.fromkeys(("tabu", "longtabu", "xtabular"), "om"),
     **dict.fromkeys(("tblr", "longtblr", "talltblr", "minted"), "om"),
     "verbatim": "",
     **dict.fromkeys(("subfigure", "subtable", "subcaptionblock"), "oom"),
-    **dict.fromkeys(("tabularx", "tabulary", "xltabular"), "mom"),
+    **dict.fromkeys(("tabularx", "tabulary"), "mom"),
+    "xltabular": "omom",
     **dict.fromkeys(("wrapfigure", "wraptable"), "omom"),
     **dict.fromkeys(
         ("adjustbox", "spacing", "thebibliography", "mdblock", "adjustwidth*"), "m"

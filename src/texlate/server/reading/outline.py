@@ -37,11 +37,14 @@ FIGURE_ENVS: Final = frozenset(
     teaserfigure cutwin turnfigure
     """.split()  # noqa: SIM905 -- 词表字面量
 )
-TABLE_ENVS: Final = frozenset(
-    """
-    table wraptable SCtable sidewaystable margintable longtable supertabular
-    """.split()  # noqa: SIM905 -- 词表字面量
+#: 会自己分页的长表：一开始就占一个编号，不论里面有没有题注、有几条。
+_LONG_TABLES: Final = frozenset(
+    {"longtable", "xltabular", "longtabu", "longtblr", "talltblr"}
 )
+TABLE_ENVS: Final = _LONG_TABLES | {
+    *("table", "wraptable", "SCtable", "sidewaystable", "margintable"),
+    *("supertabular", "xtabular"),
+}
 #: 带编号的最深一级标题。
 _NUMBERED_LEVEL: Final = 3
 SUBFIGURE_ENVS: Final = frozenset({"subfigure", "subcaptionblock", "subtable"})
@@ -76,6 +79,9 @@ _KINDS: Final = (
     *("count", "within", "format"),
 )
 _PREAMBLE_KINDS: Final = frozenset({"count", "within", "format"})
+#: 长表写明不编号的两种写法：选项里的一项，以及 pandoc 写在它前面的定义。
+_UNNUMBERED: Final = re.compile(r"\blabel\s*=\s*\{?none\b")
+_UNCOUNTED: Final = r"\def\LTcaptype{none}"
 #: 导言区里的标签离题注这么近，才认作那张首页大图的标签。
 _NEAR: Final = 200
 _NEW_ENV: Final = re.compile(r"\\(?:re)?newenvironment\*?\s*\{(?P<name>[^{}]*)\}")
@@ -119,6 +125,21 @@ class Env:
     def base(self) -> str:
         """去掉星号的环境名。"""
         return self.name.rstrip("*")
+
+    @property
+    def is_float(self) -> bool:
+        """是不是一个浮动体：里面的题注自己编号，不是谁的子图。"""
+        return self.caption not in {"", "sub"}
+
+    @property
+    def in_float(self) -> bool:
+        """是不是套在一个浮动体里面，自己不算。"""
+        return any(env.is_float for env in self.ancestors() if env is not self)
+
+    def holds(self, start: int, end: int) -> bool:
+        """这一段整个在环境里面，又不就是环境自己。"""
+        inside = self.start <= start and end <= self.end
+        return inside and (start, end) != (self.start, self.end)
 
     def ancestors(self) -> Iterator[Env]:
         """由近及远的外层环境，含自身。"""
@@ -164,6 +185,8 @@ class Outline:
     root: Env
     headings: list[Heading] = field(default_factory=list)
     captions: list[Caption] = field(default_factory=list)
+    #: 长表的续页表头里重复的题注，不必再排。
+    repeated: list[tuple[int, int]] = field(default_factory=list)
     labels: dict[str, Label] = field(default_factory=dict)
     #: 公式环境起点 → 各编号行的编号。
     equations: dict[int, list[str]] = field(default_factory=dict)
@@ -284,10 +307,12 @@ class _Walker:
         self.env.children.append(env)
         self.env = env
         self.saved.append(self.current)
-        if env.base in FIGURE_ENVS | TABLE_ENVS:
+        if env.base in _LONG_TABLES:
+            self._long_table(env)
+        elif env.base in FIGURE_ENVS | TABLE_ENVS:
             self.counters.values.update(subfigure=0, subtable=0)
         elif name in LISTING_ENVS:
-            self._listing(env)
+            self._titled(env, "listing")
         elif name == "appendices":
             self._appendix(env.start)
         elif theorem := self._theorem(env):
@@ -314,8 +339,20 @@ class _Walker:
         name = self.view[slice(*spans[1])].strip() if spans[1] else ""
         return name if name in self.out.theorems else ""
 
-    def _listing(self, env: Env) -> None:
-        """代码环境的题注与标签写在 ``[caption={…},label=…]`` 里。"""
+    def _long_table(self, env: Env) -> None:
+        """跨页长表；带星号的和写明不编号的不占编号。"""
+        end = match_bracket(self.view, env.inner) or env.inner
+        if not (
+            env.name != env.base
+            or _UNNUMBERED.search(self.view, env.inner, end)
+            or self.view[: env.start].rstrip().endswith(_UNCOUNTED)
+        ):
+            env.number = self.counters.step("table")
+            self.current = Label("table", env.number, env.start)
+        self._titled(env, "table")
+
+    def _titled(self, env: Env, kind: str) -> None:
+        """题注与标签写在 ``[caption={…},label=…]`` 里的环境。"""
         end = match_bracket(self.view, env.inner)
         if end is None:
             return
@@ -324,10 +361,10 @@ class _Walker:
         close = match_brace(options, title.end()) if title else None
         if title is None or close is None:
             return
-        number = self.counters.step("listing")
-        self.current = Label("listing", number, env.start)
+        number = env.number if kind == "table" else self.counters.step(kind)
+        self.current = Label(kind, number, env.start)
         span = env.inner + title.end() + 1, env.inner + close - 1
-        self.out.captions.append(Caption("listing", number, env.start, *span, env))
+        self.out.captions.append(Caption(kind, number, env.start, *span, env))
         if label := re.search(r"\blabel\s*=\s*\{?([^,{}\]]+)", options):
             self.out.labels.setdefault(label[1].strip(), self.current)
 
@@ -350,8 +387,20 @@ class _Walker:
             self.counters.formats["equation"] = self.counters.formats.pop(
                 "equation#outer"
             )
+        elif env.base in _LONG_TABLES:
+            self._continued(env)
         elif env.name in ONE_NUMBERED or env.name in ROW_NUMBERED:
             self._equation(env)
+
+    def _continued(self, env: Env) -> None:
+        """长表每一页的表头都能写题注：留下首页的那条，其余只是重复。"""
+        own = [c for c in self.out.captions if c.env is env and c.kind == "table"]
+        first = self.view.find("\\endfirsthead", env.inner, env.inner_end)
+        kept = next((c for c in reversed(own) if c.at < first), next(iter(own), None))
+        for caption in own:
+            if caption is not kept:
+                self.out.captions.remove(caption)
+                self.out.repeated.append((caption.at, caption.end + 1))
 
     def _equation(self, env: Env) -> None:
         """给一个公式环境编号，并把行内的标签指到对应编号。"""
@@ -426,7 +475,8 @@ class _Walker:
         elif match["capstar"]:
             number = ""
         else:
-            number = self.counters.step(kind)
+            long = self.env.base in _LONG_TABLES and match["caption"] == "caption"
+            number = self.env.number if long else self.counters.step(kind)
             self.current = Label(kind, number, match.start())
         self.out.captions.append(Caption(kind, number, match.start(), *span, self.env))
 
