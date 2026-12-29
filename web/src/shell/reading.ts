@@ -8,6 +8,7 @@ import { paperOf } from "../library/shelf";
 import { route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { provideCommands, type CommandSet } from "../ui/commands";
+import { sh } from "./strings";
 
 /** 正在读的那一篇，不在阅读器里时没有 */
 export function readingEntry(): Entry | undefined {
@@ -21,6 +22,7 @@ export function readingEntry(): Entry | undefined {
 export function subjectFor(entry: Entry): CommandSet {
     const on = paperCommands([entry], () => document.body);
     return {
+        title: sh.keys.paper,
         subject: titleOf(entry),
         papers: [keyOf(entry)],
         commands: [

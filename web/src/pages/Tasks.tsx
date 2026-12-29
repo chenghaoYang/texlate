@@ -24,10 +24,12 @@ import {
 import Editions from "../library/Editions";
 import { stateOf, titleOf } from "../library/entries";
 import FilterBar from "../library/FilterBar";
+import { hints } from "../library/hints";
 import InsightBatch from "../insight/InsightBatch";
 import InsightPanel from "../insight/InsightPanel";
 import Nothing from "../library/Nothing";
 import PaperInfo from "../library/PaperInfo";
+import { keyOf } from "../library/paperCommands";
 import RecentlyDeleted from "../library/RecentlyDeleted";
 import SearchField from "../library/SearchField";
 import { pickAll } from "../library/selection";
@@ -152,6 +154,7 @@ export default function Tasks() {
                 papers.length > 1
                     ? a.picked(papers.length)
                     : papers[0] && titleOf(papers[0]),
+            papers: papers.map(keyOf),
             commands: papers.length
                 ? actions
                       .parts(
@@ -174,6 +177,7 @@ export default function Tasks() {
         }));
         const covers = layout.get() === "covers";
         return {
+            hints: hints(),
             commands: [
                 {
                     id: "library.search",
@@ -197,6 +201,7 @@ export default function Tasks() {
                     label: s.bigger,
                     icon: "zoomIn",
                     keys: "⌘+",
+                    holds: true,
                     disabled: !covers,
                     run: () => zoom(1),
                 },
@@ -205,6 +210,7 @@ export default function Tasks() {
                     label: s.smaller,
                     icon: "zoomOut",
                     keys: "⌘-",
+                    holds: true,
                     disabled: !covers,
                     run: () => zoom(-1),
                 },

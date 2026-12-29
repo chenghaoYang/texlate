@@ -11,7 +11,7 @@ import { originalOf, titleOf, type Entry } from "./entries";
 import { openTranslatedPdf } from "./files";
 import { isKept, keep } from "./saved";
 import { createGroup, groupMenu, markRead } from "./shelf";
-import { a, s } from "./strings";
+import { a } from "./strings";
 
 export type At = MouseEvent | Element;
 
@@ -54,10 +54,9 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
     return {
         keep: only(explore && canRead, () => ({
             id: "library.keep",
-            label: s.tags.saved,
+            label: kept ? a.unkeep : a.keep,
             icon: "bookmark",
             keys: "S",
-            checked: kept,
             aliases: ["save", "later", "收藏"],
             run: () => void keep(entries, !kept),
         })),

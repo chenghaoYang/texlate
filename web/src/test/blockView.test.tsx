@@ -48,3 +48,12 @@ describe.each(Object.keys(SAMPLES) as Block["type"][])("%s 块", (type) => {
         expect(root.innerHTML).not.toMatch(/NaN|undefined|Infinity/);
     });
 });
+
+it.each(["timeline", "tree", "papers", "callout"] as const)(
+    "%s 里的话能点回原文",
+    async (type) => {
+        const root = await draw(SAMPLES[type][0].block, 680);
+        expect(root.querySelectorAll(".bk-cite")).toHaveLength(1);
+        expect(root.textContent).not.toContain("[1]");
+    },
+);

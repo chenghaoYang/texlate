@@ -160,15 +160,18 @@ export const s = pick(
 
         refresh: "重新计算",
         annotate: (who: string) => `请 ${who} 命名方向、标注关系`,
-        working: "正在计算星图",
-        loading: "正在读取星图",
+        working: "正在重画星图",
+        drawing: "正在画你的研究地图",
+        drawingText: "把内容相近的论文聚成岛，再补上它们常引用的论文。",
         failed: "星图没有画出来",
-        retry: "重试",
-        none: "你的研究地图会出现在这里",
-        noneText:
+        retry: "再试一次",
+        soon: "等第一篇论文译好",
+        soonText: "译好以后，它会自己出现在这张地图上。",
+        soonGo: "看看翻译进度",
+        bare: "你的研究地图会出现在这里",
+        bareText:
             "论文按内容远近聚成一座座岛，常被它们引用的论文也会补进来。论文越多，看得越清楚。",
-        drawIt: "画出星图",
-        addFirst: "先翻译一篇论文",
+        addPaper: "添加论文",
         filteredOut: "这段时间里没有论文",
 
         help: "方向键在论文之间移动，按住 Shift 再按是多选；回车打开，空格速览，0 看全图，斜杠搜索，L 换成列表，Esc 退回一步。",
@@ -323,15 +326,19 @@ export const s = pick(
 
         refresh: "Recalculate",
         annotate: (who: string) => `Ask ${who} to name fields and links`,
-        working: "Working on the atlas",
-        loading: "Loading the atlas",
+        working: "Redrawing the atlas",
+        drawing: "Drawing your research map",
+        drawingText:
+            "Gathering similar papers into islands, then adding the ones they often cite.",
         failed: "The atlas couldn’t be drawn",
         retry: "Try again",
-        none: "Your research map will appear here",
-        noneText:
+        soon: "Waiting for your first paper",
+        soonText: "It will appear on this map once it’s translated.",
+        soonGo: "See the progress",
+        bare: "Your research map will appear here",
+        bareText:
             "Papers gather into islands by how alike they are, and the papers they often cite are added too. The more you have, the clearer it gets.",
-        drawIt: "Draw the atlas",
-        addFirst: "Translate a first paper",
+        addPaper: "Add a paper",
         filteredOut: "No papers in this period",
 
         help: "Arrow keys move between papers, hold Shift to select several. Return opens, Space is a quick look, 0 shows the whole map, slash searches, L switches to the list, Esc goes back a step.",

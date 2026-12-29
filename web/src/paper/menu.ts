@@ -12,40 +12,11 @@ import {
     toggleSaved,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { pick } from "../i18n/pick";
 import { toast } from "../stores/toastStore";
 import { provideCommands, type Command } from "../ui/commands";
 import type { MenuEntry } from "../ui/menu";
 import { frame, paperAt, stepFrom } from "./roam";
-
-const s = pick(
-    {
-        open: "打开",
-        peek: "速览",
-        space: "空格",
-        save: "稍后读",
-        unsave: "移出稍后读",
-        more: "多推荐这类",
-        less: "少推荐这类",
-        hide: "不再显示",
-        copy: "复制链接",
-        copied: "已复制链接",
-        failed: "没能写入剪贴板，请再试一次",
-    },
-    {
-        open: "Open",
-        peek: "Peek",
-        space: "Space",
-        save: "Save for Later",
-        unsave: "Remove from Saved",
-        more: "Suggest More Like This",
-        less: "Suggest Less Like This",
-        hide: "Don’t Show Again",
-        copy: "Copy Link",
-        copied: "Link copied",
-        failed: "Couldn’t write to the clipboard. Try again.",
-    },
-);
+import { s } from "./strings";
 
 export const linkOf = (paper: PaperCard): string =>
     paper.arxiv_id ? `https://arxiv.org/abs/${paper.arxiv_id}` : "";
@@ -55,7 +26,7 @@ async function copyLink(paper: PaperCard): Promise<void> {
         await navigator.clipboard.writeText(linkOf(paper));
         toast.ok(s.copied, { key: "copy-link" });
     } catch {
-        toast.err(s.failed, { key: "copy-link" });
+        toast.err(s.copyFailed, { key: "copy-link" });
     }
 }
 

@@ -79,6 +79,23 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
 
 
+def test_formulas_show_numbers_for_references_and_no_row_spacing(
+    tmp_path: Path,
+) -> None:
+    body = (
+        "The bound in $r_{\\text{Eq. \\ref{b}}}$ comes from these two relations\n"
+        "\\begin{align}\n"
+        "x &= [1, 2] \\label{a} \\\\[3pt]\n"
+        "y &= 2 \\label{b} \\\\ [z] &= 3 \\nonumber\n"
+        "\\end{align}\n"
+        "which hold for every input."
+    )
+    (block,) = read_paper(tmp_path, body)["blocks"]
+    english = said(block["text"], "en")
+    assert "$r_{\\text{Eq. 2}}$" in english
+    assert "[x &= [1, 2]#1 | y &= 2#2 | [z] &= 3#]" in english
+
+
 def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
     """读法不认识的结构里也有译块时，按原文位置补成普通段落。"""
     body = (

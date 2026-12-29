@@ -9,7 +9,6 @@ import {
     For,
     on,
     onCleanup,
-    onMount,
     Show,
 } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -19,6 +18,7 @@ import { navSeq } from "../../router";
 import { closePalette, palette, type Command } from "../../ui/commands";
 import { composing, keysText } from "../../ui/keys";
 import { contextMenu, type MenuItem } from "../../ui/menu";
+import { holdModal } from "../../ui/modal";
 import { forget, habit, remember } from "./frecency";
 import { firstShown } from "./match";
 import type { Result } from "./results";
@@ -143,19 +143,13 @@ function Panel(props: { at?: Command }) {
     let input!: HTMLInputElement;
     let list!: HTMLDivElement;
     const id = createUniqueId();
-    const before = document.activeElement as HTMLElement | null;
     // eslint-disable-next-line solid/reactivity -- 每次打开都是新的一份
     const state = createPalette(props.at);
 
-    onMount(() => {
-        if (typeof dialog.showModal === "function") dialog.showModal();
-        else dialog.setAttribute("open", "");
-        input.focus({ preventScroll: true });
-    });
-    onCleanup(() => {
-        if (dialog.open) dialog.close?.();
-        before?.focus?.({ preventScroll: true });
-    });
+    holdModal(
+        () => dialog,
+        () => input,
+    );
     createEffect(on(navSeq, closePalette, { defer: true }));
 
     // ---------------------------------------------------- 高度

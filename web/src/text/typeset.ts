@@ -25,26 +25,53 @@ export function tidySpaces(text: string): string {
 
 const NO_START = /^[\p{Pe}\p{Pf}，。、；：！？…—·,.;:!?%]/u;
 const NO_END = /[\p{Ps}\p{Pi}]$/u;
-/** 助词跟着前一个词走，不落到行首 */
-const PARTICLE = /^[了着的们吗呢吧啊]$/;
 const PAUSE = /[，。；：？！]$/;
 let words: Intl.Segmenter | undefined;
 
-/** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词。 */
+// 浏览器的分词器不认得论文里的术语，会切成“优|化”“测试|时|算|力”“大|语言|模型”。
+// 边界切错的几个词直接列出，其余零散的单字按下面三条接回去。
+const TERMS = /(大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
+/** 跟在后面的字：助词、词尾与方位，接在前一个词上 */
+const TAIL =
+    /^[了着的地得们吗呢吧啊儿化性率度器机型式者体人头集链树律点题值时中上下内里间]$/;
+/** 打头的字接在后一个词上 */
+const HEAD =
+    /^[\p{Ps}\p{Pi}]?[大小多少高低长短新单双两全每第更最不无非反自可再预超跨子元流潜]$/u;
+/** 自成一词的单字，不和旁边的单字并在一起 */
+const ALONE = /^[与和及或在从让把将被由对向按比是而为用给也都]$/;
+const SINGLE = /^\p{Script=Han}$/u;
+
+/** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词 */
 export function titleWords(text: string): string[] {
     if (!HAN.test(text)) return [text];
-    words ??= new Intl.Segmenter("zh", { granularity: "word" });
+    const cutter = (words ??= new Intl.Segmenter("zh", {
+        granularity: "word",
+    }));
+    const pieces = text
+        .split(TERMS)
+        .flatMap((piece, i) =>
+            i % 2
+                ? [piece]
+                : Array.from(cutter.segment(piece), ({ segment }) => segment),
+        );
     const parts: string[] = [];
-    for (const { segment } of words.segment(text)) {
+    /** 最后一段到目前为止全是零散的单字 */
+    let loose = false;
+    for (const piece of pieces) {
         const last = parts.at(-1);
-        const joined =
+        const tail = TAIL.test(piece);
+        const single = SINGLE.test(piece) && !tail && !ALONE.test(piece);
+        const joined: boolean =
             last !== undefined &&
-            (NO_START.test(segment) ||
-                PARTICLE.test(segment) ||
+            (NO_START.test(piece) ||
                 NO_END.test(last) ||
-                !(HAN.test(last) || HAN.test(segment)));
-        if (joined) parts[parts.length - 1] = last + segment;
-        else parts.push(segment);
+                !(HAN.test(last) || HAN.test(piece)) ||
+                (HEAD.test(last) && /^[\p{L}\p{N}]/u.test(piece)) ||
+                (tail && !/\s$/.test(last) && !PAUSE.test(last)) ||
+                (single && (loose || /\d$/.test(last))));
+        if (joined) parts[parts.length - 1] = last + piece;
+        else parts.push(piece);
+        loose = single && (loose || !joined);
     }
     return parts;
 }

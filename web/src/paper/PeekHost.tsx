@@ -1,194 +1,199 @@
 // PeekHost —— 全站唯一的论文速览。挂在应用根部，由 peekPaper() 打开。
+// 与访达的快速查看一样：空格开合，方向键换篇，面板的大小不变。
 
 import {
     createEffect,
     createMemo,
-    createResource,
-    For,
+    createSignal,
+    on,
     onCleanup,
     Show,
+    untrack,
 } from "solid-js";
-import { api, type PaperCard } from "../api/client";
-import { currentLang } from "../i18n";
-import { pick } from "../i18n/pick";
+import type { PaperCard } from "../api/client";
 import {
-    byline,
     closePeek,
-    isSaved,
+    loadSaved,
+    openPaper,
     peek,
     stepPeek,
     titleOf,
     toggleSaved,
+    type Peek,
 } from "../explore/papers";
-import { navigate } from "../router";
+import { currentLang } from "../i18n";
+import { navigate, type Route } from "../router";
+import { matches } from "../ui/commands";
+import { singleKeys } from "../ui/keys";
 import Sheet from "../ui/Sheet";
-import Title from "../ui/Title";
-import PaperFace from "./PaperFace";
-import PaperLockup from "./PaperLockup";
-
-const s = pick(
-    {
-        translate: "翻译并收入论文库",
-        read: "继续阅读",
-        save: "稍后读",
-        saved: "已保存",
-        ask: "问问这篇论文",
-        related: "和你读过的论文",
-        why: "为什么推荐",
-    },
-    {
-        translate: "Translate and add to library",
-        read: "Continue reading",
-        save: "Save for later",
-        saved: "Saved",
-        ask: "Ask about this paper",
-        related: "Next to papers you know",
-        why: "Why it’s here",
-    },
-);
-
-function Body(props: { paper: PaperCard }) {
-    const zh = currentLang() === "zh";
-    const [detail] = createResource(
-        () => props.paper.key,
-        (key) => api.paperDetail(key).catch(() => undefined),
-    );
-    const paper = () => detail.latest?.paper ?? props.paper;
-    const go = (to: Parameters<typeof navigate>[0]) => {
-        closePeek();
-        navigate(to);
-    };
-    return (
-        <div class="peek">
-            <header>
-                <PaperFace paper={paper()} />
-                <div>
-                    <h1>
-                        <Title text={titleOf(paper(), zh)} />
-                    </h1>
-                    <Show when={zh && paper().title_zh}>
-                        <p lang="en">{paper().title}</p>
-                    </Show>
-                    <p>{byline(paper())}</p>
-                    <div class="peek-actions">
-                        <button
-                            type="button"
-                            class="btn-primary"
-                            onClick={() =>
-                                go(
-                                    paper().task_id
-                                        ? {
-                                              page: "reader",
-                                              taskId: paper().task_id,
-                                          }
-                                        : {
-                                              page: "home",
-                                              arxivId: paper().arxiv_id,
-                                          },
-                                )
-                            }
-                        >
-                            {paper().task_id ? s.read : s.translate}
-                        </button>
-                        <Show when={!paper().task_id}>
-                            <button
-                                type="button"
-                                class="btn-ghost"
-                                aria-pressed={isSaved(paper())}
-                                onClick={() => void toggleSaved(paper())}
-                            >
-                                {isSaved(paper()) ? s.saved : s.save}
-                            </button>
-                        </Show>
-                        <button
-                            type="button"
-                            class="btn-ghost"
-                            onClick={() =>
-                                go({ page: "ask", scope: [paper().key] })
-                            }
-                        >
-                            {s.ask}
-                        </button>
-                    </div>
-                </div>
-            </header>
-            <Show when={paper().summary}>
-                <p class="peek-summary">{paper().summary}</p>
-            </Show>
-            <Show when={props.paper.reasons.length}>
-                <section>
-                    <h2>{s.why}</h2>
-                    <ul>
-                        <For each={props.paper.reasons}>
-                            {(reason) => <li>{reason.text}</li>}
-                        </For>
-                    </ul>
-                </section>
-            </Show>
-            <Show when={paper().abstract}>
-                <p class="peek-abstract">{paper().abstract}</p>
-            </Show>
-            <Show when={detail.latest?.related.length}>
-                <section>
-                    <h2>{s.related}</h2>
-                    <For each={detail.latest?.related}>
-                        {(item) => (
-                            <PaperLockup
-                                paper={item.paper}
-                                note={item.reason.text}
-                                size="s"
-                            />
-                        )}
-                    </For>
-                </section>
-            </Show>
-        </div>
-    );
-}
+import { fetchFaces, forget, isReady, prepare } from "./glance";
+import PeekBody from "./PeekBody";
+import { frameOf } from "./peekFrame";
 
 /** 按住空格超过这么久算「看一眼」，松手就收起 */
 const GLANCE_MS = 250;
+/** 内容还没取到时最多等这么久，过后先放剪纸封面 */
+const HOLD_MS = 120;
+/** 在一篇上停这么久才去取，连着换篇时路过的不取 */
+const REST_MS = 60;
+/** 首页取图的上限，与接口一致 */
+const MOST_PX = 2400;
+
+const viewport = () => ({ width: innerWidth, height: innerHeight });
 
 export default function PeekHost() {
     let dismiss = closePeek;
-    const open = createMemo(() => !!peek());
-    // 与访达的快速查看一致：方向键换篇，再按一次空格收起
+    let piece: HTMLElement | undefined;
+    const [view, setView] = createSignal(viewport());
+    const frame = createMemo(() => frameOf(view()));
+    const px = createMemo(() =>
+        Math.min(
+            MOST_PX,
+            Math.round(frame().page * (window.devicePixelRatio || 1)),
+        ),
+    );
+    /** 眼前显示的那一篇。内容取好才换上，最多等 HOLD_MS */
+    const [shown, setShown] = createSignal<Peek>();
+    const last = createMemo<Peek | undefined>((before) => shown() ?? before);
+    const active = createMemo(() => !!peek());
+
+    let overdue: number | undefined;
+    const show = () => {
+        window.clearTimeout(overdue);
+        overdue = undefined;
+        setShown(peek());
+    };
+    createEffect(
+        on(peek, (next) => {
+            if (!next) {
+                show();
+                forget();
+                return;
+            }
+            if (isReady(next.paper, px())) return show();
+            overdue ??= window.setTimeout(show, HOLD_MS);
+            const rest = window.setTimeout(
+                () => {
+                    void prepare(next.paper, px()).then(
+                        () => peek() === next && show(),
+                    );
+                },
+                shown() ? REST_MS : 0,
+            );
+            onCleanup(() => window.clearTimeout(rest));
+        }),
+    );
+    // 眼前这篇妥当了，再取它的另一面和旁边几篇
     createEffect(() => {
-        if (!open()) return;
+        const item = shown();
+        const at = px();
+        if (!item) return;
+        const rest = window.setTimeout(() => {
+            const near = untrack(() => peek()?.step?.near?.() ?? []);
+            void (async () => {
+                await prepare(item.paper, at);
+                if (shown() === item) await fetchFaces(item.paper, at);
+                for (const paper of near) {
+                    if (shown() !== item) return;
+                    await prepare(paper, at);
+                }
+            })();
+        }, REST_MS);
+        onCleanup(() => window.clearTimeout(rest));
+    });
+
+    const go = (to: Route) => {
+        closePeek();
+        navigate(to);
+    };
+    const open = (paper: PaperCard) => {
+        if (paper.task_id) {
+            closePeek();
+            openPaper(paper);
+        } else if (paper.arxiv_id)
+            go({ page: "home", arxivId: paper.arxiv_id });
+    };
+    /** 收起后焦点落到最后看的那一篇，接着用方向键从它走 */
+    const close = () => {
+        const stop = peek()?.origin?.querySelector<HTMLElement>("[data-roam]");
+        closePeek();
+        stop?.focus({ preventScroll: true });
+    };
+
+    createEffect(() => {
+        if (!active()) return;
+        void loadSaved();
+        setView(viewport());
         const since = performance.now();
         let held = true;
+        const leave = () => (shown() ? dismiss() : closePeek());
         const down = (e: KeyboardEvent) => {
             const on = e.target instanceof Element ? e.target : null;
-            if (on?.closest("input, textarea")) return;
+            // 分段控件自己用方向键
+            if (on?.closest("input, textarea, [role='radiogroup']")) return;
+            const pressing = on?.closest("a[href], button");
+            const paper = peek()!.paper;
             if (stepPeek(e.key)) e.preventDefault();
-            else if (e.key === " " && !on?.closest("a[href], button")) {
+            else if (e.key === " " && !pressing) {
                 e.preventDefault();
-                if (!e.repeat) dismiss();
+                if (!e.repeat) leave();
+            } else if (e.key === "Enter" && !pressing) {
+                e.preventDefault();
+                open(paper);
+            } else if (matches(e, "S") && singleKeys.get() === "on") {
+                e.preventDefault();
+                void toggleSaved(paper);
             }
         };
         const up = (e: KeyboardEvent) => {
             if (e.key !== " " || !held) return;
             held = false;
-            if (performance.now() - since >= GLANCE_MS) dismiss();
+            if (performance.now() - since >= GLANCE_MS) leave();
         };
+        const resize = () => setView(viewport());
         window.addEventListener("keydown", down);
         window.addEventListener("keyup", up);
+        window.addEventListener("resize", resize);
         onCleanup(() => {
             window.removeEventListener("keydown", down);
             window.removeEventListener("keyup", up);
+            window.removeEventListener("resize", resize);
         });
     });
+    /** 来处是一整条时，对着它的封面 */
+    const origin = () => {
+        const from = peek()?.origin;
+        return from?.querySelector(".paper-face") ?? from;
+    };
     return (
         <Sheet
-            open={open()}
-            onClose={closePeek}
-            closer={(close) => (dismiss = close)}
-            origin={() => peek()?.origin}
-            label={peek()?.paper.title ?? ""}
-            size="card"
+            open={!!shown()}
+            onClose={close}
+            closer={(leave) => (dismiss = leave)}
+            origin={origin}
+            match={() => piece}
+            label={titleOf(last()!.paper, currentLang() === "zh")}
+            class="peek-sheet"
+            style={{
+                "--sheet-width": `${frame().width}px`,
+                "--peek-height": `${frame().height}px`,
+                "--peek-stage": `${frame().stage}px`,
+                "--peek-page": `${frame().page}px`,
+            }}
         >
-            <Show when={peek()} keyed>
-                {(item) => <Body paper={item.paper} />}
+            <Show when={last()}>
+                {(item) => (
+                    <PeekBody
+                        paper={item().paper}
+                        frame={frame()}
+                        px={px()}
+                        piece={(el) => (piece = el)}
+                        onOpen={() => open(item().paper)}
+                        onAsk={() =>
+                            go({ page: "ask", scope: [item().paper.key] })
+                        }
+                    />
+                )}
             </Show>
         </Sheet>
     );

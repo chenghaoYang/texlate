@@ -176,6 +176,16 @@ export function yearOf(date: string): number | undefined {
     return Number(found[1]) + (month - 1) / 12 + (day - 1) / 365;
 }
 
+/** 数字和贴着它的单位分开，单位可以小一号 */
+export function splitValue(value: string, unit: string): [string, string] {
+    const found = /^([^\p{L}%‰]*[\d.,]+)\s*([%‰×x倍]|[\p{L}/]+.*)?$/u.exec(
+        value.trim(),
+    );
+    if (!found) return [value, unit];
+    const [, digits, own = ""] = found;
+    return [digits, [own, own === unit ? "" : unit].filter(Boolean).join("")];
+}
+
 // ---------------------------------------------------------------- 好坏方向
 
 export type Better = "" | "higher" | "lower";

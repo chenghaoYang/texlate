@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spring, springAt } from "../motion/spring";
+import { onto, spring, springAt } from "../motion/spring";
 import { place } from "../ui/Popover";
 
 describe("弹簧缓动", () => {
@@ -27,6 +27,32 @@ describe("弹簧缓动", () => {
         expect(duration).toBeGreaterThan(300);
         expect(duration).toBeLessThan(900);
         expect(easing).toMatch(/^linear\(0\.0000, .*, 1\)$/);
+    });
+});
+
+describe("面板从来处展开", () => {
+    const at = (box: DOMRectLike) =>
+        ({ getBoundingClientRect: () => box }) as unknown as HTMLElement;
+
+    it("对得上的那一块正好叠在来处，面板等比缩放", () => {
+        const panel = new DOMRectLike(200, 80, 1040, 740);
+        const page = new DOMRectLike(228, 108, 528, 684);
+        const cover = new DOMRectLike(969, 64, 202, 261.7);
+        const [x, y, scale, ...rest] = [
+            ...onto(at(panel), cover, at(page))!.matchAll(/-?[\d.]+/g),
+        ].map(Number);
+        expect(rest).toEqual([]);
+        // 缩放以面板的中心为准
+        const moved = (point: number, centre: number, by: number) =>
+            centre + (point - centre) * scale + by;
+        expect(moved(page.left, 720, x)).toBeCloseTo(cover.left, 0);
+        expect(moved(page.top, 450, y)).toBeCloseTo(cover.top, 0);
+        expect(page.width * scale).toBeCloseTo(cover.width, 0);
+    });
+
+    it("来处已经不在页面上时不飞", () => {
+        const box = new DOMRectLike(0, 0, 100, 100);
+        expect(onto(at(box), new DOMRectLike(0, 0, 0, 0))).toBeUndefined();
     });
 });
 
