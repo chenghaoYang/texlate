@@ -6,6 +6,7 @@ import type { PaperCard } from "../../api/client";
 import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
 import PaperFace from "../../paper/PaperFace";
+import { growWith } from "../../ui/grow";
 import { composing } from "../../ui/keys";
 import { shortOf, titleOf } from "../papers";
 import {
@@ -179,7 +180,10 @@ export default function Composer(props: {
                     </div>
                 </Show>
                 <textarea
-                    ref={(el) => (field = el)}
+                    ref={(el) => {
+                        field = el;
+                        growWith(el, text);
+                    }}
                     rows={props.large ? 2 : 1}
                     maxLength={2000}
                     placeholder={
