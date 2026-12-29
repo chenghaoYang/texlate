@@ -19,6 +19,7 @@ export * from "./enums.gen";
 
 type S = components["schemas"];
 
+export type PassageSpot = S["PassageSpot"];
 export type InsightState = S["InsightState"];
 export type InsightRequest = S["InsightRequest"];
 export type Insight = S["Insight"];

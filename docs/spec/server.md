@@ -24,6 +24,8 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 块里的引文按原文逐字核对，`page` 是 `en_pdf` 从 1 开始的物理页号。对不上的引文被去掉；关键数字与图表里的数值在原文找不到时，整块去掉并计入 `dropped`。任务目录的 `insight.json` 记录格式版本与 `published_rev`，修订变化后不再生效，瘦身时保留，删除任务时随之删除。没有版本号的早期存档在读取时转换成块，原文件不改。服务重启后，进行中的请求变为已停止，写好的部分仍在。
 
+`GET /api/task/{task_id}/passage?page=&quote=` 在原文的这一页上找这句话，返回每行的位置（占页宽、页高的比例）；同路径加 `/image` 返回这一处的截图，是一张自带白底、标好引文的 SVG，表格会一直带到表头。这一页上找不到时返回 404。
+
 `GET /api/task/{task_id}/cover?rev={published_rev}` 返回当前发布版本的首页 JPEG，优先使用原文。修订号匹配时允许浏览器私有缓存。无 PDF、未安装 `pdftoppm` 或无法渲染时返回 404，界面使用标题封面。
 
 `POST /api/library` 按 `action` 编辑并返回更新后的库。`create` 可随 `task_id` 将论文归入新组，`rename` 和 `delete` 按 `group_id` 操作，解散组不删除任务。`move` 须显式提供 `group_id`，传 `null` 或执行 `dismiss` 都会记录用户保留该论文在「未分组」的选择，停止对它的推荐。

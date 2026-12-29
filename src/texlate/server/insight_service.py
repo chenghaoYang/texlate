@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
-from texlate.server._common import confine_task_path
+from texlate.server._common import task_file_path
 from texlate.server.evidence import ExtractError, read_pages
 from texlate.server.explore.corpus import CorpusLoader, published_of
 from texlate.server.explore.figures import paper_figures
@@ -38,14 +38,13 @@ from texlate.server.schemas.insight import (
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-    from pathlib import Path
 
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.common import AgentName
 
 logger = logging.getLogger(__name__)
 
-_SOURCE_KIND = "en_pdf"
+_SOURCE = "en_pdf"
 #: 批量精读同时跑几篇；追问另算，不必等在整批之后
 _MAX_READINGS = 3
 _MAX_ANSWERS = 2
@@ -227,7 +226,7 @@ class InsightService:
     ) -> tuple[Material, int]:
         """提取原文并挑出库里相近的论文，名片记进存档供界面显示。"""
         task_id, key = row["id"], f"task:{row['id']}"
-        pdf = self._source(task_id)
+        pdf = task_file_path(self._deps, task_id, _SOURCE)
         if pdf is None:
             reason = "找不到原文 PDF，重新翻译这篇后再试"
             raise InsightError(reason)
@@ -330,15 +329,10 @@ class InsightService:
     def _agent(self) -> AgentName:
         return self._deps.settings_store.load()["explore_agent"]
 
-    def _source(self, task_id: str) -> Path | None:
-        """已登记且真实存在的英文原文。"""
-        entry = self._deps.store.files.list_files(task_id).get(_SOURCE_KIND)
-        if entry is None:
-            return None
-        return confine_task_path(self._deps.task_dir(task_id), entry["path"])
-
     def _require_source(self, row: dict[str, Any]) -> None:
-        if not row["published_rev"] or self._source(row["id"]) is None:
+        if not row["published_rev"] or not task_file_path(
+            self._deps, row["id"], _SOURCE
+        ):
             raise _api_error(409, "原文 PDF 尚未就绪，暂时无法精读", "conflict")
 
 

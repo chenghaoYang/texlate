@@ -67,15 +67,16 @@ async def read_pages(pdf: Path) -> tuple[dict[int, str], int]:
         msg = "PDF 提取失败, 请确认已安装 pdftotext 且文件未损坏或加密"
         raise ExtractError(msg)
     sheets = output.decode(errors="replace").removesuffix("\f").split("\f")
-    pages = {
-        page: text.translate(_LIGATURES)
-        for page, text in enumerate(sheets, 1)
-        if text.strip()
-    }
+    pages = {page: spell(text) for page, text in enumerate(sheets, 1) if text.strip()}
     if not pages:
         msg = "PDF 没有可提取的正文, 可能是未经文字识别的扫描件"
         raise ExtractError(msg)
     return pages, len(sheets)
+
+
+def spell(text: str) -> str:
+    """把合字拆成普通字母。"""
+    return text.translate(_LIGATURES)
 
 
 def squash(text: str) -> str:

@@ -4501,6 +4501,57 @@
         "title": "PapersBlock",
         "type": "object"
       },
+      "PassageLine": {
+        "description": "引文的一行，数值是占页宽、页高的比例，原点在左上角。",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "number"
+          },
+          "left": {
+            "title": "Left",
+            "type": "number"
+          },
+          "top": {
+            "title": "Top",
+            "type": "number"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          }
+        },
+        "required": [
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "title": "PassageLine",
+        "type": "object"
+      },
+      "PassageSpot": {
+        "description": "一句引文在原文 PDF 某一页上的位置，每行一块。",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PassageLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "lines"
+        ],
+        "title": "PassageSpot",
+        "type": "object"
+      },
       "Pos": {
         "description": "文档阅读或锚点坐标。",
         "properties": {
@@ -9353,6 +9404,121 @@
           }
         },
         "summary": "Task Latex"
+      }
+    },
+    "/api/task/{task_id}/passage": {
+      "get": {
+        "description": "引文逐行的位置；找不到时 404。",
+        "operationId": "passage_spot_api_task__task_id__passage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageSpot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Spot"
+      }
+    },
+    "/api/task/{task_id}/passage/image": {
+      "get": {
+        "description": "引文所在那一块的截图，SVG 自带白底与高亮；找不到或画不出来时 404。",
+        "operationId": "passage_image_api_task__task_id__passage_image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Image"
       }
     },
     "/api/task/{task_id}/reader": {

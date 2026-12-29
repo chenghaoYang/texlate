@@ -34,6 +34,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageSpot,
     type ProbeReport,
     type Profile,
     type ProfileAction,
@@ -250,6 +251,9 @@ const postJson = <T>(path: string, body: unknown) =>
         body: JSON.stringify(body),
     });
 
+const passagePath = (id: string, page: number, quote: string, kind = "") =>
+    `/task/${encodeURIComponent(id)}/passage${kind}?page=${page}&quote=${encodeURIComponent(quote)}`;
+
 export const api = {
     today: (date = "") =>
         request<TodayState>(
@@ -280,6 +284,12 @@ export const api = {
         }),
     figures: (taskId: string) =>
         request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
+    /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
+    passage: (id: string, page: number, quote: string) =>
+        request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
+    passageUrl: (id: string, page: number, quote: string) =>
+        BASE + passagePath(id, page, quote, "/image"),
     getInsight: (id: string) =>
         request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
     requestInsight: (id: string, body: InsightRequest) =>

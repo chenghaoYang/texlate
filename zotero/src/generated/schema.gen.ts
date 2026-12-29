@@ -750,6 +750,16 @@ export interface components {
       title: string;
       type: "papers";
     };
+    PassageLine: {
+      height: number;
+      left: number;
+      top: number;
+      width: number;
+    };
+    PassageSpot: {
+      lines: components["schemas"]["PassageLine"][];
+      page: number;
+    };
     Pos: {
       fraction: number;
       page: number;
