@@ -237,6 +237,9 @@
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
 }
+.peek-guide p:not(:last-child) {
+    margin-bottom: var(--gap-3);
+}
 .peek-numbers {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
