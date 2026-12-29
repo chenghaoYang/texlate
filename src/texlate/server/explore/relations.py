@@ -21,7 +21,7 @@ from texlate.server.schemas.explore import AtlasEdge, PaperCard
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from texlate.server.explore.corpus import Reference
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.stars import Sky, Star
 
     #: 库内论文键 → 它引用各文献时的原话（键为小写的引用键）

@@ -1,5 +1,5 @@
 // 岛屿：把高度场切成一层层纸，从海岸叠到山顶。每层有受光的亮边和落在下层的投影，
-// 镜头移动时上层比下层多走一点，看得出厚度。
+// 推着走时上层慢半拍，看得出厚度。
 //
 // 层的边缘由着色器逐像素求出，放大多少倍都清晰。坡度全部解析计算，不用屏幕导数，
 // 因此可以提前跳过不会被画到的层。
@@ -99,8 +99,8 @@ void main() {
         // 正在落下的一层离眼睛近些，影子又远又散；落定时一切归位
         float air = (1.0 - fell) * (1.0 - fell) * (1.0 - fell);
         float seen = smoothstep(0.0, 0.3, fell);
-        float zoom = uScale * (1.0 + uDepth * level + air * 0.05);
-        vec2 world = uCamera + frag / zoom;
+        float zoom = uScale * (1.0 + air * 0.05);
+        vec2 world = uCamera + (frag - uSlant * level) / zoom;
 
         // 取样前先把位置推歪一点：海岸有湾有岬，相邻两层走势相近又不重合
         vec2 bayX, bayY, nickX, nickY;

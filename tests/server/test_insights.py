@@ -522,5 +522,29 @@ def test_a_block_that_can_no_longer_be_read_does_not_take_the_rest_with_it(
     assert len(paper.get()["reading"]["sections"]) == len(FULL) - 1
 
 
+@pytest.mark.parametrize(
+    ("status", "rev", "source"),
+    [
+        ("translating", 0, "pending"),
+        ("failed", 0, "failed"),
+        ("done", 1, "missing"),
+    ],
+)
+def test_without_the_original_pdf_the_reason_is_given_and_nothing_starts(
+    client: TestClient, agent: Agent, status: str, rev: int, source: str
+) -> None:
+    row = store_call(client, partial(mk_task_row, client.app.state.store))
+    force_status(client, row["id"], status)
+    if rev:
+        update = client.app.state.store.tasks.update_fields
+        store_call(client, partial(update, row["id"], published_rev=rev))
+    url = f"/api/task/{row['id']}/insight"
+    assert client.get(url).raise_for_status().json()["source"] == source
+    for body in ({"action": "analyze"}, {"action": "ask", "question": "多快?"}):
+        assert client.post(url, json=body).status_code == HTTPStatus.CONFLICT
+    assert agent.prompts == []
+    assert Paper(client).get()["source"] == "ready"
+
+
 def test_only_the_local_app_can_read(server_client: TestClient) -> None:
     assert server_client.get("/api/insights").status_code == HTTPStatus.FORBIDDEN

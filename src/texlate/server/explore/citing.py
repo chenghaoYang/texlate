@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server.explore.corpus import cited_keys
 from texlate.server.explore.passages import (
     BARE_COMMAND,
     MARK,
@@ -20,6 +19,7 @@ from texlate.server.explore.passages import (
     read_chunks,
     readable,
 )
+from texlate.server.explore.references import cited_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

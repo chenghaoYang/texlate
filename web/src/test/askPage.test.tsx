@@ -69,11 +69,19 @@ function serve(...known: AskThread[]) {
     const gone = new Map<string, AskThread>();
     const list = () => ({
         suggestions: [
-            { question: "GRPO 和 PPO 差在哪？", papers: ["arxiv:3"] },
+            { question: "成绩从哪来？", papers: ["arxiv:3"] },
+            { question: "这两篇差在哪？", papers: ["arxiv:3", "arxiv:4"] },
+            {
+                question: "这三篇先读哪篇？",
+                papers: ["arxiv:4", "arxiv:3", "arxiv:5"],
+            },
         ],
-        papers: {
-            "arxiv:3": card("arxiv:3", { title: "GRPO: Group Rewards" }),
-        },
+        papers: Object.fromEntries(
+            ["GRPO", "PPO", "逐步验证"].map((short_zh, i) => {
+                const key = `arxiv:${i + 3}`;
+                return [key, card(key, { short_zh })];
+            }),
+        ),
         threads: [...threads.values()].map(
             ({ id, title, turns, updated_at }) => ({
                 id,
@@ -220,13 +228,28 @@ describe("发问", () => {
         expect(server.ask).not.toHaveBeenCalled();
     });
 
-    it("点一条建议就只拿它问那篇论文，写了一半的字还在", async () => {
+    it("每条建议下面写着问的是哪几篇，多了只写第一篇和篇数", async () => {
+        serve();
+        await open();
+        expect(words(".ask-questions small")).toEqual([
+            "GRPO",
+            "GRPO、PPO",
+            "PPO等3篇",
+        ]);
+    });
+
+    it("点一条建议就只问它说的那几篇，写了一半的字还在", async () => {
         const server = serve();
         await open();
         type("写到一半");
-        button("GRPO 和 PPO 差在哪？")!.click();
+        document
+            .querySelectorAll<HTMLElement>(".ask-questions button")[1]
+            .click();
         expect(server.ask).toHaveBeenCalledWith(
-            sent({ question: "GRPO 和 PPO 差在哪？", scope: ["arxiv:3"] }),
+            sent({
+                question: "这两篇差在哪？",
+                scope: ["arxiv:3", "arxiv:4"],
+            }),
         );
         expect(field().value).toBe("写到一半");
     });

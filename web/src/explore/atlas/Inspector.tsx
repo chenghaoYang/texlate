@@ -175,6 +175,7 @@ function OnePaper(props: Shared & { paper: Paper }) {
             </div>
             <p class="atlas-facts">
                 {[
+                    props.paper.alias,
                     s.authors(card().authors),
                     props.paper.month === undefined
                         ? s.undated

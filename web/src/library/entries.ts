@@ -19,6 +19,14 @@ export interface Entry {
 export type State =
     "active" | "failed" | "file" | "unread" | "reading" | "finished";
 
+/** 单独一次翻译，不与同一篇的其他译本放在一起，如正在译和没有译成的 */
+export const entryOf = (task: TaskSnapshot, paper?: LibraryPaper): Entry => ({
+    id: task.task_id,
+    task,
+    editions: [task],
+    paper,
+});
+
 export function entriesOf(
     tasks: readonly TaskSnapshot[],
     paperOf: (taskId: string) => LibraryPaper | undefined,

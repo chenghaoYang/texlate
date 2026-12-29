@@ -6,7 +6,7 @@
 //  4. ChannelsPanel / ChannelDrawer / SortModal / ModelTable —— 弹层内联错误、× 禁用与 fetchSt 清理、onDragEnd、仅删可见勾选项
 //  5. Discover —— 模块级 loading/failed 防并发与空去重终止翻页
 //  6. taskStore —— 删除防复活、ensureFresh 短退避、当前阅读页静音 toast
-//  7. Settings / SuggestList / home/health / api/rest —— 加载失败锁保存、SuggestList 点击收起、health 快速重挂自愈、taskId 编码与 abort listener 清理
+//  7. Settings / api/rest —— 加载失败锁保存、taskId 编码
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,10 +40,7 @@ import { parseHash } from "../router";
 import ChannelsPanel from "../channels/ChannelsPanel";
 import ModelTable from "../channels/ModelTable";
 import SortModal from "../channels/SortModal";
-import { createHomeHealth } from "../home/health";
-import { parseArxivId } from "../home/search";
-import { createHomeSuggest } from "../home/search";
-import SuggestList from "../home/SuggestList";
+import { parseArxivId } from "../arxivId";
 import { t } from "../i18n";
 import Discover from "../pages/Discover";
 import Settings from "../pages/Settings";
@@ -414,7 +411,7 @@ describe("P1: taskStore 防复活 / 短退避 / 静音 toast", () => {
     });
 });
 
-describe("P1: Settings / SuggestList / home/health / api/rest", () => {
+describe("P1: Settings / api/rest", () => {
     it("Settings 加载失败时禁用 fieldset 与提交按钮，防止覆盖服务端默认值", async () => {
         // 先清空 store 中可能残留的 settings
         mocks.getSettings.mockRejectedValueOnce(new Error("boom"));
@@ -432,60 +429,6 @@ describe("P1: Settings / SuggestList / home/health / api/rest", () => {
         )!;
         expect(fs.disabled).toBe(true);
         expect(submit.disabled).toBe(true);
-    });
-
-    it("SuggestList 点击翻译按钮会先关闭下拉再跳转（含编码斜杠）", () => {
-        const sg = createHomeSuggest({
-            alive: () => true,
-            fillId: vi.fn(),
-        });
-        const nav = vi.spyOn(router, "navigate");
-        const closeSpy = vi.spyOn(sg, "close");
-        // 手动触发一次 search 写入建议
-        mocks.discoverSearch.mockResolvedValueOnce([
-            { paperId: "math/0601234", title: "Algebra" },
-        ]);
-        sg.feed("algebra");
-        return vi.advanceTimersByTimeAsync(350).then(() => {
-            mountToBody(() => SuggestList({ sg }));
-            const goBtn =
-                document.body.querySelector<HTMLButtonElement>(
-                    ".ax-suggest-go",
-                )!;
-            goBtn.click();
-            expect(closeSpy).toHaveBeenCalledTimes(1);
-            expect(nav).toHaveBeenCalledWith("#/arxiv/math%2F0601234");
-            nav.mockRestore();
-        });
-    });
-
-    it("home/health 快速卸载重挂载后仍会在失败落定时启动自动复测定时器", async () => {
-        let rejectFirst!: () => void;
-        mocks.health
-            .mockImplementationOnce(
-                () =>
-                    new Promise(
-                        (_r, rej) =>
-                            (rejectFirst = () => rej(new Error("down"))),
-                    ),
-            )
-            .mockResolvedValueOnce(localHealth);
-
-        const h1 = createHomeHealth();
-        h1.ensure();
-        h1.dispose();
-
-        const h2 = createHomeHealth();
-        h2.ensure();
-        rejectFirst();
-        await flush();
-
-        // 等待 30s 自动复测触发第二次请求
-        await vi.advanceTimersByTimeAsync(30_000);
-        await flush();
-        expect(mocks.health).toHaveBeenCalledTimes(2);
-        expect(h2.health()?.ok).toBe(true);
-        h2.dispose();
     });
 
     it("api/rest 对 taskId 执行 encodeURIComponent", async () => {

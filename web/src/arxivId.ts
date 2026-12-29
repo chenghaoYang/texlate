@@ -1,6 +1,7 @@
 /**
  * arXiv ID 规范化工具：提供宽松匹配键归一化（canonArxivKey）与严格前缀剥离（canonStrip），
- * 供任务索引、文献引用匹配与首页输入校验共用。
+ * 供任务索引、文献引用匹配与输入校验共用；parseArxivId 再加上编号本身是否合理的检查，
+ * findArxivIds 从一段文字里找出全部编号。
  */
 
 // 前缀剥壳组（循环至不动点——`arXiv:10.48550/arXiv.…` 链式前缀逐层剥）。
@@ -15,7 +16,8 @@ const PREFIX_RXS_LOOSE: readonly RegExp[] = [
 ];
 const PREFIX_RXS_STRICT: readonly RegExp[] = [
     /^(?:https?:\/\/)?(?:[\w.-]+\.)?arxiv\.org\/(?:abs|pdf|src|e-print|html|format)\/+/i,
-    /^https?:\/\/(?:[\w.-]+\.)?(?:ar5iv|alphaxiv)\.org\/(?:abs|pdf|html)\/+/i,
+    /^https?:\/\/(?:[\w.-]+\.)?(?:ar5iv|alphaxiv)\.org\/(?:abs|pdf|html|overview)\/+/i,
+    /^https?:\/\/(?:[\w.-]+\.)?huggingface\.co\/papers\/+/i,
     /^https?:\/\/(?:[\w.-]+\.)?hjfy\.top\/arxiv\/+/i,
     /^https?:\/\/(?:dx\.|www\.)?doi\.org\//i,
     /^doi:\s*/i,
@@ -82,4 +84,42 @@ export function canonStrip(raw: string, strict = false): CanonStrip {
 export function canonArxivKey(raw: string | null | undefined): string {
     if (raw == null) return "";
     return canonStrip(raw).base.toLowerCase();
+}
+
+const ID_NEW_RX = /^(\d{2})(\d{2})\.(\d{4,5})$/;
+const ID_OLD_RX = /^([a-z-]+)\/(\d{2})(\d{2})\d{3}$/;
+
+/**
+ * 用户输入 → 规范的 arXiv 编号（`base` 或 `basevN`）；认不出时为 null。
+ * 年月也要对得上：新式编号从 2007 年 4 月到本月，旧式从 1991 年 7 月到 2007 年 3 月。
+ * 新式编号的序号原来是四位，2015 年起是五位，因此还没打完的编号不会被当成另一篇。
+ */
+export function parseArxivId(raw: string): string | null {
+    const { base, ver } = canonStrip(raw, true);
+    if (ver !== null && ver < 1) return null;
+    const now = new Date();
+    const thisMonth = (now.getFullYear() % 100) * 100 + (now.getMonth() + 1);
+    const fresh = ID_NEW_RX.exec(base);
+    const old = fresh ? null : ID_OLD_RX.exec(base);
+    if (!fresh && !old) return null;
+    const month = Number(fresh ? fresh[2] : old![3]);
+    const yymm = Number(fresh ? fresh[1] : old![2]) * 100 + month;
+    if (month < 1 || month > 12) return null;
+    if (fresh ? yymm < 704 || yymm > thisMonth : yymm > 703 && yymm < 9107)
+        return null;
+    if (fresh && fresh[3].length !== (yymm < 1501 ? 4 : 5)) return null;
+    return ver === null ? base : `${base}v${ver}`;
+}
+
+/** 链接与编号两侧常见的分隔：空白、中英文标点、括号与引号 */
+const BETWEEN = /[\s,;，；、。()（）<>《》「」“”"']+|\]\(|[[\]]/;
+
+/** 一段文字里提到的全部编号，按出现的先后；同一篇只算一次 */
+export function findArxivIds(text: string): string[] {
+    const found = new Map<string, string>();
+    for (const part of text.split(BETWEEN)) {
+        const id = parseArxivId(part.replace(/[.:]+$/, ""));
+        if (id) found.set(id.replace(/v\d+$/, ""), id);
+    }
+    return [...found.values()];
 }

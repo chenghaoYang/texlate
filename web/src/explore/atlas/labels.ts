@@ -7,6 +7,7 @@
 
 import { createCells } from "./cells";
 import type { Box } from "./lenses";
+import { AIR } from "./seats";
 
 /** 标签的一种写法：短名、全名或小卡片 */
 export interface Form {
@@ -32,9 +33,12 @@ export interface Label {
     must?: boolean;
     /** 选中的：别人都给它让位；有自己的底衬，盖住退后的点也读得清 */
     solid?: boolean;
-    /** 要紧的：最先放，此刻没有空处时宁可盖住半径不到这么多的点，也要把短名写出来 */
-    over?: number;
-    /** 岛名：挨着点也行，最后才放，别的字能不压它就不压；放大到要和别人撞上时退场 */
+    /** 全图时就该有的：最先放，宁可压着线也不等 */
+    early?: boolean;
+    /**
+     * 岛名：可以挨着点写，别的字离它远一点（AIR）。不是非写不可时最后才放，别的字能不压
+     * 它就不压；放大到要和别人撞上时退场
+     */
     yields?: boolean;
     /** 只写在这个范围里；缺省是镜头走得到的整个范围 */
     within?: Box;
@@ -71,23 +75,22 @@ interface Block {
     from: number;
     to: number;
     own: number;
-    /** 名字的两头离它再远一点，见 ASIDE */
-    aside: number;
+    /** 除了 GAP，别的字左右、上下还要离它多远 */
+    more: readonly [number, number];
     /** 第几个标签的；点没有 */
     label?: number;
     soft?: boolean;
     faint?: boolean;
 }
 
-/** 标签之间留的空隙；上下层纸有透视差，也由它吸收 */
+/** 标签之间留的空隙 */
 const GAP = 4;
-/** 字的两头离别人的点再远一点，才看得出名字是谁的 */
-const ASIDE = 7;
+/** 字的两头、上下离别人的点再远一点，比离自己的点远一倍以上，才看得出名字是谁的 */
+const STRANGER = [7, 4] as const;
 /** 平时宁可等到放大这么多倍再写，也不压在线上；此刻就要看得见的反过来 */
 const PATIENCE = 1.6;
-/** 压住一个大得刚好还能压的点，有多不想要这个位置；小点按面积少算，线按这么多一段 */
-const PRESSED = 0.12;
-const PRESSED_LINE = 0.03;
+/** 压着线的一小段，有多不想要这个位置 */
+const PRESSED = 0.03;
 
 /**
  * 两个框在一个方向上重叠的比例区间；从不重叠时是空区间。d 是两个锚点差多少（世界坐标），
@@ -122,8 +125,9 @@ export function plan(
     let tallest = 0;
     const put = (block: Block): Block => {
         blocks.add(block, { x: block.x, y: block.y, w: 0, h: 0 });
-        widest = Math.max(widest, Math.abs(block.ox) + block.hw + block.aside);
-        tallest = Math.max(tallest, Math.abs(block.oy) + block.hh);
+        const [across, down] = block.more;
+        widest = Math.max(widest, Math.abs(block.ox) + block.hw + across);
+        tallest = Math.max(tallest, Math.abs(block.oy) + block.hh + down);
         return block;
     };
     /** 每个标签自己的点有多大 */
@@ -140,14 +144,18 @@ export function plan(
             from: 0,
             to: Infinity,
             own,
-            aside: soft ? 0 : ASIDE,
+            more: soft ? [0, 0] : STRANGER,
             soft,
             faint,
         });
     }
 
-    const blockOf = (label: number, { w, h, spots }: Form, spot: number) => {
-        const { x, y, to = Infinity, own = -1 } = labels[label];
+    const blockOf = (
+        label: number,
+        { w, h, spots }: Form,
+        spot: number,
+    ): Block => {
+        const { x, y, to = Infinity, own = -1, yields } = labels[label];
         const [left, top] = spots[spot];
         const [ox, oy] = [left + w / 2, top + h / 2];
         return {
@@ -160,7 +168,7 @@ export function plan(
             from: 0,
             to,
             own,
-            aside: 0,
+            more: yields ? [AIR - GAP, AIR - GAP] : [0, 0],
             label,
         };
     };
@@ -175,15 +183,14 @@ export function plan(
         );
     };
     /**
-     * 这一处从哪个比例起、到哪个比例为止不压到任何东西。across 时压着线和半径不到 over
-     * 的点也行，第三项是 soon 时压住的有多要紧。
+     * 这一处从哪个比例起、到哪个比例为止不压到任何东西。across 时压着线也行，第三项是
+     * soon 时压住多少。
      */
     const clear = (
         mine: Block,
         from: number,
         soon: number,
         across: boolean,
-        over = 0,
     ): [number, number, number] => {
         const { solid, yields } = labels[mine.label!];
         const point = radius.get(mine.own);
@@ -228,21 +235,18 @@ export function plan(
                 const [ax, bx] = clash(
                     mine.x - other.x,
                     mine.ox - other.ox,
-                    mine.hw + other.hw + (close ? -2 : GAP + other.aside),
+                    mine.hw + other.hw + (close ? -2 : GAP + other.more[0]),
                 );
                 const [ay, by] = clash(
                     mine.y - other.y,
                     mine.oy - other.oy,
-                    mine.hh + other.hh + (close ? -2 : GAP),
+                    mine.hh + other.hh + (close ? -2 : GAP + other.more[1]),
                 );
                 const a = Math.max(ax, ay, other.from);
                 const b = Math.min(bx, by, other.to);
                 if (a >= b || a >= mine.to) return;
-                if (across && (other.soft || (dot && other.hw < over))) {
-                    if (a <= soon && b > soon)
-                        pressed += other.soft
-                            ? PRESSED_LINE
-                            : PRESSED * (other.hw / over) ** 2;
+                if (across && other.soft) {
+                    if (a <= soon && b > soon) pressed += PRESSED;
                     return;
                 }
                 if (yields && a > soon) end = Math.min(end, a);
@@ -256,14 +260,14 @@ export function plan(
     const slots: Slot[][] = labels.map(() => []);
     /** 每个标签最近放下的一种写法，换写法时它到此为止 */
     const latest: Block[] = [];
-    /** prompt 时只放此刻就放得下、又不压线的 */
+    /** prompt 时只放此刻就放得下的；全图时就该有的以外，也不压线 */
     const place = (label: number, index: number, prompt: boolean) => {
-        const { forms, solid, over, to = Infinity } = labels[label];
+        const { forms, solid, early, to = Infinity } = labels[label];
         const form = forms[index];
         /** 压住别人也要写的只有最短的写法，展开成更长的照样要等放得下 */
         const must = labels[label].must && !index;
         /** 此刻就要看得见 */
-        const urgent = !!over || now !== undefined;
+        const urgent = early || now !== undefined;
         const last = slots[label].at(-1);
         const from = Math.max(form.from, floor, last?.from ?? 0);
         const soon = Math.max(from, now ?? floor);
@@ -286,13 +290,14 @@ export function plan(
                 if (cost < best.cost) best = { spot, from, to, cost };
             };
             const mine = blockOf(label, form, spot);
-            const open = clear(mine, from, soon, true, index ? 0 : over);
+            const open = clear(mine, from, soon, true);
             if (open[0] >= ceiling) return;
             const dry = clear(mine, open[0], soon, false);
             weigh(open, dry[0] > open[0]);
             if (dry[0] > open[0]) weigh(dry, false);
         });
-        if (prompt && !must && !solid && !over && best.cost > 1.02) return;
+        const waits = early ? best.from > soon * 1.001 : best.cost > 1.02;
+        if (prompt && !must && !solid && waits) return;
         // 非写不可的，哪一侧都挤时取最早腾出来的那一侧
         const start = must ? from : best.from;
         const end = must ? to : best.to;
@@ -334,7 +339,7 @@ export function plan(
     for (const label of late)
         put({ ...blockOf(label, labels[label].forms[0], 0), soft: true });
     for (const label of musts) place(label, 0, false);
-    for (const label of rest) if (labels[label].over) place(label, 0, false);
+    for (const label of rest) if (labels[label].early) place(label, 0, true);
     for (const group of [musts, rest, late]) settle(group);
     return slots.map((list) => list.filter(({ from, to }) => from < to));
 }

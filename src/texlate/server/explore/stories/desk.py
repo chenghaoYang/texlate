@@ -38,11 +38,12 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.candidates import Material
     from texlate.server.explore.citing import Said
-    from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+    from texlate.server.explore.corpus import Corpus, LibraryPaper
     from texlate.server.explore.facts import Candidate
     from texlate.server.explore.notes import Note
     from texlate.server.explore.rank import Judge
     from texlate.server.explore.reasons import Explainer
+    from texlate.server.explore.references import Reference
     from texlate.server.paper_insight import Finding
     from texlate.server.schemas.blocks import Block
     from texlate.server.schemas.explore import Theme

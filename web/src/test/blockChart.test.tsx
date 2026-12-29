@@ -98,6 +98,18 @@ it("全都没标时突出每组最好的一根", async () => {
     expect(leads()).toEqual(["乙"]);
 });
 
+it("整个标签就是一个题名时不写书名号，说明里提到题名的照写", async () => {
+    await draw({
+        ...bars,
+        items: [bar("《自训练》", 40), bar("按《自训练》改", 9)],
+    });
+    const names = [...document.querySelectorAll(".bk-bar-name")];
+    expect(names.map((name) => name.textContent)).toEqual([
+        "自训练",
+        "按《自训练》改",
+    ]);
+});
+
 const line = (name: string, ys: number[], highlight = false) => ({
     name,
     highlight,

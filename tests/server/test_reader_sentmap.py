@@ -151,7 +151,8 @@ def test_slim_terminal_tasks_keeps_sentmap(
         sm_path = build_dir / "sentmap.json"
         sp_path = build_dir / "seqpos.json"
         root_sm = tdir / "sentmap.json"
-        indexes = [build_dir / name for name in ("en.refs.json", "zh.refs.json")]
+        kept = ("en.refs.json", "zh.refs.json", "library.json")
+        indexes = [build_dir / name for name in kept]
         for index in indexes:
             index.write_text("{}")
         junk = build_dir / "scratch.tmp"

@@ -403,12 +403,13 @@ describe("?originalPage evidence links", () => {
         expect(nav.consumeOriginalPage("original")).toBeNull();
         expect(nav.consumeOriginalPage("translated")).toEqual(at(9, 0.5));
 
-        // 用户可自由切走；重复点击同页重新定位，split 保留并激活原文
+        // 用户可自由切走；重复点击同页重新定位，split 保留并激活原文，精读换成左右对照
         const jump = vi.fn();
         const handles = { original: loose({ jump }, at(1)) };
         for (const [from, shown] of [
             ["translated", "original"],
             ["split", "split"],
+            ["insight", "split"],
         ]) {
             jump.mockClear();
             patch({ mode: from, active: "translated", handles });

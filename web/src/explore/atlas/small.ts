@@ -114,7 +114,7 @@ export function createSmall(
                     (width - EDGE * 2 * dpr) / (right - left),
                     (height - EDGE * 2 * dpr) / (bottom - top),
                 ),
-                depth: 0,
+                slant: [0, 0],
             };
             gl.viewport(0, 0, width, height);
             gl.clearColor(0, 0, 0, 0);

@@ -15,7 +15,8 @@ from texlate.server.explore.reasons import Explainer
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.references import Reference
     from texlate.server.schemas.explore import PaperCard, Reason
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
