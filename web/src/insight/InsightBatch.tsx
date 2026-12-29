@@ -8,13 +8,12 @@ import {
     type InsightBatchRequest,
     type InsightBrief,
     type InsightIndex,
-    type TaskSnapshot,
 } from "../api/client";
 import Icon from "../components/Icon";
 import Segmented from "../components/Segmented";
 import { createPolled } from "../explore/polled";
-import { paperLabel } from "../library";
 import { cardOf } from "../library/card";
+import { titleOf, type Entry } from "../library/entries";
 import PaperFace from "../paper/PaperFace";
 import { navigate } from "../router";
 import { toast } from "../stores/toastStore";
@@ -55,7 +54,7 @@ function noteOf(brief?: InsightBrief): string {
 }
 
 function Row(props: {
-    task: TaskSnapshot;
+    entry: Entry;
     brief?: InsightBrief;
     picked: boolean;
     onPick(picked: boolean): void;
@@ -63,17 +62,11 @@ function Row(props: {
     onOpen(from: Element): void;
 }) {
     let row!: HTMLLIElement;
-    const title = () => paperLabel(props.task);
+    const title = () => titleOf(props.entry);
     const fresh = () => !props.brief;
     const about = () => (
         <>
-            <PaperFace
-                paper={cardOf({
-                    id: props.task.task_id,
-                    task: props.task,
-                    editions: [props.task],
-                })}
-            />
+            <PaperFace paper={cardOf(props.entry)} />
             <span>
                 <strong>{title()}</strong>
                 <Show when={noteOf(props.brief)}>
@@ -98,7 +91,7 @@ function Row(props: {
                     }
                 >
                     <input
-                        id={`insight-pick-${props.task.task_id}`}
+                        id={`insight-pick-${props.entry.id}`}
                         type="checkbox"
                         aria-label={s.pickOne(title())}
                         checked={props.picked}
@@ -120,7 +113,7 @@ function Row(props: {
             >
                 <label
                     class="insight-row-about"
-                    for={`insight-pick-${props.task.task_id}`}
+                    for={`insight-pick-${props.entry.id}`}
                 >
                     {about()}
                 </label>
@@ -143,36 +136,37 @@ function Row(props: {
     );
 }
 
-function Batch(props: { tasks: TaskSnapshot[] }) {
+function Batch(props: { papers: Entry[] }) {
     const polled = createPolled<InsightIndex>(api.insights, (index) =>
         Object.values(index.papers).some(isLive),
     );
     void polled.refresh();
     const [view, setView] = createSignal<View>("all");
     const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
-    const [shown, setShown] = createSignal<{
-        task: TaskSnapshot;
-        from: Element;
-    }>();
+    const [shown, setShown] = createSignal<{ entry: Entry; from: Element }>();
 
-    const briefOf = (task: TaskSnapshot) => polled.data()?.papers[task.task_id];
+    const briefOf = ({ task }: Entry) => polled.data()?.papers[task.task_id];
     const rows = createMemo(() =>
         view() === "all"
-            ? props.tasks
-            : props.tasks.filter((task) => phaseOf(briefOf(task)) === view()),
+            ? props.papers
+            : props.papers.filter(
+                  (entry) => phaseOf(briefOf(entry)) === view(),
+              ),
     );
     const count = (phase: Phase) =>
-        props.tasks.filter((task) => phaseOf(briefOf(task)) === phase).length;
+        props.papers.filter((entry) => phaseOf(briefOf(entry)) === phase)
+            .length;
     const live = (status: string) =>
-        props.tasks.filter((task) => briefOf(task)?.status === status).length;
+        props.papers.filter((entry) => briefOf(entry)?.status === status)
+            .length;
     const early = createMemo(() =>
-        props.tasks.filter((task) => {
-            const brief = briefOf(task);
+        props.papers.filter((entry) => {
+            const brief = briefOf(entry);
             return brief?.legacy && phaseOf(brief) === "done";
         }),
     );
     const views = () => [
-        { value: "all" as View, label: `${s.all} ${props.tasks.length}` },
+        { value: "all" as View, label: `${s.all} ${props.papers.length}` },
         ...PHASES.filter((phase) => count(phase) || view() === phase).map(
             (phase) => ({
                 value: phase as View,
@@ -183,31 +177,32 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
 
     /** 眼前这些里还没写好的 */
     const waiting = createMemo(() =>
-        rows().filter((task) => startable(briefOf(task))),
+        rows().filter((entry) => startable(briefOf(entry))),
     );
     const chosen = createMemo(() =>
-        waiting().filter((task) => picked().has(task.task_id)),
+        waiting().filter((entry) => picked().has(entry.id)),
     );
     const goal = () => (chosen().length ? chosen() : waiting());
     const goalText = () => {
         const n = goal().length;
         if (chosen().length) return s.startPicked(n);
-        if (goal().every((task) => briefOf(task))) return s.resumeAll(n);
-        return n === props.tasks.length ? s.startAll(n) : s.startRest(n);
+        if (goal().every((entry) => briefOf(entry))) return s.resumeAll(n);
+        return n === props.papers.length ? s.startAll(n) : s.startRest(n);
     };
     const summary = () => {
-        const n = props.tasks.length;
+        const n = props.papers.length;
         if (count("active"))
             return s.batchBusy(live("running"), live("queued"));
-        if (count("done") === n) return s.batchDone(n);
+        if (count("done") === n)
+            return s.batchDone(n) + (early().length ? s.renewCost : "");
         return s.batchPitch(n, chosenAgent());
     };
 
     const send = async (
         action: InsightBatchRequest["action"],
-        tasks: TaskSnapshot[],
+        papers: Entry[],
     ) => {
-        const ids = tasks.map((task) => task.task_id);
+        const ids = papers.map(({ task }) => task.task_id);
         try {
             for (let at = 0; at < ids.length; at += AT_ONCE)
                 polled.accept(
@@ -247,7 +242,7 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
         <div class="insight-batch">
             <h2>{s.batchTitle}</h2>
             <Show
-                when={props.tasks.length}
+                when={props.papers.length}
                 fallback={<Empty title={s.batchNone} text={s.batchNoneText} />}
             >
                 <Show
@@ -279,14 +274,16 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
                     />
                     <ul aria-label={s.batchList} onKeyDown={walk}>
                         <For each={rows()}>
-                            {(task) => (
+                            {(entry) => (
                                 <Row
-                                    task={task}
-                                    brief={briefOf(task)}
-                                    picked={picked().has(task.task_id)}
-                                    onPick={(on) => pick(task.task_id, on)}
-                                    onStart={() => void send("analyze", [task])}
-                                    onOpen={(from) => setShown({ task, from })}
+                                    entry={entry}
+                                    brief={briefOf(entry)}
+                                    picked={picked().has(entry.id)}
+                                    onPick={(on) => pick(entry.id, on)}
+                                    onStart={() =>
+                                        void send("analyze", [entry])
+                                    }
+                                    onOpen={(from) => setShown({ entry, from })}
                                 />
                             )}
                         </For>
@@ -317,8 +314,8 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
                                 onClick={() =>
                                     void send(
                                         "stop",
-                                        props.tasks.filter((task) =>
-                                            isLive(briefOf(task)),
+                                        props.papers.filter((entry) =>
+                                            isLive(briefOf(entry)),
                                         ),
                                     )
                                 }
@@ -339,10 +336,10 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
                 </Show>
             </Show>
             <Show when={shown()} keyed>
-                {({ task, from }) => (
+                {({ entry, from }) => (
                     <InsightPanel
-                        id={task.task_id}
-                        title={paperLabel(task)}
+                        id={entry.task.task_id}
+                        title={titleOf(entry)}
                         origin={() => from.querySelector(".paper-face")}
                         onClose={() => {
                             setShown(undefined);
@@ -351,7 +348,7 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
                         onPage={(originalPage) =>
                             navigate({
                                 page: "reader",
-                                taskId: task.task_id,
+                                taskId: entry.task.task_id,
                                 originalPage,
                             })
                         }
@@ -362,7 +359,7 @@ function Batch(props: { tasks: TaskSnapshot[] }) {
     );
 }
 
-export default function InsightBatch(props: { tasks: TaskSnapshot[] }) {
+export default function InsightBatch(props: { papers: Entry[] }) {
     const [open, setOpen] = createSignal(false);
     let button!: HTMLButtonElement;
     provideCommands(() => ({
@@ -393,11 +390,12 @@ export default function InsightBatch(props: { tasks: TaskSnapshot[] }) {
             </div>
             <Sheet
                 open={open()}
+                class="insight-sheet"
                 label={s.batchTitle}
                 origin={() => button}
                 onClose={() => setOpen(false)}
             >
-                <Batch tasks={props.tasks} />
+                <Batch papers={props.papers} />
             </Sheet>
         </>
     );
