@@ -5,9 +5,11 @@ import {
     createMemo,
     createSignal,
     For,
+    lazy,
     onCleanup,
     onMount,
     Show,
+    Suspense,
 } from "solid-js";
 import type { TaskSnapshot } from "../api/client";
 import { api, errText, isFailed, isTerminal } from "../api/client";
@@ -30,7 +32,12 @@ import {
 } from "../library";
 import type { LibraryController } from "../library/controller";
 import PaperTools from "../library/PaperTools";
+import { restoreView, tintOf, view, ViewSwitch } from "../library/ShelfViews";
+import PaperCover from "./PaperCover";
 import { colonJoin, fmt, t } from "../i18n";
+
+/** 研究地图按需加载，列表和封面不承担它的体积。 */
+const ResearchMap = lazy(() => import("../library/ResearchMap"));
 
 interface Props {
     tasks: TaskSnapshot[];
@@ -51,6 +58,7 @@ export function resetTaskListUiState(): void {
     setLimit(WINDOW);
     setFilter("all");
     setQuery("");
+    restoreView();
     savedScrollY = 0;
 }
 
@@ -182,6 +190,12 @@ export default function TaskList(props: Props) {
     });
     const visible = () => buckets()[filter()];
     const displayed = createMemo(() => [...visible().keys()].slice(0, limit()));
+    /** 没有论文目录时（独立挂载）始终是普通列表。 */
+    const mode = () => (props.catalog ? view() : "list");
+    /** 地图以论文为单位，每篇取第一个译本，不受分页影响。 */
+    const mapped = createMemo(() =>
+        mode() === "map" ? [...visible().values()].map((rows) => rows[0]) : [],
+    );
     const finished = createMemo(() =>
         displayed()
             .flatMap((key) => visible().get(key) ?? [])
@@ -347,7 +361,10 @@ export default function TaskList(props: Props) {
                             <button
                                 type="button"
                                 class="task-chip"
-                                classList={{ on: filter() === f.value }}
+                                classList={{
+                                    on: filter() === f.value,
+                                    "is-empty": !buckets()[f.value].size,
+                                }}
                                 aria-pressed={filter() === f.value}
                                 onClick={() => {
                                     setFilter(f.value);
@@ -362,6 +379,9 @@ export default function TaskList(props: Props) {
                         )}
                     </For>
                 </div>
+                <Show when={props.catalog}>
+                    <ViewSwitch />
+                </Show>
                 {/* 「清理 ▾」维护菜单——安全项（清中间文件）直接跑并出结果，
                     破坏项（删已结束）收进确认框；预估字节开菜单时 dry-run 懒拉 */}
                 <span class="task-maint" ref={(el) => (maintWrap = el)}>
@@ -452,82 +472,140 @@ export default function TaskList(props: Props) {
             <Show when={props.tasks.length > 0 && visible().size === 0}>
                 <p class="task-empty">{t.home.searchEmpty}</p>
             </Show>
-            <For each={displayed()}>
-                {(key) => {
-                    const rows = () => visible().get(key) ?? [];
-                    const multiple = () => rows().length > 1;
-                    return (
-                        <div classList={{ "edition-group": multiple() }}>
-                            <Show when={multiple()}>
-                                <header class="edition-heading">
-                                    <h2>{paperLabel(rows()[0])}</h2>
-                                    <span>
-                                        {fmt(t.home.editionCount, {
-                                            n: rows().length,
-                                        })}
-                                    </span>
-                                    <Link
-                                        to={{
-                                            page: "home",
-                                            arxivId: rows()[0].arxiv_id,
-                                        }}
-                                    >
-                                        {t.home.freshVersion}
-                                    </Link>
-                                </header>
-                            </Show>
-                            <For each={rows()}>
-                                {(task) => (
-                                    <div
-                                        classList={{
-                                            "paper-entry":
-                                                !!props.catalog?.paper(
-                                                    task.task_id,
-                                                ),
-                                        }}
-                                    >
-                                        <TaskRow
-                                            task={task}
-                                            grouped={multiple()}
-                                            now={now}
-                                            byReading={filter() === "recent"}
-                                            acting={acting}
-                                            deleting={deleting}
-                                            cleaning={cleaning}
-                                            retryMenu={retryMenu}
-                                            setRetryMenu={setRetryMenu}
-                                            onCancel={requestCancel}
-                                            onRetry={retryTask}
-                                            onDelete={requestDelete}
+            <Show
+                when={mode() !== "map"}
+                fallback={
+                    <Show when={visible().size > 0 && props.catalog}>
+                        {(catalog) => (
+                            <div class="shelf-map">
+                                <Suspense
+                                    fallback={
+                                        <div
+                                            class="shelf-map-wait"
+                                            aria-busy="true"
                                         />
-                                        <Show when={props.catalog}>
-                                            {(catalog) => (
-                                                <PaperTools
-                                                    catalog={catalog()}
+                                    }
+                                >
+                                    <ResearchMap
+                                        tasks={mapped()}
+                                        catalog={catalog()}
+                                    />
+                                </Suspense>
+                            </div>
+                        )}
+                    </Show>
+                }
+            >
+                <div class="shelf-items" data-view={mode()}>
+                    <For each={displayed()}>
+                        {(key) => {
+                            const rows = () => visible().get(key) ?? [];
+                            const multiple = () => rows().length > 1;
+                            return (
+                                <div
+                                    classList={{ "edition-group": multiple() }}
+                                >
+                                    <Show when={multiple()}>
+                                        <header class="edition-heading">
+                                            <h2>{paperLabel(rows()[0])}</h2>
+                                            <span>
+                                                {fmt(t.home.editionCount, {
+                                                    n: rows().length,
+                                                })}
+                                            </span>
+                                            <Link
+                                                to={{
+                                                    page: "home",
+                                                    arxivId: rows()[0].arxiv_id,
+                                                }}
+                                            >
+                                                {t.home.freshVersion}
+                                            </Link>
+                                        </header>
+                                    </Show>
+                                    <For each={rows()}>
+                                        {(task) => (
+                                            <div
+                                                classList={{
+                                                    "shelf-item":
+                                                        !!props.catalog,
+                                                    "has-ribbon":
+                                                        !!task.last_read_at,
+                                                    "paper-entry":
+                                                        !!props.catalog?.paper(
+                                                            task.task_id,
+                                                        ),
+                                                }}
+                                                data-tint={tintOf(
+                                                    props.catalog,
+                                                    props.catalog?.paper(
+                                                        task.task_id,
+                                                    )?.group_id,
+                                                )}
+                                            >
+                                                {/* 封面只作视觉识别；点击由 .task-row 的延展热区承接 */}
+                                                <Show when={props.catalog}>
+                                                    <span
+                                                        class="shelf-cover"
+                                                        aria-hidden="true"
+                                                    >
+                                                        <span class="shelf-page">
+                                                            <PaperCover
+                                                                task={task}
+                                                            />
+                                                        </span>
+                                                    </span>
+                                                </Show>
+                                                <TaskRow
                                                     task={task}
-                                                    query={query()}
-                                                    onKeyword={(word) => {
-                                                        setQuery(word);
-                                                        navigate(
-                                                            {
-                                                                page: "tasks",
-                                                                query: word,
-                                                            },
-                                                            { replace: true },
-                                                        );
-                                                        resetWindow();
-                                                    }}
+                                                    grouped={multiple()}
+                                                    now={now}
+                                                    byReading={
+                                                        filter() === "recent"
+                                                    }
+                                                    acting={acting}
+                                                    deleting={deleting}
+                                                    cleaning={cleaning}
+                                                    retryMenu={retryMenu}
+                                                    setRetryMenu={setRetryMenu}
+                                                    onCancel={requestCancel}
+                                                    onRetry={retryTask}
+                                                    onDelete={requestDelete}
                                                 />
-                                            )}
-                                        </Show>
-                                    </div>
-                                )}
-                            </For>
-                        </div>
-                    );
-                }}
-            </For>
-            <Show when={visible().size > limit()}>
+                                                <Show when={props.catalog}>
+                                                    {(catalog) => (
+                                                        <PaperTools
+                                                            catalog={catalog()}
+                                                            task={task}
+                                                            query={query()}
+                                                            onKeyword={(
+                                                                word,
+                                                            ) => {
+                                                                setQuery(word);
+                                                                navigate(
+                                                                    {
+                                                                        page: "tasks",
+                                                                        query: word,
+                                                                    },
+                                                                    {
+                                                                        replace: true,
+                                                                    },
+                                                                );
+                                                                resetWindow();
+                                                            }}
+                                                        />
+                                                    )}
+                                                </Show>
+                                            </div>
+                                        )}
+                                    </For>
+                                </div>
+                            );
+                        }}
+                    </For>
+                </div>
+            </Show>
+            <Show when={mode() !== "map" && visible().size > limit()}>
                 <button
                     class="btn-ghost library-more"
                     type="button"
