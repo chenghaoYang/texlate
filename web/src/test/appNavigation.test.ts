@@ -18,8 +18,6 @@ const mocks = vi.hoisted(() => ({
     putSettings: vi.fn(),
     getChannels: vi.fn(),
     getChannelPresets: vi.fn(),
-    discoverFeed: vi.fn(),
-    discoverSearch: vi.fn(),
     putPosition: vi.fn(),
     cancel: vi.fn(),
     openTaskEvents: vi.fn(),
@@ -131,8 +129,6 @@ beforeEach(() => {
         cooling: [],
     });
     mocks.getChannelPresets.mockResolvedValue({ presets: [] });
-    mocks.discoverFeed.mockResolvedValue({ papers: [] });
-    mocks.discoverSearch.mockResolvedValue([]);
     mocks.putPosition.mockResolvedValue(undefined);
     mocks.cancel.mockResolvedValue(undefined);
     mocks.openTaskEvents.mockImplementation(

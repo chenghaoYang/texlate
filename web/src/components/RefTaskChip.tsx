@@ -1,5 +1,5 @@
-// RefTaskChip —— 共享论文任务五态钮（Discover 与 Reader 文献面板共用）。
-// 样式：discover.css / cite.css（零内联样式）；文案直读 t.cite.* / t.citeTran.*。
+// RefTaskChip —— 阅读器文献面板里的论文任务五态钮。
+// 样式：base.css / cite.css（零内联样式）；文案直读 t.cite.* / t.citeTran.*。
 
 import { createSignal, Show } from "solid-js";
 import { api, apiErrText, isFailed, type TaskSnapshot } from "../api/client";

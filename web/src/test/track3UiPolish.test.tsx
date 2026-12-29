@@ -4,7 +4,7 @@
 // - ReaderShell 统计弹层结构：.stats-pop-head > .pop-close 直接子级 + SVG 关闭图标
 // - PopoverCard 视口顶边钳位 top >= 8 + ResizeObserver 撑高后自动重排与卸载断开
 // - ChannelDrawer / ModelTable 统一 SVG 关闭图标与 .ch-mtable-scroll 横向滚动容器
-// - 样式契约断言（reader / cite / panes / settings / tasklist / progress / discover / select）
+// - 样式契约断言（reader / cite / panes / settings / tasklist / progress / select）
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -340,11 +340,6 @@ describe("Track 3: CSS 响应式与防裁切契约", () => {
 
         const progress = readCss("progress.css");
         expect(progress).toContain("@media (max-width: 680px)");
-
-        const discover = readCss("discover.css");
-        expect(discover).toMatch(
-            /@media \(max-width: 640px\)\s*\{[^}]*\.disc-search/s,
-        );
 
         const select = readCss("select.css");
         expect(select).toContain("gap: 4px");

@@ -214,12 +214,9 @@ button {
 /* 素白色板全用无衬线，衬线标题只属于纸面系色板 */
 [data-palette="studio"]
     :is(
-        .page-title,
         .settings h1,
         .settings h2,
         .task-progress h1,
-        .ax-card-title,
-        .disc-local,
         .tx-confirm-title,
         .ch-box-title,
         .ch-drawer-head h3
@@ -244,7 +241,7 @@ button {
     vertical-align: 1px;
 }
 
-/* ---------- 内页壳（Tasks / Discover 共用） ---------- */
+/* ---------- 内页壳 ---------- */
 /* 容器全宽撑滚动区，内容靠侧 padding 居中；
    必须限定 main——pdf.js 页容器同名 .page，裸类名会把 padding
    打进 PDF 页几何（canvas 按 padding box 定位→位图拉伸模糊） */
@@ -253,17 +250,6 @@ main.page {
     flex: 1;
     overflow: auto;
     padding: 36px max(24px, calc((100% - 980px) / 2));
-}
-
-.page-title {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 0 0 18px;
-    font-family: var(--font-serif);
-    font-size: 22px;
-    font-weight: 600;
-    line-height: 1.3;
 }
 
 /* ---------- 跨页面共用控件（Shell 与 Reader 共享） ---------- */
