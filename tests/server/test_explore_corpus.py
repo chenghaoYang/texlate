@@ -20,11 +20,9 @@ from texlate.server.explore.corpus import (
     Corpus,
     CorpusLoader,
     LibraryPaper,
-    Reference,
-    count_mentions,
     published_of,
-    read_references,
 )
+from texlate.server.explore.references import Reference, count_mentions, read_references
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, cosine, shared_terms, tokens
 from texlate.server.schemas.blocks import Cite, ProseBlock, StatsBlock, iter_cites

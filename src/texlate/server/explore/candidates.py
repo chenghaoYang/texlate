@@ -27,7 +27,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from texlate.server.explore.alphaxiv import Interval, Sort
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.sources import Sources
     from texlate.server.schemas.explore import Theme
 
