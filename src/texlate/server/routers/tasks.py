@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import sqlite3
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any
@@ -103,6 +104,34 @@ def _archive_conflict() -> Response:
         "缺少可验证的译稿修订记录。原文件仍可阅读，请新建翻译任务以保留旧版。",
         "revision_unavailable",
     )
+
+
+def _requeue(deps: AppDeps, row: dict[str, Any], *, force: bool) -> None:
+    """把任务放回队列；状态不允许，或同一篇正由另一次翻译处理时 409。
+
+    抢到 queued 之前不做任何破坏清理。正在执行或待重译的任务与双发 retry 都在这里
+    出局；已取消的陈旧排队项由 dispatcher 跳过。
+    """
+    tid = row["id"]
+    if deps.runner.has_blocking_job(tid):
+        raise _api_error(
+            409,
+            f"task {tid} has an inflight job: wait or cancel first",
+            "invalid_transition",
+        )
+    try:
+        deps.store.transition(tid, "queued", message="重试入队", force=force)
+    except TransitionError as e:
+        raise _api_error(409, str(e), "invalid_transition") from e
+    except sqlite3.IntegrityError as e:
+        # 没译成之后又提交过一次；查重保证同一篇只有一个在译
+        other = deps.store.tasks.find_active_by_cache_key(row["cache_key"]) or {}
+        raise _api_error(
+            409,
+            "这篇论文已经在另一次翻译里进行，等它结束或先停止它",
+            "duplicate_active",
+            task_id=other.get("id"),
+        ) from e
 
 
 async def _wipe_retry_artifacts(deps: AppDeps, task_id: str) -> None:
@@ -527,20 +556,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             mock_done=mock_done,
             row=row,
         )
-        # 原子守卫先行——抢到 queued 前不做任何破坏清理。正在执行或待重译
-        # 的任务与双发 retry 均在此 409 出局；已取消的陈旧排队项由 dispatcher 跳过
-        if deps.runner.has_blocking_job(task_id):
-            return _json_error(
-                409,
-                f"task {task_id} has an inflight job: wait or cancel first",
-                "invalid_transition",
-            )
-        try:
-            deps.store.transition(
-                task_id, "queued", message="重试入队", force=mock_done
-            )
-        except TransitionError as e:
-            return _json_error(409, str(e), "invalid_transition")
+        _requeue(deps, row, force=mock_done)
         try:
             upd_fields: dict[str, object] = {"options_json": options_json}
             change_main = main_req and main_req != str(row.get("main_tex") or "")
@@ -622,8 +638,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
 
     @app.delete("/api/task/{task_id}", response_model=TaskDeleteResponse)
     async def task_delete(request: Request, task_id: str) -> Response:
-        """终态任务删除：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。
+        """永久删除「最近删除」里的论文：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。
 
+        还在论文库里的 409，界面手里的清单旧了也删不掉刚放回的论文。
         ACTIVE 态 409——进行中任务先 ``POST cancel`` 收敛再删；删前补一条
         ``done{status:"deleted"}`` 事件让在听的 SSE 流正常收尾（事件随
         行级联删，只服务实时订阅者）。内存 ``secrets`` 一并摘。
@@ -641,6 +658,10 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                 f"task {task_id} has an inflight job: wait or cancel first",
                 "invalid_transition",
             )
+        if row["trashed_at"] is None:
+            return _json_error(
+                409, "这篇还在论文库里，先移到「最近删除」", "invalid_transition"
+            )
         # 先发终帧再删行——task_events FK 挂 tasks(id)，删后 publish 即
         # 约束违例；publish→delete 间无 await，对并发 retry/cancel 原子
         deps.bus.publish(
@@ -648,7 +669,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             "done",
             {"status": "deleted", "artifacts": {}, "stats": {}},
         )
-        if not deps.store.tasks.delete_task_guard(task_id, blocked=ACTIVE_STATUSES):
+        if not deps.store.tasks.delete_task_guard(
+            task_id, blocked=ACTIVE_STATUSES, trashed=True
+        ):
             # 读时终态、删前被并发 retry 激活（跨进程/极端时序）——条件写兜底
             return _json_error(
                 409,
@@ -665,9 +688,13 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         """移到「最近删除」或放回论文库，整批一起生效。
 
         只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。
-        进行中的任务 409，先取消再删。
+        进行中的任务 409，先取消再删。已经永久删除的跳过，一篇都不剩时 404。
         """
-        rows = [deps.get_task(request, tid) for tid in payload.task_ids]
+        tenant = deps.auth(request).tenant
+        found = [deps.store.get(tid) for tid in payload.task_ids]
+        rows = [row for row in found if row and row["tenant"] == tenant]
+        if not rows:
+            return _json_error(404, "论文已经不在了", "not_found")
         busy = next((row for row in rows if row["status"] in ACTIVE_STATUSES), None)
         if payload.trashed and busy is not None:
             return _json_error(
@@ -675,10 +702,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                 f"task {busy['id']} is {busy['status']}: cancel first",
                 "invalid_transition",
             )
-        deps.store.tasks.set_trashed(
-            deps.auth(request).tenant, payload.task_ids, trashed=payload.trashed
-        )
-        return JSONResponse(payload.model_dump())
+        ids = [row["id"] for row in rows]
+        deps.store.tasks.set_trashed(tenant, ids, trashed=payload.trashed)
+        return JSONResponse({"task_ids": ids, "trashed": payload.trashed})
 
     @app.post("/api/tasks/slim", response_model=SlimReport)
     async def tasks_slim(request: Request) -> Response:

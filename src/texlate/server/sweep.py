@@ -104,12 +104,14 @@ async def _sweep_delete(  # noqa: C901 -- 两阶段保留策略淘汰顺序清�
     removed: list[str] = []
     freed_bytes = 0
 
-    async def _drop(tid: str) -> int:
+    async def _drop(tid: str, *, trashed: bool = False) -> int:
         """跳过排队/执行中的在途任务后，条件删除数据库记录并移除任务目录。"""
         inflight = runner.inflight_task_ids() if runner is not None else ()
         if tid in skip or tid in inflight:
             return 0
-        if not store.tasks.delete_task_guard(tid, blocked=ACTIVE_STATUSES):
+        if not store.tasks.delete_task_guard(
+            tid, blocked=ACTIVE_STATUSES, trashed=trashed
+        ):
             return 0
         sz = await asyncio.to_thread(dir_size, tasks_dir / tid)
         await asyncio.to_thread(shutil.rmtree, tasks_dir / tid, ignore_errors=True)
@@ -117,7 +119,8 @@ async def _sweep_delete(  # noqa: C901 -- 两阶段保留策略淘汰顺序清�
         return sz
 
     for tid in store.tasks.expired_trash(time.time() - TRASH_SECONDS):
-        freed_bytes += await _drop(tid)
+        # 清理前面几篇期间，用户可能刚把这一篇放回论文库
+        freed_bytes += await _drop(tid, trashed=True)
     if days > 0:
         cutoff = time.time() - days * 86400
         for tid in store.tasks.retention_candidates(cutoff):
