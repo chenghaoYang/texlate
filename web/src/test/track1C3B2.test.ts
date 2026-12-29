@@ -469,4 +469,29 @@ describe("ReaderShell 骨架、分栏持久化/键盘与 done 警告折叠", () 
                 ?.classList.contains("folded"),
         ).toBe(false);
     });
+
+    it("整页精读与译文无关，不摆译文的结果说明", async () => {
+        mocks.snapshot.mockResolvedValue(
+            snap("t_part", {
+                status: "partial",
+                warnings: ["[chunk_fail] oops"],
+            }),
+        );
+        mocks.reader.mockResolvedValue({
+            view: "pdf",
+            alignment: { kind: "pages" },
+            documents: {},
+            reading: { mode: "insight", sync: true },
+        });
+        vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+
+        dispose = render(
+            () => ReaderShell({ taskId: "t_part" }),
+            document.body,
+        );
+        await vi.waitFor(() => {
+            expect(document.body.querySelector(".insight-view")).not.toBeNull();
+        });
+        expect(document.body.querySelector(".result-banner")).toBeNull();
+    });
 });
