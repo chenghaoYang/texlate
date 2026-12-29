@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 提问页：发问、追问、停下、重答与接着写、指定论文、删除撤销，以及从别处带着问题进来。
+import { Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
@@ -12,7 +13,7 @@ import {
 import AskPage from "../explore/ask/AskPage";
 import { setPapers, setText, setItem, setWeb } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
-import { navigate, resetRouterForTest } from "../router";
+import { navigate, resetRouterForTest, route } from "../router";
 import { clearUndo, undo } from "../stores/undo";
 import { commandSets } from "../ui/commands";
 import { card } from "./_papers";
@@ -169,6 +170,13 @@ const press = (key: string, over: KeyboardEventInit = {}) =>
 const sent = (body: Partial<AskRequest>) =>
     expect.objectContaining<Partial<AskRequest>>(body);
 
+/** 什么时候答复、答复什么，由用例自己安排 */
+function later<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => (resolve = done));
+    return { promise, resolve };
+}
+
 async function open(hash = "#/ask") {
     window.location.hash = hash;
     resetRouterForTest();
@@ -187,6 +195,7 @@ beforeEach(() => {
     });
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     clearUndo();
     setText("");
@@ -294,6 +303,46 @@ describe("发问", () => {
     });
 });
 
+describe("几段提问之间不串", () => {
+    const [first, second] = [
+        () => turn("甲的问题", { status: "running", finished_at: null }),
+        () => turn("乙的问题", { blocks: [bars] }),
+    ];
+
+    it("停止的答复晚到时，已经打开的另一段不动", async () => {
+        const server = serve(thread("a", [first()]), thread("b", [second()]));
+        const reply = later<AskThread>();
+        await open("#/ask/a");
+        server.stop.mockReturnValueOnce(reply.promise);
+        button(s.stop)!.click();
+        navigate({ page: "ask", thread: "b" });
+        await flush();
+        reply.resolve(thread("a", [turn("甲的问题", { status: "stopped" })]));
+        await flush();
+        expect(words("h1")).toEqual(["乙的问题"]);
+    });
+
+    it("还没送到就按停止再打开另一段，停的是刚发出的那一问", async () => {
+        const server = serve(thread("b", [second()]));
+        const reply = later<AskThread>();
+        await open();
+        server.ask.mockReturnValueOnce(reply.promise);
+        type("新问题");
+        press("Enter");
+        button(s.stop)!.click();
+        navigate({ page: "ask", thread: "b" });
+        await flush();
+        // 还没送到的问题不接在别的一段后面
+        expect(words("h1, .ask-turn > h2")).toEqual(["乙的问题"]);
+        const late = thread("new", [turn("新问题", { status: "running" })]);
+        server.threads.set("new", late);
+        reply.resolve(late);
+        await flush();
+        expect(server.stop.mock.calls).toEqual([["new"]]);
+        expect(words("h1")).toEqual(["乙的问题"]);
+    });
+});
+
 describe("接着问", () => {
     const answered = () =>
         thread("a", [
@@ -372,12 +421,48 @@ describe("停下与没答完", () => {
         expect(document.querySelectorAll(".ask-turn")).toHaveLength(1);
     });
 
+    it("重问较早没答完的一句，它移到最后，答完后照样更新", async () => {
+        vi.useFakeTimers();
+        const server = serve(
+            thread("a", [
+                turn("第一问", { status: "error", error: "额度用完了" }),
+                turn("第二问", { blocks: [bars] }),
+            ]),
+        );
+        window.location.hash = "#/ask/a";
+        resetRouterForTest();
+        mountToBody(() => <AskPage />);
+        await vi.advanceTimersByTimeAsync(20);
+        // 服务把重问的一句留在原处，答完之前最后一问是答好了的
+        server.ask.mockImplementationOnce(() => {
+            const now = server.threads.get("a")!;
+            now.turns[0] = turn("第一问", { status: "running" });
+            return Promise.resolve(structuredClone(now));
+        });
+        type("第一问");
+        press("Enter");
+        expect(words("h1, .ask-turn > h2")).toEqual(["第二问", "第一问"]);
+        await vi.advanceTimersByTimeAsync(20);
+        expect(button(s.stop)).toBeTruthy();
+        server.threads.get("a")!.turns[0] = turn("第一问", { dropped: 3 });
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(words(".ask-aside")).toEqual([s.dropped(3)]);
+        expect(button(s.stop)).toBeUndefined();
+    });
+
     it("说明有几处没通过核对", async () => {
         serve(thread("a", [turn("问题", { dropped: 2 })]));
         await open("#/ask/a");
         expect($(".ask-aside").textContent).toBe(s.dropped(2));
     });
 });
+
+/** 一段只问了一篇论文的提问 */
+const limited = () =>
+    thread("a", [turn("问题")], {
+        scope: ["arxiv:1"],
+        papers: { "arxiv:1": card("arxiv:1", { short_zh: "Agentless" }) },
+    });
 
 describe("指定论文", () => {
     it("打 @ 选论文，字里不留 @，只问选中的", async () => {
@@ -416,13 +501,7 @@ describe("指定论文", () => {
     });
 
     it("回看一段提问时用它当初的范围，再问新的时重新选", async () => {
-        const one = card("arxiv:1", { short_zh: "Agentless" });
-        serve(
-            thread("a", [turn("问题")], {
-                scope: ["arxiv:1"],
-                papers: { "arxiv:1": one },
-            }),
-        );
+        serve(limited());
         await open("#/ask/a");
         expect(words(".ask-paper > .paper-face + span")).toEqual(["Agentless"]);
         navigate({ page: "ask" });
@@ -433,6 +512,24 @@ describe("指定论文", () => {
 });
 
 describe("从别处进来", () => {
+    it("看过一段限定了论文的提问，去了别的页面再回来，从头选", async () => {
+        serve(limited());
+        window.location.hash = "#/ask/a";
+        resetRouterForTest();
+        mountToBody(() => (
+            <Show when={route().page === "ask"} fallback={<p>别处</p>}>
+                <AskPage />
+            </Show>
+        ));
+        await flush();
+        await flush();
+        expect(document.querySelectorAll(".ask-paper")).toHaveLength(1);
+        navigate({ page: "tasks" });
+        navigate({ page: "ask" });
+        await flush();
+        expect(document.querySelector(".ask-paper")).toBeNull();
+    });
+
     it("带着问题和论文来的直接开始问，返回时不再问一遍", async () => {
         const server = serve();
         const before = history.length;
@@ -442,6 +539,14 @@ describe("从别处进来", () => {
         );
         expect(location.hash).toBe("#/ask/new");
         expect(history.length).toBe(before + 1);
+    });
+
+    it("带来的问题没送到时留在输入框里", async () => {
+        const server = serve();
+        server.ask.mockRejectedValue(new Error("选的论文已经不在库里"));
+        await open("#/ask?q=它好在哪&paper=arxiv%3A2");
+        expect(field().value).toBe("它好在哪");
+        expect(document.querySelectorAll(".ask-paper")).toHaveLength(1);
     });
 
     it("只带着论文来的先选好，等人来问", async () => {
