@@ -5,7 +5,7 @@ import type { ScatterBlock } from "../api/client";
 import { openPaper } from "../explore/papers";
 import { thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
-import { sourcing } from "./Cite";
+import { sourcing } from "./backing";
 import { paperOf, useBlocks } from "./context";
 import { createFocus, createWidth } from "./focus";
 import {
@@ -157,6 +157,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
             name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
+            says: `${point.x} ${point.y}`,
         };
     };
     const order = createMemo(() => {

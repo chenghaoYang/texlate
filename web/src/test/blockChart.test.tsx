@@ -2,7 +2,13 @@
 // 图表共用的操作：用键盘走到一项，读数写出它；点它或按回车，把它交给所在页面。
 // 横条突出哪一根、折线按哪条线走，也在这里。
 import { afterEach, expect, it, vi } from "vitest";
-import type { BarsBlock, Block, LinesBlock, ScatterBlock } from "../api/client";
+import type {
+    BarsBlock,
+    Block,
+    Cite,
+    LinesBlock,
+    ScatterBlock,
+} from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { s } from "../blocks/strings";
 import { closePeek, peek } from "../explore/papers";
@@ -205,25 +211,49 @@ const table = async () => {
     );
 };
 
-it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
-    const cite = (page: number, found = true) => ({
-        paper: "arxiv:1",
-        page,
-        quote: "",
-        found,
-        numbers: true,
-    });
-    const items = [cite(3), cite(9), cite(9, false)].map((cite, i) => ({
+/** 每根柱子一处出处 */
+const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
+    ...bars,
+    items: cites.map((over, i) => ({
         ...bars.items[0],
         label: ["甲", "乙", "丙"][i],
-        cite,
-    }));
-    await draw({ ...bars, items });
+        cite: {
+            paper: "arxiv:1",
+            page: 3,
+            quote: "",
+            found: true,
+            numbers: true,
+            ...over,
+        },
+    })),
+});
+const LOST = { found: false, page: null };
+
+it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
+    await draw(backed({}, { page: 9, numbers: false }, LOST));
     expect((await table()).map((row) => row.at(-1))).toEqual([
         s.source,
         "p.3",
-        "p.9",
+        `p.9 ${s.mismatch}`,
         s.missing,
+    ]);
+});
+
+it("对不上引文的数和没找到出处的数用两种记号，图下说明各是什么意思", async () => {
+    await draw(backed({}, { numbers: false }, LOST));
+    const marks = [...document.querySelectorAll(".bk-bar b")].map((bar) => [
+        !!bar.querySelector(".bk-mismatch"),
+        !!bar.querySelector(".bk-missing"),
+    ]);
+    expect(marks).toEqual([
+        [false, false],
+        [true, false],
+        [false, true],
+    ]);
+    const key = [...document.querySelectorAll(".bk-key span")];
+    expect(key.map((each) => each.textContent)).toEqual([
+        `${s.marks.mismatch} ${s.mismatch}`,
+        `${s.marks.missing} ${s.missing}`,
     ]);
 });
 

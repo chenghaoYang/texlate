@@ -28,6 +28,17 @@ const cite = (page: number, quote: string, more: Partial<Cite> = {}): Cite => ({
 });
 const LONG =
     "Scaling LLM test-time compute optimally can be more effective than scaling model parameters";
+/** 引文在，数却和它对不上 */
+const loose = (page: number, quote: string) =>
+    cite(page, quote, { numbers: false });
+/** 没在原文里找到；quote 是助手自己写的那句，也可能没写 */
+const lost = (quote = ""): Cite => ({
+    paper: quote && SNELL,
+    page: null,
+    quote,
+    found: false,
+    numbers: false,
+});
 
 type Bar = Of<"bars">["items"][number];
 const bar = (label: string, value: number, more: Partial<Bar> = {}): Bar => ({
@@ -244,6 +255,26 @@ export const SAMPLES: Samples = {
             },
         },
         {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: {
+                type: "prose",
+                text:
+                    "用全部预算时准确率到 71.2%[1]，省下的算力超过 4 倍[2]。" +
+                    "换成更小的验证器，准确率降到 68.7%[3]。" +
+                    "作者说训练代码会在年底公开[4]。另一组实验里，三种难度的提升差不多[5]。" +
+                    "两处合起来才写全：训练 128.2 小时，多用 1.07% 的显存[6][7]。",
+                cites: [
+                    cite(9, "reaches 71.2% accuracy on MATH-500"),
+                    cite(2, "using more than 4× less compute"),
+                    loose(11, "a smaller verifier performs almost as well"),
+                    lost("The training code will be released by the year end."),
+                    lost(),
+                    cite(4, "1.07% more memory"),
+                    cite(6, "It takes 128.2 GPU hours."),
+                ],
+            },
+        },
+        {
             what: "缺：角标没有对应出处、公式写错、夹带 HTML",
             block: {
                 type: "prose",
@@ -384,6 +415,36 @@ export const SAMPLES: Samples = {
             },
         },
         {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: {
+                type: "stats",
+                title: "",
+                items: [
+                    {
+                        value: "71.2",
+                        label: "MATH-500 准确率",
+                        unit: "%",
+                        note: "同一模型直接回答时为 44.0%",
+                        cite: cite(9, "reaches 71.2% accuracy on MATH-500"),
+                    },
+                    {
+                        value: "212",
+                        label: "每题延迟",
+                        unit: "ms",
+                        note: "单卡，不分批",
+                        cite: loose(12, "latency grows with the budget"),
+                    },
+                    {
+                        value: "38",
+                        label: "显存",
+                        unit: "GB",
+                        note: "推理时的峰值",
+                        cite: lost("Peak memory is 38 GB."),
+                    },
+                ],
+            },
+        },
+        {
             what: "极端：六个数字，长标签与长数值",
             block: {
                 type: "stats",
@@ -498,6 +559,31 @@ export const SAMPLES: Samples = {
                         2.1e23,
                     ),
                     bar("0", 0),
+                ],
+            }),
+        },
+        {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: bars({
+                title: "学生模型和教师只差 0.3",
+                unit: "FID",
+                better: "lower",
+                note: "同样的采样步数。",
+                items: [
+                    bar("教师", 4.3, { cite: cite(6, "Teacher 4.3 61.2") }),
+                    bar("学生", 4.6, {
+                        highlight: true,
+                        cite: cite(6, "Student (ours) 4.6 60.9"),
+                    }),
+                    bar("更小的学生", 5.8, {
+                        cite: loose(7, "Student-S is the smallest variant"),
+                    }),
+                    bar("去掉蒸馏", 7.9, {
+                        cite: loose(6, "Baseline (no KD) 7.9 55.0"),
+                    }),
+                    bar("前人的做法", 9.1, {
+                        cite: lost("Prior work reaches 9.1."),
+                    }),
                 ],
             }),
         },
@@ -824,11 +910,23 @@ export const SAMPLES: Samples = {
                         mark("yes", "1000 条样本"),
                     ]),
                     row("准确率", [
-                        "55.5%",
+                        cell("55.5%", {
+                            cite: cite(9, "voting 55.5%", { paper: VOTE }),
+                        }),
                         cell("71.2%", { cite: cite(9, "71.2%") }),
-                        "57.0%",
+                        cell("57.0%", {
+                            cite: cite(7, "57.0% on AIME24", { paper: S1 }),
+                        }),
                     ]),
-                    row("每题延迟", ["3.1 s", "2.4 s", "9.8 s"]),
+                    row("每题延迟", [
+                        cell("3.1 s", {
+                            cite: cite(9, "3.1 s per problem", { paper: VOTE }),
+                        }),
+                        cell("2.4 s", { cite: cite(10, "2.4 s") }),
+                        cell("9.8 s", {
+                            cite: cite(8, "9.8 seconds", { paper: S1 }),
+                        }),
+                    ]),
                     row("适合的题", ["答案能直接比对的", "难度差别大的", ""]),
                 ],
             }),
@@ -849,6 +947,38 @@ export const SAMPLES: Samples = {
                     row("2 比特", ["61.0", "74", "21"]),
                 ],
                 note: "同一张卡，batch=1。",
+            }),
+        },
+        {
+            what: "出处的几种情形：核对上、数和引文对不上、没找到",
+            block: table({
+                title: "学生模型省了一半时间，质量只差一点",
+                columns: [
+                    column("FID"),
+                    column("延迟 (ms)"),
+                    column("怎样训练"),
+                ],
+                rows: [
+                    row("教师", [
+                        cell("4.3", { cite: cite(6, "Teacher 4.3 212") }),
+                        cell("212", { cite: cite(6, "Teacher 4.3 212") }),
+                        "在公开数据上从头训练",
+                    ]),
+                    row("学生", [
+                        cell("4.6", { cite: cite(6, "Student 4.6 96") }),
+                        cell("96", { cite: loose(6, "Teacher 4.3 212") }),
+                        cell("教师蒸馏 128.2 小时，不用标注", {
+                            cite: loose(4, "distilled from the teacher"),
+                        }),
+                    ]),
+                    row("更小的学生", [
+                        cell("5.8", { cite: lost("Student-S 5.8") }),
+                        cell("41", {
+                            cite: cite(7, "Student-S runs at 41 ms"),
+                        }),
+                        cell("同样蒸馏，层数减半", { cite: lost() }),
+                    ]),
+                ],
             }),
         },
         {

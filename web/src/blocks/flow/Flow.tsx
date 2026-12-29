@@ -258,9 +258,7 @@ function Notes(props: {
     focus: Focus;
 }) {
     return (
-        <For
-            each={props.nodes.filter((node) => node.detail || node.cite?.found)}
-        >
+        <For each={props.nodes.filter((node) => node.detail || node.cite)}>
             {(node) => {
                 const at = () => props.order.indexOf(node.id);
                 return (
