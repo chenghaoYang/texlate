@@ -102,11 +102,20 @@ const tightest = (bars: Extent[]) =>
             ),
     );
 
+export interface BarScale {
+    /** 满刻度的长度，CSS 写法 */
+    unit: string;
+    /** 零点离左边多远，CSS 写法 */
+    zero: string;
+    /** 容器这么宽时满刻度有多长，单位是像素 */
+    reach(width: number): number;
+}
+
 /**
  * 满刻度画多长、零点放在哪，写成跟着容器变的 CSS 长度。
  * 每根条加上它自己末尾的字刚好放得下，不为最长的那个数给所有条都留空。
  */
-export function barScale(bars: Extent[]): { unit: string; zero: string } {
+export function barScale(bars: Extent[]): BarScale {
     const right = tightest(bars.filter((bar) => bar.size >= 0));
     const left = tightest(
         bars
@@ -114,21 +123,20 @@ export function barScale(bars: Extent[]): { unit: string; zero: string } {
             .map((bar) => ({ ...bar, size: -bar.size })),
     );
     const none = [{ size: 0, room: 0 }];
-    const limits = (left.length ? left : none).flatMap((a) =>
-        (right.length ? right : none).map((b) => ({
-            size: a.size + b.size,
-            room: a.room + b.room,
-        })),
+    const limits = tightest(
+        (left.length ? left : none).flatMap((a) =>
+            (right.length ? right : none).map((b) => ({
+                size: +(a.size + b.size || 1).toFixed(4),
+                room: a.room + b.room,
+            })),
+        ),
     );
     const pick = (name: "min" | "max", items: string[]) =>
         `${items.length > 1 ? name : "calc"}(${items.join(", ")})`;
     return {
         unit: pick(
             "min",
-            tightest(limits).map(
-                ({ size, room }) =>
-                    `(100% - ${room}px) / ${+(size || 1).toFixed(4)}`,
-            ),
+            limits.map(({ size, room }) => `(100% - ${room}px) / ${size}`),
         ),
         zero: left.length
             ? pick(
@@ -139,6 +147,8 @@ export function barScale(bars: Extent[]): { unit: string; zero: string } {
                   ),
               )
             : "0px",
+        reach: (width) =>
+            Math.min(...limits.map(({ size, room }) => (width - room) / size)),
     };
 }
 
