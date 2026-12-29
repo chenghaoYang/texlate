@@ -81,6 +81,15 @@ def test_references_come_from_entries_the_paper_really_cites(tmp_path: Path) -> 
     ]
 
 
+def test_a_reference_remembers_every_key_it_is_cited_by(tmp_path: Path) -> None:
+    twice = _BIB + _BIB.replace("wei2022cot", "cot-again").replace("snell", "Snell24")
+    refs = read_references(_tar(tmp_path / "a.tar", main__bib=twice))
+    assert {r.key: r.cite_keys for r in refs[:2]} == {
+        "arxiv:2201.11903": ("wei2022cot", "cot-again"),
+        "title:scalingllmtesttimecomputeoptimally": ("snell", "Snell24"),
+    }
+
+
 def test_references_fall_back_to_typeset_entries(tmp_path: Path) -> None:
     items = (
         r"\bibitem{a} J. Kaplan and S. McCandlish. \newblock Scaling Laws for Neural"
