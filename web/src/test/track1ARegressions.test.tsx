@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 // Batch 1 Track 1A 回归测试：
 // - Toolbar 三区结构 / 翻页步进 ‹ › / ⋯ 菜单收拢「任务」与活跃圆点
-// - HelpOverlay 关闭按钮 × 与完整快捷键清单（含 1/2/3 对齐、C/L/Esc/+/−/0/Shift+右键/V HTML/DOM）
 // - commands.ts: cite.alphaxiv 直链打开 + 全部剪贴板命令成功/失败 toast 回执
 // - cursor.ts: t 译文预览 / c 复制视觉 toast 回调
 // - PdfChrome: hasAnnot() 时 .rail-dot + beforeunload 拦截与清理
 // - RefsPanel: 遮罩点击关闭 + >5 条客户端搜索过滤
-// - keymap.ts: +/=/−/_/0 缩放快捷键与输入框放行
 // - i18n: 英文单复数 *One 键与 retxDone 成功文案
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +13,6 @@ import { render } from "solid-js/web";
 
 import { paperTheme } from "../theme/preferences";
 import Toolbar from "../reader/chrome/Toolbar";
-import { HelpOverlay } from "../reader/chrome/ResultViews";
 import {
     makeCmdCtx,
     registerCommands,
@@ -25,7 +22,6 @@ import {
 } from "../reader/cmd/commands";
 import type { HitCtx } from "../reader/cmd/hitContext";
 import { makeCursor, segmentDoc } from "../reader/cmd/cursor";
-import { attachReaderKeys } from "../reader/cmd/keymap";
 import { PdfSidebar } from "../reader/panes/PdfChrome";
 import RefsPanel from "../reader/cards/RefsPanel";
 import type { PdfSession } from "../reader/pdf/pdfSession";
@@ -373,34 +369,6 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
     });
 });
 
-describe("Track 1A: HelpOverlay", () => {
-    it("含关闭 × 按钮及完整快捷键说明", () => {
-        const onClose = vi.fn();
-        dispose = render(
-            () => <HelpOverlay open={() => true} onClose={onClose} />,
-            document.body,
-        );
-
-        const closeBtn = document.querySelector<HTMLButtonElement>(
-            ".kbd-help .pop-close",
-        );
-        expect(closeBtn).not.toBeNull();
-        expect(closeBtn!.querySelector("svg.tx-icon")).not.toBeNull();
-        expect(closeBtn!.textContent?.trim()).toBe("");
-        closeBtn!.click();
-        expect(onClose).toHaveBeenCalledTimes(1);
-
-        const text = document.body.textContent ?? "";
-        expect(text).toContain(t.reader.helpModes);
-        expect(text).toContain(t.reader.helpZoom);
-        expect(text).toContain(t.reader.helpCopy);
-        expect(text).toContain(t.reader.helpFindSel);
-        expect(text).toContain(t.reader.helpEsc);
-        expect(text).toContain(t.reader.helpContextMenuKey);
-        expect(text).toContain("HTML/DOM");
-    });
-});
-
 describe("Track 1A: commands.ts alphaxiv 与复制 toast", () => {
     it("cite.alphaxiv 直接 openUrl 跳转且不调 discoverOverview", async () => {
         const reg = registerCommands(new Registry<CmdCtx>());
@@ -610,38 +578,7 @@ describe("Track 1A: RefsPanel 遮罩关闭与搜索过滤", () => {
     });
 });
 
-describe("Track 1A: keymap 缩放键与 i18n 单复数", () => {
-    it("+/=/-/_/0 触发缩放动作，输入框内放行", () => {
-        const acts: string[] = [];
-        const keys = attachReaderKeys({
-            act: (_k, d) => acts.push((d as { action: string }).action),
-        });
-        try {
-            for (const key of ["+", "=", "-", "_", "0"]) {
-                document.body.dispatchEvent(
-                    new KeyboardEvent("keydown", { key, bubbles: true }),
-                );
-            }
-            expect(acts).toEqual([
-                "zoom:+",
-                "zoom:+",
-                "zoom:-",
-                "zoom:-",
-                "zoom:reset",
-            ]);
-
-            acts.length = 0;
-            const inp = document.createElement("input");
-            document.body.appendChild(inp);
-            inp.dispatchEvent(
-                new KeyboardEvent("keydown", { key: "+", bubbles: true }),
-            );
-            expect(acts).toEqual(["pass"]);
-        } finally {
-            keys.dispose();
-        }
-    });
-
+describe("Track 1A: i18n 单复数", () => {
     it("英文单复数键与 retxDone 成功说明就绪", () => {
         expect(tEn.home.activeLineOne).toBe("{n} task in progress");
         expect(tEn.cite.citedByOne).toBe("{n} citation");

@@ -34,7 +34,7 @@ from texlate.server.reading.commands import (
     SYMBOLS,
 )
 from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
-from texlate.server.reading.mathrows import MATH_ENVS, display
+from texlate.server.reading.mathrows import MATH_ENVS, clean, display
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -212,11 +212,10 @@ def _dollar(cur: Cursor, at: int) -> Iterable[Inline]:
 
 
 def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
-    if not tex.strip():
-        return ()
-    if block:
+    if block and tex.strip():
         return (display("", tex, cur.known.labels),)
-    return ({"type": "math", "tex": tex.strip()},)
+    inline = clean(tex, cur.known.labels)
+    return ({"type": "math", "tex": inline},) if inline else ()
 
 
 # -------------------------------------------------------------- 占位符与逐字内容
@@ -460,7 +459,7 @@ def _note(cur: Cursor, _name: str) -> Iterable[Inline]:
 
 
 def _ensure_math(cur: Cursor, _name: str) -> Iterable[Inline]:
-    return [{"type": "math", "tex": tex.strip()} for tex in _arguments(cur, 1)]
+    return [part for tex in _arguments(cur, 1) for part in _math(cur, tex, block=False)]
 
 
 def _ding(cur: Cursor, _name: str) -> Iterable[Inline]:
