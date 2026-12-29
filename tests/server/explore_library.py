@@ -10,8 +10,10 @@ from texlate.server.explore.candidates import Material
 from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
-from texlate.server.paper_insight import Evidence, Finding, Insight
+from texlate.server.paper_insight import points
+from texlate.server.schemas.blocks import Block, Cite, ProseBlock, Stat, StatsBlock
 from texlate.server.schemas.explore import PaperCard
+from texlate.server.schemas.insight import InsightReading, InsightSection, SectionName
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,7 +42,7 @@ def paper(  # noqa: PLR0913 -- 各测试只写自己关心的几项
     group: str | None = None,
     aid: str = "",
     refs: tuple[Reference, ...] = (),
-    insight: Insight | None = None,
+    reading: InsightReading | None = None,
     age: float = 10,
     opened: float = 0,
 ) -> LibraryPaper:
@@ -53,7 +55,8 @@ def paper(  # noqa: PLR0913 -- 各测试只写自己关心的几项
         abstract_original=_ABSTRACTS.get(about, about),
         group_id=group,
         references=refs,
-        insight=insight,
+        reading=reading,
+        insight=points(reading) if reading else None,
         added=NOW - age * DAY,
         opened=opened,
         read=bool(opened),
@@ -66,25 +69,34 @@ def library(*papers: LibraryPaper, groups: dict[str, str], **state: Any) -> Corp
 
 
 def reading(
-    idea: str = "收益可能来自加深，而非挑得准。可做对照。",
-    *,
+    *doubts: str,
     findings: Sequence[tuple[str, int, str]] = (("速度提升 2 倍", 3, "2x faster"),),
     limitations: Sequence[str] = ("只测了一个模型：其余未知。",),
-) -> Insight:
-    """一份精读；``findings`` 每项是论点、页码与原文。"""
-    return Insight(
-        takeaway="省时但不涨点",
-        problem="逐词解码太慢",
-        method="让小模型先猜",
-        findings=[
-            Finding(claim=claim, evidence=Evidence(page=page, quote=quote))
-            for claim, page, quote in findings
-        ],
-        limitations=list(limitations),
-        insight=idea,
-        scope="全文",
+    stats: Sequence[Stat] = (),
+    followups: Sequence[str] = (),
+) -> InsightReading:
+    """一份精读：``doubts`` 是推断，``findings`` 每项是论点、页码与原文。"""
+    proof = [Cite(page=page, quote=quote, found=True) for _, page, quote in findings]
+    claims = "\n".join(f"- {claim}[{i}]" for i, (claim, _, _) in enumerate(findings, 1))
+    trust = [f"- {text}" for text in limitations]
+    trust += [f"- **推断** {text}" for text in doubts]
+    sections: list[tuple[SectionName, list[Block]]] = [
+        ("claim", [_prose("省时但不涨点")]),
+        ("numbers", [StatsBlock(type="stats", items=list(stats))] if stats else []),
+        ("method", [_prose("**怎么做** 让小模型先猜")]),
+        ("evidence", [_prose(claims, *proof)]),
+        ("trust", [_prose("\n".join(trust))]),
+    ]
+    return InsightReading(
+        status="done",
+        sections=[InsightSection(name=n, blocks=b) for n, b in sections if b],
+        followups=list(followups),
         model="test",
     )
+
+
+def _prose(text: str, *cites: Cite) -> ProseBlock:
+    return ProseBlock(type="prose", text=text, cites=list(cites))
 
 
 def reference(

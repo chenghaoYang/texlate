@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Request  # noqa: TC002
 
 from texlate.server.explore.cache import Cache
+from texlate.server.explore.profile import edit, profile_of
 from texlate.server.explore.sources import Sources, install
+from texlate.server.explore.storage import ExploreStore
 from texlate.server.http import _api_error
 from texlate.server.schemas.explore import (
     FeedbackRequest,
@@ -16,7 +18,6 @@ from texlate.server.schemas.explore import (
     Profile,
     ProfileAction,
     SavedPapers,
-    Signals,
     TodayAction,
     TodayState,
 )
@@ -44,16 +45,18 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
     install(sources)
     app.state.explore_sources = sources
+    _today(app, deps)
+    _profile(app, deps)
+    _papers(app, deps)
 
-    def settings() -> dict[str, Any]:
-        return dict(deps.settings_store.load())
 
+def _today(app: FastAPI, deps: AppDeps) -> None:
     @app.get("/api/explore/today")
     async def explore_today(request: Request, date: str = "") -> TodayState:
         """读取某天的今日刊，缺省为最近一期；不触发联网或模型。"""
         require_local(deps, request)
         del date
-        saved = settings()
+        saved: dict[str, Any] = dict(deps.settings_store.load())
         return TodayState(
             edition=None,
             dates=[],
@@ -69,19 +72,28 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         del body
         raise _api_error(503, "今日刊尚未就绪", "not_ready")
 
+
+def _profile(app: FastAPI, deps: AppDeps) -> None:
+    documents = ExploreStore(deps.root)
+
     @app.get("/api/explore/profile")
     async def explore_profile(request: Request) -> Profile:
         """读取兴趣画像。"""
-        require_local(deps, request)
-        return Profile(themes=[], papers={}, signals=Signals(), updated_at=0, job=Job())
+        return profile_of(await deps.corpus.load(require_local(deps, request)))
 
     @app.post("/api/explore/profile")
     async def explore_profile_edit(request: Request, body: ProfileAction) -> Profile:
         """编辑或重建兴趣画像。"""
-        require_local(deps, request)
-        del body
-        raise _api_error(503, "兴趣画像尚未就绪", "not_ready")
+        corpus = await deps.corpus.load(require_local(deps, request))
+        if body.action == "rebuild":
+            raise _api_error(503, "助手归纳方向尚未就绪", "not_ready")
+        if not edit(corpus, body):
+            raise _api_error(404, "没有找到这个方向", "not_found")
+        documents.write("profile", corpus.profile)
+        return profile_of(corpus)
 
+
+def _papers(app: FastAPI, deps: AppDeps) -> None:
     @app.post("/api/explore/feedback")
     async def explore_feedback(request: Request, body: FeedbackRequest) -> SavedPapers:
         """记录反馈并返回最新的稍后读列表。"""
