@@ -78,6 +78,12 @@ export default function ToastHost() {
     });
     const sizeOf = (id: number) => sizes().get(id) ?? NONE;
     const front = () => sizeOf(live().at(-1) ?? 0);
+    /** 展开后这几条一共占多高 */
+    const span = (ids: number[]) => {
+        let sum = 0;
+        for (const id of ids) sum += sizeOf(id).height + GAP;
+        return sum;
+    };
     /** 比它新的提示条，从最新的数起 */
     const above = (id: number) => {
         const ids = live();
@@ -119,10 +125,7 @@ export default function ToastHost() {
             (last) => (gone() ? last : above(props.id)),
             [],
         );
-        const lift = () =>
-            open()
-                ? newer().reduce((sum, id) => sum + sizeOf(id).height + GAP, 0)
-                : newer().length * PEEK;
+        const lift = () => (open() ? span(newer()) : newer().length * PEEK);
         /** 收拢时叠在后面的与最前一条同宽同高，边缘才整齐 */
         const box = () =>
             open() || !newer().length ? sizeOf(props.id) : front();
@@ -205,7 +208,7 @@ export default function ToastHost() {
             data-open={open() ? "" : undefined}
             style={{
                 "--content-left": docked() ? `${width()}px` : "0px",
-                "--stack": `${live().reduce((sum, id) => sum + sizeOf(id).height + GAP, 0)}px`,
+                "--stack": `${span(live())}px`,
             }}
             onPointerEnter={() => setOpen(true)}
             onPointerLeave={() => setOpen(false)}

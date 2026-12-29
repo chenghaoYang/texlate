@@ -2,7 +2,7 @@
 // 等它恢复；其余情况让用户重新载入。任何一次导航都会让出错的部分重新来过。
 
 import { createEffect, createSignal, on, onMount, Show } from "solid-js";
-import { onReconnect, reachable, reportUnreachable } from "../api/reach";
+import { reachable, reportUnreachable } from "../api/reach";
 import { navSeq } from "../router";
 import { isMissingFile, outdated, reloadApp } from "../shell/freshness";
 import { sh } from "../shell/strings";
@@ -22,11 +22,17 @@ export default function ErrorFallback(props: {
     const updating = () => missing() && old() !== false;
 
     createEffect(on(navSeq, () => props.reset(), { defer: true }));
-    const retry = () => {
-        if (missing()) reloadApp();
-        else props.reset();
-    };
-    onReconnect(retry);
+    createEffect(
+        on(
+            reachable,
+            (up) => {
+                if (!up) return;
+                if (missing()) reloadApp();
+                else props.reset();
+            },
+            { defer: true },
+        ),
+    );
     onMount(async () => {
         if (!missing()) return;
         if (setOld(await outdated())) reloadApp();

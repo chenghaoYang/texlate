@@ -22,10 +22,8 @@ vi.mock("../stores/settings", () => ({
 }));
 
 const [up, setUp] = createSignal(true);
-const waiting = new Set<() => void>();
 vi.mock("../api/reach", () => ({
     reachable: () => up(),
-    onReconnect: (run: () => void) => void waiting.add(run),
     reportUnreachable: vi.fn(),
 }));
 
@@ -55,7 +53,6 @@ afterEach(() => {
     dispose?.();
     dispose = undefined;
     document.body.innerHTML = "";
-    waiting.clear();
     toast.clear();
     vi.clearAllMocks();
     vi.useRealTimers();
@@ -144,7 +141,6 @@ describe("页面文件没有加载到", () => {
         await settle();
         expect(text()).toContain(sh.broken.offline);
         setUp(true);
-        for (const run of waiting) run();
         expect(mocks.reload).toHaveBeenCalledOnce();
     });
 });
@@ -166,8 +162,9 @@ describe("页面自己出错", () => {
             </ErrorBoundary>
         ));
         expect(text()).toContain("没有拿到数据");
+        setUp(false);
         broken = false;
-        for (const run of waiting) run();
+        setUp(true);
         expect(text()).toBe("正常内容");
         expect(mocks.reload).not.toHaveBeenCalled();
     });

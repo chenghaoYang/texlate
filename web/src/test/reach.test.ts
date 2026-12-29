@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // 本机服务断开和恢复时，请求层与页面各自该看到什么。
 
-import { createRoot } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const HEALTH = "/api/health";
@@ -29,7 +28,7 @@ describe("本机服务是否连得上", () => {
         expect(reach.reachable()).toBe(true);
     });
 
-    it("断开后反复探测，间隔越来越长；恢复后通知仍在的页面各一次", async () => {
+    it("断开后只有一路探测，间隔越来越长，答话就算恢复", async () => {
         const reach = await fresh();
         let up = false;
         const fetcher = vi.fn(async () => {
@@ -37,16 +36,6 @@ describe("本机服务是否连得上", () => {
             return new Response("{}");
         });
         vi.stubGlobal("fetch", fetcher);
-        const stays = vi.fn();
-        const leaves = vi.fn();
-        const [offStays, offLeaves] = [stays, leaves].map((run) =>
-            createRoot((dispose) => {
-                reach.onReconnect(run);
-                return dispose;
-            }),
-        );
-        offLeaves!();
-
         void reach.reportUnreachable();
         void reach.reportUnreachable();
         await vi.advanceTimersByTimeAsync(0);
@@ -64,9 +53,6 @@ describe("本机服务是否连得上", () => {
         up = true;
         await vi.advanceTimersByTimeAsync(4000);
         expect(reach.reachable()).toBe(true);
-        expect(stays).toHaveBeenCalledOnce();
-        expect(leaves).not.toHaveBeenCalled();
-        offStays!();
     });
 
     it("网关答了话但服务没起来，仍算连不上", async () => {
