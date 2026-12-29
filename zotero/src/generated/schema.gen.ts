@@ -718,6 +718,11 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
     };
+    InsightKept: {
+      agent: string;
+      finished_at: number | null;
+      legacy: boolean;
+    };
     InsightPace: {
       first: number;
       whole: number;
@@ -742,7 +747,8 @@ export interface components {
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
     InsightRequest: {
-      action: "analyze" | "refresh" | "ask" | "stop" | "stop_answer";
+      action: "analyze" | "refresh" | "restore" | "ask" | "stop" | "stop_answer";
+      finished_at?: number | null;
       question?: string;
     };
     InsightSection: {
@@ -754,6 +760,7 @@ export interface components {
       draft: components["schemas"]["InsightReading"] | null;
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
+      previous: components["schemas"]["InsightKept"] | null;
       reading: components["schemas"]["InsightReading"] | null;
       source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];

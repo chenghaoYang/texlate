@@ -179,8 +179,8 @@ class Paper:
     def get(self) -> dict[str, Any]:
         return self.client.get(self.url).raise_for_status().json()
 
-    def post(self, action: str, question: str = "") -> dict[str, Any]:
-        body = {"action": action, "question": question}
+    def post(self, action: str, question: str = "", **more: object) -> dict[str, Any]:
+        body = {"action": action, "question": question, **more}
         return self.client.post(self.url, json=body).raise_for_status().json()
 
     def wait(self, ready: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:

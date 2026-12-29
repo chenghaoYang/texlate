@@ -327,6 +327,62 @@ def test_a_section_the_old_reading_never_had_is_not_asked_of_the_new_one(
     assert not done["legacy"]
 
 
+def test_a_replaced_reading_can_be_swapped_back_and_forth(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rewrite(conclusion: str) -> dict[str, Any]:
+        agent.script = ({**CLAIM, "text": conclusion}, *FULL[1:])
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] is None)
+
+    def swap(to: dict[str, Any]) -> dict[str, Any]:
+        return paper.post("restore", finished_at=to["finished_at"])
+
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    assert paper.get()["previous"] is None
+    state = rewrite("第二份。")
+    second, kept = state["reading"], state["previous"]
+    assert kept == {
+        "agent": "claude",
+        "finished_at": first["finished_at"],
+        "legacy": False,
+    }
+    # 说的是换成哪一份，不是对调：重复一次还是它。
+    for _ in range(2):
+        state = swap(first)
+        assert (state["reading"], paper.saved()["previous"]) == (first, second)
+    assert paper.points().takeaway == "看八倍的帧反而更快。"
+    with monkeypatch.context() as disk:
+        disk.setattr(insight_service, "atomic_json", _full)
+        body = {"action": "restore", "finished_at": second["finished_at"]}
+        refused = client.post(paper.url, json=body)
+    assert refused.status_code == HTTPStatus.INSUFFICIENT_STORAGE
+    assert paper.get()["reading"] == first
+    assert swap(second)["reading"] == second
+
+    # 只留最近换下来的一份。
+    third = rewrite("第三份。")
+    assert third["previous"]["finished_at"] == second["finished_at"]
+    gone = client.post(
+        paper.url, json={"action": "restore", "finished_at": first["finished_at"]}
+    )
+    assert gone.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_an_early_reading_is_kept_when_it_is_replaced(
+    client: TestClient, agent: Agent
+) -> None:
+    del agent
+    paper = Paper(client)
+    paper.save(EARLY)
+    early = paper.get()["reading"]
+    paper.post("refresh")
+    state = paper.wait(lambda s: s["draft"] is None)
+    assert state["previous"] == {"agent": "claude", "finished_at": None, "legacy": True}
+    assert paper.post("restore")["reading"] == early
+
+
 def test_a_refresh_that_failed_halfway_can_be_finished_or_given_up(
     client: TestClient, agent: Agent
 ) -> None:

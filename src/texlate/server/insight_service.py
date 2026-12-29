@@ -45,6 +45,7 @@ from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import (
     InsightBrief,
     InsightIndex,
+    InsightKept,
     InsightPace,
     InsightReading,
     InsightState,
@@ -131,6 +132,7 @@ class InsightService:
         waiting = file.reading is None or self._running(row["id"], "reading")
         return InsightState(
             reading=file.reading,
+            previous=_kept(file.previous),
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
@@ -164,6 +166,21 @@ class InsightService:
         file.draft.status, file.draft.error = "queued", ""
         file.draft.started_at = time.time()
         self._start(row, file, "reading", partial(self._read, row, file, fresh=fresh))
+
+    def restore(self, row: dict[str, Any], finished_at: float | None) -> None:
+        """换成 ``finished_at`` 那时写成的一份，现在这份留着；已经是它时什么都不做。"""
+        file = self._open(row)
+        now, kept = file.reading, file.previous
+        if now and now.finished_at == finished_at:
+            return
+        if kept is None or kept.finished_at != finished_at:
+            raise _api_error(404, "那一份精读已经不在了", "not_found")
+        swapped = {"reading": kept, "previous": now}
+        try:
+            self._save(row["id"], file.model_copy(update=swapped))
+        except InsightError as exc:
+            raise _api_error(507, _DISK, "storage_full") from exc
+        file.reading, file.previous = kept, now
 
     def ask(self, row: dict[str, Any], question: str) -> None:
         """追问；重问刚才失败或停下的同一个问题时，写在那一轮里。"""
@@ -476,6 +493,7 @@ def _settle(file: InsightFile, kind: _Kind, error: str = "") -> None:
     if kind == "reading" and file.draft:
         file.draft.stage, file.draft.writing = "", None
         if not error:
+            file.previous = file.reading or file.previous
             file.reading, file.draft = file.draft, None
 
 
@@ -492,13 +510,22 @@ def _halt(file: InsightFile, kind: _Kind) -> None:
 
 def _mentioned(file: InsightFile) -> list[str]:
     """精读与回答里推荐到的论文键。"""
-    readings = [reading for reading in (file.reading, file.draft) if reading]
+    versions = (file.reading, file.previous, file.draft)
+    readings = [reading for reading in versions if reading]
     blocks = [
         *(b for reading in readings for s in reading.sections for b in s.blocks),
         *(b for turn in file.thread for b in turn.blocks),
     ]
     picks = [item for b in blocks if isinstance(b, PapersBlock) for item in b.items]
     return list(dict.fromkeys(item.paper for item in picks))
+
+
+def _kept(reading: InsightReading | None) -> InsightKept | None:
+    if reading is None:
+        return None
+    return InsightKept(
+        agent=reading.agent, finished_at=reading.finished_at, legacy=reading.legacy
+    )
 
 
 def _glance(file: InsightFile) -> _Glance:

@@ -81,6 +81,7 @@ class InsightFile(BaseModel):
     """``insight.json`` 的内容。
 
     ``rev`` 是页码所对应的发布修订，``original`` 是所依据原文的指纹；早先的存档只有前者。
+    ``previous`` 是重写时换下来的那一份，只留最近的，供换回去。
     ``version`` 比这里的新时，其余各项都读不懂，留空。
     """
 
@@ -88,6 +89,7 @@ class InsightFile(BaseModel):
     rev: int
     original: str = ""
     reading: InsightReading | None = None
+    previous: InsightReading | None = None
     draft: InsightReading | None = None
     thread: list[AskTurn] = Field(default_factory=list)
     papers: dict[str, PaperCard] = Field(default_factory=dict)
