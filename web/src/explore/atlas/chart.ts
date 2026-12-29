@@ -28,8 +28,10 @@ export interface Paper {
     keywords: string[];
     card: PaperCard;
     title: string;
-    /** 地图上放不下全名时的短名 */
+    /** 放不下全名时怎么称呼：有名字用名字，没有就是题目里能单独看懂的一截 */
     short: string;
+    /** 大家叫惯、题目里却没有写到的名字，如 CLIP；写题目时要一起写，才认得出是同一篇 */
+    alias: string;
     /** 点最大画多大，像素；见 dotSize */
     r: number;
 }
@@ -98,13 +100,6 @@ const monthOf = (node: AtlasNode, card: PaperCard): number | undefined => {
     return node.year === null ? undefined : Math.floor(node.year * 12 + 0.061);
 };
 
-/** 冒号前若是方法名就用它，如「DeepSeek-R1：…」；间隔号后面是批注，不写在图上 */
-export function shortTitle(title: string): string {
-    const [name] = title.split(" · ", 1);
-    const [head, rest] = name.split(/[:：]\s*/, 2);
-    return rest && head.length <= 24 ? head.trim() : name;
-}
-
 const RANK: Record<Kind, number> = { library: 0, cited: 1, candidate: 2 };
 
 /** 代表性：库内优先，再看被引，再看新旧；标签取舍与列表都按它 */
@@ -149,7 +144,10 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
             keywords: node.keywords,
             card,
             title,
-            short: shortTitle(title),
+            short: zh ? card.short_zh : card.short,
+            alias: title.toLowerCase().includes(card.nick.toLowerCase())
+                ? ""
+                : card.nick,
             r: 0,
         };
         byKey.set(node.key, paper);
@@ -200,6 +198,10 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         isle: isleById,
     };
 }
+
+/** 写全一篇用的大字与小字。题目里没有大家叫惯的名字时，名字用大字，题目写在下面 */
+export const headOf = ({ alias, title }: Paper): [string, string] =>
+    alias ? [alias, title] : [title, ""];
 
 export const otherEnd = (tie: Tie, paper: Paper): Paper =>
     tie.from === paper ? tie.to : tie.from;

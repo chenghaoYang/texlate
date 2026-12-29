@@ -1,25 +1,8 @@
-// 星图的数据：接口给的论文、星群与关系怎样整理成岛、短名和路径。
+// 星图的数据：接口给的论文、星群与关系怎样整理成岛、名字和路径。
 import { describe, expect, it } from "vitest";
-import { otherEnd, route, shortTitle } from "../explore/atlas/chart";
+import { headOf, otherEnd, route } from "../explore/atlas/chart";
 import { atlasOf, chartOf, sketch, surveyOf } from "./_atlas";
 import { survey } from "../explore/atlas/survey";
-
-describe("图上写的短名", () => {
-    it.each([
-        ["DeepSeek-R1：用强化学习激励推理能力", "DeepSeek-R1"],
-        ["ReAct: Synergizing Reasoning and Acting", "ReAct"],
-        // 冒号前是一整句时不是方法名，照旧写全
-        [
-            "Training Verifiers to Solve Math Word Problems: A Study",
-            "Training Verifiers to Solve Math Word Problems: A Study",
-        ],
-        ["注意力就是你所需要的一切", "注意力就是你所需要的一切"],
-        // 间隔号后面是批注
-        ["DINOv2 · 自监督视觉特征", "DINOv2"],
-    ])("%s 写作 %s", (title, short) => {
-        expect(shortTitle(title)).toBe(short);
-    });
-});
 
 describe("读进来的论文", () => {
     it("年月以发表日期为准，没有日期时用小数年份，都没有就空着", () => {
@@ -36,6 +19,23 @@ describe("读进来的论文", () => {
             march,
             march,
             undefined,
+        ]);
+    });
+
+    it("题目里没有写到大家叫惯的名字时，写全时名字在前、题目在后", () => {
+        const { papers } = chartOf({
+            papers: {
+                "DeepSeek-R1：用强化学习激励推理能力": {
+                    card: { nick: "DeepSeek-R1" },
+                },
+                从自然语言监督中学习视觉模型: { card: { nick: "CLIP" } },
+                让我们逐步验证: {},
+            },
+        });
+        expect(papers.map(headOf)).toEqual([
+            ["DeepSeek-R1：用强化学习激励推理能力", ""],
+            ["CLIP", "从自然语言监督中学习视觉模型"],
+            ["让我们逐步验证", ""],
         ]);
     });
 

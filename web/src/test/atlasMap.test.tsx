@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 // 地图上的手势、键盘与焦点：真实的台面，只是画不出像素。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Paper } from "../explore/atlas/chart";
-import { otherEnd } from "../explore/atlas/chart";
+import { headOf, otherEnd, type Paper } from "../explore/atlas/chart";
 import { route } from "../router";
 import { atlasOf } from "./_atlas";
 import {
@@ -328,17 +327,12 @@ describe("选中以后", () => {
             .slice(0, 12)
             .map((tie) => otherEnd(tie, paper));
         const names = written();
-        const start = (title: string) => title.replaceAll(" ", "").slice(0, 6);
-        expect(
-            names.some((name) =>
-                name.replaceAll(" ", "").startsWith(start(paper.title)),
-            ),
-        ).toBe(true);
-        const known = [paper, ...kin].map(({ title }) => start(title));
+        const start = (name: string) => name.replaceAll(" ", "").slice(0, 6);
+        const known = [paper, ...kin].map((one) => start(headOf(one)[0]));
+        expect(names.map(start)).toContain(known[0]);
         const isles = desk.chart.isles.map(({ label }) => label);
         for (const name of names)
-            if (!isles.includes(name))
-                expect(known).toContain(start(name.replace("…", "")));
+            if (!isles.includes(name)) expect(known).toContain(start(name));
     });
 
     it("把它拖出画面，边上出现指向它的箭头，点了就回来", async () => {

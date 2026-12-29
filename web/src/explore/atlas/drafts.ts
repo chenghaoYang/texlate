@@ -5,6 +5,7 @@ import type { Bridge } from "./bridges";
 import {
     byStanding,
     dotSize,
+    headOf,
     type Chart,
     type Isle,
     type Paper,
@@ -63,8 +64,10 @@ export interface Drafts {
 /** 线上隔这么远取一点，文字绕开它们；世界坐标 */
 export const BEADS = 0.03;
 const TILE = { w: 214, h: 66, face: 38 };
+/** 题目最多写几行，长题目多半也放得下 */
+const ROWS = 3;
 /** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
-const LEADING = 48;
+const LEADING = 60;
 /** 题目依次试点的右、左、下、上；都挤时再试右下、右上、左下、左上 */
 export const SIDES: Side[] = [
     "start",
@@ -149,7 +152,7 @@ export function gapSign(
     };
 }
 
-/** 小卡片的第二行：年份与被引 */
+/** 小卡片的末一行：年份与被引 */
 const byLine = ({ month, cited }: Paper): string =>
     [
         month === undefined ? "" : s.year(Math.floor(month / 12)),
@@ -178,13 +181,21 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
 
     // ---------- 论文 ----------
 
+    /** 称呼尽量写窄，两行放不下的才放宽 */
+    const shortly = ({ short }: Paper): Body => {
+        const narrow = compose("paper", short, 132, 2);
+        return narrow.lines.at(-1)!.endsWith("…")
+            ? compose("paper", short, 190, ROWS)
+            : narrow;
+    };
     const picked = (
         layout: Layout,
         paper: Paper,
         within: Box,
         must: boolean,
     ): Draft => {
-        const body = compose("paper-on", paper.title, 190, 2);
+        const [head, under] = headOf(paper);
+        const body = compose("paper-on", head, 190, ROWS, [under]);
         return {
             ...placeAt(layout, paper),
             id: `paper:${paper.index}`,
@@ -200,8 +211,8 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
     /** 与焦点有关的：先保证都有名字，再写全名和关系 */
     const related = (layout: Layout, paper: Paper, note: string): Draft => {
         const bodies = [
-            compose("paper", paper.short, 132, 2),
-            compose("paper", paper.title, 190, 2, [note]),
+            shortly(paper),
+            compose("paper", paper.alias || paper.title, 190, ROWS, [note]),
         ];
         return {
             ...placeAt(layout, paper),
@@ -241,14 +252,17 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
         const { layout } = view;
         const shrink = dotScale(layout.near * base);
         const first = leading ? 0 : WORDS / layout.near;
-        const short = compose("paper", paper.short, 132, 2);
-        const full = compose("paper", paper.title, 176, 2);
+        const [head, under] = headOf(paper);
+        const short = shortly(paper);
+        const full = compose("paper", head, 176, ROWS, [under]);
+        const text = compose("tile", head, TILE.w - TILE.face - 28, ROWS, [
+            under,
+            byLine(paper),
+        ]);
         const card: Body = {
-            ...compose("tile", paper.title, TILE.w - TILE.face - 28, 2, [
-                byLine(paper),
-            ]),
+            ...text,
             w: TILE.w,
-            h: TILE.h,
+            h: Math.max(TILE.h, text.h + 16),
             tile: paper,
         };
         const beside = (body: Body, from: number) =>
@@ -275,19 +289,20 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
         const cardForm = formOf(
             card,
             [
-                [-half, -TILE.h / 2],
-                [half - TILE.w, -TILE.h / 2],
+                [-half, -card.h / 2],
+                [half - card.w, -card.h / 2],
             ],
             CARDS / layout.near,
         );
         const fullFrom = Math.max(first, TITLES / layout.near);
-        const same = short.lines.join() === full.lines.join();
+        // 称呼就是整个题目时，不必换一种写法再写一遍
+        const whole = paper.short === paper.title;
         return {
             ...placeAt(layout, paper),
             id: `paper:${paper.index}`,
-            bodies: same ? [full, card] : [short, full, card],
-            forms: same
-                ? [near(full), cardForm]
+            bodies: whole ? [short, card] : [short, full, card],
+            forms: whole
+                ? [near(short), cardForm]
                 : [near(short), beside(full, fullFrom), cardForm],
             sides: SIDES,
             over: leading
@@ -532,12 +547,27 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 .filter((paper) => !named.includes(paper))
                 .sort(bySize);
             // 全图时就有短题的几篇：各岛分到的差不多；引用排列里看的是谁最高
-            const each = Math.max(2, Math.round(LEADING / wanted.length));
+            const sizes = wanted.map(({ index }) => here[index].length);
+            const most = Math.max(...sizes);
+            const upTo = (each: number) =>
+                sizes.reduce((sum, size) => sum + Math.min(size, each), 0);
+            let each = 2;
+            while (each < most && upTo(each + 1) <= LEADING) each++;
             const given = new Uint16Array(chart.isles.length);
             const leading =
                 layout.lens === "citation"
                     ? order.slice(0, LEADING)
-                    : order.filter(({ isle }) => given[isle]++ < each);
+                    : order.filter((paper) => {
+                          const nth = given[paper.isle];
+                          // 要写三行的等放大了再写，除非是岛上最要紧的那篇
+                          if (
+                              nth >= each ||
+                              (nth && shortly(paper).lines.length > 2)
+                          )
+                              return false;
+                          given[paper.isle]++;
+                          return true;
+                      });
             const later = order.filter((paper) => !leading.includes(paper));
             /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
             const faint = named.length > 2;
