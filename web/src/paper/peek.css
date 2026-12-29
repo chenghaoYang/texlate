@@ -130,6 +130,7 @@
     overflow: hidden;
     color: var(--ink-2);
     font: 400 var(--text-body) var(--font-paper);
+    text-wrap: pretty;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
@@ -267,9 +268,13 @@
 .peek.tall {
     grid-template: var(--peek-stage) minmax(0, 1fr) / minmax(0, 1fr);
 }
+/* 首页与下面的题目左边对齐，右边让出关闭与换面的键 */
 .tall .peek-stage {
-    place-items: start center;
-    padding-top: 24px;
+    place-items: start;
+    padding: 24px 28px 0;
+}
+.tall .peek-piece {
+    place-items: start;
 }
 .tall .peek-stage:has(.peek-art) {
     padding: 0;
@@ -285,8 +290,8 @@
 }
 /* 首页只有上半张，换面的键放到纸外面，不盖正文 */
 .tall .peek-sides {
-    right: 9px;
-    bottom: 12px;
+    right: 14px;
+    bottom: 14px;
     left: auto;
     translate: none;
 }
@@ -302,7 +307,6 @@
 }
 .tall h2 {
     font: 700 var(--text-title) var(--font-title);
-    -webkit-line-clamp: 2;
 }
 .tall .peek-original {
     margin-top: 4px;
