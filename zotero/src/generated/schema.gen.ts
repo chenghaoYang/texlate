@@ -11,6 +11,7 @@ export interface components {
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth";
       task_id: string;
     };
+    Align: "l" | "c" | "r";
     Alignment: {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
@@ -305,6 +306,182 @@ export interface components {
       label: string;
       value: string;
     };
+    DocAlgorithm: {
+      id: string;
+      lines: components["schemas"]["DocLine"][];
+      type: "algorithm";
+    };
+    DocBlock: components["schemas"]["DocHeading"] | components["schemas"]["DocParagraph"] | components["schemas"]["DocList"] | components["schemas"]["DocTheorem"] | components["schemas"]["DocSection"] | components["schemas"]["DocFloat"] | components["schemas"]["DocImages"] | components["schemas"]["DocTable"] | components["schemas"]["DocAlgorithm"] | components["schemas"]["DocCode"] | components["schemas"]["DocReferences"];
+    DocBreak: {
+      type: "break";
+    };
+    DocCell: {
+      align?: components["schemas"]["Align"];
+      en?: components["schemas"]["DocInline"][];
+      rows?: number;
+      seq?: number;
+      span?: number;
+      tint?: boolean;
+      zh?: components["schemas"]["DocInline"][];
+    };
+    DocChunk: {
+      children: components["schemas"]["DocInline"][];
+      seq: number;
+      type: "chunk";
+    };
+    DocCite: {
+      after?: components["schemas"]["DocInline"][];
+      before?: components["schemas"]["DocInline"][];
+      keys: string[];
+      style: "paren" | "text" | "author" | "year";
+      type: "cite";
+    };
+    DocCode: {
+      code: string;
+      id: string;
+      language?: string;
+      type: "code";
+    };
+    DocFloat: {
+      blocks: components["schemas"]["DocBlock"][];
+      caption?: components["schemas"]["DocText"];
+      id: string;
+      kind: components["schemas"]["FloatKind"];
+      number: string;
+      type: "float";
+    };
+    DocFormula: {
+      env: string;
+      rows: components["schemas"]["DocRow"][];
+      type: "display";
+    };
+    DocHeading: {
+      appendix: boolean;
+      id: string;
+      level: number;
+      number: string;
+      text: components["schemas"]["DocText"];
+      type: "heading";
+    };
+    DocImage: {
+      height: number;
+      src: string;
+      width: number;
+    };
+    DocImages: {
+      id: string;
+      rows: components["schemas"]["DocPanel"][][];
+      type: "images";
+    };
+    DocInline: string | components["schemas"]["DocSpan"] | components["schemas"]["DocChunk"] | components["schemas"]["DocMath"] | components["schemas"]["DocFormula"] | components["schemas"]["DocCite"] | components["schemas"]["DocRef"] | components["schemas"]["DocLink"] | components["schemas"]["DocBreak"] | components["schemas"]["DocTex"];
+    DocItem: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      label?: components["schemas"]["DocText"];
+      mark?: string;
+      type: "item";
+    };
+    DocLine: {
+      depth: number;
+      en: components["schemas"]["DocInline"][];
+      note?: components["schemas"]["DocInline"][];
+      number?: number;
+    };
+    DocLink: {
+      children: components["schemas"]["DocInline"][];
+      href: string;
+      type: "link";
+    };
+    DocList: {
+      id: string;
+      items: components["schemas"]["DocItem"][];
+      style: "bullet" | "ordered" | "described";
+      type: "list";
+    };
+    DocMath: {
+      tex: string;
+      type: "math";
+    };
+    DocName: {
+      en: string;
+      zh: string;
+    };
+    DocPanel: {
+      caption?: components["schemas"]["DocText"];
+      images: components["schemas"]["DocImage"][];
+      label?: string;
+    };
+    DocParagraph: {
+      continued?: boolean;
+      id: string;
+      lead?: components["schemas"]["DocText"];
+      text?: components["schemas"]["DocText"];
+      type: "para";
+    };
+    DocRef: {
+      children?: components["schemas"]["DocInline"][];
+      labels: string[];
+      text?: string;
+      type: "ref";
+    };
+    DocReference: {
+      key: string;
+      name: components["schemas"]["DocName"];
+      number: number;
+      text: components["schemas"]["DocInline"][];
+      year: string;
+    };
+    DocReferences: {
+      id: string;
+      type: "references";
+    };
+    DocRow: {
+      labels?: string[];
+      number: string;
+      tex: string;
+    };
+    DocSection: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      title?: components["schemas"]["DocText"];
+      type: "abstract" | "proof" | "quote" | "box";
+    };
+    DocSpan: {
+      children: components["schemas"]["DocInline"][];
+      type: "strong" | "em" | "code" | "caps" | "underline" | "strike" | "sup" | "sub" | "note";
+    };
+    DocTable: {
+      align: components["schemas"]["Align"][];
+      caption?: components["schemas"]["DocText"];
+      head: number;
+      id: string;
+      label?: string;
+      rows: components["schemas"]["DocTableRow"][];
+      type: "table";
+    };
+    DocTableRow: {
+      cells: components["schemas"]["DocCell"][];
+      rule?: boolean;
+      tint?: boolean;
+      under?: number[][];
+    };
+    DocTex: {
+      text: string;
+      type: "tex";
+    };
+    DocText: {
+      en: components["schemas"]["DocInline"][];
+      seq: number | null;
+      zh: components["schemas"]["DocInline"][] | null;
+    };
+    DocTheorem: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      name: components["schemas"]["DocName"];
+      number: string;
+      title?: components["schemas"]["DocText"];
+      type: "theorem";
+    };
     DoneEventData: {
       artifacts: Record<string, string>;
       stats: components["schemas"]["DoneStats"];
@@ -468,6 +645,7 @@ export interface components {
       sec?: number;
       [key: string]: unknown;
     };
+    FloatKind: "figure" | "table" | "algorithm" | "listing";
     FlowBlock: {
       edges: components["schemas"]["FlowEdge"][];
       nodes: components["schemas"]["FlowNode"][];
@@ -819,6 +997,14 @@ export interface components {
       sentmap_url?: string;
       seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
       view: "pdf" | "html" | "dom";
+    };
+    ReadingDocument: {
+      authors: string[];
+      blocks: components["schemas"]["DocBlock"][];
+      labels: Record<string, string>;
+      published: string;
+      references: components["schemas"]["DocReference"][];
+      title: components["schemas"]["DocText"] | null;
     };
     ReadingPositions: {
       original?: components["schemas"]["Pos"];
