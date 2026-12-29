@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from texlate.server.routers import (
     channels,
+    cover,
     discover,
     files,
     library,
@@ -46,6 +47,7 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     share.register(app, deps)
     meta.register(app, deps)
     reader.register(app, deps)
+    cover.register(app, deps)
     settings.register(app, deps)
     channels.register(app, deps)
     discover.register(app, deps)

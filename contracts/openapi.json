@@ -5002,6 +5002,49 @@
         "summary": "Task Chunks"
       }
     },
+    "/api/task/{task_id}/cover": {
+      "get": {
+        "description": "返回首页 JPEG，原文优先、译本其次；没有可用首页时 404，由前端排版封面接替。",
+        "operationId": "cover_get_api_task__task_id__cover_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Rev",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cover Get"
+      }
+    },
     "/api/task/{task_id}/latex": {
       "post": {
         "description": "选区 → 原始 LaTeX 切片（三级回落 + 句级裁剪 + 间隙回收）。\n\n400 seqs 非法/超限；404 task（租户隔离）；\n422 ``arxiv_html``（无 tex 源）或源码均不可得。",
