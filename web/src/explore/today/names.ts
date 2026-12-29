@@ -1,16 +1,9 @@
-// 今日里的叫法：论文自己起的短名，如 LiteFrame，没有时用故事里对它的叫法；
+// 今日里的叫法：论文通行的名字，如 LiteFrame，没有时用故事里对它的叫法；
 // 题目里哪一段是名字；后面的提问框怎么写。
 
 import type { PaperCard, Story } from "../../api/client";
-import { shortName } from "../../blocks/context";
 import { visualLength } from "../../paper/gist";
 import { s } from "./strings";
-
-/** 论文自己起的短名；没有时为空 */
-export const nickOf = (paper: PaperCard): string => {
-    const name = shortName(paper);
-    return paper.title.startsWith(name) && name !== paper.title ? name : "";
-};
 
 /** 比这更长的是一句话，不是名字 */
 const NAME = 12;
@@ -21,14 +14,14 @@ const steps = (story: Story) =>
         block.type === "timeline" ? block.items : [],
     );
 
-/** 题目里没有短名的（如 SPIN），用故事里对它的叫法 */
+/** 没有通行名字的，用故事里对它的叫法 */
 export function namesIn(story: Story): (paper: PaperCard) => string {
     const called = new Map(
         steps(story).map(({ paper, title }) => [paper, title]),
     );
     return (paper) => {
         const name = called.get(paper.key) ?? "";
-        return nickOf(paper) || (visualLength(name) <= NAME ? name : "");
+        return paper.nick || (visualLength(name) <= NAME ? name : "");
     };
 }
 
@@ -55,7 +48,7 @@ export function splitName(
     papers: readonly PaperCard[],
 ): { name: string; rest: string } | undefined {
     const [, name, rest = ""] = /^([^：:]+)(?:[：:]\s*(.+))?$/.exec(title)!;
-    return papers.some((paper) => nickOf(paper) === name)
+    return papers.some((paper) => paper.nick === name)
         ? { name, rest }
         : undefined;
 }

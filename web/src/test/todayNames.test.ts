@@ -4,8 +4,8 @@ import type { Block, Story } from "../api/client";
 import { namesIn, splitName, strung } from "../explore/today/names";
 import { card } from "./_papers";
 
-const paper = (key: string, title: string, published = "2025-01-01") =>
-    card(key, { title, published });
+const paper = (key: string, title: string, nick = "") =>
+    card(key, { title, nick });
 
 /** 一条脉络，每一步写着论文的键与叫法 */
 const thread = (...steps: [key: string, title: string][]): Story => ({
@@ -34,9 +34,9 @@ const thread = (...steps: [key: string, title: string][]): Story => ({
 
 describe("论文叫什么", () => {
     const spin = paper("甲", "Self-Play Fine-Tuning Converts Weak Models");
-    const spc = paper("乙", "SPC: Evolving Self-Play Critic");
+    const spc = paper("乙", "SPC: Evolving Self-Play Critic", "SPC");
 
-    it("题目里没有短名时用故事里的叫法", () => {
+    it("没有通行名字时用故事里的叫法", () => {
         const nameOf = namesIn(thread(["甲", "SPIN"], ["乙", "自博弈评审"]));
         expect(nameOf(spin)).toBe("SPIN");
         expect(nameOf(spc)).toBe("SPC");
@@ -62,7 +62,9 @@ describe("论文叫什么", () => {
 
 describe("挂出来的几篇", () => {
     const papers = ["丙", "甲", "乙", "丁", "戊", "外"].map((key) =>
-        paper(key, key, `2025-0${"甲乙丙丁戊外".indexOf(key) + 1}-01`),
+        card(key, {
+            published: `2025-0${"甲乙丙丁戊外".indexOf(key) + 1}-01`,
+        }),
     );
     const story = thread(
         ...["甲", "乙", "丙", "丁", "戊"].map((key): [string, string] => [
