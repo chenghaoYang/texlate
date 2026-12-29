@@ -13,15 +13,31 @@ export interface CiteTarget {
     quote: string;
 }
 
+/** 图上的一项，如一根柱子、一个格子：它在哪张图里、是谁、数值多少 */
+export interface Picked {
+    title: string;
+    name: string;
+    value: string;
+}
+
 export interface BlockContext {
     /** 块内 paper 键对应的名片 */
     papers: Record<string, PaperCard>;
     /** 出处省略 paper 时所指的论文；单篇精读传当前论文 */
     current?: PaperCard;
-    /** 点开出处：跳到原文页并高亮引文；缺省时打开阅读器对应页 */
-    onCite?: (cite: CiteTarget) => void;
+    /**
+     * 点开出处：跳到原文页并高亮引文；缺省时打开阅读器对应页。
+     * 一个标签可能并了同一页的几句引文，其余的在 also 里，没有就是空的。
+     */
+    onCite?: (cite: CiteTarget, also: CiteTarget[]) => void;
     /** 正在看的那处出处，对应的页码标签保持选中 */
     active?: CiteTarget;
+    /** 点了图上的一项；提问页据此接着问 */
+    onPick?: (item: Picked) => void;
+    /** 正在别处看的那篇论文的键，它的页码标签都亮起来 */
+    lit?: string;
+    /** 指着哪一处出处；移开时为空 */
+    onPoint?: (cite?: CiteTarget) => void;
 }
 
 /** 一块之内看到的上下文 */
@@ -76,7 +92,8 @@ export function citeLabel(
         : place;
 }
 
-const citesIn = (value: unknown): Cite[] =>
+/** 一块里的全部出处，按出现的先后 */
+export const citesIn = (value: unknown): Cite[] =>
     !value || typeof value !== "object"
         ? []
         : "quote" in value && "found" in value
@@ -103,19 +120,19 @@ export const sameTarget = (a: CiteTarget, b?: CiteTarget): boolean =>
     !!b && a.paper === b.paper && a.page === b.page && a.quote === b.quote;
 
 /** 点开出处。没有接管时，库内论文打开阅读器对应页，库外的先看速览 */
-export function openCite(context: BlockContext, cite: Cite): void {
-    const target = targetOf(cite);
+export function openCite(context: BlockContext, cites: readonly Cite[]): void {
+    const [target, ...also] = cites.map(targetOf);
     if (context.onCite) {
-        context.onCite(target);
+        context.onCite(target, also);
         return;
     }
-    const paper = paperOf(context, cite.paper);
+    const paper = paperOf(context, target.paper);
     if (!paper) return;
     if (paper.task_id)
         navigate({
             page: "reader",
             taskId: paper.task_id,
-            originalPage: cite.page ?? undefined,
+            originalPage: target.page ?? undefined,
         });
     else peekPaper(paper);
 }

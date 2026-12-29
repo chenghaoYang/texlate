@@ -1,5 +1,319 @@
-// AskPage —— 占位，路由已就绪。
+// 提问：向自己的论文库提问，回答排成一篇有图有出处的文章。
+// 没有提问时是首页；问了以后，问题变成标题，输入框滑到底部，随时可以接着问。
+
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    Index,
+    on,
+    Show,
+} from "solid-js";
+import type { BlockContext } from "../../blocks/BlockView";
+import Icon from "../../components/Icon";
+import { isLive } from "../../insight/reading";
+import { keepTime } from "../../library/when";
+import { navigate, route } from "../../router";
+import { provideCommands, type Command } from "../../ui/commands";
+import { Empty } from "../../ui/controls";
+import { showMenu } from "../../ui/menu";
+import PageHeader from "../../ui/PageHeader";
+import { loadSaved } from "../papers";
+import "./ask.css";
+import Composer, { type ComposerHandle } from "./Composer";
+import Dock from "./Dock";
+import {
+    addPapers,
+    clearWords,
+    item,
+    papers,
+    setItem,
+    setPapers,
+    setText,
+    text,
+    web,
+    wording,
+} from "./draft";
+import { createDrop } from "./drop";
+import History from "./History";
+import Home from "./Home";
+import { cardsOf, libraryPapers, withSaved } from "./library";
+import { createSession } from "./session";
+import { rehearse } from "./stage";
+import { s } from "./strings";
+import Turn, { Ghost } from "./Turn";
+
+/** 问过这么几次之后，步骤一开始就收成一行 */
+const NOVICE = 3;
+/** 问题超过这么多字，标题就小一号；再长四倍的只比正文大一点 */
+const LONG = 42;
 
 export default function AskPage() {
-    return <main class="page" />;
+    let main!: HTMLElement;
+    let column!: HTMLDivElement;
+    let recall!: HTMLButtonElement;
+    let parts: ComposerHandle | undefined;
+    const session = createSession();
+    const library = createMemo(libraryPapers);
+    const choices = createMemo(() => withSaved(library()));
+    const cited = () => session.thread.data()?.papers ?? {};
+    const drop = createDrop(
+        () => [...choices(), ...Object.values(cited())],
+        (more) => {
+            addPapers(more);
+            parts?.field.focus();
+        },
+    );
+    const [listing, setListing] = createSignal(false);
+    /** 这次打开页面以后问到第几问 */
+    const [asked, setAsked] = createSignal(-1);
+    void loadSaved();
+    keepTime();
+
+    const open = () => !!session.id() || !!session.sent();
+    const threads = () => session.list.data()?.threads;
+    const title = () =>
+        session.turns()[0]?.question ??
+        threads()?.find(({ id }) => id === session.id())?.title ??
+        "";
+    const context = createMemo((): BlockContext => ({
+        papers: cited(),
+        // 只填进输入框，问不问由人定
+        onPick: (picked) => {
+            setItem(picked);
+            parts?.field.focus({ preventScroll: true });
+        },
+    }));
+
+    const ask = (
+        question: string,
+        scope = papers().map(({ key }) => key),
+    ): Promise<boolean> => {
+        if (session.live()) return Promise.resolve(false);
+        const home = !open();
+        const moves = parts && rehearse(parts);
+        const sending = session.ask({ question, scope, web: web() });
+        setAsked(session.turns().length - 1);
+        parts?.field.focus({ preventScroll: true });
+        if (home) moves?.opening(main.querySelector("h1")!);
+        else moves?.following(main, column);
+        return sending;
+    };
+    const send = async () => {
+        const question = wording();
+        if (!question || session.live()) return;
+        const kept = { text: text(), item: item() };
+        clearWords();
+        // 没送出去就把字还回来，除非已经在写别的
+        if ((await ask(question)) || text()) return;
+        setText(kept.text);
+        setItem(kept.item);
+    };
+
+    // 带着问题来的直接开始问，只带着论文来的先替人选好
+    createEffect(
+        on(route, (now) => {
+            if (now.page !== "ask" || now.thread) return;
+            const { question, scope = [] } = now;
+            if (question) void ask(question, scope);
+            if (scope.length) void cardsOf(scope, choices()).then(setPapers);
+        }),
+    );
+    // 看着哪段提问，就接着用它当初的范围；回到首页从头选
+    createEffect(
+        on(
+            () => session.thread.data()?.id,
+            (now, before) => {
+                const scope = session.thread.data()?.scope ?? [];
+                if (now)
+                    void cardsOf(scope, Object.values(cited())).then(setPapers);
+                else if (before) setPapers([]);
+            },
+        ),
+    );
+    createEffect(
+        on(open, (now) => {
+            if (!now) queueMicrotask(() => parts?.field.focus());
+        }),
+    );
+
+    const fresh = (): Command => ({
+        id: "ask.new",
+        label: s.fresh,
+        icon: "edit",
+        disabled: !open(),
+        run: () => navigate({ page: "ask" }),
+    });
+    const remove = (): Command => ({
+        id: "ask.remove",
+        label: s.remove,
+        icon: "trash",
+        danger: true,
+        disabled: !session.id(),
+        run: () => void session.remove({ id: session.id(), title: title() }),
+    });
+    provideCommands(() => ({
+        subject: title() || undefined,
+        commands: [
+            {
+                id: "ask.stop",
+                label: s.stop,
+                icon: "stop",
+                keys: "⌘.",
+                disabled: !session.live(),
+                run: session.stop,
+            },
+            {
+                id: "ask.write",
+                label: s.ask,
+                icon: "ask",
+                keys: "/",
+                rare: true,
+                run: () => parts?.field.focus(),
+            },
+            fresh(),
+            remove(),
+        ],
+    }));
+
+    const tools = (
+        <div class="ui-tools">
+            <button
+                type="button"
+                class="ui-icon"
+                title={s.fresh}
+                aria-label={s.fresh}
+                disabled={!open()}
+                onClick={() => navigate({ page: "ask" })}
+            >
+                <Icon name="edit" size={17} />
+            </button>
+            <button
+                ref={(el) => (recall = el)}
+                type="button"
+                class="ui-icon"
+                title={s.history}
+                aria-label={s.history}
+                aria-expanded={listing()}
+                onClick={() => {
+                    void session.list.refresh();
+                    setListing((on) => !on);
+                }}
+            >
+                <Icon name="history" size={17} />
+            </button>
+            <Show when={session.id()}>
+                <button
+                    type="button"
+                    class="ui-icon"
+                    title={s.more}
+                    aria-label={s.more}
+                    onClick={(e) => showMenu(e.currentTarget, [remove()])}
+                >
+                    <Icon name="moreHorizontal" size={17} />
+                </button>
+            </Show>
+        </div>
+    );
+    // 首页的大框和底部的胶囊是同一个，换页时跟着走
+    const composer = (
+        <Composer
+            large={!open()}
+            answering={session.live()}
+            choices={choices()}
+            over={drop.over()}
+            ref={(handle) => (parts = handle)}
+            onSend={() => void send()}
+            onStop={session.stop}
+        />
+    );
+
+    return (
+        <main
+            ref={(el) => (main = el)}
+            class="page headed ask"
+            classList={{
+                home: !open(),
+                long: title().length > LONG,
+                wordy: title().length > LONG * 4,
+            }}
+            onDragEnter={drop.accept}
+            onDragOver={drop.accept}
+            onDrop={drop.drop}
+        >
+            <Show
+                when={open()}
+                fallback={
+                    <Home
+                        session={session}
+                        library={library()}
+                        composer={composer}
+                        tools={tools}
+                        onAsk={(question) => void ask(question)}
+                        onHistory={() => setListing(true)}
+                    />
+                }
+            >
+                <PageHeader title={title()} tools={tools} />
+                <div class="ask-column" ref={(el) => (column = el)}>
+                    <Index
+                        each={session.turns()}
+                        fallback={
+                            <Show
+                                when={session.thread.error()}
+                                fallback={<Ghost />}
+                            >
+                                {(reason) => (
+                                    <Empty title={s.gone} text={reason()}>
+                                        <button
+                                            type="button"
+                                            class="ui-pill solid lg"
+                                            onClick={() =>
+                                                void session.thread.refresh()
+                                            }
+                                        >
+                                            {s.retry}
+                                        </button>
+                                    </Empty>
+                                )}
+                            </Show>
+                        }
+                    >
+                        {(turn, i) => (
+                            <Turn
+                                turn={turn()}
+                                context={context()}
+                                untitled={i === 0}
+                                fresh={i > 0 && i === asked()}
+                                unfolded={
+                                    isLive(turn()) &&
+                                    (threads()?.length ?? NOVICE) < NOVICE
+                                }
+                                offline={!!session.thread.error()}
+                                onAsk={
+                                    i === session.turns().length - 1
+                                        ? (question) => void ask(question)
+                                        : undefined
+                                }
+                                onResume={() => void session.resume()}
+                            />
+                        )}
+                    </Index>
+                </div>
+                <Dock
+                    scroller={() => main}
+                    column={() => column}
+                    live={session.live}
+                >
+                    {composer}
+                </Dock>
+            </Show>
+            <History
+                session={session}
+                open={listing()}
+                anchor={() => recall}
+                onClose={() => setListing(false)}
+            />
+        </main>
+    );
 }

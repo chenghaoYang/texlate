@@ -1,0 +1,40 @@
+// 吸在窗口底部的一条：输入框，以及正文在下面接着长时的「回到最新」。
+
+import { Show, type JSX } from "solid-js";
+import Icon from "../../components/Icon";
+import { createFollow } from "./follow";
+import { s } from "./strings";
+
+/** 正在长的那一问，最后一块内容就是眼下的末尾 */
+const END = ".ask-turn:last-child .ask-answer > :last-child";
+
+export default function Dock(props: {
+    scroller: () => HTMLElement;
+    column: () => HTMLElement;
+    live: () => boolean;
+    children: JSX.Element;
+}) {
+    let dock!: HTMLDivElement;
+    const follow = createFollow({
+        scroller: () => props.scroller(),
+        column: () => props.column(),
+        end: () => props.column().querySelector(END) ?? props.column(),
+        dock: () => dock,
+        live: () => props.live(),
+    });
+    return (
+        <div class="ask-dock" ref={(el) => (dock = el)}>
+            <Show when={props.live() && follow.below()}>
+                <button
+                    type="button"
+                    class="ask-latest ui-glass"
+                    onClick={() => follow.latest()}
+                >
+                    <Icon name="arrowDown" size={13} />
+                    {s.latest}
+                </button>
+            </Show>
+            {props.children}
+        </div>
+    );
+}
