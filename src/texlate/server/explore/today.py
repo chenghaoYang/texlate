@@ -82,6 +82,7 @@ _TEXT: Final = {
         "alphaxiv": "正在看同行在读什么",
         "references": "正在核对你的论文引用了谁",
         "details": "正在补全入围论文的资料",
+        "shelves": "正在换上新的书架",
         "failed": "编排时出了错。",
     },
     "en": {
@@ -90,6 +91,7 @@ _TEXT: Final = {
         "alphaxiv": "Seeing what others are reading",
         "references": "Matching what your papers cite",
         "details": "Filling in details for the shortlist",
+        "shelves": "Putting the new papers on the shelves",
         "failed": "Something went wrong while putting it together.",
     },
 }
@@ -99,9 +101,13 @@ _TEXT: Final = {
 class _Work:
     """一件后台做的事，和它做到了哪一步。"""
 
-    stage: Stage | Literal["compose"]
+    stage: Stage | Literal["compose", "shelves"]
     progress: float = 0
     task: asyncio.Task[None] | None = None
+
+    def reach(self, stage: Stage | Literal["compose", "shelves"], to: float) -> None:
+        """做到了哪一步；补过一轮资料再补一轮时，进度也只进不退。"""
+        self.stage, self.progress = stage, max(self.progress, to)
 
 
 class TodayService:
@@ -227,7 +233,9 @@ class TodayService:
         old = self._issue(str(today))
         if old and old.basis == basis and not renew:
             return old
-        self._error, work.stage, work.progress = "", "compose", 0.2
+        self._error = ""
+        stage = "compose" if work is self._composing else "shelves"
+        work.reach(stage, 0.2)
         past = self._past(today)
         desk = await self._desk(corpus, pool, _seen(corpus, past))
         order = running_order(quiet=soon is None)
@@ -236,7 +244,7 @@ class TodayService:
         else:
             told = _told(today, past)
             stories = await self._stories(desk, old, told, order, renew=renew)
-        work.progress = 0.8
+        work.reach(stage, 0.8)
         moment = Moment(
             day=str(today),
             at=time.time(),
@@ -342,9 +350,7 @@ class TodayService:
         """联网收集新论文，收好后换上新的书架；一样也没连上就照旧用上次的。"""
         corpus, old = await self._deps.corpus.load(tenant), self._pool()
 
-        def report(stage: Stage, progress: float) -> None:
-            self._collecting.stage, self._collecting.progress = stage, progress
-
+        report = self._collecting.reach
         themes = await asyncio.to_thread(themes_of, corpus)
         since = _announced(corpus.now)
         pool = await gather(corpus, themes, self._sources, old, report, since=since)

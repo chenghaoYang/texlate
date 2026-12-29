@@ -467,6 +467,33 @@ async def test_without_a_connection_the_issue_stands_and_it_does_not_insist(
 
 
 @pytest.mark.asyncio
+async def test_progress_only_moves_forward_while_shelves_are_filled_twice(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    net, seen = Net(desktop, monkeypatch), []
+
+    async def enrich(_ids: object, _sources: object, report: Report) -> None:
+        report("details", 0.7)
+        seen.append((await desktop.read()).job)
+
+    async def trace(_corpus: object, _sources: object, report: Report) -> bool:
+        report("references", 0.85)
+        seen.append((await desktop.read()).job)
+        return True
+
+    monkeypatch.setattr(today_mod, "enrich", enrich)
+    monkeypatch.setattr(today_mod, "trace", trace)
+    net.gate.set()
+    await desktop.settled()
+    assert [job.stage for job in seen] == [
+        "正在补全入围论文的资料",
+        "正在核对你的论文引用了谁",
+        "正在补全入围论文的资料",
+    ]
+    assert [job.progress for job in seen] == [0.7, 0.85, 0.85]
+
+
+@pytest.mark.asyncio
 async def test_restart_in_the_middle_of_collecting_starts_over(
     desktop: Desktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
