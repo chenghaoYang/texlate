@@ -258,6 +258,23 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
 # -------------------------------------------------------------- 图、表与算法
 
 
+@pytest.mark.parametrize("options", ["{0},{1}", "{1},{0}"])
+def test_options_are_found_wherever_they_are_written(
+    tmp_path: Path, options: str
+) -> None:
+    title = options.format("title={Hint for you}", "colback=white")
+    language = options.format("language=C", "numbers=left")
+    document = read_paper(
+        tmp_path,
+        f"\\begin{{tcolorbox}}[{title}]{LONG}\\end{{tcolorbox}}\n\n"
+        f"\\begin{{lstlisting}}[{language}]\nreturn 0;\n\\end{{lstlisting}}",
+        "\\usepackage{tcolorbox,listings}",
+    )
+    box, code = document["blocks"]
+    assert sketch([box])[0].endswith("Hint for you")
+    assert code["language"] == "c"
+
+
 def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -> None:
     panel = (
         "\\begin{{subfigure}}{{0.48\\linewidth}}\\includegraphics{{{0}}}"
