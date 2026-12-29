@@ -1,6 +1,13 @@
 // 今日刊的状态：正在看的这一期、写好待换的一期、往期，以及编排进行到哪一步。
 
-import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import {
+    createEffect,
+    createSignal,
+    on,
+    onCleanup,
+    onMount,
+    untrack,
+} from "solid-js";
 import { unwrap } from "solid-js/store";
 import {
     api,
@@ -11,10 +18,13 @@ import {
     type Story,
     type TodayState,
 } from "../../api/client";
+import { canRead } from "../../library";
 import { settingsStore } from "../../stores/settings";
+import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
 import { createPolled } from "../polled";
 import { createOpened } from "./opened";
+import { s } from "./strings";
 
 /** 离开这么久再回来时重新读一次，也许已经是新的一天 */
 const STALE_MS = 10 * 60_000;
@@ -44,6 +54,16 @@ const keep = (edition: Edition): Edition => {
     return { ...copy, stories: varied(copy.stories) };
 };
 
+/** 没有一期可看时处在哪一步 */
+export type Blank =
+    "waiting" | "composing" | "empty" | "few" | "failed" | "down";
+
+/** 论文库里有没有能读的论文；还不知道时为空 */
+function stocked(): boolean | undefined {
+    const { tasks, loaded, loadError } = taskStore.state;
+    return tasks.some(canRead) || (loaded && !loadError ? false : undefined);
+}
+
 export interface Issue {
     /** 正在看的这一期 */
     shown(): Edition | undefined;
@@ -65,8 +85,10 @@ export interface Issue {
     allow(on: boolean, agent?: AgentName): Promise<void>;
     /** 接口应答过了，不论有没有内容 */
     ready(): boolean;
-    /** 接口没有应答，还没有内容可看 */
-    down(): boolean;
+    blank(): Blank;
+    /** 没排成的原因 */
+    reason(): string;
+    /** 没连上就重新读，没排成就再排一次 */
     retry(): void;
     opened: ReturnType<typeof createOpened>;
 }
@@ -87,6 +109,9 @@ export function createIssue(): Issue {
         (state) => state.job.status === "running",
     );
     const state = polled.data;
+    /** 论文库里有论文、却还没有这一期时，自动排一次本机版 */
+    const [first, setFirst] = createSignal<"" | "asking" | "answered">("");
+    const [refused, setRefused] = createSignal("");
 
     const show = (edition: Edition | undefined) => {
         turning = false;
@@ -102,6 +127,13 @@ export function createIssue(): Issue {
             (stamp) => {
                 const next = state()?.edition;
                 const now = shown();
+                if (!next && date()) {
+                    // 那天的一期已经不在了，留在原来那一期
+                    turning = false;
+                    setDate("");
+                    toast.err(s.gonePast, { key: "today-past" });
+                    return void polled.refresh();
+                }
                 if (!stamp || !next) return show(undefined);
                 if (stamp === (now && `${now.date} ${now.built_at}`)) return;
                 if (!now || turning) show(keep(next));
@@ -111,8 +143,37 @@ export function createIssue(): Issue {
         ),
     );
 
+    const compose = async () => {
+        setFirst("asking");
+        setRefused("");
+        try {
+            polled.accept(await api.buildToday({ mode: "local" }));
+        } catch (cause) {
+            setRefused(errText(cause));
+        }
+        setFirst("answered");
+    };
+    createEffect(() => {
+        const now = state();
+        if (!now || now.edition || date() || now.job.status !== "idle") return;
+        if (stocked() && !untrack(first)) void compose();
+    });
+
+    const blank = (): Blank => {
+        const now = state();
+        if (!now) return polled.error() ? "down" : "waiting";
+        if (now.job.status === "running") return "composing";
+        if (now.job.status === "error" || refused()) return "failed";
+        const has = stocked();
+        if (has === undefined)
+            return taskStore.state.loadError ? "down" : "waiting";
+        if (!has) return "empty";
+        return first() === "answered" ? "few" : "waiting";
+    };
+
     onMount(() => {
         void polled.refresh();
+        void taskStore.ensureFresh();
         const back = () => {
             if (!document.hidden && Date.now() - read > STALE_MS)
                 void polled.refresh();
@@ -154,8 +215,13 @@ export function createIssue(): Issue {
             });
         },
         ready: () => !!state(),
-        down: () => !state() && !!polled.error(),
-        retry: () => void polled.refresh(),
+        blank,
+        reason: () => refused() || (state()?.job.error ?? ""),
+        retry: () => {
+            if (blank() === "failed") return void compose();
+            void polled.refresh();
+            void taskStore.refresh();
+        },
         opened: createOpened(() => shown()?.date ?? ""),
     };
 }

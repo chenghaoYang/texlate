@@ -23,7 +23,10 @@ const month = new Intl.DateTimeFormat(locale, {
 });
 /** 2026-12-29 → 12月29日星期二 */
 export const dayText = (date: string): string =>
-    date ? day.format(new Date(`${date}T12:00`)) : "";
+    day.format(new Date(`${date}T12:00`));
+/** 这台电脑上的今天，写成 2026-12-29 */
+export const localDate = (): string =>
+    new Intl.DateTimeFormat("sv-SE").format(new Date());
 export const monthText = (date: string): string =>
     month.format(new Date(`${date}T12:00`));
 
@@ -40,6 +43,7 @@ export const s = pick(
         invite: "请本机助手撰写…",
         freshReady: "新一期写好了",
 
+        arranging: "正在排今天这一期",
         composing: "正在编排第一期",
         composingText: "先读一遍你的论文库，再看看最近有哪些新论文和它们有关。",
         emptyTitle: "今日从你的论文库出发",
@@ -47,10 +51,12 @@ export const s = pick(
             "放进几篇论文，这里每天会有一期：今天值得读哪篇，几篇之间怎么接上，还有什么没人回答。",
         addPaper: "翻译一篇论文",
         toCharts: "看看榜单",
+        fewTitle: "论文还少，排不出一期",
         fewText: "论文库里的论文还少，能说的不多。再放几篇进来，故事会多起来。",
         downTitle: "没有连上本机服务",
         downText: "它可能还在启动，稍等片刻再试一次。",
-        failed: "这一期没有写成。",
+        failed: "这一期没有排成",
+        unwritten: "这一期没有写成。",
         failedText: (reason: string) => `${reason}下面是本机编排的一期。`,
         offline: "现在没有联网，这一期只用到了论文库里的内容。",
         retry: "再试一次",
@@ -78,6 +84,7 @@ export const s = pick(
         askHint: "想问什么",
         send: "提问",
         gone: "这则故事不在这一期里",
+        gonePast: "那天的一期已经不在了",
         copyLink: "复制链接",
         openStory: "打开",
 
@@ -105,6 +112,7 @@ export const s = pick(
         invite: "Have an assistant write it…",
         freshReady: "A new issue is ready",
 
+        arranging: "Laying out today’s issue",
         composing: "Putting together your first issue",
         composingText:
             "Reading through your library, then looking for new papers that relate to it.",
@@ -113,11 +121,13 @@ export const s = pick(
             "Add a few papers and an issue appears here each day: what is worth reading, how papers connect, and what nobody has answered yet.",
         addPaper: "Translate a paper",
         toCharts: "See the charts",
+        fewTitle: "Not enough papers for an issue yet",
         fewText:
             "Your library is still small, so there isn’t much to say yet. Add a few more papers and more stories will appear.",
         downTitle: "Can’t reach the local service",
         downText: "It may still be starting up. Try again in a moment.",
-        failed: "This issue wasn’t written.",
+        failed: "This issue couldn’t be put together",
+        unwritten: "This issue wasn’t written.",
         failedText: (reason: string) =>
             `${reason} Below is the issue compiled on this Mac.`,
         offline:
@@ -148,6 +158,7 @@ export const s = pick(
         askHint: "What do you want to know?",
         send: "Ask",
         gone: "That story isn’t in this issue",
+        gonePast: "That day’s issue is no longer available",
         copyLink: "Copy Link",
         openStory: "Open",
 
