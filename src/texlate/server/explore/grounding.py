@@ -38,7 +38,10 @@ if TYPE_CHECKING:
 
 _MARK: Final = re.compile(r"\s?\[(\d{1,2})\]")
 #: 一处或并列几处编号，方括号有时写成全角的
-_IDS: Final = re.compile(r"\s?[\[【]\s*E\d+(?:\s*[,，、;；/和-]\s*E\d+)*\s*[\]】]")
+_LIST: Final = r"[\[【]\s*E\d+(?:\s*[,，、;；/和-]\s*E\d+)*\s*[\]】]"
+_IDS: Final = re.compile(rf"\s?{_LIST}")
+#: 写到句号后面的编号，读起来像是下一句的
+_LATE: Final = re.compile(rf"([。！？；，、.!?;,]+)((?: ?{_LIST})+)")
 _ID: Final = re.compile(r"E\d+")
 _SENTENCE_END: Final = re.compile(r"[。！？；;\n]|[.!?](?=\s|$)")
 _LETTER: Final = re.compile(r"[^\W\d_]")
@@ -145,7 +148,8 @@ def _number_marks(record: dict[str, Any], sources: Sources) -> dict[str, Any]:
         numbers = dict.fromkeys(order.get(name) for name in _ID.findall(mark[0]))
         return "".join(f"[{number}]" for number in numbers if number)
 
-    text = _IDS.sub(renumber, str(record.get("text", "")))
+    text = _LATE.sub(r"\2\1", str(record.get("text", "")))
+    text = _IDS.sub(renumber, text)
     if not order:
         return record
     return record | {
@@ -214,9 +218,8 @@ def _said(text: str, number: int, written: list[Numeral]) -> bool:
     claims: list[Numeral] = []
     segment, start = "", 0
     for mark in _MARK.finditer(text):
-        before = text[start : mark.start()]
-        if before.strip():
-            segment = _SENTENCE_END.split(before)[-1]
+        before = _SENTENCE_END.split(text[start : mark.start()])
+        segment = next((part for part in reversed(before) if part.strip()), segment)
         if int(mark[1]) == number:
             claims += numerals(segment)
         start = mark.end()
