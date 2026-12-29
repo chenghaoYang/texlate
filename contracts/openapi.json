@@ -665,8 +665,15 @@
         "type": "object"
       },
       "AtlasEdge": {
-        "description": "节点关系。``cites`` 有方向，由 source 引用 target。",
+        "description": "节点关系，``note`` 是一句完整的说明。\n\n``cites``、``extends`` 与 ``applies`` 有方向：由 source 引用、延伸或应用 target。\n后三种由助手标注，``evidence`` 是双方核对过的原句；缺了一方，说明就以「推断」开头。",
         "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Cite"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "kind": {
             "enum": [
               "cites",
@@ -702,13 +709,14 @@
           "target",
           "kind",
           "weight",
-          "note"
+          "note",
+          "evidence"
         ],
         "title": "AtlasEdge",
         "type": "object"
       },
       "AtlasGap": {
-        "description": "两片星群之间值得追的空白；``question`` 可直接送去提问。",
+        "description": "两片星群之间值得追的空白；``question`` 可直接送去提问。\n\n``papers`` 是两侧的代表论文，先左后右，每侧一到两篇。",
         "properties": {
           "clusters": {
             "items": {
@@ -720,6 +728,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
           },
           "question": {
             "title": "Question",
@@ -739,7 +754,8 @@
           "title",
           "text",
           "clusters",
-          "question"
+          "question",
+          "papers"
         ],
         "title": "AtlasGap",
         "type": "object"
