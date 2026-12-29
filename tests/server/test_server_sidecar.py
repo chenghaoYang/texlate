@@ -13,6 +13,8 @@ import os
 import stat
 import sys
 import time
+from base64 import b64encode
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 import pytest
@@ -168,7 +170,9 @@ class TestSpaCacheHeaders:
         spa = tmp_path / "spa"
         (spa / "assets").mkdir(parents=True)
         (spa / "pdfjs").mkdir()
-        (spa / "index.html").write_text("<html>spa</html>", encoding="utf-8")
+        (spa / "index.html").write_text(
+            "<html><script>theme()</script>spa</html>", encoding="utf-8"
+        )
         (spa / "assets" / "app-A1B2C3.js").write_text("x=1", encoding="utf-8")
         (spa / "pdfjs" / "x.bcmap").write_bytes(b"\x00")
         clean_env.setenv("TEXLATE_SPA_DIR", str(spa))
@@ -181,6 +185,14 @@ class TestSpaCacheHeaders:
         r = spa_client.get("/")
         assert r.status_code == 200  # noqa: PLR2004
         assert r.headers["Cache-Control"] == "no-cache"
+
+    def test_only_the_page_s_own_scripts_may_run(self, spa_client: TestClient) -> None:
+        """论文或模型写的内容即使带进了脚本，浏览器也不执行；自带的内联脚本照常。"""
+        policy = spa_client.get("/").headers["Content-Security-Policy"]
+        rules = dict(rule.strip().split(" ", 1) for rule in policy.split(";"))
+        own = b64encode(sha256(b"theme()").digest()).decode()
+        assert rules["script-src"] == f"'self' 'wasm-unsafe-eval' 'sha256-{own}'"
+        assert rules["object-src"] == rules["frame-ancestors"] == "'none'"
 
     def test_hashed_asset_immutable(self, spa_client: TestClient) -> None:
         r = spa_client.get("/assets/app-A1B2C3.js")

@@ -18,6 +18,7 @@ import {
     existingOf,
     front,
     removable,
+    sendingTotal,
     setAgain,
     setOwn,
     show,
@@ -38,8 +39,8 @@ const factsOf = ({ arxivId, own, file, face }: Item): string =>
         .filter(Boolean)
         .join(DOT);
 
-const nameOf = ({ face, arxivId }: Item): string =>
-    face.title || (arxivId ? s.arxiv(arxivId) : "");
+const nameOf = ({ face, arxivId, file }: Item): string =>
+    face.title || (arxivId ? s.arxiv(arxivId) : file!.name);
 
 /** 正在送的这一篇到了哪一步 */
 function stepOf(percent: number | undefined): string {
@@ -49,7 +50,8 @@ function stepOf(percent: number | undefined): string {
 
 /** 几篇一起时写送到第几篇，每篇自己的步骤写在它那一行 */
 function sendingText(): string {
-    const { at = 1, total = 1, percent } = stage.sending ?? {};
+    const { at = 1, percent } = stage.sending ?? {};
+    const total = sendingTotal();
     return total > 1 ? s.sendingMany(at, total) : stepOf(percent);
 }
 
@@ -79,13 +81,12 @@ function KeyForm() {
                 void start();
             }}
         >
-            <p role="alert">
-                {stage.needsKey} {s.keyNote}
-            </p>
+            <p>{s.keyNote}</p>
             <div>
                 <input
                     type="password"
                     autocomplete="off"
+                    data-first
                     aria-label={s.keyField}
                     placeholder={s.keyField}
                     value={choices.key}
@@ -164,12 +165,7 @@ function One(props: { item: Item }) {
         <>
             <p class="home-facts">{factsOf(props.item) || " "}</p>
             <h2 class="home-paper" lang="en">
-                <Show
-                    when={nameOf(props.item)}
-                    fallback={<span class="home-skeleton" />}
-                >
-                    {(name) => <MathText text={name()} />}
-                </Show>
+                <MathText text={nameOf(props.item)} />
             </h2>
             <Show when={props.item.face.authors[0]}>
                 {(first) => (
@@ -245,17 +241,15 @@ function One(props: { item: Item }) {
     );
 }
 
-/** 清单里一篇的说明：正在送、没送成的原因，或已经译好 */
+/** 清单里一篇的说明：正在送、没送成的原因、已经译好，或还不知道题目 */
 function lineOf(item: Item): string {
     if (stage.sending?.id === item.id) return stepOf(stage.sending.percent);
     if (item.problem) return item.problem;
     const task = item.again ? undefined : existingOf(item);
-    return [
-        task && (isTerminal(task.status) ? s.skipped : s.running),
-        factsOf(item),
-    ]
-        .filter(Boolean)
-        .join(DOT);
+    const state = task && (isTerminal(task.status) ? s.skipped : s.running);
+    if (item.face.title)
+        return [state, factsOf(item)].filter(Boolean).join(DOT);
+    return state ?? (item.looking ? s.looking : s.unfound);
 }
 
 function Several() {
@@ -279,15 +273,13 @@ function Several() {
                                 onClick={() => bringForward(item.id)}
                             >
                                 <span lang="en">
-                                    <MathText
-                                        text={nameOf(item) || s.looking}
-                                    />
+                                    <MathText text={nameOf(item)} />
                                 </span>
                                 <small classList={{ wrong: !!item.problem }}>
                                     {lineOf(item)}
                                 </small>
                             </button>
-                            <Show when={removable(item.id)}>
+                            <Show when={removable(item)}>
                                 <button
                                     type="button"
                                     class="ui-icon"

@@ -7,6 +7,7 @@ import Title from "../ui/Title";
 import CiteChip, { chipWidth, doubtful, sourcing } from "./Cite";
 import { useBlocks } from "./context";
 import { createFocus, stepping } from "./focus";
+import { bare } from "./naming";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
 import { s } from "./strings";
@@ -51,7 +52,12 @@ export default function Bars(props: { block: BarsBlock }) {
     const blocks = useBlocks();
     const focus = createFocus();
     const bars = createMemo<Bar[]>(() =>
-        props.block.items.map((bar, index) => ({ ...bar, index })),
+        props.block.items.map((bar, index) => ({
+            ...bar,
+            label: bare(bar.label),
+            group: bare(bar.group),
+            index,
+        })),
     );
     const groups = createMemo(() => {
         const named = bars()
@@ -156,10 +162,9 @@ export default function Bars(props: { block: BarsBlock }) {
                     "--zero": sized().zero,
                     "--label": widest(
                         bars().map((bar) => bar.label),
-                        13,
+                        14,
                         220,
                     ),
-                    // 组名是半粗的，按大一号估
                     "--group": widest(
                         groups().map((group) => group.name),
                         13,

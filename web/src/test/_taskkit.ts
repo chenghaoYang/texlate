@@ -44,6 +44,7 @@ export const mkSnap =
         warnings: [],
         published_rev: 0,
         last_seq: 0,
+        art: { motif: "field", hue: 255, seed: 1 },
         created_at: 1_700_000_000,
         updated_at: updated || 1_700_000_000,
         ...over,

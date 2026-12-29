@@ -2,7 +2,7 @@
 // 再往下是可以问的问题和最近问过的。
 
 import { For, Show, type JSX } from "solid-js";
-import type { PaperCard } from "../../api/client";
+import type { AskSuggestion, PaperCard } from "../../api/client";
 import { currentLang } from "../../i18n";
 import { flyFrom, SNAPPY } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
@@ -17,9 +17,9 @@ import {
     web,
 } from "./draft";
 import { Threads } from "./History";
+import Question from "./Question";
 import type { Session } from "./session";
 import { s } from "./strings";
-import { Questions } from "./Turn";
 
 /** 桌上摆几篇、首页列几条 */
 const DESK = 7;
@@ -78,13 +78,8 @@ export default function Home(props: {
     const list = () => props.session.list.data();
     const threads = () => list()?.threads ?? [];
     const ideas = () => list()?.suggestions ?? [];
-    /** 建议讲的是哪几篇，就只问那几篇 */
-    const take = (question: string) => {
-        const idea = ideas().find((each) => each.question === question);
-        const cards = list()?.papers ?? {};
-        setPapers((idea?.papers ?? []).map((key) => cards[key]));
-        props.onAsk(question);
-    };
+    const papersOf = (idea: AskSuggestion) =>
+        idea.papers.flatMap((key) => list()?.papers[key] ?? []);
     return (
         <>
             <PageHeader
@@ -104,10 +99,20 @@ export default function Home(props: {
             <Show when={ideas().length}>
                 <section class="ask-section">
                     <h2>{s.ideas}</h2>
-                    <Questions
-                        items={ideas().map(({ question }) => question)}
-                        onAsk={take}
-                    />
+                    <ul class="ask-questions">
+                        <For each={ideas()}>
+                            {(idea) => (
+                                <Question
+                                    text={idea.question}
+                                    papers={papersOf(idea)}
+                                    onAsk={() => {
+                                        setPapers(papersOf(idea));
+                                        props.onAsk(idea.question);
+                                    }}
+                                />
+                            )}
+                        </For>
+                    </ul>
                 </section>
             </Show>
             <Show when={threads().length}>

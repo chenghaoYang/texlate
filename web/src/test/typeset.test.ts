@@ -48,9 +48,12 @@ describe("titleWords", () => {
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
     });
 
-    it("引号里的短语整个留在一行", () => {
+    it("引号里的短语和不长的书名整个留在一行", () => {
         expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
             "“试过什么”，",
+        );
+        expect(titleWords("《自训练与自博弈》都谈到蒸馏")).toContain(
+            "《自训练与自博弈》",
         );
     });
 
@@ -166,6 +169,15 @@ describe("typeset", () => {
         expect(root.querySelector("wbr")!.className).toBe("");
     });
 
+    it("前一个词末尾已经带着间隙时，不再给后一个词补", () => {
+        const root = render(
+            '从<span class="gap-e">约</span><wbr><span class="gap-e">212.8到</span><wbr>128.2',
+        );
+        expect(
+            [...root.querySelectorAll("span")].map((el) => el.className),
+        ).toEqual(["gap-e", "gap-e"]);
+    });
+
     it("代码里不动", () => {
         const root = render(
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",
@@ -219,7 +231,7 @@ describe("Title", () => {
         [
             "省略号不和后面的括号分开",
             "《模型应以多快的速度…》等5篇都引用了它",
-            ["《模型", "速度…》"],
+            ["《模型应", "的速度…》"],
         ],
         [
             "括号跟着里面的头尾",
@@ -235,6 +247,38 @@ describe("Title", () => {
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it("很长的模型名放不下时在连字符后面断，短的整个留着", () => {
+        const root = document.createElement("h1");
+        const text = "换成Llama-3.1-70B-Instruct以后，Image-First更快";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const broken = root.innerHTML
+            .replace(/<wbr>/g, "|")
+            .replace(/<[^>]+>/g, "");
+        expect(broken).toContain("Llama-|3.1-|70B-|Instruct");
+        expect(broken).toContain("Image-First");
+        dispose();
+    });
+
+    it("前括号左边的空要收掉，在行首时才和别的行对齐", () => {
+        const root = document.createElement("h1");
+        const text = "稀疏注意力（MoE）与《超越组相对策略优化》比";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole.ui-open")];
+        expect(whole.map((el) => el.textContent)).toEqual([
+            "（MoE）",
+            "《超越组",
+        ]);
         dispose();
     });
 

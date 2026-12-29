@@ -7,7 +7,7 @@ from explore_library import outside, reference
 from explore_upstream import Upstream, atom
 
 from texlate.server.explore.claims import claim, claimed
-from texlate.server.explore.corpus import Reference
+from texlate.server.explore.references import Reference
 
 _REFINE = "Self-refine: iterative refinement"
 

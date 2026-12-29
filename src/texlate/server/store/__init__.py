@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from texlate.pipeline.config import row_json
+from texlate.server.schemas.art import task_art
 from texlate.server.store._cache import CacheRepo
 from texlate.server.store._chunks import ChunkRepo
 from texlate.server.store._common import (
@@ -447,6 +448,7 @@ class Store:
             "artifacts": artifacts,
             "published_rev": int(row.get("published_rev") or 0),
             "last_seq": self.events.last_seq(task_id),
+            "art": task_art(row),
         }
         if row.get("published_engine"):
             snap["published_engine"] = row["published_engine"]

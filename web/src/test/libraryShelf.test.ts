@@ -2,6 +2,8 @@
 // 分组与已读：先上屏再写入，做得到的都能撤销，撤销后与原来一模一样。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
+import { cardOf } from "../library/card";
+import { entryOf } from "../library/entries";
 import {
     arrangeGroups,
     createGroup,
@@ -65,6 +67,16 @@ async function roundTrip(act: () => Promise<boolean>) {
 it("几篇一起移组，撤销后各回各的分组，没归过类的仍会得到建议", async () => {
     await roundTrip(() => moveTo(["a", "b", "c"], "g2"));
     expect(shelf.papers.c.suggestion?.name).toBe("强化学习");
+});
+
+it("没有首页图时封面用题目定的图案，颜色跟着所在的分组", () => {
+    const art = { motif: "orbit", hue: 295, seed: 7 } as const;
+    const colorIn = (id: string) => {
+        const row = { ...taskStore.task(id)!, art };
+        return cardOf(entryOf(row, shelf.papers[id])).art;
+    };
+    expect(colorIn("d")).toEqual({ ...art, hue: 45 });
+    expect(colorIn("b")).toEqual(art);
 });
 
 it("提示写明是哪一篇、移到了哪里", async () => {

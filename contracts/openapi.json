@@ -3044,7 +3044,7 @@
         "type": "object"
       },
       "DoneEventData": {
-        "description": "``event: done`` 载荷。",
+        "description": "``event: done`` 载荷；``published_rev`` 是可读译稿的修订号，0 表示没有。",
         "properties": {
           "artifacts": {
             "additionalProperties": {
@@ -3052,6 +3052,11 @@
             },
             "title": "Artifacts",
             "type": "object"
+          },
+          "published_rev": {
+            "default": 0,
+            "title": "Published Rev",
+            "type": "integer"
           },
           "stats": {
             "$ref": "#/components/schemas/DoneStats"
@@ -8364,6 +8369,9 @@
       "TaskListItem": {
         "description": "任务列表精简行（``GET /api/tasks``）。",
         "properties": {
+          "art": {
+            "$ref": "#/components/schemas/Art"
+          },
           "arxiv_id": {
             "anyOf": [
               {
@@ -8533,7 +8541,8 @@
           "error",
           "published_rev",
           "published_engine",
-          "last_seq"
+          "last_seq",
+          "art"
         ],
         "title": "TaskListItem",
         "type": "object"
@@ -8677,8 +8686,11 @@
         "type": "object"
       },
       "TaskSnapshot": {
-        "description": "单任务完整快照（``GET /api/task/{task_id}`` 与 SSE ``snapshot`` 帧）。",
+        "description": "单任务完整快照（``GET /api/task/{task_id}`` 与 SSE ``snapshot`` 帧）。\n\n``art`` 是没有首页图时的封面图案，随题目而定。",
         "properties": {
+          "art": {
+            "$ref": "#/components/schemas/Art"
+          },
           "artifacts": {
             "additionalProperties": {
               "type": "string"
@@ -8837,7 +8849,8 @@
           "error",
           "artifacts",
           "published_rev",
-          "last_seq"
+          "last_seq",
+          "art"
         ],
         "title": "TaskSnapshot",
         "type": "object"

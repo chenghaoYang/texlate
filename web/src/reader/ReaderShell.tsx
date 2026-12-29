@@ -768,10 +768,12 @@ export default function ReaderShell(props: ReaderShellProps) {
                     )}
                 </Show>
 
+                {/* 翻译的结果说明；精读与译文无关，不占它的地方 */}
                 <Show
                     when={
-                        store.resultStatus() ??
-                        (store.doneWarnings() ? "done" : null)
+                        store.mode() !== "insight" &&
+                        (store.resultStatus() ??
+                            (store.doneWarnings() ? "done" : null))
                     }
                 >
                     {(st) => (

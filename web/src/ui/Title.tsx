@@ -13,9 +13,32 @@ import {
 /** 按词断行时 WebKit 在任何标点后面都肯断，左括号会留在行尾，1/100、3-5 会从符号处分开，
     这里把它们收成一段 */
 const WHOLE =
-    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|[（《【「『]\S{1,3}[）》】」』]?[，。、；：！？]?|\S{1,4}[”’）》】」』][，。、；：！？]?)/;
+    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|[（【《〈「『〔〖]\S{1,3}[）】》〉」』〕〗]?[，。、；：！？]?|\S{1,4}[”’）】》〉」』〕〗][，。、；：！？]?)/;
+const OPEN = /^[（【《〈「『〔〖]/;
+/** 长过十四个字的连字符名字，如 Llama-3.1-70B-Instruct */
+const LONG_NAME = /((?=[\p{L}\d.-]{15})[\p{L}\d.]+(?:-[\p{L}\d.]+)+)/u;
 
+/** 长名字放不下时在连字符后面断，不从字母中间断 */
 function Word(props: { text: string }) {
+    return (
+        <For each={props.text.split(LONG_NAME)}>
+            {(part, index) => (
+                <Show when={index() % 2} fallback={<Pieces text={part} />}>
+                    <For each={part.split(/(?<=-)/)}>
+                        {(piece, i) => (
+                            <>
+                                {i() > 0 && <wbr />}
+                                {piece}
+                            </>
+                        )}
+                    </For>
+                </Show>
+            )}
+        </For>
+    );
+}
+
+function Pieces(props: { text: string }) {
     const parts = () => props.text.split(WHOLE);
     return (
         <For each={parts()}>
@@ -25,6 +48,7 @@ function Word(props: { text: string }) {
                     <span
                         class="ui-whole"
                         classList={{
+                            "ui-open": OPEN.test(part),
                             "gap-s": needsGap(parts()[index() - 1], part),
                             "gap-e": needsGap(part, parts()[index() + 1]),
                         }}
@@ -44,7 +68,7 @@ function Last(props: { word: string; tail: JSX.Element }) {
         <>
             <Word text={props.word.slice(0, cut())} />
             <span class="ui-last">
-                {props.word.slice(cut())}
+                <Word text={props.word.slice(cut())} />
                 {props.tail}
             </span>
         </>

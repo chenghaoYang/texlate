@@ -13,7 +13,13 @@ from functools import reduce
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import nickname, short_title, tight
+from texlate.server.explore.excerpt import (
+    mention,
+    naming,
+    nickname,
+    short_title,
+    tight,
+)
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
 from texlate.server.explore.text import tokens
@@ -32,10 +38,12 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.candidates import Material
     from texlate.server.explore.citing import Said
-    from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+    from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.facts import Candidate
     from texlate.server.explore.notes import Note
     from texlate.server.explore.rank import Judge
     from texlate.server.explore.reasons import Explainer
+    from texlate.server.explore.references import Reference
     from texlate.server.paper_insight import Finding
     from texlate.server.schemas.blocks import Block
     from texlate.server.schemas.explore import Theme
@@ -69,10 +77,15 @@ _DID: Final = {
         ),
     ),
 }
-#: 以这些词开头的句子离开上文就读不懂
+#: 接着上文往下说的句子，和一开头就指着上文的句子，单独拿出来都读不懂
 _CONTINUES = re.compile(
     r"^(?:此外|另外|因此|然而|不过|最后|同时|also|and|but|moreover|furthermore"
     r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
+    re.IGNORECASE,
+)
+_POINTS = re.compile(
+    r"^(?:[这该其它此并而但也还则却]|我们[又还也]|上述|(?:this|these|those|such|it|they"
+    r"|its|their)\b)",
     re.IGNORECASE,
 )
 #: 简介最多这么长，只取完整的句子
@@ -81,6 +94,10 @@ _BRIEF: Final = {"zh": 130, "en": 320}
 _RELATED: Final = 3
 #: 一句引用至少要这样能说明问题，见 ``citing.Said.weight``
 _CLEAR: Final = -1.3
+_CITES: Final = {
+    "zh": ("引用了它", "正文{n}次提到它"),
+    "en": ("Cites it", "Mentions it {n} times"),
+}
 
 
 @dataclass(slots=True)
@@ -162,16 +179,17 @@ class Desk:
         return short_title(self.card(key), self.lang)
 
     def name(self, key: str) -> str:
-        """句子里提到它时的写法，中文带书名号。"""
-        label = self.label(key)
-        return f"《{label}》" if self.lang == "zh" else label
+        """句子里提到它时的写法：方法名直接写，题目加书名号。"""
+        return mention(self.card(key), self.lang)
+
+    def entry(self, key: str, text: str) -> str:
+        """列表里讲一篇论文的一行：名字在前，后面是说它的话。"""
+        name, colon = self.name(key), "**：" if self.lang == "zh" else ":** "
+        return f"**{name}{colon}{text}"
 
     def names(self, keys: Sequence[str]) -> str:
-        """几篇连着念。"""
-        shown = [self.name(key) for key in keys]
-        if self.lang == "zh" or not shown[1:]:
-            return "".join(shown)
-        return ", ".join(shown[:-1]) + f" and {shown[-1]}"
+        """点名几篇，多了只点两篇，再说一共几篇。"""
+        return naming([self.card(key) for key in keys], self.lang)
 
     def brief(self, key: str, limit: int = 0) -> str:
         """它讲了什么，一两句，用界面语言；手头没有这种语言的介绍时为空。"""
@@ -258,6 +276,18 @@ def telling(desk: Desk, teller: str, ref: str) -> list[Said]:
     return [x for x in everything_about(desk.corpus, teller, ref) if x.weight >= _CLEAR]
 
 
+def naming_it(desk: Desk, teller: str, each: Candidate) -> list[Said]:
+    """其中点了那篇文献的名、离开上文也读得懂的几句。"""
+    name = desk.called(each.card.key).lower()
+    said = telling(desk, teller, each.ref) if name else []
+    return [x for x in said if name in x.text.lower() and stands_alone(x.text)]
+
+
+def stands_alone(sentence: str) -> bool:
+    """一句话单独拿出来也读得懂。"""
+    return not (_CONTINUES.match(sentence) or _POINTS.match(sentence))
+
+
 # ---------- 出处 ----------
 
 
@@ -291,15 +321,15 @@ def prose(text: str, cites: Sequence[Cite] = ()) -> ProseBlock:
 
 
 def paragraph(lead: str, note: Note) -> ProseBlock:
-    """一段正文，角标留在原来的位置；``lead`` 是开头加粗的小标题，有它时文中不再加粗。"""
-    text = f"**{lead}** {note.text.replace('**', '')}" if lead else note.text
+    """一段正文，角标留在原来的位置；``lead`` 是单独占一行的小标题。"""
+    text = f"### {lead}\n\n{note.text}" if lead else note.text
     return ProseBlock(type="prose", text=tight(text), cites=note.cites)
 
 
-def listing(rows: Iterable[Note]) -> ProseBlock:
-    """每行一条，出处跟在各行里。"""
+def listing(lead: str, rows: Iterable[Note]) -> ProseBlock:
+    """小标题下每行一条，出处跟在各行里。"""
     items = [replace(row, text=f"- {row.text}") for row in rows]
-    return paragraph("", reduce(lambda one, other: joined(one, other, "\n"), items))
+    return paragraph(lead, reduce(lambda one, other: joined(one, other, "\n"), items))
 
 
 def caveat(title: str, note: Note) -> Block:
@@ -322,6 +352,16 @@ def picks(title: str, rows: Iterable[tuple[str, str]]) -> PapersBlock:
     return PapersBlock(type="papers", title=title, items=items)
 
 
+def citers(desk: Desk, title: str, each: Candidate, most: int) -> PapersBlock:
+    """库里引用它的几篇，提到得多的在前。"""
+    once, often = _CITES[desk.lang]
+    rows = sorted(each.citing.items(), key=lambda row: (-row[1], row[0]))
+    return picks(
+        title,
+        ((key, often.format(n=n) if n > 1 else once) for key, n in rows[:most]),
+    )
+
+
 __all__ = [
     "Desk",
     "Draft",
@@ -330,16 +370,19 @@ __all__ = [
     "caveat",
     "cite_finding",
     "cite_said",
+    "citers",
     "closest",
     "in_turn",
     "lately",
     "listing",
     "main_sentence",
+    "naming_it",
     "owned_by",
     "paragraph",
     "picks",
     "prose",
     "split",
+    "stands_alone",
     "telling",
     "whole",
 ]

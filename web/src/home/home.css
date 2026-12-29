@@ -118,15 +118,6 @@
     color: var(--danger);
     font: 400 var(--text-note) var(--font-ui);
 }
-.home-skeleton {
-    display: block;
-    width: 72%;
-    height: 24px;
-    margin: 5px 0;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--print) 11%, transparent);
-    animation: ui-fade-in 0.3s 0.2s ease-out backwards;
-}
 .home-actions {
     display: flex;
     flex-wrap: wrap;

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from texlate.server.explore.cache import Cache
-    from texlate.server.explore.corpus import Reference
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.sources import Sources
     from texlate.server.schemas.explore import PaperCard
 

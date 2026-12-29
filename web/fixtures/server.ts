@@ -3,6 +3,7 @@
 // 网址里加 ?fx=状态 可以看少见的情形，如 http://localhost:5201/?fx=empty#/discover：
 //   empty 论文库为空   few 只有两三篇   first 今天这一期还没排好   stuck 怎么排都没成
 //   writing 正在撰写   failed 没有写成   agreed 已同意每天撰写   down 服务没有响应
+// 加 ?atlas=live 或 ?asks=live 时，地图或提问改由后端真正回答。
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -120,7 +121,10 @@ interface Visit {
  */
 const isLive = (url: string, fx: string, page: URLSearchParams): boolean =>
     (/^\/api\/(tasks|library)$/.test(url) && fx !== "empty") ||
-    (url.startsWith("/api/explore/atlas") && page.get("atlas") === "live");
+    ["atlas", "asks"].some(
+        (name) =>
+            url.startsWith(`/api/explore/${name}`) && page.get(name) === "live",
+    );
 
 export function exploreFixtures(): Plugin {
     let building = 0;
@@ -266,7 +270,7 @@ export function exploreFixtures(): Plugin {
                 method === "POST"
                     ? asks.ask(body)
                     : fx === "empty"
-                      ? { threads: [], suggestions: [] }
+                      ? { threads: [], suggestions: [], papers: {} }
                       : asks.all(),
         ],
     ];
