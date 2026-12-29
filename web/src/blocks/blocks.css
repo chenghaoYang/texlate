@@ -1,0 +1,930 @@
+/* 内容块：文章的节奏、正文、出处标签，以及以文字为主的几种块。图在 charts.css。
+   每个 .block 是一个容器，里面的排法只看自己的宽度，不看窗口。 */
+
+.blocks {
+    container: article / inline-size;
+}
+
+.block {
+    container: block / inline-size;
+    /* 块所在的底色：表格固定列与图形描边要用它盖住后面的内容 */
+    --ground: var(--paper);
+    --mark: color-mix(in oklab, var(--ink) 27%, var(--ground));
+    --mark-strong: color-mix(in oklab, var(--ink) 58%, var(--ground));
+    --measure: 38em;
+    --figure: 47.5em;
+    font: 400 round(12.4px + 0.83cqi, 1px) / 1.8 var(--font-read);
+    font-size: clamp(15px, round(12.4px + 0.83cqi, 1px), 18px);
+    color: var(--ink);
+}
+:is(.ui-sheet, .ui-popover) .block {
+    --ground: var(--panel);
+}
+@container article (max-width: 560px) {
+    .block {
+        line-height: 1.7;
+    }
+}
+
+/* ---------- 块与块之间 ---------- */
+
+.block + .block {
+    margin-top: 1.6lh;
+}
+.block-prose + .block {
+    margin-top: 1lh;
+}
+.block-prose + .block-prose {
+    margin-top: 0.6lh;
+}
+.block :is(h3, h4, p, ul, ol, dl, dd, figure, blockquote) {
+    margin: 0;
+}
+.block figure {
+    max-width: var(--figure);
+}
+
+/* ---------- 正文 ---------- */
+
+.bk-prose {
+    max-width: var(--measure);
+    overflow-wrap: break-word;
+}
+.bk-prose > * + * {
+    margin-top: 0.6lh !important;
+}
+.bk-prose > h3 + * {
+    margin-top: 0.35lh !important;
+}
+.block :is(.bk-prose, .bk-callout) strong {
+    font-weight: 700;
+}
+/* 一行够长才两端对齐，短行对齐会撑出大空 */
+@container block (min-width: 612px) {
+    .bk-prose p {
+        text-align: justify;
+        hanging-punctuation: allow-end;
+    }
+}
+.block :is(.bk-prose, .bk-callout) :is(ul, ol) {
+    padding-left: 1.35em;
+}
+.block :is(.bk-prose, .bk-callout) li {
+    padding-left: 0.15em;
+}
+.block :is(.bk-prose, .bk-callout) li + li {
+    margin-top: 0.3lh;
+}
+.block :is(.bk-prose, .bk-callout) li::marker {
+    color: var(--ink-3);
+    font: 500 0.86em var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.block :is(.bk-prose, .bk-callout) a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(
+        in srgb,
+        var(--accent-text) 35%,
+        transparent
+    );
+    text-underline-offset: 0.22em;
+}
+/* 中文没有斜体 */
+.block :is(.bk-prose, .bk-callout) em {
+    font-style: normal;
+    font-weight: 600;
+}
+.block code {
+    padding: 0.1em 0.32em;
+    border-radius: var(--radius-xs);
+    background: var(--fill-4);
+    font: 0.86em var(--font-mono);
+}
+.block pre {
+    overflow-x: auto;
+    padding: 0.8em 1em;
+    border-radius: var(--radius-sm);
+    background: var(--fill-4);
+}
+.block pre code {
+    padding: 0;
+    background: none;
+}
+.block .katex {
+    font-size: 1.1em;
+}
+.bk-math.display {
+    display: block;
+    margin: 0.6lh 0;
+    overflow: auto hidden;
+}
+
+/* ---------- 出处 ---------- */
+
+.bk-cite {
+    position: relative;
+    display: inline-block;
+    padding: 0 5px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: var(--fill-3);
+    color: var(--ink-2);
+    font: 500 11px/16px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    vertical-align: 0.1em;
+    white-space: nowrap;
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade);
+}
+/* 字小，点击范围往外放一圈 */
+.bk-cite::after {
+    content: "";
+    position: absolute;
+    inset: -6px -3px;
+}
+.bk-cite:hover {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+.bk-cite:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline-offset: 1px;
+}
+.bk-cite[aria-current] {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+}
+.doubtful {
+    text-decoration: underline dashed
+        color-mix(in srgb, var(--ink) 40%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.24em;
+}
+
+.bk-cite-card {
+    width: min(380px, calc(100vw - 24px));
+    padding: 14px 16px 12px;
+    cursor: default;
+    text-align: left;
+    white-space: normal;
+}
+.bk-cite-card :is(p, blockquote) {
+    margin: 0;
+}
+.bk-cite-paper {
+    margin-bottom: 6px !important;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.bk-cite-card blockquote {
+    color: var(--ink-3);
+    font:
+        400 14px/1.55 "TX Charter EN",
+        var(--font-paper);
+    hyphens: auto;
+}
+.bk-cite-card mark {
+    background: none;
+    color: var(--ink);
+    font-weight: 500;
+}
+.bk-cite-zh {
+    margin-top: 8px !important;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline);
+    font: 400 14px/1.65 var(--font-read);
+}
+.bk-cite-foot {
+    margin-top: 8px !important;
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-ui);
+}
+
+.block .bk-note {
+    margin-top: 10px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.bk-absent {
+    color: var(--ink-3);
+}
+.bk-paper-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--hairline);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.24em;
+    cursor: default;
+}
+.bk-paper-link:hover {
+    text-decoration-color: currentColor;
+}
+.bk-paper-link:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+/* ---------- 关键数字 ---------- */
+
+.block .bk-stats h3 {
+    margin-bottom: 12px;
+}
+.block .bk-stats ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(168px, 46%), 1fr));
+    gap: 20px 24px;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-ui);
+}
+.bk-stats li {
+    display: flex;
+    flex-direction: column;
+    padding-top: 9px;
+    border-top: 1px solid var(--line-strong);
+}
+/* 大数字用比例数字：等宽的 1 两侧空太多，左边会对不齐 */
+.bk-stat {
+    font: 600 40px/46px var(--font-ui);
+    white-space: nowrap;
+}
+.bk-stat.doubtful {
+    text-underline-offset: 0.14em;
+}
+.bk-stat small {
+    margin-left: 0.06em;
+    font-size: 0.56em;
+    font-weight: 600;
+}
+.bk-stats li.plain .bk-stat {
+    font: 600 var(--text-title) var(--font-ui);
+}
+.block .bk-stat-label {
+    margin-top: 4px;
+    font: 500 var(--text-body) var(--font-ui);
+}
+.block .bk-stat-note {
+    margin-top: 2px;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.bk-stats ul.single li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 18px;
+    align-items: baseline;
+}
+.bk-stats ul.single .bk-stat {
+    grid-row: 1 / span 2;
+}
+
+/* ---------- 对照表 ---------- */
+
+.block .bk-table {
+    max-width: 60em;
+    font: 400 14px/21px var(--font-ui);
+}
+.block .bk-table h3 {
+    margin-bottom: 12px;
+}
+.bk-table-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+}
+:is(.bk-table-scroll, .bk-data):focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline-offset: 3px;
+}
+.bk-table table {
+    width: 100%;
+    border-collapse: collapse;
+    border-block: 1px solid var(--mark-strong);
+}
+.bk-table :is(th, td) {
+    padding: 8px 14px 8px 0;
+    text-align: left;
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+}
+.bk-table :is(th, td):last-child {
+    padding-right: 0;
+}
+.bk-table thead :is(th, td) {
+    padding-block: 7px;
+    border-bottom: 1px solid var(--line-strong);
+    font: 600 var(--text-body) var(--font-ui);
+    vertical-align: bottom;
+}
+.bk-table tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 1%;
+    min-width: 6.5em;
+    background: var(--ground);
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.bk-table [data-align="right"] {
+    text-align: right;
+}
+.bk-table [data-align="center"] {
+    text-align: center;
+}
+.bk-table .best {
+    font-weight: 700;
+}
+.bk-table tr.lead > * {
+    background: color-mix(in oklab, var(--ink) 4%, var(--ground));
+}
+.bk-table tr.lead > th {
+    color: var(--ink);
+    font-weight: 600;
+}
+.bk-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 6px;
+    vertical-align: baseline;
+}
+.bk-mark i {
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--mark-strong);
+    border-radius: 50%;
+}
+.bk-mark[data-mark="yes"] i {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.bk-mark[data-mark="partial"] i {
+    border-color: var(--ink);
+    background: linear-gradient(90deg, var(--ink) 50%, transparent 50%);
+}
+.bk-mark[data-mark="no"] {
+    color: var(--ink-2);
+}
+.bk-table-card + .bk-table-card {
+    margin-top: 22px;
+}
+.block .bk-table-card h4 {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--mark-strong);
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.bk-table-card dl > div {
+    display: grid;
+    grid-template-columns: minmax(5.5em, 32%) minmax(0, 1fr);
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--hairline);
+}
+.bk-table-card dt {
+    color: var(--ink-2);
+}
+
+/* 图的数据表，样式比对照表更素 */
+.bk-data {
+    max-height: 420px;
+    margin-top: 10px;
+    overflow: auto;
+}
+.bk-data table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 400 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.bk-data :is(th, td) {
+    padding: 6px 14px 6px 0;
+    border-bottom: 1px solid var(--hairline);
+    font-weight: 400;
+    text-align: left;
+}
+.bk-data thead th {
+    position: sticky;
+    top: 0;
+    background: var(--ground);
+    color: var(--ink-2);
+    font-weight: 600;
+}
+
+/* ---------- 时间线 ---------- */
+
+.bk-timeline {
+    max-width: var(--measure) !important;
+}
+.block .bk-timeline ol {
+    margin-top: 14px;
+    padding: 0;
+    list-style: none;
+}
+.bk-timeline li {
+    --rise: calc(var(--pace, 0) * 34px);
+    position: relative;
+    display: grid;
+    grid-template-columns: 4.9em 11px minmax(0, 1fr);
+    column-gap: 14px;
+    padding: var(--rise) 0 16px;
+}
+.bk-timeline li:first-child {
+    --rise: 0px;
+}
+.bk-timeline li:last-child {
+    padding-bottom: 0;
+}
+.bk-timeline time {
+    color: var(--ink-2);
+    font: 500 13px/24px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.bk-timeline li > i {
+    width: 7px;
+    height: 7px;
+    margin: 8.5px 2px;
+    border-radius: 50%;
+    background: var(--mark-strong);
+    box-shadow: 0 0 0 3px var(--ground);
+    z-index: 1;
+}
+.bk-timeline li::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(4.9em + 14px + 5px);
+    width: 1px;
+    background: var(--line-strong);
+}
+.bk-timeline li:first-child::before {
+    top: 12px;
+}
+.bk-timeline li:last-child::before {
+    bottom: auto;
+    height: calc(var(--rise) + 12px);
+}
+.bk-timeline li {
+    font-size: 13px;
+}
+.block .bk-event {
+    font: 600 15px/24px var(--font-ui);
+}
+.block .bk-event-text {
+    margin-top: 2px;
+    color: var(--ink-2);
+    font: 400 15px/1.7 var(--font-read);
+}
+
+/* ---------- 谱系树：宽处从左到右，窄处缩进成提纲 ---------- */
+
+.block .bk-tree > ul {
+    margin-top: 14px;
+}
+.bk-tree ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.bk-tree li {
+    --wire: 1px solid var(--line-strong);
+    position: relative;
+}
+.bk-twig {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.bk-link {
+    display: none;
+}
+.bk-twig-text {
+    display: grid;
+    min-width: 0;
+}
+.bk-twig b {
+    font: 500 14px/21px var(--font-ui);
+}
+.bk-twig[data-depth="0"] b {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.bk-twig small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+/* 展开时按钮只在指到这一支时出现，收起后留着数目 */
+.bk-fold {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill-3);
+    color: var(--ink-2);
+    font: 500 11px/18px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    cursor: default;
+    transition: opacity var(--fade);
+}
+.bk-twig:hover .bk-fold,
+.bk-fold:is(.folded, :focus-visible) {
+    opacity: 1;
+}
+.bk-fold:hover {
+    background: var(--fill-1);
+}
+@container block (min-width: 560px) {
+    .bk-tree li {
+        display: flex;
+        align-items: center;
+        padding: 5px 0;
+    }
+    .bk-tree > ul > li {
+        padding: 0;
+    }
+    .bk-twig-text {
+        max-width: 12.5em;
+    }
+    .bk-tree li > ul {
+        position: relative;
+        margin-left: 44px;
+    }
+    /* 父节点伸出的一小段 */
+    .bk-tree li > ul::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: -34px;
+        width: 14px;
+        border-top: var(--wire);
+    }
+    /* 每个子节点自己画主干的一段和拐进来的弯 */
+    .bk-tree li > ul > li::before,
+    .bk-tree li > ul > li::after {
+        content: "";
+        position: absolute;
+        left: -20px;
+        width: 14px;
+        box-sizing: border-box;
+    }
+    .bk-tree li > ul > li::before {
+        top: 0;
+        bottom: 0;
+        border-left: var(--wire);
+    }
+    .bk-tree li > ul > li::after {
+        top: 50%;
+        border-top: var(--wire);
+    }
+    .bk-tree li > ul > li:first-child::before {
+        top: 50%;
+        border-top: var(--wire);
+        border-top-left-radius: 9px;
+    }
+    .bk-tree li > ul > li:last-child::before {
+        bottom: 50%;
+        border-bottom: var(--wire);
+        border-bottom-left-radius: 9px;
+        margin-bottom: -1px;
+    }
+    .bk-tree li > ul > li:is(:first-child, :last-child)::after {
+        display: none;
+    }
+    .bk-tree li > ul > li:only-child::before {
+        top: 50%;
+        bottom: auto;
+        border: 0;
+        border-top: var(--wire);
+        border-radius: 0;
+    }
+}
+@container block (max-width: 559.9px) {
+    .bk-tree li > ul {
+        margin-left: 22px;
+    }
+    .bk-tree li > ul > li {
+        padding-top: 7px;
+    }
+    .bk-tree li > ul > li::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -15px;
+        width: 10px;
+        height: 18px;
+        box-sizing: border-box;
+        border-left: var(--wire);
+        border-bottom: var(--wire);
+        border-bottom-left-radius: 7px;
+    }
+    .bk-tree li > ul > li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -15px;
+        border-left: var(--wire);
+    }
+}
+
+/* ---------- 论文清单 ---------- */
+
+.bk-papers h3 {
+    margin-bottom: 4px !important;
+}
+.bk-papers > div {
+    max-width: var(--figure);
+}
+
+/* ---------- 摘录 ---------- */
+
+.block .bk-quote {
+    max-width: var(--measure);
+}
+.bk-quote blockquote {
+    font:
+        400 1em/1.6 "TX Charter EN",
+        var(--font-paper);
+    text-wrap: pretty;
+    hanging-punctuation: first last;
+}
+.bk-quote blockquote p::before {
+    content: "“";
+}
+.bk-quote blockquote p::after {
+    content: "”";
+}
+.block .bk-quote-zh {
+    margin-top: 0.35lh;
+    color: var(--ink-2);
+}
+.block .bk-quote figcaption {
+    margin-top: 0.35lh;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+@container block (min-width: 700px) {
+    .block .bk-quote.paired {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 36px;
+        max-width: var(--figure);
+    }
+    .block .bk-quote.paired .bk-quote-zh {
+        margin-top: 0;
+    }
+    .bk-quote.paired figcaption {
+        grid-column: 1 / -1;
+    }
+}
+
+/* ---------- 提示：旁注的样子，不用色条和图标 ---------- */
+
+.bk-callout {
+    display: grid;
+    gap: 2px 20px;
+    max-width: var(--measure);
+    padding: 0.5lh 0;
+    border-block: 1px solid var(--line-strong);
+    font-size: max(15px, 0.9em);
+}
+.block .bk-tone {
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.bk-callout[data-tone="warning"] .bk-tone {
+    color: var(--danger);
+}
+.block .bk-callout h3 {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.block .bk-callout h3 + * {
+    margin-top: 2px;
+}
+@container block (min-width: 520px) {
+    .bk-callout {
+        grid-template-columns: 4.6em minmax(0, 1fr);
+    }
+    .bk-tone {
+        padding-top: 4px;
+    }
+}
+
+/* ---------- 公式 ---------- */
+
+.block .bk-equation {
+    max-width: var(--measure);
+}
+.bk-formula {
+    padding: 0.55lh 4px 0.45lh;
+    overflow: auto hidden;
+}
+.block .bk-formula .katex-display {
+    margin: 0;
+}
+.block .bk-formula .katex {
+    font-size: 1.28em;
+}
+.bk-formula [class*="bk-t"] {
+    border-radius: 3px;
+    transition:
+        color var(--fade),
+        background-color var(--fade),
+        box-shadow var(--fade);
+}
+.bk-formula .katex-html {
+    transition: color var(--fade);
+}
+.bk-equation.aimed .bk-formula .katex-html {
+    color: color-mix(in oklab, var(--ink) 40%, var(--ground));
+}
+.bk-equation .bk-formula [class*="bk-t"].on {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    color: var(--accent-text);
+}
+.block .bk-terms {
+    display: grid;
+    gap: 0 28px;
+    padding: 0;
+    list-style: none;
+}
+.bk-terms button {
+    display: grid;
+    grid-template-columns: minmax(3.2em, auto) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 400 14px/21px var(--font-ui);
+    text-align: left;
+    cursor: default;
+    transition: color var(--fade);
+}
+.bk-terms button > span:first-child {
+    color: var(--ink);
+}
+.bk-terms button.on,
+.bk-terms button.on > span:first-child {
+    color: var(--accent-text);
+}
+.bk-terms button:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline-offset: 1px;
+    border-radius: 4px;
+}
+@container block (min-width: 560px) {
+    .block .bk-terms {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.block .bk-equation-text {
+    margin-top: 0.35lh;
+    color: var(--ink-2);
+    font-size: max(15px, 0.9em);
+}
+
+/* ---------- 论文原图 ---------- */
+
+.block .bk-figure h3 {
+    margin-bottom: 12px;
+}
+.bk-figure-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.bk-figure-images button {
+    flex: var(--ratio) 1 0;
+    min-width: min(100%, 220px);
+    max-width: min(100%, max(var(--natural), 320px));
+    padding: 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    /* 论文图都是给白纸画的，深色界面里也垫白底 */
+    background: #fff;
+    box-shadow: 0 0 0 1px var(--hairline);
+    cursor: zoom-in;
+}
+.bk-figure-images button:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline-offset: 2px;
+}
+.bk-figure-images img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 75vh;
+    object-fit: contain;
+}
+[data-theme="dark"] .bk-figure-images button {
+    filter: brightness(0.9);
+}
+.bk-figure-none {
+    display: grid;
+    place-items: center;
+    height: 160px;
+    border-radius: var(--radius-sm);
+    background: var(--fill-4);
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.bk-caption {
+    margin-top: 10px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.bk-caption b {
+    color: var(--ink);
+    font-weight: 600;
+}
+.bk-caption .bk-paper-link {
+    margin-top: 4px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+.bk-viewer {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: color-mix(in oklab, var(--paper) 94%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    color: var(--ink);
+}
+.bk-viewer:not([open]) {
+    display: none;
+}
+.bk-viewer::backdrop {
+    background: none;
+}
+.bk-viewer-stage {
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    padding: 32px;
+    overflow: hidden;
+    cursor: zoom-out;
+}
+.bk-viewer-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    min-width: min(100%, 60vw);
+    padding: 16px;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    background: #fff;
+    box-shadow: var(--lift-2);
+    cursor: zoom-in;
+    -webkit-user-drag: none;
+}
+.bk-viewer-stage.zoomed img {
+    cursor: grab;
+}
+.bk-viewer-stage.zoomed img:active {
+    cursor: grabbing;
+}
+.bk-viewer-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 0 28px 20px;
+}
+.bk-viewer-foot .bk-caption {
+    max-width: 60em;
+    max-height: 22vh;
+    margin: 0;
+    overflow: auto;
+}
+.bk-viewer-foot .bk-caption p {
+    margin: 0;
+}
