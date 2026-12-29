@@ -202,11 +202,16 @@ class TodayService:
         )
 
     def _job(self) -> Job:
+        """正在做的事；两件都在做时说进展多的那件。
+
+        每次读取都会顺带看看有没有变化，不能让它盖过已经收集到一半的进度。
+        """
         words = _TEXT[self._corpus.lang if self._corpus else "zh"]
-        for work in (self._composing, self._collecting):
-            if work.task:
-                stage, progress = words[work.stage], round(work.progress, 2)
-                return Job(status="running", stage=stage, progress=progress)
+        works = [work for work in (self._composing, self._collecting) if work.task]
+        if works:
+            work = max(works, key=lambda each: each.progress)
+            stage, progress = words[work.stage], round(work.progress, 2)
+            return Job(status="running", stage=stage, progress=progress)
         if self._error:
             return Job(status="error", error=words[self._error])
         return Job()

@@ -442,7 +442,7 @@ class Net:
     """假的收集过程：停在 ``gate`` 上，直到测试放行。"""
 
     def __init__(self, desktop: Desktop, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.gate = asyncio.Event()
+        self.gate, self.begun = asyncio.Event(), asyncio.Event()
         self.rounds = 0
         self.connected = True
         self.cards = [
@@ -474,6 +474,7 @@ class Net:
     ) -> Pool:
         self.rounds += 1
         report("arxiv", 0.1)
+        self.begun.set()
         await self.gate.wait()
         if not self.connected:
             return old.model_copy()
@@ -520,6 +521,22 @@ async def test_without_a_connection_the_issue_stands_and_it_does_not_insist(
     desktop.now += timedelta(minutes=11)
     await desktop.settled()
     assert net.rounds == 1 + 1
+
+
+@pytest.mark.asyncio
+async def test_looking_for_changes_does_not_hide_how_far_the_collecting_is(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def slow() -> None:
+        await asyncio.sleep(60)
+
+    net = Net(desktop, monkeypatch)
+    await desktop.read()
+    await net.begun.wait()
+    desktop.loads = slow
+    monkeypatch.setattr(today_mod, "_PATIENCE", 0.01)
+    job = (await desktop.read()).job
+    assert (job.stage, job.progress) == ("正在查arXiv上的新论文", 0.1)
 
 
 @pytest.mark.asyncio
