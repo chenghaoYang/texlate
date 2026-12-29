@@ -51,10 +51,15 @@ export interface Tags {
 const FADE = 120;
 /** 已经显示的标签多留一点余地，停在临界处不会来回闪 */
 const SLACK = 0.97;
+/** 一帧里最多新写出几个字，其余的下一帧接着写，放大时不会停顿 */
+const BATCH = 8;
+/** 小卡片要画一张封面，一张顶这么多个字 */
+const COVER = 5;
 /** 直接写在图上、没有底衬的几种 */
 const BARE = /^(place-.|word|paper)$/;
 
-export function createTags(host: HTMLElement): Tags {
+/** 一帧写不完时调用 again，要求再来一帧 */
+export function createTags(host: HTMLElement, again: () => void): Tags {
     const live = new Map<string, Live>();
 
     const write = (one: Live) => {
@@ -138,6 +143,7 @@ export function createTags(host: HTMLElement): Tags {
         follow(items, scale, room) {
             const seen = new Set<string>();
             const bare: Rect[] = [];
+            let fresh = 0;
             for (const item of items) {
                 const old = live.get(item.id);
                 const slack = old && !old.leaving ? SLACK : 1;
@@ -153,12 +159,14 @@ export function createTags(host: HTMLElement): Tags {
                         (x + item.w < room.x || x > room.x + room.w))
                 )
                     continue;
+                if (!old && (fresh += item.tile ? COVER : 1) > BATCH) continue;
                 show(item, at);
                 seen.add(item.id);
                 if (BARE.test(item.look))
                     bare.push({ x, y, w: item.w, h: item.h });
             }
             for (const [id, one] of live) if (!seen.has(id)) leave(id, one);
+            if (fresh > BATCH) again();
             return bare;
         },
         at(px, py) {

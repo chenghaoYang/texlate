@@ -363,6 +363,34 @@ describe("选中以后", () => {
     });
 });
 
+it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
+    const { chart } = await openDesk(atlasOf(80));
+    const before = written();
+    // 每看一次钟就过去一毫秒，一帧里做不了几步
+    const now = performance.now.bind(performance);
+    let spent = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + spent++);
+    [...document.querySelectorAll<HTMLElement>(".atlas-legend button")]
+        .find((el) => el.textContent.startsWith("已在库"))!
+        .click();
+    await pass(20);
+    const soon = written();
+    const isles = new Set(chart.isles.map(({ label }) => label));
+    const left = new Set(
+        chart.papers.flatMap(({ kind, short }) =>
+            kind === "library" ? [] : short,
+        ),
+    );
+    expect(soon.length).toBeLessThan(before.length);
+    for (const name of soon) if (!isles.has(name)) expect(left).toContain(name);
+    // 空出来的地方，稍后轮到别的论文写名字
+    expect(soon.filter((name) => !before.includes(name))).toEqual([]);
+    await pass(5000);
+    expect(
+        written().filter((name) => !before.includes(name)).length,
+    ).toBeGreaterThan(0);
+});
+
 describe("指针停着", () => {
     const hover = (desk: DeskKit, [clientX, clientY]: [number, number]) =>
         desk.map.dispatchEvent(

@@ -20,7 +20,7 @@ import { CLOSEST, dotScale } from "../explore/atlas/levels";
 import { survey } from "../explore/atlas/survey";
 import { veil } from "../explore/atlas/veil";
 import { createWording } from "../explore/atlas/wording";
-import { atlasOf, sketch } from "./_atlas";
+import { atlasOf, finish, sketch } from "./_atlas";
 
 // 测试环境没有画布，也解不开样式表里的变量：字宽按字数估，字号照样式表查
 const [sheet, tokens] = [
@@ -85,7 +85,7 @@ function mapOf(atlas: Atlas) {
         })),
         ...wiresOf(view, BEADS).map(([x, y]) => ({ x, y, r: 1, soft: true })),
     ];
-    const slots = plan(list, dots, base, closest, camera.frame());
+    const slots = finish(plan(list, dots, base, closest, camera.frame()));
     const veiled = new Set(
         veil(list, slots, dots).flatMap(({ paper, from, to }) =>
             from <= base && to > base ? paper : [],

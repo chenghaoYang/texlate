@@ -42,8 +42,6 @@ export interface MapHandle {
     step(dx: number, dy: number): Paper | undefined;
 }
 
-/** 筛选连续变化时，标签最多隔这么久重排一次，毫秒 */
-const BEAT = 120;
 /** 离圆点多近算点中，像素 */
 const TOUCH = 14;
 /** 停多久才写出题目，毫秒；刚看过一个时下一个只等 NEXT，免得指针路过时闪个不停 */
@@ -88,7 +86,6 @@ export default function AtlasMap(props: {
     let axes: Axes | undefined;
     let arrived = false;
     let stale = true;
-    let written = 0;
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -177,8 +174,7 @@ export default function AtlasMap(props: {
             delete over.dataset.away;
             delete under.dataset.away;
         }
-        const now = performance.now();
-        if (stale && now - written > BEAT) {
+        if (stale) {
             const { scene, ...what } = picture();
             names.write(
                 {
@@ -191,12 +187,10 @@ export default function AtlasMap(props: {
                 props.gutter,
             );
             stale = false;
-            written = now;
         }
-        names.follow(area);
+        if (names.follow(area)) stage.wake();
         axes.follow(area);
         pointAway(area);
-        if (stale) stage.wake();
         const { k } = camera.view;
         const faded = camera.scale() * layout().near > TITLES || k > 1.7;
         const here = faded
