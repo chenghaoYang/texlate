@@ -48,9 +48,12 @@ describe("titleWords", () => {
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
     });
 
-    it("引号里的短语整个留在一行", () => {
+    it("引号里的短语和不长的书名整个留在一行", () => {
         expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
             "“试过什么”，",
+        );
+        expect(titleWords("《自训练与自博弈》都谈到蒸馏")).toContain(
+            "《自训练与自博弈》",
         );
     });
 
@@ -234,6 +237,19 @@ describe("Title", () => {
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it("前括号不单独留在行尾，至少带着后面一个字；它左边的空要收掉", () => {
+        const root = document.createElement("h1");
+        const text = "稀疏注意力（MoE）与《超越组相对策略优化》比";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole.ui-open")];
+        expect(whole.map((el) => el.textContent)).toEqual(["（MoE）", "《超"]);
         dispose();
     });
 

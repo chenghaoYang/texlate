@@ -10,9 +10,11 @@ import {
     titleWords,
 } from "../text/typeset";
 
-/** 浏览器会从 1/100、3-5 的符号处和引号里侧断行，这里把它们收成一段 */
+/** 浏览器会从 1/100、3-5 的符号处、引号里侧和前括号后面断行，这里把它们收成一段 */
 const WHOLE =
-    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|\S{1,4}[”’][，。、；：！？]?)/;
+    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|\S{1,4}[”’][，。、；：！？]?|[（【《〈「『〔〖]+(?:[\w“‘]\S{1,11}|\S))/;
+
+const OPEN = /^[（【《〈「『〔〖]/;
 
 function Word(props: { text: string }) {
     const parts = () => props.text.split(WHOLE);
@@ -24,6 +26,7 @@ function Word(props: { text: string }) {
                     <span
                         class="ui-whole"
                         classList={{
+                            "ui-open": OPEN.test(part),
                             "gap-s": needsGap(parts()[index() - 1], part),
                             "gap-e": needsGap(part, parts()[index() + 1]),
                         }}
@@ -43,7 +46,7 @@ function Last(props: { word: string; tail: JSX.Element }) {
         <>
             <Word text={props.word.slice(0, cut())} />
             <span class="ui-last">
-                {props.word.slice(cut())}
+                <Word text={props.word.slice(cut())} />
                 {props.tail}
             </span>
         </>
