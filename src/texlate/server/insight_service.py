@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
 from texlate.server._common import task_file_path
-from texlate.server.evidence import ExtractError, read_pages
+from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
 from texlate.server.http import _api_error
@@ -35,6 +35,7 @@ from texlate.server.paper_insight import (
     InsightFile,
     holds,
     load_insight,
+    repage,
     set_aside,
     stamp,
     takeaway,
@@ -108,6 +109,19 @@ class InsightService:
         self._tasks: set[asyncio.Task[None]] = set()
 
     # ---------- 读取 ----------
+
+    async def follow(self, row: dict[str, Any]) -> None:
+        """译本重排过以后，先把存档里的页码改对，再拿去用；正在写的等写完再改。"""
+        pdf = task_file_path(self._deps, row["id"], _SOURCE)
+        if pdf is None or not self._behind(row):
+            return
+        with suppress(ExtractError, _Gone, InsightError):
+            pages = Pages((await read_pages(pdf))[0])
+            # 读原文的工夫里可能又有了变化，以现在的存档为准。
+            if self._behind(row):
+                file = self._open(row)
+                repage(file, pages, row["published_rev"])
+                self._save(row["id"], file)
 
     def state(self, row: dict[str, Any]) -> InsightState:
         """当前原文的精读、追问与进度。"""
@@ -294,6 +308,12 @@ class InsightService:
 
     # ---------- 存档 ----------
 
+    def _behind(self, row: dict[str, Any]) -> bool:
+        """存档里的页码是不是还按以前的一版；正在写的不算。"""
+        file = self._open(row)
+        stale = file.version <= VERSION and file.rev != row["published_rev"]
+        return stale and row["id"] not in self._live
+
     def _open(self, row: dict[str, Any]) -> InsightFile:
         """取一篇的存档；原文换掉以后，旧作业的结果已无处可写，一并取消。"""
         task_id, edition = row["id"], self._deps.edition(row)
@@ -324,7 +344,6 @@ class InsightService:
         # atomic_json 会按需创建父目录，目录已被删除时必须放弃写入。
         if not (edition and edition.folder.is_dir() and holds(file, edition)):
             raise _Gone
-        file.rev, file.original = edition.rev, edition.original or file.original
         used = {f"task:{task_id}", *_mentioned(file)}
         cards = {key: card for key, card in file.papers.items() if key in used}
         data = file.model_copy(update={"papers": cards}).model_dump(mode="json")

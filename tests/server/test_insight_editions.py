@@ -18,7 +18,7 @@ from conftest import (
     upload_tex,
     wait_terminal,
 )
-from insight_kit import CLAIM, EARLY, METHOD, NEXT, TRUST, Agent, Paper, block
+from insight_kit import CLAIM, EARLY, METHOD, NEXT, PAGES, TRUST, Agent, Paper, block
 from starlette.testclient import TestClient
 
 from texlate.xlat.mock import MockTranslator
@@ -102,6 +102,13 @@ def _listed(paper: Paper) -> dict[str, Any]:
     return papers[paper.id]
 
 
+def _pages(state: dict[str, Any]) -> list[int]:
+    """精读和最近一次回答里，第一块各处引文的页码。"""
+    shown = [state["reading"] and block(state["reading"], "claim")]
+    shown += [turn["blocks"][0] for turn in state["thread"][-1:]]
+    return [cite["page"] for each in shown if each for cite in each["cites"]]
+
+
 def test_everything_stays_when_the_same_original_is_translated_again(
     translated: Paper, agent: Agent
 ) -> None:
@@ -137,6 +144,42 @@ def test_everything_stays_when_the_same_original_is_translated_again(
         before["reading"],
         before["thread"][0],
     )
+
+
+def test_citations_follow_their_sentences_when_the_pages_shift(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.read()
+    agent.script = (CLAIM, NEXT)
+    paper.post("ask", "多快?")
+    before = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
+    assert _pages(before) == [3, 3, 3, 3]
+    # 换引擎重编，同一句话挪到了后一页。
+    agent.sheets = {page + 1: text for page, text in PAGES.items()}
+    paper.publish(2)
+    after = paper.get()
+    assert _pages(after) == [4, 4, 4, 4]
+    # 改好就存下，以后不必再读原文。
+    agent.sheets = {}
+    assert paper.get() == after
+
+
+def test_a_reading_in_progress_gets_its_pages_right_once_written(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"]["sections"])
+    agent.sheets = {page + 1: text for page, text in PAGES.items()}
+    paper.publish(2)
+    assert paper.get()["draft"]["sections"]
+    client.portal.call(agent.gate.set)
+    done = paper.wait(lambda s: s["reading"])
+    # 换版以后才写出来的那几块，依据的也还是原来那一版的页。
+    assert _pages(done) == [4, 4]
+    assert block(done["reading"], "trust")["cites"][0]["page"] == 5  # noqa: PLR2004
 
 
 def test_extracted_points_stay_with_the_same_original_too(

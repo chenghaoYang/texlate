@@ -74,7 +74,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     async def get_insight(request: Request, task_id: str) -> InsightState:
         """查询一篇的精读与追问，只读且不触发模型。"""
         _require_local()
-        return service.state(deps.get_task(request, task_id))
+        row = deps.get_task(request, task_id)
+        await service.follow(row)
+        return service.state(row)
 
     @app.post("/api/task/{task_id}/insight")
     async def post_insight(
@@ -83,6 +85,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         """撰写、重写、追问或停止；后台执行并立即返回最新状态。"""
         _require_local()
         row = deps.get_task(request, task_id)
+        await service.follow(row)
         _act(service, row, body.action, body.question)
         return service.state(row)
 

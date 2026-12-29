@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from texlate.server.evidence import Pages
+
 FILE_NAME = "insight.json"
 VERSION = 2
 
@@ -73,7 +75,7 @@ class Insight(BaseModel):
 class InsightFile(BaseModel):
     """``insight.json`` 的内容。
 
-    ``rev`` 是写下时的发布修订，``original`` 是所依据原文的指纹。早先的存档只有前者。
+    ``rev`` 是页码所对应的发布修订，``original`` 是所依据原文的指纹；早先的存档只有前者。
     ``version`` 比这里的新时，其余各项都读不懂，留空。
     """
 
@@ -165,6 +167,14 @@ def stamp(edition: Edition) -> None:
     """给早先的存档补上原文指纹，别的一字不动。旧的一版清理掉以后就无从比较了。"""
     path = edition.folder / FILE_NAME
     atomic_json(path, json.loads(path.read_bytes()) | {"original": edition.original})
+
+
+def repage(file: InsightFile, pages: Pages, rev: int) -> None:
+    """同一份原文换引擎重排以后，把出处改到引文现在所在的页。"""
+    for cite in iter_cites(file):
+        if cite.found and cite.page:
+            cite.page = pages.moved(cite.quote, cite.page)
+    file.rev = rev
 
 
 def set_aside(edition: Edition) -> None:
