@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel
 
-from texlate.server.explore.answer import write
+from texlate.server.explore.answer import Progress, write
 from texlate.server.explore.brief import Brief, spoken
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.extract import Evidence
@@ -203,7 +203,7 @@ class Answering:
         await together(*map(self._shelf.illustrate, studied))
         step = steps.begin("resume" if turn.blocks else "write")
         total = sum(len(reading.quotes) for reading in readings)
-        step.detail = steps.say("thinking", n=total)
+        step.detail = steps.say("sorting", n=total)
         brief = Brief(
             question=turn.question,
             kind=plan.kind,
@@ -220,10 +220,13 @@ class Answering:
                 self._talk.papers[key] = cards[key]
             steps.saved()
 
+        def thinking(tokens: int) -> None:
+            step.detail = steps.thinking("sorting", tokens, n=total)
+
         def writing(kind: str, title: str) -> None:
             step.detail = steps.writing(kind, title) or step.detail
 
-        await write(brief, turn, self._agent, wrote=wrote, writing=writing)
+        await write(brief, turn, self._agent, Progress(wrote, thinking, writing))
         if not turn.blocks:
             reason = steps.say("malformed")
             steps.fail(step, reason)

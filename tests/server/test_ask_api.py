@@ -64,6 +64,10 @@ def _quotes(step: dict[str, Any]) -> list[dict[str, Any]]:
     return step["quotes"]
 
 
+def _now(turn: dict[str, Any]) -> str:
+    return turn["steps"][-1]["detail"]
+
+
 def _states(turn: dict[str, Any]) -> list[str]:
     return [step["state"] for step in turn["steps"]]
 
@@ -144,6 +148,20 @@ class TestAnswering:
         (first, second) = _quotes(settle(client, thread)["steps"][1])
         assert first == quote
         assert second["cite"]["quote"] == "Teacher 65.3 814.5"
+
+    def test_waiting_shows_how_far_the_assistant_has_thought(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.blocks = [1640, None, PROSE]
+        thread = ask(client, "快多少？")["id"]
+        seen = "从 2 处原文里挑用得上的，已想约 1,600 个词元"
+        turn = until(
+            client, thread, lambda turn: turn["steps"][-1:] and _now(turn) == seen
+        )
+        assert turn["blocks"] == []
+        assistant.release(client)
+        assert settle(client, thread)["status"] == "done"
 
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

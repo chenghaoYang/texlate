@@ -111,11 +111,15 @@ class Assignment:
 
 
 async def extract(
-    task: Assignment, agent: AgentName, found: Callable[[Evidence], None]
+    task: Assignment,
+    agent: AgentName,
+    found: Callable[[Evidence], None],
+    thinking: Callable[[int], None] | None = None,
 ) -> str:
     """读一篇，每核对好一条原文就交给 ``found``，最后返回读的人写的小结。
 
-    助手中途失败时抛 ``AgentError``，此前交出去的原文仍然有效。
+    开始摘录之前，``thinking`` 每隔一两秒收到已经想了多少词元。助手中途失败时抛
+    ``AgentError``，此前交出去的原文仍然有效。
     """
     note, stream, heard = "", ObjectStream(), False
     seen: set[str] = set()
@@ -132,7 +136,9 @@ async def extract(
                 seen.add(evidence.quote)
                 found(evidence)
 
-    reply = await run_agent(task.prompt(), agent=agent, on_text=take, limit=_LIMIT)
+    reply = await run_agent(
+        task.prompt(), agent=agent, on_text=take, on_think=thinking, limit=_LIMIT
+    )
     if not heard:
         take(reply.text)
     return note

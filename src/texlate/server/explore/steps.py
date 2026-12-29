@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.server.explore.excerpt import spaced
 from texlate.server.schemas.explore import AskStep
 
 if TYPE_CHECKING:
@@ -22,6 +23,7 @@ _TEXT: Final = {
         "empty": "论文库还是空的，想想该查什么",
         "outside": "论文库还是空的，到 arXiv 上找",
         "read": "读{name}第 {pages} 页",
+        "skimming": "先通读一遍",
         "place": "第 {page} 页",
         "colon": "：",
         "quotes": "摘出 {n} 处原文",
@@ -35,7 +37,8 @@ _TEXT: Final = {
         "offline": "没有查成，只用库里的论文回答",
         "write": "写回答",
         "resume": "接着写回答",
-        "thinking": "从 {n} 处原文里挑用得上的，想怎么讲",
+        "sorting": "从 {n} 处原文里挑用得上的",
+        "thought": "{doing}，已想约 {tokens} 个词元",
         "wrote": "{n} 块，引用 {k} 处原文",
         "listed": "、",
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
@@ -51,6 +54,7 @@ _TEXT: Final = {
         "empty": "The library is empty; working out what to search for",
         "outside": "The library is empty; looking on arXiv",
         "read": "Reading {name}, pages {pages}",
+        "skimming": "Reading it through first",
         "place": "Page {page}",
         "colon": ": ",
         "quotes": "{n} passages found",
@@ -64,7 +68,8 @@ _TEXT: Final = {
         "offline": "arXiv did not answer; using the library only",
         "write": "Writing the answer",
         "resume": "Continuing the answer",
-        "thinking": "Choosing among {n} passages and planning the answer",
+        "sorting": "Choosing among {n} passages",
+        "thought": "{doing}, about {tokens} tokens of thinking so far",
         "wrote": "{n} blocks citing {k} passages",
         "listed": ", ",
         "no_library": "Your library is empty. Turn on “Find new papers” and ask again,"
@@ -75,6 +80,7 @@ _TEXT: Final = {
     },
 }
 
+_ROUGH: Final = 100
 #: 正在写的块怎么说；键是块的类型
 _WRITING: Final = {
     "zh": {
@@ -130,7 +136,12 @@ class Steps:
 
     def say(self, name: str, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
         """一句步骤说明。"""
-        return self._words[name].format(**facts)
+        return spaced(self._words[name].format(**facts))
+
+    def thinking(self, name: str, tokens: int, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
+        """还没写出字时的进展：在做什么、想了多少；词元数只说个大概，免得一直跳。"""
+        doing, rough = self.say(name, **facts), tokens // _ROUGH * _ROUGH
+        return self.say("thought", doing=doing, tokens=f"{rough:,}") if rough else doing
 
     def writing(self, kind: str, title: str) -> str:
         """正在写哪一种块；图表的标题已经写出来时一并说。不认识的块为空。"""

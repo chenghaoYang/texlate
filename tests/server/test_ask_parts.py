@@ -10,7 +10,7 @@ from ask_kit import Assistant, plan_line
 from explore_library import library, paper
 
 from texlate.server.evidence import Pages
-from texlate.server.explore.answer import write
+from texlate.server.explore.answer import Progress, write
 from texlate.server.explore.brief import Brief, spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.plan import Inquiry, Plan, make_plan
@@ -185,15 +185,12 @@ def _write(
 ) -> list[tuple[str, str]]:
     assistant.blocks = list(lines)
     heard: list[tuple[str, str]] = []
-    asyncio.run(
-        write(
-            brief,
-            turn,
-            "claude",
-            wrote=lambda: None,
-            writing=lambda *now: heard.append(now),
-        )
+    progress = Progress(
+        wrote=lambda: None,
+        thinking=lambda tokens: heard.append(("想", str(tokens))),
+        writing=lambda *now: heard.append(now),
     )
+    asyncio.run(write(brief, turn, "claude", progress))
     return heard
 
 

@@ -55,11 +55,14 @@ DRAFT_ROW = {
     "says": "接受率升到 74.5",
 }
 
-Line = dict[str, Any] | str | Exception | None
+Line = dict[str, Any] | str | int | Exception | None
 
 
 class Assistant:
-    """照脚本作答：字典是写完的一行，字符串是半截输出，``None`` 停住等放行。"""
+    """照脚本作答。
+
+    字典是写完的一行，字符串是半截输出，整数是动笔前想了多少词元，``None`` 停住等放行。
+    """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.plan: list[Line] = [plan_line(LITE, DRAFT)]
@@ -82,6 +85,7 @@ class Assistant:
         *,
         agent: str,
         on_text: Callable[[str], None] | None = None,
+        on_think: Callable[[int], None] | None = None,
         **_options: object,
     ) -> AgentReply:
         """认出是哪一步在问，再逐行作答。"""
@@ -93,6 +97,9 @@ class Assistant:
                 await self.gate.wait()
             elif isinstance(line, Exception):
                 raise line
+            elif isinstance(line, int):
+                if on_think:
+                    on_think(line)
             else:
                 text = line if isinstance(line, str) else json.dumps(line) + "\n"
                 said += text

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.explore.blockio import ObjectStream, check_block
@@ -45,19 +46,25 @@ _FOLLOWUPS: Final = 3
 _FOLLOWUP: Final = 40
 
 
-async def write(
-    brief: Brief,
-    turn: AskTurn,
-    agent: AgentName,
-    *,
-    wrote: Callable[[], None],
-    writing: Callable[[str, str], None],
-) -> None:
-    """写完一轮回答，逐块放进 ``turn``。
+@dataclass(frozen=True, slots=True)
+class Progress:
+    """写作的进展告诉谁。
 
-    每收下一块就调用 ``wrote``；``writing`` 收到正在写的块的类型与标题，供界面显示。
+    每收下一块就调用 ``wrote``；``thinking`` 收到动笔前已经想了多少词元，``writing``
+    收到正在写的块的类型与标题。
     """
-    sources, stream, progress = brief.sources(), ObjectStream(), _Progress(writing)
+
+    wrote: Callable[[], None]
+    thinking: Callable[[int], None]
+    writing: Callable[[str, str], None]
+
+
+async def write(
+    brief: Brief, turn: AskTurn, agent: AgentName, progress: Progress
+) -> None:
+    """写完一轮回答，逐块放进 ``turn``。"""
+    sources, stream = brief.sources(), ObjectStream()
+    draft = _Draft(progress.writing)
     heard = False
 
     def take(text: str) -> None:
@@ -68,11 +75,13 @@ async def write(
                 turn.followups = _questions(brief.named(record["followups"]))
             else:
                 _place(brief.named(record), sources, turn, _LOST[brief.lang])
-            wrote()
-        progress.hear(text)
+            progress.wrote()
+        draft.hear(text)
 
     prompt = brief.prompt(turn.blocks)
-    reply = await run_agent(prompt, agent=agent, on_text=take)
+    reply = await run_agent(
+        prompt, agent=agent, on_text=take, on_think=progress.thinking
+    )
     if not heard:
         take(reply.text)
     turn.model = reply.model
@@ -100,7 +109,7 @@ def _place(
         turn.blocks.append(note)
 
 
-class _Progress:
+class _Draft:
     """从还没写完的输出里认出正在写什么；没有变化就不再报。"""
 
     def __init__(self, tell: Callable[[str, str], None]) -> None:
@@ -124,4 +133,4 @@ def _questions(value: object) -> list[str]:
     return [clip(text, _FOLLOWUP) for text in texts if text][:_FOLLOWUPS]
 
 
-__all__ = ["write"]
+__all__ = ["Progress", "write"]

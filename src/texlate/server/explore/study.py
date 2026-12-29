@@ -139,8 +139,12 @@ class Study:
                 says = clip(evidence.says, _SAYS)
                 step.detail = steps.say("colon").join(filter(None, (where, says)))
 
+            def thinking(tokens: int) -> None:
+                if not step.quotes:
+                    step.detail = steps.thinking("skimming", tokens)
+
             try:
-                note = await extract(task, self.agent, found)
+                note = await extract(task, self.agent, found, thinking)
             except AgentError as exc:
                 steps.fail(step, str(exc))
                 return exc
