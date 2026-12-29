@@ -62,6 +62,38 @@ class TestObjectStream:
         assert stream.feed('{"a": }{"b": 1}') == [{"b": 1}]
         assert stream.broken == 1
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '在 27" 屏上看',
+            '“稀疏注意力", 不必全算',
+            '它叫"快路径"，很省',
+            r'"$lpha$" 取 5" 时',
+        ],
+    )
+    def test_a_quote_left_unescaped_costs_nothing(self, text: str) -> None:
+        output = f'{{"text": "{text}"}}\n{{"n": 2}}\n{{ "n": 3}}\n'
+        for pieces in ([output], output):
+            stream = ObjectStream()
+            found = [item for piece in pieces for item in stream.feed(piece)]
+            assert found == [{"text": text}, {"n": 2}, {"n": 3}]
+            assert (stream.close(), stream.broken) == ([], 0)
+
+    def test_an_object_beyond_repair_costs_only_itself(self) -> None:
+        stream = ObjectStream()
+        torn = '{"text": "说"好", "坏" 都行，差 5" 呢"}\n'
+        assert stream.feed(torn + '{"n": 2}\n{"n": 3}') == [{"n": 2}, {"n": 3}]
+        assert stream.broken == 1
+
+    def test_output_that_stops_halfway_is_not_taken_for_finished(self) -> None:
+        stream = ObjectStream(last="followups")
+        assert stream.feed('{"n": 1}\n{"text": "写到一半') == [{"n": 1}]
+        assert (stream.close(), stream.broken, stream.ended) == ([], 1, False)
+        whole = ObjectStream(last="followups")
+        assert whole.feed('{"n": 1}\n{"followups": ["27" 屏上呢？"]}') == [{"n": 1}]
+        assert whole.close() == [{"followups": ['27" 屏上呢？']}]
+        assert (whole.broken, whole.ended) == (0, True)
+
 
 class TestCitations:
     def test_quotes_are_located_and_numbers_compared(self) -> None:

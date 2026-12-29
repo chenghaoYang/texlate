@@ -20,7 +20,7 @@ from texlate.server.explore.widening import widened
 from texlate.server.local_agents import run_agent
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from texlate.server.evidence import Pages
     from texlate.server.explore.plan import Kind
@@ -154,10 +154,9 @@ async def extract(
     note, stream, heard = "", ObjectStream(), False
     seen: set[str] = set()
 
-    def take(text: str) -> None:
-        nonlocal note, heard
-        heard = True
-        for record in stream.feed(text):
+    def take(records: Iterable[dict[str, Any]]) -> None:
+        nonlocal note
+        for record in records:
             if isinstance(record.get("note"), str):
                 note = record["note"].strip()
                 continue
@@ -166,16 +165,22 @@ async def extract(
                 seen.add(evidence.quote)
                 found(evidence)
 
+    def hear(text: str) -> None:
+        nonlocal heard
+        heard = True
+        take(stream.feed(text))
+
     reply = await run_agent(
         task.prompt(),
         agent=agent,
         effort=effort(agent),
-        on_text=take,
+        on_text=hear,
         on_think=thinking,
         limit=_LIMIT,
     )
     if not heard:
-        take(reply.text)
+        hear(reply.text)
+    take(stream.close())
     return note
 
 

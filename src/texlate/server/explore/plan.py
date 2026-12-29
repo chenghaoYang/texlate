@@ -175,7 +175,8 @@ async def make_plan(
         )
     except AgentError:
         return guess(inquiry)
-    records = ObjectStream().feed(reply.text)
+    stream = ObjectStream()
+    records = [*stream.feed(reply.text), *stream.close()]
     return _settle(records[0], inquiry) if records else guess(inquiry)
 
 
