@@ -27,6 +27,7 @@ const turn = (question: string, over: Partial<AskTurn> = {}): AskTurn => ({
     steps: [],
     blocks: [],
     followups: [],
+    missing: [],
     dropped: 0,
     error: "",
     agent: "claude",

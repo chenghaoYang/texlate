@@ -381,7 +381,7 @@
       },
       "AskRequest": {
         "additionalProperties": false,
-        "description": "提问；带 ``thread_id`` 即为追问。",
+        "description": "提问；带 ``thread_id`` 即为追问。\n\n``scope`` 是限定的论文；库外的 arXiv 论文写作 ``arxiv:<编号>``，只读它的摘要。",
         "properties": {
           "question": {
             "maxLength": 2000,
@@ -564,7 +564,7 @@
         "type": "object"
       },
       "AskTurn": {
-        "description": "一轮问答；``blocks`` 随模型输出逐块增加。",
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。",
         "properties": {
           "agent": {
             "default": "",
@@ -676,6 +676,13 @@
             "title": "Followups",
             "type": "array"
           },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "model": {
             "default": "",
             "title": "Model",
@@ -714,6 +721,7 @@
           "steps",
           "blocks",
           "followups",
+          "missing",
           "dropped",
           "error",
           "agent",

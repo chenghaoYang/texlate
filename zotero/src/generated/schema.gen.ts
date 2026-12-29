@@ -109,6 +109,7 @@ export interface components {
       error: string;
       finished_at: number | null;
       followups: string[];
+      missing: string[];
       model: string;
       question: string;
       started_at: number;
