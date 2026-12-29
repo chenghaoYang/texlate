@@ -6,7 +6,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { InsightReading, InsightSection } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import CiteChip from "../blocks/Cite";
-import { BlockScope, introduced } from "../blocks/context";
+import { BlockScope } from "../blocks/context";
 import { decode, parseInline } from "../blocks/prose";
 import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
@@ -83,7 +83,6 @@ function Verdict(props: { section: InsightSection; context: BlockContext }) {
         return {
             title,
             pages: [...resolve(tokens, first.cites).values()].flat(),
-            named: introduced(first),
             rest: text ? [{ ...first, text }, ...others] : others,
         };
     });
@@ -100,20 +99,10 @@ function Verdict(props: { section: InsightSection; context: BlockContext }) {
             {(parts) => (
                 <>
                     <h2 class="insight-verdict">
-                        <BlockScope
-                            value={() => ({
-                                ...props.context,
-                                named: parts().named,
-                            })}
-                        >
+                        <BlockScope value={() => props.context}>
                             <Title text={parts().title} clauses>
                                 <For each={parts().pages}>
-                                    {(page) => (
-                                        <CiteChip
-                                            cite={page.cites}
-                                            named={page.named}
-                                        />
-                                    )}
+                                    {({ cites }) => <CiteChip cite={cites} />}
                                 </For>
                             </Title>
                         </BlockScope>
