@@ -1,28 +1,29 @@
 // 一篇精读的正文，按一篇短文来排：结论用大字，关键数字紧跟其后，其余各节有小标题。
 // 写作途中写好一段显示一段，已显示的不再挪动。
 
+import type { Token } from "marked";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { InsightReading, InsightSection } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
-import CiteChip, { merged } from "../blocks/Cite";
-import { BlockScope } from "../blocks/context";
+import CiteChip from "../blocks/Cite";
+import { BlockScope, introduced } from "../blocks/context";
+import { decode, parseInline } from "../blocks/prose";
+import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
 import { Empty } from "../ui/controls";
 import Title from "../ui/Title";
 import {
     agentName,
     chosenAgent,
-    createElapsed,
     isLive,
     nameOf,
     stepOf,
     type Reading,
     type View,
 } from "./reading";
+import Step from "./Step";
 import { s } from "./strings";
 
-/** 过了这么多秒才显示用时，短的等待不必提 */
-const LONG_WAIT = 5;
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
 /** 大段文字超过这么多字才收起来，再短就一眼看得完 */
@@ -54,24 +55,36 @@ const holds = (section: InsightSection, { active }: BlockContext): boolean =>
         ),
     );
 
+/** 一行里的字，不含角标；夹着公式或代码时排不成标题，返回空 */
+function wordsOf(tokens: readonly Token[]): string | undefined {
+    const parts = tokens
+        .filter(({ type }) => type !== "cite")
+        .map((token) =>
+            token.type === "strong"
+                ? wordsOf(token.tokens ?? [])
+                : token.type === "text" || token.type === "escape"
+                  ? decode(token.text)
+                  : undefined,
+        );
+    return parts.includes(undefined) ? undefined : parts.join("");
+}
+
 /** 结论的第一段按标题来排：大字，放不下时先在分句处换行。其余几段照正文排 */
 function Verdict(props: { section: InsightSection; context: BlockContext }) {
     const parts = createMemo(() => {
         const [first, ...others] = props.section.blocks;
         if (first?.type !== "prose") return undefined;
-        const [title, ...rest] = first.text.split(/\n\s*\n/);
-        const cites = [...title.matchAll(/\[(\d{1,2})\]/g)].flatMap(
-            ([, mark]) => first.cites[Number(mark) - 1] ?? [],
-        );
+        const [line, ...rest] = first.text.split(/\n\s*\n/);
+        const tokens = parseInline(line);
+        // 只有一句时，末尾的句号和标题放在一起显得多余
+        const title = wordsOf(tokens)?.replace(/^([^。]+)。$/, "$1");
+        if (!title) return undefined;
+        const text = rest.join("\n\n");
         return {
-            title: title
-                .replace(/\s?\[\d{1,2}\]|\*\*/g, "")
-                .replace(/\\([\\`*_$<~])/g, "$1"),
-            cites: merged(cites),
-            rest: [
-                ...(rest.length ? [{ ...first, text: rest.join("\n\n") }] : []),
-                ...others,
-            ],
+            title,
+            pages: [...resolve(tokens, first.cites).values()].flat(),
+            named: introduced(first),
+            rest: text ? [{ ...first, text }, ...others] : others,
         };
     });
     return (
@@ -87,11 +100,22 @@ function Verdict(props: { section: InsightSection; context: BlockContext }) {
             {(parts) => (
                 <>
                     <h2 class="insight-verdict">
-                        <Title text={parts().title} clauses />
-                        <BlockScope value={() => props.context}>
-                            <For each={parts().cites}>
-                                {(cites) => <CiteChip cite={cites} />}
-                            </For>
+                        <BlockScope
+                            value={() => ({
+                                ...props.context,
+                                named: parts().named,
+                            })}
+                        >
+                            <Title text={parts().title} clauses>
+                                <For each={parts().pages}>
+                                    {(page) => (
+                                        <CiteChip
+                                            cite={page.cites}
+                                            named={page.named}
+                                        />
+                                    )}
+                                </For>
+                            </Title>
                         </BlockScope>
                     </h2>
                     <BlockList blocks={parts().rest} context={props.context} />
@@ -167,14 +191,15 @@ function Progress(props: {
     shown: InsightReading;
     ahead: number;
 }) {
-    const seconds = createElapsed(() => props.shown.started_at);
     const step = () =>
         props.reading.error() ? s.offline : stepOf(props.shown, props.ahead);
     /** 动笔前唯一在变的真实进展 */
-    const thought = () =>
-        props.shown.stage === "reading"
-            ? Math.floor(props.shown.thought / ROUGH) * ROUGH
-            : 0;
+    const thought = () => {
+        const tokens = Math.floor(props.shown.thought / ROUGH) * ROUGH;
+        return props.shown.stage === "reading" && tokens
+            ? s.thought(tokens)
+            : undefined;
+    };
     return (
         <div class="insight-progress">
             <Show when={!props.shown.sections.length}>
@@ -184,19 +209,7 @@ function Progress(props: {
                     <i />
                 </div>
             </Show>
-            <p>
-                <i class="insight-pulse" aria-hidden="true" />
-                <span role="status">{step()}</span>
-                <Show when={seconds() >= LONG_WAIT}>
-                    <span class="insight-elapsed" aria-hidden="true">
-                        {[
-                            s.elapsed(seconds()),
-                            thought() && s.thought(thought()),
-                        ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                    </span>
-                </Show>
+            <Step text={step()} since={props.shown.started_at} more={thought()}>
                 <button
                     type="button"
                     class="ui-link"
@@ -204,7 +217,7 @@ function Progress(props: {
                 >
                     {s.stop}
                 </button>
-            </p>
+            </Step>
             <Show when={!props.shown.sections.length}>
                 <p class="insight-aside">{s.leave}</p>
             </Show>
@@ -269,7 +282,7 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 <p>{s.dropped(props.shown.dropped)}</p>
             </Show>
             <Show when={props.shown.unread.length}>
-                <p>{s.unread(props.shown.unread.join("、"))}</p>
+                <p>{s.unread(props.shown.unread)}</p>
             </Show>
         </footer>
     );

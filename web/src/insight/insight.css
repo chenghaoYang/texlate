@@ -148,7 +148,6 @@
 .insight-progress:first-child {
     margin-top: 0;
 }
-.insight-progress > p:not(.insight-aside),
 .insight-step {
     display: flex;
     align-items: baseline;
@@ -156,8 +155,8 @@
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
 }
-.insight-step {
-    margin-top: 12px !important;
+.insight-turn > .insight-step {
+    margin-top: 12px;
 }
 .insight-elapsed {
     color: var(--ink-3);
@@ -309,7 +308,6 @@
     display: flex;
     align-items: end;
     gap: 8px;
-    max-width: 640px;
     padding: 4px 4px 4px 18px;
     border-radius: 18px;
     pointer-events: auto;
