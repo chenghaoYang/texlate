@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 论文原图：几幅子图怎样分行，图注写什么。
+import { Suspense } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FIGURES } from "../../fixtures/figures";
 import { api, type FigureBlock } from "../api/client";
@@ -39,6 +40,32 @@ describe("子图分行", () => {
         const { perRow, height } = panels([image(0, 0), image(0, 0)], 680);
         expect(perRow).toBe(2);
         expect(height).toBeGreaterThan(100);
+    });
+});
+
+describe("原图清单还没取到", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("只空着图的位置，同页的内容照常显示", () => {
+        vi.spyOn(api, "figures").mockReturnValue(new Promise(() => {}));
+        const paper = card("slow", { task_id: "slow" });
+        const block: FigureBlock = {
+            type: "figure",
+            paper: "slow",
+            figure: FIGURES[0].id,
+            text: "看图的重点",
+        };
+        const root = mountToBody(() => (
+            <Suspense fallback="整页在加载">
+                <BlockList
+                    blocks={[block]}
+                    context={{ papers: { slow: paper } }}
+                />
+            </Suspense>
+        ));
+        expect(root.textContent).toBe("看图的重点");
     });
 });
 
