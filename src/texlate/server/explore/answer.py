@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.explore.blockio import ObjectStream, check_block
 from texlate.server.explore.excerpt import clip
+from texlate.server.explore.pace import effort
 from texlate.server.local_agents import run_agent
 from texlate.server.schemas.blocks import CalloutBlock
 
@@ -82,9 +83,12 @@ async def write(
         if now := draft.hear(text):
             progress.writing(*map(brief.named, now))
 
-    prompt = brief.prompt(turn.blocks)
     reply = await run_agent(
-        prompt, agent=agent, on_text=take, on_think=progress.thinking
+        brief.prompt(turn.blocks),
+        agent=agent,
+        effort=effort(agent),
+        on_text=take,
+        on_think=progress.thinking,
     )
     if not heard:
         take(reply.text)

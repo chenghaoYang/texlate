@@ -209,6 +209,24 @@ class TestAnswering:
             assistant.nudge(client)
         assert settle(client, thread)["status"] == "done"
 
+    @pytest.mark.parametrize(
+        ("agent", "effort"), [("claude", "medium"), ("agy", "low")]
+    )
+    def test_an_assistant_slow_to_start_is_asked_to_think_less(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        agent: str,
+        effort: str,
+    ) -> None:
+        del keys
+        client.put("/api/settings", json={"explore_agent": agent})
+        turn = settle(client, ask(client, "快多少？")["id"])
+        assert (turn["agent"], turn["model"]) == (agent, f"{agent}-test")
+        steps = {"plan": "low", "read": effort, "write": effort}
+        assert dict(assistant.efforts) == steps
+
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
