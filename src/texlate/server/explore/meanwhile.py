@@ -75,7 +75,8 @@ def glimpses(
 
 def _translated(paper: LibraryPaper) -> Iterator[tuple[int, str, str]]:
     """译本里的句子，原文与译文成对。"""
-    for passage in read_passages(paper.dual) if paper.dual else ():
+    translation = paper.translation
+    for passage in read_passages(translation) if translation else ():
         if passage.page is not None and passage.kind == "para":
             yield from ((passage.page, en, zh) for en, zh in _pairs(passage))
 

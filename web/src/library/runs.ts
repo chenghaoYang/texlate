@@ -9,18 +9,16 @@ import {
     type TaskSnapshot,
     type TranslateOptions,
 } from "../api/client";
-import { currentLang } from "../i18n";
 import { pick } from "../i18n/pick";
-import { paperLabel } from "../library";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
+import { perform } from "../stores/undo";
 import { showMenu, type MenuItem } from "../ui/menu";
+import { entryOf, titleOf } from "./entries";
 import { troubleOf } from "./progress";
 import { paperOf } from "./shelf";
-import { a } from "./strings";
 
 const s = pick(
     {
@@ -49,33 +47,33 @@ export const canRerun = (task: TaskSnapshot): boolean =>
     /^(fault|partial|cancelled|interrupted)$/.test(task.status);
 
 const nameOf = (task: TaskSnapshot): string =>
-    (currentLang() === "zh" && paperOf(task.task_id)?.title_zh) ||
-    paperLabel(task);
+    titleOf(entryOf(task, paperOf(task.task_id)));
+
+async function restart(task: TaskSnapshot, engine?: string): Promise<void> {
+    await api.retry(
+        task.task_id,
+        engine === undefined
+            ? undefined
+            : { options: engine === "auto" ? {} : { engine } },
+    );
+    taskStore.resetLive(task.task_id, { pin: false });
+    taskStore.patch(task.task_id, {
+        status: "queued",
+        stage: undefined,
+        progress: 0,
+        error: null,
+    });
+    void taskStore.refresh();
+}
 
 /**
  * 接着翻译，已译好的段落不重来。engine 缺省时沿用上次的排版引擎，
  * "auto" 表示重新自动挑选。
  */
-export async function rerun(task: TaskSnapshot, engine?: string) {
-    try {
-        await api.retry(
-            task.task_id,
-            engine === undefined
-                ? undefined
-                : { options: engine === "auto" ? {} : { engine } },
-        );
-        taskStore.resetLive(task.task_id, { pin: false });
-        taskStore.patch(task.task_id, {
-            status: "queued",
-            stage: undefined,
-            progress: 0,
-            error: null,
-        });
-        void taskStore.refresh();
-    } catch (cause) {
+export const rerun = (task: TaskSnapshot, engine?: string): Promise<void> =>
+    restart(task, engine).catch((cause: unknown) => {
         toast.err(apiErrText(cause));
-    }
-}
+    });
 
 /** 停止是立即返回的，任务要等手头这一段收尾；重来之前先等它停稳 */
 async function settled(id: string): Promise<void> {
@@ -87,27 +85,19 @@ async function settled(id: string): Promise<void> {
 }
 
 /** 停止翻译。译好的部分留着，撤销就是接着译 */
-export async function stop(task: TaskSnapshot): Promise<void> {
-    const cancel = async () => {
-        await api.cancel(task.task_id);
-        void taskStore.refresh();
-    };
-    try {
-        await cancel();
-    } catch (cause) {
-        toast.err(apiErrText(cause));
-        return;
-    }
-    did({
+export const stop = (task: TaskSnapshot): Promise<boolean> =>
+    perform({
         key: `run:${task.task_id}`,
         label: s.stopped(nameOf(task)),
         undo: async () => {
             await settled(task.task_id);
-            await rerun(task);
+            await restart(task);
         },
-        redo: cancel,
+        redo: async () => {
+            await api.cancel(task.task_id);
+            void taskStore.refresh();
+        },
     });
-}
 
 /** 改从 arXiv 网页版取原文，另起一次翻译并返回它的编号；其余选项照旧 */
 export async function viaHtml(task: TaskSnapshot): Promise<string | undefined> {
@@ -135,26 +125,6 @@ export async function viaHtml(task: TaskSnapshot): Promise<string | undefined> {
         toast.err(apiErrText(cause));
         return undefined;
     }
-}
-
-/** 把一次没有译成的翻译移到「最近删除」，三十天内可以找回 */
-export async function discard(task: TaskSnapshot): Promise<void> {
-    const write = async (trashed: boolean) => {
-        await api.trash([task.task_id], trashed);
-        await taskStore.refresh();
-    };
-    try {
-        await write(true);
-    } catch (cause) {
-        toast.err(apiErrText(cause));
-        return;
-    }
-    did({
-        key: "library:trash",
-        label: a.removed(1, nameOf(task)),
-        undo: () => write(false),
-        redo: () => write(true),
-    });
 }
 
 const ENGINE_LABEL: Record<string, string> = {

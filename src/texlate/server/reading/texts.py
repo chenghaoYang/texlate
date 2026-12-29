@@ -14,7 +14,7 @@ from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.macros import definition_spans
-from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED
+from texlate.server.reading.mathrows import numbered_in
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -161,7 +161,7 @@ class TextReader:
     def _chunk_equations(
         self, seq: int, row: Mapping[str, Any]
     ) -> dict[str, Sequence[str]]:
-        """译块里公式占位符各行的编号：按原文先后与源码里的公式一一对应。"""
+        """译块里公式占位符各行的编号：按原文先后与源码里带编号的公式环境一一对应。"""
         table: Mapping[str, str] = row.get("ph") or {}
         blocks = {key for key in table if key.startswith("[[DMATH")}
         if not blocks:
@@ -176,7 +176,7 @@ class TextReader:
         )
         order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
         return {
-            key: next(numbers, ()) if _is_numbered(table[key]) else ()
+            key: [n for _ in range(numbered_in(table[key])) for n in next(numbers, ())]
             for key in order
             if key in blocks
         }
@@ -207,11 +207,6 @@ def _split_head(text: str) -> tuple[str, str]:
     match = None if PH_RX.match(text, at) else _BRACKETS.get(text[at : at + 1])
     end = match(text, at) if match else None
     return (text[at + 1 : end - 1], text[end:]) if end else ("", text)
-
-
-def _is_numbered(raw: str) -> bool:
-    match = _ENVIRONMENT.match(raw)
-    return match is not None and match[1] in ROW_NUMBERED | ONE_NUMBERED
 
 
 def _unwrap(parts: list[Inline]) -> list[Inline]:

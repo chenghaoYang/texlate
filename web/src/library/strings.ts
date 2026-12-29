@@ -25,6 +25,7 @@ export const s = pick(
         total: (n: number) => `${n} 篇论文`,
         totalReading: (n: number) => `${n} 篇在读`,
         totalActive: (n: number) => `${n} 篇正在翻译`,
+        tidying: (n: number) => `第一次打开正在整理，还剩 ${n} 篇`,
         of: "，",
 
         // 搜索、筛选与外观
@@ -119,7 +120,8 @@ export const s = pick(
         arranged: "已调整分组顺序",
         deleted: (group: string) => `已删除分组「${group}」，论文都还在`,
         notInLibrary: "还没有收入论文库的论文不能分组，先翻译它",
-        loadFailed: "分组没有读出来",
+        retrying: "分组还没读出来，正在重试",
+        notReady: "分组还没读出来，等一下再试",
         retry: "再试一次",
 
         // 分组建议
@@ -210,6 +212,7 @@ export const s = pick(
         total: (n: number) => papers(n),
         totalReading: (n: number) => `${n} in progress`,
         totalActive: (n: number) => `${n} translating`,
+        tidying: (n: number) => `getting ready for the first time, ${n} to go`,
         of: ", ",
 
         search: "Search Library",
@@ -305,7 +308,8 @@ export const s = pick(
             `Deleted the group “${group}”. Its papers are still here`,
         notInLibrary:
             "Only papers in the library can be grouped. Translate it first",
-        loadFailed: "The groups could not be loaded",
+        retrying: "Couldn’t load the groups. Trying again",
+        notReady: "The groups haven’t loaded yet. Try again in a moment",
         retry: "Try Again",
 
         suggest: "Might belong to",
@@ -440,7 +444,8 @@ export const a = pick(
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
         removed: (n: number, name: string) =>
-            `已删除${few(n, name)}，三十天内可以找回`,
+            `已删除${n === 1 ? "" : " "}${few(n, name)}，三十天内可以找回`,
+        stopFirst: "还在翻译，先停止再删除",
         picked: (n: number) => `已选 ${n} 篇`,
         clear: "取消选中",
         all: "全选",
@@ -494,6 +499,7 @@ export const a = pick(
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>
             `Deleted ${some(n, name)}. You can restore it for 30 days`,
+        stopFirst: "Still translating. Stop it before deleting",
         picked: (n: number) => `${n} selected`,
         clear: "Deselect",
         all: "Select All",

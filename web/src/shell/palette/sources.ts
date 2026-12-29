@@ -20,7 +20,7 @@ import {
     titleOf,
     type Entry,
 } from "../../library/entries";
-import { groupOf, paperOf, shelf } from "../../library/shelf";
+import { counts, groupOf, paperOf, shelf } from "../../library/shelf";
 import { navigate } from "../../router";
 import {
     SECTION_ICONS,
@@ -178,20 +178,15 @@ export const chapters = (list: Entry[], open?: string): Result[] => {
 };
 
 export const groups = (): Result[] =>
-    shelf.groups.map((group) => {
-        const count = Object.values(shelf.papers).filter(
-            (paper) => paper.group_id === group.id,
-        ).length;
-        return {
-            id: `group:${group.id}`,
-            kind: "group",
-            label: group.name,
-            icon: "folder",
-            hue: group.hue,
-            side: pt.papers(count),
-            run: () => navigate({ page: "tasks", group: group.id }),
-        };
-    });
+    shelf.groups.map((group) => ({
+        id: `group:${group.id}`,
+        kind: "group",
+        label: group.name,
+        icon: "folder",
+        hue: group.hue,
+        side: pt.papers(counts().get(group.id) ?? 0),
+        run: () => navigate({ page: "tasks", group: group.id }),
+    }));
 
 // ---------------------------------------------------------------- 其他
 

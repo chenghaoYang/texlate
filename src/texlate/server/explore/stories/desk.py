@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import reduce
@@ -22,7 +21,15 @@ from texlate.server.explore.excerpt import (
 )
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
-from texlate.server.explore.text import tokens
+from texlate.server.explore.stories.plainest import plainest
+from texlate.server.explore.stories.retelling import retold
+from texlate.server.explore.stories.sentences import (
+    lang_of,
+    main_sentence,
+    opening,
+    sentences,
+    stands_alone,
+)
 from texlate.server.schemas.blocks import (
     CalloutBlock,
     Cite,
@@ -34,7 +41,7 @@ from texlate.server.schemas.blocks import (
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Sequence
 
     from texlate.server.explore.candidates import Material
     from texlate.server.explore.citing import Said
@@ -50,48 +57,6 @@ if TYPE_CHECKING:
 
 Format = Literal["cover", "thread", "versus", "gap", "number", "question", "primer"]
 
-_CJK = re.compile(r"[一-鿿]")
-_SENTENCES: Final = {
-    "zh": re.compile(r"[^。！？]+[。！？]?"),
-    "en": re.compile(r"\S.*?(?:[.!?](?=\s+[A-Z\"“])|$)", re.DOTALL),
-}
-#: 说自己做了什么的句子：提出了什么的优先，其次是发现了什么
-_WHO: Final = {
-    "zh": r"(?:我们|本文|本研究|该(?:方法|框架|研究|论文|工作)|研究(?:人员|者|团队)).{0,24}?",
-    "en": r"\b(?:we|this (?:paper|work|study|report|article))\b.{0,50}?\b",
-}
-_DID: Final = {
-    "zh": (
-        re.compile(_WHO["zh"] + r"(?:提出|介绍|开发|设计|构建|推出|引入)"),
-        re.compile(_WHO["zh"] + r"(?:发现|证明|展示|分析|研究了|表明)"),
-    ),
-    "en": (
-        re.compile(
-            _WHO["en"] + r"(?:propos|present|introduc|develop|design|releas|build)",
-            re.IGNORECASE,
-        ),
-        re.compile(
-            _WHO["en"] + r"(?:show|find|stud[iy]|describ|investigat|demonstrat|report"
-            r"|argu|ask|analy|explor|evaluat|formali[sz]|establish|reveal|identif)",
-            re.IGNORECASE,
-        ),
-    ),
-}
-#: 接着上文往下说的句子，和一开头就指着上文的句子，单独拿出来都读不懂
-_CONTINUES = re.compile(
-    r"^(?:此外|另外|因此|然而|不过|最后|同时|also|and|but|moreover|furthermore"
-    r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
-    re.IGNORECASE,
-)
-_POINTS = re.compile(
-    r"^(?:[这该其它此并而但也还则却]|我们[又还也]|上述|(?:this|these|those|such|it|they"
-    r"|its|their)\b)",
-    re.IGNORECASE,
-)
-#: 简介最多这么长，只取完整的句子
-_BRIEF: Final = {"zh": 130, "en": 320}
-#: 至少有这么多相同的词，才算在讲同一件事
-_RELATED: Final = 3
 #: 一句引用至少要这样能说明问题，见 ``citing.Said.weight``
 _CLEAR: Final = -1.3
 _CITES: Final = {
@@ -193,14 +158,24 @@ class Desk:
 
     def brief(self, key: str, limit: int = 0) -> str:
         """它讲了什么，一两句，用界面语言；手头没有这种语言的介绍时为空。"""
-        return whole(self._about(key), self.lang, limit)
+        return retold(opening(self._about(key), limit))
 
     def gist(self, key: str) -> str:
-        """它做了什么，只一句；没有界面语言的介绍时用原文的。"""
+        """它做了什么，只一句，没读过的人也看得懂；没有界面语言的介绍时用原文的。"""
         paper, card = self.corpus.papers.get(key), self.card(key)
-        if self.lang == "zh" and paper and (told := conclusion(paper)):
-            return whole(told[0], "zh", 1)
-        return main_sentence(self._about(key) or card.summary or card.abstract)
+        if self.lang == "zh" and paper:
+            told = [opening(part, 1) for part in conclusion(paper)[:1]]
+            title, name = f"{card.title} {card.title_zh}", nickname(card.title)
+            texts = (card.summary, card.abstract)
+            if found := plainest("".join(told), texts, title, name):
+                return found
+        return retold(main_sentence(self._about(key) or card.summary or card.abstract))
+
+    def further(self, key: str) -> str:
+        """介绍开头几句里，除了 :meth:`gist` 那一句还讲了什么；没有了就为空。"""
+        about = self._about(key)
+        rest = [x for x in sentences(opening(about)) if x != main_sentence(about)]
+        return retold(("" if self.lang == "zh" else " ").join(rest))
 
     def _about(self, key: str) -> str:
         """手头最好的一段介绍，用界面语言；没有时为空。"""
@@ -210,14 +185,7 @@ class Desk:
             texts = ("".join(f"{part.rstrip('。')}。" for part in told), card.summary)
         else:
             texts = (card.summary, paper.abstract_original if paper else card.abstract)
-        ours = self.lang == "zh"
-        return next((t for t in texts if t and bool(_CJK.search(t)) == ours), "")
-
-
-def in_turn(*sources: Iterator[Draft]) -> Iterator[Draft]:
-    """几种来源轮流各取一则，取完为止。"""
-    while found := [draft for rows in sources if (draft := next(rows, None))]:
-        yield from found
+        return next((t for t in texts if t and lang_of(t) == self.lang), "")
 
 
 def lately(desk: Desk) -> list[LibraryPaper]:
@@ -226,49 +194,7 @@ def lately(desk: Desk) -> list[LibraryPaper]:
     return sorted(read, key=lambda p: (-max(p.opened, p.added), p.key))
 
 
-# ---------- 取哪一句 ----------
-
-
-def split(text: str, stops: str) -> list[str]:
-    """在这几种标点处断开，括号里的不断。"""
-    parts, depth = [""], 0
-    for ch in text:
-        depth += (ch in "（(") - (ch in "）)")
-        if ch in stops and depth <= 0:
-            parts.append("")
-        else:
-            parts[-1] += ch
-    return [part.strip() for part in parts if part.strip()]
-
-
-def whole(text: str, lang: str, limit: int = 0) -> str:
-    """开头几个完整的句子，合起来不超过限度；第一句就超了的只取第一句。"""
-    limit = limit or _BRIEF[lang]
-    out = ""
-    for match in _SENTENCES[lang].finditer(" ".join(text.split())):
-        if out and len(out) + len(match[0]) > limit:
-            break
-        out += ("" if lang == "zh" or not out else " ") + match[0].strip()
-    if lang == "zh" and out and out[-1] not in "。！？":
-        out += "。"
-    return out
-
-
-def main_sentence(text: str) -> str:
-    """一段介绍里说做了什么的那一句：摘要开头常常只是背景。"""
-    lang = "zh" if _CJK.search(text) else "en"
-    said = [m[0].strip() for m in _SENTENCES[lang].finditer(" ".join(text.split()))]
-    alone = [sentence for sentence in said if not _CONTINUES.match(sentence)]
-    found = (x for pattern in _DID[lang] for x in alone if pattern.search(x))
-    return next(found, next(iter(said), ""))
-
-
-def closest(about: str, texts: Sequence[str]) -> str:
-    """几段话里和 ``about`` 讲同一件事的一段：相同的词最多，又不能太少。"""
-    words = set(tokens(about))
-    shared = {text: len(words & set(tokens(text))) for text in texts}
-    best = max(shared, key=lambda text: shared[text], default="")
-    return best if shared.get(best, 0) >= _RELATED else ""
+# ---------- 引用者怎么说 ----------
 
 
 def telling(desk: Desk, teller: str, ref: str) -> list[Said]:
@@ -281,11 +207,6 @@ def naming_it(desk: Desk, teller: str, each: Candidate) -> list[Said]:
     name = desk.called(each.card.key).lower()
     said = telling(desk, teller, each.ref) if name else []
     return [x for x in said if name in x.text.lower() and stands_alone(x.text)]
-
-
-def stands_alone(sentence: str) -> bool:
-    """一句话单独拿出来也读得懂。"""
-    return not (_CONTINUES.match(sentence) or _POINTS.match(sentence))
 
 
 # ---------- 出处 ----------
@@ -371,18 +292,12 @@ __all__ = [
     "cite_finding",
     "cite_said",
     "citers",
-    "closest",
-    "in_turn",
     "lately",
     "listing",
-    "main_sentence",
     "naming_it",
     "owned_by",
     "paragraph",
     "picks",
     "prose",
-    "split",
-    "stands_alone",
     "telling",
-    "whole",
 ]

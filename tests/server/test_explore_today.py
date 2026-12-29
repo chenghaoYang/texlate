@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,7 @@ from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
 from texlate.server.explore.edition import Moment, Past, opening
+from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.candidates import Report
     from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.stories.desk import Draft
     from texlate.server.schemas.explore import Edition, TodayState
 
 #: 周三上午十点：当天的新论文已经公布
@@ -70,6 +73,7 @@ class Desktop:
             settings_store=SimpleNamespace(load=lambda: self.saved),
         )
         self.today = TodayService(deps, self.sources)  # ty: ignore[invalid-argument-type] -- 只用到这几样
+        self.papers = PaperService(deps, self.sources, self.today.shown)  # ty: ignore[invalid-argument-type] -- 同上
 
     def clock(self) -> float:
         """服务看到的时间：跟着 ``now`` 走，每看一次过去一毫秒。"""
@@ -116,6 +120,19 @@ async def desktop(
     await machine.today.close()
 
 
+@pytest.fixture
+def written(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """每动手写一次故事就多一项。"""
+    compose, calls = today_mod.compose, []
+
+    async def counted(*args: Any) -> list[Draft]:  # noqa: ANN401 -- 原样转交
+        calls.append(args)
+        return await compose(*args)
+
+    monkeypatch.setattr(today_mod, "compose", counted)
+    return calls
+
+
 def _formats(edition: Edition) -> list[str]:
     return [story.format for story in edition.stories]
 
@@ -145,17 +162,13 @@ async def test_first_visit_lays_out_an_issue_from_the_library(desktop: Desktop) 
 
 @pytest.mark.asyncio
 async def test_nothing_is_done_again_while_nothing_changed(
-    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+    desktop: Desktop, written: list[object]
 ) -> None:
     first = await desktop.edition()
-
-    async def never(*_args: object) -> None:
-        pytest.fail("材料没变，不该重排")
-
-    monkeypatch.setattr(today_mod, "compose", never)
     desktop.now += timedelta(hours=1)
     desktop.start()
     assert await desktop.edition() == first
+    assert len(written) == 1
 
 
 @pytest.mark.asyncio
@@ -216,7 +229,7 @@ async def test_story_about_a_paper_you_want_less_of_gives_way_and_comes_back(
     after = await desktop.edition()
     assert (_formats(after)[0], after.stories[0].papers[0]) == ("cover", "task:d")
     assert _ids(after)[1:] == _ids(before)[1:]
-    desktop.corpus.taste.react(card, "more", "")
+    desktop.corpus.taste.react(card, "undo", "")
     assert _ids(await desktop.edition()) == _ids(before)
 
 
@@ -232,6 +245,31 @@ async def test_hidden_paper_leaves_its_shelf_at_once(desktop: Desktop) -> None:
 
 
 @pytest.mark.asyncio
+async def test_feedback_shapes_the_next_shelves_until_it_is_taken_back(
+    desktop: Desktop,
+) -> None:
+    new = [outside(f"2612.0000{i}", f"NewDraft{i}: Trees", "spec") for i in range(8)]
+    video = outside("2612.00011", "Token Pruning for Long Videos", "video")
+    wanted = outside("2611.00009", "LongReel: Videos", "video", days=40)
+    desktop.sources._remember([*new, video, wanted])  # noqa: SLF001 -- 当作联网收集过
+    fresh = [card.arxiv_id for card in (*new, video)]
+    ExploreStore(desktop.root).write("pool", Pool(at=1, filled=1, fresh=fresh))
+    before = await desktop.edition()
+    assert video.key not in before.papers
+
+    await desktop.papers.react("local", wanted.key, "more")
+    after = await desktop.edition()
+    assert video.key in {key for shelf in after.shelves for key in shelf.papers}
+    assert after.papers[video.key].reasons[0].text == "因为你想多看LongReel这样的"
+    # 理由里提到的那篇也有名片，点开理由找得到它。
+    assert after.papers[wanted.key].title == wanted.title
+    assert _ids(after) == _ids(before)
+
+    await desktop.papers.react("local", wanted.key, "undo")
+    assert (await desktop.edition()).shelves == before.shelves
+
+
+@pytest.mark.asyncio
 async def test_new_paper_only_adds_what_the_issue_was_missing(desktop: Desktop) -> None:
     before = await desktop.edition()
     refs = tuple(reference(f"Root {i}", f"2501.3000{i}") for i in range(4))
@@ -244,6 +282,35 @@ async def test_new_paper_only_adds_what_the_issue_was_missing(desktop: Desktop) 
     assert _formats(after) == ["cover", "number", "question", "versus"]
     assert set(_ids(before)) < set(_ids(after))
     assert after.built_at > before.built_at
+
+
+@pytest.mark.asyncio
+async def test_stories_are_written_again_only_when_their_original_is_replaced(
+    desktop: Desktop, written: list[object]
+) -> None:
+    before = await desktop.edition()
+    papers = desktop.corpus.papers
+    (lead, *_) = next(s for s in before.stories if s.format == "number").papers
+    told = [s for s in before.stories if lead in s.papers]
+
+    # 只重译了一段：修订号变了，原文没变。
+    card = papers[lead].card.model_copy(update={"image": "/cover?rev=2"})
+    papers[lead] = replace(papers[lead], row={"published_rev": 2}, card=card)
+    after = await desktop.edition()
+    assert (after.stories, after.built_at) == (before.stories, before.built_at)
+    assert after.papers[lead].image == "/cover?rev=2"
+    assert len(written) == 1
+
+    new = reading(findings=[("速度提升 3 倍", 3, "2x faster")])
+    papers[lead] = replace(papers[lead], original="第二版", reading=new)
+    after = await desktop.edition()
+    assert len(written) > 1
+    assert after.built_at > before.built_at
+    assert not [story for story in told if story in after.stories]
+    # 没有提到它的，读到一半也不会被换掉。
+    rest = [story for story in before.stories if story not in told]
+    assert rest
+    assert all(story in after.stories for story in rest)
 
 
 @pytest.mark.asyncio

@@ -10,12 +10,12 @@ import {
     Show,
 } from "solid-js";
 import { dragPapers } from "../explore/papers";
-import { composing, overlayOpen } from "../ui/keys";
+import { composing, overlayOpen, singleKeys } from "../ui/keys";
 import { showMenu } from "../ui/menu";
 import type { Actions } from "./actions";
 import { cardOf } from "./card";
 import CoverItem from "./CoverItem";
-import { coverElement, itemId, REVIEW, type Desk } from "./desk";
+import { coverElement, itemId, type Desk } from "./desk";
 import { dragStack } from "./dragStack";
 import { titleOf, type Entry } from "./entries";
 import { isWalkKey } from "./gridNav";
@@ -34,7 +34,7 @@ import {
     toggleCursor,
     type Selection,
 } from "./selection";
-import { groupOf } from "./shelf";
+import { groupOf, REVIEW } from "./shelf";
 import { s } from "./strings";
 import { size, type Layout } from "./view";
 
@@ -219,11 +219,12 @@ export default function Collection(props: {
             if (at) desk.reveal(at);
         } else if (e.metaKey && e.key === "a")
             desk.select(pickAll(now, desk.ids()));
-        else if (plain && e.key === "x") desk.select(toggleCursor(now));
+        else if (plain && e.key === "x" && singleKeys.get() === "on")
+            desk.select(toggleCursor(now));
         else if (e.key === "Escape" && now.picked.size)
             desk.select(release(now));
         else if (e.metaKey && e.key === "Backspace")
-            void actions.remove(desk.current());
+            actions.remove(desk.current());
         else return;
         e.preventDefault();
         e.stopPropagation();

@@ -109,12 +109,13 @@ class Agent:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.script: tuple[Line, ...] = FULL
         self.prompts: list[str] = []
+        self.sheets = PAGES
         self.gate = asyncio.Event()
         monkeypatch.setattr(insight_writer, "run_agent", self.run)
         monkeypatch.setattr(insight_service, "read_pages", self.pages)
 
     async def pages(self, _pdf: Path) -> tuple[dict[int, str], int]:
-        return PAGES, max(PAGES)
+        return self.sheets, max(self.sheets)
 
     async def run(
         self,

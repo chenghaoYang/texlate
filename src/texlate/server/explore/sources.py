@@ -1,7 +1,8 @@
 """库外论文的来源：arXiv 检索与元数据、alphaXiv 榜单与导读。
 
-发往外部的只有通用检索词和论文编号，不发送论文库内容、分组名或用户的问题原文。
-结果存进本机缓存；上游失败时用旧缓存或空结果，不抛异常。
+发往外部的只有通用检索词、论文编号，和公开论文的参考文献题目（见 ``claims``），不发送
+论文库内容、分组名或用户的问题原文。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛
+异常。
 
 ``Sources`` 由接口层按数据目录装配并 ``install``，``search_arxiv`` 与 ``lookup``
 是给其他功能用的入口。未装配时只在内存里缓存。
@@ -10,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from datetime import date
@@ -21,9 +23,10 @@ from texlate.arxiv.fetch import Fetcher
 from texlate.arxiv.meta import fetch_metadata_batch, search_metadata
 from texlate.arxiv.ratelimit import RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
-from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
+from texlate.server.explore.alphaxiv import AlphaXiv, id_of, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
 from texlate.server.explore.corpus import published_of
+from texlate.server.schemas.discover import Chart
 from texlate.server.schemas.explore import Month, PaperCard
 from texlate.server.schemas.translate import ArxivPaper
 
@@ -32,13 +35,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.arxiv.meta import PaperMeta
-    from texlate.server.explore.alphaxiv import Interval, Sort
+    from texlate.server.schemas.discover import FeedInterval, FeedSort
 
 #: 当天 arXiv 请求到这个数就不再为探索发出，余下的留给翻译取源（每日上限 180，
 #: 每篇翻译约用三次）
 _ARXIV_SHARE = 120
 #: 检索与榜单半天内复用：每天首次打开必定重查，同一天反复编排不重复请求
 _FRESH = 6 * HOUR
+#: 用户正在翻看的榜单，隔这么久就重新取
+_LIVE = 600.0
 _NEIGHBOURS = 7 * DAY
 #: 还没有的导读和参考文献，隔这么久再问一次
 _ABSENT = 2 * DAY
@@ -81,6 +86,11 @@ class Sources:
         self._fetcher = fetcher
         self._lock = asyncio.Lock()
 
+    @property
+    def online(self) -> bool:
+        """连得上网；离线，或刚刚连不上时为假。"""
+        return not env_flag(ENV_OFFLINE, default=False) and self.alphaxiv.connected
+
     # ---- arXiv ----
 
     async def search(
@@ -117,17 +127,16 @@ class Sources:
         wanted = {
             key: aid for key in keys if (aid := known_id(key.removeprefix("arxiv:")))
         }
-        missing = [
-            aid
-            for aid in dict.fromkeys(wanted.values())
-            if (card := self.known(aid)) is None or not (card.abstract and card.authors)
-        ]
+        missing = [aid for aid in dict.fromkeys(wanted.values()) if self.lacks(aid)]
         if missing:
             found = await self._arxiv(
                 lambda f: fetch_metadata_batch(missing, fetcher=f)
             )
             self._remember(map(_card, (found or {}).values()))
             left = [aid for aid in missing if aid not in (found or {})]
+            # 一篇也没答上来的多半是请求没成功，不算查过。
+            for aid in left if found else []:
+                self.cache.put("unlisted", aid, "")
             if len(left) <= _FALLBACK:
                 await asyncio.gather(*(self.describe(aid) for aid in left))
         return {
@@ -135,6 +144,18 @@ class Sources:
             for key, aid in wanted.items()
             if (card := self.known(aid)) is not None
         }
+
+    async def fill(self, arxiv_id: str) -> None:
+        """把一篇的资料取全：题目、作者、摘要、中文介绍与参考文献。
+
+        先问 alphaXiv，它一次就能答全；还缺摘要或作者时才用 arXiv 有限的次数。
+        """
+
+        async def introduce() -> None:
+            await self.describe(arxiv_id)
+            await self.lookup([f"arxiv:{arxiv_id}"])
+
+        await asyncio.gather(introduce(), self.references(arxiv_id))
 
     async def about(
         self, arxiv_id: str, version: int | None = None
@@ -211,8 +232,37 @@ class Sources:
 
     # ---- alphaXiv ----
 
+    async def chart(
+        self,
+        sort: FeedSort,
+        interval: FeedInterval,
+        page: int = 1,
+        topics: Iterable[str] = (),
+    ) -> Chart | None:
+        """用户正在翻看的一页榜单，页码从 1 开始，方向的先后不影响结果。
+
+        连不上时给上一次取到的那份，``at`` 是它的时刻；从没取到过时为 ``None``。
+        只在 alphaXiv 发布的文章也在榜上，其余几种来源只给 arXiv 论文。
+        """
+        chosen = sorted({name for topic in topics if (name := topic.strip())})
+        key = json.dumps([sort, interval, page, *chosen])
+        saved: dict[str, Any] | None = self.cache.get("chart", key, _LIVE)
+        if saved is None and not env_flag(ENV_OFFLINE, default=False):
+            self.alphaxiv.resume()
+            wanted = {"topics": chosen} if chosen else {}
+            found = await self.alphaxiv.feed(sort, interval, page - 1, **wanted)
+            if found is not None:
+                self._remember(found)
+                saved = {"at": time.time(), "ids": [id_of(card) for card in found]}
+                self.cache.put("chart", key, saved)
+        saved = saved or self.cache.get("chart", key)
+        if saved is None:
+            return None
+        papers = [card for aid in saved["ids"] if (card := self.known(aid)) is not None]
+        return Chart(page=page, papers=papers, at=saved["at"])
+
     async def trending(
-        self, sort: Sort, interval: Interval, page: int = 0
+        self, sort: FeedSort, interval: FeedInterval, page: int = 0
     ) -> list[PaperCard]:
         """一页榜单，带浏览、点赞与机构。"""
         return await self._listed(
@@ -239,8 +289,9 @@ class Sources:
         if ids is None and not env_flag(ENV_OFFLINE, default=False):
             found: list[PaperCard] | None = await fetch()
             if found is not None:
-                self._remember(found)
-                ids = [card.arxiv_id for card in found]
+                listed = [card for card in found if card.arxiv_id]
+                self._remember(listed)
+                ids = [card.arxiv_id for card in listed]
                 self.cache.put(kind, key, ids)
         if ids is None:
             ids = self.cache.get(kind, key) or []
@@ -297,9 +348,25 @@ class Sources:
         card.title_zh = self.digest(arxiv_id).get("title", "")
         return card
 
+    def lacks(self, arxiv_id: str) -> bool:
+        """名片还缺摘要或作者，值得去查；近两天查过、arXiv 上没有的不算。"""
+        card = self.known(arxiv_id)
+        if card is not None and card.abstract and card.authors:
+            return False
+        return self.cache.get("unlisted", arxiv_id, _ABSENT) is None
+
     def digest(self, arxiv_id: str) -> dict[str, str]:
         """中文题目 ``title``、摘要 ``abstract`` 与要点 ``summary``，缺的键不出现。"""
         return self.cache.get("digest", arxiv_id) or {}
+
+    def translated(self, card: PaperCard) -> PaperCard:
+        """换上中文的要点与摘要；还没有中文的保留原文。"""
+        told = self.digest(card.arxiv_id)
+        abstract = told.get("abstract", "")
+        summary = told.get("summary") or abstract or card.summary
+        return card.model_copy(
+            update={"summary": summary, "abstract": abstract or card.abstract}
+        )
 
     def annotate(self, arxiv_id: str, **texts: str) -> None:
         """记下助手写的中文题目或要点；站方已有的内容优先。"""
@@ -312,13 +379,13 @@ class Sources:
             fresh = card.model_dump(
                 mode="json", exclude=_VOLATILE, exclude_defaults=True
             )
-            saved = self.cache.get("card", card.arxiv_id) or {}
+            saved = self.cache.get("card", id_of(card)) or {}
             dates = [d for c in (saved, fresh) if (d := c.get("published"))]
             # 站方的日期可能只到月份，保留更精确的那个。
             fresh["published"] = max(dates, key=len, default="")
             merged = saved | {k: v for k, v in fresh.items() if v}
             if merged != saved:
-                self.cache.put("card", card.arxiv_id, merged)
+                self.cache.put("card", id_of(card), merged)
 
     async def close(self) -> None:
         """关闭连接与缓存文件。"""

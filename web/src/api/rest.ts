@@ -1,6 +1,7 @@
 // REST 面 —— §2 JSON/上传端点。错误一律 {detail, code?} → ApiError。
 // client.ts 门面对外再导出。
 
+import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
 import {
@@ -22,8 +23,10 @@ import {
     type ChannelRuntimeResponse,
     type ChannelsView,
     type ChannelWrite,
+    type Chart,
+    type ChartSort,
+    type ChartSpan,
     type DiscoverCategory,
-    type DiscoverFeed,
     type DiscoverHit,
     type FeedbackRequest,
     type FileKind,
@@ -31,6 +34,7 @@ import {
     type GlossaryTable,
     type Health,
     type LibraryAction,
+    type LibraryChange,
     type LibraryResponse,
     type InsightBatchRequest,
     type InsightIndex,
@@ -78,6 +82,9 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** /reader 首开的宽限——seqpos 缓存未命中时服务端懒算要重解析整本
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
+
+/** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
+const LIBRARY_TIMEOUT_MS = 60_000;
 
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -328,9 +335,18 @@ export const api = {
     insights: () => request<InsightIndex>("/insights"),
     batchInsights: (body: InsightBatchRequest) =>
         postJson<InsightIndex>("/insights", body),
-    library: () => request<LibraryResponse>("/library"),
+    /**
+     * 整座论文库。第一次要逐篇整理：最多等 wait 秒，还剩几篇写在 pending 里；
+     * 不给时等到全部做完
+     */
+    library: (wait?: number) =>
+        request<LibraryResponse>(
+            `/library${wait === undefined ? "" : `?wait=${wait}`}`,
+            { signal: AbortSignal.timeout?.(LIBRARY_TIMEOUT_MS) ?? null },
+        ),
+    /** 只答复变了的部分 */
     editLibrary: (action: LibraryAction) =>
-        request<LibraryResponse>("/library", {
+        request<LibraryChange>("/library", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(action),
@@ -392,6 +408,8 @@ export const api = {
     upload(
         file: File,
         fields?: {
+            /** 从文件里认出的题目，不给时用文件名 */
+            title?: string;
             target_lang?: string;
             model?: string;
             main?: string;
@@ -402,6 +420,7 @@ export const api = {
     ) {
         const fd = new FormData();
         fd.append("file", file);
+        if (fields?.title) fd.append("title", fields.title);
         if (fields?.target_lang) fd.append("target_lang", fields.target_lang);
         if (fields?.model) fd.append("model", fields.model);
         if (fields?.main) fd.append("main", fields.main);
@@ -563,28 +582,27 @@ export const api = {
 
     // ---------- discover：alphaXiv 代理面（上游挂 → 502，调用方整块隐藏） ----------
     discoverTopics: () => request<DiscoverCategory[]>("/discover/topics"),
-    discoverFeed(opts?: {
-        topics?: string[];
-        sort?: string;
-        interval?: string;
-        page?: number;
-        pageSize?: number;
+    /** 一页榜单，页码从 1 起，每页最多 30 篇；topics 取并集 */
+    chart(want: {
+        sort: ChartSort;
+        span: ChartSpan;
+        topics: readonly string[];
+        page: number;
     }) {
-        const q = new URLSearchParams();
-        q.set("compact", "true");
-        for (const topic of opts?.topics ?? []) q.append("topic", topic);
-        if (opts?.sort) q.set("sort", opts.sort);
-        if (opts?.interval) q.set("interval", opts.interval);
-        if (opts?.page != null) q.set("page", String(opts.page));
-        if (opts?.pageSize != null) q.set("page_size", String(opts.pageSize));
-        const qs = q.toString();
-        return request<DiscoverFeed>(`/discover/feed${qs ? `?${qs}` : ""}`);
+        const query = new URLSearchParams({
+            sort: want.sort,
+            interval: want.span,
+            page: String(want.page),
+        });
+        for (const topic of want.topics) query.append("topic", topic);
+        return request<Chart>(`/discover/feed?${query}`);
     },
     discoverSearch: (q: string) =>
         request<DiscoverHit[]>(`/discover/search?q=${encodeURIComponent(q)}`),
+    /** alphaXiv 的导读，优先给界面语言的 */
     discoverOverview: (arxivId: string) =>
         request<AxOverview>(
-            `/discover/overview/${encodeURIComponent(arxivId)}`,
+            `/discover/overview/${encodeURIComponent(arxivId)}?lang=${currentLang()}`,
         ),
     /** OG 卡 PNG 直链（img src 用，不经 request——二进制非 JSON） */
     discoverOgUrl: (arxivId: string) =>

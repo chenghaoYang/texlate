@@ -82,6 +82,22 @@ describe("Segmented 键盘漫游", () => {
         expect(items().map((el) => el.tabIndex)).toEqual([-1, 0, -1]);
     });
 
+    it("选项写在调用处、每次取都是新对象时，Tab 仍停在现值项", () => {
+        dispose = render(
+            () =>
+                Segmented<V>({
+                    get options() {
+                        return OPTS.map((opt) => ({ ...opt }));
+                    },
+                    value: "b",
+                    onChange: vi.fn(),
+                }),
+            document.body,
+        );
+        const items = document.querySelectorAll<HTMLElement>("[role='radio']");
+        expect([...items].map((el) => el.tabIndex)).toEqual([-1, 0, -1]);
+    });
+
     it("非导航键不触发 onChange", () => {
         const { onChange, items, key } = mount(OPTS, "a");
         key("Enter", items()[0]);

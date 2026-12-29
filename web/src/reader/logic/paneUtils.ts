@@ -83,6 +83,25 @@ export function zoomToFontPx(z: string): number {
     return Math.round((12 + ((ratio - 0.6) * 10) / 1.4) * 10) / 10;
 }
 
+const ZOOMS = [50, 75, 100, 125, 150, 200, 300, 400];
+
+/**
+ * 放大或缩小一档，到头就不动。「适合宽度」这类没有数值，从此刻实际的大小 `now` 算起；
+ * `most` 是最多放到百分之几。
+ */
+export function zoomStep(
+    zoom: string,
+    by: 1 | -1,
+    { now = 100, most = 400 } = {},
+): string {
+    const from = zoom.endsWith("%") ? parseInt(zoom) : now;
+    const next =
+        by > 0
+            ? ZOOMS.find((step) => step > from && step <= most)
+            : ZOOMS.findLast((step) => step < from);
+    return next ? `${next}%` : zoom;
+}
+
 export function externalLinksBlank(root: ParentNode): void {
     for (const a of root.querySelectorAll<HTMLAnchorElement>(
         'a[href^="http"], a[href^="//"]',

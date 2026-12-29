@@ -11,9 +11,18 @@ from explore_library import library, paper, reading, reference
 from explore_upstream import Upstream, atom
 
 from texlate.server.explore import candidates as candidates_mod
-from texlate.server.explore.candidates import Pool, gather, match_topics, recall
+from texlate.server.explore.candidates import (
+    Pool,
+    gather,
+    match_topics,
+    outside,
+    recall,
+    recall_one,
+    trace,
+)
 from texlate.server.explore.profile import edit, themes_of
-from texlate.server.schemas.explore import ProfileAction
+from texlate.server.library_index import title_key
+from texlate.server.schemas.explore import PaperCard, ProfileAction
 
 if TYPE_CHECKING:
     from texlate.server.explore.corpus import Corpus
@@ -84,6 +93,30 @@ async def test_candidates_come_from_new_papers_boards_neighbours_and_references(
 
 
 @pytest.mark.asyncio
+async def test_cited_papers_get_their_own_titles_a_few_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """每轮只查几篇；查到过的不再占名额，后面的才轮得到。"""
+    monkeypatch.setattr(candidates_mod, "_LOOKUPS", 2)
+    monkeypatch.setattr(candidates_mod, "_ROUNDS", 1)
+    ids = [f"2501.0000{n}" for n in range(4)]
+    refs = tuple(reference(f"tree drafts, part {aid}", aid) for aid in ids)
+    corpus = library(paper("a", "TreeDraft: Trees", "spec", refs=refs), groups={})
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params.get("id_list", "")
+        named = filter(None, asked.split(","))
+        return atom(*((aid, f"Tree Drafts, Part {aid}", "2025-01-10") for aid in named))
+
+    sources = Upstream(arxiv=answer).sources()
+    found = []
+    for _ in range(3):
+        material = recall(corpus, await _gather(corpus, sources), sources)
+        found.append(sum(c.title.startswith("Tree") for c in material.cards.values()))
+    assert found == [2, 4, 4]
+
+
+@pytest.mark.asyncio
 async def test_nothing_private_is_sent_out() -> None:
     corpus = _library()
     (theme,) = themes_of(corpus)
@@ -94,6 +127,23 @@ async def test_nothing_private_is_sent_out() -> None:
     assert "speculative decoding" in sent
     private = ("zebra", "secret", "confidential", "机密", "私房", "只有我", "task:")
     assert not [word for word in private if word in sent]
+
+
+@pytest.mark.asyncio
+async def test_titles_are_looked_up_for_public_papers_only() -> None:
+    drafts = (reference("Quill: A Paper Only My Draft Cites"),)
+    listed = (reference("Heron: A Paper Without a Number"),)
+    corpus = library(
+        paper("mine", "My Own Draft", "spec", refs=drafts),
+        paper("a", "TreeDraft: Trees", "spec", aid="2611.00001", refs=listed),
+        groups={},
+    )
+    upstream = Upstream(arxiv=lambda _: atom())
+    assert not await trace(corpus, upstream.sources(), lambda *_: None)
+    sent = " ".join(unquote_plus(str(url)) for url in upstream.asked)
+    assert "A Paper Without a Number" in sent
+    assert "Quill" not in sent
+    assert "Only My Draft Cites" not in sent
 
 
 @pytest.mark.asyncio
@@ -128,6 +178,29 @@ def test_references_never_looked_up_fall_back_to_the_bibliography() -> None:
     card = material.cards["2501.33333"]
     assert (card.title, card.published) == ("A Shared Root", "2025-01")
     assert material.cited == {"2501.33333": "arxiv:2501.33333"}
+
+
+def test_one_paper_is_introduced_by_whoever_knows_it_best() -> None:
+    corpus, sources = _library(), Upstream().sources()
+    assert outside(corpus, "2612.00001", sources) is None
+    cited = outside(corpus, "2501.33333", sources)
+    assert cited is not None
+    assert cited.title == "A Shared Root"
+    known = cited.model_copy(update={"title": "A Shared Root, Revised"})
+    sources._remember([known])  # noqa: SLF001 -- 当作联网查到过
+    assert outside(corpus, "2501.33333", sources) == known
+
+
+def test_one_paper_is_matched_to_the_reference_that_names_only_its_title() -> None:
+    corpus, sources = _library(), Upstream().sources()
+    title = "A Conference Paper Without a Number"
+    card = PaperCard(key="arxiv:2502.00002", arxiv_id="2502.00002", title=title)
+    renamed = card.model_copy(update={"title": "A Journal Paper"})
+    ((_, ref),) = recall_one(corpus, card, sources).cited.items()
+    assert corpus.reference(ref).title == title
+    assert recall_one(corpus, renamed, sources).cited == {}
+    sources.cache.put("title", title_key(title), card.arxiv_id)
+    assert recall_one(corpus, renamed, sources).cited == {card.arxiv_id: ref}
 
 
 @pytest.mark.asyncio

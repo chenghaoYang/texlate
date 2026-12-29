@@ -29,10 +29,12 @@ import { keptRefs } from "../../stores/keptRefs";
 import { settingsStore } from "../../stores/settings";
 import { mergeTaskError, taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
-import { preference } from "../../theme/preferences";
-import { downloadItems } from "../../taskFiles";
+import { entryOf, type Entry } from "../../library/entries";
+import { paperOf } from "../../library/shelf";
+import { readingEntry } from "../../shell/reading";
+import { downloadItems, type TaskDownload } from "../../taskFiles";
 import { mergeResultStats } from "../../taskStats";
-import { bracketTag, t } from "../../i18n";
+import { bracketTag, currentLang, t } from "../../i18n";
 import {
     createPositionMapper,
     type Alignment,
@@ -53,24 +55,13 @@ import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
 import type { ReadingHandle } from "../reading/ReadingPane";
-import type { DownloadItem, Mode } from "../chrome/Toolbar";
 import type { HitCtx } from "../cmd/hitContext";
 import {
-    createHtmlFallback,
     createSharePack,
     createTaskRetry,
     pollChunkRetranslate,
-    type RetryError,
-    type ShareError,
 } from "./terminalActions";
-
-export {
-    createHtmlFallback,
-    createSharePack,
-    createTaskRetry,
-    type RetryError,
-    type ShareError,
-};
+import { openingView, viewsBefore, viewsOf, type Mode } from "./views";
 
 /** 三种窗格上报的 handle 联合 */
 export type AnyHandle = PaneHandle | HtmlPaneHandle | DomPaneHandle;
@@ -145,35 +136,6 @@ async function fetchIndex<T>(url: string): Promise<T | null> {
     }
 }
 
-/** 窗口窄到只放得下一栏 */
-export const narrowWindow = (): boolean =>
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(max-width: 640px)").matches;
-
-/** 直接看论文的几种视图 */
-const PLAIN: Mode[] = ["split", "original", "translated", "reading"];
-
-/** 最近一次选的视图。精读不算：别的论文多半还没写过，只按篇记 */
-export const lastView = preference<Mode>("texlate-reader-view", PLAIN);
-
-/**
- * 打开时用哪种视图：这一篇上次用的；没看过的用最近一次选的。
- * `reflow`、`insight` 是这篇能不能重排、精读；存着的也可能是已经没有的视图。
- */
-export function openingView(
-    saved: string | undefined,
-    reflow: boolean,
-    insight = false,
-): Mode {
-    const usable = (mode: Mode) => mode !== "reading" || reflow;
-    if (saved === "insight" && insight) return saved;
-    const before = PLAIN.find((mode) => mode === saved);
-    if (before && usable(before)) return before;
-    const last = lastView.get();
-    if (last !== "split" && usable(last)) return last;
-    return narrowWindow() ? "translated" : "split";
-}
-
 const RETX_POLL_MS = 1500;
 const RETX_MAX_POLLS = 45;
 
@@ -194,13 +156,14 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const [sentmap, setSentmap] = createSignal<SentMap | null>(null);
     const [manifest, setManifest] = createSignal<FileManifest | null>(null);
 
-    const [mode, setMode] = createSignal<Mode>("split");
+    const [picked, setMode] = createSignal<Mode>("split");
     const [syncing, setSyncing] = createSignal(true);
     const [zoom, setZoom] = createSignal("page-width");
     const [active, setActive] = createSignal<DocId>("original");
     const [swapped, setSwapped] = createSignal(false);
     const [fatal, setFatal] = createSignal("");
-    const [bannerFold, setBannerFold] = createSignal(false);
+    /** 「部分译成」那一条提示，关掉后这次打开不再出现 */
+    const [noticeShut, setNoticeShut] = createSignal(false);
     const [readerGone, setReaderGone] = createSignal(false);
     const [docTitles, setDocTitles] = createSignal<
         Partial<Record<DocId, string>>
@@ -358,7 +321,10 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                             .catch(() => undefined);
                     }
                     const rd = r.reading;
-                    setMode(openingView(rd?.mode, !!r.reflow, canInsight()));
+                    const can = viewsOf(r, settingsStore.serverMode());
+                    // 译完时正在看精读的，接着看
+                    if (picked() !== "insight" || !can.includes("insight"))
+                        setMode(openingView(rd?.mode, can));
                     if (rd) {
                         if (rd.sync !== undefined) setSyncing(rd.sync);
                         if (rd.zoom) setZoom(rd.zoom);
@@ -564,7 +530,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
             setSentmap(null);
             setManifest(null);
             setReaderGone(false);
-            setBannerFold(false);
+            setNoticeShut(false);
             setTask((cur) =>
                 cur
                     ? {
@@ -583,7 +549,6 @@ export function createReaderStore(deps: ReaderStoreDeps) {
             share.reset();
         },
     });
-    const html = createHtmlFallback({ task });
 
     const cancelCurrent = () => {
         void api.cancel(taskId()).catch((e) => toast.err(apiErrText(e)));
@@ -696,6 +661,16 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const pdfTitle = () => docTitles().original || docTitles().translated || "";
     const title = () =>
         task()?.title || pdfTitle() || task()?.arxiv_id || taskId();
+    /** 这篇论文连同它的几个译本；论文库还没取到时只有正在读的这一个 */
+    const entry = createMemo<Entry | undefined>(() => {
+        const now = task();
+        return now
+            ? (readingEntry() ?? entryOf(now, paperOf(taskId())))
+            : undefined;
+    });
+    /** 界面语言的题目：中文界面有译名就用译名 */
+    const name = () =>
+        (currentLang() === "zh" && entry()?.paper?.title_zh) || title();
     const view = (): ReaderViewState =>
         resolveReaderView(info(), dual(), readerGone());
     const live = () => taskStore.live(taskId());
@@ -703,6 +678,30 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         const s = task();
         return !!s && !isTerminal(s.status);
     };
+    /** 有译稿可读，不是只有下载，也不是还没取到 */
+    const hasPaper = () =>
+        !fatal() && !activeTask() && /^(pdf|html|dom)$/.test(view());
+
+    // ---------- 视图 ----------
+    /** 现在能看的几个视图，按工具栏里的先后；打不开、还没取到时为空 */
+    const views = createMemo<Mode[]>(
+        () => {
+            const now = task();
+            const found = info();
+            const server = settingsStore.serverMode();
+            if (fatal()) return [];
+            if (now && activeTask()) return viewsBefore(now.kind, server);
+            return found && hasPaper() ? viewsOf(found, server) : [];
+        },
+        [],
+        { equals: (a, b) => a.join() === b.join() },
+    );
+    /** 正在看的视图。选中的那个这时没有内容，就换成有的 */
+    const mode = createMemo<Mode>(() =>
+        !views().length || views().includes(picked())
+            ? picked()
+            : openingView(undefined, views()),
+    );
 
     const seqposMap = createMemo(() => info()?.seqpos ?? {});
     const seqIndexEn = createMemo<SeqIndex>(() =>
@@ -765,7 +764,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
 
     const citeIndex = createMemo(() => buildCiteIndex(dual()));
 
-    const downloads = createMemo<DownloadItem[]>(() => {
+    const downloads = createMemo<TaskDownload[]>(() => {
         const m = manifest();
         const arts: Record<string, string> = m
             ? Object.fromEntries(
@@ -788,10 +787,9 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         return s && isTerminal(s) && s !== "done" ? s : null;
     };
 
-    const doneWarnings = () => {
-        const s = task();
-        return s?.status === "done" && (s.warnings?.length ?? 0) > 0;
-    };
+    /** 没有配好密钥，译文是拿占位的字充数的 */
+    const mocked = () =>
+        (task()?.warnings ?? []).some((w) => w.includes("mock_translator"));
 
     const resultStats = () =>
         mergeResultStats(live()?.done?.stats, task()?.counters, task()?.usage);
@@ -828,8 +826,6 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     };
 
     const isPdf = () => view() !== "html" && view() !== "dom";
-    /** 精读由本机的助手读原文 PDF */
-    const canInsight = () => isPdf() && !settingsStore.serverMode();
 
     // ---------- 远端引用元数据批拉 ----------
     const [refMeta, setRefMeta] = createSignal<Record<string, RefMeta>>({});
@@ -879,9 +875,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const computeTitle = () => {
         const s = task();
         if (!s) return baseTitle;
-        return activeTask()
-            ? `${Math.round(s.progress)}% · ${title()}`
-            : title();
+        return activeTask() ? `${Math.round(s.progress)}% · ${name()}` : name();
     };
     createEffect(() => {
         if (flashTimer) return;
@@ -894,8 +888,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         let on = false;
         flashTimer = window.setInterval(() => {
             on = !on;
-            const name = title();
-            document.title = on ? bracketTag(t.status.done, name) : name;
+            document.title = on ? bracketTag(t.status.done, name()) : name();
         }, 1000);
     };
     createEffect(() => {
@@ -936,6 +929,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         info,
         dual,
         manifest,
+        views,
         mode,
         setMode,
         syncing,
@@ -947,8 +941,8 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         swapped,
         setSwapped,
         fatal,
-        bannerFold,
-        setBannerFold,
+        noticeShut,
+        setNoticeShut,
         readerGone,
         docTitles,
         setDocTitles,
@@ -968,12 +962,14 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         cancelCurrent,
         share,
         retry,
-        html,
         retxPending,
         isRetxPending,
         retranslateChunk,
+        entry,
         title,
+        name,
         view,
+        hasPaper,
         live,
         activeTask,
         seqposMap,
@@ -989,13 +985,12 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         citeMeta,
         downloads,
         resultStatus,
-        doneWarnings,
+        mocked,
         resultStats,
         canShare,
         canRetranslate,
         docUrl,
         isPdf,
-        canInsight,
     };
 }
 

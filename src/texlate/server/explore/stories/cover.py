@@ -12,6 +12,7 @@ from texlate.server.explore.excerpt import width
 from texlate.server.explore.notes import cited, method_of, stats_of
 from texlate.server.explore.questions import doubts_of, puzzles
 from texlate.server.explore.rank import pick
+from texlate.server.explore.rounds import rounds
 from texlate.server.explore.stories.desk import (
     Draft,
     callout,
@@ -19,16 +20,14 @@ from texlate.server.explore.stories.desk import (
     cite_finding,
     cite_said,
     citers,
-    closest,
-    in_turn,
     lately,
     listing,
     naming_it,
     owned_by,
     paragraph,
     picks,
-    whole,
 )
+from texlate.server.explore.stories.sentences import closest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -58,6 +57,7 @@ _TEXT: Final = {
         "often": "{citer}提到{n}次的{name}",
         "many": "你库里{n}篇都引用的{name}",
         "missing": "你还没有收进来。",
+        "unknown": "你还没有收进来，先看{citer}怎么说它。",
         "what": "它讲了什么",
         "problem": "要解决的",
         "insight": "关键观察",
@@ -79,6 +79,7 @@ _TEXT: Final = {
         "often": "{name}, mentioned {n} times in {citer}",
         "many": "{name}, cited by {n} papers you have",
         "missing": "It is not in your library yet. ",
+        "unknown": "It is not in your library yet. Start with what {citer} says.",
         "what": "What it says",
         "said": "What {citer} says about it",
         "near": "Closest in your library",
@@ -94,26 +95,23 @@ _TEXT: Final = {
 
 def covers(desk: Desk) -> Iterator[Draft]:
     """每种来源各自把最值得读的放在前面。"""
-    yield from in_turn(_fresh(desk), _waiting(desk), _leant_on(desk))
+    yield from rounds([_fresh(desk), _waiting(desk), _leant_on(desk)])
 
 
 # ---------- 新投稿 ----------
 
 
 def _fresh(desk: Desk) -> Iterator[Draft]:
-    """这几天的新论文；没有界面语言的介绍就说不清它讲什么，不当封面。"""
+    """这几天的新论文；没有界面语言的介绍，或者和库里哪篇都说不出关系的，不当封面。"""
     words = _TEXT[desk.lang]
     for each in pick(desk.judge.fresh(), 12):
         key = each.card.key
         reasons = desk.explainer.of(each, "fresh", "similar", "cocited")
-        if not reasons or not desk.brief(key):
+        brief, related = desk.brief(key), _related(desk, each)
+        if not reasons or not brief or not related:
             continue
-        brief = desk.brief(key)
-        blocks: list[Block] = [paragraph(words["what"], cited(brief))]
-        # 一篇库内论文只说一条关系，最具体的那条。
-        related = {r.papers[0]: r.text for r in reversed(reasons) if r.papers}
-        if related:
-            blocks.append(picks(words["relation"], related.items()))
+        blocks = _further(desk, key)
+        blocks.append(picks(words["relation"], related))
         blocks += _question(desk, each.near, brief)
         yield Draft(
             format="cover",
@@ -125,6 +123,20 @@ def _fresh(desk: Desk) -> Iterator[Draft]:
             teaser=words["teaser"].format(name=desk.name(key)),
             leads=[key],
         )
+
+
+def _related(desk: Desk, each: Candidate) -> list[tuple[str, str]]:
+    """库里和它说得出关系的几篇：引用与被引用的在前，各说最具体的一条。"""
+    shared = sorted(each.shared, key=lambda key: (-each.shared[key], key))
+    peers = dict.fromkeys([*each.citing, *each.cites, each.near, *shared])
+    told = ((key, desk.explainer.toward(each, key)) for key in peers if key)
+    return [(key, reason.text) for key, reason in told if reason][:_NEAR]
+
+
+def _further(desk: Desk, key: str) -> list[Block]:
+    """标题下面说过一句以后，介绍里还讲了什么。"""
+    more = desk.further(key)
+    return [paragraph(_TEXT[desk.lang]["what"], cited(more))] if more else []
 
 
 def _question(desk: Desk, near: str, about: str) -> Iterator[Block]:
@@ -162,10 +174,10 @@ def _waiting(desk: Desk) -> Iterator[Draft]:
 
 
 def _from_library(desk: Desk, paper: LibraryPaper) -> Draft:
-    words, brief = _TEXT[desk.lang], desk.brief(paper.key)
+    words = _TEXT[desk.lang]
     # 精读只有中文的，英文界面用摘要。
     told = _reading(paper) if desk.lang == "zh" else []
-    blocks: list[Block] = told or [paragraph(words["what"], cited(brief))]
+    blocks = told or _further(desk, paper.key)
     near = [
         (key, reason.text)
         for key in _closest(desk, paper.key)
@@ -231,20 +243,18 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
             continue
         citer, name = desk.name(citing[0]), desk.name(key)
         title = words["many" if many else "often"]
-        blocks: list[Block] = []
-        brief = desk.brief(key)
-        if brief:
-            blocks.append(paragraph(words["what"], cited(brief)))
-        blocks.append(listing(words["said"].format(citer=desk.name(teller)), rows))
+        said_by = desk.name(teller)
+        blocks = _further(desk, key)
+        blocks.append(listing(words["said"].format(citer=said_by), rows))
         blocks.append(citers(desk, words["relation"], each, _NEAR))
         blocks += _question(desk, teller, " ".join(row.plain for row in rows))
-        lead = desk.gist(key) if brief else whole(rows[0].plain, desk.lang, 1)
         count = len(citing) if many else often
         title = title.format(citer=citer, n=count, name=name)
+        known = f"{words['missing']}{desk.gist(key)}" if desk.brief(key) else ""
         yield Draft(
             format="cover",
             title=title,
-            dek=f"{words['missing']}{lead}",
+            dek=known or words["unknown"].format(citer=said_by),
             papers=[key, *citing],
             blocks=blocks,
             about=key,

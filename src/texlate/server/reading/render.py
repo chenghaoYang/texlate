@@ -87,9 +87,9 @@ def measure(graphic: Graphic) -> Box | None:
             if graphic.path.suffix.lower() == ".pdf"
             else _raster_size(graphic.path)
         )
-    except (OSError, ValueError, struct.error):
+    except (OSError, ValueError, IndexError, struct.error):  # 后两种是文件断在半截
         return None
-    if size is None:
+    if size is None or min(size) <= 0:
         return None
     width, height, unit = size
     left, bottom, right, top = (v / unit for v in graphic.trim or (0, 0, 0, 0))

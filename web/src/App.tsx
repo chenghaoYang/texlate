@@ -41,7 +41,7 @@ const Reader = lazy(() => import("./pages/Reader"));
 const Today = lazy(() => import("./explore/today/TodayPage"));
 const Atlas = lazy(() => import("./explore/atlas/AtlasPage"));
 const Ask = lazy(() => import("./explore/ask/AskPage"));
-const Charts = lazy(() => import("./pages/Discover"));
+const Charts = lazy(() => import("./explore/charts/ChartsPage"));
 const Settings = lazy(() => import("./pages/Settings"));
 const News = lazy(() => import("./shell/news/News"));
 

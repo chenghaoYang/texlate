@@ -8,13 +8,8 @@ import { showMenu } from "../ui/menu";
 import { cardOf } from "./card";
 import type { Desk } from "./desk";
 import { titleOf, type Entry } from "./entries";
-import {
-    createGroup,
-    dismissSuggestion,
-    groupMenu,
-    hueOf,
-    moveTo,
-} from "./shelf";
+import { createGroup, dismissSuggestion, groupMenu, moveTo } from "./filing";
+import { hueOf } from "./shelf";
 import { s } from "./strings";
 
 /** 一篇的建议：组名、收入键与其他选择。待确认页里跟在每篇论文下面 */

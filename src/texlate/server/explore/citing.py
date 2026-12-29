@@ -17,16 +17,15 @@ from texlate.server.explore.passages import (
     MARK,
     hide_names,
     read_chunks,
-    read_passages,
     readable,
 )
 from texlate.server.explore.references import cited_keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
-    from pathlib import Path
 
     from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.passages import Translation
 
 #: 一句话里最多引用几篇
 _TOGETHER: Final = 3
@@ -132,22 +131,20 @@ class Said:
     alone: bool = True
 
 
-def citing_sentences(dual: Path, version: int, lang: str = "zh") -> Mapping[str, str]:
+def citing_sentences(translation: Translation, lang: str = "zh") -> Mapping[str, str]:
     r"""每篇文献各取一句，键为小写的 ``\cite`` 键名；没有合适句子的文献不在其中。"""
-    return {key: said[0].text for key, said in mentions(dual, version, lang).items()}
+    return {key: said[0].text for key, said in mentions(translation, lang).items()}
 
 
 @lru_cache(maxsize=512)
-def mentions(dual: Path, _version: int, lang: str) -> Mapping[str, tuple[Said, ...]]:
+def mentions(translation: Translation, lang: str) -> Mapping[str, tuple[Said, ...]]:
     r"""正文引用每篇文献时说的各句话，键为小写的 ``\cite`` 键名。
 
-    引用最专一、最能说明关系的一句在前。``_version`` 是译本修订号，重新发布后不再使用
-    旧结果。
+    引用最专一、最能说明关系的一句在前。
     """
     style = _STYLES[lang]
-    pages = {passage.seq: passage.page for passage in read_passages(dual)}
     found: dict[str, list[Said]] = defaultdict(list)
-    for chunk in read_chunks(dual):
+    for chunk in read_chunks(translation):
         if chunk["kind"] != "para":
             continue
         for tags, score, text in _citations(chunk, style):
@@ -155,7 +152,7 @@ def mentions(dual: Path, _version: int, lang: str) -> Mapping[str, tuple[Said, .
             for tag, keys in tags.items():
                 original, whole = _entire(tag, chunk, lang)
                 trace, called = _trace(tag, chunk)
-                page = pages.get(chunk["seq"])
+                page = chunk["page"]
                 said = Said(
                     text, whole, original, trace, page, called, score, alone=alone
                 )
@@ -172,10 +169,11 @@ def everything_about(corpus: Corpus, key: str, ref: str) -> list[Said]:
 
     首次读一篇译本约需几十毫秒，在工作线程里用。
     """
-    paper, entry = corpus.papers[key], corpus.references_of(key).get(ref)
-    if paper.dual is None or entry is None:
+    translation = corpus.papers[key].translation
+    entry = corpus.references_of(key).get(ref)
+    if translation is None or entry is None:
         return []
-    said = mentions(paper.dual, int(paper.row["published_rev"]), corpus.lang)
+    said = mentions(translation, corpus.lang)
     # 同一篇文献可能以两个键名各引一次。
     found = {one for cite in entry.cite_keys for one in said.get(cite.lower(), ())}
     return sorted(found, key=lambda one: (-one.weight, one.text))

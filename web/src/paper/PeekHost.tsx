@@ -11,22 +11,27 @@ import {
     untrack,
 } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { showTopic } from "../explore/charts/chart";
 import {
+    alphaxivOf,
     closePeek,
     loadSaved,
+    onlyOnAlphaxiv,
     openPaper,
     peek,
+    readableTask,
     stepPeek,
     titleOf,
     toggleSaved,
+    translatePaper,
     type Peek,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { navigate, type Route } from "../router";
+import { navigate } from "../router";
 import { matches } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
 import Sheet from "../ui/Sheet";
-import { fetchFaces, forget, isReady, prepare } from "./glance";
+import { fetchFaces, fetchGuide, forget, isReady, prepare } from "./glance";
 import PeekBody from "./PeekBody";
 import { frameOf } from "./peekFrame";
 
@@ -92,7 +97,9 @@ export default function PeekHost() {
             const near = untrack(() => peek()?.step?.near?.() ?? []);
             void (async () => {
                 await prepare(item.paper, at);
-                if (shown() === item) await fetchFaces(item.paper, at);
+                if (shown() !== item) return;
+                void fetchGuide(item.paper);
+                await fetchFaces(item.paper, at);
                 for (const paper of near) {
                     if (shown() !== item) return;
                     await prepare(paper, at);
@@ -102,16 +109,12 @@ export default function PeekHost() {
         onCleanup(() => window.clearTimeout(rest));
     });
 
-    const go = (to: Route) => {
-        closePeek();
-        navigate(to);
-    };
     const open = (paper: PaperCard) => {
-        if (paper.task_id) {
-            closePeek();
-            openPaper(paper);
-        } else if (paper.arxiv_id)
-            go({ page: "home", arxivId: paper.arxiv_id });
+        if (onlyOnAlphaxiv(paper))
+            return void window.open(alphaxivOf(paper), "_blank", "noopener");
+        closePeek();
+        if (readableTask(paper)) openPaper(paper);
+        else translatePaper(paper);
     };
     /** 收起后焦点落到最后看的那一篇，接着用方向键从它走 */
     const close = () => {
@@ -140,7 +143,11 @@ export default function PeekHost() {
             } else if (e.key === "Enter" && !pressing) {
                 e.preventDefault();
                 open(paper);
-            } else if (matches(e, "S") && singleKeys.get() === "on") {
+            } else if (
+                matches(e, "S") &&
+                singleKeys.get() === "on" &&
+                !onlyOnAlphaxiv(paper)
+            ) {
                 e.preventDefault();
                 void toggleSaved(paper);
             }
@@ -189,9 +196,17 @@ export default function PeekHost() {
                         px={px()}
                         piece={(el) => (piece = el)}
                         onOpen={() => open(item().paper)}
-                        onAsk={() =>
-                            go({ page: "ask", scope: [item().paper.key] })
-                        }
+                        onAsk={() => {
+                            closePeek();
+                            navigate({
+                                page: "ask",
+                                scope: [item().paper.key],
+                            });
+                        }}
+                        onTopic={(topic) => {
+                            closePeek();
+                            showTopic(topic);
+                        }}
                     />
                 )}
             </Show>

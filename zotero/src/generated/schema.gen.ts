@@ -256,6 +256,14 @@ export interface components {
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
     };
+    Chart: {
+      at: number;
+      hues: Record<string, number>;
+      library: Record<string, components["schemas"]["PaperCard"]>;
+      page: number;
+      papers: components["schemas"]["PaperCard"][];
+      themes: string[];
+    };
     ChunkEventData: {
       cached: number;
       done: number;
@@ -290,12 +298,8 @@ export interface components {
       subcategories: components["schemas"]["DiscoverTopic"][];
       value: string;
     };
-    DiscoverFeedResponse: {
-      page?: number;
-      papers?: components["schemas"]["DiscoverPaper"][];
-      [key: string]: unknown;
-    };
     DiscoverHit: {
+      card?: components["schemas"]["PaperCard"] | null;
       link?: string;
       paperId?: string;
       snippet?: string;
@@ -312,26 +316,6 @@ export interface components {
       overview?: string | Record<string, unknown> | null;
       summary?: components["schemas"]["AxSummary"] | null;
       title?: string;
-    };
-    DiscoverPaper: {
-      abstract?: string;
-      authors?: unknown;
-      canonical_id?: string;
-      feed_description?: string;
-      github_stars?: number;
-      github_url?: string;
-      id?: string;
-      image_url?: string;
-      metrics?: Record<string, unknown>;
-      organization_info?: unknown;
-      paper_group_id?: string;
-      paper_summary?: Record<string, unknown>;
-      publication_date?: string;
-      source_name?: string;
-      title?: string;
-      topics?: string[];
-      universal_paper_id?: string;
-      [key: string]: unknown;
     };
     DiscoverTopic: {
       label: string;
@@ -618,7 +602,7 @@ export interface components {
     };
     FeedbackRequest: {
       key: string;
-      signal: "open" | "save" | "unsave" | "more" | "less" | "hide" | "unhide";
+      signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {
       figure: string;
@@ -821,6 +805,11 @@ export interface components {
       task_id?: string | null;
       task_ids?: string[];
     };
+    LibraryChange: {
+      groups: components["schemas"]["LibraryGroup"][];
+      papers: Record<string, components["schemas"]["LibraryStanding"]>;
+      suggestions: Record<string, components["schemas"]["LibrarySuggestion"]> | null;
+    };
     LibraryGroup: {
       hue: number;
       id: string;
@@ -834,6 +823,7 @@ export interface components {
       finished: boolean;
       group_id: string | null;
       keywords: string[];
+      marked: boolean;
       nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
@@ -853,12 +843,20 @@ export interface components {
     LibraryResponse: {
       groups: components["schemas"]["LibraryGroup"][];
       papers: Record<string, components["schemas"]["LibraryPaper"]>;
+      pending: number;
     };
     LibrarySection: {
       level: number;
       original: string;
       seq: number | null;
       title: string;
+    };
+    LibraryStanding: {
+      decided: boolean;
+      finished: boolean;
+      group_id: string | null;
+      marked: boolean;
+      place: components["schemas"]["LibraryPlace"] | null;
     };
     LibrarySuggestion: {
       group_id: string | null;
@@ -978,6 +976,7 @@ export interface components {
     };
     PaperDetail: {
       links: Record<string, string>;
+      note: string;
       paper: components["schemas"]["PaperCard"];
       related: components["schemas"]["RelatedPaper"][];
     };

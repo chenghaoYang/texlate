@@ -10,7 +10,6 @@ import CiteCard from "./CiteCard";
 import {
     citeLabel,
     openCite,
-    paperOf,
     sameTarget,
     shortName,
     targetOf,
@@ -197,7 +196,8 @@ export function chipWidth(
     return name ? label + Math.min(textWidth(name, 11), 14 * 11) + 4 : label;
 }
 
+/** 读屏软件念的论文名；只谈一篇的页面里不必处处念一遍题目 */
 const nameOf = (context: BlockContext, cite: Cite) => {
-    const paper = paperOf(context, cite.paper);
+    const paper = elsewhere(context, cite.paper);
     return paper ? shortName(paper) : "";
 };

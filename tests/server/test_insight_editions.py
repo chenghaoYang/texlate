@@ -18,9 +18,11 @@ from conftest import (
     upload_tex,
     wait_terminal,
 )
-from insight_kit import CLAIM, EARLY, METHOD, NEXT, TRUST, Agent, Paper, block
+from insight_kit import CLAIM, EARLY, METHOD, NEXT, PAGES, TRUST, Agent, Paper, block
 from starlette.testclient import TestClient
 
+from texlate.server.evidence import Pages
+from texlate.server.explore import compose, today
 from texlate.xlat.mock import MockTranslator
 
 if TYPE_CHECKING:
@@ -96,9 +98,17 @@ def _shown(paper: Paper) -> dict[str, Any]:
     return {key: state[key] for key in ("reading", "draft", "thread", "source")}
 
 
-def _takeaway(paper: Paper) -> str:
+def _listed(paper: Paper) -> dict[str, Any]:
+    """论文库里的这一篇。"""
     papers = paper.client.get("/api/library").raise_for_status().json()["papers"]
-    return papers[paper.id]["takeaway"]
+    return papers[paper.id]
+
+
+def _pages(state: dict[str, Any]) -> list[int]:
+    """精读和最近一次回答里，第一块各处引文的页码。"""
+    shown = [state["reading"] and block(state["reading"], "claim")]
+    shown += [turn["blocks"][0] for turn in state["thread"][-1:]]
+    return [cite["page"] for each in shown if each for cite in each["cites"]]
 
 
 def test_everything_stays_when_the_same_original_is_translated_again(
@@ -118,7 +128,7 @@ def test_everything_stays_when_the_same_original_is_translated_again(
     for rev, engine in ((3, "xelatex"), (4, "hjfy-pdflatex")):
         assert _shown(paper) == before
         # 论文库，以及今日、星图与别的精读共用的语料，也都还认得这篇的结论。
-        assert _takeaway(paper) == CONCLUSION
+        assert _listed(paper)["takeaway"] == CONCLUSION
         other.post("refresh")
         other.wait(lambda s: s["draft"] is None)
         assert CONCLUSION in agent.prompts[-1]
@@ -128,6 +138,75 @@ def test_everything_stays_when_the_same_original_is_translated_again(
     assert _original(paper) != original
     paper.client.post("/api/tasks/slim").raise_for_status()
     assert _shown(paper) == before
+
+    paper.post("ask", "多准?")
+    after = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
+    assert [turn["question"] for turn in after["thread"]] == ["多快?", "多准?"]
+    assert (after["reading"], after["thread"][0]) == (
+        before["reading"],
+        before["thread"][0],
+    )
+
+
+def test_citations_follow_their_sentences_when_the_pages_shift(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.read()
+    agent.script = (CLAIM, NEXT)
+    paper.post("ask", "多快?")
+    before = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
+    assert _pages(before) == [3, 3, 3, 3]
+    # 换引擎重编，同一句话挪到了后一页。
+    agent.sheets = {page + 1: text for page, text in PAGES.items()}
+    paper.publish(2)
+    after = paper.get()
+    assert _pages(after) == [4, 4, 4, 4]
+    # 改好就存下，以后不必再读原文。
+    agent.sheets = {}
+    assert paper.get() == after
+
+
+def test_a_reading_in_progress_gets_its_pages_right_once_written(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"]["sections"])
+    agent.sheets = {page + 1: text for page, text in PAGES.items()}
+    paper.publish(2)
+    assert paper.get()["draft"]["sections"]
+    client.portal.call(agent.gate.set)
+    done = paper.wait(lambda s: s["reading"])
+    # 换版以后才写出来的那几块，依据的也还是原来那一版的页。
+    assert _pages(done) == [4, 4]
+    assert block(done["reading"], "trust")["cites"][0]["page"] == 5  # noqa: PLR2004
+
+
+def test_extracted_points_stay_with_the_same_original_too(
+    client: TestClient, agent: Agent
+) -> None:
+    paper, other = Paper(client), Paper(client, "Another")
+    enrich = client.app.state.store.library.enrich
+    store_call(client, partial(enrich, paper.id, 1, "先蒸馏, 再适配。", ["视频理解"]))
+    # 早先提炼的没有记下原文，第一次用到时补上；之后旧的一版清理掉也认得出。
+    for rev in (1, 2, 3):
+        paper.publish(rev)
+        client.post("/api/tasks/slim").raise_for_status()
+        listed = _listed(paper)
+        assert (listed["summary"], listed["enriched"]) == ("先蒸馏, 再适配。", True)
+        assert "视频理解" in listed["keywords"]
+    other.read()
+    assert "先蒸馏, 再适配。" in agent.prompts[-1]
+
+    paper.publish(4, b"%PDF-1.4 another paper")
+    listed = _listed(paper)
+    assert (listed["summary"], listed["enriched"]) == ("", False)
+    assert "视频理解" not in listed["keywords"]
+    other.post("refresh")
+    other.wait(lambda s: s["draft"] is None)
+    assert "先蒸馏, 再适配。" not in agent.prompts[-1]
 
 
 def test_a_different_original_puts_the_old_reading_away_without_losing_it(
@@ -141,7 +220,7 @@ def test_a_different_original_puts_the_old_reading_away_without_losing_it(
     (paper.folder / "src" / "other.tex").write_text(other, encoding="utf-8")
     _rebuild(paper, main="other.tex")
     _until(paper, 2)
-    assert (paper.get()["reading"], _takeaway(paper)) == (None, "")
+    assert (paper.get()["reading"], _listed(paper)["takeaway"]) == (None, "")
     # 只是不显示；要写新的时才让出位置。
     assert paper.saved() == old
     paper.post("ask", "多快?")
@@ -154,9 +233,53 @@ def test_a_different_original_puts_the_old_reading_away_without_losing_it(
     assert paper.saved() == old
 
 
+def _today(paper: Paper) -> dict[str, Any]:
+    """今日刊，等它排好再给。"""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        found = paper.client.get("/api/explore/today").raise_for_status().json()
+        if found["job"]["status"] == "idle":
+            return found["edition"]
+        time.sleep(0.05)
+    pytest.fail(f"今日刊没有排好: {found['job']}")
+
+
+def test_todays_stories_stay_until_the_original_is_replaced(
+    translated: Paper, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del agent
+    paper = translated
+
+    async def originals(*_args: object) -> dict[str, Pages]:
+        return {f"task:{paper.id}": Pages(PAGES)}
+
+    async def written(*args: Any) -> list[Any]:  # noqa: ANN401 -- 原样转交
+        times.append(1)
+        return await compose.compose(*args)
+
+    times: list[int] = []
+    monkeypatch.setenv("TEXLATE_OFFLINE", "1")
+    monkeypatch.setattr(compose, "read_originals", originals)
+    monkeypatch.setattr(today, "compose", written)
+    paper.read()
+    before = _today(paper)
+    assert "532.3 ms" in str(before["stories"])
+    _retranslate(paper)
+    _until(paper, 2)
+    assert _today(paper)["stories"] == before["stories"]
+    assert len(times) == 1
+    other = MINI_TEX.replace("Intro", "Other")
+    (paper.folder / "src" / "other.tex").write_text(other, encoding="utf-8")
+    _rebuild(paper, main="other.tex")
+    _until(paper, 3)
+    # 照旧原文写的不再登；新的还没有精读，也就没有数字可讲。
+    assert "532.3 ms" not in str(_today(paper))
+
+
 @pytest.mark.parametrize("early", [True, False], ids=["early", "current"])
+@pytest.mark.parametrize("rev", [1, 2], ids=["same edition", "next edition"])
 def test_a_file_that_never_noted_its_original_is_recognised_while_it_can_be(
-    client: TestClient, agent: Agent, *, early: bool
+    client: TestClient, agent: Agent, rev: int, *, early: bool
 ) -> None:
     del agent
     paper = Paper(client)
@@ -166,16 +289,18 @@ def test_a_file_that_never_noted_its_original_is_recognised_while_it_can_be(
         paper.read()
         paper.save({k: v for k, v in paper.saved().items() if k != "original"})
     before = paper.saved()
-    paper.publish(2)
+    paper.publish(rev)
     shown = _shown(paper)
     assert shown["reading"]
-    # 旧的一版清理掉以后就无从比较了，所以认出来时顺手记下，别的不动。
-    client.post("/api/tasks/slim").raise_for_status()
-    assert not (paper.folder / "builds/rev-1-fake").exists()
-    assert _shown(paper) == shown
     noted = paper.saved()
     assert noted.pop("original")
-    assert noted == before
+    if rev == 1:
+        assert noted == before
+    # 旧的一版清理掉以后就无从比较了，靠的是认出来时记下的指纹。
+    paper.publish(3)
+    client.post("/api/tasks/slim").raise_for_status()
+    assert not (paper.folder / f"builds/rev-{rev}-fake").exists()
+    assert _shown(paper) == shown
 
 
 def test_an_old_file_is_not_shown_for_another_original(

@@ -1,87 +1,151 @@
-"""文字里的数：认出千分位、百分数和量级，判断一个数在原文里是否写着。"""
+"""文字里的数：连同正负号和单位认出来，判断一个数在原文里是否写着。"""
 
 from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
-#: 一个数的几种读法，例如 ``8B`` 既可读作 8，也可读作 80 亿
-type Numeral = tuple[float, ...]
-
-_SCALES: Final = {
-    **dict.fromkeys(("k", "K", "千", "thousand"), 1e3),
-    **dict.fromkeys(("万",), 1e4),
-    **dict.fromkeys(("十万",), 1e5),
-    **dict.fromkeys(("m", "M", "百万", "million"), 1e6),
-    **dict.fromkeys(("千万",), 1e7),
-    **dict.fromkeys(("亿",), 1e8),
-    **dict.fromkeys(("b", "B", "十亿", "billion"), 1e9),
-    **dict.fromkeys(("T", "万亿", "trillion"), 1e12),
+#: 各种单位的写法，折合多少。同一种之间可以换算；不同种的，数写得一样也不是一回事
+_UNITS: Final = {
+    "count": {
+        ("k", "K", "千", "thousand"): 1e3,
+        ("万",): 1e4,
+        ("十万",): 1e5,
+        ("m", "M", "百万", "million"): 1e6,
+        ("千万",): 1e7,
+        ("亿",): 1e8,
+        ("b", "B", "十亿", "billion"): 1e9,
+        ("百亿",): 1e10,
+        ("千亿",): 1e11,
+        ("T", "万亿", "trillion"): 1e12,
+    },
+    "percent": {
+        ("%", "％", "percent", "pp", "pts", "points", "个百分点", "百分点"): 1.0,
+    },
+    "times": {("×", "x", "X", "倍", "times", "fold"): 1.0},
+    "time": {
+        ("us", "μs", "µs", "微秒"): 1e-6,
+        ("ms", "毫秒"): 1e-3,
+        ("s", "sec", "second", "seconds", "秒"): 1.0,
+        ("min", "minute", "minutes", "分钟"): 60.0,
+        ("h", "hour", "hours", "小时"): 3600.0,
+        ("day", "days", "天"): 86400.0,
+    },
+    "bytes": {
+        ("KB", "KiB"): 1e3,
+        ("MB", "MiB"): 1e6,
+        ("GB", "GiB"): 1e9,
+        ("TB", "TiB"): 1e12,
+    },
 }
-_UNITS: Final = "|".join(sorted(_SCALES, key=len, reverse=True))
-#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数；量级前可以有连字符（10-million）
+_KINDS: Final = {
+    name: (kind, size)
+    for kind, sizes in _UNITS.items()
+    for names, size in sizes.items()
+    for name in names
+}
+_NAMES: Final = "|".join(sorted(map(re.escape, _KINDS), key=len, reverse=True))
+#: 前面可以有带连字符的名字（INTELLECT-4、top-38%）或正负号，“10–20”中间的不是负号；
+#: 单位前也可以有连字符（10-million），后面还跟着字母、数字或另一个乘数的不是单位。
+#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数
 _NUMERAL: Final = re.compile(
-    r"(?<![A-Za-z0-9_.])"
-    r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
-    rf"(?:[\s-]?({_UNITS})(?![A-Za-z]))?"
+    r"(?:(?<![A-Za-z0-9.])(?P<name>[A-Za-z][A-Za-z0-9.]*)-"
+    r"|(?<![A-Za-z0-9)%％])(?P<sign>[+\-−–]))?(?<![A-Za-z0-9_.])"
+    r"(?P<digits>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
+    rf"(?:[\s-]?(?P<unit>{_NAMES})(?![A-Za-z0-9]|(?<=[×xX])\s?\d))?"
 )
-_PERCENT: Final = 100
-#: 我们自己写的话里，字母后面带连字符的也是名字（INTELLECT-4）；原文里则可能是 top-38%
-_CLAIMED: Final = re.compile(rf"(?<![A-Za-z]-){_NUMERAL.pattern}")
 _YEAR: Final = re.compile(r"(?:199|20[0-2])\d")
 _PRECISE: Final = 3
-_WORDS: Final = dict(
-    zip(
-        (
-            *("one", "two", "three", "four", "five", "six", "seven", "eight"),
-            *("nine", "ten", "eleven", "twelve", "twice", "double", "half"),
-        ),
-        (*map(float, range(1, 13)), 2.0, 2.0, 0.5),
-        strict=True,
-    )
+_SMALL: Final = (
+    *("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"),
+    *("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen"),
+    *("seventeen", "eighteen", "nineteen"),
 )
-_WORD: Final = re.compile(rf"\b(?:{'|'.join(_WORDS)})\b", re.IGNORECASE)
+_TENS: Final = (
+    *("twenty", "thirty", "forty", "fifty"),
+    *("sixty", "seventy", "eighty", "ninety"),
+)
+_WORDS: Final = {
+    **{word: float(value) for value, word in enumerate(_SMALL, 1)},
+    **{word: value * 10.0 for value, word in enumerate(_TENS, 2)},
+    "twice": 2.0,
+    "double": 2.0,
+    "half": 0.5,
+}
+_WORD: Final = re.compile(
+    rf"\b(?:({'|'.join(_TENS)})[\s-])?({'|'.join(_WORDS)})\b", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Numeral:
+    """写出来的一个数。``kind`` 是单位的种类，没写单位时为空；``sign`` 只记写明的正负。"""
+
+    value: float
+    kind: str = ""
+    size: float = 1.0
+    sign: str = ""
+
+    @property
+    def full(self) -> float:
+        """连同单位一起算的大小。"""
+        return self.value * self.size
 
 
 def numerals(text: str) -> list[Numeral]:
-    """文字里出现的每个数，包括英文写出的小整数；正负号不计。"""
-    found: list[Numeral] = [(_WORDS[word.lower()],) for word in _WORD.findall(text)]
-    return found + [_read(*match) for match in _NUMERAL.findall(text)]
+    """文字里出现的每个数，包括英文写出的小整数。"""
+    spelled = (
+        Numeral(_WORDS.get(tens.lower(), 0.0) + _WORDS[word.lower()])
+        for tens, word in _WORD.findall(text)
+    )
+    return [*spelled, *_written(text)]
 
 
 def claimed(text: str) -> list[Numeral]:
     """助手写的一句话里要有依据的数，名字里的不算。"""
-    return [_read(*match) for match in _CLAIMED.findall(text)]
+    return [*_written(text, own=True)]
 
 
 def measured(text: str) -> list[Numeral]:
     """其中写到三位有效数字的，多半是实测值；年份和整百整千不算。"""
-    return [_read(*match) for match in _CLAIMED.findall(text) if _precise(match[0])]
+    return [*_written(text, own=True, precise=True)]
 
 
-def _read(digits: str, unit: str) -> Numeral:
-    value = float(digits.replace(",", ""))
-    return (value, value * _SCALES[unit]) if unit else (value,)
+def _written(
+    text: str, *, own: bool = False, precise: bool = False
+) -> Iterator[Numeral]:
+    """``own`` 为真时是我们自己写的话，接在名字后面的数不算；原文里则可能是 top-38%。"""
+    for match in _NUMERAL.finditer(text):
+        digits, sign = match["digits"].replace(",", ""), match["sign"] or ""
+        if (own and match["name"]) or (precise and not _precise(digits)):
+            continue
+        kind, size = _KINDS.get(match["unit"] or "", ("", 1.0))
+        yield Numeral(float(digits), kind, size, "-" if sign in {"−", "–"} else sign)
 
 
 def _precise(digits: str) -> bool:
-    plain = digits.replace(",", "")
-    told = plain.replace(".", "").lstrip("0") if "." in plain else plain.rstrip("0")
-    return len(told) >= _PRECISE and not _YEAR.fullmatch(plain)
+    told = digits.replace(".", "").lstrip("0") if "." in digits else digits.rstrip("0")
+    return len(told) >= _PRECISE and not _YEAR.fullmatch(digits)
 
 
 def stated(wanted: Iterable[float | Numeral], written: Sequence[Numeral]) -> bool:
-    """每个数是否都写着；一个数也没有时为假。小数与百分数、不同量级写法视为相同。"""
+    """每个数是否都写着；一个也没有时为假。
+
+    两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。
+    """
     claims = [
-        (abs(item),) if isinstance(item, float | int) else item for item in wanted
+        Numeral(abs(item), sign="-" if item < 0 else "")
+        if isinstance(item, float | int)
+        else item
+        for item in wanted
     ]
     return bool(claims) and all(
-        any(_same(a, b) for numeral in written for a in claim for b in numeral)
-        for claim in claims
+        any(_same(claim, each) for each in written) for claim in claims
     )
 
 
@@ -90,9 +154,14 @@ def missing(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> list[Numer
     return [claim for claim in wanted if not stated([claim], written)]
 
 
-def _same(a: float, b: float) -> bool:
-    low, high = sorted((a, b))
-    return math.isclose(low, high) or (low <= 1 and math.isclose(low * _PERCENT, high))
+def _same(claim: Numeral, written: Numeral) -> bool:
+    if {claim.sign, written.sign} == {"+", "-"}:
+        return False
+    if claim.kind and written.kind:
+        return claim.kind == written.kind and math.isclose(claim.full, written.full)
+    return math.isclose(claim.value, written.value) or (
+        "count" in {claim.kind, written.kind} and math.isclose(claim.full, written.full)
+    )
 
 
 __all__ = ["Numeral", "claimed", "measured", "missing", "numerals", "stated"]

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.explore.brief import spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.meanwhile import glimpses
-from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.numerals import claimed, numerals, stated
 from texlate.server.explore.plan import MOST_PAPERS
 from texlate.server.explore.retrieval import choose_pages, compact
 from texlate.server.explore.skimming import summary
@@ -204,7 +204,7 @@ def _shown(evidence: Evidence) -> AskQuote:
         page=evidence.page,
         quote=evidence.quote,
         found=True,
-        numbers=stated(numerals(evidence.says), numerals(evidence.quote)),
+        numbers=stated(claimed(evidence.says), numerals(evidence.quote)),
     )
     return AskQuote(says=evidence.says, at=evidence.at, cite=cite)
 

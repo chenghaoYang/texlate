@@ -138,7 +138,7 @@ class Store:
                 self._ensure_revision_fields()
             if ver < 7:  # noqa: PLR2004 -- 分组颜色与顺序、最近删除
                 self._ensure_library_fields()
-            self._ensure_chunk_sent_groups()
+            self._ensure_added_columns()
         except BaseException:
             self._conn = None
             conn.close()
@@ -197,12 +197,16 @@ class Store:
                 self.library.number_groups()
             conn.execute("PRAGMA user_version = 7")
 
-    def _ensure_chunk_sent_groups(self) -> None:
-        """幂等补齐存量 ``chunks.sent_groups`` 列（兼容所有历史 ``user_version``）。"""
-        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(chunks)")}
-        if "sent_groups" not in cols:
-            with self._tx() as conn:
-                conn.execute("ALTER TABLE chunks ADD COLUMN sent_groups TEXT")
+    def _ensure_added_columns(self) -> None:
+        """幂等补齐存量表后来加的列（兼容所有历史 ``user_version``）。"""
+        for table, column, declared in (
+            ("chunks", "sent_groups", "TEXT"),
+            ("paper_insights", "original", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                with self._tx() as conn:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declared}")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
