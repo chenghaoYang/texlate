@@ -11,7 +11,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.texscan import VERBATIM_ENVS
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace, match_bracket
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

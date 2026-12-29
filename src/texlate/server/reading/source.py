@@ -22,15 +22,12 @@ from texlate.core.texscan import (
     VERBATIM_ENVS,
     mask_tex,
 )
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    strip_brace_comments,
-    ws_skip,
-)
+from texlate.latex.chars import strip_brace_comments, ws_skip
 from texlate.latex.flatten import read_input_blob, resolve_input
 from texlate.latex.tables import MAX_INPUTS, strip_fname_quotes
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import LITERAL
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import (
     Macro,
     argument_spans,
@@ -173,6 +170,7 @@ class _Loader:
 
     def add(self, path: Path, stack: tuple[Path, ...], *, shell: bool) -> None:
         """追加一个文件；``shell`` 表示它自带文档外壳，只取正文部分。"""
+        check()
         try:
             text = decode_tex(read_input_blob(str(path)))
         except OSError:
@@ -443,6 +441,7 @@ class _Structure:
         definitions = definition_spans(view)
         pos, size = 0, len(view)
         for match in calls.finditer(view, self.body):
+            check()
             macro = macros[match[1]]
             found = argument_spans(view, match.end(), macro)
             defining = any(a <= match.start() < b for a, b in definitions)

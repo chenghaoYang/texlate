@@ -10,13 +10,9 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    read_cmd_name,
-    ws_skip,
-    ws_skip_arg,
-)
+from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
+from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.limits import check
 
 if TYPE_CHECKING:
     from collections.abc import Container, Iterator, Mapping, Sequence
@@ -231,6 +227,7 @@ def _expand_once(
     out: list[str] = []
     pos = 0
     while (at := text.find("\\", pos)) >= 0:
+        check()
         out.append(text[pos:at])
         name, end = read_cmd_name(text, at)
         macro = macros.get(name)

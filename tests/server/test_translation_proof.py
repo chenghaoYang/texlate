@@ -11,6 +11,7 @@ from conftest import force_status, mk_chunk_row, mk_task_row, store_call
 from reading_kit import mark, said, write_paper
 
 from texlate.pipeline.tex_base import parse_base
+from texlate.server.reading import limits
 from texlate.server.reading.inline import plain
 from texlate.server.reading.proof import read_proof
 
@@ -141,6 +142,16 @@ def test_formulas_without_a_source_leave_a_mark(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------- 接口
+
+
+def test_a_paper_that_takes_too_long_to_read_still_has_a_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_paper(tmp_path, f"\\section{{Setup}}\n{PARAGRAPH}\n\n{PARAGRAPH}")
+    rows = _rows(tmp_path, done=2)
+    monkeypatch.setattr(limits, "SECONDS", 0)
+    shown = [said(part["text"])[:8] for part in _read(tmp_path, rows)["parts"]]
+    assert shown == ["译Setup", "译Every s", "EN Every"]
 
 
 @pytest.fixture

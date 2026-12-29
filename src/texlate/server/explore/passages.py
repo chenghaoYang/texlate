@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.reading.fragments import understands
 from texlate.server.reading.inline import InlineReader, plain
+from texlate.server.reading.limits import TooComplexError, time_limit
 from texlate.server.reading.paper import own_macros
 from texlate.server.reading.source import load_source
 
@@ -139,10 +141,18 @@ def read_chunks(translation: Translation) -> list[dict[str, Any]]:
 def _own_names(translation: Translation) -> Mapping[str, str]:
     r"""作者自定义的无参命令各印成什么，例如 ``\ours`` → ``ToolGrad``。
 
-    命令里夹着公式、画图或条件判断的读不出名字，不在其中。
+    命令里夹着公式、画图或条件判断的读不出名字，不在其中；源码读不完时一个也没有。
     """
-    main = translation.main
-    source = load_source(translation.base, main) if main else None
+    if not translation.main:
+        return {}
+    base = translation.base.resolve()
+    with suppress(TooComplexError), time_limit((base, translation.main)):
+        return _printed_names(base, translation.main)
+    return {}
+
+
+def _printed_names(base: Path, main: str) -> dict[str, str]:
+    source = load_source(base, main)
     if source is None:
         return {}
     macros = own_macros(source)

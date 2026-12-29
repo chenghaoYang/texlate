@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
 from texlate.latex.tables import strip_fname_quotes
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import DRAWING_ENVS
 from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS, kind_of
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
     LISTING_ENVS,
@@ -325,6 +327,7 @@ class _Finder:
         return at, self.source.body
 
     def _paragraph(self, at: int) -> tuple[int, int]:
+        check()
         start = self.source.body
         for match in _BREAK.finditer(self.view, self.source.body, at):
             start = match.end()
@@ -346,6 +349,7 @@ class _Finder:
 
     def graphics(self, start: int, end: int) -> list[Graphic]:
         """区间内能找到文件的图片，按出现顺序。"""
+        check()
         out = [
             found
             for match in _GRAPHIC.finditer(self.view, start, end)

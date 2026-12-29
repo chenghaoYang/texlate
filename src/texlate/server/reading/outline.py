@@ -11,9 +11,11 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.counters import Counters
 from texlate.server.reading.environments import read_arguments, spec_of
+from texlate.server.reading.limits import check
 from texlate.server.reading.mathrows import NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
@@ -229,6 +231,7 @@ class _Walker:
     def run(self) -> Outline:
         self._theorems()
         for match in _TOKEN.finditer(self.view, 0, self.source.end):
+            check()
             kind = next(name for name in _KINDS if match[name])
             if (
                 match.start() >= self.source.body

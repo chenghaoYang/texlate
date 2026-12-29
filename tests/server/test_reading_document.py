@@ -7,6 +7,8 @@ import re
 import shutil
 from functools import partial
 from http import HTTPStatus
+from itertools import pairwise
+from time import thread_time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,7 +16,11 @@ from conftest import mk_task_row, reg_artifact, store_call
 from reading_kit import read_paper, said, scan_paper, sketch, write_paper
 
 from texlate.pipeline.tex_base import parse_base
+from texlate.server.explore.figures import build_catalog
+from texlate.server.reading import limits
 from texlate.server.reading.document import build_document
+from texlate.server.reading.limits import TooComplexError
+from texlate.server.reading.paper import open_paper
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -717,6 +723,48 @@ def test_pseudocode_reads_line_by_line(tmp_path: Path, package: str, code: str) 
     assert lines[-1].strip() == "*return* $x$"
 
 
+# -------------------------------------------------------------- 读不完的论文
+
+
+#: 六层命令，每层把下一层写七遍。
+_NESTED = r"\newcommand{\mf}{x\% }" + "".join(
+    rf"\newcommand{{\m{level}}}{{{rf'\m{following} ' * 7}}}"
+    for level, following in pairwise("abcdef")
+)
+#: 三步各 0.2 秒，外加收尾。
+_IN_TIME = 1.5
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        r"\ma" "\n\n" * 300,
+        r"\open{ " * 30_000,
+        r"\title{ " * 30_000,
+        "\\begin{itemize}"
+        + r"\item \begin{center}x\end{center}" * 3000
+        + "\\end{itemize}",
+        r"\includegraphics{a}" "\n\n" * 2000,
+        r"\input{notes}" * 5000,
+    ],
+    ids=["commands", "open arguments", "open titles", "list", "pictures", "files"],
+)
+def test_sources_without_an_end_are_given_up_in_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    preamble = _NESTED + r"\newcommand{\open}[1]{#1}"
+    notes = "% nothing but a comment\n" * 5000
+    row = write_paper(tmp_path, body, preamble, a_png="", notes_tex=notes)
+    monkeypatch.setattr(limits, "SECONDS", 0.2)
+    start = thread_time()
+    with pytest.raises(TooComplexError, match="没能排完"):  # noqa: PT012 -- 三步都算
+        paper = open_paper(tmp_path, row, ())
+        assert paper is not None
+        build_catalog(paper, None)
+        build_document(paper, {}, {})
+    assert thread_time() - start < _IN_TIME
+
+
 # -------------------------------------------------------------- 接口
 
 
@@ -744,6 +792,33 @@ def test_the_endpoint_serves_the_published_translation(client: TestClient) -> No
     document = response.json()
     assert document["published"] == "2026-09"
     assert sketch(document["blocks"]) == ["# 1 译One", f"译{LONG}"]
+
+
+@pytest.mark.parametrize(
+    ("body", "seconds", "reason"),
+    [
+        (LONG, 0, "没能排完"),
+        (rf"{LONG} {r'\textbf{' * 400}x{'}' * 400}", 10, "套得太深"),
+        (rf"{r'\begin{quote}' * 400}{LONG}{r'\end{quote}' * 400}", 10, "套得太深"),
+    ],
+    ids=["too long", "nested commands", "nested environments"],
+)
+def test_a_paper_that_cannot_be_read_says_why(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    seconds: float,
+    reason: str,
+) -> None:
+    tid, other = _publish(client, body), _publish(client, LONG)
+    with monkeypatch.context() as patch:
+        patch.setattr(limits, "SECONDS", seconds)
+        first = client.get(f"/api/task/{tid}/reading")
+    assert first.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert reason in first.json()["detail"]
+    again = client.get(f"/api/task/{tid}/reading")
+    assert again.json() == first.json()  # 记得读不完，不再从头试一遍
+    assert client.get(f"/api/task/{other}/reading").status_code == HTTPStatus.OK
 
 
 def test_the_reader_offers_reflowing_only_with_source(client: TestClient) -> None:

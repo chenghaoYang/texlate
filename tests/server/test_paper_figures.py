@@ -17,7 +17,7 @@ from reading_kit import drawn, one_page_pdf
 
 from texlate.server.explore import figures as figures_mod
 from texlate.server.explore.figures import CatalogFigure, build_catalog
-from texlate.server.reading import render
+from texlate.server.reading import limits, render
 from texlate.server.reading.figures import SourceFigure, find_figures
 from texlate.server.reading.macros import read_macros
 from texlate.server.reading.outline import read_outline
@@ -371,6 +371,16 @@ def test_unknown_images_are_not_found(
     tid = _publish(client, images)
     answer = client.get(f"/api/task/{tid}/figures/{path}")
     assert answer.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_papers_that_take_too_long_to_read_have_no_figures(
+    client: TestClient, images: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = _publish(client, images)
+    monkeypatch.setattr(limits, "SECONDS", 0)
+    assert client.get(f"/api/task/{tid}/figures").json() == {"figures": []}
+    image = client.get(f"/api/task/{tid}/figures/1/0")
+    assert image.status_code == HTTPStatus.NOT_FOUND
 
 
 def test_papers_without_source_have_no_figures(client: TestClient) -> None:

@@ -136,6 +136,22 @@ def test_section_places_appear_once_the_alignment_is_ready(
         assert _load(client, fresh).outline.marks == {"translated": [(0.5, "Method")]}
 
 
+def test_a_paper_whose_source_cannot_be_read_is_still_listed(
+    client: TestClient, paper: str
+) -> None:
+    nested = r"\textbf{" * 400 + "words" + "}" * 400
+    source = _folder(client, paper).parent / "base" / "main.tex"
+    source.write_text(
+        rf"\section{{Method}}\begin{{abstract}}{nested}\end{{abstract}}", "utf-8"
+    )
+    task = {"main_tex": "main.tex"}
+    store_call(
+        client, partial(client.app.state.store.tasks.update_fields, paper, **task)
+    )
+    entry = _load(client, _loader(client))
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+
+
 def test_unpublished_papers_are_not_stored(client: TestClient, paper: str) -> None:
     fields = client.app.state.store.tasks.update_fields
     store_call(client, partial(fields, paper, published_rev=0))

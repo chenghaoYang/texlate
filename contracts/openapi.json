@@ -11910,7 +11910,7 @@
     },
     "/api/task/{task_id}/reading": {
       "get": {
-        "description": "整篇论文的双语重排文档；没有 LaTeX 源码的论文返回 404。",
+        "description": "整篇论文的双语重排文档；没有 LaTeX 源码时返回 404，源码读不完时返回 422。",
         "operationId": "task_reading_api_task__task_id__reading_get",
         "parameters": [
           {

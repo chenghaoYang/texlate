@@ -10,9 +10,11 @@ import re
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.nets import PH_RX
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import definition_spans
 from texlate.server.reading.mathrows import numbered_in
 
@@ -61,6 +63,7 @@ class TextReader:
 
         译块归它起点所在的区间，超出区间末尾的部分也一起取走。
         """
+        check()
         holes = sorted([*skip, *(h for h in self.hidden if _hides(h, (start, end)))])
         before = self.paper.chunks_in(0, start)
         pos = max(start, before[-1].end if before else start)
