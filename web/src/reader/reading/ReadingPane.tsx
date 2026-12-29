@@ -18,6 +18,7 @@ import {
     type ReadingSpot,
 } from "../../api/client";
 import { prepare } from "../../typography/faces";
+import { holdPlace } from "../../typography/hold";
 import {
     fonts,
     look as typeLook,
@@ -31,7 +32,6 @@ import Contents from "./Contents";
 import { readingDocument } from "./document";
 import { el } from "./dom";
 import { fitWide, outgrown } from "./fit";
-import { holdPlace } from "./hold";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
