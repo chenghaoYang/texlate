@@ -81,13 +81,12 @@ function KeyForm() {
                 void start();
             }}
         >
-            <p role="alert">
-                {stage.needsKey} {s.keyNote}
-            </p>
+            <p>{s.keyNote}</p>
             <div>
                 <input
                     type="password"
                     autocomplete="off"
+                    data-first
                     aria-label={s.keyField}
                     placeholder={s.keyField}
                     value={choices.key}

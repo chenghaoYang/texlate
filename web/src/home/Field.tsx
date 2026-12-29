@@ -12,18 +12,16 @@ import type { Finder, Hit } from "./find";
 import { addMore, say, stage, take } from "./stage";
 import { s } from "./strings";
 
-/** 一行说明：作者、年月与编号，知道多少写多少 */
+/** 一行说明：作者与年月，都不知道时写编号 */
 function lineOf({ arxivId, face, missing }: Hit): string {
     if (missing) return s.unfound;
     if (!face) return s.looking;
     const [first] = face.authors;
-    return [
+    const facts = [
         first && s.authors(first, face.authors.length),
         face.published && month(face.published.slice(0, 7)),
-        s.arxiv(arxivId),
-    ]
-        .filter(Boolean)
-        .join(DOT);
+    ];
+    return facts.filter(Boolean).join(DOT) || s.arxiv(arxivId);
 }
 
 const isDone = (arxivId: string): boolean => {

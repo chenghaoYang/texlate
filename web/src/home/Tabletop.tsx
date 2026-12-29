@@ -104,7 +104,12 @@ export default function Tabletop(props: {
         on(
             () => {
                 const one = stage.items.length === 1 && front();
-                return [phase(), one && one.id, one && one.again].join();
+                return [
+                    phase(),
+                    stage.needsKey,
+                    one && one.id,
+                    one && one.again,
+                ].join();
             },
             () => {
                 const at = document.activeElement;

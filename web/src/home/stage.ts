@@ -48,7 +48,7 @@ interface Stage {
     /** 台上正在翻译或刚译完的任务 */
     task: string;
     /** 渠道没有接受密钥，等用户填一个 */
-    needsKey: string;
+    needsKey: boolean;
     /** 刚才那一下为什么没成，写在输入框下面 */
     notice: string;
 }
@@ -59,7 +59,7 @@ const EMPTY: Stage = {
     adding: false,
     sending: undefined,
     task: "",
-    needsKey: "",
+    needsKey: false,
     notice: "",
 };
 const [stage, setStage] = createStore<Stage>({ ...EMPTY });
@@ -92,7 +92,7 @@ function place(items: Item[]): void {
             front: items[0].id,
             adding: false,
             task: "",
-            needsKey: "",
+            needsKey: false,
             notice: "",
         });
     });
@@ -208,14 +208,14 @@ export function drop(id: number): void {
     setStage({
         items: stage.items.filter((item) => item.id !== id),
         front: frontItem()?.id === id ? (next?.id ?? 0) : stage.front,
-        needsKey: "",
+        needsKey: false,
         notice: "",
     });
 }
 
 export function dropAll(): void {
     stage.items.forEach(forgetCover);
-    setStage({ items: [], adding: false, needsKey: "", notice: "" });
+    setStage({ items: [], adding: false, needsKey: false, notice: "" });
 }
 
 export const setAgain = (id: number, again: boolean): void =>
@@ -296,9 +296,9 @@ export async function start(): Promise<void> {
     const made = plan();
     /** 已经开始翻译的：items 里的 id 对任务编号 */
     const started = new Map<number, string>();
-    let needsKey = "";
+    let needsKey = false;
     let at = 0;
-    setStage({ needsKey: "", notice: "" });
+    setStage({ needsKey: false, notice: "" });
     for (const item of queue) {
         const { items } = stage;
         // 前面几篇提交的时候，这一篇被拿走了
@@ -318,8 +318,8 @@ export async function start(): Promise<void> {
         } catch (cause) {
             const running = runningIn(cause);
             if (!running) {
-                if (wantsKey(cause)) needsKey = apiErrText(cause);
-                else change(item.id, { problem: apiErrText(cause) });
+                needsKey ||= wantsKey(cause);
+                change(item.id, { problem: apiErrText(cause) });
                 continue;
             }
             id = running;
@@ -332,7 +332,7 @@ export async function start(): Promise<void> {
     const [first = ""] = started.values();
     const { items } = stage;
     const left = items.filter(({ id }) => !started.has(id));
-    const failed = left.some(({ problem }) => problem) || !!needsKey;
+    const failed = left.some(({ problem }) => problem);
     // 用过的密钥不留着；有没成的还要用它再试
     if (!failed) forgetKey();
     setStage({
@@ -348,7 +348,7 @@ export async function start(): Promise<void> {
 // ---------------------------------------------------------------- 台上的任务
 
 export const show = (task: string): void =>
-    setStage({ task, adding: false, notice: "", needsKey: "" });
+    setStage({ task, adding: false, notice: "", needsKey: false });
 
 /** 台上的任务退回清单，把输入框让出来；还没提交的论文都留着 */
 export const leave = (): void =>
