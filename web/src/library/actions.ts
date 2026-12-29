@@ -24,6 +24,7 @@ import {
 } from "./paperCommands";
 import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
 import { a } from "./strings";
+import { canStudy, study } from "./study";
 
 /** 右键菜单里的各组：打开与细读、标记、整理与带走、删除 */
 const USUAL = [
@@ -109,6 +110,7 @@ export function createActions(desk: Desk) {
         const state = one && stateOf(one);
         const canRead = entries.every(readable);
         const explore = !settingsStore.serverMode();
+        const studied = entries.filter(canStudy);
         const common = paperCommands(entries, at);
         const only = (test: unknown, ...commands: Command[]): Command[] =>
             test ? commands : [];
@@ -147,6 +149,13 @@ export function createActions(desk: Desk) {
                     // 还不能读的没有内容可看，改为说明它的情况
                     run: () => (canRead ? desk.peek(one!) : setInfo(one!.id)),
                 }),
+                ...only(explore && studied.length, {
+                    id: "library.insight",
+                    label: a.insight(studied.length),
+                    icon: "sparkle",
+                    aliases: ["insight", "精读", "解读"],
+                    run: () => void study(studied, setInsight),
+                }),
                 ...only(explore && canRead && n > 1, {
                     id: "library.compare",
                     label: a.compare(n),
@@ -164,13 +173,6 @@ export function createActions(desk: Desk) {
             ],
             [...common.keep, ...common.read, ...common.group],
             [
-                ...only(explore && canRead && one, {
-                    id: "library.insight",
-                    label: a.insight,
-                    icon: "sparkle",
-                    aliases: ["insight", "精读", "解读"],
-                    run: () => setInsight(one),
-                }),
                 ...common.atlas,
                 ...only(one, {
                     id: "library.info",

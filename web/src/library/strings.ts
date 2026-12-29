@@ -416,7 +416,10 @@ export const a = pick(
         markUnread: "标为未读",
         moveTo: "移到分组…",
         newGroup: (name: string) => `新建分组「${name}」`,
-        insight: "AI 精读",
+        insight: (n: number) => (n === 1 ? "AI 精读" : `为 ${n} 篇做 AI 精读`),
+        studying: (n: number) => `正在为 ${n} 篇写精读，可以先去做别的`,
+        studied: (n: number) => `这 ${n} 篇都已经写好精读`,
+        showStudies: "查看",
         compare: (n: number) => `对比这 ${n} 篇`,
         compareQuestion:
             "对比这几篇论文：各自解决什么问题，方法、数据和结果有什么不同，分别适合什么场景？",
@@ -463,7 +466,12 @@ export const a = pick(
         markUnread: "Mark as Unread",
         moveTo: "Move to Group…",
         newGroup: (name: string) => `New Group “${name}”`,
-        insight: "AI Close Reading",
+        insight: (n: number) =>
+            n === 1 ? "AI Close Reading" : `AI Close Reading of ${n} Papers`,
+        studying: (n: number) =>
+            `Reading ${papers(n)} closely. You can carry on with something else`,
+        studied: (n: number) => `All ${n} close readings are ready`,
+        showStudies: "Show",
         compare: (n: number) => `Compare These ${n} Papers`,
         compareQuestion:
             "Compare these papers: what does each one solve, how do their methods, data and results differ, and when would you use which?",
