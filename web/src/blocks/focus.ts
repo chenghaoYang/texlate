@@ -84,8 +84,9 @@ export function createEntrance(el: () => Element): Accessor<string> {
             setTimeout(() => setPhase(""), 500);
         };
         setPhase("wait");
-        const watch = new IntersectionObserver(([entry]) => {
-            if (!entry.isIntersecting) return;
+        const watch = new IntersectionObserver((entries) => {
+            // 滚得快时，进来又出去会攒在一次里报；只看头一条可能就一直藏着
+            if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
             watch.disconnect();
             start();
         });

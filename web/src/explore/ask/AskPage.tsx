@@ -40,6 +40,7 @@ import { createDrop } from "./drop";
 import History from "./History";
 import Home from "./Home";
 import { cardsOf, libraryPapers, withSaved } from "./library";
+import { tooLong } from "./Room";
 import { createSession } from "./session";
 import { rehearse } from "./stage";
 import { s } from "./strings";
@@ -131,7 +132,7 @@ export default function AskPage() {
     };
     const send = async () => {
         const question = wording();
-        if (!question || session.live()) return;
+        if (!question || tooLong(question) || session.live()) return;
         const kept = { text: text(), item: item() };
         clearWords();
         // 没送出去就把字还回来，除非已经在写别的
