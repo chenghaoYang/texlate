@@ -131,7 +131,8 @@ function cutOut(
     place(0);
     fill(holes);
     for (const run of sheet.letters?.runs ?? []) {
-        const hole = stamp(run, sheet.letters!.inset * run.size, table);
+        const hole = draft(table, "letters");
+        stamp(run, sheet.letters!.inset * run.size, table, hole);
         const press = (color: string, shift: number) => {
             hole.globalCompositeOperation = "source-in";
             hole.fillStyle = color;
@@ -151,38 +152,24 @@ function cutOut(
 /** 镂空字用笔画最粗的窄体，才容得下几级台阶 */
 export const LETTER_FONT = (size: number) =>
     `900 ${size}px "Avenir Next Condensed", -apple-system, sans-serif`;
-/** 收窄字形时取几个方向，十二个已看不出棱角 */
-const TURNS = 12;
 
-/** 一段字的形状，四周往里收 inset。把字朝一圈方向各挪一点，取它们的交集 */
+/** 一段字的形状，四周往里收 inset：先写满，再沿笔画的边擦掉一圈 */
 function stamp(
     { text, at, size }: Letters["runs"][number],
     inset: number,
-    table: Table,
-): CanvasRenderingContext2D {
-    const { unit, pad, left = 0 } = table;
-    const g = draft(table, "letters");
+    { unit, pad, left = 0 }: Table,
+    g: CanvasRenderingContext2D,
+) {
+    g.setTransform(unit, 0, 0, unit, pad + left, pad);
     g.font = LETTER_FONT(size);
-    const write = (dx: number, dy: number) => {
-        g.setTransform(
-            unit,
-            0,
-            0,
-            unit,
-            pad + left + dx * unit,
-            pad + dy * unit,
-        );
-        g.fillText(text, ...at);
-    };
-    write(0, 0);
-    g.globalCompositeOperation = "destination-in";
-    const turns = inset ? TURNS : 0;
-    for (let i = 0; i < turns; i++) {
-        const turn = (i / TURNS) * Math.PI * 2;
-        write(Math.cos(turn) * inset, Math.sin(turn) * inset);
+    g.fillText(text, ...at);
+    if (inset) {
+        g.globalCompositeOperation = "destination-out";
+        g.lineJoin = "round";
+        g.lineWidth = inset * 2;
+        g.strokeText(text, ...at);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    return g;
 }
 
 /** 把一层纸连同影子放到目标画布上 */

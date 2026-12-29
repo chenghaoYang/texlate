@@ -1,15 +1,6 @@
 import { pick } from "../../i18n/pick";
 import { currentLang } from "../../i18n";
 
-/** 本机助手的名字，两种语言写法相同 */
-const AGENTS: Record<string, string> = {
-    claude: "Claude",
-    codex: "Codex",
-    agy: "Antigravity",
-    zcode: "ZCode",
-};
-export const agentName = (agent: string): string => AGENTS[agent] ?? agent;
-
 const locale = currentLang() === "zh" ? "zh-CN" : "en-US";
 const day = new Intl.DateTimeFormat(locale, {
     month: "long",
@@ -83,7 +74,11 @@ export const s = pick(
         previous: "上一则",
         next: "下一则",
         related: "相关论文",
-        askMore: "就这个问题继续问",
+        askMore: {
+            question: "就这个问题继续问",
+            paper: "继续问这篇",
+            papers: "继续问这几篇",
+        },
         askHint: "想问什么",
         send: "提问",
         gone: "这则故事不在这一期里",
@@ -160,7 +155,11 @@ export const s = pick(
         previous: "Previous story",
         next: "Next story",
         related: "Papers in this story",
-        askMore: "Keep asking about this",
+        askMore: {
+            question: "Keep asking about this question",
+            paper: "Ask about this paper",
+            papers: "Ask about these papers",
+        },
         askHint: "What do you want to know?",
         send: "Ask",
         gone: "That story isn’t in this issue",

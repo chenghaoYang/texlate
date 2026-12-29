@@ -107,6 +107,13 @@
     font: 700 var(--text-display) var(--font-title);
     text-wrap: balance;
 }
+.story-text h1 > :is(.story-name, .story-rest) {
+    display: block;
+}
+.story-text h1 > .story-rest {
+    margin-top: 4px;
+    font: 600 var(--text-title-lg) var(--font-title);
+}
 .story-lead {
     margin: 16px 0 0;
     color: var(--ink);
@@ -184,6 +191,7 @@
     display: grid;
     flex: 1;
     gap: 2px;
+    min-width: 0;
 }
 .story-next small {
     color: var(--ink-2);
@@ -191,6 +199,18 @@
 }
 .story-next strong {
     font: 600 var(--text-headline) var(--font-title);
+}
+/* 讲什么：栏目名和导语的头一句，一行放不下就截断 */
+.story-next strong + span {
+    overflow: hidden;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.story-next strong + span > b {
+    margin-inline-end: 0.75em;
+    font-weight: 600;
 }
 .story-next > svg {
     color: var(--ink-3);

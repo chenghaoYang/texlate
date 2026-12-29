@@ -19,12 +19,14 @@ import Icon from "../../components/Icon";
 import { paperFocus } from "../../paper/menu";
 import { roam } from "../../paper/roam";
 import { currentHistoryIdx, goBack, navigate, route } from "../../router";
+import { assistantName } from "../../stores/assistants";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { did } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
+import SwitchAssistant from "../../ui/SwitchAssistant";
 import { arrange, columnsFor } from "./arrange";
 import Blank from "./Blank";
 import End, { toSettings } from "./End";
@@ -33,7 +35,7 @@ import { createIssue } from "./issue";
 import Shelves from "./Shelves";
 import StoryCard from "./StoryCard";
 import StoryPage from "./StoryPage";
-import { agentName, dayText, localDate, monthText, s } from "./strings";
+import { dayText, localDate, monthText, s } from "./strings";
 import "./today.css";
 
 const INVITE = { id: "invite", format: "invite" } as const;
@@ -122,7 +124,7 @@ export default function TodayPage() {
     const accept = (agent: AgentName) => {
         void issue.allow(true, agent);
         did({
-            label: s.inviteDone(agentName(agent)),
+            label: s.inviteDone(assistantName(agent)),
             key: "today-daily",
             undo: () => issue.allow(false),
             redo: () => issue.allow(true, agent),
@@ -221,7 +223,7 @@ export default function TodayPage() {
         return [...months].map(([group, items]) => ({ group, items }));
     };
     const buildItems = (): Command[] => {
-        const name = agentName(issue.agent());
+        const name = assistantName(issue.agent());
         return [
             {
                 id: "today-build",
@@ -249,7 +251,7 @@ export default function TodayPage() {
         issue.daily()
             ? {
                   id: "today-daily",
-                  label: s.daily(agentName(issue.agent())),
+                  label: s.daily(assistantName(issue.agent())),
                   checked: true,
                   run: () =>
                       void issue.allow(false).then(() => toast.ok(s.dailyOff)),
@@ -383,6 +385,11 @@ export default function TodayPage() {
                                         <b>{s.unwritten}</b>
                                         {s.failedText(issue.job().error)}
                                     </span>
+                                    <SwitchAssistant
+                                        reason={issue.job().error}
+                                        agent={issue.agent()}
+                                        onRetry={() => issue.build("agent")}
+                                    />
                                     <button
                                         type="button"
                                         class="ui-pill"
