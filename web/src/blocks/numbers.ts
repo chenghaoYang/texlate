@@ -2,11 +2,20 @@
 
 const MINUS = "−";
 
-/** 一组数值共用的小数位，让同一张图里的数字对齐；位数过多的截到四位 */
+/** 比这小的写成科学记数 */
+const TINY = 1e-4;
+/** 小数最多写四位；很小的数写到第三位有效数字，否则 0.00015 会变成 0.0002 */
+const deepest = (size: number): number =>
+    size ? Math.max(4, 2 - Math.floor(Math.log10(size))) : 4;
+
+/** 一组数值共用的小数位，让同一张图里的数字对齐 */
 export function decimals(values: readonly number[]): number {
     let most = 0;
+    let limit = 4;
     for (const value of values) {
-        if (!Number.isFinite(value) || Math.abs(value) >= 1e6) continue;
+        const size = Math.abs(value);
+        if (!Number.isFinite(value) || size >= 1e6 || size < TINY) continue;
+        limit = Math.max(limit, deepest(size));
         // 先去掉 0.1 + 0.2 这类尾数，免得白白多出几位
         const digits =
             String(Number(value.toPrecision(12)))
@@ -14,7 +23,7 @@ export function decimals(values: readonly number[]): number {
                 .split(".")[1]?.length ?? 0;
         most = Math.max(most, digits);
     }
-    return Math.min(most, 4);
+    return Math.min(most, limit);
 }
 
 const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
@@ -26,14 +35,14 @@ const raised = (n: number) =>
 export function num(value: number, digits?: number): string {
     if (!Number.isFinite(value)) return "—";
     const size = Math.abs(value);
-    if (size && (size < 1e-4 || size >= 1e12)) {
+    if (size && (size < TINY || size >= 1e12)) {
         const power = Math.floor(Math.log10(size));
         const head = Number((value / 10 ** power).toPrecision(3));
         return `${head === 1 ? "" : `${num(head)}×`}10${raised(power)}`;
     }
     const text = size.toLocaleString("en-US", {
         minimumFractionDigits: digits ?? 0,
-        maximumFractionDigits: digits ?? (size < 1 ? 4 : 3),
+        maximumFractionDigits: digits ?? (size < 1 ? deepest(size) : 3),
     });
     return value < 0 && /[1-9]/.test(text) ? MINUS + text : text;
 }
