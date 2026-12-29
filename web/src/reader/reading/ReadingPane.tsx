@@ -238,6 +238,7 @@ export default function ReadingPane(props: Props) {
     };
     provideLongText({
         text: () => body.textContent ?? "",
+        bilingual: () => props.shown,
         hold(change) {
             if (!props.shown || !page) {
                 change();

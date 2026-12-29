@@ -1,6 +1,6 @@
 // settings —— 排版选了什么、改过什么。改动记在当前那套预设上，切走再切回来还在。
 
-import { createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup, untrack } from "solid-js";
 import { PAPER_THEME_IDS } from "../theme/catalog";
 import { prepare } from "./faces";
 import {
@@ -120,32 +120,46 @@ export const refreshType = (): void => hold(() => void setSaved(read()));
 
 // ---------------------------------------------------------------- 正在显示的长文
 
-/** 一页长文：改排版时由它留住读到的那一行，并说出页面上有哪些字，好先把字体备齐 */
+/** 一页正在显示的长文 */
 export interface LongText {
+    /** 改排版时由它留住读到的那一行 */
     hold(change: () => void): void;
+    /** 页面上有哪些字，换字体之前先把它们备齐 */
     text(): string;
+    /** 带着原文，可以选只看译文还是对照着看 */
+    bilingual?(): boolean;
 }
-const pages = new Set<LongText>();
+const [pages, setPages] = createSignal<readonly LongText[]>([]);
 
 /** 须在组件内调用 */
 export function provideLongText(page: LongText): void {
-    pages.add(page);
-    onCleanup(() => pages.delete(page));
+    setPages((list) => [...list, page]);
+    onCleanup(() => setPages((list) => list.filter((one) => one !== page)));
 }
+
+/** 面板里要不要给「显示」这一项 */
+export const bilingual = (): boolean =>
+    pages().some((page) => page.bilingual?.());
 
 /** 做一次会让全文重排的改动，每一页读到的那一行都不动 */
 export function hold(change: () => void): void {
     let run = change;
-    for (const page of pages) {
+    for (const page of untrack(pages)) {
         const inner = run;
         run = () => page.hold(inner);
     }
     run();
 }
 
-const words = (): string => [...pages].map((page) => page.text()).join("");
+const words = (): string =>
+    untrack(pages)
+        .map((page) => page.text())
+        .join("");
 
 // ---------------------------------------------------------------- 读
+
+/** 逐段对照时英文只有中文的九成大，行太长就读不过来，窄一些 */
+const PAIR_MEASURE = 34;
 
 function resolve(id: PresetId, own: Partial<Look> = {}): Look {
     const base = presetOf(id);
@@ -153,10 +167,11 @@ function resolve(id: PresetId, own: Partial<Look> = {}): Look {
     const pairing = pairingOf(fonts);
     // 换了字体搭配，行距与行宽就跟着新字体走
     const kept = fonts === base.fonts ? base : undefined;
+    const measure = kept?.measure ?? pairing.measure;
     return {
         size: base.size,
         line: kept?.line ?? pairing.line,
-        measure: kept?.measure ?? pairing.measure,
+        measure: view() === "pair" ? Math.min(measure, PAIR_MEASURE) : measure,
         paragraph: base.paragraph,
         light: base.light,
         dark: base.dark,
@@ -170,11 +185,14 @@ function resolve(id: PresetId, own: Partial<Look> = {}): Look {
 
 const own = (): Partial<Look> => saved().changes[saved().preset] ?? {};
 
-/** 现在的取值；`usual` 是这套预设没改过时的样子 */
-export const look = (): Look => resolve(saved().preset, own());
-export const usual = (): Look => resolve(saved().preset);
+/** 那一套预设，连同在它上面改过的几项 */
+export const lookOf = (id: PresetId): Look => resolve(id, saved().changes[id]);
+/** 现在的取值 */
+export const look = (): Look => lookOf(saved().preset);
+/** 除了字体，别的都没调过时的样子；行距与行宽的默认值取决于用哪种字体 */
+export const usual = (): Look =>
+    resolve(saved().preset, own().fonts && { fonts: own().fonts });
 export const changed = (): boolean => Object.keys(own()).length > 0;
-export const altered = (key: keyof Look): boolean => key in own();
 
 export const view = (): View => saved().view;
 export const focusMode = (): boolean => saved().focus;
@@ -189,19 +207,11 @@ export const preset = (): PresetId => coming()?.preset ?? saved().preset;
 export const fonts = (): PairingId => coming()?.fonts ?? look().fonts;
 export const swapping = (): boolean => coming() !== undefined;
 
-/** 对照时英文只有中文的九成大，行太长就读不过来，窄一些 */
-const PAIR_MEASURE = 34;
 /** 38 字宽正好是 34 个 em，英文约 72 个字符一行 */
 const ENGLISH = 34 / 38;
-
-/** 这种显示下一行排几个字 */
-export function measure(): number {
-    const { measure } = look();
-    if (view() === "en") return Math.round(measure * ENGLISH);
-    if (view() === "pair" && !altered("measure"))
-        return Math.min(measure, PAIR_MEASURE);
-    return measure;
-}
+/** 这种显示下一行宽几个 em */
+export const measure = (): number =>
+    view() === "en" ? Math.round(look().measure * ENGLISH) : look().measure;
 
 // ---------------------------------------------------------------- 改
 
@@ -237,7 +247,7 @@ export function choosePreset(id: PresetId): void {
     if (id === preset()) return;
     const from = presetOf(saved().preset);
     const to = presetOf(id);
-    void swap({ preset: id }, resolve(id, saved().changes[id]).fonts, () =>
+    void swap({ preset: id }, lookOf(id).fonts, () =>
         save({
             preset: id,
             // 离开带着显示方式的预设，回到只看译文；自己另外选过的不动
