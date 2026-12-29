@@ -1061,8 +1061,16 @@
         "type": "object"
       },
       "CalloutBlock": {
-        "description": "提示：洞见、风险、疑问或可做的事。",
+        "description": "提示：洞见、风险、疑问或可做的事。``text`` 与 ``cites`` 的写法同正文。",
         "properties": {
+          "cites": {
+            "items": {
+              "$ref": "#/components/schemas/Cite"
+            },
+            "maxItems": 12,
+            "title": "Cites",
+            "type": "array"
+          },
           "text": {
             "minLength": 1,
             "title": "Text",
@@ -1094,7 +1102,8 @@
           "type",
           "tone",
           "title",
-          "text"
+          "text",
+          "cites"
         ],
         "title": "CalloutBlock",
         "type": "object"
@@ -5734,6 +5743,16 @@
       "PaperPick": {
         "description": "推荐的一篇论文及理由。",
         "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paper": {
             "minLength": 1,
             "title": "Paper",
@@ -5747,7 +5766,8 @@
         },
         "required": [
           "paper",
-          "reason"
+          "reason",
+          "cite"
         ],
         "title": "PaperPick",
         "type": "object"
@@ -8606,6 +8626,16 @@
       "TimelineItem": {
         "description": "时间线节点；``date`` 可为年、年月或日期。",
         "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date": {
             "minLength": 1,
             "title": "Date",
@@ -8631,7 +8661,8 @@
           "date",
           "title",
           "detail",
-          "paper"
+          "paper",
+          "cite"
         ],
         "title": "TimelineItem",
         "type": "object"
@@ -8792,6 +8823,16 @@
             "title": "Children",
             "type": "array"
           },
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "detail": {
             "default": "",
             "title": "Detail",
@@ -8812,6 +8853,7 @@
           "label",
           "detail",
           "paper",
+          "cite",
           "children"
         ],
         "title": "TreeNode",

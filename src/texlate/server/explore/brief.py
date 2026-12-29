@@ -249,7 +249,7 @@ def bare(block: Block, paper: Callable[[str], str]) -> str:
             }
         if isinstance(value, list):
             return [strip(item) for item in value]
-        if name == "text" and block.type == "prose":
+        if name == "text" and block.type in {"prose", "callout"}:
             return _MARK.sub("", value)
         return paper(value) if name == "paper" and value else value
 

@@ -76,7 +76,56 @@ class TestNumberedEvidence:
         assert checked.block.text == "快 35%" + "".join(marks[:-1])
         assert checked.dropped == 0
 
-    def test_short_names_become_paper_keys_and_stray_marks_vanish(self) -> None:
+    def test_a_warning_cites_like_prose(self) -> None:
+        text = "只比教师快 35%[E1]，更准[E9]。"
+        checked = check(type="callout", tone="warning", text=text)
+        assert checked.block is not None
+        assert checked.block.text == "只比教师快 35%[1]，更准。"
+        assert [(item.page, item.numbers) for item in checked.block.cites] == [
+            (4, True)
+        ]
+        assert checked.dropped == 1
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            {
+                "type": "timeline",
+                "items": [
+                    {"date": "2025", "title": "a", "detail": "快 35%", "cite": "E1"},
+                    {"date": "2026", "title": "b", "detail": "快 90%", "cite": "E1"},
+                ],
+            },
+            {
+                "type": "tree",
+                "root": {
+                    "label": "r",
+                    "detail": "快 35%",
+                    "cite": "E1",
+                    "children": [{"label": "s", "detail": "快 90%", "cite": "E1"}],
+                },
+            },
+            {
+                "type": "papers",
+                "items": [
+                    {"paper": "论文1", "reason": "快 35%", "cite": "E1"},
+                    {"paper": "论文1", "reason": "快 90%", "cite": "E1"},
+                ],
+            },
+        ],
+        ids=lambda block: block["type"],
+    )
+    def test_events_branches_and_picks_lead_back_to_the_text(
+        self, block: dict[str, Any]
+    ) -> None:
+        checked = check(title="t", **block)
+        assert checked.block is not None
+        found = [(item.page, item.numbers) for item in iter_cites(checked.block)]
+        assert found == [(4, True), (4, False)]
+
+    def test_short_names_become_paper_keys_and_stray_marks_become_the_source(
+        self,
+    ) -> None:
         checked = check(
             type="timeline",
             title="两步",
@@ -93,7 +142,8 @@ class TestNumberedEvidence:
         assert checked.block is not None
         first, second = checked.block.items
         assert (first.paper, first.detail) == (FAST, "先压缩")
-        assert second.paper == ""
+        assert first.cite.quote == SPEED
+        assert (second.paper, second.cite) == ("", None)
 
     def test_a_quotation_always_shows_words_that_are_in_the_paper(self) -> None:
         checked = check(type="quote", text="35% faster, amazingly", cite="E1")
