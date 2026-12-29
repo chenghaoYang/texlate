@@ -102,22 +102,72 @@
     font: 0.86em var(--font-mono);
 }
 .block pre {
-    overflow-x: auto;
     padding: 0.8em 1em;
     border-radius: var(--radius-sm);
     background: var(--fill-4);
 }
 .block pre code {
+    display: block;
     padding: 0;
     background: none;
+    line-height: 1.6;
 }
 .block .katex {
     font-size: 1.1em;
 }
-.bk-math.display {
+.bk-display {
     display: block;
-    margin: 0.6lh 0;
+    margin: 0.25lh 0;
+}
+.block .bk-display .katex-display {
+    margin: 0;
+}
+.block .bk-display .katex {
+    font-size: calc(1.1em * var(--fit, 1));
+}
+
+/* 一行放不下、要横着滑的内容：没滑到头的那一边淡出，看得出后面还有 */
+@property --fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+.bk-slide {
     overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    mask-image: linear-gradient(
+        90deg,
+        transparent,
+        #000 var(--fade-start) calc(100% - var(--fade-end)),
+        transparent
+    );
+    animation: bk-slide linear both;
+    animation-timeline: scroll(self inline);
+}
+@keyframes bk-slide {
+    from {
+        --fade-end: 32px;
+    }
+    10% {
+        --fade-start: 32px;
+    }
+    90% {
+        --fade-end: 32px;
+    }
+    to {
+        --fade-start: 32px;
+    }
+}
+
+/* 短说明只在词与词之间换行；一个词比整行还长时才拆 */
+.bk-words {
+    word-break: keep-all;
+    overflow-wrap: break-word;
 }
 
 /* ---------- 出处 ---------- */
@@ -746,14 +796,14 @@
     max-width: var(--measure);
 }
 .bk-formula {
+    margin-inline: -4px;
     padding: 0.55lh 4px 0.45lh;
-    overflow: auto hidden;
 }
 .block .bk-formula .katex-display {
     margin: 0;
 }
 .block .bk-formula .katex {
-    font-size: 1.28em;
+    font-size: calc(1.28em * var(--fit, 1));
 }
 .bk-formula [class*="bk-t"] {
     border-radius: 3px;
