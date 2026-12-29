@@ -26,6 +26,7 @@ import {
 } from "../../typography/settings";
 import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
+import { bringToTop, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
 import Contents from "./Contents";
 import { readingDocument } from "./document";
@@ -254,7 +255,7 @@ export default function ReadingPane(props: Props) {
     const look = () => {
         looking = 0;
         if (!props.shown || !page) return;
-        const box = scroller.getBoundingClientRect();
+        const sight = sightOf(scroller);
         seen = spot();
         const heads = entries();
         let passed = "";
@@ -272,8 +273,8 @@ export default function ReadingPane(props: Props) {
                 ? 0
                 : Math.min(
                       Math.max(
-                          (box.top - from) /
-                              Math.max(to - from - box.height, 1),
+                          (sight.top - from) /
+                              Math.max(to - from - sight.height, 1),
                           0,
                       ),
                       1,
@@ -381,12 +382,11 @@ export default function ReadingPane(props: Props) {
         onCleanup(() => document.removeEventListener("keydown", onKey));
     });
 
-    /** 目录里点一节：标题停在顶上，留一点空 */
+    /** 目录里点一节：标题停在顶上 */
     const pick = (id: string) => {
         const head = page?.sheet.places.get(id);
         if (!head) return;
-        const box = scroller.getBoundingClientRect();
-        scroller.scrollTop += head.getBoundingClientRect().top - box.top - 28;
+        bringToTop(scroller, head);
         scroller.focus({ preventScroll: true });
     };
 

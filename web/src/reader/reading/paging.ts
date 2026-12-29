@@ -1,7 +1,7 @@
 // 按空格翻一屏：上一屏的最后两行留在新一屏的顶上，眼睛不用重新找位置。
 
-/** 顶上留出的空，翻过去的第一行不贴着窗口边 */
-const INSET = 20;
+import { INSET, sightOf } from "../logic/sight";
+
 const KEPT_LINES = 2;
 
 /** `y` 附近那一行文字的上缘；落在图或公式上时没有 */
@@ -23,28 +23,19 @@ function lineTop(scroller: HTMLElement, y: number): number | undefined {
     }
 }
 
-/**
- * 翻一屏，返回新露出来的第一行现在的高度（窗口坐标），好在旁边做个记号；
- * 已经到头时没有。`line` 是正文一行的高度。
- */
+/** 翻一屏。`line` 是正文一行的高度 */
 export function turn(
     scroller: HTMLElement,
     direction: 1 | -1,
     line: number,
-): number | undefined {
-    const box = scroller.getBoundingClientRect();
+): void {
+    const sight = sightOf(scroller);
     const kept = KEPT_LINES * line;
-    const before = scroller.scrollTop;
-    if (direction > 0) {
-        const edge = box.bottom - kept - line / 2;
-        const top = lineTop(scroller, edge) ?? edge;
-        scroller.scrollTop += top - box.top - INSET;
-        const moved = scroller.scrollTop - before;
-        return moved > 1 ? box.bottom - moved : undefined;
-    }
-    const edge = box.top + INSET + kept;
+    const edge =
+        direction > 0
+            ? sight.bottom - kept - line / 2
+            : sight.top + INSET + kept;
     const top = lineTop(scroller, edge) ?? edge;
-    scroller.scrollTop -= box.bottom - top - line;
-    const moved = before - scroller.scrollTop;
-    return moved > 1 ? box.top + moved : undefined;
+    scroller.scrollTop +=
+        direction > 0 ? top - sight.top - INSET : top + line - sight.bottom;
 }
