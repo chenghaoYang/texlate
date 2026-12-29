@@ -28,7 +28,22 @@
     margin: 0;
     color: var(--ink-2);
     font: 400 var(--text-body) var(--font-ui);
-    text-wrap: pretty;
+}
+
+/* ---------- 中文排版补充，见 src/text/typeset.ts ---------- */
+
+.ui-words {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+.gap-s {
+    margin-inline-start: 0.125em;
+}
+.gap-e {
+    margin-inline-end: 0.125em;
+}
+.squeeze {
+    margin-inline-end: -0.5em;
 }
 
 /* ---------- 页面与页头 ---------- */
@@ -120,7 +135,6 @@ main.page.headed.wide {
 .ui-page-title h1 + p {
     margin: 6px 0 0;
     font-weight: 400;
-    text-wrap: pretty;
 }
 
 /* ---------- 按钮 ---------- */

@@ -14,6 +14,7 @@ import {
 } from "../explore/papers";
 import { navigate } from "../router";
 import Sheet from "../ui/Sheet";
+import Title from "../ui/Title";
 import PaperFace from "./PaperFace";
 import PaperLockup from "./PaperLockup";
 
@@ -54,7 +55,9 @@ function Body(props: { paper: PaperCard }) {
             <header>
                 <PaperFace paper={paper()} />
                 <div>
-                    <h1>{titleOf(paper(), zh)}</h1>
+                    <h1>
+                        <Title text={titleOf(paper(), zh)} />
+                    </h1>
                     <Show when={zh && paper().title_zh}>
                         <p lang="en">{paper().title}</p>
                     </Show>

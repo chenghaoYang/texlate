@@ -14,6 +14,7 @@ import {
     titleOf,
     toggleSaved,
 } from "../explore/papers";
+import Title from "../ui/Title";
 import PaperFace from "./PaperFace";
 
 const s = pick(
@@ -57,7 +58,9 @@ export default function PaperLockup(props: {
             >
                 <PaperFace paper={props.paper} />
                 <span class="paper-lockup-text">
-                    <strong>{titleOf(props.paper, zh)}</strong>
+                    <strong>
+                        <Title text={titleOf(props.paper, zh)} />
+                    </strong>
                     <span>
                         {props.note ??
                             (props.paper.summary || byline(props.paper))}

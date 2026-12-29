@@ -2,6 +2,7 @@
 // 作为 <main class="page headed"> 的第一个子元素使用；工具栏空白处可拖动窗口。
 
 import { Show, type JSX } from "solid-js";
+import Title from "./Title";
 
 export default function PageHeader(props: {
     title: string;
@@ -30,7 +31,9 @@ export default function PageHeader(props: {
                     <Show when={props.over}>
                         <p>{props.over}</p>
                     </Show>
-                    <h1>{props.title}</h1>
+                    <h1>
+                        <Title text={props.title} />
+                    </h1>
                     <Show when={props.note}>
                         <p>{props.note}</p>
                     </Show>
