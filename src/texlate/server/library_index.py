@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.sandbox import find_tool, run_process
 from texlate.core.texscan import mask_tex
 from texlate.latex.flatten import resolve_input
 from texlate.server._common import confine_task_path, published_input_root
@@ -218,15 +219,86 @@ def _abstract_text(
     return _plain(" ".join(originals)), _plain(" ".join(translated))
 
 
+def _pdf_paragraph(text: str) -> str:
+    """合并行末断词，同时保留 Cost-Accuracy 这样的连字符。"""
+    text = re.sub(r"(?<=[a-z])-\n[ \t]*(?=[a-z])", "", text)
+    return " ".join(re.sub(r"-\n[ \t]*", "-", text).split())
+
+
+def _pdf_abstract(front: str) -> str:
+    """只取首页带明确边界的摘要。ACM 单栏版式以大写署名和 CCS Concepts 界定。"""
+    labeled = re.search(
+        r"(?im)^[ \t]*abstract[ \t]*[.:—–-]?[ \t]*\n([\s\S]+?)"
+        r"\n[ \t]*(?:\n|keywords:|ccs concepts:|1\.?[ \t]+introduction\b)",
+        front,
+    )
+    if labeled:
+        return _pdf_paragraph(labeled[1])
+    before, marker, _ = front.partition("CCS Concepts:")
+    if not marker:
+        return ""
+    lines = before.splitlines()
+    start = 0
+    for i, line in enumerate(lines):
+        name, comma, _ = line.partition(",")
+        if comma and name.isupper():
+            start = i + 1
+        elif start and line.strip():
+            break
+    return _pdf_paragraph("\n".join(lines[start:])) if start else ""
+
+
+def _pdf_index(pdf: Path) -> tuple[str, list[LibrarySection], list[str]]:
+    """BabelDOC 的双语块为空。每个已发布修订只扫描原文前 32 页，不推测译块位置。"""
+    tool = find_tool("pdftotext")
+    if not tool or not pdf.is_file():
+        return "", [], []
+    rc, text, _, timeout = run_process(
+        [tool, "-layout", "-enc", "UTF-8", "-l", "32", str(pdf), "-"],
+        cwd=pdf.parent,
+        env={},
+        timeout=8.0,
+        merge_stderr=False,
+    )
+    if timeout or rc != 0:
+        return "", [], []
+    front = text.partition("\f")[0]
+    keywords = []
+    if tags := re.search(
+        r"Additional Key Words and Phrases:\s*(.+?)\nACM Reference Format:",
+        front,
+        re.DOTALL,
+    ):
+        raw = _pdf_paragraph(tags[1]).rstrip(".")
+        keywords = [word.strip() for word in raw.split(";") if word.strip()]
+    headings = []
+    for number, name in re.findall(
+        r"(?m)^[ \t]{0,6}([1-9]\d?(?:\.\d+){0,2})\.?[ \t]{2,}([A-Z][A-Za-z][^\n]{0,105})$",
+        text.replace("\f", "\n"),
+    ):
+        title = f"{number} {name.strip()}"
+        headings.append(
+            LibrarySection(
+                title=title, original=title, level=number.count(".") + 1, seq=None
+            )
+        )
+    return _pdf_abstract(front), headings, keywords
+
+
 def build_paper(
     root: Path, row: dict[str, Any], chunks: list[dict[str, Any]]
 ) -> LibraryPaper:
-    """摘要和标题来自当前任务分块，定位只使用已发布的阅读器坐标。"""
-    base = published_input_root(root, row) / "base"
+    """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。"""
     dual = confine_task_path(root, row["path"]) if row.get("path") else None
-    original, abstract = _abstract_text(base, dual, chunks)
-    headings = _headings(base, chunks)
-    if row["kind"] != "arxiv_html":
+    keywords = []
+    if row["kind"] == "upload_pdf" and dual:
+        original, headings, keywords = _pdf_index(dual.with_name("en.pdf"))
+        abstract = original
+    else:
+        base = published_input_root(root, row) / "base"
+        original, abstract = _abstract_text(base, dual, chunks)
+        headings = _headings(base, chunks)
+    if row["kind"] not in {"arxiv_html", "upload_pdf"}:
         positions = {}
         if dual:
             with suppress(OSError, ValueError):
@@ -235,8 +307,7 @@ def build_paper(
                 ).get("seqpos", {})
         _locate(headings, chunks, positions)
     title = row["title"] or row["source_name"]
-    keywords = []
-    if row["published_rev"]:
+    if row["published_rev"] and not keywords:
         keywords = _keywords(title, f"{original}\n{abstract}", headings) or sorted(
             _phrases(title)
         )

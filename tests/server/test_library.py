@@ -7,10 +7,11 @@ from functools import partial
 from http import HTTPStatus
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
 
+from texlate.server import library_index
 from texlate.server.routers import library
 
 if TYPE_CHECKING:
@@ -204,6 +205,75 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
     assert paper["sections"][0]["original"] == "Training"
 
 
+def _published_pdf(client: TestClient) -> str:
+    store = client.app.state.store
+    row = store_call(
+        client, partial(mk_task_row, store, kind="upload_pdf", title="PRISM")
+    )
+    tid = row["id"]
+    store_call(client, partial(store.tasks.update_fields, tid, published_rev=1))
+    force_status(client, tid, "done")
+    folder = "builds/rev-1-babeldoc"
+    reg_artifact(client, tid, "dual_json", f"{folder}/dual.json", b'{"chunks":[]}')
+    reg_artifact(client, tid, "en_pdf", f"{folder}/en.pdf")
+    return tid
+
+
+def test_uploaded_pdf_indexes_original_without_guessing_positions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = _published_pdf(client)
+    layout = (
+        "PRISM: Navigating Cost–Accuracy Trade-offs for NL2SQL\n"
+        "YEOUNOH CHUNG, Google, USA\nFATMA ÖZCAN, Google, USA\n"
+        "We present PRISM, a framework for NL2SQL config-\n"
+        "urations tailored to each schema.\n   Accuracy reaches 74.9%.\n"
+        "CCS Concepts: • Information systems → Question answering.\n"
+        "Additional Key Words and Phrases: NL2SQL; Bayesian Optimization; Cost-\n"
+        "Accuracy Trade-offs.\nACM Reference Format:\nCitation details\n"
+        "1   Introduction\n65:2   Running header\f2     Background\n"
+        "2.1    Typical NL2SQL Pipeline\n  12    13.5    57.8\n"
+    )
+    extract = Mock(return_value=(0, layout, 0.1, False))
+    monkeypatch.setattr(library_index, "find_tool", lambda _: "pdftotext")
+    monkeypatch.setattr(library_index, "run_process", extract)
+    paper = client.get("/api/library").json()["papers"][tid]
+    assert (
+        paper["abstract"]
+        == paper["abstract_original"]
+        == (
+            "We present PRISM, a framework for NL2SQL configurations tailored to each schema. "
+            "Accuracy reaches 74.9%."
+        )
+    )
+    assert paper["keywords"] == [
+        "NL2SQL",
+        "Bayesian Optimization",
+        "Cost-Accuracy Trade-offs",
+    ]
+    assert [(s["title"], s["level"], s["seq"]) for s in paper["sections"]] == [
+        ("1 Introduction", 1, None),
+        ("2 Background", 1, None),
+        ("2.1 Typical NL2SQL Pipeline", 2, None),
+    ]
+    client.get("/api/library")
+    extract.assert_called_once()
+    command = extract.call_args.args[0]
+    assert command[command.index("-l") + 1] == "32"
+    assert command[-2].endswith("en.pdf")
+
+
+def test_uploaded_pdf_without_poppler_keeps_title_index(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = _published_pdf(client)
+    monkeypatch.setattr(library_index, "find_tool", lambda _: None)
+    paper = client.get("/api/library").json()["papers"][tid]
+    assert paper["abstract"] == ""
+    assert paper["sections"] == []
+    assert paper["keywords"] == ["PRISM"]
+
+
 def test_only_explicit_enrichment_calls_selected_model(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -222,7 +292,7 @@ def test_only_explicit_enrichment_calls_selected_model(
     call.assert_not_awaited()
     view = _edit(client, "enrich", task_id=tid)
     call.assert_awaited_once()
-    assert call.await_args.args[0] == "chosen"
+    assert call.await_args_list[0].args[0] == "chosen"
     assert view["papers"][tid]["enriched"] is True
     assert "时间序列" in view["papers"][tid]["keywords"]
     call.return_value = SimpleNamespace(content="not json")
