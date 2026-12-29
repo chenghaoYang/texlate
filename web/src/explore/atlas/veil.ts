@@ -1,41 +1,36 @@
-// 字底下的点：岛名和要紧的题目可以盖住小一些的点，盖住的退淡，放大到离开以后恢复。
+// 岛名底下的点：找不到空处的岛名可以盖住几个点。露一半在外面的像是笔画或污点，所以
+// 盖住的和挨着的都藏起来，放大到离开以后再出现。
 
 import { clash, type Dot, type Label, type Slot } from "./labels";
+import { AIR } from "./seats";
 
-/** 每篇论文在哪段比例里被字压着；不会被压着的是空区间 */
-export interface Veil {
-    from: Float32Array;
-    to: Float32Array;
+/** 第 paper 篇的点在这段比例里被字压着 */
+export interface Veiled {
+    paper: number;
+    from: number;
+    to: number;
 }
 
-/**
- * labels 与 slots 一一对应，count 是论文总数，dots 的 own 是论文的下标。字的大小不变，
- * 放大时压住的点越来越少，所以一篇只记最久的那一段。
- */
-export function veil(
+/** labels 与 slots 一一对应，dots 的 own 是论文的下标；同一篇可能先后被几处字压着 */
+export const veil = (
     labels: readonly Label[],
     slots: readonly Slot[][],
     dots: readonly Dot[],
-    count: number,
-): Veil {
-    const from = new Float32Array(count);
-    const to = new Float32Array(count);
-    labels.forEach(({ x, y, forms, own, over, yields }, i) => {
-        if (!over && !yields) return;
-        for (const slot of slots[i]) {
+): Veiled[] =>
+    labels.flatMap(({ x, y, forms, yields }, i) => {
+        if (!yields) return [];
+        return slots[i].flatMap((slot) => {
             const { w, h, spots } = forms[slot.form];
             const [left, top] = spots[slot.spot];
-            for (const dot of dots) {
-                if (dot.own === undefined || dot.own === own) continue;
-                const across = clash(x - dot.x, left + w / 2, w / 2 + dot.r);
-                const down = clash(y - dot.y, top + h / 2, h / 2 + dot.r);
-                const start = Math.max(across[0], down[0], slot.from);
-                const end = Math.min(across[1], down[1], slot.to);
-                if (end <= Math.max(start, to[dot.own])) continue;
-                from[dot.own] = start;
-                to[dot.own] = end;
-            }
-        }
+            return dots.flatMap((dot): Veiled[] => {
+                if (dot.own === undefined) return [];
+                // 少算一像素，刚好让开的不算挨着
+                const reach = dot.r + AIR - 1;
+                const across = clash(x - dot.x, left + w / 2, w / 2 + reach);
+                const down = clash(y - dot.y, top + h / 2, h / 2 + reach);
+                const from = Math.max(across[0], down[0], slot.from);
+                const to = Math.min(across[1], down[1], slot.to);
+                return from < to ? [{ paper: dot.own, from, to }] : [];
+            });
+        });
     });
-    return { from, to };
-}

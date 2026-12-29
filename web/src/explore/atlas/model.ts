@@ -77,6 +77,8 @@ export function createModel(chart: () => Chart) {
             searchText(
                 [
                     paper.title,
+                    paper.short,
+                    paper.card.nick,
                     paper.card.title,
                     paper.card.arxiv_id,
                     ...paper.card.authors,

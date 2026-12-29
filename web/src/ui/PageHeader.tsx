@@ -2,6 +2,7 @@
 // 作为 <main class="page headed"> 的第一个子元素使用；工具栏空白处可拖动窗口。
 
 import { Show, type JSX } from "solid-js";
+import { tidySpaces } from "../text/typeset";
 import Title from "./Title";
 
 export default function PageHeader(props: {
@@ -22,7 +23,7 @@ export default function PageHeader(props: {
             <div class="ui-bar" data-window-drag>
                 {props.leading}
                 <span class="ui-bar-title" aria-hidden="true">
-                    {props.title}
+                    {tidySpaces(props.title)}
                 </span>
                 <div class="ui-bar-tools">{props.tools}</div>
             </div>

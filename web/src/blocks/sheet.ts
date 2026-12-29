@@ -6,6 +6,7 @@ import type { DataTable } from "./capture";
 import { chipWidth, sourcing } from "./Cite";
 import { useBlocks, type Naming } from "./context";
 import { gridOf, ICON, numeric, winners, type Grid } from "./grid";
+import { bare } from "./naming";
 import { textWidth } from "./plot";
 import { s } from "./strings";
 
@@ -48,8 +49,10 @@ export function createSheet(
     width: Accessor<number>,
 ): Sheet {
     const blocks = useBlocks();
-    const rows = () => block().rows;
-    const columns = () => block().columns;
+    const named = <T extends { label: string }>(list: readonly T[]): T[] =>
+        list.map((item) => ({ ...item, label: bare(item.label) }));
+    const rows = createMemo(() => named(block().rows));
+    const columns = createMemo(() => named(block().columns));
     const cell = (x: number, y: number): Cell | undefined => rows()[y].cells[x];
     const down = <T>(read: (y: number) => T): T[] =>
         rows().map((_, y) => read(y));

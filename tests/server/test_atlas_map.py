@@ -174,8 +174,8 @@ def test_citation_quotes_what_the_paper_said() -> None:
     drawn = draw(Material(corpus, lambda key: said.get(key, {})))
     notes = {e.source: e.note for e in drawn.atlas.edges if e.kind == "cites"}
     assert notes == {
-        "task:a": "《Speculative Drafting》写道：“我们沿用推测解码的接受规则”",
-        "task:b": "《Sparse Attention》正文4次提到《A Shared Classic Work Number 1》",
+        "task:a": "Speculative Drafting写道：“我们沿用推测解码的接受规则”",
+        "task:b": "Sparse Attention正文4次提到《A Shared Classic Work Number 1》",
     }
 
 

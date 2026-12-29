@@ -17,7 +17,7 @@ import { toast } from "../../stores/toastStore";
 import { contextMenu, showMenu, type MenuEntry } from "../../ui/menu";
 import { openPaper } from "../papers";
 import AtlasMap, { type MapHandle } from "./AtlasMap";
-import type { Chart, Isle } from "./chart";
+import { headOf, type Chart, type Isle } from "./chart";
 import type { Coast } from "./coast";
 import { LENSES, takeControls } from "./controls";
 import Finder from "./Finder";
@@ -222,7 +222,7 @@ export default function Desk(props: {
         const [paper, more] = model.chosen();
         return paper && !more
             ? s.paperSpoken(
-                  paper.title,
+                  headOf(paper).filter(Boolean).join(" · "),
                   chart.isles[paper.isle].name,
                   kindName[paper.kind],
                   model.ties().length,
