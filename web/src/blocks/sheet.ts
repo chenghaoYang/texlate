@@ -2,13 +2,21 @@
 
 import { createMemo, type Accessor } from "solid-js";
 import type { Cite, TableBlock } from "../api/client";
-import type { DataTable } from "./capture";
-import { chipWidth, sourcing } from "./Cite";
+import {
+    doubtOf,
+    mismatched,
+    sourcing,
+    type Backed,
+    type Doubt,
+    type Sourcing,
+} from "./backing";
+import { chipWidth } from "./Cite";
 import { useBlocks, type Naming } from "./context";
 import { gridOf, ICON, numeric, winners, type Grid } from "./grid";
 import { bare } from "./naming";
 import { textWidth } from "./plot";
 import { s } from "./strings";
+import type { DataTable } from "./tables";
 
 type Row = TableBlock["rows"][number];
 type Cell = Row["cells"][number];
@@ -17,6 +25,55 @@ export type Column = TableBlock["columns"][number];
 const MARKS = { yes: s.yes, partial: s.partial, no: s.no };
 export const markOf = (cell: Cell | undefined): string =>
     cell?.mark ? MARKS[cell.mark] : "";
+
+/** 出处标签旁边已经写着列名和行名 */
+const besides = ({ label, paper }: Column, row: Row): Naming => ({
+    of: paper,
+    beside: [label, row.label],
+});
+
+/** 数值格的出处怎样摆；全出自同一页时只在表下写一处 */
+export const sourcesIn = ({ rows, columns }: TableBlock): Sourcing =>
+    sourcing(
+        rows.flatMap(({ cells }) =>
+            cells
+                .slice(0, columns.length)
+                .flatMap(({ text, cite }) =>
+                    numeric(text) === undefined ? [] : [cite],
+                ),
+        ),
+    );
+
+/** 这一格的出处替什么作证：数值格是那个数，文字格是那句话 */
+export const backedIn = (text: string): Pick<Backed, "about" | "says"> =>
+    numeric(text) === undefined
+        ? { says: text }
+        : { about: "number", says: text };
+
+/** 整张表写成文字；cited 给一格的出处写几个字，接在这一格后面 */
+export function gridTable(
+    { rows, columns }: TableBlock,
+    cited: (cell: Cell, naming: Naming) => string = () => "",
+): DataTable {
+    const labelled = rows.some(({ label }) => label);
+    return {
+        columns: [
+            ...(labelled ? [""] : []),
+            ...columns.map(({ label }) => bare(label)),
+        ],
+        rows: rows.map((row) => [
+            ...(labelled ? [bare(row.label)] : []),
+            ...columns.map((column, x) => {
+                const cell = row.cells[x];
+                const said = [markOf(cell), cell?.text];
+                return (
+                    (said.filter(Boolean).join(s.pause) || s.unknown) +
+                    (cell ? cited(cell, besides(column, row)) : "")
+                );
+            }),
+        ]),
+    };
+}
 
 /** 一段里最多并排写几篇；再多就改成一列一段 */
 const SIDE_BY_SIDE = 3;
@@ -30,18 +87,18 @@ export interface Sheet {
     numeric(x: number): boolean;
     align(x: number): Column["align"];
     best(x: number, y: number): boolean;
-    /** 标在这一格的出处 */
+    /** 标在这一格的出处；没找到出处的数值另画虚线，不在这里 */
     cite(x: number, y: number): Cite | undefined;
+    /** 各列各格的数有什么疑问 */
+    doubts: Accessor<(Doubt | undefined)[][]>;
     /** 出处标签旁边已经写着什么 */
     naming(x: number, y: number): Naming;
-    /** 数字全出自同一页时，出处只在表下写一处 */
     common: Accessor<Cite[] | undefined>;
     /** 数值列里给标签另留的一栏有多宽，数字才能上下对齐 */
     slot(x: number): number;
     grid: Accessor<Grid>;
     /** 改成一段一段时，按列分段 */
     turned: Accessor<boolean>;
-    data(): DataTable;
 }
 
 export function createSheet(
@@ -68,30 +125,31 @@ export function createSheet(
                 rows().length / 2,
         ),
     );
-    const common = createMemo(
-        () =>
-            sourcing(
-                columns().flatMap((_, x) =>
-                    down((y) =>
-                        isNumber(x, y) ? [cell(x, y)?.cite] : [],
-                    ).flat(),
-                ),
-            ).common,
-    );
+    const sources = createMemo(() => sourcesIn(block()));
+    const common = () => sources().common;
     const cite = (x: number, y: number) => {
-        const found = cell(x, y)?.cite;
-        return found?.found && !common()?.includes(found) ? found : undefined;
+        const own = cell(x, y)?.cite;
+        if (!own || common()?.includes(own)) return undefined;
+        return own.found || !isNumber(x, y) ? own : undefined;
     };
-    const naming = (x: number, y: number): Naming => {
-        const { label, paper } = columns()[x];
-        return { of: paper, beside: [label, rows()[y].label] };
-    };
+    const doubts = createMemo(() =>
+        columns().map((_, x) =>
+            down((y): Doubt | undefined => {
+                const { text = "", cite = null } = cell(x, y) ?? {};
+                if (isNumber(x, y)) return doubtOf(cite, sources().some);
+                return cite?.found && mismatched({ cites: [cite], says: text })
+                    ? "mismatch"
+                    : undefined;
+            }),
+        ),
+    );
+    const naming = (x: number, y: number) => besides(columns()[x], rows()[y]);
     /** 每格的标签占多宽 */
     const chips = createMemo(() =>
         columns().map((_, x) =>
             down((y) => {
-                const found = cite(x, y);
-                return found ? chipWidth(blocks(), found, naming(x, y)) : 0;
+                const own = cite(x, y);
+                return own ? chipWidth(blocks(), own, naming(x, y)) : 0;
             }),
         ),
     );
@@ -116,21 +174,6 @@ export function createSheet(
             width(),
         ),
     );
-    const data = (): DataTable => ({
-        columns: [
-            ...(labelled() ? [""] : []),
-            ...columns().map((column) => column.label),
-        ],
-        rows: rows().map((row, y) => [
-            ...(labelled() ? [row.label] : []),
-            ...columns().map(
-                (_, x) =>
-                    [markOf(cell(x, y)), cell(x, y)?.text]
-                        .filter(Boolean)
-                        .join(" ") || s.unknown,
-            ),
-        ]),
-    });
     return {
         rows,
         columns,
@@ -143,6 +186,7 @@ export function createSheet(
                 : columns()[x].align,
         best: (x, y) => best().has(`${y}:${x}`),
         cite,
+        doubts,
         naming,
         common,
         slot,
@@ -151,6 +195,5 @@ export function createSheet(
             columns().length > SIDE_BY_SIDE &&
             (columns().length > rows().length ||
                 columns().some((column) => column.paper)),
-        data,
     };
 }

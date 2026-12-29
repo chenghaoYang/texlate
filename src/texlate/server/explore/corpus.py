@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import math
 import re
 import time
@@ -25,8 +24,15 @@ from texlate.server.explore.passages import Translation
 from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
+from texlate.server.library_advice import advice
 from texlate.server.library_index import paper_key, title_key
-from texlate.server.paper_insight import Edition, Insight, load_insight, points
+from texlate.server.paper_insight import (
+    Edition,
+    Insight,
+    load_insight,
+    model_index,
+    points,
+)
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -60,6 +66,9 @@ class LibraryPaper:
     #: 原文的指纹：译文怎么重做都不变，换了原文才变；没有原文可认时是修订号
     original: str = ""
     group_id: str | None = None
+    #: 还没归类时论文库建议的分组；用户说过不归入任何分组的，``apart`` 为真
+    advised: str | None = None
+    apart: bool = False
     #: 写完的精读，以及从中提炼的要点
     reading: InsightReading | None = None
     insight: Insight | None = None
@@ -82,12 +91,17 @@ class LibraryPaper:
             self.topics = weigh(((self.card.title, 3.0), (words, 2.0), (abstract, 1.0)))
 
     @property
+    def rev(self) -> int:
+        """已发布的是第几版译本，每次重新翻译或排版都加一。"""
+        return int(self.row["published_rev"])
+
+    @property
     def translation(self) -> Translation | None:
         """已发布的译本；没有时为空。"""
         if self.dual is None:
             return None
-        rev, main = int(self.row["published_rev"]), self.row.get("main_tex")
-        return Translation(self.dual, rev, self.base, str(main or ""))
+        main = self.row.get("main_tex")
+        return Translation(self.dual, self.rev, self.base, str(main or ""))
 
     def parts(self) -> list[tuple[str, float]]:
         """参与内容相似度的文本及权重。"""
@@ -282,6 +296,7 @@ class CorpusLoader:
         self._cache: dict[str, tuple[Entry, LibraryPaper]] = {}
         self._readings: dict[str, tuple[tuple[float, Edition], _Insight]] = {}
         self._index: tuple[object, Index] | None = None
+        self._advised: tuple[object, dict[str, str | None]] | None = None
         self._lock = asyncio.Lock()
 
     async def load(self, tenant: str) -> Corpus:
@@ -289,13 +304,15 @@ class CorpusLoader:
         async with self._lock:
             library = self._deps.store.library
             choices, marks = library.choices(tenant), library.read_marks(tenant)
+            groups, every = library.groups(tenant), library.editions(tenant)
             editions: dict[str, list[dict[str, Any]]] = {}
-            for row in library.editions(tenant):
+            for row in every:
                 if row["published_rev"]:
                     editions.setdefault(paper_key(row), []).append(row)
             newest = [rows[0] for rows in editions.values()]
-            entries = await self._deps.entries.load(newest)
+            entries = await self._deps.entries.load(every)
             await asyncio.to_thread(self._refresh, newest, entries)
+            advised = await self._advise(every, entries, groups, choices)
             papers: dict[str, LibraryPaper] = {}
             version: list[object] = []
             for identity, rows in editions.items():
@@ -305,6 +322,8 @@ class CorpusLoader:
                 paper = replace(
                     self._cache[tid][1],
                     group_id=choices.get(identity),
+                    advised=advised.get(tid),
+                    apart=identity in choices and choices[identity] is None,
                     reading=reading,
                     insight=insight,
                     read=read,
@@ -315,18 +334,43 @@ class CorpusLoader:
                 version.append((paper.key, stamp))
             if self._index is None or self._index[0] != version:
                 self._index = (version, await asyncio.to_thread(Index, papers))
-            return self._attach(tenant, papers, self._index[1])
+            return self._attach(tenant, papers, groups, self._index[1])
+
+    async def _advise(
+        self,
+        rows: list[dict[str, Any]],
+        entries: dict[str, Entry],
+        groups: dict[str, str],
+        choices: dict[str, str | None],
+    ) -> dict[str, str | None]:
+        """论文库建议还没归类的各篇进哪个分组，以任务为键；论文和分组都没变就不重算。"""
+        version = (rows, groups, choices)
+        if self._advised is None or self._advised[0] != version:
+            found = await asyncio.to_thread(
+                advice,
+                {row["id"]: row for row in rows},
+                entries,
+                self._deps.task_dir,
+                groups,
+                choices,
+            )
+            homes = {tid: each.group_id for tid, each in found.items()}
+            self._advised = (version, homes)
+        return self._advised[1]
 
     def _attach(
-        self, tenant: str, papers: dict[str, LibraryPaper], index: Index
+        self,
+        tenant: str,
+        papers: dict[str, LibraryPaper],
+        groups: dict[str, str],
+        index: Index,
     ) -> Corpus:
         """带上分组、语言与用户在探索里的设置。"""
-        library = self._deps.store.library
         lang = str(self._deps.settings_store.load()["target_lang"])
         corpus = Corpus(
             papers,
-            library.groups(tenant),
-            hues=library.group_hues(tenant),
+            groups,
+            hues=self._deps.store.library.group_hues(tenant),
             lang="en" if lang == "en" else "zh",
             profile=self._store.read(ProfileState, "profile") or ProfileState(),
             taste=self._store.read(Taste, "taste") or Taste(),
@@ -349,7 +393,7 @@ class CorpusLoader:
 
     def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
         """精读文件的版本、正文与要点；文件没变就不重读。"""
-        edition = self._edition(row)
+        edition = Edition.of(self._deps.task_dir(row["id"]), row)
         stamp = (_modified(edition.folder / "insight.json"), edition)
         cached = self._readings.get(row["id"])
         if cached is None or cached[0] != stamp:
@@ -358,10 +402,6 @@ class CorpusLoader:
             found = (reading, points(reading) if reading else None)
             cached = self._readings[row["id"]] = (stamp, found)
         return cached
-
-    def _edition(self, row: dict[str, Any]) -> Edition:
-        folder, rev = self._deps.task_dir(row["id"]), int(row["published_rev"])
-        return Edition(folder, rev, row["en_path"], row["en_sha"])
 
     def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
         """重建条目换过、或题名与关键词改过的论文。"""
@@ -375,7 +415,9 @@ class CorpusLoader:
         folder = self._deps.task_dir(tid)
         title = " ".join(str(row["title"] or row["source_name"] or tid).split())
         aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
-        words = [*json.loads(row["keywords"] or "[]"), *indexed.keywords]
+        edition = Edition.of(folder, row)
+        summary, words = model_index(row, edition)
+        words = list(dict.fromkeys([*words, *indexed.keywords]))
         return LibraryPaper(
             key=f"task:{tid}",
             row=dict(row),
@@ -386,14 +428,14 @@ class CorpusLoader:
                 title=title,
                 title_zh=indexed.title_zh,
                 published=published_of(aid),
-                summary=row["summary"] or "",
+                summary=summary,
                 abstract=indexed.abstract or indexed.abstract_original,
-                topics=list(dict.fromkeys(words))[:8],
+                topics=words[:8],
                 image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
             ),
-            keywords=list(dict.fromkeys(words)),
+            keywords=words,
             abstract_original=indexed.abstract_original,
-            original=self._edition(row).original or str(row["published_rev"]),
+            original=edition.original or str(row["published_rev"]),
             references=entry.references,
             dual=confine_task_path(folder, row["path"]) if row["path"] else None,
             base=published_input_root(folder, row) / "base",

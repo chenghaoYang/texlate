@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.counters import Counters
 from texlate.server.reading.environments import read_arguments, spec_of
-from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED, split_rows
+from texlate.server.reading.mathrows import NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
 if TYPE_CHECKING:
@@ -37,23 +37,25 @@ FIGURE_ENVS: Final = frozenset(
     teaserfigure cutwin turnfigure
     """.split()  # noqa: SIM905 -- 词表字面量
 )
-TABLE_ENVS: Final = frozenset(
-    """
-    table wraptable SCtable sidewaystable margintable longtable supertabular
-    """.split()  # noqa: SIM905 -- 词表字面量
+#: 会自己分页的长表：一开始就占一个编号，不论里面有没有题注、有几条。
+_LONG_TABLES: Final = frozenset(
+    {"longtable", "xltabular", "longtabu", "longtblr", "talltblr"}
 )
+TABLE_ENVS: Final = _LONG_TABLES | {
+    *("table", "wraptable", "SCtable", "sidewaystable", "margintable"),
+    *("supertabular", "xtabular"),
+}
 #: 带编号的最深一级标题。
 _NUMBERED_LEVEL: Final = 3
 SUBFIGURE_ENVS: Final = frozenset({"subfigure", "subcaptionblock", "subtable"})
 _ALGORITHM_ENVS: Final = frozenset({"algorithm", "algorithm2e"})
-#: ``\captionof`` 的第一个参数 → 题注种类；没见过的按图算。
+#: LaTeX 里的题注类型 → 题注种类；论文自己添的类型不在其中，见 ``_typed``。
 _CAPTION_OF: Final = {
-    "figure": "figure",
-    "table": "table",
-    "algorithm": "algorithm",
+    **{kind: kind for kind in ("figure", "table", "algorithm", "listing", "sub")},
     "algocf": "algorithm",
-    "listing": "listing",
     "lstlisting": "listing",
+    "subfigure": "sub",
+    "subtable": "sub",
 }
 #: 题注写在可选参数里的代码环境。
 LISTING_ENVS: Final = frozenset({"lstlisting", "minted", "tcblisting"})
@@ -76,12 +78,21 @@ _KINDS: Final = (
     *("count", "within", "format"),
 )
 _PREAMBLE_KINDS: Final = frozenset({"count", "within", "format"})
+#: 长表写明不编号的两种写法：选项里的一项，以及 pandoc 写在它前面的定义。
+_UNNUMBERED: Final = re.compile(r"\blabel\s*=\s*\{?none\b")
+_UNCOUNTED: Final = r"\def\LTcaptype{none}"
 #: 导言区里的标签离题注这么近，才认作那张首页大图的标签。
 _NEAR: Final = 200
+_TEASER: Final = re.compile(r"\\teaser\s*(?=\{)")
 _NEW_ENV: Final = re.compile(r"\\(?:re)?newenvironment\*?\s*\{(?P<name>[^{}]*)\}")
 #: 自定义环境里能说明题注种类的写法。
 _WRAPS: Final = re.compile(
     r"\\(?:begin\s*\{|@captype\s*\{?|refstepcounter\s*\{|@float\s*\{)([a-z]+)"
+)
+#: 论文自己添的一类浮动体，例如 ``\newfloat{prompt}``。
+_NEW_FLOAT: Final = re.compile(
+    r"\\(?:newfloat|DeclareCaptionType|DeclareFloatingEnvironment)\s*"
+    r"(?:\[[^\]]*\]\s*)?\{(?P<name>[^{}]*)\}"
 )
 _NEW_THEOREM: Final = re.compile(
     r"\\(?:sp)?newtheorem(?P<star>\*?)\s*\{(?P<name>[^{}]*)\}\s*(?:\[(?P<shared>[^\]]*)\])?"
@@ -112,13 +123,30 @@ class Env:
     number: str = ""
     #: 按哪种定理编号；``restatable`` 是它转述的那一种。
     theorem: str = ""
-    #: 其中题注的种类：figure、table、algorithm 或 sub；空串表示随外层。
+    #: 其中题注的种类：figure、table、algorithm、listing 或 sub；空串表示随外层。
     caption: str = ""
+    #: 题注用哪个计数器；论文自己添的类型才与种类不同。
+    counter: str = ""
 
     @property
     def base(self) -> str:
         """去掉星号的环境名。"""
         return self.name.rstrip("*")
+
+    @property
+    def is_float(self) -> bool:
+        """是不是一个浮动体：里面的题注自己编号，不是谁的子图。"""
+        return self.caption not in {"", "sub"}
+
+    @property
+    def in_float(self) -> bool:
+        """是不是套在一个浮动体里面，自己不算。"""
+        return any(env.is_float for env in self.ancestors() if env is not self)
+
+    def holds(self, start: int, end: int) -> bool:
+        """这一段整个在环境里面，又不就是环境自己。"""
+        inside = self.start <= start and end <= self.end
+        return inside and (start, end) != (self.start, self.end)
 
     def ancestors(self) -> Iterator[Env]:
         """由近及远的外层环境，含自身。"""
@@ -164,6 +192,8 @@ class Outline:
     root: Env
     headings: list[Heading] = field(default_factory=list)
     captions: list[Caption] = field(default_factory=list)
+    #: 长表的续页表头里重复的题注，不必再排。
+    repeated: list[tuple[int, int]] = field(default_factory=list)
     labels: dict[str, Label] = field(default_factory=dict)
     #: 公式环境起点 → 各编号行的编号。
     equations: dict[int, list[str]] = field(default_factory=dict)
@@ -190,7 +220,11 @@ class _Walker:
         self.current = Label("section", "", source.body)
         self.saved: list[Label] = []
         self.shared: dict[str, str] = {}
-        self.kinds = _caption_kinds(self.view)
+        self.types = _caption_types(self.view, source.packages)
+        self.teasers = [
+            (match.end(), match_brace(self.view, match.end()) or match.end())
+            for match in _TEASER.finditer(self.view, 0, source.body)
+        ]
 
     def run(self) -> Outline:
         self._theorems()
@@ -208,13 +242,16 @@ class _Walker:
         return self.out
 
     def _teaser(self, match: re.Match[str]) -> bool:
-        r"""导言区里改写 ``\maketitle`` 时放进去的首页大图：它的题注与标签。
+        r"""导言区里的首页大图：它的题注与标签。
 
-        带 ``#1`` 的是自定义命令的定义，不是真的题注。
+        有的写在改过的 ``\maketitle`` 里，有的写在模板给的 ``\teaser{…}`` 里。带 ``#1`` 的
+        是自定义命令的定义，不是真的题注。
         """
         if match["label"]:
             last = self.out.captions[-1] if self.out.captions else None
             return last is not None and match.start() - last.end < _NEAR
+        if match["caption"] == "caption":
+            return any(a < match.start() < b for a, b in self.teasers)
         end = self.view.find("\n\n", match.end())
         return (
             match["caption"] == "captionof"
@@ -275,19 +312,22 @@ class _Walker:
             self._end(match)
 
     def _on_captype(self, match: re.Match[str]) -> None:
-        self.env.caption = match["captype"]
+        self.env.caption, self.env.counter = _typed(match["captype"])
 
     def _begin(self, match: re.Match[str]) -> None:
         name = match["env"].strip()
         env = Env(name, match.start(), match.end(), match.end(), match.end(), self.env)
-        env.caption = self.kinds.get(env.base, "")
+        if env.base in self.types:
+            env.caption, env.counter = _typed(self.types[env.base])
         self.env.children.append(env)
         self.env = env
         self.saved.append(self.current)
-        if env.base in FIGURE_ENVS | TABLE_ENVS:
+        if env.base in _LONG_TABLES:
+            self._long_table(env)
+        elif env.base in FIGURE_ENVS | TABLE_ENVS:
             self.counters.values.update(subfigure=0, subtable=0)
         elif name in LISTING_ENVS:
-            self._listing(env)
+            self._titled(env, "listing")
         elif name == "appendices":
             self._appendix(env.start)
         elif theorem := self._theorem(env):
@@ -298,7 +338,7 @@ class _Walker:
             self.current = Label("theorem", env.number, match.start(), title)
         elif name == "subequations":
             number = self.counters.step("equation")
-            env.number = number
+            self.current = Label("equation", number, env.start)
             self.counters.values["parentequation"] = self.counters.values["equation"]
             self.counters.values["equation"] = 0
             self.counters.formats["equation#outer"] = self.counters.formats.get(
@@ -314,8 +354,20 @@ class _Walker:
         name = self.view[slice(*spans[1])].strip() if spans[1] else ""
         return name if name in self.out.theorems else ""
 
-    def _listing(self, env: Env) -> None:
-        """代码环境的题注与标签写在 ``[caption={…},label=…]`` 里。"""
+    def _long_table(self, env: Env) -> None:
+        """跨页长表；带星号的和写明不编号的不占编号。"""
+        end = match_bracket(self.view, env.inner) or env.inner
+        if not (
+            env.name != env.base
+            or _UNNUMBERED.search(self.view, env.inner, end)
+            or self.view[: env.start].rstrip().endswith(_UNCOUNTED)
+        ):
+            env.number = self.counters.step("table")
+            self.current = Label("table", env.number, env.start)
+        self._titled(env, "table")
+
+    def _titled(self, env: Env, kind: str) -> None:
+        """题注与标签写在 ``[caption={…},label=…]`` 里的环境。"""
         end = match_bracket(self.view, env.inner)
         if end is None:
             return
@@ -324,10 +376,10 @@ class _Walker:
         close = match_brace(options, title.end()) if title else None
         if title is None or close is None:
             return
-        number = self.counters.step("listing")
-        self.current = Label("listing", number, env.start)
+        number = env.number if kind == "table" else self.counters.step(kind)
+        self.current = Label(kind, number, env.start)
         span = env.inner + title.end() + 1, env.inner + close - 1
-        self.out.captions.append(Caption("listing", number, env.start, *span, env))
+        self.out.captions.append(Caption(kind, number, env.start, *span, env))
         if label := re.search(r"\blabel\s*=\s*\{?([^,{}\]]+)", options):
             self.out.labels.setdefault(label[1].strip(), self.current)
 
@@ -350,8 +402,20 @@ class _Walker:
             self.counters.formats["equation"] = self.counters.formats.pop(
                 "equation#outer"
             )
-        elif env.name in ONE_NUMBERED or env.name in ROW_NUMBERED:
+        elif env.base in _LONG_TABLES:
+            self._continued(env)
+        elif env.name in NUMBERED:
             self._equation(env)
+
+    def _continued(self, env: Env) -> None:
+        """长表每一页的表头都能写题注：留下首页的那条，其余只是重复。"""
+        own = [c for c in self.out.captions if c.env is env and c.kind == "table"]
+        first = self.view.find("\\endfirsthead", env.inner, env.inner_end)
+        kept = next((c for c in reversed(own) if c.at < first), next(iter(own), None))
+        for caption in own:
+            if caption is not kept:
+                self.out.captions.remove(caption)
+                self.out.repeated.append((caption.at, caption.end + 1))
 
     def _equation(self, env: Env) -> None:
         """给一个公式环境编号，并把行内的标签指到对应编号。"""
@@ -409,12 +473,15 @@ class _Walker:
 
     def _on_caption(self, match: re.Match[str]) -> None:
         pos = match.end()
-        kind = _caption_kind(self.env)
+        kind, counter = next(
+            ((e.caption, e.counter) for e in self.env.ancestors() if e.caption),
+            ("figure", "figure"),
+        )
         if match["caption"] == "captionof":
             named = self._argument(pos)
             if named is None:
                 return
-            kind = _CAPTION_OF.get(self.view[slice(*named)].strip(), "figure")
+            kind, counter = _typed(self.view[slice(*named)].strip())
             pos = named[1] + 1
         elif match["caption"] == "subcaption":
             kind = "sub"
@@ -426,8 +493,12 @@ class _Walker:
         elif match["capstar"]:
             number = ""
         else:
-            number = self.counters.step(kind)
+            long = self.env.base in _LONG_TABLES and match["caption"] == "caption"
+            number = self.env.number if long else self.counters.step(counter)
             self.current = Label(kind, number, match.start())
+            if counter != kind:  # 叫法是论文自己起的，写上编号会被当成第几张图
+                self.current = Label("theorem", number, match.start(), counter.title())
+                number = ""
         self.out.captions.append(Caption(kind, number, match.start(), *span, self.env))
 
     def _on_subfloat(self, match: re.Match[str]) -> None:
@@ -459,23 +530,28 @@ def _theorem_options(text: str) -> dict[str, str]:
     }
 
 
-def _caption_kind(env: Env) -> str:
-    return next((e.caption for e in env.ancestors() if e.caption), "figure")
+def _typed(name: str) -> tuple[str, str]:
+    """题注类型 → 种类与计数器；论文自己添的类型当作图，但不占图的编号。"""
+    kind = _CAPTION_OF.get(name)
+    return (kind, kind) if kind else ("figure", name)
 
 
-def _caption_kinds(view: str) -> dict[str, str]:
-    """环境名 → 其中题注的种类，包括论文自己用 ``figure`` 等包装出来的环境。"""
-    kinds = {
+def _caption_types(view: str, packages: str) -> dict[str, str]:
+    """环境名 → 其中题注的类型，包括论文自己添的和用 ``figure`` 等包装出来的环境。"""
+    types = {
         **dict.fromkeys(FIGURE_ENVS, "figure"),
         **dict.fromkeys(TABLE_ENVS, "table"),
         **dict.fromkeys(_ALGORITHM_ENVS, "algorithm"),
         "listing": "listing",
         **dict.fromkeys(SUBFIGURE_ENVS, "sub"),
     }
+    for match in _NEW_FLOAT.finditer(f"{packages}\n{view}"):
+        name = match["name"].strip()
+        types.setdefault(name, name)
     for match in _NEW_ENV.finditer(view):
         end = match_brace(view, view.find("{", match.end()))
         body = view[match.end() : end] if end else ""
-        wrapped = (kinds.get(name) for name in _WRAPS.findall(body))
-        if kind := next(filter(None, wrapped), ""):
-            kinds[match["name"].strip().rstrip("*")] = kind
-    return kinds
+        wrapped = (types.get(name) for name in _WRAPS.findall(body))
+        if found := next(filter(None, wrapped), ""):
+            types[match["name"].strip().rstrip("*")] = found
+    return types

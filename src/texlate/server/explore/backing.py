@@ -1,22 +1,25 @@
 """回答里的实测值都点得回原文：所配的引文没写着它时，就近补上写着它的那一处。
 
 只在读过的原文里找，不再问模型：先把引文放宽，再看别的摘录里有没有。都没有就维持原样，
-界面也就只说引文见于哪一页，不说数字也在。引的是表格里的一行、这些数却一个也不在里面时，
-是行引错了还是数写错了分不清，也维持原样。
+界面也就只说引文见于哪一页，不说数字也在；一处出处都没给的，标成没找到出处。引的是表格里
+的一行、这些数却一个也不在里面时，是行引错了还是数写错了分不清，也维持原样。
 """
 
 from __future__ import annotations
 
-import re
+from collections import defaultdict
+from itertools import islice
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.explore.footnotes import MARKED, Clause, clauses
 from texlate.server.explore.numerals import (
     claimed,
+    drawn,
     measured,
     missing,
     numerals,
     stated,
+    telling,
 )
 from texlate.server.explore.widening import is_row, widened
 from texlate.server.schemas.blocks import (
@@ -38,78 +41,107 @@ if TYPE_CHECKING:
     from texlate.server.explore.numerals import Numeral
 
 #: 构件里会写数的字段
-FIELDS: Final = ("value", "x", "y", "text", "detail", "reason")
+_FIELDS: Final = ("value", "x", "y", "text", "detail", "reason")
 #: 引文就是正文、或整块共用一处出处的，不动
 _WHOLE: Final = (QuoteBlock, LinesBlock, HeatmapBlock, ExplorerBlock)
 #: 助手自己推出来的话以此开头，不配出处
 _INFERRED: Final = "推断"
-_DECIMAL: Final = re.compile(r"\d\.\d")
+#: 半句话最多添这么多处
+_MOST: Final = 3
 
 
-def back(part: BaseModel, sources: Sources) -> None:
+def claims(part: BaseModel, block: BaseModel) -> list[Numeral]:
+    """构件自己写出的数，连同单位；柱子和网格的单位写在整张图 ``block`` 上。"""
+    if isinstance(part, LinesBlock):
+        points = [point for line in part.series for point in line.points]
+        return [each for at in points for each in (*placed(at.x), drawn(at.y))]
+    unit = getattr(part, "unit", "") or getattr(block, "unit", "")
+    if isinstance(part, HeatmapBlock):
+        cells = (cell for row in part.values for cell in row)
+        return [drawn(cell, unit) for cell in cells if cell is not None]
+    found: list[Numeral] = []
+    for name in _FIELDS:
+        value = getattr(part, name, None)
+        if isinstance(value, str):
+            found += claimed(value, unit)
+        elif isinstance(value, float):
+            found.append(drawn(value, unit))
+    return found
+
+
+def placed(x: float | str) -> list[Numeral]:
+    """横坐标上要有依据的数；写成文字的只看其中的实测值。"""
+    return telling(x) if isinstance(x, str) else [drawn(x)]
+
+
+def back(part: BaseModel, block: BaseModel, sources: Sources) -> None:
     """给一个构件里的实测值补上出处，就地改；原有的出处须已核对过。"""
     if isinstance(part, MARKED):
         _back_text(part, sources)
     elif not isinstance(part, _WHOLE):
-        _back_part(part, sources)
+        _back_part(part, claims(part, block), sources)
 
 
-def _back_part(part: Any, sources: Sources) -> None:  # noqa: ANN401 -- 各种带出处的构件
+def _back_part(part: Any, said: Sequence[Numeral], sources: Sources) -> None:  # noqa: ANN401 -- 各种带出处的构件
     """只能有一处出处的构件：放宽它，或换成写全了的另一处。"""
     cite = getattr(part, "cite", None)
     if cite is None or not cite.found:
         return
-    said = " ".join(str(getattr(part, name, "")) for name in FIELDS)
-    wanted = measured(said)
+    wanted = [number for number in said if number.precise]
     absent = _unstated(wanted, [cite])
     if (
         absent
         and not _widen(cite, absent, sources)
         and not _wrong_row(wanted, absent, [cite])
     ):
-        part.cite = _passage(claimed(said), {cite.paper}, sources) or cite
+        same = [each for each in sources.evidence.values() if each.paper == cite.paper]
+        [part.cite] = _whole(said, same) or [cite]
 
 
 def _back_text(part: Marked, sources: Sources) -> None:
-    """正文：放宽已有的引文，或在写着数的那半句后面添一个角标。"""
+    """正文：放宽已有的引文，或在写着数的那半句后面添上角标。"""
     text, at = "", 0
     for clause in clauses(part.text):
-        number = _another(clause, part.cites, sources)
-        text += part.text[at : clause.end] + (f"[{number}]" if number else "")
+        numbers = _listed(_more(clause, part.cites, sources), part.cites)
+        text += part.text[at : clause.end] + "".join(f"[{n}]" for n in numbers)
         at = clause.end
     part.text = text + part.text[at:]
 
 
-def _another(clause: Clause, cites: list[Cite], sources: Sources) -> int:
-    """这半句还要添第几处出处，没列出的先列进 ``cites``；不用添时为 0。"""
+def _more(clause: Clause, cites: Sequence[Cite], sources: Sources) -> list[Cite]:
+    """这半句还要添的出处。哪篇的摘录里都没有的，添一处查无原文的，好让读者知道。"""
     listed = enumerate(cites, 1)
     own = [cite for number, cite in listed if number in clause.marks and cite.found]
     wanted = measured(clause.text)
     absent = _unstated(wanted, own)
     if not absent or any(_widen(cite, absent, sources) for cite in own):
-        return 0
-    if _wrong_row(wanted, absent, own):
-        return 0
+        return []
+    found: list[list[Cite]] = []
     if own:
-        found = _passage(absent, {cite.paper for cite in own}, sources)
-    else:
-        found = (
-            _passage(claimed(clause.text), (), sources) if _telling(clause) else None
-        )
-    if found is None:
-        return 0
-    if found not in cites:
-        if len(cites) == MAX_CITES:
-            return 0
-        cites.append(found)
-    return cites.index(found) + 1
+        if not _wrong_row(wanted, absent, own):
+            found = _passages(absent, {cite.paper for cite in own}, sources)
+    elif sources.evidence and not clause.marks and _telling(clause):
+        found = _passages(claimed(clause.text), (), sources) or [[Cite()]]
+    return found[0] if len(found) == 1 else []
+
+
+def _listed(found: Sequence[Cite], cites: list[Cite]) -> list[int]:
+    """各处出处的序号，没列出的先列进 ``cites``；列不下时一处也不添。"""
+    fresh = [cite for cite in found if cite not in cites]
+    if len(cites) + len(fresh) > MAX_CITES:
+        return []
+    cites.extend(fresh)
+    return [cites.index(cite) + 1 for cite in found]
 
 
 def _telling(clause: Clause) -> bool:
     """单凭里面的数认得出说的是哪一处：孤零零一个 256 在哪篇里都可能出现，不行。"""
     if clause.text.startswith(_INFERRED):
         return False
-    return len(measured(clause.text)) > 1 or bool(_DECIMAL.search(clause.text))
+    numbers = claimed(clause.text)
+    return sum(number.precise for number in numbers) > 1 or any(
+        number.step < 1 for number in numbers
+    )
 
 
 def _unstated(wanted: Iterable[Numeral], cites: Iterable[Cite]) -> list[Numeral]:
@@ -131,16 +163,44 @@ def _widen(cite: Cite, wanted: Sequence[Numeral], sources: Sources) -> bool:
     return bool(wider)
 
 
-def _passage(
+def _passages(
     wanted: Sequence[Numeral], papers: Collection[str], sources: Sources
-) -> Cite | None:
-    """已核对的摘录里写着全部这些数的一处；不知道是哪篇时，只有一篇写着才算。"""
-    found = [
-        cite
-        for cite in sources.evidence.values()
-        if (not papers or cite.paper in papers) and stated(wanted, numerals(cite.quote))
+) -> list[list[Cite]]:
+    """已核对的摘录里写着这些数的，一篇论文一组；有哪篇一处就写全了的，只要那样的。"""
+    by_paper: defaultdict[str, list[Cite]] = defaultdict(list)
+    for cite in sources.evidence.values():
+        if not papers or cite.paper in papers:
+            by_paper[cite.paper].append(cite)
+    groups = by_paper.values()
+    return [found for cites in groups if (found := _whole(wanted, cites))] or [
+        found for cites in groups if (found := _together(wanted, cites))
     ]
-    return found[0].model_copy() if len({cite.paper for cite in found}) == 1 else None
 
 
-__all__ = ["FIELDS", "back"]
+def _whole(wanted: Sequence[Numeral], cites: Iterable[Cite]) -> list[Cite]:
+    """写着全部这些数的第一处；没有时为空。"""
+    found = (cite for cite in cites if stated(wanted, numerals(cite.quote)))
+    return [cite.model_copy() for cite in islice(found, 1)]
+
+
+def _together(wanted: Sequence[Numeral], cites: Iterable[Cite]) -> list[Cite]:
+    """合起来写全这些数的几处；写不全时为空。
+
+    结果多是小数，256 帧、126M 这样的条件常印在别处，有小数时不强求。
+    """
+    values = [number for number in wanted if number.step < 1]
+    if not any(number.precise for number in values):
+        values = [number for number in wanted if number.precise or number.step < 1]
+    written = [(cite, numerals(cite.quote)) for cite in cites]
+    chosen: list[Cite] = []
+    while values and len(chosen) < _MOST:
+        cite, numbers = min(written, key=lambda each: len(missing(values, each[1])))
+        rest = missing(values, numbers)
+        if len(rest) == len(values):
+            return []
+        chosen.append(cite.model_copy())
+        values = rest
+    return [] if values else chosen
+
+
+__all__ = ["back", "claims", "placed"]

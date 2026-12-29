@@ -71,6 +71,7 @@ const NAMES = {
     frame: "frame-corners",
     // 反馈
     bookmark: "bookmark-simple",
+    bookmarks: "bookmarks",
     star: "star",
     heart: "heart",
     thumbUp: "thumbs-up",

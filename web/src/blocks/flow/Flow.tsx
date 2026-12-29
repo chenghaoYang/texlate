@@ -18,6 +18,7 @@ import { createFocus, createWidth, stepping, type Focus } from "../focus";
 import { distinct } from "../plot";
 import { Inline } from "../Rich";
 import { s } from "../strings";
+import { flowTable } from "../tables";
 import type { Placed } from "./layout";
 import { drawFlow, GUTTER, labelIn, planFlow } from "./plan";
 
@@ -102,21 +103,7 @@ export default function Flow(props: { block: FlowBlock }) {
                 ) : null
             }
             readout={undefined}
-            data={{
-                columns: [s.step, s.kind, s.detail, s.leads],
-                rows: layout().order.map((id) => {
-                    const item = byId().get(id)!;
-                    return [
-                        item.label,
-                        s.kinds[item.kind],
-                        item.detail,
-                        links()
-                            .filter((link) => link.source === id)
-                            .map((link) => byId().get(link.target)?.label ?? "")
-                            .join("、"),
-                    ];
-                }),
-            }}
+            data={flowTable(props.block, layout().order)}
             note={props.block.note}
             onKey={(e) => focus.key(e, stepping(layout().order.length))}
             onLeave={() => focus.hover(-1)}
@@ -271,9 +258,7 @@ function Notes(props: {
     focus: Focus;
 }) {
     return (
-        <For
-            each={props.nodes.filter((node) => node.detail || node.cite?.found)}
-        >
+        <For each={props.nodes.filter((node) => node.detail || node.cite)}>
             {(node) => {
                 const at = () => props.order.indexOf(node.id);
                 return (

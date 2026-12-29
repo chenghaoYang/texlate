@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
 from texlate.server._common import task_file_path
-from texlate.server.evidence import ExtractError, read_pages
+from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
 from texlate.server.http import _api_error
@@ -35,6 +35,7 @@ from texlate.server.paper_insight import (
     InsightFile,
     holds,
     load_insight,
+    repage,
     set_aside,
     stamp,
     takeaway,
@@ -67,6 +68,7 @@ _MAX_ANSWERS = 2
 _RECENT = 5
 _LIVE = ("queued", "running")
 _DISK = "写不进磁盘，请先腾出一些空间"
+_LEFT = "写到一半时应用退出了"
 
 _Kind = Literal["reading", "answer"]
 
@@ -109,6 +111,19 @@ class InsightService:
 
     # ---------- 读取 ----------
 
+    async def follow(self, row: dict[str, Any]) -> None:
+        """译本重排过以后，先把存档里的页码改对，再拿去用；正在写的等写完再改。"""
+        pdf = task_file_path(self._deps, row["id"], _SOURCE)
+        if pdf is None or not self._behind(row):
+            return
+        with suppress(ExtractError, _Gone, InsightError):
+            pages = Pages((await read_pages(pdf))[0])
+            # 读原文的工夫里可能又有了变化，以现在的存档为准。
+            if self._behind(row):
+                file = self._open(row)
+                repage(file, pages, row["published_rev"])
+                self._save(row["id"], file)
+
     def state(self, row: dict[str, Any]) -> InsightState:
         """当前原文的精读、追问与进度。"""
         file = self._open(row)
@@ -135,9 +150,12 @@ class InsightService:
     # ---------- 操作 ----------
 
     def analyze(self, row: dict[str, Any], *, fresh: bool = False) -> None:
-        """把精读写完：已有则不动，停下的接着写；``fresh`` 时从头重写。"""
+        """接着写没写完的，重写到一半的也算；已经写完的不动。``fresh`` 时从头重写。"""
         file = self._open(row)
-        if self._running(row["id"], "reading") or (file.reading and not fresh):
+        half = file.draft and file.draft.sections
+        if self._running(row["id"], "reading") or (
+            file.reading and not (fresh or half)
+        ):
             return
         self._require_source(row, file)
         if file.draft is None or (fresh and file.reading):
@@ -171,15 +189,16 @@ class InsightService:
         self._start(row, file, "answer", partial(self._answer, row, file))
 
     def stop(self, row: dict[str, Any], kind: _Kind) -> None:
-        """停止精读或回答，已收到的内容保留。"""
-        paper = self._live.get(row["id"])
+        """停止精读或回答，已收到的内容保留；重写停下或没写成又不想要了，都退回上一份。"""
+        file, paper = self._open(row), self._live.get(row["id"])
         job = paper.jobs.pop(kind, None) if paper else None
-        if paper is None or job is None:
+        if job:
+            job.cancel()
+        elif kind == "answer" or not (file.reading and file.draft):
             return
-        job.cancel()
-        _halt(paper.file, kind)
+        _halt(file, kind)
         with suppress(_Gone, InsightError):
-            self._save(row["id"], paper.file)
+            self._save(row["id"], file)
         self._release(row["id"])
 
     async def close(self) -> None:
@@ -202,7 +221,7 @@ class InsightService:
         """先存下这一次再开始；存不下就当没有开始过，免得写完才发现放不进去。"""
         task_id = row["id"]
         try:
-            set_aside(self._edition(row))
+            set_aside(self._deps.edition(row))
             self._save(task_id, file)
         except (OSError, InsightError) as exc:
             _halt(file, kind)
@@ -294,14 +313,15 @@ class InsightService:
 
     # ---------- 存档 ----------
 
-    def _edition(self, row: dict[str, Any]) -> Edition:
-        pdf = self._deps.store.files.file_record(row["id"], _SOURCE) or {}
-        folder, rev = self._deps.task_dir(row["id"]), row["published_rev"] or 0
-        return Edition(folder, rev, pdf.get("path"), pdf.get("sha256"))
+    def _behind(self, row: dict[str, Any]) -> bool:
+        """存档里的页码是不是还按以前的一版；正在写的不算。"""
+        file = self._open(row)
+        stale = file.version <= VERSION and file.rev != row["published_rev"]
+        return stale and row["id"] not in self._live
 
     def _open(self, row: dict[str, Any]) -> InsightFile:
         """取一篇的存档；原文换掉以后，旧作业的结果已无处可写，一并取消。"""
-        task_id, edition = row["id"], self._edition(row)
+        task_id, edition = row["id"], self._deps.edition(row)
         paper = self._live.get(task_id)
         if paper and holds(paper.file, edition):
             return paper.file
@@ -317,7 +337,10 @@ class InsightService:
             with suppress(OSError):
                 stamp(edition)
         if file.draft and file.draft.status in _LIVE:
-            _halt(file, "reading")
+            if file.reading and file.draft.sections:
+                _settle(file, "reading", _LEFT)
+            else:
+                _halt(file, "reading")
         if file.thread and file.thread[-1].status in _LIVE:
             _halt(file, "answer")
         return file
@@ -325,11 +348,10 @@ class InsightService:
     def _save(self, task_id: str, file: InsightFile) -> None:
         """仅在任务仍在且原文未换时落盘；须保持同步，校验与写入之间不得 await。"""
         row = self._deps.store.get(task_id)
-        edition = self._edition(row) if row else None
+        edition = self._deps.edition(row) if row else None
         # atomic_json 会按需创建父目录，目录已被删除时必须放弃写入。
         if not (edition and edition.folder.is_dir() and holds(file, edition)):
             raise _Gone
-        file.rev, file.original = edition.rev, edition.original or file.original
         used = {f"task:{task_id}", *_mentioned(file)}
         cards = {key: card for key, card in file.papers.items() if key in used}
         data = file.model_copy(update={"papers": cards}).model_dump(mode="json")
@@ -354,7 +376,7 @@ class InsightService:
         task_id = row["id"]
         if task_id in self._live:
             return _glance(self._open(row))
-        edition = self._edition(row)
+        edition = self._deps.edition(row)
         try:
             changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
         except OSError:

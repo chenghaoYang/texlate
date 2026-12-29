@@ -13,16 +13,17 @@ import pytest_asyncio
 from explore_library import library, outside, paper, reading, reference
 
 from texlate.server.evidence import Pages
-from texlate.server.explore import compose as compose_mod
 from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
 from texlate.server.explore.edition import Moment, Past, opening
+from texlate.server.explore.originals import Originals
 from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.today import TodayService
+from texlate.server.schemas.blocks import iter_cites
 from texlate.server.schemas.explore import ProfileAction
 
 if TYPE_CHECKING:
@@ -105,14 +106,13 @@ class Desktop:
 async def desktop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[Desktop]:
-    async def originals(*_args: object) -> dict[str, Pages]:
-        page = Pages({3: "TreeDraft is 2x faster than plain decoding."})
-        return dict.fromkeys((f"task:{key}" for key in "abcdxy"), page)
+    async def pages(*_args: object) -> Pages:
+        return Pages({3: "TreeDraft is 2x faster than plain decoding."})
 
     async def no_picture(*_args: object) -> None: ...
 
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
-    monkeypatch.setattr(compose_mod, "read_originals", originals)
+    monkeypatch.setattr(Originals, "pages", pages)
     monkeypatch.setattr(today_mod, "picture_of", no_picture)
     machine = Desktop(tmp_path)
     monkeypatch.setattr(today_mod, "time", SimpleNamespace(time=machine.clock))
@@ -297,7 +297,8 @@ async def test_stories_are_written_again_only_when_their_original_is_replaced(
     card = papers[lead].card.model_copy(update={"image": "/cover?rev=2"})
     papers[lead] = replace(papers[lead], row={"published_rev": 2}, card=card)
     after = await desktop.edition()
-    assert (after.stories, after.built_at) == (before.stories, before.built_at)
+    assert (_ids(after), after.built_at) == (_ids(before), before.built_at)
+    assert [s.blocks for s in after.stories] == [s.blocks for s in before.stories]
     assert after.papers[lead].image == "/cover?rev=2"
     assert len(written) == 1
 
@@ -311,6 +312,39 @@ async def test_stories_are_written_again_only_when_their_original_is_replaced(
     rest = [story for story in before.stories if story not in told]
     assert rest
     assert all(story in after.stories for story in rest)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("later", [0, 1], ids=["today", "an earlier issue"])
+async def test_quotes_follow_their_page_when_a_paper_is_typeset_again(
+    desktop: Desktop,
+    monkeypatch: pytest.MonkeyPatch,
+    written: list[object],
+    later: int,
+) -> None:
+    def pages(edition: Edition | None) -> set[int | None]:
+        assert edition is not None
+        return {c.page for s in edition.stories for c in iter_cites(s.blocks)}
+
+    async def moved(*_args: object) -> Pages:
+        return Pages({4: "TreeDraft is 2x faster than plain decoding."})
+
+    before = await desktop.edition()
+    assert pages(before) == {3}
+    desktop.now += timedelta(days=later)
+    await desktop.edition()
+    drafted = len(written)
+    monkeypatch.setattr(Originals, "pages", moved)
+    papers = desktop.corpus.papers
+    for key, each in papers.items():
+        papers[key] = replace(each, row={"published_rev": 2})
+    after = (await desktop.read("2026-12-30")).edition
+    assert after is not None
+    assert pages(after) == {4}
+    assert (_ids(after), after.built_at) == (_ids(before), before.built_at)
+    assert len(written) == drafted
+    desktop.start()
+    assert (await desktop.read("2026-12-30")).edition == after
 
 
 @pytest.mark.asyncio
@@ -464,6 +498,33 @@ async def test_without_a_connection_the_issue_stands_and_it_does_not_insist(
     desktop.now += timedelta(minutes=11)
     await desktop.settled()
     assert net.rounds == 1 + 1
+
+
+@pytest.mark.asyncio
+async def test_progress_only_moves_forward_while_shelves_are_filled_twice(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    net, seen = Net(desktop, monkeypatch), []
+
+    async def enrich(_ids: object, _sources: object, report: Report) -> None:
+        report("details", 0.7)
+        seen.append((await desktop.read()).job)
+
+    async def trace(_corpus: object, _sources: object, report: Report) -> bool:
+        report("references", 0.85)
+        seen.append((await desktop.read()).job)
+        return True
+
+    monkeypatch.setattr(today_mod, "enrich", enrich)
+    monkeypatch.setattr(today_mod, "trace", trace)
+    net.gate.set()
+    await desktop.settled()
+    assert [job.stage for job in seen] == [
+        "正在补全入围论文的资料",
+        "正在核对你的论文引用了谁",
+        "正在补全入围论文的资料",
+    ]
+    assert [job.progress for job in seen] == [0.7, 0.85, 0.85]
 
 
 @pytest.mark.asyncio

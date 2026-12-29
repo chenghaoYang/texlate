@@ -106,6 +106,36 @@ def test_references_fall_back_to_typeset_entries(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("written", "title"),
+    [
+        (
+            "Aide: Ai-driven exploration in the space of code",
+            "Aide: AI-driven exploration in the space of code",
+        ),
+        (
+            "Zebra-cot: a dataset for llms on 3d puzzles",
+            "Zebra-CoT: a dataset for LLMs on 3D puzzles",
+        ),
+        (
+            "Coupled learning for language models, 2026",
+            "Coupled learning for language models",
+        ),
+        (
+            "Does it really help reasoning? In The Annual Conference on Everything, 2025",
+            "Does it really help reasoning?",
+        ),
+        ("Plan ahead with a tail wind", "Plan ahead with a tail wind"),
+    ],
+)
+def test_titles_get_back_what_the_bibliography_changed(
+    tmp_path: Path, written: str, title: str
+) -> None:
+    bib = f"@article{{a,\n title={{{written}}},\n year={{2025}}}}"
+    (ref,) = read_references(_tar(tmp_path / "a.tar", main__bib=bib))
+    assert ref.title == title
+
+
 def test_organisation_authors_do_not_hide_the_title(tmp_path: Path) -> None:
     items = (
         r"\bibitem{r1} DeepSeek-AI. \newblock DeepSeek-R1: Incentivizing Reasoning."

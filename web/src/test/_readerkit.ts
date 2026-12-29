@@ -3,7 +3,13 @@
 // 经过 ../api/client 的应用模块，不然会和正在加载的假接口成环；阅读器由调用处传入。
 
 import { vi, type Mock } from "vitest";
-import type { ReaderInfo, TaskSnapshot } from "../api/client";
+import type {
+    DocBlock,
+    DocInline,
+    DualChunk,
+    ReaderInfo,
+    TaskSnapshot,
+} from "../api/client";
 import { mkChannel } from "./_taskkit";
 import { snap } from "./fakes";
 
@@ -69,5 +75,76 @@ export function resetReaderMocks(
     vi.stubGlobal(
         "fetch",
         vi.fn(() => Promise.resolve(new Response("{}", { status: 404 }))),
+    );
+}
+
+/** 一段话的两种写法；可以有行内公式 */
+export interface Row {
+    en: DocInline[];
+    zh: DocInline[];
+}
+/** 两种语言都只是文字的一段 */
+export const row = (en: string, zh: string): Row => ({ en: [en], zh: [zh] });
+
+/** 对照文件里的写法：公式换成占位符，本体放在 `ph` */
+function chunkOf({ en, zh }: Row, seq: number): DualChunk {
+    const ph: Record<string, string> = {};
+    const masked = (parts: DocInline[]) =>
+        parts
+            .map((part) => {
+                if (typeof part === "string") return part;
+                if (part.type !== "math") throw new Error(part.type);
+                const tex = `$${part.tex}$`;
+                const known = Object.keys(ph).find((key) => ph[key] === tex);
+                const mark = known ?? `[[MATH_${Object.keys(ph).length + 1}]]`;
+                ph[mark] = tex;
+                return mark;
+            })
+            .join("");
+    return { seq, en: masked(en), zh: masked(zh), status: "ok", ph };
+}
+
+/**
+ * 重排和对照都有内容的一篇，窗格可以用真的：左右两栏是逐段的文字，不需要 pdfjs。
+ * `blocks` 缺省时每行排成一段。
+ */
+export function textPaper(
+    mocks: ReaderMocks & { readingDocument: Mock },
+    tid: string,
+    rows: Row[],
+    over: Partial<ReaderInfo> = {},
+    blocks: DocBlock[] = rows.map((text, seq) => ({
+        type: "para",
+        id: `b${seq}`,
+        text: { seq, ...text },
+    })),
+) {
+    mocks.reader.mockResolvedValue(
+        pdfInfo(tid, {
+            view: "html",
+            reflow: true,
+            dual_url: "/dual.json",
+            ...over,
+        }),
+    );
+    mocks.readingDocument.mockResolvedValue({
+        title: null,
+        authors: [],
+        published: "",
+        references: [],
+        labels: {},
+        blocks,
+    });
+    const dual = JSON.stringify({
+        version: 2,
+        documents: {
+            original: { version: "v-en" },
+            translated: { version: "v-zh" },
+        },
+        chunks: rows.map(chunkOf),
+    });
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(new Response(dual))),
     );
 }

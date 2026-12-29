@@ -196,11 +196,13 @@ CREATE TABLE IF NOT EXISTS paper_reads (
   marked_at REAL NOT NULL,
   PRIMARY KEY (tenant, paper_key)
 );
+-- 模型提炼的概述与关键词。original 是所依据原文的指纹，原文换了才失效。
 CREATE TABLE IF NOT EXISTS paper_insights (
   task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   rev INTEGER NOT NULL,
   summary TEXT NOT NULL,
-  keywords TEXT NOT NULL
+  keywords TEXT NOT NULL,
+  original TEXT NOT NULL DEFAULT ''
 );
 """
 

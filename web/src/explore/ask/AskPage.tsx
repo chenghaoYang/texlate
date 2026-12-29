@@ -12,6 +12,7 @@ import {
 } from "solid-js";
 import type { PaperCard } from "../../api/client";
 import type { BlockContext } from "../../blocks/BlockView";
+import { copyText } from "../../blocks/capture";
 import Icon from "../../components/Icon";
 import { isLive } from "../../insight/reading";
 import { keepTime } from "../../library/when";
@@ -44,6 +45,7 @@ import { tooLong } from "./Room";
 import { createSession } from "./session";
 import { rehearse } from "./stage";
 import { s } from "./strings";
+import { transcript } from "./transcript";
 import Turn, { Ghost, sizeOf } from "./Turn";
 
 /** 一段提问读不出来：服务没答应时可以再试，已经没有了的去问新的 */
@@ -102,10 +104,9 @@ export default function AskPage() {
     keepTime();
 
     const open = () => !!session.id() || !!session.pending();
-    const threads = () => session.list.data()?.threads;
     const title = () =>
         session.turns()[0]?.question ??
-        threads()?.find(({ id }) => id === session.id())?.title ??
+        session.threads()?.find(({ id }) => id === session.id())?.title ??
         "";
     const context = createMemo((): BlockContext => ({
         papers: cited(),
@@ -185,6 +186,13 @@ export default function AskPage() {
         disabled: !open(),
         run: () => navigate({ page: "ask" }),
     });
+    const copy = (): Command => ({
+        id: "ask.copy",
+        label: s.copy,
+        icon: "copy",
+        disabled: !session.turns().some(({ blocks }) => blocks.length),
+        run: () => void copyText(transcript(session.turns(), context())),
+    });
     const remove = (): Command => ({
         id: "ask.remove",
         label: s.remove,
@@ -213,6 +221,7 @@ export default function AskPage() {
                 run: () => parts?.field.focus(),
             },
             fresh(),
+            copy(),
             remove(),
         ],
     }));
@@ -249,7 +258,9 @@ export default function AskPage() {
                     class="ui-icon"
                     title={s.more}
                     aria-label={s.more}
-                    onClick={(e) => showMenu(e.currentTarget, [remove()])}
+                    onClick={(e) =>
+                        showMenu(e.currentTarget, [copy(), "-", remove()])
+                    }
                 >
                     <Icon name="moreHorizontal" size={17} />
                 </button>
@@ -319,7 +330,8 @@ export default function AskPage() {
                                 fresh={i > 0 && i === asked()}
                                 unfolded={
                                     isLive(turn()) &&
-                                    (threads()?.length ?? NOVICE) < NOVICE
+                                    (session.threads()?.length ?? NOVICE) <
+                                        NOVICE
                                 }
                                 offline={
                                     !!session.thread.error() &&

@@ -1,10 +1,32 @@
 // 小模型的参数：滑杆上的位置与实际取值互换。不依赖 DOM。
 
 import type { ExplorerBlock } from "../api/client";
-import { num, roundStep } from "./numbers";
+import { compile } from "./expr";
+import { num, roundStep, withUnit } from "./numbers";
 
 export type Input = ExplorerBlock["inputs"][number];
 export type Values = Record<string, number>;
+
+/** 论文里的取值 */
+export const givenOf = ({ inputs }: ExplorerBlock): Values =>
+    Object.fromEntries(inputs.map(({ id, value }) => [id, value]));
+
+/** 曲线的横轴；只有一个参数时不用写明，参数多又没写明就不画曲线 */
+export const acrossOf = ({ inputs, x }: ExplorerBlock): Input | undefined =>
+    inputs.find(({ id }) => id === x) ??
+    (inputs.length === 1 ? inputs[0] : undefined);
+
+/** 按公式算出一个结果；算不出来时为空 */
+export function modelOf({
+    inputs,
+    outputs,
+}: ExplorerBlock): (id: string, values: Values) => number | undefined {
+    const names = inputs.map(({ id }) => id);
+    const formulas = new Map(
+        outputs.map(({ id, expr }) => [id, compile(expr, names)]),
+    );
+    return (id, values) => formulas.get(id)?.(values);
+}
 
 export const logarithmic = (input: Input): boolean =>
     input.scale === "log" && input.min > 0;
@@ -70,6 +92,10 @@ export function nudged(
     const stride = logarithmic(input) ? Math.max(step, value * 0.1) : step;
     return snap(input, value + WAYS[e.key] * stride);
 }
+
+/** 参数连同单位的写法 */
+export const show = (input: Input, value: number): string =>
+    withUnit(num(value), input.unit);
 
 /** 三到四位有效数字，够比较又不显得假精确 */
 export const tidy = (value: number): string =>

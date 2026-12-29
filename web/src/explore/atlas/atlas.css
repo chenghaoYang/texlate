@@ -53,11 +53,18 @@ main.page.atlas {
 
 /* ---------- 地图上的字 ---------- */
 
+/* 岛的颜色不随色板变，有的色板墨色偏淡，压在深的几层纸上不够清楚，浅色时再压深一些 */
+.atlas-map {
+    --map-ink: color-mix(in oklab, var(--ink) 60%, #000);
+}
+[data-theme="dark"] .atlas-map {
+    --map-ink: var(--ink);
+}
 .atlas-tag {
     position: absolute;
     top: 0;
     left: 0;
-    color: var(--ink);
+    color: var(--map-ink);
     white-space: nowrap;
     transition: opacity 0.3s ease-out;
 }
@@ -84,7 +91,7 @@ main.page.atlas {
     text-align: center;
 }
 .atlas-tag small {
-    color: color-mix(in srgb, var(--ink) 66%, transparent);
+    color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 400 var(--text-caption) var(--font-ui);
 }
 .atlas-tag.is-place-l {
@@ -100,7 +107,7 @@ main.page.atlas {
     opacity: 0.4;
 }
 .atlas-tag.is-word {
-    color: color-mix(in srgb, var(--ink) 62%, transparent);
+    color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 600 var(--text-body) var(--font-ui);
 }
 .atlas-tag.is-paper {
@@ -734,9 +741,8 @@ button.atlas-origin:hover {
 }
 .atlas-legend {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0 10px;
+    gap: 10px;
     padding: 4px 14px 4px 5px;
     border-radius: 18px;
     color: var(--ink-2);
@@ -744,9 +750,10 @@ button.atlas-origin:hover {
 }
 .atlas-legend > div {
     display: flex;
+    flex: none;
 }
 .atlas-legend p {
-    margin: 5px 0;
+    margin: 0;
 }
 .atlas-legend p:first-child {
     margin-left: 9px;
@@ -1081,6 +1088,15 @@ main.page.atlas.is-blank {
 
 /* ---------- 窄窗口 ---------- */
 
+@container atlas (max-width: 960px) {
+    /* 一行写不下的，两句话各占一行，比一行时只高两像素 */
+    .atlas-legend {
+        padding-block: 2px;
+    }
+    .atlas-legend p span {
+        display: block;
+    }
+}
 @container atlas (max-width: 860px) {
     .atlas-head {
         gap: var(--gap-2);

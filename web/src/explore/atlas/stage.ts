@@ -132,7 +132,7 @@ export function createStage(
         mass: new Float32Array(count),
         island: Uint8Array.from(papers, (paper) => paper.isle),
     };
-    const start = { x: points.x, y: points.y, reach: 0.3 };
+    const start = { x: points.x, y: points.y, reach: 0.3, cut: 1 };
     const alpha = new Float32Array(count);
     const ring = new Float32Array(count);
     const shade = new Float32Array(count);
@@ -392,8 +392,11 @@ export function createStage(
         const grown = approach(points.mass, scene.present, dt, 0.13);
         if (walked || grown || stale) {
             const t = glide(clamp(spent / (TRAVEL + STAGGER), 0, 1));
-            const reach = mix(start.reach, layout?.reach ?? 0.3, t);
-            raise(field, points, isles.length, reach);
+            const { reach, cut } = layout ?? start;
+            raise(field, points, isles.length, {
+                reach: mix(start.reach, reach, t),
+                cut: mix(start.cut, cut, t),
+            });
             peak = field.height.reduce((a, b) => Math.max(a, b), 0);
             brushes.terrain.load(field);
             // 按引用排列时没有陆地，点都在同一层
@@ -492,7 +495,7 @@ export function createStage(
         arrange(next, calm) {
             start.x = points.x.slice();
             start.y = points.y.slice();
-            start.reach = layout?.reach ?? next.reach;
+            ({ reach: start.reach, cut: start.cut } = layout ?? next);
             spent = layout && !calm ? 0 : Infinity;
             if (spent) {
                 points.x.set(next.x);

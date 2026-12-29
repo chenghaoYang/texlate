@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import force_status, mk_task_row, reg_artifact, store_call
+from library_kit import edit_library, read_library
 
 from texlate.server.schemas.art import HUES
 from texlate.server.store import Store
@@ -30,18 +31,18 @@ def _paper(client: TestClient, title: str, aid: str) -> str:
     return row["id"]
 
 
-def _edit(client: TestClient, action: str, **fields: object) -> dict[str, Any]:
-    response = client.post("/api/library", json={"action": action, **fields})
-    assert response.status_code == HTTPStatus.OK, response.text
-    return response.json()
-
-
 def _names(view: dict[str, Any]) -> list[str]:
     return [group["name"] for group in view["groups"]]
 
 
 def _view(client: TestClient, task: str) -> dict[str, Any]:
-    return client.get("/api/library").json()["papers"][task]
+    return read_library(client)["papers"][task]
+
+
+def _trash(client: TestClient, task: str, *, trashed: bool = True) -> None:
+    payload = {"task_ids": [task], "trashed": trashed}
+    response = client.post("/api/tasks/trash", json=payload)
+    assert response.status_code == HTTPStatus.OK, response.text
 
 
 def _read_until(
@@ -62,13 +63,13 @@ def test_new_group_takes_the_least_used_colour_and_keeps_its_own(
     client: TestClient,
 ) -> None:
     for name in ("甲", "乙", "丙"):
-        view = _edit(client, "create", name=name)
+        view = edit_library(client, "create", name=name)
     assert [group["hue"] for group in view["groups"]] == list(HUES[:3])
     second = view["groups"][1]["id"]
-    view = _edit(client, "color", group_id=second, hue=25)
+    view = edit_library(client, "color", group_id=second, hue=25)
     assert view["groups"][1]["hue"] == 25  # noqa: PLR2004
     # 让出来的颜色重新可用，已有分组不变色
-    view = _edit(client, "create", name="丁")
+    view = edit_library(client, "create", name="丁")
     assert view["groups"][3]["hue"] == HUES[1]
     bad = {"action": "color", "group_id": second, "hue": 7}
     assert client.post("/api/library", json=bad).status_code != HTTPStatus.OK
@@ -76,27 +77,31 @@ def test_new_group_takes_the_least_used_colour_and_keeps_its_own(
 
 def test_groups_keep_the_order_the_user_arranged(client: TestClient) -> None:
     for name in ("甲", "乙", "丙"):
-        view = _edit(client, "create", name=name)
+        view = edit_library(client, "create", name=name)
     a, b, c = (group["id"] for group in view["groups"])
-    assert _names(_edit(client, "arrange", group_ids=[c, a, b])) == ["丙", "甲", "乙"]
+    assert _names(edit_library(client, "arrange", group_ids=[c, a, b])) == [
+        "丙",
+        "甲",
+        "乙",
+    ]
     # 只说了其中一个时，其余保持原来的先后
-    assert _names(_edit(client, "arrange", group_ids=[b])) == ["乙", "丙", "甲"]
-    assert _names(_edit(client, "create", name="丁"))[-1] == "丁"
+    assert _names(edit_library(client, "arrange", group_ids=[b])) == ["乙", "丙", "甲"]
+    assert _names(edit_library(client, "create", name="丁"))[-1] == "丁"
 
 
 def test_deleted_group_comes_back_with_its_papers_colour_and_place(
     client: TestClient,
 ) -> None:
     one, two = _paper(client, "One", "2412.1"), _paper(client, "Two", "2412.2")
-    _edit(client, "create", name="甲", hue=350)
-    view = _edit(client, "create", name="乙", task_ids=[one, two], hue=145)
+    edit_library(client, "create", name="甲", hue=350)
+    view = edit_library(client, "create", name="乙", task_ids=[one, two], hue=145)
     before = view["groups"]
     gone = before[1]
-    view = _edit(client, "create", name="丙")
+    view = edit_library(client, "create", name="丙")
     order = [group["id"] for group in view["groups"]]
-    view = _edit(client, "delete", group_id=gone["id"])
+    view = edit_library(client, "delete", group_id=gone["id"])
     assert {paper["group_id"] for paper in view["papers"].values()} == {None}
-    _edit(
+    edit_library(
         client,
         "create",
         group_id=gone["id"],
@@ -104,7 +109,7 @@ def test_deleted_group_comes_back_with_its_papers_colour_and_place(
         hue=gone["hue"],
         task_ids=[one, two],
     )
-    view = _edit(client, "arrange", group_ids=order)
+    view = edit_library(client, "arrange", group_ids=order)
     assert view["groups"][:2] == before
     assert {view["papers"][task]["group_id"] for task in (one, two)} == {gone["id"]}
 
@@ -113,18 +118,43 @@ def test_many_papers_move_together_and_can_return_to_undecided(
     client: TestClient,
 ) -> None:
     tasks = [_paper(client, f"Paper {i}", f"2412.{i}") for i in range(3)]
-    gid = _edit(client, "create", name="组")["groups"][0]["id"]
-    view = _edit(client, "move", task_ids=tasks, group_id=gid)
+    gid = edit_library(client, "create", name="组")["groups"][0]["id"]
+    view = edit_library(client, "move", task_ids=tasks, group_id=gid)
     assert {paper["group_id"] for paper in view["papers"].values()} == {gid}
     assert all(paper["decided"] for paper in view["papers"].values())
-    view = _edit(client, "forget", task_ids=tasks[:2])
+    view = edit_library(client, "forget", task_ids=tasks[:2])
     assert [view["papers"][task]["decided"] for task in tasks] == [False, False, True]
     assert view["papers"][tasks[0]]["group_id"] is None
-    # 有一篇不存在就整批不动
-    payload = {"action": "move", "task_ids": [tasks[2], "t_ffffffffffffffff"]}
-    response = client.post("/api/library", json={**payload, "group_id": None})
+
+
+def test_papers_deleted_for_good_do_not_hold_back_the_rest_of_a_batch(
+    client: TestClient,
+) -> None:
+    kept, gone = _paper(client, "Kept", "2412.1"), _paper(client, "Gone", "2412.2")
+    _trash(client, gone)
+    assert client.delete(f"/api/task/{gone}").status_code == HTTPStatus.OK
+    view = edit_library(client, "read", task_ids=[gone, kept])
+    assert view["papers"][kept]["finished"]
+    payload = {"action": "read", "task_ids": [gone]}
+    response = client.post("/api/library", json=payload)
     assert response.status_code == HTTPStatus.NOT_FOUND
-    assert _view(client, tasks[2])["group_id"] == gid
+
+
+def test_deleting_a_group_tells_who_was_in_it_even_in_recently_deleted(
+    client: TestClient,
+) -> None:
+    here, trashed = _paper(client, "Here", "2412.1"), _paper(client, "Away", "2412.2")
+    gid = edit_library(client, "create", name="组", task_ids=[here, trashed])["groups"][
+        0
+    ]["id"]
+    _trash(client, trashed)
+    payload = {"action": "delete", "group_id": gid}
+    change = client.post("/api/library", json=payload).json()
+    assert set(change["papers"]) == {here, trashed}
+    members = list(change["papers"])
+    edit_library(client, "create", group_id=gid, name="组", task_ids=members)
+    _trash(client, trashed, trashed=False)
+    assert _view(client, trashed)["group_id"] == gid
 
 
 def test_paper_reports_translated_title_section_and_progress(
@@ -249,6 +279,29 @@ def test_takeaway_is_not_carried_over_from_an_unknown_original(
         assert _view(client, task)["takeaway"] == shown
 
 
+def test_groups_and_marks_are_ready_before_papers_are_sorted(
+    client: TestClient,
+) -> None:
+    task = _paper(client, "Speculative Decoding", "2412.6")
+    dual = json.dumps({"documents": {"translated": {"pages": 9}}}).encode()
+    reg_artifact(client, task, "dual_json", "build/dual.json", dual)
+    # 还没译好的一篇没有内容可整理，不算在等待之内
+    store = client.app.state.store
+    store_call(client, partial(mk_task_row, store, title="Running"))
+    for action in ("create", "read"):
+        payload = {"action": action, "name": "组", "task_ids": [task]}
+        assert client.post("/api/library", json=payload).status_code == HTTPStatus.OK
+    first = client.get("/api/library?wait=0").json()
+    assert first["pending"] == 1
+    assert _names(first) == ["组"]
+    paper = first["papers"][task]
+    assert (paper["group_id"], paper["finished"]) == (first["groups"][0]["id"], True)
+    assert (paper["marked"], paper["pages"]) == (True, 0)
+    rest = client.get("/api/library?wait=5").json()
+    assert (rest["pending"], rest["papers"][task]["pages"]) == (0, 9)
+    assert client.get("/api/library?wait=0").json() == rest
+
+
 def test_reading_to_the_end_finishes_a_paper_unless_the_user_disagrees(
     client: TestClient,
 ) -> None:
@@ -260,16 +313,17 @@ def test_reading_to_the_end_finishes_a_paper_unless_the_user_disagrees(
     _read_until(client, task, 5)
     assert _view(client, task)["finished"]
     _read_until(client, task, 5, at=time.time() - 60)
-    paper = _edit(client, "unread", task_ids=[task])["papers"][task]
-    assert (paper["finished"], paper["place"]) == (False, None)
+    paper = edit_library(client, "unread", task_ids=[task])["papers"][task]
+    assert (paper["finished"], paper["place"], paper["marked"]) == (False, None, True)
     # 标为未读之后又读到末尾，重新算读完
     _read_until(client, task, 5, at=time.time() + 60)
     assert _view(client, task)["finished"]
     _read_until(client, task, 1)
-    assert _edit(client, "read", task_ids=[task])["papers"][task]["finished"]
+    assert edit_library(client, "read", task_ids=[task])["papers"][task]["finished"]
     # 撤回标记后，回到按阅读位置判断
-    paper = _edit(client, "unmark", task_ids=[task])["papers"][task]
-    assert (paper["finished"], paper["place"]["page"]) == (False, 1)
+    paper = edit_library(client, "unmark", task_ids=[task])["papers"][task]
+    assert (paper["finished"], paper["marked"]) == (False, False)
+    assert paper["place"]["page"] == 1
 
 
 def test_existing_groups_gain_colours_and_order_when_the_database_upgrades(

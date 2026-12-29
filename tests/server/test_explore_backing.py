@@ -167,16 +167,29 @@ def test_a_measured_value_without_a_source_gets_the_only_passage_that_has_it() -
     assert (cite.paper, cite.numbers) == (VIDEO, True)
 
 
+def test_values_from_two_passages_of_one_paper_bring_both() -> None:
+    """两处合起来写全了才算；长度 2048 这样的条件常印在别处，不强求。"""
+    text, cites = prose("长度 2048 时多 1.07%，要 128.2 GPU 时。")
+    assert text == "长度 2048 时多 1.07%，要 128.2 GPU 时[1][2]。"
+    assert [(cite.page, cite.quote) for cite in cites] == [
+        (4, WARM),
+        (6, "Training costs 128.2 GPU hours."),
+    ]
+
+
+@pytest.mark.parametrize("text", ["另一篇报告了 77.7 ms", "多 1.07%，要 77.7 天"])
+def test_a_result_nobody_wrote_is_marked_as_not_found(text: str) -> None:
+    """不让读者以为它有依据，也不悄悄删掉这句话。"""
+    marked, cites = prose(f"{text}。还有 88.8 分的。")
+    assert marked == f"{text}[1]。还有 88.8 分的[1]。"
+    assert cites == [Cite()]
+
+
 @pytest.mark.parametrize(
-    "text",
-    [
-        "要扩到 256 帧就选它。",
-        "推断：204.0 ms 主要花在编码上。",
-        "另一篇报告了 77.7 ms。",
-    ],
+    "text", ["要扩到 256 帧就选它。", "推断：204.0 ms 主要花在编码上。"]
 )
-def test_a_source_is_not_made_up(text: str) -> None:
-    """孤零零一个常见的数、助手自己的推断、哪里都没写的数，都不配出处。"""
+def test_a_common_number_or_a_guess_gets_no_source(text: str) -> None:
+    """孤零零一个 256 说不出是哪一处；助手自己的推断本来就没有出处。"""
     assert prose(text) == (text, [])
 
 
@@ -197,4 +210,4 @@ def test_two_papers_with_the_same_number_leave_the_sentence_without_a_source() -
     ],
 )
 def test_only_precise_values_count_as_measured(text: str, values: list[float]) -> None:
-    assert [value for value, *_ in measured(text)] == values
+    assert [number.value for number in measured(text)] == values

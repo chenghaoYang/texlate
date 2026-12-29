@@ -1,4 +1,4 @@
-// 「缩放与纸色」：页面放多大，纸是什么颜色。重排里的字号在「Aa」，这里只剩纸色。
+// 「缩放与纸色」：PDF 放多大，纸是什么颜色。重排里的字号与纸色在「Aa」。
 
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import Icon from "../../components/Icon";
@@ -94,9 +94,7 @@ export default function Look(props: {
                 label={s.look}
                 class="rd-look"
             >
-                <Show when={props.store.mode() !== "reading"}>
-                    <Zoom store={props.store} nav={props.nav} />
-                </Show>
+                <Zoom store={props.store} nav={props.nav} />
                 <section>
                     <h2>{s.paper}</h2>
                     <PaperPicker />

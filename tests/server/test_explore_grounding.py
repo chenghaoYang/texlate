@@ -1,4 +1,4 @@
-"""出处与数值的核对：按编号引用、折线与热图、没有依据的数怎么处理。"""
+"""出处的核对：按编号引用、查无原文的怎么标，数怎样才算写在引文里。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.blockio import Checked, Sources, check_block, guide
-from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.numerals import claimed, numerals, stated
 from texlate.server.schemas.blocks import MAX_CITES, Cite, iter_cites
 
 FAST, SLOW, OUTSIDE = "task:fast", "task:slow", "arxiv:2501.00001"
@@ -66,8 +66,20 @@ class TestNumberedEvidence:
         assert checked.block is not None
         assert [item.numbers for item in checked.block.cites] == [True, True]
 
-    def test_a_number_that_does_not_exist_is_removed_and_counted(self) -> None:
-        assert prose("快 35%[E1]，更准[E9]。") == ("快 35%[1]，更准。", [4], 1)
+    @pytest.mark.parametrize("kind", ["prose", "callout"])
+    def test_a_sentence_without_a_source_keeps_a_mark_that_says_so(
+        self, kind: str
+    ) -> None:
+        checked = check(type=kind, text="快 35%[E1]，更准[E9]。")
+        assert checked.block is not None
+        assert checked.block.text == "快 35%[1]，更准[2]。"
+        assert [
+            (item.found, item.numbers, item.page, item.quote)
+            for item in checked.block.cites
+        ] == [(True, True, 4, SPEED), (False, False, None, "")]
+        assert checked.dropped == 0
+
+    def test_a_bar_without_a_source_is_removed_and_counted(self) -> None:
         bars = [
             {"label": "a", "value": 5.8, "cite": "E1"},
             {"label": "b", "value": 60.9, "cite": "E2"},
@@ -86,16 +98,6 @@ class TestNumberedEvidence:
         assert len(checked.block.cites) == MAX_CITES
         assert checked.block.text == "快 35%" + "".join(marks[:-1])
         assert checked.dropped == 0
-
-    def test_a_warning_cites_like_prose(self) -> None:
-        text = "只比教师快 35%[E1]，更准[E9]。"
-        checked = check(type="callout", tone="warning", text=text)
-        assert checked.block is not None
-        assert checked.block.text == "只比教师快 35%[1]，更准。"
-        assert [(item.page, item.numbers) for item in checked.block.cites] == [
-            (4, True)
-        ]
-        assert checked.dropped == 1
 
     @pytest.mark.parametrize(
         "block",
@@ -156,6 +158,30 @@ class TestNumberedEvidence:
         assert first.cite.quote == SPEED
         assert (second.paper, second.cite) == ("", None)
 
+    def test_a_quote_that_is_not_in_the_paper_is_shown_as_not_found(self) -> None:
+        """抄来的原话留给读者看；页码是助手自己说的，不留。"""
+        made_up = {"paper": FAST, "page": 4, "quote": "90% faster than the teacher"}
+        unused = {"paper": FAST, "page": 4, "quote": "never mentioned"}
+        checked = check(type="prose", text="快 90%[1]。", cites=[made_up, unused])
+        assert checked.block is not None
+        assert checked.block.text == "快 90%[1]。"
+        assert checked.block.cites == [Cite(paper=FAST, quote=made_up["quote"])]
+        stranger = made_up | {"paper": "task:nobody"}
+        items = [
+            {"date": "2026", "title": "蒸馏", "detail": "快 90%", "cite": stranger}
+        ]
+        checked = check(type="timeline", title="t", items=items * 2)
+        assert checked.block is not None
+        assert checked.block.items[0].cite == Cite(quote=made_up["quote"])
+
+    def test_a_story_built_by_the_program_drops_what_it_cannot_find(self) -> None:
+        sources = Sources(papers=NUMBERED.papers, evidence=NUMBERED.evidence)
+        record = {"type": "prose", "text": "快 35%[E1]，更准[E9]。"}
+        checked = check_block(record, sources)
+        assert checked.block is not None
+        assert checked.block.text == "快 35%[1]，更准。"
+        assert len(checked.block.cites) == checked.dropped == 1
+
     def test_a_quotation_always_shows_words_that_are_in_the_paper(self) -> None:
         checked = check(type="quote", text="35% faster, amazingly", cite="E1")
         assert checked.block is not None
@@ -187,109 +213,22 @@ class TestNumberedEvidence:
             assert mark in numbered
 
 
-class TestNumbersNeedASource:
-    def test_a_figure_without_support_is_dropped_once(self) -> None:
-        items = [
-            {"value": "35%", "label": "句子里就有", "cite": "E1"},
-            {"value": "61.2", "label": "同一页的表里有", "cite": "E1"},
-            {"value": "41%", "label": "没写过", "cite": "E1"},
-            {"value": "2×", "label": "没给出处"},
-            {"value": "更稳", "label": "不是数", "cite": "E1"},
-        ]
-        checked = check(type="stats", items=items)
-        assert checked.block is not None
-        assert [(item.value, item.cite.numbers) for item in checked.block.items] == [
-            ("35%", True),
-            ("61.2", False),
-            ("更稳", False),
-        ]
-        assert checked.dropped == len(items) - len(checked.block.items)
-
-    def test_a_chart_left_with_one_bar_is_not_drawn(self) -> None:
-        bars = [
-            {"label": "a", "value": 5.8, "cite": "E1"},
-            {"label": "b", "value": 9.9, "cite": "E1"},
-        ]
-        lost = check(type="bars", title="t", items=bars)
-        assert lost == Checked(None, 1, unfounded=True)
-
-    def test_a_curve_is_backed_when_the_page_prints_every_point(self) -> None:
-        def line(*ys: float) -> Checked:
-            points = [{"x": x, "y": y} for x, y in enumerate(ys, 1)]
-            series = [{"name": "a", "points": points}]
-            return check(type="lines", title="t", series=series, cite="E2")
-
-        printed = line(4.3, 5.8, 60.9)
-        assert printed.block is not None
-        assert printed.block.cite.numbers
-        partly = line(4.3, 5.8, 77)
-        assert partly.block is not None
-        assert [point.y for point in partly.block.series[0].points] == [4.3, 5.8]
-        assert partly.dropped == 1
-        assert line(1.23, 4.56).block is None
-
-    def test_grid_and_table_cells_without_support_are_emptied(self) -> None:
-        grid = check(
-            type="heatmap",
-            title="t",
-            x_labels=["FPS", "准确率"],
-            y_labels=["老师", "学生"],
-            values=[[4.3, 61.2], [5.8, 99]],
-            cite="E2",
-        )
-        assert grid.block is not None
-        assert grid.block.values == [[4.3, 61.2], [5.8, None]]
-        mostly_made_up = check(
-            type="heatmap",
-            title="t",
-            x_labels=["a", "b", "c"],
-            y_labels=["d"],
-            values=[[4.3, 98, 99]],
-            cite="E2",
-        )
-        assert mostly_made_up.block is None
-        cells = [
-            {"text": "快 35%", "cite": "E1"},
-            {"text": "99.9%", "cite": "E1"},
-            {"text": "InternVL3-8B 作老师"},
-        ]
-        table = check(
-            type="table", columns=[{"label": "x"}] * 3, rows=[{"cells": cells}]
-        )
-        assert table.block is not None
-        assert [cell.text for cell in table.block.rows[0].cells] == [
-            "快 35%",
-            "",
-            "InternVL3-8B 作老师",
-        ]
-        assert (grid.dropped, table.dropped) == (1, 1)
-
-    def test_a_footnote_says_whether_the_numbers_before_it_are_in_the_quote(
-        self,
-    ) -> None:
-        checked = check(
-            type="prose",
-            text="两篇思路相反。快 35%[E1]，准确率 72%[E2]；训练要 21 天[E4]，很贵[E1]。",
-        )
-        assert checked.block is not None
-        assert [item.numbers for item in iter_cites(checked.block)] == [
-            True,
-            False,
-            True,
-        ]
-
-
 @pytest.mark.parametrize(
     ("claim", "text", "same"),
     [
         ("80 亿", "an 8B model", True),
         ("1.3M", "1,300,000 samples", True),
-        ("提升35%", "a gain of 0.35", True),
+        ("32K", "a window of 32768 tokens", True),
         (".88", "ρ = 0.88", True),
         ("4 倍", "four times cheaper", True),
+        ("21 天", "twenty-one days", True),
         ("20", "10,20,30", True),
         ("1000万", "a 10-million row table", True),
-        ("2 千万", "20M tokens", True),
+        ("3 千万", "30M samples", True),
+        ("0.204 秒", "takes 204.0 ms", True),
+        ("快 2.36 倍", "FA2 7.923 ETA 3.351 2.36", True),
+        ("降低 34.6%", "532.3 (-34.6%)", True),
+        ("20", "10–20 runs", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
         ("没有数", "12 runs", False),
@@ -299,3 +238,31 @@ def test_numbers_are_compared_by_value_not_by_spelling(
     claim: str, text: str, *, same: bool
 ) -> None:
     assert stated(numerals(claim), numerals(text)) is same
+
+
+@pytest.mark.parametrize(
+    ("claim", "text"),
+    [
+        ("8 万", "a context of 8K tokens"),
+        ("8B", "a model with 8M parameters"),
+        ("5 亿", "5 billion tokens"),
+        ("35 倍", "35% faster"),
+        ("204 秒", "takes 204 ms"),
+        ("16%", "16 GB of cache"),
+        ("100%", "as shown in Table 1"),
+        ("50%", "half a day"),
+        ("5%", "a 0.05 learning rate"),
+        ("1", "on 100 videos"),
+        ("+3.2", "changes by -3.2 points"),
+    ],
+)
+def test_the_same_digits_in_another_unit_or_direction_do_not_count(
+    claim: str, text: str
+) -> None:
+    """量级、单位或正负不同，数写得一样也不是一回事。"""
+    assert not stated(numerals(claim), numerals(text))
+
+
+def test_figures_inside_a_name_are_not_claims() -> None:
+    names = "INTELLECT-4 接 InternVL3-8B 和 Qwen3，"
+    assert [number.value for number in claimed(names + "快 1.5 倍")] == [1.5]

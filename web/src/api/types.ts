@@ -6,6 +6,8 @@
 import type { components } from "./schema.gen";
 import {
     CHUNK_STATUSES,
+    FEED_INTERVALS,
+    FEED_SORTS,
     KIND_URL,
     REASONING_EFFORTS,
     STAGES,
@@ -103,6 +105,7 @@ export type ProofPart = S["ProofPart"];
 export type ProofSection = S["ProofSection"];
 
 export type LibraryResponse = S["LibraryResponse"];
+export type LibraryChange = S["LibraryChange"];
 export type LibraryAction = S["LibraryAction"];
 export type LibraryPaper = S["LibraryPaper"];
 export type LibraryGroup = S["LibraryGroup"];
@@ -210,8 +213,9 @@ export function isLocalHealth(
 // ---------- Discover & Refs ----------
 export type DiscoverTopic = S["DiscoverTopic"];
 export type DiscoverCategory = S["DiscoverCategory"];
-export type DiscoverPaper = S["DiscoverPaper"];
-export type DiscoverFeed = S["DiscoverFeedResponse"];
+export type Chart = S["Chart"];
+export type ChartSort = (typeof FEED_SORTS)[number];
+export type ChartSpan = (typeof FEED_INTERVALS)[number];
 export type DiscoverHit = S["DiscoverHit"];
 export type AxOverview = S["DiscoverOverviewResponse"];
 export type RefLookupItem = S["RefLookupItem"];

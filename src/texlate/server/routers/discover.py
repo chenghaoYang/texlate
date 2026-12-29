@@ -1,19 +1,19 @@
-"""discover 路由：alphaXiv 公共面只读代理（feed/搜索/导读/OG 卡）。
+"""discover 路由：alphaXiv 的榜单、搜索、导读与 OG 卡，只读。
 
 alphaXiv 的 CORS 固定回 ``allow-origin: https://www.alphaxiv.org``——
 浏览器侧第三方直连被挡，发现层数据只能由服务端代取（逆向报告
 ``docs/research/2026-10-16-产品路线依据.md``，端点形状
-均实测过）。全部是机会型增强、不进核心管线：feed/search/og 上游失败
-归一 502 ``discover_upstream``，前端整块隐藏；overview 链上任一环
-404 或目标语言未生成回 ``{"available": false}``，网络/5xx 才 502。
+均实测过）。全部是机会型增强、不进核心管线：上游失败归一 502
+``discover_upstream``，榜单在本机存有上一份时先给那份；overview 链上
+任一环 404 或目标语言未生成回 ``{"available": false}``，网络/5xx 才 502。
 """
 
 from __future__ import annotations
 
-import json
 import logging
+import re
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -21,39 +21,44 @@ from fastapi.responses import JSONResponse
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool, _TtlCache
 from texlate.server.alphaxiv_topics import CATEGORIES
+from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail
+from texlate.server.explore.corpus import published_of
 from texlate.server.http import _api_error
 from texlate.server.schemas.discover import (
-    FEED_INTERVALS,
-    FEED_SORTS,
+    Chart,
     DiscoverCategory,
-    DiscoverFeedResponse,
     DiscoverHit,
     DiscoverOverviewResponse,
     DiscoverTopic,
+    FeedInterval,
+    FeedSort,
 )
+from texlate.server.schemas.explore import PaperCard
+from texlate.server.settings import server_mode
 
 if TYPE_CHECKING:
     import httpx
     from fastapi import FastAPI
 
+    from texlate.server.explore.charts import Charts
+    from texlate.server.explore.sources import Sources
     from texlate.server.routers.deps import AppDeps
 
 log = logging.getLogger(__name__)
 
 _AX_API = "https://api.alphaxiv.org"
 
-#: feed 参数白名单（单源在 ``server.schemas.discover``）
-_FEED_SORTS = frozenset(FEED_SORTS)
-_FEED_INTERVALS = frozenset(FEED_INTERVALS)
-
+#: 界面语言
+Lang = Literal["zh", "en"]
 _SEARCH_Q_MAX = 200
-_ABSTRACT_PREVIEW = 480
+_LAST_PAGE = 100
+#: 搜索结果的摘要开头带着日期，如 ``Nov 30, 2022 • ``
+_SNIPPET_DATE = re.compile(r"^\s*[A-Z][a-z]{2} \d{1,2}, \d{4}\s*•\s*")
 
 
-#: 进程内 TTL 缓存——feed 10min、搜索 2min、导读 30min、OG 字节 24h。
+#: 进程内 TTL 缓存——搜索 2min、导读 30min、OG 字节 24h；榜单另由 ``Sources`` 存在本机。
 #: 都是只读公共数据的弱新鲜度面；容量上界防内存账失控。
 #: （``_TtlCache``/loop 分桶池单源在 ``texlate.server._ttlcache``）
-_feed_cache = _TtlCache[dict[str, Any]](ttl=600, max_entries=64)
 _search_cache = _TtlCache[list[dict[str, Any]]](ttl=120, max_entries=256)
 _overview_cache = _TtlCache[dict[str, Any]](ttl=1800, max_entries=256)
 _og_cache = _TtlCache[bytes](ttl=86400, max_entries=64)
@@ -144,8 +149,8 @@ def _checked_arxiv_id(raw: str) -> str:
     return f"{base}v{ver}" if ver is not None else base
 
 
-async def _fetch_overview(aid: str) -> dict[str, Any] | None:
-    """legacy→pvid→status→zh 优先/en 兜底三步链；任一 404/未生成 → ``None``。"""
+async def _fetch_overview(aid: str, want: Lang) -> dict[str, Any] | None:
+    """legacy→pvid→status→导读三步链，没有 ``want`` 就取另一种；任一 404/未生成 → ``None``。"""
     resp = await _ax_get(f"/papers/v3/legacy/{aid}")
     if resp.status_code == HTTPStatus.NOT_FOUND:
         return None
@@ -164,11 +169,14 @@ async def _fetch_overview(aid: str) -> dict[str, Any] | None:
     translations = status.get("translations") or {}
     if not isinstance(translations, dict):
         translations = {}
-    zh_done = (translations.get("zh") or {}).get("state") == "done"
-    en_done = (translations.get("en") or {}).get("state") == "done" or status.get(
-        "state"
-    ) == "done"
-    lang = "zh" if zh_done else "en" if en_done else ""
+    done = {
+        name
+        for name in translations
+        if (translations[name] or {}).get("state") == "done"
+    }
+    if status.get("state") == "done":
+        done.add("en")
+    lang = next((name for name in (want, "zh", "en") if name in done), "")
     if not lang:
         return None
     resp = await _ax_get(f"/papers/v3/{pvid}/overview/{lang}")
@@ -189,75 +197,38 @@ async def _fetch_overview(aid: str) -> dict[str, Any] | None:
     }
 
 
-def _card(paper: dict[str, Any]) -> dict[str, Any]:
-    """仅传递榜单卡片需要的字段，避免下发整份作者和机构数据。"""
-    fields = (
-        "id",
-        "universal_paper_id",
-        "canonical_id",
-        "title",
-        "image_url",
-        "github_stars",
-        "github_url",
-        "topics",
-        "source_name",
-        "publication_date",
+def _hit_card(hit: dict[str, Any], sources: Sources) -> PaperCard | None:
+    """一条搜索结果的名片：见过的论文用存着的那张，没见过的先用搜索给的这点信息。"""
+    name, title, snippet = (hit.get(it) for it in ("paperId", "title", "snippet"))
+    if not isinstance(name, str) or not name:
+        return None
+    key, aid = key_of(name), known_id(name)
+    if (known := sources.known(aid or key)) is not None:
+        return known
+    if not isinstance(title, str) or not title.strip():
+        return None
+    return PaperCard(
+        key=key,
+        arxiv_id=aid,
+        title=" ".join(title.split()),
+        published=published_of(aid),
+        summary=_SNIPPET_DATE.sub("", snippet) if isinstance(snippet, str) else "",
+        image=thumbnail(aid) if aid else "",
     )
-    card = {k: paper[k] for k in fields if k in paper}
-    abstract = paper.get("abstract")
-    if isinstance(abstract, str) and abstract:
-        card["abstract"] = abstract[:_ABSTRACT_PREVIEW]
-    summary = paper.get("paper_summary")
-    if not isinstance(summary, dict):
-        summary = {}
-    card["feed_description"] = (
-        paper.get("feed_description")
-        or summary.get("feedDescription")
-        or summary.get("summary")
-        or ""
-    )
-    metrics = paper.get("metrics")
-    if isinstance(metrics, dict) and "visits_count" in metrics:
-        card["metrics"] = {"visits_count": metrics["visits_count"]}
-    return card
 
 
-async def _fetch_feed(
-    sort: str, interval: str, page: int, page_size: int, topic: list[str] | None
-) -> dict[str, Any]:
-    """榜单按实际发送的查询参数缓存，主题的选择顺序不影响结果。"""
-    if sort not in _FEED_SORTS:
-        raise _api_error(400, f"sort ∈ {sorted(_FEED_SORTS)}", "invalid_request")
-    if interval not in _FEED_INTERVALS:
-        raise _api_error(
-            400, f"interval ∈ {sorted(_FEED_INTERVALS)}", "invalid_request"
-        )
-    page_size = max(1, min(30, page_size))
-    topics = sorted({name.strip() for name in topic or [] if name.strip()})
-    params = {
-        "sort": sort,
-        "interval": interval,
-        # alphaXiv 从第 0 页开始，TeXlate 对外从第 1 页开始。
-        "pageNum": str(page - 1),
-        "pageSize": str(page_size),
-    }
-    params["topics"] = json.dumps(
-        topics or ["Computer Science", "stat.ML"], separators=(",", ":")
-    )
-    key = json.dumps(params)
-    cached = _feed_cache.get(key)
-    if cached is None:
-        resp = await _ax_get("/papers/v3/feed", params=params)
-        _check_2xx(resp, "feed")
-        cached = _ax_json(resp, "feed", dict)
-        if "page" in cached:
-            cached["page"] = page
-        _feed_cache.put(key, cached)
-    return cached
+def _hits(body: list[Any], sources: Sources) -> list[dict[str, Any]]:
+    """上游的条目原样保留，另附名片。"""
+    out = []
+    for hit in body:
+        if isinstance(hit, dict):
+            card = _hit_card(hit, sources)
+            out.append(hit | {"card": card and card.model_dump(mode="json")})
+    return out
 
 
-def register(app: FastAPI, _deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点分支计入
-    """挂载 discover 端点（全是只读 GET，不占配额/租户面）。"""
+def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点分支计入
+    """挂载 discover 端点，全是只读 GET，不占配额。"""
 
     @app.get("/api/discover/topics", response_model=list[DiscoverCategory])
     async def discover_topics() -> list[DiscoverCategory]:
@@ -274,32 +245,28 @@ def register(app: FastAPI, _deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端�
             for value, label, subcategories, custom in CATEGORIES
         ]
 
-    @app.get(
-        "/api/discover/feed",
-        response_model=DiscoverFeedResponse,
-        response_model_exclude_none=True,
-    )
-    async def discover_feed(  # noqa: PLR0913 -- FastAPI 独立查询参数
-        sort: str = "Hot",
-        interval: str = "7 Days",
+    @app.get("/api/discover/feed")
+    async def discover_feed(
+        request: Request,
+        sort: FeedSort = "Hot",
+        interval: FeedInterval = "7 Days",
         page: int = 1,
-        page_size: int = 12,
-        *,
-        compact: bool = False,
         topic: Annotated[list[str] | None, Query()] = None,
-    ) -> Response:
-        """榜单页码从 1 开始。重复 topic 参数取并集，compact 仅返回卡片字段。"""
-        page = max(1, min(100, page))
-        cached = await _fetch_feed(sort, interval, page, page_size, topic)
-        papers = cached.get("papers")
-        if compact and isinstance(papers, list):
-            return JSONResponse(
-                {
-                    "page": page,
-                    "papers": [_card(p) for p in papers if isinstance(p, dict)],
-                }
-            )
-        return JSONResponse(cached)
+    ) -> Chart:
+        """一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。
+
+        本机模式下写明每篇和论文库的关系；多租户部署只有名次。
+        """
+        wanted = (sort, interval, max(1, min(_LAST_PAGE, page)), topic or ())
+        if server_mode() == "local":
+            charts: Charts = app.state.explore_charts
+            chart = await charts.page(deps.auth(request).tenant, *wanted)
+        else:
+            sources: Sources = app.state.explore_sources
+            chart = await sources.chart(*wanted)
+        if chart is None:
+            raise _api_error(502, "alphaxiv feed unavailable", "discover_upstream")
+        return chart
 
     @app.get(
         "/api/discover/search",
@@ -307,42 +274,42 @@ def register(app: FastAPI, _deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端�
         response_model_exclude_none=True,
     )
     async def discover_search(q: str = "") -> Response:
-        """快搜建议代理（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表）。"""
+        """快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），另附名片。"""
         q = q.strip()
         if not q or len(q) > _SEARCH_Q_MAX:
             raise _api_error(400, f"q 须为 1–{_SEARCH_Q_MAX} 字符", "invalid_request")
-        cached = _search_cache.get(q)
-        if cached is not None:
-            return JSONResponse(cached)
-        resp = await _ax_get(
-            "/search/v2/paper/fast",
-            params={"q": q, "includePrivate": "false"},
-        )
-        _check_2xx(resp, "search")
-        body: list[dict[str, Any]] = _ax_json(resp, "search", list)
-        _search_cache.put(q, body)
-        return JSONResponse(body)
+        body = _search_cache.get(q)
+        if body is None:
+            resp = await _ax_get(
+                "/search/v2/paper/fast",
+                params={"q": q, "includePrivate": "false"},
+            )
+            _check_2xx(resp, "search")
+            body = _ax_json(resp, "search", list)
+            _search_cache.put(q, body)
+        return JSONResponse(_hits(body, app.state.explore_sources))
 
     @app.get(
         "/api/discover/overview/{arxiv_id:path}",
         response_model=DiscoverOverviewResponse,
         response_model_exclude_none=True,
     )
-    async def discover_overview(arxiv_id: str) -> Response:
-        """机会型 AI 导读（zh 优先/en 兜底）。
+    async def discover_overview(arxiv_id: str, lang: Lang = "zh") -> Response:
+        """机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。
 
         未收录或未生成 → ``{"available": false}``（非错误，前端静默隐藏）。
         回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。
         """
         aid = _checked_arxiv_id(arxiv_id)
-        cached = _overview_cache.get(aid)
+        key = f"{aid} {lang}"
+        cached = _overview_cache.get(key)
         if cached is not None:
             return JSONResponse(cached)
-        body = await _fetch_overview(aid)
+        body = await _fetch_overview(aid, lang)
         if body is None:
             body = {"available": False}
         # 负结果同进 30min 缓存——否则未收录论文每次首页加载都打穿三步上游链
-        _overview_cache.put(aid, body)
+        _overview_cache.put(key, body)
         return JSONResponse(body)
 
     @app.get("/api/discover/og/{arxiv_id:path}")

@@ -41,7 +41,8 @@ class InsightReading(_Out):
     ``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。
     ``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，
     停下后接着写的没有。
-    ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。
+    ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到
+    出处的不算，那些留在原处，``found`` 为假。
     ``legacy`` 表示由早期的纯文字精读转换而来。
     """
 
@@ -97,9 +98,9 @@ class InsightState(_Out):
 class InsightRequest(BaseModel):
     """对一篇论文的操作。
 
-    ``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，
-    写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
-    分别停止精读和回答，已收到的内容保留。
+    ``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头
+    重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
+    分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

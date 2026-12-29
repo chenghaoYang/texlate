@@ -245,6 +245,64 @@ def test_a_refresh_replaces_the_reading_only_when_it_is_complete(
     assert block(done["reading"], "claim")["text"] == "新的结论。"
 
 
+def test_a_refresh_that_failed_halfway_can_be_finished_or_given_up(
+    client: TestClient, agent: Agent
+) -> None:
+    def fail() -> dict[str, Any]:
+        agent.script = (changed, NUMBERS, METHOD, AgentError("额度用完了"))
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    changed = {**CLAIM, "text": "新的结论。"}
+    half = fail()
+    assert (half["reading"], names(half["draft"])) == (
+        first,
+        ["claim", "numbers", "method"],
+    )
+    agent.script = (EVIDENCE, TRUST, NEXT)
+    paper.post("analyze")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert block(done, "claim")["text"] == "新的结论。"
+    assert names(done) == ["claim", "numbers", "method", "evidence", "trust"]
+    assert "新的结论" in agent.prompts[-1]
+
+    fail()
+    given_up = paper.post("stop")
+    assert (given_up["reading"], given_up["draft"]) == (done, None)
+    assert paper.get() == given_up
+
+
+def test_stopping_what_is_not_running_changes_nothing(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.post("stop")
+    assert not paper.path.exists()
+    agent.script = (CLAIM, AgentError("额度用完了"))
+    paper.post("analyze")
+    failed = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert paper.post("stop") == failed
+
+
+def test_a_refresh_interrupted_by_quitting_can_be_continued(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    agent.script = ({**CLAIM, "text": "新的结论。"}, METHOD, None)
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"] and len(s["draft"]["sections"]) > 1)
+    client.portal.call(client.app.state.insight_service.close)
+    state = paper.get()
+    assert (state["reading"], names(state["draft"])) == (first, ["claim", "method"])
+    assert (state["draft"]["status"], state["draft"]["error"]) == (
+        "error",
+        "写到一半时应用退出了",
+    )
+
+
 def test_a_refresh_that_breaks_off_does_not_replace_a_whole_reading(
     client: TestClient, agent: Agent
 ) -> None:

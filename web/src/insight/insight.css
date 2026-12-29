@@ -18,6 +18,11 @@
 .insight :is(h1, h2, h3, p, ul, ol) {
     margin: 0;
 }
+/* 用键盘走到哪里，就停在提问框的上方，不压在它底下。留白写在这些元素上而不写在滚动区上，
+   点进提问框时正文才不会跟着跳 */
+.insight-page :is(a, button, input, [tabindex="0"]) {
+    scroll-margin-bottom: 96px;
+}
 
 /* ---------- 题目 ---------- */
 

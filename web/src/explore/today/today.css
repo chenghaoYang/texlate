@@ -195,7 +195,6 @@
     margin-top: 8px !important;
     color: var(--print-soft);
     font: 400 var(--text-body) var(--font-ui);
-    text-wrap: pretty;
 }
 .story.wide .story-dek,
 .story.full .story-dek {
@@ -348,8 +347,10 @@
 
 /* ---------- 两种看法 ---------- */
 
-/* 左右两半各有开头、封面和说明，三行分别对齐。封面占剩下的高度，说明写几行它就让几行 */
+/* 左右两半各有开头、封面和说明，三行分别对齐。封面占剩下的高度，说明写几行它就让几行。
+   --seam 是中间那道口子最远伸到哪里，字和它至少隔十四个像素 */
 .story-spread {
+    --clear: calc(var(--seam) + 14px);
     position: absolute;
     inset: 0;
     display: grid;
@@ -362,10 +363,10 @@
     display: grid;
     grid-row: span 3;
     grid-template-rows: subgrid;
-    padding: 0 28px;
+    padding: 0 var(--clear) 0 28px;
 }
 .story-spread > div + div {
-    padding-left: 34px;
+    padding: 0 28px 0 var(--clear);
 }
 .story-spread :is(.story-kicker, .story-dek, figcaption) {
     color: var(--print-block-soft);
@@ -391,7 +392,7 @@
     width: auto;
     height: 100%;
     /* 半张卡片减去左右留白，封面不比这更宽 */
-    max-height: calc((50cqw - 62px) * 22 / 17);
+    max-height: calc((50cqw - 28px - var(--clear)) * 22 / 17);
     justify-self: start;
     rotate: 1.5deg;
 }
@@ -408,8 +409,8 @@
 .story-spread > div + div figcaption > b {
     color: var(--print-other);
 }
-/* 够宽时封面有整张卡片那么高，结论紧挨着题目写在旁边 */
-@container story (min-width: 860px) {
+/* 整行宽时结论紧挨着封面写在旁边 */
+@container story (min-width: 960px) {
     .story-spread figure {
         display: flex;
         gap: 24px;
@@ -441,11 +442,11 @@
     flex-direction: column;
     justify-content: space-between;
     height: 56%;
-    padding: 20px 22px;
+    padding: 20px 22px var(--clear);
 }
 .story-spread.stacked > div + div {
     height: 44%;
-    padding-top: 30px;
+    padding: var(--clear) 22px 20px;
 }
 .story-spread.stacked .story-dek {
     margin-top: 0 !important;

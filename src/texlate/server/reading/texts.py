@@ -14,7 +14,7 @@ from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.macros import definition_spans
-from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED
+from texlate.server.reading.mathrows import numbered_in
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -26,8 +26,7 @@ if TYPE_CHECKING:
 type Text = dict[str, Any]
 
 _ENVIRONMENT: Final = re.compile(r"\s*\\begin\s*\{([a-z]+)\}")
-#: 译块占位符；``HEAD`` 只指译块开头的那组括号。
-_CHUNK: Final = re.compile(r"\[\[(CHUNK|HEAD)_(\d+)\]\]")
+_MARK: Final = re.compile(r"\[\[TEXLATE_(CHUNK|HEAD|EQ)_(\d{1,9})\]\]")
 _BRACKETS: Final = {"[": match_bracket, "{": match_brace}
 
 
@@ -58,7 +57,7 @@ class TextReader:
         return self.read(self.compose(start, end, skip))
 
     def compose(self, start: int, end: int, skip: Iterable[Span] = ()) -> str:
-        """区间 → 一行 LaTeX，译块与带编号的公式写成占位符，供 ``read`` 解析。
+        """区间 → 一行 LaTeX，译块与带编号的公式写成记号，供 ``read`` 解析。
 
         译块归它起点所在的区间，超出区间末尾的部分也一起取走。
         """
@@ -69,7 +68,7 @@ class TextReader:
         for chunk in self.paper.chunks_in(pos, end):
             if chunk.start < pos or any(a <= chunk.start < b for a, b in holes):
                 continue
-            parts += (self._between(pos, chunk.start, holes), f"[[CHUNK_{chunk.seq}]]")
+            parts += (self._between(pos, chunk.start, holes), mark("CHUNK", chunk.seq))
             pos = chunk.end
         parts.append(self._between(pos, end, holes))
         return "".join(parts)
@@ -84,13 +83,13 @@ class TextReader:
         if chunk is None:
             return self.compose(*span)
         self._headless.add(chunk.seq)
-        return f"[[HEAD_{chunk.seq}]]"
+        return mark("HEAD", chunk.seq)
 
     def read(self, tex: str) -> Text | None:
         """解析 ``compose`` 写出的文字。"""
-        found = _CHUNK.findall(tex)
-        seqs = [int(seq) for _, seq in found]
-        self.used.update(int(seq) for kind, seq in found if kind == "CHUNK")
+        found = [(kind, seq) for kind, seq in self._marks(tex) if kind != "EQ"]
+        seqs = [seq for _, seq in found]
+        self.used.update(seq for kind, seq in found if kind == "CHUNK")
         english = self._side(tex, "en")
         if not english:
             return None
@@ -103,7 +102,7 @@ class TextReader:
         }
 
     def _between(self, start: int, end: int, holes: Sequence[Span]) -> str:
-        """两个译块之间的原文，去掉命令定义与 ``holes``，公式换成占位符。"""
+        """两个译块之间的原文，去掉命令定义与 ``holes``，公式换成记号。"""
         if start >= end:
             return ""
         source = self.paper.source
@@ -113,7 +112,7 @@ class TextReader:
             for a, b in definition_spans(source.view[start:end])
         ]
         cuts += [
-            (at, stop, f"[[EQ_{at}]]")
+            (at, stop, mark("EQ", at))
             for at, (stop, _) in self.equations.items()
             if start <= at < end
         ]
@@ -129,20 +128,27 @@ class TextReader:
             text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
         return text
 
+    def _marks(self, tex: str) -> list[tuple[str, int]]:
+        """``compose`` 写进 ``tex`` 的记号，按先后给出种类与序号（或公式的起点）。"""
+        return [
+            (kind, int(at))
+            for kind, at in _MARK.findall(tex)
+            if int(at) in (self.equations if kind == "EQ" else self.paper.placed)
+        ]
+
     def _side(self, tex: str, lang: Lang) -> list[Inline]:
         """一种语言的完整文字。"""
         reader, shown = self.paper.reader, self.paper.source.shown
-        chunks = {
-            f"[[{kind}_{seq}]]": Chunk(int(seq), self._chunk(kind, int(seq), lang))
-            for kind, seq in _CHUNK.findall(tex)
-        }
-        inside = {
-            key: self.equations[int(key[5:-2])]
-            for key in PH_RX.findall(tex)
-            if key.startswith("[[EQ_")
-        }
-        table = {key: shown[int(key[5:-2]) : end] for key, (end, _) in inside.items()}
-        numbers = {key: rows for key, (_, rows) in inside.items()}
+        chunks: dict[str, Chunk] = {}
+        table: dict[str, str] = {}
+        numbers: dict[str, Sequence[str]] = {}
+        for kind, at in self._marks(tex):
+            key = mark(kind, at)
+            if kind == "EQ":
+                end, numbers[key] = self.equations[at]
+                table[key] = shown[at:end]
+            else:
+                chunks[key] = Chunk(at, self._chunk(kind, at, lang))
         return reader.finish(reader.parse(tex, table, numbers, chunks), lang)
 
     def _chunk(self, kind: str, seq: int, lang: Lang) -> list[Inline]:
@@ -161,7 +167,7 @@ class TextReader:
     def _chunk_equations(
         self, seq: int, row: Mapping[str, Any]
     ) -> dict[str, Sequence[str]]:
-        """译块里公式占位符各行的编号：按原文先后与源码里的公式一一对应。"""
+        """译块里公式占位符各行的编号：按原文先后与源码里带编号的公式环境一一对应。"""
         table: Mapping[str, str] = row.get("ph") or {}
         blocks = {key for key in table if key.startswith("[[DMATH")}
         if not blocks:
@@ -176,7 +182,7 @@ class TextReader:
         )
         order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
         return {
-            key: next(numbers, ()) if _is_numbered(table[key]) else ()
+            key: [n for _ in range(numbered_in(table[key])) for n in next(numbers, ())]
             for key in order
             if key in blocks
         }
@@ -185,6 +191,19 @@ class TextReader:
         row = self.rows.get(seq) or {}
         zh = str(row.get("zh") or "").strip()
         return bool(zh) and zh != str(row.get("en") or "").strip()
+
+
+def mark(kind: str, at: int) -> str:
+    """``compose`` 里的记号：译块 ``CHUNK``、译块开头的括号 ``HEAD``、公式 ``EQ``。
+
+    名字带上程序名，论文里写着 ``[[CHUNK_1]]`` 这样的字才不会认错。
+    """
+    return f"[[TEXLATE_{kind}_{at}]]"
+
+
+def has_marks(tex: str) -> bool:
+    """``compose`` 写出的文字里有没有译块或公式。"""
+    return bool(_MARK.search(tex))
 
 
 def _hides(hidden: Span, span: Span) -> bool:
@@ -207,11 +226,6 @@ def _split_head(text: str) -> tuple[str, str]:
     match = None if PH_RX.match(text, at) else _BRACKETS.get(text[at : at + 1])
     end = match(text, at) if match else None
     return (text[at + 1 : end - 1], text[end:]) if end else ("", text)
-
-
-def _is_numbered(raw: str) -> bool:
-    match = _ENVIRONMENT.match(raw)
-    return match is not None and match[1] in ROW_NUMBERED | ONE_NUMBERED
 
 
 def _unwrap(parts: list[Inline]) -> list[Inline]:

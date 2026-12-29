@@ -1,4 +1,4 @@
-"""论文库分组、用户选择、已读标记与按译本保存的增强索引。"""
+"""论文库分组、用户选择、已读标记与模型提炼的索引。"""
 
 from __future__ import annotations
 
@@ -25,18 +25,29 @@ class LibraryRepo(_Repo):
     """与任务库共用租户和事务，删除分组只清除归属。"""
 
     def editions(self, tenant: str) -> list[dict[str, Any]]:
-        """按最新译本优先取任务元数据，增强索引仅在对应修订有效。"""
+        """按最新译本优先取任务元数据。
+
+        模型索引带着提炼时的修订与原文指纹，还算不算数由 ``model_index`` 判断。
+        """
         rows = self.conn.execute(
             "SELECT t.id, t.arxiv_id, t.title, t.source_name, t.kind, t.published_rev,"
             " t.published_input, t.main_tex, t.created_at, f.path, i.summary, i.keywords,"
+            " i.rev AS indexed_rev, i.original AS indexed_original,"
             " e.path AS en_path, e.sha256 AS en_sha"
             " FROM tasks t"
             " LEFT JOIN files f ON f.task_id=t.id AND f.kind='dual_json'"
             " LEFT JOIN files e ON e.task_id=t.id AND e.kind='en_pdf'"
-            " LEFT JOIN paper_insights i ON i.task_id=t.id AND i.rev=t.published_rev"
+            " LEFT JOIN paper_insights i ON i.task_id=t.id"
             " WHERE t.tenant=? AND t.trashed_at IS NULL"
             " ORDER BY t.created_at DESC, t.id DESC",
             (tenant,),
+        )
+        return [dict(r) for r in rows]
+
+    def identities(self, tenant: str) -> list[dict[str, Any]]:
+        """全部任务各是哪一篇，包括在「最近删除」里的。"""
+        rows = self.conn.execute(
+            "SELECT id, arxiv_id FROM tasks WHERE tenant=?", (tenant,)
         )
         return [dict(r) for r in rows]
 
@@ -192,13 +203,30 @@ class LibraryRepo(_Repo):
                 [(tenant, key) for key in keys],
             )
 
-    # ------------------------------------------------------------ 增强索引
+    # ------------------------------------------------------------ 模型索引
 
-    def enrich(self, task_id: str, rev: int, summary: str, keywords: list[str]) -> None:
-        """只在收到有效结果后替换已有的增强索引。"""
+    def enrich(
+        self,
+        task_id: str,
+        rev: int,
+        summary: str,
+        keywords: list[str],
+        *,
+        original: str = "",
+    ) -> None:
+        """只在收到有效结果后替换已有的模型索引；``original`` 是所依据原文的指纹。"""
         self.conn.execute(
-            "INSERT INTO paper_insights(task_id,rev,summary,keywords) VALUES(?,?,?,?)"
-            " ON CONFLICT(task_id) DO UPDATE SET rev=excluded.rev,"
-            " summary=excluded.summary,keywords=excluded.keywords",
-            (task_id, rev, summary, json.dumps(keywords, ensure_ascii=False)),
+            "INSERT INTO paper_insights(task_id,rev,summary,keywords,original)"
+            " VALUES(?,?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET rev=excluded.rev,"
+            " summary=excluded.summary, keywords=excluded.keywords,"
+            " original=excluded.original",
+            (task_id, rev, summary, json.dumps(keywords, ensure_ascii=False), original),
         )
+
+    def note_originals(self, originals: dict[str, str]) -> None:
+        """给早先没有记下指纹的模型索引补上。"""
+        with self._tx() as conn:
+            conn.executemany(
+                "UPDATE paper_insights SET original=? WHERE task_id=? AND original=''",
+                [(original, task_id) for task_id, original in originals.items()],
+            )

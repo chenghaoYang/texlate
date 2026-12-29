@@ -44,14 +44,14 @@ vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     return { font, lineHeight: line } as CSSStyleDeclaration;
 });
 
-/** 1440 × 900 的窗口里的全图；shown 是放大到某个比例时写着的字，像素坐标 */
-function mapOf(atlas: Atlas, over: Partial<NamesView> = {}) {
+/** 窗口高 900，缺省宽 1440，看的是全图；shown 是放大到某个比例时写着的字，像素坐标 */
+function mapOf(atlas: Atlas, over: Partial<NamesView> = {}, width = 1440) {
     const survey = surveyOf(atlas);
     const { chart, home, coast, bridges } = survey;
     const camera = createCamera();
     const closest = CLOSEST / home.near;
     camera.fit(
-        { width: 1440, height: 900, inset: [64, 24, 146, 24] },
+        { width, height: 900, inset: [64, 24, 146, 24] },
         home.box,
         closest,
     );
@@ -226,6 +226,49 @@ it("打开时选中着论文、没有画航线，岛名也给它们留出地方�
             .list.filter(({ id }) => id.startsWith("isle:"))
             .map(({ x, y, forms }) => [x, y, forms[0].spots]);
     expect(places({ bridges: [] })).toEqual(places({}));
+});
+
+describe.each([720, 1440])("窗口宽 %i 时", (width) => {
+    /** 各岛在全图上写着的字：名字一行一行连起来，下面是小字 */
+    const written = (atlas: Atlas) => {
+        const { chart, list, base, shown } = mapOf(atlas, {}, width);
+        const here = new Set(shown(base).map(({ id }) => id));
+        return chart.isles.map(({ index, label }) => {
+            const id = `isle:${index}`;
+            const body = list.find((draft) => draft.id === id)?.bodies[0];
+            return {
+                label,
+                text: here.has(id) ? body?.lines.join("") : undefined,
+                note: body?.note.join("") ?? "",
+            };
+        });
+    };
+    const renamed = (count: number, name: (old: string, i: number) => string) =>
+        written({
+            ...atlasOf(count),
+            clusters: atlasOf(count).clusters.map((cluster, i) => ({
+                ...cluster,
+                name: name(cluster.name, i),
+            })),
+        });
+
+    it("再长的岛名也写全，折成几行就是，不以省略号收尾", () => {
+        const long =
+            "面向长上下文与多轮工具调用的高效推理、显存管理与注意力机制";
+        for (const { label, text } of renamed(18, (old, i) => (i ? old : long)))
+            expect(text).toBe(label);
+    });
+
+    it("几座岛同名时写明各属哪个大方向；写不下的只写篇数，名字不能少", () => {
+        const names = renamed(
+            300,
+            (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`,
+        );
+        expect(names.map(({ text }) => text)).toEqual(
+            names.map(() => "机器学习工程"),
+        );
+        expect(names.some(({ note }) => note.includes("强化学习"))).toBe(true);
+    });
 });
 
 it("岛名已经说过的词，不再当关键词写一遍", () => {

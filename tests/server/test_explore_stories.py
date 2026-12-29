@@ -76,6 +76,45 @@ def test_a_step_that_gave_two_names_goes_by_the_first(tmp_path: Path) -> None:
     assert block_of(draft, TimelineBlock).items[-1].title == "SEQUOIA"
 
 
+def test_a_sentence_about_two_papers_is_a_step_for_the_one_it_names_first(
+    tmp_path: Path,
+) -> None:
+    both = (
+        "Medusa 和 Medusa-2 都在主干网络上加几个解码头来并行起草",
+        "Medusa and Medusa-2 add several decoding heads on top of the backbone",
+    )
+    first = (*STEPS[1][:3], *both)
+    second = ("2404.09999", "Medusa-2: More Decoding Heads", "2024-04-15", *both)
+    steps = (STEPS[0], first, second, *STEPS[2:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    line = block_of(next(threads(desk)), TimelineBlock)
+    assert [item.title for item in line.items] == [
+        "SpecDec",
+        "Medusa",
+        "EAGLE",
+        "Sequoia",
+    ]
+
+
+def test_a_step_drops_words_that_only_lead_on_from_the_sentence_before(
+    tmp_path: Path,
+) -> None:
+    aid, title, day, *_ = STEPS[0]
+    leading = "近期，SpecDec 则让小模型先猜几个词元，再由大模型一次验证"
+    steps = ((aid, title, day, leading, STEPS[0][4]), *STEPS[1:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    first = block_of(next(threads(desk)), TimelineBlock).items[0]
+    assert first.detail == "SpecDec让小模型先猜几个词元，再由大模型一次验证。"
+
+
+def test_naming_a_paper_in_passing_does_not_make_it_a_step(tmp_path: Path) -> None:
+    aid, title, day, *_ = STEPS[1]
+    passing = ("随后，两组都通过 Medusa 起草", "Both groups then draft with Medusa")
+    steps = (STEPS[0], (aid, title, day, *passing), *STEPS[2:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    assert list(threads(desk)) == []
+
+
 def test_three_steps_are_not_a_thread(tmp_path: Path) -> None:
     desk = desk_of(teller(tmp_path, *STEPS[:3]), cards=cards_of(*STEPS[:3]))
     assert list(threads(desk)) == []
@@ -162,7 +201,17 @@ def test_cover_can_be_what_your_paper_keeps_mentioning(tmp_path: Path) -> None:
     assert draft.title == "TreeDraftA提到12次的Medusa"
     assert draft.papers == ["arxiv:2401.10774", "task:a"]
     assert f"{tight(step[3])}。[1]" in text_of(draft)
-    assert draft.dek.startswith("你还没有收进来。")
+    assert draft.dek == "你还没有收进来，先看TreeDraftA怎么说它。"
+
+
+def test_cover_does_not_say_the_same_sentence_twice(tmp_path: Path) -> None:
+    told = teller(tmp_path, STEPS[1], mentions=12, opened=NOW)
+    (known,) = cards_of(STEPS[1])
+    known.summary = "Medusa引入了一种解码框架，并行起草。它在7B模型上快2倍。"
+    draft = next(covers(desk_of(told, cards=[known])))
+    assert draft.dek == "你还没有收进来。Medusa是一种解码框架，并行起草。"
+    assert "### 它讲了什么\n\n它在7B模型上快2倍。" in text_of(draft)
+    assert "并行起草" not in text_of(draft).partition("怎么说它")[0]
 
 
 def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
@@ -172,7 +221,7 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
     new.summary = "本文提出 NodeDraft，让草稿逐个节点长出来。"
     draft = next(covers(desk_of(owned, cards=[new])))
     assert draft.dek == (
-        "昨天提交，和LineDraft都研究投机解码。本文提出NodeDraft，让草稿逐个节点长出来。"
+        "昨天提交，和LineDraft都研究投机解码。作者提出NodeDraft，让草稿逐个节点长出来。"
     )
     new.summary = ""
     english = next(covers(desk_of(owned, cards=[new], lang="en")))
@@ -183,14 +232,13 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
 
 
 def test_number_comes_with_what_it_measures_and_its_discount() -> None:
-    cite = Cite(page=6, quote="3.3x faster on average")
+    cite = Cite(page=6, quote="3.3x faster on average", found=True)
     stat = Stat(value="3.3x", label="平均加速", note="比自回归解码", cite=cite)
     read = reading(stats=[stat], limitations=["3.3 倍是平均值：长文本只有 1.4 倍。"])
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
-    assert (draft.title, draft.dek) == ("3.3×", "平均加速，比自回归解码")
-    assert block_of(draft, StatsBlock).items[0].cite == Cite(
-        paper="task:a", page=6, quote=cite.quote
-    )
+    assert (draft.title, draft.dek) == ("3.3×", "TreeDraft的平均加速：比自回归解码。")
+    owned = cite.model_copy(update={"paper": "task:a"})
+    assert block_of(draft, StatsBlock).items[0].cite == owned
     assert "长文本只有1.4倍" in str(draft.blocks[-1])
 
 
@@ -200,7 +248,7 @@ def test_older_readings_give_the_number_in_their_claims() -> None:
     ]
     read = reading(findings=findings)
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
-    assert draft.title == "67%"
+    assert (draft.title, draft.dek) == ("67%", "TreeDraft把延迟从90 ms降到30 ms。")
     bars = block_of(draft, BarsBlock)
     assert [(bar.label, bar.value) for bar in bars.items] == [
         ("之前", 90),
@@ -220,6 +268,42 @@ def test_number_that_cannot_be_checked_or_questioned_is_not_told(
     read: InsightReading,
 ) -> None:
     assert list(numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))) == []
+
+
+def test_number_is_told_once_and_the_body_starts_with_how_it_was_measured() -> None:
+    claim = "单张 H200 上：延迟从 90 降至 30 ms，降低 67%；长文本没有测。"
+    read = reading(findings=[(claim, 4, "latency drops from 90 to 30, 67%")])
+    (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
+    assert text_of(draft) == "测试条件：单张H200。长文本没有测。[1]"
+    alone = reading(findings=[("速度提升 2 倍", 3, "2x faster")])
+    (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=alone)))
+    assert draft.dek == "TreeDraft：速度提升2倍。"
+    assert text_of(draft) == "点开这里的角标，可以看到原文怎么说。[1]"
+
+
+def test_reservation_about_something_else_is_not_called_a_discount() -> None:
+    findings = [("速度提升 5.3 倍", 3, "5.3x faster")]
+    about, other = "5.3 倍只在长文本上成立。", "只测了一个模型。"
+    drafts = numbers(
+        desk_of(
+            *(
+                paper(
+                    key,
+                    name,
+                    "spec",
+                    reading=reading(findings=findings, limitations=[x]),
+                )
+                for key, name, x in (
+                    ("a", "TreeDraft", other),
+                    ("b", "LineDraft", about),
+                )
+            )
+        )
+    )
+    told = [(draft.papers, draft.teaser, str(draft.blocks[-1])) for draft in drafts]
+    assert [papers for papers, *_ in told] == [["task:b"], ["task:a"]]
+    assert ["打什么折扣" in teaser for _, teaser, _ in told] == [True, False]
+    assert ["打什么折扣" in block for *_, block in told] == [True, False]
 
 
 # ---------- 想一想、补一课、空白 ----------
@@ -277,7 +361,7 @@ def test_primer_uses_only_sentences_that_make_sense_alone(
     known.summary = "本文提出 Medusa，在主干网络上加几个解码头。"
     (draft,) = primers(desk_of(*tellers, cards=[known]))
     assert "各自是怎么说的" not in text_of(draft)
-    assert "本文提出Medusa" in text_of(draft)
+    assert "作者提出Medusa" in text_of(draft)
 
 
 def test_gap_names_both_sides_and_says_where_it_holds() -> None:

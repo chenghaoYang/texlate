@@ -46,13 +46,20 @@ const innerOf = (token: Token): Token[] | undefined =>
 
 /** 这些里面的字自成一段 */
 const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
+/** 一句话到这里为止；小数点和 e.g. 里的点不算 */
+const STOP = /[。！？；;\n]|[.!?](?=\s)/;
 
-/** 正文里的角标，按阅读的先后。beside 是写在它旁边的字：这一段的小标题，以及从上一个角标
- *  到它的那些 */
-export function marksIn(
-    tokens: readonly Token[],
-): { mark: CiteToken; beside: string[] }[] {
-    const found: { mark: CiteToken; beside: string[] }[] = [];
+interface Placed {
+    mark: CiteToken;
+    /** 写在它旁边的字：这一段的小标题，以及从上一个角标到它的那些 */
+    beside: string[];
+    /** 它跟着的那句话 */
+    says: string;
+}
+
+/** 正文里的角标，按阅读的先后 */
+export function marksIn(tokens: readonly Token[]): Placed[] {
+    const found: Placed[] = [];
     let lead = "";
     let words = "";
     const walk = (list: readonly Token[]) => {
@@ -65,12 +72,44 @@ export function marksIn(
             const mark =
                 token.type === "keep" ? (token as KeepToken).cite : token;
             if (mark.type !== "cite") continue;
-            found.push({ mark: mark as CiteToken, beside: [lead, words] });
+            found.push({
+                mark: mark as CiteToken,
+                beside: [lead, words],
+                says: words.split(STOP).at(-1)!,
+            });
             words = "";
         }
     };
     walk(tokens);
     return found;
+}
+
+/** 照原样写出这段 Markdown，只把角标换掉。代码和公式里的方括号不是角标，不会动 */
+export function withMarks(
+    source: string,
+    tokens: readonly Token[],
+    write: (mark: CiteToken) => string,
+): string {
+    let out = "";
+    let at = 0;
+    const walk = (list: readonly Token[]) => {
+        for (const token of list) {
+            const inner = innerOf(token);
+            if (inner) {
+                walk(inner);
+                continue;
+            }
+            const from = source.indexOf(token.raw, at);
+            // 缩进的几行在切词时去掉了缩进，对不上就留着原文，接着找下一处
+            if (from < 0) continue;
+            out += source.slice(at, from);
+            out +=
+                token.type === "cite" ? write(token as CiteToken) : token.raw;
+            at = from + token.raw.length;
+        }
+    };
+    walk(tokens);
+    return out + source.slice(at);
 }
 
 const seek = (pattern: RegExp) => (src: string) => {
@@ -449,8 +488,16 @@ export function arrange(tokens: Token[]): Token[] {
     return out;
 }
 
+/** 中文里列表的横线和序号常常紧挨着字写，标准语法认不出来，替它们隔开 */
+const BULLET =
+    /^([ \t]*)(?:[-•·]|(\d{1,2})[.、）)])(?=[\p{Script=Han}《「『“（【])/gmu;
+export const listed = (source: string): string =>
+    source.replace(BULLET, (_, indent: string, number?: string) =>
+        number ? `${indent}${number}. ` : `${indent}- `,
+    );
+
 export const parse = (source: string): Token[] =>
-    tightenAll(markdown.lexer(source));
+    tightenAll(markdown.lexer(listed(source)));
 
 /** 只解析行内语法，用于图注、说明与单元格 */
 export function parseInline(source: string): Token[] {

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.server.reading.blocks import Block, BlockReader
 from texlate.server.reading.front import Front, read_front
 from texlate.server.reading.references import read_references
+from texlate.server.reading.texts import mark
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -44,7 +45,7 @@ def build_document(
     reader.front_end = front.end
     root = paper.outline.root
     title = reader.texts.pair(*front.title) if front.title else None
-    blocks: list[Block] = []
+    blocks = reader.floats.opening()
     if front.abstract:
         blocks += reader.abstract(front.abstract)
     blocks += reader.flow(root, root.inner, root.inner_end)
@@ -65,13 +66,13 @@ def _recover(
     paper: Paper, reader: BlockReader, front: Front, blocks: list[Block]
 ) -> None:
     """把漏掉的译块补回它在原文中的位置。"""
-    pictured = [*reader.floats.pictured, *front.hidden]
+    done = [*reader.floats.done, *front.hidden]
     for chunk in paper.chunks:
         if chunk.start < paper.source.body or chunk.seq in reader.texts.used:
             continue
-        if any(a <= chunk.start < b for a, b in pictured):
+        if any(a <= chunk.start < b for a, b in done):
             continue
-        if text := reader.texts.read(f"[[CHUNK_{chunk.seq}]]"):
+        if text := reader.texts.read(mark("CHUNK", chunk.seq)):
             index = bisect_right(blocks, chunk.start, key=lambda b: b["at"])
             blocks.insert(index, {"type": "para", "at": chunk.start, "text": text})
             log.info("reading: chunk %d placed by its position", chunk.seq)

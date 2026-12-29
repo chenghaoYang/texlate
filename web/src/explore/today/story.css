@@ -118,7 +118,6 @@
     margin: 16px 0 0;
     color: var(--ink);
     font: 400 19px/1.7 var(--font-read);
-    text-wrap: pretty;
 }
 .story-by {
     margin: 14px 0 0;
