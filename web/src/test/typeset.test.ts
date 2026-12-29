@@ -72,6 +72,7 @@ describe("titleWords", () => {
         ["《FlashAttention》的算子与硬件", "》的|算子|与|硬件"],
         ["第3页的高分辨率图像", "第3页的|高分辨率|图像"],
         ["智能体的上下文学习，值不值", "智能体的|上下文|学习，|值|不值"],
+        ["它们省的是哪一步，这一步值不值", "是|哪一步，|这一步"],
     ])("分词器切碎的术语接回原样：%s", (title, cut) => {
         expect(titleWords(title).join("")).toBe(title);
         expect(titleWords(title).join("|")).toContain(cut);
