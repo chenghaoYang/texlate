@@ -19,7 +19,7 @@ from texlate.latex.chars import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Iterator, Mapping
+    from collections.abc import Container, Iterator, Mapping, Sequence
 
 _DEFINE = re.compile(
     r"\\(?P<cmd>newcommand|renewcommand|providecommand|DeclareRobustCommand"
@@ -27,9 +27,9 @@ _DEFINE = re.compile(
     r"|DeclareDocumentCommand|DeclareMathOperator|def|gdef|let|DeclarePairedDelimiter)"
     r"(?P<star>\*?)(?![A-Za-z@])"
 )
-#: 展开后的长度上限与嵌套层数，防止互相调用的命令无限膨胀。
+#: 展开最多几层，又最多让文字变长多少，防止互相调用的命令无限膨胀。
 _MAX_DEPTH: Final = 12
-_MAX_CHARS: Final = 200_000
+_MAX_GROWTH: Final = 200_000
 #: ``\newcommand`` 的方括号最多两个：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
 #: 函数体里出现这些命令就不能靠替换得到正确结果。
@@ -212,17 +212,22 @@ def expand(
 ) -> str:
     """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。
 
-    参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。
+    参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。越展开越长时，放不下
+    的命令原样留着，文字一个也不丢。
     """
+    limit = len(text) + _MAX_GROWTH
     for _ in range(_MAX_DEPTH):
-        out = _expand_once(text, macros, keep)
-        if out == text or len(out) > _MAX_CHARS:
-            return out[:_MAX_CHARS]
+        out = _expand_once(text, macros, keep, limit - len(text))
+        if out == text:
+            break
         text = out
     return text
 
 
-def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -> str:
+def _expand_once(
+    text: str, macros: Mapping[str, Macro], keep: Container[str], room: int
+) -> str:
+    """展开一层，至多变长 ``room`` 个字符。"""
     out: list[str] = []
     pos = 0
     while (at := text.find("\\", pos)) >= 0:
@@ -236,11 +241,12 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
             pos = end
             continue
         values, stop = args
-        body = re.sub(
-            r"#([1-9])",
-            lambda m, v=values: v[int(m[1]) - 1] if int(m[1]) <= len(v) else "",
-            macro.body,
-        )
+        parts = _filled(macro.body, values)
+        room -= sum(map(len, parts)) - (stop - at)
+        if room < 0:
+            pos = at
+            break
+        body = "".join(parts)
         # 命令名后的空格被 TeX 吃掉；替换结果若以字母命令结尾，须与后文隔开。
         if stop == end and end < len(text) and text[end].isspace():
             stop = ws_skip(text, end) if "\n\n" not in text[end : end + 3] else end
@@ -253,6 +259,14 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
         pos = stop
     out.append(text[pos:])
     return "".join(out)
+
+
+def _filled(body: str, values: Sequence[str]) -> list[str]:
+    """把实参填进命令的内容；分成几段给出，还没拼接就知道会有多长。"""
+    given = {str(number): value for number, value in enumerate(values, 1)}
+    parts = re.split(r"#([1-9])", body)
+    parts[1::2] = [given.get(number, "") for number in parts[1::2]]
+    return parts
 
 
 def read_arguments(text: str, pos: int, macro: Macro) -> tuple[list[str], int] | None:

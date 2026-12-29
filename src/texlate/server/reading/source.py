@@ -39,7 +39,7 @@ from texlate.server.reading.macros import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 #: 全文字符上限。正常论文不到 1 MB，超过即停止展开，避免自我膨胀的源码耗尽内存。
 MAX_CHARS: Final = 12 << 20
@@ -387,6 +387,33 @@ def _blanked(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join((*parts, text[pos:]))
 
 
+#: 拼成新文本的一段：原文本里的区间，或者新插入的文字和它算在原文本的哪个位置。
+type _Piece = tuple[int, int] | tuple[str, int]
+
+
+def _length(piece: _Piece) -> int:
+    first, second = piece
+    return len(first) if isinstance(first, str) else second - first
+
+
+def _filled(
+    macro: Macro, spans: Sequence[tuple[int, int] | None], at: int
+) -> list[_Piece]:
+    """``at`` 处的一次调用展开成哪些段。
+
+    补进来的文字算在它前面那个参数的末尾：译块常常只含命令的前半截。
+    """
+    out: list[_Piece] = []
+    for part in re.split(r"(#[1-9])", macro.body):
+        if not re.fullmatch(r"#[1-9]", part):
+            out.append((part, at))
+        elif int(part[1]) <= len(spans):
+            given = spans[int(part[1]) - 1]
+            out.append(given or (macro.default or "", at))
+            at = max(at, given[1]) if given else at
+    return out
+
+
 class _Structure:
     r"""就地展开藏着版面结构的自定义命令，例如 ``\be`` 与 ``\ee``、包着引文的 ``\myquote``。
 
@@ -410,10 +437,11 @@ class _Structure:
         return self.layers, self.runs
 
     def _pass(self, calls: re.Pattern[str], macros: dict[str, Macro]) -> bool:
+        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。"""
         view = self.layers[-1]
-        pieces: list[tuple[int, int] | tuple[str, int]] = []
+        pieces: list[_Piece] = []
         definitions = definition_spans(view)
-        pos = 0
+        pos, size = 0, len(view)
         for match in calls.finditer(view, self.body):
             macro = macros[match[1]]
             found = argument_spans(view, match.end(), macro)
@@ -421,23 +449,18 @@ class _Structure:
             if match.start() < pos or found is None or defining:
                 continue
             spans, end = found
-            pieces.append((pos, match.start()))
-            # 补进来的文字算在它前面那个参数的末尾：译块常常只含命令的前半截
-            at = match.start()
-            for part in re.split(r"(#[1-9])", macro.body):
-                if not re.fullmatch(r"#[1-9]", part):
-                    pieces.append((part, at))
-                elif int(part[1]) <= len(spans):
-                    given = spans[int(part[1]) - 1]
-                    pieces.append(given or (macro.default or "", at))
-                    at = max(at, given[1]) if given else at
+            filled = _filled(macro, spans, match.start())
+            size += sum(map(_length, filled)) - (end - match.start())
+            if size > MAX_CHARS:
+                break
+            pieces += [(pos, match.start()), *filled]
             pos = end
         if not pieces:
             return False
         self._assemble([*pieces, (pos, len(view))])
         return True
 
-    def _assemble(self, pieces: list[tuple[int, int] | tuple[str, int]]) -> None:
+    def _assemble(self, pieces: list[_Piece]) -> None:
         """按顺序拼接：区间取自原文本，字符串是新插入的文字。"""
         parts: list[list[str]] = [[] for _ in self.layers]
         runs: list[_Run] = []
