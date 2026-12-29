@@ -9,6 +9,7 @@ import pytest
 from conftest import mk_chunk_row, mk_store
 
 from texlate.pipeline.config import new_usage_meter
+from texlate.pipeline.tex_base import parse_base
 from texlate.server.events import EventBus
 from texlate.server.runner import Secrets, TaskRunner
 from texlate.server.runner.translate import run_translate_stage
@@ -92,3 +93,58 @@ async def test_translation_progress(
             assert not any("提取" in msg for msg in await run())
     finally:
         store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("clean_env")
+async def test_a_paper_in_several_files_is_translated_as_it_is_read(
+    tmp_path: Path,
+) -> None:
+    store = mk_store(tmp_path)
+    runner = TaskRunner(store, EventBus(store), tmp_path)
+    tid = new_task_id()
+    base = tmp_path / "tasks" / tid / "base"
+    base.mkdir(parents=True)
+    opening = "The opening paragraph tells the reader what this paper is about."
+    proof = "The proof in the appendix is meant for the few who want every step."
+    (base / "z_opening.tex").write_text(opening)
+    (base / "a_appendix.tex").write_text(proof)
+    (base / "main.tex").write_text(
+        "\\documentclass{article}\n\\begin{document}\n"
+        "\\input{z_opening}\n\n\\input{a_appendix}\n\\end{document}\n"
+    )
+    parsed = parse_base(base, "main.tex")
+    assert [row["src_text"] for row in parsed.chunk_rows] == [proof, opening]
+    asked: list[str] = []
+
+    class Translator:
+        model = "deepseek-v4.1-flash"
+
+        async def translate(self, **kwargs: object) -> str:
+            asked.append(str(kwargs["user"]))
+            return "这是符合条件的完整译文。"
+
+    row = store.create_task(
+        task_id=tid,
+        kind="upload_tex",
+        target_lang="zh-CN",
+        model=Translator.model,
+        options={"concurrency": 1},
+    )
+    store.chunks.insert_chunks(tid, parsed.chunk_rows)
+    try:
+        await run_translate_stage(
+            runner,
+            tid,
+            row,
+            Secrets(model=Translator.model),
+            base.parent,
+            parsed.scans,
+            None,
+            threading.Event(),
+            translator=Translator(),
+            main="main.tex",
+        )
+    finally:
+        store.close()
+    assert asked[0].index(opening) < asked[0].index(proof)
