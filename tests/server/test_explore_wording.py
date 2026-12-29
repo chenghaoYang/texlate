@@ -10,11 +10,13 @@ from explore_library import NOW, outside, paper, reading, reference
 from story_kit import AGAINST, STEPS, cards_of, desk_of, pair, teller
 
 from texlate.server.explore.compose import running_order
+from texlate.server.explore.excerpt import width
 from texlate.server.explore.stories.cover import covers
 from texlate.server.explore.stories.gap import gaps_between
 from texlate.server.explore.stories.number import numbers
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.question import questions
+from texlate.server.explore.stories.sentences import sentences
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
 from texlate.server.schemas.blocks import Cite, ProseBlock, Stat
@@ -26,6 +28,8 @@ if TYPE_CHECKING:
     from texlate.server.explore.stories.desk import Desk, Draft
 
 _KINDS = (covers, numbers, threads, questions, versus, primers, gaps_between)
+#: 这么宽的才算一整句话，以汉字计
+_WHOLE = 8
 _DOUBT = (
     "收益可能来自加深，而非挑得准。可固定权重，只换选点策略。"
     "若随机选点接近现方案，说明排序可以简化；若明显更差，挑选才有价值。"
@@ -115,3 +119,10 @@ def test_method_names_are_written_without_quotes_throughout(
 ) -> None:
     for draft in drafts:
         assert not re.search(r"[《“][A-Z][\w-]+[》”]", _all_text(draft))
+
+
+def test_nothing_said_under_the_title_is_said_again_below(drafts: list[Draft]) -> None:
+    for draft in drafts:
+        body = "\n".join(_prose(draft))
+        said = [x for x in sentences(draft.dek) if width(x) >= _WHOLE]
+        assert not [x for x in said if x.rstrip("。.") in body], draft.title
