@@ -1,6 +1,6 @@
 // native —— 与 Mac 应用通话的唯一入口。在浏览器里 inMac() 为 false，tell 不做任何事。
 // 网页发消息用 tell；应用发来的消息是 window 上的 texlate-mac 事件，用 onMac 接收。
-// 另一端在 scripts/macos/Bridge.swift，两边的消息名必须一致。
+// 另一端在 scripts/macos/app/Reader.swift，两边的消息名必须一致。
 
 import type { MenuSummary } from "./menubar";
 
@@ -14,9 +14,10 @@ interface Calls {
     titleDoubleClick: [object, void];
     /** 外观选择与底色，用于窗口材质和下次启动时的底色 */
     look: [{ scheme: string; paper: string }, void];
-    /** 侧栏是否占着窗口左侧，决定要不要露出系统材质 */
-    sidebar: [{ shown: boolean }, void];
-    menus: [{ menus: MenuSummary[] }, void];
+    /** 侧栏占着的宽度，不占时为 0；决定露不露系统材质，也用于下次启动时的底色 */
+    sidebar: [{ width: number }, void];
+    /** chosen 为真表示用户指定了界面语言，不再跟随系统 */
+    menus: [{ language: string; chosen: boolean; menus: MenuSummary[] }, void];
     /** 光标是否在可编辑的文字里：决定「撤销」归输入框还是归应用 */
     typing: [{ on: boolean }, void];
     badge: [{ count: number }, void];

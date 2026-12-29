@@ -171,7 +171,7 @@ export default function Frame(props: { children: JSX.Element }) {
     onCleanup(pass);
 
     createEffect(() => {
-        void tell("sidebar", { shown: docked() || covering() });
+        void tell("sidebar", { width: docked() || covering() ? width() : 0 });
     });
 
     const drag = (e: PointerEvent & { currentTarget: HTMLElement }) => {

@@ -1,5 +1,5 @@
-// window —— 网页顶部就是窗口的标题栏：带 data-window-drag 的空白处可以拖动窗口，
-// 双击按系统设置缩放或最小化。这里还同步全屏、激活、外观与输入状态。
+// window —— 网页顶部就是窗口的标题栏：最上面一条和带 data-window-drag 的空白处可以
+// 拖动窗口，双击按系统设置缩放或最小化。这里还同步全屏、激活、外观与输入状态。
 
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { interfaceScheme, uiPalette, uiTheme } from "../theme/preferences";
@@ -9,10 +9,14 @@ import { inMac, onMac, tell } from "./native";
 const CONTROLS =
     "a, button, input, select, textarea, label, summary, [contenteditable], [draggable='true'], [role='button'], [role='tab'], [role='slider'], [role='separator']";
 
-export const isTitleBar = (target: EventTarget | null): boolean =>
-    target instanceof Element &&
-    !!target.closest("[data-window-drag]") &&
-    !target.closest(CONTROLS);
+/** 页面没有自己的顶栏时，最上面这一条仍然抓得住窗口 */
+const STRIP = 28;
+
+export const isTitleBar = (e: MouseEvent): boolean =>
+    e.target instanceof Element &&
+    !e.target.closest(CONTROLS) &&
+    (!!e.target.closest("[data-window-drag]") ||
+        (e.clientY < STRIP && !e.target.closest("dialog")));
 
 const editable = (target: EventTarget | null): boolean =>
     target instanceof HTMLElement &&
@@ -31,7 +35,7 @@ export function bindWindow(root: HTMLElement): void {
     if (!inMac()) return;
 
     const down = (e: MouseEvent) => {
-        if (e.button !== 0 || !isTitleBar(e.target)) return;
+        if (e.button !== 0 || !isTitleBar(e)) return;
         // 不让按下变成选字；窗口的移动由系统接管
         e.preventDefault();
         void tell(e.detail === 2 ? "titleDoubleClick" : "drag");
