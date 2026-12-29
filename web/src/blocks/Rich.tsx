@@ -12,7 +12,7 @@ import {
 } from "solid-js";
 import type { Cite } from "../api/client";
 import { typeset } from "../text/typeset";
-import CiteChip from "./Cite";
+import CiteChip, { merged } from "./Cite";
 import {
     decode,
     hasMarkup,
@@ -143,7 +143,9 @@ function Marks(props: { token: CiteToken; cites: readonly Cite[] }) {
         props.token.marks.flatMap((mark) => props.cites[mark - 1] ?? []);
     return (
         <Show when={cites().length} fallback={props.token.raw}>
-            <For each={cites()}>{(cite) => <CiteChip cite={cite} />}</For>
+            <For each={merged(cites())}>
+                {(page) => <CiteChip cite={page} />}
+            </For>
         </Show>
     );
 }

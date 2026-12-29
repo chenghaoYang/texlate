@@ -22,19 +22,19 @@ export interface Readout {
 
 interface Origin {
     note?: string;
-    cite?: Cite | null;
+    cite?: Cite | readonly Cite[] | null;
+    /** 出处管的是整块的数据，不是某一个数字 */
+    whole?: boolean;
 }
 
+/** 图下的一行：条件与出处 */
 export function Notes(props: Origin) {
+    const found = () => [props.cite ?? []].flat().filter((cite) => cite.found);
     return (
-        <Show when={props.note || props.cite?.found}>
+        <Show when={props.note || found().length}>
             <figcaption class="bk-note">
-                <Show when={props.note}>
-                    <Inline text={props.note!} />
-                </Show>
-                <Show when={props.cite}>
-                    {(cite) => <CiteChip cite={cite()} />}
-                </Show>
+                <Inline text={props.note ?? ""} />
+                <CiteChip cite={found()} whole={props.whole} />
             </figcaption>
         </Show>
     );
@@ -174,7 +174,7 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
-            <Notes note={props.note} cite={props.cite} />
+            <Notes note={props.note} cite={props.cite} whole={props.whole} />
         </figure>
     );
 }
