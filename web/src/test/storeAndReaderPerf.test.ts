@@ -33,6 +33,7 @@ const localHealth: Health = {
     data_dir: "/tmp",
     agents: [],
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: ["claude" as const],
 };
 
 function deferred<T>() {
