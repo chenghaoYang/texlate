@@ -2,9 +2,9 @@
 
 import { createMemo, For, Show } from "solid-js";
 import type { StatsBlock } from "../api/client";
-import Title from "../ui/Title";
 import { doubtful, sourcing } from "./Cite";
 import { Notes } from "./Chart";
+import Heading from "./Heading";
 import { splitValue } from "./numbers";
 import { textWidth } from "./plot";
 import { Inline } from "./Rich";
@@ -35,11 +35,7 @@ export default function Stats(props: { block: StatsBlock }) {
         );
     return (
         <figure class="bk-stats">
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading text={props.block.title} />
             <ul
                 data-count={items().length}
                 classList={{ plain: items().every((item) => !item.note) }}

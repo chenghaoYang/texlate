@@ -2,8 +2,8 @@
 // 论文取值下的曲线留作虚线，变化才有参照。
 
 import { createMemo, For, Show } from "solid-js";
+import { thin } from "./axis";
 import { createWidth } from "./focus";
-import { thin } from "./Lines";
 import { decimals, linear, log, num, short, withUnit } from "./numbers";
 import {
     logarithmic,

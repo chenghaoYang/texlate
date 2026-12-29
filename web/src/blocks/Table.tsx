@@ -3,12 +3,12 @@
 import { createMemo, For, Show } from "solid-js";
 import type { TableBlock } from "../api/client";
 import { openPaper, peekPaper } from "../explore/papers";
-import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import { Notes } from "./Chart";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
+import Heading from "./Heading";
 import { betterOf, readNumber, type Better } from "./numbers";
 import { Inline } from "./Rich";
 import { s } from "./strings";
@@ -156,11 +156,7 @@ export default function Table(props: { block: TableBlock }) {
                 },
             ])}
         >
-            <Show when={props.block.title}>
-                <h3 class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading text={props.block.title} />
             <Show
                 when={!stacked()}
                 fallback={

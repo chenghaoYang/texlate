@@ -3,10 +3,12 @@
 import { createMemo, For, Show } from "solid-js";
 import type { BarsBlock } from "../api/client";
 import Chart, { type Readout } from "./Chart";
+import Title from "../ui/Title";
 import CiteChip, { doubtful, sourcing } from "./Cite";
-import { createFocus } from "./focus";
+import { citeLabel, useBlocks } from "./context";
+import { createFocus, stepping } from "./focus";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
-import { distinct, textWidth } from "./plot";
+import { barScale, distinct, textWidth } from "./plot";
 import { s } from "./strings";
 
 type Bar = BarsBlock["items"][number] & { index: number };
@@ -14,10 +16,17 @@ type Bar = BarsBlock["items"][number] & { index: number };
 const beats = (a: number, b: number, better: Better) =>
     better === "lower" ? a < b : a > b;
 
-/** 一组里要突出的那根：作者标了就用标的，否则是最好的一根 */
-export function leading(bars: Bar[], better: Better): Bar | undefined {
+/** 一组里要突出的那根：作者标了就用标的；只在别的组里标了时，跟着同名的那根；
+ *  全都没标时是最好的一根 */
+export function leading(
+    bars: Bar[],
+    better: Better,
+    named: readonly string[],
+): Bar | undefined {
     const marked = bars.find((bar) => bar.highlight);
-    if (marked || !better) return marked;
+    if (marked) return marked;
+    if (named.length) return bars.find((bar) => named.includes(bar.label));
+    if (!better) return undefined;
     return bars.reduce((best, bar) =>
         beats(bar.value, best.value, better) ? bar : best,
     );
@@ -39,33 +48,37 @@ export function rival(
 }
 
 export default function Bars(props: { block: BarsBlock }) {
+    const blocks = useBlocks();
     const focus = createFocus();
     const bars = createMemo<Bar[]>(() =>
         props.block.items.map((bar, index) => ({ ...bar, index })),
     );
-    const groups = createMemo(() =>
-        distinct(bars().map((bar) => bar.group)).map((name) => {
+    const groups = createMemo(() => {
+        const named = bars()
+            .filter((bar) => bar.highlight)
+            .map((bar) => bar.label);
+        return distinct(bars().map((bar) => bar.group)).map((name) => {
             const mine = bars().filter((bar) => bar.group === name);
             return {
                 name,
                 bars: mine,
-                lead: leading(mine, props.block.better),
+                lead: leading(mine, props.block.better, named),
             };
-        }),
-    );
+        });
+    });
     // 分组后显示顺序可能与给出的顺序不同，键盘按看到的顺序走
     const shown = createMemo(() => groups().flatMap((group) => group.bars));
     const digits = createMemo(() => decimals(bars().map((bar) => bar.value)));
     const text = (value: number) =>
         withUnit(num(value, digits()), props.block.unit);
-    const range = createMemo(() => {
+    const span = createMemo(() => {
         const values = bars().map((bar) => bar.value);
-        const low = Math.min(0, ...values);
-        const high = Math.max(0, ...values);
-        return { low, span: high - low || 1 };
+        return Math.max(0, ...values) - Math.min(0, ...values) || 1;
     });
-    const share = (value: number) => (value - range().low) / range().span;
     const sources = createMemo(() => sourcing(bars().map((bar) => bar.cite)));
+    /** 写在这根条后面的出处；全图同一处时写在图下 */
+    const own = (bar: Bar) =>
+        !sources().common && bar.cite?.found ? bar.cite : undefined;
 
     const readout = (): Readout | undefined => {
         const bar = shown()[focus.at()];
@@ -84,32 +97,36 @@ export default function Bars(props: { block: BarsBlock }) {
                   : diff < 0
                     ? s.less(other.label, by)
                     : s.same(other.label),
-            cite: bar.cite,
         };
     };
-    const rest = () =>
-        [
-            props.block.better === "higher"
-                ? s.higher
-                : props.block.better === "lower"
-                  ? s.lower
-                  : "",
-        ]
-            .filter(Boolean)
-            .join(" · ");
-    // 突出的那根用半粗，比常规宽一成
-    const widest = createMemo(() =>
-        Math.max(...bars().map((bar) => textWidth(text(bar.value), 14.5))),
+    /** 条末的字有多宽：数值，加上它自己的页码标签。突出的那根用半粗，按大一号估 */
+    const room = (bar: Bar) => {
+        const cite = own(bar);
+        const chip = cite
+            ? citeLabel(blocks(), cite, !!blocks().named?.has(cite))
+            : "";
+        return (
+            8 +
+            textWidth(text(bar.value), 14.5) +
+            (chip ? textWidth(chip, 11) + 14 : 0)
+        );
+    };
+    const sized = createMemo(() =>
+        barScale(
+            bars().map((bar) => ({
+                size: bar.value / span(),
+                room: room(bar),
+            })),
+        ),
     );
-    const labels = createMemo(() =>
-        Math.max(...bars().map((bar) => textWidth(bar.label, 13))),
-    );
+    const widest = (texts: string[], size: number, most: number) =>
+        `${Math.min(most, Math.max(...texts.map((text) => textWidth(text, size))))}px`;
 
     return (
         <Chart
             kind="bars"
             title={props.block.title}
-            rest={rest()}
+            rest={props.block.better && s[props.block.better]}
             readout={readout()}
             data={{
                 columns: [
@@ -126,28 +143,40 @@ export default function Bars(props: { block: BarsBlock }) {
             note={props.block.note}
             cite={sources().common}
             about="number"
-            onKey={(e) => focus.key(e, shown().length)}
+            onKey={(e) => focus.key(e, stepping(shown().length))}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
             <div
                 class="bk-bars-body"
                 classList={{
-                    signed: range().low < 0,
+                    signed: bars().some((bar) => bar.value < 0),
                     grouped: groups().length > 1,
                     aimed: focus.at() >= 0,
                 }}
                 style={{
-                    "--zero": share(0),
-                    "--label": `${Math.min(labels(), 220)}px`,
-                    "--value": `${widest()}px`,
+                    "--unit": sized().unit,
+                    "--zero": sized().zero,
+                    "--label": widest(
+                        bars().map((bar) => bar.label),
+                        13,
+                        220,
+                    ),
+                    // 组名是半粗的，按大一号估
+                    "--group": widest(
+                        groups().map((group) => group.name),
+                        13,
+                        132,
+                    ),
                 }}
             >
                 <For each={groups()}>
                     {(group) => (
                         <div class="bk-bars-group">
                             <Show when={group.name}>
-                                <p>{group.name}</p>
+                                <p>
+                                    <Title text={group.name} />
+                                </p>
                             </Show>
                             <For each={group.bars}>
                                 {(bar) => {
@@ -165,7 +194,7 @@ export default function Bars(props: { block: BarsBlock }) {
                                             onClick={() => focus.pin(at())}
                                         >
                                             <span class="bk-bar-name">
-                                                {bar.label}
+                                                <Title text={bar.label} />
                                             </span>
                                             <span
                                                 class="bk-bar-track"
@@ -173,17 +202,14 @@ export default function Bars(props: { block: BarsBlock }) {
                                                     minus: bar.value < 0,
                                                 }}
                                                 style={{
-                                                    "--from": Math.min(
-                                                        share(0),
-                                                        share(bar.value),
-                                                    ),
                                                     "--size": Math.abs(
-                                                        share(bar.value) -
-                                                            share(0),
+                                                        bar.value / span(),
                                                     ),
                                                 }}
                                             >
-                                                <i />
+                                                <Show when={bar.value}>
+                                                    <i />
+                                                </Show>
                                                 <b
                                                     classList={{
                                                         doubtful: doubtful(
@@ -201,12 +227,7 @@ export default function Bars(props: { block: BarsBlock }) {
                                                     }
                                                 >
                                                     {text(bar.value)}
-                                                    <Show
-                                                        when={
-                                                            !sources().common &&
-                                                            bar.cite
-                                                        }
-                                                    >
+                                                    <Show when={own(bar)}>
                                                         {(cite) => (
                                                             <CiteChip
                                                                 cite={cite()}

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // 图表共用的操作：用键盘走到一项，读数写出它；点它或按回车，把它交给所在页面。
+// 横条突出哪一根、折线按哪条线走，也在这里。
 import { afterEach, expect, it, vi } from "vitest";
-import type { BarsBlock } from "../api/client";
+import type { BarsBlock, Block, LinesBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -21,7 +22,7 @@ const bars: BarsBlock = {
     note: "",
     items: [bar("甲", 40), bar("乙", 62.5, true)],
 };
-const draw = async (block: BarsBlock, onPick: BlockContext["onPick"]) => {
+const draw = async (block: Block, onPick?: BlockContext["onPick"]) => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(680);
     mountToBody(() => (
         <BlockView block={block} context={{ papers: {}, onPick }} />
@@ -56,4 +57,75 @@ it("走到一项再按回车或点击，把图名、这一项和数值交给所�
     expect(onPick).toHaveBeenLastCalledWith(item);
     plot.click();
     expect(onPick).toHaveBeenCalledTimes(2);
+});
+
+it("读数会念出来，没指着时那句说明不念", async () => {
+    const plot = await draw(bars);
+    const live = document.querySelector("[aria-live]")!;
+    expect(live.textContent).toBe("");
+    expect(document.querySelector(".bk-read")!.textContent).not.toBe("");
+    plot.focus();
+    press(plot, "End");
+    expect(live.textContent).toContain("62.5% 乙");
+});
+
+const leads = () =>
+    Array.from(
+        document.querySelectorAll(".bk-bar.lead .bk-bar-name"),
+        (name) => name.textContent,
+    );
+
+it("只在一组里标了突出的那根时，别的组跟着突出同名的，不另挑最好的", async () => {
+    const grouped = (group: string, items: BarsBlock["items"]) =>
+        items.map((item) => ({ ...item, group }));
+    await draw({
+        ...bars,
+        items: [
+            ...grouped("一", [bar("甲", 40), bar("乙", 62.5, true)]),
+            ...grouped("二", [bar("甲", 70), bar("乙", 60)]),
+            ...grouped("三", [bar("甲", 30), bar("丙", 90)]),
+        ],
+    });
+    expect(leads()).toEqual(["乙", "乙"]);
+});
+
+it("全都没标时突出每组最好的一根", async () => {
+    await draw({
+        ...bars,
+        better: "lower",
+        items: [bar("甲", 40), bar("乙", 9)],
+    });
+    expect(leads()).toEqual(["乙"]);
+});
+
+const line = (name: string, ys: number[], highlight = false) => ({
+    name,
+    highlight,
+    points: ys.map((y, i) => ({ x: i + 1, y })),
+});
+const lines: LinesBlock = {
+    type: "lines",
+    title: "准确率",
+    x_label: "样本数",
+    y_label: "准确率 %",
+    x_scale: "linear",
+    note: "",
+    cite: null,
+    series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
+};
+
+it("折线图左右键沿一条线走，上下键换到别的线", async () => {
+    const plot = await draw(lines);
+    const reading = () => document.querySelector(".bk-reading")!.textContent;
+    plot.focus();
+    press(plot, "ArrowRight");
+    expect(reading()).toContain("10% 甲 · 1 样本数");
+    press(plot, "ArrowUp");
+    expect(reading()).toContain("12% 乙 · 1 样本数");
+    press(plot, "End");
+    expect(reading()).toContain("18% 乙 · 3 样本数");
+    press(plot, "ArrowUp");
+    expect(reading()).toContain("30% 甲 · 3 样本数");
+    press(plot, "ArrowRight");
+    expect(reading()).toContain("30% 甲 · 3 样本数");
 });

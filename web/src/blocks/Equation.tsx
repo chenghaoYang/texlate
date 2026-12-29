@@ -10,11 +10,11 @@ import {
     Show,
 } from "solid-js";
 import type { EquationBlock } from "../api/client";
-import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyText } from "./capture";
 import { Notes } from "./Chart";
 import { fitFormula } from "./fit";
+import Heading from "./Heading";
 import { markTerms } from "./latex";
 import { mathHtml, termsHtml } from "./prose";
 import { Inline, Rich } from "./Rich";
@@ -66,11 +66,7 @@ export default function Equation(props: { block: EquationBlock }) {
                 },
             ])}
         >
-            <Show when={props.block.title}>
-                <h3 id={id} class="ui-headline">
-                    <Title text={props.block.title} />
-                </h3>
-            </Show>
+            <Heading id={id} text={props.block.title} />
             <div
                 ref={(el) => (formula = el)}
                 class="bk-formula bk-slide"
