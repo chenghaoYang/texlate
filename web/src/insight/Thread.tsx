@@ -1,6 +1,6 @@
 // 追问与回答接在正文后面，像一篇文章的续篇；最后是几个可以接着问的问题。
 
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Index, Show } from "solid-js";
 import type { AskTurn } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import Icon from "../components/Icon";
@@ -85,20 +85,21 @@ export default function Thread(props: {
                     tabindex="-1"
                 >
                     <h2>{s.thread}</h2>
-                    <For each={props.view.thread}>
+                    {/* 只会接着添，或换掉最后一轮：按位置更新，正在写的那一轮不重建 */}
+                    <Index each={props.view.thread}>
                         {(turn) => (
                             <Turn
-                                turn={turn}
+                                turn={turn()}
                                 context={props.context}
                                 offline={!!props.reading.error()}
                                 onAgain={
-                                    turn === last()
-                                        ? () => props.onAsk(turn.question)
+                                    turn() === last()
+                                        ? () => props.onAsk(turn().question)
                                         : undefined
                                 }
                             />
                         )}
-                    </For>
+                    </Index>
                 </section>
             </Show>
             <Show when={next().length}>
