@@ -973,6 +973,16 @@ class TestReaderGet:
         assert doc["reading"]["positions"] == positions
         assert doc["reading"]["active"] == "original"
 
+    def test_the_place_in_the_reflowed_page_is_kept(self, client: TestClient) -> None:
+        tid = mk_api_task(client, ARXIV)
+        _write_dual(client, tid, {"documents": {}, "chunks": []})
+        spot = {"block": "b7", "fraction": 0.5, "seq": 12, "part": 0.25}
+        url = f"/api/task/{tid}/reader/position"
+        client.put(url, json={"mode": "reading", "spot": spot})
+        client.put(url, json={"positions": {"original": {"page": 2, "fraction": 0}}})
+        saved = client.get(f"/api/task/{tid}/reader").json()["reading"]
+        assert (saved["mode"], saved["spot"]) == ("reading", spot)
+
 
 class TestReaderPut:
     def test_document_version_mismatch_409(self, client: TestClient) -> None:

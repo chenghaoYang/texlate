@@ -498,7 +498,7 @@
     .insight .block :not(.bk-prose) > .ui-headline {
         font: 600 var(--text-lead) var(--font-title);
     }
-    .insight-verdict .ui-clause {
+    .insight-verdict :is(.ui-clause, .ui-clause > span) {
         display: contents;
     }
 }

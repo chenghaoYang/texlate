@@ -46,6 +46,7 @@ import {
     type Profile,
     type ProfileAction,
     type ReaderInfo,
+    type ReadingDocument,
     type ReadingState,
     type RefLookupItem,
     type RefsLookupResponse,
@@ -309,6 +310,9 @@ export const api = {
         ),
     figures: (taskId: string) =>
         request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
+    /** 重排阅读的整篇文档；没有 LaTeX 源码的论文 404，code 为 no_latex_source */
+    readingDocument: (taskId: string) =>
+        request<ReadingDocument>(`/task/${encodeURIComponent(taskId)}/reading`),
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),

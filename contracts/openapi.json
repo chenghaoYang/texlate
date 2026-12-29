@@ -6542,6 +6542,11 @@
           "reading": {
             "$ref": "#/components/schemas/ReadingState"
           },
+          "reflow": {
+            "default": false,
+            "title": "Reflow",
+            "type": "boolean"
+          },
           "sentmap_url": {
             "title": "Sentmap Url",
             "type": "string"
@@ -6642,6 +6647,34 @@
         "title": "ReadingPositions",
         "type": "object"
       },
+      "ReadingSpot": {
+        "description": "重排视图里读到的地方。\n\n``block`` 与 ``fraction`` 是内容块和块内的比例；``seq`` 与 ``part`` 是离它最近的\n译块和译块内的比例，换到 PDF 或换一种语言时靠后两个找回同一处。",
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
+          },
+          "part": {
+            "title": "Part",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block",
+          "fraction",
+          "part"
+        ],
+        "title": "ReadingSpot",
+        "type": "object"
+      },
       "ReadingState": {
         "description": "阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。",
         "properties": {
@@ -6662,6 +6695,7 @@
               "original",
               "translated",
               "split",
+              "reading",
               "guide"
             ],
             "title": "Mode",
@@ -6669,6 +6703,9 @@
           },
           "positions": {
             "$ref": "#/components/schemas/ReadingPositions"
+          },
+          "spot": {
+            "$ref": "#/components/schemas/ReadingSpot"
           },
           "swapped": {
             "title": "Swapped",

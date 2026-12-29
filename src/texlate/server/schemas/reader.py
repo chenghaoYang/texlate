@@ -10,7 +10,7 @@ from texlate.server.schemas.common import omit_none
 
 ReaderViewKind = Literal["pdf", "html", "dom"]
 ReaderSide = Literal["original", "translated"]
-ReaderMode = Literal["original", "translated", "split", "guide"]
+ReaderMode = Literal["original", "translated", "split", "reading", "guide"]
 
 
 class Pos(BaseModel):
@@ -92,12 +92,26 @@ class ReadingPositions(BaseModel):
     translated: Pos | None = omit_none()
 
 
+class ReadingSpot(BaseModel):
+    """重排视图里读到的地方。
+
+    ``block`` 与 ``fraction`` 是内容块和块内的比例；``seq`` 与 ``part`` 是离它最近的
+    译块和译块内的比例，换到 PDF 或换一种语言时靠后两个找回同一处。
+    """
+
+    block: str
+    fraction: float
+    seq: int | None = omit_none()
+    part: float
+
+
 class ReadingState(BaseModel):
     """阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。"""
 
     model_config = ConfigDict(extra="ignore")
 
     positions: ReadingPositions | None = omit_none()
+    spot: ReadingSpot | None = omit_none()
     active: ReaderSide | None = omit_none()
     mode: ReaderMode | None = omit_none()
     zoom: str | None = omit_none()
@@ -114,6 +128,8 @@ class ReaderInfoResponse(BaseModel):
     seqpos: dict[str, SeqPosEntry] = Field(default_factory=dict)
     reading: ReadingState = Field(default_factory=ReadingState)
     view: ReaderViewKind
+    #: 有 LaTeX 源码，可以重排。
+    reflow: bool = False
     dual_url: str | None = omit_none()
     sentmap_url: str | None = omit_none()
 
