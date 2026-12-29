@@ -155,7 +155,7 @@ def test_paper_reports_translated_title_section_and_progress(
     (root / "base/main.tex").write_text(source, encoding="utf-8")
     dual = {
         "documents": {"original": {"pages": 12}, "translated": {"pages": 10}},
-        "chunks": [{"en": "Learning to {Read}", "zh": "学会\\\\阅读"}],
+        "chunks": [{"en": "Learning to {Read}", "zh": "学会\\\\阅读 BERT"}],
     }
     reg_artifact(
         client, task, "dual_json", "build/dual.json", json.dumps(dual).encode()
@@ -167,7 +167,7 @@ def test_paper_reports_translated_title_section_and_progress(
     located = {"seqpos": spots}
     (root / "build/seqpos.json").write_text(json.dumps(located), encoding="utf-8")
     paper = _view(client, task)
-    assert (paper["title_zh"], paper["pages"]) == ("学会 阅读", 12)
+    assert (paper["title_zh"], paper["pages"]) == ("学会阅读 BERT", 12)
     assert paper["place"] is None
     _read_until(client, task, 6, 0.5)
     place = _view(client, task)["place"]
@@ -208,7 +208,8 @@ def test_reading_to_the_end_finishes_a_paper_unless_the_user_disagrees(
     _read_until(client, task, 5)
     assert _view(client, task)["finished"]
     _read_until(client, task, 5, at=time.time() - 60)
-    assert not _edit(client, "unread", task_ids=[task])["papers"][task]["finished"]
+    paper = _edit(client, "unread", task_ids=[task])["papers"][task]
+    assert (paper["finished"], paper["place"]) == (False, None)
     # 标为未读之后又读到末尾，重新算读完
     _read_until(client, task, 5, at=time.time() + 60)
     assert _view(client, task)["finished"]

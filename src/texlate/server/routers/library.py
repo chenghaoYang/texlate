@@ -16,9 +16,9 @@ from texlate.server.http import _api_error
 from texlate.server.library_index import build_paper, paper_key, suggest
 from texlate.server.library_place import (
     Outline,
-    is_finished,
     last_read,
     read_outline,
+    reading_state,
 )
 from texlate.server.paper_insight import load_points
 from texlate.server.schemas.library import (
@@ -189,8 +189,7 @@ def _annotate(
     points = load_points(folder, row["published_rev"])
     paper.takeaway = points.takeaway if points else ""
     paper.pages = max(outline.pages.values(), default=0)
-    paper.place, read_at = last_read(folder, outline)
-    paper.finished = is_finished(mark, paper.place, read_at)
+    paper.place, paper.finished = reading_state(mark, *last_read(folder, outline))
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 端点与共用的目录缓存同闭包
