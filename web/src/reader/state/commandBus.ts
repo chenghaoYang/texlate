@@ -184,11 +184,14 @@ export function createCommandBus(
         body: () => {
             const s = store.task();
             if (!s) return undefined;
+            // 引文是新任务，使用当前默认路由，沿用原论文的语言与术语。
+            const options = { ...(s.options ?? {}) };
+            delete options.channel_id;
+            delete options.retry_model;
             return {
-                model: s.model,
                 target_lang: s.target_lang,
                 glossary: s.glossary,
-                options: { ...(s.options ?? {}) },
+                options,
             };
         },
         hasCredential: () => settingsStore.hasCredential(),

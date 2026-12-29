@@ -104,9 +104,10 @@ export function createHtmlFallback(deps: { task(): TaskSnapshot | null }) {
         try {
             const options: Record<string, unknown> = { ...(s.options ?? {}) };
             delete options.idempotency_key;
+            delete options.channel_id;
+            delete options.retry_model;
             options.source = "html";
             const res = await api.translate(s.arxiv_id, {
-                model: s.model,
                 target_lang: s.target_lang,
                 glossary: s.glossary,
                 options,

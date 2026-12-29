@@ -21,6 +21,7 @@ const localAgent = (model: string) =>
         ({
             "gpt-6.3-astra": "Codex · GPT-6.3 Astra",
             "claude-local": "Claude Code",
+            "gemini-helium-high": "agy · Gemini Helium (High)",
             "agy-local": "Antigravity · agy",
             "zcode-local": "ZCode",
         }) as Record<string, string>

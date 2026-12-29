@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import httpx
-from codex_translate import CODEX, RUNNERS, installed
+from codex_translate import CODEX, HELIUM, RUNNERS, installed
 
 from texlate.channels.schema import CHANNEL_PRESETS
 from texlate.channels.store import ChannelStore
@@ -25,7 +25,7 @@ CHANNEL_ID = "mac-codex"
 
 
 def add_local_channel(root, models):
-    """已有本机渠道时不改动模型和路由；初次设置才默认选择 Codex。"""
+    """已有本机渠道时不改动模型和路由；初次设置优先使用 agy 的 Helium。"""
     store = ChannelStore(root)
     current = store.load()
     if any(c.id == CHANNEL_ID or c.preset == PRESET["id"] for c in current.channels):
@@ -45,7 +45,7 @@ def add_local_channel(root, models):
     route = (
         current.route
         if current.channels
-        else {"channel_id": CHANNEL_ID, "model": CODEX}
+        else {"channel_id": CHANNEL_ID, "model": HELIUM if HELIUM in models else CODEX}
     )
     store.save([*current.channels, channel], route=route)
     print(
@@ -163,8 +163,8 @@ def main():
         print(path, data["ProgramArguments"])
     if options.dry_run:
         return
-    if CODEX not in models:
-        parser.error("未找到默认的 codex 命令，请先安装并登录 Codex。")
+    if HELIUM not in models and CODEX not in models:
+        parser.error("请先安装并登录 agy 或 Codex。")
     if (
         not (BIN / "texlate").is_file()
         or not (REPO / "src/texlate/server/static/index.html").is_file()

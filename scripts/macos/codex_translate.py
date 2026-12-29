@@ -16,7 +16,9 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 log = logging.getLogger("uvicorn.error")
 workers = asyncio.Semaphore(5)
 CODEX = "gpt-6.3-astra"
+HELIUM = "gemini-helium-high"
 RUNNERS = {
+    HELIUM: "agy",
     CODEX: "codex",
     "claude-local": "claude",
     "agy-local": "agy",
@@ -151,6 +153,7 @@ async def run_cli(model, name, prompt):
         elif name == "agy":
             args = [
                 "agy",
+                *(["--model", model] if model == HELIUM else []),
                 "--disable-slash-commands",
                 "--settings",
                 AGY_SETTINGS,
@@ -221,7 +224,7 @@ async def run_cli(model, name, prompt):
         except (ValueError, FileNotFoundError, KeyError) as e:
             log.warning("%s invalid output (%s)", name, type(e).__name__)
             raise HTTPException(502, f"{name} 没有返回有效结果。") from None
-    log.info("%s completed %d chars -> %d chars", name, len(prompt), len(text))
+    log.info("%s completed %d chars -> %d chars", model, len(prompt), len(text))
     return {
         "model": model,
         "choices": [
