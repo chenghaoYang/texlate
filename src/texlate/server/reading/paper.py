@@ -165,14 +165,23 @@ def reading_order(
     }
 
 
+def has_source(folder: Path, row: dict[str, Any]) -> bool:
+    """有没有 LaTeX 源码，也就是能不能重排。"""
+    return bool(row.get("main_tex")) and _source_dir(folder, row).is_dir()
+
+
+def _source_dir(folder: Path, row: dict[str, Any]) -> Path:
+    return published_input_root(folder, row) / "base"
+
+
 def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None:
     """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``。
 
     ``base/`` 随重新取译整体换目录，译块位置也随之改变，两者一起作缓存键即可。
     """
-    base = published_input_root(folder, row) / "base"
-    main = str(row.get("main_tex") or "")
-    return _parse(base, main, spans) if main and base.is_dir() else None
+    if not has_source(folder, row):
+        return None
+    return _parse(_source_dir(folder, row), str(row["main_tex"]), spans)
 
 
 def read_translations(path: Path | None) -> dict[int, dict[str, Any]]:

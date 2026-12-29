@@ -13,6 +13,7 @@ const VIEWS: { mode: Mode; icon: IconName; aliases: string[] }[] = [
     { mode: "original", icon: "file", aliases: ["original", "原文"] },
     { mode: "translated", icon: "translate", aliases: ["translation", "译文"] },
     { mode: "split", icon: "columns", aliases: ["split", "bilingual", "双语"] },
+    { mode: "reading", icon: "book", aliases: ["reading", "reflow", "阅读"] },
     { mode: "guide", icon: "bookOpen", aliases: ["alphaxiv", "overview"] },
 ];
 
@@ -62,22 +63,26 @@ export function providePageCommands(
     nav: NavController,
     ready: () => boolean,
 ): void {
+    const offered = (mode: Mode) =>
+        mode === "guide"
+            ? !!store.task()?.arxiv_id
+            : mode !== "reading" || !!store.info()?.reflow;
     const views = (): Command[] =>
-        VIEWS.filter(
-            ({ mode }) => mode !== "guide" || store.task()?.arxiv_id,
-        ).map(({ mode, icon, aliases }, at) => ({
-            id: `reader-${mode}`,
-            label: rc.views[mode],
-            icon,
-            keys: String(at + 1),
-            aliases,
-            checked: store.mode() === mode,
-            run: () => nav.planModeChange(mode),
-        }));
+        VIEWS.filter(({ mode }) => offered(mode)).map(
+            ({ mode, icon, aliases }, at) => ({
+                id: `reader-${mode}`,
+                label: rc.views[mode],
+                icon,
+                keys: String(at + 1),
+                aliases,
+                checked: store.mode() === mode,
+                run: () => nav.planModeChange(mode),
+            }),
+        );
 
-    /** 导读不分页，也不能缩放和查找 */
+    /** 重排和导读不分页，也不能缩放和查找 */
     const paged = (): Command[] => {
-        const disabled = store.mode() === "guide";
+        const disabled = ["reading", "guide"].includes(store.mode());
         const zoom = (by: 1 | -1) => () =>
             nav.applyZoom(zoomStep(store.zoom(), by));
         return [

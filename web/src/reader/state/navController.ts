@@ -11,7 +11,7 @@ import {
     onMount,
     untrack,
 } from "solid-js";
-import { api, type ReadingState } from "../../api/client";
+import { api, type ReadingSpot, type ReadingState } from "../../api/client";
 import {
     currentHistoryFrom,
     currentHistoryIdx,
@@ -37,9 +37,17 @@ import type { PaneHandle } from "../pdf/pdfAnchors";
 import { seqPos } from "../pdf/pdfSeq";
 import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
-import type { AnyHandle, ReaderStore } from "./readerStore";
+import { createCrossing, spotOfSeq, type Place } from "./crossing";
+import {
+    lastView,
+    narrowWindow,
+    type AnyHandle,
+    type ReaderStore,
+} from "./readerStore";
 
+const BOTH = ["original", "translated"] as const;
 const JUMPBACK_PX = 500;
+const STILL_PX = 8;
 const SAVE_DEBOUNCE_MS = 1000;
 export const SPLIT_PCT_MIN = 0.25;
 export const SPLIT_PCT_MAX = 0.75;
@@ -51,6 +59,7 @@ export function createNavController(store: ReaderStore) {
     });
     const [drift, setDrift] = createSignal<Partial<Record<DocId, boolean>>>({});
     const [splitPct, setSplitPct] = createSignal(0.5);
+    const crossing = createCrossing(store);
 
     let engine: SyncEngine | null = null;
     let navHolds = 0;
@@ -59,8 +68,12 @@ export function createNavController(store: ReaderStore) {
     let saveTimer = 0;
     let driftRaf = 0;
     let modeJumpRaf = 0;
-    let pendingJump: { from: DocId; pos: Pos } | null = null;
-    let guideReturn: { from: DocId; pos: Pos } | null = null;
+    /** 换模式时还没挂上的窗格要去哪里 */
+    const pendingJump = new Map<DocId, Pos>();
+    let pendingSpot: ReadingSpot | null = null;
+    /** 从重排换到 PDF 时读到哪里、各栏因此停在哪里 */
+    let crossed: { spot: ReadingSpot; at: Map<DocId, Pos> } | null = null;
+    let guideReturn: Place | null = null;
 
     interface PendingMirrorItem {
         dest: unknown;
@@ -93,10 +106,10 @@ export function createNavController(store: ReaderStore) {
     };
 
     const navMuteUntil = () => muteUntilAt;
-    const consumePendingJump = () => {
-        const j = pendingJump;
-        pendingJump = null;
-        return j;
+    const consumePendingJump = (side: DocId): Pos | null => {
+        const pos = pendingJump.get(side) ?? null;
+        pendingJump.delete(side);
+        return pos;
     };
     const consumePendingMirror = (side: DocId) => {
         clearMirrorTimer(side);
@@ -126,7 +139,12 @@ export function createNavController(store: ReaderStore) {
     // ---------- 位置持久化 ----------
     const saveNow = (opts?: { keepalive?: boolean }) => {
         const positions: Partial<Record<DocId, Pos>> = {};
-        for (const side of ["original", "translated"] as const) {
+        const spot =
+            store.mode() === "reading" ? store.reading()?.spot() : undefined;
+        for (const side of BOTH) {
+            // 首页和书库按 PDF 的页码算读到哪里，重排视图里也要存
+            const pos = spot && crossing.toPane({ spot }, side);
+            if (pos) positions[side] = pos;
             const h = store.handles()[side];
             if (!h || !store.paneVisible(side)) continue;
             try {
@@ -135,9 +153,10 @@ export function createNavController(store: ReaderStore) {
                 /* 拆解期跳过 */
             }
         }
-        if (Object.keys(positions).length === 0) return;
+        if (!spot && Object.keys(positions).length === 0) return;
         const state: ReadingState = {
             positions,
+            spot: spot ?? undefined,
             active: store.active(),
             mode: store.mode(),
             zoom: store.zoom(),
@@ -468,8 +487,36 @@ export function createNavController(store: ReaderStore) {
         navigate(hrefOf({ page: "reader", taskId: f }), { replace: true });
     };
 
+    /** 去 `place`，看着的是哪种视图就在哪种视图里去 */
+    const goTo = (place: Place) => {
+        if (store.mode() === "reading") {
+            store.reading()?.goTo(crossing.toReading(place));
+            return;
+        }
+        for (const side of BOTH) {
+            if (!store.paneVisible(side)) continue;
+            const pos = crossing.toPane(place, side);
+            try {
+                if (pos) store.handles()[side]?.jump(pos);
+            } catch {
+                /* 窗格拆解期跳过 */
+            }
+        }
+    };
+
     const applyNavEntry = (entry: NavEntry, field: "pre" | "post") => {
         onNavBegin();
+        const spot = entry.reading?.[field];
+        if (spot || store.mode() === "reading") {
+            const side: DocId = entry.original ? "original" : "translated";
+            const pos = entry[side]?.[field];
+            const place: Place | undefined = spot
+                ? { spot }
+                : pos && { side, pos };
+            if (place) goTo(place);
+            persistPosition();
+            return;
+        }
         let jumpedVisible = false;
         for (const side of ["original", "translated"] as const) {
             const sidePos = entry[side];
@@ -651,76 +698,119 @@ export function createNavController(store: ReaderStore) {
         }
     };
 
+    /** 现在读到哪里，换模式之前先记下来 */
+    const here = (): Place | null => {
+        if (store.mode() === "guide") return guideReturn;
+        if (store.mode() === "reading") {
+            const spot = store.reading()?.spot();
+            return spot ? { spot } : null;
+        }
+        const side = ([store.active(), ...BOTH] as const).find(
+            (id) => store.paneVisible(id) && store.handles()[id],
+        );
+        const pane = side && store.handles()[side];
+        return pane ? { side, pos: capturePos(pane) } : null;
+    };
+
+    /** 各栏停到 `place`。没挂上的窗格先记着，挂上时来取 */
+    const goPanes = (next: Mode, place: Place) => {
+        // 左右对照时，原来就看着的那一栏留在原处
+        const sides =
+            next === "split"
+                ? BOTH.filter((id) => !("side" in place) || id !== place.side)
+                : [next as DocId];
+        const moves: { side: DocId; pane: AnyHandle; to: Pos }[] = [];
+        const at = new Map<DocId, Pos>();
+        crossed = "spot" in place ? { spot: place.spot, at } : null;
+        for (const side of sides) {
+            const to = crossing.toPane(place, side);
+            if (to) at.set(side, to);
+            const pane = store.handles()[side];
+            if (to && pane) moves.push({ side, pane, to });
+            else if (to) pendingJump.set(side, to);
+        }
+        if (!moves.length) return;
+        const jump = () => {
+            modeJumpRaf = 0;
+            onNavBegin();
+            for (const { side, pane, to } of moves) {
+                if (store.handles()[side] !== pane) continue;
+                try {
+                    pane.jump(to);
+                } catch {
+                    /* 窗格已卸载，跳过迟到跳转 */
+                }
+            }
+            engine?.holdAfterJump();
+        };
+        const hidden = moves.some(({ side }) => !store.paneVisible(side));
+        modeJumpRaf = requestAnimationFrame(
+            hidden
+                ? () => {
+                      // 多等一帧：让 PdfPane 的 ResizeObserver 先完成 wasHidden -> reapplyFit + invalidateGeom
+                      modeJumpRaf = requestAnimationFrame(jump);
+                  }
+                : jump,
+        );
+    };
+
+    /** 换过来之后没有滚动过，就回到原来那一处；每次都重新换算，来回切会越走越偏 */
+    const back = (side: DocId): ReadingSpot | null => {
+        const pane = store.handles()[side];
+        const to = crossed?.at.get(side);
+        const top = pane && to && scrollTopFor(pane, to);
+        if (top == null) return null;
+        const { scrollTop, scrollHeight, clientHeight } = pane!.el;
+        const still = clamp(top, 0, scrollHeight - clientHeight) - scrollTop;
+        return Math.abs(still) <= STILL_PX ? crossed!.spot : null;
+    };
+
+    /** 重排视图打开时停在哪里 */
+    const readingStart = (): ReadingSpot | null => {
+        if (pendingSpot) return pendingSpot;
+        const seq = deepSeq();
+        if (seq != null) return spotOfSeq(seq);
+        const saved = store.info()?.reading;
+        if (saved?.mode === "reading" && saved.spot) return saved.spot;
+        const side = saved?.active ?? "translated";
+        const pos = saved?.positions?.[side];
+        return pos ? crossing.toReading({ side, pos }) : null;
+    };
+
     const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
         if (next === store.mode()) return;
+        if (next === "guide" && !store.task()?.arxiv_id) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
             modeJumpRaf = 0;
         }
+        const place = here();
+        pendingJump.clear();
+        guideReturn = null;
         if (next === "guide") {
-            if (!store.task()?.arxiv_id) return;
-            const src =
-                store.handles()[store.active()] ??
-                store.handles().original ??
-                store.handles().translated;
-            guideReturn =
-                src && store.paneVisible(src.side)
-                    ? { from: src.side, pos: capturePos(src) }
-                    : null;
-            pendingJump = null;
+            guideReturn = place;
             saveNow();
             clearSaveTimer();
             store.setMode(next);
             return;
         }
-        const ticket = store.mode() === "guide" ? guideReturn : null;
-        guideReturn = null;
-        if (opts?.skipAutoJump) {
-            pendingJump = null;
-        } else {
-            const src = ticket
-                ? null
-                : (store.handles()[store.active()] ??
-                  store.handles().original ??
-                  store.handles().translated);
-            const from = ticket?.from ?? src?.side;
-            const pos = ticket?.pos ?? (src ? capturePos(src) : null);
-            if (from && pos) {
-                const target: DocId = next === "split" ? other(from) : next;
-                const dst = store.handles()[target];
-                if (dst) {
-                    const to =
-                        from === target ? pos : store.mapper()(pos, from);
-                    const wasHidden = !store.paneVisible(target);
-                    const runJump = () => {
-                        modeJumpRaf = 0;
-                        if (store.handles()[target] !== dst) return;
-                        try {
-                            onNavBegin();
-                            dst.jump(to);
-                            engine?.holdAfterJump();
-                        } catch {
-                            /* 窗格已卸载，跳过迟到跳转 */
-                        }
-                    };
-                    if (wasHidden) {
-                        // 等待双帧 rAF：让 PdfPane 的 ResizeObserver 先完成 wasHidden -> reapplyFit + invalidateGeom
-                        modeJumpRaf = requestAnimationFrame(() => {
-                            modeJumpRaf = requestAnimationFrame(runJump);
-                        });
-                    } else {
-                        modeJumpRaf = requestAnimationFrame(runJump);
-                    }
-                } else {
-                    pendingJump = { from, pos };
-                }
+        if (place && !opts?.skipAutoJump) {
+            if (next === "reading") {
+                pendingSpot =
+                    ("side" in place && back(place.side)) ||
+                    crossing.toReading(place);
+                store.reading()?.goTo(pendingSpot);
+            } else {
+                goPanes(next, place);
             }
         }
         onNavBegin();
         store.setMode(next);
+        // 跟着链接跳到原文页时换的视图不算，那不是人选的
+        if (!opts?.skipAutoJump) lastView.set(next);
         if (next === "split") engine?.holdAfterJump();
-        if (next !== "split") store.setActive(next as DocId);
+        else if (next !== "reading") store.setActive(next);
         persistPosition();
     };
 
@@ -742,12 +832,16 @@ export function createNavController(store: ReaderStore) {
             navEpoch++;
             if (store.mode() === "split" || store.mode() === "original") {
                 if (modeJumpRaf) window.cancelAnimationFrame(modeJumpRaf);
-                pendingJump = null;
+                pendingJump.clear();
                 onNavBegin();
-                store.setActive("original");
             } else {
-                planModeChange("original", { skipAutoJump: true });
+                // 正在看重排的人多半要对着译文看这一页
+                const both = store.mode() === "reading" && !narrowWindow();
+                planModeChange(both ? "split" : "original", {
+                    skipAutoJump: true,
+                });
             }
+            store.setActive("original");
             modeJumpRaf = window.requestAnimationFrame(() => {
                 modeJumpRaf = window.requestAnimationFrame(() => {
                     modeJumpRaf = 0;
@@ -782,6 +876,10 @@ export function createNavController(store: ReaderStore) {
                 clearAllMirrorTimers();
                 navEpoch++;
                 onNavBegin();
+                if (store.mode() === "reading") {
+                    store.reading()?.goTo(spotOfSeq(nextSeq));
+                    return;
+                }
                 for (const side of ["original", "translated"] as const) {
                     if (!store.paneVisible(side)) continue;
                     const ph = store.handles()[side];
@@ -832,6 +930,7 @@ export function createNavController(store: ReaderStore) {
         navStack,
         navMuteUntil,
         consumePendingJump,
+        readingStart,
         consumePendingMirror,
         holdAfterJump,
         onNavBegin,
