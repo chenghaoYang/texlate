@@ -605,6 +605,7 @@ async def run_tex_or_share(  # noqa: C901, PLR0912, PLR0913, PLR0915 -- TeX ç«¯å
                 working=working,
                 translator=task_translator,
                 usage_meter=(task_usage, task_usage_sink),
+                main=main_rel,
             )
             if isinstance(tr_out, tuple) and len(tr_out) == 2:  # noqa: PLR2004 -- (prefix, seg_cache)
                 prefix, seg_cache = tr_out

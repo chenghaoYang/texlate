@@ -19,6 +19,7 @@ import Icon from "../../components/Icon";
 import { paperFocus } from "../../paper/menu";
 import { roam } from "../../paper/roam";
 import { currentHistoryIdx, goBack, navigate, route } from "../../router";
+import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { did } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
@@ -26,7 +27,7 @@ import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
 import { arrange, columnsFor } from "./arrange";
 import Blank from "./Blank";
-import End from "./End";
+import End, { toSettings } from "./End";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
 import Shelves from "./Shelves";
@@ -53,14 +54,17 @@ const remembered = (): boolean => {
 export default function TodayPage() {
     let main!: HTMLElement;
     let rows: HTMLDivElement | undefined;
+    let shelves: HTMLDivElement | undefined;
     const issue = createIssue();
     const [columns, setColumns] = createSignal(2);
     const [declined, setDeclined] = createSignal(remembered());
     const [online, setOnline] = createSignal(navigator.onLine);
     const busy = () => issue.job().status === "running";
-    const stories = () => issue.shown()?.stories ?? [];
+    const stories = createMemo(() => issue.shown()?.stories ?? []);
+    /** 故事里的论文随故事定下来，书架换了也不重画 */
+    const cast = createMemo(on(stories, () => issue.shown()?.papers ?? {}));
     const papersOf = (story: Story) =>
-        story.papers.flatMap((key) => issue.shown()?.papers[key] ?? []);
+        story.papers.flatMap((key) => cast()[key] ?? []);
 
     onMount(() => {
         const measure = () =>
@@ -82,9 +86,31 @@ export default function TodayPage() {
         });
     });
 
+    // 书架在眼前时不替人换，等滚出去，或者点一下
+    const inView = (el: Element) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        const view = main.getBoundingClientRect();
+        return bottom > view.top && top < view.bottom;
+    };
+    createEffect(() => {
+        if (!issue.restocked() || story()) return;
+        const settle = () => (!shelves || !inView(shelves)) && issue.restock();
+        settle();
+        main.addEventListener("scroll", settle, { passive: true });
+        onCleanup(() => main.removeEventListener("scroll", settle));
+    });
+
     // ---------------------------------------------------------- 请助手撰写
 
-    const inviting = () => !issue.daily() && !declined() && !issue.date();
+    /** 能来写的助手，设置里选的那家在前；还不知道装了哪些时为空 */
+    const agents = createMemo(() => {
+        const chosen = issue.agent();
+        return settingsStore
+            .agents()
+            ?.toSorted((a, b) => +(b === chosen) - +(a === chosen));
+    });
+    const inviting = () =>
+        !!agents()?.length && !issue.daily() && !declined() && !issue.date();
     const decline = (value: boolean) => {
         setDeclined(value);
         try {
@@ -217,6 +243,8 @@ export default function TodayPage() {
                 : []),
         ];
     };
+    /** 知道一家都没装时为真 */
+    const alone = () => agents()?.length === 0;
     const dailyItem = (): Command =>
         issue.daily()
             ? {
@@ -226,7 +254,11 @@ export default function TodayPage() {
                   run: () =>
                       void issue.allow(false).then(() => toast.ok(s.dailyOff)),
               }
-            : { id: "today-daily", label: s.invite, run: askAgain };
+            : {
+                  id: "today-daily",
+                  label: s.invite,
+                  run: alone() ? toSettings : askAgain,
+              };
     provideCommands(() => ({
         commands: story()
             ? []
@@ -280,6 +312,15 @@ export default function TodayPage() {
                                         }}
                                     >
                                         {s.freshReady}
+                                    </button>
+                                </Match>
+                                <Match when={issue.restocked()}>
+                                    <button
+                                        type="button"
+                                        class="ui-pill today-fresh"
+                                        onClick={() => issue.restock()}
+                                    >
+                                        {s.restocked}
                                     </button>
                                 </Match>
                                 <Match when={busy() && issue.shown()}>
@@ -366,7 +407,9 @@ export default function TodayPage() {
                                                     item.format === "invite" ? (
                                                         <Invite
                                                             span={span}
-                                                            agent={issue.agent()}
+                                                            agents={
+                                                                agents() ?? []
+                                                            }
                                                             onAccept={accept}
                                                             onDecline={() =>
                                                                 decline(true)
@@ -390,7 +433,9 @@ export default function TodayPage() {
                                     )}
                                 </For>
                             </div>
-                            <Shelves edition={edition()} />
+                            <div ref={(el) => (shelves = el)}>
+                                <Shelves edition={edition()} />
+                            </div>
                             <End
                                 edition={edition()}
                                 left={
@@ -399,6 +444,7 @@ export default function TodayPage() {
                                     ).length
                                 }
                                 past={!!issue.date()}
+                                alone={alone()}
                             />
                         </>
                     )}

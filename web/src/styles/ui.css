@@ -49,10 +49,21 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
 }
+/* 整块换行。WebKit 量出的宽度常比排出来的窄几个像素：中西间隙漏算，词尾与空格的字距又多扣，
+   末尾就会多折一行。零高的浮动只把量出的宽度撑开，不占行里的位置，多出来的由负边距收回 */
 .ui-clause {
     display: inline-block;
+    max-width: 100%;
+    margin-inline-end: -0.5em;
 }
-.ui-whole {
+.ui-clause::before {
+    content: "";
+    float: left;
+    width: 0.5em;
+    height: 0;
+}
+.ui-whole,
+.ui-last {
     white-space: nowrap;
 }
 .gap-s {
@@ -67,6 +78,11 @@
 .gap-0::before,
 .gap-0::after {
     content: "\200b";
+}
+/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符 */
+.ui-whole.gap-s::before,
+.ui-whole.gap-e::after {
+    content: "\2060";
 }
 .squeeze {
     margin-inline-end: -0.5em;
@@ -429,6 +445,10 @@ main.page.headed.wide {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
     animation: ui-fade-in 0.22s ease-out;
+    transition: opacity 0.2s ease-out;
+}
+.ui-sheet[data-leaving]::backdrop {
+    opacity: 0;
 }
 @keyframes ui-fade-in {
     from {
@@ -882,7 +902,8 @@ main.page.headed.wide {
     gap: 2px;
     min-width: 0;
 }
-.paper-lockup-open,
+/* WebKit 的按钮不能限制行数，题目的限制写在按钮里面那层 */
+.paper-lockup-open > span,
 .paper-lockup-gist,
 .paper-lockup-note {
     display: -webkit-box;
@@ -965,6 +986,10 @@ main.page.headed.wide {
 }
 .paper-why-papers {
     width: 360px;
+}
+/* 原话要读得完整 */
+.paper-why-papers .paper-lockup-note {
+    -webkit-line-clamp: 5;
 }
 
 .paper-rank {

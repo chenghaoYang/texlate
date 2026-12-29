@@ -16,6 +16,7 @@ import {
 import { currentPdfTheme, readerPalette } from "../theme/palette";
 import type { KeptRef } from "../api/client";
 import { keptRefs } from "../stores/keptRefs";
+import { openKeyHelp } from "../shell/helpState";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -32,7 +33,6 @@ import TaskProgress from "./chrome/TaskProgress";
 import { FloatBar } from "./chrome/FloatBar";
 import {
     foldedBannerLabel,
-    HelpOverlay,
     ResultBody,
     ShareBlock,
     StatsDetails,
@@ -44,6 +44,7 @@ import RefsPanel from "./cards/RefsPanel";
 import HtmlPane from "./panes/HtmlPane";
 import DomPane from "./panes/DomPane";
 import GuidePane from "./panes/GuidePane";
+import { providePageCommands } from "./cmd/pageCommands";
 import { createReaderStore, type AnyHandle } from "./state/readerStore";
 import {
     createNavController,
@@ -532,6 +533,11 @@ export default function ReaderShell(props: ReaderShellProps) {
         const v = store.view();
         return v === "pdf" || v === "html" || v === "dom";
     };
+    providePageCommands(
+        store,
+        nav,
+        () => !store.fatal() && !store.activeTask() && hasReaderView(),
+    );
 
     const showDoneShare = () =>
         store.task()?.status === "done" && store.canShare();
@@ -604,7 +610,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                         onSwap={() => store.setSwapped((v) => !v)}
                         onRetry={() => void store.retry.run()}
                         onCancel={store.cancelCurrent}
-                        onHelp={() => cmd.setHelpOpen(true)}
+                        onHelp={openKeyHelp}
                         onShare={
                             showDoneShare()
                                 ? () => cmd.setShareOpen((v) => !v)
@@ -939,12 +945,6 @@ export default function ReaderShell(props: ReaderShellProps) {
                     aria-live="polite"
                     ref={(el) => (liveEl = el)}
                 />
-                <Show when={cmd.helpOpen()}>
-                    <HelpOverlay
-                        open={cmd.helpOpen}
-                        onClose={() => cmd.setHelpOpen(false)}
-                    />
-                </Show>
             </Show>
 
             <Show

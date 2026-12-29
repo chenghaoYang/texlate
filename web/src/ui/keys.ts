@@ -33,8 +33,9 @@ export const NAMED: Record<string, string> = {
 };
 
 const { space } = pick({ space: "空格" }, { space: "Space" });
-/** 画在界面上的快捷键。空格的符号没人认得，写成字 */
-export const keysText = (keys: string): string => keys.replace("␣", space);
+/** 画在界面上的快捷键。空格与 Esc 的符号没人认得，写成键帽上的字 */
+export const keysText = (keys: string): string =>
+    keys.replace("␣", space).replace("⎋", "esc");
 
 /** 只按一个字符的快捷键，如 E、?、0。空格、回车、方向键与 Esc 不在此列 */
 export const isSingle = (keys: string): boolean =>

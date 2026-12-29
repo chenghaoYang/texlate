@@ -6,7 +6,6 @@ import { openPaper, peekPaper } from "../explore/papers";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip from "./Cite";
 import { Notes } from "./Chart";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
@@ -67,19 +66,10 @@ function CellView(props: { cell: Cell }) {
                     </span>
                 )}
             </Show>
-            <Show
-                when={props.cell.text}
-                fallback={
-                    <Show when={!props.cell.mark}>
-                        <span class="bk-absent">{s.unknown}</span>
-                    </Show>
-                }
-            >
-                <Inline text={props.cell.text} />
+            <Show when={!props.cell.text && !props.cell.mark}>
+                <span class="bk-absent">{s.unknown}</span>
             </Show>
-            <Show when={props.cell.cite}>
-                {(cite) => <CiteChip cite={cite()} />}
-            </Show>
+            <Inline text={props.cell.text} cite={props.cell.cite} />
         </>
     );
 }

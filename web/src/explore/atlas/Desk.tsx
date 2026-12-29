@@ -1,5 +1,5 @@
 // 星图的台面：地图铺满，标题、排列方式、搜索、图例、时间条和信息栏浮在上面。
-// 这里把它们接到同一份状态上，并管键盘、网址与右键菜单。
+// 这里把它们接到同一份状态上，并管网址。
 
 import {
     createEffect,
@@ -14,26 +14,16 @@ import Icon from "../../components/Icon";
 import Segmented from "../../components/Segmented";
 import { navigate, route } from "../../router";
 import { toast } from "../../stores/toastStore";
-import { provideCommands, type Command } from "../../ui/commands";
-import { composing, overlayOpen } from "../../ui/keys";
 import { contextMenu, showMenu, type MenuEntry } from "../../ui/menu";
-import {
-    ask,
-    askGap,
-    askIsle,
-    groupMenu,
-    openPaper,
-    paperMenu,
-    peekPaper,
-    toggleSaved,
-} from "./actions";
+import { openPaper } from "../papers";
 import AtlasMap, { type MapHandle } from "./AtlasMap";
 import type { Chart, Isle } from "./chart";
 import type { Coast } from "./coast";
+import { LENSES, takeControls } from "./controls";
 import Finder from "./Finder";
 import Inspector from "./Inspector";
 import Legend from "./Legend";
-import type { Layout, Lens } from "./lenses";
+import type { Layout } from "./lenses";
 import { createModel, type Choice } from "./model";
 import Outline, { type OutlineHandle } from "./Outline";
 import { Swatch } from "./parts";
@@ -41,10 +31,8 @@ import { createPlayer } from "./play";
 import Quarters from "./Quarters";
 import { quartersOf } from "./strip";
 import { kindName, s, spanText } from "./strings";
-import type { Target } from "./tags";
 import TimeStrip from "./TimeStrip";
 
-const LENSES: Lens[] = ["meaning", "time", "citation"];
 /** 浮层离窗口边的距离，以及顶栏、时间条、四季度小图各多高，与 atlas.css 一致 */
 const EDGE = 12;
 const BAR = 52;
@@ -57,15 +45,16 @@ const LEGEND = 50;
 const GUTTER = [136, 100] as const;
 const TICKS = 22;
 
-const ARROWS: Record<string, [number, number]> = {
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-};
+/** 图重画时记下看到哪里：选中的几篇、正在找的词，以及焦点所在 */
+export interface Held {
+    papers: string[];
+    query: string;
+    focus?: "find" | "map";
+}
 
-/** 从阅读器返回时，仍是离开前的地图或列表 */
+// 从阅读器返回时，仍是离开前的地图或列表，四季度小图也照旧开着
 const [listing, setListing] = createSignal(false);
+const [comparing, setComparing] = createSignal(false);
 
 const focusOf = (choice: Choice | undefined): string | undefined => {
     if (choice?.kind === "isle") return choice.isle.id;
@@ -79,23 +68,40 @@ export default function Desk(props: {
     /** 按相似排列的位置，和那时的海岸 */
     home: Layout;
     coast: Coast;
-    built: number;
     /** 后台正在做的事；没有在做时为空 */
     working: string;
     /** 更多菜单里与数据有关的几项 */
     jobs(): MenuEntry[];
+    /** 刚换掉的那张图看到哪里；不是重画时没有 */
+    held?: Held;
+    hold(held: Held): void;
 }) {
     let host!: HTMLElement;
     let find = () => {};
-    const { chart } = props;
+    const { chart, held } = props;
     const model = createModel(() => chart);
+    if (held) {
+        model.setQuery(held.query);
+        model.choose(held.papers.flatMap((key) => chart.paper(key) ?? []));
+    }
+    onCleanup(() => {
+        const at = document.activeElement;
+        props.hold({
+            papers: model.chosen().map(({ key }) => key),
+            query: model.query(),
+            focus: !host.contains(at)
+                ? undefined
+                : at?.matches("input")
+                  ? "find"
+                  : "map",
+        });
+    });
     const player = createPlayer(() => chart, model);
     const [handle, setHandle] = createSignal<MapHandle>();
     const [outline, setOutline] = createSignal<OutlineHandle>();
     const [flat, setFlat] = createSignal(false);
     const [away, setAway] = createSignal(false);
     const [here, setHere] = createSignal<Isle>();
-    const [comparing, setComparing] = createSignal(false);
     const [width, setWidth] = createSignal(1200);
     const listed = () => listing() || flat();
 
@@ -149,15 +155,18 @@ export default function Desk(props: {
                 if (!focus || focus === focusOf(model.choice())) return;
                 const choice = targetOf(focus);
                 if (choice) model.setChoice(choice);
-                else toast.err(s.notHere);
+                // 重画以后岛和空白可能已经换了，这时不必提
+                else if (!held) toast.err(s.notHere);
             },
         ),
     );
-    // 地图就绪或网址指过来时飞到那里
+    // 从别处带着论文过来，地图一就绪就飞到那里；重画时只保证还看得见
     createEffect(
         on(handle, (map) => {
             const choice = model.choice();
-            if (map && choice) map.reveal(choice, choice.kind === "papers");
+            const papers = choice?.kind === "papers";
+            if (map && choice && (papers || !held))
+                map.reveal(choice, papers && !held);
         }),
     );
     createEffect(
@@ -172,202 +181,46 @@ export default function Desk(props: {
         ),
     );
 
-    // ---------- 键盘 ----------
+    // ---------- 键盘与菜单 ----------
 
-    const only = () => {
-        const [paper, more] = model.chosen();
-        return more ? undefined : paper;
-    };
     /** 一次退一层 */
     const back = () => {
         if (model.clock() !== undefined) player.stop();
         else if (model.query()) model.setQuery("");
         else if (comparing()) setComparing(false);
         else if (model.choice()) model.setChoice(undefined);
-        else if (away()) handle()?.home();
         else if (listing()) setListing(false);
+        else if (away()) handle()?.home();
     };
-    const step = (dx: number, dy: number, extend: boolean) => {
-        const next = listed()
-            ? outline()?.step(dx || dy)
-            : handle()?.step(dx, dy);
-        if (!next) return;
-        if (extend && model.chosen().length) model.toggle(next);
-        else model.choose([next]);
-    };
-    const onKey = (e: KeyboardEvent) => {
-        if (e.defaultPrevented || composing(e) || overlayOpen()) return;
-        if (e.metaKey || e.ctrlKey || e.altKey) return;
-        const target = e.target as HTMLElement;
-        if (target.closest("input, textarea, [role=radiogroup]")) return;
-        const way = ARROWS[e.key];
-        if (way) step(...way, e.shiftKey);
-        else if (e.key === "Escape") back();
-        // 键盘上加号要按 Shift，单按等号也算放大
-        else if (e.key === "=") handle()?.zoom(1.6);
-        else return;
-        e.preventDefault();
-    };
+    const { menuFor, menuOn } = takeControls({
+        model,
+        map: handle,
+        listed,
+        flat,
+        turn: () => setListing(!listing()),
+        find: () => find(),
+        go,
+        step: (dx, dy) =>
+            listed() ? outline()?.step(dx || dy) : handle()?.step(dx, dy),
+        back,
+        anchor: () => host.querySelector(".atlas-actions") ?? host,
+        origin: () => host.querySelector(".atlas-paper"),
+    });
+    /** 一打开就选中着东西时，信息栏本来就在，不必滑进来 */
+    let settled = false;
     onMount(() => {
-        window.addEventListener("keydown", onKey);
-        onCleanup(() => window.removeEventListener("keydown", onKey));
+        settled = true;
         const watch = new ResizeObserver(() => setWidth(host.clientWidth));
         watch.observe(host);
         onCleanup(() => watch.disconnect());
         setWidth(host.clientWidth || 1200);
+        if (held?.focus === "find") find();
+        else if (held?.focus) toMap();
     });
-
-    provideCommands(() => {
-        const paper = only();
-        const many = model.chosen().length > 1 ? model.chosen() : undefined;
-        const commands: Command[] = [];
-        if (paper)
-            commands.push(
-                {
-                    id: "atlas-open",
-                    label: s.open,
-                    icon: "bookOpen",
-                    keys: "↩",
-                    run: () => openPaper(paper.card),
-                },
-                {
-                    id: "atlas-peek",
-                    label: s.peek,
-                    icon: "eye",
-                    keys: "␣",
-                    run: () => peekPaper(paper.card),
-                },
-                {
-                    id: "atlas-ask",
-                    label: s.ask,
-                    icon: "ask",
-                    run: () => ask([paper]),
-                },
-            );
-        if (paper && !paper.card.task_id)
-            commands.push({
-                id: "atlas-save",
-                label: s.save,
-                icon: "bookmark",
-                keys: "S",
-                run: () => void toggleSaved(paper.card),
-            });
-        if (many)
-            commands.push({
-                id: "atlas-ask-these",
-                label: s.askThese,
-                icon: "ask",
-                run: () => ask(many),
-            });
-        commands.push(
-            {
-                id: "atlas-find",
-                label: s.search,
-                icon: "search",
-                keys: "/",
-                run: () => find(),
-            },
-            {
-                id: "atlas-whole",
-                label: s.whole,
-                icon: "frame",
-                keys: "0",
-                disabled: listed(),
-                run: () => handle()?.home(),
-            },
-            {
-                id: "atlas-in",
-                label: s.zoomIn,
-                icon: "zoomIn",
-                keys: "+",
-                rare: true,
-                disabled: listed(),
-                run: () => handle()?.zoom(1.6),
-            },
-            {
-                id: "atlas-out",
-                label: s.zoomOut,
-                icon: "zoomOut",
-                keys: "-",
-                rare: true,
-                disabled: listed(),
-                run: () => handle()?.zoom(1 / 1.6),
-            },
-            ...LENSES.map((lens, i): Command => ({
-                id: `atlas-${lens}`,
-                label: s.by[lens],
-                keys: String(i + 1),
-                checked: model.lens() === lens,
-                disabled: listed(),
-                run: () => model.setLens(lens),
-            })),
-            {
-                id: "atlas-list",
-                label: listed() ? s.map : s.list,
-                icon: listed() ? "map" : "list",
-                keys: "L",
-                disabled: flat(),
-                run: () => setListing(!listing()),
-            },
-        );
-        return { subject: paper?.title ?? s.title, commands };
-    });
-
-    // ---------- 菜单 ----------
-
-    const menuFor = (target: Target | undefined): MenuEntry[] => {
-        if (target && "paper" in target) {
-            const chosen = model.chosen();
-            return chosen.length > 1 && chosen.includes(target.paper)
-                ? groupMenu(chosen, model)
-                : paperMenu(target.paper, model);
-        }
-        if (target && "isle" in target) {
-            const { isle } = target;
-            return [
-                {
-                    label: s.closer,
-                    icon: "zoomIn",
-                    run: () => go({ kind: "isle", isle }),
-                },
-                { label: s.isleAsk, icon: "ask", run: () => askIsle(isle) },
-                {
-                    label: s.chooseAll,
-                    icon: "lasso",
-                    run: () => model.choose(isle.papers),
-                },
-            ];
-        }
-        if (target && "gap" in target)
-            return [
-                {
-                    label: s.gapAsk,
-                    icon: "ask",
-                    run: () => askGap(target.gap),
-                },
-            ];
-        return [
-            {
-                label: s.whole,
-                icon: "frame",
-                keys: "0",
-                run: () => handle()?.home(),
-            },
-            {
-                group: s.lens,
-                items: LENSES.map((lens, i) => ({
-                    label: s[lens],
-                    keys: String(i + 1),
-                    checked: model.lens() === lens,
-                    run: () => model.setLens(lens),
-                })),
-            },
-        ];
-    };
 
     const spoken = () => {
-        const paper = only();
-        return paper
+        const [paper, more] = model.chosen();
+        return paper && !more
             ? s.paperSpoken(
                   paper.title,
                   chart.isles[paper.isle].name,
@@ -407,7 +260,6 @@ export default function Desk(props: {
                     chart={chart}
                     home={props.home}
                     coast={props.coast}
-                    built={props.built}
                     model={model}
                     inset={inset()}
                     gutter={gutter()}
@@ -419,7 +271,7 @@ export default function Desk(props: {
                     }}
                     onOpen={(paper) => openPaper(paper.card)}
                     onMenu={(e, target) =>
-                        contextMenu(() => menuFor(target))(e)
+                        contextMenu(() => menuFor(target, e))(e)
                     }
                     describedBy="atlas-help"
                 />
@@ -513,6 +365,8 @@ export default function Desk(props: {
                         chart={chart}
                         model={model}
                         choice={choice()}
+                        still={!settled}
+                        menu={menuOn}
                         go={go}
                         search={(word) => {
                             model.setQuery(word);

@@ -26,7 +26,7 @@ export const s = pick(
         formula: "关键公式",
         explorer: "自己算一算",
         trust: "哪里要当心",
-        related: "和你库里的论文",
+        related: "库里的相关论文",
         thread: "追问",
         next: "接着可以问",
 
@@ -45,7 +45,7 @@ export const s = pick(
         thought: (n: number) => `已想约 ${n} 个词元`,
         writing: (part: string) => `正在写「${part}」`,
         elapsed: clockZh,
-        leave: "会依次写出结论、关键数字、做法、证据和疑点，约一分钟。写好一段出现一段，可以先去做别的。",
+        leave: "开始后约 40 秒出现第一段，一分钟左右写完。可以先去做别的，写好的都会留着。",
         stop: "停止",
 
         failedTitle: "这次没有写成",
@@ -56,8 +56,8 @@ export const s = pick(
             `重写没有完成：${why}。下面是之前那版。`,
         dropped: (n: number) => `${n} 处没通过核对，已去掉。`,
         abstractOnly: "这篇只有摘要，没有正文，细节和实验都无从核对。",
-        unread: (pages: string) =>
-            `第 ${pages} 页没有可读的文字，多半是扫描图。`,
+        unread: (pages: number[]) =>
+            `第 ${pages.join("、")} 页没有可读的文字，多半是扫描图。`,
         legacy: "这是早期的文字版。",
         renew: "换成新版精读",
         unfold: "更多",
@@ -71,6 +71,7 @@ export const s = pick(
         send: "提问",
         stopAnswer: "停止回答",
         answering: "正在原文里找答案",
+        answeringOn: "正在接着写",
         answerStopped: "回答停在这里了。",
         askAgain: "再问一次",
 
@@ -95,6 +96,7 @@ export const s = pick(
                 .join("，") + "。",
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
+        renewCost: "换成新版每篇约一分钟，会用掉账号额度。",
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
@@ -136,7 +138,7 @@ export const s = pick(
         formula: "The Key Formula",
         explorer: "Try the Numbers",
         trust: "Where to Be Careful",
-        related: "In Your Library",
+        related: "Related in Your Library",
         thread: "Your Questions",
         next: "Worth Asking Next",
 
@@ -159,7 +161,7 @@ export const s = pick(
         thought: (n: number) => `about ${n} tokens of thinking so far`,
         writing: (part: string) => `Writing “${part}”`,
         elapsed: clockEn,
-        leave: "You’ll get the conclusion, key numbers, method, evidence, and doubts, in that order, in about a minute. Each part appears as soon as it’s written, and you can leave and come back.",
+        leave: "The first part appears about 40 seconds after it starts, and the whole page takes about a minute. You can leave and come back, because everything written is kept.",
         stop: "Stop",
 
         failedTitle: "The Close Reading Wasn’t Finished",
@@ -174,8 +176,8 @@ export const s = pick(
                 : `${n} items didn’t pass the check against the paper and were removed.`,
         abstractOnly:
             "Only the abstract is available, so details and experiments can’t be checked.",
-        unread: (pages: string) =>
-            `No readable text on page ${pages}, probably scanned images.`,
+        unread: (pages: number[]) =>
+            `No readable text on page ${pages.join(", ")}, probably scanned images.`,
         legacy: "This is an early, text-only version.",
         renew: "Replace with a New Close Reading",
         unfold: "more",
@@ -189,6 +191,7 @@ export const s = pick(
         send: "Ask",
         stopAnswer: "Stop Answering",
         answering: "Looking for the answer in the paper",
+        answeringOn: "Still writing",
         answerStopped: "The answer stops here.",
         askAgain: "Ask Again",
 
@@ -211,6 +214,8 @@ export const s = pick(
             n === 1
                 ? "Replace 1 Early Text-Only Version"
                 : `Replace ${n} Early Text-Only Versions`,
+        renewCost:
+            " Replacing an early one takes about a minute and uses some of your account’s quota.",
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",

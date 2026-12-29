@@ -208,7 +208,11 @@ export const alcove =
         const { w, h, levels } = scene;
         const steps = levels - 1;
         const tread = 2.5;
-        const half = Math.min(w * 0.37, h * (base - top) * 0.62);
+        // 不越过右边，左边留给文字
+        const half = Math.min(
+            w * Math.min(0.37, 1 - at),
+            h * (base - top) * 0.62,
+        );
         // 画面再高，门洞也不拉成一条缝
         const crown = Math.max(h * top, h * base - half * 3.1);
         const arch = (inset: number): string => {

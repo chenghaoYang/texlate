@@ -11,6 +11,7 @@ import {
 } from "solid-js";
 import { peekPaper, type Step } from "../explore/papers";
 import { searchWords } from "../library";
+import { lookAround } from "../paper/roam";
 import { hrefOf, navigate, navSeq, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { cardOf } from "./card";
@@ -294,17 +295,34 @@ export function createDesk() {
         column = Math.max(0, at) % columns();
     };
 
-    const step: Step = (key) => {
-        for (let at = next(key, cursor()); at; at = next(key, at)) {
-            const entry = byId().get(ids()[at.index]);
-            if (!entry || !readable(entry)) continue;
-            column = at.column;
-            setSelection(pickOne(entry.id));
-            reveal(entry.id);
-            return { paper: cardOf(entry), origin: coverElement(entry.id) };
-        }
-        return undefined;
+    /** 第几项；还不能读的不算 */
+    const readableAt = (index: number): Entry | undefined => {
+        const entry = byId().get(ids()[index]);
+        return entry && readable(entry) ? entry : undefined;
     };
+    /** 往一个方向走，跳过还不能读的 */
+    const onward = (key: string, from: Walk): Walk | undefined => {
+        let to = next(key, from);
+        while (to && !readableAt(to.index)) to = next(key, to);
+        return to;
+    };
+    const step: Step = (key) => {
+        const to = onward(key, cursor());
+        const entry = to && readableAt(to.index);
+        if (!entry) return undefined;
+        column = to.column;
+        setSelection(pickOne(entry.id));
+        reveal(entry.id);
+        return { paper: cardOf(entry), origin: coverElement(entry.id) };
+    };
+    step.near = () =>
+        lookAround(
+            cursor().index,
+            (index, key) => onward(key, { index, column })?.index,
+        ).flatMap((index) => {
+            const entry = readableAt(index);
+            return entry ? [cardOf(entry)] : [];
+        });
     const peek = (entry: Entry) =>
         peekPaper(cardOf(entry), coverElement(entry.id), step);
 

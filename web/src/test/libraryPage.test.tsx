@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { closePeek, peek, savedPapers } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
-import { closePalette, palette } from "../ui/commands";
+import { closePalette, commandSets, palette } from "../ui/commands";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -75,11 +75,63 @@ describe("清单", () => {
             },
         });
         expect(listed()).toEqual(["a", "c"]);
-        expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
-            "2 个译本",
-        );
+        expect(item("a").getAttribute("aria-label")).toContain("2 个译本");
         doubleClick(item("a"));
         expect(here()).toEqual({ page: "reader", taskId: "a" });
+    });
+
+    it("封面和列表都只写发表年月与页数，要留意的状态写在前面", async () => {
+        await openLibrary({
+            tasks: {
+                upload: { kind: "upload_tex", paper: { pages: 1 } },
+                partly: {
+                    kind: "upload_pdf",
+                    status: "partial",
+                    paper: { pages: 27 },
+                },
+                begun: {
+                    arxiv_id: "2603.00001",
+                    paper: { ...reading(""), pages: 24 },
+                },
+                running: {
+                    arxiv_id: "2610.00001",
+                    status: "translating",
+                    progress: 40,
+                },
+                waiting: { arxiv_id: "2610.00002", status: "queued" },
+                broken: {
+                    arxiv_id: "2508.00001",
+                    status: "fault",
+                    published_rev: 0,
+                },
+            },
+        });
+        const notes = () =>
+            Object.fromEntries(
+                listed().map((id) => [
+                    id,
+                    text(item(id!).querySelector(".lib-cover-note > span")),
+                ]),
+            );
+        expect(notes()).toEqual({
+            upload: "1 页",
+            partly: "部分译文 · 27 页",
+            begun: "2026 年 3 月 · 24 页",
+            running: "正在翻译 40% · 2026 年 10 月",
+            waiting: "2026 年 10 月",
+            broken: "翻译失败 · 2025 年 8 月",
+        });
+
+        await choose("列表");
+        const cells = (id: string) =>
+            [".lib-row-date", ".lib-row-pages", ".lib-row-state"].map((css) =>
+                text(item(id).querySelector(css)),
+            );
+        expect(cells("upload")).toEqual(["", "1 页", ""]);
+        expect(cells("partly")).toEqual(["", "27 页", "部分译文"]);
+        expect(cells("begun")).toEqual(["2026.03", "24 页", ""]);
+        expect(cells("running")).toEqual(["2026.10", "", "正在翻译 40%"]);
+        expect(cells("waiting")).toEqual(["2026.10", "", "排队中"]);
     });
 
     it("引擎名与模型名不出现在清单里，简介里才有", async () => {
@@ -125,7 +177,7 @@ describe("清单", () => {
     it("右键只列常用的三组和删除，其余在条目的「更多」里", async () => {
         await openLibrary({ tasks: { a: { arxiv_id: "2612.00001" }, b: {} } });
         const usual = [
-            ["打开", "速览", "就这篇提问"],
+            ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
             ["移到分组…", "复制链接"],
             ["删除"],
@@ -134,8 +186,7 @@ describe("清单", () => {
         expect(menuGroups()).toEqual(usual);
 
         await choose("《A》的更多操作", item("a"));
-        const extra =
-            "AI 精读、在星图中查看、显示简介、复制题目、下载…、另译一版…";
+        const extra = "在星图中查看、显示简介、复制题目、下载…、另译一版…";
         expect(menu()).toEqual(
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
@@ -172,9 +223,6 @@ describe("继续阅读", () => {
         });
         const notes = $$(".lib-again > span:last-child").map(text);
         expect(notes).toEqual(["实验结果", "第 8 页"]);
-        expect(text(item("b").querySelector(".lib-cover-note > span"))).toBe(
-            "实验结果",
-        );
     });
 
     it("没有在读的就不出现，筛选时也让出位置", async () => {
@@ -360,6 +408,15 @@ describe("选中与键盘", () => {
         expect(now.page === "ask" && now.question).toContain("对比这几篇");
     });
 
+    it("命令面板知道选中的是哪几篇，从那里提问只看它们", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        click("c", { metaKey: true });
+        const set = commandSets().find(({ subject }) => subject);
+        expect(set?.subject).toBe("已选 2 篇");
+        expect(set?.papers).toEqual(["task:a", "task:c"]);
+    });
+
     it("空格速览选中的那篇，方向键换篇时选中跟着走", async () => {
         await openLibrary({
             tasks: { ...four, b: { ...four.b, status: "translating" } },
@@ -368,8 +425,10 @@ describe("选中与键盘", () => {
         press(" ");
         expect(peek()?.paper.task_id).toBe("a");
         // 正在翻译的没有内容可看，跳过它
-        const next = peek()?.step?.("ArrowRight");
-        expect(next?.paper.task_id).toBe("c");
+        const step = peek()!.step!;
+        expect(step.near?.().map((paper) => paper.task_id)).toEqual(["c", "d"]);
+        expect(picked()).toEqual(["a"]);
+        expect(step("ArrowRight")?.paper.task_id).toBe("c");
         expect(picked()).toEqual(["c"]);
     });
 
@@ -388,6 +447,9 @@ describe("选中与键盘", () => {
             signal: "save",
         });
         expect(lastToast()).toBe("《A》加入稍后读");
+        rightClick("a");
+        expect(menuGroups()[1]).toContain("移出稍后读");
+        press("Escape");
         press("e");
         await flush();
         expect(data.papers.a.finished).toBe(true);

@@ -69,8 +69,8 @@ export default function InsightPanel(props: {
         >
             <Insight
                 reading={reading}
-                onCite={(target) => {
-                    follow(reading.id, target);
+                onCite={(target, also) => {
+                    follow({ taskId: reading.id, target, also });
                     props.onPage(target.page ?? 1);
                 }}
             >

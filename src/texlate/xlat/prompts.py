@@ -300,9 +300,11 @@ def document_prefix(  # noqa: PLR0913
         texts.append(text)
         if kind == "abstract" and not abstract and text.strip():
             abstract = text
-    terms = dict(auto_terms or {})
-    if glossary is not None:
-        terms.update(glossary.doc_filter(texts))
+    known = glossary.doc_filter(texts) if glossary is not None else {}
+    listed = {en.lower() for en in known}
+    terms = {
+        en: zh for en, zh in (auto_terms or {}).items() if en.lower() not in listed
+    } | known
     return build_paper_prefix(
         src_lang=src_lang,
         tgt_lang=tgt_lang,

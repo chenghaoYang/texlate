@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from texlate.server.routers import (
+    agents,
     ask,
     atlas,
     channels,
@@ -22,6 +23,7 @@ from texlate.server.routers import (
     files,
     insights,
     library,
+    local_data,
     meta,
     passage,
     reader,
@@ -31,6 +33,7 @@ from texlate.server.routers import (
     share,
     srccut,
     tasks,
+    translate,
     upload,
 )
 from texlate.server.routers.deps import AppDeps
@@ -58,12 +61,15 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     cover.register(app, deps)
     passage.register(app, deps)
     settings.register(app, deps)
+    local_data.register(app, deps)
     channels.register(app, deps)
     discover.register(app, deps)
     explore.register(app, deps)
     atlas.register(app, deps)
     ask.register(app, deps)
+    agents.register(app, deps)
     figures.register(app, deps)
     reading.register(app, deps)
     refs.register(app, deps)
     srccut.register(app, deps)
+    translate.register(app, deps)

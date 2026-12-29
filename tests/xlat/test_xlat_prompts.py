@@ -5,6 +5,7 @@ import re
 import pytest
 
 from texlate.xlat import placeholders, prompts
+from texlate.xlat.glossary import Glossary, TermEntry
 
 _CORE_ANCHORS = (
     "Scope",
@@ -139,6 +140,20 @@ class TestPaperPromptPrefix:
         assert "[[MATH_12345]]" not in prefix.system
         assert "[[MATH_9999]]" not in prefix.system
         assert "prior work: 前人工作" in prefix.system
+
+    def test_listed_term_replaces_the_suggested_one_in_any_letter_case(self) -> None:
+        listed = Glossary({"agent": TermEntry("agent", "代理", "user")})
+        prefix = prompts.document_prefix(
+            [("para", "An Agent plans with a world model.")],
+            src_lang="English",
+            tgt_lang="Chinese",
+            glossary=listed,
+            auto_terms={"Agent": "智能体", "world model": "世界模型"},
+            prompt_domain="latex",
+        )
+        assert "- agent: 代理" in prefix.system
+        assert "- world model: 世界模型" in prefix.system
+        assert "智能体" not in prefix.system
 
     def test_empty_glossary_omits_block(self) -> None:
         assert "<Glossary>" not in prompts.build_paper_prefix().system

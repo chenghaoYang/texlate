@@ -17,7 +17,11 @@ ROW_NUMBERED: Final = frozenset(
 ONE_NUMBERED: Final = frozenset({"equation", "multline", "dmath"})
 MATH_ENVS: Final = ROW_NUMBERED | ONE_NUMBERED | {"displaymath", "math"}
 
-_ROW_TOKEN: Final = re.compile(r"\\\\|\\(begin|end)\s*\{[^{}]*\}|\\.|[{}]", re.DOTALL)
+#: 换行可以带星号和行距：``\\\\*[3pt]``；空一格再写的方括号属于下一行的内容。
+_ROW_TOKEN: Final = re.compile(
+    r"\\\\\*?(?:\[[^\[\]]*\])?|\\(begin|end)\s*\{[^{}]*\}|\\.|[{}]",
+    re.DOTALL,
+)
 _LABEL: Final = re.compile(r"\\label\s*\{([^{}]*)\}")
 _NOISE: Final = re.compile(
     r"\\(?:label|tag\*?)\s*\{[^{}]*\}|\\(?:nonumber|notag)(?![A-Za-z@])"
@@ -36,7 +40,7 @@ def split_rows(text: str, start: int, end: int) -> list[tuple[int, int]]:
             depth += 1
         elif match[1] == "end" or piece == "}":
             depth -= 1
-        elif piece == "\\\\" and depth == 0:
+        elif piece.startswith("\\\\") and depth == 0:
             rows.append((begin, match.start()))
             begin = pos
     rows.append((begin, end))
@@ -62,14 +66,14 @@ def display(
         if not raw.strip():
             continue
         number = numbers[len(rows)] if len(rows) < len(numbers) else ""
-        row: dict[str, Any] = {"tex": _clean(raw, labels), "number": number}
+        row: dict[str, Any] = {"tex": clean(raw, labels), "number": number}
         if keys := [key.strip() for key in _LABEL.findall(raw)]:
             row["labels"] = keys
         rows.append(row)
     return {"type": "display", "env": base, "rows": rows}
 
 
-def _clean(tex: str, labels: Mapping[str, Label]) -> str:
+def clean(tex: str, labels: Mapping[str, Label]) -> str:
     """去掉标签、编号命令与注释；公式里的引用换成编号。"""
 
     def number(match: re.Match[str]) -> str:

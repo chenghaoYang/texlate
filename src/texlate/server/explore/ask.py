@@ -1,0 +1,275 @@
+"""回答一轮提问：挑论文、逐篇摘录、查 arXiv、写回答。
+
+每一步都能从半路接着做：计划、读过的论文和写好的块都在存档里，已经有的不再重来。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from functools import partial
+from typing import TYPE_CHECKING, Final
+
+from pydantic import BaseModel
+
+from texlate.server.explore.answer import Progress, write
+from texlate.server.explore.brief import Brief, recap, spoken
+from texlate.server.explore.extract import Evidence
+from texlate.server.explore.plan import MOST_PAPERS, Inquiry, make_plan
+from texlate.server.explore.retrieval import find_papers, widen
+from texlate.server.explore.shelf import Shelf
+from texlate.server.explore.sources import FIELDS, plain
+from texlate.server.explore.steps import Steps
+from texlate.server.explore.study import Study, sentences
+from texlate.server.explore.text import cosine
+from texlate.server.explore.threads import Reading
+from texlate.server.explore.together import together
+from texlate.server.schemas.blocks import iter_cites
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.plan import Plan
+    from texlate.server.explore.shelf import Desk
+    from texlate.server.explore.threads import Record
+    from texlate.server.local_agents import AgentError
+    from texlate.server.schemas.common import AgentName
+    from texlate.server.schemas.explore import AskTurn, PaperCard
+
+#: 综述时没有细读的论文，至多翻这么多篇的精读
+_SKIMMED: Final = 30
+#: 这几类问题要照顾到没有细读的论文
+_BROAD: Final = frozenset({"survey", "next"})
+_FOUND: Final = 20
+_ABSTRACTS: Final = 5
+_ABSTRACT_QUOTES: Final = 8
+
+
+class AskError(RuntimeError):
+    """可直接展示的失败原因。"""
+
+
+class Answering:
+    """回答一段对话里的一轮；每有值得留下的进展就调用 ``saved``。"""
+
+    def __init__(  # noqa: PLR0913 -- 一次回答的全部上下文
+        self,
+        desk: Desk,
+        corpus: Corpus,
+        record: Record,
+        *,
+        index: int,
+        agent: AgentName,
+        saved: Callable[[], None],
+    ) -> None:
+        """``index`` 是第几轮，从 0 起。"""
+        self._desk = desk
+        self._corpus = corpus
+        self._talk = record.talk
+        self._names = record.names
+        self._turn: AskTurn = record.talk.turns[index]
+        self._work = record.work[index]
+        self._index = index
+        self._past = record.work[index - 1] if index else None
+        self._agent = agent
+        self._steps = Steps(self._turn, corpus.lang, saved)
+        self._shelf = Shelf(desk, corpus, record, self._work)
+
+    async def run(self) -> None:
+        """从停下的地方接着做到写完；失败时抛 ``AgentError`` 或 ``AskError``。"""
+        if not (self._corpus.papers or self._work.web):
+            raise AskError(self._steps.say("no_library"))
+        plan = self._work.plan or await self._plan()
+        # 查 arXiv 不该因为库里的论文没读成而白查，两边都做完再看成败。
+        broken, _ = await together(self._read(plan), self._search(plan))
+        if broken:
+            raise broken
+        await self._write(plan)
+
+    # ---------- 挑论文 ----------
+
+    async def _plan(self) -> Plan:
+        steps, papers = self._steps, self._corpus.papers
+        scope = [key for key in self._work.scope if key in papers]
+        step = steps.begin("pick" if papers else "empty", n=len(papers))
+        ranked = await asyncio.to_thread(
+            find_papers, self._turn.question, self._corpus, partial(_body, papers)
+        )
+        recent = [key for key in self._studied_before() if key in papers]
+        likely = scope or [*dict.fromkeys((*recent, *ranked))][:3]
+        first = self._shelf.names(likely)
+        if first:
+            step.detail = steps.say("leading", names=first)
+        inquiry = Inquiry(
+            question=self._turn.question,
+            corpus=self._corpus,
+            ranked=ranked,
+            scope=scope,
+            asked=[turn.question for turn in self._talk.turns[: self._index]],
+            earlier=self._earlier(),
+            recent=recent,
+        )
+
+        def thinking(tokens: int) -> None:
+            if first:
+                step.detail = steps.thinking("leading", tokens, names=first)
+
+        def picking(keys: list[str]) -> None:
+            step.detail = steps.say("picking", names=self._shelf.names(keys))
+
+        self._work.plan = plan = await make_plan(
+            inquiry, self._agent, thinking=thinking, picking=picking
+        )
+        if not self._index:
+            self._talk.title = plan.title
+        self._names |= {pick.paper: pick.called for pick in plan.papers if pick.called}
+        keys = [pick.paper for pick in plan.papers]
+        self._talk.papers |= {key: papers[key].card for key in keys}
+        name = "picked" if keys else "nothing" if papers else "outside"
+        label = steps.say("given" if scope else name, n=len(papers), k=len(keys))
+        steps.end(step, self._shelf.names(keys), label)
+        return plan
+
+    def _studied_before(self) -> list[str]:
+        """上一轮细读过的论文。"""
+        past = self._past.readings if self._past else {}
+        return [key for key, reading in past.items() if reading.pages]
+
+    def _earlier(self) -> str:
+        """此前几轮说过什么。"""
+        return recap(self._talk.turns[: self._index], self._shelf.name)
+
+    # ---------- 找依据 ----------
+
+    async def _read(self, plan: Plan) -> AgentError | None:
+        """细读挑出来的几篇，综述时再翻其余的精读；一篇都没读成时返回原因。"""
+        picks = [pick for pick in plan.papers if pick.paper in self._corpus.papers]
+        study = Study(
+            question=self._turn.question,
+            plan=plan,
+            shelf=self._shelf,
+            work=self._work,
+            steps=self._steps,
+            agent=self._agent,
+            past=self._past,
+        )
+        broken = await study.closely(picks[:MOST_PAPERS])
+        rest = [pick.paper for pick in picks[MOST_PAPERS:]]
+        if plan.kind in _BROAD and not self._work.scope:
+            chosen = {pick.paper for pick in picks}
+            others = [key for key in self._corpus.papers if key not in chosen]
+            rest += others[:_SKIMMED]
+        await study.skim(rest)
+        return broken
+
+    async def _search(self, plan: Plan) -> None:
+        """按通用术语查 arXiv，挑出最相关的几篇，只读摘要。"""
+        if self._work.searched or not (self._work.web and plan.search):
+            return
+        steps = self._steps
+        step = steps.begin("search", terms=steps.say("listed").join(plan.search))
+        clauses = (f'abs:"{plain(term)}" OR ti:"{plain(term)}"' for term in plan.search)
+        query = f"({' OR '.join(clauses)}) AND {FIELDS}"
+        cards = await self._desk.arxiv.query(query, limit=_FOUND)
+        if cards is None:
+            steps.fail(step, steps.say("offline"))
+            return
+        for card in (chosen := self._closest(cards, plan)):
+            quotes = [
+                Evidence(paper=card.key, quote=text)
+                for text in sentences(card.abstract)[:_ABSTRACT_QUOTES]
+            ]
+            self._work.found[card.key] = card
+            self._work.readings[card.key] = Reading(paper=card.key, quotes=quotes)
+        self._work.searched = True
+        names = self._shelf.names(card.key for card in chosen)
+        name = "searched" if chosen else "nothing_new"
+        steps.end(step, steps.say(name, n=len(chosen), names=names))
+
+    def _closest(self, cards: Iterable[PaperCard], plan: Plan) -> list[PaperCard]:
+        """与问题最接近、库里又没有的几篇。"""
+        space, owned = self._corpus.space, self._corpus.owned()
+        wanted = "; ".join((widen(self._turn.question), *plan.search))
+        target = space.embed([(wanted, 1.0)])
+        fresh = [card for card in cards if card.key not in owned and card.abstract]
+        fresh.sort(
+            key=lambda card: cosine(
+                target, space.embed([(card.title, 3.0), (card.abstract, 1.0)])
+            ),
+            reverse=True,
+        )
+        return fresh[:_ABSTRACTS]
+
+    # ---------- 写 ----------
+
+    async def _write(self, plan: Plan) -> None:
+        steps, turn = self._steps, self._turn
+        cards = {
+            key: card for key in self._ordered(plan) if (card := self._shelf.card(key))
+        }
+        readings = [self._work.readings[key] for key in cards]
+        if not any(reading.quotes or reading.note for reading in readings):
+            raise AskError(steps.say("no_evidence"))
+        # 接着写时，原文和原图可能还没有取来。
+        await self._shelf.fetch(cards)
+        studied = [reading.paper for reading in readings if reading.pages]
+        await together(*map(self._shelf.illustrate, studied))
+        step = steps.begin("resume" if turn.blocks else "write")
+        total = sum(len(reading.quotes) for reading in readings)
+        step.detail = steps.say("sorting", n=total)
+        brief = Brief(
+            question=turn.question,
+            kind=plan.kind,
+            readings=readings,
+            cards=cards,
+            names={key: self._shelf.name(key, spoken(turn.question)) for key in cards},
+            originals=self._shelf.pages,
+            figures=self._shelf.figures,
+            earlier=self._earlier(),
+        )
+
+        def wrote() -> None:
+            for key in mentioned(turn.blocks[-1:]) & cards.keys():
+                self._talk.papers[key] = cards[key]
+            steps.saved()
+
+        def thinking(tokens: int) -> None:
+            step.detail = steps.thinking("sorting", tokens, n=total)
+
+        def writing(kind: str, title: str, item: str) -> None:
+            step.detail = steps.writing(kind, title, item) or step.detail
+
+        await write(brief, turn, self._agent, Progress(wrote, thinking, writing))
+        if not turn.blocks:
+            reason = steps.say("malformed")
+            steps.fail(step, reason)
+            raise AskError(reason)
+        cited = {cite.quote for block in turn.blocks for cite in iter_cites(block)}
+        steps.end(step, steps.say("wrote", n=len(turn.blocks), k=len(cited)))
+
+    def _ordered(self, plan: Plan) -> list[str]:
+        """细读的按计划的次序在前，其余在后。"""
+        order = {pick.paper: place for place, pick in enumerate(plan.papers)}
+        return sorted(self._work.readings, key=lambda key: order.get(key, len(order)))
+
+
+def _body(papers: dict[str, LibraryPaper], key: str) -> bytes:
+    dual = papers[key].dual
+    try:
+        return dual.read_bytes() if dual else b""
+    except OSError:
+        return b""
+
+
+def mentioned(value: object) -> set[str]:
+    """几块内容里提到的论文键。"""
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if isinstance(value, dict):
+        own = value.get("paper")
+        here = {own} if isinstance(own, str) and own else set()
+        return here.union(*map(mentioned, value.values()))
+    return set().union(*map(mentioned, value)) if isinstance(value, list) else set()
+
+
+__all__ = ["Answering", "AskError", "mentioned"]

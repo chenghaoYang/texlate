@@ -148,7 +148,6 @@
 .insight-progress:first-child {
     margin-top: 0;
 }
-.insight-progress > p:not(.insight-aside),
 .insight-step {
     display: flex;
     align-items: baseline;
@@ -156,8 +155,8 @@
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
 }
-.insight-step {
-    margin-top: 12px !important;
+.insight-turn > .insight-step {
+    margin-top: 12px;
 }
 .insight-elapsed {
     color: var(--ink-3);
@@ -294,7 +293,7 @@
     outline-offset: 1px;
 }
 
-/* ---------- 提问框：正文从它下面滑过 ---------- */
+/* ---------- 提问框：正文滑到它上沿之前就淡掉 ---------- */
 
 .insight-composer {
     position: sticky;
@@ -302,21 +301,59 @@
     z-index: 2;
     margin-top: auto;
     padding: 28px 24px 16px;
-    background: linear-gradient(to top, var(--panel) 45%, transparent);
+    background: linear-gradient(transparent, var(--panel) 28px);
     pointer-events: none;
 }
 .insight-ask {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: end;
-    gap: 8px;
-    max-width: 640px;
+    gap: 4px 8px;
     padding: 4px 4px 4px 18px;
     border-radius: 18px;
     pointer-events: auto;
 }
+/* 图上的一项：自占一行，左边比字多探出一点，看着才齐 */
+.insight-about {
+    grid-column: 1 / -1;
+    margin: 4px 0 0 -10px;
+}
+.insight-about button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 500 var(--text-note) var(--font-ui);
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.insight-about button:hover {
+    background: var(--fill-1);
+}
+.insight-about button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.insight-about span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.insight-about b {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.insight-about svg {
+    flex: none;
+    color: var(--ink-3);
+}
 .insight-ask textarea {
-    flex: 1;
-    min-width: 0;
     min-height: 28px;
     max-height: 8lh;
     padding: 3px 0;
@@ -334,12 +371,11 @@
     color: var(--ink-3);
 }
 .insight-ask:focus-within {
-    outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    outline: var(--ring);
 }
 .insight-send {
     display: grid;
     place-items: center;
-    flex: none;
     width: 28px;
     height: 28px;
     padding: 0;
@@ -452,7 +488,7 @@
         font: 600 var(--text-lead) var(--font-title);
     }
     .insight-verdict .ui-clause {
-        display: inline;
+        display: contents;
     }
 }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from texlate.server.schemas.common import omit_none
+from texlate.server.schemas.common import AgentName, omit_none
 
 
 class CompilerAvailability(BaseModel):
@@ -18,13 +18,14 @@ class CompilerAvailability(BaseModel):
 
 
 class LocalHealthResponse(BaseModel):
-    """本地单机模式下的 ``GET /api/health`` 响应。"""
+    """本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。"""
 
     ok: bool
     version: str
     commit: str
     started_at: str
     compilers: CompilerAvailability
+    agents: list[AgentName]
     data_dir: str
 
 

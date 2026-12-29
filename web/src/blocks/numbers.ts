@@ -7,7 +7,11 @@ export function decimals(values: readonly number[]): number {
     let most = 0;
     for (const value of values) {
         if (!Number.isFinite(value) || Math.abs(value) >= 1e6) continue;
-        const digits = String(value).split("e")[0].split(".")[1]?.length ?? 0;
+        // 先去掉 0.1 + 0.2 这类尾数，免得白白多出几位
+        const digits =
+            String(Number(value.toPrecision(12)))
+                .split("e")[0]
+                .split(".")[1]?.length ?? 0;
         most = Math.max(most, digits);
     }
     return Math.min(most, 4);
@@ -47,6 +51,27 @@ export function short(value: number, digits?: number): string {
     if (size < 1e4) return num(value, digits);
     const [unit, suffix] = SCALE.find(([unit]) => size >= unit)!;
     return num(Number((value / unit).toPrecision(3))) + suffix;
+}
+
+const YEAR = /^(?:19|20)\d\d$/;
+
+/** 文字里四位以上的整数加千分位；年份不加 */
+export const grouped = (text: string, unit = ""): string =>
+    /^(?:年|year)/iu.test(unit) || (!unit && YEAR.test(text.trim()))
+        ? text
+        : text.replace(/(?<![\d.,])\d{4,}/g, (digits) =>
+              digits.replace(/\B(?=(?:\d{3})+$)/g, ","),
+          );
+
+/** 数字和贴着它的单位分开，单位可以小一号 */
+export function splitValue(value: string, unit: string): [string, string] {
+    const found = /^([^\p{L}%‰]*[\d.,]+)\s*([%‰×x倍]|[\p{L}/]+.*)?$/u.exec(
+        value.trim(),
+    );
+    if (!found) return [value, unit];
+    const [, digits, own = ""] = found;
+    const after = [own, own === unit ? "" : unit].filter(Boolean).join("");
+    return [grouped(digits, after), after];
 }
 
 const TIGHT = /^[%‰×°\p{Script=Han}]/u;

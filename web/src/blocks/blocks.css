@@ -66,6 +66,17 @@
         hanging-punctuation: allow-end;
     }
 }
+/* 整段英文：左对齐，自动断词 */
+.block :is(.bk-prose, .bk-callout) [lang|="en"] {
+    font-family: "TX Charter EN", var(--font-read);
+    line-height: 1.55;
+    text-align: start;
+    text-wrap: pretty;
+    hyphens: auto;
+    -webkit-hyphenate-limit-before: 3;
+    -webkit-hyphenate-limit-after: 3;
+    -webkit-hyphenate-limit-lines: 2;
+}
 .block :is(.bk-prose, .bk-callout) :is(ul, ol) {
     padding-left: 1.35em;
 }
@@ -89,35 +100,88 @@
         transparent
     );
     text-underline-offset: 0.22em;
+    hyphens: manual;
 }
 /* 中文没有斜体 */
 .block :is(.bk-prose, .bk-callout) em {
     font-style: normal;
     font-weight: 600;
 }
+/* 自成一格，两端对齐时里面的空格不跟着撑开 */
 .block code {
+    display: inline-block;
     padding: 0.1em 0.32em;
     border-radius: var(--radius-xs);
     background: var(--fill-4);
     font: 0.86em var(--font-mono);
 }
 .block pre {
-    overflow-x: auto;
     padding: 0.8em 1em;
     border-radius: var(--radius-sm);
     background: var(--fill-4);
 }
 .block pre code {
+    display: block;
     padding: 0;
     background: none;
+    line-height: 1.6;
 }
 .block .katex {
     font-size: 1.1em;
 }
-.bk-math.display {
+.bk-display {
     display: block;
-    margin: 0.6lh 0;
+    margin: 0.25lh 0;
+}
+.block .bk-display .katex-display {
+    margin: 0;
+}
+.block .bk-display .katex {
+    font-size: calc(1.1em * var(--fit, 1));
+}
+
+/* 一行放不下、要横着滑的内容：没滑到头的那一边淡出，看得出后面还有 */
+@property --fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+.bk-slide {
     overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    mask-image: linear-gradient(
+        90deg,
+        transparent,
+        #000 var(--fade-start) calc(100% - var(--fade-end)),
+        transparent
+    );
+    animation: bk-slide linear both;
+    animation-timeline: scroll(self inline);
+}
+@keyframes bk-slide {
+    from {
+        --fade-end: 32px;
+    }
+    10% {
+        --fade-start: 32px;
+    }
+    90% {
+        --fade-end: 32px;
+    }
+    to {
+        --fade-start: 32px;
+    }
+}
+
+/* 短说明只在词与词之间换行；一个词比整行还长时才拆 */
+.bk-words {
+    word-break: keep-all;
+    overflow-wrap: break-word;
 }
 
 /* ---------- 出处 ---------- */
@@ -138,6 +202,21 @@
     transition:
         background-color var(--fade),
         color var(--fade);
+}
+/* 一个词和它后面的出处、标点写在同一行。用行内块：写成 nowrap 的行内元素时，旁边有 <wbr>
+   WebKit 会把前一个词画两遍。它外面还包着一层 span，中西间隙加在那层上，落在断点前面，
+   折到下一行时行首不会多出空 */
+.bk-keep {
+    display: inline-block;
+    white-space: nowrap;
+}
+/* 句号后面的半个字收掉大半，留一丝不让标签碰到它 */
+.bk-keep .squeeze {
+    margin-inline-end: -0.36em;
+}
+/* 出处和后面那句之间的空，比它和前一句之间的宽；落在行尾时自己消失 */
+.bk-gap {
+    word-spacing: 0.14em;
 }
 /* 字小，点击范围往外放一圈 */
 .bk-cite::after {
@@ -254,34 +333,47 @@
 .block .bk-stats h3 {
     margin-bottom: 12px;
 }
+/* 每一项占三行，与同排的几项共用：数字、名字、对照各在一条线上 */
 .block .bk-stats ul {
+    --gap: 24px;
+    --columns: 3;
+    --column: calc(
+        (min(100cqi, var(--figure)) - (var(--columns) - 1) * var(--gap)) /
+            var(--columns)
+    );
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(168px, 46%), 1fr));
-    gap: 20px 24px;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: var(--gap);
+    margin-bottom: -20px;
     padding: 0;
     list-style: none;
     font-family: var(--font-ui);
 }
+.block .bk-stats ul:is([data-count="2"], [data-count="4"]) {
+    --columns: 2;
+}
 .bk-stats li {
-    display: flex;
-    flex-direction: column;
-    padding-top: 9px;
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding: 9px 0 20px;
     border-top: 1px solid var(--line-strong);
 }
 /* 大数字用比例数字：等宽的 1 两侧空太多，左边会对不齐 */
 .bk-stat {
-    font: 600 40px/46px var(--font-ui);
+    font: 600 min(40px, calc(var(--column) / var(--widest))) / 46px
+        var(--font-ui);
     white-space: nowrap;
 }
 .bk-stat.doubtful {
     text-underline-offset: 0.14em;
 }
 .bk-stat small {
-    margin-left: 0.06em;
-    font-size: 0.56em;
+    margin-left: 0.1em;
     font-weight: 600;
+    line-height: 0;
 }
-.bk-stats li.plain .bk-stat {
+.plain > li > .bk-stat {
     font: 600 var(--text-title) var(--font-ui);
 }
 .block .bk-stat-label {
@@ -292,15 +384,48 @@
     margin-top: 2px;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
+    text-wrap: balance;
 }
-.bk-stats ul.single li {
-    display: grid;
+/* 只有一个数字，或窄得放不下三栏：数字在左，说明在右 */
+.block .bk-stats ul[data-count="1"] {
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: 18px;
+}
+.bk-stats ul[data-count="1"] li {
+    grid-column: 1 / -1;
+    grid-template: auto auto / subgrid;
     align-items: baseline;
 }
-.bk-stats ul.single .bk-stat {
+.bk-stats ul[data-count="1"] .bk-stat {
     grid-row: 1 / span 2;
+}
+@container block (max-width: 479px) {
+    .block .bk-stats ul[data-count="6"] {
+        --columns: 2;
+    }
+    .block .bk-stats ul:is([data-count="3"], [data-count="5"]) {
+        --column: 132px;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 18px;
+    }
+    .bk-stats ul:is([data-count="3"], [data-count="5"]) li {
+        grid-row: auto;
+        grid-column: 1 / -1;
+        grid-template: auto auto / subgrid;
+        align-items: baseline;
+        padding-bottom: 14px;
+    }
+    .bk-stats ul:is([data-count="3"], [data-count="5"]) .bk-stat {
+        grid-row: 1 / span 2;
+    }
+}
+@container block (min-width: 760px) {
+    .block .bk-stats ul[data-count="4"] {
+        --columns: 4;
+    }
+    .block .bk-stats ul[data-count="5"] {
+        --columns: 5;
+    }
 }
 
 /* ---------- 对照表 ---------- */
@@ -746,14 +871,14 @@
     max-width: var(--measure);
 }
 .bk-formula {
+    margin-inline: -4px;
     padding: 0.55lh 4px 0.45lh;
-    overflow: auto hidden;
 }
 .block .bk-formula .katex-display {
     margin: 0;
 }
 .block .bk-formula .katex {
-    font-size: 1.28em;
+    font-size: calc(1.28em * var(--fit, 1));
 }
 .bk-formula [class*="bk-t"] {
     border-radius: 3px;

@@ -236,3 +236,57 @@ def test_damaged_cache_file_is_rebuilt(tmp_path: Path) -> None:
     cache.put("card", "2612.00001", {"title": "x"})
     cache.close()
     assert Cache(path).get("card", "2612.00001") == {"title": "x"}
+
+
+# ---------------------------------------------------------------- 一篇论文的首页信息
+
+
+@pytest.mark.asyncio
+async def test_about_a_paper_says_what_its_author_wrote_down() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(
+            ("2612.00001", "Draft Models", "2026-12-28"),
+            extra="<arxiv:comment>15 pages, 7 figures</arxiv:comment>"
+            '<arxiv:primary_category term="cs.CL"/>',
+        )
+    )
+    sources = upstream.sources()
+    paper = await sources.about("2612.00001")
+    assert paper is not None
+    assert (paper.title, paper.version, paper.category, paper.pages) == (
+        *("Draft Models", 1, "cs.CL", 15),
+    )
+    assert (paper.authors, paper.published) == (["Ada Lovelace"], "2026-12-28")
+    assert await sources.about("2612.00001") == paper
+    assert len(upstream.asked) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "comment",
+    ["", "Accepted at NeurIPS", "9 pages of main text, 23 pages in total"],
+)
+async def test_about_does_not_guess_the_number_of_pages(comment: str) -> None:
+    extra = f"<arxiv:comment>{comment}</arxiv:comment>"
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28"), extra=extra)
+    )
+    paper = await upstream.sources().about("2612.00001")
+    assert paper is not None
+    assert paper.pages is None
+
+
+@pytest.mark.asyncio
+async def test_about_asks_for_the_version_that_was_named() -> None:
+    upstream = Upstream(arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28")))
+    assert await upstream.sources().about("2612.00001", 3)
+    assert upstream.asked[0].params["id_list"] == "2612.00001v3"
+
+
+@pytest.mark.asyncio
+async def test_about_uses_what_is_known_when_arxiv_is_down() -> None:
+    sources = Upstream(alphaxiv=_alphaxiv).sources()
+    paper = await sources.about("2303.11366")
+    assert paper is not None
+    assert (paper.title, paper.abstract, paper.pages) == ("Reflexion", "Agents", None)
+    assert await Upstream().sources().about("2303.11366") is None

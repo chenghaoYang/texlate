@@ -2,14 +2,13 @@ import { pick } from "../../i18n/pick";
 import { currentLang } from "../../i18n";
 
 /** 本机助手的名字，两种语言写法相同 */
-export const AGENTS = {
+const AGENTS: Record<string, string> = {
     claude: "Claude",
     codex: "Codex",
     agy: "Antigravity",
     zcode: "ZCode",
-} as const;
-export const agentName = (agent: string): string =>
-    AGENTS[agent as keyof typeof AGENTS] ?? agent;
+};
+export const agentName = (agent: string): string => AGENTS[agent] ?? agent;
 
 const locale = currentLang() === "zh" ? "zh-CN" : "en-US";
 const day = new Intl.DateTimeFormat(locale, {
@@ -42,6 +41,7 @@ export const s = pick(
         dailyOff: "已停止每天撰写",
         invite: "请本机助手撰写…",
         freshReady: "新一期写好了",
+        restocked: "书架有新论文",
 
         arranging: "正在排今天这一期",
         composing: "正在编排第一期",
@@ -57,7 +57,8 @@ export const s = pick(
         downText: "它可能还在启动，稍等片刻再试一次。",
         failed: "这一期没有排成",
         unwritten: "这一期没有写成。",
-        failedText: (reason: string) => `${reason}下面是本机编排的一期。`,
+        failedText: (reason: string) =>
+            `${reason.replace(/[。.]?$/, "。")}下面是本机编排的一期。`,
         offline: "现在没有联网，这一期只用到了论文库里的内容。",
         retry: "再试一次",
 
@@ -66,6 +67,8 @@ export const s = pick(
         finished: "今天的都看完了",
         finishedText: "明天打开时会有新的一期。",
         finishedPast: "这一期都看完了",
+        alone: "这台 Mac 上没有装助手，所以每一期都由本机编排。",
+        toSettings: "去设置里看看",
 
         open: (title: string) => `打开故事：${title}`,
         ask: "去提问",
@@ -111,6 +114,7 @@ export const s = pick(
         dailyOff: "Daily writing is off",
         invite: "Have an assistant write it…",
         freshReady: "A new issue is ready",
+        restocked: "New papers on the shelves",
 
         arranging: "Laying out today’s issue",
         composing: "Putting together your first issue",
@@ -129,7 +133,7 @@ export const s = pick(
         failed: "This issue couldn’t be put together",
         unwritten: "This issue wasn’t written.",
         failedText: (reason: string) =>
-            `${reason} Below is the issue compiled on this Mac.`,
+            `${reason.replace(/[。.]?$/, ".")} Below is the issue compiled on this Mac.`,
         offline:
             "You’re offline, so this issue only uses what’s in your library.",
         retry: "Try again",
@@ -140,6 +144,8 @@ export const s = pick(
         finished: "That’s all for today",
         finishedText: "There’ll be a new issue when you open the app tomorrow.",
         finishedPast: "You’ve read this whole issue",
+        alone: "No assistant is installed on this Mac, so every issue is compiled locally. ",
+        toSettings: "See Settings",
 
         open: (title: string) => `Open story: ${title}`,
         ask: "Ask about it",

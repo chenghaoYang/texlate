@@ -5,7 +5,7 @@ import type { Bridge } from "./bridges";
 import { byStanding, type Chart, type Isle, type Paper } from "./chart";
 import type { Coast } from "./coast";
 import { along, onArc, type Point } from "./curve";
-import type { Dot, Label } from "./labels";
+import type { Label } from "./labels";
 import type { Box, Layout } from "./lenses";
 import { CARDS, dotScale, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
@@ -19,12 +19,16 @@ export interface NamesView {
     /** 按相似排列时的海岸，岛名据此找位置 */
     coast: Coast;
     present: ReadonlySet<Paper>;
-    /** 选中的论文一定有名字 */
-    chosen: readonly Paper[];
+    /** 每篇论文的点有多不透明；小于 1 的已经退后 */
+    alpha: Float32Array;
+    /** 名字一定要写出来的几篇 */
+    named: readonly Paper[];
     /** 有焦点时只标这些论文，值是写在题目下的一句话 */
     only?: ReadonlyMap<Paper, string>;
     /** 与当前焦点有关的岛；缺省为全部 */
     isles?: ReadonlySet<Isle>;
+    /** 镜头已经为焦点摆好，名字都写在此刻看得见的地方 */
+    framed: boolean;
     bridges: readonly Bridge[];
     /** 画出来的关系；text 写在弧线最高处 */
     arcs: readonly { from: Paper; to: Paper; text?: string }[];
@@ -41,14 +45,17 @@ export interface Draft extends Label {
 }
 
 export interface Drafts {
-    /** 按先后列出所有该写的字：先到的先占位置。base 是全图的比例，frame 是全图时看得见的范围 */
-    list(view: NamesView, base: number, frame: Box): Draft[];
+    /**
+     * 按先后列出所有该写的字：先到的先占位置。base 是全图的比例，frame 是全图时看得见的
+     * 范围，seen 是此刻的，一定要写的几篇写在那里面。
+     */
+    list(view: NamesView, base: number, frame: Box, seen: Box): Draft[];
     /** 换了字体，岛名重新找位置 */
     forget(): void;
 }
 
-/** 航线上隔这么远取一点，文字绕开它们；世界坐标 */
-const BEADS = 0.03;
+/** 线上隔这么远取一点，文字绕开它们；世界坐标 */
+export const BEADS = 0.03;
 const TILE = { w: 214, h: 66, face: 38 };
 /** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
 const LEADING = 48;
@@ -70,23 +77,21 @@ export const around = ({ look, w, h }: Body, r: number): Point[] => {
     ];
 };
 
-/** 航线上不能压字的点 */
-const beadsOf = (bridges: readonly Bridge[]): Point[] =>
-    bridges.flatMap(({ path }) => along(path, BEADS));
-
-/** 画着的线，连同航线：文字尽量不压在上面 */
-export const wiresOf = ({ layout, bridges, arcs }: NamesView): Dot[] => [
-    ...beadsOf(bridges).map(([x, y]) => ({ x, y, r: 1, soft: true })),
+/** 画着的航线与关系，每隔 step 取一点，世界坐标 */
+export const wiresOf = (
+    { layout, bridges, arcs }: NamesView,
+    step: number,
+): Point[] => [
+    ...bridges.flatMap(({ path }) => along(path, step)),
     ...arcs.flatMap(({ from, to }) => {
         const [a, b] = [from, to].map(({ index }): Point => [
             layout.x[index],
             layout.y[index],
         ]);
-        const count = Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / BEADS);
-        return Array.from({ length: Math.max(0, count - 1) }, (_, i): Dot => {
-            const [x, y] = onArc(a, b, (i + 1) / count);
-            return { x, y, r: 1, soft: true };
-        });
+        const count = Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / step);
+        return Array.from({ length: Math.max(0, count - 1) }, (_, i) =>
+            onArc(a, b, (i + 1) / count),
+        );
     }),
 ];
 
@@ -139,7 +144,12 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
 
     // ---------- 论文 ----------
 
-    const picked = (layout: Layout, paper: Paper, must: boolean): Draft => {
+    const picked = (
+        layout: Layout,
+        paper: Paper,
+        within: Box,
+        must: boolean,
+    ): Draft => {
         const body = compose("paper-on", paper.title, 190, 2);
         return {
             ...placeAt(layout, paper),
@@ -148,6 +158,8 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             forms: [formOf(body, around(body, paper.r))],
             sides: SIDES,
             must,
+            solid: true,
+            within,
             target: { paper },
         };
     };
@@ -269,7 +281,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                     radius: ({ r }) => r * dotScale(layout.near * base),
                     frame,
                     marks: bridges.map(({ middle }) => middle),
-                    lines: beadsOf(bridges),
+                    lines: bridges.flatMap(({ path }) => along(path, BEADS)),
                 }),
             };
         const { seats: places } = homes;
@@ -288,13 +300,17 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 {
                     x: clamp(seat.at[0], frame[0] + halfW, frame[2] - halfW),
                     y: clamp(seat.at[1], frame[1] + halfH, frame[3] - halfH),
-                    // 看单篇时退场，改在左上角写「在哪座岛」
-                    to: Math.max(TITLES / layout.near, base * 1.7),
+                    // 近得在看单篇时退场，改在左上角写「在哪座岛」；有焦点时留着，
+                    // 看得出有关的几篇各在哪个方向
+                    to: only
+                        ? CARDS / layout.near
+                        : Math.max(TITLES / layout.near, base * 1.7),
                     id: `isle:${i}`,
                     faint: !near,
                     bodies: [body],
                     forms: [formOf(body, [centred(body)], seat.from)],
                     must: !only,
+                    yields: true,
                     target: { isle },
                 },
             ];
@@ -384,28 +400,28 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
     };
 
     return {
-        list(view, base, frame) {
-            const { layout, present, chosen, only, isles } = view;
+        list(view, base, frame, seen) {
+            const { layout, present, named, only, isles } = view;
             const here = chart.isles.map((isle) =>
                 isle.papers.filter((paper) => present.has(paper)),
             );
+            const names =
+                layout.lens === "meaning"
+                    ? namesOf(view, here, base, frame)
+                    : [];
             const list = [
                 ...view.bridges.map((bridge) => gapOf(bridge, layout)),
                 // 圈中一大片时，名字也要互相让开
-                ...chosen.map((paper) =>
-                    picked(layout, paper, chosen.length < 3),
+                ...named.map((paper) =>
+                    picked(layout, paper, seen, named.length < 3),
                 ),
                 ...view.arcs.flatMap((arc) =>
                     arc.text ? [captionOf(arc, arc.text, layout)] : [],
                 ),
             ];
-            const names =
-                layout.lens === "meaning"
-                    ? namesOf(view, here, base, frame)
-                    : [];
             if (only) {
                 for (const [paper, note] of only)
-                    if (present.has(paper) && !chosen.includes(paper))
+                    if (present.has(paper) && !named.includes(paper))
                         list.push(related(layout, paper, note));
                 return [...list, ...names];
             }
@@ -415,7 +431,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
             const rest = new Set(
                 wanted.flatMap((isle) => here[isle.index]).sort(byStanding),
             );
-            for (const paper of chosen) rest.delete(paper);
+            for (const paper of named) rest.delete(paper);
             // 全图时就有短题的代表作：各岛分到差不多的几篇；引用排列里看的是谁最高
             const each = Math.max(2, Math.round(LEADING / wanted.length));
             const leading =
@@ -425,13 +441,19 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                           .slice(0, LEADING)
                     : wanted.flatMap((isle) => here[isle.index].slice(0, each));
             list.push(...names);
+            /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
+            const faint = named.length > 2;
             for (const paper of leading)
-                if (rest.delete(paper)) list.push(titled(layout, paper, 0));
+                if (rest.delete(paper))
+                    list.push({ ...titled(layout, paper, 0), faint });
             if (layout.lens === "meaning")
                 for (const isle of wanted)
                     list.push(...wordsOf(layout, isle, here[isle.index]));
             for (const paper of rest)
-                list.push(titled(layout, paper, WORDS / layout.near));
+                list.push({
+                    ...titled(layout, paper, WORDS / layout.near),
+                    faint,
+                });
             return list;
         },
         forget() {
