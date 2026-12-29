@@ -170,12 +170,7 @@ export function exploreFixtures(): Plugin {
 
     const routes: [
         RegExp,
-        (
-            m: RegExpExecArray,
-            method: string,
-            body: never,
-            at: Visit,
-        ) => unknown,
+        (m: RegExpExecArray, method: string, body: never, at: Visit) => unknown,
     ][] = [
         [
             /^\/api\/explore\/today/,
