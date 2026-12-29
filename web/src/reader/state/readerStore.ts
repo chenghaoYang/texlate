@@ -29,6 +29,7 @@ import { keptRefs } from "../../stores/keptRefs";
 import { settingsStore } from "../../stores/settings";
 import { mergeTaskError, taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
+import { preference } from "../../theme/preferences";
 import { downloadItems } from "../../taskFiles";
 import { mergeResultStats } from "../../taskStats";
 import { bracketTag, t } from "../../i18n";
@@ -51,6 +52,7 @@ import {
 import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
+import type { ReadingHandle } from "../reading/ReadingPane";
 import type { DownloadItem, Mode } from "../chrome/Toolbar";
 import type { HitCtx } from "../cmd/hitContext";
 import {
@@ -143,6 +145,28 @@ async function fetchIndex<T>(url: string): Promise<T | null> {
     }
 }
 
+/** 窗口窄到只放得下一栏 */
+export const narrowWindow = (): boolean =>
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 640px)").matches;
+
+/** 最近一次选的视图 */
+export const lastView = preference<Mode>("texlate-reader-view", [
+    "split",
+    "original",
+    "translated",
+    "reading",
+]);
+
+/** 打开时用哪种视图：这一篇上次用的；没看过的用最近一次选的。`reflow` 是能不能重排 */
+export function openingView(saved: Mode | undefined, reflow: boolean): Mode {
+    const usable = (mode: Mode) => mode !== "reading" || reflow;
+    if (saved && usable(saved)) return saved;
+    const last = lastView.get();
+    if (last !== "split" && usable(last)) return last;
+    return narrowWindow() ? "translated" : "split";
+}
+
 const RETX_POLL_MS = 1500;
 const RETX_MAX_POLLS = 45;
 
@@ -179,6 +203,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const [handles, setHandles] = createSignal<
         Partial<Record<DocId, AnyHandle>>
     >({});
+    const [reading, setReading] = createSignal<ReadingHandle | null>(null);
     const restoredSides = new Set<DocId>();
     const pendingRestorePos = new Map<DocId, Pos>();
     const consumePendingRestorePos = (side: DocId): Pos | null => {
@@ -326,20 +351,13 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                             .catch(() => undefined);
                     }
                     const rd = r.reading;
+                    setMode(openingView(rd?.mode, !!r.reflow));
                     if (rd) {
-                        if (rd.mode) setMode(rd.mode);
                         if (rd.sync !== undefined) setSyncing(rd.sync);
                         if (rd.zoom) setZoom(rd.zoom);
                         if (rd.active) setActive(rd.active);
                         if (typeof rd.swapped === "boolean")
                             setSwapped(rd.swapped);
-                    }
-                    if (
-                        !rd?.mode &&
-                        typeof window.matchMedia === "function" &&
-                        window.matchMedia("(max-width: 640px)").matches
-                    ) {
-                        setMode("translated");
                     }
                 }
             });
@@ -927,6 +945,8 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         setDocTitles,
         handles,
         setHandles,
+        reading,
+        setReading,
         restoredSides,
         consumePendingRestorePos,
         setUsageIndex,
