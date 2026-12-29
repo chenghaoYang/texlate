@@ -44,6 +44,17 @@ describe("titleWords", () => {
         expect(titleWords("Attention Is All You Need")).toHaveLength(1);
     });
 
+    it("词典拆成单字的词不从中间断开，虚词前后仍可断", () => {
+        const title = "面向自动化AI研究的具备反思式搜索能力的模块化智能体";
+        const parts = titleWords(title);
+        expect(parts.join("")).toBe(title);
+        expect(parts.some((part) => part.includes("反思式"))).toBe(true);
+        expect(parts.some((part) => part.includes("模块化"))).toBe(true);
+        expect(titleWords("搜索与学习")).toEqual(["搜索", "与", "学习"]);
+        const model = titleWords("把推理写进大语言模型");
+        expect(model.some((part) => part.startsWith("大语言"))).toBe(true);
+    });
+
     it("助词跟着前一个词，不单独落到行首", () => {
         const parts = titleWords("验证器自己答错了，多想还有用吗");
         expect(parts.some((part) => /^[了吗]/.test(part))).toBe(false);

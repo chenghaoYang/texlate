@@ -28,7 +28,26 @@ const NO_END = /[\p{Ps}\p{Pi}]$/u;
 /** 助词跟着前一个词走，不落到行首 */
 const PARTICLE = /^[了着的们吗呢吧啊]$/;
 const PAUSE = /[，。；：？！]$/;
+/** 一个字就是一个词的，前后都可以断行 */
+const WORD =
+    /^[一不与且中为之也于从以但使其到及只在型对将就已并很或把按是更最有未来比用由而能至若被要让该跨还这那都问]$/;
+/** 管着后一个词的：大语言模型、自回归、预训练 */
+const PREFIX = /^[大小多单双超预微自反可非无高低半全新元零弱强长短深]$/;
+const SINGLE = /^\p{Script=Han}$/u;
 let words: Intl.Segmenter | undefined;
+
+/** 词典不认识的词会被拆成单字，「反思式」成了三段，这些单字要接回去 */
+function broken(last: string, segment: string): boolean {
+    const lone = (text: string) => SINGLE.test(text) && !WORD.test(text);
+    if (lone(last)) return HAN.test(segment) && !WORD.test(segment);
+    return (
+        lone(segment) &&
+        !PREFIX.test(segment) &&
+        /\p{Script=Han}$/u.test(last) &&
+        !WORD.test(last.slice(-1)) &&
+        !PARTICLE.test(last.slice(-1))
+    );
+}
 
 /** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词。 */
 export function titleWords(text: string): string[] {
@@ -42,7 +61,8 @@ export function titleWords(text: string): string[] {
             (NO_START.test(segment) ||
                 PARTICLE.test(segment) ||
                 NO_END.test(last) ||
-                !(HAN.test(last) || HAN.test(segment)));
+                !(HAN.test(last) || HAN.test(segment)) ||
+                broken(last, segment));
         if (joined) parts[parts.length - 1] = last + segment;
         else parts.push(segment);
     }
@@ -75,6 +95,41 @@ const MARK = new RegExp(
     `[${CLOSE}](?=[${CLOSE}${OPEN}])|[${OPEN}](?=[${OPEN}])|[%‰°℃](?=\\p{Script=Han})`,
     "gu",
 );
+
+const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
+const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";
+const LOOSE = new RegExp(
+    `(?<=[${EAST}])[ \u00a0]+(?=[${EAST}${WEST}\\[])|(?<=[${WEST}\\]])[ \u00a0]+(?=[${EAST}])`,
+    "gu",
+);
+
+/**
+ * 去掉中文与中文、中文与西文之间手打的空格，在 `typeset` 之前调用。空格常落在加粗、
+ * 公式、引文的边上，单看一小段文字判断不出来，所以把整段连起来看，再各自改回去。
+ */
+export function tidy(root: HTMLElement): void {
+    const leaves: { node: Text; from: number }[] = [];
+    let whole = "";
+    const read = (node: Node): void => {
+        if (node instanceof Text) {
+            leaves.push({ node, from: whole.length });
+            whole += node.data;
+        } else if (node instanceof Element) {
+            if (node.matches(ATOM)) whole += "x";
+            else if (node.matches("br")) whole += "\n";
+            else node.childNodes.forEach(read);
+        }
+    };
+    root.childNodes.forEach(read);
+    const cuts = [...whole.matchAll(LOOSE)].reverse();
+    if (!cuts.length) return;
+    for (const { node, from } of leaves)
+        for (const cut of cuts) {
+            const start = Math.max(cut.index - from, 0);
+            const end = Math.min(cut.index + cut[0].length - from, node.length);
+            if (start < end) node.deleteData(start, end - start);
+        }
+}
 
 /**
  * 补两处细节，可重复调用：
