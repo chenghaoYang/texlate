@@ -143,13 +143,11 @@ export const s = pick(
         key: "临时密钥",
         keyOnce: "只用于这一次，不会保存",
 
-        // 服务有问题时
-        down: "连不上翻译服务，正在自动重试，已经提交的论文不受影响。一直连不上时，退出 TeXlate 再打开。",
+        // 缺了排版工具
         noLatex:
             "这台 Mac 上没有排版 LaTeX 的工具，arXiv 论文暂时译不成。在终端运行 texlate doctor 可以看到装法。",
         noPdf: "没有安装 BabelDOC，暂时不能翻译 PDF 文件，arXiv 论文不受影响。在终端运行 texlate doctor 可以看到装法。",
         showTools: "查看排版工具",
-        retry: "再试一次",
     },
     {
         title: "Translate",
@@ -290,11 +288,9 @@ export const s = pick(
         key: "Temporary key",
         keyOnce: "Used only this once and never saved",
 
-        down: "Can’t reach the translation service. Trying again on its own; papers already submitted are safe. If this doesn’t clear up, quit TeXlate and open it again.",
         noLatex:
             "There’s nothing on this Mac to typeset LaTeX with, so arXiv papers can’t be translated yet. Run “texlate doctor” in Terminal to see how to install it.",
         noPdf: "BabelDOC isn’t installed, so PDF files can’t be translated yet. arXiv papers still can. Run “texlate doctor” in Terminal to see how to install it.",
         showTools: "Show Typesetting Tools",
-        retry: "Try Again",
     },
 );
