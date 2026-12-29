@@ -36,6 +36,7 @@ const press = (el: Element, key: string) =>
     );
 
 afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
 
@@ -67,6 +68,32 @@ it("读数会念出来，没指着时那句说明不念", async () => {
     plot.focus();
     press(plot, "End");
     expect(live.textContent).toContain("62.5% 乙");
+});
+
+it("滚得很快时，一次报来几条里只要有一条看得见，图就显示出来", async () => {
+    let report!: IntersectionObserverCallback;
+    vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+            constructor(callback: IntersectionObserverCallback) {
+                report = callback;
+            }
+            observe() {}
+            disconnect() {}
+        },
+    );
+    await draw(bars);
+    const chart = document.querySelector<HTMLElement>(".bk-chart")!;
+    expect(chart.dataset.phase).toBe("wait");
+    const seen = (...all: boolean[]) =>
+        all.map(
+            (isIntersecting) =>
+                ({ isIntersecting }) as IntersectionObserverEntry,
+        );
+    report(seen(false), {} as IntersectionObserver);
+    expect(chart.dataset.phase).toBe("wait");
+    report(seen(false, true), {} as IntersectionObserver);
+    expect(chart.dataset.phase).toBe("enter");
 });
 
 const leads = () =>
