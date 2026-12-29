@@ -2,8 +2,10 @@
 // 图表共用的操作：用键盘走到一项，读数写出它；点它或按回车，把它交给所在页面。
 // 横条突出哪一根、折线按哪条线走，也在这里。
 import { afterEach, expect, it, vi } from "vitest";
-import type { BarsBlock, Block, LinesBlock } from "../api/client";
+import type { BarsBlock, Block, LinesBlock, ScatterBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
+import { closePeek, peek } from "../explore/papers";
+import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
@@ -22,11 +24,13 @@ const bars: BarsBlock = {
     note: "",
     items: [bar("甲", 40), bar("乙", 62.5, true)],
 };
-const draw = async (block: Block, onPick?: BlockContext["onPick"]) => {
+const draw = async (
+    block: Block,
+    onPick?: BlockContext["onPick"],
+    papers: BlockContext["papers"] = {},
+) => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(680);
-    mountToBody(() => (
-        <BlockView block={block} context={{ papers: {}, onPick }} />
-    ));
+    mountToBody(() => <BlockView block={block} context={{ papers, onPick }} />);
     await flush();
     return document.querySelector<HTMLElement>(".bk-plot")!;
 };
@@ -38,6 +42,7 @@ const press = (el: Element, key: string) =>
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    closePeek();
 });
 
 it("没指着任何一项时，点图不当作在问哪一项", async () => {
@@ -94,6 +99,43 @@ it("滚得很快时，一次报来几条里只要有一条看得见，图就显�
     expect(chart.dataset.phase).toBe("wait");
     report(seen(false, true), {} as IntersectionObserver);
     expect(chart.dataset.phase).toBe("enter");
+});
+
+const scatter: ScatterBlock = {
+    type: "scatter",
+    title: "代价与效果",
+    x_label: "延迟",
+    y_label: "准确率",
+    x_scale: "linear",
+    note: "",
+    points: ["arxiv:1", ""].map((paper, i) => ({
+        label: paper ? "有论文" : "没论文",
+        x: i + 1,
+        y: 60 + i,
+        size: 1,
+        paper,
+        highlight: false,
+        cite: null,
+    })),
+};
+
+it("散点图上按回车和点击一样：有论文的点打开论文，没有的拿它来问", async () => {
+    const onPick = vi.fn();
+    const plot = await draw(scatter, onPick, { "arxiv:1": card("arxiv:1") });
+    plot.focus();
+    press(plot, "ArrowRight");
+    press(plot, "Enter");
+    expect(peek()?.paper.key).toBe("arxiv:1");
+    expect(onPick).not.toHaveBeenCalled();
+    press(plot, "ArrowRight");
+    press(plot, "Enter");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: "代价与效果", value: "没论文" }),
+    );
+    // 问完仍停在这一点上
+    expect(document.querySelector(".bk-reading")!.textContent).toContain(
+        "没论文",
+    );
 });
 
 const leads = () =>

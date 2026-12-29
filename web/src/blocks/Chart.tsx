@@ -186,7 +186,7 @@ export default function Chart(props: ChartProps) {
                     tabindex="0"
                     onKeyDown={(e) => {
                         props.onKey?.(e);
-                        if (e.key === "Enter") pick();
+                        if (e.key === "Enter" && !e.defaultPrevented) pick();
                     }}
                     onClick={pick}
                     onPointerLeave={() => props.onLeave?.()}

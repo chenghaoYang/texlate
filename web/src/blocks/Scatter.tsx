@@ -177,10 +177,10 @@ export default function Scatter(props: { block: ScatterBlock }) {
         const key = points()[i]?.paper;
         return key ? paperOf(blocks(), key) : undefined;
     };
-    const open = (i: number, from?: Element) => {
+    /** 打开这一点说的论文；没有论文时返回假，点它就是拿它来问 */
+    const open = (i: number, from: Element) => {
         const card = paper(i);
         if (card) openPaper(card, from);
-        else if (i >= 0) focus.pin(i);
         return !!card;
     };
 
@@ -205,9 +205,8 @@ export default function Scatter(props: { block: ScatterBlock }) {
             cite={sources().common}
             about="number"
             onKey={(e) => {
-                if (e.key === "Enter" && focus.at() >= 0) {
-                    e.preventDefault();
-                    open(focus.at(), plot);
+                if (e.key === "Enter") {
+                    if (open(focus.at(), plot)) e.preventDefault();
                     return;
                 }
                 // 键盘按横坐标从左到右走
@@ -226,10 +225,11 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 classList={{ aimed: focus.at() >= 0 }}
                 style={{ height: `${height()}px` }}
                 onPointerMove={aim}
-                // 打开了论文就不再当作指着这一点来问
-                onClick={(e) =>
-                    open(focus.at(), e.currentTarget) && e.stopPropagation()
-                }
+                onClick={(e) => {
+                    // 打开了论文就不再当作指着这一点来问
+                    if (open(focus.at(), e.currentTarget)) e.stopPropagation();
+                    else if (focus.at() >= 0) focus.pin(focus.at());
+                }}
             >
                 <svg width={width()} height={height()} aria-hidden="true">
                     <For each={ticksY()}>
