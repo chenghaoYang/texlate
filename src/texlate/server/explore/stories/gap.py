@@ -67,7 +67,7 @@ def _draft(desk: Desk, gap: AtlasGap, near: str, far: str) -> Draft:
     blocks: list[Block] = [
         listing(words["sides"], rows),
         paragraph(words["why"], cited(gap.text)),
-        callout("question", words["ask"], gap.question),
+        callout("idea", words["ask"], gap.question),
         prose(words["bound"]),
     ]
     return Draft(

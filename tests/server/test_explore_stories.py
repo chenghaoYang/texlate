@@ -27,6 +27,7 @@ from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
 from texlate.server.schemas.blocks import (
     BarsBlock,
+    CalloutBlock,
     Cite,
     PapersBlock,
     QuoteBlock,
@@ -270,6 +271,9 @@ def test_gap_names_both_sides_and_says_where_it_holds() -> None:
     draft = next(gaps_between(desk_of(*fast, *video, groups=groups)))
     assert draft.title.startswith("投机解码，能不能用在")
     assert "这里只看了你库里的论文。" in text_of(draft)
+    ask = block_of(draft, CalloutBlock)
+    # 界面给每种语气配了说法：idea 是「可以试试」，question 是「没说清」。
+    assert (ask.tone, ask.title) == ("idea", "可以这样问下去")
 
 
 def test_stories_from_chinese_readings_are_not_told_in_english() -> None:
