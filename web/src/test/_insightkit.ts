@@ -10,6 +10,7 @@ import {
     type InsightState,
     type ProseBlock,
 } from "../api/client";
+import { lastSeen } from "../insight/reading";
 import { settingsStore } from "../stores/settings";
 import { card } from "./_papers";
 
@@ -100,11 +101,13 @@ export function installAssistants() {
 }
 
 export function serveInsight(given: Partial<InsightState> = {}) {
+    lastSeen.clear(); // 每个用例从没看过开始
     const state: InsightState = {
         reading: null,
         draft: null,
         thread: [],
         papers: { [KEY]: card(KEY, { task_id: ID, title: "LiteFrame" }) },
+        source: "ready",
         ahead: 0,
         pace: null,
         ...given,

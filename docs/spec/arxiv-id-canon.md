@@ -15,7 +15,7 @@
 | server | `routers/refs.py`           | `normalize_arxiv_id` + `valid_id`                  | 文献表 `arxivId`（`math.GT/`、DOI 形）经 canon 落 `ARXIV:` 道而非漏进 DOI 道                 |
 | web    | `web/src/arxidcanon.ts`     | `canonStrip`                                       | 剥壳镜像：loose/strict 双口径，只做剥壳不做校验（§3/§5）                                     |
 | web    | `web/src/arxidcanon.ts`     | `canonArxivKey`                                    | 双侧归一匹配键（loose 剥壳 + 整串小写）；`citations.ts::canonRefId` 是同键别名               |
-| web    | `home/search.ts`            | `parseArxivId`                                     | 输入框提交校验：strict 剥壳 + MM/era/vN 闸叠层（刻意比服务端窄，§3）                         |
+| web    | `web/src/arxivId.ts`        | `parseArxivId`                                     | 输入框提交校验：strict 剥壳 + MM/era/vN 闸叠层（刻意比服务端窄，§3）                         |
 | bench  | `bench/py/kernel/idnorm.py` | `canon_id` / `safe_id` / `idc_from_safe`           | **独立 canon 域**：语料身份归一，口径刻意与本件不同（§4.2）                                  |
 
 落库键：`arxiv_id = canon base`——class/大小写归一后同文同 task 键同 cache_key（dedup 语义变化是特性；存量异键任务/缓存不迁移）。

@@ -29,12 +29,12 @@ if TYPE_CHECKING:
     from texlate.server.reading.environments import Span
     from texlate.server.reading.paper import Paper, PlacedChunk
 
-#: 一页容纳的英文字符数。
-_ROOM: Final = 1300
+#: 一页容纳的英文字符数，按 web/src/home/home.css 里那一页的字号与行距算。
+_ROOM: Final = 1700
 #: 题目、标题与图表除文字外还占的高度，折算成字符。
-_SPACE: Final = {"title": 260, "heading": 110, "figure": 340, "table": 340}
+_SPACE: Final = {"title": 500, "heading": 150, "figure": 520, "table": 520}
 #: 剩下的地方放不下一段、但已经用掉这么多时才换页，免得留下大片空白。
-_FULL: Final = 0.55
+_FULL: Final = 0.6
 #: 没有源码可查时，各种译块按什么显示。
 _KINDS: Final = {
     "para": "para",
@@ -137,10 +137,11 @@ def _settled(chunk: Mapping[str, Any]) -> bool:
 
 
 def _current(shares: list[float]) -> int:
-    """译了一部分的第一页；没有时取第一页还没译的，全部译完时回到开头。"""
-    begun = (i for i, share in enumerate(shares) if 0 < share < 1)
-    waiting = (i for i, share in enumerate(shares) if share < 1)
-    return next(begun, next(waiting, 0))
+    """正文按先后翻译，所以是还没译完的第一页；全部译完时回到开头。
+
+    不能找「译了一部分」的：代码之类不用译的段落一开始就算完成，它们散在附录里。
+    """
+    return next((i for i, share in enumerate(shares) if share < 1), 0)
 
 
 def _sections(paper: Paper | None, pages: list[_Page]) -> Iterator[tuple[int, _Part]]:

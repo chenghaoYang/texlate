@@ -38,12 +38,14 @@ from texlate.server.schemas.insight import (
     InsightReading,
     InsightState,
 )
+from texlate.server.store import ACTIVE_STATUSES
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.common import AgentName
+    from texlate.server.schemas.insight import InsightSource
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,7 @@ class InsightService:
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
+            source=self._source(row),
             ahead=self._ahead(row["id"], file),
             pace=self._pace(self._glance_all(row["tenant"])) if waiting else None,
         )
@@ -369,10 +372,14 @@ class InsightService:
     def _agent(self) -> AgentName:
         return self._deps.settings_store.load()["explore_agent"]
 
+    def _source(self, row: dict[str, Any]) -> InsightSource:
+        if not row["published_rev"]:
+            return "pending" if row["status"] in ACTIVE_STATUSES else "failed"
+        found = task_file_path(self._deps, row["id"], _SOURCE)
+        return "ready" if found else "missing"
+
     def _require_source(self, row: dict[str, Any]) -> None:
-        if not row["published_rev"] or not task_file_path(
-            self._deps, row["id"], _SOURCE
-        ):
+        if self._source(row) != "ready":
             raise _api_error(409, "原文 PDF 尚未就绪，暂时无法精读", "conflict")
 
 

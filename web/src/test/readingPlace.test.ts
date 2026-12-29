@@ -147,7 +147,8 @@ describe("换视图", () => {
         const store = {
             taskId: () => "t1",
             task: () => null,
-            info: () => null,
+            info: () => ({ documents: {} }),
+            canInsight: () => true,
             dual: () => null,
             mode,
             setMode,
@@ -216,6 +217,21 @@ describe("换视图", () => {
         expect(lastView.get()).toBe("reading");
         dispose();
     });
+
+    it("精读只记在这一篇上，不算最近一次选的；换回来还在离开的地方", () => {
+        lastView.set("split");
+        const { nav, mode, panes, dispose } = open("translated");
+        panes.translated.el.scrollTop = 2 * PAGE + 300;
+        nav.planModeChange("insight");
+        const saved = vi.mocked(api.putPosition).mock.lastCall![1];
+        expect(saved.mode).toBe("insight");
+        expect(saved.positions!.translated!.page).toBe(3);
+        expect(lastView.get()).toBe("split");
+        nav.planModeChange("original");
+        expect(mode()).toBe("original");
+        expect(panes.original.jump.mock.lastCall![0].page).toBe(3);
+        dispose();
+    });
 });
 
 describe("打开时用哪种视图", () => {
@@ -238,6 +254,13 @@ describe("打开时用哪种视图", () => {
         expect(openingView("reading", false)).toBe("split");
         lastView.set("original");
         expect(openingView("reading", false)).toBe("original");
+    });
+
+    it("上次停在精读的接着看精读；不能精读、或存着已经没有的视图时，照没看过的来", () => {
+        expect(openingView("insight", true, true)).toBe("insight");
+        expect(openingView("insight", true)).toBe("split");
+        lastView.set("translated");
+        expect(openingView("guide", true, true)).toBe("translated");
     });
 
     it("窄窗口放不下左右对照，先看译文", () => {
