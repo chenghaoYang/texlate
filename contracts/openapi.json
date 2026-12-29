@@ -381,7 +381,7 @@
       },
       "AskRequest": {
         "additionalProperties": false,
-        "description": "提问；带 ``thread_id`` 即为追问。",
+        "description": "提问；带 ``thread_id`` 即为追问。\n\n``scope`` 是限定的论文；库外的 arXiv 论文写作 ``arxiv:<编号>``，只读它的摘要。",
         "properties": {
           "question": {
             "maxLength": 2000,
@@ -564,7 +564,7 @@
         "type": "object"
       },
       "AskTurn": {
-        "description": "一轮问答；``blocks`` 随模型输出逐块增加。",
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。",
         "properties": {
           "agent": {
             "default": "",
@@ -676,6 +676,13 @@
             "title": "Followups",
             "type": "array"
           },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "model": {
             "default": "",
             "title": "Model",
@@ -714,6 +721,7 @@
           "steps",
           "blocks",
           "followups",
+          "missing",
           "dropped",
           "error",
           "agent",
@@ -1631,7 +1639,7 @@
         "type": "object"
       },
       "Cite": {
-        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。\n``numbers`` 表示所配数值也写在引文里；折线与热图整图共用一处出处，指每个数都\n印在那一页。两者只由程序核对后置真，都不代表结论成立。",
+        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。\n``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少\n写着一个；折线与热图整图共用一处，指每个数都印在那一页。两者只由程序核对后置真，都不\n代表结论成立。",
         "properties": {
           "found": {
             "default": false,
@@ -3633,7 +3641,7 @@
       },
       "FeedbackRequest": {
         "additionalProperties": false,
-        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示。",
+        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。",
         "properties": {
           "key": {
             "title": "Key",
@@ -3646,6 +3654,7 @@
               "unsave",
               "more",
               "less",
+              "undo",
               "hide",
               "unhide"
             ],
@@ -4621,7 +4630,7 @@
         "type": "object"
       },
       "InsightState": {
-        "description": "一篇论文当前修订的精读，供前端轮询。\n\n``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后\n取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。\n``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。\n``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译\n没成；``missing`` 是这一类来源本来就没有。不是 ``ready`` 时不能写，也不能追问。",
+        "description": "一篇论文当前原文的精读，供前端轮询；译文重译过不影响它。\n\n``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后\n取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。\n``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。\n``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译\n没成；``missing`` 是这一类来源本来就没有；``newer`` 是存档由更新版本的程序写成，\n这里读不懂，也不会改动。不是 ``ready`` 时不能写，也不能追问。",
         "properties": {
           "ahead": {
             "default": 0,
@@ -4670,7 +4679,8 @@
               "ready",
               "pending",
               "failed",
-              "missing"
+              "missing",
+              "newer"
             ],
             "title": "Source",
             "type": "string"
@@ -5034,7 +5044,7 @@
         "type": "object"
       },
       "LibraryPaper": {
-        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与\n``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前修订的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
+        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与\n``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
         "properties": {
           "abstract": {
             "title": "Abstract",
@@ -5946,7 +5956,7 @@
         "type": "object"
       },
       "PaperDetail": {
-        "description": "论文速览：名片、关联论文与外部链接。",
+        "description": "论文速览：名片、有关的论文与外部链接。\n\n名片上的理由提到的论文都在 ``related`` 里。库外论文的摘要有中文时给中文；还没有\n取到时 ``note`` 用一整句话说明原因，平时为空。",
         "properties": {
           "links": {
             "additionalProperties": {
@@ -5954,6 +5964,11 @@
             },
             "title": "Links",
             "type": "object"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
           },
           "paper": {
             "$ref": "#/components/schemas/PaperCard"
@@ -5969,7 +5984,8 @@
         "required": [
           "paper",
           "related",
-          "links"
+          "links",
+          "note"
         ],
         "title": "PaperDetail",
         "type": "object"
@@ -6980,7 +6996,7 @@
         "type": "object"
       },
       "RelatedPaper": {
-        "description": "与某篇论文的关系。",
+        "description": "有关的一篇，多半在库里，也可以是保存过的库外论文。\n\n``reason`` 里的「它」指正在看的那篇。",
         "properties": {
           "paper": {
             "$ref": "#/components/schemas/PaperCard"
@@ -10378,7 +10394,7 @@
     },
     "/api/explore/paper/{key}": {
       "get": {
-        "description": "论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。",
+        "description": "论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键，库外的也可以。",
         "operationId": "explore_paper_api_explore_paper__key__get",
         "parameters": [
           {
@@ -12403,7 +12419,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。",
+        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。\n\n``title`` 是页面从文件里认出的题目，没有时用文件名。",
         "operationId": "upload_api_upload_post",
         "responses": {
           "200": {

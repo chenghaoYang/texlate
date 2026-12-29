@@ -1,4 +1,4 @@
-// 小图：同一套画笔离屏画几张地图。四季度小图里，全部论文是灰色的底，要看的那些从底上
+// 小图：同一套画笔离屏画几张地图。四季度小图里，各季的论文合起来是灰色的底，要看的那些从底上
 // 隆起、上色；等待时的插画没有底，一层一层把纸放下。
 
 import type { Chart, Paper } from "./chart";
@@ -21,8 +21,8 @@ export interface Small {
 }
 interface View {
     papers: readonly Paper[];
-    /** 先把全部论文画成灰色的底 */
-    backdrop?: boolean;
+    /** 先把这些论文画成灰色的底 */
+    backdrop?: readonly Paper[];
     /** 已经放下几层纸，可以是小数；缺省为全部 */
     laid?: number;
 }
@@ -122,7 +122,7 @@ export function createSmall(
             if (backdrop)
                 land(
                     sight,
-                    papers,
+                    backdrop,
                     isles.map(() => plain),
                     LAYERS,
                 );

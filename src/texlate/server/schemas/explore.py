@@ -232,12 +232,12 @@ class ProfileAction(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    """对一篇论文的反馈；``open`` 只记打开，不改变显示。"""
+    """对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。"""
 
     model_config = ConfigDict(extra="forbid")
 
     key: str
-    signal: Literal["open", "save", "unsave", "more", "less", "hide", "unhide"]
+    signal: Literal["open", "save", "unsave", "more", "less", "undo", "hide", "unhide"]
 
 
 class SavedPapers(_Out):
@@ -247,18 +247,26 @@ class SavedPapers(_Out):
 
 
 class RelatedPaper(_Out):
-    """与某篇论文的关系。"""
+    """有关的一篇，多半在库里，也可以是保存过的库外论文。
+
+    ``reason`` 里的「它」指正在看的那篇。
+    """
 
     paper: PaperCard
     reason: Reason
 
 
 class PaperDetail(_Out):
-    """论文速览：名片、关联论文与外部链接。"""
+    """论文速览：名片、有关的论文与外部链接。
+
+    名片上的理由提到的论文都在 ``related`` 里。库外论文的摘要有中文时给中文；还没有
+    取到时 ``note`` 用一整句话说明原因，平时为空。
+    """
 
     paper: PaperCard
     related: list[RelatedPaper]
     links: dict[str, str]
+    note: str = ""
 
 
 class AtlasNode(_Out):
@@ -359,13 +367,18 @@ class AskStep(_Out):
 
 
 class AskTurn(_Out):
-    """一轮问答；``blocks`` 随模型输出逐块增加。"""
+    """一轮问答；``blocks`` 随模型输出逐块增加。
+
+    ``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有
+    取到摘要。
+    """
 
     question: str
     status: Literal["queued", "running", "done", "error", "stopped"]
     steps: list[AskStep]
     blocks: list[Block]
     followups: list[str]
+    missing: list[str] = Field(default_factory=list)
     dropped: int = 0
     error: str = ""
     agent: str = ""
@@ -386,7 +399,10 @@ class AskThread(_Out):
 
 
 class AskRequest(BaseModel):
-    """提问；带 ``thread_id`` 即为追问。"""
+    """提问；带 ``thread_id`` 即为追问。
+
+    ``scope`` 是限定的论文；库外的 arXiv 论文写作 ``arxiv:<编号>``，只读它的摘要。
+    """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

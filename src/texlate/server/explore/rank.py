@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from texlate.server.explore.facts import Candidate, Facts
+from texlate.server.explore.facts import BELONGS, Candidate, Facts
 from texlate.server.explore.text import cosine
 
 if TYPE_CHECKING:
@@ -60,8 +60,6 @@ _LATELY = 90
 _HALF_KNOWN = 0.6
 
 # ---- 跨方向 ----
-#: 对两个方向都要达到这个程度，否则只是沾边
-_BOTH = 0.45
 #: 与两边的论文都有几条相同的参考文献，关系是实的
 _ROOTS, _ROOTED = 2, 1.3
 _SURVEY = re.compile(r"\bsurvey\b|\breview\b|\broadmap\b|综述", re.IGNORECASE)
@@ -69,7 +67,7 @@ _SURVEY = re.compile(r"\bsurvey\b|\breview\b|\broadmap\b|综述", re.IGNORECASE)
 # ---- 挑选 ----
 #: 挑下一篇时，本身的分数与和已选论文的不同各占多少
 _SCORE, _NOVEL = 0.7, 0.3
-#: 一个方向最多占一排的四成；引自同一篇库内论文的不超过三分之一
+#: 一个方向最多占一排的四成；由同一篇论文带来的不超过三分之一
 _SHARE, _SOURCE_SHARE = 0.4, 0.34
 #: 分数不到第一名四成的宁可不放，一排可以不满
 _FLOOR = 0.4
@@ -142,12 +140,12 @@ class Judge:
             rows.append((self._promise(each) * _freshness(each.age), each))
         peers: dict[str, list[int]] = defaultdict(list)
         for _, each in rows:
-            peers[each.theme].append(each.age or 0)
+            peers[each.home].append(each.age or 0)
         for _, each in rows:
             # 热门方向一次取不满两周，天数以实际取到的为准。
-            span = min(_WINDOW, max(peers[each.theme]))
-            if (each.age or 0) <= span:
-                each.among = (span, sum(age <= span for age in peers[each.theme]))
+            span = min(_WINDOW, max(peers[each.home]))
+            if each.home and (each.age or 0) <= span:
+                each.among = (span, sum(age <= span for age in peers[each.home]))
         return self._sorted(rows)
 
     def trending(self) -> list[Candidate]:
@@ -187,7 +185,7 @@ class Judge:
             each = self.of(aid)
             title = each.card.title
             if (
-                each.second_fit < _BOTH
+                each.second_fit < BELONGS
                 or _SURVEY.search(title)
                 or _REPORT.search(title)
             ):
@@ -222,10 +220,14 @@ class Judge:
         return sum(weight * value for weight, value in parts) / known
 
     def _on_topic(self, each: Candidate) -> float:
-        """切不切题，0 到 1：与方向的接近程度，和与最像那一篇的接近程度。"""
+        """切不切题，0 到 1：与方向的接近程度，和与最像那一篇的接近程度。
+
+        保存过的、想多看的论文和库里的一样算数，点一次就能带来更多同类的。
+        """
         if self._wished(each.theme):
             return each.fit
-        return _CENTRAL * min(1.0, each.fit) + _PEER * min(1.0, each.alike / _SAME)
+        alike = max(each.alike, each.liked)
+        return _CENTRAL * min(1.0, each.fit) + _PEER * min(1.0, alike / _SAME)
 
     def _welcome(self, each: Candidate) -> bool:
         """用户没有隐藏、少推它，它所属的方向也没被静音。"""
@@ -285,7 +287,7 @@ def pick(
         )
         del alike[best]
         each = left[best]
-        source = max(each.citing, key=lambda key: each.citing[key], default="")
+        source = _source(each)
         if mixed and (
             themes[each.theme] >= math.ceil(_SHARE * count)
             or (source and sources[source] >= math.ceil(_SOURCE_SHARE * count))
@@ -298,6 +300,13 @@ def pick(
         for i in alike:
             alike[i] = max(alike[i], cosine(each.words, left[i].words))
     return chosen + spare[: count - len(chosen)]
+
+
+def _source(each: Candidate) -> str:
+    """带来它的那一篇：像的是哪篇保存过的论文，或引用它最多的库内论文。"""
+    if each.favoured:
+        return each.liked_key
+    return max(each.citing, key=lambda key: each.citing[key], default="")
 
 
 def _freshness(age: int) -> float:

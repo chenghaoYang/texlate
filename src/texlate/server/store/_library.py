@@ -28,9 +28,11 @@ class LibraryRepo(_Repo):
         """按最新译本优先取任务元数据，增强索引仅在对应修订有效。"""
         rows = self.conn.execute(
             "SELECT t.id, t.arxiv_id, t.title, t.source_name, t.kind, t.published_rev,"
-            " t.published_input, t.main_tex, t.created_at, f.path, i.summary, i.keywords"
+            " t.published_input, t.main_tex, t.created_at, f.path, i.summary, i.keywords,"
+            " e.path AS en_path, e.sha256 AS en_sha"
             " FROM tasks t"
             " LEFT JOIN files f ON f.task_id=t.id AND f.kind='dual_json'"
+            " LEFT JOIN files e ON e.task_id=t.id AND e.kind='en_pdf'"
             " LEFT JOIN paper_insights i ON i.task_id=t.id AND i.rev=t.published_rev"
             " WHERE t.tenant=? AND t.trashed_at IS NULL"
             " ORDER BY t.created_at DESC, t.id DESC",

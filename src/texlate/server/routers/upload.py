@@ -32,6 +32,10 @@ if TYPE_CHECKING:
     from texlate.server.routers.deps import AppDeps
 
 
+#: 题目最多留这么多字
+_TITLE_MAX = 300
+
+
 def _check_upload_route(route: str, babeldoc: str | None, filename: str) -> None:
     """魔数路由 → 错误面：unknown 400、pdf 无 babeldoc 501。
 
@@ -80,7 +84,10 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         response_model_exclude_none=True,
     )
     async def upload(request: Request) -> Response:
-        """Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。"""
+        """Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。
+
+        ``title`` 是页面从文件里认出的题目，没有时用文件名。
+        """
         form = await _parse_multipart(request, deps.spool_dir)
         file = _require_file_part(form)
         try:
@@ -90,6 +97,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             route = await asyncio.to_thread(_sniff_upload_path, file.path, filename)
             _check_upload_route(route, deps.babeldoc or find_tool("babeldoc"), filename)
             model, target_lang, options = _upload_fields(request, form, deps)
+            title = " ".join(_form_text(form, "title").split())[:_TITLE_MAX]
             # re.sub 白名单放行 ``.``——``..`` 原样幸存会打成目录写（500+
             # 孤儿 task 目录），建行前先拒。>255B 名（NAME_MAX）会让落盘
             # 提前拒绝超长文件名，避免落盘时触发 ENAMETOOLONG 导致 500。
@@ -114,7 +122,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
                     kind=route,
                     arxiv_id=None,
                     source_name=filename,
-                    title=filename,
+                    title=title or filename,
                     model=model,
                     target_lang=target_lang,
                     options=options,

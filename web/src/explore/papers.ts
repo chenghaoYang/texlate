@@ -47,8 +47,8 @@ const UNDO: Partial<Record<Signal, Signal>> = {
     save: "unsave",
     unsave: "save",
     hide: "unhide",
-    less: "more",
-    more: "less",
+    less: "undo",
+    more: "undo",
 };
 const TEXT: Partial<Record<Signal, (paper: PaperCard) => string>> = {
     save: () => s.saved,
@@ -63,6 +63,7 @@ const HIDES: Partial<Record<Signal, boolean>> = {
     less: true,
     unhide: false,
     more: false,
+    undo: false,
 };
 
 /** 稍后读列表；还没读到过时为空 */

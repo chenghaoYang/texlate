@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from sqlite3 import Row
 
 Motif = Literal[
     "field", "orbit", "lattice", "wave", "strata", "bloom", "circuit", "terrain"
@@ -61,7 +62,7 @@ def art_of(key: str, text: str, hue: int | None = None) -> Art:
     )
 
 
-def task_art(row: Mapping[str, Any]) -> dict[str, Any]:
+def task_art(row: Mapping[str, Any] | Row) -> dict[str, Any]:
     """一次翻译的封面图案；编号与论文名片的 ``key`` 相同，各处画出同一张。"""
     return art_of(f"task:{row['id']}", row["title"] or row["source_name"]).model_dump()
 

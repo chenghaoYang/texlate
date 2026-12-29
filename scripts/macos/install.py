@@ -22,6 +22,9 @@ REPO = HERE.parents[1]
 BIN = REPO / ".venv" / "bin"
 PRESET = next(p for p in CHANNEL_PRESETS if p["id"] == "local-agent")
 CHANNEL_ID = "mac-codex"
+COPIES = "Library/Application Support/TeXlate/Backups"
+#: 更新前的备份留几份
+KEEP = 3
 
 
 def add_local_channel(root, models):
@@ -107,28 +110,53 @@ def launch_agents(home, root):
         )
 
 
-def reload_agent(path, data):
-    domain = f"gui/{os.getuid()}"
-    target = f"{domain}/{data['Label']}"
+def target(data):
+    return f"gui/{os.getuid()}/{data['Label']}"
 
+
+def stop_agent(data):
     def loaded():
         return (
             subprocess.run(
-                ["launchctl", "print", target], capture_output=True, check=False
+                ["launchctl", "print", target(data)], capture_output=True, check=False
             ).returncode
             == 0
         )
 
     if loaded():
-        subprocess.run(["launchctl", "bootout", target], check=True)
+        subprocess.run(["launchctl", "bootout", target(data)], check=True)
         # bootout 异步注销旧标签，过早 bootstrap 会返回 I/O error。
         for _ in range(100):
             if not loaded():
                 break
             time.sleep(0.1)
+
+
+def start_agent(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(plistlib.dumps(data))
+    domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=True)
+
+
+def keep_copy(root, copies):
+    """整个论文库拷一份，返回备份的位置；还没有论文库时返回 None。
+
+    数据库和论文文件夹必须一起退回：只换回旧数据库，启动时会把它不认得的论文
+    当成无主的删掉。APFS 上是写时复制，拷完几乎不占空间。运行前要停掉服务。
+    """
+    if not (root / "texlate.db").is_file():
+        return None
+    copies.mkdir(mode=0o700, parents=True, exist_ok=True)
+    copy = copies / time.strftime("%Y%m%d-%H%M%S")
+    try:
+        subprocess.run(["cp", "-Rpc", str(root), str(copy)], check=True)
+    except subprocess.CalledProcessError:
+        shutil.rmtree(copy, ignore_errors=True)
+        raise
+    for old in sorted(copies.glob("[0-9]*-[0-9]*"))[:-KEEP]:
+        shutil.rmtree(old)
+    return copy
 
 
 def has_work():
@@ -159,6 +187,7 @@ def main():
     print("已检测到的 CLI 模型", ", ".join(models))
     print("论文库", root)
     print("应用", home / "Applications/TeXlate.app")
+    print("更新前的备份", home / COPIES)
     for path, data in agents:
         print(path, data["ProgramArguments"])
     if options.dry_run:
@@ -175,8 +204,20 @@ def main():
     subprocess.run(["bash", str(HERE / "build-app.sh")], check=True)
     add_local_channel(root, models)
     (home / "Library/Logs/TeXlate").mkdir(parents=True, exist_ok=True)
+    for _, data in agents:
+        stop_agent(data)
+    try:
+        copy = keep_copy(root, home / COPIES)
+    except (OSError, subprocess.CalledProcessError) as error:
+        # 新代码一启动就会升级数据库，没有备份就不启动
+        parser.error(
+            f"论文库没有备份成功，还没有更新，服务已停下。处理后重新运行。{error}"
+        )
     for path, data in agents:
-        reload_agent(path, data)
+        start_agent(path, data)
+    if copy:
+        print(f"更新前的论文库备份在 {copy}")
+        print(f"要退回旧版，先退出应用和服务，再用它整个替换 {root}")
     print("TeXlate 已安装。打开 http://127.0.0.1:8765/ 或从 Spotlight 启动 TeXlate。")
 
 
