@@ -6,7 +6,7 @@ import { batch, createSignal } from "solid-js";
 
 export type Route =
     | { page: "home"; arxivId?: string }
-    | { page: "tasks"; query?: string }
+    | { page: "tasks"; query?: string; group?: string }
     | { page: "discover"; story?: string }
     | { page: "atlas"; focus?: string }
     | { page: "ask"; thread?: string; question?: string; scope?: string[] }
@@ -65,8 +65,13 @@ export function parseHash(hash: string): Route {
         }
     }
     if (/^#\/tasks(?:[/?#]|$)/.test(hash)) {
-        const query = new URLSearchParams(hash.split("?", 2)[1]).get("q");
-        return query ? { page: "tasks", query } : { page: "tasks" };
+        const sp = new URLSearchParams(hash.split("?", 2)[1]);
+        const out: Route = { page: "tasks" };
+        const query = sp.get("q");
+        const group = sp.get("group");
+        if (query) out.query = query;
+        if (group) out.group = group;
+        return out;
     }
     const [path, qs] = hash.split("?", 2);
     const query = new URLSearchParams(qs);
@@ -101,10 +106,12 @@ export function parseHash(hash: string): Route {
 /** 将结构化路由序列化为 hash URL */
 export function hrefOf(to: Route): string {
     switch (to.page) {
-        case "tasks":
-            return to.query
-                ? "#/tasks?" + new URLSearchParams({ q: to.query })
-                : "#/tasks";
+        case "tasks": {
+            const sp = new URLSearchParams();
+            if (to.group) sp.set("group", to.group);
+            if (to.query) sp.set("q", to.query);
+            return sp.size ? `#/tasks?${sp}` : "#/tasks";
+        }
         case "discover":
             return to.story
                 ? "#/discover?" + new URLSearchParams({ story: to.story })

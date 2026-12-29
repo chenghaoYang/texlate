@@ -171,6 +171,7 @@ describe("P1: parseHash 与 hjfy.top 前缀", () => {
         const library = {
             page: "tasks",
             query: "benchmark 翻译 & test",
+            group: "8f0c",
         } as const;
         expect(parseHash(router.hrefOf(library))).toEqual(library);
         expect(parseHash("#/discover/hot")).toEqual({ page: "discover" });
