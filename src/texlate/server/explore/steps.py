@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server.explore.excerpt import spaced
+from texlate.server.explore.excerpt import clip, spaced
 from texlate.server.schemas.explore import AskStep
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable, Iterable
     from typing import Literal
 
+    from texlate.server.explore.extract import Evidence
     from texlate.server.schemas.explore import AskTurn
 
 _TEXT: Final = {
     "zh": {
         "pick": "从 {n} 篇里挑相关的论文",
         "leading": "先看到 {names}",
+        "about": "{name}：{text}",
         "picking": "挑中 {names}",
         "picked": "从 {n} 篇里挑出 {k} 篇",
         "given": "按你选的 {k} 篇回答",
@@ -26,6 +30,7 @@ _TEXT: Final = {
         "read": "读{name}第 {pages} 页",
         "skimming": "先通读一遍",
         "place": "第 {page} 页",
+        "gathered": "已摘到 {name} {text}",
         "colon": "：",
         "quotes": "摘出 {n} 处原文",
         "no_quotes": "这几页没有直接回答问题的内容",
@@ -50,6 +55,7 @@ _TEXT: Final = {
     "en": {
         "pick": "Looking through {n} papers for the relevant ones",
         "leading": "Starting with {names}",
+        "about": "{name}: {text}",
         "picking": "Chose {names}",
         "picked": "Picked {k} of {n} papers",
         "given": "Answering from the {k} papers you chose",
@@ -59,6 +65,7 @@ _TEXT: Final = {
         "read": "Reading {name}, pages {pages}",
         "skimming": "Reading it through first",
         "place": "Page {page}",
+        "gathered": "Found in {name}, {text}",
         "colon": ": ",
         "quotes": "{n} passages found",
         "no_quotes": "Nothing on these pages answers the question directly",
@@ -85,6 +92,9 @@ _TEXT: Final = {
 }
 
 _ROUGH: Final = 100
+_SAYS: Final = 44
+#: 助手这么多秒没有动静，就先给读者看点别的
+_QUIET: Final = 5
 #: 正在写的块怎么说；键是块的类型
 _WRITING: Final = {
     "zh": {
@@ -142,6 +152,13 @@ class Steps:
         """一句步骤说明。"""
         return spaced(self._words[name].format(**facts))
 
+    def passage(self, found: Evidence) -> str:
+        """摘到的一处原文在哪里、讲了什么。"""
+        place = self.say("place", page=found.page) if found.page else ""
+        where = " ".join(filter(None, (place, found.at)))
+        says = clip(found.says, _SAYS)
+        return self.say("colon").join(filter(None, (where, says)))
+
     def thinking(self, name: str, tokens: int, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
         """还没写出字时的进展：在做什么、想了多少；词元数只说个大概，免得一直跳。"""
         doing, rough = self.say(name, **facts), tokens // _ROUGH * _ROUGH
@@ -161,6 +178,30 @@ class Steps:
         self._turn.steps.append(step)
         self.saved()
         return step
+
+    @asynccontextmanager
+    async def meanwhile(
+        self, step: AskStep, lines: Callable[[], Iterable[str]]
+    ) -> AsyncIterator[None]:
+        """助手迟迟没有动静时，每隔几秒换上 ``lines`` 里的下一句；它一出声就让开。
+
+        ``lines`` 要用时才在工作线程里取。
+        """
+
+        async def tell() -> None:
+            shown = step.detail
+            await asyncio.sleep(_QUIET)
+            for line in await asyncio.to_thread(lambda: list(lines())):
+                if step.detail != shown:
+                    return
+                step.detail = shown = line
+                await asyncio.sleep(_QUIET)
+
+        telling = asyncio.create_task(tell())
+        try:
+            yield
+        finally:
+            telling.cancel()
 
     def end(self, step: AskStep, detail: str = "", label: str = "") -> None:
         """这一步做完了；``label`` 换成结果的说法。"""
