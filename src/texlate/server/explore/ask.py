@@ -95,7 +95,9 @@ class Answering:
         ranked = await asyncio.to_thread(
             find_papers, self._turn.question, self._corpus, partial(_body, papers)
         )
-        first = self._shelf.names(scope or ranked[:3])
+        recent = [key for key in self._studied_before() if key in papers]
+        likely = scope or [*dict.fromkeys((*recent, *ranked))][:3]
+        first = self._shelf.names(likely)
         if first:
             step.detail = steps.say("leading", names=first)
         inquiry = Inquiry(
@@ -105,7 +107,7 @@ class Answering:
             scope=scope,
             asked=[turn.question for turn in self._talk.turns[: self._index]],
             earlier=self._earlier(),
-            recent=[key for key in self._studied_before() if key in papers],
+            recent=recent,
         )
 
         def thinking(tokens: int) -> None:
