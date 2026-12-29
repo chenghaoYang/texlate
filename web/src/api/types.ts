@@ -63,6 +63,14 @@ export type AskList = S["AskList"];
 export type FigureImage = S["FigureImage"];
 export type PaperFigure = S["PaperFigure"];
 export type PaperFigures = S["PaperFigures"];
+// 重排阅读的整篇文档
+export type ReadingDocument = S["ReadingDocument"];
+export type DocBlock = S["DocBlock"];
+export type DocInline = S["DocInline"];
+export type DocSpan = S["DocSpan"];
+export type DocText = S["DocText"];
+export type DocReference = S["DocReference"];
+
 export type Cite = S["Cite"];
 export type ProseBlock = S["ProseBlock"];
 export type StatsBlock = S["StatsBlock"];
@@ -151,6 +159,7 @@ export type AlignmentPair = S["AlignmentPair"];
 export type AlignmentRegion = S["AlignmentRegion"];
 export type Alignment = S["Alignment"];
 export type ReadingState = S["ReadingState"];
+export type ReadingSpot = S["ReadingSpot"];
 export type ReaderInfo = S["ReaderInfoResponse"];
 export type DualChunk = S["DualChunk"];
 export type DualJson = S["DualJson"];

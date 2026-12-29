@@ -13,6 +13,7 @@ from texlate.compile.align import align_for_build, sentmap_absent_in_fresh_cache
 from texlate.core.fs import atomic_json, sha256_file
 from texlate.server._common import confine_task_path
 from texlate.server.http import _json_error
+from texlate.server.reading.paper import has_source
 from texlate.server.schemas.common import URL_KIND, OkResponse
 from texlate.server.schemas.reader import ReaderInfoResponse, ReadingState
 
@@ -201,6 +202,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
                     "html" if files.get("md_zip") and not files.get("zh_pdf") else "pdf"
                 )
             ),
+            "reflow": has_source(task_root, row),
             "dual_url": dual_url,
         }
         if sentmap_url:
@@ -292,7 +294,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
             for k, v in payload.model_dump(
                 exclude_unset=True, exclude_none=True
             ).items()
-            if k in ("positions", "active", "mode", "zoom", "sync", "swapped")
+            if k in ("positions", "spot", "active", "mode", "zoom", "sync", "swapped")
         }
 
         def _persist() -> None:

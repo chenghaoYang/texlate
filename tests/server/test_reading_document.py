@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -366,6 +367,14 @@ def test_the_endpoint_serves_the_published_translation(client: TestClient) -> No
     document = response.json()
     assert document["published"] == "2026-09"
     assert sketch(document["blocks"]) == ["# 1 译One", f"译{LONG}"]
+
+
+def test_the_reader_offers_reflowing_only_with_source(client: TestClient) -> None:
+    tid = _publish(client, LONG)
+    url = f"/api/task/{tid}/reader"
+    assert client.get(url).json()["reflow"] is True
+    shutil.rmtree(client.app.state.data_dir / "tasks" / tid / "base")
+    assert client.get(url).json()["reflow"] is False
 
 
 def test_papers_without_source_have_no_document(client: TestClient) -> None:
