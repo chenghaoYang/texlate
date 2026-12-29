@@ -16,3 +16,4 @@
 @import "./toast.css"; /* app 级 toast 栈（ToastHost + toastStore） */
 @import "./library.css";
 @import "./topics.css";
+@import "./mac-shell.css";

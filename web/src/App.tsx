@@ -4,29 +4,23 @@
 
 import {
     createEffect,
+    createSignal,
     createRenderEffect,
     ErrorBoundary,
     lazy,
     Match,
     onCleanup,
     onMount,
-    Show,
     Suspense,
     Switch,
 } from "solid-js";
 import Home from "./pages/Home";
 import Tasks from "./pages/Tasks";
 import ErrorFallback from "./components/ErrorFallback";
-import Link from "./components/Link";
+import MacNavigation from "./components/MacNavigation";
 import ToastHost from "./components/ToastHost";
-import { immersive, route } from "./router";
-import Icon from "./components/Icon";
-import {
-    applyInterfaceTheme,
-    watchAppearance,
-    interfaceScheme,
-    uiTheme,
-} from "./theme/preferences";
+import { route } from "./router";
+import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
 import { t } from "./i18n";
 
@@ -72,78 +66,29 @@ export default function App() {
         const r = route();
         return r.page === "home" ? r.arxivId : undefined;
     };
-    /** 顶导航「任务」徽标：进行中（非终态）任务计数（taskStore 单源） */
-    const activeCount = () => taskStore.activeCount();
-
+    const [folded, setFolded] = createSignal(false);
+    onMount(() => {
+        const key = "texlate-sidebar-folded";
+        try {
+            setFolded(localStorage.getItem(key) === "1");
+        } catch {
+            // 同一窗口内仍然可以切换。
+        }
+    });
+    const toggle = () => {
+        setFolded(!folded());
+        try {
+            localStorage.setItem(
+                "texlate-sidebar-folded",
+                folded() ? "1" : "0",
+            );
+        } catch {
+            // 隐私模式下选择只在本次会话生效。
+        }
+    };
     return (
-        <div class="app">
-            <nav class="topnav" classList={{ hidden: immersive() }}>
-                <Link to={{ page: "home" }} class="brand">
-                    <img src="/texlate.svg" width="33" height="33" alt="" />
-                    <span>{t.appName}</span>
-                </Link>
-                <div class="primary-nav">
-                    <Link
-                        to={{ page: "home" }}
-                        classList={{ on: route().page === "home" }}
-                    >
-                        {t.nav.translate}
-                    </Link>
-                    <Link
-                        to={{ page: "tasks" }}
-                        classList={{ on: route().page === "tasks" }}
-                    >
-                        {t.nav.tasks}
-                        <Show when={activeCount() > 0}>
-                            <span class="nav-badge">{activeCount()}</span>
-                        </Show>
-                    </Link>
-                    <Link
-                        to={{ page: "discover" }}
-                        classList={{ on: route().page === "discover" }}
-                    >
-                        {t.nav.discover}
-                    </Link>
-                </div>
-                <div class="nav-preferences">
-                    <button
-                        type="button"
-                        class="theme-toggle"
-                        aria-label={
-                            interfaceScheme() === "light"
-                                ? t.workspace.dark
-                                : t.workspace.light
-                        }
-                        title={
-                            interfaceScheme() === "light"
-                                ? t.workspace.dark
-                                : t.workspace.light
-                        }
-                        onClick={() =>
-                            uiTheme.set(
-                                interfaceScheme() === "light"
-                                    ? "dark"
-                                    : "light",
-                            )
-                        }
-                    >
-                        <Icon
-                            name={
-                                interfaceScheme() === "light" ? "moon" : "sun"
-                            }
-                            size={17}
-                        />
-                    </button>
-                    <Link
-                        aria-label={t.nav.settings}
-                        to={{ page: "settings" }}
-                        classList={{ on: route().page === "settings" }}
-                    >
-                        <Icon name="settings" size={16} />
-                        <span>{t.nav.settings}</span>
-                    </Link>
-                </div>
-            </nav>
+        <div class="app" classList={{ "sidebar-folded": folded() }}>
+            <MacNavigation folded={folded()} toggle={toggle} />
             <ErrorBoundary
                 fallback={(err, reset) => (
                     <ErrorFallback err={err} reset={reset} />

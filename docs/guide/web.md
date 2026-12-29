@@ -36,7 +36,7 @@ bash scripts/build-web.sh
 .venv/bin/python scripts/macos/install.py
 ```
 
-用 Spotlight 打开 TeXlate。按 ⌘1、⌘2、⌘3 切换翻译、论文库、发现，按 ⌘R 刷新，按 ⌘O 在默认浏览器打开当前页面。只更新窗口时退出应用，运行 `bash scripts/macos/build-app.sh` 再打开。仅修改页面时可运行 `bash scripts/build-web.sh --no-install` 后刷新。两种操作都保留服务和队列。
+用 Spotlight 打开 TeXlate，独立窗口从论文库启动。按 ⌃⌘S 收展桌面侧栏。按 ⌘1、⌘2、⌘3 切换翻译、论文库、发现，按 ⌘R 刷新，按 ⌘O 在默认浏览器打开当前页面。只更新窗口时退出应用，运行 `bash scripts/macos/build-app.sh` 再打开。仅修改页面时可运行 `bash scripts/build-web.sh --no-install` 后刷新。两种操作都保留服务和队列。
 
 桌面版使用单独的 `mac-reader/v*` 本地标签。Finder 显示桌面版号，首页连接状态显示服务核心版本。用 `git tag --list 'mac-reader/v*' --sort=-v:refname` 查看可用版本。需恢复旧版时先提交本地改动，在该标签上新建分支，按该版说明更新。回到 `local/mac-reader` 分支再安装即可返回开发版。论文和配置保存在数据目录中，不随 Git 切换，完整升级前可在队列空闲并停止服务后另行备份。
 

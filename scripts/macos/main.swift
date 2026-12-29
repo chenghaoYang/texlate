@@ -36,6 +36,10 @@ final class ReaderApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     ] {
       edit.addItem(withTitle: name, action: NSSelectorFromString(cmd), keyEquivalent: key)
     }
+    let view = group("显示")
+    let sidebar = view.addItem(
+      withTitle: "切换侧边栏", action: #selector(toggleSidebar), keyEquivalent: "s")
+    sidebar.keyEquivalentModifierMask = [.control, .command]
     let go = group("前往")
     for (name, link, key) in [
       ("翻译", "#/", "1"), ("论文库", "#/tasks", "2"), ("发现", "#/discover", "3"),
@@ -70,7 +74,15 @@ final class ReaderApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WK
     page.allowsMagnification = true
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(page)
-    page.load(URLRequest(url: home))
+    page.configuration.userContentController.addUserScript(
+      WKUserScript(
+        source: "document.documentElement.dataset.native = 'mac'",
+        injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    page.load(URLRequest(url: URL(string: "#/tasks", relativeTo: home)!))
+  }
+  @objc func toggleSidebar() {
+    page.evaluateJavaScript(
+      "document.querySelector('.sidebar-toggle')?.click()", completionHandler: nil)
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   @objc func route(_ sender: NSMenuItem) {
