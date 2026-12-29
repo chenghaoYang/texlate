@@ -55,15 +55,14 @@ export default function Insight(props: {
         ];
     });
 
-    const ask = async (question: string): Promise<boolean> => {
-        const sent = await props.reading.ask(question);
-        // 把刚问的那一句带到眼前，回答从它下面长出来
-        if (sent)
-            root.querySelector(".insight-turn:last-child")?.scrollIntoView({
-                block: "start",
-                behavior: calmMotion() ? "auto" : "smooth",
-            });
-        return sent;
+    const ask = (question: string): Promise<boolean> => {
+        const sending = props.reading.ask(question);
+        // 问题这时已经摆在最后，把它带到眼前，回答从它下面长出来
+        root.querySelector(".insight-turn:last-child")?.scrollIntoView({
+            block: "start",
+            behavior: calmMotion() ? "auto" : "smooth",
+        });
+        return sending;
     };
 
     return (
