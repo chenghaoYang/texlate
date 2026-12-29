@@ -17,8 +17,16 @@ import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
 import { mountToBody } from "./helpers";
 
-const WIDTH = 1440;
-const HEIGHT = 900;
+/** 屏幕的像素密度变了就响；载入时就有人开始听，所以先于别的模块准备好 */
+const { density } = vi.hoisted(() => {
+    const density = Object.assign(new EventTarget(), { matches: true });
+    window.matchMedia = () => density as unknown as MediaQueryList;
+    return { density };
+});
+/** 窗口多大，一个 CSS 像素有几个物理像素 */
+const SCREEN = { width: 1440, height: 900, ratio: 1 };
+let screen = { ...SCREEN };
+let sized = new Set<() => void>();
 
 /** 每个方法都返回它自己；当数字用时是 0 */
 const gl: unknown = new Proxy(() => gl, {
@@ -29,22 +37,56 @@ const gl: unknown = new Proxy(() => gl, {
 /** 开启假时钟，并给出一块 1440 × 900 的屏幕；webgl 为假时浏览器画不出地图 */
 export function pretendScreen(webgl = true): void {
     vi.useFakeTimers();
+    screen = { ...SCREEN };
+    sized = new Set();
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            constructor(private tell: () => void) {}
+            observe() {
+                sized.add(this.tell);
+            }
+            disconnect() {
+                sized.delete(this.tell);
+            }
+        },
+    );
+    vi.spyOn(window, "devicePixelRatio", "get").mockImplementation(
+        () => screen.ratio,
+    );
+    // 支持的最低系统上还没有它
+    vi.spyOn(AbortSignal, "any").mockImplementation(() => {
+        throw new TypeError("AbortSignal.any is not a function");
+    });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((
         kind: string,
     ) => (webgl && kind === "webgl2" ? gl : null)) as never);
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
-        WIDTH,
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+        () => screen.width,
     );
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
-        HEIGHT,
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+        () => screen.height,
     );
     Element.prototype.scrollIntoView = () => {};
     // 直接到终点；途中的样子另有用例
-    vi.stubGlobal("matchMedia", (query: string) => ({
-        matches: query.includes("reduce"),
-        addEventListener: () => {},
-        removeEventListener: () => {},
-    }));
+    vi.stubGlobal("matchMedia", (query: string) =>
+        query.includes("resolution")
+            ? density
+            : Object.assign(new EventTarget(), {
+                  matches: query.includes("reduce"),
+              }),
+    );
+    density.dispatchEvent(new Event("change"));
+}
+
+/** 改窗口大小，或把窗口拖到另一块屏幕上 */
+export async function reshape(next: Partial<typeof SCREEN>): Promise<void> {
+    const { ratio } = screen;
+    screen = { ...screen, ...next };
+    if (screen.ratio !== ratio) density.dispatchEvent(new Event("change"));
+    // 网页尺寸没变时，尺寸观察器不会响
+    if (next.width || next.height) for (const tell of sized) tell();
+    await pass();
 }
 
 /** 过多少毫秒 */
@@ -95,6 +137,10 @@ export async function openDesk(
             </>
         );
     });
+    // 前一个用例离开时可能停在列表上，或开着小图
+    if (!resume)
+        for (const css of [".atlas-quarters-close", "[aria-label=地图]"])
+            el.querySelector<HTMLElement>(css)?.click();
     const map = el.querySelector<HTMLElement>(".atlas-map")!;
     const stage = () => stages.mock.results.at(-1)!.value as Stage;
     if (!resume && !focus) {

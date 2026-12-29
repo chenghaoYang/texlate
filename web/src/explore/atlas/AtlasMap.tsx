@@ -20,6 +20,7 @@ import type { View, Viewport } from "./camera";
 import type { Rect } from "./cells";
 import type { Chart, Isle, Paper } from "./chart";
 import type { Coast } from "./coast";
+import { createFit } from "./fit";
 import { listen } from "./gestures";
 import type { Box, Layout } from "./lenses";
 import { TITLES } from "./levels";
@@ -42,8 +43,6 @@ export interface MapHandle {
     step(dx: number, dy: number): Paper | undefined;
 }
 
-/** 筛选连续变化时，标签最多隔这么久重排一次，毫秒 */
-const BEAT = 120;
 /** 离圆点多近算点中，像素 */
 const TOUCH = 14;
 /** 停多久才写出题目，毫秒；刚看过一个时下一个只等 NEXT，免得指针路过时闪个不停 */
@@ -68,7 +67,8 @@ export default function AtlasMap(props: {
     inset: Viewport["inset"];
     /** 左边挡住的部分里，行首占多宽；没有分行时为 0 */
     gutter: number;
-    ready(handle: MapHandle): void;
+    /** 画好以后给出，撤下时收回 */
+    ready(handle: MapHandle | undefined): void;
     /** 画不出 WebGL，改用列表 */
     unable(): void;
     /** 是否已离开全貌；画面中央是哪座岛 */
@@ -88,7 +88,6 @@ export default function AtlasMap(props: {
     let axes: Axes | undefined;
     let arrived = false;
     let stale = true;
-    let written = 0;
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -100,6 +99,7 @@ export default function AtlasMap(props: {
             a?.land === b?.land && focusOf(a?.target) === focusOf(b?.target),
     });
 
+    const fit = createFit(() => host);
     const model = () => props.model;
     const layouts = createMemo(() => ({
         meaning: props.home,
@@ -177,8 +177,7 @@ export default function AtlasMap(props: {
             delete over.dataset.away;
             delete under.dataset.away;
         }
-        const now = performance.now();
-        if (stale && now - written > BEAT) {
+        if (stale) {
             const { scene, ...what } = picture();
             names.write(
                 {
@@ -191,12 +190,10 @@ export default function AtlasMap(props: {
                 props.gutter,
             );
             stale = false;
-            written = now;
         }
-        names.follow(area);
+        if (names.follow(area)) stage.wake();
         axes.follow(area);
         pointAway(area);
-        if (stale) stage.wake();
         const { k } = camera.view;
         const faded = camera.scale() * layout().near > TITLES || k > 1.7;
         const here = faded
@@ -386,8 +383,7 @@ export default function AtlasMap(props: {
             rewrite();
         };
         resize();
-        const watch = new ResizeObserver(resize);
-        watch.observe(host);
+        createEffect(on(fit, resize, { defer: true }));
         // 信息栏开合会改变可见区，先量好再让选中的几篇进去，两件事放在一起才有先后
         createEffect(
             on(
@@ -551,9 +547,9 @@ export default function AtlasMap(props: {
         });
         props.ready(handle);
         onCleanup(() => {
+            props.ready(undefined);
             left = leaving(props.chart, layout(), camera);
             stop();
-            watch.disconnect();
             names?.dispose();
             stage?.dispose();
         });

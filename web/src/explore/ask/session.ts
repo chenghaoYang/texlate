@@ -40,6 +40,7 @@ const asking = (question: string): AskTurn => ({
     steps: [],
     blocks: [],
     followups: [],
+    missing: [],
     dropped: 0,
     error: "",
     agent: "",

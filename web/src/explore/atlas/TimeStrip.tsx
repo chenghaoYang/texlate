@@ -34,12 +34,7 @@ export default function TimeStrip(props: {
     let track!: HTMLDivElement;
     const [over, setOver] = createSignal<number>();
 
-    const strip = createMemo(() =>
-        stripOf(
-            props.chart.papers.filter((paper) => model.kinds().has(paper.kind)),
-            props.calendar,
-        ),
-    );
+    const strip = createMemo(() => stripOf(model.kept(), props.calendar));
     const last = () => strip().bins.length - 1;
     const percent = (slot: number) => `${(slot / strip().bins.length) * 100}%`;
     /** 区间盖住第几格到第几格 */

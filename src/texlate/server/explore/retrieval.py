@@ -19,8 +19,9 @@ from texlate.server.explore.text import counts, tokens
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.sections import Kind, Outline
+    from texlate.server.schemas.explore import PaperCard
 
     #: 论文键 → 译本原文；没有译本时为空
     type Body = Callable[[str], bytes]
@@ -67,22 +68,22 @@ def find_papers(question: str, corpus: Corpus, body: Body) -> list[str]:
     ):
         for place, key in enumerate(ranking):
             order[key] += 1 / (_SMOOTH + place)
-    named = set(named_papers(question, corpus))
+    cards = {key: paper.card for key, paper in corpus.papers.items()}
+    named = set(named_papers(question, cards))
     return sorted(corpus.papers, key=lambda k: (k not in named, -order[k], k))
 
 
-def named_papers(question: str, corpus: Corpus) -> list[str]:
+def named_papers(question: str, cards: Mapping[str, PaperCard]) -> list[str]:
     """问题里点了名的论文：方法名、题目或 arXiv 编号。"""
     return [
         key
-        for key, paper in corpus.papers.items()
-        if any(_mentions(question, name) for name in names_of(paper))
+        for key, card in cards.items()
+        if any(_mentions(question, name) for name in names_of(card))
     ]
 
 
-def names_of(paper: LibraryPaper) -> list[str]:
+def names_of(card: PaperCard) -> list[str]:
     """读者可能用来称呼一篇论文的几种写法。"""
-    card = paper.card
     names = [card.title, card.title_zh, card.arxiv_id]
     for title in (card.title, card.title_zh):
         head, colon, _ = re.sub(r"\s*[:：]\s*", ":", title).partition(":")
@@ -91,13 +92,12 @@ def names_of(paper: LibraryPaper) -> list[str]:
     return [name for name in dict.fromkeys(names) if len(name) >= _NAME]
 
 
-def called(question: str, paper: LibraryPaper, proposed: str = "") -> str:
+def called(question: str, card: PaperCard, proposed: str = "") -> str:
     """读者在问题里怎么叫这篇论文，写法以题目里的为准；没有点名时为空。
 
     ``proposed`` 是助手认为的叫法，确实出自这篇的题目、又在问题里出现才算数。
     """
-    card = paper.card
-    names = [name for name in names_of(paper) if name != card.arxiv_id]
+    names = [name for name in names_of(card) if name != card.arxiv_id]
     for name in sorted({*names, proposed}, key=len):
         if name and width(name) <= _LONGEST_NAME and _mentions(question, name):
             for title in (card.title, card.title_zh):

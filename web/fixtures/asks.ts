@@ -138,6 +138,7 @@ export function askSamples(load: <T>(name: string) => T) {
             steps: [],
             blocks: [],
             followups: [],
+            missing: [],
             dropped: 0,
             started_at: Date.now() / 1000,
             finished_at: null,

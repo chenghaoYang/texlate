@@ -109,6 +109,7 @@ export interface components {
       error: string;
       finished_at: number | null;
       followups: string[];
+      missing: string[];
       model: string;
       question: string;
       started_at: number;
@@ -769,7 +770,7 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
       reading: components["schemas"]["InsightReading"] | null;
-      source: "ready" | "pending" | "failed" | "missing";
+      source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
     };
     Job: {

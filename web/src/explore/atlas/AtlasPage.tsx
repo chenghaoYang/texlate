@@ -28,6 +28,9 @@ import "./atlas.css";
 /** 改完分组多久后去取新图，毫秒；写入在这之前已经落定 */
 const SETTLE = 500;
 
+/** 上一次提示过的画图错误。作业会一直记着它，离开再回来时不重复说 */
+let told = "";
+
 export default function AtlasPage() {
     const zh = currentLang() === "zh";
     const state = createPolled(
@@ -53,7 +56,11 @@ export default function AtlasPage() {
     createEffect(
         on(
             () => job()?.error,
-            (error) => error && drawn() && toast.err(error),
+            (error) => {
+                if (error === undefined) return;
+                if (error && error !== told && drawn()) toast.err(error);
+                told = error;
+            },
         ),
     );
 
