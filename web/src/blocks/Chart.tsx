@@ -151,26 +151,31 @@ export default function Chart(props: ChartProps) {
                 fallback={<DataView data={props.data} label={props.title} />}
             >
                 <Show when={props.rest !== null}>
-                    <p class="bk-read" aria-live="polite">
-                        <Show when={props.readout} fallback={props.rest}>
-                            {(now) => (
-                                <>
-                                    <b>{now().value}</b>{" "}
-                                    <span>{now().name}</span>
-                                    <Show when={now().note}>
-                                        <i>{now().note}</i>
-                                    </Show>
-                                    <Show when={now().cite}>
-                                        {(cite) => (
-                                            <CiteChip
-                                                cite={cite()}
-                                                about="number"
-                                            />
-                                        )}
-                                    </Show>
-                                </>
-                            )}
-                        </Show>
+                    <p class="bk-read">
+                        {/* 只念读数；移开后回到的那句说明不必再念一遍 */}
+                        <span class="bk-reading" aria-live="polite">
+                            <Show when={props.readout}>
+                                {(now) => (
+                                    <>
+                                        <b>{now().value}</b>{" "}
+                                        <span>{now().name}</span>
+                                        <Show when={now().note}>
+                                            <i>{now().note}</i>
+                                        </Show>
+                                        <Show when={now().cite}>
+                                            {(cite) => (
+                                                <CiteChip
+                                                    cite={cite()}
+                                                    about="number"
+                                                    named
+                                                />
+                                            )}
+                                        </Show>
+                                    </>
+                                )}
+                            </Show>
+                        </span>
+                        <Show when={!props.readout}>{props.rest}</Show>
                     </p>
                 </Show>
                 <div
