@@ -581,6 +581,49 @@ describe("从别处进来", () => {
     });
 });
 
+describe("问过的", () => {
+    it("没读到时照实说，不说成没有问过，首页和弹出框里都能再试", async () => {
+        const server = serve();
+        server.asks.mockRejectedValue(new Error("连不上"));
+        await open();
+        expect($(".ask > .ask-aside").textContent).toContain(s.loadFailed);
+        button(s.history)!.click();
+        await flush();
+        const panel = $(".ask-history");
+        expect(panel.textContent).toContain(s.loadFailed);
+        expect(panel.textContent).not.toContain(s.nothing);
+        server.asks.mockResolvedValue({
+            suggestions: [],
+            papers: {},
+            threads: [],
+        });
+        panel.querySelector<HTMLButtonElement>(".ui-link")!.click();
+        await flush();
+        expect(panel.textContent).toContain(s.nothing);
+        expect(document.querySelector(".ask-aside")).toBeNull();
+    });
+
+    it("断开一次之后自己接着读，答完了就不再写着正在回答", async () => {
+        vi.useFakeTimers();
+        const server = serve(
+            thread("a", [
+                turn("长问题", { status: "running", finished_at: null }),
+            ]),
+        );
+        window.location.hash = "#/ask";
+        resetRouterForTest();
+        mountToBody(() => <AskPage />);
+        await vi.advanceTimersByTimeAsync(20);
+        const state = () => words(".ask-threads small")[0];
+        expect(state()).toBe(s.answering);
+        server.asks.mockRejectedValueOnce(new Error("连不上"));
+        await vi.advanceTimersByTimeAsync(5000);
+        server.threads.get("a")!.turns[0] = turn("长问题");
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(state()).not.toContain(s.answering);
+    });
+});
+
 it("删除正在看的提问后回到首页，撤销就回到它", async () => {
     const server = serve(thread("a", [turn("问题")]));
     await open("#/ask/a");
