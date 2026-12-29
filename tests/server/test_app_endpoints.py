@@ -199,6 +199,17 @@ class TestTranslateEdges:
         assert r2.json()["task_id"] == r1.json()["task_id"]
         assert r2.json()["cache"] == "idempotent"
 
+    def test_a_paper_looked_up_before_is_named_while_it_waits(
+        self, client: TestClient
+    ) -> None:
+        """查过的论文一建任务就有题目，没查过的等取源时再写。"""
+        cache = client.app.state.explore_sources.cache
+        cache.put("card", ARXIV, {"key": f"arxiv:{ARXIV}", "title": "Known Paper"})
+        named = mk_api_task(client, f"{ARXIV}v2")
+        unnamed = mk_api_task(client, "2401.00022")
+        assert get_row(client, named)["title"] == "Known Paper"
+        assert get_row(client, unnamed)["title"] == ""
+
     def test_glossary_field(self, client: TestClient) -> None:
         """body.glossary 落 options_json（worker glossary confine 的入口）。"""
         tid = mk_api_task(client, ARXIV, glossary="terms.yaml")

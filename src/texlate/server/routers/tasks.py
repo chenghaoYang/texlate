@@ -226,12 +226,14 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                 "dialect": auth.dialect,
             },
         )
+        # 查过的论文先写上题目，排队时就认得出是哪篇；取源后换成这一版自己的题目
+        known = app.state.explore_sources.known(base)
         row, status, extra = deps.create_and_enqueue(
             request,
             kind=kind,
             arxiv_id=f"{base}v{ver}" if ver else base,
             source_name=arxiv_id,
-            title="",
+            title=known.title if known else "",
             model=model,
             target_lang=target_lang,
             options=options,
