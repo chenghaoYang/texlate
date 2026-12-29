@@ -1236,7 +1236,7 @@ export interface components {
       queries: string[];
       questions: string[];
       summary: string;
-      trend: "new" | "rising" | "steady" | "fading";
+      trend: "new" | "rising" | "steady" | "fading" | null;
       weight: number;
     };
     TimelineBlock: {

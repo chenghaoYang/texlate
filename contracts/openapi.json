@@ -7254,7 +7254,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -7324,15 +7324,21 @@
             "type": "string"
           },
           "trend": {
-            "default": "steady",
-            "enum": [
-              "new",
-              "rising",
-              "steady",
-              "fading"
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "rising",
+                  "steady",
+                  "fading"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Trend",
-            "type": "string"
+            "title": "Trend"
           },
           "weight": {
             "title": "Weight",
