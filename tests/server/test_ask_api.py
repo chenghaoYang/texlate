@@ -136,9 +136,9 @@ class TestAnswering:
         turn = settle(client, ask(client, "快多少？")["id"])
         assert set(_states(turn)) == {"done"}
         lines = [f"{step['label']} | {step['detail']}" for step in turn["steps"]]
-        assert lines[0] == "从 2 篇里挑出 2 篇 | FrameLite、Second Chance"
-        assert "读 FrameLite 第 1–4 页 | 摘出 1 处原文" in lines
-        assert lines[-1] == "写回答 | 1 块，引用 1 处原文"
+        assert lines[0] == "从2篇里挑出2篇 | FrameLite、Second Chance"
+        assert "读FrameLite第1–4页 | 摘出1处原文" in lines
+        assert lines[-1] == "写回答 | 1块，引用1处原文"
 
     def test_each_passage_shows_up_the_moment_it_is_found(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
@@ -164,7 +164,7 @@ class TestAnswering:
         del keys
         assistant.blocks = [1640, None, PROSE]
         thread = ask(client, "快多少？")["id"]
-        seen = "从 2 处原文里挑用得上的，已想约 1,600 个词元"
+        seen = "从2处原文里挑用得上的，已想约1,600个词元"
         turn = until(client, thread, _says(seen))
         assert turn["blocks"] == []
         assistant.release(client)
@@ -177,13 +177,13 @@ class TestAnswering:
         assistant.plan = [spelled(plan_line("论文1"))[:-9], None]
         assistant.blocks = [spelled(CHART)[:-9], None]
         thread = ask(client, "FrameLite 快多少？")["id"]
-        until(client, thread, _says("挑中 FrameLite"))
+        until(client, thread, _says("挑中FrameLite"))
         assistant.release(client)
         settle(client, thread)
         assistant.gate.clear()
         assistant.plan = [plan_line(LITE)]
         ask(client, "它呢？", thread_id=thread)
-        until(client, thread, _says("正在画图：时延降了三分之一，写到 Teacher"))
+        until(client, thread, _says("正在画图：时延降了三分之一，写到Teacher"))
         assistant.release(client)
 
     def test_a_silent_assistant_leaves_the_reader_something_to_read(
@@ -202,8 +202,8 @@ class TestAnswering:
         thread = ask(client, "FrameLite 快多少？")["id"]
         for line in (
             "FrameLite：小编码器能看更多帧。",
-            f"第 3 页：{' '.join(TEXTS[LITE][3].split())}",
-            "已摘到 FrameLite 第 3 页 表 1：时延 532.3 毫秒",
+            f"第3页：{' '.join(TEXTS[LITE][3].split())}",
+            "已摘到FrameLite第3页表1：时延532.3毫秒",
         ):
             until(client, thread, _says(line))
             assistant.nudge(client)
@@ -225,13 +225,11 @@ class TestReading:
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
         del keys
-        assistant.quotes[LITE] = [AgentError("Claude Code 超过 4 分钟没有完成")]
+        assistant.quotes[LITE] = [AgentError("Claude Code超过4分钟没有完成")]
         turn = settle(client, ask(client, "对比两篇")["id"])
         assert turn["status"] == "done"
         failed = [step for step in turn["steps"] if step["state"] == "error"]
-        assert [step["detail"] for step in failed] == [
-            "Claude Code 超过 4 分钟没有完成"
-        ]
+        assert [step["detail"] for step in failed] == ["Claude Code超过4分钟没有完成"]
         assert "Acceptance rises" in assistant.heard("write")[0]
 
     def test_nothing_is_written_when_no_paper_could_be_read(
@@ -261,7 +259,7 @@ class TestReading:
         steps = settle(client, thread)["steps"]
         finds = [step["detail"] for step in steps if step["label"].startswith("读")]
         assert len(finds) > 1
-        assert set(finds) == {"摘出 1 处原文"}
+        assert set(finds) == {"摘出1处原文"}
 
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
@@ -269,7 +267,7 @@ class TestReading:
         assistant.plan = [plan_line()]
         thread = ask(client, "它有多快？", scope=[keys[DRAFT]])
         turn = settle(client, thread["id"])
-        assert turn["steps"][0]["label"] == "按你选的 1 篇回答"
+        assert turn["steps"][0]["label"] == "按你选的1篇回答"
         (prompt,) = assistant.heard("read")
         assert f"标题: {DRAFT}" in prompt
         assistant.plan = [plan_line(LITE)]
@@ -292,7 +290,7 @@ class TestReading:
         assistant.plan = [plan_line(LITE, kind="survey")]
         turn = settle(client, ask(client, "综述我的库")["id"])
         assert len(assistant.heard("read")) == 1
-        assert "翻另外 1 篇的精读" in [step["label"] for step in turn["steps"]]
+        assert "翻另外1篇的精读" in [step["label"] for step in turn["steps"]]
 
 
 class TestStoppingAndResuming:
@@ -530,7 +528,7 @@ class TestNames:
         assistant.blocks = [{"type": "prose", "text": "论文1 猜两次。[E1]"}]
         thread = ask(client, "better drafts 快在哪？")["id"]
         turn = settle(client, thread)
-        assert turn["steps"][1]["label"].startswith("读 Better Drafts 第")
+        assert turn["steps"][1]["label"].startswith("读Better Drafts第")
         assert turn["blocks"][0]["text"] == "Better Drafts 猜两次[1]。"
         assistant.plan = [plan_line(DRAFT)]
         ask(client, "它在代码上呢？", thread_id=thread)
@@ -567,7 +565,7 @@ class TestFollowUp:
         ask(client, "那和 FrameLite 比呢？", thread_id=thread)
         until(client, thread, lambda turn: turn["steps"] and bool(_now(turn)))
         shown = read(client, thread)["turns"][-1]
-        assert _now(shown) == "先看到 Second Chance、FrameLite"
+        assert _now(shown) == "先看到Second Chance、FrameLite"
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
 
@@ -659,7 +657,7 @@ class TestArxiv:
         assistant.plan = [plan_line(search=("video token compression",))]
         turn = settle(client, ask(client, "怎么让视频编码更快？")["id"])
         assert turn["status"] == "done"
-        assert turn["steps"][0]["label"] == "论文库还是空的，到 arXiv 上找"
+        assert turn["steps"][0]["label"] == "论文库还是空的，到arXiv上找"
         assert turn["blocks"][0]["cites"][0]["paper"] == "arxiv:2612.00001"
 
     def test_an_empty_library_without_a_search_says_what_to_do(

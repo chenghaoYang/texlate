@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 from pydantic import BaseModel, Field
 
 from texlate.server.explore.cards import dressed
-from texlate.server.explore.excerpt import spaced
+from texlate.server.explore.excerpt import tight
 from texlate.server.library_index import title_key
 from texlate.server.schemas.art import art_of
 from texlate.server.schemas.blocks import ProseBlock
@@ -51,10 +51,10 @@ _TEXT: Final = {
         "论文库里多几篇以后，这里会有专门写给你的故事。",
         "quiet": "周末没有新论文，{}",
         "away": "这几天攒下的，{}",
-        "soon": "今天的新论文 {hour} 点后公布。",
-        "library": "本机论文库 {n} 篇",
-        "arxiv": "arXiv 新论文 {n} 篇",
-        "alphaxiv": "alphaXiv 榜单 {n} 篇",
+        "soon": "今天的新论文{hour}点后公布。",
+        "library": "本机论文库{n}篇",
+        "arxiv": "arXiv新论文{n}篇",
+        "alphaxiv": "alphaXiv榜单{n}篇",
     },
     "en": {
         "cover": "Read this first",
@@ -246,7 +246,7 @@ def opening(
         text = words["quiet"].format(text)
     if moment.due is not None:
         text += words["soon"].format(hour=moment.due)
-    return headline, spaced(text)
+    return headline, tight(text)
 
 
 def _card(

@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 _CJK = re.compile(r"[⺀-鿿豈-﫿︰-﹏＀-￯]")
 _HAN = re.compile(r"[一-鿿]")
-_SEAM = re.compile(r"(?<=[A-Za-z0-9])(?=[一-鿿])|(?<=[一-鿿])(?=[A-Za-z0-9])")
+_EAST = "一-鿿，。、；：？！（）【】《》〈〉「」『』"
+_WEST = "A-Za-zΑ-Ωα-ω0-9“”"
+#: 中文与中文、中文与西文之间手打的空格
+_TYPED = re.compile(
+    rf"(?<=[{_EAST}]) +(?=[{_EAST}{_WEST}\[])|(?<=[{_WEST}\]]) +(?=[{_EAST}])"
+)
 #: 截断后不该留在末尾的虚词
 _DANGLING = re.compile(
     r"(?:\s(?:an?|the|in|of|for|to|and|or|with|on|by|from|as|is|are|at|via|not|its)"
@@ -88,9 +93,9 @@ def width(text: str) -> float:
     return (len(text) + len(_CJK.findall(text))) / 2
 
 
-def spaced(text: str) -> str:
-    """拼接出来的句子里，中文与西文、数字之间留一个空格。"""
-    return _SEAM.sub(" ", text)
+def tight(text: str) -> str:
+    """去掉中文旁边手打的空格。中西文之间的空隙由界面给，留着空格反而宽窄不一。"""
+    return _TYPED.sub("", text)
 
 
 def clip(text: str, limit: float) -> str:
@@ -139,7 +144,7 @@ def _telling_part(title: str) -> str:
     if not parts:
         return title
     pieces = _from_chinese(parts) if _HAN.search(parts[0]) else _from_english(parts)
-    return next(pieces, parts[0] if width(parts[0]) >= _WHOLE else title)
+    return tight(next(pieces, parts[0] if width(parts[0]) >= _WHOLE else title))
 
 
 def _from_chinese(parts: Sequence[str]) -> Iterator[str]:
@@ -182,4 +187,4 @@ def _from_english(parts: Sequence[str]) -> Iterator[str]:
                 yield cut
 
 
-__all__ = ["clip", "nickname", "own_name", "short_title", "spaced", "width"]
+__all__ = ["clip", "nickname", "own_name", "short_title", "tight", "width"]

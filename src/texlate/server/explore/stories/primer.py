@@ -34,7 +34,7 @@ _SHOWN: Final = 4
 _TEXT: Final = {
     "zh": {
         "dek": "{names}都引用了它，你还没有收进来。",
-        "dek_many": "{names}等 {n} 篇都引用了它，你还没有收进来。",
+        "dek_many": "{names}等{n}篇都引用了它，你还没有收进来。",
         "what": "**它讲了什么** {brief}",
         "how": "**引用它的几篇，各自是怎么说的**",
         "row": "**{name}** {text}",

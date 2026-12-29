@@ -6,7 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server.explore.excerpt import clip, spaced
+from texlate.server.explore.excerpt import clip, tight
 from texlate.server.schemas.explore import AskStep
 
 if TYPE_CHECKING:
@@ -18,35 +18,35 @@ if TYPE_CHECKING:
 
 _TEXT: Final = {
     "zh": {
-        "pick": "从 {n} 篇里挑相关的论文",
-        "leading": "先看到 {names}",
+        "pick": "从{n}篇里挑相关的论文",
+        "leading": "先看到{names}",
         "about": "{name}：{text}",
-        "picking": "挑中 {names}",
-        "picked": "从 {n} 篇里挑出 {k} 篇",
-        "given": "按你选的 {k} 篇回答",
+        "picking": "挑中{names}",
+        "picked": "从{n}篇里挑出{k}篇",
+        "given": "按你选的{k}篇回答",
         "nothing": "库里没有直接相关的论文",
         "empty": "论文库还是空的，想想该查什么",
-        "outside": "论文库还是空的，到 arXiv 上找",
-        "read": "读{name}第 {pages} 页",
+        "outside": "论文库还是空的，到arXiv上找",
+        "read": "读{name}第{pages}页",
         "skimming": "先通读一遍",
-        "place": "第 {page} 页",
+        "place": "第{page}页",
         "gathered": "已摘到{name}{text}",
         "colon": "：",
-        "quotes": "摘出 {n} 处原文",
+        "quotes": "摘出{n}处原文",
         "no_quotes": "这几页没有直接回答问题的内容",
         "unreadable": "{name}没有可读的原文，改用已有的精读",
         "unread": "{name}没有读成，改用已有的精读",
-        "skim": "翻另外 {n} 篇的精读",
-        "search": "查 arXiv：{terms}",
-        "searched": "只读摘要，挑出 {n} 篇：{names}",
+        "skim": "翻另外{n}篇的精读",
+        "search": "查arXiv：{terms}",
+        "searched": "只读摘要，挑出{n}篇：{names}",
         "nothing_new": "没有找到更相关的新论文",
         "offline": "没有查成，只用库里的论文回答",
         "write": "写回答",
         "resume": "接着写回答",
-        "sorting": "从 {n} 处原文里挑用得上的",
-        "thought": "{doing}，已想约 {tokens} 个词元",
-        "reached": "{doing}，写到 {item}",
-        "wrote": "{n} 块，引用 {k} 处原文",
+        "sorting": "从{n}处原文里挑用得上的",
+        "thought": "{doing}，已想约{tokens}个词元",
+        "reached": "{doing}，写到{item}",
+        "wrote": "{n}块，引用{k}处原文",
         "listed": "、",
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
         "no_evidence": "没有找到能回答这个问题的论文。换个问法，或打开“也找新论文”再试",
@@ -151,14 +151,14 @@ class Steps:
 
     def say(self, name: str, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
         """一句步骤说明。"""
-        return spaced(self._words[name].format(**facts))
+        return tight(self._words[name].format(**facts))
 
     def passage(self, found: Evidence) -> str:
         """摘到的一处原文在哪里、讲了什么。"""
         place = self.say("place", page=found.page) if found.page else ""
         where = " ".join(filter(None, (place, found.at)))
         says = clip(found.says, _SAYS)
-        return self.say("colon").join(filter(None, (where, says)))
+        return tight(self.say("colon").join(filter(None, (where, says))))
 
     def thinking(self, name: str, tokens: int, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
         """还没写出字时的进展：在做什么、想了多少；词元数只说个大概，免得一直跳。"""

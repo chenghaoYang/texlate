@@ -15,7 +15,7 @@ from texlate.server.schemas.insight import InsightReading, InsightSection
     [
         (
             "增益可能主要来自更密的标签，未必来自选择器。",
-            "Drafter 的增益来自更密的标签，还是选择器？",
+            "Drafter的增益来自更密的标签，还是选择器？",
         ),
         (
             "比较式记忆若确有收益，可能更多来自记住试过什么，而非归因正确。",
@@ -23,11 +23,11 @@ from texlate.server.schemas.insight import InsightReading, InsightSection
         ),
         (
             "价值在“蒸馏成生成器”，RL 是否必要仍待验证。",
-            "RL 真的必要吗？",
+            "RL真的必要吗？",
         ),
         (
             "值得迁移的是这一思路，但收益有多少来自“挑得准”仍未知。",
-            "Drafter 的收益有多少来自“挑得准”？",
+            "Drafter的收益有多少来自“挑得准”？",
         ),
         ("“共训优势”还需检验。", "“共训优势”站得住吗？"),
         (
