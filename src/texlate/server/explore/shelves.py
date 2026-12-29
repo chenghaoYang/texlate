@@ -211,7 +211,7 @@ def _similar(desk: Desk, used: set[str]) -> Row | None:
     kept = dict(list(rows.items())[: _MOST["similar"]])
     moment = paper.opened if opened else paper.added
     days = (_day(desk.corpus.now) - _day(moment)).days
-    name = short_title(paper.card, desk.lang, 14)
+    name = short_title(paper.card, desk.lang)
     title = words["similar_opened" if opened else "similar_added"].format(name)
     note = _SINCE[desk.lang, opened][min(max(days, 0), 2)].format(n=days)
     return _row("similar", title, note, kept)

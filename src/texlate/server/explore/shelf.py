@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
     type Lang = Literal["zh", "en"]
 
-_NAME: Final = 14
 #: 再长的英文就是题目，不是方法名
 _NAME_WORDS: Final = 2
 _FIGURES: Final = 8
@@ -68,7 +67,7 @@ class Shelf:
         """
         card, lang = self.card(key), lang or self.corpus.lang
         name = self._record.names.get(key, "")
-        name = name or (short_title(card, lang, _NAME) if card else key)
+        name = name or (short_title(card, lang) if card else key)
         if name.isascii() and name.count(" ") < _NAME_WORDS:
             return name
         return f"《{name}》" if lang == "zh" else f"“{name}”"

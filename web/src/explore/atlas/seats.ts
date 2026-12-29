@@ -3,7 +3,7 @@
 // 压住的点退淡（见 veil.ts）；怎么都放不下的，放大到放得下时才写。
 
 import { overlaps, type Rect } from "./cells";
-import type { Isle, Paper } from "./chart";
+import { dotSize, type Isle, type Paper } from "./chart";
 import { extentOf, type Coast } from "./coast";
 import type { Point } from "./curve";
 import type { Box, Layout } from "./lenses";
@@ -16,8 +16,10 @@ export interface Form {
 }
 
 export interface Seat {
-    /** 名字的中心，世界坐标 */
+    /** 名字底下自己的岸，世界坐标；放大以后名字跟着它走，不会漂到水中央 */
     at: Point;
+    /** 名字的中心离它多远，像素 */
+    lean: Point;
     /** 用第几种写法 */
     form: number;
     /** 从多大的比例起写得下；全图就写得下的是 0 */
@@ -33,8 +35,8 @@ const ALOOF = 14;
 const ASHORE = 0.35;
 /** 名字与论文点之间留的空，像素 */
 const AIR = 3;
-/** 点最大画多大，见 chart.ts；压住大点比压住小点糟得多 */
-const BIGGEST = 11;
+/** 压住大点比压住小点糟得多，按它占最大的点几成算 */
+const BIGGEST = dotSize(1);
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
 /** 全图放不下时，依次试放大到这些倍数 */
@@ -117,7 +119,7 @@ export function seats(site: Site): (Seat | undefined)[] {
             (share >= ASHORE ||
                 (own(rect, TOUCH * px) > 0 &&
                     land(rect, ALOOF * px) <= own(rect, ALOOF * px)));
-        let best: Seat | undefined;
+        let best: { rect: Rect; form: number } | undefined;
         let least = Infinity;
         site.forms[isle.index].forEach((form, index) => {
             const w = form.w * px;
@@ -158,24 +160,22 @@ export function seats(site: Site): (Seat | undefined)[] {
                         cost += 0.4;
                 if (cost >= least) continue;
                 least = cost;
-                best = {
-                    at: [mx, my],
-                    form: index,
-                    from: zoom > 1 ? scale * zoom : 0,
-                };
+                best = { rect, form: index };
             }
         });
-        if (best) {
-            const { w, h } = site.forms[isle.index][best.form];
-            const [mx, my] = best.at;
-            taken.push({
-                x: mx - (w / 2) * px,
-                y: my - (h / 2) * px,
-                w: w * px,
-                h: h * px,
-            });
-        }
-        return best;
+        if (!best) return undefined;
+        const { rect, form } = best;
+        taken.push(rect);
+        const at = shoreUnder(coast, isle.index, rect, TOUCH * px);
+        return {
+            at,
+            lean: [
+                (rect.x + rect.w / 2 - at[0]) / px,
+                (rect.y + rect.h / 2 - at[1]) / px,
+            ],
+            form,
+            from: zoom > 1 ? scale * zoom : 0,
+        };
     };
 
     const out: (Seat | undefined)[] = isles.map(() => undefined);
@@ -183,6 +183,32 @@ export function seats(site: Site): (Seat | undefined)[] {
     for (const zoom of [1, ...LATER])
         for (const isle of order) out[isle.index] ??= settle(isle, zoom);
     return out;
+}
+
+/** 这块地方和它四周 more 以内，自己的陆地的中心 */
+function shoreUnder(
+    { cols, rows, step, left, top, isle }: Coast,
+    owner: number,
+    { x, y, w, h }: Rect,
+    more: number,
+): Point {
+    let [sumX, sumY, count] = [0, 0, 0];
+    for (let j = 0; j < rows; j++) {
+        const cy = top + (j + 0.5) * step;
+        if (Math.abs(cy - y - h / 2) > h / 2 + more) continue;
+        for (let i = 0; i < cols; i++) {
+            const cx = left + (i + 0.5) * step;
+            if (
+                isle[j * cols + i] !== owner ||
+                Math.abs(cx - x - w / 2) > w / 2 + more
+            )
+                continue;
+            sumX += cx;
+            sumY += cy;
+            count++;
+        }
+    }
+    return count ? [sumX / count, sumY / count] : [x + w / 2, y + h / 2];
 }
 
 /** 名字连同四周必须留的空 */
