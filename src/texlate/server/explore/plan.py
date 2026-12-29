@@ -58,6 +58,10 @@ _PROMPT: Final = """\
   不照抄问题。只问某一篇里写了什么, 或者只问库里这些论文时给空数组。
 """
 
+_SCOPED: Final = """\
+读者限定只看上面这几篇, papers 全部列出; 他没有问到别处的工作, search 就给空数组。
+"""
+
 _GUESS: Final[tuple[tuple[Kind, re.Pattern[str]], ...]] = tuple(
     (kind, re.compile(words, re.IGNORECASE))
     for kind, words in (
@@ -157,7 +161,7 @@ async def make_plan(
         if inquiry.earlier
         else "",
         question=inquiry.question,
-        scope="读者限定只看上面这几篇, papers 全部列出。\n" if inquiry.scope else "",
+        scope=_SCOPED if inquiry.scope else "",
         most=len(inquiry.scope) or MOST_PAPERS,
     )
     try:
