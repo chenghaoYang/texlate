@@ -2,23 +2,27 @@ import { pick } from "../../i18n/pick";
 import { currentLang } from "../../i18n";
 
 const locale = currentLang() === "zh" ? "zh-CN" : "en-US";
+/** 日期只是一个日子，两头都按 UTC 算，换了时区也还是那一天 */
+const timeZone = "UTC";
 const day = new Intl.DateTimeFormat(locale, {
     month: "long",
     day: "numeric",
     weekday: "long",
+    timeZone,
 });
 const month = new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "long",
+    timeZone,
 });
 /** 2026-12-29 → 12月29日星期二 */
 export const dayText = (date: string): string =>
-    day.format(new Date(`${date}T12:00`));
-/** 这台电脑上的今天，写成 2026-12-29 */
-export const localDate = (): string =>
-    new Intl.DateTimeFormat("sv-SE").format(new Date());
+    day.format(new Date(`${date}T12:00Z`));
 export const monthText = (date: string): string =>
-    month.format(new Date(`${date}T12:00`));
+    month.format(new Date(`${date}T12:00Z`));
+/** 那一刻在这台电脑上是哪天，写成 2026-12-29；缺省是现在 */
+export const localDate = (at = Date.now()): string =>
+    new Intl.DateTimeFormat("sv-SE").format(at);
 
 export const s = pick(
     {
