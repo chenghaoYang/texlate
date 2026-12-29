@@ -263,6 +263,29 @@ describe("发问", () => {
         expect(field().value).toBe("写到一半");
     });
 
+    it("快写满时说还能写几个字，写过了头先不让发，说多了多少", async () => {
+        const server = serve();
+        await open();
+        const send = () => button(s.send) as HTMLButtonElement;
+        type("问".repeat(1700));
+        expect(document.querySelector(".ask-room")).toBeNull();
+        type("问".repeat(1950));
+        expect($(".ask-room").textContent).toBe(s.room(50));
+        // 指着图上的一项时，替人补上的那句也算在内
+        setItem({ title: "通过率", name: "甲", value: "40%" });
+        const extra = s.aboutAsk(s.about("通过率", "甲", "40%"), "").length;
+        expect($(".ask-room").textContent).toBe(s.room(50 - extra));
+        type("问".repeat(1999));
+        expect($(".ask-room").textContent).toBe(s.room(1 - extra));
+        expect(send().disabled).toBe(true);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        press("Enter");
+        expect(server.ask).not.toHaveBeenCalled();
+        expect(field().value).toHaveLength(1999);
+        setItem(undefined);
+        expect(send().disabled).toBe(false);
+    });
+
     it("没送出去时回到首页，把字还回来；已经在写别的就不动", async () => {
         const server = serve();
         server.ask.mockRejectedValue(new Error("连不上"));

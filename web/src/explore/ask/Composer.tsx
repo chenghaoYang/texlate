@@ -20,9 +20,11 @@ import {
     setWeb,
     text,
     web,
+    wording,
 } from "./draft";
 import { search } from "./library";
 import Picker from "./Picker";
+import Room, { tooLong } from "./Room";
 import { s } from "./strings";
 
 /** 光标前面正在打的 @词。邮箱里的 @ 前面是字母，不算 */
@@ -50,6 +52,7 @@ export default function Composer(props: {
     let box!: HTMLDivElement;
     let field!: HTMLTextAreaElement;
     const listId = createUniqueId();
+    const roomId = createUniqueId();
     const zh = currentLang() === "zh";
     const [mention, setMention] = createSignal<{
         from: number;
@@ -60,7 +63,7 @@ export default function Composer(props: {
         const now = mention();
         return now ? search(props.choices, now.name).slice(0, 40) : [];
     });
-    const ready = () => !!text().trim() && !props.answering;
+    const ready = () => !!text().trim() && !tooLong(wording());
 
     /** 光标挪动或打字之后，看看是不是在写 @ */
     const look = () => {
@@ -193,11 +196,12 @@ export default function Composer(props: {
                         growWith(el, text);
                     }}
                     rows={props.large ? 2 : 1}
-                    maxLength={2000}
                     placeholder={
                         item() ? s.askItem : props.large ? s.write : s.followUp
                     }
                     aria-label={s.ask}
+                    aria-describedby={roomId}
+                    aria-invalid={tooLong(wording()) || undefined}
                     role="combobox"
                     aria-expanded={!!mention()}
                     aria-controls={listId}
@@ -219,6 +223,7 @@ export default function Composer(props: {
                     onBlur={() => setMention(undefined)}
                     onKeyDown={onKeyDown}
                 />
+                <Room id={roomId} question={wording()} />
                 <button
                     type="button"
                     class="ui-icon ask-add"
