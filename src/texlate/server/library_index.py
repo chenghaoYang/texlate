@@ -39,7 +39,7 @@ _TOPICS = {
     "智能体": r"\bagent(?:s|ic)?\b|智能体",
     "后训练": r"post[- ]training|后训练",
     "混合专家": r"mixture[- ]of[- ]experts|\bMoE\b|混合专家",
-    "推测解码": r"speculative decoding|推测解码",
+    "推测解码": r"speculative decoding|推测解码|投机解码",
     "视觉语言模型": r"vision[- ]language|\bVLMs?\b|视觉语言模型",
     "多模态": r"multi[- ]?modal|多模态",
     "扩散模型": r"diffusion models?|扩散模型",

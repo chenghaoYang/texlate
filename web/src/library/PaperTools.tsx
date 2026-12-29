@@ -4,7 +4,7 @@ import Dialog, { ConfirmDialog } from "../components/Dialog";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
 import { fmt, t } from "../i18n";
-import { canRead, paperLabel, searchWords } from "../library";
+import { canRead, paperLabel, searchText, searchWords } from "../library";
 import { settingsStore } from "../stores/settings";
 import type { LibraryController } from "./controller";
 
@@ -14,7 +14,7 @@ function findSections(sections: LibrarySection[], query: string) {
     const words = searchWords(query);
     return words.length
         ? sections.filter((s) => {
-              const text = (s.original + " " + s.title).toLowerCase();
+              const text = searchText(s.original + " " + s.title);
               return words.every((word) => text.includes(word));
           })
         : sections;

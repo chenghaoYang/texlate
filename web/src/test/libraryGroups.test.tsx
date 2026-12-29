@@ -160,6 +160,29 @@ it("在中英文章节名和关键词间组合搜索，不调用模型", async (
     expect(edit).not.toHaveBeenCalled();
 });
 
+it("用投机解码或推测解码都能搜索到两种译名的论文和目录", async () => {
+    const section = {
+        title: "投机解码",
+        original: "Speculative decoding",
+        level: 1,
+        seq: 51,
+    };
+    await openLibrary({
+        groups: [],
+        papers: {
+            a: paper({ sections: [section] }),
+            b: paper({ keywords: ["推测解码"] }),
+        },
+    });
+    for (const term of ["推测解码", "投机解码"]) {
+        input(".task-search", term);
+        expect(rows()).toHaveLength(2);
+        expect(
+            document.querySelector(".index-hits a")?.getAttribute("href"),
+        ).toBe("#/reader/a?seq=51");
+    }
+});
+
 it("待确认只显示有建议的论文，采纳最后一条后可在目标组找到它", async () => {
     const suggestion = {
         name: group.name,

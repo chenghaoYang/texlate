@@ -35,7 +35,11 @@ const specific = [
         "智能体框架",
         /\bagent(?:ic)? (?:harness(?:es)?|frameworks?)\b|智能体(?:运行)?框架/,
     ],
-    ["Speculative decoding", "推测解码", /\bspeculative decoding\b|推测解码/],
+    [
+        "Speculative decoding",
+        "推测解码",
+        /\bspeculative decoding\b|推测解码|投机解码/,
+    ],
     [
         "Mixture of experts",
         "混合专家",
