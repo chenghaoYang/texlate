@@ -40,8 +40,8 @@ interface Live {
 }
 
 export interface Tags {
-    /** 显示这个比例下该有的标签，room 之外的不画 */
-    follow(items: Iterable<Item>, scale: number, room: Rect): void;
+    /** 显示这个比例下该有的标签，room 之外的不画。返回没有底衬的那些字在哪里 */
+    follow(items: Iterable<Item>, scale: number, room: Rect): Rect[];
     /** 指针落在哪个标签上 */
     at(x: number, y: number): Target | undefined;
     dispose(): void;
@@ -51,6 +51,8 @@ export interface Tags {
 const FADE = 120;
 /** 已经显示的标签多留一点余地，停在临界处不会来回闪 */
 const SLACK = 0.97;
+/** 直接写在图上、没有底衬的几种 */
+const BARE = /^(place-.|word|paper)$/;
 
 export function createTags(host: HTMLElement): Tags {
     const live = new Map<string, Live>();
@@ -135,6 +137,7 @@ export function createTags(host: HTMLElement): Tags {
     return {
         follow(items, scale, room) {
             const seen = new Set<string>();
+            const bare: Rect[] = [];
             for (const item of items) {
                 const old = live.get(item.id);
                 const slack = old && !old.leaving ? SLACK : 1;
@@ -152,8 +155,11 @@ export function createTags(host: HTMLElement): Tags {
                     continue;
                 show(item, at);
                 seen.add(item.id);
+                if (BARE.test(item.look))
+                    bare.push({ x, y, w: item.w, h: item.h });
             }
             for (const [id, one] of live) if (!seen.has(id)) leave(id, one);
+            return bare;
         },
         at(px, py) {
             let hit: Target | undefined;

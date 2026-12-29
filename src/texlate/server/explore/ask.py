@@ -95,9 +95,9 @@ class Answering:
         ranked = await asyncio.to_thread(
             find_papers, self._turn.question, self._corpus, partial(_body, papers)
         )
-        first = scope or ranked[:3]
+        first = self._shelf.names(scope or ranked[:3])
         if first:
-            step.detail = steps.say("leading", names=self._shelf.names(first))
+            step.detail = steps.say("leading", names=first)
         inquiry = Inquiry(
             question=self._turn.question,
             corpus=self._corpus,
@@ -107,7 +107,17 @@ class Answering:
             earlier=self._earlier(),
             recent=[key for key in self._studied_before() if key in papers],
         )
-        self._work.plan = plan = await make_plan(inquiry, self._agent)
+
+        def thinking(tokens: int) -> None:
+            if first:
+                step.detail = steps.thinking("leading", tokens, names=first)
+
+        def picking(keys: list[str]) -> None:
+            step.detail = steps.say("picking", names=self._shelf.names(keys))
+
+        self._work.plan = plan = await make_plan(
+            inquiry, self._agent, thinking=thinking, picking=picking
+        )
         if not self._index:
             self._talk.title = plan.title
         self._names |= {pick.paper: pick.called for pick in plan.papers if pick.called}
@@ -224,8 +234,8 @@ class Answering:
         def thinking(tokens: int) -> None:
             step.detail = steps.thinking("sorting", tokens, n=total)
 
-        def writing(kind: str, title: str) -> None:
-            step.detail = steps.writing(kind, title) or step.detail
+        def writing(kind: str, title: str, item: str) -> None:
+            step.detail = steps.writing(kind, title, item) or step.detail
 
         await write(brief, turn, self._agent, Progress(wrote, thinking, writing))
         if not turn.blocks:

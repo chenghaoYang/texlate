@@ -209,6 +209,70 @@
         "title": "Art",
         "type": "object"
       },
+      "ArxivPaper": {
+        "description": "arXiv 上一篇论文的首页信息；没有查到的字段为空。",
+        "properties": {
+          "abstract": {
+            "default": "",
+            "title": "Abstract",
+            "type": "string"
+          },
+          "arxiv_id": {
+            "title": "Arxiv Id",
+            "type": "string"
+          },
+          "authors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "published": {
+            "default": "",
+            "title": "Published",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "arxiv_id",
+          "title"
+        ],
+        "title": "ArxivPaper",
+        "type": "object"
+      },
       "AskList": {
         "description": "全部对话与为当前画像准备的提问建议。",
         "properties": {
@@ -3906,6 +3970,43 @@
         "title": "FrontMatterOptions",
         "type": "object"
       },
+      "GlossaryTable": {
+        "description": "用户自己的术语表，按写下的顺序排列；同一个词写了几次时以最后一次为准。",
+        "properties": {
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/GlossaryTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terms"
+        ],
+        "title": "GlossaryTable",
+        "type": "object"
+      },
+      "GlossaryTerm": {
+        "description": "一个词的固定译法。``target`` 留空表示保留原文。",
+        "properties": {
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "GlossaryTerm",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5129,8 +5230,21 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
         "properties": {
+          "agents": {
+            "items": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ],
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
           "commit": {
             "title": "Commit",
             "type": "string"
@@ -5161,6 +5275,7 @@
           "commit",
           "started_at",
           "compilers",
+          "agents",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -6012,6 +6127,105 @@
           "action"
         ],
         "title": "ProfileAction",
+        "type": "object"
+      },
+      "Proof": {
+        "description": "正在翻译的论文的一页。\n\n``pages`` 是每一页译好的比例，没有可以翻看的译文时为空。``fill`` 是这一页的文字\n占满一页的倍数，超过 1 时字要排小一些。",
+        "properties": {
+          "fill": {
+            "title": "Fill",
+            "type": "number"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pages": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ProofPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ProofSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "sections",
+          "pages",
+          "page",
+          "fill",
+          "parts"
+        ],
+        "title": "Proof",
+        "type": "object"
+      },
+      "ProofPart": {
+        "description": "校样上的一项。``figure`` 与 ``table`` 的文字是题注，``number`` 是标题或图表的编号。",
+        "properties": {
+          "kind": {
+            "enum": [
+              "title",
+              "abstract",
+              "heading",
+              "para",
+              "item",
+              "figure",
+              "table"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/DocText"
+          }
+        },
+        "required": [
+          "kind",
+          "number",
+          "text"
+        ],
+        "title": "ProofPart",
+        "type": "object"
+      },
+      "ProofSection": {
+        "description": "一章从哪一页开始；``title`` 译好之前是原文。",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "title"
+        ],
+        "title": "ProofSection",
         "type": "object"
       },
       "ProseBlock": {
@@ -7373,6 +7587,35 @@
           "items"
         ],
         "title": "StatsBlock",
+        "type": "object"
+      },
+      "StorageResponse": {
+        "description": "数据目录各部分的字节数。译本与源文件共用的插图只算在译本里。\n\n``papers`` 是论文库里的译文、PDF 与阅读记录，``trash`` 是「最近删除」，\n``downloads`` 是能重新下载的 arXiv 源文件，``other`` 是数据库、排版工具与日志。",
+        "properties": {
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "other": {
+            "title": "Other",
+            "type": "integer"
+          },
+          "papers": {
+            "title": "Papers",
+            "type": "integer"
+          },
+          "trash": {
+            "title": "Trash",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "trash",
+          "downloads",
+          "other"
+        ],
+        "title": "StorageResponse",
         "type": "object"
       },
       "Story": {
@@ -8945,6 +9188,46 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/arxiv/{arxiv_id}": {
+      "get": {
+        "description": "论文的题目、作者与页数；编号不对时 400，查不到或连不上时 404，仍可直接翻译。",
+        "operationId": "arxiv_paper_api_arxiv__arxiv_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arxiv_id",
+            "required": true,
+            "schema": {
+              "title": "Arxiv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArxivPaper"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arxiv Paper"
+      }
+    },
     "/api/arxiv/{arxiv_id}/translate": {
       "post": {
         "description": "建 arxiv 任务：202 + cache_key dedup/reuse（§2.1）。",
@@ -10086,9 +10369,71 @@
         "summary": "File Get"
       }
     },
+    "/api/glossary": {
+      "get": {
+        "description": "读取用户自己的术语表；它优先于随包词表和自动抽取的术语。",
+        "operationId": "glossary_get_api_glossary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Glossary Get",
+        "tags": [
+          "local-data"
+        ]
+      },
+      "put": {
+        "description": "整表替换，新开始的翻译按它来译；已经译好的论文不变。",
+        "operationId": "glossary_put_api_glossary_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlossaryTable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Glossary Put",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加 ``version/commit/started_at/compilers/data_dir``。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -10335,6 +10680,50 @@
           }
         },
         "summary": "Share Import"
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "description": "各类内容占的空间。",
+        "operationId": "storage_get_api_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Get",
+        "tags": [
+          "local-data"
+        ]
+      }
+    },
+    "/api/storage/downloads": {
+      "delete": {
+        "description": "清掉下载的 arXiv 源文件，以后需要时重新下载；正在翻译时不清。",
+        "operationId": "storage_clear_downloads_api_storage_downloads_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage Clear Downloads",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}": {
@@ -11076,6 +11465,63 @@
           }
         },
         "summary": "Passage Image"
+      }
+    },
+    "/api/task/{task_id}/proof": {
+      "get": {
+        "description": "校样的一页；不指定 ``page`` 时给出正译到的那一页。\n\n重新翻译已发布的论文时，译文在验收之前不入库，没有校样可看。",
+        "operationId": "task_proof_api_task__task_id__proof_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proof"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Proof"
       }
     },
     "/api/task/{task_id}/reader": {

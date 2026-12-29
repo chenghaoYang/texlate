@@ -17,12 +17,13 @@ if TYPE_CHECKING:
 
 _FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:arxiv="http://arxiv.org/schemas/atom"
       xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
   <opensearch:totalResults>{total}</opensearch:totalResults>{entries}
 </feed>"""
 _ENTRY = """<entry><id>http://arxiv.org/abs/{aid}v1</id><title>{title}</title>
   <published>{day}T10:00:00Z</published><summary>{about}</summary>
-  <author><name>{author}</name></author></entry>"""
+  <author><name>{author}</name></author>{extra}</entry>"""
 
 
 def atom(
@@ -30,8 +31,9 @@ def atom(
     total: int = 0,
     about: str = "",
     author: str = "Ada Lovelace",
+    extra: str = "",
 ) -> httpx.Response:
-    """一次 arXiv 应答；每篇是 ``(编号, 标题, 日期)``。"""
+    """一次 arXiv 应答；每篇是 ``(编号, 标题, 日期)``，``extra`` 是另加的元素。"""
     entries = "".join(
         _ENTRY.format(
             aid=aid,
@@ -39,6 +41,7 @@ def atom(
             day=day,
             about=about or f"About {title}.",
             author=author,
+            extra=extra,
         )
         for aid, title, day in papers
     )

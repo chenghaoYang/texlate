@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 // 阅读器右侧的精读栏：开合、点出处标出原文、Esc 一层层退、栏宽。
 import { For } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type MockInstance,
+} from "vitest";
 import { api, type PassageSpot } from "../api/client";
 import {
     columnOpen,
@@ -80,7 +88,7 @@ async function open() {
     await flush();
 }
 
-let passage: ReturnType<typeof vi.spyOn<typeof api, "passage">>;
+let passage: MockInstance<typeof api.passage>;
 
 beforeEach(() => {
     window.location.hash = `#/reader/${ID}`;

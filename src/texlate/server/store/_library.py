@@ -28,7 +28,8 @@ class LibraryRepo(_Repo):
         """按最新译本优先取任务元数据，增强索引仅在对应修订有效。"""
         rows = self.conn.execute(
             "SELECT t.id, t.arxiv_id, t.title, t.source_name, t.kind, t.published_rev,"
-            " t.published_input, t.created_at, f.path, i.summary, i.keywords FROM tasks t"
+            " t.published_input, t.main_tex, t.created_at, f.path, i.summary, i.keywords"
+            " FROM tasks t"
             " LEFT JOIN files f ON f.task_id=t.id AND f.kind='dual_json'"
             " LEFT JOIN paper_insights i ON i.task_id=t.id AND i.rev=t.published_rev"
             " WHERE t.tenant=? AND t.trashed_at IS NULL"
@@ -40,7 +41,7 @@ class LibraryRepo(_Repo):
     def headings(self, task_id: str) -> list[dict[str, Any]]:
         """读取各块的序号与来源文件，仅为摘要和标题取出正文列。"""
         rows = self.conn.execute(
-            "SELECT seq, src_file, byte_start, kind,"
+            "SELECT seq, src_file, byte_start, byte_end, kind,"
             " CASE WHEN kind IN ('abstract','section_title') THEN src_text END AS src_text,"
             " CASE WHEN kind IN ('abstract','section_title') THEN translation END AS translation"
             " FROM chunks WHERE task_id=?"

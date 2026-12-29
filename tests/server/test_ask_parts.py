@@ -6,7 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from ask_kit import Assistant, plan_line
+from ask_kit import Assistant, plan_line, spelled
 from explore_library import library, paper
 
 from texlate.server.evidence import Pages
@@ -38,9 +38,13 @@ def assistant(monkeypatch: pytest.MonkeyPatch) -> Assistant:
     return Assistant(monkeypatch)
 
 
-def _plan(question: str, scope: Sequence[str] = ()) -> Plan:
+def _plan(
+    question: str, scope: Sequence[str] = (), heard: list[object] | None = None
+) -> Plan:
+    """安排读什么；``heard`` 依次收到想了多少词元和挑中的论文。"""
     inquiry = Inquiry(question=question, corpus=_CORPUS, ranked=_RANKED, scope=scope)
-    return asyncio.run(make_plan(inquiry, "claude"))
+    tell = ([] if heard is None else heard).append
+    return asyncio.run(make_plan(inquiry, "claude", thinking=tell, picking=tell))
 
 
 def _keys(plan: Plan) -> list[str]:
@@ -56,6 +60,16 @@ class TestPlanning:
         assert (plan.kind, plan.title) == ("compare", "两种提速")
         assert _keys(plan) == ["task:attn"]
         assert plan.papers[0].look == ["latency"]
+
+    def test_each_paper_is_reported_as_soon_as_it_is_picked(
+        self, assistant: Assistant
+    ) -> None:
+        reply = spelled(plan_line("论文2", "论文9", "论文1"))
+        assistant.plan = [120, *(reply[i : i + 7] for i in range(0, len(reply), 7))]
+        heard: list[object] = []
+        plan = _plan("谁更快？", heard=heard)
+        assert heard == [120, ["task:attn"], ["task:attn", "task:video"]]
+        assert _keys(plan) == heard[-1]
 
     def test_papers_it_made_up_are_ignored(self, assistant: Assistant) -> None:
         assistant.plan = [plan_line("论文9", "LiteFrame: Faster Video Encoding")]
@@ -227,9 +241,9 @@ def _brief(question: str = "多快？") -> Brief:
 
 def _write(
     assistant: Assistant, brief: Brief, turn: AskTurn, *lines: Line
-) -> list[tuple[str, str]]:
+) -> list[tuple[str, ...]]:
     assistant.blocks = list(lines)
-    heard: list[tuple[str, str]] = []
+    heard: list[tuple[str, ...]] = []
     progress = Progress(
         wrote=lambda: None,
         thinking=lambda tokens: heard.append(("想", str(tokens))),
@@ -245,7 +259,7 @@ class TestWriting:
         text = "论文1 每段 532.3 毫秒，《论文1》没测更长的。[E1]"
         _write(assistant, _brief(), turn, {"type": "prose", "text": text})
         assert turn.blocks[0].text == (
-            "《LiteFrame》 每段 532.3 毫秒，《LiteFrame》没测更长的。[1]"
+            "《LiteFrame》每段 532.3 毫秒，《LiteFrame》没测更长的[1]。"
         )
 
     def test_a_chart_in_the_wrong_shape_says_so_in_place(
@@ -269,14 +283,35 @@ class TestWriting:
     def test_what_is_being_written_is_reported_as_it_comes(
         self, assistant: Assistant
     ) -> None:
-        line = '{"type": "bars", "title": "更快", "items": []}'
+        items = [{"label": name, "value": 65.7} for name in ("准确率", "时延")]
+        line = spelled({"type": "bars", "title": "论文1 更快", "items": items})
         heard = _write(
             assistant,
             _brief(),
             _turn(),
             *(line[i : i + 9] for i in range(0, len(line), 9)),
         )
-        assert heard == [("bars", ""), ("bars", "更快")]
+        title = "《LiteFrame》更快"
+        assert heard == [
+            ("bars", "", ""),
+            ("bars", title, ""),
+            ("bars", title, "准确率"),
+            ("bars", title, "时延"),
+        ]
+
+    @pytest.mark.parametrize(
+        ("kind", "item", "said"),
+        [
+            ("papers", {"paper": "论文1", "reason": "先读"}, "《LiteFrame》"),
+            ("timeline", {"date": "2026", "title": "论文1 发布"}, "《LiteFrame》发布"),
+        ],
+    )
+    def test_a_long_list_says_which_item_it_has_reached(
+        self, assistant: Assistant, kind: str, item: dict[str, str], said: str
+    ) -> None:
+        line = spelled({"type": kind, "title": "先后", "items": [item]})
+        heard = _write(assistant, _brief(), _turn(), line)
+        assert heard == [(kind, "先后", said)]
 
     def test_continuing_shows_what_is_already_there_without_its_sources(
         self, assistant: Assistant

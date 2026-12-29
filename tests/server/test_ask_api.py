@@ -23,14 +23,17 @@ from ask_kit import (
     read,
     settle,
     shelve,
+    spelled,
     until,
 )
 from conftest import make_app, store_call
 from starlette.testclient import TestClient
 
+from texlate.server.explore import study
 from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 PROSE = {"type": "prose", "text": "看八倍的帧更快。[E1]"}
@@ -83,7 +86,7 @@ class TestAnswering:
         turn = settle(client, thread["id"])
         assert (turn["status"], turn["dropped"], turn["error"]) == ("done", 0, "")
         prose, bars = turn["blocks"]
-        assert prose["text"] == "看八倍的帧更快。[1]"
+        assert prose["text"] == "看八倍的帧更快[1]。"
         (cite,) = prose["cites"]
         assert cite["paper"] == keys[LITE]
         assert (cite["page"], cite["quote"]) == (3, "FrameLite 65.7 532.3")
@@ -163,6 +166,26 @@ class TestAnswering:
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
 
+    def test_waiting_shows_what_is_being_picked_and_written(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [spelled(plan_line("论文1"))[:-9], None]
+        assistant.blocks = [spelled(CHART)[:-9], None]
+        thread = ask(client, "FrameLite 快多少？")["id"]
+
+        def says(words: str) -> Callable[[dict[str, Any]], bool]:
+            return lambda turn: turn["steps"][-1:] and _now(turn) == words
+
+        until(client, thread, says("挑中 FrameLite"))
+        assistant.release(client)
+        settle(client, thread)
+        assistant.gate.clear()
+        assistant.plan = [plan_line(LITE)]
+        ask(client, "它呢？", thread_id=thread)
+        until(client, thread, says("正在画图：时延降了三分之一，写到 Teacher"))
+        assistant.release(client)
+
     def test_an_answer_in_the_wrong_format_is_an_error_not_an_empty_page(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
@@ -201,6 +224,21 @@ class TestReading:
         post(client, f"/{thread['id']}/resume")
         assert settle(client, thread["id"])["status"] == "done"
         assert len(assistant.heard("plan")) == 1
+
+    def test_readers_sharing_a_long_paper_each_report_their_own_finds(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(study, "_ROOM", 90)
+        assistant.plan = [plan_line(LITE)]
+        thread = ask(client, "它有多快？", scope=[keys[LITE]])["id"]
+        steps = settle(client, thread)["steps"]
+        finds = [step["detail"] for step in steps if step["label"].startswith("读")]
+        assert len(finds) > 1
+        assert set(finds) == {"摘出 1 处原文"}
 
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
@@ -352,7 +390,7 @@ class TestRestart:
             post(client, f"/{thread_id}/resume")
             turn = settle(client, thread_id)
             assert [block["text"] for block in turn["blocks"]] == [
-                "看八倍的帧更快。[1]",
+                "看八倍的帧更快[1]。",
                 "接着写的。",
             ]
 
@@ -470,7 +508,7 @@ class TestNames:
         thread = ask(client, "better drafts 快在哪？")["id"]
         turn = settle(client, thread)
         assert turn["steps"][1]["label"].startswith("读 Better Drafts 第")
-        assert turn["blocks"][0]["text"] == "Better Drafts 猜两次。[1]"
+        assert turn["blocks"][0]["text"] == "Better Drafts 猜两次[1]。"
         assistant.plan = [plan_line(DRAFT)]
         ask(client, "它在代码上呢？", thread_id=thread)
         assert settle(client, thread)["blocks"][0]["text"].startswith("Better Drafts")

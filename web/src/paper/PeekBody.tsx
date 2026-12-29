@@ -1,21 +1,14 @@
 // 速览里的内容：左边完整的首页，右边题目、作者、一句话贡献、关键数字和动作。
 // 不用滚动就能看完；摘要写不下时在自己那一块里滚。
 
-import {
-    createEffect,
-    createMemo,
-    For,
-    lazy,
-    on,
-    Show,
-    Suspense,
-} from "solid-js";
+import { createEffect, createMemo, For, on, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
 import { canonStrip } from "../arxivId";
 import { splitValue } from "../blocks/numbers";
 import Icon from "../components/Icon";
 import { isSaved, titleOf, toggleSaved } from "../explore/papers";
 import { currentLang } from "../i18n";
+import MathText, { hasMath } from "../text/MathText";
 import Title from "../ui/Title";
 import { gistOf } from "./gist";
 import { glanceOf } from "./glance";
@@ -26,24 +19,13 @@ import { published, s } from "./strings";
 import Why from "./Why";
 import "./peek.css";
 
-/** 公式的排版体积大，摘要里真有公式才取 */
-const Formulas = lazy(() =>
-    import("../blocks/Rich").then(({ Inline }) => ({ default: Inline })),
-);
-
 function Text(props: { text: string; /** 按词断行 */ words?: boolean }) {
     return (
         <Show
-            when={/\$[^$]+\$/.test(props.text)}
-            fallback={
-                <Show when={props.words} fallback={props.text}>
-                    <Title text={props.text} />
-                </Show>
-            }
+            when={props.words && !hasMath(props.text)}
+            fallback={<MathText text={props.text} />}
         >
-            <Suspense fallback={props.text}>
-                <Formulas text={props.text} />
-            </Suspense>
+            <Title text={props.text} />
         </Show>
     );
 }

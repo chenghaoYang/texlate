@@ -18,7 +18,7 @@ from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus, LibraryPaper
     from texlate.server.schemas.common import AgentName
@@ -41,12 +41,13 @@ _PROMPT: Final = """\
 {{"kind":"compare","title":"","papers":[{{"paper":"论文3","called":"","look":["",""]}}],
 "measures":["",""],"search":["",""]}}
 - kind 只能是下面之一:
-  compare 对比几篇或几种做法; explain 解释一个方法、概念或结果; conflict 各篇说法是否一致;
-  history 来龙去脉; estimate 要算一算, 或换个条件推演; next 接下来读什么、做什么;
-  survey 综述整个库或一个方向; other 其余。
+  compare 对比读者点名的几篇或几种做法; explain 解释一个方法、概念或结果;
+  conflict 各篇说法是否一致; history 来龙去脉; estimate 要算一算, 或换个条件推演;
+  next 接下来读什么、做什么; survey 综述整个库或一个方向, 没有点名是哪几篇, 例如「我库里这些
+  论文都在做什么」「这个方向谁做得最好」; other 其余。
 - title 是这段对话的名字, 不超过 14 个字的名词短语, 不带标点。
 - papers 按用处从大到小排, 至多 {most} 篇, 只选回答时真的要引用的, 宁少勿凑; 与哪篇都无关就给
-  空数组。
+  空数组。综述时各条路线各挑一篇最能代表的, 库里其余的论文另有人翻摘录。
 - called 是读者在问题里对这一篇的叫法, 照抄问题里的写法; 只在读者点名这一篇时写, 泛指一个方向的
   词不算, 没有点名就留空。
 - look 是那篇英文原文里会出现的 2 到 5 个词或短语, 程序据此找到该读的页, 例如
@@ -54,7 +55,7 @@ _PROMPT: Final = """\
 - measures 是值得在这几篇之间比的 1 到 3 个量, 写英文并带单位, 例如 "end-to-end latency (ms)";
   读每一篇时都会去找它们。只读一篇, 或者问题用不着比数字时给空数组。
 - search 是查 arXiv 用的 2 到 3 个英文学术短语, 各 2 到 4 个词, 要通用: 不写论文名和方法名,
-  不照抄问题。只问某一篇里写了什么、不需要别的论文时给空数组。
+  不照抄问题。只问某一篇里写了什么, 或者只问库里这些论文时给空数组。
 """
 
 _GUESS: Final[tuple[tuple[Kind, re.Pattern[str]], ...]] = tuple(
@@ -69,6 +70,7 @@ _GUESS: Final[tuple[tuple[Kind, re.Pattern[str]], ...]] = tuple(
         ("explain", r"解释|怎么|为什么|原理|是什么|如何|explain|how |why "),
     )
 )
+_PICKED: Final = re.compile(r'"paper"\s*:\s*"(论文\d+)"')
 #: 送给助手挑选的论文篇数上限；再多也读不过来，先由本机检索筛一遍
 _CANDIDATES: Final = 40
 MOST_PAPERS: Final = 6
@@ -124,12 +126,29 @@ class Inquiry:
         return {f"论文{n}": k for n, k in enumerate([*keys][:_CANDIDATES], 1)}
 
 
-async def make_plan(inquiry: Inquiry, agent: AgentName) -> Plan:
-    """请助手判断；失败时用本机检索的结果。"""
+async def make_plan(
+    inquiry: Inquiry,
+    agent: AgentName,
+    *,
+    thinking: Callable[[int], None],
+    picking: Callable[[list[str]], None],
+) -> Plan:
+    """请助手判断；失败时用本机检索的结果。
+
+    ``thinking`` 收到已经想了多少词元；助手每写下一篇，``picking`` 收到到此为止挑中的。
+    """
+    shown, said = inquiry.shown(), ""
+
+    def hear(text: str) -> None:
+        nonlocal said
+        before, said = _chosen(said, shown), said + text
+        if (now := _chosen(said, shown)) != before:
+            picking(now)
+
     prompt = _PROMPT.format(
         library="\n".join(
             _line(name, inquiry.corpus.papers[key], inquiry.corpus)
-            for name, key in inquiry.shown().items()
+            for name, key in shown.items()
         )
         or "(还是空的, papers 给空数组, search 必须写)",
         earlier=f"\n<此前问答>\n{inquiry.earlier}\n</此前问答>\n"
@@ -140,7 +159,14 @@ async def make_plan(inquiry: Inquiry, agent: AgentName) -> Plan:
         most=len(inquiry.scope) or MOST_PAPERS,
     )
     try:
-        reply = await run_agent(prompt, agent=agent, effort="low", limit=60)
+        reply = await run_agent(
+            prompt,
+            agent=agent,
+            effort="low",
+            on_text=hear,
+            on_think=thinking,
+            limit=60,
+        )
     except AgentError:
         return guess(inquiry)
     records = ObjectStream().feed(reply.text)
@@ -168,6 +194,11 @@ def guess(inquiry: Inquiry) -> Plan:
         ],
         search=known_phrases(question),
     )
+
+
+def _chosen(said: str, shown: Mapping[str, str]) -> list[str]:
+    """还没写完的回话里已经挑中的论文。"""
+    return [shown[name] for name in _PICKED.findall(said) if name in shown]
 
 
 def _line(name: str, paper: LibraryPaper, corpus: Corpus) -> str:

@@ -1,4 +1,4 @@
-// Why —— 条目第二行的推荐理由。有论文支撑时可以点开，列出是哪几篇。
+// Why —— 条目第二行的推荐理由。有论文支撑时可以点开，列出是哪几篇，附上头一篇里的原话。
 
 import { createSignal, For, Show } from "solid-js";
 import type { PaperCard, Reason } from "../api/client";
@@ -15,6 +15,11 @@ export default function Why(props: {
     const [open, setOpen] = createSignal(false);
     const papers = () =>
         props.reason.papers.flatMap((key) => props.known[key] ?? []);
+    /** 原话出自理由里的头一篇 */
+    const quoteFrom = ({ key }: PaperCard) =>
+        key === props.reason.papers[0] && props.reason.quote
+            ? `“${props.reason.quote}”`
+            : undefined;
     return (
         <Show when={papers().length} fallback={props.reason.text}>
             <button
@@ -35,7 +40,13 @@ export default function Why(props: {
             >
                 <p class="ui-note">{s.support(papers().length)}</p>
                 <For each={papers()}>
-                    {(paper) => <PaperLockup paper={paper} size="s" />}
+                    {(paper) => (
+                        <PaperLockup
+                            paper={paper}
+                            size="s"
+                            note={quoteFrom(paper)}
+                        />
+                    )}
                 </For>
             </Popover>
         </Show>

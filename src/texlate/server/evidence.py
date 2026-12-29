@@ -66,6 +66,7 @@ async def run_quietly(
     data: bytes = b"",
     *,
     cwd: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> bytes | None:
     """运行子进程并返回标准输出，失败返回 ``None``；取消时回收整个进程组。"""
     try:
@@ -75,7 +76,7 @@ async def run_quietly(
             stdout=PIPE,
             stderr=DEVNULL,
             cwd=cwd,
-            env=child_env(),
+            env=child_env() | (env or {}),
             start_new_session=True,
         )
     except OSError:

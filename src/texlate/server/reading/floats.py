@@ -107,7 +107,7 @@ class FloatReader:
             main = mains[0] if mains else None
             return self._part(env, (start, env.inner_end), main, env.start)
         out: list[Block] = []
-        for caption, (first, end) in caption_spans(env, mains):
+        for caption, (first, end) in caption_spans(self.view, env, mains):
             out += self._part(env, (max(first, start), end), caption, first)
         return out
 
