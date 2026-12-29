@@ -76,7 +76,7 @@ export default function Home(props: {
     onHistory(): void;
 }) {
     const list = () => props.session.list.data();
-    const threads = () => list()?.threads ?? [];
+    const threads = () => props.session.threads() ?? [];
     const ideas = () => list()?.suggestions ?? [];
     const papersOf = (idea: AskSuggestion) =>
         idea.papers.flatMap((key) => list()?.papers[key] ?? []);
