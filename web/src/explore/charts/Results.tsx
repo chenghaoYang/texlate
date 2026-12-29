@@ -22,8 +22,8 @@ import { groupOf, paperOf } from "../../library/shelf";
 import PaperLockup from "../../paper/PaperLockup";
 import { navigate } from "../../router";
 import { taskStore } from "../../stores/tasks";
+import { Empty } from "../../ui/controls";
 import { ui } from "../../ui/strings";
-import Title from "../../ui/Title";
 import { query } from "./chart";
 import { Tail } from "./Entry";
 import { dayOf, s } from "./strings";
@@ -77,6 +77,51 @@ function List(props: { title: string; papers: PaperCard[]; all?: () => void }) {
     );
 }
 
+/** 别处没有能列的。自己库里也没有时，这是整页唯一的内容 */
+function None(props: { alone: boolean; failed: boolean; again: () => void }) {
+    const typed = () => query().trim();
+    const title = () =>
+        props.failed || !termsOf(typed())
+            ? s.notOwned(typed())
+            : s.noHits(typed());
+    const text = () => {
+        if (props.failed) return s.searchFailed;
+        if (!termsOf(typed())) return s.needEnglish;
+        return props.alone ? s.noHitsText : s.noOthers;
+    };
+    return (
+        <Show
+            when={props.alone}
+            fallback={
+                <p class="charts-note" role="status">
+                    {text()}
+                    <Show when={props.failed}>
+                        <button
+                            type="button"
+                            class="ui-link"
+                            onClick={() => props.again()}
+                        >
+                            {s.retry}
+                        </button>
+                    </Show>
+                </p>
+            }
+        >
+            <Empty title={title()} text={text()}>
+                <Show when={props.failed}>
+                    <button
+                        type="button"
+                        class="ui-pill solid lg"
+                        onClick={() => props.again()}
+                    >
+                        {s.retry}
+                    </button>
+                </Show>
+            </Empty>
+        </Show>
+    );
+}
+
 export default function Results() {
     const terms = createMemo(() => termsOf(query()));
     const [hits, setHits] = createSignal<PaperCard[]>();
@@ -121,6 +166,10 @@ export default function Results() {
         );
     });
     const everyOwn = () => navigate({ page: "tasks", query: query().trim() });
+    /** 库还没读完，或别处的还没到 */
+    const waiting = () =>
+        (!taskStore.state.loaded && !taskStore.state.loadError) ||
+        (!!terms() && !hits() && !failed());
     return (
         <>
             <p class="sr-only" role="status">
@@ -135,22 +184,15 @@ export default function Results() {
                     all={own().length > MOST_OWN ? everyOwn : undefined}
                 />
             </Show>
-            <Switch>
+            <Switch
+                fallback={
+                    <None alone={!own().length} failed={failed()} again={ask} />
+                }
+            >
                 <Match when={others()?.length}>
                     <List title={s.elsewhere} papers={others()!} />
                 </Match>
-                <Match when={failed()}>
-                    <p class="charts-note" role="status">
-                        {s.searchFailed}
-                        <button type="button" class="ui-link" onClick={ask}>
-                            {s.retry}
-                        </button>
-                    </p>
-                </Match>
-                <Match when={!terms()}>
-                    <p class="charts-note">{s.needEnglish}</p>
-                </Match>
-                <Match when={!hits()}>
+                <Match when={waiting()}>
                     <div
                         class="charts-waiting"
                         role="status"
@@ -162,13 +204,6 @@ export default function Results() {
                             </For>
                         </div>
                     </div>
-                </Match>
-                <Match when={!others()?.length}>
-                    <p class="charts-note">
-                        <Title
-                            text={own().length ? s.noOthers : s.noHits(terms())}
-                        />
-                    </p>
                 </Match>
             </Switch>
         </>

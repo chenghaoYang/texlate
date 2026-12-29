@@ -68,7 +68,10 @@ function Down() {
 /** 所选的方向在这段时间里没有上榜的 */
 function Nothing() {
     return (
-        <Empty title={s.emptyTitle} text={s.emptyText}>
+        <Empty
+            title={s.emptyTitle}
+            text={s.emptyText(choice().topics.length > 0)}
+        >
             <Show when={/^[37] /.test(choice().span)}>
                 <button
                     type="button"

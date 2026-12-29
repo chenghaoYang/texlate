@@ -58,6 +58,7 @@
 }
 .charts-top .paper-lockup-open {
     font: 700 var(--text-title) var(--font-title);
+    text-wrap: balance;
 }
 .charts-top :is(.paper-lockup-gist, .paper-lockup-note) {
     color: var(--ink-2);
