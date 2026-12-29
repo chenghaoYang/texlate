@@ -17,12 +17,12 @@ import { titleWords, typeset } from "../text/typeset";
 import { Words } from "../ui/Title";
 import CiteChip, { merged, type About } from "./Cite";
 import type { Naming } from "./context";
+import { keepEven } from "./even";
 import { fitFormula } from "./fit";
 import {
     arrange,
     closed,
     decode,
-    even,
     hasMarkup,
     langOf,
     marksIn,
@@ -82,10 +82,7 @@ function Runs(props: {
             {(token) => (
                 <Switch>
                     <Match when={token.type === "paragraph"}>
-                        <p
-                            lang={langOf(token.raw)}
-                            classList={{ "bk-even": even(token.raw) }}
-                        >
+                        <p ref={keepEven} lang={langOf(token.raw)}>
                             {inner(token)}
                         </p>
                     </Match>

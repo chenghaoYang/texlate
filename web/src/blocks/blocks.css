@@ -58,9 +58,15 @@
 
 /* ---------- 正文 ---------- */
 
+/* 放不下的标点挂到行外，右边才齐 */
 .bk-prose {
     max-width: var(--measure);
     overflow-wrap: break-word;
+    hanging-punctuation: allow-end;
+}
+/* 哪些段落可以两端对齐，由 even.ts 量过每一行再定 */
+.bk-prose .bk-even {
+    text-align: justify;
 }
 .bk-prose > * + * {
     margin-top: 0.6lh !important;
@@ -80,13 +86,6 @@
 }
 .bk-open {
     margin-inline-start: -0.5em;
-}
-/* 一行够长、又几乎全是汉字才两端对齐，否则字距会撑出大空 */
-@container block (min-width: 612px) {
-    .bk-prose .bk-even {
-        text-align: justify;
-        hanging-punctuation: allow-end;
-    }
 }
 /* 整段英文：左对齐，自动断词 */
 .block :is(.bk-prose, .bk-callout) [lang|="en"] {

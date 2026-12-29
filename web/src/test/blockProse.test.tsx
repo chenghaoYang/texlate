@@ -77,6 +77,36 @@ describe("出处标签", () => {
     });
 });
 
+describe("尖括号", () => {
+    it.each([
+        "模型先输出 <think> 再写答案，最后用 </think> 收尾。",
+        "把图片换成 <image> 占位符，开头是 <s>。",
+        "返回 Vec<T> 类型。",
+        "当 a<b 且 c>d 时成立。",
+        "x<b and c>d",
+        "<think>\n先想一想\n</think>",
+        "<answer>42</answer> 写在最后。",
+    ])("%j 照原样写出来", (source) => {
+        const bare = (value: string) => value.replace(/\s/g, "");
+        expect(bare(draw(source).textContent)).toBe(bare(source));
+    });
+
+    it("只管样式的标签不写出来，<br> 换行", () => {
+        const root = draw('H<sub>2</sub>O<br>第二行<span class="x">字</span>');
+        expect(root.textContent).toBe("H2O第二行字");
+        expect(root.querySelectorAll("br")).toHaveLength(1);
+        expect(root.querySelector("[class=x]")).toBeNull();
+    });
+
+    it("尖括号里的内容不会变成元素", () => {
+        const root = draw(
+            '<img src=x onerror="alert(1)"> 和 <script>x</script>',
+        );
+        expect(root.querySelector("img, script")).toBeNull();
+        expect(root.textContent).toContain("<script>x</script>");
+    });
+});
+
 describe("段落", () => {
     it("最后一个词不拆开，免得末行只剩一个字", () => {
         const root = draw("再按难度挑比例：\n\n- 每步取 256 条；");
@@ -104,23 +134,6 @@ describe("段落", () => {
                 el.getAttribute("lang"),
             ),
         ).toEqual(["en", null, "en", null]);
-    });
-
-    it("几乎全是汉字的段落两端对齐，夹着长英文名或西文太多的靠左", () => {
-        const han =
-            "先把每一帧各自编码，再用一个很小的网络把相邻几帧合在一起，这样编码器只要跑一遍就够了";
-        const root = draw(
-            [
-                `${han}，耗时少了 40%。`,
-                `${han}，它不动 Image-FirstEncoder。`,
-                "从 669.8 减到 327.4 ms，比 SPIN 和 MARS 都快。",
-            ].join("\n\n"),
-        );
-        expect(
-            [...root.querySelectorAll("p")].map((p) =>
-                p.classList.contains("bk-even"),
-            ),
-        ).toEqual([true, false, false]);
     });
 
     it("段首加粗、后面空一格的几个字是写在段里的小标题", () => {

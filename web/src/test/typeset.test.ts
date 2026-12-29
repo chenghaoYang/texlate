@@ -250,6 +250,22 @@ describe("Title", () => {
         dispose();
     });
 
+    it("很长的模型名放不下时在连字符后面断，短的整个留着", () => {
+        const root = document.createElement("h1");
+        const text = "换成Llama-3.1-70B-Instruct以后，Image-First更快";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const broken = root.innerHTML
+            .replace(/<wbr>/g, "|")
+            .replace(/<[^>]+>/g, "");
+        expect(broken).toContain("Llama-|3.1-|70B-|Instruct");
+        expect(broken).toContain("Image-First");
+        dispose();
+    });
+
     it("前括号左边的空要收掉，在行首时才和别的行对齐", () => {
         const root = document.createElement("h1");
         const text = "稀疏注意力（MoE）与《超越组相对策略优化》比";

@@ -14,6 +14,18 @@ describe("小数位", () => {
         expect(decimals([0.123456])).toBe(4);
     });
 
+    it("很小的数写到第三位有效数字，不写成另一个数", () => {
+        expect(num(0.00015)).toBe("0.00015");
+        expect(num(0.000123456)).toBe("0.000123");
+        const rates = [0.00015, 0.00012, 0.00024];
+        expect(rates.map((rate) => num(rate, decimals(rates)))).toEqual([
+            "0.00015",
+            "0.00012",
+            "0.00024",
+        ]);
+        expect(num(0.00003)).toBe("3×10⁻⁵");
+    });
+
     it("相加留下的尾数不算小数位", () => {
         expect(decimals([0.1 + 0.2, 0.9])).toBe(1);
         expect(decimals([1.1 * 100])).toBe(0);
