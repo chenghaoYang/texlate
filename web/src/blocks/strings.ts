@@ -3,11 +3,21 @@ import { pick } from "../i18n/pick";
 export const s = pick(
     {
         page: (n: number | string) => `p.${n}`,
-        openPage: (n: number | string) => `打开原文第 ${n} 页`,
-        openPaper: "打开论文",
-        found: (n: number | string) => `逐字见于第 ${n} 页`,
-        foundNumbers: (n: number | string) => `句子和数字都在第 ${n} 页`,
-        dataFrom: (n: number | string) => `数据来自第 ${n} 页`,
+        abstract: "摘要",
+        openCite: (name: string, n: number | null) =>
+            ["打开原文", name, n && `第 ${n} 页`].filter(Boolean).join(" "),
+        found: (n: number | null) =>
+            n ? `逐字见于第 ${n} 页` : "逐字见于摘要",
+        foundNumbers: (n: number | null) =>
+            n ? `句子和数字都在第 ${n} 页` : "句子和数字都在摘要里",
+        numberNearby: (n: number | null) =>
+            n
+                ? `引文逐字见于第 ${n} 页，这个数印在同一页`
+                : "引文和这个数都见于摘要",
+        chartPrinted: (n: number | null) =>
+            n ? `图中的数都印在第 ${n} 页` : "图中的数都见于摘要",
+        dataFrom: (n: number | null) =>
+            n ? `数据来自第 ${n} 页` : "数据来自摘要",
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
         missing: "没在原文找到这句话",
         chartRole: "图表",
@@ -79,12 +89,23 @@ export const s = pick(
     },
     {
         page: (n: number | string) => `p.${n}`,
-        openPage: (n: number | string) => `Open page ${n} of the paper`,
-        openPaper: "Open Paper",
-        found: (n: number | string) => `Quoted word for word from page ${n}`,
-        foundNumbers: (n: number | string) =>
-            `The sentence and the numbers are both on page ${n}`,
-        dataFrom: (n: number | string) => `Data from page ${n}`,
+        abstract: "abstract",
+        openCite: (name: string, n: number | null) =>
+            ["Open", name || "the paper", n && `at page ${n}`]
+                .filter(Boolean)
+                .join(" "),
+        found: (n: number | null) =>
+            `Quoted word for word from ${n ? `page ${n}` : "the abstract"}`,
+        foundNumbers: (n: number | null) =>
+            `The sentence and the numbers are both ${n ? `on page ${n}` : "in the abstract"}`,
+        numberNearby: (n: number | null) =>
+            n
+                ? `Quoted word for word from page ${n}, where the number is printed too`
+                : "The quote and the number are both in the abstract",
+        chartPrinted: (n: number | null) =>
+            `Every number shown is printed ${n ? `on page ${n}` : "in the abstract"}`,
+        dataFrom: (n: number | null) =>
+            `Data from ${n ? `page ${n}` : "the abstract"}`,
         moreQuotes: (n: number) => `${n} more on the same page`,
         missing: "This sentence wasn’t found in the paper",
         chartRole: "chart",

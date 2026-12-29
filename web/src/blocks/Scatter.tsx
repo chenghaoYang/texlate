@@ -188,6 +188,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
             }}
             note={props.block.note}
             cite={sources().common}
+            about="number"
             onKey={(e) => {
                 if (e.key === "Enter" && focus.at() >= 0) {
                     e.preventDefault();

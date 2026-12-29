@@ -7,7 +7,7 @@ import Icon, { type IconName } from "../components/Icon";
 import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
-import CiteChip from "./Cite";
+import CiteChip, { type About } from "./Cite";
 import { createEntrance } from "./focus";
 import { Inline } from "./Rich";
 import { s } from "./strings";
@@ -23,8 +23,7 @@ export interface Readout {
 interface Origin {
     note?: string;
     cite?: Cite | readonly Cite[] | null;
-    /** 出处管的是整块的数据，不是某一个数字 */
-    whole?: boolean;
+    about?: About;
 }
 
 /** 图下的一行：条件与出处 */
@@ -34,7 +33,7 @@ export function Notes(props: Origin) {
         <Show when={props.note || found().length}>
             <figcaption class="bk-note">
                 <Inline text={props.note ?? ""} />
-                <CiteChip cite={found()} whole={props.whole} />
+                <CiteChip cite={found()} about={props.about} />
             </figcaption>
         </Show>
     );
@@ -153,7 +152,12 @@ export default function Chart(props: ChartProps) {
                                         <i>{now().note}</i>
                                     </Show>
                                     <Show when={now().cite}>
-                                        {(cite) => <CiteChip cite={cite()} />}
+                                        {(cite) => (
+                                            <CiteChip
+                                                cite={cite()}
+                                                about="number"
+                                            />
+                                        )}
                                     </Show>
                                 </>
                             )}
@@ -174,7 +178,7 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
-            <Notes note={props.note} cite={props.cite} whole={props.whole} />
+            <Notes note={props.note} cite={props.cite} about={props.about} />
         </figure>
     );
 }

@@ -171,6 +171,21 @@
     text-align: left;
     white-space: normal;
 }
+/* 原文截图按原大小摆，比文字卡片宽 */
+.bk-cite-card:has(img) {
+    width: fit-content;
+    max-width: min(560px, calc(100vw - 24px));
+}
+.bk-cite-card img {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: var(--radius-xs);
+    background: #fff;
+}
+[data-theme="dark"] .bk-cite-card img {
+    filter: brightness(0.9);
+}
 .bk-cite-card :is(p, blockquote) {
     margin: 0;
 }
