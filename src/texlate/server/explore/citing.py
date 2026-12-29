@@ -7,6 +7,7 @@ r"""正文引用一篇文献时说的那句话：星图拿它说明两篇论文�
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
@@ -15,6 +16,7 @@ from texlate.server.explore.corpus import cited_keys
 from texlate.server.explore.passages import (
     BARE_COMMAND,
     MARK,
+    hide_names,
     read_chunks,
     read_passages,
     readable,
@@ -30,7 +32,11 @@ if TYPE_CHECKING:
 _TOGETHER: Final = 3
 #: 原文片段至少这么长，才够在 PDF 里认出是哪一句
 _TRACEABLE: Final = 24
-_HOLE = re.compile(r"\[\[[A-Z]+_\d+\]\]")
+_HOLE = re.compile(r"(\[\[[A-Z]+_\d+\]\])")
+#: 方法名的写法：大小写混排、连着大写或带数字，例如 ``AutoGaze``、``SPIN``、``Mem0``
+_NAMED = re.compile(r"(?=.*[A-Z])(?=.*(?:[a-z][A-Z]|[A-Z]{2}|\d))[A-Za-z][\w.+-]+\w")
+#: ``APIs``、``GANs`` 是一类东西，不是哪一篇的名字
+_KIND = re.compile(r"[A-Z]{2,}s")
 #: 指向图表、公式编号，或带着整行公式
 _POINTER = re.compile(r"\[\[(?:REF|DMATH)_")
 #: 段首与正文连写的小标题，例如 ``\\textbf{Latent Reasoning.}``
@@ -60,7 +66,9 @@ _STYLES: Final = {
         re.compile(r"[^。！？；]+[。！？；]?"),
         14,
         88,
-        re.compile(r"[由与和在以为对将从如按]~?\s*\[\[CITE_\d+\]\]\s*[一-鿿]"),
+        re.compile(
+            r"(?:^|[，：；由与和在以为对将从如按于循用鉴照])~?\s*\[\[CITE_\d+\]\]\s*[一-鿿]"
+        ),
         re.compile(r"[其该这它此并且而但也还则(（]"),
         re.compile(
             r"沿用|遵循|按照|采用|借鉴|启发|基于|扩展|改进|不同于|不同的是|相比|优于"
@@ -95,79 +103,110 @@ _STYLES: Final = {
 class Said:
     """引用一篇文献时说的一句话。
 
-    ``original`` 是原文里对应的一段，``page`` 是它大致所在的页，供到 PDF 里核对；
-    原文里找不到合适的一段时为空。
+    ``original`` 是原文的整句，``trace`` 是其中足以在 PDF 里认出它的一段，``page`` 是
+    大致所在的页；没有这样一段时 ``trace`` 为空。``called`` 是紧挨着角标、写法像方法名的
+    词，可能是对那篇文献的称呼，也可能只是 ``RLHF`` 这样的通称。``weight`` 是这句话多能
+    说明两篇的关系，越大越好；``alone`` 表示这句话只引用了这一篇。
     """
 
     text: str
     original: str = ""
+    trace: str = ""
     page: int | None = None
+    called: str = ""
+    weight: float = 0
+    alone: bool = True
 
 
 def citing_sentences(dual: Path, version: int, lang: str = "zh") -> Mapping[str, str]:
     r"""每篇文献各取一句，键为小写的 ``\cite`` 键名；没有合适句子的文献不在其中。"""
-    return {key: said.text for key, said in citations(dual, version, lang).items()}
+    return {key: said[0].text for key, said in mentions(dual, version, lang).items()}
 
 
 @lru_cache(maxsize=512)
-def citations(dual: Path, _version: int, lang: str) -> Mapping[str, Said]:
-    r"""每篇文献各取一句，连同它在原文里的位置，键为小写的 ``\cite`` 键名。
+def mentions(dual: Path, _version: int, lang: str) -> Mapping[str, tuple[Said, ...]]:
+    r"""正文引用每篇文献时说的各句话，键为小写的 ``\cite`` 键名。
 
-    被引用多次时，取引用最专一、最能说明关系的一句。``_version`` 是译本修订号，
-    重新发布后不再使用旧结果。
+    引用最专一、最能说明关系的一句在前。``_version`` 是译本修订号，重新发布后不再使用
+    旧结果。
     """
     style = _STYLES[lang]
-    best: dict[str, tuple[float, str, str, dict[str, Any]]] = {}
+    pages = {passage.seq: passage.page for passage in read_passages(dual)}
+    found: dict[str, list[Said]] = defaultdict(list)
     for chunk in read_chunks(dual):
         if chunk["kind"] != "para":
             continue
-        for keys, score, text, raw in _citations(chunk, style):
-            for key in keys:
-                if key not in best or score > best[key][0]:
-                    best[key] = (score, text, raw, chunk)
-    pages = {passage.seq: passage.page for passage in read_passages(dual)}
+        for tags, score, text in _citations(chunk, style):
+            alone = len({key for keys in tags.values() for key in keys}) == 1
+            for tag, keys in tags.items():
+                original, trace, called = _original(tag, chunk)
+                page = pages.get(chunk["seq"])
+                said = Said(text, original, trace, page, called, score, alone=alone)
+                for key in keys:
+                    found[key].append(said)
     return {
-        key: Said(text, _original(raw, chunk), pages.get(chunk["seq"]))
-        for key, (_, text, raw, chunk) in best.items()
+        key: tuple(sorted(said, key=lambda one: -one.weight))
+        for key, said in found.items()
     }
 
 
-def said_about(corpus: Corpus, key: str, ref: str) -> Said | None:
-    """库内论文 ``key`` 引用文献 ``ref`` 时的那句话，按界面语言；没有合适的为空。
+def everything_about(corpus: Corpus, key: str, ref: str) -> list[Said]:
+    """库内论文 ``key`` 引用文献 ``ref`` 时说的各句话，按界面语言，最能说明关系的在前。
 
     首次读一篇译本约需几十毫秒，在工作线程里用。
     """
     paper, entry = corpus.papers[key], corpus.references_of(key).get(ref)
     if paper.dual is None or entry is None:
-        return None
-    said = citations(paper.dual, int(paper.row["published_rev"]), corpus.lang)
-    return next((said[k.lower()] for k in entry.cite_keys if k.lower() in said), None)
+        return []
+    said = mentions(paper.dual, int(paper.row["published_rev"]), corpus.lang)
+    # 同一篇文献可能以两个键名各引一次。
+    found = {one for cite in entry.cite_keys for one in said.get(cite.lower(), ())}
+    return sorted(found, key=lambda one: (-one.weight, one.text))
 
 
-def _original(raw: str, chunk: dict[str, Any]) -> str:
-    """原文里引用同一处的那句话，取其中最长的一段。
+def said_about(corpus: Corpus, key: str, ref: str) -> Said | None:
+    """库内论文 ``key`` 引用文献 ``ref`` 时最能说明关系的那句话；没有合适的为空。"""
+    return next(iter(everything_about(corpus, key, ref)), None)
 
-    角标和公式在 PDF 里是另一种写法，一段话在它们那里断开。
+
+def _original(tag: str, chunk: dict[str, Any]) -> tuple[str, str, str]:
+    """原文里带着同一个角标的那句话，其中说它做了什么的一段，和对它的称呼。
+
+    角标和公式在 PDF 里是另一种写法，一段话在它们那里断开。角标跟在名字后面时
+    （``SPC [1] trains …``），说的事在角标之后，否则在角标之前。句中有作者自定义的
+    名字时读不全，不给整句。
     """
-    tags = [tag[0] for tag in MARK.finditer(raw) if tag[1] == "CITE"]
-    sentences = (m[0] for m in _STYLES["en"].sentence.finditer(chunk.get("en") or ""))
-    said = next((s for s in sentences if any(tag in s for tag in tags)), "")
-    parts = (readable(part, {}).strip(" ,;:()") for part in _HOLE.split(said))
-    longest = max(parts, key=len)
-    return longest if len(longest) >= _TRACEABLE else ""
+    marks, text = chunk.get("ph") or {}, hide_names(chunk.get("en") or "")
+    sentences = (m[0] for m in _STYLES["en"].sentence.finditer(text))
+    raw = _without_heading(next((x for x in sentences if tag in x), "").strip(), marks)
+    parts = _HOLE.split(raw)
+    if tag not in parts:
+        return "", "", ""
+    texts = [readable(part, {}).strip(" ,;:()") for part in parts]
+    at = parts.index(tag)
+    before, after = texts[at - 1], texts[at + 1]
+    last = before[before.rfind(" ") + 1 :].strip("()")
+    beside = (after, before) if last[:1].isupper() else (before, after)
+    rest = sorted(texts[::2], key=len, reverse=True)
+    trace = next((x for x in (*beside, *rest) if len(x) >= _TRACEABLE), "")
+    sentence = trace if "[[OWN_" in raw else readable(raw, marks)
+    named = _NAMED.fullmatch(last) and not _KIND.fullmatch(last)
+    return sentence, trace, last if named else ""
 
 
 def _citations(
     chunk: dict[str, Any], style: _Style
-) -> Iterator[tuple[set[str], float, str, str]]:
+) -> Iterator[tuple[dict[str, list[str]], float, str]]:
+    """一段里引用了文献、又能单独拿出来的句子：各角标引用了谁，分数，和文字。"""
     marks = chunk.get("ph") or {}
     for match in style.sentence.finditer(chunk.get(style.side) or ""):
         raw = _without_heading(match[0].strip(), marks)
-        cited = {
-            key
+        tags = {
+            tag[0]: keys
             for tag in MARK.finditer(raw)
-            for key in cited_keys(marks.get(tag[0], ""))
+            if (keys := cited_keys(marks.get(tag[0], "")))
         }
+        cited = {key for keys in tags.values() for key in keys}
         if not 0 < len(cited) <= _TOGETHER or not _reads_alone(raw, marks, style):
             continue
         text = readable(raw, marks)
@@ -179,7 +218,7 @@ def _citations(
             score += bool(style.telling.search(text)) / 2
             # 带公式的句子离开上文多半读不懂。
             score -= ("[[MATH_" in raw) / 2
-            yield cited, score - bool(style.vague.match(text)), text, raw
+            yield tags, score - bool(style.vague.match(text)), text
 
 
 def _without_heading(raw: str, marks: Mapping[str, str]) -> str:
@@ -218,4 +257,4 @@ def _clause(raw: str, limit: int) -> str:
         low, high = min(low, step), max(high, step)
 
 
-__all__ = ["Said", "citations", "citing_sentences", "said_about"]
+__all__ = ["Said", "citing_sentences", "everything_about", "mentions", "said_about"]
