@@ -10,7 +10,7 @@ import type { ItemProps } from "./CoverItem";
 import { originalOf, publishedOf, stateOf, titleOf } from "./entries";
 import Hits from "./Hits";
 import { readPercent, statusOf } from "./note";
-import { percentOf, stepOf } from "./progress";
+import { isCounted, percentOf, stepOf, troubleOf } from "./progress";
 import { isKept } from "./saved";
 import { groupOf } from "./shelf";
 import { s } from "./strings";
@@ -25,7 +25,7 @@ export default function RowItem(props: ItemProps) {
     const share = () =>
         state() === "reading"
             ? readPercent(props.entry)
-            : state() === "active"
+            : isCounted(props.entry.task)
               ? percentOf(props.entry.task)
               : undefined;
     return (
@@ -59,7 +59,9 @@ export default function RowItem(props: ItemProps) {
             </span>
             <span
                 class="lib-row-state"
-                data-state={state()}
+                data-state={
+                    troubleOf(props.entry.task)?.calm ? "stopped" : state()
+                }
                 title={
                     state() === "active" ? stepOf(props.entry.task) : undefined
                 }

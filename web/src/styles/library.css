@@ -558,8 +558,8 @@ main.page.headed.lib {
 .proof-step {
     position: absolute;
     inset: auto 0 0;
-    padding: 9cqi 10cqi 7cqi;
-    background: linear-gradient(transparent, #fff 45%);
+    padding: 4cqi 10cqi 7cqi;
+    background: #fff;
     color: #0067d9;
     font: 600 max(10px, 7cqi) / 1.3 var(--font-ui);
     font-variant-numeric: tabular-nums;
