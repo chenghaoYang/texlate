@@ -57,7 +57,7 @@ export default function StoryCard(props: {
                     run: props.onOpen,
                 },
                 {
-                    label: askLabel(props.story),
+                    label: askLabel(props.story, props.papers),
                     icon: "ask",
                     run: () =>
                         navigate({

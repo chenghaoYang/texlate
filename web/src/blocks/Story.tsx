@@ -3,7 +3,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type {
     CalloutBlock,
-    Cite,
     PaperCard,
     PapersBlock,
     QuoteBlock,
@@ -36,18 +35,6 @@ export function PaperName(props: { paper: PaperCard; label?: string }) {
         >
             {props.label ?? shortName(props.paper)}
         </button>
-    );
-}
-
-/** 一句说明，后面跟着它的出处 */
-function Told(props: { text: string; cite: Cite | null }) {
-    return (
-        <>
-            <Inline text={props.text} />
-            <Show when={props.cite}>
-                {(cite) => <CiteChip cite={cite()} />}
-            </Show>
-        </>
     );
 }
 
@@ -98,9 +85,11 @@ export function Timeline(props: { block: TimelineBlock }) {
                                 </p>
                                 <Show when={item.detail || item.cite}>
                                     <p class="bk-event-text">
-                                        <Told
+                                        <Inline
                                             text={item.detail}
                                             cite={item.cite}
+                                            of={item.paper}
+                                            beside={[item.title]}
                                         />
                                     </p>
                                 </Show>
@@ -146,9 +135,11 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                     </b>
                     <Show when={props.node.detail || props.node.cite}>
                         <small>
-                            <Told
+                            <Inline
                                 text={props.node.detail}
                                 cite={props.node.cite}
+                                of={props.node.paper}
+                                beside={[props.node.label]}
                             />
                         </small>
                     </Show>
@@ -223,9 +214,10 @@ export function Papers(props: { block: PapersBlock }) {
                                 <PaperLockup
                                     paper={paper()}
                                     note={
-                                        <Told
+                                        <Inline
                                             text={item.reason}
                                             cite={item.cite}
+                                            of={item.paper}
                                         />
                                     }
                                 />

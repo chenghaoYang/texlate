@@ -67,7 +67,7 @@ async def run_agent(  # noqa: PLR0913 -- 都是可省略的具名参数
     """运行所选助手并返回正文；超过 ``limit`` 秒或失败时抛 ``AgentError``。"""
     label = LABELS[agent]
     if not installed(agent):
-        msg = f"没有找到 {label}，请先安装，或换一个助手"
+        msg = f"没有找到{label}，请先安装，或换一个助手"
         raise AgentError(msg)
     with TemporaryDirectory(prefix="texlate-", ignore_cleanup_errors=True) as folder:
         job = Job(
@@ -81,10 +81,10 @@ async def run_agent(  # noqa: PLR0913 -- 都是可省略的具名参数
             async with asyncio.timeout(limit):
                 reply = await _PROGRAMS[agent](job)
         except TimeoutError:
-            msg = f"{label} 超过 {round(limit / 60)} 分钟没有完成，已停止"
+            msg = f"{label}超过{round(limit / 60)}分钟没有完成，已停止"
             raise AgentError(msg) from None
     if not reply.text.strip():
-        msg = f"{label} 调用失败，请确认它已登录，并且还有额度"
+        msg = f"{label}调用失败，请确认它已登录，并且还有额度"
         raise AgentError(msg)
     return reply
 

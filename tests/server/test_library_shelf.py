@@ -215,6 +215,18 @@ def test_translated_title_fills_macros_from_the_known_title(
     assert _view(client, task)["title_zh"] == shown
 
 
+def test_a_paper_goes_by_the_same_name_as_on_its_card(client: TestClient) -> None:
+    named = _paper(client, "FrameLite: Small Encoders", "2412.8")
+    plain = _paper(client, "Learning to Read Tables with Very Small Encoders", "2412.9")
+    assert [
+        (paper["nick"], paper["short"], paper["short_zh"])
+        for paper in (_view(client, named), _view(client, plain))
+    ] == [
+        ("FrameLite", "FrameLite", "FrameLite"),
+        ("", "Learning to Read Tables", "Learning to Read Tables"),
+    ]
+
+
 def test_takeaway_belongs_to_the_current_revision(client: TestClient) -> None:
     task = _paper(client, "Insightful", "2412.8")
     root = client.app.state.data_dir / "tasks" / task

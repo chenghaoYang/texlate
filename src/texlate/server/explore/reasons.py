@@ -10,7 +10,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import said_about
-from texlate.server.explore.excerpt import short_title, spaced, width
+from texlate.server.explore.excerpt import short_title, tight, width
 from texlate.server.explore.grouping import ASIDES, named
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.library_index import title_key
@@ -23,9 +23,8 @@ if TYPE_CHECKING:
     from texlate.server.explore.facts import Candidate
     from texlate.server.schemas.explore import ReasonKind, Theme
 
-#: 一条理由的宽度，以汉字计；书名至少留这么宽，最多写这么宽
+#: 一条理由的宽度，以汉字计
 _LIMIT: Final = 28
-_TIGHT, _ROOMY = 5, 16
 #: 一张名片上最多写几条
 _MOST: Final = 3
 #: 正文提到这么多次才报次数；引用它的有这么多篇时，先说有几篇
@@ -70,22 +69,22 @@ class _Words:
 
 _WORDS: Final = {
     "zh": _Words(
-        mentions="《{}》正文 {n} 次提到它",
-        citers="你库里 {n} 篇都引用了它",
+        mentions="《{}》正文{n}次提到它",
+        citers="你库里{n}篇都引用了它",
         cited="《{}》引用了它",
         cites="引用了你库里的《{}》",
-        cites_many="引用了你库里的 {n} 篇论文",
-        refs="和《{}》有 {n} 篇相同的参考文献",
+        cites_many="引用了你库里的{n}篇论文",
+        refs="和《{}》有{n}篇相同的参考文献",
         authors="作者也写过你库里的《{}》",
         topic="和《{}》都研究{topic}",
         saved="因为你保存了《{}》",
         more="因为你想多看《{}》这样的",
-        boards={"hot": "alphaXiv 本周第 {n}", "likes": "alphaXiv 本月点赞第 {n}"},
-        views="{days} 天里 {n} 次浏览",
+        boards={"hot": "alphaXiv本周第{n}", "likes": "alphaXiv本月点赞第{n}"},
+        views="{days}天里{n}次浏览",
         also="，也研究{topic}",
         within="，属于「{theme}」",
         followed="你关注「{theme}」，它研究{topic}",
-        picked="从「{theme}」近 {days} 天 {n} 篇里选出",
+        picked="从「{theme}」近{days}天{n}篇里选出",
         both="同时研究{one}和{other}",
         ago={0: "今天提交，{}", 1: "昨天提交，{}", 2: "前天提交，{}"},
     ),
@@ -338,19 +337,16 @@ class Explainer:
         return TOPICS[topic].name(self._corpus.lang)
 
     def _say(self, template: str, key: str, **facts: object) -> str:
-        """把书名填进模板，长短以剩下的宽度为限；太挤了就不说。"""
-        room = _LIMIT - width(template.format("", **facts))
-        if room < _TIGHT:
-            return ""
+        """把书名填进模板；写不下就不说。"""
         paper = self._corpus.papers.get(key)
         card = paper.card if paper else self._corpus.taste.papers[key].card
-        title = short_title(card, self._corpus.lang, min(room, _ROOMY))
-        return template.format(title, **facts)
+        text = template.format(short_title(card, self._corpus.lang), **facts)
+        return text if width(text) <= _LIMIT else ""
 
 
 def _reason(kind: ReasonKind, text: str, papers: list[str], quote: str = "") -> Reason:
-    """一条理由；主题名常以英文开头，拼进中文时补上空格。"""
-    return Reason(kind=kind, text=spaced(text), papers=papers, quote=quote)
+    """一条理由；引用的题目里常有手打的空格，这里去掉。"""
+    return Reason(kind=kind, text=tight(text), papers=papers, quote=quote)
 
 
 def _mentions_of(corpus: Corpus, key: str, other: str) -> tuple[str, int]:

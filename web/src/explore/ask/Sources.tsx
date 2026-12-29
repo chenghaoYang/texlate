@@ -3,17 +3,16 @@
 
 import { For } from "solid-js";
 import type { Block, Cite, PaperCard } from "../../api/client";
-import CiteChip from "../../blocks/Cite";
+import CiteChip, { merged } from "../../blocks/Cite";
 import {
     BlockScope,
     citesIn,
     paperOf,
-    shortName,
     type BlockContext,
 } from "../../blocks/context";
 import { currentLang } from "../../i18n";
 import PaperFace from "../../paper/PaperFace";
-import { dragPapers, openPaper, titleOf } from "../papers";
+import { dragPapers, openPaper, shortOf, titleOf } from "../papers";
 import { s } from "./strings";
 
 export interface Source {
@@ -27,28 +26,22 @@ export function sourcesOf(
     blocks: readonly Block[],
     context: BlockContext,
 ): Source[] {
-    const found = new Map<string, Map<number, Cite[]>>();
-    for (const cite of citesIn(blocks)) {
-        if (!cite.found) continue;
-        const pages = found.get(cite.paper) ?? new Map<number, Cite[]>();
-        const page = cite.page ?? 0;
-        pages.set(page, [...(pages.get(page) ?? []), cite]);
-        found.set(cite.paper, pages);
+    const sources = new Map<string, Source>();
+    for (const cites of merged(citesIn(blocks).filter(({ found }) => found))) {
+        const paper = paperOf(context, cites[0].paper);
+        if (!paper) continue;
+        const source = sources.get(paper.key) ?? { paper, pages: [] };
+        source.pages.push(cites);
+        sources.set(paper.key, source);
     }
-    return [...found].flatMap(([key, pages]) => {
-        const paper = paperOf(context, key);
-        return paper
-            ? [
-                  {
-                      paper,
-                      pages: [...pages]
-                          .sort(([a], [b]) => a - b)
-                          .map(([, cites]) => cites),
-                  },
-              ]
-            : [];
-    });
+    return [...sources.values()];
 }
+
+/** 短名下面的那行题目；短名就是整个题目时换成原文题目，都一样就不写 */
+const fullTitle = (paper: PaperCard, zh: boolean): string | undefined =>
+    [titleOf(paper, zh), paper.title].find(
+        (title) => title !== shortOf(paper, zh),
+    );
 
 export default function Sources(props: {
     sources: Source[];
@@ -84,8 +77,8 @@ export default function Sources(props: {
                                 >
                                     <PaperFace paper={paper} />
                                     <span>
-                                        <strong>{shortName(paper)}</strong>
-                                        <small>{titleOf(paper, zh)}</small>
+                                        <strong>{shortOf(paper, zh)}</strong>
+                                        <small>{fullTitle(paper, zh)}</small>
                                     </span>
                                 </button>
                                 <p>

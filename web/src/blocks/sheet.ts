@@ -1,0 +1,153 @@
+// 对照表的内容：每一格写什么、哪几列是数值、出处标在哪里。排法见 grid.ts。
+
+import { createMemo, type Accessor } from "solid-js";
+import type { Cite, TableBlock } from "../api/client";
+import type { DataTable } from "./capture";
+import { chipWidth, sourcing } from "./Cite";
+import { useBlocks, type Naming } from "./context";
+import { gridOf, ICON, numeric, winners, type Grid } from "./grid";
+import { textWidth } from "./plot";
+import { s } from "./strings";
+
+type Row = TableBlock["rows"][number];
+type Cell = Row["cells"][number];
+export type Column = TableBlock["columns"][number];
+
+const MARKS = { yes: s.yes, partial: s.partial, no: s.no };
+export const markOf = (cell: Cell | undefined): string =>
+    cell?.mark ? MARKS[cell.mark] : "";
+
+/** 一段里最多并排写几篇；再多就改成一列一段 */
+const SIDE_BY_SIDE = 3;
+
+export interface Sheet {
+    rows: Accessor<Row[]>;
+    columns: Accessor<Column[]>;
+    cell(x: number, y: number): Cell | undefined;
+    labelled: Accessor<boolean>;
+    /** 这一列是不是数值；数值右对齐，不折行 */
+    numeric(x: number): boolean;
+    align(x: number): Column["align"];
+    best(x: number, y: number): boolean;
+    /** 标在这一格的出处 */
+    cite(x: number, y: number): Cite | undefined;
+    /** 出处标签旁边已经写着什么 */
+    naming(x: number, y: number): Naming;
+    /** 数字全出自同一页时，出处只在表下写一处 */
+    common: Accessor<Cite[] | undefined>;
+    /** 数值列里给标签另留的一栏有多宽，数字才能上下对齐 */
+    slot(x: number): number;
+    grid: Accessor<Grid>;
+    /** 改成一段一段时，按列分段 */
+    turned: Accessor<boolean>;
+    data(): DataTable;
+}
+
+export function createSheet(
+    block: Accessor<TableBlock>,
+    width: Accessor<number>,
+): Sheet {
+    const blocks = useBlocks();
+    const rows = () => block().rows;
+    const columns = () => block().columns;
+    const cell = (x: number, y: number): Cell | undefined => rows()[y].cells[x];
+    const down = <T>(read: (y: number) => T): T[] =>
+        rows().map((_, y) => read(y));
+    const isNumber = (x: number, y: number) =>
+        numeric(cell(x, y)?.text ?? "") !== undefined;
+
+    const labelled = () => rows().some((row) => row.label);
+    const best = createMemo(() => winners(block()));
+    const numbers = createMemo(() =>
+        columns().map(
+            (_, x) =>
+                down((y) => isNumber(x, y)).filter(Boolean).length >
+                rows().length / 2,
+        ),
+    );
+    const common = createMemo(
+        () =>
+            sourcing(
+                columns().flatMap((_, x) =>
+                    down((y) =>
+                        isNumber(x, y) ? [cell(x, y)?.cite] : [],
+                    ).flat(),
+                ),
+            ).common,
+    );
+    const cite = (x: number, y: number) => {
+        const found = cell(x, y)?.cite;
+        return found?.found && !common()?.includes(found) ? found : undefined;
+    };
+    const naming = (x: number, y: number): Naming => {
+        const { label, paper } = columns()[x];
+        return { of: paper, beside: [label, rows()[y].label] };
+    };
+    /** 每格的标签占多宽 */
+    const chips = createMemo(() =>
+        columns().map((_, x) =>
+            down((y) => {
+                const found = cite(x, y);
+                return found ? chipWidth(blocks(), found, naming(x, y)) : 0;
+            }),
+        ),
+    );
+    const slot = (x: number) => (numbers()[x] ? Math.max(0, ...chips()[x]) : 0);
+    const extra = (x: number, y: number) => {
+        const { mark = "", text = "" } = cell(x, y) ?? {};
+        const icon = mark ? ICON : 0;
+        const word = mark && !text ? textWidth(markOf(cell(x, y)), 14) : 0;
+        return icon + word + (slot(x) || chips()[x][y]);
+    };
+    const grid = createMemo(() =>
+        gridOf(
+            rows().map((row) => row.label),
+            columns().map(({ label }, x) => ({
+                name: label,
+                numeric: numbers()[x],
+                cells: down((y) => ({
+                    text: cell(x, y)?.text ?? "",
+                    extra: extra(x, y),
+                })),
+            })),
+            width(),
+        ),
+    );
+    const data = (): DataTable => ({
+        columns: [
+            ...(labelled() ? [""] : []),
+            ...columns().map((column) => column.label),
+        ],
+        rows: rows().map((row, y) => [
+            ...(labelled() ? [row.label] : []),
+            ...columns().map(
+                (_, x) =>
+                    [markOf(cell(x, y)), cell(x, y)?.text]
+                        .filter(Boolean)
+                        .join(" ") || s.unknown,
+            ),
+        ]),
+    });
+    return {
+        rows,
+        columns,
+        cell,
+        labelled,
+        numeric: (x) => numbers()[x],
+        align: (x) =>
+            columns()[x].align === "left" && numbers()[x]
+                ? "right"
+                : columns()[x].align,
+        best: (x, y) => best().has(`${y}:${x}`),
+        cite,
+        naming,
+        common,
+        slot,
+        grid,
+        turned: () =>
+            columns().length > SIDE_BY_SIDE &&
+            (columns().length > rows().length ||
+                columns().some((column) => column.paper)),
+        data,
+    };
+}

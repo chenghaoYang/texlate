@@ -83,6 +83,7 @@ describe("titleWords", () => {
         ["《FlashAttention》的算子与硬件", "》的|算子|与|硬件"],
         ["第3页的高分辨率图像", "第3页的|高分辨率|图像"],
         ["智能体的上下文学习，值不值", "智能体的|上下文|学习，|值|不值"],
+        ["它们省的是哪一步，这一步值不值", "是|哪一步，|这一步"],
     ])("分词器切碎的术语接回原样：%s", (title, cut) => {
         expect(titleWords(title).join("")).toBe(title);
         expect(titleWords(title).join("|")).toContain(cut);
@@ -224,6 +225,21 @@ describe("Title", () => {
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(kept);
+        dispose();
+    });
+
+    it("换行写的标题照样换行，每行各自分句", () => {
+        const root = document.createElement("h1");
+        const text = "先看编码器。\n再看免训练版，\n  会不会掉？";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(
+            [...root.querySelectorAll("br, .ui-clause")].map(
+                (el) => el.textContent,
+            ),
+        ).toEqual(["先看编码器。", "", "再看免训练版，", "", "会不会掉？"]);
         dispose();
     });
 

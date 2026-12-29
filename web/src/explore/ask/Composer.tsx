@@ -3,12 +3,11 @@
 
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { PaperCard } from "../../api/client";
-import { shortName } from "../../blocks/context";
 import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
 import PaperFace from "../../paper/PaperFace";
 import { composing } from "../../ui/keys";
-import { titleOf } from "../papers";
+import { shortOf, titleOf } from "../papers";
 import {
     addPapers,
     dropPaper,
@@ -153,11 +152,11 @@ export default function Composer(props: {
                                     type="button"
                                     class="ask-paper"
                                     title={titleOf(paper, zh)}
-                                    aria-label={s.dropPaper(shortName(paper))}
+                                    aria-label={s.dropPaper(shortOf(paper, zh))}
                                     onClick={() => dropPaper(paper)}
                                 >
                                     <PaperFace paper={paper} />
-                                    <span>{shortName(paper)}</span>
+                                    <span>{shortOf(paper, zh)}</span>
                                     <Icon name="close" size={9} />
                                 </button>
                             )}

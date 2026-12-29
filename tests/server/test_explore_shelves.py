@@ -64,7 +64,7 @@ def test_each_shelf_has_one_kind_of_reason_and_no_paper_twice() -> None:
     shown = [key for row in rows.values() for key in row.shelf.papers]
     assert len(shown) == len(set(shown))
     assert rows["cocited"].reasons["arxiv:2504.10000"][0].text == (
-        "《TreeDraft》正文 9 次提到它"
+        "《TreeDraft》正文9次提到它"
     )
 
 
@@ -89,7 +89,7 @@ def test_weekend_puts_new_papers_last() -> None:
 
 
 def test_shelf_says_when_the_last_check_was_long_ago() -> None:
-    assert _rows(checked=NOW - DAY)["fresh"].shelf.note.startswith("arXiv 近 14 天")
+    assert _rows(checked=NOW - DAY)["fresh"].shelf.note.startswith("arXiv近14天")
     assert _rows(checked=NOW - 6 * DAY)["fresh"].shelf.note == (
-        "上次联网查到 12 月 24 日为止"
+        "上次联网查到12月24日为止"
     )

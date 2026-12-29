@@ -5,7 +5,8 @@ import { titleWords } from "../text/typeset";
 const WIDE =
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。、：；！？（）「」]/u;
 const NARROW = /[ilIjtf.,:;'|()[\]\s·]/u;
-const BROAD = /[A-Zmw%@&+=×−]/u;
+const DIGIT = /[\d+=×−–<>~]/u;
+const BROAD = /[A-Zmw@&]/u;
 
 /** 估计一行字占的宽度，略偏宽；用来给坐标轴和线尾的名字留位置 */
 export function textWidth(text: string, size: number): number {
@@ -15,9 +16,13 @@ export function textWidth(text: string, size: number): number {
             ? 1
             : NARROW.test(char)
               ? 0.34
-              : BROAD.test(char)
-                ? 0.72
-                : 0.58;
+              : DIGIT.test(char)
+                ? 0.64
+                : BROAD.test(char)
+                  ? 0.72
+                  : char === "%"
+                    ? 0.9
+                    : 0.58;
     return Math.ceil(em * size);
 }
 

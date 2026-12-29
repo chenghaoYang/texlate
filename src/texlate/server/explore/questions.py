@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import short_title, spaced, width
+from texlate.server.explore.excerpt import short_title, tight, width
 from texlate.server.explore.notes import Note, notes
 
 if TYPE_CHECKING:
@@ -185,8 +185,8 @@ def _asked(claim: str, paper: LibraryPaper) -> str:
 
 
 def _fit(question: str) -> str:
-    """补上中英文之间的空格；太长的不要。"""
-    question = spaced(question)
+    """去掉中文旁边手打的空格；太长的不要。"""
+    question = tight(question)
     return question if width(question) <= _LONGEST else ""
 
 
@@ -198,10 +198,8 @@ def _subject(what: str, paper: LibraryPaper) -> str:
     generic = _GENERIC.match(what)
     if generic is None:
         return what
-    name = short_title(paper.card, "zh", _NAME)
-    if name.endswith("…"):
-        return generic[1]
-    return f"{name}的{generic[1]}"
+    name = short_title(paper.card, "zh")
+    return f"{name}的{generic[1]}" if width(name) <= _NAME else generic[1]
 
 
 def _plan(rest: str) -> tuple[str, tuple[tuple[str, str], ...]]:

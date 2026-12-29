@@ -4,8 +4,8 @@ import { createMemo, For, Show } from "solid-js";
 import type { BarsBlock } from "../api/client";
 import Chart, { type Readout } from "./Chart";
 import Title from "../ui/Title";
-import CiteChip, { doubtful, sourcing } from "./Cite";
-import { citeLabel, useBlocks } from "./context";
+import CiteChip, { chipWidth, doubtful, sourcing } from "./Cite";
+import { useBlocks } from "./context";
 import { createFocus, stepping } from "./focus";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
@@ -99,17 +99,14 @@ export default function Bars(props: { block: BarsBlock }) {
                     : s.same(other.label),
         };
     };
+    const beside = (bar: Bar) => [bar.group, bar.label];
     /** 条末的字有多宽：数值，加上它自己的页码标签。突出的那根用半粗，按大一号估 */
     const room = (bar: Bar) => {
         const cite = own(bar);
         const chip = cite
-            ? citeLabel(blocks(), cite, !!blocks().named?.has(cite))
-            : "";
-        return (
-            8 +
-            textWidth(text(bar.value), 14.5) +
-            (chip ? textWidth(chip, 11) + 14 : 0)
-        );
+            ? chipWidth(blocks(), cite, { beside: beside(bar) })
+            : 0;
+        return 8 + textWidth(text(bar.value), 14.5) + chip;
     };
     const sized = createMemo(() =>
         barScale(
@@ -232,6 +229,9 @@ export default function Bars(props: { block: BarsBlock }) {
                                                             <CiteChip
                                                                 cite={cite()}
                                                                 about="number"
+                                                                beside={beside(
+                                                                    bar,
+                                                                )}
                                                             />
                                                         )}
                                                     </Show>

@@ -11,7 +11,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import short_title, spaced
+from texlate.server.explore.excerpt import short_title, tight
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
@@ -49,7 +49,6 @@ _SHARED: Final = 3
 _CELL: Final = 84
 _FEW: Final = 24
 _ROOTS: Final = 3
-_TITLE: Final = 12
 #: 精读写两篇关系时开头的词，和指代另一篇的说法
 _OPPOSED: Final = "对立"
 _IT = re.compile(r"对方|^它")
@@ -79,7 +78,7 @@ _TEXT: Final = {
         "study": "你库里的两篇都研究它",
         "mention": "你库里的两篇都谈到它",
         "own": "两篇都在你库里",
-        "apart": "，有 {n} 篇相同的参考文献，却谁也没有引用谁。",
+        "apart": "，有{n}篇相同的参考文献，却谁也没有引用谁。",
         "unlinked": "，谁也没有引用谁。",
         "opposed": "**精读怎么看它们的分歧** {text}（这句是模型归纳的，细节以原文为准。）",
         "linked": "，{later}引用了{earlier}。",
@@ -89,9 +88,9 @@ _TEXT: Final = {
         "claim": "结论",
         "found": "测到的",
         "doubt": "短处",
-        "roots": "两篇都引用了{names}等 {n} 篇。",
-        "contrast": "{one} 和 {other}，差在哪",
-        "said": "{one}里有一句直接的比较，全文 {n} 次提到对方。",
+        "roots": "两篇都引用了{names}等{n}篇。",
+        "contrast": "{one}和{other}，差在哪",
+        "said": "{one}里有一句直接的比较，全文{n}次提到对方。",
         "said_once": "{one}里有一句直接的比较。",
         "side": "这是{one}一方的说法。{other}还不在你库里，它自己怎么说，要看原文。",
         "brief": "**{name}** {brief}",
@@ -183,15 +182,13 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
         blocks.append(prose(words["opposed"].format(text=opposed)))
     if roots[_ROOTS:]:
         names = "".join(
-            f"《{short_title(desk.titled(ref), 'zh', 22)}》" for ref in roots[:_ROOTS]
+            f"《{short_title(desk.titled(ref), 'zh')}》" for ref in roots[:_ROOTS]
         )
         blocks.append(prose(words["roots"].format(names=names, n=len(roots))))
     if topic:
         title = words["both" if alike else "one"].format(topic=TOPICS[topic].name("zh"))
     else:
-        title = words["contrast"].format(
-            one=_short_name(desk, one), other=_short_name(desk, other)
-        )
+        title = words["contrast"].format(one=desk.label(one), other=desk.label(other))
     return Draft(
         format="versus",
         title=title,
@@ -202,11 +199,6 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
         teaser=words["teaser"].format(one=desk.name(one), other=desk.name(other)),
         leads=[one, other],
     )
-
-
-def _short_name(desk: Desk, key: str) -> str:
-    """标题里的称呼：有名字用名字，没有就用短题目。"""
-    return desk.called(key) or short_title(desk.card(key), desk.lang, _TITLE)
 
 
 def _table(desk: Desk, papers: list[LibraryPaper]) -> TableBlock:
@@ -229,10 +221,7 @@ def _table(desk: Desk, papers: list[LibraryPaper]) -> TableBlock:
     return TableBlock(
         type="table",
         title=words["table"],
-        columns=[
-            TableColumn(label=short_title(p.card, "zh", _TITLE), paper=p.key)
-            for p in papers
-        ],
+        columns=[TableColumn(label=desk.label(p.key), paper=p.key) for p in papers],
         rows=rows,
     )
 
@@ -266,7 +255,7 @@ def _short(text: str) -> str:
         if end > _FEW and stop > _CELL:
             break
         end = stop
-    return spaced(f"{text[:end]}。") if text else ""
+    return tight(f"{text[:end]}。") if text else ""
 
 
 # ---------- 正文里的比较 ----------
@@ -318,9 +307,7 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
     blocks.append(prose(words["side"].format(one=one, other=other)))
     return Draft(
         format="versus",
-        title=words["contrast"].format(
-            one=_short_name(desk, teller), other=_short_name(desk, key)
-        ),
+        title=words["contrast"].format(one=desk.label(teller), other=desk.label(key)),
         dek=words["said" if often > 1 else "said_once"].format(
             one=one, other=other, n=often
         ),

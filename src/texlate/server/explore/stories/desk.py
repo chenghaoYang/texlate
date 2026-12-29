@@ -13,7 +13,7 @@ from functools import reduce
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import nickname, short_title, spaced
+from texlate.server.explore.excerpt import nickname, short_title, tight
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
 from texlate.server.explore.text import tokens
@@ -75,8 +75,6 @@ _CONTINUES = re.compile(
     r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
     re.IGNORECASE,
 )
-#: 文中提到一篇论文时，名字最宽这么多，以汉字计
-_NAME: Final = {"zh": 14, "en": 20}
 #: 简介最多这么长，只取完整的句子
 _BRIEF: Final = {"zh": 130, "en": 320}
 #: 至少有这么多相同的词，才算在讲同一件事
@@ -104,6 +102,11 @@ class Draft:
     leads: list[str] = field(default_factory=list)
     #: 配它的一张原图；图目录要读源码，选中这则故事以后才去找
     figure_of: str = ""
+
+    def __post_init__(self) -> None:
+        """精读和译文里常有手打的空格，标题与说明里都不留。"""
+        self.title, self.dek = tight(self.title), tight(self.dek)
+        self.teaser = tight(self.teaser)
 
 
 @dataclass(slots=True)
@@ -133,7 +136,7 @@ class Desk:
         return found or PaperCard(key=ref.key, title=ref.title)
 
     def called(self, key: str) -> str:
-        """大家对它的称呼：题目里的名字，题目没写就看引用它的论文怎么叫；没有时为空。"""
+        """正文里怎么写它，用来在原话里找它；题目没写名字就看引用者怎么叫，没有时为空。"""
         if key not in self._called:
             self._called[key] = self._nickname(key)
         return self._called[key]
@@ -154,13 +157,14 @@ class Desk:
         own = [word for word, _ in used.most_common() if not topics_in(word)]
         return next(iter((*same, *filter(None, [name]), *own)), "")
 
-    def name(self, key: str, limit: float = 0) -> str:
-        """文中提到它时的写法：中文题目带书名号，题目里没有的称呼不带。"""
-        card, called = self.card(key), self.called(key)
-        if called and nickname(card.title).lower() != called.lower():
-            return called
-        title = called or short_title(card, self.lang, limit or _NAME[self.lang])
-        return f"《{title}》" if self.lang == "zh" else title
+    def label(self, key: str) -> str:
+        """给读者看的称呼，标题、表头与正文里都是这一个，也和界面上的出处标签一致。"""
+        return short_title(self.card(key), self.lang)
+
+    def name(self, key: str) -> str:
+        """句子里提到它时的写法，中文带书名号。"""
+        label = self.label(key)
+        return f"《{label}》" if self.lang == "zh" else label
 
     def names(self, keys: Sequence[str]) -> str:
         """几篇连着念。"""
@@ -289,7 +293,7 @@ def prose(text: str, cites: Sequence[Cite] = ()) -> ProseBlock:
 def paragraph(lead: str, note: Note) -> ProseBlock:
     """一段正文，角标留在原来的位置；``lead`` 是开头加粗的小标题，有它时文中不再加粗。"""
     text = f"**{lead}** {note.text.replace('**', '')}" if lead else note.text
-    return ProseBlock(type="prose", text=spaced(text), cites=note.cites)
+    return ProseBlock(type="prose", text=tight(text), cites=note.cites)
 
 
 def listing(rows: Iterable[Note]) -> ProseBlock:
@@ -302,14 +306,14 @@ def caveat(title: str, note: Note) -> Block:
     """一条保留意见：有出处的写成正文，好点开核对；没有的写成提示。"""
     if note.cites:
         return paragraph(title, note)
-    return callout("warning", title, spaced(note.plain))
+    return callout("warning", title, note.plain)
 
 
 def callout(
     tone: Literal["insight", "warning", "question", "idea"], title: str, text: str
 ) -> CalloutBlock:
     """一条提示。"""
-    return CalloutBlock(type="callout", tone=tone, title=title, text=text)
+    return CalloutBlock(type="callout", tone=tone, title=tight(title), text=tight(text))
 
 
 def picks(title: str, rows: Iterable[tuple[str, str]]) -> PapersBlock:

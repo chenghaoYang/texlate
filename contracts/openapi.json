@@ -323,11 +323,18 @@
         "type": "object"
       },
       "AskList": {
-        "description": "全部对话与为当前画像准备的提问建议。",
+        "description": "全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。",
         "properties": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
           "suggestions": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AskSuggestion"
             },
             "title": "Suggestions",
             "type": "array"
@@ -342,7 +349,8 @@
         },
         "required": [
           "threads",
-          "suggestions"
+          "suggestions",
+          "papers"
         ],
         "title": "AskList",
         "type": "object"
@@ -442,6 +450,28 @@
           "quotes"
         ],
         "title": "AskStep",
+        "type": "object"
+      },
+      "AskSuggestion": {
+        "description": "一条可以直接问的问题；``papers`` 是它讲的几篇，照原样作为提问的范围。",
+        "properties": {
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "papers"
+        ],
+        "title": "AskSuggestion",
         "type": "object"
       },
       "AskSummary": {
@@ -4999,7 +5029,7 @@
         "type": "object"
       },
       "LibraryPaper": {
-        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``takeaway`` 是当前修订的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
+        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与\n``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前修订的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
         "properties": {
           "abstract": {
             "title": "Abstract",
@@ -5042,6 +5072,11 @@
             "title": "Keywords",
             "type": "array"
           },
+          "nick": {
+            "default": "",
+            "title": "Nick",
+            "type": "string"
+          },
           "pages": {
             "default": 0,
             "title": "Pages",
@@ -5063,6 +5098,16 @@
             },
             "title": "Sections",
             "type": "array"
+          },
+          "short": {
+            "default": "",
+            "title": "Short",
+            "type": "string"
+          },
+          "short_zh": {
+            "default": "",
+            "title": "Short Zh",
+            "type": "string"
           },
           "suggestion": {
             "anyOf": [
@@ -5095,6 +5140,9 @@
           "abstract_original",
           "sections",
           "keywords",
+          "nick",
+          "short",
+          "short_zh",
           "summary",
           "enriched",
           "takeaway",
@@ -5709,7 +5757,7 @@
         "type": "object"
       },
       "PaperCard": {
-        "description": "论文名片。空串或空值表示未知，前端不得据此推断。",
+        "description": "论文名片。空串或空值表示未知，前端不得据此推断。\n\n``nick`` 是论文的名字，不分语言，如 LiteFrame、CLIP，没有名字时为空。放不下整个\n题目的地方用 ``short`` 或 ``short_zh``：有名字时就是名字，没有时是题目里能单独看懂\n的一截，不带省略号。",
         "properties": {
           "abstract": {
             "default": "",
@@ -5769,6 +5817,12 @@
             "title": "Match",
             "type": "number"
           },
+          "nick": {
+            "description": "论文的名字。",
+            "readOnly": true,
+            "title": "Nick",
+            "type": "string"
+          },
           "org": {
             "default": "",
             "title": "Org",
@@ -5795,6 +5849,18 @@
             "default": false,
             "title": "Seen",
             "type": "boolean"
+          },
+          "short": {
+            "description": "英文界面的短称呼。",
+            "readOnly": true,
+            "title": "Short",
+            "type": "string"
+          },
+          "short_zh": {
+            "description": "中文界面的短称呼。",
+            "readOnly": true,
+            "title": "Short Zh",
+            "type": "string"
           },
           "stars": {
             "anyOf": [
@@ -5866,7 +5932,10 @@
           "match",
           "saved",
           "seen",
-          "art"
+          "art",
+          "nick",
+          "short",
+          "short_zh"
         ],
         "title": "PaperCard",
         "type": "object"

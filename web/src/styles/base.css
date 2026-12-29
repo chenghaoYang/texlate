@@ -36,8 +36,8 @@
         "Noto Sans CJK SC", sans-serif;
     /* 西文在前，见 fonts.css */
     --font-serif:
-        "TX Charter", "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC",
-        "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+        "TX Charter", "TX Songti", "Songti SC", "Source Han Serif SC",
+        "Noto Serif CJK SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
     /* 统一 z-index 层级表（全站单源） */
     --z-sticky: 10;
     --z-menu: 20;

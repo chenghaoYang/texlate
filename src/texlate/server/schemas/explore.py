@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from texlate.server.explore.excerpt import nickname, short_title
 from texlate.server.schemas.art import Art, art_of
 from texlate.server.schemas.blocks import (  # noqa: TC001 -- pydantic 运行时需要
     Block,
@@ -50,7 +51,12 @@ class Reason(_Out):
 
 
 class PaperCard(_Out):
-    """论文名片。空串或空值表示未知，前端不得据此推断。"""
+    """论文名片。空串或空值表示未知，前端不得据此推断。
+
+    ``nick`` 是论文的名字，不分语言，如 LiteFrame、CLIP，没有名字时为空。放不下整个
+    题目的地方用 ``short`` 或 ``short_zh``：有名字时就是名字，没有时是题目里能单独看懂
+    的一截，不带省略号。
+    """
 
     key: str
     arxiv_id: str = ""
@@ -78,6 +84,24 @@ class PaperCard(_Out):
     def art(self) -> Art:
         """没有首页图时使用的封面图案。"""
         return art_of(self.key, " ".join((self.title, *self.topics)))
+
+    @computed_field
+    @property
+    def nick(self) -> str:
+        """论文的名字。"""
+        return nickname(self.title)
+
+    @computed_field
+    @property
+    def short(self) -> str:
+        """英文界面的短称呼。"""
+        return short_title(self, "en")
+
+    @computed_field
+    @property
+    def short_zh(self) -> str:
+        """中文界面的短称呼。"""
+        return short_title(self, "zh")
 
 
 class Story(_Out):
@@ -382,11 +406,19 @@ class AskSummary(_Out):
     updated_at: float
 
 
+class AskSuggestion(_Out):
+    """一条可以直接问的问题；``papers`` 是它讲的几篇，照原样作为提问的范围。"""
+
+    question: str
+    papers: list[str]
+
+
 class AskList(_Out):
-    """全部对话与为当前画像准备的提问建议。"""
+    """全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。"""
 
     threads: list[AskSummary]
-    suggestions: list[str]
+    suggestions: list[AskSuggestion]
+    papers: dict[str, PaperCard]
 
 
 class FigureImage(_Out):
@@ -425,6 +457,7 @@ __all__ = [
     "AskQuote",
     "AskRequest",
     "AskStep",
+    "AskSuggestion",
     "AskSummary",
     "AskThread",
     "AskTurn",

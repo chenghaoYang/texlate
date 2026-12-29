@@ -32,7 +32,7 @@ export default function PageHeader(props: {
                         <p>{props.over}</p>
                     </Show>
                     <h1>
-                        <Title text={props.title} />
+                        <Title text={props.title} clauses />
                     </h1>
                     <Show when={props.note}>
                         <p>{props.note}</p>

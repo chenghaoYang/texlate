@@ -264,6 +264,36 @@ describe("非写不可的与让位的", () => {
         expect(second[0].from).toBe(FLOOR);
     });
 
+    /** 先写得很短，放大到 800 才展开 */
+    const sign = {
+        forms: [rightward(10), { ...rightward(200), from: 800 }],
+        must: true,
+    };
+    it("往后要展开的那一处，别的字事先让开", () => {
+        // 写在右侧眼下没有东西挡着，展开以后会被压住
+        const beside: Form = {
+            ...line(60),
+            spots: [...rightward(60).spots, [-30, -30]],
+        };
+        const [, title] = planned([
+            label(0, 0, sign),
+            label(0.2, 0, { forms: [beside] }),
+        ]);
+        expect(title).toEqual([
+            { form: 0, spot: 1, from: FLOOR, to: Infinity },
+        ]);
+    });
+
+    it("展开会压住别人时先不展开", () => {
+        const [first, second] = planned([
+            label(0, 0, sign),
+            label(0.1, 0, sign),
+        ]);
+        expect(second[1].from).toBe(800);
+        expect(first[1].from).toBeCloseTo((200 + 4) / 0.1);
+        expect(first[0].to).toBe(first[1].from);
+    });
+
     it("岛名排在最前也最后放，别的字让得开就不碰它", () => {
         const [name, title] = planned([
             label(0, 0, { forms: only, yields: true }),

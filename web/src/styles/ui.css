@@ -185,6 +185,7 @@ main.page.headed.wide {
 .ui-page-title h1 {
     margin: 0;
     font: 700 var(--text-large) var(--font-title);
+    text-wrap: balance;
 }
 .ui-page-title h1 + p {
     margin: 6px 0 0;

@@ -61,6 +61,7 @@ export type AskTurn = S["AskTurn"];
 export type AskThread = S["AskThread"];
 export type AskRequest = S["AskRequest"];
 export type AskSummary = S["AskSummary"];
+export type AskSuggestion = S["AskSuggestion"];
 export type AskList = S["AskList"];
 export type FigureImage = S["FigureImage"];
 export type PaperFigure = S["PaperFigure"];

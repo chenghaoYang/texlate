@@ -1,6 +1,7 @@
 // 今日大卡的剪法。封面故事用论文主题的八种图案，其余几种版式各有自己的一叠纸：
 // 两色对开、一道空隙、镂空的数字、掀起一角的色纸、摆书的拱窗、挂论文的线。
 
+import type { Scheme } from "../../art/paper";
 import type { Dice } from "../../art/random";
 import {
     BLEED,
@@ -17,6 +18,7 @@ import {
     leftOf,
     over,
     polygon,
+    rect,
     rightOf,
     wholeSheet,
 } from "../../art/shapes";
@@ -103,23 +105,48 @@ export const seam =
         return { sheets, focus: [w * 0.5, h * 0.4] };
     };
 
-/** 数字镂空成一口深井；每段字的位置由卡片按字宽算好，单位是画幅 */
+/** 一段镂空的字：数字剪成一口深井，单位只剪一层 */
+export interface Numeral {
+    digits: Letters["runs"];
+    unit: Letters["runs"];
+}
+
+/** 数字的位置由卡片按字宽算好，单位是画幅。单位的笔画细，剪深了会被台阶和影子填满，
+    所以只剪透最前一张纸，底下垫一整块颜色。夜里前面的纸暗、里面的亮，剪口一进去就要亮起来，
+    远看才认得清 */
 export const numeral =
-    (runs: Letters["runs"], focus: Point): Design =>
+    ({ digits, unit }: Numeral, focus: Point, scheme: Scheme): Design =>
     (scene) => {
         const steps = scene.levels - 1;
+        const night = scheme === "dark";
         // 笔画粗细约为字号的四分之一，几级台阶加起来不能把它填满
         const tread = 0.078 / steps;
         const sheets: Sheet[] = [
             { solid: [wholeSheet(scene)], depth: 0.18, accent: true },
         ];
-        for (let k = 1; k <= steps; k++)
+        for (let k = 1; k < steps; k++)
             sheets.push({
                 solid: [wholeSheet(scene)],
-                letters: { runs, inset: (steps - k) * tread },
-                depth: k / steps,
-                rise: 0.6,
+                letters: { runs: digits, inset: (steps - k) * tread },
+                depth: (k / steps) ** (night ? 3.4 : 1),
+                rise: night ? 0.4 : 0.6,
             });
+        sheets.push(
+            {
+                solid: unit.map(({ at: [x, y], size }) =>
+                    rect(x - 1, y - size, scene.w - x + 1, size * 1.3),
+                ),
+                depth: night ? 0.08 : 0.3,
+                rise: 0.2,
+                rests: true,
+            },
+            {
+                solid: [wholeSheet(scene)],
+                letters: { runs: [...digits, ...unit], inset: 0 },
+                depth: 1,
+                rise: night ? 0.4 : 0.6,
+            },
+        );
         return { sheets, focus };
     };
 
