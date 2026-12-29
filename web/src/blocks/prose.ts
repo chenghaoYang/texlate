@@ -44,13 +44,34 @@ const innerOf = (token: Token): Token[] | undefined =>
           ? token.tokens
           : undefined;
 
-/** 正文里的角标，按阅读的先后 */
-export const marksIn = (tokens: readonly Token[]): CiteToken[] =>
-    tokens.flatMap((token) => [
-        ...marksIn(innerOf(token) ?? []),
-        ...(token.type === "cite" ? [token as CiteToken] : []),
-        ...(token.type === "keep" ? [(token as KeepToken).cite] : []),
-    ]);
+/** 这些里面的字自成一段 */
+const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
+
+/** 正文里的角标，按阅读的先后。beside 是写在它旁边的字：这一段的小标题，以及从上一个角标
+ *  到它的那些 */
+export function marksIn(
+    tokens: readonly Token[],
+): { mark: CiteToken; beside: string[] }[] {
+    const found: { mark: CiteToken; beside: string[] }[] = [];
+    let lead = "";
+    let words = "";
+    const walk = (list: readonly Token[]) => {
+        for (const token of list) {
+            if (BLOCKS.test(token.type)) lead = words = "";
+            if (token.type === "lead") lead = token.raw;
+            const inner = innerOf(token);
+            if (inner) walk(inner);
+            else if ("text" in token) words += token.text;
+            const mark =
+                token.type === "keep" ? (token as KeepToken).cite : token;
+            if (mark.type !== "cite") continue;
+            found.push({ mark: mark as CiteToken, beside: [lead, words] });
+            words = "";
+        }
+    };
+    walk(tokens);
+    return found;
+}
 
 const seek = (pattern: RegExp) => (src: string) => {
     const at = src.search(pattern);
@@ -127,6 +148,25 @@ markdown.use({ extensions: [math, cite, strong] });
 export const langOf = (text: string): "en" | undefined =>
     /\p{Script=Han}/u.test(text) ? undefined : "en";
 
+/** 不能从中间断开的外文超过这么多字母，或者外文占了太多宽度，这一段就不两端对齐：
+ *  一行里能匀的地方少，字距会被拉得稀稀落落 */
+const UNBROKEN = 12;
+const MOSTLY = 0.88;
+
+/** 几乎全是汉字的段落，两端可以对齐 */
+export function even(source: string): boolean {
+    const text = source.replace(/\[\d[^\]]*\]|\*\*/g, "");
+    const wide =
+        text.match(/[\p{Script=Han}，。、；：？！（）《》]/gu)?.length ?? 0;
+    const foreign =
+        text.match(/[^\s\p{Script=Han}，。、；：？！（）《》]+/gu) ?? [];
+    const narrow = foreign.reduce((sum, word) => sum + word.length, 0) / 2;
+    return (
+        foreign.every((word) => word.length <= UNBROKEN) &&
+        wide >= MOSTLY * (wide + narrow)
+    );
+}
+
 const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
 const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";
 const loose = (west: string) =>
@@ -138,7 +178,10 @@ const loose = (west: string) =>
 const LOOSE = loose(WEST);
 /** 百分号后面的间隙浏览器不给，要等 typeset 来补，所以只在成段的文字里收 */
 const LOOSE_UNITS = loose(`${WEST}%‰°℃`);
-export const tighten = (text: string): string => text.replace(LOOSE, "");
+/** 数和后面的单位写在同一行，如「14.5 ms」 */
+const UNIT = /(?<=\d) (?=[\p{Script=Latin}µ°]{1,3}(?![\p{Script=Latin}\d]))/gu;
+const glue = (text: string) => text.replace(UNIT, "\u00a0");
+export const tighten = (text: string): string => glue(text.replace(LOOSE, ""));
 
 /** 空格常落在加粗、公式的边上，所以把一段的文字连起来看，再各自改回去 */
 function tightenAll(tokens: Token[]): Token[] {
@@ -165,9 +208,9 @@ function tightenAll(tokens: Token[]): Token[] {
     const cuts = [...whole.matchAll(LOOSE_UNITS)].map(
         (hit) => [hit.index, hit.index + hit[0].length] as const,
     );
-    if (cuts.length)
-        for (const { token, from } of leaves)
-            token.text = [...token.text.matchAll(/ +|[^ ]+/g)]
+    for (const { token, from } of leaves)
+        token.text = glue(
+            [...token.text.matchAll(/ +|[^ ]+/g)]
                 .filter(
                     (run) =>
                         !cuts.some(
@@ -175,11 +218,10 @@ function tightenAll(tokens: Token[]): Token[] {
                                 a <= from + run.index && from + run.index < b,
                         ),
                 )
-                .join("");
+                .join(""),
+        );
     return tokens;
 }
-const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
-
 const STOPS = "，。、；：？！）」』》”’.,;:!?)\\]";
 const ALL_STOPS = new RegExp(`[${STOPS}]`, "gu");
 const ONLY_STOPS = new RegExp(`^[${STOPS}]*$`, "u");
@@ -246,8 +288,8 @@ export function lastWord(tokens: Token[]): [Token[], Token[]] {
         : [tokens, []];
 }
 
-/** 这些标点的右半边是空的，收掉 */
-const HOLLOW = /[，。、；：？）】》〉」』〕〗]$/u;
+/** 词尾的几个标点，右半边都是空的 */
+const HOLLOW = /[，。、；：？）】》〉」』〕〗]+$/u;
 
 /** 词尾的全角标点收掉右边的空，标签才离它所属的那句近 */
 function tuck(tokens: Token[]): Seat {
@@ -264,14 +306,18 @@ function tuck(tokens: Token[]): Seat {
         };
     }
     const { text: whole } = last as Tokens.Text;
+    const marks = HOLLOW.exec(whole)?.[0];
     // 感叹号在字身正中，右边的空刚好当间隔
-    if (!HOLLOW.test(whole)) return { tokens, tight: whole.endsWith("！") };
-    const mark = whole.slice(-1);
+    if (!marks) return { tokens, tight: whole.endsWith("！") };
     return {
         tokens: [
             ...before,
-            text(whole.slice(0, -1)),
-            { type: "squeeze", raw: mark, text: mark },
+            text(whole.slice(0, -marks.length)),
+            ...Array.from(marks, (mark) => ({
+                type: "squeeze",
+                raw: mark,
+                text: mark,
+            })),
         ],
         tight: true,
     };
@@ -301,20 +347,80 @@ const chipAt = (token: Token | undefined): CiteToken | undefined => {
         : undefined;
 };
 
-/** 排版前的最后一步：段末的词不拆开；角标跟紧前面的词，和后面那句隔开。角标后面是标点时
- *  标点跟着它，什么也没有时不隔 */
+/** 比这长的整段加粗是在强调，不是小标题 */
+const HEADING = 30;
+
+/** 只有一句加粗的段落是小标题 */
+function titled(token: Token): Token {
+    const [only, ...rest] = innerOf(token) ?? [];
+    return token.type === "paragraph" &&
+        only?.type === "strong" &&
+        !rest.length &&
+        only.raw.length <= HEADING &&
+        !/[。！？；!?;]\**$/u.test(only.raw)
+        ? { ...token, type: "heading", tokens: innerOf(only) }
+        : token;
+}
+
+/** 段首加粗的几个字后面留了空格，如「**怎么做** 先……」，是写在段里的小标题，和正文隔开 */
+export interface LeadToken {
+    type: "lead";
+    raw: string;
+    tokens: Token[];
+    /** 以书名号之类收尾，右边本来就空着半个字 */
+    hollow: boolean;
+}
+function headed(tokens: Token[]): Token[] {
+    const [first, second, ...rest] = tokens;
+    if (
+        first?.type !== "strong" ||
+        second?.type !== "text" ||
+        !/^\s/.test(second.raw)
+    )
+        return tokens;
+    const { raw, text } = first as Tokens.Strong;
+    const lead: LeadToken = {
+        type: "lead",
+        raw,
+        tokens: innerOf(first) ?? [],
+        hollow: HOLLOW.test(text),
+    };
+    return [lead, second, ...rest];
+}
+
+/** 段首的左括号收掉左边空着的半个字，和上下几行对齐 */
+function flush(tokens: Token[]): Token[] {
+    const [first, ...rest] = tokens;
+    if (!first) return tokens;
+    if (first.type !== "text") {
+        const inside =
+            /^(?:strong|lead|em)$/.test(first.type) && innerOf(first);
+        return inside ? [{ ...first, tokens: flush(inside) }, ...rest] : tokens;
+    }
+    const whole = (first as Tokens.Text).text;
+    return OPENS.test(whole)
+        ? [
+              { type: "open", raw: whole[0], text: whole[0] },
+              text(whole.slice(1)),
+              ...rest,
+          ]
+        : tokens;
+}
+
+/** 排版前的最后一步：段首的小标题和括号摆好，段末的词不拆开；角标跟紧前面的词，和后面那句
+ *  隔开。角标后面是标点时标点跟着它，什么也没有时不隔 */
 export function arrange(tokens: Token[]): Token[] {
     let out: Token[] = [];
-    for (const token of tokens) {
+    for (const given of tokens) {
+        const token = titled(given);
         if (token.type === "list")
             for (const item of (token as Tokens.List).items)
                 item.tokens = arrange(item.tokens);
         else if ("tokens" in token && token.tokens) {
-            const inner = arrange(token.tokens);
             // 列表项里的一行字是带子项的 text
             token.tokens = /^(?:paragraph|text)$/.test(token.type)
-                ? closed(inner)
-                : inner;
+                ? closed(flush(arrange(headed(token.tokens))))
+                : arrange(token.tokens);
         }
         if (token.type === "cite") {
             const [rest, word] = seat(out);
