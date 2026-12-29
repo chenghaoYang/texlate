@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type {
-    AskThread,
+    AskRequest,
     Job,
     PaperDetail,
     Profile,
@@ -18,8 +18,8 @@ import type {
     TodayAction,
     TodayState,
 } from "../src/api/types.ts";
+import { askSamples } from "./asks.ts";
 import { atlasSample } from "./atlasSample.ts";
-
 import { FIGURES } from "./figures.ts";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -109,28 +109,7 @@ export function exploreFixtures(): Plugin {
     let sorting = 0;
     let saved = load<SavedPapers>("saved");
     let profile = load<Profile>("profile");
-    const live = new Map<string, { at: number; thread: AskThread }>();
-
-    /** 回答逐块到达：先走步骤，再每 900 毫秒多一块 */
-    const answer = (id: string): AskThread => {
-        const entry = live.get(id);
-        if (!entry) return { ...load<AskThread>("ask"), id };
-        const thread = structuredClone(entry.thread);
-        const turn = thread.turns[thread.turns.length - 1];
-        const full = load<AskThread>("ask").turns[0];
-        const tick = Math.floor((Date.now() - entry.at) / 900);
-        const steps = full.steps.slice(0, Math.min(tick + 1, 4));
-        const blocks = full.blocks.slice(0, Math.max(0, tick - 3));
-        const done = blocks.length === full.blocks.length;
-        turn.steps = steps.map((step, i) => ({
-            ...step,
-            state: done || i < steps.length - 1 ? "done" : "running",
-        }));
-        turn.blocks = blocks;
-        if (turn.status !== "stopped") turn.status = done ? "done" : "running";
-        if (done) turn.followups = full.followups;
-        return thread;
-    };
+    const asks = askSamples(load);
 
     const today = (fx: string, date: string): TodayState => {
         const state = load<TodayState>("today");
@@ -239,45 +218,23 @@ export function exploreFixtures(): Plugin {
             },
         ],
         [
-            /^\/api\/explore\/asks\/([\w-]+)\/stop/,
-            (m) => {
-                const entry = live.get(m[1]);
-                const thread = answer(m[1]);
-                const turn = thread.turns[thread.turns.length - 1];
-                turn.status = "stopped";
-                if (entry) entry.thread = thread;
-                return thread;
-            },
+            /^\/api\/explore\/asks\/([\w-]+)\/(stop|restore)/,
+            ([, id, act]) =>
+                act === "stop" ? asks.stop(id) : asks.restore(id),
         ],
-        [/^\/api\/explore\/asks\/([\w-]+)/, (m) => answer(m[1])],
+        [
+            /^\/api\/explore\/asks\/([\w-]+)/,
+            ([, id], method) =>
+                method === "DELETE" ? asks.remove(id) : asks.get(id),
+        ],
         [
             /^\/api\/explore\/asks/,
-            (_, method, body: { question: string; scope: string[] }) => {
-                if (method !== "POST") return load("asks");
-                const id = `fx-${Date.now().toString(36)}`;
-                const base = load<AskThread>("ask");
-                live.set(id, {
-                    at: Date.now(),
-                    thread: {
-                        ...base,
-                        id,
-                        title: body.question,
-                        scope: body.scope,
-                        turns: [
-                            {
-                                ...base.turns[0],
-                                question: body.question,
-                                status: "running",
-                                steps: [],
-                                blocks: [],
-                                followups: [],
-                                finished_at: null,
-                            },
-                        ],
-                    },
-                });
-                return answer(id);
-            },
+            (_, method, body: AskRequest, { fx }) =>
+                method === "POST"
+                    ? asks.ask(body)
+                    : fx === "empty"
+                      ? { threads: [], suggestions: [] }
+                      : asks.all(),
         ],
     ];
 
