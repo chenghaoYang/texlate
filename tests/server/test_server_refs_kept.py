@@ -171,6 +171,7 @@ class TestKeptCrud:
             json={"key": "k1", "payload": {"text": "t"}},
         )
         force_status(client, tid, "done")
+        client.post("/api/tasks/trash", json={"task_ids": [tid], "trashed": True})
         assert client.delete(f"/api/task/{tid}").status_code == HTTPStatus.OK
         store = client.app.state.store
         assert store_call(client, store.kept.kept_list, tid) == {}

@@ -265,7 +265,7 @@ class TaskTrashRequest(BaseModel):
 
 
 class TaskTrashResponse(BaseModel):
-    """``POST /api/tasks/trash`` 响应。"""
+    """``POST /api/tasks/trash`` 响应；``task_ids`` 不含已经永久删除的。"""
 
     task_ids: list[str]
     trashed: bool

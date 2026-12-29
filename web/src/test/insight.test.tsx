@@ -258,8 +258,8 @@ describe("停下、没写成与重写", () => {
         expect(button(s.retry)).toBeTruthy();
     });
 
-    it("重写没成功时仍显示原来那版，并说明原因", async () => {
-        serveInsight({
+    it("重写没成功时仍显示原来那版，并说明原因；不想再写可以收起", async () => {
+        const server = serveInsight({
             reading: reading(),
             draft: reading({
                 status: "error",
@@ -272,6 +272,14 @@ describe("停下、没写成与重写", () => {
         expect(words("[role=status]").join()).toContain(
             s.rewriteFailed("额度用完了"),
         );
+        button(s.dismiss)!.click();
+        await pass();
+        expect(server.send).toHaveBeenLastCalledWith(ID, {
+            action: "stop",
+            question: "",
+        });
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect(words("[role=status]")).toEqual([]);
     });
 
     const broke = {
@@ -284,6 +292,12 @@ describe("停下、没写成与重写", () => {
         ["没写出来的重新写", { draft }, "analyze", ""],
         ["写到一半的接着写", { draft: reading(broke) }, "analyze", ""],
         ["重写没成的再重写", { reading: reading(), draft }, "refresh", ""],
+        [
+            "重写到一半的接着写",
+            { reading: reading(), draft: reading(broke) },
+            "analyze",
+            "",
+        ],
         [
             "没答成的重问这一句",
             { reading: reading(), thread: [turn("为什么？", broke)] },

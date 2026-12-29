@@ -105,6 +105,7 @@ export const s = pick(
         stopped: "写到这里停下了。",
         resume: "接着写",
         rewrite: "从头重写",
+        dismiss: "不用了",
         rewriteFailed: (why: string) =>
             `重写没有完成：${why}。下面是之前那版。`,
         dropped: (n: number) => `${n} 处没通过核对，已去掉。`,
@@ -243,6 +244,7 @@ export const s = pick(
         stopped: "Stopped here.",
         resume: "Continue",
         rewrite: "Start Over",
+        dismiss: "Dismiss",
         rewriteFailed: (why: string) =>
             `The rewrite didn’t finish: ${why}. This is the previous version.`,
         dropped: (n: number) =>

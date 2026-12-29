@@ -30,6 +30,7 @@ from texlate.server.auth import (
 from texlate.server.explore.corpus import CorpusLoader
 from texlate.server.http import _api_error, _options_json_checked
 from texlate.server.library_entry import EntryLoader
+from texlate.server.paper_insight import Edition
 from texlate.server.runner import Secrets, artifact_urls
 from texlate.server.schemas.common import TARGET_LANGS
 from texlate.server.settings import server_mode
@@ -37,6 +38,7 @@ from texlate.server.store import new_task_id, valid_task_id
 from texlate.xlat.client import AuthError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from texlate.channels import ChannelStore
@@ -182,6 +184,12 @@ class AppDeps:
     def task_dir(self, task_id: str) -> Path:
         """任务产物目录 ``root/tasks/<task_id>``——单源防各叶手拼漂移。"""
         return self.root / "tasks" / task_id
+
+    def edition(self, row: Mapping[str, Any]) -> Edition:
+        """任务表的一行当前发布的那一版。"""
+        pdf = self.store.files.file_record(row["id"], "en_pdf") or {}
+        folder, rev = self.task_dir(row["id"]), row["published_rev"] or 0
+        return Edition(folder, rev, pdf.get("path"), pdf.get("sha256"))
 
     async def drop_task_dir(self, task_id: str) -> None:
         """任务目录 rmtree（``ignore_errors``）——GB 级产物树重 I/O 卸出 loop。"""

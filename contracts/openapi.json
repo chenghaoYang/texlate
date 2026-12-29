@@ -4465,7 +4465,7 @@
       },
       "InsightRequest": {
         "additionalProperties": false,
-        "description": "对一篇论文的操作。\n\n``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，\n写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``\n分别停止精读和回答，已收到的内容保留。",
+        "description": "对一篇论文的操作。\n\n``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头\n重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``\n分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。",
         "properties": {
           "action": {
             "enum": [
@@ -8860,7 +8860,7 @@
         "type": "object"
       },
       "TaskTrashResponse": {
-        "description": "``POST /api/tasks/trash`` 响应。",
+        "description": "``POST /api/tasks/trash`` 响应；``task_ids`` 不含已经永久删除的。",
         "properties": {
           "task_ids": {
             "items": {
@@ -11023,7 +11023,7 @@
     },
     "/api/task/{task_id}": {
       "delete": {
-        "description": "终态任务删除：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。\n\nACTIVE 态 409——进行中任务先 ``POST cancel`` 收敛再删；删前补一条\n``done{status:\"deleted\"}`` 事件让在听的 SSE 流正常收尾（事件随\n行级联删，只服务实时订阅者）。内存 ``secrets`` 一并摘。",
+        "description": "永久删除「最近删除」里的论文：DB 行（FK 级联子表）+ ``tasks/{id}/`` 工作目录。\n\n还在论文库里的 409，界面手里的清单旧了也删不掉刚放回的论文。\nACTIVE 态 409——进行中任务先 ``POST cancel`` 收敛再删；删前补一条\n``done{status:\"deleted\"}`` 事件让在听的 SSE 流正常收尾（事件随\n行级联删，只服务实时订阅者）。内存 ``secrets`` 一并摘。",
         "operationId": "task_delete_api_task__task_id__delete",
         "parameters": [
           {
@@ -12352,7 +12352,7 @@
     },
     "/api/tasks/trash": {
       "post": {
-        "description": "移到「最近删除」或放回论文库，整批一起生效。\n\n只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。\n进行中的任务 409，先取消再删。",
+        "description": "移到「最近删除」或放回论文库，整批一起生效。\n\n只记下时间，译稿、阅读位置与分组都原样保留，到期由后台清理。\n进行中的任务 409，先取消再删。已经永久删除的跳过，一篇都不剩时 404。",
         "operationId": "tasks_trash_api_tasks_trash_post",
         "requestBody": {
           "content": {
