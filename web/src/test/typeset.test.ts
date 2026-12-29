@@ -158,4 +158,35 @@ describe("Title", () => {
         expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
         dispose();
     });
+
+    it("跟在标题后面的标签和最后一个词连在一起，中文外文都一样", () => {
+        const kept = (text: string, clauses: boolean) => {
+            const root = document.createElement("h1");
+            const dispose = renderSolid(
+                () =>
+                    createComponent(Title, {
+                        text,
+                        clauses,
+                        get children() {
+                            const chip = document.createElement("button");
+                            chip.textContent = "p.8";
+                            return chip;
+                        },
+                    }),
+                root,
+            );
+            const whole = root.querySelector("button")!.parentElement!;
+            const kept = [whole.className, whole.textContent];
+            dispose();
+            return kept;
+        };
+        expect(kept("对比着总结教训，奖牌比例达到一半", true)).toEqual([
+            "ui-last",
+            "一半p.8",
+        ]);
+        expect(kept("Beats every baseline tested", false)).toEqual([
+            "ui-last",
+            "testedp.8",
+        ]);
+    });
 });

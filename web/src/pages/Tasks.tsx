@@ -99,9 +99,12 @@ export default function Tasks() {
     const readablePapers = createMemo(() =>
         desk
             .all()
-            .filter((entry) => readable(entry))
-            .map((entry) => entry.task)
-            .filter((task) => task.published_rev && task.kind !== "arxiv_html"),
+            .filter(
+                (entry) =>
+                    readable(entry) &&
+                    entry.task.published_rev &&
+                    entry.task.kind !== "arxiv_html",
+            ),
     );
 
     const more = (): MenuEntry[] => [
@@ -254,7 +257,7 @@ export default function Tasks() {
                                 readablePapers().length > 0
                             }
                         >
-                            <InsightBatch tasks={readablePapers()} />
+                            <InsightBatch papers={readablePapers()} />
                         </Show>
                         <div
                             class="ui-tools"
