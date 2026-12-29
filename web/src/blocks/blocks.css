@@ -367,6 +367,7 @@
     font-weight: 600;
 }
 .bk-mark {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
