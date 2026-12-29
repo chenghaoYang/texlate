@@ -87,12 +87,12 @@ def test_contrast_quotes_the_one_who_makes_it_and_says_so(tmp_path: Path) -> Non
     desk = desk_of(teller(tmp_path, step, mentions=6), cards=cards_of(step))
     draft = next(versus(desk))
     assert draft.title == "TreeDraftA和Medusa，差在哪"
-    assert draft.dek == "《TreeDraftA》里有一句直接的比较，全文6次提到对方。"
+    assert draft.dek == "TreeDraftA里有一句直接的比较，全文6次提到对方。"
     quote = block_of(draft, QuoteBlock)
     assert quote.translation == f"{AGAINST[0]}。"
     assert (quote.cite.paper, quote.cite.page) == ("task:a", 2)
     assert quote.text.startswith(AGAINST[1])
-    assert "这是《TreeDraftA》一方的说法。" in text_of(draft)
+    assert "这是TreeDraftA一方的说法。" in text_of(draft)
 
 
 def test_two_library_papers_are_laid_side_by_side() -> None:
@@ -133,7 +133,7 @@ def test_cover_is_a_library_paper_you_have_not_opened() -> None:
     assert {cite.paper for cite in iter_cites(draft.blocks)} == {"task:a"}
     near = block_of(draft, PapersBlock)
     assert [(p.paper, p.reason) for p in near.items] == [
-        ("task:b", "和《TreeDraft》都研究投机解码")
+        ("task:b", "和TreeDraft都研究投机解码")
     ]
 
 
@@ -141,7 +141,7 @@ def test_cover_can_be_what_your_paper_keeps_mentioning(tmp_path: Path) -> None:
     step = STEPS[1]
     told = teller(tmp_path, step, mentions=12, opened=NOW)
     draft = next(covers(desk_of(told, cards=cards_of(step))))
-    assert draft.title == "《TreeDraftA》提到12次的《Medusa》"
+    assert draft.title == "TreeDraftA提到12次的Medusa"
     assert draft.papers == ["arxiv:2401.10774", "task:a"]
     assert f"{tight(step[3])}。[1]" in text_of(draft)
     assert draft.dek.startswith("你还没有收进来。")
@@ -154,7 +154,7 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
     new.summary = "本文提出 NodeDraft，让草稿逐个节点长出来。"
     draft = next(covers(desk_of(owned, cards=[new])))
     assert draft.dek == (
-        "昨天提交，和《LineDraft》都研究投机解码。本文提出NodeDraft，让草稿逐个节点长出来。"
+        "昨天提交，和LineDraft都研究投机解码。本文提出NodeDraft，让草稿逐个节点长出来。"
     )
     new.summary = ""
     english = next(covers(desk_of(owned, cards=[new], lang="en")))

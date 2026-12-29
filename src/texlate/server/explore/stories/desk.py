@@ -13,7 +13,13 @@ from functools import reduce
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import nickname, short_title, tight
+from texlate.server.explore.excerpt import (
+    mention,
+    naming,
+    nickname,
+    short_title,
+    tight,
+)
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
 from texlate.server.explore.text import tokens
@@ -162,9 +168,8 @@ class Desk:
         return short_title(self.card(key), self.lang)
 
     def name(self, key: str) -> str:
-        """句子里提到它时的写法，中文带书名号。"""
-        label = self.label(key)
-        return f"《{label}》" if self.lang == "zh" else label
+        """句子里提到它时的写法：方法名直接写，题目加书名号。"""
+        return mention(self.card(key), self.lang)
 
     def entry(self, key: str, text: str) -> str:
         """列表里讲一篇论文的一行：名字在前，后面是说它的话。"""
@@ -172,11 +177,8 @@ class Desk:
         return f"**{name}{colon}{text}"
 
     def names(self, keys: Sequence[str]) -> str:
-        """几篇连着念。"""
-        shown = [self.name(key) for key in keys]
-        if self.lang == "zh" or not shown[1:]:
-            return "".join(shown)
-        return ", ".join(shown[:-1]) + f" and {shown[-1]}"
+        """点名几篇，多了只点两篇，再说一共几篇。"""
+        return naming([self.card(key) for key in keys], self.lang)
 
     def brief(self, key: str, limit: int = 0) -> str:
         """它讲了什么，一两句，用界面语言；手头没有这种语言的介绍时为空。"""

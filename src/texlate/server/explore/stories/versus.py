@@ -11,7 +11,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import short_title, tight
+from texlate.server.explore.excerpt import naming, tight
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
@@ -91,7 +91,7 @@ _TEXT: Final = {
         "claim": "结论",
         "found": "测到的",
         "doubt": "短处",
-        "roots": "两篇都引用了{names}等{n}篇。",
+        "roots": "两篇都引用了{names}。",
         "contrast": "{one}和{other}，差在哪",
         "said": "{one}里有一句直接的比较，全文{n}次提到对方。",
         "said_once": "{one}里有一句直接的比较。",
@@ -185,10 +185,8 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
         note = cited(words["inferred"].format(text=opposed))
         blocks.append(paragraph(words["opposed"], note))
     if roots[_ROOTS:]:
-        names = "".join(
-            f"《{short_title(desk.titled(ref), 'zh')}》" for ref in roots[:_ROOTS]
-        )
-        blocks.append(prose(words["roots"].format(names=names, n=len(roots))))
+        names = naming([desk.titled(ref) for ref in roots], "zh", _ROOTS)
+        blocks.append(prose(words["roots"].format(names=names)))
     if topic:
         title = words["both" if alike else "one"].format(topic=TOPICS[topic].name("zh"))
     else:

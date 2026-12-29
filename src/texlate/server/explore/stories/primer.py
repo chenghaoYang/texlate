@@ -34,15 +34,12 @@ _SHOWN: Final = 4
 _TEXT: Final = {
     "zh": {
         "dek": "{names}都引用了它，你还没有收进来。",
-        "dek_many": "{names}等{n}篇都引用了它，你还没有收进来。",
         "what": "它讲了什么",
         "how": "引用它的几篇，各自是怎么说的",
         "teaser": "补上{name}这一课",
     },
     "en": {
-        "dek": "{names} all cite it, and it is not in your library yet.",
-        "dek_many": "{names} and others, {n} papers in all, cite it. It is not in your"
-        " library yet.",
+        "dek": "{names} cite it, and it is not in your library yet.",
         "what": "What it says",
         "how": "What the papers citing it say",
         "teaser": "catch up on {name}",
@@ -83,12 +80,10 @@ def _draft(desk: Desk, each: Candidate) -> Draft | None:
     if brief:
         blocks.append(paragraph(words["what"], cited(brief)))
     blocks.append(listing(words["how"], rows))
-    names = desk.names(citers[:2] if citers[_CITERS:] else citers)
-    dek = words["dek_many" if citers[_CITERS:] else "dek"]
     return Draft(
         format="primer",
         title=desk.label(key),
-        dek=dek.format(names=names, n=len(citers)),
+        dek=words["dek"].format(names=desk.names(citers)),
         papers=[key, *citers],
         blocks=blocks,
         about=key,

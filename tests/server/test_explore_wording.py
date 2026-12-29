@@ -1,4 +1,4 @@
-"""今日刊各种故事共同的写法：小标题单独一行。"""
+"""今日刊各种故事共同的写法：小标题单独一行，一篇论文从头到尾一种写法。"""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from texlate.server.explore.stories.versus import versus
 from texlate.server.schemas.blocks import Cite, ProseBlock, Stat
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from texlate.server.explore.stories.desk import Desk, Draft
@@ -86,8 +87,31 @@ def _prose(draft: Draft) -> list[str]:
     return [block.text for block in draft.blocks if isinstance(block, ProseBlock)]
 
 
+def _words(value: object) -> Iterator[str]:
+    """一则故事里的每一处文字。"""
+    if isinstance(value, dict):
+        value = [*value.values()]
+    if isinstance(value, list):
+        for item in value:
+            yield from _words(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def _all_text(draft: Draft) -> str:
+    blocks = [block.model_dump() for block in draft.blocks]
+    return "\n".join((draft.title, draft.dek, draft.teaser, *_words(blocks)))
+
+
 def test_sub_headings_stand_on_a_line_of_their_own(drafts: list[Draft]) -> None:
     texts = [text for draft in drafts for text in _prose(draft)]
     assert any(text.startswith("### ") for text in texts)
     for text in texts:
         assert not re.search(r"^(?:\*\*[^*]+\*\* |#+ .*\n.)", text, re.MULTILINE)
+
+
+def test_method_names_are_written_without_quotes_throughout(
+    drafts: list[Draft],
+) -> None:
+    for draft in drafts:
+        assert not re.search(r"[《“][A-Z][\w-]+[》”]", _all_text(draft))
