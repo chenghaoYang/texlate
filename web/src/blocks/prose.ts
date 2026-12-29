@@ -47,22 +47,25 @@ const innerOf = (token: Token): Token[] | undefined =>
 /** 这些里面的字自成一段 */
 const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
 
-/** 正文里的角标，按阅读的先后。words 是同一段里从上一个角标到它的那些字 */
+/** 正文里的角标，按阅读的先后。beside 是写在它旁边的字：这一段的小标题，以及从上一个角标
+ *  到它的那些 */
 export function marksIn(
     tokens: readonly Token[],
-): { mark: CiteToken; words: string }[] {
-    const found: { mark: CiteToken; words: string }[] = [];
+): { mark: CiteToken; beside: string[] }[] {
+    const found: { mark: CiteToken; beside: string[] }[] = [];
+    let lead = "";
     let words = "";
     const walk = (list: readonly Token[]) => {
         for (const token of list) {
-            if (BLOCKS.test(token.type)) words = "";
+            if (BLOCKS.test(token.type)) lead = words = "";
+            if (token.type === "lead") lead = token.raw;
             const inner = innerOf(token);
             if (inner) walk(inner);
             else if ("text" in token) words += token.text;
             const mark =
                 token.type === "keep" ? (token as KeepToken).cite : token;
             if (mark.type !== "cite") continue;
-            found.push({ mark: mark as CiteToken, words });
+            found.push({ mark: mark as CiteToken, beside: [lead, words] });
             words = "";
         }
     };
@@ -175,7 +178,10 @@ const loose = (west: string) =>
 const LOOSE = loose(WEST);
 /** 百分号后面的间隙浏览器不给，要等 typeset 来补，所以只在成段的文字里收 */
 const LOOSE_UNITS = loose(`${WEST}%‰°℃`);
-export const tighten = (text: string): string => text.replace(LOOSE, "");
+/** 数和后面的单位写在同一行，如「14.5 ms」 */
+const UNIT = /(?<=\d) (?=[\p{Script=Latin}µ°]{1,3}(?![\p{Script=Latin}\d]))/gu;
+const glue = (text: string) => text.replace(UNIT, "\u00a0");
+export const tighten = (text: string): string => glue(text.replace(LOOSE, ""));
 
 /** 空格常落在加粗、公式的边上，所以把一段的文字连起来看，再各自改回去 */
 function tightenAll(tokens: Token[]): Token[] {
@@ -202,9 +208,9 @@ function tightenAll(tokens: Token[]): Token[] {
     const cuts = [...whole.matchAll(LOOSE_UNITS)].map(
         (hit) => [hit.index, hit.index + hit[0].length] as const,
     );
-    if (cuts.length)
-        for (const { token, from } of leaves)
-            token.text = [...token.text.matchAll(/ +|[^ ]+/g)]
+    for (const { token, from } of leaves)
+        token.text = glue(
+            [...token.text.matchAll(/ +|[^ ]+/g)]
                 .filter(
                     (run) =>
                         !cuts.some(
@@ -212,7 +218,8 @@ function tightenAll(tokens: Token[]): Token[] {
                                 a <= from + run.index && from + run.index < b,
                         ),
                 )
-                .join("");
+                .join(""),
+        );
     return tokens;
 }
 const STOPS = "，。、；：？！）」』》”’.,;:!?)\\]";
@@ -281,8 +288,8 @@ export function lastWord(tokens: Token[]): [Token[], Token[]] {
         : [tokens, []];
 }
 
-/** 这些标点的右半边是空的，收掉 */
-const HOLLOW = /[，。、；：？）】》〉」』〕〗]$/u;
+/** 词尾的几个标点，右半边都是空的 */
+const HOLLOW = /[，。、；：？）】》〉」』〕〗]+$/u;
 
 /** 词尾的全角标点收掉右边的空，标签才离它所属的那句近 */
 function tuck(tokens: Token[]): Seat {
@@ -299,14 +306,18 @@ function tuck(tokens: Token[]): Seat {
         };
     }
     const { text: whole } = last as Tokens.Text;
+    const marks = HOLLOW.exec(whole)?.[0];
     // 感叹号在字身正中，右边的空刚好当间隔
-    if (!HOLLOW.test(whole)) return { tokens, tight: whole.endsWith("！") };
-    const mark = whole.slice(-1);
+    if (!marks) return { tokens, tight: whole.endsWith("！") };
     return {
         tokens: [
             ...before,
-            text(whole.slice(0, -1)),
-            { type: "squeeze", raw: mark, text: mark },
+            text(whole.slice(0, -marks.length)),
+            ...Array.from(marks, (mark) => ({
+                type: "squeeze",
+                raw: mark,
+                text: mark,
+            })),
         ],
         tight: true,
     };

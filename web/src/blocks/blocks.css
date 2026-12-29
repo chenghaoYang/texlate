@@ -246,7 +246,7 @@
     white-space: nowrap;
 }
 /* 句号后面的半个字收掉大半，留一丝不让标签碰到它 */
-.bk-keep .squeeze {
+.bk-keep .squeeze:last-of-type {
     margin-inline-end: -0.36em;
 }
 /* 出处和后面那句之间的空，比它和前一句之间的宽；落在行尾时自己消失 */

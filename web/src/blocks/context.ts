@@ -2,12 +2,15 @@
 
 import { createContext, useContext } from "solid-js";
 import type { Block, Cite, PaperCard } from "../api/client";
-import { peekPaper } from "../explore/papers";
+import { peekPaper, shortOf } from "../explore/papers";
+import { currentLang } from "../i18n";
 import { navigate } from "../router";
-import { identifies, shortName } from "./naming";
+import { identifies } from "./naming";
 import { s } from "./strings";
 
-export { shortName };
+/** 文字里、标签上怎么称呼一篇论文 */
+export const shortName = (paper: PaperCard): string =>
+    shortOf(paper, currentLang() === "zh");
 
 /** 一处出处的位置；onCite 收到的和 active 传回的是同一种 */
 export interface CiteTarget {
@@ -47,8 +50,10 @@ export interface BlockContext {
 export interface BlockSurroundings extends BlockContext {
     /** 要带上论文名字的出处；其余的只写页码。只谈一篇论文的页面不必给 */
     named?: ReadonlySet<Cite>;
-    /** 整篇引用的论文不止一篇，论文原图下面要写明出自哪篇 */
+    /** 整篇引用的论文不止一篇 */
     mixed?: boolean;
+    /** 整篇只引用一篇、前面的块已经写过它的名字，这一块就只写页码 */
+    plain?: boolean;
 }
 
 const Scope = createContext<() => BlockSurroundings>(() => ({ papers: {} }));
@@ -105,7 +110,7 @@ export function citeLabel(
 ): { name: string; place: string } {
     const known =
         told(context, cite.paper, naming) ??
-        !(naming.named ?? context.named?.has(cite));
+        (context.plain || !(naming.named ?? context.named?.has(cite)));
     const paper = known ? undefined : elsewhere(context, cite.paper);
     return {
         name: paper ? shortName(paper) : "",
@@ -131,14 +136,23 @@ export function introduced(block: Block): ReadonlySet<Cite> {
     return new Set(several ? cites : cites.slice(0, 1));
 }
 
+const keysIn = (block: Block): string[] =>
+    citesIn(block).flatMap((cite) => (cite.found ? [cite.paper] : []));
+
 /** 这些块的出处和原图是不是来自几篇论文 */
-export function isMixed(blocks: readonly Block[]): boolean {
-    const papers = blocks.flatMap((block) => [
-        ...citesIn(block).flatMap((cite) => (cite.found ? [cite.paper] : [])),
-        ...(block.type === "figure" ? [block.paper] : []),
-    ]);
-    return new Set(papers).size > 1;
+export function isMixed(
+    blocks: readonly Block[],
+    context: BlockContext,
+): boolean {
+    const keys = blocks.flatMap((block) =>
+        block.type === "figure" ? [block.paper] : keysIn(block),
+    );
+    return new Set(keys.map((key) => paperOf(context, key)?.key)).size > 1;
 }
+
+/** 第几个块最先带出处 */
+export const openingOf = (blocks: readonly Block[]): number =>
+    blocks.findIndex((block) => keysIn(block).length);
 
 export const targetOf = (cite: Cite): CiteTarget => ({
     paper: cite.paper,

@@ -47,8 +47,8 @@ describe("图注", () => {
         vi.restoreAllMocks();
     });
     const papers: BlockContext["papers"] = {
-        a: card("a", { title: "LiteFrame: Encoders", task_id: "a" }),
-        b: card("b", { title: "SPIN: Sampling", task_id: "b" }),
+        a: card("a", { short: "LiteFrame", task_id: "a" }),
+        b: card("b", { short: "SPIN", task_id: "b" }),
     };
     const figure = (paper: string): FigureBlock => ({
         type: "figure",

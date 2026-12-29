@@ -6,23 +6,18 @@ import {
     type Block,
     type Cite,
     type LinesBlock,
-    type PaperCard,
     type ProseBlock,
     type StatsBlock,
 } from "../api/client";
-import BlockView, { type BlockContext } from "../blocks/BlockView";
+import BlockView, { BlockList, type BlockContext } from "../blocks/BlockView";
 import { s } from "../blocks/strings";
+import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
-const paper = (key: string, title: string, over: Partial<PaperCard> = {}) =>
-    ({
-        key,
-        title,
-        authors: ["Ada Lovelace"],
-        published: "2026-01-02",
-        ...over,
-    }) as PaperCard;
+/** 有通行名字的论文；没有时短称呼就是题目 */
+const paper = (key: string, title: string, nick = "") =>
+    card(key, { title, nick, short: nick || title });
 const cite = (over: Partial<Cite> = {}): Cite => ({
     paper: "arxiv:1",
     page: 7,
@@ -32,7 +27,7 @@ const cite = (over: Partial<Cite> = {}): Cite => ({
     ...over,
 });
 const PAPERS: BlockContext["papers"] = {
-    "arxiv:1": paper("arxiv:1", "Agentless: Demystifying Agents"),
+    "arxiv:1": paper("arxiv:1", "Agentless: Demystifying Agents", "Agentless"),
     "arxiv:2": paper("arxiv:2", "Cost-Aware Pretraining"),
 };
 const prose = (text: string, cites: Cite[]): ProseBlock => ({
@@ -45,7 +40,7 @@ const draw = (block: Block, context: BlockContext = { papers: PAPERS }) => {
     mountToBody(() => <BlockView block={block} context={context} />);
     return [...document.querySelectorAll<HTMLButtonElement>(".bk-cite")];
 };
-const card = () => document.querySelector<HTMLElement>(".bk-cite-card");
+const hovering = () => document.querySelector<HTMLElement>(".bk-cite-card");
 const press = (el: Element, key: string) =>
     el.dispatchEvent(
         new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
@@ -101,6 +96,32 @@ describe("标签上的字", () => {
             "p.7",
             "p.3",
             "Cost-Aware Pretraining p.5",
+        ]);
+    });
+
+    it("段首小标题已经写着是哪篇时，这一段都只写页码", () => {
+        const chips = draw(
+            prose("**《Agentless》** 和 Cost-Aware Pretraining 一样[1]。", [
+                cite(),
+            ]),
+        );
+        expect(chips.map((chip) => chip.textContent)).toEqual(["p.7"]);
+    });
+
+    it("整篇只引用一篇时，写过一次名字，后面的块都只写页码", () => {
+        const root = mountToBody(() => (
+            <BlockList
+                blocks={[
+                    prose("一句话[1]。", [cite()]),
+                    prose("又一句[1]。", [cite({ page: 8 })]),
+                ]}
+                context={{ papers: PAPERS }}
+            />
+        ));
+        const chips = [...root.querySelectorAll(".bk-cite")];
+        expect(chips.map((chip) => chip.textContent)).toEqual([
+            "Agentless p.7",
+            "p.8",
         ]);
     });
 
@@ -181,6 +202,24 @@ describe("标签上的字", () => {
         expect(chips.map((chip) => chip.textContent)).toEqual(["p.7", "p.9"]);
     });
 
+    it("几个大数字都在同一页时合成一处，写明每个都是", () => {
+        draw({
+            type: "stats",
+            title: "",
+            items: ["首字", "端到端"].map((label) => ({
+                value: "128",
+                unit: "ms",
+                label,
+                note: "原先 212",
+                cite: cite(),
+            })),
+        });
+        expect(document.querySelectorAll(".bk-cite")).toHaveLength(1);
+        expect(document.querySelector(".bk-note")?.textContent).toBe(
+            `${s.allFrom} Agentless p.7`,
+        );
+    });
+
     it("在摘要里的写摘要，没对上原文的不出标签", () => {
         const chips = draw(
             prose("甲[1]。乙[2]。", [
@@ -199,15 +238,17 @@ describe("看原句", () => {
         const [chip] = draw(prose("一句话[1]。", [cite()]));
         chip.focus();
         await flush();
-        expect(card()).toBeNull();
+        expect(hovering()).toBeNull();
         press(chip, " ");
         await flush();
-        expect(card()?.textContent).toContain("Coverage explains 0.13 points.");
-        expect(card()?.textContent).toContain(s.found(7));
-        expect(chip.getAttribute("aria-describedby")).toBe(card()?.id);
+        expect(hovering()?.textContent).toContain(
+            "Coverage explains 0.13 points.",
+        );
+        expect(hovering()?.textContent).toContain(s.found(7));
+        expect(chip.getAttribute("aria-describedby")).toBe(hovering()?.id);
         press(chip, " ");
         await flush();
-        expect(card()).toBeNull();
+        expect(hovering()).toBeNull();
     });
 
     it("用键盘打开的，焦点一走就收起", async () => {
@@ -215,9 +256,9 @@ describe("看原句", () => {
         chip.focus();
         press(chip, " ");
         await flush();
-        expect(card()).not.toBeNull();
+        expect(hovering()).not.toBeNull();
         chip.blur();
-        expect(card()).toBeNull();
+        expect(hovering()).toBeNull();
     });
 
     it("译稿里找不到这句时，给原文那一块的截图", async () => {
@@ -235,7 +276,7 @@ describe("看原句", () => {
         });
         press(chip, " ");
         await flush();
-        expect(card()?.querySelector("img")?.getAttribute("src")).toBe(
+        expect(hovering()?.querySelector("img")?.getAttribute("src")).toBe(
             api.passageUrl("t1", 7, "Coverage explains 0.13 points."),
         );
     });
@@ -259,7 +300,7 @@ describe("核对到了哪一步", () => {
         const [chip] = draw(block);
         press(chip, " ");
         await flush();
-        return card()?.querySelector(".bk-cite-foot")?.textContent;
+        return hovering()?.querySelector(".bk-cite-foot")?.textContent;
     };
 
     it("引文里就有这个数", async () => {

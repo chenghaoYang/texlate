@@ -7,7 +7,7 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
-import { paperOf, useBlocks } from "./context";
+import { elsewhere, paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
 import { identifies } from "./naming";
@@ -185,9 +185,9 @@ function Caption(props: { figure: PaperFigure; paper?: PaperCard }) {
     /** 谈到几篇论文、说明里又没提是哪篇时，写明这张图出自谁 */
     const owner = () => {
         const { mixed, papers } = blocks();
-        const { paper } = props;
-        return mixed && paper && !identifies(text(), paper.key, papers)
-            ? paper
+        const key = props.paper?.key ?? "";
+        return mixed && !identifies(text(), key, papers)
+            ? elsewhere(blocks(), key)
             : undefined;
     };
     return (

@@ -225,14 +225,14 @@ export function resolve(
 ): Map<CiteToken, Pages> {
     let last: string | undefined;
     return new Map(
-        marksIn(tokens).map(({ mark, words }) => [
+        marksIn(tokens).map(({ mark, beside }) => [
             mark,
             merged(mark.marks.flatMap((number) => cites[number - 1] ?? [])).map(
                 (page) => {
                     const { paper } = page[0];
                     const named = paper !== last;
                     if (page.some((cite) => cite.found)) last = paper;
-                    return { cites: page, named, beside: [words] };
+                    return { cites: page, named, beside };
                 },
             ),
         ]),

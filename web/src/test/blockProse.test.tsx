@@ -32,6 +32,11 @@ describe("出处标签", () => {
         expect(texts(root, ".bk-keep .squeeze")).toEqual(["。"]);
     });
 
+    it("标签前面连着几个标点时，每个右边的空都收掉", () => {
+        const root = draw("只训了八百轮（见附录）。[1]", [19]);
+        expect(texts(root, ".bk-keep .squeeze")).toEqual(["）", "。"]);
+    });
+
     it("前面是数时，数和单位都带上", () => {
         const root = draw("每题固定采样 64 次 [1]", [2]);
         expect(seats(root)).toEqual(["64次 p.2"]);
@@ -81,6 +86,13 @@ describe("段落", () => {
     it("汉字与数字、百分号之间手打的空格收掉，西文之间的留着", () => {
         const root = draw("准确率从 44% 升到 63%，用 beam search 时。");
         expect(root.textContent).toBe("准确率从44%升到63%，用beam search时。");
+    });
+
+    it("数和它的单位不拆到两行", () => {
+        const root = draw("端到端从 516.4 ms 降到 314.9 ms，一共 32 frames。");
+        expect(root.textContent).toBe(
+            "端到端从516.4\u00a0ms降到314.9\u00a0ms，一共32 frames。",
+        );
     });
 
     it("整段英文标明语言，中英夹杂的不标", () => {
