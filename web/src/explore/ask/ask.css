@@ -2,8 +2,9 @@
    输入框吸在底部。块怎么画归 blocks.css，这里只管块以外的事。 */
 
 main.page.headed.ask {
-    /* 工具栏通到窗口两边，正文自己收成居中的一栏 */
+    /* 工具栏通到窗口两边，正文自己收成居中的一栏，和正文一行的长度一样宽 */
     --page-inset: var(--page-x);
+    --column: 684px;
     container: ask / inline-size;
     display: flex;
     flex-direction: column;
@@ -15,7 +16,7 @@ main.page.headed.ask {
 .ask > :is(header, section, p, .ask-seat, .ask-column, .ask-dock) {
     box-sizing: border-box;
     width: 100%;
-    max-width: 720px;
+    max-width: var(--column);
     margin-inline: auto;
 }
 :is(
@@ -687,7 +688,9 @@ main.page.headed.ask {
     text-align: left;
     cursor: default;
 }
+/* 题目只有一行时比封面矮，页码仍紧跟着题目，不被封面推开 */
 .ask-sources .paper-face {
+    margin-bottom: -20px;
     border-radius: 2px;
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16);
 }
@@ -771,10 +774,10 @@ main.page.headed.ask {
 
 @container ask (min-width: 1080px) {
     .ask:not(.home) > :is(header, .ask-column, .ask-dock) {
-        max-width: 1000px;
+        max-width: calc(var(--column) + 280px);
     }
     .ask-turn {
-        grid-template-columns: minmax(0, 720px) 224px;
+        grid-template-columns: minmax(0, var(--column)) 224px;
         column-gap: 56px;
     }
     .ask-turn > * {
@@ -793,7 +796,7 @@ main.page.headed.ask {
         grid-template-columns: minmax(0, 1fr);
     }
     .ask:not(.home) .ask-composer {
-        max-width: 720px;
+        max-width: var(--column);
     }
 }
 
