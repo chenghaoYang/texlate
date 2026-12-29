@@ -51,17 +51,17 @@ _RULES = """\
 _QUOTED = """\
 - 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序; quote 从该页逐字复制
   连续的一小段 (表格只抄同一行), 保留原语言与标点, 含有所配的数字更好。程序会逐字核对,
-  对不上的出处会被去掉。"""
+  对不上的出处会被去掉。正文里的 [1] 指 cites 第一项。"""
 _NUMBERED = """\
 - 每个来自论文的数字和论断都配出处, 写资料里那条原文的编号, 例如 "cite":"E3"; 正文写在
   句末方括号里, 两处就写 [E3][E7]。选句子里就写着这个数的那一条; 图表里的数如果没写在
   所配的原文里会被去掉, 所以找不到编号可配的数字不要写。"""
 
 _CITE = '{"paper":"","page":3,"quote":"原文片段"}'
+#: 正文句末的角标和它所指的出处
+_MARKED = '[1]","cites":[' + _CITE + "]}"
 _SHAPES = {
-    "prose": '{"type":"prose","text":"支持 **加粗**、- 列表和 $公式$。[1]","cites":['
-    + _CITE
-    + "]}  text 里的 [1] 指 cites 第一项",
+    "prose": '{"type":"prose","text":"支持 **加粗**、- 列表和 $公式$。' + _MARKED,
     "stats": '{"type":"stats","title":"","items":[{"value":"2.3×","label":"推理提速",'
     '"unit":"","note":"相对自回归, batch=1","cite":' + _CITE + "}]}"
     "  一到四个关键数字, note 写对照基线与条件",
@@ -88,13 +88,14 @@ _SHAPES = {
     + _CITE
     + '}],"edges":[{"source":"a","target":"b","label":""}],"note":""}  三到九个节点',
     "timeline": '{"type":"timeline","title":"结论","items":[{"date":"2024-08","title":"事件",'
-    '"detail":"","paper":""}]}',
+    '"detail":"","paper":"","cite":' + _CITE + "}]}",
     "tree": '{"type":"tree","title":"结论","root":{"label":"名称","detail":"","paper":"",'
-    '"children":[]}}  分类或思路拆解, 不超过三层',
-    "papers": '{"type":"papers","title":"","items":[{"paper":"论文键","reason":"理由"}]}',
+    '"cite":' + _CITE + ',"children":[]}}  分类或思路拆解, 不超过三层',
+    "papers": '{"type":"papers","title":"","items":[{"paper":"论文键","reason":"理由",'
+    '"cite":' + _CITE + "}]}",
     "quote": '{"type":"quote","text":"原文","translation":"译文","cite":' + _CITE + "}",
     "callout": '{"type":"callout","tone":"insight|warning|question|idea","title":"",'
-    '"text":"正文"}',
+    '"text":"正文。' + _MARKED,
     "equation": '{"type":"equation","title":"","latex":"L = a\\\\,C^{-\\\\alpha}","terms":'
     '[{"symbol":"C","meaning":"训练算力"}],"text":"一句话说明","cite":' + _CITE + "}"
     "  symbol 须原样出现在 latex 里",
@@ -108,11 +109,6 @@ _SHAPES = {
 }
 
 
-_NUMBERED_PROSE = (
-    '{"type":"prose","text":"支持 **加粗**、- 列表和 $公式$。[E3]"}  句末写编号'
-)
-
-
 def guide(*types: str, numbered: bool = False) -> str:
     """给模型的写作说明；``types`` 限定可用的块，缺省为全部。
 
@@ -120,12 +116,9 @@ def guide(*types: str, numbered: bool = False) -> str:
     """
     shapes = [_SHAPES[name] for name in (types or _SHAPES)]
     if numbered:
-        shapes = [
-            _NUMBERED_PROSE
-            if shape == _SHAPES["prose"]
-            else shape.replace(_CITE, '"E3"').replace("论文键", "论文3")
-            for shape in shapes
-        ]
+        codes = {_MARKED: '[E3]"}', _CITE: '"E3"', "论文键": "论文3"}
+        for full, code in codes.items():
+            shapes = [shape.replace(full, code) for shape in shapes]
     rules = _RULES.replace("{cite}", _NUMBERED if numbered else _QUOTED)
     listed = "\n".join(shapes)
     return f"{rules}可用的块（字段名照抄，不需要的可省略）:\n{listed}\n"
