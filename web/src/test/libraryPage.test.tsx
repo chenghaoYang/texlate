@@ -125,7 +125,7 @@ describe("清单", () => {
     it("右键只列常用的三组和删除，其余在条目的「更多」里", async () => {
         await openLibrary({ tasks: { a: { arxiv_id: "2612.00001" }, b: {} } });
         const usual = [
-            ["打开", "速览", "就这篇提问"],
+            ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
             ["移到分组…", "复制链接"],
             ["删除"],
@@ -134,8 +134,7 @@ describe("清单", () => {
         expect(menuGroups()).toEqual(usual);
 
         await choose("《A》的更多操作", item("a"));
-        const extra =
-            "AI 精读、在星图中查看、显示简介、复制题目、下载…、另译一版…";
+        const extra = "在星图中查看、显示简介、复制题目、下载…、另译一版…";
         expect(menu()).toEqual(
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );

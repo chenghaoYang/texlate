@@ -25,11 +25,12 @@ import {
 import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
 import { a } from "./strings";
 
-/** 右键菜单里的各组：打开与提问、标记、整理与带走、删除 */
+/** 右键菜单里的各组：打开与细读、标记、整理与带走、删除 */
 const USUAL = [
     [
         "library.open",
         "library.peek",
+        "library.insight",
         "library.compare",
         "library.ask",
         "library.stop",
