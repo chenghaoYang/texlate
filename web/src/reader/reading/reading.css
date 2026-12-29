@@ -298,7 +298,8 @@
 .read-cite {
     font-variant-numeric: lining-nums tabular-nums;
 }
-.read-cite:not(:has(> :nth-child(5))) {
+/* 三条以上可以在逗号后面断开，整组不断会把上一行拉得很稀 */
+.read-cite:not(:has(> :nth-child(3))) {
     white-space: nowrap;
 }
 .read-type sup,
