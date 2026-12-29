@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from texlate.server.explore.facts import Candidate, Facts
@@ -109,7 +110,7 @@ class Judge:
         """你的论文都站在上面、而库里没有的基础文献。"""
         return self._sorted(self._leant_on(classic=True))
 
-    def _leant_on(self, *, classic: bool) -> list[Candidate]:
+    def _leant_on(self, *, classic: bool) -> list[tuple[float, Candidate]]:
         rows = []
         for aid, ref in self._material.cited.items():
             each = self.of(aid)
@@ -121,11 +122,11 @@ class Judge:
             )
             if known != classic or not self._welcome(each):
                 continue
-            each.score = leaning_on(self._corpus, ref, each.citing)
+            score = leaning_on(self._corpus, ref, each.citing)
             if not classic:
-                each.score *= _OLD if old else 1
-                each.score *= _AS_TOOL if _BENCHMARK.search(each.card.title) else 1
-            rows.append(each)
+                score *= _OLD if old else 1
+                score *= _AS_TOOL if _BENCHMARK.search(each.card.title) else 1
+            rows.append((score, each))
         return rows
 
     def fresh(self, days: int = 30) -> list[Candidate]:
@@ -135,12 +136,11 @@ class Judge:
             each = self.of(aid)
             if each.age is None or each.age > days or not self._welcome(each):
                 continue
-            each.score = self._promise(each) * _freshness(each.age)
-            rows.append(each)
+            rows.append((self._promise(each) * _freshness(each.age), each))
         peers: dict[str, list[int]] = defaultdict(list)
-        for each in rows:
+        for _, each in rows:
             peers[each.theme].append(each.age or 0)
-        for each in rows:
+        for _, each in rows:
             # 热门方向一次取不满两周，天数以实际取到的为准。
             span = min(_WINDOW, max(peers[each.theme]))
             if (each.age or 0) <= span:
@@ -162,8 +162,7 @@ class Judge:
             if not signals:
                 continue
             buzz = sum(signals) / len(signals) * (1 if signals[1:] else _HALF_KNOWN)
-            each.score = buzz * _on_topic(each) + _LIKED * each.liked
-            rows.append(each)
+            rows.append((buzz * _on_topic(each) + _LIKED * each.liked, each))
         return self._sorted(rows)
 
     def near(self, key: str) -> list[Candidate]:
@@ -173,9 +172,9 @@ class Judge:
             each = self.of(aid)
             if not self._welcome(each):
                 continue
-            each.score = self._facts.between(each, key)
-            each.score += _HEAT * (each.warmth or 0) + _LIKED * each.liked
-            rows.append(each)
+            score = self._facts.between(each, key)
+            score += _HEAT * (each.warmth or 0) + _LIKED * each.liked
+            rows.append((score, each))
         return self._sorted(rows)
 
     def bridges(self) -> list[Candidate]:
@@ -192,13 +191,13 @@ class Judge:
                 continue
             if not self._welcome(each) or self._muted(each.second):
                 continue
-            each.score = math.sqrt(min(1.0, each.fit) * min(1.0, each.second_fit))
-            each.score *= 0.5 + 0.5 * min(1.0, each.alike / _SAME)
-            each.score *= 1 + _HEAT * (each.warmth or 0)
+            score = math.sqrt(min(1.0, each.fit) * min(1.0, each.second_fit))
+            score *= 0.5 + 0.5 * min(1.0, each.alike / _SAME)
+            score *= 1 + _HEAT * (each.warmth or 0)
             roots = [key for key, count in each.shared.items() if count >= _ROOTS]
             linked = {self._home.get(key) for key in (*each.cites, *roots)}
-            each.score *= _ROOTED if {each.theme, each.second} <= linked else 1
-            rows.append(each)
+            score *= _ROOTED if {each.theme, each.second} <= linked else 1
+            rows.append((score, each))
         return self._sorted(rows)
 
     def _everything(self) -> Iterable[str]:
@@ -229,14 +228,17 @@ class Judge:
     def _muted(self, theme: str) -> bool:
         return theme in self._themes and self._themes[theme].muted
 
-    def _sorted(self, rows: list[Candidate]) -> list[Candidate]:
-        """乘上方向权重，近几天推过还没点开的往后放。"""
-        for each in rows:
+    def _sorted(self, rows: list[tuple[float, Candidate]]) -> list[Candidate]:
+        """乘上方向权重，近几天推过还没点开的往后放。同一篇在各个来源里分数不同。"""
+        out = []
+        for score, each in rows:
             theme = self._themes.get(each.theme)
-            weight = theme.weight if theme else 0.0
-            each.score *= _LEAST_WEIGHT + (1 - _LEAST_WEIGHT) * weight
-            each.score *= _SHOWN ** self._shown.get(each.card.key, 0)
-        return sorted(rows, key=lambda each: (-each.score, each.card.key))
+            weight = _LEAST_WEIGHT + (1 - _LEAST_WEIGHT) * (
+                theme.weight if theme else 0
+            )
+            seen = _SHOWN ** self._shown.get(each.card.key, 0)
+            out.append(replace(each, score=score * weight * seen))
+        return sorted(out, key=lambda each: (-each.score, each.card.key))
 
 
 def leaning_on(corpus: Corpus, ref: str, citing: Collection[str]) -> float:

@@ -1,11 +1,15 @@
-"""探索测试共用的小论文库：几篇题目与摘要都像样的假论文。"""
+"""探索测试共用的小论文库：几篇题目与摘要都像样的假论文，和围着它们转的库外论文。"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
+from texlate.server.explore.candidates import Material
 from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.explore.profile import themes_of
+from texlate.server.explore.rank import Judge
 from texlate.server.paper_insight import Evidence, Finding, Insight
 from texlate.server.schemas.explore import PaperCard
 
@@ -108,3 +112,30 @@ def outside(
         published=f"{TODAY - timedelta(days=days)}",
         **fields,
     )
+
+
+@dataclass
+class Shelf:
+    """一组库外论文，按测试需要放进不同来源。"""
+
+    cards: list[PaperCard]
+    fresh: list[str] = field(default_factory=list)
+    hot: list[str] = field(default_factory=list)
+    near: dict[str, list[str]] = field(default_factory=dict)
+    cites: dict[str, set[str]] = field(default_factory=dict)
+    authors: dict[str, list[str]] = field(default_factory=dict)
+
+    def judge(self, corpus: Corpus, **options: Any) -> Judge:  # noqa: ANN401 -- 转交排序的可选项
+        """按这个语料给它们打分，时间固定在 ``TODAY``。"""
+        owned = {ref: ref.removeprefix("arxiv:") for ref, _ in corpus.missing()}
+        cards = {card.arxiv_id: card for card in self.cards}
+        material = Material(
+            cards=cards,
+            fresh=self.fresh or list(cards),
+            heat={"hot": self.hot},
+            near=self.near,
+            cited={aid: ref for ref, aid in owned.items() if aid in cards},
+            cites={aid: frozenset(ids) for aid, ids in self.cites.items()},
+            authors=self.authors,
+        )
+        return Judge(corpus, themes_of(corpus), material, today=TODAY, **options)
