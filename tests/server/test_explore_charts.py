@@ -69,18 +69,20 @@ async def test_without_directions_the_chart_covers_computer_science() -> None:
 
 
 @pytest.mark.asyncio
-async def test_only_papers_on_arxiv_are_ranked() -> None:
+async def test_articles_published_on_alphaxiv_only_keep_their_rank() -> None:
     rows = [
+        _row("2612.draft-models", "An Article"),
         _row("2612.00001", "Drafts"),
-        _row("some-blog-post", "A Post"),
         _row("2612.00002", "Gone", withdrawn=True),
         _row("2612.00003", ""),
     ]
-    found = (
-        await Upstream(alphaxiv=lambda _: _feed(*rows)).sources().chart("Hot", "7 Days")
-    )
+    sources = Upstream(alphaxiv=lambda _: _feed(*rows)).sources()
+    found = await sources.chart("Hot", "7 Days")
     assert found is not None
-    assert [card.arxiv_id for card in found.papers] == ["2612.00001"]
+    assert [card.key for card in found.papers] == [
+        "alphaxiv:2612.draft-models",
+        "arxiv:2612.00001",
+    ]
 
 
 @pytest.mark.asyncio
@@ -130,19 +132,31 @@ def test_a_paper_says_how_it_relates_to_yours() -> None:
         _library(),
         outside(_BIRDS, "Where Birds Go", "bird"),
         outside(_CITED, "DraftRoot: Speculative Decoding", "spec", views=9000),
-        outside(_SAME, "NewDraft: Trees", "spec", days=40),
+        outside(_SAME, "NewDraft: Trees", "spec", days=1),
     )
     assert [card.arxiv_id for card in chart.papers] == [_BIRDS, _CITED, _SAME]
     assert cards[_BIRDS].reasons == []
-    assert cards[_CITED].reasons[0].text == "《TreeDraft》正文9次提到它"
+    assert cards[_CITED].reasons[0].text == "TreeDraft正文9次提到它"
     assert "都研究投机解码" in cards[_SAME].reasons[0].text
-    # 名次自己会说，不重复热度；提到的论文都附上，点得开
+    # 名次与时间范围榜单自己会说，不重复；提到的论文都附上，点得开
     kinds = {reason.kind for card in chart.papers for reason in card.reasons}
-    assert "trending" not in kinds
+    assert not kinds & {"trending", "fresh"}
     assert chart.library.keys() == {
         key for card in chart.papers for reason in card.reasons for key in reason.papers
     }
     assert chart.library["task:a"].title == "TreeDraft: Drafting Trees"
+
+
+def test_the_chart_names_the_directions_it_was_compared_with() -> None:
+    quiet = ProfileState(directions={"h": Direction(muted=True)})
+    corpus = library(
+        paper("a", "TreeDraft: Drafting Trees", "spec", group="g"),
+        paper("b", "Birds of Two Continents", "bird", group="h"),
+        groups={"g": "高效推理", "h": "鸟"},
+        profile=quiet,
+    )
+    chart, _ = _ranked(corpus, outside(_SAME, "A Robot Hand", "A robot grasps cups."))
+    assert chart.themes == ["高效推理"]
 
 
 def test_related_papers_carry_the_colour_of_their_direction() -> None:
@@ -230,7 +244,11 @@ def _charts(upstream: Upstream, corpus: Corpus) -> Charts:
 
 @pytest.mark.asyncio
 async def test_missing_references_are_filled_in_one_by_one_behind_the_scenes() -> None:
-    rows = [_row("2612.00011", "One"), _row("2310.00012", "Two")]
+    rows = [
+        _row("2612.00011", "One"),
+        _row("2612.an-article", "No Number"),
+        _row("2310.00012", "Two"),
+    ]
 
     def answer(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/feed"):
@@ -241,11 +259,11 @@ async def test_missing_references_are_filled_in_one_by_one_behind_the_scenes() -
     charts = _charts(upstream, _library())
     assert await charts.page("local", "Hot", "7 Days", 1, ()) is not None
     for _ in range(100):
-        if len(upstream.asked) == len(rows) * 2:
+        if len(upstream.asked) == 4:  # noqa: PLR2004 -- 下面列出的四次
             break
         await asyncio.sleep(0.01)
     paths = [url.path.removeprefix("/papers/v3/") for url in upstream.asked]
-    # 新论文还没有中文题目，不问；参考文献都问
+    # 新论文还没有中文题目，不问；参考文献都问，没有编号的问不了
     assert paths == [
         "feed",
         "2612.00011/references",

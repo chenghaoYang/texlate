@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
+from texlate.server.explore.alphaxiv import id_of
 from texlate.server.explore.candidates import Pool, recall
 from texlate.server.explore.cards import dressed
 from texlate.server.explore.facts import age_of
@@ -63,7 +65,7 @@ class Charts:
             return None
         corpus = await self._deps.corpus.load(tenant)
         today = datetime.fromtimestamp(corpus.now).astimezone().date()
-        ids = [card.arxiv_id for card in chart.papers]
+        ids = [id_of(card) for card in chart.papers]
         material = recall(corpus, Pool(fresh=ids), self._sources, only=ids)
         self._fill(chart.papers, today)
         return await asyncio.to_thread(related, corpus, chart, material, today)
@@ -84,6 +86,8 @@ class Charts:
 
         async def fill() -> None:
             for card in cards:
+                if not card.arxiv_id:
+                    continue
                 await self._sources.references(card.arxiv_id)
                 if (age_of(card, today) or 0) >= _TRANSLATED_DAYS:
                     await self._sources.describe(card.arxiv_id)
@@ -108,7 +112,9 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
         theme = heard.get(each.theme)
         if theme is None or each.card.key in unwanted or each.fit < _TOUCHING:
             return []
-        found = explainer.of(each, "cocited", "similar", "feedback")
+        # 榜单自己写着是近几天的，理由里不再说哪天提交
+        undated = replace(each, age=None)
+        found = explainer.of(undated, "cocited", "similar", "feedback")
         if kept := [reason for reason in found if reason.kind not in _ASIDE]:
             return kept
         if each.fit < _WITHIN:
@@ -124,7 +130,7 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
                 hues[mine] = home[mine]
             heat = card.model_dump(include={"views", "likes", "stars", "citations"})
             return dressed(corpus, corpus.papers[mine].card.model_copy(update=heat))
-        each = judge.of(card.arxiv_id)
+        each = judge.of(id_of(card))
         if found := reasons(each):
             hues[each.card.key] = heard[each.theme].hue
         return dressed(corpus, each.card, found)
@@ -136,6 +142,7 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
     return chart.model_copy(
         update={
             "papers": papers,
+            "themes": [theme.name for theme in heard.values()],
             "hues": hues,
             "library": {key: _mine(corpus, key) for key in sorted(mentioned)},
         }

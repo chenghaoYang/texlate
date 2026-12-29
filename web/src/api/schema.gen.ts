@@ -261,6 +261,7 @@ export interface components {
       library: Record<string, components["schemas"]["PaperCard"]>;
       page: number;
       papers: components["schemas"]["PaperCard"][];
+      themes: string[];
     };
     ChunkEventData: {
       cached: number;

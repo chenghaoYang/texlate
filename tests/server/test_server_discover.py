@@ -177,6 +177,7 @@ class TestFeed:
             "page": 1,
             "papers": [],
             "library": {},
+            "themes": [],
             "hues": {},
             "at": 5.0,
         }
@@ -237,7 +238,7 @@ class TestSearch:
         )
         assert r.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_arxiv_hits_come_with_a_card(
+    def test_hits_come_with_a_card(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         hit = {
@@ -245,9 +246,10 @@ class TestSearch:
             "title": "Draft  Models",
             "snippet": "Nov 30, 2022 • A small model drafts.",
         }
-        rows = [hit, {"paperId": "p1"}, {"paperId": "2212.01235", "title": None}]
+        article = {"paperId": "2612.draft-models", "title": "An Article"}
+        rows = [hit, article, {"paperId": "p1"}, {"title": "No Address"}]
         calls = _stub_ax(monkeypatch, {"/search/v2/paper/fast": _Resp(200, rows)})
-        first, *others = client.get(
+        first, second, *others = client.get(
             "/api/discover/search", params={"q": "kv cache"}
         ).json()
         assert first["paperId"] == "2212.01234"
@@ -257,6 +259,10 @@ class TestSearch:
             "Draft Models",
             "2022-12",
             "A small model drafts.",
+        )
+        only_there = second["card"]
+        assert (only_there["key"], only_there["arxiv_id"], only_there["image"]) == (
+            *("alphaxiv:2612.draft-models", "", ""),
         )
         assert [one["card"] for one in others] == [None, None]
         assert calls[0][1]["includePrivate"] == "false"
@@ -347,6 +353,28 @@ class TestOverview:
         assert body["available"] is True
         assert body["lang"] == "en"
         assert body["title"] == "E"
+
+    def test_the_guide_comes_in_the_language_asked_for(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stub_ax(
+            monkeypatch,
+            {
+                f"/papers/v3/legacy/{self._AID}": _Resp(
+                    200, {"paper": {"paper_version": {"id": "pv4"}}}
+                ),
+                "/papers/v3/pv4/overview/status": _Resp(
+                    200, {"state": "done", "translations": {"zh": {"state": "done"}}}
+                ),
+                "/papers/v3/pv4/overview/en": _Resp(200, {"title": "E"}),
+                "/papers/v3/pv4/overview/zh": _Resp(200, {"title": "中"}),
+            },
+        )
+        asked = {
+            lang: client.get(self._URL, params={"lang": lang}).json()["title"]
+            for lang in ("en", "zh")
+        }
+        assert asked == {"en": "E", "zh": "中"}
 
     def test_not_generated(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch

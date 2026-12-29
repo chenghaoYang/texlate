@@ -1546,7 +1546,7 @@
         "type": "object"
       },
       "Chart": {
-        "description": "一页榜单，按名次排列；只含有 arXiv 编号的论文。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``hues`` 是有关的这些各属于哪个\n方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到这一页的时刻，连不上时给的是\n上一次的那份。",
+        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻，连不上时给的是上一次的那份。",
         "properties": {
           "at": {
             "title": "At",
@@ -1576,12 +1576,20 @@
             },
             "title": "Papers",
             "type": "array"
+          },
+          "themes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Themes",
+            "type": "array"
           }
         },
         "required": [
           "page",
           "papers",
           "library",
+          "themes",
           "hues",
           "at"
         ],
@@ -1779,7 +1787,7 @@
       },
       "DiscoverHit": {
         "additionalProperties": true,
-        "description": "``GET /api/discover/search`` 快速搜索建议条目；``card`` 只有 arXiv 论文才有。",
+        "description": "``GET /api/discover/search`` 快速搜索建议条目，``card`` 是它的名片。",
         "properties": {
           "card": {
             "anyOf": [
@@ -9858,7 +9866,7 @@
     },
     "/api/discover/overview/{arxiv_id}": {
       "get": {
-        "description": "机会型 AI 导读（zh 优先/en 兜底）。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
+        "description": "机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。\n\n未收录或未生成 → ``{\"available\": false}``（非错误，前端静默隐藏）。\n回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。",
         "operationId": "discover_overview_api_discover_overview__arxiv_id__get",
         "parameters": [
           {
@@ -9867,6 +9875,20 @@
             "required": true,
             "schema": {
               "title": "Arxiv Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "zh",
+              "enum": [
+                "zh",
+                "en"
+              ],
+              "title": "Lang",
               "type": "string"
             }
           }
@@ -9898,7 +9920,7 @@
     },
     "/api/discover/search": {
       "get": {
-        "description": "快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），arXiv 论文另附名片。",
+        "description": "快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），另附名片。",
         "operationId": "discover_search_api_discover_search_get",
         "parameters": [
           {

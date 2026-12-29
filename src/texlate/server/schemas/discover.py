@@ -32,12 +32,15 @@ class DiscoverCategory(DiscoverTopic):
 
 
 class Chart(BaseModel):
-    """一页榜单，按名次排列；只含有 arXiv 编号的论文。
+    """一页榜单，按名次排列。
+
+    只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，
+    原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。
 
     本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在
-    ``reasons``，理由提到的论文按键存在 ``library``；``hues`` 是有关的这些各属于哪个
-    方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到这一页的时刻，连不上时给的是
-    上一次的那份。
+    ``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，
+    ``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到
+    这一页的时刻，连不上时给的是上一次的那份。
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
@@ -45,12 +48,13 @@ class Chart(BaseModel):
     page: int
     papers: list[PaperCard]
     library: dict[str, PaperCard] = Field(default_factory=dict)
+    themes: list[str] = Field(default_factory=list)
     hues: dict[str, int] = Field(default_factory=dict)
     at: float
 
 
 class DiscoverHit(BaseModel):
-    """``GET /api/discover/search`` 快速搜索建议条目；``card`` 只有 arXiv 论文才有。"""
+    """``GET /api/discover/search`` 快速搜索建议条目，``card`` 是它的名片。"""
 
     model_config = ConfigDict(extra="allow")
 

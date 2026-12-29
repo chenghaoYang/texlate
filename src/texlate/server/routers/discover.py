@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool, _TtlCache
 from texlate.server.alphaxiv_topics import CATEGORIES
-from texlate.server.explore.alphaxiv import known_id, thumbnail
+from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail
 from texlate.server.explore.corpus import published_of
 from texlate.server.http import _api_error
 from texlate.server.schemas.discover import (
@@ -48,6 +48,8 @@ log = logging.getLogger(__name__)
 
 _AX_API = "https://api.alphaxiv.org"
 
+#: 界面语言
+Lang = Literal["zh", "en"]
 _SEARCH_Q_MAX = 200
 _LAST_PAGE = 100
 #: 搜索结果的摘要开头带着日期，如 ``Nov 30, 2022 • ``
@@ -147,8 +149,8 @@ def _checked_arxiv_id(raw: str) -> str:
     return f"{base}v{ver}" if ver is not None else base
 
 
-async def _fetch_overview(aid: str) -> dict[str, Any] | None:
-    """legacy→pvid→status→zh 优先/en 兜底三步链；任一 404/未生成 → ``None``。"""
+async def _fetch_overview(aid: str, want: Lang) -> dict[str, Any] | None:
+    """legacy→pvid→status→导读三步链，没有 ``want`` 就取另一种；任一 404/未生成 → ``None``。"""
     resp = await _ax_get(f"/papers/v3/legacy/{aid}")
     if resp.status_code == HTTPStatus.NOT_FOUND:
         return None
@@ -167,11 +169,14 @@ async def _fetch_overview(aid: str) -> dict[str, Any] | None:
     translations = status.get("translations") or {}
     if not isinstance(translations, dict):
         translations = {}
-    zh_done = (translations.get("zh") or {}).get("state") == "done"
-    en_done = (translations.get("en") or {}).get("state") == "done" or status.get(
-        "state"
-    ) == "done"
-    lang = "zh" if zh_done else "en" if en_done else ""
+    done = {
+        name
+        for name in translations
+        if (translations[name] or {}).get("state") == "done"
+    }
+    if status.get("state") == "done":
+        done.add("en")
+    lang = next((name for name in (want, "zh", "en") if name in done), "")
     if not lang:
         return None
     resp = await _ax_get(f"/papers/v3/{pvid}/overview/{lang}")
@@ -194,25 +199,26 @@ async def _fetch_overview(aid: str) -> dict[str, Any] | None:
 
 def _hit_card(hit: dict[str, Any], sources: Sources) -> PaperCard | None:
     """一条搜索结果的名片：见过的论文用存着的那张，没见过的先用搜索给的这点信息。"""
-    aid, title, snippet = (hit.get(name) for name in ("paperId", "title", "snippet"))
-    if not (aid := known_id(aid)):
+    name, title, snippet = (hit.get(it) for it in ("paperId", "title", "snippet"))
+    if not isinstance(name, str) or not name:
         return None
-    if (known := sources.known(aid)) is not None:
+    key, aid = key_of(name), known_id(name)
+    if (known := sources.known(aid or key)) is not None:
         return known
     if not isinstance(title, str) or not title.strip():
         return None
     return PaperCard(
-        key=f"arxiv:{aid}",
+        key=key,
         arxiv_id=aid,
         title=" ".join(title.split()),
         published=published_of(aid),
         summary=_SNIPPET_DATE.sub("", snippet) if isinstance(snippet, str) else "",
-        image=thumbnail(aid),
+        image=thumbnail(aid) if aid else "",
     )
 
 
 def _hits(body: list[Any], sources: Sources) -> list[dict[str, Any]]:
-    """上游的条目原样保留，arXiv 论文另附名片。"""
+    """上游的条目原样保留，另附名片。"""
     out = []
     for hit in body:
         if isinstance(hit, dict):
@@ -268,7 +274,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
         response_model_exclude_none=True,
     )
     async def discover_search(q: str = "") -> Response:
-        """快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），arXiv 论文另附名片。"""
+        """快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），另附名片。"""
         q = q.strip()
         if not q or len(q) > _SEARCH_Q_MAX:
             raise _api_error(400, f"q 须为 1–{_SEARCH_Q_MAX} 字符", "invalid_request")
@@ -288,21 +294,22 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
         response_model=DiscoverOverviewResponse,
         response_model_exclude_none=True,
     )
-    async def discover_overview(arxiv_id: str) -> Response:
-        """机会型 AI 导读（zh 优先/en 兜底）。
+    async def discover_overview(arxiv_id: str, lang: Lang = "zh") -> Response:
+        """机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。
 
         未收录或未生成 → ``{"available": false}``（非错误，前端静默隐藏）。
         回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。
         """
         aid = _checked_arxiv_id(arxiv_id)
-        cached = _overview_cache.get(aid)
+        key = f"{aid} {lang}"
+        cached = _overview_cache.get(key)
         if cached is not None:
             return JSONResponse(cached)
-        body = await _fetch_overview(aid)
+        body = await _fetch_overview(aid, lang)
         if body is None:
             body = {"available": False}
         # 负结果同进 30min 缓存——否则未收录论文每次首页加载都打穿三步上游链
-        _overview_cache.put(aid, body)
+        _overview_cache.put(key, body)
         return JSONResponse(body)
 
     @app.get("/api/discover/og/{arxiv_id:path}")

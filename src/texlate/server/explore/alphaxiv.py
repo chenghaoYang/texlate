@@ -174,16 +174,28 @@ def thumbnail(arxiv_id: str) -> str:
     return _THUMBNAIL.format(arxiv_id)
 
 
+def key_of(name: str) -> str:
+    """站内编号对应的论文键；只在 alphaXiv 发布的文章没有 arXiv 编号，另用一种键。"""
+    aid = known_id(name)
+    return f"arxiv:{aid}" if aid else f"alphaxiv:{name}"
+
+
+def id_of(card: PaperCard) -> str:
+    """缓存与排序里用的编号：arXiv 编号；没有的用论文键。"""
+    return card.arxiv_id or card.key
+
+
 def card_of(record: dict[str, Any]) -> PaperCard | None:
-    """榜单条目转名片；没有 arXiv 编号的条目不收。"""
-    aid = known_id(record.get("universal_paper_id"))
+    """榜单条目转名片；撤下的不收。"""
+    name = str(record.get("universal_paper_id") or record.get("canonical_id") or "")
+    aid = known_id(name)
     title = " ".join(str(record.get("title") or "").split())
-    if not aid or not title or record.get("withdrawn"):
+    if not name or not title or record.get("withdrawn"):
         return None
     metrics = _dict(record.get("metrics"))
     summary = _dict(record.get("paper_summary"))
     return PaperCard(
-        key=f"arxiv:{aid}",
+        key=key_of(name),
         arxiv_id=aid,
         title=title,
         authors=[str(name) for name in record.get("authors") or []],
@@ -200,7 +212,7 @@ def card_of(record: dict[str, Any]) -> PaperCard | None:
         likes=_count(metrics.get("public_total_votes")),
         stars=_count(record.get("github_stars")) or None,
         citations=_count(record.get("citations_count")) or None,
-        image=str(record.get("image_url") or thumbnail(aid)),
+        image=str(record.get("image_url") or (thumbnail(aid) if aid else "")),
     )
 
 
@@ -219,6 +231,8 @@ def _count(value: object) -> int | None:
 
 def _published(arxiv_id: str, raw: str) -> str:
     """首次提交日；站方对旧论文记的是收录日，与编号里的年月对不上时只留年月。"""
+    if not arxiv_id:
+        return raw[:10]
     month = published_of(arxiv_id)
     return raw[:10] if month and raw.startswith(month) else month
 
@@ -233,4 +247,4 @@ def _org(rows: object) -> str:
     return ""
 
 
-__all__ = ["AlphaXiv", "card_of", "known_id", "thumbnail"]
+__all__ = ["AlphaXiv", "card_of", "id_of", "key_of", "known_id", "thumbnail"]
