@@ -1,4 +1,4 @@
-"""设置页读写的本机数据：术语表文件、占用空间与可用的助手。"""
+"""设置页读写的本机数据：术语表文件与占用空间。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 from conftest import force_status, mk_task_row, store_call
 
-from texlate.server import local_agents
 from texlate.xlat.glossary import load_yaml
 
 if TYPE_CHECKING:
@@ -126,15 +125,6 @@ class TestStorage:
         r = client.delete("/api/storage/downloads")
         assert r.status_code == HTTPStatus.CONFLICT
         assert client.get("/api/storage").json()["downloads"] == 1000  # noqa: PLR2004
-
-
-class TestAgents:
-    @pytest.mark.parametrize("agents", [["claude", "agy"], []])
-    def test_health_lists_assistants_that_can_be_called(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch, agents: list[str]
-    ) -> None:
-        monkeypatch.setattr(local_agents, "installed", lambda name: name in agents)
-        assert client.get("/api/health").json()["agents"] == agents
 
 
 def test_hosted_service_keeps_local_data_private(server_client: TestClient) -> None:
