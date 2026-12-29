@@ -156,6 +156,8 @@ export default function CiteChip(props: {
     about?: About;
     /** 要不要写论文的名字；缺省时同一块里只写第一次 */
     named?: boolean;
+    /** 前面的全角标点右边本来就空着，不再加空格 */
+    tight?: boolean;
 }) {
     const blocks = useBlocks();
     const id = `bk-cite-${++ids}`;
@@ -174,7 +176,8 @@ export default function CiteChip(props: {
         <Show when={cites()[0]}>
             {(first) => (
                 <>
-                    {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截 */}{" "}
+                    {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截 */}
+                    {props.tight ? "" : " "}
                     <button
                         ref={(el) => (chip = el)}
                         type="button"

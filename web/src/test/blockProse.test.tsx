@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+// 正文的排版：出处标签跟着谁、段末怎样收、英文段落怎样标。
+import { describe, expect, it } from "vitest";
+import type { Cite, ProseBlock } from "../api/client";
+import BlockView from "../blocks/BlockView";
+import { mountToBody } from "./helpers";
+
+const cite = (page: number): Cite => ({
+    paper: "arxiv:1",
+    page,
+    quote: "A sentence from the paper.",
+    found: true,
+    numbers: false,
+});
+const draw = (text: string, pages: number[] = []) => {
+    const block: ProseBlock = { type: "prose", text, cites: pages.map(cite) };
+    mountToBody(() => <BlockView block={block} context={{ papers: {} }} />);
+    return document.querySelector<HTMLElement>(".bk-prose")!;
+};
+const texts = (root: Element, selector: string) =>
+    [...root.querySelectorAll(selector)].map((el) => el.textContent);
+/** 每个标签和它同在一行、不会拆开的那几个字 */
+const seats = (root: Element) =>
+    [...root.querySelectorAll(".bk-cite")].map(
+        (chip) => chip.closest(".bk-keep")!.textContent,
+    );
+
+describe("出处标签", () => {
+    it("跟前面的词写在同一行，句号右边的空收掉", () => {
+        const root = draw("最强的对照是另一种方法。[1]", [8]);
+        expect(seats(root)).toEqual(["方法。p.8"]);
+        expect(texts(root, ".bk-keep .squeeze")).toEqual(["。"]);
+    });
+
+    it("前面是数时，数和单位都带上", () => {
+        const root = draw("每题固定采样 64 次 [1]", [2]);
+        expect(seats(root)).toEqual(["64次 p.2"]);
+    });
+
+    it("和后面那句之间留空，段末不留", () => {
+        const root = draw("甲方更强。[1]乙方更快。[2]", [1, 2]);
+        expect(root.querySelectorAll(".bk-gap")).toHaveLength(1);
+        expect(root.textContent).toBe("甲方更强。p.1 乙方更快。p.2");
+    });
+
+    it("后面紧跟着标点时，标点和标签在同一行，不另留空", () => {
+        const root = draw("可能已经出现在语料里 [1]，所以要打折扣。", [12]);
+        expect(seats(root)).toEqual(["语料里 p.12，"]);
+        expect(root.querySelector(".bk-gap")).toBeNull();
+    });
+
+    it("并列几处时，词跟着第一个，标点跟着最后一个", () => {
+        const root = draw("两组结果一致 [1][2]。", [3, 9]);
+        expect(seats(root)).toEqual(["一致 p.3", "p.9。"]);
+    });
+
+    it("后面是全角括号时，括号自己带着空，不再加", () => {
+        const root = draw("甲方更强。[1]（只比较小模型）", [1]);
+        expect(root.querySelector(".bk-gap")).toBeNull();
+    });
+
+    it("加粗的结论后面跟标签，标签仍然跟着结论的最后一个词", () => {
+        const root = draw("**先看题目难不难。**[1] 简单题不必多想。", [1]);
+        expect(seats(root)).toEqual(["难不难。p.1"]);
+        expect(texts(root, ".bk-keep strong")).toEqual(["难不难。"]);
+    });
+
+    it("没有对应的出处时照原样写出", () => {
+        expect(draw("这句话 [4]，没有出处。").textContent).toBe(
+            "这句话[4]，没有出处。",
+        );
+    });
+});
+
+describe("段落", () => {
+    it("最后一个词不拆开，免得末行只剩一个字", () => {
+        const root = draw("再按难度挑比例：\n\n- 每步取 256 条；");
+        expect(texts(root, ".bk-keep")).toEqual(["比例：", "256条；"]);
+    });
+
+    it("汉字与数字、百分号之间手打的空格收掉，西文之间的留着", () => {
+        const root = draw("准确率从 44% 升到 63%，用 beam search 时。");
+        expect(root.textContent).toBe("准确率从44%升到63%，用beam search时。");
+    });
+
+    it("整段英文标明语言，中英夹杂的不标", () => {
+        const root = draw(
+            "Easy questions gain more.\n\n用 beam search 时更明显。\n\n- One item\n- 一条",
+        );
+        expect(
+            [...root.querySelectorAll("p, li")].map((el) =>
+                el.getAttribute("lang"),
+            ),
+        ).toEqual(["en", null, "en", null]);
+    });
+
+    it("直接写在正文里的网址不写协议", () => {
+        const link = draw("见 https://www.example.com/a/b").querySelector("a")!;
+        expect(link.textContent).toBe("example.com/a/b");
+        expect(link.getAttribute("href")).toBe("https://www.example.com/a/b");
+    });
+});

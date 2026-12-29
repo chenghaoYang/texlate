@@ -207,6 +207,27 @@ export const SAMPLES: Samples = {
             },
         },
         {
+            what: "句中的页码标签，中英文各一段",
+            block: {
+                type: "prose",
+                text:
+                    "这套方法在 56.0% 的题上拿到奖牌，最强的对照是 37.8%。[1]它还多花了一半的调用费用，每道题的时限两边相同。[2]作者自己提醒，有些题目可能已经出现在训练语料里 [3]，所以分数要打折扣看。难题上差距更大吗？[4]论文没有分开报告。\n\n" +
+                    "The method wins a medal on 56.0% of the tasks; the strongest baseline reaches 37.8%. [1] It also spends half as much again on model calls [2], while the time limit is the same for both. The authors warn that some of the competitions may already be in the training data. [3][4]",
+                cites: [
+                    cite(8, "56.0% of tasks"),
+                    cite(9, "1.5x the API cost", { paper: VOTE }),
+                    cite(12, "may appear in pre-training corpora", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
+                    cite(13, "results by difficulty", {
+                        paper: VOTE,
+                        numbers: false,
+                    }),
+                ],
+            },
+        },
+        {
             what: "极端：长英文词、长公式、代码、嵌套列表",
             block: {
                 type: "prose",
@@ -256,7 +277,7 @@ export const SAMPLES: Samples = {
                         cite: cite(9, "reaches 71.2% accuracy on MATH-500"),
                     },
                     {
-                        value: "1,000",
+                        value: "1000",
                         label: "训练样本",
                         unit: "条",
                         note: "",
@@ -277,6 +298,87 @@ export const SAMPLES: Samples = {
                         unit: "",
                         note: "相对自回归解码，batch=1，A100",
                         cite: cite(5, "a 2.3× speedup over autoregressive"),
+                    },
+                ],
+            },
+        },
+        {
+            what: "四个数字，单位长短不一",
+            block: {
+                type: "stats",
+                title: "",
+                items: [
+                    {
+                        value: "35",
+                        label: "够用的画面词元",
+                        unit: "%",
+                        note: "用全部词元时平均分相同",
+                        cite: cite(1, "matches the full-token baseline"),
+                    },
+                    {
+                        value: "+4.4",
+                        label: "平均分提升",
+                        unit: "个百分点",
+                        note: "对照同一模型直接抽帧",
+                        cite: cite(6, "improves the average by 4.4 points"),
+                    },
+                    {
+                        value: "1000",
+                        label: "每题最多思考",
+                        unit: "词元",
+                        note: "超过就截断，直接要答案",
+                        cite: null,
+                    },
+                    {
+                        value: "2.1",
+                        label: "端到端提速",
+                        unit: "×",
+                        note: "A100 单卡，64 帧输入",
+                        cite: cite(8, "a 2.1x end-to-end speedup"),
+                    },
+                ],
+            },
+        },
+        {
+            what: "五个数字",
+            block: {
+                type: "stats",
+                title: "",
+                items: [
+                    {
+                        value: "56.0",
+                        label: "拿奖牌比例",
+                        unit: "%",
+                        note: "最强基线为 37.8%",
+                        cite: null,
+                    },
+                    {
+                        value: "60.5",
+                        label: "调用费用更高",
+                        unit: "美元",
+                        note: "最强基线 39.0",
+                        cite: null,
+                    },
+                    {
+                        value: "24",
+                        label: "每个任务限时",
+                        unit: "小时",
+                        note: "两边相同",
+                        cite: null,
+                    },
+                    {
+                        value: "75",
+                        label: "评测任务",
+                        unit: "个",
+                        note: "来自公开竞赛",
+                        cite: null,
+                    },
+                    {
+                        value: "3",
+                        label: "重复次数",
+                        unit: "次",
+                        note: "取平均",
+                        cite: null,
                     },
                 ],
             },
