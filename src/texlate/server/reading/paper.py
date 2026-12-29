@@ -107,7 +107,7 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     if source is None:
         return None
     outline = read_outline(source)
-    macros = _macros(source)
+    macros = own_macros(source)
     chunks = [
         PlacedChunk(seq, kind, *at)
         for seq, file, start, end, kind in spans
@@ -123,7 +123,7 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     )
 
 
-def _macros(source: PaperSource) -> dict[str, Macro]:
+def own_macros(source: PaperSource) -> dict[str, Macro]:
     r"""论文自己的命令。
 
     宏包里只取能直接替换、又不与通用命令同名的，版式命令不算；把 ``\cite`` 改成

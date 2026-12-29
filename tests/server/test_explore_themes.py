@@ -124,7 +124,7 @@ def test_disliking_suggestions_lowers_the_direction_until_undone() -> None:
     plain = _by_id(corpus)["auto-vision-language"].weight
     corpus.taste.react(card, "less", "auto-vision-language")
     assert _by_id(corpus)["auto-vision-language"].weight < plain
-    corpus.taste.react(card, "more", "auto-vision-language")
+    corpus.taste.react(card, "undo", "auto-vision-language")
     assert _by_id(corpus)["auto-vision-language"].weight == plain
     assert corpus.taste == Taste()
 

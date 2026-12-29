@@ -12,12 +12,15 @@ import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path
+from texlate.server._common import confine_task_path, published_input_root
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
+from texlate.server.explore.passages import Translation
 from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
@@ -32,8 +35,8 @@ from texlate.server.paper_insight import (
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from pathlib import Path
+    from collections.abc import Iterable, Mapping
+    from datetime import date
 
     from texlate.server.explore.references import Reference
     from texlate.server.library_entry import Entry
@@ -59,6 +62,8 @@ class LibraryPaper:
     card: PaperCard
     keywords: list[str]
     abstract_original: str
+    #: 原文的指纹：译文怎么重做都不变，换了原文才变；没有原文可认时是修订号
+    original: str = ""
     group_id: str | None = None
     #: 写完的精读，以及从中提炼的要点
     reading: InsightReading | None = None
@@ -68,8 +73,9 @@ class LibraryPaper:
     #: 入库与上次打开阅读的时间；没打开过为 0
     added: float = 0
     opened: float = 0
-    #: 已发布的译本，原文与译文逐段对照
+    #: 已发布的译本，原文与译文逐段对照；和它的 LaTeX 源码所在的目录
     dual: Path | None = None
+    base: Path = Path()
     #: 词表主题的分量，构造时由题目、关键词与摘要算出
     topics: dict[str, float] = field(default_factory=dict)
 
@@ -79,6 +85,14 @@ class LibraryPaper:
             abstract = self.abstract_original or self.card.abstract
             words = "; ".join(self.keywords)
             self.topics = weigh(((self.card.title, 3.0), (words, 2.0), (abstract, 1.0)))
+
+    @property
+    def translation(self) -> Translation | None:
+        """已发布的译本；没有时为空。"""
+        if self.dual is None:
+            return None
+        rev, main = int(self.row["published_rev"]), self.row.get("main_tex")
+        return Translation(self.dual, rev, self.base, str(main or ""))
 
     def parts(self) -> list[tuple[str, float]]:
         """参与内容相似度的文本及权重。"""
@@ -126,6 +140,11 @@ class Corpus:
         """没有现成的索引就当场建立。"""
         self._index = self.index or Index(self.papers)
         self.space = self._index.space
+
+    @property
+    def today(self) -> date:
+        """这份快照是哪一天的，按本机时区。"""
+        return datetime.fromtimestamp(self.now).astimezone().date()
 
     def vector(self, key: str) -> Vector:
         """某篇库内论文的内容向量。"""
@@ -199,6 +218,10 @@ class Corpus:
     def reference(self, ref: str) -> Reference:
         """一条文献写得最好的一份。"""
         return self._index.known[ref]
+
+    def cited_as(self, names: Iterable[str]) -> str:
+        """库内论文的参考文献里，文献键是这几个之一的那条；都没引用过时为空。"""
+        return next((name for name in names if name in self._index.known), "")
 
     def citations_within(self) -> list[tuple[str, str]]:
         """库内论文之间的引用关系 ``(引用者, 被引者)``。"""
@@ -331,15 +354,14 @@ class CorpusLoader:
 
     def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
         """精读文件的版本、正文与要点；文件没变就不重读。"""
-        tid, folder = row["id"], self._deps.task_dir(row["id"])
-        edition = Edition.of(folder, row)
-        stamp = (_modified(folder / "insight.json"), edition)
-        cached = self._readings.get(tid)
+        edition = Edition.of(self._deps.task_dir(row["id"]), row)
+        stamp = (_modified(edition.folder / "insight.json"), edition)
+        cached = self._readings.get(row["id"])
         if cached is None or cached[0] != stamp:
             file = load_insight(edition)
             reading = file.reading if file else None
             found = (reading, points(reading) if reading else None)
-            cached = self._readings[tid] = (stamp, found)
+            cached = self._readings[row["id"]] = (stamp, found)
         return cached
 
     def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
@@ -354,7 +376,8 @@ class CorpusLoader:
         folder = self._deps.task_dir(tid)
         title = " ".join(str(row["title"] or row["source_name"] or tid).split())
         aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
-        summary, words = model_index(row, Edition.of(folder, row))
+        edition = Edition.of(folder, row)
+        summary, words = model_index(row, edition)
         words = list(dict.fromkeys([*words, *indexed.keywords]))
         return LibraryPaper(
             key=f"task:{tid}",
@@ -373,8 +396,10 @@ class CorpusLoader:
             ),
             keywords=words,
             abstract_original=indexed.abstract_original,
+            original=edition.original or str(row["published_rev"]),
             references=entry.references,
             dual=confine_task_path(folder, row["path"]) if row["path"] else None,
+            base=published_input_root(folder, row) / "base",
         )
 
 

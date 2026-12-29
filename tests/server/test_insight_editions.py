@@ -21,6 +21,8 @@ from conftest import (
 from insight_kit import CLAIM, EARLY, METHOD, NEXT, PAGES, TRUST, Agent, Paper, block
 from starlette.testclient import TestClient
 
+from texlate.server.evidence import Pages
+from texlate.server.explore import compose, today
 from texlate.xlat.mock import MockTranslator
 
 if TYPE_CHECKING:
@@ -229,6 +231,49 @@ def test_a_different_original_puts_the_old_reading_away_without_losing_it(
     paper.path.unlink()
     kept.rename(paper.path)
     assert paper.saved() == old
+
+
+def _today(paper: Paper) -> dict[str, Any]:
+    """今日刊，等它排好再给。"""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        found = paper.client.get("/api/explore/today").raise_for_status().json()
+        if found["job"]["status"] == "idle":
+            return found["edition"]
+        time.sleep(0.05)
+    pytest.fail(f"今日刊没有排好: {found['job']}")
+
+
+def test_todays_stories_stay_until_the_original_is_replaced(
+    translated: Paper, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del agent
+    paper = translated
+
+    async def originals(*_args: object) -> dict[str, Pages]:
+        return {f"task:{paper.id}": Pages(PAGES)}
+
+    async def written(*args: Any) -> list[Any]:  # noqa: ANN401 -- 原样转交
+        times.append(1)
+        return await compose.compose(*args)
+
+    times: list[int] = []
+    monkeypatch.setenv("TEXLATE_OFFLINE", "1")
+    monkeypatch.setattr(compose, "read_originals", originals)
+    monkeypatch.setattr(today, "compose", written)
+    paper.read()
+    before = _today(paper)
+    assert "532.3 ms" in str(before["stories"])
+    _retranslate(paper)
+    _until(paper, 2)
+    assert _today(paper)["stories"] == before["stories"]
+    assert len(times) == 1
+    other = MINI_TEX.replace("Intro", "Other")
+    (paper.folder / "src" / "other.tex").write_text(other, encoding="utf-8")
+    _rebuild(paper, main="other.tex")
+    _until(paper, 3)
+    # 照旧原文写的不再登；新的还没有精读，也就没有数字可讲。
+    assert "532.3 ms" not in str(_today(paper))
 
 
 @pytest.mark.parametrize("early", [True, False], ids=["early", "current"])

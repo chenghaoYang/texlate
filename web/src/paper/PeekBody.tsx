@@ -31,6 +31,33 @@ function Text(props: { text: string; /** 按词断行 */ words?: boolean }) {
 }
 
 const english = (text: string) => !/\p{Script=Han}/u.test(text);
+
+/** 名片上没有的用取来的补上；简介与摘要优先界面语言写的那份 */
+function completed(
+    own: PaperCard,
+    full: PaperCard | undefined,
+    zh: boolean,
+): PaperCard {
+    if (!full) return own;
+    const told = (mine: string, theirs: string) =>
+        !mine || (zh && theirs && english(mine) && !english(theirs))
+            ? theirs
+            : mine;
+    // 连简介都没有的，题目多半只是编号，或参考文献里的写法
+    const bare = !own.summary && !own.abstract;
+    return {
+        ...own,
+        title: (bare && full.title) || own.title,
+        title_zh: own.title_zh || full.title_zh,
+        authors: own.authors.length ? own.authors : full.authors,
+        org: own.org || full.org,
+        published: own.published || full.published,
+        summary: told(own.summary, full.summary),
+        abstract: told(own.abstract, full.abstract),
+        reasons: own.reasons.length ? own.reasons : full.reasons,
+    };
+}
+
 const MOST_AUTHORS = 3;
 const MOST_FIGURES = 6;
 
@@ -46,19 +73,7 @@ export default function PeekBody(props: {
     let more!: HTMLDivElement;
     const zh = currentLang() === "zh";
     const glance = () => glanceOf(props.paper);
-    const paper = createMemo((): PaperCard => {
-        const own = props.paper;
-        const full = glance()?.paper;
-        if (!full) return own;
-        return {
-            ...own,
-            authors: own.authors.length ? own.authors : full.authors,
-            org: own.org || full.org,
-            published: own.published || full.published,
-            summary: own.summary || full.summary,
-            abstract: own.abstract || full.abstract,
-        };
-    });
+    const paper = createMemo(() => completed(props.paper, glance()?.paper, zh));
     const title = () => titleOf(paper(), zh);
     const gist = createMemo(() => gistOf(paper()));
     /** 作者、机构、年月，有什么写什么 */
@@ -134,7 +149,14 @@ export default function PeekBody(props: {
                     </Show>
                 </header>
                 <div class="peek-more" ref={(el) => (more = el)}>
-                    <Show when={gist().lead}>
+                    <Show
+                        when={gist().lead}
+                        fallback={
+                            <Show when={glance()?.note}>
+                                {(note) => <p class="ui-note">{note()}</p>}
+                            </Show>
+                        }
+                    >
                         <p
                             class="peek-lead"
                             lang={english(gist().lead) ? "en" : undefined}

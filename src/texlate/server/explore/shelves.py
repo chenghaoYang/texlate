@@ -178,14 +178,10 @@ def _reasoned(
 
 
 def _fresh(desk: Desk, used: set[str], checked: float) -> Row | None:
-    """新论文和库里的联系各不相同，哪种理由都行，只是「从多少篇里选出」放在最后。"""
+    """近一个月里最值得看的几篇新论文。"""
     words = _TEXT[desk.lang]
     chosen = pick(desk.judge.fresh(), _MOST["fresh"], used)
-    found = {
-        each.card.key: why
-        for each in chosen
-        if (why := desk.explainer.of(each, "fresh", "similar", "cocited"))
-    }
+    found = {each.card.key: why for each in chosen if (why := _because(desk, each))}
     oldest = max((each.age or 0 for each in chosen), default=0)
     note = words["fresh_note"].format(n=next(n for n in _SPANS if oldest <= n))
     if checked and desk.corpus.now - checked > _STALE * _DAY:
@@ -194,6 +190,15 @@ def _fresh(desk: Desk, used: set[str], checked: float) -> Row | None:
             year=last.year, month=last.month, day=last.day
         )
     return _row("fresh", words["fresh"], note, found)
+
+
+def _because(desk: Desk, each: Candidate) -> list[Reason]:
+    """新论文和库里的联系各不相同，哪种理由都行，只是「从多少篇里选出」放在最后。
+
+    最像用户保存过或想多看的那一篇时，先说是因为它。
+    """
+    first: tuple[ReasonKind, ...] = ("feedback",) if each.favoured else ()
+    return desk.explainer.of(each, *first, "fresh", "similar", "cocited")
 
 
 # ---------- 接着读 ----------
