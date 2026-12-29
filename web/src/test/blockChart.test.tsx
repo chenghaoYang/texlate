@@ -126,6 +126,27 @@ const lines: LinesBlock = {
     series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
 };
 
+/** 切到数据表，读出各行 */
+const table = async () => {
+    document.querySelector<HTMLButtonElement>(".bk-swap")!.click();
+    await flush();
+    return [...document.querySelectorAll(".bk-data tr")].map((row) =>
+        Array.from(row.children, (cell) => cell.textContent),
+    );
+};
+
+it("同一处给了两个值，数据表里两行都在", async () => {
+    const twice = { ...line("甲", [10, 20]) };
+    twice.points.splice(1, 0, { x: 1, y: 15 });
+    await draw({ ...lines, series: [twice, line("乙", [12, 18])] });
+    expect(await table()).toEqual([
+        ["样本数", "甲", "乙"],
+        ["1", "10", "12"],
+        ["1", "15", "—"],
+        ["2", "20", "18"],
+    ]);
+});
+
 it("折线图左右键沿一条线走，上下键换到别的线", async () => {
     const plot = await draw(lines);
     const reading = () => document.querySelector(".bk-reading")!.textContent;
