@@ -27,6 +27,7 @@ export const sh = pick(
         palettes: "界面配色",
         settingsMenu: "设置…",
         keyHelp: "键盘快捷键",
+        news: "新功能",
         keys: {
             search: "搜索快捷键",
             none: "没有对得上的快捷键",
@@ -84,6 +85,7 @@ export const sh = pick(
         palettes: "Color Theme",
         settingsMenu: "Settings…",
         keyHelp: "Keyboard Shortcuts",
+        news: "What’s New",
         keys: {
             search: "Search shortcuts",
             none: "No matching shortcuts",
