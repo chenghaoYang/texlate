@@ -99,6 +99,30 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert trust.endswith("\n\n### 推断\n\n价值主要在省时。")
 
 
+_CHEAPER = "InternVL3-8B 换用 LiteFrame 看 256 帧，比看 32 帧省约三成时延"
+
+
+@pytest.mark.parametrize(
+    ("title", "rest"),
+    [
+        ("省约三成时延。", ""),
+        ("均分略升：蒸馏要用 8 张卡训练 21 天才行。", ""),
+        (f"{_CHEAPER}，均分仅略升，但蒸馏昂贵。", ""),
+        (f"{_CHEAPER}；但蒸馏要用 8 张卡训练 21 天。", ""),
+        (f"{_CHEAPER}。均分仅略升。", ""),
+        (f"{_CHEAPER}；", "均分仅略升，且主要来自两个基准。"),
+        (f"{_CHEAPER}；而且更准。", "蒸馏要用 8 张卡训练 21 天。"),
+    ],
+)
+def test_an_early_conclusion_is_divided_only_where_both_halves_can_stand_alone(
+    client: TestClient, title: str, rest: str
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY | {"result": EARLY["result"] | {"takeaway": title + rest}})
+    text = block(paper.get()["reading"], "claim")["text"]
+    assert text == (f"{title[:-1]}\n\n{rest}" if rest else title)
+
+
 def test_other_features_read_the_headline_and_the_doubts_without_markup(
     client: TestClient, agent: Agent
 ) -> None:
