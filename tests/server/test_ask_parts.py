@@ -203,6 +203,24 @@ class TestExtraction:
             "We only test clips shorter than an hour."
         ]
 
+    @pytest.mark.parametrize(
+        ("says", "quote"),
+        [
+            ("准确率 65.7", "We only test clips shorter than an hour. Table 1 Ours"),
+            ("准确率 99.9", "We only test clips shorter than an hour."),
+            ("最长 1 小时", "We only test clips shorter than an hour."),
+        ],
+        ids=["数就在后面", "这一页没有这个数", "不是实测值"],
+    )
+    def test_a_quote_grows_to_hold_the_value_its_note_gives(
+        self, assistant: Assistant, says: str, quote: str
+    ) -> None:
+        short = "We only test clips shorter than an hour."
+        (item,), _ = _extract(assistant, {"page": 5, "quote": short, "says": says})
+        assert item.quote.startswith(quote)
+        assert _PAGES.locate(item.quote, 5) == item.page
+        assert (item.quote == short) == (quote == short)
+
     def test_what_was_found_before_a_failure_is_kept(
         self, assistant: Assistant
     ) -> None:
@@ -347,6 +365,14 @@ class TestWriting:
         line = spelled({"type": kind, "title": "先后", "items": [item]})
         heard = _write(assistant, _brief(), _turn(), line)
         assert heard == [(kind, "先后", said)]
+
+    def test_a_value_the_quote_does_not_state_is_pointed_out_to_the_writer(
+        self,
+    ) -> None:
+        brief = _brief()
+        (reading,) = brief.readings
+        reading.quotes[0].says = "准确率 65.7，比别人高 3.25 分"
+        assert "高 3.25 分 (这条原文里没有 3.25) 原文: Ours 65.7" in brief.prompt([])
 
     def test_continuing_shows_what_is_already_there_without_its_sources(
         self, assistant: Assistant

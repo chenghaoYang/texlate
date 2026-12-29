@@ -75,6 +75,22 @@ def test_a_table_row_grows_up_to_the_header_that_has_the_number() -> None:
     assert cite.numbers
 
 
+def test_a_chart_value_moves_to_the_passage_that_states_it() -> None:
+    """图里的数只能有一处出处：配错了页，就换成同一篇里写着它的那一处。"""
+    warm = {"label": "预热", "value": 1.07, "cite": "E1"}
+    cost = {"label": "训练", "value": 128.2, "cite": "E1"}
+    block = written(type="bars", title="代价", items=[warm, cost])
+    assert [item.value for item in block.items] == [1.07, 128.2]
+    assert [cite.page for cite in iter_cites(block)] == [4, 6]
+
+
+def test_a_source_that_states_part_of_the_text_is_not_given_up_for_another() -> None:
+    """换过去只会丢掉原来写着的那个数，不换。"""
+    pick = {"paper": DRAFT, "reason": "多 1.07%，要 128.2 GPU 时", "cite": "E1"}
+    [cite] = iter_cites(written(type="papers", items=[pick]))
+    assert (cite.page, cite.quote, cite.numbers) == (4, WARM, False)
+
+
 def test_a_number_too_far_from_the_quote_is_left_unconfirmed() -> None:
     """同一页却隔着大半页，不算这句话的依据。"""
     _, [cite] = prose("训练 9.52 天[E3]。")

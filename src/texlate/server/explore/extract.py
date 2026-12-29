@@ -13,8 +13,10 @@ from pydantic import BaseModel
 
 from texlate.server.evidence import TABLES
 from texlate.server.explore.blockio import ObjectStream
+from texlate.server.explore.numerals import measured, missing, numerals
 from texlate.server.explore.pace import effort
 from texlate.server.explore.retrieval import compact
+from texlate.server.explore.widening import widened
 from texlate.server.local_agents import run_agent
 
 if TYPE_CHECKING:
@@ -84,7 +86,8 @@ class Evidence(BaseModel):
     """一条已核对的原文。
 
     ``says`` 是助手对它的说明，讲的是基线或前人工作时以名字开头；``at`` 是它在论文里的
-    位置（如 ``表 2``）；``page`` 为 ``None`` 表示出自摘要。
+    位置（如 ``表 2``）；``page`` 为 ``None`` 表示出自摘要。说明里的实测值写在引文旁边时，
+    引文已经放宽到包括它。
     """
 
     paper: str
@@ -183,14 +186,21 @@ def _checked(record: dict[str, Any], task: Assignment) -> Evidence | None:
     for piece in (quote, *(p for p in pieces[:1] if len(p) >= _WHOLE)):
         place = task.pages.locate(piece, page if isinstance(page, int) else None)
         if place is not None:
+            says = _told(record, "：" if task.lang == "zh" else ": ")
             return Evidence(
                 paper=task.paper,
                 page=place or None,
-                quote=piece,
-                says=_told(record, "：" if task.lang == "zh" else ": "),
+                quote=enough(says, piece, task.pages.pages[place]),
+                says=says,
                 at=str(record.get("at", "")).strip(),
             )
     return None
+
+
+def enough(says: str, quote: str, page: str) -> str:
+    """说明里的实测值引文没写着、旁边却写着时，把引文放宽到包括它。"""
+    absent = missing(measured(says), numerals(quote))
+    return (widened(page, quote, absent) if absent else "") or quote
 
 
 def _told(record: dict[str, Any], colon: str) -> str:
@@ -200,4 +210,4 @@ def _told(record: dict[str, Any], colon: str) -> str:
     return says if own else colon.join(filter(None, (of, says)))
 
 
-__all__ = ["Assignment", "Evidence", "extract"]
+__all__ = ["Assignment", "Evidence", "enough", "extract"]

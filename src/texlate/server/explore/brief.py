@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.server.explore.blockio import Sources, guide
 from texlate.server.explore.excerpt import clip
+from texlate.server.explore.numerals import measured, missing, numerals
 from texlate.server.insight_writer import gist
 from texlate.server.schemas.blocks import Cite
 
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from texlate.server.evidence import Pages
+    from texlate.server.explore.extract import Evidence
     from texlate.server.explore.plan import Kind
     from texlate.server.explore.threads import Reading
     from texlate.server.schemas.blocks import Block
@@ -241,7 +243,7 @@ class Brief:
                 place = " ".join(
                     (f"第 {quote.page} 页" if quote.page else "摘要", quote.at)
                 ).strip()
-                says = f" {quote.says}" if quote.says else ""
+                says = f" {quote.says}{_unproven(quote)}" if quote.says else ""
                 lines.append(f"E{number} [{place}]{says} 原文: {quote.quote}")
             for figure in self.figures.get(reading.paper, ()):
                 caption = clip(figure.caption_zh or figure.caption, _CAPTION)
@@ -266,6 +268,13 @@ class Brief:
     def _written(self, block: Block) -> str:
         codes = {key: code for code, key in self._codes().items()}
         return bare(block, lambda key: codes.get(key, key))
+
+
+def _unproven(evidence: Evidence) -> str:
+    """说明里有、原文里没有的实测值，提醒写的人别拿这一条作证。"""
+    absent = missing(measured(evidence.says), numerals(evidence.quote))
+    listed = "、".join(f"{value:g}" for value, *_ in absent)
+    return f" (这条原文里没有 {listed})" if listed else ""
 
 
 def bare(block: Block, paper: Callable[[str], str]) -> str:

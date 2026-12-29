@@ -6,7 +6,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.evidence import Pages
-from texlate.server.explore.extract import Evidence
+from texlate.server.explore.extract import Evidence, enough
 from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.threads import Reading
 
@@ -31,11 +31,10 @@ def summary(paper: LibraryPaper, pages: Pages | None) -> Reading:
     for finding in insight.findings if insight and pages else ():
         proof = finding.evidence
         page = pages.locate(proof.quote, proof.page) if pages else None
-        if page is not None and len(quotes) < _QUOTES:
-            says, rest = backed(finding.claim, proof.quote)
-            quotes.append(
-                Evidence(paper=paper.key, page=page, quote=proof.quote, says=says)
-            )
+        if pages and page is not None and len(quotes) < _QUOTES:
+            quote = enough(finding.claim, proof.quote, pages.pages[page])
+            says, rest = backed(finding.claim, quote)
+            quotes.append(Evidence(paper=paper.key, page=page, quote=quote, says=says))
             note.append(rest)
     if not quotes:
         source = pages or Pages({0: paper.abstract_original})

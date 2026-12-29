@@ -85,9 +85,14 @@ def stated(wanted: Iterable[float | Numeral], written: Sequence[Numeral]) -> boo
     )
 
 
+def missing(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> list[Numeral]:
+    """其中没有写着的那几个。"""
+    return [claim for claim in wanted if not stated([claim], written)]
+
+
 def _same(a: float, b: float) -> bool:
     low, high = sorted((a, b))
     return math.isclose(low, high) or (low <= 1 and math.isclose(low * _PERCENT, high))
 
 
-__all__ = ["Numeral", "claimed", "measured", "numerals", "stated"]
+__all__ = ["Numeral", "claimed", "measured", "missing", "numerals", "stated"]
