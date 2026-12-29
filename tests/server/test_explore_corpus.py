@@ -348,3 +348,9 @@ def test_documents_survive_restart_and_reject_odd_names(tmp_path: Path) -> None:
     assert store.read(SavedPapers, "asks/one") is None
     with pytest.raises(ValueError, match="非法文档名"):
         store.write("../escape", SavedPapers(papers=[]))
+
+
+def test_mentioning_everything_once_singles_nothing_out() -> None:
+    refs = (reference("One of Many"), reference("Another of Many"))
+    corpus = library(paper("a", "A Short Paper", "spec", refs=refs), groups={})
+    assert corpus.emphasis("task:a", refs[0].key) < 0.5  # noqa: PLR2004 -- 不到一半

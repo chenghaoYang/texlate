@@ -1,10 +1,15 @@
-"""探索测试共用的小论文库：几篇题目与摘要都像样的假论文。"""
+"""探索测试共用的小论文库：几篇题目与摘要都像样的假论文，和围着它们转的库外论文。"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
+from texlate.server.explore.candidates import Material
 from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.explore.profile import themes_of
+from texlate.server.explore.rank import Judge
 from texlate.server.paper_insight import Evidence, Finding, Insight
 from texlate.server.schemas.explore import PaperCard
 
@@ -13,6 +18,7 @@ if TYPE_CHECKING:
 
 #: 固定的「现在」，2026-12-30
 NOW = 1798560000.0
+TODAY = date(2026, 12, 30)
 DAY = 86400.0
 
 _ABSTRACTS = {
@@ -81,7 +87,55 @@ def reading(
     )
 
 
-def reference(title: str, aid: str = "", year: int = 2025) -> Reference:
-    """一条参考文献。"""
+def reference(
+    title: str, aid: str = "", year: int = 2025, mentions: int = 1
+) -> Reference:
+    """一条参考文献；``mentions`` 是正文提到它的次数。"""
     key = f"arxiv:{aid}" if aid else f"title:{title.lower().replace(' ', '')}"
-    return Reference(key=key, title=title, arxiv_id=aid, year=year)
+    return Reference(key=key, title=title, arxiv_id=aid, year=year, mentions=mentions)
+
+
+def outside(
+    aid: str,
+    title: str,
+    about: str = "",
+    *,
+    days: int = 1,
+    **fields: Any,  # noqa: ANN401 -- 名片的可选字段
+) -> PaperCard:
+    """一篇库外论文；``about`` 是预置摘要的名字，``days`` 是提交至今的天数。"""
+    return PaperCard(
+        key=f"arxiv:{aid}",
+        arxiv_id=aid,
+        title=title,
+        abstract=_ABSTRACTS.get(about, about),
+        published=f"{TODAY - timedelta(days=days)}",
+        **fields,
+    )
+
+
+@dataclass
+class Shelf:
+    """一组库外论文，按测试需要放进不同来源。"""
+
+    cards: list[PaperCard]
+    fresh: list[str] = field(default_factory=list)
+    hot: list[str] = field(default_factory=list)
+    near: dict[str, list[str]] = field(default_factory=dict)
+    cites: dict[str, set[str]] = field(default_factory=dict)
+    authors: dict[str, list[str]] = field(default_factory=dict)
+
+    def judge(self, corpus: Corpus, **options: Any) -> Judge:  # noqa: ANN401 -- 转交排序的可选项
+        """按这个语料给它们打分，时间固定在 ``TODAY``。"""
+        owned = {ref: ref.removeprefix("arxiv:") for ref, _ in corpus.missing()}
+        cards = {card.arxiv_id: card for card in self.cards}
+        material = Material(
+            cards=cards,
+            fresh=self.fresh or list(cards),
+            heat={"hot": self.hot},
+            near=self.near,
+            cited={aid: ref for ref, aid in owned.items() if aid in cards},
+            cites={aid: frozenset(ids) for aid, ids in self.cites.items()},
+            authors=self.authors,
+        )
+        return Judge(corpus, themes_of(corpus), material, today=TODAY, **options)

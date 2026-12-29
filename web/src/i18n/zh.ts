@@ -2,7 +2,6 @@
 
 export const t = {
     appName: "TeXlate",
-    tagline: "arXiv 双语对照阅读",
     workspace: {
         studio: "素白",
         upload: "点击或拖入文档，开始翻译",

@@ -111,3 +111,17 @@ def test_new_edition_is_read_again(tmp_path: Path) -> None:
 def test_unreadable_translation_has_no_sentences(tmp_path: Path) -> None:
     """译本缺失时不报错。"""
     assert citing_sentences(tmp_path / "dual.json", 1) == {}
+
+
+@pytest.mark.parametrize(
+    "lead", [r"\textbf{Latent Reasoning.}", "[[CMD_2]]"], ids=["plain", "own command"]
+)
+def test_run_in_heading_is_not_part_of_the_sentence(tmp_path: Path, lead: str) -> None:
+    """段首与正文连写的小标题不算那句话的一部分。"""
+    row = marked(
+        lead + " 我们的思维词元受到潜在推理技术的启发 [[CITE_1]]。",
+        CITE_1=r"\cite{x}",
+        CMD_2=r"\xhdr{Latent Reasoning.}",
+    )
+    said = citing_sentences(write_dual(tmp_path, [row]), 1)
+    assert said == {"x": "我们的思维词元受到潜在推理技术的启发。"}

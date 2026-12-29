@@ -13,7 +13,7 @@ import {
 } from "solid-js";
 import Icon from "../../components/Icon";
 import Link from "../../components/Link";
-import InsightButton from "../../library/InsightButton";
+import InsightButton from "../../insight/InsightButton";
 import Segmented from "../../components/Segmented";
 import { editionInfo, editionsOf } from "../../library";
 import { goBack, navigate, route, setImmersive } from "../../router";
@@ -267,11 +267,6 @@ export default function Toolbar(props: Props) {
                             )}
                         </For>
                     </select>
-                </Show>
-                <Show when={!props.pageUnit && props.taskId}>
-                    {(id) => (
-                        <InsightButton id={id()} title={props.title} reader />
-                    )}
                 </Show>
                 <span class="tb-title" title={props.title}>
                     {props.title}
@@ -717,6 +712,16 @@ export default function Toolbar(props: Props) {
                         </div>
                     </Show>
                 </div>
+                <Show when={!props.pageUnit && props.taskId}>
+                    {(id) => (
+                        <InsightButton
+                            id={id()}
+                            title={props.title}
+                            reader
+                            class="tb-btn tb-icon-btn"
+                        />
+                    )}
+                </Show>
             </div>
         </header>
     );

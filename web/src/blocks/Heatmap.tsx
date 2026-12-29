@@ -98,6 +98,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
             }}
             note={props.block.note}
             cite={props.block.cite}
+            whole
             onKey={(e) => focus.key(e, cells().length, columns())}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}

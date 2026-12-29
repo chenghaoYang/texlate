@@ -1,6 +1,6 @@
 // 选中两篇以上时浮在底部的操作条。内容取自同一份命令，只是换个更顺手的位置。
 
-import { createMemo, For, onMount, Show } from "solid-js";
+import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import Icon from "../components/Icon";
 import { play, SNAPPY } from "../motion/spring";
 import { showMenu } from "../ui/menu";
@@ -17,9 +17,12 @@ const SHOWN = [
     ["library.ask", a.askShort],
 ] as const;
 
+/** 提示条与操作条之间的空隙 */
+const GAP = 12;
+
 function Bar(props: { desk: Desk; actions: Actions }) {
     let bar!: HTMLDivElement;
-    onMount(() =>
+    onMount(() => {
         play(
             bar,
             [
@@ -27,8 +30,12 @@ function Bar(props: { desk: Desk; actions: Actions }) {
                 { opacity: 1, transform: "none" },
             ],
             SNAPPY,
-        ),
-    );
+        );
+        // 提示条看这个值，往上让出操作条的位置
+        const { style } = document.documentElement;
+        style.setProperty("--bottom-bar", `${bar.offsetHeight + GAP}px`);
+        onCleanup(() => style.removeProperty("--bottom-bar"));
+    });
     const commands = createMemo(
         () =>
             new Map(

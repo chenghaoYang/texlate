@@ -38,11 +38,15 @@ class Job(_Out):
 
 
 class Reason(_Out):
-    """推荐理由；``papers`` 是支撑它的库内论文键。"""
+    """推荐理由；``papers`` 是支撑它的论文键，``quote`` 是其中第一篇里的原话。
+
+    原话按界面语言给出，中文取自译文；没有合适的句子时为空。
+    """
 
     kind: ReasonKind
     text: str
     papers: list[str] = Field(default_factory=list)
+    quote: str = ""
 
 
 class PaperCard(_Out):

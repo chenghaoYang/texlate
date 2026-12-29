@@ -62,7 +62,12 @@ export default function BlockView(props: {
         <section class={`block block-${props.block.type}`}>
             <BlockScope value={() => props.context}>
                 {/* 一块画不出来时只少这一块，不拖垮整篇 */}
-                <ErrorBoundary fallback={null}>
+                <ErrorBoundary
+                    fallback={(error) => {
+                        console.error(props.block.type, error);
+                        return null;
+                    }}
+                >
                     <Show when={props.block.type} keyed>
                         {(type) => {
                             const View = VIEWS[type] as (props: {

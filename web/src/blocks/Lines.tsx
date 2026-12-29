@@ -164,41 +164,31 @@ export default function Lines(props: { block: LinesBlock }) {
 
     const hue = (line: number) =>
         colored() ? { "--hue": HUES[line] } : undefined;
-    /** 读数以突出的那条为主，没有突出时取这里最高的一条 */
-    const main = (stop: number) => {
-        const here = series()
-            .map((_, i) => i)
-            .filter((i) => cell(i, stop));
-        if (here.includes(lead())) return lead();
-        return here.reduce(
-            (best, i) => (cell(i, stop)!.y > cell(best, stop)!.y ? i : best),
-            here[0],
-        );
-    };
+    /** 一个横坐标上各条线的取值，从高到低 */
+    const standings = (stop: number) =>
+        paths()
+            .flatMap((points, line) => {
+                const hit = points.find((point) => point.stop === stop);
+                return hit ? [{ line, y: hit.y }] : [];
+            })
+            .sort((a, b) => b.y - a.y);
     const unit = () => (/(%|％)/.test(props.block.y_label) ? "%" : "");
 
     const readout = (): Readout | undefined => {
         const stop = focus.at();
         if (!axis().stops[stop]) return undefined;
-        const line = main(stop);
-        const value = cell(line, stop)!.y;
-        const others = series()
-            .map((_, i) => i)
-            .filter((i) => i !== line && cell(i, stop));
-        const rival = others.reduce<number | undefined>(
-            (best, i) =>
-                best === undefined || cell(i, stop)!.y > cell(best, stop)!.y
-                    ? i
-                    : best,
-            undefined,
-        );
-        const diff = rival === undefined ? 0 : value - cell(rival, stop)!.y;
+        // 读数以突出的那条为主，没有突出时取最高的一条
+        const here = standings(stop);
+        const highlighted = lead();
+        const main = here.find(({ line }) => line === highlighted) ?? here[0];
+        const rival = here.find((other) => other !== main);
+        const diff = rival ? main.y - rival.y : 0;
         const by = gap(diff, unit(), s.points, digits());
-        const name = rival === undefined ? "" : series()[rival].name;
+        const name = rival ? series()[rival.line].name : "";
         return {
-            value: num(value, digits()) + unit(),
+            value: num(main.y, digits()) + unit(),
             name: [
-                series()[line].name,
+                series()[main.line].name,
                 [axis().stops[stop].label, props.block.x_label]
                     .filter(Boolean)
                     .join(" "),
@@ -256,6 +246,7 @@ export default function Lines(props: { block: LinesBlock }) {
             }}
             note={props.block.note}
             cite={props.block.cite}
+            whole
             onKey={(e) => focus.key(e, axis().stops.length)}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}

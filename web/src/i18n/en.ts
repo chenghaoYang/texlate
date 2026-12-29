@@ -2,7 +2,6 @@
 
 export const t = {
     appName: "TeXlate",
-    tagline: "arXiv bilingual side-by-side reading",
     workspace: {
         studio: "Studio",
         upload: "Click or drop documents to translate",

@@ -24,8 +24,8 @@ import {
 import Editions from "../library/Editions";
 import { stateOf, titleOf } from "../library/entries";
 import FilterBar from "../library/FilterBar";
-import InsightBatch from "../library/InsightBatch";
-import InsightPanel from "../library/InsightPanel";
+import InsightBatch from "../insight/InsightBatch";
+import InsightPanel from "../insight/InsightPanel";
 import Nothing from "../library/Nothing";
 import PaperInfo from "../library/PaperInfo";
 import RecentlyDeleted from "../library/RecentlyDeleted";
@@ -339,6 +339,7 @@ export default function Tasks() {
                     <InsightPanel
                         id={entry.task.task_id}
                         title={titleOf(entry)}
+                        origin={() => coverElement(entry.id)}
                         onClose={() => actions.setInsight(undefined)}
                         onPage={(originalPage) =>
                             navigate({
