@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 from ask_kit import Assistant, plan_line, spelled
 from explore_library import library, paper
 
-from texlate.server.evidence import Pages
+from texlate.server.evidence import TABLES, Pages
 from texlate.server.explore.answer import Progress, write
 from texlate.server.explore.brief import Brief, recap, spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
@@ -210,6 +211,27 @@ class TestExtraction:
         with pytest.raises(AgentError):
             asyncio.run(extract(_task(), "claude", found.append))
         assert len(found) == 1
+
+    def test_a_passage_about_a_baseline_says_whose_it_is(
+        self, assistant: Assistant
+    ) -> None:
+        found, _ = _extract(
+            assistant,
+            {"quote": "Ours 65.7 532.3", "of": "本文", "says": "时延"},
+            {"quote": "takes 532.3 ms", "of": "基线 原编码器", "says": "每段时延"},
+        )
+        assert [item.says for item in found] == ["时延", "基线 原编码器：每段时延"]
+
+    def test_a_reader_starting_midway_sees_how_the_page_before_ended(self) -> None:
+        pages = Pages({4: f"4.2 Baselines\n{TABLES}\nOurs 1 2", 5: "We use one token."})
+        task = replace(_task(), pages=pages, chosen=[5])
+        assert "[第 4 页末尾]\n4.2 Baselines\n[第 5 页]\nWe use" in task.prompt()
+        assert "Ours 1 2" not in task.prompt()
+        assert "页末尾" not in replace(task, chosen=[4, 5]).prompt()
+
+    def test_notes_are_written_in_the_language_of_the_interface(self) -> None:
+        assert "英文界面" in replace(_task(), lang="en").prompt()
+        assert "英文界面" not in _task().prompt()
 
     def test_the_reader_is_told_which_measures_to_bring_back(self) -> None:
         assert "peak memory (GB)" in _task(["peak memory (GB)"]).prompt()

@@ -106,6 +106,7 @@ class Study:
             kind=self.plan.kind,
             look=pick.look,
             measures=self.plan.measures,
+            lang=self.shelf.corpus.lang,
             most=max(_SHARED_QUOTES, _QUOTES // len(parts))
             if alone
             else _SHARED_QUOTES,
