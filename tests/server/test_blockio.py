@@ -13,10 +13,10 @@ from texlate.server.explore.blockio import (
     _SHAPES,
     ObjectStream,
     Sources,
-    evaluate,
     guide,
     read_block,
 )
+from texlate.server.explore.expression import evaluate
 from texlate.server.schemas.blocks import Block, iter_cites
 
 PAPER = "task:t1"

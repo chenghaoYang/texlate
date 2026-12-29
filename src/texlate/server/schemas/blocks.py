@@ -1,7 +1,7 @@
 """模型撰写的可视化内容块：服务端逐块校验，前端按 ``type`` 渲染。
 
 提问、今日刊与单篇精读共用这一套块，模型一次输出一块，校验不过的块直接丢弃。
-写作说明、流式解析与出处核对在 ``explore/blockio.py``。
+写作说明与流式解析在 ``explore/blockio.py``，出处核对在 ``explore/grounding.py``。
 """
 
 from __future__ import annotations
@@ -16,6 +16,9 @@ _LOOSE = ConfigDict(
     json_schema_serialization_defaults_required=True,
 )
 
+#: 一段正文最多带几处出处
+MAX_CITES = 12
+
 Text = Annotated[str, Field(min_length=1)]
 Num = Annotated[float, Field(allow_inf_nan=False)]
 
@@ -29,8 +32,9 @@ class _Part(BaseModel):
 class Cite(_Part):
     """一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。
 
-    ``found`` 表示引文逐字见于该页，``numbers`` 表示所配数值也写在引文里。两者
-    只由程序核对后置真，都不代表结论成立。
+    ``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。
+    ``numbers`` 表示所配数值也写在引文里；折线与热图整图共用一处出处，指每个数都
+    印在那一页。两者只由程序核对后置真，都不代表结论成立。
     """
 
     paper: str = ""
@@ -45,7 +49,7 @@ class ProseBlock(_Part):
 
     type: Literal["prose"]
     text: Text
-    cites: list[Cite] = Field(default_factory=list, max_length=12)
+    cites: list[Cite] = Field(default_factory=list, max_length=MAX_CITES)
 
 
 class Stat(_Part):
@@ -384,6 +388,7 @@ def iter_cites(value: object) -> list[Cite]:
 
 
 __all__ = [
+    "MAX_CITES",
     "BarsBlock",
     "Block",
     "CalloutBlock",
