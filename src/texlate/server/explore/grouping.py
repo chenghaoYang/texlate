@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 #: 方向总数上限。色相只有八种，再多就分不清了；用户自己的分组不受此限
 MAX_CLUSTERS = 8
 #: 没分组的论文与某方向的接近程度达到此值才并入。在 18 篇的真实论文库上逐篇抽出
-#: 再归类，17 篇里归对 16 篇，都在 0.17 以上；归错的一篇只有 0.10
+#: 再归类，17 篇里归对 16 篇，都在 0.18 以上；归错的一篇只有 0.11
 _JOIN = 0.15
 #: 自动方向达到这么多篇、且占自动部分三成以上才拆细
 _SPLIT_SIZE = 10
@@ -32,6 +32,10 @@ _SPLIT_MIN = 4
 _SPLIT_MOST = 0.7
 #: 一个主题覆盖这么多论文时，方向直接用它的名字，比大方向的名字更具体
 _SPECIFIC = 0.75
+#: 同方向论文的用词余弦多在 0.15 到 0.3，乘上它再与主题相加
+_WORDS = 3.0
+#: 只有几个词相同多半是巧合，相同的词达到这么多个时余弦才算一半
+_SPARSE = 5
 #: 比较两篇的主题时，大方向相同能得到的分量
 _AREA_SHARE = 0.6
 #: 同一段文字里反复出现的词最多算三次；宽泛的词只算两成
@@ -69,11 +73,11 @@ def cluster(corpus: Corpus, custom: Mapping[str, str]) -> list[Cluster]:
     ]
     loose = [k for k, p in corpus.papers.items() if p.group_id not in corpus.groups]
     added = [Cluster(cid, name) for cid, name in custom.items()]
-    homes = [(home, _centre(corpus, home)) for home in (*found, *added)]
+    homes = [(h, centre_of(corpus, h.name, h.papers)) for h in (*found, *added)]
     left: list[str] = []
     for key in loose:
         score, best = max(
-            ((_closeness(corpus, key, at), home) for home, at in homes),
+            ((_closeness(corpus, key, centre), home) for home, centre in homes),
             key=lambda pair: pair[0],
             default=(0.0, None),
         )
@@ -93,24 +97,33 @@ def cluster(corpus: Corpus, custom: Mapping[str, str]) -> list[Cluster]:
     return [*found, *added, *auto]
 
 
-def _centre(corpus: Corpus, home: Cluster) -> tuple[dict[str, float], dict[str, float]]:
-    """方向的主题中心与文本中心；名字也是用户给出的线索，按一篇论文计。"""
-    named = [(home.name, 1.0)]
-    topics = [_features(weigh(named))]
-    words = [corpus.space.embed(named)]
-    for key in home.papers:
+@dataclass(frozen=True, slots=True)
+class Centre:
+    """一个方向的中心：主题分量与用词各一份，都已归一化。"""
+
+    topics: dict[str, float]
+    words: dict[str, float]
+
+    def closeness(self, topics: Mapping[str, float], words: dict[str, float]) -> float:
+        """一篇论文与这个方向的接近程度，0 到 1：主题和用词各占一半。"""
+        common = sum(term in self.words for term in words)
+        alike = _WORDS * cosine(words, self.words) * common / (common + _SPARSE)
+        topical = cosine(_features(topics), self.topics)
+        return 0.5 * topical + 0.5 * min(1.0, alike)
+
+
+def centre_of(corpus: Corpus, name: str, papers: Iterable[str]) -> Centre:
+    """由名字和论文得出方向的中心；名字也是用户给出的线索，按一篇论文计。"""
+    topics = [_features(weigh([(name, 1.0)]))]
+    words = [corpus.space.embed([(name, 1.0)])]
+    for key in papers:
         topics.append(_features(corpus.papers[key].topics))
         words.append(corpus.vector(key))
-    return mean((v, 1.0) for v in topics), mean((v, 1.0) for v in words)
+    return Centre(mean((v, 1.0) for v in topics), mean((v, 1.0) for v in words))
 
 
-def _closeness(
-    corpus: Corpus, key: str, centre: tuple[dict[str, float], dict[str, float]]
-) -> float:
-    """论文与方向的接近程度，0 到 1：主题词和用词各占一半。"""
-    topics = cosine(_features(corpus.papers[key].topics), centre[0])
-    words = min(1.0, 5 * cosine(corpus.vector(key), centre[1]))
-    return 0.5 * topics + 0.5 * words
+def _closeness(corpus: Corpus, key: str, centre: Centre) -> float:
+    return centre.closeness(corpus.papers[key].topics, corpus.space.shared(key))
 
 
 def _features(topics: Mapping[str, float]) -> dict[str, float]:
@@ -141,9 +154,10 @@ def _by_area(corpus: Corpus, keys: Sequence[str], room: int) -> list[Cluster]:
         Cluster(cid, *_name(corpus, cid, papers), papers=papers)
         for cid, papers in homes.items()
     ]
+    centres = [centre_of(corpus, each.name, each.papers) for each in out]
     for key in spare:
-        nearest = max(out, key=lambda c: _closeness(corpus, key, _centre(corpus, c)))
-        nearest.papers.append(key)
+        scores = [_closeness(corpus, key, centre) for centre in centres]
+        out[scores.index(max(scores))].papers.append(key)
     return out
 
 
@@ -266,4 +280,4 @@ def _fit(tid: str, main: str) -> float:
     )
 
 
-__all__ = ["Cluster", "cluster", "weigh"]
+__all__ = ["Centre", "Cluster", "centre_of", "cluster", "weigh"]

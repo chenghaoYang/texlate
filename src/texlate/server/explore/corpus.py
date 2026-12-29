@@ -11,12 +11,12 @@ import json
 import math
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import src_tar_path
+from texlate.server._common import confine_task_path, src_tar_path
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
@@ -41,8 +41,18 @@ _MIN_TITLE = 12
 #: 期刊、会议名常被写进 title 字段，或被当作条目标题解析出来
 _NOT_TITLE = re.compile(
     r"^(advances in neural|proceedings|international conference|conference on"
-    r"|arxiv preprint|transactions|journal of)",
+    r"|transactions|journal of|arxiv|https?:|doi\b|url\b)",
     re.IGNORECASE,
+)
+#: 排版条目常把网址、卷号接在标题后面
+_TAIL = re.compile(r"[\s.,]*(?:https?://|volume abs/|arxiv:\s?\d).*$", re.IGNORECASE)
+#: 排版条目里一句的结尾；人名缩写只有一个大写字母，不算句末
+_SENTENCE_END = re.compile(
+    r"(?:(?<=[a-z0-9)\]?!])|(?<=[A-Z]{2}))\.\s+(?=[A-Z0-9]|arXiv)"
+)
+#: 正文里的引用命令；``\\nocite`` 只为列出条目，不算引用
+_CITE = re.compile(
+    r"\\(?!nocite)[a-z]*cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}", re.IGNORECASE
 )
 
 
@@ -51,7 +61,7 @@ class Reference:
     r"""一条参考文献。
 
     ``key`` 优先用 arXiv 编号，否则用规范化标题；``cite_keys`` 是源码里 ``\cite`` 用的
-    键名，凭它找到正文在哪一句引用了这篇。
+    键名，凭它找到正文在哪一句引用了这篇。``mentions`` 是正文提到它的次数，读不出为 0。
     """
 
     key: str
@@ -60,6 +70,7 @@ class Reference:
     year: int | None = None
     authors: str = ""
     cite_keys: tuple[str, ...] = ()
+    mentions: int = 0
 
 
 @dataclass(slots=True)
@@ -245,7 +256,7 @@ def _bib_field(raw: str, name: str) -> str:
 
 
 def _reference(title: str, text: str, year: str, authors: str) -> Reference | None:
-    title = " ".join(clean_bib_text(title).split()).strip(" .,\"'“”")
+    title = _TAIL.sub("", " ".join(clean_bib_text(title).split())).strip(" .,\"'“”")
     if len(title) < _MIN_TITLE or _NOT_TITLE.match(title):
         return None
     arxiv, _ = extract_ids(text)
@@ -266,15 +277,38 @@ def _bibitem_title(text: str) -> str:
     quoted = re.search(r"[“\"`]{1,2}([^”\"']{12,240})[”\"']", text)
     if quoted:
         return quoted[1]
-    sentences = re.split(r"(?<=[a-z0-9)\]?!])\.\s+(?=[A-Z0-9]|arXiv)", text)
     return next(
-        (s for s in sentences[1:3] if len(s) >= _MIN_TITLE and not _YEAR.fullmatch(s)),
+        (
+            part
+            for part in _SENTENCE_END.split(text)[1:3]
+            if len(part) >= _MIN_TITLE and not _NOT_TITLE.match(part)
+        ),
         "",
     )
 
 
-def read_references(src: Path | None) -> tuple[Reference, ...]:
-    r"""从论文源码包解析参考文献；没有 ``.bib`` 时退回 ``\bibitem`` 排版文字。"""
+def count_mentions(dual: Path | None) -> Counter[str]:
+    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。"""
+    count: Counter[str] = Counter()
+    try:
+        chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return count
+    for chunk in chunks:
+        for command in (chunk.get("ph") or {}).values():
+            for match in _CITE.finditer(command):
+                count.update(key.strip().lower() for key in match[1].split(","))
+    return count
+
+
+def read_references(
+    src: Path | None, mentions: Mapping[str, int] | None = None
+) -> tuple[Reference, ...]:
+    r"""从论文源码包解析参考文献；没有 ``.bib`` 时退回 ``\bibitem`` 排版文字。
+
+    作者常把整个文献库随源码上传，``mentions`` 给出时只留正文真正引用过的条目；
+    一条都对不上说明键名没读出来，此时全部保留，``mentions`` 记 0。
+    """
     index = load_src_index(src)
     out: dict[str, Reference] = {}
 
@@ -301,7 +335,12 @@ def read_references(src: Path | None) -> tuple[Reference, ...]:
         if key.lower() in known:
             continue
         keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
-    return tuple(out.values())
+    counted = [
+        replace(ref, mentions=sum(mentions.get(k.lower(), 0) for k in ref.cite_keys))
+        for ref in out.values()
+        if mentions
+    ]
+    return tuple(ref for ref in counted if ref.mentions) or tuple(out.values())
 
 
 class CorpusLoader:
@@ -396,6 +435,7 @@ class CorpusLoader:
 
         def parse() -> LibraryPaper:
             entry = build_paper(folder, row, chunks)
+            dual = confine_task_path(folder, row["path"]) if row["path"] else None
             title = " ".join(str(row["title"] or row["source_name"] or tid).split())
             aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
             words = [*json.loads(row["keywords"] or "[]"), *entry.keywords]
@@ -416,7 +456,7 @@ class CorpusLoader:
                 ),
                 keywords=list(dict.fromkeys(words)),
                 abstract_original=entry.abstract_original,
-                references=read_references(source),
+                references=read_references(source, count_mentions(dual)),
             )
 
         return await asyncio.to_thread(parse)
