@@ -679,6 +679,14 @@ button.atlas-origin:hover {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
+/* 接在一行论文下面，与它的文字对齐 */
+.atlas-panel section > .atlas-proof {
+    margin: -3px 0 6px 21px;
+    font: 400 var(--text-note) var(--font-ui);
+}
+.atlas-chain .atlas-proof {
+    padding-top: 0;
+}
 .atlas-picked {
     display: flex;
     align-items: center;

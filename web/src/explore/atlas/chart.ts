@@ -1,7 +1,13 @@
 // 星图的数据：把接口给的论文、星群、关系与空白整理成用下标互相引用的结构，
 // 之后的布局、绘制与查找都不再按键查表。
 
-import type { Atlas, AtlasEdge, AtlasNode, PaperCard } from "../../api/client";
+import type {
+    Atlas,
+    AtlasEdge,
+    AtlasNode,
+    Cite,
+    PaperCard,
+} from "../../api/client";
 import { titleOf } from "../papers";
 
 export type Kind = AtlasNode["kind"];
@@ -52,6 +58,8 @@ export interface Tie {
     kind: AtlasEdge["kind"];
     weight: number;
     note: string;
+    /** note 依据的原句 */
+    evidence: Cite[];
     /** 引用与标注有方向，由 from 指向 to；共引与相似没有 */
     from: Paper;
     to: Paper;
@@ -156,11 +164,11 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     const most = Math.max(1, ...papers.map((paper) => paper.cited));
     for (const paper of papers) paper.r = 5 + 6 * Math.sqrt(paper.cited / most);
     const ties: Tie[][] = papers.map(() => []);
-    for (const { source, target, kind, weight, note } of atlas.edges) {
+    for (const { source, target, ...edge } of atlas.edges) {
         const from = byKey.get(source);
         const to = byKey.get(target);
         if (!from || !to || from === to) continue;
-        const tie = { kind, weight, note, from, to };
+        const tie = { ...edge, from, to };
         ties[from.index].push(tie);
         ties[to.index].push(tie);
     }
