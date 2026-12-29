@@ -3,18 +3,24 @@
 当前格式记 ``version: 2``，正文是分节的内容块。早期文件没有 ``version``，只有几段
 纯文字和引文；读取时在内存里转换，下一次写入才换成当前格式，因此不必重新生成。
 早期引文在存盘前已逐字核对过，转换后直接视为已找到。
+
+存档依据的是原文，不是译文：重译一段、换引擎重编都不影响它，原文换了才失效。
 """
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from itertools import batched
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from texlate.core.fs import atomic_json, sha256_file
+from texlate.pipeline._revision import source_digest
+from texlate.server._common import confine_task_path
 from texlate.server.explore.blockio import skip_unreadable
 from texlate.server.schemas.blocks import (
     MAX_CITES,
@@ -28,10 +34,13 @@ from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import InsightReading, InsightSection, SectionName
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from texlate.server.evidence import Pages
+
 FILE_NAME = "insight.json"
+VERSION = 2
 
 _MARKUP = re.compile(r"([\\`*_$<~])")
 _MARK = re.compile(r"\s?\[(\d{1,2})(?:\s*[,，、]\s*\d{1,2})*\]")
@@ -64,40 +73,123 @@ class Insight(BaseModel):
 
 
 class InsightFile(BaseModel):
-    """``insight.json`` 的内容，仅对 ``rev`` 所指的发布修订有效。"""
+    """``insight.json`` 的内容。
 
-    version: Literal[2] = 2
+    ``rev`` 是页码所对应的发布修订，``original`` 是所依据原文的指纹；早先的存档只有前者。
+    ``version`` 比这里的新时，其余各项都读不懂，留空。
+    """
+
+    version: int = VERSION
     rev: int
+    original: str = ""
     reading: InsightReading | None = None
     draft: InsightReading | None = None
     thread: list[AskTurn] = Field(default_factory=list)
     papers: dict[str, PaperCard] = Field(default_factory=dict)
 
 
-def load_insight(folder: Path, rev: int) -> InsightFile | None:
-    """读取指定修订的存档；缺失、损坏或属于其他修订时返回 ``None``。"""
-    try:
-        file = _parse(json.loads((folder / FILE_NAME).read_bytes()))
-    except (OSError, ValueError, TypeError):
-        return None
-    return file if file.rev == rev else None
+@dataclass(frozen=True, slots=True)
+class Edition:
+    """一篇论文当前发布的一版。
 
+    ``pdf`` 与 ``sha`` 是登记在案的原文 PDF：相对任务目录的路径和 sha256，没有时为空。
+    """
 
-def load_points(folder: Path, rev: int) -> Insight | None:
-    """读取指定修订的精读要点；没有写完的精读时返回 ``None``。"""
-    try:
-        changed = (folder / FILE_NAME).stat().st_mtime_ns
-    except OSError:
-        return None
-    return _points_at(folder, rev, changed)
+    folder: Path
+    rev: int
+    pdf: str | None
+    sha: str | None
+
+    @classmethod
+    def of(cls, folder: Path, row: Mapping[str, Any]) -> Edition:
+        """由论文库的一行得到。"""
+        return cls(folder, row["published_rev"], row["en_path"], row["en_sha"])
+
+    @property
+    def original(self) -> str:
+        """原文的指纹；没有原文 PDF 时为空。"""
+        path = confine_task_path(self.folder, self.pdf) if self.pdf else None
+        return _fingerprint(path, self.sha) if path else ""
+
+    def follows(self, rev: int, original: str) -> bool:
+        """第 ``rev`` 版到现在，原文是不是没换过；``original`` 是那时记下的指纹。"""
+        if rev == self.rev:
+            return True
+        if original:
+            return original == self.original
+        # 早先没有记指纹，那一版的 PDF 还没清理掉时，拿它来比。
+        then = self.folder.glob(f"builds/rev-{rev}-*/en.pdf")
+        return any(_fingerprint(pdf) == self.original for pdf in then)
 
 
 @lru_cache(maxsize=1024)
-def _points_at(folder: Path, rev: int, changed: int) -> Insight | None:
+def _fingerprint(pdf: Path, sha: str | None = None) -> str:
+    """优先认源文件；没有源文件可查的上传 PDF 才认它自己。"""
+    return source_digest(pdf.parent) or sha or sha256_file(pdf)
+
+
+def holds(file: InsightFile, edition: Edition) -> bool:
+    """存档依据的是不是当前的原文；看不懂的更新格式一律当作是，以免被覆盖。"""
+    return file.version > VERSION or edition.follows(file.rev, file.original)
+
+
+def model_index(row: Mapping[str, Any], edition: Edition) -> tuple[str, list[str]]:
+    """论文库一行里模型提炼的概述与关键词；依据的原文换掉以后不再算数。"""
+    if row["summary"] and edition.follows(row["indexed_rev"], row["indexed_original"]):
+        return row["summary"], json.loads(row["keywords"])
+    return "", []
+
+
+def load_insight(edition: Edition) -> InsightFile | None:
+    """读取存档；缺失、损坏或依据的原文已经换掉时返回 ``None``。"""
+    file = _load(edition)
+    return file if file and holds(file, edition) else None
+
+
+def load_points(edition: Edition) -> Insight | None:
+    """读取精读要点；没有写完的精读时返回 ``None``。"""
+    try:
+        changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
+    except OSError:
+        return None
+    return _points_at(edition, changed)
+
+
+@lru_cache(maxsize=1024)
+def _points_at(edition: Edition, changed: int) -> Insight | None:
     """论文库每次刷新都要全部要点，文件没变就不重复解析。"""
     del changed
-    file = load_insight(folder, rev)
+    file = load_insight(edition)
     return points(file.reading) if file and file.reading else None
+
+
+def stamp(edition: Edition) -> None:
+    """给早先的存档补上原文指纹，别的一字不动。旧的一版清理掉以后就无从比较了。"""
+    path = edition.folder / FILE_NAME
+    atomic_json(path, json.loads(path.read_bytes()) | {"original": edition.original})
+
+
+def repage(file: InsightFile, pages: Pages, rev: int) -> None:
+    """同一份原文换引擎重排以后，把出处改到引文现在所在的页。"""
+    for cite in iter_cites(file):
+        if cite.found and cite.page:
+            cite.page = pages.moved(cite.quote, cite.page)
+    file.rev = rev
+
+
+def set_aside(edition: Edition) -> None:
+    """依据的原文已经换掉的存档改名留下，不让新写的盖掉它。"""
+    file = _load(edition)
+    if file and not holds(file, edition):
+        path = edition.folder / FILE_NAME
+        path.replace(path.with_name(f"insight.rev-{file.rev}.json"))
+
+
+def _load(edition: Edition) -> InsightFile | None:
+    try:
+        return _parse(json.loads((edition.folder / FILE_NAME).read_bytes()))
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 # ---------- 存档格式 ----------
@@ -106,6 +198,8 @@ def _points_at(folder: Path, rev: int, changed: int) -> Insight | None:
 def _parse(raw: Any) -> InsightFile:  # noqa: ANN401 -- 任意 JSON 值
     if "version" not in raw:
         return _convert(_Early.model_validate(raw))
+    if raw["version"] > VERSION:
+        return InsightFile(version=raw["version"], rev=0)
     try:
         return InsightFile.model_validate(raw)
     except ValidationError:
@@ -137,6 +231,7 @@ class _Early(BaseModel):
     """早期的 ``insight.json``。"""
 
     rev: int
+    original: str = ""
     result: _EarlyReading
     thread: list[_EarlyTurn] = Field(default_factory=list)
 
@@ -164,7 +259,9 @@ def _convert(early: _Early) -> InsightFile:
         legacy=True,
     )
     thread = [_convert_turn(turn) for turn in early.thread]
-    return InsightFile(rev=early.rev, reading=reading, thread=thread)
+    return InsightFile(
+        rev=early.rev, original=early.original, reading=reading, thread=thread
+    )
 
 
 def _headed(parts: dict[str, str]) -> list[Block]:

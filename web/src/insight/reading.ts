@@ -58,6 +58,7 @@ const asking = (question: string): AskTurn => ({
     steps: [],
     blocks: [],
     followups: [],
+    missing: [],
     dropped: 0,
     error: "",
     agent: "",
@@ -66,14 +67,17 @@ const asking = (question: string): AskTurn => ({
     finished_at: null,
 });
 
-/** 接上刚送出的一问；重问没答成的同一句时，就地换掉那一轮 */
+/** 接上刚送出的一问；重问没答成的同一句时接在那一轮里，已有的半份先留着 */
 function withTurn(view: View, turn: AskTurn): View {
     const last = view.thread.at(-1);
-    const again =
+    if (
         last?.question === turn.question &&
-        (last.status === "error" || last.status === "stopped");
-    const before = again ? view.thread.slice(0, -1) : view.thread;
-    return { ...view, thread: [...before, turn] };
+        (last.status === "error" || last.status === "stopped")
+    ) {
+        const again = { ...turn, blocks: last.blocks };
+        return { ...view, thread: [...view.thread.slice(0, -1), again] };
+    }
+    return { ...view, thread: [...view.thread, turn] };
 }
 
 export type Reading = ReturnType<typeof createReading>;
@@ -135,6 +139,7 @@ export function createReading(id: string) {
         /** 开始，或接着上次停下的地方写 */
         write: () => send({ action: "analyze", question: "" }),
         rewrite: () => send({ action: "refresh", question: "" }),
+        /** 停下；重写的停下，或者没写成又不想要了，都退回之前那版 */
         stop: () => send({ action: "stop", question: "" }),
         ask: (question: string) => {
             setSent(asking(question));

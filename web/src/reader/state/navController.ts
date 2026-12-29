@@ -21,9 +21,8 @@ import {
     route,
 } from "../../router";
 import { taskStore } from "../../stores/tasks";
-import type { Mode } from "../chrome/Toolbar";
 import { other, type DocId, type Pos } from "../logic/alignment";
-import { clamp, zoomToFontPx } from "../logic/paneUtils";
+import { clamp, zoomStep, zoomToFontPx } from "../logic/paneUtils";
 import {
     capturePos,
     jumpTo,
@@ -38,12 +37,8 @@ import { seqPos } from "../pdf/pdfSeq";
 import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
 import { createCrossing, spotOfSeq, type Place } from "./crossing";
-import {
-    lastView,
-    narrowWindow,
-    type AnyHandle,
-    type ReaderStore,
-} from "./readerStore";
+import type { AnyHandle, ReaderStore } from "./readerStore";
+import { lastView, narrowWindow, type Mode } from "./views";
 
 const BOTH = ["original", "translated"] as const;
 const JUMPBACK_PX = 500;
@@ -230,8 +225,9 @@ export function createNavController(store: ReaderStore) {
         persistPosition();
     };
 
-    const onUserScroll = (side: DocId) => {
-        persistPosition();
+    /** 这一栏动过，下一帧重算读到第几页、两栏还对不对得上。
+        页码处处按阅读线落在哪一页算，不用 pdf.js 那个露得最多的一页 */
+    const track = (side: DocId) => {
         scrolledSides.add(side);
         if (driftRaf) return;
         driftRaf = window.requestAnimationFrame(() => {
@@ -252,6 +248,10 @@ export function createNavController(store: ReaderStore) {
             }
             if (navHolds === 0) updateDrift();
         });
+    };
+    const onUserScroll = (side: DocId) => {
+        persistPosition();
+        track(side);
     };
 
     // ---------- 双栏镜像与统一配对跳回栈 ----------
@@ -652,6 +652,21 @@ export function createNavController(store: ReaderStore) {
         store.setZoom(z);
         persistPosition();
     };
+    /** 正在看的这一栏实际放大到百分之几 */
+    const scaleNow = (): number | undefined => {
+        const pane = store.handles()[store.active()];
+        const session = pane && "session" in pane ? pane.session : undefined;
+        const scale = session?.viewer.currentScale;
+        return scale ? Math.round(scale * 100) : undefined;
+    };
+    /** 没有 PDF 时放大的是字，最多到两倍 */
+    const stepZoom = (by: 1 | -1) =>
+        applyZoom(
+            zoomStep(store.zoom(), by, {
+                now: scaleNow(),
+                most: store.isPdf() ? undefined : 200,
+            }),
+        );
 
     const gotoPageInternal = (n: number, keepNav: boolean) => {
         if (!keepNav) clearNav();
@@ -694,7 +709,7 @@ export function createNavController(store: ReaderStore) {
             if (next === "split" || next === s) continue;
             const h = store.handles()[s] as
                 PaneHandle | DomPaneHandle | undefined;
-            for (const layer of ["cite", "find", "info"] as const) {
+            for (const layer of ["cite", "find"] as const) {
                 try {
                     if (h?.escOpen?.(layer)) h.escClose?.(layer);
                 } catch {
@@ -784,8 +799,7 @@ export function createNavController(store: ReaderStore) {
     };
 
     const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
-        if (next === store.mode()) return;
-        if (next === "insight" && !store.canInsight()) return;
+        if (next === store.mode() || !store.views().includes(next)) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
@@ -813,8 +827,8 @@ export function createNavController(store: ReaderStore) {
         }
         onNavBegin();
         store.setMode(next);
-        // 跟着链接跳到原文页时换的视图不算，那不是人选的
-        if (!opts?.skipAutoJump) lastView.set(next);
+        // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
+        if (!opts?.skipAutoJump && store.info()) lastView.set(next);
         if (next === "split") engine?.holdAfterJump();
         else if (next !== "reading") store.setActive(next);
         persistPosition();
@@ -931,7 +945,7 @@ export function createNavController(store: ReaderStore) {
     return {
         engine: () => engine,
         pageNums,
-        setPageNums,
+        track,
         drift,
         splitPct,
         setSplitPct,
@@ -962,6 +976,8 @@ export function createNavController(store: ReaderStore) {
         onUserScroll,
         setSync,
         applyZoom,
+        stepZoom,
+        scaleNow,
         gotoPage,
         stepPage,
         onDividerDown,

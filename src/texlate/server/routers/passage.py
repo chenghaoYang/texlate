@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
     from texlate.server.routers.deps import AppDeps
 
-#: 原文 PDF 不随重新翻译变化，同一句话的位置可以留着用。
-_KEPT = "private, max-age=3600"
+#: 来回划过同一处时不必再找；原文重编以后位置会变，不久留。
+_KEPT = "private, max-age=60"
 
 _Page = Annotated[int, Query(ge=1)]
 _Quote = Annotated[str, Query(min_length=1, max_length=2000)]

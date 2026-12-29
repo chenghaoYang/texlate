@@ -184,6 +184,7 @@ main.page.headed.ask {
     display: grid;
     grid-template:
         "scope scope scope scope" auto
+        "room room room room" auto
         "add text web send" auto / auto minmax(0, 1fr) auto auto;
     align-items: end;
     gap: 0 4px;
@@ -214,6 +215,19 @@ main.page.headed.ask {
 .ask-box[data-over] {
     outline: 2px solid var(--accent);
     background: var(--accent-soft);
+}
+/* 还能写多少字。底部那条里写在字的上面，按钮不会被它推开 */
+.ask-room {
+    grid-area: room;
+    align-self: center;
+    justify-self: end;
+    padding: 2px 8px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.ask-room[data-over] {
+    color: var(--danger);
 }
 .ask-add {
     grid-area: add;
@@ -284,7 +298,7 @@ main.page.headed.ask {
     grid-template:
         "scope scope scope scope" auto
         "text text text text" auto
-        "add web . send" auto / auto auto minmax(0, 1fr) auto;
+        "add web room send" auto / auto auto minmax(0, 1fr) auto;
     padding: 14px 12px 12px;
     border-radius: 26px;
 }

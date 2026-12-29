@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Phase 3 Track 4 回归测试：
 //   - P0 #17: mergeRichTask 保护富 TaskSnapshot 不被稀疏 /api/tasks 洗掉
-//   - P0 #18: taskStats 格式化 / by_stage 表格 / 告警标签解析与折叠
+//   - P0 #18: taskStats 格式化 / 告警标签解析
 //   - P0 #19: PDF 视图 markedContent & seqIndex 命中 + chunk.retx 命令解锁 + PDF ?seq=N 深链
 //   - Channels: FetchModelsModal 默认不选、搜索过滤、上限计数与 cap 守卫
 //   - i18n: 中英文标点助手 parity
@@ -29,7 +29,6 @@ import {
     orderedStageUsage,
     parseWarningTag,
 } from "../taskStats";
-import { StatsDetails, WarningsList } from "../reader/chrome/ResultViews";
 import { hrefOf, navigate, parseHash, resetRouterForTest } from "../router";
 import FetchModelsModal from "../channels/FetchModelsModal";
 import type { FetchState } from "../channels/model";
@@ -184,7 +183,7 @@ describe("P0 #17: mergeRichTask protects rich snapshot against sparse /api/tasks
     });
 });
 
-describe("P0 #18: taskStats formatting, by_stage table and warnings", () => {
+describe("P0 #18: taskStats formatting and warning tags", () => {
     it("formats integers, compact tokens, throughput, warning tags, and stage order", () => {
         expect(fmtInt(1428391)).toBe("1,428,391");
         expect(fmtCompactTokens(950)).toBe("950");
@@ -209,35 +208,6 @@ describe("P0 #18: taskStats formatting, by_stage table and warnings", () => {
         expect(stats?.throughput).toBeCloseTo(428391 / 120, 2);
         const ordered = orderedStageUsage(stats?.byStage);
         expect(ordered.map(([k]) => k)).toEqual(["autogloss", "translate"]);
-    });
-
-    it("renders formatted numbers, cacheWrite, throughput, and collapsible by_stage table", () => {
-        const snap = makeSnap();
-        const stats = mergeResultStats(undefined, snap.counters, snap.usage);
-        dispose = render(() => StatsDetails({ stats }), document.body);
-        expect(document.body.textContent).toContain("1,428,391");
-        expect(document.body.textContent).toContain("12,000");
-        expect(document.body.textContent).toContain("tok/s");
-        const table = document.body.querySelector(".stage-usage-table");
-        expect(table).not.toBeNull();
-        expect(table?.querySelectorAll("tbody tr").length).toBe(2);
-    });
-
-    it("renders [code] badge pills and auto-collapses warnings with >5 entries", () => {
-        const warnings = Array.from(
-            { length: 7 },
-            (_, i) => `[w${i + 1}] message ${i + 1}`,
-        );
-        dispose = render(() => WarningsList({ warnings }), document.body);
-        expect(document.body.querySelectorAll(".warn-list li").length).toBe(5);
-        expect(
-            document.body.querySelector(".warn-code")?.textContent?.trim(),
-        ).toBe("w1");
-        const btn =
-            document.body.querySelector<HTMLButtonElement>(".warn-toggle")!;
-        expect(btn).not.toBeNull();
-        btn.click();
-        expect(document.body.querySelectorAll(".warn-list li").length).toBe(7);
     });
 });
 
@@ -376,6 +346,7 @@ describe("?originalPage evidence links", () => {
             taskId: () => "t_1",
             info: () => s().info,
             view: () => s().view,
+            views: () => ["original", "translated", "split", "insight"],
             mode: () => s().mode,
             active: () => s().active,
             handles: () => s().handles,

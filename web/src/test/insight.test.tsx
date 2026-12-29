@@ -91,8 +91,8 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.readingPages("Claude", 12)]);
     });
 
-    it.each(["pending", "failed", "missing"] as const)(
-        "没有原文可读时说明原因，不给写不成的按钮：%s",
+    it.each(["pending", "failed", "missing", "newer"] as const)(
+        "写不了时说明原因，不给写不成的按钮：%s",
         async (source) => {
             serveInsight({ source });
             await open();
@@ -258,8 +258,8 @@ describe("停下、没写成与重写", () => {
         expect(button(s.retry)).toBeTruthy();
     });
 
-    it("重写没成功时仍显示原来那版，并说明原因", async () => {
-        serveInsight({
+    it("重写没成功时仍显示原来那版，并说明原因；不想再写可以收起", async () => {
+        const server = serveInsight({
             reading: reading(),
             draft: reading({
                 status: "error",
@@ -272,6 +272,14 @@ describe("停下、没写成与重写", () => {
         expect(words("[role=status]").join()).toContain(
             s.rewriteFailed("额度用完了"),
         );
+        button(s.dismiss)!.click();
+        await pass();
+        expect(server.send).toHaveBeenLastCalledWith(ID, {
+            action: "stop",
+            question: "",
+        });
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect(words("[role=status]")).toEqual([]);
     });
 
     const broke = {
@@ -284,6 +292,12 @@ describe("停下、没写成与重写", () => {
         ["没写出来的重新写", { draft }, "analyze", ""],
         ["写到一半的接着写", { draft: reading(broke) }, "analyze", ""],
         ["重写没成的再重写", { reading: reading(), draft }, "refresh", ""],
+        [
+            "重写到一半的接着写",
+            { reading: reading(), draft: reading(broke) },
+            "analyze",
+            "",
+        ],
         [
             "没答成的重问这一句",
             { reading: reading(), thread: [turn("为什么？", broke)] },
@@ -449,6 +463,22 @@ describe("追问", () => {
         expect(server.send).not.toHaveBeenCalled();
     });
 
+    it("写过了头先不让发，说多了多少；删到刚好就能问", async () => {
+        const server = serveInsight({ reading: reading() });
+        await open();
+        type("问".repeat(2001));
+        press("Enter");
+        expect(server.send).not.toHaveBeenCalled();
+        expect(words(".ask-room")).toEqual([asking.room(-1)]);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        type("问".repeat(2000));
+        press("Enter");
+        expect(server.send).toHaveBeenCalledWith(ID, {
+            action: "ask",
+            question: "问".repeat(2000),
+        });
+    });
+
     it("没送出去时撤下问题，把字还回来；已经在写别的就不动", async () => {
         const server = serveInsight({ reading: reading() });
         server.send.mockRejectedValue(new Error("连不上"));
@@ -464,7 +494,7 @@ describe("追问", () => {
         expect(field().value).toBe("另一个问题");
     });
 
-    it("停下后留着写好的，再问一次是就地重答，不多出一轮", async () => {
+    it("停下后留着写好的，再问一次就地重答，写出新的才换掉", async () => {
         const server = serveInsight({ reading: reading() });
         await open();
         type("问题");
@@ -477,9 +507,16 @@ describe("追问", () => {
         button(s.stopAnswer)!.click();
         await pass();
         expect(words(".insight-turn .block")).toEqual(["先说这一句。"]);
+        const half = document.querySelector(".insight-turn .block");
         button(s.askAgain)!.click();
-        expect(words(".insight-turn h3")).toEqual(["问题"]);
-        expect(words(".insight-turn .block")).toEqual([]);
+        for (const wait of [0, 0, 1000]) {
+            expect(words(".insight-turn h3")).toEqual(["问题"]);
+            expect(document.querySelector(".insight-turn .block")).toBe(half);
+            await pass(wait);
+        }
+        server.state.thread[0].blocks = [prose("重新说。")];
+        await pass(1000);
+        expect(words(".insight-turn .block")).toEqual(["重新说。"]);
     });
 
     it("接着可以问的取自最近一次回答，问过的不再出现，点了就问", async () => {

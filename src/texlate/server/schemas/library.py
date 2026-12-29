@@ -93,7 +93,7 @@ class LibraryPaper(LibraryStanding):
     """每个译本保留独立的摘要、关键词及段落定位；还没整理到的论文只有归类与已读。
 
     从 ``nick`` 往下的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与
-    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前修订的
+    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的
     精读结论。
     """
 

@@ -54,12 +54,31 @@ const SCALE: [number, string][] = [
     [1e3, "K"],
 ];
 
-/** 坐标轴上的短写法；一万以下写全 */
-export function short(value: number, digits?: number): string {
-    const size = Math.abs(value);
-    if (size < 1e4) return num(value, digits);
-    const [unit, suffix] = SCALE.find(([unit]) => size >= unit)!;
-    return num(Number((value / unit).toPrecision(3))) + suffix;
+/** 一排刻度的写法：一万以上写短，写短了分不清相邻两格时写全。`even` 把小数补到一样多位，
+ *  上下排开时好对齐 */
+export function tickLabels(ticks: readonly number[], even = false): string[] {
+    const digits = even ? decimals(ticks) : undefined;
+    const parts = ticks.map((tick): [number, string] => {
+        const found = SCALE.find(
+            ([unit]) => Math.abs(tick) >= Math.max(unit, 1e4),
+        );
+        return found ? [tick / found[0], found[1]] : [tick, ""];
+    });
+    const rounded = (value: number, precision: number) =>
+        Number(value.toPrecision(precision));
+    /** 三四位有效数字就能写准时照着写；数据自己的横坐标多半写不准，取三位 */
+    const enough = [3, 4].find((precision) =>
+        parts.every(
+            ([value, unit]) =>
+                !unit || rounded(value, precision) === rounded(value, 12),
+        ),
+    );
+    const brief = parts.map(([value, unit]) =>
+        unit ? num(rounded(value, enough ?? 3)) + unit : num(value, digits),
+    );
+    return new Set(brief).size < new Set(ticks).size
+        ? ticks.map((tick) => num(tick, digits))
+        : brief;
 }
 
 /** 全是 1900 到 2100 之间的整数时当作年份，不加千分位 */
@@ -181,7 +200,8 @@ export interface Scale {
 
 const STEPS = [1, 2, 2.5, 5, 10];
 
-function step(span: number, count: number): number {
+/** 把一段分成大约这么多格，每格取个整数，如 0.2、5、25 */
+export function roundStep(span: number, count: number): number {
     const raw = span / Math.max(1, count);
     const power = 10 ** Math.floor(Math.log10(raw));
     return STEPS.find((m) => m * power >= raw * 0.999)! * power;
@@ -202,7 +222,7 @@ export function linear(
     // 离零不远时从零起，免得差距被放大
     if (min > 0 && min < (max - min) * 0.5) min = 0;
     if (max < 0 && -max < (max - min) * 0.5) max = 0;
-    const each = step(max - min, count);
+    const each = roundStep(max - min, count);
     const low = Math.floor(min / each + 1e-9) * each;
     const high = Math.ceil(max / each - 1e-9) * each;
     const ticks: number[] = [];

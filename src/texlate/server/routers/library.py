@@ -15,7 +15,7 @@ from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_index import paper_key, suggest
 from texlate.server.library_place import last_read, reading_state
-from texlate.server.paper_insight import load_points
+from texlate.server.paper_insight import Edition, load_points, model_index
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
     LibraryAction,
@@ -60,6 +60,7 @@ async def _enrich(
         raise _api_error(400, "请先在设置中配置当前模型渠道", "auth_required")
     if not paper.abstract_original and not paper.sections:
         raise _api_error(400, "尚无可供分析的摘要或章节", "invalid_request")
+    edition = deps.edition(row)
     user = json.dumps(
         {
             "title": row["title"],
@@ -106,10 +107,12 @@ async def _enrich(
     words = list(dict.fromkeys(w.strip() for w in insight.keywords if w.strip()))
     if not words:
         raise _api_error(502, "模型未提供关键词，已保留原内容", "provider_error")
-    current = deps.get_task(request, row["id"])
-    if current["published_rev"] != row["published_rev"]:
-        raise _api_error(409, "译稿已更新，请重新生成索引", "invalid_transition")
-    deps.store.library.enrich(row["id"], row["published_rev"], insight.summary, words)
+    now = deps.edition(deps.get_task(request, row["id"]))
+    if not now.follows(edition.rev, edition.original):
+        raise _api_error(409, "原文已更换，请重新生成索引", "invalid_transition")
+    deps.store.library.enrich(
+        row["id"], now.rev, insight.summary, words, original=now.original
+    )
 
 
 def _edit_groups(
@@ -201,6 +204,8 @@ class _Shelf:
         self._rows, self._entries = {row["id"]: row for row in rows}, entries
         #: 已经译好、还没整理的篇数
         self.pending = sum(bool(row["published_rev"]) for row in rows) - len(entries)
+        #: 早先没有记下原文指纹的模型索引，和它们该记的指纹
+        self.unnoted: dict[str, str] = {}
 
     def groups(self) -> list[LibraryGroup]:
         """按用户排好的顺序。"""
@@ -218,14 +223,16 @@ class _Shelf:
         paper.place, paper.finished = reading_state(mark, *read)
         return paper
 
+    def _edition(self, tid: str) -> Edition:
+        return Edition.of(self._folder(tid), self._rows[tid])
+
     def _index(self, tid: str) -> LibraryPaper:
         """解析出的目录，有模型提炼的要点与关键词就用上。"""
         row, entry = self._rows[tid], self._entries.get(tid)
         paper = entry.paper.model_copy() if entry else LibraryPaper()
-        if row["summary"]:
-            paper.summary, paper.enriched = row["summary"], True
-            words = [*json.loads(row["keywords"]), *paper.keywords]
-            paper.keywords = list(dict.fromkeys(words))
+        paper.summary, words = model_index(row, self._edition(tid))
+        paper.enriched = bool(paper.summary)
+        paper.keywords = list(dict.fromkeys([*words, *paper.keywords]))
         return paper
 
     def _advise(self, papers: dict[str, LibraryPaper]) -> None:
@@ -246,8 +253,11 @@ class _Shelf:
             card = PaperCard(key=f"task:{tid}", title=title, title_zh=paper.title_zh)
             paper.nick, paper.short = card.nick, card.short
             paper.short_zh = card.short_zh
-            points = load_points(self._folder(tid), row["published_rev"])
+            edition = self._edition(tid)
+            points = load_points(edition)
             paper.takeaway = points.takeaway if points else ""
+            if paper.enriched and not row["indexed_original"] and edition.original:
+                self.unnoted[tid] = edition.original
             if tid in self._entries:
                 pages = self._entries[tid].outline.pages
                 paper.pages = max(pages.values(), default=0)
@@ -294,6 +304,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         """
         now = await shelf(deps.auth(request).tenant, math.inf if wait is None else wait)
         papers = await asyncio.to_thread(now.papers)
+        if now.unnoted:
+            library.note_originals(now.unnoted)
         return LibraryResponse(groups=now.groups(), papers=papers, pending=now.pending)
 
     @app.post("/api/library")

@@ -84,6 +84,23 @@ def test_reading_on_names_the_paper_you_last_opened() -> None:
     )
 
 
+def test_new_paper_closest_to_a_wanted_one_says_it_is_because_of_that() -> None:
+    corpus = _library()
+    corpus.taste.react(outside("2611.00009", "LongReel: Videos", "video"), "more", "")
+    cards = [
+        outside("2612.00011", "Token Pruning for Long Videos", "video"),
+        *(outside(aid, f"NewDraft{aid[-1]}: Trees", "spec") for aid in _NEW),
+    ]
+    (row,) = (
+        row
+        for row in shelves(Shelf(cards).desk(corpus), ())
+        if row.shelf.kind == "fresh"
+    )
+    said = {key: why[0].text for key, why in row.reasons.items()}
+    assert said.pop("arxiv:2612.00011") == "因为你想多看LongReel这样的"
+    assert all("研究投机解码" in text for text in said.values())
+
+
 def test_weekend_puts_new_papers_last() -> None:
     assert list(_rows(quiet=True)) == ["cocited", "similar", "fresh"]
 

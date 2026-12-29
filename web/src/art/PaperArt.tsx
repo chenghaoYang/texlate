@@ -5,6 +5,7 @@ import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import type { Art } from "../api/client";
 import { calmMotion } from "../motion/spring";
 import { interfaceScheme } from "../theme/preferences";
+import { pixelRatio } from "../ui/pixelRatio";
 import { easel } from "./easel";
 import { inSight, nearby, whenIdle } from "./nearby";
 import { paperPalette, type Tone } from "./paper";
@@ -30,6 +31,8 @@ export interface PaperArtProps {
 const LIVELY = 200;
 /** 指针只是路过时不拆开图层，毫秒 */
 const LINGER = 70;
+/** 每个 CSS 像素最多画几个点，再密也看不出来 */
+const DENSEST = 2;
 /** 窗口连续改变尺寸时先拉伸旧画面，停下来再重画，毫秒 */
 const SETTLE = 120;
 /** 追随指针的弹簧：角频率与阻尼比 */
@@ -55,6 +58,7 @@ export default function PaperArt(props: PaperArtProps) {
             design: props.design,
             tone: props.tone ?? ("white" as const),
             scheme: interfaceScheme(),
+            density: Math.min(DENSEST, pixelRatio()),
         }),
         undefined,
         { equals: alike },
@@ -70,7 +74,8 @@ export default function PaperArt(props: PaperArtProps) {
 
         const paint = () => {
             if (!near || !size.width || !size.height) return;
-            const { plate, plateAt, design, scheme, tone, ...art } = wanted();
+            const { plate, plateAt, design, scheme, tone, density, ...art } =
+                wanted();
             stand.paint({
                 art,
                 frame: {
@@ -84,6 +89,7 @@ export default function PaperArt(props: PaperArtProps) {
                 scheme,
                 tone,
                 design,
+                density,
             });
             painted = true;
         };
@@ -115,13 +121,15 @@ export default function PaperArt(props: PaperArtProps) {
 
         const step = (now: number) => {
             frame = 0;
+            // 漂到一半打开了“减弱动态效果”，就回到原位停下
+            const drifting = !hovering && drift() && !calmMotion();
             // 漂移很慢，三十帧足够；指针在上面时跟满屏幕刷新率
-            if (!hovering && drift() && now - last < 30) return run();
+            if (drifting && now - last < 30) return run();
             const dt = Math.min(0.034, (now - last) / 1000 || 0.016);
             last = now;
             if (!hovering) {
-                aim.x = drift() ? Math.sin(now / 5200) * 0.7 : 0;
-                aim.y = drift() ? Math.cos(now / 7300) * 0.7 : 0;
+                aim.x = drifting ? Math.sin(now / 5200) * 0.7 : 0;
+                aim.y = drifting ? Math.cos(now / 7300) * 0.7 : 0;
             }
             for (const axis of ["x", "y"] as const) {
                 const v = axis === "x" ? "vx" : "vy";
@@ -132,7 +140,7 @@ export default function PaperArt(props: PaperArtProps) {
             const still =
                 Math.abs(at.x) + Math.abs(at.y) < 0.004 &&
                 Math.abs(at.vx) + Math.abs(at.vy) < 0.02;
-            if (still && !hovering && !drift()) {
+            if (still && !hovering && !drifting) {
                 Object.assign(at, { x: 0, y: 0, vx: 0, vy: 0 });
                 stand.sway(0, 0);
                 stand.close();

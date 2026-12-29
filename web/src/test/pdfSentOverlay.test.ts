@@ -366,6 +366,8 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
             },
             scrollTopFor: () => 0,
             openFind: () => {},
+            goToDest: () => {},
+            annotate: () => {},
             posAtPoint: () => ({ page: 1, fraction: 0.42 }),
             flashAtPos: (pos) => {
                 onFlashAtPos?.(pos);

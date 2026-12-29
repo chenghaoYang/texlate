@@ -94,8 +94,10 @@
     pointer-events: none;
     animation: ui-fade-in 0.2s ease-out;
 }
+/* 尺寸说的是字占的地方，四周再多涂一点 */
 .insight-mark i {
     position: absolute;
+    box-sizing: content-box;
     margin: -1px -2px;
     padding: 1px 2px;
     border-radius: 2px;

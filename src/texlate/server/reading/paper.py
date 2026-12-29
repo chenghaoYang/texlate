@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root
 from texlate.server.reading.environments import EnvSpec, read_environments
-from texlate.server.reading.figures import SourceFigure, find_drawn, find_figures
+from texlate.server.reading.figures import (
+    SourceFigure,
+    adopt_boxes,
+    find_drawn,
+    find_figures,
+)
 from texlate.server.reading.fragments import is_citation, understands
 from texlate.server.reading.inline import InlineReader
 from texlate.server.reading.macros import Macro, read_macros
@@ -107,7 +112,8 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     if source is None:
         return None
     outline = read_outline(source)
-    macros = _macros(source)
+    environments = read_environments(f"{source.packages}\n{source.view}")
+    adopt_boxes(source.view, outline, environments)
     chunks = [
         PlacedChunk(seq, kind, *at)
         for seq, file, start, end, kind in spans
@@ -117,13 +123,13 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     return Paper(
         source=source,
         outline=outline,
-        macros=macros,
-        environments=read_environments(f"{source.packages}\n{source.view}"),
+        macros=own_macros(source),
+        environments=environments,
         chunks=chunks,
     )
 
 
-def _macros(source: PaperSource) -> dict[str, Macro]:
+def own_macros(source: PaperSource) -> dict[str, Macro]:
     r"""论文自己的命令。
 
     宏包里只取能直接替换、又不与通用命令同名的，版式命令不算；把 ``\cite`` 改成

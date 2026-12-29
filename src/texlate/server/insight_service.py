@@ -2,8 +2,8 @@
 
 内容每写成一块就写入任务目录的 ``insight.json``，因此离开页面、停止、失败或重启都
 不丢已有内容；重启后没跑完的一律视为已停止，不会残留「进行中」。存储访问以及
-「校验 + 写盘」都在事件循环线程内同步完成，中途不让出控制权，避免过期结果写入
-新修订或重建已删除任务的目录。
+「校验 + 写盘」都在事件循环线程内同步完成，中途不让出控制权，避免把结果写到换过
+原文的论文上，或重建已删除任务的目录。
 """
 
 from __future__ import annotations
@@ -21,14 +21,25 @@ from typing import TYPE_CHECKING, Any, Literal
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
 from texlate.server._common import task_file_path
-from texlate.server.evidence import ExtractError, read_pages
+from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
 from texlate.server.http import _api_error
 from texlate.server.insight_prompt import Material, neighbours
 from texlate.server.insight_writer import InsightError, Scribe
 from texlate.server.local_agents import AgentError
-from texlate.server.paper_insight import FILE_NAME, InsightFile, load_insight, takeaway
+from texlate.server.paper_insight import (
+    FILE_NAME,
+    VERSION,
+    Edition,
+    InsightFile,
+    holds,
+    load_insight,
+    repage,
+    set_aside,
+    stamp,
+    takeaway,
+)
 from texlate.server.schemas.blocks import PapersBlock
 from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import (
@@ -56,12 +67,14 @@ _MAX_ANSWERS = 2
 #: 按最近几篇的用时估计要等多久
 _RECENT = 5
 _LIVE = ("queued", "running")
+_DISK = "写不进磁盘，请先腾出一些空间"
+_LEFT = "上次退出时还没有写完"
 
 _Kind = Literal["reading", "answer"]
 
 
 class _Gone(Exception):  # noqa: N818 -- 控制流信号，不是错误
-    """任务已删除或发布了新修订，结果无处可写。"""
+    """任务已删除或换了原文，结果无处可写。"""
 
 
 @dataclass(slots=True)
@@ -93,13 +106,26 @@ class InsightService:
             "answer": asyncio.Semaphore(_MAX_ANSWERS),
         }
         self._live: dict[str, _Paper] = {}
-        self._glances: dict[str, tuple[int, int, _Glance]] = {}
+        self._glances: dict[str, tuple[Edition, int, _Glance]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
 
     # ---------- 读取 ----------
 
+    async def follow(self, row: dict[str, Any]) -> None:
+        """译本重排过以后，先把存档里的页码改对，再拿去用；正在写的等写完再改。"""
+        pdf = task_file_path(self._deps, row["id"], _SOURCE)
+        if pdf is None or not self._behind(row):
+            return
+        with suppress(ExtractError, _Gone, InsightError):
+            pages = Pages((await read_pages(pdf))[0])
+            # 读原文的工夫里可能又有了变化，以现在的存档为准。
+            if self._behind(row):
+                file = self._open(row)
+                repage(file, pages, row["published_rev"])
+                self._save(row["id"], file)
+
     def state(self, row: dict[str, Any]) -> InsightState:
-        """当前修订的精读、追问与进度。"""
+        """当前原文的精读、追问与进度。"""
         file = self._open(row)
         waiting = file.reading is None or self._running(row["id"], "reading")
         return InsightState(
@@ -107,7 +133,7 @@ class InsightService:
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
-            source=self._source(row),
+            source=self._source(row, file),
             ahead=self._ahead(row["id"], file),
             pace=self._pace(self._glance_all(row["tenant"])) if waiting else None,
         )
@@ -124,50 +150,55 @@ class InsightService:
     # ---------- 操作 ----------
 
     def analyze(self, row: dict[str, Any], *, fresh: bool = False) -> None:
-        """把精读写完：已有则不动，停下的接着写；``fresh`` 时从头重写。"""
+        """接着写没写完的，重写到一半的也算；已经写完的不动。``fresh`` 时从头重写。"""
         file = self._open(row)
-        if self._running(row["id"], "reading") or (file.reading and not fresh):
+        half = file.draft and file.draft.sections
+        if self._running(row["id"], "reading") or (
+            file.reading and not (fresh or half)
+        ):
             return
-        self._require_source(row)
-        if fresh or file.draft is None:
+        self._require_source(row, file)
+        if file.draft is None or (fresh and file.reading):
             file.draft = InsightReading(status="queued")
         file.draft.status, file.draft.error = "queued", ""
         file.draft.started_at = time.time()
-        self._start(row["id"], file, "reading", partial(self._read, row, file))
+        self._start(row, file, "reading", partial(self._read, row, file, fresh=fresh))
 
     def ask(self, row: dict[str, Any], question: str) -> None:
-        """追问；重问刚才失败或停下的同一个问题时，替换那一轮。"""
+        """追问；重问刚才失败或停下的同一个问题时，写在那一轮里。"""
         if not question:
             raise _api_error(400, "请输入追问内容", "invalid_request")
         if self._running(row["id"], "answer"):
             raise _api_error(409, "上一个问题还在回答", "conflict")
-        self._require_source(row)
         file = self._open(row)
+        self._require_source(row, file)
         last = file.thread[-1] if file.thread else None
         if last and last.status in {"error", "stopped"} and last.question == question:
-            file.thread.pop()
-        file.thread.append(
-            AskTurn(
-                question=question,
-                status="queued",
-                steps=[],
-                blocks=[],
-                followups=[],
-                started_at=time.time(),
+            last.status, last.error, last.started_at = "queued", "", time.time()
+        else:
+            file.thread.append(
+                AskTurn(
+                    question=question,
+                    status="queued",
+                    steps=[],
+                    blocks=[],
+                    followups=[],
+                    started_at=time.time(),
+                )
             )
-        )
-        self._start(row["id"], file, "answer", partial(self._answer, row, file))
+        self._start(row, file, "answer", partial(self._answer, row, file))
 
     def stop(self, row: dict[str, Any], kind: _Kind) -> None:
-        """停止精读或回答，已收到的内容保留。"""
-        paper = self._live.get(row["id"])
+        """停止精读或回答，已收到的内容保留；重写停下或没写成又不想要了，都退回上一份。"""
+        file, paper = self._open(row), self._live.get(row["id"])
         job = paper.jobs.pop(kind, None) if paper else None
-        if paper is None or job is None:
+        if job:
+            job.cancel()
+        elif kind == "answer" or not (file.reading and file.draft):
             return
-        job.cancel()
-        _halt(paper.file, kind)
-        with suppress(_Gone):
-            self._save(row["id"], paper.file)
+        _halt(file, kind)
+        with suppress(_Gone, InsightError):
+            self._save(row["id"], file)
         self._release(row["id"])
 
     async def close(self) -> None:
@@ -182,12 +213,19 @@ class InsightService:
 
     def _start(
         self,
-        task_id: str,
+        row: dict[str, Any],
         file: InsightFile,
         kind: _Kind,
         work: Callable[[], Awaitable[None]],
     ) -> None:
-        self._save(task_id, file)
+        """先存下这一次再开始；存不下就当没有开始过，免得写完才发现放不进去。"""
+        task_id = row["id"]
+        try:
+            set_aside(self._deps.edition(row))
+            self._save(task_id, file)
+        except (OSError, InsightError) as exc:
+            _halt(file, kind)
+            raise _api_error(507, _DISK, "storage_full") from exc
         paper = self._live.setdefault(task_id, _Paper(file))
         task = asyncio.create_task(self._run(task_id, paper, kind, work))
         paper.jobs[kind] = task
@@ -202,28 +240,35 @@ class InsightService:
         work: Callable[[], Awaitable[None]],
     ) -> None:
         """排队执行一项作业并记下结局；被停止时由 ``stop`` 收尾。"""
-        error = ""
         try:
             async with self._slots[kind]:
                 await work()
-            _settle(paper.file, kind)
-            self._save(task_id, paper.file)
+            self._finish(task_id, paper.file, kind)
         except (InsightError, AgentError, ExtractError) as exc:
-            error = str(exc)
+            self._finish(task_id, paper.file, kind, str(exc))
         except _Gone:
             logger.info("精读结果已无处可写 task=%s", task_id)
         except Exception as exc:  # noqa: BLE001
             # 异常文本可能夹带原文或凭据，日志只记录类型。
             logger.warning("精读失败 task=%s: %s", task_id, type(exc).__name__)
-            error = "没有完成，请稍后重试"
-        if error:
-            _settle(paper.file, kind, error)
-            with suppress(_Gone):
-                self._save(task_id, paper.file)
-        paper.jobs.pop(kind, None)
-        self._release(task_id)
+            self._finish(task_id, paper.file, kind, "没有完成，请稍后重试")
+        finally:
+            # 停下后可能已经重新开始，只撤下自己这一项。
+            if paper.jobs.get(kind) is asyncio.current_task():
+                del paper.jobs[kind]
+                self._release(task_id)
 
-    async def _read(self, row: dict[str, Any], file: InsightFile) -> None:
+    def _finish(
+        self, task_id: str, file: InsightFile, kind: _Kind, error: str = ""
+    ) -> None:
+        """记下一项作业的结局；存不进去时，磁盘上的那份以后按停在半路处理。"""
+        _settle(file, kind, error)
+        with suppress(_Gone, InsightError):
+            self._save(task_id, file)
+
+    async def _read(
+        self, row: dict[str, Any], file: InsightFile, *, fresh: bool
+    ) -> None:
         draft, saved = file.draft, partial(self._save, row["id"], file)
         if draft is None:
             return
@@ -234,7 +279,7 @@ class InsightService:
         material, total = await self._gather(row, file)
         draft.pages, draft.abstract_only = total, material.abstract_only
         draft.unread = [n for n in range(1, total + 1) if n not in material.pages]
-        await Scribe(material, agent, saved).read(draft)
+        await Scribe(material, agent, saved).read(draft, fresh=fresh)
 
     async def _answer(self, row: dict[str, Any], file: InsightFile) -> None:
         turn, saved = file.thread[-1], partial(self._save, row["id"], file)
@@ -268,34 +313,52 @@ class InsightService:
 
     # ---------- 存档 ----------
 
+    def _behind(self, row: dict[str, Any]) -> bool:
+        """存档里的页码是不是还按以前的一版；正在写的不算。"""
+        file = self._open(row)
+        stale = file.version <= VERSION and file.rev != row["published_rev"]
+        return stale and row["id"] not in self._live
+
     def _open(self, row: dict[str, Any]) -> InsightFile:
-        """取一篇的存档；发布了新修订时，旧作业的结果已无处可写，一并取消。"""
-        task_id, rev = row["id"], row["published_rev"] or 0
+        """取一篇的存档；原文换掉以后，旧作业的结果已无处可写，一并取消。"""
+        task_id, edition = row["id"], self._deps.edition(row)
         paper = self._live.get(task_id)
-        if paper and paper.file.rev == rev:
+        if paper and holds(paper.file, edition):
             return paper.file
         if paper:
             for job in paper.jobs.values():
                 job.cancel()
             del self._live[task_id]
-        file = load_insight(self._deps.task_dir(task_id), rev) or InsightFile(rev=rev)
+        file = load_insight(edition)
+        if file is None:
+            return InsightFile(rev=edition.rev, original=edition.original)
+        if file.version == VERSION and not file.original and edition.original:
+            file.original = edition.original
+            with suppress(OSError):
+                stamp(edition)
         if file.draft and file.draft.status in _LIVE:
-            _halt(file, "reading")
+            if file.reading and file.draft.sections:
+                _settle(file, "reading", _LEFT)
+            else:
+                _halt(file, "reading")
         if file.thread and file.thread[-1].status in _LIVE:
             _halt(file, "answer")
         return file
 
     def _save(self, task_id: str, file: InsightFile) -> None:
-        """仅在任务仍在且修订未变时落盘；须保持同步，校验与写入之间不得 await。"""
+        """仅在任务仍在且原文未换时落盘；须保持同步，校验与写入之间不得 await。"""
         row = self._deps.store.get(task_id)
-        folder = self._deps.task_dir(task_id)
+        edition = self._deps.edition(row) if row else None
         # atomic_json 会按需创建父目录，目录已被删除时必须放弃写入。
-        if row is None or row["published_rev"] != file.rev or not folder.is_dir():
+        if not (edition and edition.folder.is_dir() and holds(file, edition)):
             raise _Gone
         used = {f"task:{task_id}", *_mentioned(file)}
         cards = {key: card for key, card in file.papers.items() if key in used}
         data = file.model_copy(update={"papers": cards}).model_dump(mode="json")
-        atomic_json(folder / FILE_NAME, data)
+        try:
+            atomic_json(edition.folder / FILE_NAME, data)
+        except OSError as exc:
+            raise InsightError(_DISK) from exc
 
     def _release(self, task_id: str) -> None:
         paper = self._live.get(task_id)
@@ -310,16 +373,17 @@ class InsightService:
 
     def _glance(self, row: dict[str, Any]) -> _Glance:
         """没有作业时只在文件变化后重读。"""
-        task_id, rev = row["id"], row["published_rev"]
+        task_id = row["id"]
         if task_id in self._live:
             return _glance(self._open(row))
+        edition = self._deps.edition(row)
         try:
-            changed = (self._deps.task_dir(task_id) / FILE_NAME).stat().st_mtime_ns
+            changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
         except OSError:
             return _Glance()
         cached = self._glances.get(task_id)
-        if cached is None or cached[:2] != (rev, changed):
-            cached = (rev, changed, _glance(self._open(row)))
+        if cached is None or cached[:2] != (edition, changed):
+            cached = (edition, changed, _glance(self._open(row)))
             self._glances[task_id] = cached
         return cached[2]
 
@@ -372,14 +436,20 @@ class InsightService:
     def _agent(self) -> AgentName:
         return self._deps.settings_store.load()["explore_agent"]
 
-    def _source(self, row: dict[str, Any]) -> InsightSource:
+    def _source(self, row: dict[str, Any], file: InsightFile) -> InsightSource:
+        if file.version > VERSION:
+            return "newer"
         if not row["published_rev"]:
             return "pending" if row["status"] in ACTIVE_STATUSES else "failed"
         found = task_file_path(self._deps, row["id"], _SOURCE)
         return "ready" if found else "missing"
 
-    def _require_source(self, row: dict[str, Any]) -> None:
-        if self._source(row) != "ready":
+    def _require_source(self, row: dict[str, Any], file: InsightFile) -> None:
+        source = self._source(row, file)
+        if source == "newer":
+            reason = "这篇的精读由更新版本的 TeXlate 写成，更新后才能继续"
+            raise _api_error(409, reason, "conflict")
+        if source != "ready":
             raise _api_error(409, "原文 PDF 尚未就绪，暂时无法精读", "conflict")
 
 

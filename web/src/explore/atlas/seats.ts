@@ -85,8 +85,11 @@ export interface Site {
     lines: readonly Point[];
 }
 
-/** 大岛先挑。返回值与 isles 一一对应，放大也放不下的缺省 */
-export function seats(site: Site): (Seat | undefined)[] {
+/**
+ * 大岛先挑。返回值与 isles 一一对应，放大也放不下的缺省。一座大岛要试几千处，所以每座岛
+ * 停一下，由调用方决定一帧做多少
+ */
+export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
     const { isles, papers, coast, scale, frame, marks, lines } = site;
     const { x, y } = site.layout;
     const taken: Rect[] = marks.map(([mx, my]) => {
@@ -184,7 +187,11 @@ export function seats(site: Site): (Seat | undefined)[] {
     const out: (Seat | undefined)[] = isles.map(() => undefined);
     const order = [...isles].sort((a, b) => b.papers.length - a.papers.length);
     for (const zoom of [1, ...LATER])
-        for (const isle of order) out[isle.index] ??= settle(isle, zoom);
+        for (const isle of order) {
+            if (out[isle.index]) continue;
+            out[isle.index] = settle(isle, zoom);
+            yield;
+        }
     return out;
 }
 

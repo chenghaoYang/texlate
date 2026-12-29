@@ -8,7 +8,7 @@ import pytest
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.blockio import Checked, Sources, check_block, guide
-from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.numerals import claimed, numerals, stated
 from texlate.server.schemas.blocks import MAX_CITES, Cite, iter_cites
 
 FAST, SLOW, OUTSIDE = "task:fast", "task:slow", "arxiv:2501.00001"
@@ -284,10 +284,16 @@ class TestNumbersNeedASource:
     [
         ("80 亿", "an 8B model", True),
         ("1.3M", "1,300,000 samples", True),
-        ("提升35%", "a gain of 0.35", True),
         (".88", "ρ = 0.88", True),
         ("4 倍", "four times cheaper", True),
+        ("21 天", "twenty-one days", True),
         ("20", "10,20,30", True),
+        ("1000万", "a 10-million row table", True),
+        ("3 千万", "30M samples", True),
+        ("0.204 秒", "takes 204.0 ms", True),
+        ("快 2.36 倍", "FA2 7.923 ETA 3.351 2.36", True),
+        ("降低 34.6%", "532.3 (-34.6%)", True),
+        ("20", "10–20 runs", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
         ("没有数", "12 runs", False),
@@ -297,3 +303,31 @@ def test_numbers_are_compared_by_value_not_by_spelling(
     claim: str, text: str, *, same: bool
 ) -> None:
     assert stated(numerals(claim), numerals(text)) is same
+
+
+@pytest.mark.parametrize(
+    ("claim", "text"),
+    [
+        ("8 万", "a context of 8K tokens"),
+        ("8B", "a model with 8M parameters"),
+        ("5 亿", "5 billion tokens"),
+        ("35 倍", "35% faster"),
+        ("204 秒", "takes 204 ms"),
+        ("16%", "16 GB of cache"),
+        ("100%", "as shown in Table 1"),
+        ("50%", "half a day"),
+        ("5%", "a 0.05 learning rate"),
+        ("1", "on 100 videos"),
+        ("+3.2", "changes by -3.2 points"),
+    ],
+)
+def test_the_same_digits_in_another_unit_or_direction_do_not_count(
+    claim: str, text: str
+) -> None:
+    """量级、单位或正负不同，数写得一样也不是一回事。"""
+    assert not stated(numerals(claim), numerals(text))
+
+
+def test_figures_inside_a_name_are_not_claims() -> None:
+    names = "INTELLECT-4 接 InternVL3-8B 和 Qwen3，"
+    assert [number.value for number in claimed(names + "快 1.5 倍")] == [1.5]

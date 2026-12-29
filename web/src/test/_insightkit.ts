@@ -80,6 +80,7 @@ export const turn = (
     steps: [],
     blocks: [prose(`${question}的回答。`)],
     followups: [],
+    missing: [],
     dropped: 0,
     error: "",
     agent: "claude",
@@ -117,13 +118,18 @@ export function serveInsight(given: Partial<InsightState> = {}) {
     const send = vi
         .spyOn(api, "requestInsight")
         .mockImplementation((_id, { action, question = "" }) => {
-            if (action === "ask")
+            const last = state.thread.at(-1);
+            if (action === "ask" && last?.question === question)
+                last.status = "running";
+            else if (action === "ask")
                 state.thread.push(
                     turn(question, { status: "running", blocks: [] }),
                 );
-            else if (action === "stop_answer")
-                state.thread.at(-1)!.status = "stopped";
-            else if (action === "stop") state.draft!.status = "stopped";
+            else if (action === "stop_answer") last!.status = "stopped";
+            else if (action === "stop")
+                state.draft = state.reading
+                    ? null
+                    : { ...state.draft!, status: "stopped" };
             else
                 state.draft = writing({
                     sections:

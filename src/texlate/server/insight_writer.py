@@ -1,7 +1,7 @@
 """撰写单篇精读与回答追问：运行所选助手，边收边核对，逐块写进结果。
 
 关键数字必须带得出处，图表里的数必须在原文里查得到；不符的当场去掉并计数，
-不因为一处不符就整份作废。
+不因为一处不符就整份作废。写完的标志是收到结尾那一行，没有收到就按没写完处理。
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.blockio import ObjectStream, check_block
 from texlate.server.insight_prompt import answer_prompt, reading_prompt
@@ -32,6 +32,8 @@ _MAX_FOLLOWUPS = 3
 _KEPT_TURNS = 6
 _PART = re.compile(r'"part"\s*:\s*"(\w+)"')
 _PART_WINDOW = 400
+#: 结尾那一行才有的字段：接下来可以问什么
+_LAST = "questions"
 
 
 class InsightError(RuntimeError):
@@ -46,18 +48,23 @@ class Scribe:
     agent: AgentName
     saved: Callable[[], None]
 
-    async def read(self, reading: InsightReading) -> None:
-        """写一篇精读；``reading`` 已有内容时接着写。"""
+    async def read(self, reading: InsightReading, *, fresh: bool = False) -> None:
+        """写一篇精读；已有内容时接着写。
+
+        ``fresh`` 时从头写，写成第一块才换掉原来的，中途失败也还有上次的半份。
+        """
+        sections = [] if fresh else reading.sections
         done = "\n".join(
             f"{section.name}: {block.model_dump_json(exclude_defaults=True)}"
-            for section in reading.sections
+            for section in sections
             for block in section.blocks
         )
 
         def place(part: str, block: Block) -> None:
             if not (done or reading.first_at):
                 reading.first_at = time.time()
-            _section(reading, part).blocks.append(block)
+            _section(sections, part).blocks.append(block)
+            reading.sections = sections
 
         def begin(part: str) -> None:
             name = next((name for name in SECTIONS if name == part), None)
@@ -66,15 +73,20 @@ class Scribe:
                 self.saved()
 
         reading.stage, reading.thought, reading.first_at = "reading", 0, None
+        if not done:
+            reading.dropped = 0
         self.saved()
         prompt = reading_prompt(self.material, done)
-        await self._write(reading, prompt, place, begin)
-        if len(reading.sections) < _MIN_SECTIONS:
+        ended = await self._write(reading, prompt, place, begin)
+        if not ended or len(sections) < _MIN_SECTIONS:
             reason = "助手没有写完整，可以接着写或重新来"
             raise InsightError(reason)
 
     async def answer(self, file: InsightFile) -> None:
-        """回答最后一问，带上已有精读和此前几轮的要点。"""
+        """回答最后一问，带上已有精读和此前几轮的要点。
+
+        重问时写成第一块才换掉上次留下的半份。
+        """
         *history, turn = file.thread
         reading = file.reading or file.draft
         sections = reading.sections if reading else []
@@ -83,10 +95,20 @@ class Scribe:
             f"问: {old.question}\n答: " + "\n".join(map(gist, old.blocks))
             for old in [old for old in history if old.blocks][-_KEPT_TURNS:]
         )
+        blocks: list[Block] = []
+
+        def place(_: str, block: Block) -> None:
+            blocks.append(block)
+            turn.blocks = blocks
+
+        turn.dropped = 0
         prompt = answer_prompt(self.material, turn.question, known, asked)
-        await self._write(turn, prompt, lambda _, block: turn.blocks.append(block))
-        if not turn.blocks:
+        ended = await self._write(turn, prompt, place)
+        if not blocks:
             reason = "助手没有按约定的格式作答，请重试"
+            raise InsightError(reason)
+        if not ended:
+            reason = "回答没有写完整，可以再问一次"
             raise InsightError(reason)
 
     async def _write(
@@ -95,25 +117,24 @@ class Scribe:
         prompt: str,
         place: Callable[[str, Block], None],
         begin: Callable[[str], None] = lambda _: None,
-    ) -> None:
-        """运行助手，把输出流里的对象逐个核对后放进 ``target``。
+    ) -> bool:
+        """运行助手，把输出流里的对象逐个核对后交给 ``place``；返回有没有写到结尾。
 
         ``begin`` 在助手刚开始写某一节时收到节名，这一块此时还没有写完。
         """
-        stream, sources = ObjectStream(), self.material.sources()
+        stream, sources = ObjectStream(last=_LAST), self.material.sources()
         heard = ""
 
-        def take(text: str) -> None:
-            for record in stream.feed(text):
-                part = str(record.get("part", ""))
-                if part == "next":
-                    target.followups = _questions(record.get("questions"))
+        def take(records: list[dict[str, Any]]) -> None:
+            for record in records:
+                if _LAST in record:
+                    target.followups = _questions(record[_LAST])
                     self.saved()
                     continue
                 checked = check_block(record, sources)
                 target.dropped += checked.dropped
                 if checked.block:
-                    place(part, checked.block)
+                    place(str(record.get("part", "")), checked.block)
                 self.saved()
 
         def hear(text: str) -> None:
@@ -122,7 +143,7 @@ class Scribe:
             heard = (heard + text)[-_PART_WINDOW:]
             for part in _PART.findall(heard)[-1:]:
                 begin(part)
-            take(text)
+            take(stream.feed(text))
 
         def think(tokens: int) -> None:
             # 只供界面查看进度，不值得为它落盘。
@@ -131,9 +152,11 @@ class Scribe:
 
         reply = await run_agent(prompt, agent=self.agent, on_text=hear, on_think=think)
         if not heard:
-            take(reply.text)
+            take(stream.feed(reply.text))
+        take(stream.close())
         target.model = reply.model
         target.dropped += stream.broken
+        return stream.ended
 
 
 def gist(block: Block) -> str:
@@ -145,16 +168,16 @@ def gist(block: Block) -> str:
     return getattr(block, "title", "") or block.type
 
 
-def _section(reading: InsightReading, part: str) -> InsightSection:
+def _section(sections: list[InsightSection], part: str) -> InsightSection:
     """取出一节，没有就按固定顺序插入；没写或写错节名的归到正在写的那一节。"""
     if part not in SECTIONS:
-        part = reading.sections[-1].name if reading.sections else SECTIONS[0]
-    for section in reading.sections:
+        part = sections[-1].name if sections else SECTIONS[0]
+    for section in sections:
         if section.name == part:
             return section
     section = InsightSection.model_validate({"name": part, "blocks": []})
-    reading.sections.append(section)
-    reading.sections.sort(key=lambda s: SECTIONS.index(s.name))
+    sections.append(section)
+    sections.sort(key=lambda s: SECTIONS.index(s.name))
     return section
 
 

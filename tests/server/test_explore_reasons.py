@@ -71,7 +71,7 @@ def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> No
     reason = _explain(library(a, groups={}), card)[0]
     assert reason.text == "TreeDraft正文12次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
-    assert reason.quote == said
+    assert reason.quote == "我们沿用LOTUS的语义算子来过滤整张表格。"
 
 
 def test_when_many_cite_it_their_number_comes_first() -> None:
@@ -153,6 +153,28 @@ def test_popular_paper_without_a_common_topic_names_its_direction() -> None:
     reason = _explain(_library(), card, "trending", hot=[card.arxiv_id])[0]
     assert reason.text == "alphaXiv本周第1，属于「推理加速」"
     assert reason.papers == []
+
+
+def test_popular_paper_far_from_every_direction_claims_no_link() -> None:
+    card = outside("2612.00001", "Where Birds Go in Winter", "bird", days=9)
+    reason = _explain(_library(), card, "trending", hot=[card.arxiv_id])[0]
+    assert (reason.text, reason.papers) == ("alphaXiv本周第1", [])
+
+
+@pytest.mark.parametrize(
+    ("lang", "said"),
+    [
+        ("zh", "alphaXiv本周第1，和你想看的LongReel相近"),
+        ("en", "No. 1 on alphaXiv this week; like LongReel"),
+    ],
+)
+def test_popular_paper_close_to_a_saved_one_says_so(lang: str, said: str) -> None:
+    corpus = _library(lang=lang)
+    saved = outside("2612.00009", "LongReel: Videos", "video", days=30)
+    corpus.taste.react(saved, "save", "")
+    card = outside("2612.00001", "Token Pruning for Long Videos", "video", days=9)
+    reason = _explain(corpus, card, "trending", hot=[card.arxiv_id])[0]
+    assert (reason.text, reason.papers) == (said, [saved.key])
 
 
 def test_views_of_old_papers_are_not_news() -> None:

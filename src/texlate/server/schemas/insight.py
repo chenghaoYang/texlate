@@ -16,7 +16,7 @@ SectionName = Literal[
 SECTIONS: Final[tuple[SectionName, ...]] = get_args(SectionName)
 
 InsightStatus = Literal["queued", "running", "done", "stopped", "error"]
-InsightSource = Literal["ready", "pending", "failed", "missing"]
+InsightSource = Literal["ready", "pending", "failed", "missing", "newer"]
 
 
 class _Out(BaseModel):
@@ -75,13 +75,14 @@ class InsightPace(_Out):
 
 
 class InsightState(_Out):
-    """一篇论文当前修订的精读，供前端轮询。
+    """一篇论文当前原文的精读，供前端轮询；译文重译过不影响它。
 
     ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
     取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
     ``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。
     ``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译
-    没成；``missing`` 是这一类来源本来就没有。不是 ``ready`` 时不能写，也不能追问。
+    没成；``missing`` 是这一类来源本来就没有；``newer`` 是存档由更新版本的程序写成，
+    这里读不懂，也不会改动。不是 ``ready`` 时不能写，也不能追问。
     """
 
     reading: InsightReading | None
@@ -96,9 +97,9 @@ class InsightState(_Out):
 class InsightRequest(BaseModel):
     """对一篇论文的操作。
 
-    ``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，
-    写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
-    分别停止精读和回答，已收到的内容保留。
+    ``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头
+    重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
+    分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

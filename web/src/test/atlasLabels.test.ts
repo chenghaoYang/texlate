@@ -8,6 +8,7 @@ import {
     type Slot,
 } from "../explore/atlas/labels";
 import { veil } from "../explore/atlas/veil";
+import { finish } from "./_atlas";
 
 const FLOOR = 100;
 const CEILING = 4000;
@@ -40,7 +41,7 @@ const planned = (
     labels: Label[],
     dots: Dot[] = [],
     { frame, now }: { frame?: Label["within"]; now?: number } = {},
-) => plan(labels, dots, FLOOR, CEILING, frame, now);
+) => finish(plan(labels, dots, FLOOR, CEILING, frame, now));
 
 /** 这个比例下显示的是哪一段 */
 const at = (slots: Slot[], scale: number) =>

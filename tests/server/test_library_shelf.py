@@ -257,7 +257,9 @@ def test_a_paper_goes_by_the_same_name_as_on_its_card(client: TestClient) -> Non
     ]
 
 
-def test_takeaway_belongs_to_the_current_revision(client: TestClient) -> None:
+def test_takeaway_is_not_carried_over_from_an_unknown_original(
+    client: TestClient,
+) -> None:
     task = _paper(client, "Insightful", "2412.8")
     root = client.app.state.data_dir / "tasks" / task
     root.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ import {
     log,
     num,
     readNumber,
-    short,
+    tickLabels,
     yearOf,
     type Scale,
 } from "./numbers";
@@ -80,38 +80,29 @@ export function horizontal(block: LinesBlock): {
     const span = Math.max(...values) - low || 1;
     const at = (value: number) =>
         scale ? scale.at(value) : raw.length < 2 ? 0.5 : (value - low) / span;
-    const written = (value: number, brief: (value: number) => string) =>
-        calendar ? String(value) : brief(value);
     const stops = raw
         .map((key, i) => ({
             key,
-            label: plain ? written(values[i], num) : key,
+            label: plain && !calendar ? num(values[i]) : key,
             at: at(values[i]),
             value: values[i],
         }))
         .sort((a, b) => a.at - b.at);
+    if (!plain) return { stops, ticks: stops };
+    const ticksAt = (list: number[]): Tick[] => {
+        const labels = calendar ? list.map(String) : tickLabels(list);
+        return list.map((tick, i) => ({ label: labels[i], at: at(tick) }));
+    };
     // 点不多时刻度就用数据自己的横坐标，多了才取整数刻度
-    if (!plain || stops.length <= 9)
-        return {
-            stops,
-            ticks: stops.map(({ label, at, value }) => ({
-                label: plain ? written(value, short) : label,
-                at,
-            })),
-        };
+    if (stops.length <= 9)
+        return { stops, ticks: ticksAt(stops.map(({ value }) => value)) };
     const marks = (scale ?? linear(values)).ticks.filter(
         (tick) =>
             tick >= low &&
             tick <= low + span &&
             (!calendar || Number.isInteger(tick)),
     );
-    return {
-        stops,
-        ticks: marks.map((tick) => ({
-            label: written(tick, short),
-            at: at(tick),
-        })),
-    };
+    return { stops, ticks: ticksAt(marks) };
 }
 
 /** 放不下的刻度去掉几个：等距的隔几个留一个；疏密不均的先留两头，中间从疏的一头起能放就放 */

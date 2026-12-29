@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
+import errno
 import json
 import time
 from functools import partial
@@ -10,199 +10,56 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import force_status, mk_task_row, reg_artifact, store_call
+from conftest import force_status, mk_task_row, store_call
+from insight_kit import (
+    CLAIM,
+    EARLY,
+    EVIDENCE,
+    FULL,
+    METHOD,
+    NEXT,
+    NUMBERS,
+    PAGES,
+    TRUST,
+    Agent,
+    Line,
+    Paper,
+    block,
+    cite,
+    names,
+)
 
-from texlate.server import insight_service, insight_writer
-from texlate.server.local_agents import AgentError, AgentReply
-from texlate.server.paper_insight import FILE_NAME, load_insight, load_points
+from texlate.server import insight_service
+from texlate.server.local_agents import AgentError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
     from fastapi.testclient import TestClient
-
-PAGES = {
-    1: "We propose LiteFrame, a compact video encoder.",
-    3: "LiteFrame 65.7 532.3 ms  InternVL3-8B 65.3 814.5 ms",
-    4: "Accuracy on LVBench drops from 58.7 to 58.3 with dense sampling.",
-}
-ROW = "LiteFrame 65.7 532.3 ms"
-
-
-def _cite(quote: str = ROW, page: int = 3) -> dict[str, Any]:
-    return {"page": page, "quote": quote}
-
-
-CLAIM = {
-    "part": "claim",
-    "type": "prose",
-    "text": "看八倍的帧反而更快。[1, 2]\n\n代价是蒸馏 21 天。",
-    "cites": [_cite(), _cite("InternVL3-8B 65.3")],
-}
-NUMBERS = {
-    "part": "numbers",
-    "type": "stats",
-    "items": [
-        {"value": "532.3 ms", "label": "时延", "note": "原版 814.5", "cite": _cite()},
-        {"value": "99.9%", "label": "编造的准确率", "cite": _cite("No such line")},
-    ],
-}
-METHOD = {
-    "part": "method",
-    "type": "flow",
-    "title": "学生直接学压缩后的特征",
-    "nodes": [{"id": "a", "label": "4 帧片段"}, {"id": "b", "label": "ViT-B 学生"}],
-    "edges": [{"source": "a", "target": "b"}],
-}
-EVIDENCE = {
-    "part": "evidence",
-    "type": "bars",
-    "title": "均分只高 0.4",
-    "items": [
-        {"label": "LiteFrame", "value": 65.7, "highlight": True, "cite": _cite()},
-        {"label": "InternVL3-8B", "value": 65.3, "cite": _cite("InternVL3-8B 65.3")},
-        {"label": "目测的一根", "value": 71.4},
-    ],
-}
-TRUST = {
-    "part": "trust",
-    "type": "prose",
-    "text": "### 推断\n- **准确率优势很薄**：LVBench 反而下降。[1]\n- 没有误差范围。",
-    "cites": [_cite("drops from 58.7 to 58.3", 4)],
-}
-NEXT = {"part": "next", "questions": ["LVBench 为什么下降?", "", "蒸馏要多少卡时?"]}
-FULL = (CLAIM, NUMBERS, METHOD, EVIDENCE, TRUST, NEXT)
-
-EARLY = {
-    "rev": 1,
-    "result": {
-        "takeaway": "省约三成时延。",
-        "problem": "每回合 $0.067, 对照 $0.192, 用 <mull> 词元。",
-        "method": "先蒸馏, 再适配。",
-        "findings": [
-            {"claim": "均分 65.3 → 65.7", "evidence": _cite()},
-            {"claim": "LVBench 下降", "evidence": _cite("to 58.3", 4)},
-        ],
-        "limitations": ["只计编码与预填充。", "没有误差范围。"],
-        "insight": "价值主要在省时。",
-        "scope": "原文 PDF 共 22 页，基于全文可提取文字",
-        "model": "claude-sonnet-5-6",
-    },
-    "thread": [
-        {
-            "question": "最关键的数字?",
-            "answer": "532.3 ms。",
-            "evidence": [_cite() for _ in range(13)],
-        }
-    ],
-}
-
-
-class Agent:
-    """按脚本行事的助手：字典是写完的一块，字符串是半截输出，整数是动笔前想了多少词元；
-    ``None`` 停住等放行。
-    """
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.script: tuple[dict[str, Any] | str | int | Exception | None, ...] = FULL
-        self.prompts: list[str] = []
-        self.gate = asyncio.Event()
-        monkeypatch.setattr(insight_writer, "run_agent", self.run)
-
-    async def run(
-        self,
-        prompt: str,
-        *,
-        agent: str,
-        on_text: Callable[[str], None],
-        on_think: Callable[[int], None],
-    ) -> AgentReply:
-        self.prompts.append(prompt)
-        for line in self.script:
-            if line is None:
-                await self.gate.wait()
-            elif isinstance(line, Exception):
-                raise line
-            elif isinstance(line, int):
-                on_think(line)
-            elif isinstance(line, str):
-                on_text(line)
-            else:
-                on_text(json.dumps(line, ensure_ascii=False) + "\n")
-        return AgentReply("", f"{agent}-test")
 
 
 @pytest.fixture
 def agent(monkeypatch: pytest.MonkeyPatch) -> Agent:
-    async def pages(_pdf: Path) -> tuple[dict[int, str], int]:
-        return PAGES, max(PAGES)
-
-    monkeypatch.setattr(insight_service, "read_pages", pages)
     return Agent(monkeypatch)
 
 
-class Paper:
-    """一篇已发布的论文，以及对它的精读接口的调用。"""
-
-    def __init__(self, client: TestClient, title: str = "LiteFrame") -> None:
-        self.client = client
-        store = client.app.state.store
-        make = partial(mk_task_row, store, kind="upload_pdf", title=title)
-        self.id = store_call(client, make)["id"]
-        self.publish(1)
-        force_status(client, self.id, "done")
-        reg_artifact(client, self.id, "en_pdf", "builds/rev-1/en.pdf")
-        self.url = f"/api/task/{self.id}/insight"
-        self.folder = client.app.state.data_dir / "tasks" / self.id
-
-    def publish(self, rev: int) -> None:
-        update = self.client.app.state.store.tasks.update_fields
-        store_call(self.client, partial(update, self.id, published_rev=rev))
-
-    def get(self) -> dict[str, Any]:
-        return self.client.get(self.url).raise_for_status().json()
-
-    def post(self, action: str, question: str = "") -> dict[str, Any]:
-        body = {"action": action, "question": question}
-        return self.client.post(self.url, json=body).raise_for_status().json()
-
-    def wait(self, ready: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if ready(state := self.get()):
-                return state
-            time.sleep(0.01)
-        pytest.fail(f"没有等到: {self.get()}")
-
-    def read(self) -> dict[str, Any]:
-        self.post("analyze")
-        return self.wait(lambda s: s["reading"])
-
-
-def _names(reading: dict[str, Any]) -> list[str]:
-    return [section["name"] for section in reading["sections"]]
-
-
-def _block(reading: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(s for s in reading["sections"] if s["name"] == name)["blocks"][0]
+def _full(*_: object) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device")
 
 
 def test_early_files_are_shown_as_blocks_without_losing_a_word(
     client: TestClient, agent: Agent
 ) -> None:
     paper = Paper(client)
-    (paper.folder / FILE_NAME).write_text(json.dumps(EARLY), encoding="utf-8")
+    paper.save(EARLY)
     state = paper.get()
     reading = state["reading"]
-    assert _names(reading) == ["claim", "method", "evidence", "trust"]
+    assert names(reading) == ["claim", "method", "evidence", "trust"]
     assert (reading["legacy"], reading["pages"]) == (True, 22)
     # 金额和尖括号在正文语法里有特殊含义，须转义后原样显示。
     assert (
         r"每回合 \$0.067, 对照 \$0.192, 用 \<mull> 词元"
-        in (_block(reading, "method")["text"])
+        in (block(reading, "method")["text"])
     )
-    evidence = _block(reading, "evidence")
+    evidence = block(reading, "evidence")
     assert evidence["text"] == "- 均分 65.3 → 65.7[1]\n- LVBench 下降[2]"
     assert [(c["page"], c["found"]) for c in evidence["cites"]] == [
         (3, True),
@@ -212,12 +69,11 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     answer = state["thread"][0]
     assert [len(block["cites"]) for block in answer["blocks"]] == [12, 1]
     assert agent.prompts == []
-    points = load_points(paper.folder, 1)
-    assert points is not None
+    points = paper.points()
     assert points.takeaway == "省约三成时延。"
     assert "$0.067" in points.method
     # 作者说的与助手推断的用小标题分开。
-    trust = _block(reading, "trust")["text"]
+    trust = block(reading, "trust")["text"]
     assert trust.endswith("\n\n### 推断\n\n价值主要在省时。")
 
 
@@ -227,8 +83,7 @@ def test_other_features_read_the_headline_and_the_doubts_without_markup(
     del agent
     paper = Paper(client)
     paper.read()
-    points = load_points(paper.folder, 1)
-    assert points is not None
+    points = paper.points()
     assert points.takeaway == "看八倍的帧反而更快。"
     assert points.limitations[0] == "准确率优势很薄：LVBench 反而下降。"
 
@@ -237,14 +92,14 @@ def test_early_answers_are_kept_when_the_file_is_rewritten(
     client: TestClient, agent: Agent
 ) -> None:
     paper = Paper(client)
-    (paper.folder / FILE_NAME).write_text(json.dumps(EARLY), encoding="utf-8")
+    paper.save(EARLY)
     before = paper.get()
-    agent.script = ({"part": "answer", "type": "prose", "text": "要 21 天。"},)
+    agent.script = ({"part": "answer", "type": "prose", "text": "要 21 天。"}, NEXT)
     paper.post("ask", "蒸馏多久?")
     after = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
     assert after["reading"] == before["reading"]
     assert after["thread"][:-1] == before["thread"]
-    assert json.loads((paper.folder / FILE_NAME).read_text())["version"] == 2  # noqa: PLR2004
+    assert paper.saved()["version"] == 2  # noqa: PLR2004
 
 
 def test_blocks_appear_while_the_agent_is_still_writing(
@@ -258,16 +113,13 @@ def test_blocks_appear_while_the_agent_is_still_writing(
     state = paper.wait(lambda s: s["draft"] and s["draft"]["writing"] == "method")
     draft = state["draft"]
     assert (draft["status"], draft["stage"]) == ("running", "writing")
-    assert _names(draft) == ["claim", "numbers"]
+    assert names(draft) == ["claim", "numbers"]
     # 每写成一块就落盘，此刻断电也只丢正在写的那一块。
-    saved = load_insight(paper.folder, 1)
-    assert saved is not None
-    assert saved.draft is not None
-    assert [s.name for s in saved.draft.sections] == ["claim", "numbers"]
+    assert names(paper.saved()["draft"]) == ["claim", "numbers"]
     client.portal.call(agent.gate.set)
     state = paper.wait(lambda s: s["reading"])
     assert state["draft"] is None
-    assert _names(state["reading"]) == [
+    assert names(state["reading"]) == [
         "claim",
         "numbers",
         "method",
@@ -304,8 +156,7 @@ def test_the_usual_wait_comes_from_recent_readings_by_the_chosen_assistant(
             "finished_at": at + whole,
         }
         file = {"version": 2, "rev": 1, "reading": done, "draft": None}
-        text = json.dumps(file | {"thread": [], "papers": {}})
-        (Paper(client, f"{name} {at}").folder / FILE_NAME).write_text(text)
+        Paper(client, f"{name} {at}").save(file | {"thread": [], "papers": {}})
 
     now = time.time() + 1000
     for step, first in enumerate((20, 30, 40, 50, 60)):
@@ -329,7 +180,7 @@ def test_a_reading_written_in_two_goes_is_not_timed(
     paper.post("analyze")
     paper.wait(lambda s: s["draft"] and s["draft"]["first_at"])
     paper.post("stop")
-    agent.script = (METHOD, EVIDENCE, TRUST)
+    agent.script = (METHOD, EVIDENCE, TRUST, NEXT)
     assert paper.read()["reading"]["first_at"] is None
 
 
@@ -338,8 +189,8 @@ def test_numbers_missing_from_the_paper_are_removed_and_counted(
 ) -> None:
     del agent
     reading = Paper(client).read()["reading"]
-    assert [i["label"] for i in _block(reading, "numbers")["items"]] == ["时延"]
-    bars = _block(reading, "evidence")["items"]
+    assert [i["label"] for i in block(reading, "numbers")["items"]] == ["时延"]
+    bars = block(reading, "evidence")["items"]
     assert [(b["label"], b["cite"]["found"]) for b in bars] == [
         ("LiteFrame", True),
         ("InternVL3-8B", True),
@@ -363,10 +214,10 @@ def test_stopping_keeps_what_was_written_and_analyze_continues_from_there(
     paper.post("analyze")
     paper.wait(lambda s: s["draft"] and len(s["draft"]["sections"]) > 1)
     stopped = paper.post("stop")["draft"]
-    assert (stopped["status"], _names(stopped)) == ("stopped", ["claim", "numbers"])
-    agent.script = (METHOD, EVIDENCE, TRUST)
+    assert (stopped["status"], names(stopped)) == ("stopped", ["claim", "numbers"])
+    agent.script = (METHOD, EVIDENCE, TRUST, NEXT)
     reading = paper.read()["reading"]
-    assert _names(reading)[:3] == ["claim", "numbers", "method"]
+    assert names(reading)[:3] == ["claim", "numbers", "method"]
     assert "看八倍的帧反而更快" in agent.prompts[1]
 
 
@@ -388,10 +239,129 @@ def test_a_refresh_replaces_the_reading_only_when_it_is_complete(
     assert failed["reading"] == first
     assert failed["draft"]["error"] == "Claude Code 没有登录"
 
-    agent.script = (changed, METHOD, TRUST)
+    agent.script = (changed, METHOD, TRUST, NEXT)
     paper.post("refresh")
     done = paper.wait(lambda s: s["draft"] is None)
-    assert _block(done["reading"], "claim")["text"] == "新的结论。"
+    assert block(done["reading"], "claim")["text"] == "新的结论。"
+
+
+def test_a_refresh_that_failed_halfway_can_be_finished_or_given_up(
+    client: TestClient, agent: Agent
+) -> None:
+    def fail() -> dict[str, Any]:
+        agent.script = (changed, NUMBERS, METHOD, AgentError("额度用完了"))
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    changed = {**CLAIM, "text": "新的结论。"}
+    half = fail()
+    assert (half["reading"], names(half["draft"])) == (
+        first,
+        ["claim", "numbers", "method"],
+    )
+    agent.script = (EVIDENCE, TRUST, NEXT)
+    paper.post("analyze")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert block(done, "claim")["text"] == "新的结论。"
+    assert names(done) == ["claim", "numbers", "method", "evidence", "trust"]
+    assert "新的结论" in agent.prompts[-1]
+
+    fail()
+    given_up = paper.post("stop")
+    assert (given_up["reading"], given_up["draft"]) == (done, None)
+    assert paper.get() == given_up
+
+
+def test_stopping_what_is_not_running_changes_nothing(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.post("stop")
+    assert not paper.path.exists()
+    agent.script = (CLAIM, AgentError("额度用完了"))
+    paper.post("analyze")
+    failed = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert paper.post("stop") == failed
+
+
+def test_a_refresh_interrupted_by_quitting_can_be_continued(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    agent.script = ({**CLAIM, "text": "新的结论。"}, METHOD, None)
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"] and len(s["draft"]["sections"]) > 1)
+    client.portal.call(client.app.state.insight_service.close)
+    state = paper.get()
+    assert (state["reading"], names(state["draft"])) == (first, ["claim", "method"])
+    assert (state["draft"]["status"], state["draft"]["error"]) == (
+        "error",
+        "上次退出时还没有写完",
+    )
+
+
+def test_a_refresh_that_breaks_off_does_not_replace_a_whole_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    whole = paper.read()["reading"]
+    # 已经有三节，但没有收到结尾那一行：输出在第四块中间断了。
+    torn = json.dumps(EVIDENCE, ensure_ascii=False)[:60]
+    agent.script = (CLAIM, NUMBERS, METHOD, torn)
+    paper.post("refresh")
+    broken = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert broken["reading"] == whole
+    assert "没有写完整" in broken["draft"]["error"]
+
+
+def test_continuing_without_reaching_the_end_is_not_a_finished_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, NUMBERS, METHOD, None)
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"] and len(s["draft"]["sections"]) > 2)  # noqa: PLR2004
+    paper.post("stop")
+    agent.script = ("抱歉，我无法继续。",)
+    paper.post("analyze")
+    state = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert state["reading"] is None
+    assert names(state["draft"]) == ["claim", "numbers", "method"]
+
+
+def test_starting_over_keeps_the_half_page_until_the_new_one_has_begun(
+    client: TestClient, agent: Agent
+) -> None:
+    def refused(*script: Line) -> dict[str, Any]:
+        agent.script = (*script, AgentError("额度用完了"))
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+
+    paper = Paper(client)
+    half = refused(CLAIM, NUMBERS, METHOD)["draft"]
+    assert half["dropped"] == 1
+    # 什么都没写出来，上次的半份还在，也还能接着写。
+    kept = refused()["draft"]
+    assert kept["sections"] == half["sections"]
+    begun = refused({**CLAIM, "text": "新的结论。"})["draft"]
+    assert (names(begun), begun["dropped"]) == (["claim"], 0)
+    assert block(begun, "claim")["text"] == "新的结论。"
+
+
+def test_starting_over_a_half_page_needs_a_whole_new_one(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, NUMBERS, METHOD, AgentError("额度用完了"))
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    agent.script = (NEXT,)
+    paper.post("refresh")
+    state = paper.wait(lambda s: s["draft"] is None or s["draft"]["status"] == "error")
+    assert (state["reading"], len(state["draft"]["sections"])) == (None, 3)
 
 
 def test_unfinished_work_is_shown_as_stopped_after_a_restart(
@@ -406,7 +376,7 @@ def test_unfinished_work_is_shown_as_stopped_after_a_restart(
     client.portal.call(client.app.state.insight_service.close)
     state = paper.get()
     assert state["draft"]["status"] == "stopped"
-    assert _names(state["draft"]) == ["claim", "numbers"]
+    assert names(state["draft"]) == ["claim", "numbers"]
     assert state["thread"][0]["status"] == "stopped"
 
 
@@ -419,7 +389,7 @@ def test_questions_need_no_reading_and_a_retry_replaces_the_failed_turn(
     failed = paper.wait(lambda s: s["thread"][0]["status"] == "error")
     assert failed["thread"][0]["error"] == "额度用完了"
     agent.script = (
-        {"type": "prose", "text": "532.3 ms。[1]", "cites": [_cite()]},
+        {"type": "prose", "text": "532.3 ms。[1]", "cites": [cite()]},
         NEXT,
     )
     paper.post("ask", "多快?")
@@ -430,6 +400,65 @@ def test_questions_need_no_reading_and_a_retry_replaces_the_failed_turn(
     paper.post("ask", "比谁快?")
     paper.wait(lambda s: s["thread"][-1]["status"] == "done")
     assert "问: 多快?\n答: 532.3 ms。" in agent.prompts[-1]
+
+
+def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(
+    client: TestClient, agent: Agent
+) -> None:
+    def ask(*script: Line) -> dict[str, Any]:
+        agent.script = script
+        paper.post("ask", "多快?")
+        (turn,) = paper.wait(lambda s: s["thread"][0]["finished_at"])["thread"]
+        return turn
+
+    paper = Paper(client)
+    slow = {"type": "prose", "text": "532.3 ms。[1]", "cites": [cite()]}
+    fast = {"type": "prose", "text": "比原版快三成。"}
+    half = ask(slow, AgentError("额度用完了"))
+    for nothing in (AgentError("额度用完了"), NEXT):
+        turn = ask(nothing)
+        assert (turn["status"], turn["blocks"]) == ("error", half["blocks"])
+    # 写了一块却没有结尾，是没写完，不是答完。
+    torn = ask(fast)
+    assert [each["text"] for each in torn["blocks"]] == ["比原版快三成。"]
+    assert (torn["status"], "没有写完整" in torn["error"]) == ("error", True)
+    whole = ask(fast, slow, NEXT)
+    assert (whole["status"], whole["error"], len(whole["blocks"])) == ("done", "", 2)
+
+
+def test_a_full_disk_at_the_end_does_not_keep_the_paper_busy(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None, NEXT)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["blocks"])
+    with monkeypatch.context() as disk:
+        disk.setattr(insight_service, "atomic_json", _full)
+        client.portal.call(agent.gate.set)
+        turn = paper.wait(lambda s: s["thread"][0]["status"] != "running")["thread"][0]
+    # 存进去的部分都在；腾出空间就能再问。
+    assert (turn["status"], len(turn["blocks"])) == ("stopped", 1)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["status"] == "done")
+
+
+def test_nothing_starts_on_a_full_disk_and_the_reason_is_given(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, None)
+    paper.post("ask", "多快?")
+    paper.wait(lambda s: s["thread"][0]["blocks"])
+    monkeypatch.setattr(insight_service, "atomic_json", _full)
+    refused = client.post(paper.url, json={"action": "analyze"})
+    assert refused.status_code == HTTPStatus.INSUFFICIENT_STORAGE
+    assert "磁盘" in refused.json()["detail"]
+    batch = {"action": "analyze", "tasks": [paper.id]}
+    assert client.post("/api/insights", json=batch).status_code == refused.status_code
+    # 正在进行的回答不受影响，也没有留下一篇永远在排队的精读。
+    state = paper.get()
+    assert (state["draft"], state["thread"][0]["status"]) == (None, "running")
 
 
 def test_a_second_question_waits_for_the_first(
@@ -446,7 +475,7 @@ def test_a_second_question_waits_for_the_first(
 def test_papers_run_side_by_side_and_the_rest_queue_up(
     client: TestClient, agent: Agent
 ) -> None:
-    agent.script = (CLAIM, None, METHOD, TRUST)
+    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
     papers = [Paper(client, f"Paper {i}") for i in range(5)]
     bare = store_call(client, partial(mk_task_row, client.app.state.store))["id"]
     body = {"action": "analyze", "tasks": [*(p.id for p in papers), bare, "t_missing"]}
@@ -473,8 +502,8 @@ def test_early_readings_are_renewed_together_and_stay_readable_until_then(
 ) -> None:
     papers = [Paper(client, f"Paper {i}") for i in range(2)]
     for paper in papers:
-        (paper.folder / FILE_NAME).write_text(json.dumps(EARLY), encoding="utf-8")
-    agent.script = (CLAIM, None, METHOD, TRUST)
+        paper.save(EARLY)
+    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
     body = {"action": "refresh", "tasks": [paper.id for paper in papers]}
     index = client.post("/api/insights", json=body).raise_for_status().json()["papers"]
     assert {brief["takeaway"] for brief in index.values()} == {"省约三成时延。"}
@@ -483,42 +512,15 @@ def test_early_readings_are_renewed_together_and_stay_readable_until_then(
         paper.wait(lambda s: s["draft"] is None and not s["reading"]["legacy"])
 
 
-def test_readings_survive_slim_but_belong_to_one_revision(
-    client: TestClient, agent: Agent
-) -> None:
-    del agent
-    paper = Paper(client)
-    state = paper.read()
-    client.post("/api/tasks/slim").raise_for_status()
-    assert paper.get() == state
-    paper.publish(2)
-    assert paper.get()["reading"] is None
-
-
-def test_a_new_revision_abandons_the_reading_in_progress(
-    client: TestClient, agent: Agent
-) -> None:
-    paper = Paper(client)
-    agent.script = (CLAIM, None, METHOD, TRUST)
-    paper.post("analyze")
-    paper.wait(lambda s: s["draft"]["sections"])
-    paper.publish(2)
-    client.portal.call(agent.gate.set)
-    assert paper.wait(lambda s: s["draft"] is None)["reading"] is None
-    saved = load_insight(paper.folder, 1)
-    assert saved is None or saved.reading is None
-
-
 def test_a_block_that_can_no_longer_be_read_does_not_take_the_rest_with_it(
     client: TestClient, agent: Agent
 ) -> None:
     del agent
     paper = Paper(client)
     paper.read()
-    path = paper.folder / FILE_NAME
-    saved = json.loads(path.read_text())
+    saved = paper.saved()
     saved["reading"]["sections"][0]["blocks"].append({"type": "hologram"})
-    path.write_text(json.dumps(saved), encoding="utf-8")
+    paper.save(saved)
     assert len(paper.get()["reading"]["sections"]) == len(FULL) - 1
 
 

@@ -7,7 +7,7 @@ import { batch, createSignal } from "solid-js";
 export type Route =
     | { page: "home"; arxivId?: string }
     | { page: "tasks"; query?: string; group?: string }
-    | { page: "discover"; story?: string }
+    | { page: "discover"; date?: string; story?: string }
     | { page: "atlas"; focus?: string }
     | { page: "ask"; thread?: string; question?: string; scope?: string[] }
     | { page: "charts" }
@@ -76,8 +76,12 @@ export function parseHash(hash: string): Route {
     const [path, qs] = hash.split("?", 2);
     const query = new URLSearchParams(qs);
     if (/^#\/discover(?:[/?#]|$)/.test(hash)) {
+        const out: Route = { page: "discover" };
+        const date = query.get("date");
         const story = query.get("story");
-        return story ? { page: "discover", story } : { page: "discover" };
+        if (date && /^\d{4}-\d\d-\d\d$/.test(date)) out.date = date;
+        if (story) out.story = story;
+        return out;
     }
     if (/^#\/charts(?:[/?#]|$)/.test(hash)) return { page: "charts" };
     if (/^#\/atlas(?:[/?#]|$)/.test(hash)) {
@@ -112,10 +116,12 @@ export function hrefOf(to: Route): string {
             if (to.query) sp.set("q", to.query);
             return sp.size ? `#/tasks?${sp}` : "#/tasks";
         }
-        case "discover":
-            return to.story
-                ? "#/discover?" + new URLSearchParams({ story: to.story })
-                : "#/discover";
+        case "discover": {
+            const sp = new URLSearchParams();
+            if (to.date) sp.set("date", to.date);
+            if (to.story) sp.set("story", to.story);
+            return sp.size ? `#/discover?${sp}` : "#/discover";
+        }
         case "charts":
             return "#/charts";
         case "atlas":
