@@ -80,6 +80,48 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
 
 
+_PAIR = "\\begin{align}a&=b\\label{b}\\\\%s c&=d\\label{c}\\end{align}"
+_GROUP = "\\begin{subequations}\\label{a}%s\\end{subequations}"
+
+
+@pytest.mark.parametrize(
+    ("formulas", "shown", "last", "told"),
+    [
+        pytest.param(
+            _GROUP % (_PAIR % ""),
+            *("[a&=b#2a | c&=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="one formula in a group",
+        ),
+        pytest.param(
+            _GROUP % "\\begin{equation}a=b\\label{b}\\end{equation} where we have "
+            "\\begin{equation}c=d\\label{c}\\end{equation}",
+            *("[a=b#2a] where we have [c=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="two formulas in a group",
+        ),
+        pytest.param(
+            _PAIR % "\n% z&=w\\\\\n",
+            *("[a&=b#2 | c&=d#3]", 4, "<?>, <(2)>, <(3)>"),
+            id="row commented out",
+        ),
+    ],
+)
+def test_equation_numbers_stay_in_step_inside_a_paragraph(
+    tmp_path: Path, formulas: str, shown: str, last: int, told: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        "We begin with the first quantity \\begin{equation}x=y\\end{equation} "
+        f"and add the others {formulas} until we reach the last "
+        "\\begin{equation}p=q\\end{equation} as told by \\eqref{a}, \\eqref{b}, "
+        "\\eqref{c}.",
+        "\\usepackage{amsmath}",
+    )
+    assert line == (
+        f"译We begin with the first quantity [x=y#1] and add the others {shown} "
+        f"until we reach the last [p=q#{last}] as told by {told}."
+    )
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:

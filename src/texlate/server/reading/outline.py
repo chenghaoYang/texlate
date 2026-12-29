@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.counters import Counters
 from texlate.server.reading.environments import read_arguments, spec_of
-from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED, split_rows
+from texlate.server.reading.mathrows import NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
 if TYPE_CHECKING:
@@ -338,7 +338,7 @@ class _Walker:
             self.current = Label("theorem", env.number, match.start(), title)
         elif name == "subequations":
             number = self.counters.step("equation")
-            env.number = number
+            self.current = Label("equation", number, env.start)
             self.counters.values["parentequation"] = self.counters.values["equation"]
             self.counters.values["equation"] = 0
             self.counters.formats["equation#outer"] = self.counters.formats.get(
@@ -404,7 +404,7 @@ class _Walker:
             )
         elif env.base in _LONG_TABLES:
             self._continued(env)
-        elif env.name in ONE_NUMBERED or env.name in ROW_NUMBERED:
+        elif env.name in NUMBERED:
             self._equation(env)
 
     def _continued(self, env: Env) -> None:
