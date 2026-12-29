@@ -4,6 +4,11 @@
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import {
     ApiError,
+    type AskList,
+    type AskRequest,
+    type AskThread,
+    type AtlasAction,
+    type AtlasState,
     type AxOverview,
     type ByokHeaders,
     type ChannelPreset,
@@ -15,6 +20,7 @@ import {
     type DiscoverCategory,
     type DiscoverFeed,
     type DiscoverHit,
+    type FeedbackRequest,
     type FileKind,
     type FileManifest,
     type Health,
@@ -26,12 +32,17 @@ import {
     type KeptRefsResponse,
     type LatexCutRequest,
     type LatexCutResponse,
+    type PaperDetail,
+    type PaperFigures,
     type ProbeReport,
+    type Profile,
+    type ProfileAction,
     type ReaderInfo,
     type ReadingState,
     type RefLookupItem,
     type RefsLookupResponse,
     type RetranslateChunkResponse,
+    type SavedPapers,
     type Settings,
     type SharePackResponse,
     type SlimReport,
@@ -39,6 +50,8 @@ import {
     type TaskListResponse,
     type TaskRow,
     type TaskSnapshot,
+    type TodayAction,
+    type TodayState,
     type TranslateOptions,
     type TranslateResponse,
     type UploadProgress,
@@ -230,7 +243,43 @@ async function createRequest<T>(
     }
 }
 
+const postJson = <T>(path: string, body: unknown) =>
+    request<T>(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+
 export const api = {
+    today: (date = "") =>
+        request<TodayState>(
+            `/explore/today${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+        ),
+    buildToday: (body: TodayAction) =>
+        postJson<TodayState>("/explore/today", body),
+    profile: () => request<Profile>("/explore/profile"),
+    editProfile: (body: ProfileAction) =>
+        postJson<Profile>("/explore/profile", body),
+    feedback: (body: FeedbackRequest) =>
+        postJson<SavedPapers>("/explore/feedback", body),
+    savedPapers: () => request<SavedPapers>("/explore/saved"),
+    paperDetail: (key: string) =>
+        request<PaperDetail>(`/explore/paper/${encodeURIComponent(key)}`),
+    atlas: () => request<AtlasState>("/explore/atlas"),
+    editAtlas: (body: AtlasAction) =>
+        postJson<AtlasState>("/explore/atlas", body),
+    asks: () => request<AskList>("/explore/asks"),
+    ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
+    askThread: (id: string) =>
+        request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
+    stopAsk: (id: string) =>
+        postJson<AskThread>(`/explore/asks/${encodeURIComponent(id)}/stop`, {}),
+    deleteAsk: (id: string) =>
+        request<AskList>(`/explore/asks/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+        }),
+    figures: (taskId: string) =>
+        request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
     getInsight: (id: string) =>
         request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
     requestInsight: (id: string, body: InsightRequest) =>

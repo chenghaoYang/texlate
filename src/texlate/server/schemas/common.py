@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -179,6 +179,9 @@ TaskKind = Literal[
     "share",
 ]
 EngineName = Literal["auto", "hjfy-pdflatex", "xelatex"]
+#: 可在本机运行的助手，探索与精读由用户选定其一
+AgentName = Literal["claude", "codex", "agy", "zcode"]
+AGENT_NAMES: Final[tuple[str, ...]] = get_args(AgentName)
 PublishedEngine = Literal["hjfy-pdflatex", "xelatex", "html", "babeldoc"]
 TargetLang = Literal["zh-CN", "zh-TW", "en"]
 ErrorCode = Literal[
@@ -293,6 +296,7 @@ class OkResponse(BaseModel):
 
 __all__ = [
     "ACTIVE_STATUSES",
+    "AGENT_NAMES",
     "CHUNK_STATUSES",
     "CONCRETE_ENGINES",
     "ENGINE_NAMES",
@@ -309,6 +313,7 @@ __all__ = [
     "TERMINAL_STATUSES",
     "URL_KIND",
     "ActiveStatus",
+    "AgentName",
     "ApiErrorBody",
     "ChunkStatus",
     "DbArtifactKind",

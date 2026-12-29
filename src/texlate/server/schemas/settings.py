@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr
 
 from texlate.server.schemas.common import (
+    AgentName,
     EngineName,
     TargetLang,
     omit_none,
@@ -12,7 +13,7 @@ from texlate.server.schemas.common import (
 
 
 class SettingsResponse(BaseModel):
-    """归一化设置出参（12 项策略/配额键及可选 ``ignored`` 回显）。"""
+    """归一化设置出参（14 项策略/配额/探索键及可选 ``ignored`` 回显）。"""
 
     target_lang: TargetLang
     glossary: str
@@ -26,6 +27,8 @@ class SettingsResponse(BaseModel):
     quota_max_bytes: int
     retention_days: int
     retention_max_gb: int
+    explore_agent: AgentName
+    explore_daily: bool
     ignored: list[str] | None = omit_none()
 
 
@@ -46,6 +49,8 @@ class SettingsPutRequest(BaseModel):
     quota_max_bytes: int | None = omit_none()
     retention_days: int | None = omit_none()
     retention_max_gb: int | None = omit_none()
+    explore_agent: AgentName | None = omit_none()
+    explore_daily: StrictBool | None = omit_none()
 
 
 __all__ = [

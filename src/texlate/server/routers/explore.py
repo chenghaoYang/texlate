@@ -1,0 +1,98 @@
+"""今日刊、兴趣画像与论文反馈接口。"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Request  # noqa: TC002
+
+from texlate.server.http import _api_error
+from texlate.server.schemas.explore import (
+    FeedbackRequest,
+    Job,
+    PaperDetail,
+    Profile,
+    ProfileAction,
+    SavedPapers,
+    Signals,
+    TodayAction,
+    TodayState,
+)
+from texlate.server.settings import server_mode
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from texlate.server.routers.deps import AppDeps
+
+
+def require_local(deps: AppDeps, request: Request) -> str:
+    """探索依赖本机论文库与本机助手，多租户部署不开放；返回租户。"""
+    if server_mode() != "local":
+        raise _api_error(403, "探索功能仅在本机模式下可用", "forbidden")
+    return deps.auth(request).tenant
+
+
+def register(app: FastAPI, deps: AppDeps) -> None:
+    """注册今日刊、画像、反馈与论文速览。"""
+
+    def settings() -> dict[str, Any]:
+        return dict(deps.settings_store.load())
+
+    @app.get("/api/explore/today")
+    async def explore_today(request: Request, date: str = "") -> TodayState:
+        """读取某天的今日刊，缺省为最近一期；不触发联网或模型。"""
+        require_local(deps, request)
+        del date
+        saved = settings()
+        return TodayState(
+            edition=None,
+            dates=[],
+            consent=bool(saved["explore_daily"]),
+            agent=saved["explore_agent"],
+            job=Job(),
+        )
+
+    @app.post("/api/explore/today")
+    async def explore_build(request: Request, body: TodayAction) -> TodayState:
+        """后台编排新一期，立即返回当前状态。"""
+        require_local(deps, request)
+        del body
+        raise _api_error(503, "今日刊尚未就绪", "not_ready")
+
+    @app.get("/api/explore/profile")
+    async def explore_profile(request: Request) -> Profile:
+        """读取兴趣画像。"""
+        require_local(deps, request)
+        return Profile(themes=[], papers={}, signals=Signals(), updated_at=0, job=Job())
+
+    @app.post("/api/explore/profile")
+    async def explore_profile_edit(request: Request, body: ProfileAction) -> Profile:
+        """编辑或重建兴趣画像。"""
+        require_local(deps, request)
+        del body
+        raise _api_error(503, "兴趣画像尚未就绪", "not_ready")
+
+    @app.post("/api/explore/feedback")
+    async def explore_feedback(request: Request, body: FeedbackRequest) -> SavedPapers:
+        """记录反馈并返回最新的稍后读列表。"""
+        require_local(deps, request)
+        del body
+        return SavedPapers(papers=[])
+
+    @app.get("/api/explore/saved")
+    async def explore_saved(request: Request) -> SavedPapers:
+        """稍后读列表。"""
+        require_local(deps, request)
+        return SavedPapers(papers=[])
+
+    @app.get("/api/explore/paper/{key:path}")
+    async def explore_paper(request: Request, key: str) -> PaperDetail:
+        """论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。"""
+        require_local(deps, request)
+        raise _api_error(404, f"没有找到论文 {key}", "not_found")
+
+
+async def aclose(app: FastAPI) -> None:
+    """停止后台编排；须在 ``store.close()`` 之前调用。"""
+    del app

@@ -46,7 +46,16 @@ from texlate.server.http import (
     trust_tailnet,
 )
 from texlate.server.logredact import install_log_scrub
-from texlate.server.routers import AppDeps, discover, insights, refs, register_routers
+from texlate.server.routers import (
+    AppDeps,
+    ask,
+    atlas,
+    discover,
+    explore,
+    insights,
+    refs,
+    register_routers,
+)
 from texlate.server.runner import (
     RunContext,
     TaskRunner,
@@ -168,7 +177,8 @@ def create_app(  # noqa: C901, PLR0913, PLR0915 -- 装配阶梯 + 闭包面平�
             retention.cancel()
             with suppress(asyncio.CancelledError):
                 await retention
-            await insights.aclose(_app)
+            for service in (insights, explore, atlas, ask):
+                await service.aclose(_app)
             await runner.stop()
             bus.close_all()
             await discover.aclose_clients()

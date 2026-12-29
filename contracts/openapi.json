@@ -167,6 +167,671 @@
         "title": "ApiErrorBody",
         "type": "object"
       },
+      "Art": {
+        "description": "封面图案的确定性参数：同一篇论文每次画出同一张。",
+        "properties": {
+          "hue": {
+            "title": "Hue",
+            "type": "integer"
+          },
+          "motif": {
+            "enum": [
+              "field",
+              "orbit",
+              "lattice",
+              "wave",
+              "strata",
+              "bloom",
+              "circuit",
+              "terrain"
+            ],
+            "title": "Motif",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "motif",
+          "hue",
+          "seed"
+        ],
+        "title": "Art",
+        "type": "object"
+      },
+      "AskList": {
+        "description": "全部对话与为当前画像准备的提问建议。",
+        "properties": {
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/AskSummary"
+            },
+            "title": "Threads",
+            "type": "array"
+          }
+        },
+        "required": [
+          "threads",
+          "suggestions"
+        ],
+        "title": "AskList",
+        "type": "object"
+      },
+      "AskRequest": {
+        "additionalProperties": false,
+        "description": "提问；带 ``thread_id`` 即为追问。",
+        "properties": {
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Scope",
+            "type": "array"
+          },
+          "thread_id": {
+            "default": "",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "web": {
+            "default": true,
+            "title": "Web",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
+      "AskStep": {
+        "description": "回答过程中的一步。",
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "state"
+        ],
+        "title": "AskStep",
+        "type": "object"
+      },
+      "AskSummary": {
+        "description": "对话列表中的一行。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "error",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "turns",
+          "status",
+          "updated_at"
+        ],
+        "title": "AskSummary",
+        "type": "object"
+      },
+      "AskThread": {
+        "description": "一段对话。``scope`` 为空时从全库挑选相关论文。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/AskTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "scope",
+          "turns",
+          "papers",
+          "updated_at"
+        ],
+        "title": "AskThread",
+        "type": "object"
+      },
+      "AskTurn": {
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。",
+        "properties": {
+          "agent": {
+            "default": "",
+            "title": "Agent",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bars": "#/components/schemas/BarsBlock",
+                  "callout": "#/components/schemas/CalloutBlock",
+                  "equation": "#/components/schemas/EquationBlock",
+                  "explorer": "#/components/schemas/ExplorerBlock",
+                  "figure": "#/components/schemas/FigureBlock",
+                  "flow": "#/components/schemas/FlowBlock",
+                  "heatmap": "#/components/schemas/HeatmapBlock",
+                  "lines": "#/components/schemas/LinesBlock",
+                  "papers": "#/components/schemas/PapersBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "quote": "#/components/schemas/QuoteBlock",
+                  "scatter": "#/components/schemas/ScatterBlock",
+                  "stats": "#/components/schemas/StatsBlock",
+                  "table": "#/components/schemas/TableBlock",
+                  "timeline": "#/components/schemas/TimelineBlock",
+                  "tree": "#/components/schemas/TreeBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/StatsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/BarsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/LinesBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ScatterBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/HeatmapBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TimelineBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TreeBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PapersBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/QuoteBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/CalloutBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/EquationBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ExplorerBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FigureBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "followups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Followups",
+            "type": "array"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "error",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AskStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "status",
+          "steps",
+          "blocks",
+          "followups",
+          "dropped",
+          "error",
+          "agent",
+          "model",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AskTurn",
+        "type": "object"
+      },
+      "Atlas": {
+        "description": "一张研究星图。",
+        "properties": {
+          "agent": {
+            "default": "",
+            "title": "Agent",
+            "type": "string"
+          },
+          "built_at": {
+            "title": "Built At",
+            "type": "number"
+          },
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/AtlasCluster"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/AtlasEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/AtlasGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/AtlasNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "clusters",
+          "gaps",
+          "papers",
+          "built_at",
+          "agent",
+          "model"
+        ],
+        "title": "Atlas",
+        "type": "object"
+      },
+      "AtlasAction": {
+        "additionalProperties": false,
+        "description": "``refresh`` 在本机重算；``annotate`` 让所选助手为星群命名并标注论文关系。",
+        "properties": {
+          "action": {
+            "enum": [
+              "refresh",
+              "annotate"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "AtlasAction",
+        "type": "object"
+      },
+      "AtlasCluster": {
+        "description": "一片星群。",
+        "properties": {
+          "hue": {
+            "title": "Hue",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "hue",
+          "keywords"
+        ],
+        "title": "AtlasCluster",
+        "type": "object"
+      },
+      "AtlasEdge": {
+        "description": "节点关系。``cites`` 有方向，由 source 引用 target。",
+        "properties": {
+          "kind": {
+            "enum": [
+              "cites",
+              "cocited",
+              "similar",
+              "extends",
+              "contrasts",
+              "applies"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind",
+          "weight",
+          "note"
+        ],
+        "title": "AtlasEdge",
+        "type": "object"
+      },
+      "AtlasGap": {
+        "description": "两片星群之间值得追的空白；``question`` 可直接送去提问。",
+        "properties": {
+          "clusters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "clusters",
+          "question"
+        ],
+        "title": "AtlasGap",
+        "type": "object"
+      },
+      "AtlasNode": {
+        "description": "星图节点。``x``、``y`` 是按内容相似度给出的初始位置，范围约 -1 到 1。",
+        "properties": {
+          "cluster": {
+            "title": "Cluster",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "library",
+              "cited",
+              "candidate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "cluster",
+          "x",
+          "y",
+          "size",
+          "year",
+          "keywords"
+        ],
+        "title": "AtlasNode",
+        "type": "object"
+      },
+      "AtlasState": {
+        "description": "星图与命名作业状态。",
+        "properties": {
+          "atlas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Atlas"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "atlas",
+          "job"
+        ],
+        "title": "AtlasState",
+        "type": "object"
+      },
       "AxCitation": {
         "additionalProperties": true,
         "description": "alphaXiv 导读中的关联引用条目。",
@@ -240,6 +905,142 @@
           }
         },
         "title": "AxSummary",
+        "type": "object"
+      },
+      "Bar": {
+        "description": "一根柱；``group`` 相同的柱归为一组。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "default": "",
+            "title": "Group",
+            "type": "string"
+          },
+          "highlight": {
+            "default": false,
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "group",
+          "highlight",
+          "cite"
+        ],
+        "title": "Bar",
+        "type": "object"
+      },
+      "BarsBlock": {
+        "description": "数值对比。``better`` 说明越高还是越低更好。",
+        "properties": {
+          "better": {
+            "default": "",
+            "enum": [
+              "",
+              "higher",
+              "lower"
+            ],
+            "title": "Better",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Bar"
+            },
+            "maxItems": 24,
+            "minItems": 2,
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "bars",
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "unit",
+          "better",
+          "items",
+          "note"
+        ],
+        "title": "BarsBlock",
+        "type": "object"
+      },
+      "CalloutBlock": {
+        "description": "提示：洞见、风险、疑问或可做的事。",
+        "properties": {
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "tone": {
+            "default": "insight",
+            "enum": [
+              "insight",
+              "warning",
+              "question",
+              "idea"
+            ],
+            "title": "Tone",
+            "type": "string"
+          },
+          "type": {
+            "const": "callout",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "tone",
+          "title",
+          "text"
+        ],
+        "title": "CalloutBlock",
         "type": "object"
       },
       "ChannelInput": {
@@ -619,6 +1420,45 @@
           "status"
         ],
         "title": "ChunkEventItem",
+        "type": "object"
+      },
+      "Cite": {
+        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。",
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paper",
+          "page",
+          "quote",
+          "verified"
+        ],
+        "title": "Cite",
         "type": "object"
       },
       "CompilerAvailability": {
@@ -1088,6 +1928,159 @@
         "title": "DualJson",
         "type": "object"
       },
+      "Edition": {
+        "description": "一期今日刊。``agent`` 为空表示本期完全由本机规则编排。",
+        "properties": {
+          "agent": {
+            "default": "",
+            "title": "Agent",
+            "type": "string"
+          },
+          "built_at": {
+            "title": "Built At",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "intro": {
+            "default": "",
+            "title": "Intro",
+            "type": "string"
+          },
+          "lang": {
+            "title": "Lang",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "shelves": {
+            "items": {
+              "$ref": "#/components/schemas/Shelf"
+            },
+            "title": "Shelves",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stories": {
+            "items": {
+              "$ref": "#/components/schemas/Story"
+            },
+            "title": "Stories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "lang",
+          "headline",
+          "intro",
+          "stories",
+          "shelves",
+          "papers",
+          "built_at",
+          "agent",
+          "model",
+          "sources"
+        ],
+        "title": "Edition",
+        "type": "object"
+      },
+      "EquationBlock": {
+        "description": "可逐项解释的公式。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latex": {
+            "minLength": 1,
+            "title": "Latex",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/EquationTerm"
+            },
+            "maxItems": 16,
+            "title": "Terms",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "equation",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "latex",
+          "terms",
+          "text",
+          "cite"
+        ],
+        "title": "EquationBlock",
+        "type": "object"
+      },
+      "EquationTerm": {
+        "description": "公式符号及含义，``symbol`` 为 LaTeX。",
+        "properties": {
+          "meaning": {
+            "minLength": 1,
+            "title": "Meaning",
+            "type": "string"
+          },
+          "symbol": {
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "meaning"
+        ],
+        "title": "EquationTerm",
+        "type": "object"
+      },
       "ErrorEventData": {
         "additionalProperties": true,
         "description": "``event: error`` 载荷。",
@@ -1179,6 +2172,254 @@
           "quote"
         ],
         "title": "Evidence",
+        "type": "object"
+      },
+      "ExplorerBlock": {
+        "description": "拖动参数即时重算的小模型；``x`` 指定曲线横轴参数，``y`` 指定输出。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorerInput"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/ExplorerOutput"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Outputs",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "explorer",
+            "title": "Type",
+            "type": "string"
+          },
+          "x": {
+            "default": "",
+            "title": "X",
+            "type": "string"
+          },
+          "y": {
+            "default": "",
+            "title": "Y",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "text",
+          "inputs",
+          "outputs",
+          "x",
+          "y",
+          "cite"
+        ],
+        "title": "ExplorerBlock",
+        "type": "object"
+      },
+      "ExplorerInput": {
+        "description": "可调参数。``id`` 用作表达式变量名。",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,23}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "scale": {
+            "default": "linear",
+            "enum": [
+              "linear",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "step": {
+            "default": 1,
+            "title": "Step",
+            "type": "number"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "min",
+          "max",
+          "step",
+          "value",
+          "unit",
+          "scale"
+        ],
+        "title": "ExplorerInput",
+        "type": "object"
+      },
+      "ExplorerOutput": {
+        "description": "由表达式算出的结果。\n\n``expr`` 只允许四则运算、``^``、括号、参数名，以及\n``exp log log2 sqrt min max abs`` 函数。",
+        "properties": {
+          "expr": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Expr",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,23}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "expr",
+          "unit"
+        ],
+        "title": "ExplorerOutput",
+        "type": "object"
+      },
+      "FeedbackRequest": {
+        "additionalProperties": false,
+        "description": "对一篇论文的反馈；``open`` 只记打开，不改变显示。",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "signal": {
+            "enum": [
+              "open",
+              "save",
+              "unsave",
+              "more",
+              "less",
+              "hide",
+              "unhide"
+            ],
+            "title": "Signal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "signal"
+        ],
+        "title": "FeedbackRequest",
+        "type": "object"
+      },
+      "FigureBlock": {
+        "description": "引用库内论文的一张原图。``figure`` 为 ``/figures`` 返回的图编号。",
+        "properties": {
+          "figure": {
+            "minLength": 1,
+            "title": "Figure",
+            "type": "string"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "figure",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "paper",
+          "figure",
+          "text"
+        ],
+        "title": "FigureBlock",
+        "type": "object"
+      },
+      "FigureImage": {
+        "description": "图中的一张子图。",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "title": "FigureImage",
         "type": "object"
       },
       "FileEntry": {
@@ -1381,6 +2622,132 @@
         "title": "FixloopRound",
         "type": "object"
       },
+      "FlowBlock": {
+        "description": "方法流程图。",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/FlowEdge"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/FlowNode"
+            },
+            "maxItems": 16,
+            "minItems": 2,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "flow",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "nodes",
+          "edges",
+          "note"
+        ],
+        "title": "FlowBlock",
+        "type": "object"
+      },
+      "FlowEdge": {
+        "description": "流程连线。",
+        "properties": {
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "label"
+        ],
+        "title": "FlowEdge",
+        "type": "object"
+      },
+      "FlowNode": {
+        "description": "流程节点；``detail`` 在点开后显示。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "step",
+            "enum": [
+              "input",
+              "data",
+              "model",
+              "step",
+              "loss",
+              "output"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "detail",
+          "kind",
+          "cite"
+        ],
+        "title": "FlowNode",
+        "type": "object"
+      },
       "FrontMatterOptions": {
         "additionalProperties": false,
         "description": "论文前置内容（摘要/标题/作者）翻译开关。",
@@ -1412,6 +2779,92 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeatmapBlock": {
+        "description": "两维网格，如消融实验；缺失单元格为空。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "heatmap",
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Values",
+            "type": "array"
+          },
+          "x_labels": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "X Labels",
+            "type": "array"
+          },
+          "y_labels": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Y Labels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "x_labels",
+          "y_labels",
+          "values",
+          "unit",
+          "note",
+          "cite"
+        ],
+        "title": "HeatmapBlock",
         "type": "object"
       },
       "Insight": {
@@ -1546,6 +2999,44 @@
           "error"
         ],
         "title": "InsightState",
+        "type": "object"
+      },
+      "Job": {
+        "description": "后台作业进度。``stage`` 是可直接展示的当前动作，``progress`` 取 0 到 1。",
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "progress": {
+            "default": 0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "stage": {
+            "default": "",
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "default": "idle",
+            "enum": [
+              "idle",
+              "running",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "stage",
+          "progress",
+          "error"
+        ],
+        "title": "Job",
         "type": "object"
       },
       "KeptRef": {
@@ -1959,6 +3450,134 @@
         "title": "LibrarySuggestion",
         "type": "object"
       },
+      "LinePoint": {
+        "description": "折线上的一点；``x`` 可为数值、类别或日期。",
+        "properties": {
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "LinePoint",
+        "type": "object"
+      },
+      "LineSeries": {
+        "description": "一条折线。",
+        "properties": {
+          "highlight": {
+            "default": false,
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/LinePoint"
+            },
+            "maxItems": 60,
+            "minItems": 2,
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "points",
+          "highlight"
+        ],
+        "title": "LineSeries",
+        "type": "object"
+      },
+      "LinesBlock": {
+        "description": "趋势与缩放曲线。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/LineSeries"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Series",
+            "type": "array"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "lines",
+            "title": "Type",
+            "type": "string"
+          },
+          "x_label": {
+            "default": "",
+            "title": "X Label",
+            "type": "string"
+          },
+          "x_scale": {
+            "default": "linear",
+            "enum": [
+              "linear",
+              "log",
+              "category"
+            ],
+            "title": "X Scale",
+            "type": "string"
+          },
+          "y_label": {
+            "default": "",
+            "title": "Y Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "x_label",
+          "y_label",
+          "x_scale",
+          "series",
+          "note",
+          "cite"
+        ],
+        "title": "LinesBlock",
+        "type": "object"
+      },
       "LocalHealthResponse": {
         "description": "本地单机模式下的 ``GET /api/health`` 响应。",
         "properties": {
@@ -2270,6 +3889,25 @@
         "title": "ModelRuntime",
         "type": "object"
       },
+      "Month": {
+        "description": "某月投稿数，``month`` 形如 ``2026-07``。",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "count"
+        ],
+        "title": "Month",
+        "type": "object"
+      },
       "OkResponse": {
         "description": "简单成功确认响应。",
         "properties": {
@@ -2280,6 +3918,322 @@
           }
         },
         "title": "OkResponse",
+        "type": "object"
+      },
+      "PaperCard": {
+        "description": "论文名片。空串或空值表示未知，前端不得据此推断。",
+        "properties": {
+          "abstract": {
+            "default": "",
+            "title": "Abstract",
+            "type": "string"
+          },
+          "arxiv_id": {
+            "default": "",
+            "title": "Arxiv Id",
+            "type": "string"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "citations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citations"
+          },
+          "image": {
+            "default": "",
+            "title": "Image",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "match": {
+            "default": 0,
+            "title": "Match",
+            "type": "number"
+          },
+          "org": {
+            "default": "",
+            "title": "Org",
+            "type": "string"
+          },
+          "published": {
+            "default": "",
+            "title": "Published",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
+          },
+          "seen": {
+            "default": false,
+            "title": "Seen",
+            "type": "boolean"
+          },
+          "stars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stars"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "task_id": {
+            "default": "",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_zh": {
+            "default": "",
+            "title": "Title Zh",
+            "type": "string"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "key",
+          "arxiv_id",
+          "task_id",
+          "title",
+          "title_zh",
+          "authors",
+          "org",
+          "published",
+          "summary",
+          "abstract",
+          "topics",
+          "views",
+          "likes",
+          "stars",
+          "citations",
+          "image",
+          "reasons",
+          "match",
+          "saved",
+          "seen"
+        ],
+        "title": "PaperCard",
+        "type": "object"
+      },
+      "PaperDetail": {
+        "description": "论文速览：名片、关联论文与外部链接。",
+        "properties": {
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/PaperCard"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedPaper"
+            },
+            "title": "Related",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paper",
+          "related",
+          "links"
+        ],
+        "title": "PaperDetail",
+        "type": "object"
+      },
+      "PaperFigure": {
+        "description": "论文原图与双语图注；``after_seq`` 是正文中位于它之前的译块序号。",
+        "properties": {
+          "after_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Seq"
+          },
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "caption_zh": {
+            "title": "Caption Zh",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/FigureImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "caption",
+          "caption_zh",
+          "seq",
+          "after_seq",
+          "images"
+        ],
+        "title": "PaperFigure",
+        "type": "object"
+      },
+      "PaperFigures": {
+        "description": "一篇论文的全部可用原图。",
+        "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/PaperFigure"
+            },
+            "title": "Figures",
+            "type": "array"
+          }
+        },
+        "required": [
+          "figures"
+        ],
+        "title": "PaperFigures",
+        "type": "object"
+      },
+      "PaperPick": {
+        "description": "推荐的一篇论文及理由。",
+        "properties": {
+          "paper": {
+            "minLength": 1,
+            "title": "Paper",
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper",
+          "reason"
+        ],
+        "title": "PaperPick",
+        "type": "object"
+      },
+      "PapersBlock": {
+        "description": "论文清单。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PaperPick"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "papers",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "items"
+        ],
+        "title": "PapersBlock",
         "type": "object"
       },
       "Pos": {
@@ -2340,6 +4294,136 @@
           "at"
         ],
         "title": "ProbeReport",
+        "type": "object"
+      },
+      "Profile": {
+        "description": "兴趣画像。用户的固定、静音、权重与改名优先于自动结果。",
+        "properties": {
+          "agent": {
+            "default": "",
+            "title": "Agent",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/Signals"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/Theme"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "themes",
+          "papers",
+          "signals",
+          "updated_at",
+          "agent",
+          "model",
+          "job"
+        ],
+        "title": "Profile",
+        "type": "object"
+      },
+      "ProfileAction": {
+        "additionalProperties": false,
+        "description": "编辑画像；``rebuild`` 重新归纳兴趣。",
+        "properties": {
+          "action": {
+            "enum": [
+              "weight",
+              "pin",
+              "unpin",
+              "mute",
+              "unmute",
+              "rename",
+              "add",
+              "remove",
+              "rebuild"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "theme_id": {
+            "default": "",
+            "title": "Theme Id",
+            "type": "string"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ProfileAction",
+        "type": "object"
+      },
+      "ProseBlock": {
+        "description": "正文。``text`` 支持段落、列表、加粗与 ``$公式$``；``[1]`` 对应 ``cites`` 第一项。",
+        "properties": {
+          "cites": {
+            "items": {
+              "$ref": "#/components/schemas/Cite"
+            },
+            "maxItems": 12,
+            "title": "Cites",
+            "type": "array"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "prose",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text",
+          "cites"
+        ],
+        "title": "ProseBlock",
         "type": "object"
       },
       "PublicChannel": {
@@ -2428,6 +4512,37 @@
           "has_env_key"
         ],
         "title": "PublicChannel",
+        "type": "object"
+      },
+      "QuoteBlock": {
+        "description": "原文摘录及译文。",
+        "properties": {
+          "cite": {
+            "$ref": "#/components/schemas/Cite"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "translation": {
+            "default": "",
+            "title": "Translation",
+            "type": "string"
+          },
+          "type": {
+            "const": "quote",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text",
+          "translation",
+          "cite"
+        ],
+        "title": "QuoteBlock",
         "type": "object"
       },
       "ReaderDoc": {
@@ -2569,6 +4684,43 @@
         "title": "ReadingState",
         "type": "object"
       },
+      "Reason": {
+        "description": "推荐理由；``papers`` 是支撑它的库内论文键。",
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "cocited",
+              "similar",
+              "trending",
+              "fresh",
+              "feedback",
+              "bridge",
+              "contrast"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "papers"
+        ],
+        "title": "Reason",
+        "type": "object"
+      },
       "RefLookupItem": {
         "description": "提交给 ``POST /api/refs/lookup`` 的单条引用线索。",
         "properties": {
@@ -2697,6 +4849,23 @@
         "title": "RegionCoord",
         "type": "object"
       },
+      "RelatedPaper": {
+        "description": "与某篇论文的关系。",
+        "properties": {
+          "paper": {
+            "$ref": "#/components/schemas/PaperCard"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        },
+        "required": [
+          "paper",
+          "reason"
+        ],
+        "title": "RelatedPaper",
+        "type": "object"
+      },
       "ResyncEventData": {
         "description": "``Last-Event-ID`` 落后于事件保留窗口时推送的 ``event: resync`` 载荷。",
         "properties": {
@@ -2809,6 +4978,136 @@
         "title": "RouteUpdateRequest",
         "type": "object"
       },
+      "SavedPapers": {
+        "description": "稍后读列表，最近保存的在前。",
+        "properties": {
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "papers"
+        ],
+        "title": "SavedPapers",
+        "type": "object"
+      },
+      "ScatterBlock": {
+        "description": "两个量之间的取舍，例如代价与效果。",
+        "properties": {
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ScatterPoint"
+            },
+            "maxItems": 60,
+            "minItems": 2,
+            "title": "Points",
+            "type": "array"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "scatter",
+            "title": "Type",
+            "type": "string"
+          },
+          "x_label": {
+            "minLength": 1,
+            "title": "X Label",
+            "type": "string"
+          },
+          "x_scale": {
+            "default": "linear",
+            "enum": [
+              "linear",
+              "log"
+            ],
+            "title": "X Scale",
+            "type": "string"
+          },
+          "y_label": {
+            "minLength": 1,
+            "title": "Y Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "x_label",
+          "y_label",
+          "x_scale",
+          "points",
+          "note"
+        ],
+        "title": "ScatterBlock",
+        "type": "object"
+      },
+      "ScatterPoint": {
+        "description": "散点；``paper`` 非空时可点开论文。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "highlight": {
+            "default": false,
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          },
+          "size": {
+            "default": 1,
+            "title": "Size",
+            "type": "number"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "x",
+          "y",
+          "size",
+          "paper",
+          "highlight",
+          "cite"
+        ],
+        "title": "ScatterPoint",
+        "type": "object"
+      },
       "SeqPosEntry": {
         "description": "``seqpos.json`` 中单分块的原文与译文锚点。",
         "properties": {
@@ -2877,6 +5176,20 @@
             "title": "Engine",
             "type": "string"
           },
+          "explore_agent": {
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "zcode"
+            ],
+            "title": "Explore Agent",
+            "type": "string"
+          },
+          "explore_daily": {
+            "title": "Explore Daily",
+            "type": "boolean"
+          },
           "glossary": {
             "title": "Glossary",
             "type": "string"
@@ -2915,7 +5228,7 @@
         "type": "object"
       },
       "SettingsResponse": {
-        "description": "归一化设置出参（12 项策略/配额键及可选 ``ignored`` 回显）。",
+        "description": "归一化设置出参（14 项策略/配额/探索键及可选 ``ignored`` 回显）。",
         "properties": {
           "compile_timeout": {
             "title": "Compile Timeout",
@@ -2944,6 +5257,20 @@
             ],
             "title": "Engine",
             "type": "string"
+          },
+          "explore_agent": {
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "zcode"
+            ],
+            "title": "Explore Agent",
+            "type": "string"
+          },
+          "explore_daily": {
+            "title": "Explore Daily",
+            "type": "boolean"
           },
           "glossary": {
             "title": "Glossary",
@@ -2996,7 +5323,9 @@
           "quota_max_tasks",
           "quota_max_bytes",
           "retention_days",
-          "retention_max_gb"
+          "retention_max_gb",
+          "explore_agent",
+          "explore_daily"
         ],
         "title": "SettingsResponse",
         "type": "object"
@@ -3023,6 +5352,99 @@
           "bytes"
         ],
         "title": "SharePackResponse",
+        "type": "object"
+      },
+      "Shelf": {
+        "description": "一排同因推荐。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "theme",
+              "cocited",
+              "similar",
+              "trending",
+              "fresh",
+              "feedback",
+              "bridge",
+              "contrast"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "note",
+          "papers"
+        ],
+        "title": "Shelf",
+        "type": "object"
+      },
+      "Signals": {
+        "description": "画像所用的本机信号数量。",
+        "properties": {
+          "feedback": {
+            "default": 0,
+            "title": "Feedback",
+            "type": "integer"
+          },
+          "groups": {
+            "default": 0,
+            "title": "Groups",
+            "type": "integer"
+          },
+          "insights": {
+            "default": 0,
+            "title": "Insights",
+            "type": "integer"
+          },
+          "opened": {
+            "default": 0,
+            "title": "Opened",
+            "type": "integer"
+          },
+          "papers": {
+            "default": 0,
+            "title": "Papers",
+            "type": "integer"
+          },
+          "saved": {
+            "default": 0,
+            "title": "Saved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "papers",
+          "insights",
+          "groups",
+          "opened",
+          "saved",
+          "feedback"
+        ],
+        "title": "Signals",
         "type": "object"
       },
       "SlimReport": {
@@ -3194,6 +5616,378 @@
           }
         },
         "title": "StageUsage",
+        "type": "object"
+      },
+      "Stat": {
+        "description": "一个关键数字，``value`` 保留原文写法，如 ``2.3×``。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "unit",
+          "note",
+          "cite"
+        ],
+        "title": "Stat",
+        "type": "object"
+      },
+      "StatsBlock": {
+        "description": "一排关键数字。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Stat"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "stats",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "items"
+        ],
+        "title": "StatsBlock",
+        "type": "object"
+      },
+      "Story": {
+        "description": "今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。",
+        "properties": {
+          "art": {
+            "$ref": "#/components/schemas/Art"
+          },
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "bars": "#/components/schemas/BarsBlock",
+                  "callout": "#/components/schemas/CalloutBlock",
+                  "equation": "#/components/schemas/EquationBlock",
+                  "explorer": "#/components/schemas/ExplorerBlock",
+                  "figure": "#/components/schemas/FigureBlock",
+                  "flow": "#/components/schemas/FlowBlock",
+                  "heatmap": "#/components/schemas/HeatmapBlock",
+                  "lines": "#/components/schemas/LinesBlock",
+                  "papers": "#/components/schemas/PapersBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "quote": "#/components/schemas/QuoteBlock",
+                  "scatter": "#/components/schemas/ScatterBlock",
+                  "stats": "#/components/schemas/StatsBlock",
+                  "table": "#/components/schemas/TableBlock",
+                  "timeline": "#/components/schemas/TimelineBlock",
+                  "tree": "#/components/schemas/TreeBlock"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/StatsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/BarsBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/LinesBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ScatterBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/HeatmapBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TimelineBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/TreeBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PapersBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/QuoteBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/CalloutBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/EquationBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ExplorerBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FigureBlock"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "by": {
+            "default": "local",
+            "enum": [
+              "local",
+              "agent"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "dek": {
+            "title": "Dek",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "cover",
+              "thread",
+              "versus",
+              "gap",
+              "number",
+              "question",
+              "primer"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kicker": {
+            "title": "Kicker",
+            "type": "string"
+          },
+          "minutes": {
+            "default": 3,
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "kicker",
+          "title",
+          "dek",
+          "minutes",
+          "art",
+          "papers",
+          "blocks",
+          "by"
+        ],
+        "title": "Story",
+        "type": "object"
+      },
+      "TableBlock": {
+        "description": "表格与多篇对比。",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumn"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TableRow"
+            },
+            "maxItems": 24,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "table",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "columns",
+          "rows",
+          "note"
+        ],
+        "title": "TableBlock",
+        "type": "object"
+      },
+      "TableCell": {
+        "description": "单元格；``mark`` 表示具备、部分具备或缺失。",
+        "properties": {
+          "cite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mark": {
+            "default": "",
+            "enum": [
+              "",
+              "yes",
+              "partial",
+              "no"
+            ],
+            "title": "Mark",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "mark",
+          "cite"
+        ],
+        "title": "TableCell",
+        "type": "object"
+      },
+      "TableColumn": {
+        "description": "表列；对比论文时 ``paper`` 指向该列的论文。",
+        "properties": {
+          "align": {
+            "default": "left",
+            "enum": [
+              "left",
+              "right",
+              "center"
+            ],
+            "title": "Align",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "paper",
+          "align"
+        ],
+        "title": "TableColumn",
+        "type": "object"
+      },
+      "TableRow": {
+        "description": "表行，``cells`` 与列一一对应。",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/TableCell"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Cells",
+            "type": "array"
+          },
+          "highlight": {
+            "default": false,
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "cells",
+          "highlight"
+        ],
+        "title": "TableRow",
         "type": "object"
       },
       "TaskCancelResponse": {
@@ -3954,6 +6748,268 @@
         "title": "TaskUsage",
         "type": "object"
       },
+      "Theme": {
+        "description": "一个研究兴趣。``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词。",
+        "properties": {
+          "hue": {
+            "title": "Hue",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/Month"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "muted": {
+            "default": false,
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_en": {
+            "default": "",
+            "title": "Name En",
+            "type": "string"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queries",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "trend": {
+            "default": "steady",
+            "enum": [
+              "new",
+              "rising",
+              "steady",
+              "fading"
+            ],
+            "title": "Trend",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "name_en",
+          "summary",
+          "keywords",
+          "queries",
+          "questions",
+          "weight",
+          "trend",
+          "pinned",
+          "muted",
+          "hue",
+          "papers",
+          "months"
+        ],
+        "title": "Theme",
+        "type": "object"
+      },
+      "TimelineBlock": {
+        "description": "脉络演进。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            },
+            "maxItems": 16,
+            "minItems": 2,
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "timeline",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "items"
+        ],
+        "title": "TimelineBlock",
+        "type": "object"
+      },
+      "TimelineItem": {
+        "description": "时间线节点；``date`` 可为年、年月或日期。",
+        "properties": {
+          "date": {
+            "minLength": 1,
+            "title": "Date",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "title",
+          "detail",
+          "paper"
+        ],
+        "title": "TimelineItem",
+        "type": "object"
+      },
+      "TodayAction": {
+        "additionalProperties": false,
+        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "agy",
+                  "zcode"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent"
+          },
+          "mode": {
+            "default": "agent",
+            "enum": [
+              "local",
+              "agent"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "title": "TodayAction",
+        "type": "object"
+      },
+      "TodayState": {
+        "description": "今日刊与编辑作业状态；``consent`` 为真表示用户已允许每天自动编辑。",
+        "properties": {
+          "agent": {
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "zcode"
+            ],
+            "title": "Agent",
+            "type": "string"
+          },
+          "consent": {
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "dates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Edition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "edition",
+          "dates",
+          "consent",
+          "agent",
+          "job"
+        ],
+        "title": "TodayState",
+        "type": "object"
+      },
       "TranslateRequest": {
         "description": "``POST /api/arxiv/{arxiv_id}/translate`` 请求体。",
         "properties": {
@@ -3979,6 +7035,67 @@
           }
         },
         "title": "TranslateRequest",
+        "type": "object"
+      },
+      "TreeBlock": {
+        "description": "分类树或思路拆解。",
+        "properties": {
+          "root": {
+            "$ref": "#/components/schemas/TreeNode"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "tree",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "root"
+        ],
+        "title": "TreeBlock",
+        "type": "object"
+      },
+      "TreeNode": {
+        "description": "层级节点。",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/TreeNode"
+            },
+            "maxItems": 12,
+            "title": "Children",
+            "type": "array"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "paper": {
+            "default": "",
+            "title": "Paper",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "detail",
+          "paper",
+          "children"
+        ],
+        "title": "TreeNode",
         "type": "object"
       },
       "Turn": {
@@ -4584,6 +7701,468 @@
           }
         },
         "summary": "Discover Topics"
+      }
+    },
+    "/api/explore/asks": {
+      "get": {
+        "description": "全部对话与提问建议。",
+        "operationId": "explore_asks_api_explore_asks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Explore Asks"
+      },
+      "post": {
+        "description": "发起提问或追问，后台回答并立即返回对话。",
+        "operationId": "explore_ask_api_explore_asks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask"
+      }
+    },
+    "/api/explore/asks/{thread_id}": {
+      "delete": {
+        "description": "删除一段对话，返回剩余列表。",
+        "operationId": "explore_ask_delete_api_explore_asks__thread_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Delete"
+      },
+      "get": {
+        "description": "读取对话，回答进行中时供前端轮询。",
+        "operationId": "explore_ask_get_api_explore_asks__thread_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Get"
+      }
+    },
+    "/api/explore/asks/{thread_id}/stop": {
+      "post": {
+        "description": "停止正在进行的回答，已收到的内容保留。",
+        "operationId": "explore_ask_stop_api_explore_asks__thread_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Stop"
+      }
+    },
+    "/api/explore/atlas": {
+      "get": {
+        "description": "读取星图。",
+        "operationId": "explore_atlas_api_explore_atlas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Explore Atlas"
+      },
+      "post": {
+        "description": "重算布局，或让本机助手命名星群。",
+        "operationId": "explore_atlas_edit_api_explore_atlas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AtlasAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Atlas Edit"
+      }
+    },
+    "/api/explore/feedback": {
+      "post": {
+        "description": "记录反馈并返回最新的稍后读列表。",
+        "operationId": "explore_feedback_api_explore_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPapers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Feedback"
+      }
+    },
+    "/api/explore/paper/{key}": {
+      "get": {
+        "description": "论文速览，``key`` 为 ``task:`` 或 ``arxiv:`` 开头的论文键。",
+        "operationId": "explore_paper_api_explore_paper__key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Paper"
+      }
+    },
+    "/api/explore/profile": {
+      "get": {
+        "description": "读取兴趣画像。",
+        "operationId": "explore_profile_api_explore_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Explore Profile"
+      },
+      "post": {
+        "description": "编辑或重建兴趣画像。",
+        "operationId": "explore_profile_edit_api_explore_profile_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Profile Edit"
+      }
+    },
+    "/api/explore/saved": {
+      "get": {
+        "description": "稍后读列表。",
+        "operationId": "explore_saved_api_explore_saved_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPapers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Explore Saved"
+      }
+    },
+    "/api/explore/today": {
+      "get": {
+        "description": "读取某天的今日刊，缺省为最近一期；不触发联网或模型。",
+        "operationId": "explore_today_api_explore_today_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Today"
+      },
+      "post": {
+        "description": "后台编排新一期，立即返回当前状态。",
+        "operationId": "explore_build_api_explore_today_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodayAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Build"
       }
     },
     "/api/files/{task_id}": {
@@ -5241,6 +8820,97 @@
           }
         },
         "summary": "Cover Get"
+      }
+    },
+    "/api/task/{task_id}/figures": {
+      "get": {
+        "description": "按正文顺序列出一篇论文的原图。",
+        "operationId": "task_figures_api_task__task_id__figures_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperFigures"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Figures"
+      }
+    },
+    "/api/task/{task_id}/figures/{figure_id}/{index}": {
+      "get": {
+        "description": "一张子图的 PNG 或 JPEG。",
+        "operationId": "task_figure_image_api_task__task_id__figures__figure_id___index__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "figure_id",
+            "required": true,
+            "schema": {
+              "title": "Figure Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Figure Image"
       }
     },
     "/api/task/{task_id}/insight": {

@@ -27,7 +27,7 @@ from texlate.core.config import (
     env_str,
 )
 from texlate.core.fs import atomic_json, data_root
-from texlate.server.schemas.common import ENGINE_NAMES, TARGET_LANGS
+from texlate.server.schemas.common import AGENT_NAMES, ENGINE_NAMES, TARGET_LANGS
 
 log = logging.getLogger(__name__)
 
@@ -362,6 +362,13 @@ _FIELD_SPECS: tuple[_FieldSpec, ...] = (
         _load_quota,
         lambda v: _check_quota(v, "retention_max_gb"),
     ),
+    _FieldSpec(
+        "explore_agent",
+        str,
+        lambda v: _load_enum(v, AGENT_NAMES, "claude"),
+        _check_enum("explore_agent", AGENT_NAMES),
+    ),
+    _FieldSpec("explore_daily", bool, lambda v: _load_bool(v, default=False), None),
 )
 
 _FIELD_NAMES = tuple(spec.name for spec in _FIELD_SPECS)
