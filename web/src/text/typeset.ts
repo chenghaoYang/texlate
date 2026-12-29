@@ -157,7 +157,8 @@ export function typeset(root: HTMLElement): void {
 
     const text = (value: string): void => {
         if (!value) return;
-        if (needsGap(before, value)) {
+        // 标题里的词末尾已经带着间隙，不再多给一份
+        if (needsGap(before, value) && !left?.classList.contains("gap-e")) {
             if (entered) entered.classList.add("gap-s");
             else left?.classList.add("gap-e");
         }

@@ -166,6 +166,15 @@ describe("typeset", () => {
         expect(root.querySelector("wbr")!.className).toBe("");
     });
 
+    it("前一个词末尾已经带着间隙时，不再给后一个词补", () => {
+        const root = render(
+            '从<span class="gap-e">约</span><wbr><span class="gap-e">212.8到</span><wbr>128.2',
+        );
+        expect(
+            [...root.querySelectorAll("span")].map((el) => el.className),
+        ).toEqual(["gap-e", "gap-e"]);
+    });
+
     it("代码里不动", () => {
         const root = render(
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",
