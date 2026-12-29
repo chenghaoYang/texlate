@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from atlas_kit import chart_of, library, measure, without
 
-from tests.server.atlas_kit import chart_of, library, measure, without
 from texlate.server.explore.corpus import Corpus
 from texlate.server.explore.crowd import Chart
 from texlate.server.explore.layout import adapt, arrange
@@ -75,12 +75,13 @@ def test_order_of_papers_does_not_change_the_map() -> None:
 def test_map_is_the_same_after_a_restart() -> None:
     """集合的遍历顺序每个进程都不同，不能影响结果。"""
     code = (
-        "from tests.server.atlas_kit import chart_of, library\n"
+        "from atlas_kit import chart_of, library\n"
         "from texlate.server.explore.layout import arrange\n"
         "print(arrange(chart_of(library(18))).model_dump_json())"
     )
-    root = Path(__file__).parents[2]
-    env = os.environ | {"PYTHONPATH": f"{root}{os.pathsep}{root / 'src'}"}
+    here = Path(__file__).parent
+    paths = (here, here.parents[1] / "src")
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(map(str, paths))}
     seen = {
         subprocess.run(  # noqa: S603 -- 固定的代码，由当前解释器执行
             [sys.executable, "-c", code],
