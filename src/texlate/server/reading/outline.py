@@ -120,6 +120,21 @@ class Env:
         """去掉星号的环境名。"""
         return self.name.rstrip("*")
 
+    @property
+    def is_float(self) -> bool:
+        """是不是一个浮动体：里面的题注自己编号，不是谁的子图。"""
+        return self.caption not in {"", "sub"}
+
+    @property
+    def in_float(self) -> bool:
+        """是不是套在一个浮动体里面，自己不算。"""
+        return any(env.is_float for env in self.ancestors() if env is not self)
+
+    def holds(self, start: int, end: int) -> bool:
+        """这一段整个在环境里面，又不就是环境自己。"""
+        inside = self.start <= start and end <= self.end
+        return inside and (start, end) != (self.start, self.end)
+
     def ancestors(self) -> Iterator[Env]:
         """由近及远的外层环境，含自身。"""
         env: Env | None = self

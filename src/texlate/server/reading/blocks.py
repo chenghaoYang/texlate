@@ -98,7 +98,7 @@ class BlockReader:
             "proof": self._proof,
             "pseudocode": self.floats.pseudocode,
             "quote": self._quote,
-            "tabular": self.floats.tabular,
+            "tabular": self._tabular,
         }
 
     def flow(self, env: Env, start: int, end: int) -> list[Block]:
@@ -213,13 +213,17 @@ class BlockReader:
             _Cut(heading.at, heading.end + 1, list, heading=heading)
             for heading in self._headings.get(id(env), ())
         ]
-        loose = self.floats.loose(start, end)
+        children = [child for child in env.children if not self._inline(child)]
+        loose = [
+            (a, b, emit)
+            for a, b, emit in self.floats.loose(start, end)
+            if not any(child.holds(a, b) for child in children)  # 读到内层时再排
+        ]
         cuts += [
             _Cut(a, b, lambda f=emit: f(env), floating=True) for a, b, emit in loose
         ]
-        spans = [(a, b) for a, b, _ in loose]
-        for child in env.children:
-            if self._inline(child) or any(a <= child.start < b for a, b in spans):
+        for child in children:
+            if any(a <= child.start < b for a, b, _ in loose):
                 continue
             whole = self._whole(child) or child
             cuts.append(
@@ -227,7 +231,7 @@ class BlockReader:
                     whole.start,
                     whole.end,
                     lambda e=child: self._environment(e),
-                    floating=self.floats.owns(child),
+                    floating=child.is_float,
                 )
             )
         for match in _REFERENCES.finditer(self.view, start, end):
@@ -286,7 +290,7 @@ class BlockReader:
             return self._wrapped(env, chunk)
         if env.theorem:
             return [self._theorem(env)]
-        if self.floats.owns(env):
+        if env.is_float:
             return self.floats.read(env)
         handler = self._handlers.get(kind_of(env.name, self.paper.environments))
         if handler:
@@ -395,6 +399,12 @@ class BlockReader:
             return self.texts.argument(given) if given else ""
 
         return self.texts.read(re.sub(r"#([1-9])", filled, spec.title))
+
+    def _tabular(self, env: Env) -> list[Block]:
+        """表格；格子里放着带题注的图表时它只管排版，里面的内容依次读出。"""
+        if any(inner.is_float for inner in env.walk()):
+            return self.flow(env, self._content(env), env.inner_end)
+        return self.floats.tabular(env)
 
     def _keywords(self, env: Env) -> list[Block]:
         text = self.texts.pair(self._content(env), env.inner_end)

@@ -315,6 +315,120 @@ def test_table_captions_outside_floats_still_show(tmp_path: Path) -> None:
     assert lines[1:] == ["table 1: 译A table set by hand.", "  a | b"]
 
 
+_HAND_PICTURE = "\\includegraphics{a}\\captionof{figure}{A picture set by hand.}"
+_HAND_TABLE = (
+    "\\captionof{table}{A table set by hand.}"
+    "\\begin{tabular}{ll}a & b\\\\\\end{tabular}"
+)
+_PICTURE_LINES = ["figure 1: 译A picture set by hand.", "  a.png"]
+_TABLE_LINES = ["table 1: 译A table set by hand.", "  a | b"]
+
+
+def _box(content: str) -> str:
+    return f"\\begin{{minipage}}{{.5\\textwidth}}{content}\\end{{minipage}}"
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{center}}{_box(_HAND_PICTURE)}{_box(_HAND_TABLE)}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="two boxes side by side",
+        ),
+        pytest.param(
+            f"\\begin{{center}}{_HAND_PICTURE}\n\n{_HAND_TABLE}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="two captions in one box",
+        ),
+        pytest.param(
+            f"\\begin{{center}}\\begin{{tabular}}{{cc}}{_box(_HAND_PICTURE)}"
+            f"&{_box(_HAND_TABLE)}\\end{{tabular}}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="cells of a layout table",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\item {LONG}\\begin{{center}}{_HAND_TABLE}"
+            f"\\end{{center}}\\item {LONG}\\end{{itemize}}",
+            ["-", f"  译{LONG}", *(f"  {x}" for x in _TABLE_LINES), "-", f"  译{LONG}"],
+            id="item of a list",
+        ),
+    ],
+)
+def test_floats_set_by_hand_show_once_at_any_depth(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    assert _lines(tmp_path, body, "\\usepackage{caption}", a_png="PNG") == shown
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{multicols}}{{2}}{LONG}\n\n{_HAND_PICTURE}\n\n{LONG}\n\n"
+            f"{_HAND_TABLE}\n\n{LONG}\\end{{multicols}}",
+            [
+                *(f"译{LONG}", *_PICTURE_LINES, f"译{LONG}"),
+                *("table 1: 译A table set by hand.", "a | b", f"译{LONG}"),
+            ],
+            id="columns",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\item {LONG}\n{_HAND_PICTURE}\n"
+            f"\\item {LONG}\\end{{itemize}}",
+            [
+                "-",
+                f"  译{LONG}",
+                *(f"  {x}" for x in _PICTURE_LINES),
+                "-",
+                f"  译{LONG}",
+            ],
+            id="items of a list",
+        ),
+        pytest.param(
+            f"{LONG}\n{_HAND_PICTURE}\n{LONG}",
+            [f"译{LONG} 译{LONG}", *_PICTURE_LINES],
+            id="middle of a paragraph",
+        ),
+        pytest.param(
+            f"\\begin{{tcolorbox}}{LONG}\n\n{_HAND_PICTURE}\\end{{tcolorbox}}",
+            ["box", f"  译{LONG}", *(f"  {x}" for x in _PICTURE_LINES)],
+            id="framed box",
+        ),
+    ],
+)
+def test_floats_set_by_hand_leave_the_text_around_them_alone(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    preamble = "\\usepackage{caption,multicol,tcolorbox}"
+    assert _lines(tmp_path, body, preamble, a_png="PNG") == shown
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "\\begin{{algorithm}}\\caption{{{0}}}{1}\\end{{algorithm}}",
+        "\\captionsetup{{type=algorithm}}\\caption{{{0}}}{1}",
+    ],
+)
+def test_captions_inside_another_float_are_not_repeated(
+    tmp_path: Path, inner: str
+) -> None:
+    code = "\\begin{algorithmic}\\State $x$\\end{algorithmic}"
+    boxes = [_box(inner.format(f"Counting {way}", code)) for way in ("up", "down")]
+    lines = _lines(
+        tmp_path,
+        f"\\begin{{figure}}{''.join(boxes)}\\end{{figure}}",
+        "\\usepackage{caption,algorithm,algpseudocode}",
+    )
+    assert lines == [
+        "algorithm 1: 译Counting up",
+        "  $x$",
+        "algorithm 2: 译Counting down",
+        "  $x$",
+    ]
+
+
 _PSEUDOCODE = (
     "\\begin{algorithmic}[1]\\For{$i<n$}\\State $x \\gets i$\\EndFor"
     "\\State \\Return $x$\\end{algorithmic}"
