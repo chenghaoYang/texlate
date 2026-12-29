@@ -113,7 +113,11 @@ def _letters(text: str) -> str:
 
 
 def _filled_title(en: str, zh: str, title: str) -> str:
-    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。"""
+    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。
+
+    每个空位取能对上的最短一段，取定了不再回头试：几条命令挨在一起时，来回试的次数
+    成倍增加，一篇就能让整个论文库打不开。
+    """
     fixed = [_letters(part) for part in _HOLE.split(en)]
     wanted = _letters(title)
     # 空位能对上任何文字，固定的部分太少时不足以认定是题名
@@ -122,8 +126,11 @@ def _filled_title(en: str, zh: str, title: str) -> str:
     ):
         return ""
     between = r"[\W_]*"
-    pattern = f"{between}(.*?){between}".join(between.join(part) for part in fixed)
-    match = re.fullmatch(f"{between}{pattern}{between}", title, re.IGNORECASE)
+    first, *rest = (between.join(part) for part in fixed)
+    gaps = [f"{between}(.*?){between}{part}" for part in rest]
+    gaps[:-1] = [f"(?>{gap})" for gap in gaps[:-1]]
+    pattern = "".join([between, first, *gaps, between])
+    match = re.fullmatch(pattern, title, re.IGNORECASE)
     if not match:
         return ""
     words = dict(zip(_HOLE.findall(en), match.groups(), strict=True))
