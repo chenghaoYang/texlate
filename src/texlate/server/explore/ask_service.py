@@ -187,7 +187,7 @@ class AskService:
             self._save(record)
 
         agent = self._deps.settings_store.load()["explore_agent"]
-        index, error, lang = record.begin(agent), "", "zh"
+        turn, error, lang = record.begin(agent), "", "zh"
         keep()
         try:
             corpus = await self._deps.corpus.load(tenant)
@@ -196,7 +196,7 @@ class AskService:
                 Desk(self._deps, self._originals, self._arxiv()),
                 corpus,
                 record,
-                index=index,
+                turn,
                 agent=agent,
                 saved=keep,
             ).run()
@@ -206,8 +206,9 @@ class AskService:
             # 异常文本可能夹带原文，日志只记录类型。
             logger.warning("提问没有答完 error=%s", _cause(exc))
             error = _UNFINISHED[lang]
-        record.finish(index, "error" if error else "done", error)
-        keep()
+        if turn.status == "running":
+            record.finish(turn, "error" if error else "done", error)
+            keep()
 
     def _halt(self, record: Record) -> None:
         """停下这段对话里排队的和正在跑的。"""

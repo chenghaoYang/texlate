@@ -55,6 +55,9 @@ DRAFT_ROW = {
     "says": "接受率升到 74.5",
 }
 
+#: 助手写完回答时的最后一行；没有这一行就是半路停了
+ENDING = {"followups": ["训练要多少卡？"]}
+
 Line = dict[str, Any] | str | int | Exception | None
 
 
@@ -72,7 +75,7 @@ class Assistant:
         }
         self.blocks: list[Line] = [
             {"type": "prose", "text": "看八倍的帧更快。[E1]"},
-            {"followups": ["训练要多少卡？"]},
+            ENDING,
         ]
         self.prompts: list[tuple[str, str]] = []
         self.efforts: list[tuple[str, str]] = []

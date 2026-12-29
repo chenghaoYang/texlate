@@ -287,11 +287,11 @@ def _write(
     assistant.blocks = list(lines)
     heard: list[tuple[str, ...]] = []
     progress = Progress(
-        wrote=lambda: None,
+        wrote=turn.blocks.append,
         thinking=lambda tokens: heard.append(("想", str(tokens))),
         writing=lambda *now: heard.append(now),
     )
-    asyncio.run(write(brief, turn, "claude", progress))
+    asyncio.run(write(brief, [], turn, "claude", progress))
     return heard
 
 

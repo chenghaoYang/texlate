@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.shelf import Desk
     from texlate.server.explore.threads import Record
     from texlate.server.local_agents import AgentError
+    from texlate.server.schemas.blocks import Block
     from texlate.server.schemas.common import AgentName
     from texlate.server.schemas.explore import AskStep, AskTurn, PaperCard
 
@@ -61,22 +62,24 @@ class Answering:
         desk: Desk,
         corpus: Corpus,
         record: Record,
+        turn: AskTurn,
         *,
-        index: int,
         agent: AgentName,
         saved: Callable[[], None],
     ) -> None:
-        """``index`` 是第几轮，从 0 起。"""
+        """``turn`` 是 ``record`` 里要回答的那一轮。"""
+        place = record.place(turn)
         self._desk = desk
         self._corpus = corpus
         self._talk = record.talk
         self._names = record.names
-        self._turn: AskTurn = record.talk.turns[index]
-        self._work = record.work[index]
-        self._index = index
-        self._past = record.work[index - 1] if index else None
+        self._turn = turn
+        self._work = record.work[place]
+        #: 此前的几轮；回答途中存档里的次序可能变，先记下来
+        self._before = record.talk.turns[:place]
+        self._past = record.work[place - 1] if place else None
         self._agent = agent
-        self._steps = Steps(self._turn, corpus.lang, saved)
+        self._steps = Steps(turn, corpus.lang, saved)
         self._shelf = Shelf(desk, corpus, record, self._work)
 
     async def run(self) -> None:
@@ -105,12 +108,12 @@ class Answering:
             corpus=self._corpus,
             ranked=ranked,
             scope=scope,
-            asked=[turn.question for turn in self._talk.turns[: self._index]],
+            asked=[turn.question for turn in self._before],
             earlier=self._earlier(),
             recent=[key for key in self._studied_before() if key in papers],
         )
         self._work.plan = plan = await self._choose(inquiry, step)
-        if not self._index:
+        if not self._before:
             self._talk.title = plan.title
         self._names |= {pick.paper: pick.called for pick in plan.papers if pick.called}
         keys = [pick.paper for pick in plan.papers]
@@ -157,7 +160,7 @@ class Answering:
 
     def _earlier(self) -> str:
         """此前几轮说过什么。"""
-        return recap(self._talk.turns[: self._index], self._shelf.name)
+        return recap(self._before, self._shelf.name)
 
     # ---------- 找依据 ----------
 
@@ -225,12 +228,17 @@ class Answering:
     async def _write(self, plan: Plan) -> None:
         steps, turn = self._steps, self._turn
         brief = await self._brief(plan)
-        step = steps.begin("resume" if turn.blocks else "write")
+        written = [] if self._work.former else list(turn.blocks)
+        step = steps.begin("resume" if written else "write")
         total = sum(len(reading.quotes) for reading in brief.readings)
         step.detail = steps.say("sorting", n=total)
 
-        def wrote() -> None:
-            for key in mentioned(turn.blocks[-1:]) & brief.cards.keys():
+        def wrote(block: Block) -> None:
+            if self._work.former:
+                # 重问的回答有了新内容，上次留着的半份让位。
+                self._work.former, turn.blocks = None, []
+            turn.blocks.append(block)
+            for key in mentioned([block]) & brief.cards.keys():
                 self._talk.papers[key] = brief.cards[key]
             steps.saved()
 
@@ -249,9 +257,12 @@ class Answering:
             ]
 
         async with steps.meanwhile(step, gathered):
-            await write(brief, turn, self._agent, Progress(wrote, thinking, writing))
-        if not turn.blocks:
-            reason = steps.say("malformed")
+            ended = await write(
+                brief, written, turn, self._agent, Progress(wrote, thinking, writing)
+            )
+        answered = turn.blocks and not self._work.former
+        if not (answered and ended):
+            reason = steps.say("unfinished" if answered else "malformed")
             steps.fail(step, reason)
             raise AskError(reason)
         cited = {cite.quote for block in turn.blocks for cite in iter_cites(block)}

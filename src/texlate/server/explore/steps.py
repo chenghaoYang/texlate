@@ -54,6 +54,7 @@ _TEXT: Final = {
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
         "no_evidence": "没有找到能回答这个问题的论文。换个问法，或打开“也找新论文”再试",
         "malformed": "助手没有按约定的格式作答，请重试",
+        "unfinished": "助手没有写完就停了，可以接着写",
     },
     "en": {
         "pick": "Looking through {n} papers for the relevant ones",
@@ -94,6 +95,7 @@ _TEXT: Final = {
         "no_evidence": "No paper answers this question. Rephrase it, or turn on"
         " “Find new papers” and try again",
         "malformed": "The assistant did not answer in the agreed format. Please retry",
+        "unfinished": "The assistant stopped before the end. You can continue the answer",
     },
 }
 

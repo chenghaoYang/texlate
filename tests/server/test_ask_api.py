@@ -12,6 +12,7 @@ import pytest
 from ask_kit import (
     DRAFT,
     DRAFT_ROW,
+    ENDING,
     LITE,
     LITE_ROW,
     TEXTS,
@@ -86,7 +87,7 @@ class TestAnswering:
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
         assistant.quotes[LITE] = [LITE_ROW, TEACHER_ROW]
-        assistant.blocks = [PROSE, CHART, {"followups": ["训练要多少卡？"]}]
+        assistant.blocks = [PROSE, CHART, ENDING]
         thread = ask(client, "FrameLite 为什么更快？")
         assert thread["turns"][0]["status"] in {"queued", "running"}
         turn = settle(client, thread["id"])
@@ -120,7 +121,7 @@ class TestAnswering:
         del keys
         items = [{**bar, "value": bar["value"] * 2} for bar in CHART["items"]]
         assistant.quotes[LITE] = [LITE_ROW, TEACHER_ROW]
-        assistant.blocks = [{**CHART, "items": items}, PROSE]
+        assistant.blocks = [{**CHART, "items": items}, PROSE, ENDING]
         turn = settle(client, ask(client, "快多少？")["id"])
         note, prose = turn["blocks"]
         assert (note["type"], note["tone"]) == ("callout", "warning")
@@ -172,7 +173,7 @@ class TestAnswering:
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
         del keys
-        assistant.blocks = [1640, None, PROSE]
+        assistant.blocks = [1640, None, PROSE, ENDING]
         thread = ask(client, "快多少？")["id"]
         seen = "从2处原文里挑用得上的，已想约1,600个词元"
         turn = until(client, thread, _says(seen))
@@ -208,7 +209,7 @@ class TestAnswering:
         store_call(client, enrich, task_id, 1, "小编码器能看更多帧。", [])
         assistant.plan = [None, plan_line(LITE)]
         assistant.quotes[LITE] = [None, LITE_ROW]
-        assistant.blocks = [None, PROSE]
+        assistant.blocks = [None, PROSE, ENDING]
         thread = ask(client, "FrameLite 快多少？")["id"]
         for line in (
             "FrameLite：小编码器能看更多帧。",
@@ -348,14 +349,14 @@ class TestStoppingAndResuming:
     ) -> None:
         del keys
         assistant.quotes[LITE] = [LITE_ROW, TEACHER_ROW]
-        assistant.blocks = [PROSE, None, CHART]
+        assistant.blocks = [PROSE, None, CHART, ENDING]
         thread = ask(client, "快多少？")
         until(client, thread["id"], _written)
         stopped = post(client, f"/{thread['id']}/stop")["turns"][-1]
         assert (stopped["status"], len(stopped["blocks"])) == ("stopped", 1)
         assert set(_states(stopped)) == {"done"}
 
-        assistant.blocks = [CHART]
+        assistant.blocks = [CHART, ENDING]
         post(client, f"/{thread['id']}/resume")
         turn = settle(client, thread["id"])
         assert [block["type"] for block in turn["blocks"]] == ["prose", "bars"]
@@ -391,7 +392,7 @@ class TestStoppingAndResuming:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         del keys
-        assistant.blocks = [PROSE, None, PROSE]
+        assistant.blocks = [PROSE, None, PROSE, ENDING]
         thread = ask(client, "快多少？")
         until(client, thread["id"], _written)
         first = post(client, f"/{thread['id']}/stop")["turns"][-1]
@@ -413,19 +414,87 @@ class TestStoppingAndResuming:
         response = client.post(f"{URL}/{thread['id']}/resume")
         assert response.status_code == HTTPStatus.CONFLICT
 
-    def test_asking_a_stopped_question_again_starts_over_in_place(
+
+class TestAskingAgain:
+    """停下或失败的一问再问一次。"""
+
+    AGAIN = {"type": "prose", "text": "重新答的。"}  # noqa: RUF012 -- 只读
+
+    def _stopped(self, client: TestClient, assistant: Assistant) -> str:
+        """写了一块就停下的一问。"""
+        assistant.blocks = [PROSE, None]
+        thread = ask(client, "快多少？")["id"]
+        until(client, thread, _written)
+        post(client, f"/{thread}/stop")
+        return thread
+
+    def test_the_half_answer_stays_until_the_new_one_has_something_to_show(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
         del keys
-        assistant.blocks = [PROSE, None]
-        thread = ask(client, "快多少？")
-        until(client, thread["id"], _written)
-        post(client, f"/{thread['id']}/stop")
-        assistant.blocks = [{"type": "prose", "text": "重新答的。"}]
-        ask(client, "快多少？", thread_id=thread["id"])
-        settle(client, thread["id"])
-        (turn,) = read(client, thread["id"])["turns"]
+        thread = self._stopped(client, assistant)
+        assistant.blocks = [None, self.AGAIN, ENDING]
+        ask(client, "快多少？", thread_id=thread)
+        turn = until(client, thread, lambda _: len(assistant.heard("write")) > 1)
+        assert [block["text"] for block in turn["blocks"]] == ["看八倍的帧更快[1]。"]
+        assert "已经写好的部分" not in assistant.heard("write")[-1]
+        assistant.release(client)
+        settle(client, thread)
+        (turn,) = read(client, thread)["turns"]
         assert [block["text"] for block in turn["blocks"]] == ["重新答的。"]
+
+    def test_the_half_answer_is_kept_when_the_new_one_fails(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        thread = self._stopped(client, assistant)
+        assistant.blocks = [AgentError("额度用完了")]
+        ask(client, "快多少？", thread_id=thread)
+        turn = settle(client, thread)
+        assert (turn["status"], turn["error"]) == ("error", "额度用完了")
+        assert [block["text"] for block in turn["blocks"]] == ["看八倍的帧更快[1]。"]
+        assistant.blocks = [self.AGAIN, ENDING]
+        post(client, f"/{thread}/resume")
+        turn = settle(client, thread)
+        assert [block["text"] for block in turn["blocks"]] == [
+            "看八倍的帧更快[1]。",
+            "重新答的。",
+        ]
+
+    def test_an_earlier_question_asked_again_becomes_the_last_one(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        """界面只跟着最后一轮走；排在前面的重新答起来，就没有人看，也停不下来。"""
+        del keys
+        thread = self._stopped(client, assistant)
+        assistant.blocks = [PROSE, ENDING]
+        ask(client, "省多少？", thread_id=thread)
+        assert settle(client, thread)["status"] == "done"
+        assistant.blocks = [self.AGAIN, None]
+        again = ask(client, "快多少？", thread_id=thread)
+        assert [turn["question"] for turn in again["turns"]] == ["省多少？", "快多少？"]
+        until(client, thread, _written)
+        post(client, f"/{thread}/stop")
+        first, last = read(client, thread)["turns"]
+        assert (first["status"], last["status"]) == ("done", "stopped")
+
+    def test_the_answer_in_progress_is_not_mixed_up(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        """正在答第二问时重问第一问，前面少了一轮，第二问照样记到自己头上。"""
+        del keys
+        thread = self._stopped(client, assistant)
+        assistant.blocks = [PROSE, None, ENDING]
+        ask(client, "省多少？", thread_id=thread)
+        until(client, thread, _written)
+        ask(client, "快多少？", thread_id=thread)
+        assistant.release(client)
+        settle(client, thread)
+        done = [
+            (turn["question"], turn["status"], len(turn["blocks"]))
+            for turn in read(client, thread)["turns"]
+        ]
+        assert done == [("省多少？", "done", 1), ("快多少？", "done", 1)]
 
 
 class TestRestart:
@@ -456,7 +525,7 @@ class TestRestart:
             (turn,) = read(client, thread_id)["turns"]
             assert len(turn["blocks"]) == 1
             assert turn["finished_at"] == saved["updated_at"]
-            assistant.blocks = [{"type": "prose", "text": "接着写的。"}]
+            assistant.blocks = [{"type": "prose", "text": "接着写的。"}, ENDING]
             post(client, f"/{thread_id}/resume")
             turn = settle(client, thread_id)
             assert [block["text"] for block in turn["blocks"]] == [
@@ -493,7 +562,7 @@ class TestQueue:
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
         del keys
-        assistant.blocks = [PROSE, None]
+        assistant.blocks = [PROSE, None, ENDING]
         first, second, third = (ask(client, f"第 {n} 问？")["id"] for n in range(3))
         until(client, first, _written)
         assert read(client, second)["turns"][0]["status"] == "queued"
@@ -592,7 +661,7 @@ class TestNames:
         del keys
         assistant.plan = [plan_line(DRAFT, called="better drafts")]
         assistant.quotes[DRAFT] = [DRAFT_ROW]
-        assistant.blocks = [{"type": "prose", "text": "论文1 猜两次。[E1]"}]
+        assistant.blocks = [{"type": "prose", "text": "论文1 猜两次。[E1]"}, ENDING]
         thread = ask(client, "better drafts 快在哪？")["id"]
         turn = settle(client, thread)
         assert turn["steps"][1]["label"].startswith("读Better Drafts第")
