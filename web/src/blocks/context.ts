@@ -42,14 +42,11 @@ export interface BlockContext {
 
 /** 一块之内看到的上下文 */
 export interface BlockSurroundings extends BlockContext {
-    /** 要带上论文名字的出处；其余的只写页码 */
-    named: ReadonlySet<Cite>;
+    /** 要带上论文名字的出处；其余的只写页码。只谈一篇论文的页面不必给 */
+    named?: ReadonlySet<Cite>;
 }
 
-const Scope = createContext<() => BlockSurroundings>(() => ({
-    papers: {},
-    named: new Set<Cite>(),
-}));
+const Scope = createContext<() => BlockSurroundings>(() => ({ papers: {} }));
 export const BlockScope = Scope.Provider;
 export const useBlocks = (): (() => BlockSurroundings) => useContext(Scope);
 
