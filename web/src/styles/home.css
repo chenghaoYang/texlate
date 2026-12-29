@@ -590,6 +590,33 @@
     color: var(--cinnabar-deep);
 }
 
+.home-resume {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    max-width: 720px;
+    margin: 20px auto 0;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+    color: var(--cinnabar-deep);
+    font-size: 14px;
+    text-decoration: none;
+}
+
+.home-resume span {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.home-resume:is(:hover, :focus-visible) span {
+    text-decoration: underline;
+}
+
 .health {
     justify-content: center;
     flex-wrap: wrap;
