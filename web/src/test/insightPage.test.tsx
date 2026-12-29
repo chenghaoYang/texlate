@@ -7,6 +7,7 @@ import InsightColumn from "../insight/InsightColumn";
 import InsightPage from "../insight/InsightPage";
 import { s } from "../insight/strings";
 import { navigate, resetRouterForTest, route } from "../router";
+import { hold } from "../typography/settings";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
@@ -159,6 +160,18 @@ describe("停在哪里", () => {
         layout(500);
         setColumnOpen(true);
         await open(InsightColumn);
+        expect(readTo(500)).toBeCloseTo((450 + 24) / 300);
+    });
+
+    it("改字号时停在读到的那一行，还没往下读就留在开头", async () => {
+        serveInsight({ reading: reading({ sections: parts }) });
+        layout(300);
+        await open();
+        hold(() => layout(500));
+        expect(view().scrollTop).toBe(0);
+        layout(300);
+        await scrollTo(450);
+        hold(() => layout(500));
         expect(readTo(500)).toBeCloseTo((450 + 24) / 300);
     });
 

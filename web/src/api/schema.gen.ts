@@ -805,6 +805,11 @@ export interface components {
       task_id?: string | null;
       task_ids?: string[];
     };
+    LibraryChange: {
+      groups: components["schemas"]["LibraryGroup"][];
+      papers: Record<string, components["schemas"]["LibraryStanding"]>;
+      suggestions: Record<string, components["schemas"]["LibrarySuggestion"]> | null;
+    };
     LibraryGroup: {
       hue: number;
       id: string;
@@ -818,6 +823,7 @@ export interface components {
       finished: boolean;
       group_id: string | null;
       keywords: string[];
+      marked: boolean;
       nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
@@ -837,12 +843,20 @@ export interface components {
     LibraryResponse: {
       groups: components["schemas"]["LibraryGroup"][];
       papers: Record<string, components["schemas"]["LibraryPaper"]>;
+      pending: number;
     };
     LibrarySection: {
       level: number;
       original: string;
       seq: number | null;
       title: string;
+    };
+    LibraryStanding: {
+      decided: boolean;
+      finished: boolean;
+      group_id: string | null;
+      marked: boolean;
+      place: components["schemas"]["LibraryPlace"] | null;
     };
     LibrarySuggestion: {
       group_id: string | null;

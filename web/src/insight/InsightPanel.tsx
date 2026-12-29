@@ -5,6 +5,7 @@ import { byline, titleOf } from "../explore/papers";
 import { currentLang } from "../i18n";
 import PaperFace from "../paper/PaperFace";
 import { navigate } from "../router";
+import { provideLongText } from "../typography/settings";
 import Sheet from "../ui/Sheet";
 import Title from "../ui/Title";
 import { follow, setColumnOpen } from "./column";
@@ -56,6 +57,8 @@ export default function InsightPanel(props: {
 }) {
     // eslint-disable-next-line solid/reactivity -- 换一篇时由调用方重新挂载
     const reading = createReading(props.id);
+    // 只为把正文用的字体备齐；面板开着时改不了排版，不必留住读到哪一行
+    provideLongText({ text: () => "", hold: (change) => change() });
     return (
         <Sheet
             open

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from texlate.server.explore.blockio import (
     _SHAPES,
     ObjectStream,
     Sources,
+    check_block,
     guide,
     read_block,
 )
@@ -171,6 +173,38 @@ class TestCitations:
 
 
 class TestShapes:
+    @pytest.mark.parametrize("strict", [True, False])
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"type": ["prose"], "text": "a"},
+            {"type": {"a": 1}, "text": "a"},
+            {"text": "没有类型"},
+            {"type": "prose", "text": ["a"], "cites": {"page": 1}},
+            {"type": "prose", "text": "a[1]", "cites": [["x"]]},
+            {"type": "stats", "items": [{"value": 5, "label": "a", "cite": 7}]},
+            {"type": "stats", "items": {"value": "5"}},
+            {"type": "bars", "title": "t", "items": [{"label": "a", "value": "NaN"}]},
+            {
+                "type": "heatmap",
+                "title": "t",
+                "x_labels": ["a"],
+                "y_labels": ["b"],
+                "values": [[1e400]],
+            },
+            {"type": "papers", "items": [{"paper": ["a"], "reason": 1}]},
+            {"type": "tree", "title": "t", "root": {"label": "a", "children": "b"}},
+            {"type": "explorer", "title": "t", "inputs": [], "outputs": []},
+        ],
+        ids=lambda record: json.dumps(record)[:32] if isinstance(record, dict) else "",
+    )
+    def test_an_oddly_shaped_record_costs_only_itself(
+        self, record: dict[str, Any], *, strict: bool
+    ) -> None:
+        """助手偶尔把字段写成别的形状；那一块作废，不能连累整份回答。"""
+        checked = check_block(record, replace(SOURCES, strict=strict))
+        assert (checked.block, checked.dropped > 0) == (None, True)
+
     @pytest.mark.parametrize(
         "record",
         [

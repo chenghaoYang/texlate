@@ -6,10 +6,10 @@ import { cardOf } from "../library/card";
 import { entriesOf, type Entry } from "../library/entries";
 import { DOT, noteOf } from "../library/note";
 import { paperOf } from "../library/shelf";
+import { inLibrary } from "../library/trash";
 import PaperLockup from "../paper/PaperLockup";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
-import { taskStore } from "../stores/tasks";
 import Shelf from "../ui/Shelf";
 import { s } from "./strings";
 
@@ -26,7 +26,7 @@ function languageOf({ task }: Entry): string {
 
 export default function Recent() {
     const entries = createMemo(() =>
-        entriesOf(taskStore.state.tasks.filter(canRead), paperOf)
+        entriesOf(inLibrary().filter(canRead), paperOf)
             .map((entry) => ({
                 ...entry,
                 // 同一篇译过几次时，摆最近的那一版

@@ -40,12 +40,18 @@ export async function openLibrary({
         snap(id, { published_rev: 1, title: id.toUpperCase(), ...over }),
     );
     const trashed = new Set<string>();
-    const server = libraryServer({
-        groups,
-        papers: Object.fromEntries(
-            Object.entries(tasks).map(([id, over]) => [id, paper(over.paper)]),
-        ),
-    });
+    const server = libraryServer(
+        {
+            groups,
+            papers: Object.fromEntries(
+                Object.entries(tasks).map(([id, over]) => [
+                    id,
+                    paper(over.paper),
+                ]),
+            ),
+        },
+        trashed,
+    );
     vi.spyOn(api, "tasks").mockImplementation((_status, bin = false) =>
         Promise.resolve(
             structuredClone(

@@ -13,6 +13,7 @@ import {
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
+import { onPaper } from "../chrome/onPaper";
 import type { NavController } from "../state/navController";
 import { narrowWindow } from "../state/views";
 import Divider, { keepSplit } from "./Divider";
@@ -91,11 +92,13 @@ export default function Stage(props: {
 }) {
     // eslint-disable-next-line solid/reactivity -- 几个控制器在阅读器打开期间不换
     const { on } = props;
-    const { store, nav, cmd } = on;
+    const { store, nav, cmd, panes } = on;
     let row!: HTMLDivElement;
 
     keepSplit(nav);
     const paged = () => !["reading", "insight"].includes(store.mode());
+    /** 精读不印在纸上，用界面的颜色 */
+    const surface = createMemo(() => onPaper(store.mode() !== "insight"));
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
     const readingUsed = createMemo<boolean>(
         (used) => used || store.mode() === "reading",
@@ -123,7 +126,9 @@ export default function Stage(props: {
                 row = el;
                 untrack(() => props.ref(el));
             }}
+            data-theme={surface()["data-theme"]}
             classList={{
+                ...surface().classList,
                 swapped: store.swapped(),
                 single: store.mode() !== "split",
             }}
@@ -146,10 +151,9 @@ export default function Stage(props: {
                         arxivId={store.task()?.arxiv_id ?? undefined}
                         title={store.title()}
                         shown={store.mode() === "reading"}
-                        view="zh"
                         start={nav.readingStart()}
                         onReady={store.setReading}
-                        onDispose={() => store.setReading(null)}
+                        onDispose={panes.readingGone}
                         onScroll={nav.persistPosition}
                         onReferences={() => {}}
                         onPdf={() =>

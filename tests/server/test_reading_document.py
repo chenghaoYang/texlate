@@ -80,6 +80,48 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
 
 
+_PAIR = "\\begin{align}a&=b\\label{b}\\\\%s c&=d\\label{c}\\end{align}"
+_GROUP = "\\begin{subequations}\\label{a}%s\\end{subequations}"
+
+
+@pytest.mark.parametrize(
+    ("formulas", "shown", "last", "told"),
+    [
+        pytest.param(
+            _GROUP % (_PAIR % ""),
+            *("[a&=b#2a | c&=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="one formula in a group",
+        ),
+        pytest.param(
+            _GROUP % "\\begin{equation}a=b\\label{b}\\end{equation} where we have "
+            "\\begin{equation}c=d\\label{c}\\end{equation}",
+            *("[a=b#2a] where we have [c=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="two formulas in a group",
+        ),
+        pytest.param(
+            _PAIR % "\n% z&=w\\\\\n",
+            *("[a&=b#2 | c&=d#3]", 4, "<?>, <(2)>, <(3)>"),
+            id="row commented out",
+        ),
+    ],
+)
+def test_equation_numbers_stay_in_step_inside_a_paragraph(
+    tmp_path: Path, formulas: str, shown: str, last: int, told: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        "We begin with the first quantity \\begin{equation}x=y\\end{equation} "
+        f"and add the others {formulas} until we reach the last "
+        "\\begin{equation}p=q\\end{equation} as told by \\eqref{a}, \\eqref{b}, "
+        "\\eqref{c}.",
+        "\\usepackage{amsmath}",
+    )
+    assert line == (
+        f"译We begin with the first quantity [x=y#1] and add the others {shown} "
+        f"until we reach the last [p=q#{last}] as told by {told}."
+    )
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:
@@ -111,6 +153,36 @@ def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
     for row in rows.values():
         words = row["en"].partition("[[")[0].strip(" .")
         assert words in text
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"{LONG} We write [[EQ_5]] and [[URL_1]].",
+            f"译{LONG} We write [[EQ_5]] and [[URL_1]].",
+            id="in a paragraph",
+        ),
+        pytest.param("[[CHUNK_0]].", "EN [[CHUNK_0]].", id="outside the translation"),
+        pytest.param(
+            r"\begin{tabular}{ll}[[EQ_5]] & [[HEAD_1]]\\\verb|[[CHUNK_9]]| & "
+            r"[[TEXLATE_CHUNK_9]]\end{tabular}",
+            "[[EQ_5]] | [[HEAD_1]] ; [[CHUNK_9]] | [[TEXLATE_CHUNK_9]]",
+            id="in a table",
+        ),
+        pytest.param(
+            r"\begin{figure}\includegraphics{a}\caption{[[CHUNK_0]]}\end{figure}",
+            "figure 1: EN [[CHUNK_0]]",
+            id="in a caption",
+        ),
+        pytest.param(r"\section{[[EQ_0]]}", "# 1 EN [[EQ_0]]", id="in a heading"),
+    ],
+)
+def test_text_that_looks_like_a_placeholder_is_shown_as_written(
+    tmp_path: Path, body: str, shown: str
+) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n{body}")
+    assert " ; ".join(lines[1:]) == shown
 
 
 def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
@@ -441,6 +513,48 @@ def test_float_types_added_by_the_paper_do_not_count_as_figures(
         *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
         *("figure : 译The steps of the method.", "  a.png"),
         *("figure 1: 译A picture of it.", "  a.png"),
+    ]
+
+
+_OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"
+
+
+@pytest.mark.parametrize(
+    ("preamble", "opening"),
+    [
+        pytest.param(
+            f"\\makeatletter\\renewcommand{{\\@maketitle}}{{\\@title {_OPENING}}}",
+            "\\maketitle",
+            id="in the title block",
+        ),
+        pytest.param(
+            f"\\teaser{{{_OPENING.replace('captionof{figure}', 'caption')}}}",
+            "\\maketitle",
+            id="in a command of the template",
+        ),
+        pytest.param(
+            "",
+            f"\\twocolumn[{{\\maketitle\\begin{{center}}{_OPENING}\\end{{center}}}}]",
+            id="above both columns",
+        ),
+    ],
+)
+def test_a_figure_set_with_the_title_opens_the_page(
+    tmp_path: Path, preamble: str, opening: str
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{opening}\\begin{{abstract}}{LONG}\\end{{abstract}}\\section{{Method}}\n"
+        f"{LONG} See Figure~\\ref{{fig:a}}.\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A later picture.}\\end{figure}",
+        f"\\usepackage{{caption}}\\title{{A Title}}{preamble}",
+        a_png="PNG",
+    )
+    assert lines == [
+        *("figure 1: EN What it does.", "  a.png"),
+        *("abstract", f"  译{LONG}"),
+        *("# 1 译Method", f"译{LONG} See <Figure 1>."),
+        *("figure 2: 译A later picture.", "  a.png"),
     ]
 
 

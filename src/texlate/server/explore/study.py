@@ -1,7 +1,7 @@
 """为一个问题读论文：几位读者同时细读，其余的翻已有的精读。
 
-读成的一篇马上记进存档，停下后接着答时不再重读。没有原文、或者助手没读成的，用
-已有精读里还能在原文找到的摘录顶上，下次接着答时会再试。
+一位读者读完的几页马上记进存档，停下后接着答时只读剩下的。没有原文、或者助手没读成的，
+用已有精读里还能在原文找到的摘录顶上，下次接着答时会再试。
 """
 
 from __future__ import annotations
@@ -63,11 +63,15 @@ class Study:
 
     async def closely(self, picks: Sequence[Pick]) -> AgentError | None:
         """细读几篇；个别没读成不影响其他，全都没读成时返回原因。"""
-        left = [pick for pick in picks if not self._studied(pick.paper)]
+        left = [
+            pick
+            for pick in picks
+            if (reading := self._begun(pick.paper)) is None or reading.unread
+        ]
         failures = await together(
             *(self._study(pick, alone=len(picks) == 1) for pick in left)
         )
-        read = any(self._studied(pick.paper) for pick in picks)
+        read = any(self._begun(pick.paper) for pick in picks)
         return None if read else next(filter(None, failures), None)
 
     async def skim(self, keys: Sequence[str]) -> None:
@@ -78,15 +82,18 @@ class Study:
             count = await self._summarize(left)
             self.steps.end(step, self.steps.say("quotes", n=count))
 
-    def _studied(self, key: str) -> bool:
-        """细读过正文；只有摘要或精读摘录的不算。"""
+    def _begun(self, key: str) -> Reading | None:
+        """细读过的一篇，可能还有几页没有读完；没有细读过时为空。"""
         reading = self.work.readings.get(key)
-        return reading is not None and bool(reading.pages)
+        return reading if reading and reading.studied else None
 
     # ---------- 细读 ----------
 
     async def _study(self, pick: Pick, *, alone: bool) -> AgentError | None:
-        """细读一篇；只有这一篇时读得更全，分给几位同时读。没读成时返回原因。"""
+        """细读一篇，上次没有读完的只读剩下的；没读成时返回原因。
+
+        只有这一篇时读得更全，分给几位同时读。
+        """
         key = pick.paper
         await self.shelf.fetch([key])
         pages = self.shelf.pages.get(key)
@@ -96,8 +103,12 @@ class Study:
         wanted = [self.question, *pick.look]
         if self.plan.kind in _MEASURED:
             wanted.append(_CONDITIONS)
-        chosen = choose_pages(pages.pages, wanted, _ALONE if alone else _ROOM)
-        parts = _split(pages, chosen)
+        reading = self._begun(key) or Reading(paper=key)
+        # 停下以后论文可能换过版本，上次留下的页不一定还在。
+        chosen = [n for n in reading.unread if n in pages.pages] or choose_pages(
+            pages.pages, wanted, _ALONE if alone else _ROOM
+        )
+        reading.unread, parts = [*chosen], _split(pages, chosen)
         task = Assignment(
             paper=key,
             title=self.shelf.corpus.papers[key].card.title,
@@ -112,13 +123,14 @@ class Study:
             if alone
             else _SHARED_QUOTES,
         )
-        reading = Reading(paper=key, pages=chosen)
         _, *results = await together(
             self.shelf.illustrate(key),
             *(self._read(replace(task, chosen=part), reading) for part in parts),
         )
         broken = next((item for item in results if item), None)
         if broken and not reading.quotes:
+            if self.work.readings.get(key) is reading:
+                del self.work.readings[key]
             await self._fall_back(key, "unread")
             return broken
         reading.quotes += self._remembered(reading)
@@ -127,7 +139,10 @@ class Study:
         return None
 
     async def _read(self, task: Assignment, reading: Reading) -> AgentError | None:
-        """一位读者读分到的几页，摘到的原文并进 ``reading``；没读成时返回原因。"""
+        """一位读者读分到的几页，摘到的原文并进 ``reading``；没读成时返回原因。
+
+        读完就记进存档，别的几页还没有读完也一样。
+        """
         async with self._slots:
             steps = self.steps
             step = steps.begin(
@@ -135,7 +150,9 @@ class Study:
             )
 
             def found(evidence: Evidence) -> None:
-                reading.quotes.append(evidence)
+                # 补读时，上次断掉以前摘到的已经在里面。
+                if all(evidence.quote != known.quote for known in reading.quotes):
+                    reading.quotes.append(evidence)
                 step.quotes.append(_shown(evidence))
                 step.detail = steps.passage(evidence)
 
@@ -150,6 +167,9 @@ class Study:
                 steps.fail(step, str(exc))
                 return exc
             reading.note = "\n".join(filter(None, (reading.note, note)))
+            reading.pages = sorted({*reading.pages, *task.chosen})
+            reading.unread = [n for n in reading.unread if n not in task.chosen]
+            self.work.readings[task.paper] = reading
             count = len(step.quotes)
             steps.end(step, steps.say("quotes" if count else "no_quotes", n=count))
             return None

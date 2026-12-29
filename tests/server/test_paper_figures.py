@@ -3,17 +3,20 @@ r"""论文原图接口：从源码找图，配双语图注与正文位置，转�
 from __future__ import annotations
 
 import json
+import shutil
 import struct
 import zlib
 from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
 from conftest import mk_chunk_row, mk_task_row, reg_artifact, store_call
+from reading_kit import drawn, one_page_pdf
 
-from texlate.server.explore.figures import build_catalog
+from texlate.server.explore import figures as figures_mod
+from texlate.server.explore.figures import CatalogFigure, build_catalog
 from texlate.server.reading import render
 from texlate.server.reading.figures import SourceFigure, find_figures
 from texlate.server.reading.macros import read_macros
@@ -138,6 +141,21 @@ def test_a_picture_set_into_the_title_is_the_first_figure(images: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        pytest.param("cut.jpg", b"\xff\xd8\xff", id="cut before its size"),
+        pytest.param("cut.png", _png(40, 20)[:20], id="cut within its size"),
+        pytest.param("flat.png", _png(0, 20), id="without any width"),
+    ],
+)
+def test_damaged_pictures_do_not_hide_the_others(
+    images: Path, name: str, content: bytes
+) -> None:
+    (images / "img" / name).write_bytes(content)
+    assert _ids(images, _numbered(name) + _numbered("a")) == {"a": "2"}
+
+
 def test_small_inline_icons_are_not_figures(images: Path) -> None:
     body = (
         "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"
@@ -149,17 +167,19 @@ def test_small_inline_icons_are_not_figures(images: Path) -> None:
 # -------------------------------------------------------------- 图的 id
 
 
-def _ids(root: Path, body: str) -> dict[str, str]:
-    """每张列出的图：图片文件名 → id。"""
+def _catalog(root: Path, body: str) -> list[CatalogFigure]:
     main = f"{len(list(root.glob('*.tex')))}.tex"
     text = f"\\begin{{document}}{body}\\end{{document}}"
     (root / main).write_text(text, encoding="utf-8")
     paper = open_paper(root.parent, {"main_tex": main}, ())
     assert paper is not None
-    return {
-        entry.panels[0].graphic.path.stem: entry.id
-        for entry in build_catalog(paper, None)
-    }
+    return build_catalog(paper, None)
+
+
+def _ids(root: Path, body: str) -> dict[str, str]:
+    """每张列出的图：图片文件名 → id。"""
+    entries = _catalog(root, body)
+    return {entry.panels[0].graphic.path.stem: entry.id for entry in entries}
 
 
 def _numbered(name: str, caption: str = r"\caption{x}") -> str:
@@ -192,6 +212,41 @@ def test_repeated_numbers_never_point_at_the_wrong_figure(images: Path) -> None:
     ids = _ids(images, body)
     assert "1" not in ids.values()
     assert ids["b"] == _ids(images, body.replace("One", "Other"))["b"] != ids["a"]
+
+
+# -------------------------------------------------------------- 转换
+
+
+@pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="需要 poppler")
+@pytest.mark.parametrize(
+    ("turn", "options", "shown"),
+    [
+        pytest.param(0, "", ((300, 200), (50, 130, 110, 160)), id="upright"),
+        pytest.param(90, "", ((200, 300), (40, 50, 70, 110)), id="quarter turn"),
+        pytest.param(180, "", ((300, 200), (190, 40, 250, 70)), id="upside down"),
+        pytest.param(270, "", ((200, 300), (130, 190, 160, 250)), id="three quarters"),
+        pytest.param(
+            0,
+            "[trim=20 10 30 40,clip]",
+            ((250, 150), (30, 90, 90, 120)),
+            id="trimmed as well",
+        ),
+    ],
+)
+def test_pdf_pictures_show_what_is_inside_their_crop_box(
+    images: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    turn: int,
+    options: str,
+    shown: tuple[object, ...],
+) -> None:
+    # sandbox-exec 不能嵌套，测试自己可能就在沙箱里运行
+    monkeypatch.setattr(render, "_apply_sandbox", lambda cmd, **_: (cmd, "off"))
+    page = f"/MediaBox[0 0 400 300]/CropBox[50 60 350 260]/Rotate {turn}"
+    (images / "img" / "boxed.pdf").write_bytes(one_page_pdf(page, "100 100 60 30 re f"))
+    body = rf"\begin{{figure}}\includegraphics{options}{{img/boxed}}\end{{figure}}"
+    (entry,) = _catalog(images, body)
+    assert drawn(entry.panels[0], images) == shown
 
 
 # -------------------------------------------------------------- 接口
@@ -262,9 +317,9 @@ def test_figures_carry_bilingual_captions_and_their_place(
         assert "immutable" in image.headers["cache-control"]
 
 
-def test_vector_figures_are_converted_once_and_cached(
-    client: TestClient, images: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def converter(images: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """第一张图换成 300×150 点的 PDF；转换工具用替身，返回它的调用记录。"""
     (images / "img" / "a.png").rename(images / "img" / "a.pdf")
 
     def run(cmd: list[str], *, cwd: Path, **_: object) -> tuple[int, str, float, bool]:
@@ -276,13 +331,37 @@ def test_vector_figures_are_converted_once_and_cached(
     monkeypatch.setattr(render, "find_tool", lambda name: name)
     monkeypatch.setattr(render, "run_process", process)
     monkeypatch.setattr(render, "_apply_sandbox", lambda cmd, **_: (cmd, "off"))
-    tid = _publish(client, images)
+    return process
+
+
+def _first_image(client: TestClient, tid: str) -> dict[str, Any]:
     (figure,) = client.get(f"/api/task/{tid}/figures").json()["figures"]
-    first = figure["images"][0]
+    return figure["images"][0]
+
+
+def test_vector_figures_are_converted_once_and_cached(
+    client: TestClient, images: Path, converter: Mock
+) -> None:
+    tid = _publish(client, images)
+    first = _first_image(client, tid)
     assert (first["width"], first["height"]) == (1800, 900)
-    before = process.call_count
+    before = converter.call_count
     assert [client.get(first["url"]).status_code for _ in range(2)] == [200, 200]
-    assert process.call_count == before + 1
+    assert converter.call_count == before + 1
+
+
+def test_pictures_are_converted_again_once_they_are_drawn_differently(
+    client: TestClient, images: Path, converter: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = _publish(client, images)
+    old = _first_image(client, tid)["url"]
+    assert client.get(old).status_code == HTTPStatus.OK
+    monkeypatch.setattr(figures_mod, "DRAWING", figures_mod.DRAWING + 1)
+    new = _first_image(client, tid)["url"]
+    assert new != old  # 旧地址的图片浏览器会留一年
+    before = converter.call_count
+    assert client.get(new).status_code == HTTPStatus.OK
+    assert converter.call_count == before + 1
 
 
 @pytest.mark.parametrize("path", ["1/9", "9/0", "..%2F..%2Fbase/0"])

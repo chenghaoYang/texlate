@@ -1,12 +1,13 @@
-// 横条图：名字在左，条从零起，数值写在条末。一组里只突出一根。
+// 横条图：名字在左，条从零起，数值写在条末；地方不够时名字写到条的上面。一组里只突出一根。
 
 import { createMemo, For, Show } from "solid-js";
 import type { BarsBlock } from "../api/client";
-import Chart, { type Readout } from "./Chart";
+import Chart, { Value, type Readout } from "./Chart";
 import Title from "../ui/Title";
-import CiteChip, { chipWidth, doubtful, sourcing } from "./Cite";
+import { doubtOf, sourcing } from "./backing";
+import CiteChip, { chipWidth } from "./Cite";
 import { useBlocks } from "./context";
-import { createFocus, stepping } from "./focus";
+import { createFocus, createWidth, stepping } from "./focus";
 import { bare } from "./naming";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
@@ -14,6 +15,16 @@ import { s } from "./strings";
 import { barsTable } from "./tables";
 
 type Bar = BarsBlock["items"][number] & { index: number };
+
+/** 名字写在条的左边时，最多占整张图的几成 */
+const NAME = 0.38;
+/** 最长的条至少占整张图的几成；再短就看不出谁长谁短 */
+const LEAST = 0.36;
+/** 比这宽时组名写在条的左边 */
+const WIDE = 560;
+
+const widest = (texts: string[], size: number, most: number) =>
+    Math.min(most, Math.max(...texts.map((text) => textWidth(text, size))));
 
 const beats = (a: number, b: number, better: Better) =>
     better === "lower" ? a < b : a > b;
@@ -50,8 +61,10 @@ export function rival(
 }
 
 export default function Bars(props: { block: BarsBlock }) {
+    let body!: HTMLDivElement;
     const blocks = useBlocks();
     const focus = createFocus();
+    const width = createWidth(() => body);
     const bars = createMemo<Bar[]>(() =>
         props.block.items.map((bar, index) => ({
             ...bar,
@@ -83,7 +96,8 @@ export default function Bars(props: { block: BarsBlock }) {
         return Math.max(0, ...values) - Math.min(0, ...values) || 1;
     });
     const sources = createMemo(() => sourcing(bars().map((bar) => bar.cite)));
-    /** 写在这根条后面的出处；全图同一处时写在图下 */
+    const doubt = (bar: Bar) => doubtOf(bar.cite, sources().some);
+    /** 这根条自己的出处；全图同一处时写在图下 */
     const own = (bar: Bar) =>
         !sources().common && bar.cite?.found ? bar.cite : undefined;
 
@@ -107,24 +121,55 @@ export default function Bars(props: { block: BarsBlock }) {
         };
     };
     const beside = (bar: Bar) => [bar.group, bar.label];
-    /** 条末的字有多宽：数值，加上它自己的页码标签。突出的那根用半粗，按大一号估 */
-    const room = (bar: Bar) => {
+    const chip = (bar: Bar) => {
         const cite = own(bar);
-        const chip = cite
-            ? chipWidth(blocks(), cite, { beside: beside(bar) })
-            : 0;
-        return 8 + textWidth(text(bar.value), 14.5) + chip;
+        return cite ? chipWidth(blocks(), cite, { beside: beside(bar) }) : 0;
     };
-    const sized = createMemo(() =>
+    /** 数值写在条末，按它的宽度留出地方；突出的那根用半粗，按大一号估 */
+    const scaled = (extra: (bar: Bar) => number) =>
         barScale(
             bars().map((bar) => ({
                 size: bar.value / span(),
-                room: room(bar),
+                room: 8 + textWidth(text(bar.value), 14.5) + extra(bar),
             })),
+        );
+    const label = createMemo(() =>
+        widest(
+            bars().map((bar) => bar.label),
+            14,
+            220,
         ),
     );
-    const widest = (texts: string[], size: number, most: number) =>
-        `${Math.min(most, Math.max(...texts.map((text) => textWidth(text, size))))}px`;
+    const group = createMemo(() =>
+        widest(
+            groups().map((group) => group.name),
+            13,
+            132,
+        ),
+    );
+    const grouped = () => groups().length > 1;
+    const inline = createMemo(() => scaled(chip));
+    /** 名字在左、出处在右，条剩不下多少时，把它们写到条的上面 */
+    const stacked = createMemo(() => {
+        const left =
+            Math.min(label(), width() * NAME) +
+            12 +
+            (grouped() && width() >= WIDE ? group() + 20 : 0);
+        return inline().reach(width() - left) < width() * LEAST;
+    });
+    const sized = createMemo(() => (stacked() ? scaled(() => 0) : inline()));
+    const source = (bar: Bar) => (
+        <Show when={own(bar)}>
+            {(cite) => (
+                <CiteChip
+                    cite={cite()}
+                    about="number"
+                    says={`${bar.value}`}
+                    beside={beside(bar)}
+                />
+            )}
+        </Show>
+    );
 
     return (
         <Chart
@@ -133,6 +178,7 @@ export default function Bars(props: { block: BarsBlock }) {
             rest={props.block.better && s[props.block.better]}
             readout={readout()}
             data={barsTable(props.block)}
+            doubts={bars().map(doubt)}
             note={props.block.note}
             cite={sources().common}
             about="number"
@@ -141,25 +187,19 @@ export default function Bars(props: { block: BarsBlock }) {
             onBlur={focus.clear}
         >
             <div
+                ref={(el) => (body = el)}
                 class="bk-bars-body"
                 classList={{
                     signed: bars().some((bar) => bar.value < 0),
-                    grouped: groups().length > 1,
+                    grouped: grouped(),
+                    stacked: stacked(),
                     aimed: focus.at() >= 0,
                 }}
                 style={{
                     "--unit": sized().unit,
                     "--zero": sized().zero,
-                    "--label": widest(
-                        bars().map((bar) => bar.label),
-                        14,
-                        220,
-                    ),
-                    "--group": widest(
-                        groups().map((group) => group.name),
-                        13,
-                        132,
-                    ),
+                    "--label": `min(${label()}px, ${NAME * 100}cqi)`,
+                    "--group": `${group()}px`,
                 }}
             >
                 <For each={groups()}>
@@ -188,6 +228,9 @@ export default function Bars(props: { block: BarsBlock }) {
                                             <span class="bk-bar-name">
                                                 <Title text={bar.label} />
                                             </span>
+                                            <Show when={stacked()}>
+                                                {source(bar)}
+                                            </Show>
                                             <span
                                                 class="bk-bar-track"
                                                 classList={{
@@ -202,33 +245,12 @@ export default function Bars(props: { block: BarsBlock }) {
                                                 <Show when={bar.value}>
                                                     <i />
                                                 </Show>
-                                                <b
-                                                    classList={{
-                                                        doubtful: doubtful(
-                                                            bar.cite,
-                                                            sources(),
-                                                        ),
-                                                    }}
-                                                    title={
-                                                        doubtful(
-                                                            bar.cite,
-                                                            sources(),
-                                                        )
-                                                            ? s.missing
-                                                            : undefined
-                                                    }
-                                                >
-                                                    {text(bar.value)}
-                                                    <Show when={own(bar)}>
-                                                        {(cite) => (
-                                                            <CiteChip
-                                                                cite={cite()}
-                                                                about="number"
-                                                                beside={beside(
-                                                                    bar,
-                                                                )}
-                                                            />
-                                                        )}
+                                                <b>
+                                                    <Value doubt={doubt(bar)}>
+                                                        {text(bar.value)}
+                                                    </Value>
+                                                    <Show when={!stacked()}>
+                                                        {source(bar)}
                                                     </Show>
                                                 </b>
                                             </span>

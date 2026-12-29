@@ -35,9 +35,12 @@ export const s = pick(
             time: "按时间排列",
             citation: "按引用排列",
         },
-        meaningHint: "越近越像，不表示引用。点越大，被你库里越多论文引用",
-        timeHint: "从左到右是年月，每个方向一行。论文多的时段画得更宽",
-        citationHint: "从左到右是年月。越高，被你库里越多论文引用",
+        /** 图例的两句话，窄时各占一行 */
+        hint: {
+            meaning: ["越近越像，不表示引用。", "点越大，被你库里越多论文引用"],
+            time: ["从左到右是年月，每个方向一行。", "论文多的时段画得更宽"],
+            citation: ["从左到右是年月。", "越高，被你库里越多论文引用"],
+        },
 
         kinds: "显示哪些论文",
         library: "论文库里的",
@@ -197,12 +200,20 @@ export const s = pick(
             time: "Arrange by time",
             citation: "Arrange by citations",
         },
-        meaningHint:
-            "Closer means more alike, not cited. Bigger dots are cited by more of your papers",
-        timeHint:
-            "Left to right is time, one row per field. Busier months are drawn wider",
-        citationHint:
-            "Left to right is time. Higher means cited by more of your papers",
+        hint: {
+            meaning: [
+                "Closer: more alike, not cited. ",
+                "Bigger: cited by more of your papers",
+            ],
+            time: [
+                "Time runs right, one row per field. ",
+                "Busier months are drawn wider",
+            ],
+            citation: [
+                "Time runs right. ",
+                "Higher: cited by more of your papers",
+            ],
+        },
 
         kinds: "Papers to show",
         library: "In your library",

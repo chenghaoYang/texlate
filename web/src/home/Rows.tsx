@@ -4,12 +4,13 @@ import { For, Show, type JSX } from "solid-js";
 import { isTerminal, type TaskSnapshot } from "../api/client";
 import Icon from "../components/Icon";
 import { cardOf } from "../library/card";
-import { entryOf, titleOf } from "../library/entries";
+import { entryOf, titleOf, type Entry } from "../library/entries";
 import { troubleOf } from "../library/progress";
 import RunProgress from "../library/RunProgress";
-import { discard, remedyOf, stop } from "../library/runs";
+import { remedyOf, stop } from "../library/runs";
 import { paperOf } from "../library/shelf";
 import { s as lib } from "../library/strings";
+import { discard, inLibrary } from "../library/trash";
 import { ago } from "../library/when";
 import PaperFace from "../paper/PaperFace";
 import { taskStore } from "../stores/tasks";
@@ -22,7 +23,9 @@ const RECENT = 7 * 24 * 3600;
 const MOST = 3;
 
 const others = (): TaskSnapshot[] =>
-    taskStore.state.tasks.filter((task) => task.task_id !== stage.task);
+    inLibrary().filter((task) => task.task_id !== stage.task);
+const entryFor = (task: TaskSnapshot): Entry =>
+    entryOf(task, paperOf(task.task_id));
 
 function Row(props: {
     task: TaskSnapshot;
@@ -31,7 +34,7 @@ function Row(props: {
     onAct(): void;
     children: JSX.Element;
 }) {
-    const entry = () => entryOf(props.task, paperOf(props.task.task_id));
+    const entry = () => entryFor(props.task);
     return (
         <li class="home-row">
             <PaperFace paper={cardOf(entry())} />
@@ -112,7 +115,9 @@ export default function Rows() {
                         task={task()}
                         icon="trash"
                         act={s.discard}
-                        onAct={() => void discard(task())}
+                        onAct={() =>
+                            void discard([task()], 1, titleOf(entryFor(task())))
+                        }
                     >
                         <p>
                             {troubleOf(task())?.text}{" "}

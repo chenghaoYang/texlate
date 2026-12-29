@@ -23,7 +23,7 @@ from texlate.server.reading.floats import FloatReader
 from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
-from texlate.server.reading.texts import Text, TextReader, has_words
+from texlate.server.reading.texts import Text, TextReader, has_marks, has_words
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -171,7 +171,7 @@ class BlockReader:
     def _text(self, para: _Paragraph, end: int) -> bool:
         """``para`` 到 ``end`` 为止有没有写过字。"""
         tex = self.texts.compose(para.start, end, para.holes)
-        return "[[CHUNK_" in tex or "[[EQ_" in tex
+        return has_marks(tex)
 
     def _flush(self, para: _Paragraph, end: int, out: list[Block]) -> None:
         """收尾一段：先放文字，再放写在它中间的浮动体。"""

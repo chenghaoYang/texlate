@@ -25,8 +25,20 @@ _NOT_TITLE = re.compile(
     r"|transactions|journal of|arxiv|https?:|doi\b|url\b)",
     re.IGNORECASE,
 )
-#: 排版条目常把网址、卷号接在标题后面
+#: 排版条目常把网址、卷号、会议名或年份接在标题后面
 _TAIL = re.compile(r"[\s.,]*(?:https?://|volume abs/|arxiv:\s?\d).*$", re.IGNORECASE)
+_VENUE = re.compile(r"(?:(?<=[?!])\s+In\s+[A-Z].*|,\s*(?:19|20)\d\d)$")
+#: BibTeX 会把标题改成小写，这些缩写要改回来
+_ACRONYMS: dict[str, str] = {
+    word.lower(): word
+    for word in (
+        *("AI", "API", "APIs", "BERT", "ChatGPT", "CoT", "CPU", "DPO", "GPT", "GPU"),
+        *("GPUs", "GRPO", "GUI", "KL", "KV", "LLM", "LLMs", "LoRA", "LSH", "MLLM"),
+        *("MLLMs", "MoE", "NLP", "PPO", "QA", "RAG", "RL", "RLHF", "SFT", "SQL"),
+        *("ViT", "VLA", "VLM", "VLMs", "VQA", "2D", "3D"),
+    )
+}
+_LOWERED = re.compile(rf"\b(?:{'|'.join(_ACRONYMS)})\b", re.IGNORECASE)
 #: 排版条目里一句的结尾；人名缩写只有一个大写字母，不算句末
 _SENTENCE_END = re.compile(
     r"(?:(?<=[a-z0-9)\]?!])|(?<=[A-Z]{2}))\.\s+(?=[A-Z0-9]|arXiv)"
@@ -77,6 +89,8 @@ def _bib_field(raw: str, name: str) -> str:
 
 def _reference(title: str, text: str, year: str, authors: str) -> Reference | None:
     title = _TAIL.sub("", " ".join(clean_bib_text(title).split())).strip(" .,\"'“”")
+    title = _VENUE.sub("", title)
+    title = _LOWERED.sub(lambda word: _ACRONYMS[word[0].lower()], title)
     if len(title) < _MIN_TITLE or _NOT_TITLE.match(title):
         return None
     arxiv, _ = extract_ids(text)

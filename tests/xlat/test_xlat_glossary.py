@@ -247,6 +247,24 @@ class TestSaveYaml:
         assert "BERT: null" in path.read_text(encoding="utf-8")
         assert gl.load_yaml(path) == terms
 
+    def test_handwritten_notes_are_set_aside_before_they_would_be_lost(
+        self, tmp_path: Path
+    ) -> None:
+        """只有手写的文件留备份；再次手写时另存一份，先前的不动。"""
+        path = tmp_path / "glossary.yaml"
+        first = "# 组里统一的译法\nagent: {target: 智能体, note: 不要译成代理}\n"
+        path.write_text(first, encoding="utf-8")
+        for terms in ({"agent": "智能体", "BERT": "BERT"}, {"agent": "代理"}):
+            gl.save_yaml(path, terms)
+            assert gl.load_yaml(path) == terms
+        second = "rollout: 推演  # 不是“展开”\n"
+        path.write_text(second, encoding="utf-8")
+        gl.save_yaml(path, {})
+        assert {file.name: file.read_text("utf-8") for file in tmp_path.iterdir()} == {
+            "glossary.yaml.bak": first,
+            "glossary.yaml.bak1": second,
+        }
+
     def test_empty_table_removes_the_file(self, tmp_path: Path) -> None:
         path = tmp_path / "glossary.yaml"
         gl.save_yaml(path, {"agent": "智能体"})

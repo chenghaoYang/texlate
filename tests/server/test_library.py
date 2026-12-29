@@ -7,7 +7,7 @@ from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock
 
 from conftest import (
@@ -18,6 +18,7 @@ from conftest import (
     reg_artifact,
     store_call,
 )
+from library_kit import edit_library
 from reading_kit import scan_paper, write_paper
 
 from texlate.pipeline.tex_base import parse_base
@@ -43,12 +44,6 @@ def _paper(client: TestClient, title: str, aid: str, abstract: str = "") -> str:
     store_call(client, partial(store.tasks.update_fields, task, published_rev=1))
     force_status(client, task, "done")
     return task
-
-
-def _edit(client: TestClient, action: str, **fields: object) -> dict[str, Any]:
-    response = client.post("/api/library", json={"action": action, **fields})
-    assert response.status_code == HTTPStatus.OK, response.text
-    return response.json()
 
 
 def test_grouping_learns_from_distinct_works_and_user_choices(
@@ -82,18 +77,18 @@ def test_grouping_learns_from_distinct_works_and_user_choices(
     papers = client.get("/api/library").json()["papers"]
     assert papers[b]["suggestion"]["name"] == "强化学习"
     assert papers[unrelated]["suggestion"] is None
-    view = _edit(client, "create", name="训练与推理", task_id=a)
+    view = edit_library(client, "create", name="训练与推理", task_id=a)
     gid = view["groups"][0]["id"]
     assert view["papers"][a2]["group_id"] == gid
     assert view["papers"][b]["suggestion"]["group_id"] == gid
-    view = _edit(client, "rename", name="强化学习笔记", group_id=gid)
+    view = edit_library(client, "rename", name="强化学习笔记", group_id=gid)
     assert view["papers"][b]["suggestion"]["name"] == "强化学习笔记"
-    _edit(client, "dismiss", task_id=b)
+    edit_library(client, "dismiss", task_id=b)
     assert client.get("/api/library").json()["papers"][b]["suggestion"] is None
-    view = _edit(client, "move", task_id=b, group_id=gid)
+    view = edit_library(client, "move", task_id=b, group_id=gid)
     assert view["papers"][b]["group_id"] == gid
-    _edit(client, "move", task_id=a, group_id=None)
-    view = _edit(client, "delete", group_id=gid)
+    edit_library(client, "move", task_id=a, group_id=None)
+    view = edit_library(client, "delete", group_id=gid)
     assert view["groups"] == []
     assert set(view["papers"]) == {a, a2, b, unrelated}
     assert all(p["group_id"] is None for p in view["papers"].values())
@@ -124,7 +119,7 @@ def test_library_scope_and_missing_groups(client: TestClient) -> None:
     other = store_call(client, partial(mk_task_row, store, tenant="other"))
     store_call(client, store.library.create, "other", "Group")
     foreign = next(iter(store_call(client, store.library.groups, "other")))
-    view = _edit(client, "create", name="Group")
+    view = edit_library(client, "create", name="Group")
     assert view["groups"][0]["id"] != foreign
     assert other["id"] not in view["papers"]
     for payload, code in [
@@ -401,10 +396,10 @@ def test_only_explicit_enrichment_calls_selected_model(
     )
     monkeypatch.setattr(library.ChatClient, "probe_chat", call)
     tid = _paper(client, "Energy", "2412.00321", "Solar forecasting from time series.")
-    _edit(client, "create", name="电网", task_id=tid)
+    edit_library(client, "create", name="电网", task_id=tid)
     assert client.get("/api/library").json()["papers"][tid]["enriched"] is False
     call.assert_not_awaited()
-    view = _edit(client, "enrich", task_id=tid)
+    view = edit_library(client, "enrich", task_id=tid)
     call.assert_awaited_once()
     assert call.await_args_list[0].args[0] == "chosen"
     assert view["papers"][tid]["enriched"] is True
@@ -447,7 +442,7 @@ def test_enrichment_keeps_local_evidence_beyond_display_limit(
             )
         ],
     )
-    initial = _edit(client, "create", task_id=first, name="推理优化")
+    initial = edit_library(client, "create", task_id=first, name="推理优化")
     gid = initial["groups"][0]["id"]
     assert initial["papers"][other]["suggestion"]["group_id"] == gid
     store_call(
@@ -531,7 +526,7 @@ def test_queued_title_and_subsection_do_not_direct_the_report(
             arxiv_id="2412.90003",
         ),
     )
-    view = _edit(client, "create", name="高效推理", task_id=queued["id"])
+    view = edit_library(client, "create", name="高效推理", task_id=queued["id"])
     assert view["papers"][queued["id"]]["group_id"] == view["groups"][0]["id"]
     assert view["papers"][tid]["suggestion"] is None
     assert not view["papers"][queued["id"]]["keywords"]
@@ -562,5 +557,5 @@ def test_phrases_every_abstract_uses_do_not_bring_papers_together(
         (video, "帕累托前沿。处理八倍的帧数据。"),
     ]:
         store_call(client, store.chunks.update_chunk, tid, "c0", {"translation": text})
-    view = _edit(client, "create", task_id=video, name="视频理解")
+    view = edit_library(client, "create", task_id=video, name="视频理解")
     assert view["papers"][report]["suggestion"] is None

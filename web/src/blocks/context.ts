@@ -55,6 +55,8 @@ export interface BlockContext {
 export interface BlockSurroundings extends BlockContext {
     /** 要带上论文名字的出处；其余的只写页码。只谈一篇论文的页面不必给 */
     named?: ReadonlySet<Cite>;
+    /** 图表里的数都出自这一篇，它的名字写在图下 */
+    sole?: string;
     /** 整篇引用的论文不止一篇 */
     mixed?: boolean;
     /** 整篇只引用一篇、前面的块已经写过它的名字，这一块就只写页码 */
@@ -111,12 +113,13 @@ function told(
 export const placeOf = ({ page }: Cite): string =>
     page ? s.page(page) : s.abstract;
 
-/** 出处标签上的字：页码，前面按需带上论文的名字 */
+/** 出处标签上的字：页码，前面按需带上论文的名字；没在原文里找到的写明没找到 */
 export function citeLabel(
     context: BlockSurroundings,
     cite: Cite,
     naming: Naming,
 ): { name: string; place: string } {
+    if (!cite.found) return { name: "", place: s.missing };
     const known =
         told(context, cite.paper, naming) ??
         (context.plain || !(naming.named ?? context.named?.has(cite)));
@@ -135,15 +138,39 @@ export const citesIn = (value: unknown): Cite[] =>
           ? [value as Cite]
           : Object.values(value).flatMap(citesIn);
 
+/** 每个数各带页码的几种图表 */
+const CHARTED: ReadonlySet<Block["type"]> = new Set([
+    "stats",
+    "bars",
+    "scatter",
+    "table",
+]);
+
 /**
- * 一块里哪些出处要写论文的名字：都出自同一篇时只写第一处，出自几篇时处处都写。
+ * 一块里论文的名字写在哪里。出自几篇时每处都写；都出自同一篇时只写一次：图表写在图下，
+ * 免得第一个数后面比别的长出一截，其余的写在第一处；标题说清了是哪篇就不再写。
  * 正文是连着读的，另按上文提到的是不是同一篇来定，见 Rich。
  */
-export function introduced(block: Block): ReadonlySet<Cite> {
+export function introduced(
+    block: Block,
+    papers: BlockContext["papers"],
+): Pick<BlockSurroundings, "named" | "sole"> {
     const cites = citesIn(block).filter((cite) => cite.found);
-    const several = cites.some((cite) => cite.paper !== cites[0].paper);
-    return new Set(several ? cites : cites.slice(0, 1));
+    if (!cites.length) return {};
+    const [{ paper }] = cites;
+    if (cites.some((cite) => cite.paper !== paper))
+        return { named: new Set(cites) };
+    if ("title" in block && identifies(block.title, paper, papers)) return {};
+    return CHARTED.has(block.type)
+        ? { sole: paper }
+        : { named: new Set(cites.slice(0, 1)) };
 }
+
+/** 要写在图下的那篇论文 */
+export const soleOf = (context: BlockSurroundings): PaperCard | undefined =>
+    context.sole === undefined || context.plain
+        ? undefined
+        : elsewhere(context, context.sole);
 
 const keysIn = (block: Block): string[] =>
     citesIn(block).flatMap((cite) => (cite.found ? [cite.paper] : []));

@@ -93,6 +93,30 @@ async def test_candidates_come_from_new_papers_boards_neighbours_and_references(
 
 
 @pytest.mark.asyncio
+async def test_cited_papers_get_their_own_titles_a_few_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """每轮只查几篇；查到过的不再占名额，后面的才轮得到。"""
+    monkeypatch.setattr(candidates_mod, "_LOOKUPS", 2)
+    monkeypatch.setattr(candidates_mod, "_ROUNDS", 1)
+    ids = [f"2501.0000{n}" for n in range(4)]
+    refs = tuple(reference(f"tree drafts, part {aid}", aid) for aid in ids)
+    corpus = library(paper("a", "TreeDraft: Trees", "spec", refs=refs), groups={})
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params.get("id_list", "")
+        named = filter(None, asked.split(","))
+        return atom(*((aid, f"Tree Drafts, Part {aid}", "2025-01-10") for aid in named))
+
+    sources = Upstream(arxiv=answer).sources()
+    found = []
+    for _ in range(3):
+        material = recall(corpus, await _gather(corpus, sources), sources)
+        found.append(sum(c.title.startswith("Tree") for c in material.cards.values()))
+    assert found == [2, 4, 4]
+
+
+@pytest.mark.asyncio
 async def test_nothing_private_is_sent_out() -> None:
     corpus = _library()
     (theme,) = themes_of(corpus)

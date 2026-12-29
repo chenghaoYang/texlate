@@ -139,15 +139,20 @@ _SHAPE: Final[dict[Kind, str]] = {
 _ENGLISH: Final = "- 读者用英文提问, 标题、正文和建议的问题全部用英文写。"
 _CJK: Final = re.compile(r"[一-鿿]")
 _CODE: Final = re.compile(r"[《“]?论文\s?(\d{1,2})[》”]?(?!\d)")
-#: 说明里拿原文编号当名字：「E4 为单卡吞吐」。方括号里的是出处，核对时再处理
+#: 分句开头拿原文编号当名字：「E4为单卡吞吐」。别处的 E5 多半真有其名，例如向量模型
+#: E5-base 和处理器 E5-2680；方括号里的是出处，核对时再处理
 _SOURCE: Final = re.compile(
-    r"[\[【][^\[\]【】]*[\]】]|(?<![A-Za-z0-9])E(\d{1,3})(?![A-Za-z0-9])"
+    r"(^|[，。；：、（(,;:\n]\s?)(E\d{1,3})(?=\s?(?:[为是指的]|is\b))"
 )
 #: 给人读的字段；其余是编号、公式和数
 _SPOKEN: Final = frozenset({"title", "text", "note", "detail", "reason", "label"})
 _GAP: Final = re.compile(r" *(《[^《》]*》) *")
 _MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
+#: 有几页没读成，写的人得知道，免得把「没读到」写成「论文没有写」
+_UNREAD: Final = (
+    "没有读到: 第 {} 页。要找的可能就在那里, 找不到时说这几页没有读到, 不说论文没有写"
+)
 #: 追问时带上最近几轮；最近一轮给得全，更早的每轮只留这么长的要点
 _TURNS: Final = 4
 _LAST: Final = 3000
@@ -233,12 +238,18 @@ class Brief:
             return self.names[key] if key else code[0]
 
         def source(code: re.Match[str]) -> str:
-            cite = self._numbered().get(code[0])
-            return self.names[cite.paper] if cite else code[0]
+            cite = None if self._real(code[2]) else self._numbered().get(code[2])
+            return code[1] + (self.names[cite.paper] if cite else code[2])
 
         text = _CODE.sub(name, value)
         text = _SOURCE.sub(source, text) if field_name in _SPOKEN else text
         return _GAP.sub(r"\1", text)
+
+    def _real(self, name: str) -> bool:
+        """问题或论文里真有叫这个名字的东西，它就不是原文编号。"""
+        named = re.compile(rf"(?<![A-Za-z0-9]){name}(?![A-Za-z0-9])")
+        texts = (t for pages in self.originals.values() for t in pages.pages.values())
+        return any(map(named.search, (self.question, *texts)))
 
     def _codes(self) -> dict[str, str]:
         return {f"论文{n}": item.paper for n, item in enumerate(self.readings, 1)}
@@ -247,6 +258,8 @@ class Brief:
         number, parts = 0, []
         for code, reading in zip(self._codes(), self.readings, strict=True):
             lines = [self._heading(code, reading)]
+            if reading.unread:
+                lines.append(_UNREAD.format(spans(reading.unread)))
             if reading.note:
                 lines.append(f"小结: {reading.note}")
             for quote in reading.quotes:
@@ -265,8 +278,8 @@ class Brief:
 
     def _heading(self, code: str, reading: Reading) -> str:
         card = self.cards[reading.paper]
-        if reading.pages:
-            read = f"读了第 {spans(reading.pages)} 页"
+        if reading.studied:
+            read = f"读了第 {spans(reading.pages)} 页" if reading.pages else "没有读完"
         elif is_outside(reading.paper):
             whose = "读者选的" if reading.paper in self.chosen else "查来的"
             read = f"只有摘要, 是{whose}库外论文"

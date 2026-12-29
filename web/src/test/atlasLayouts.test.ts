@@ -28,7 +28,7 @@ const inBox = (chart: Chart, layout: Layout) => {
 };
 
 describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
-    const { chart, home, coast } = surveyOf(count);
+    const { chart, home } = surveyOf(count);
     const layouts = [home, time(chart, home), citation(chart)];
 
     it("三种排列都放得进各自的画幅", () => {
@@ -36,14 +36,22 @@ describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
             expect(inBox(chart, layout), layout.lens).toBe(true);
     });
 
-    it("按相似排列时，每篇都在自己的岛上，点不叠在一起", () => {
-        const ashore = chart.papers.filter(
-            (paper) =>
-                coast.at(...(spot(home, paper) as [number, number])) ===
-                paper.isle,
-        );
-        // 上千篇时，边上个别几篇会被更大的邻岛盖住
-        expect(ashore.length).toBeGreaterThanOrEqual(count * 0.95);
+    it("按相似和按时间排列时，每篇都在自己的岛上", () => {
+        for (const layout of layouts.slice(0, 2)) {
+            const coast = coastOf(chart, layout);
+            const ashore = chart.papers.filter(
+                (paper) =>
+                    coast.at(...(spot(layout, paper) as [number, number])) ===
+                    paper.isle,
+            );
+            // 上千篇时，边上个别几篇会被更大的邻岛盖住
+            expect(ashore.length, layout.lens).toBeGreaterThanOrEqual(
+                count * 0.95,
+            );
+        }
+    });
+
+    it("按相似排列时点不叠在一起", () => {
         expect(closest(chart, home)).toBeGreaterThan(0.015);
     });
 });

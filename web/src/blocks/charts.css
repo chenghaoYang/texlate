@@ -132,12 +132,21 @@
 }
 .bk-bar {
     display: grid;
-    grid-template-columns: min(var(--label), 38cqi) minmax(0, 1fr);
+    grid-template-columns: var(--label) minmax(0, 1fr);
     align-items: center;
     column-gap: 12px;
     min-height: 28px;
     padding-block: 4px;
     font: 400 var(--text-body) var(--font-ui);
+}
+/* 名字、出处一行，条在下一行 */
+.stacked .bk-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 3px;
+    padding-block: 6px;
+}
+.stacked .bk-bar-track {
+    grid-column: 1 / -1;
 }
 .bk-bar-name {
     word-break: keep-all;

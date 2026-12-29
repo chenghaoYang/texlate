@@ -1,9 +1,28 @@
 import { pick } from "../i18n/pick";
 
+/** 设置页里的样张。不随界面语言变：读的总是中文译文和它的英文原文 */
+export const SAMPLE = {
+    title: { zh: "用小模型起草", en: "Drafting with a small model" },
+    paragraphs: [
+        {
+            zh: "大语言模型一次只写一个词，时间多半花在等下一个词上。我们训练一个小得多的草稿模型，每步先猜 4 到 8 个 token，再交给主模型（70B）一次核对。",
+            en: "A large language model writes one token at a time and spends most of its time waiting for the next one. We train a much smaller draft model that guesses 4 to 8 tokens per step, then let the main model (70B) check them all at once.",
+        },
+        {
+            zh: "猜对的直接留用，猜错的从出错处重写，结果与原来逐字相同。在 7 项任务上，延迟平均降低 58%，显存只多占 3%。",
+            en: "Correct guesses are kept and wrong ones are rewritten from the first mistake, so the output is identical. Across 7 tasks this cuts latency by 58% and adds only 3% more memory.",
+        },
+        {
+            zh: "草稿模型越小，猜得越快，也越容易猜错。我们从 0.5B 试到 7B，发现 1.3B 最划算：再大，省下的核对次数抵不过它自己花的时间。",
+            en: "A smaller draft model guesses faster but is wrong more often. We tried sizes from 0.5B to 7B and found 1.3B the best trade: beyond that, the checks it saves no longer pay for its own running time.",
+        },
+    ],
+};
+
 export const ty = pick(
     {
         title: "字体与排版",
-        presets: "预设",
+        presets: "排版预设",
         /** 预设卡片上的样张，对照那一张把两种语言分成两行 */
         sample: ["智能体", "Agent"],
         size: "正文字号",
@@ -12,12 +31,15 @@ export const ty = pick(
         usualSize: "恢复默认字号",
         scheme: "外观",
         schemes: { light: "浅色", dark: "深色", auto: "自动" },
-        view: "显示",
+        view: "译文与原文",
         views: { zh: "译文", pair: "对照", side: "并排", en: "原文" },
         custom: "自定",
         back: "返回",
         restore: "恢复这套预设",
         fonts: "字体",
+        notInstalled: "未安装",
+        fontsMissing: (name: string) =>
+            `${name}没有安装，暂用宋体。可在「字体册」里下载。`,
         line: "行距",
         measure: "行宽",
         letters: (n: number) => `${n} 字`,
@@ -38,7 +60,7 @@ export const ty = pick(
     },
     {
         title: "Fonts and Layout",
-        presets: "Presets",
+        presets: "Type Presets",
         sample: ["智能体", "Agent"],
         size: "Text size",
         bigger: "Larger Text",
@@ -46,7 +68,7 @@ export const ty = pick(
         usualSize: "Default Text Size",
         scheme: "Appearance",
         schemes: { light: "Light", dark: "Dark", auto: "Auto" },
-        view: "Show",
+        view: "Translation and Original",
         views: {
             zh: "Translation",
             pair: "Stacked",
@@ -57,6 +79,9 @@ export const ty = pick(
         back: "Back",
         restore: "Restore This Preset",
         fonts: "Fonts",
+        notInstalled: "Not Installed",
+        fontsMissing: (name: string) =>
+            `${name} isn’t installed, so Songti is used for now. You can download it in Font Book.`,
         line: "Line spacing",
         measure: "Line length",
         letters: (n: number) => `${n} characters`,
