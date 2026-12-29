@@ -11,7 +11,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import naming, tight
+from texlate.server.explore.excerpt import naming, tight, width
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
@@ -51,6 +51,8 @@ _SHARED: Final = 3
 _CELL: Final = 84
 _FEW: Final = 24
 _ROOTS: Final = 3
+#: 照录的原话最宽这么多，以汉字计
+_QUOTED: Final = 160
 #: 精读写两篇关系时开头的词，和指代另一篇的说法
 _OPPOSED: Final = "对立"
 _IT = re.compile(r"对方|^它")
@@ -190,7 +192,7 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
     if topic:
         title = words["both" if alike else "one"].format(topic=TOPICS[topic].name("zh"))
     else:
-        title = words["contrast"].format(one=desk.label(one), other=desk.label(other))
+        title = words["contrast"].format(one=desk.name(one), other=desk.name(other))
     return Draft(
         format="versus",
         title=title,
@@ -277,14 +279,15 @@ def _contrasts(desk: Desk) -> Iterator[Draft]:
 
 
 def _compares(desk: Desk, teller: str, key: str, ref: str) -> Said | None:
-    """拿自己和这篇文献直接比较的一句，两边都点了名。"""
-    own, name = desk.called(teller), desk.called(key)
+    """拿自己和这篇文献直接比较的一句，两边都点了名，照录得全。"""
+    own, name = desk.called(teller), desk.called(key).lower()
     if not name:
         return None
     for said in everything_about(desk.corpus, teller, ref):
         ours = _OURS[desk.lang].search(said.text) or (own and own in said.text)
-        named = name.lower() in said.text.lower()
-        if ours and named and said.trace and _AGAINST[desk.lang].search(said.text):
+        direct = ours and _AGAINST[desk.lang].search(said.text)
+        named = name in said.text.lower() and name in said.original.lower()
+        if direct and named and said.trace and width(said.whole) <= _QUOTED:
             return said
     return None
 
@@ -293,11 +296,10 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
     words, key = _TEXT[desk.lang], each.card.key
     one, other = desk.name(teller), desk.name(key)
     often = each.citing[teller]
-    whole = said.original != said.trace
     quote = QuoteBlock(
         type="quote",
-        text=said.original if whole else f"… {said.trace} …",
-        translation=said.text if desk.lang == "zh" else "",
+        text=said.original,
+        translation=tight(said.whole) if desk.lang == "zh" else "",
         cite=cite_said(teller, said)[0],
     )
     blocks: list[Block] = [quote]
@@ -311,7 +313,7 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
     blocks.append(prose(words["side"].format(one=one, other=other)))
     return Draft(
         format="versus",
-        title=words["contrast"].format(one=desk.label(teller), other=desk.label(key)),
+        title=words["contrast"].format(one=one, other=other),
         dek=words["said" if often > 1 else "said_once"].format(
             one=one, other=other, n=often
         ),

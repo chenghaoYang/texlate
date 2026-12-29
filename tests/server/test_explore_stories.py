@@ -98,10 +98,18 @@ def test_contrast_quotes_the_one_who_makes_it_and_says_so(tmp_path: Path) -> Non
     assert draft.title == "TreeDraftA和Medusa，差在哪"
     assert draft.dek == "TreeDraftA里有一句直接的比较，全文6次提到对方。"
     quote = block_of(draft, QuoteBlock)
-    assert quote.translation == f"{AGAINST[0]}。"
+    assert quote.translation == "与Medusa不同，我们的草稿树会随上下文改变形状。"
     assert (quote.cite.paper, quote.cite.page) == ("task:a", 2)
-    assert quote.text.startswith(AGAINST[1])
+    assert quote.text == f"{AGAINST[1]}."
     assert "这是TreeDraftA一方的说法。" in text_of(draft)
+
+
+def test_contrast_that_cannot_be_quoted_in_full_is_not_told(tmp_path: Path) -> None:
+    """原文里夹着认不出的命令，照录就缺了词；掐头去尾的半句不如不登。"""
+    aid, title, day, *_ = STEPS[1]
+    step = (aid, title, day, AGAINST[0], rf"{AGAINST[1]} of \systemname")
+    desk = desk_of(teller(tmp_path, step, mentions=6), cards=cards_of(step))
+    assert list(versus(desk)) == []
 
 
 def test_two_library_papers_are_laid_side_by_side() -> None:

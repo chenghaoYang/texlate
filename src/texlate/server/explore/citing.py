@@ -37,8 +37,12 @@ _HOLE = re.compile(r"(\[\[[A-Z]+_\d+\]\])")
 _NAMED = re.compile(r"(?=.*[A-Z])(?=.*(?:[a-z][A-Z]|[A-Z]{2}|\d))[A-Za-z][\w.+-]+\w")
 #: ``APIs``、``GANs`` 是一类东西，不是哪一篇的名字
 _KIND = re.compile(r"[A-Z]{2,}s")
+#: 两种语言里写法一样的东西：数字、名字
+_FACT = re.compile(r"\d+(?:\.\d+)?|[A-Za-z]{3,}")
 #: 指向图表、公式编号，或带着整行公式
 _POINTER = re.compile(r"\[\[(?:REF|DMATH)_")
+#: 英文的句号；``et al.``、``vs.`` 一类缩写不算
+_STOP = r"(?<!\bal)(?<!\bvs)(?<!\bcf)(?<!\be\.g)(?<!\bi\.e)(?<!\bFig)(?<!\bEq)[.!?]"
 #: 段首与正文连写的小标题，例如 ``\\textbf{Latent Reasoning.}``
 _HEADING = re.compile(r"^(?:\\[a-zA-Z]+\*?\s*)+\{[^{}]*[.:：]\s*\}[~\s]*")
 
@@ -47,16 +51,19 @@ _HEADING = re.compile(r"^(?:\\[a-zA-Z]+\*?\s*)+\{[^{}]*[.:：]\s*\}[~\s]*")
 class _Style:
     """一种语言里怎样断句，哪些句子离开上文读不懂，哪些最能说明关系。
 
-    ``low``、``high`` 是适合展示的字数。``missing`` 指引用本身充当了人名或方法名，
-    去掉之后句子缺成分。``vague`` 指开头的词要靠上文才知道说的是谁。
+    ``low``、``high`` 是适合展示的字数，``entire`` 只认写到句号的整句。``missing`` 指引用
+    本身充当了人名或方法名，去掉之后句子缺成分。``vague`` 指开头的词要靠上文才知道说的
+    是谁，``back`` 是句中任何一处指着前一句说的话。
     """
 
     side: str
     sentence: re.Pattern[str]
+    entire: re.Pattern[str]
     low: int
     high: int
     missing: re.Pattern[str]
     vague: re.Pattern[str]
+    back: re.Pattern[str]
     telling: re.Pattern[str]
 
 
@@ -64,12 +71,14 @@ _STYLES: Final = {
     "zh": _Style(
         "zh",
         re.compile(r"[^。！？；]+[。！？；]?"),
+        re.compile(r"[^。！？]+[。！？]"),
         14,
         88,
         re.compile(
             r"(?:^|[，：；由与和在以为对将从如按于循用鉴照])~?\s*\[\[CITE_\d+\]\]\s*[一-鿿]"
         ),
         re.compile(r"[其该这它此并且而但也还则(（]"),
+        re.compile(r"这一|这种|这些|这使|这表明|上述|二者|前者|后者"),
         re.compile(
             r"沿用|遵循|按照|采用|借鉴|启发|基于|扩展|改进|不同于|不同的是|相比|优于"
             r"|超过|基线|局限"
@@ -77,7 +86,8 @@ _STYLES: Final = {
     ),
     "en": _Style(
         "en",
-        re.compile(r"\S.*?(?:[.!?](?=\s+[A-Z\[])|$)", re.DOTALL),
+        re.compile(rf"\S.*?(?:{_STOP}(?=\s+[A-Z\[])|$)", re.DOTALL),
+        re.compile(rf"\S.*?{_STOP}(?=\s+[A-Z\[]|\s*$)", re.DOTALL),
         40,
         200,
         re.compile(
@@ -90,6 +100,7 @@ _STYLES: Final = {
             r"|\(",
             re.IGNORECASE,
         ),
+        re.compile(r"\b(?:this|these|the (?:former|latter))\b", re.IGNORECASE),
         re.compile(
             r"follow|build(?:s|ing)? (?:up)?on|based on|inspired|adopt|extend|unlike"
             r"|in contrast|compared|outperform|baseline|limitation",
@@ -103,13 +114,16 @@ _STYLES: Final = {
 class Said:
     """引用一篇文献时说的一句话。
 
-    ``original`` 是原文的整句，``trace`` 是其中足以在 PDF 里认出它的一段，``page`` 是
-    大致所在的页；没有这样一段时 ``trace`` 为空。``called`` 是紧挨着角标、写法像方法名的
-    词，可能是对那篇文献的称呼，也可能只是 ``RLHF`` 这样的通称。``weight`` 是这句话多能
-    说明两篇的关系，越大越好；``alone`` 表示这句话只引用了这一篇。
+    ``text`` 放得进一行，长句只留引用所在的几个分句。照录原话时用 ``whole``，它是界面
+    语言里没有截短的整句，``original`` 是原文里同样的一句；有一边读不全时两者都为空。
+    ``trace`` 是原文中足以在 PDF 里认出它的一段，``page`` 是大致所在的页；没有这样一段时
+    ``trace`` 为空。``called`` 是紧挨着角标、写法像方法名的词，可能是对那篇文献的称呼，
+    也可能只是 ``RLHF`` 这样的通称。``weight`` 是这句话多能说明两篇的关系，越大越好；
+    ``alone`` 表示这句话只引用了这一篇。
     """
 
     text: str
+    whole: str = ""
     original: str = ""
     trace: str = ""
     page: int | None = None
@@ -139,9 +153,12 @@ def mentions(dual: Path, _version: int, lang: str) -> Mapping[str, tuple[Said, .
         for tags, score, text in _citations(chunk, style):
             alone = len({key for keys in tags.values() for key in keys}) == 1
             for tag, keys in tags.items():
-                original, trace, called = _original(tag, chunk)
+                original, whole = _entire(tag, chunk, lang)
+                trace, called = _trace(tag, chunk)
                 page = pages.get(chunk["seq"])
-                said = Said(text, original, trace, page, called, score, alone=alone)
+                said = Said(
+                    text, whole, original, trace, page, called, score, alone=alone
+                )
                 for key in keys:
                     found[key].append(said)
     return {
@@ -169,19 +186,52 @@ def said_about(corpus: Corpus, key: str, ref: str) -> Said | None:
     return next(iter(everything_about(corpus, key, ref)), None)
 
 
-def _original(tag: str, chunk: dict[str, Any]) -> tuple[str, str, str]:
+def _entire(tag: str, chunk: dict[str, Any], lang: str) -> tuple[str, str]:
+    """带着这个角标的整句，原文的和界面语言的；有一边读不全就都为空。
+
+    指着前一句说的（「这一得分超过了……」）连前一句一起取。
+    """
+    marks, styles = chunk.get("ph") or {}, [_STYLES["en"], _STYLES[lang]]
+    rows = [_sentence_with(tag, chunk, style) for style in styles]
+    if any(style.back.search(row[-1]) for style, row in zip(styles, rows, strict=True)):
+        # 两种语言断句不一定相同，前一句里有同样的数字或名字才是同一句。
+        shared = [{*_FACT.findall(row[0])} for row in rows]
+        if not shared[0] & shared[1]:
+            return "", ""
+    else:
+        rows = [row[-1:] for row in rows]
+    said = []
+    for style, row in zip(styles, rows, strict=True):
+        if row[0][:1].islower() or not all(
+            raw and _reads_alone(raw, marks, style) for raw in row
+        ):
+            return "", ""
+        space = "" if style.side == "zh" else " "
+        said.append(space.join(readable(raw, marks) for raw in row))
+    return said[0], said[1]
+
+
+def _sentence_with(tag: str, chunk: dict[str, Any], style: _Style) -> list[str]:
+    """带着这个角标的整句和它的前一句；没有的为空。"""
+    marks, text = chunk.get("ph") or {}, hide_names(chunk.get(style.side) or "")
+    rows = ["", *style.entire.findall(text)]
+    at = next((i for i, raw in enumerate(rows) if tag in raw), 0)
+    found = [rows[at - 1], rows[at]] if at else ["", ""]
+    return [_without_heading(raw.strip(), marks) for raw in found]
+
+
+def _trace(tag: str, chunk: dict[str, Any]) -> tuple[str, str]:
     """原文里带着同一个角标的那句话，其中说它做了什么的一段，和对它的称呼。
 
     角标和公式在 PDF 里是另一种写法，一段话在它们那里断开。角标跟在名字后面时
-    （``SPC [1] trains …``），说的事在角标之后，否则在角标之前。句中有作者自定义的
-    名字时读不全，不给整句。
+    （``SPC [1] trains …``），说的事在角标之后，否则在角标之前。
     """
     marks, text = chunk.get("ph") or {}, hide_names(chunk.get("en") or "")
     sentences = (m[0] for m in _STYLES["en"].sentence.finditer(text))
     raw = _without_heading(next((x for x in sentences if tag in x), "").strip(), marks)
     parts = _HOLE.split(raw)
     if tag not in parts:
-        return "", "", ""
+        return "", ""
     texts = [readable(part, {}).strip(" ,;:()") for part in parts]
     at = parts.index(tag)
     before, after = texts[at - 1], texts[at + 1]
@@ -189,17 +239,16 @@ def _original(tag: str, chunk: dict[str, Any]) -> tuple[str, str, str]:
     beside = (after, before) if last[:1].isupper() else (before, after)
     rest = sorted(texts[::2], key=len, reverse=True)
     trace = next((x for x in (*beside, *rest) if len(x) >= _TRACEABLE), "")
-    sentence = trace if "[[OWN_" in raw else readable(raw, marks)
     named = _NAMED.fullmatch(last) and not _KIND.fullmatch(last)
-    return sentence, trace, last if named else ""
+    return trace, last if named else ""
 
 
 def _citations(
     chunk: dict[str, Any], style: _Style
 ) -> Iterator[tuple[dict[str, list[str]], float, str]]:
     """一段里引用了文献、又能单独拿出来的句子：各角标引用了谁，分数，和文字。"""
-    marks = chunk.get("ph") or {}
-    for match in style.sentence.finditer(chunk.get(style.side) or ""):
+    marks, told = chunk.get("ph") or {}, hide_names(chunk.get(style.side) or "")
+    for match in style.sentence.finditer(told):
         raw = _without_heading(match[0].strip(), marks)
         tags = {
             tag[0]: keys
@@ -235,7 +284,10 @@ def _reads_alone(raw: str, marks: Mapping[str, str], style: _Style) -> bool:
     """不指向图表，去掉引用与自定义命令之后也不缺成分。"""
     # 不带参数的自定义命令多半是作者给方法起的名字，去掉就不知道说的是谁。
     names = any(
-        tag[1] in {"CMD", "MACRO"} and BARE_COMMAND.fullmatch(marks.get(tag[0], ""))
+        tag[1] == "OWN"
+        or (
+            tag[1] in {"CMD", "MACRO"} and BARE_COMMAND.fullmatch(marks.get(tag[0], ""))
+        )
         for tag in MARK.finditer(raw)
     )
     return not (names or _POINTER.search(raw) or style.missing.search(raw))
