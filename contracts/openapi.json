@@ -3221,7 +3221,7 @@
       },
       "LibraryAction": {
         "additionalProperties": false,
-        "description": "一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。\n\n``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，\n论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。",
+        "description": "一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。\n\n``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，\n论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。\n``unmark`` 撤回已读或未读的标记，重新按阅读位置判断。",
         "properties": {
           "action": {
             "enum": [
@@ -3235,6 +3235,7 @@
               "forget",
               "read",
               "unread",
+              "unmark",
               "enrich"
             ],
             "title": "Action",

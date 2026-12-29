@@ -150,6 +150,8 @@ def _edit_papers(
             library.forget(tenant, keys)
         case "read" | "unread":
             library.mark_read(tenant, keys, finished=action.action == "read")
+        case "unmark":
+            library.unmark(tenant, keys)
         case _:
             return False
     return True

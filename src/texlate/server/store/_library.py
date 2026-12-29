@@ -181,6 +181,14 @@ class LibraryRepo(_Repo):
                 [(tenant, key, int(finished), now) for key in keys],
             )
 
+    def unmark(self, tenant: str, keys: Iterable[str]) -> None:
+        """撤回已读或未读的标记。"""
+        with self._tx() as conn:
+            conn.executemany(
+                "DELETE FROM paper_reads WHERE tenant=? AND paper_key=?",
+                [(tenant, key) for key in keys],
+            )
+
     # ------------------------------------------------------------ 增强索引
 
     def enrich(self, task_id: str, rev: int, summary: str, keywords: list[str]) -> None:

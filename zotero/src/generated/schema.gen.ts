@@ -564,7 +564,7 @@ export interface components {
       truncated?: boolean;
     };
     LibraryAction: {
-      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "enrich";
+      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "unmark" | "enrich";
       group_id?: string | null;
       group_ids?: string[];
       hue?: 255 | 45 | 165 | 85 | 350 | 145 | 295 | 25 | null;
