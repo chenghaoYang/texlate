@@ -52,6 +52,9 @@
 .ui-clause {
     display: inline-block;
 }
+.ui-whole {
+    white-space: nowrap;
+}
 .gap-s {
     margin-inline-start: 0.125em;
 }
