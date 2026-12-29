@@ -98,7 +98,7 @@ export default function AskPage() {
     void loadSaved();
     keepTime();
 
-    const open = () => !!session.id() || !!session.sent();
+    const open = () => !!session.id() || !!session.pending();
     const threads = () => session.list.data()?.threads;
     const title = () =>
         session.turns()[0]?.question ??
