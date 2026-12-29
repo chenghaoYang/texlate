@@ -477,6 +477,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                     ),
                     "chunks_failed": row.get("failed_chunks", 0),
                 },
+                "published_rev": int(row.get("published_rev") or 0),
             },
         )
         return JSONResponse({"task_id": task_id, "status": "cancelled"})

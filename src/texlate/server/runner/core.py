@@ -614,6 +614,7 @@ class TaskRunner:
                 "status": status,
                 "artifacts": artifact_urls(self.store, task_id),
                 "stats": stats,
+                "published_rev": int(cur_row.get("published_rev") or 0),
             },
         )
 

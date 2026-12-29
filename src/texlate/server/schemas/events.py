@@ -80,11 +80,12 @@ class DoneStats(BaseModel):
 
 
 class DoneEventData(BaseModel):
-    """``event: done`` 载荷。"""
+    """``event: done`` 载荷；``published_rev`` 是可读译稿的修订号，0 表示没有。"""
 
     status: TaskStatus | Literal["deleted"]
     artifacts: dict[str, str]
     stats: DoneStats
+    published_rev: int = 0
 
 
 class ResyncEventData(BaseModel):

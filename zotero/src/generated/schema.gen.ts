@@ -514,6 +514,7 @@ export interface components {
     };
     DoneEventData: {
       artifacts: Record<string, string>;
+      published_rev?: number;
       stats: components["schemas"]["DoneStats"];
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth" | "deleted";
     };

@@ -3044,7 +3044,7 @@
         "type": "object"
       },
       "DoneEventData": {
-        "description": "``event: done`` 载荷。",
+        "description": "``event: done`` 载荷；``published_rev`` 是可读译稿的修订号，0 表示没有。",
         "properties": {
           "artifacts": {
             "additionalProperties": {
@@ -3052,6 +3052,11 @@
             },
             "title": "Artifacts",
             "type": "object"
+          },
+          "published_rev": {
+            "default": 0,
+            "title": "Published Rev",
+            "type": "integer"
           },
           "stats": {
             "$ref": "#/components/schemas/DoneStats"
