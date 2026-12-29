@@ -158,17 +158,12 @@
 .shell-scroll::-webkit-scrollbar {
     display: none;
 }
-.shell-scroll > h2 {
+.shell-scroll h2 {
     margin: 0;
     padding: 12px 6px 4px;
     color: var(--ink-3);
     font: 600 var(--text-caption) var(--font-ui);
 }
-/* 论文分组的位置：左右顶到侧栏边，行内留白由放进来的内容自己定 */
-#library-sidebar {
-    margin-inline: -10px;
-}
-
 /* 行：高 32，图标占 22 宽的一列，文字左缘因此都对齐 */
 .shell-row {
     display: flex;
@@ -189,6 +184,10 @@
     width: 22px;
     padding: 0 2px;
     color: var(--accent);
+}
+/* 论文分组的图标用分组自己的颜色 */
+.shell-row.hued > svg {
+    color: var(--theme);
 }
 .shell-row > span {
     flex: 1;
@@ -248,7 +247,7 @@
 :root[data-inactive] :is(.shell-row > svg, .shell-brand) {
     opacity: 0.6;
 }
-:root[data-inactive] .shell-row > svg {
+:root[data-inactive] .shell-row:not(.hued) > svg {
     color: var(--ink-2);
 }
 :root[data-inactive] .shell-row[aria-current="page"] {

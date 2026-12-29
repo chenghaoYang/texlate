@@ -10,6 +10,8 @@ export interface MenuLine {
     icon: string;
     checked: boolean;
     disabled: boolean;
+    /** 论文分组的色相 */
+    hue?: number;
     /** 子菜单 */
     items?: MenuLine[];
 }
@@ -41,6 +43,7 @@ function line(command: Command): MenuLine {
         icon: command.icon ?? "",
         checked: !!command.checked,
         disabled: !!command.disabled,
+        hue: command.hue,
         ...(items && { items }),
     };
 }

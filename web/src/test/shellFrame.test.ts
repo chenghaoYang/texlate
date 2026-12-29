@@ -195,6 +195,16 @@ describe("侧栏内容", () => {
         ]);
     });
 
+    it("看某个分组时论文库不再标为选中，侧栏里始终只有一处选中", () => {
+        open();
+        navigate({ page: "tasks", group: "g1" });
+        expect(document.querySelector("[aria-current]")).toBeNull();
+        // 选中的是分组那一行，由论文库的代码标出；Tab 仍从论文库进来
+        expect($('a[href="#/tasks"].shell-row').tabIndex).toBe(0);
+        navigate({ page: "tasks" });
+        expect($("[aria-current]")).toBe($('a[href="#/tasks"].shell-row'));
+    });
+
     it("上下键从去处一路走进论文分组", () => {
         open();
         const group = document.createElement("button");

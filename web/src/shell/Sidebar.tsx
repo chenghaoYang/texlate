@@ -1,5 +1,5 @@
-// Sidebar —— 去处、论文分组与底部的进度和设置。
-// 论文分组由论文库页的代码放进 #library-sidebar；这个节点在任何页面都在。
+// Sidebar —— 去处、论文分组与底部的进度和设置。论文分组由论文库的代码放进
+// #library-sidebar：节点在任何页面都在，里面照样用 h2 与 .shell-row，行距与左缘就都对得上。
 
 import { For } from "solid-js";
 import Icon from "../components/Icon";
@@ -13,8 +13,15 @@ import { sh } from "./strings";
 
 const PLACES = [...EXPLORE, ...SHELVES];
 
+/** 侧栏里只有一行是选中的：看某个分组时选中的是那个分组，不是论文库 */
+const current = (): Place["page"] | undefined => {
+    const now = route();
+    if (now.page === "tasks" && now.group) return undefined;
+    return PLACES.find((place) => place.page === now.page)?.page;
+};
+
 function Row(props: { place: Place }) {
-    const here = () => route().page === props.place.page;
+    const here = () => current() === props.place.page;
     /** 整张表只占一个 Tab 位，进来之后用上下键走 */
     const entry = () =>
         PLACES.find((place) => place.page === route().page) ?? PLACES[0];
