@@ -5,7 +5,8 @@ import { createSignal, onCleanup } from "solid-js";
 import type { MenuItem } from "./menu";
 
 /** 命令在系统菜单栏里的位置 */
-export type MenuPlace = "app" | "file" | "edit" | "view" | "go" | "paper";
+export type MenuPlace =
+    "app" | "file" | "edit" | "view" | "go" | "paper" | "help";
 
 export interface Command extends MenuItem {
     id: string;
@@ -17,6 +18,8 @@ export interface Command extends MenuItem {
     menu?: MenuPlace | false;
     /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
     children?(): Command[] | Promise<Command[]>;
+    /** 下一层是现成的短名单，菜单栏里直接展开成子菜单。会取数据的不要设 */
+    submenu?: boolean;
 }
 
 export interface CommandSet {

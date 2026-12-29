@@ -50,6 +50,7 @@ function native(at: Shown): Promise<number | null> | undefined {
     const plain = (item: MenuItem) => ({
         id: index++,
         label: item.label,
+        icon: item.icon ?? "",
         keys: item.keys ?? "",
         checked: !!item.checked,
         disabled: !!item.disabled,
