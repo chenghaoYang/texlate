@@ -19,6 +19,7 @@ import Icon from "../../components/Icon";
 import { paperFocus } from "../../paper/menu";
 import { roam } from "../../paper/roam";
 import { currentHistoryIdx, goBack, navigate, route } from "../../router";
+import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { did } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
@@ -26,7 +27,7 @@ import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
 import { arrange, columnsFor } from "./arrange";
 import Blank from "./Blank";
-import End from "./End";
+import End, { toSettings } from "./End";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
 import Shelves from "./Shelves";
@@ -101,7 +102,15 @@ export default function TodayPage() {
 
     // ---------------------------------------------------------- 请助手撰写
 
-    const inviting = () => !issue.daily() && !declined() && !issue.date();
+    /** 能来写的助手，设置里选的那家在前；还不知道装了哪些时为空 */
+    const agents = createMemo(() => {
+        const chosen = issue.agent();
+        return settingsStore
+            .agents()
+            ?.toSorted((a, b) => +(b === chosen) - +(a === chosen));
+    });
+    const inviting = () =>
+        !!agents()?.length && !issue.daily() && !declined() && !issue.date();
     const decline = (value: boolean) => {
         setDeclined(value);
         try {
@@ -234,6 +243,8 @@ export default function TodayPage() {
                 : []),
         ];
     };
+    /** 知道一家都没装时为真 */
+    const alone = () => agents()?.length === 0;
     const dailyItem = (): Command =>
         issue.daily()
             ? {
@@ -243,7 +254,11 @@ export default function TodayPage() {
                   run: () =>
                       void issue.allow(false).then(() => toast.ok(s.dailyOff)),
               }
-            : { id: "today-daily", label: s.invite, run: askAgain };
+            : {
+                  id: "today-daily",
+                  label: s.invite,
+                  run: alone() ? toSettings : askAgain,
+              };
     provideCommands(() => ({
         commands: story()
             ? []
@@ -392,7 +407,9 @@ export default function TodayPage() {
                                                     item.format === "invite" ? (
                                                         <Invite
                                                             span={span}
-                                                            agent={issue.agent()}
+                                                            agents={
+                                                                agents() ?? []
+                                                            }
                                                             onAccept={accept}
                                                             onDecline={() =>
                                                                 decline(true)
@@ -427,6 +444,7 @@ export default function TodayPage() {
                                     ).length
                                 }
                                 past={!!issue.date()}
+                                alone={alone()}
                             />
                         </>
                     )}
