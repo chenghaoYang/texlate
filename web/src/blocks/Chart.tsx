@@ -1,17 +1,25 @@
 // 图的共用外框：结论作标题，下一行是固定位置的读数，再下面是图，末尾是注释与出处。
 // 切换数据表、右键复制和键盘走点都在这里，各种图只管画图形。
 
-import { createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import {
+    createMemo,
+    createSignal,
+    createUniqueId,
+    For,
+    Show,
+    type JSX,
+} from "solid-js";
 import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
 import { contextMenu, type MenuEntry } from "../ui/menu";
-import { copyImage, copyTable, type DataTable } from "./capture";
+import { copyImage, copyTable } from "./capture";
 import CiteChip, { type About } from "./Cite";
 import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
 import Heading from "./Heading";
 import { Inline } from "./Rich";
 import { s } from "./strings";
+import type { DataTable } from "./tables";
 
 /** 指到一点时的读数：数值领头，随后是它是谁、和谁相差多少 */
 export interface Readout {
@@ -44,6 +52,7 @@ export function Notes(props: Origin) {
 }
 
 export function DataView(props: { data: DataTable; label: string }) {
+    const data = createMemo(() => props.data);
     return (
         <div
             class="bk-data"
@@ -54,19 +63,39 @@ export function DataView(props: { data: DataTable; label: string }) {
             <table>
                 <thead>
                     <tr>
-                        <For each={props.data.columns}>
+                        <For each={data().columns}>
                             {(name) => <th scope="col">{name}</th>}
                         </For>
+                        <Show when={data().cites}>
+                            <th scope="col">{s.source}</th>
+                        </Show>
                     </tr>
                 </thead>
                 <tbody>
-                    <For each={props.data.rows}>
-                        {(row) => (
+                    <For each={data().rows}>
+                        {(row, y) => (
                             <tr>
                                 <th scope="row">{row[0]}</th>
                                 <For each={row.slice(1)}>
                                     {(text) => <td>{text}</td>}
                                 </For>
+                                <Show when={data().cites}>
+                                    {(cites) => (
+                                        <td>
+                                            <Show
+                                                when={cites()[y()]?.found}
+                                                fallback={s.missing}
+                                            >
+                                                <CiteChip
+                                                    cite={cites()[y()]!}
+                                                    about="number"
+                                                    beside={row}
+                                                    tight
+                                                />
+                                            </Show>
+                                        </td>
+                                    )}
+                                </Show>
                             </tr>
                         )}
                     </For>

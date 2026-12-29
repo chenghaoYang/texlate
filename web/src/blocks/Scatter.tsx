@@ -20,6 +20,7 @@ import {
 } from "./numbers";
 import { along, placeLabels, textWidth, walk, type Area } from "./plot";
 import { s } from "./strings";
+import { scatterTable } from "./tables";
 
 const TOP = 12;
 const BOTTOM = 26;
@@ -193,14 +194,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 .filter(Boolean)
                 .join(" · ")}
             readout={readout()}
-            data={{
-                columns: [s.name, props.block.x_label, props.block.y_label],
-                rows: points().map((point) => [
-                    point.label,
-                    xText(point.x),
-                    num(point.y, yDigits()),
-                ]),
-            }}
+            data={scatterTable(props.block)}
             note={props.block.note}
             cite={sources().common}
             about="number"

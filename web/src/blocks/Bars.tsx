@@ -11,6 +11,7 @@ import { bare } from "./naming";
 import { decimals, gap, num, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
 import { s } from "./strings";
+import { barsTable } from "./tables";
 
 type Bar = BarsBlock["items"][number] & { index: number };
 
@@ -131,18 +132,7 @@ export default function Bars(props: { block: BarsBlock }) {
             title={props.block.title}
             rest={props.block.better && s[props.block.better]}
             readout={readout()}
-            data={{
-                columns: [
-                    ...(groups().length > 1 ? [s.group] : []),
-                    s.name,
-                    props.block.unit || s.value,
-                ],
-                rows: shown().map((bar) => [
-                    ...(groups().length > 1 ? [bar.group] : []),
-                    bar.label,
-                    num(bar.value, digits()),
-                ]),
-            }}
+            data={barsTable(props.block)}
             note={props.block.note}
             cite={sources().common}
             about="number"
