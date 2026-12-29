@@ -154,6 +154,14 @@ button {
     outline-offset: 2px;
 }
 
+/* 视图过渡只动起了名的元素，其余部分过渡期间照常能点。两条缺一不可 */
+:root {
+    view-transition-name: none;
+}
+::view-transition {
+    pointer-events: none;
+}
+
 /* 常用交互控件统一微过渡（遵循 prefers-reduced-motion） */
 :where(.btn-primary, .btn-ghost, .segmented-item, .rail-btn, .fb-btn) {
     transition:
