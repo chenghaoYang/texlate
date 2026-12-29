@@ -206,6 +206,52 @@ describe("整理分组", () => {
         expect(names()[0]).toBe("视频理解");
     });
 
+    it("改名时用拼音打字，退格和回车都归输入法", async () => {
+        const { data, edits } = await openLibrary(given());
+        doubleClick(row("视频理解"));
+        await flush();
+        const input = $$<HTMLInputElement>(".side-name")[0];
+        input.value = "duo";
+        // 组字时 WebKit 给的仍是真实的键名
+        const composing = { isComposing: true, keyCode: 229 };
+        press("Backspace", composing);
+        press("Enter", composing);
+        await flush();
+        expect(edits).toEqual([]);
+        expect(data.groups).toHaveLength(3);
+        expect($$(".side-name")).toHaveLength(1);
+        // 不在组字时退格也只是删字
+        press("Backspace");
+        press("F2");
+        await flush();
+        expect(data.groups).toHaveLength(3);
+    });
+
+    it("改完名字，光标回到这一行，接着按方向键就能走", async () => {
+        await openLibrary(given());
+        for (const key of ["Enter", "Escape"]) {
+            doubleClick(row("视频理解"));
+            await flush();
+            press(key);
+            await flush();
+            expect(document.activeElement).toBe(row("视频理解"));
+        }
+    });
+
+    it("新建分组时用 Esc 取消候选词，浮层不会跟着关", async () => {
+        await openLibrary(given());
+        await choose("新建分组");
+        const input = $$<HTMLInputElement>(".side-editor input")[0];
+        const escape = new KeyboardEvent("keydown", {
+            key: "Escape",
+            keyCode: 229,
+            bubbles: true,
+            cancelable: true,
+        });
+        input.dispatchEvent(escape);
+        expect(escape.defaultPrevented).toBe(true);
+    });
+
     it("右键可以改名、排序、换色与删除，第一组没有上移", async () => {
         const { data } = await openLibrary(given());
         rightClick(row("视频理解"));

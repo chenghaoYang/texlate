@@ -16,7 +16,7 @@ import { navigate, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { provideCommands } from "../ui/commands";
-import { composing } from "../ui/keys";
+import { composing, typing } from "../ui/keys";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { REVIEW, UNFILED } from "./desk";
 import { entriesOf } from "./entries";
@@ -246,6 +246,8 @@ export default function SidebarGroups() {
         ];
     };
     const onRowKey = (id: string) => (e: KeyboardEvent) => {
+        // 改名时的按键是在打字，不是对这一行的操作
+        if (composing(e) || typing(e.target)) return;
         if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown"))
             nudge(id, e.key === "ArrowUp" ? -1 : 1);
         else if (e.key === "F2") setRenaming(id);
@@ -258,14 +260,6 @@ export default function SidebarGroups() {
     // -------------------------------------------------------- 画出来
 
     const Name = (props: { id: string; name: string }) => {
-        const done = (
-            e: { currentTarget: HTMLInputElement },
-            keep: boolean,
-        ) => {
-            if (renaming() !== props.id) return;
-            setRenaming(undefined);
-            if (keep) void renameGroup(props.id, e.currentTarget.value);
-        };
         return (
             <Show
                 when={renaming() === props.id}
@@ -289,10 +283,18 @@ export default function SidebarGroups() {
                     onKeyDown={(e) => {
                         if (composing(e)) return;
                         e.stopPropagation();
-                        if (e.key === "Enter") done(e, true);
-                        else if (e.key === "Escape") done(e, false);
+                        if (e.key !== "Enter" && e.key !== "Escape") return;
+                        e.preventDefault();
+                        if (e.key === "Escape")
+                            e.currentTarget.value = props.name;
+                        // 光标回到这一行，输入框随之失去焦点，名字在那时保存
+                        e.currentTarget.closest("a")?.focus();
                     }}
-                    onBlur={(e) => done(e, true)}
+                    onBlur={(e) => {
+                        if (renaming() !== props.id) return;
+                        setRenaming(undefined);
+                        void renameGroup(props.id, e.currentTarget.value);
+                    }}
                 />
             </Show>
         );
