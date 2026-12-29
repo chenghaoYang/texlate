@@ -29,6 +29,19 @@ describe.each([57, 80, 300, 1500])("%i 篇时空白的航线", (count) => {
         }
     });
 
+    it("问号整个留在全图里，航线不绕到画面外", () => {
+        const [left, top, right, bottom] = home.box;
+        const within = ([x, y]: readonly number[], margin: number) =>
+            x - margin >= left &&
+            y - margin >= top &&
+            x + margin <= right &&
+            y + margin <= bottom;
+        for (const { middle, path } of bridges) {
+            expect(within(middle, 0.04)).toBe(true);
+            for (const at of path) expect(within(at, 0)).toBe(true);
+        }
+    });
+
     it("问号不压论文，也不挨着别的问号", () => {
         for (const { middle } of bridges) {
             for (const { index } of chart.papers)

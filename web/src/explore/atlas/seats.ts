@@ -1,6 +1,6 @@
 // 岛名放在哪里。只有两种位置：压在自己的岛上，或者紧贴自己的岸；碰到别的岛一概不行，
 // 所以一眼就知道名字是谁的。在合格的位置里挑压住论文最少、最靠近岛心的。
-// 压住的点退淡（见 veil）；怎么都放不下的，放大到放得下时才写。
+// 压住的点退淡（见 veil.ts）；怎么都放不下的，放大到放得下时才写。
 
 import { overlaps, type Rect } from "./cells";
 import type { Isle, Paper } from "./chart";
@@ -33,6 +33,8 @@ const ALOOF = 14;
 const ASHORE = 0.35;
 /** 名字与论文点之间留的空，像素 */
 const AIR = 3;
+/** 点最大画多大，见 chart.ts；压住大点比压住小点糟得多 */
+const BIGGEST = 11;
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
 /** 全图放不下时，依次试放大到这些倍数 */
@@ -149,7 +151,7 @@ export function seats(site: Site): (Seat | undefined)[] {
                         Math.abs(x[paper.index] - mx) < w / 2 + air &&
                         Math.abs(y[paper.index] - my) < h / 2 + air
                     )
-                        cost += 0.45 + paper.r * 0.05;
+                        cost += 0.3 + (paper.r / BIGGEST) ** 2 * 1.6;
                 }
                 for (const [lx, ly] of lines)
                     if (Math.abs(lx - mx) < w / 2 && Math.abs(ly - my) < h / 2)
@@ -190,41 +192,3 @@ const grown = ({ x, y, w, h }: Rect, px: number): Rect => ({
     w: w + APART * 2 * px,
     h: h + APART * 2 * px,
 });
-
-/** 一篇论文在哪段比例里被岛名压着；不会被压着的是空区间 */
-export interface Veil {
-    from: Float32Array;
-    to: Float32Array;
-}
-
-/**
- * names 是写出来的岛名：中心的世界坐标、像素尺寸、在哪段比例里显示。
- * 名字尺寸固定，放大时压住的点越来越少，所以一篇只需要记一段。
- */
-export function veil(
-    names: readonly {
-        x: number;
-        y: number;
-        w: number;
-        h: number;
-        from: number;
-        to: number;
-    }[],
-    papers: readonly Paper[],
-    { x, y }: Layout,
-): Veil {
-    const from = new Float32Array(papers.length);
-    const to = new Float32Array(papers.length);
-    for (const name of names)
-        for (const { index, r } of papers) {
-            const until = Math.min(
-                (name.w / 2 + r) / Math.abs(x[index] - name.x),
-                (name.h / 2 + r) / Math.abs(y[index] - name.y),
-                name.to,
-            );
-            if (until <= Math.max(name.from, to[index])) continue;
-            from[index] = name.from;
-            to[index] = until;
-        }
-    return { from, to };
-}
