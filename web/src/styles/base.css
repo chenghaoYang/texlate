@@ -218,7 +218,6 @@ button {
         .settings h1,
         .settings h2,
         .task-progress h1,
-        .home-versions p,
         .ax-card-title,
         .disc-local,
         .tx-confirm-title,
@@ -246,7 +245,7 @@ button {
 }
 
 /* ---------- 内页壳（Tasks / Discover 共用） ---------- */
-/* 与 .home 同理：容器全宽撑滚动区，内容靠侧 padding 居中；
+/* 容器全宽撑滚动区，内容靠侧 padding 居中；
    必须限定 main——pdf.js 页容器同名 .page，裸类名会把 padding
    打进 PDF 页几何（canvas 按 padding box 定位→位图拉伸模糊） */
 
@@ -454,4 +453,53 @@ html[data-theme="dark"] .btn-danger:hover:not(:disabled) {
     .ref-task-chip {
         transition: none;
     }
+}
+
+/* ---------- 表单反馈 ---------- */
+
+.form-error {
+    color: var(--danger);
+    font-size: 13px;
+    margin-top: 10px;
+}
+
+/* 不妨碍继续的提醒，如没有保存成的字段 */
+.form-warn {
+    color: var(--ochre-deep);
+    font-size: 13px;
+    margin-top: 10px;
+}
+
+.form-msg {
+    color: var(--pine);
+    font-size: 13px;
+    align-self: center;
+}
+
+.form-msg.err {
+    color: var(--danger);
+}
+
+/* 出错说明里的重试按钮 */
+.form-error .btn-ghost {
+    padding: 3px 12px;
+    font-size: 12px;
+}
+
+/* 就地填写临时密钥 */
+.auth-key-input {
+    padding: 7px 12px;
+    font-size: 13px;
+    font-family: var(--font-mono);
+    background: var(--paper);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    color: var(--ink);
+    outline: none;
+    min-width: 220px;
+}
+
+.auth-key-input:focus {
+    border-color: var(--cinnabar);
+    outline: var(--ring);
 }

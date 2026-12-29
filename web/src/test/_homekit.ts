@@ -1,15 +1,9 @@
-// Home 页测试共享夹具（对齐 tests/_fixloopkit.py 约定；vite include
-// `src/**/*.test.ts` 不会把本文件当测试跑）。
+// 页面测试共用的假接口：没有声明的成员也有安静的回答，不会真的发请求出去。
 //
-// vi.mock 提升限制：hoisted 工厂不能引用本模块的顶层 import，故各文件
-// 仍自留 vi.hoisted mocks 字面量，工厂体内 `await import("./_homekit")`
-// 取 buildApiModule 组装模块形——本文件也不得静态 import 任何经
-// ../api/client 的应用模块（否则 vi.mock 工厂内加载本模块时成环）。
+// vi.mock 的工厂会被提升，不能引用文件顶层的 import，用例在工厂里写
+// `await import("./_homekit")` 取用；本文件因此也不能引经过 ../api/client 的模块。
 
-import { render } from "solid-js/web";
-import { afterEach, vi, type Mock } from "vitest";
-import type { Component } from "solid-js";
-import * as router from "../router";
+import { vi, type Mock } from "vitest";
 
 /** translate/upload/shareImport 共用回执（queued 建行形，t_…0f01） */
 export const RESP = {
@@ -19,17 +13,7 @@ export const RESP = {
     reader_url: "/api/task/t_0000000000000f01/reader",
 };
 
-// flush 单源在 _taskkit（node-env 可引侧件）——本件再导出供 Home 族一处
-// import 收口（_fetchkit 亦经此转口）
 export { flush } from "./_taskkit";
-
-// collectOptions 恒写 front_matter（UI 态即意图）——translate fields /
-// upload fields.options 共用的 options 形
-export const FM_OPTS = {
-    options: {
-        front_matter: { abstract: true, title: true, author: false },
-    },
-};
 
 /** channels 空视图桩——settingsStore.refresh 同帧拉渠道的默认回包
  * （active_id 空 = 无可路由渠道，hasCredential() → false） */
@@ -40,9 +24,8 @@ export const EMPTY_CHANNELS = {
     active_model: "",
 };
 
-/** Home 面 api 成员的兜底桩返回值——未声明成员不得穿透 ...mod.api 打真
- *  fetch（settingsStore.refresh 的 getChannels 轮询即一例真泄漏） */
-const HOME_API_DEFAULTS: Record<string, () => unknown> = {
+/** 没有声明的成员各自的回答 */
+const DEFAULTS: Record<string, () => unknown> = {
     tasks: () => [],
     health: () => ({ ok: true, version: "t", compilers: {} }),
     getSettings: () => ({}),
@@ -66,7 +49,7 @@ export function buildApiModule(
     mocks: Record<string, Mock>,
 ) {
     const api = { ...mod.api } as Record<string, unknown>;
-    for (const [name, dflt] of Object.entries(HOME_API_DEFAULTS)) {
+    for (const [name, dflt] of Object.entries(DEFAULTS)) {
         api[name] =
             mocks[name] ??
             vi.fn().mockImplementation(() => Promise.resolve(dflt()));
@@ -91,49 +74,7 @@ export function resetHomeMocks(mocks: Record<string, Mock>) {
     mocks.discoverSearch?.mockResolvedValue([]);
 }
 
-let dispose: (() => void) | undefined;
-
-/** 挂载 Home 并返回全集选择器（各文件按需解构；nav 为 router.navigate spy） */
-export function mountHome(Home: Component) {
-    router.resetRouterForTest();
-    const nav = vi.spyOn(router, "navigate");
-    dispose = render(() => Home({}), document.body);
-    const q = <T extends Element>(sel: string) =>
-        document.body.querySelector<T>(sel);
-    const input = q<HTMLInputElement>(".arxiv-input");
-    const key = q<HTMLInputElement>('.task-opts input[type="password"]');
-    const form = q<HTMLFormElement>("form");
-    const file = q<HTMLInputElement>('input[type="file"]');
-    const upBtn = q<HTMLButtonElement>("form button.btn-ghost");
-    if (!input || !key || !form || !file || !upBtn)
-        throw new Error("form elements missing");
-    return { nav, input, key, form, file, upBtn };
-}
-
-/** 中途卸载（在飞请求落地不劫持路由等用例）——幂等 */
-export function unmountHome() {
-    dispose?.();
-    dispose = undefined;
-}
-
 export function type(el: HTMLInputElement, v: string) {
     el.value = v;
     el.dispatchEvent(new Event("input", { bubbles: true }));
 }
-
-/** 隐藏 file input 选文件（jsdom 无 DataTransfer 构造需求，直接灌 files） */
-export function pick(el: HTMLInputElement, f: File | File[]) {
-    Object.defineProperty(el, "files", {
-        value: Array.isArray(f) ? f : [f],
-        configurable: true,
-    });
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-// 顶层 afterEach 在导入文件收集期绑定到该文件根 suite——勿挪进 mountHome
-//（it 内注册会绑到过期 suite 并逐次叠加）。node 环境文件（如 idempotency）
-// 只 import RESP 时无 document——guard 兜底。
-afterEach(() => {
-    unmountHome();
-    if (typeof document !== "undefined") document.body.innerHTML = "";
-});
