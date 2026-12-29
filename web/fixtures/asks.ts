@@ -21,6 +21,8 @@ const PARTS = [
 interface Run {
     at: number;
     script: AskTurn;
+    /** 答到一半会不会出错；接着写的那次不会 */
+    fails: boolean;
 }
 
 export function askSamples(load: <T>(name: string) => T) {
@@ -48,7 +50,9 @@ export function askSamples(load: <T>(name: string) => T) {
                 id,
                 title,
                 updated_at,
-                turns: [title, ...full.followups.slice(0, 2)].map(turn),
+                turns: [title, ...full.followups.slice(0, 2)].map(
+                    (question, i) => turn(question, i),
+                ),
             });
     const gone = new Map<string, AskThread>();
     const runs = new Map<string, Run>();
@@ -62,7 +66,7 @@ export function askSamples(load: <T>(name: string) => T) {
         const { steps, blocks, followups, question } = run.script;
         const tick = Math.floor((Date.now() - run.at) / TICK_MS);
         if (tick < 0) return thread;
-        const fails = question.includes("失败");
+        const { fails } = run;
         const shown = Math.max(0, tick - steps.length);
         const ended = shown >= (fails ? 3 : blocks.length + 1);
         now.status = !ended ? "running" : fails ? "error" : "done";
@@ -70,7 +74,7 @@ export function askSamples(load: <T>(name: string) => T) {
             ...step,
             state:
                 ended || i < Math.min(tick, steps.length - 1)
-                    ? "done"
+                    ? step.state
                     : "running",
         }));
         now.blocks = blocks.slice(0, fails ? Math.min(shown, 2) : shown);
@@ -140,8 +144,27 @@ export function askSamples(load: <T>(name: string) => T) {
         thread.scope = scope ?? [];
         thread.updated_at = Date.now() / 1000;
         threads.set(id, thread);
-        runs.set(id, { at, script });
+        runs.set(id, { at, script, fails: question.includes("失败") });
         return advance(id)!;
+    };
+
+    /** 从停下的地方接着来，已有的内容不动 */
+    const resume = (id: string): AskThread | undefined => {
+        const thread = threads.get(id);
+        const last = thread?.turns.at(-1);
+        if (!thread || !last || !/^(error|stopped)$/.test(last.status))
+            return thread;
+        const script = turn(last.question, thread.turns.length - 1);
+        const spent = (last.finished_at ?? last.started_at) - last.started_at;
+        last.started_at = Date.now() / 1000 - spent;
+        last.finished_at = null;
+        last.error = "";
+        const done = last.blocks.length
+            ? script.steps.length + last.blocks.length
+            : Math.max(0, last.steps.length - 1);
+        const at = Date.now() - done * TICK_MS;
+        runs.set(id, { at, script, fails: false });
+        return advance(id);
     };
 
     const stop = (id: string): AskThread | undefined => {
@@ -170,6 +193,7 @@ export function askSamples(load: <T>(name: string) => T) {
         all,
         ask,
         stop,
+        resume,
         get: advance,
         remove: (id: string) => {
             stop(id);
