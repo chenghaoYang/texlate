@@ -26,6 +26,8 @@ interface Shown {
     entries: MenuEntry[];
     x: number;
     y: number;
+    /** 往下放不开时，菜单的底边落在这里 */
+    foot: number;
     back: HTMLElement | null;
 }
 
@@ -71,6 +73,12 @@ function native(at: Shown): Promise<number | null> | undefined {
     });
 }
 
+const beside = ({ left, top, bottom }: DOMRect) => ({
+    x: left,
+    y: bottom + 4,
+    foot: top - 4,
+});
+
 /** 在指针处或元素下方弹出菜单；由右键弹出的按右键菜单的规范精简 */
 export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
     const entries =
@@ -79,11 +87,8 @@ export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
             : items;
     const point =
         at instanceof Element
-            ? {
-                  x: at.getBoundingClientRect().left,
-                  y: at.getBoundingClientRect().bottom + 4,
-              }
-            : { x: at.clientX, y: at.clientY };
+            ? beside(at.getBoundingClientRect())
+            : { x: at.clientX, y: at.clientY, foot: at.clientY };
     const next: Shown = {
         entries,
         ...point,
@@ -179,7 +184,7 @@ function Menu(props: { menu: Shown }) {
         const x = Math.min(props.menu.x, innerWidth - width - 8);
         const y =
             props.menu.y + height + 8 > innerHeight
-                ? Math.max(8, props.menu.y - height)
+                ? Math.max(8, props.menu.foot - height)
                 : props.menu.y;
         panel.style.left = `${Math.max(8, x)}px`;
         panel.style.top = `${y}px`;
