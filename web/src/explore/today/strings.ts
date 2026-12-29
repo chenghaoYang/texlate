@@ -54,7 +54,7 @@ export const s = pick(
         unwritten: "这一期没有写成。",
         failedText: (reason: string) =>
             `${reason.replace(/[。.]?$/, "。")}下面是本机编排的一期。`,
-        offline: "现在没有联网，这一期只用到了论文库里的内容。",
+        offline: "现在没有联网，暂时查不到新论文。",
         retry: "再试一次",
 
         sources: (list: readonly string[]) => `这一期用到${list.join("、")}。`,
@@ -73,6 +73,7 @@ export const s = pick(
         byAgent: (name: string) => `${name}撰写`,
         byLocal: "本机编排",
         back: "返回今日",
+        backPast: "返回这一期",
         previous: "上一则",
         next: "下一则",
         related: "相关论文",
@@ -131,8 +132,7 @@ export const s = pick(
         unwritten: "This issue wasn’t written.",
         failedText: (reason: string) =>
             `${reason.replace(/[。.]?$/, ".")} Below is the issue compiled on this Mac.`,
-        offline:
-            "You’re offline, so this issue only uses what’s in your library.",
+        offline: "You’re offline, so new papers can’t be looked up for now.",
         retry: "Try again",
 
         sources: (list: readonly string[]) => `Made from ${list.join(", ")}.`,
@@ -154,6 +154,7 @@ export const s = pick(
         byAgent: (name: string) => `written by ${name}`,
         byLocal: "compiled on this Mac",
         back: "Back to Today",
+        backPast: "Back to this issue",
         previous: "Previous story",
         next: "Next story",
         related: "Papers in this story",
