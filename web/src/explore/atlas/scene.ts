@@ -19,10 +19,14 @@ const MISSED = 0.15;
 
 export interface Picture {
     scene: Scene;
+    /** 名字一定要写出来的几篇：选中的，或支撑这处空白的 */
+    named: readonly Paper[];
     /** 有焦点时只标这些论文，值是一句关系说明 */
     only?: Map<Paper, string>;
     /** 与焦点有关的岛 */
     isles?: Set<Isle>;
+    /** 镜头已经为它们摆好，名字都写在此刻看得见的地方；搜索时镜头没有动过 */
+    framed: boolean;
     /** 画出来的关系；text 写在弧线最高处 */
     arcs: { from: Paper; to: Paper; text?: string }[];
     bridges: Bridge[];
@@ -88,6 +92,7 @@ export function compose(
     };
     for (const { index } of present) scene.present[index] = 1;
     let arcs: Picture["arcs"] = [];
+    let named: Picture["named"] = chosen;
     let only: Picture["only"];
     let isles: Picture["isles"];
     /** 只留下这些论文，其余退后 */
@@ -112,12 +117,13 @@ export function compose(
     }
     if (choice?.kind === "gap") {
         isles = new Set(choice.gap.isles);
-        only = new Map(choice.gap.papers.map((paper) => [paper, ""]));
-        spotlight(
-            choice.gap.isles.flatMap((isle) => isle.papers),
-            0.35,
-        );
-        for (const { index } of choice.gap.papers) scene.ring[index] = 0.6;
+        named = choice.gap.papers.filter((paper) => present.has(paper));
+        only = new Map(named.map((paper) => [paper, ""]));
+        spotlight(named, 0.35);
+        for (const isle of isles)
+            for (const { index } of isle.papers)
+                scene.alpha[index] = Math.max(scene.alpha[index], 0.6);
+        for (const { index } of named) scene.ring[index] = 0.6;
     }
     if (chosen.length === 1) {
         const [paper] = chosen;
@@ -169,5 +175,6 @@ export function compose(
             alpha: choice ? 0.8 : 0.42,
             taper: false,
         });
-    return { scene, only, isles, arcs, bridges: shown };
+    const framed = !!isles && !matches;
+    return { scene, named, only, isles, framed, arcs, bridges: shown };
 }

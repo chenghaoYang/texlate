@@ -84,10 +84,11 @@ const monthOf = (node: AtlasNode, card: PaperCard): number | undefined => {
     return node.year === null ? undefined : Math.floor(node.year * 12 + 0.061);
 };
 
-/** 冒号前若是方法名就用它，如「DeepSeek-R1：…」；否则仍是全名 */
+/** 冒号前若是方法名就用它，如「DeepSeek-R1：…」；间隔号后面是批注，不写在图上 */
 export function shortTitle(title: string): string {
-    const [head, rest] = title.split(/[:：]\s*/, 2);
-    return rest && head.length <= 24 ? head.trim() : title;
+    const [name] = title.split(" · ", 1);
+    const [head, rest] = name.split(/[:：]\s*/, 2);
+    return rest && head.length <= 24 ? head.trim() : name;
 }
 
 const RANK: Record<Kind, number> = { library: 0, cited: 1, candidate: 2 };

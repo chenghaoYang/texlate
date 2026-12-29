@@ -7,13 +7,14 @@ import type { Chart, Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
+    BEADS,
     createDrafts,
     gapSign,
     SIDES,
     wiresOf,
     type NamesView,
 } from "./drafts";
-import { plan } from "./labels";
+import { plan, type Dot } from "./labels";
 import type { Layout } from "./lenses";
 import { CLOSEST, TITLES } from "./levels";
 import { clamp } from "./motion";
@@ -42,6 +43,8 @@ export interface Names {
 
 /** 介绍一座岛的小卡片最宽多少 */
 const CARD = 250;
+/** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
+const NEAR = 12;
 
 const same = (a: Target, b: Target | undefined): boolean =>
     !!b &&
@@ -61,6 +64,10 @@ export function createNames(
     let pointed: Target | undefined;
     let onLand = false;
     let view: NamesView | undefined;
+    /** 画着的线经过哪些地方，世界坐标；放大以后取得更密 */
+    let wires: Point[] = [];
+    /** wires 是照哪个比例取的 */
+    let traced = 0;
     /** 没有被浮层挡住的区域；行首在它左边 */
     let area: Rect = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -240,31 +247,62 @@ export function createNames(
             : (overIsle(pointed, room) ?? overGap(pointed, room));
     };
 
+    /** 哪些字压着线 */
+    const crossed = (texts: Rect[]): Rect[] => {
+        const scale = stage.camera.scale();
+        if (view && Math.abs(Math.log(scale / traced)) > 0.35) {
+            traced = scale;
+            wires = wiresOf(view, NEAR / scale);
+        }
+        const under = wires.map(([x, y]) => stage.project(x, y));
+        return texts.filter(({ x, y, w, h }) =>
+            under.some(
+                ([px, py]) =>
+                    px > x - NEAR &&
+                    px < x + w + NEAR &&
+                    py > y - NEAR &&
+                    py < y + h + NEAR,
+            ),
+        );
+    };
+
     return {
         write(next, gutter) {
             view = next;
+            traced = 0;
             const { layout } = next;
             const base = stage.camera.base();
             const frame = stage.camera.frame();
-            const list = drafts.list(next, base, frame);
-            const lit = next.only
-                ? [...next.only.keys(), ...next.chosen]
-                : [...next.present];
+            const seen = stage.camera.seen();
+            const list = drafts.list(next, base, frame, seen);
             const slots = plan(
                 list,
                 [
-                    ...lit.map(({ index, r }) => ({
-                        x: layout.x[index],
-                        y: layout.y[index],
-                        r: r + 1,
-                        own: index,
+                    ...[...next.present].map((paper): Dot => {
+                        const faint = next.alpha[paper.index] < 1;
+                        return {
+                            x: layout.x[paper.index],
+                            y: layout.y[paper.index],
+                            r: paper.r + 1,
+                            own: paper.index,
+                            // 退后的点能让才让
+                            soft: !!next.only && faint,
+                            faint,
+                        };
+                    }),
+                    ...wiresOf(next, BEADS).map(([x, y]) => ({
+                        x,
+                        y,
+                        r: 1,
+                        soft: true,
                     })),
-                    ...wiresOf(next),
                 ],
                 base,
                 CLOSEST / layout.near,
-                // 有焦点时，几个题目都写在此刻看得见的地方
-                next.only ? stage.camera.seen() : frame,
+                next.framed ? seen : frame,
+                next.isles || next.named.length
+                    ? base * stage.camera.goal().k
+                    : undefined,
             );
             stage.veil(
                 veil(
@@ -315,7 +353,7 @@ export function createNames(
         follow(room) {
             area = room;
             const extra = hovering(room);
-            tags.follow(
+            const bare = tags.follow(
                 extra
                     ? [
                           ...items.filter(
@@ -327,6 +365,7 @@ export function createNames(
                 stage.camera.scale(),
                 room,
             );
+            stage.part(crossed(bare));
         },
         hush() {
             items = [];

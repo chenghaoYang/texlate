@@ -105,6 +105,9 @@ main.page.atlas {
 .atlas-tag.is-paper {
     font: 500 var(--text-note) var(--font-ui);
 }
+.atlas-tag.is-paper.is-faint {
+    opacity: 0.6;
+}
 .atlas-tag.is-paper-on {
     z-index: 2;
     font: 600 var(--text-note) var(--font-ui);
