@@ -7,6 +7,9 @@ import type { Entry } from "./page";
 import type { Lang } from "./inline";
 import { rd } from "./strings";
 
+/** 页边至少留出这么多才放得下目录：150 的文字加两侧空白，与样式里 .read-toc 一致 */
+const TOC_ROOM = 190;
+
 export default function Contents(props: {
     entries: readonly Entry[];
     lang: Lang;
@@ -14,8 +17,8 @@ export default function Contents(props: {
     current: string;
     /** 正文读到的比例，0 到 1；读到附录之后为 1 */
     progress: number;
-    /** 页边放得下文字 */
-    roomy: boolean;
+    /** 页边空着多宽 */
+    room: number;
     onPick(id: string): void;
 }) {
     const at = createMemo(() =>
@@ -49,13 +52,16 @@ export default function Contents(props: {
         props.entries.filter(({ level }) => level === 1),
     );
 
+    const roomy = () => props.room >= TOC_ROOM;
+
     return (
         <nav
             class="read-toc"
-            classList={{ roomy: props.roomy }}
+            classList={{ roomy: roomy() }}
+            style={{ "--room": `${props.room}px` }}
             aria-label={rd.contents}
         >
-            <Show when={!props.roomy}>
+            <Show when={!roomy()}>
                 <div class="read-ticks" aria-hidden="true">
                     <For each={chapters()}>
                         {(entry) => (

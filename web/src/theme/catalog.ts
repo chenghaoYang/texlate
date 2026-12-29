@@ -22,6 +22,11 @@ export interface PaperSlot extends PdfPageTheme {
 }
 
 export const PAPER_THEMES = {
+    ivory: {
+        label: t.reader.paperIvory,
+        background: "#fbfaf7",
+        foreground: "#1b1b1b",
+    },
     paper: {
         label: t.reader.paperPaper,
         background: "#f5f1e8",
@@ -47,6 +52,11 @@ export const PAPER_THEMES = {
         label: t.reader.paperSnow,
         background: "#eceff4",
         foreground: "#3b4252",
+    },
+    night: {
+        label: t.reader.paperNight,
+        background: "#121212",
+        foreground: "#b0b0b0",
     },
     dark: {
         label: t.reader.paperDark,

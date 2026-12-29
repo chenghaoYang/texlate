@@ -56,6 +56,8 @@ export const t = {
         appearance: "阅读纸色",
         paperAuto: "跟随界面",
         paperNone: "原色（白纸）",
+        paperIvory: "纸白",
+        paperNight: "夜",
         paperDark: "暖黑",
         paperOnedark: "One Dark Pro",
         paperBlack: "纯黑",

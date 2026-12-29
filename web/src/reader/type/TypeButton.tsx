@@ -2,9 +2,9 @@
 
 import { createSignal } from "solid-js";
 import Icon from "../../components/Icon";
+import TypePanel from "../../typography/TypePanel";
+import { ty } from "../../typography/strings";
 import Popover from "../../ui/Popover";
-import { ty } from "./strings";
-import "./type.css";
 
 export default function TypeButton() {
     let button!: HTMLButtonElement;
@@ -30,7 +30,7 @@ export default function TypeButton() {
                 label={ty.title}
                 class="type-panel"
             >
-                <h2>{ty.title}</h2>
+                <TypePanel />
             </Popover>
         </>
     );
