@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { spring, springAt } from "../motion/spring";
+import { place } from "../ui/Popover";
+
+describe("弹簧缓动", () => {
+    it("无回弹时单调到达终点且不越界", () => {
+        let last = 0;
+        for (let t = 0; t <= 2; t += 0.02) {
+            const x = springAt(t, 0.5, 0);
+            expect(x).toBeGreaterThanOrEqual(last - 1e-9);
+            expect(x).toBeLessThanOrEqual(1);
+            last = x;
+        }
+        expect(last).toBeCloseTo(1, 3);
+    });
+
+    it("有回弹时会短暂越过终点再收回", () => {
+        const path = Array.from({ length: 100 }, (_, i) =>
+            springAt(i / 100, 0.5, 0.3),
+        );
+        expect(Math.max(...path)).toBeGreaterThan(1.02);
+        expect(path[99]).toBeCloseTo(1, 2);
+    });
+
+    it("输出可直接用于 CSS，且以终点收尾", () => {
+        const { duration, easing } = spring(0.35, 0.15);
+        expect(duration).toBeGreaterThan(300);
+        expect(duration).toBeLessThan(900);
+        expect(easing).toMatch(/^linear\(0\.0000, .*, 1\)$/);
+    });
+});
+
+describe("浮层定位", () => {
+    const view = { width: 1000, height: 700 };
+    const size = { width: 300, height: 200 };
+
+    it("下方放不下时翻到上方", () => {
+        const at = place(new DOMRectLike(400, 600, 40, 30), size, view);
+        expect(at.side).toBe("top");
+        expect(at.top).toBe(600 - 8 - 200);
+    });
+
+    it("靠近窗口边缘时整体留在可见范围内", () => {
+        const at = place(new DOMRectLike(980, 100, 20, 20), size, view);
+        expect(at.left + size.width).toBeLessThanOrEqual(view.width - 12);
+    });
+});
+
+/** node 环境没有 DOMRect */
+class DOMRectLike {
+    constructor(
+        readonly left: number,
+        readonly top: number,
+        readonly width: number,
+        readonly height: number,
+    ) {}
+    readonly x = 0;
+    readonly y = 0;
+    get right() {
+        return this.left + this.width;
+    }
+    get bottom() {
+        return this.top + this.height;
+    }
+    toJSON() {
+        return this;
+    }
+}

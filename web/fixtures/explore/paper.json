@@ -1,0 +1,160 @@
+{
+ "paper": {
+  "key": "arxiv:2501.19393",
+  "arxiv_id": "2501.19393",
+  "task_id": "",
+  "title": "s1: Simple test-time scaling",
+  "title_zh": "s1：简单的测试时扩展",
+  "authors": [
+   "Niklas Muennighoff",
+   "Coauthor One"
+  ],
+  "org": "",
+  "published": "2025-01-04",
+  "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
+  "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
+  "topics": [
+   "chain-of-thought",
+   "test-time compute",
+   "verifier"
+  ],
+  "views": 1120,
+  "likes": 1566,
+  "stars": null,
+  "citations": 46738,
+  "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+  "reasons": [
+   {
+    "kind": "similar",
+    "text": "与你读过的 Snell 等人一文方法相近",
+    "papers": [
+     "task:t_fx240803314"
+    ]
+   }
+  ],
+  "match": 0.91,
+  "saved": false,
+  "seen": false
+ },
+ "related": [
+  {
+   "paper": {
+    "key": "task:t_fx240803314",
+    "arxiv_id": "2408.03314",
+    "task_id": "t_fx240803314",
+    "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+    "title_zh": "优化测试时算力可以比扩大参数更有效",
+    "authors": [
+     "Charlie Snell",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2024-08-24",
+    "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 75320,
+    "likes": 885,
+    "stars": null,
+    "citations": 37449,
+    "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "reason": {
+    "kind": "similar",
+    "text": "共同关键词：test-time、budget",
+    "papers": [
+     "task:t_fx240803314"
+    ]
+   }
+  },
+  {
+   "paper": {
+    "key": "task:t_fx240203300",
+    "arxiv_id": "2402.03300",
+    "task_id": "t_fx240203300",
+    "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
+    "title_zh": "DeepSeekMath：开放模型数学推理的新高度",
+    "authors": [
+     "Zhihong Shao",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2024-02-02",
+    "summary": "提出 GRPO，用组内相对优势代替价值网络。",
+    "abstract": "示例摘要。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 32686,
+    "likes": 870,
+    "stars": null,
+    "citations": 57774,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "reason": {
+    "kind": "cocited",
+    "text": "两篇共同引用了 31 篇文献",
+    "papers": [
+     "task:t_fx240203300"
+    ]
+   }
+  },
+  {
+   "paper": {
+    "key": "arxiv:2503.20783",
+    "arxiv_id": "2503.20783",
+    "task_id": "",
+    "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
+    "title_zh": "重新审视 R1-Zero 式训练",
+    "authors": [
+     "Zichen Liu",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2025-03-21",
+    "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 86609,
+    "likes": 1788,
+    "stars": 23728,
+    "citations": 42383,
+    "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "reason": {
+    "kind": "contrast",
+    "text": "对同一类训练提出不同看法",
+    "papers": [
+     "task:t_fx240203300"
+    ]
+   }
+  }
+ ],
+ "links": {
+  "arxiv": "https://arxiv.org/abs/2501.19393",
+  "alphaxiv": "https://www.alphaxiv.org/abs/2501.19393"
+ }
+}

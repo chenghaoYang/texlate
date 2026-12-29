@@ -1,0 +1,2047 @@
+{
+ "atlas": {
+  "nodes": [
+   {
+    "key": "task:t_fx220111903",
+    "kind": "library",
+    "cluster": "reason",
+    "x": 0.415,
+    "y": 0.214,
+    "size": 1.57,
+    "year": 2022.0,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "arxiv:2203.11171",
+    "kind": "cited",
+    "cluster": "reason",
+    "x": 0.747,
+    "y": 0.047,
+    "size": 1.11,
+    "year": 2022.17,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "arxiv:2305.10601",
+    "kind": "cited",
+    "cluster": "reason",
+    "x": 0.681,
+    "y": -0.148,
+    "size": 2.84,
+    "year": 2023.33,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "arxiv:2305.20050",
+    "kind": "cited",
+    "cluster": "reason",
+    "x": 0.639,
+    "y": -0.143,
+    "size": 3.33,
+    "year": 2023.33,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "task:t_fx240803314",
+    "kind": "library",
+    "cluster": "reason",
+    "x": 0.378,
+    "y": -0.111,
+    "size": 2.52,
+    "year": 2024.58,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "arxiv:2501.19393",
+    "kind": "candidate",
+    "cluster": "reason",
+    "x": 0.791,
+    "y": 0.003,
+    "size": 2.14,
+    "year": 2025.0,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "key": "arxiv:2303.11366",
+    "kind": "cited",
+    "cluster": "agent",
+    "x": -0.547,
+    "y": -0.469,
+    "size": 2.67,
+    "year": 2023.17,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "task:t_fx221003629",
+    "kind": "library",
+    "cluster": "agent",
+    "x": -0.395,
+    "y": -0.263,
+    "size": 3.63,
+    "year": 2022.75,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "arxiv:2302.04761",
+    "kind": "candidate",
+    "cluster": "agent",
+    "x": -0.862,
+    "y": -0.278,
+    "size": 3.42,
+    "year": 2023.08,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "arxiv:2305.16291",
+    "kind": "candidate",
+    "cluster": "agent",
+    "x": -0.647,
+    "y": -0.024,
+    "size": 3.9,
+    "year": 2023.33,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "task:t_fx231006770",
+    "kind": "library",
+    "cluster": "agent",
+    "x": -0.819,
+    "y": -0.326,
+    "size": 3.68,
+    "year": 2023.75,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "arxiv:2405.15793",
+    "kind": "candidate",
+    "cluster": "agent",
+    "x": -0.693,
+    "y": -0.368,
+    "size": 1.82,
+    "year": 2024.33,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "key": "arxiv:2203.02155",
+    "kind": "cited",
+    "cluster": "rl",
+    "x": 0.211,
+    "y": 0.306,
+    "size": 3.47,
+    "year": 2022.17,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "key": "task:t_fx230518290",
+    "kind": "library",
+    "cluster": "rl",
+    "x": 0.251,
+    "y": 0.553,
+    "size": 3.93,
+    "year": 2023.33,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "key": "task:t_fx240203300",
+    "kind": "library",
+    "cluster": "rl",
+    "x": 0.457,
+    "y": 0.313,
+    "size": 1.63,
+    "year": 2024.08,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "key": "task:t_fx250112948",
+    "kind": "library",
+    "cluster": "rl",
+    "x": 0.318,
+    "y": 0.601,
+    "size": 2.38,
+    "year": 2025.0,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "key": "arxiv:2503.20783",
+    "kind": "candidate",
+    "cluster": "rl",
+    "x": 0.092,
+    "y": 0.577,
+    "size": 3.42,
+    "year": 2025.17,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "key": "task:t_fx220514135",
+    "kind": "library",
+    "cluster": "infer",
+    "x": 0.011,
+    "y": 0.789,
+    "size": 2.39,
+    "year": 2022.33,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "task:t_fx230906180",
+    "kind": "library",
+    "cluster": "infer",
+    "x": -0.286,
+    "y": 0.54,
+    "size": 2.58,
+    "year": 2023.67,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "task:t_fx221117192",
+    "kind": "library",
+    "cluster": "infer",
+    "x": -0.319,
+    "y": 0.516,
+    "size": 1.59,
+    "year": 2022.83,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2401.15077",
+    "kind": "candidate",
+    "cluster": "infer",
+    "x": 0.123,
+    "y": 0.621,
+    "size": 1.01,
+    "year": 2024.0,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2309.17453",
+    "kind": "candidate",
+    "cluster": "infer",
+    "x": -0.278,
+    "y": 0.635,
+    "size": 2.85,
+    "year": 2023.67,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2306.14048",
+    "kind": "candidate",
+    "cluster": "infer",
+    "x": -0.256,
+    "y": 0.545,
+    "size": 1.83,
+    "year": 2023.42,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2312.00752",
+    "kind": "candidate",
+    "cluster": "infer",
+    "x": 0.093,
+    "y": 0.713,
+    "size": 3.99,
+    "year": 2023.92,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2305.13245",
+    "kind": "candidate",
+    "cluster": "infer",
+    "x": -0.19,
+    "y": 0.485,
+    "size": 2.02,
+    "year": 2023.33,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "key": "arxiv:2010.11929",
+    "kind": "cited",
+    "cluster": "vlm",
+    "x": -0.548,
+    "y": 0.137,
+    "size": 3.2,
+    "year": 2020.75,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "key": "arxiv:2103.00020",
+    "kind": "cited",
+    "cluster": "vlm",
+    "x": -0.337,
+    "y": 0.059,
+    "size": 2.61,
+    "year": 2021.08,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "key": "task:t_fx230408485",
+    "kind": "library",
+    "cluster": "vlm",
+    "x": -0.32,
+    "y": 0.383,
+    "size": 1.11,
+    "year": 2023.25,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "key": "task:t_fx250213923",
+    "kind": "library",
+    "cluster": "vlm",
+    "x": -0.674,
+    "y": 0.147,
+    "size": 2.51,
+    "year": 2025.08,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "key": "arxiv:2304.07193",
+    "kind": "candidate",
+    "cluster": "vlm",
+    "x": -0.688,
+    "y": 0.336,
+    "size": 1.92,
+    "year": 2023.25,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "key": "arxiv:2006.11239",
+    "kind": "cited",
+    "cluster": "gen",
+    "x": 0.101,
+    "y": -0.612,
+    "size": 3.07,
+    "year": 2020.42,
+    "keywords": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ]
+   },
+   {
+    "key": "arxiv:2112.10752",
+    "kind": "cited",
+    "cluster": "gen",
+    "x": -0.049,
+    "y": -0.461,
+    "size": 2.95,
+    "year": 2021.92,
+    "keywords": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ]
+   },
+   {
+    "key": "task:t_fx221209748",
+    "kind": "library",
+    "cluster": "gen",
+    "x": -0.061,
+    "y": -0.504,
+    "size": 2.36,
+    "year": 2022.92,
+    "keywords": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ]
+   },
+   {
+    "key": "arxiv:2210.02747",
+    "kind": "candidate",
+    "cluster": "gen",
+    "x": 0.143,
+    "y": -0.705,
+    "size": 1.83,
+    "year": 2022.75,
+    "keywords": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ]
+   },
+   {
+    "key": "task:t_fx170603762",
+    "kind": "library",
+    "cluster": "scale",
+    "x": 0.265,
+    "y": -0.489,
+    "size": 2.16,
+    "year": 2017.42,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   },
+   {
+    "key": "arxiv:2001.08361",
+    "kind": "cited",
+    "cluster": "scale",
+    "x": 0.452,
+    "y": -0.32,
+    "size": 3.02,
+    "year": 2020.0,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   },
+   {
+    "key": "task:t_fx220315556",
+    "kind": "library",
+    "cluster": "scale",
+    "x": 0.517,
+    "y": -0.741,
+    "size": 1.71,
+    "year": 2022.17,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   },
+   {
+    "key": "arxiv:2101.03961",
+    "kind": "candidate",
+    "cluster": "scale",
+    "x": 0.507,
+    "y": -0.53,
+    "size": 2.97,
+    "year": 2021.0,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   },
+   {
+    "key": "arxiv:2412.19437",
+    "kind": "candidate",
+    "cluster": "scale",
+    "x": 0.312,
+    "y": -0.684,
+    "size": 1.51,
+    "year": 2024.92,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   },
+   {
+    "key": "arxiv:2106.09685",
+    "kind": "cited",
+    "cluster": "scale",
+    "x": 0.208,
+    "y": -0.507,
+    "size": 3.54,
+    "year": 2021.42,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "source": "arxiv:2203.11171",
+    "target": "task:t_fx220111903",
+    "kind": "extends",
+    "weight": 0.9,
+    "note": "把单条思维链换成多条投票"
+   },
+   {
+    "source": "arxiv:2305.10601",
+    "target": "task:t_fx220111903",
+    "kind": "extends",
+    "weight": 0.8,
+    "note": "把链变成可回溯的树"
+   },
+   {
+    "source": "task:t_fx240803314",
+    "target": "arxiv:2203.11171",
+    "kind": "extends",
+    "weight": 0.8,
+    "note": "按难度决定采样多少"
+   },
+   {
+    "source": "task:t_fx240803314",
+    "target": "arxiv:2305.20050",
+    "kind": "applies",
+    "weight": 0.7,
+    "note": "用过程打分引导搜索"
+   },
+   {
+    "source": "arxiv:2501.19393",
+    "target": "task:t_fx240803314",
+    "kind": "extends",
+    "weight": 0.7,
+    "note": "更简单的测试时扩展"
+   },
+   {
+    "source": "arxiv:2503.20783",
+    "target": "task:t_fx240203300",
+    "kind": "contrasts",
+    "weight": 0.9,
+    "note": "认为长度归一带来偏差"
+   },
+   {
+    "source": "task:t_fx250112948",
+    "target": "task:t_fx240203300",
+    "kind": "applies",
+    "weight": 0.95,
+    "note": "用 GRPO 训练长链推理"
+   },
+   {
+    "source": "task:t_fx230518290",
+    "target": "arxiv:2203.02155",
+    "kind": "contrasts",
+    "weight": 0.8,
+    "note": "不再需要奖励模型"
+   },
+   {
+    "source": "arxiv:2401.15077",
+    "target": "task:t_fx221117192",
+    "kind": "extends",
+    "weight": 0.9,
+    "note": "草稿从词元移到特征"
+   },
+   {
+    "source": "arxiv:2309.17453",
+    "target": "arxiv:2306.14048",
+    "kind": "contrasts",
+    "weight": 0.5,
+    "note": "留开头还是留高频"
+   },
+   {
+    "source": "task:t_fx230906180",
+    "target": "task:t_fx220514135",
+    "kind": "applies",
+    "weight": 0.5,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx250213923",
+    "target": "task:t_fx230408485",
+    "kind": "extends",
+    "weight": 0.7,
+    "note": "动态分辨率与长视频"
+   },
+   {
+    "source": "task:t_fx230408485",
+    "target": "arxiv:2103.00020",
+    "kind": "applies",
+    "weight": 0.8,
+    "note": "用 CLIP 作视觉编码器"
+   },
+   {
+    "source": "arxiv:2103.00020",
+    "target": "arxiv:2010.11929",
+    "kind": "applies",
+    "weight": 0.7,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx221209748",
+    "target": "arxiv:2112.10752",
+    "kind": "extends",
+    "weight": 0.8,
+    "note": "去噪网络换成 Transformer"
+   },
+   {
+    "source": "arxiv:2112.10752",
+    "target": "arxiv:2006.11239",
+    "kind": "extends",
+    "weight": 0.8,
+    "note": "搬到潜空间"
+   },
+   {
+    "source": "arxiv:2210.02747",
+    "target": "arxiv:2006.11239",
+    "kind": "contrasts",
+    "weight": 0.6,
+    "note": "直接回归速度场"
+   },
+   {
+    "source": "task:t_fx220315556",
+    "target": "arxiv:2001.08361",
+    "kind": "contrasts",
+    "weight": 0.9,
+    "note": "数据与参数同步增长"
+   },
+   {
+    "source": "arxiv:2412.19437",
+    "target": "arxiv:2101.03961",
+    "kind": "applies",
+    "weight": 0.6,
+    "note": "混合专家"
+   },
+   {
+    "source": "arxiv:2405.15793",
+    "target": "task:t_fx231006770",
+    "kind": "applies",
+    "weight": 0.9,
+    "note": "在 SWE-bench 上评测"
+   },
+   {
+    "source": "arxiv:2405.15793",
+    "target": "task:t_fx221003629",
+    "kind": "extends",
+    "weight": 0.6,
+    "note": ""
+   },
+   {
+    "source": "arxiv:2303.11366",
+    "target": "task:t_fx221003629",
+    "kind": "extends",
+    "weight": 0.8,
+    "note": "加入反思记忆"
+   },
+   {
+    "source": "arxiv:2305.16291",
+    "target": "task:t_fx221003629",
+    "kind": "extends",
+    "weight": 0.6,
+    "note": ""
+   },
+   {
+    "source": "arxiv:2302.04761",
+    "target": "task:t_fx221003629",
+    "kind": "similar",
+    "weight": 0.5,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx221209748",
+    "target": "task:t_fx170603762",
+    "kind": "applies",
+    "weight": 0.5,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx220514135",
+    "target": "task:t_fx170603762",
+    "kind": "extends",
+    "weight": 0.7,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx250112948",
+    "target": "arxiv:2412.19437",
+    "kind": "applies",
+    "weight": 0.8,
+    "note": "以 V3 为基座"
+   },
+   {
+    "source": "task:t_fx240803314",
+    "target": "task:t_fx220315556",
+    "kind": "cites",
+    "weight": 0.4,
+    "note": ""
+   },
+   {
+    "source": "task:t_fx250112948",
+    "target": "task:t_fx220111903",
+    "kind": "cites",
+    "weight": 0.5,
+    "note": ""
+   },
+   {
+    "source": "arxiv:2305.13245",
+    "target": "task:t_fx170603762",
+    "kind": "extends",
+    "weight": 0.6,
+    "note": ""
+   },
+   {
+    "source": "arxiv:2312.00752",
+    "target": "task:t_fx170603762",
+    "kind": "contrasts",
+    "weight": 0.6,
+    "note": "不用注意力"
+   }
+  ],
+  "clusters": [
+   {
+    "id": "reason",
+    "name": "推理与测试时算力",
+    "summary": "让模型在作答时多想，以及怎样把这些算力花在刀刃上。",
+    "hue": 262,
+    "keywords": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ]
+   },
+   {
+    "id": "rl",
+    "name": "后训练与强化学习",
+    "summary": "从人类偏好到可验证奖励，后训练怎样改变模型行为。",
+    "hue": 340,
+    "keywords": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ]
+   },
+   {
+    "id": "infer",
+    "name": "高效推理与注意力",
+    "summary": "把长上下文和高吞吐变便宜的系统与结构。",
+    "hue": 204,
+    "keywords": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ]
+   },
+   {
+    "id": "vlm",
+    "name": "多模态理解",
+    "summary": "看图、看视频、读文档，并与语言对齐。",
+    "hue": 28,
+    "keywords": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ]
+   },
+   {
+    "id": "agent",
+    "name": "智能体与工具",
+    "summary": "会用工具、会规划、能修代码的模型。",
+    "hue": 150,
+    "keywords": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ]
+   },
+   {
+    "id": "gen",
+    "name": "生成模型",
+    "summary": "扩散、流匹配与一致性模型。",
+    "hue": 300,
+    "keywords": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ]
+   },
+   {
+    "id": "scale",
+    "name": "规模与架构",
+    "summary": "缩放律、混合专家与训练配方。",
+    "hue": 48,
+    "keywords": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ]
+   }
+  ],
+  "gaps": [
+   {
+    "id": "g1",
+    "title": "多想与多卡之间",
+    "text": "两群论文都在谈算力，却几乎不互相引用：一边研究怎样多想，一边研究怎样算得更省。",
+    "clusters": [
+     "reason",
+     "infer"
+    ],
+    "question": "推测解码这类加速方法，会怎样改变测试时算力的最优分配？"
+   },
+   {
+    "id": "g2",
+    "title": "视频模型还没有学会验证",
+    "text": "多模态论文很少使用过程监督。",
+    "clusters": [
+     "vlm",
+     "reason"
+    ],
+    "question": "过程监督能不能用在视频问答上？"
+   }
+  ],
+  "papers": {
+   "task:t_fx220111903": {
+    "key": "task:t_fx220111903",
+    "arxiv_id": "2201.11903",
+    "task_id": "t_fx220111903",
+    "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+    "title_zh": "思维链提示激发大语言模型的推理能力",
+    "authors": [
+     "Jason Wei",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2022-01-04",
+    "summary": "在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+    "abstract": "示例摘要。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 25910,
+    "likes": 987,
+    "stars": null,
+    "citations": 55477,
+    "image": "https://paper-assets.alphaxiv.org/image/2201.11903v6.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2203.11171": {
+    "key": "arxiv:2203.11171",
+    "arxiv_id": "2203.11171",
+    "task_id": "",
+    "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+    "title_zh": "自洽性提升语言模型的思维链推理",
+    "authors": [
+     "Xuezhi Wang"
+    ],
+    "org": "",
+    "published": "2022-03-17",
+    "summary": "采样多条思维链再投票，比只走一条更稳。",
+    "abstract": "示例摘要。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 8201,
+    "likes": 2187,
+    "stars": null,
+    "citations": 14334,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.10601": {
+    "key": "arxiv:2305.10601",
+    "arxiv_id": "2305.10601",
+    "task_id": "",
+    "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+    "title_zh": "思维树：让大语言模型审慎解题",
+    "authors": [
+     "Shunyu Yao"
+    ],
+    "org": "",
+    "published": "2023-05-06",
+    "summary": "把推理变成可回溯的搜索，用模型自评决定往哪走。",
+    "abstract": "示例摘要。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 81372,
+    "likes": 197,
+    "stars": null,
+    "citations": 48150,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.20050": {
+    "key": "arxiv:2305.20050",
+    "arxiv_id": "2305.20050",
+    "task_id": "",
+    "title": "Let's Verify Step by Step",
+    "title_zh": "让我们逐步验证",
+    "authors": [
+     "Hunter Lightman"
+    ],
+    "org": "",
+    "published": "2023-05-11",
+    "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
+    "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 24957,
+    "likes": 204,
+    "stars": null,
+    "citations": 9956,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx240803314": {
+    "key": "task:t_fx240803314",
+    "arxiv_id": "2408.03314",
+    "task_id": "t_fx240803314",
+    "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+    "title_zh": "优化测试时算力可以比扩大参数更有效",
+    "authors": [
+     "Charlie Snell",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2024-08-24",
+    "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 75320,
+    "likes": 885,
+    "stars": null,
+    "citations": 37449,
+    "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2501.19393": {
+    "key": "arxiv:2501.19393",
+    "arxiv_id": "2501.19393",
+    "task_id": "",
+    "title": "s1: Simple test-time scaling",
+    "title_zh": "s1：简单的测试时扩展",
+    "authors": [
+     "Niklas Muennighoff",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2025-01-04",
+    "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
+    "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 1120,
+    "likes": 1566,
+    "stars": null,
+    "citations": 46738,
+    "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2303.11366": {
+    "key": "arxiv:2303.11366",
+    "arxiv_id": "2303.11366",
+    "task_id": "",
+    "title": "Reflexion: Language Agents with Verbal Reinforcement Learning",
+    "title_zh": "Reflexion：用语言做强化学习的智能体",
+    "authors": [
+     "Noah Shinn",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2023-03-07",
+    "summary": "把失败写成自然语言的反思，下一轮带着教训重试。",
+    "abstract": "示例摘要。把失败写成自然语言的反思，下一轮带着教训重试。把失败写成自然语言的反思，下一轮带着教训重试。把失败写成自然语言的反思，下一轮带着教训重试。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 67709,
+    "likes": 2285,
+    "stars": 37106,
+    "citations": 57115,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx221003629": {
+    "key": "task:t_fx221003629",
+    "arxiv_id": "2210.03629",
+    "task_id": "t_fx221003629",
+    "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+    "title_zh": "ReAct：让语言模型边推理边行动",
+    "authors": [
+     "Shunyu Yao"
+    ],
+    "org": "",
+    "published": "2022-10-09",
+    "summary": "思考与行动交替进行，推理有依据，行动有解释。",
+    "abstract": "示例摘要。思考与行动交替进行，推理有依据，行动有解释。思考与行动交替进行，推理有依据，行动有解释。思考与行动交替进行，推理有依据，行动有解释。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 1608,
+    "likes": 1999,
+    "stars": 8550,
+    "citations": 53172,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2302.04761": {
+    "key": "arxiv:2302.04761",
+    "arxiv_id": "2302.04761",
+    "task_id": "",
+    "title": "Toolformer: Language Models Can Teach Themselves to Use Tools",
+    "title_zh": "Toolformer：语言模型自学使用工具",
+    "authors": [
+     "Timo Schick",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2023-02-17",
+    "summary": "模型自己标注哪里该调用工具，再用这些数据训练自己。",
+    "abstract": "示例摘要。模型自己标注哪里该调用工具，再用这些数据训练自己。模型自己标注哪里该调用工具，再用这些数据训练自己。模型自己标注哪里该调用工具，再用这些数据训练自己。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 75906,
+    "likes": 183,
+    "stars": null,
+    "citations": 47711,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.16291": {
+    "key": "arxiv:2305.16291",
+    "arxiv_id": "2305.16291",
+    "task_id": "",
+    "title": "Voyager: An Open-Ended Embodied Agent with Large Language Models",
+    "title_zh": "Voyager：开放世界中的终身学习智能体",
+    "authors": [
+     "Guanzhi Wang",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-05-05",
+    "summary": "把学会的技能存成代码库，越玩越强。",
+    "abstract": "示例摘要。把学会的技能存成代码库，越玩越强。把学会的技能存成代码库，越玩越强。把学会的技能存成代码库，越玩越强。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 40817,
+    "likes": 136,
+    "stars": null,
+    "citations": 54301,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx231006770": {
+    "key": "task:t_fx231006770",
+    "arxiv_id": "2310.06770",
+    "task_id": "t_fx231006770",
+    "title": "SWE-bench: Can Language Models Resolve Real-World GitHub Issues?",
+    "title_zh": "SWE-bench：语言模型能修好真实的 GitHub 问题吗",
+    "authors": [
+     "Carlos E. Jimenez",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-10-16",
+    "summary": "用真实仓库的问题和测试来衡量改代码的能力。",
+    "abstract": "示例摘要。用真实仓库的问题和测试来衡量改代码的能力。用真实仓库的问题和测试来衡量改代码的能力。用真实仓库的问题和测试来衡量改代码的能力。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 70832,
+    "likes": 1115,
+    "stars": null,
+    "citations": 36928,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2405.15793": {
+    "key": "arxiv:2405.15793",
+    "arxiv_id": "2405.15793",
+    "task_id": "",
+    "title": "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering",
+    "title_zh": "SWE-agent：为智能体设计的计算机界面",
+    "authors": [
+     "John Yang"
+    ],
+    "org": "",
+    "published": "2024-05-20",
+    "summary": "给模型换一套顺手的命令界面，修复率随之上升。",
+    "abstract": "示例摘要。给模型换一套顺手的命令界面，修复率随之上升。给模型换一套顺手的命令界面，修复率随之上升。给模型换一套顺手的命令界面，修复率随之上升。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 36437,
+    "likes": 377,
+    "stars": 15081,
+    "citations": 54532,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2203.02155": {
+    "key": "arxiv:2203.02155",
+    "arxiv_id": "2203.02155",
+    "task_id": "",
+    "title": "Training language models to follow instructions with human feedback",
+    "title_zh": "用人类反馈训练语言模型遵循指令",
+    "authors": [
+     "Long Ouyang",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2022-03-04",
+    "summary": "监督微调、奖励模型、强化学习三步，让模型听懂要求。",
+    "abstract": "示例摘要。监督微调、奖励模型、强化学习三步，让模型听懂要求。监督微调、奖励模型、强化学习三步，让模型听懂要求。监督微调、奖励模型、强化学习三步，让模型听懂要求。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 82984,
+    "likes": 2130,
+    "stars": null,
+    "citations": 27204,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx230518290": {
+    "key": "task:t_fx230518290",
+    "arxiv_id": "2305.18290",
+    "task_id": "t_fx230518290",
+    "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+    "title_zh": "直接偏好优化：语言模型本身就是奖励模型",
+    "authors": [
+     "Rafael Rafailov"
+    ],
+    "org": "",
+    "published": "2023-05-06",
+    "summary": "省掉奖励模型和强化学习，直接用偏好对训练。",
+    "abstract": "示例摘要。省掉奖励模型和强化学习，直接用偏好对训练。省掉奖励模型和强化学习，直接用偏好对训练。省掉奖励模型和强化学习，直接用偏好对训练。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 56607,
+    "likes": 287,
+    "stars": null,
+    "citations": 35586,
+    "image": "https://paper-assets.alphaxiv.org/image/2305.18290v3.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx240203300": {
+    "key": "task:t_fx240203300",
+    "arxiv_id": "2402.03300",
+    "task_id": "t_fx240203300",
+    "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
+    "title_zh": "DeepSeekMath：开放模型数学推理的新高度",
+    "authors": [
+     "Zhihong Shao",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2024-02-02",
+    "summary": "提出 GRPO，用组内相对优势代替价值网络。",
+    "abstract": "示例摘要。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 32686,
+    "likes": 870,
+    "stars": null,
+    "citations": 57774,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx250112948": {
+    "key": "task:t_fx250112948",
+    "arxiv_id": "2501.12948",
+    "task_id": "t_fx250112948",
+    "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+    "title_zh": "DeepSeek-R1：用强化学习激发推理能力",
+    "authors": [
+     "DeepSeek-AI"
+    ],
+    "org": "",
+    "published": "2025-01-03",
+    "summary": "只靠可验证奖励，长链推理就能自己长出来。",
+    "abstract": "示例摘要。只靠可验证奖励，长链推理就能自己长出来。只靠可验证奖励，长链推理就能自己长出来。只靠可验证奖励，长链推理就能自己长出来。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 44798,
+    "likes": 1896,
+    "stars": 33547,
+    "citations": 58420,
+    "image": "https://paper-assets.alphaxiv.org/image/2501.12948v2.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2503.20783": {
+    "key": "arxiv:2503.20783",
+    "arxiv_id": "2503.20783",
+    "task_id": "",
+    "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
+    "title_zh": "重新审视 R1-Zero 式训练",
+    "authors": [
+     "Zichen Liu",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2025-03-21",
+    "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 86609,
+    "likes": 1788,
+    "stars": 23728,
+    "citations": 42383,
+    "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx220514135": {
+    "key": "task:t_fx220514135",
+    "arxiv_id": "2205.14135",
+    "task_id": "t_fx220514135",
+    "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+    "title_zh": "FlashAttention：考虑读写的快速精确注意力",
+    "authors": [
+     "Tri Dao",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2022-05-05",
+    "summary": "按显存层级重排计算，注意力不做近似也能更快。",
+    "abstract": "示例摘要。按显存层级重排计算，注意力不做近似也能更快。按显存层级重排计算，注意力不做近似也能更快。按显存层级重排计算，注意力不做近似也能更快。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 61623,
+    "likes": 2210,
+    "stars": 20980,
+    "citations": 43013,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx230906180": {
+    "key": "task:t_fx230906180",
+    "arxiv_id": "2309.06180",
+    "task_id": "t_fx230906180",
+    "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+    "title_zh": "PagedAttention：大模型服务的高效显存管理",
+    "authors": [
+     "Woosuk Kwon"
+    ],
+    "org": "",
+    "published": "2023-09-23",
+    "summary": "像操作系统分页一样管理 KV 缓存。",
+    "abstract": "示例摘要。像操作系统分页一样管理 KV 缓存。像操作系统分页一样管理 KV 缓存。像操作系统分页一样管理 KV 缓存。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 74917,
+    "likes": 2161,
+    "stars": null,
+    "citations": 19335,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx221117192": {
+    "key": "task:t_fx221117192",
+    "arxiv_id": "2211.17192",
+    "task_id": "t_fx221117192",
+    "title": "Fast Inference from Transformers via Speculative Decoding",
+    "title_zh": "用推测解码加速 Transformer 推理",
+    "authors": [
+     "Yaniv Leviathan",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2022-11-19",
+    "summary": "小模型先猜，大模型批量验证，结果分布不变。",
+    "abstract": "示例摘要。小模型先猜，大模型批量验证，结果分布不变。小模型先猜，大模型批量验证，结果分布不变。小模型先猜，大模型批量验证，结果分布不变。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 75813,
+    "likes": 991,
+    "stars": null,
+    "citations": 15975,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2401.15077": {
+    "key": "arxiv:2401.15077",
+    "arxiv_id": "2401.15077",
+    "task_id": "",
+    "title": "EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty",
+    "title_zh": "EAGLE：重新思考推测采样中的特征不确定性",
+    "authors": [
+     "Yuhui Li",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2024-01-01",
+    "summary": "在特征层做草稿，比在词元层更好猜。",
+    "abstract": "示例摘要。在特征层做草稿，比在词元层更好猜。在特征层做草稿，比在词元层更好猜。在特征层做草稿，比在词元层更好猜。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 1093,
+    "likes": 518,
+    "stars": null,
+    "citations": 42896,
+    "image": "https://paper-assets.alphaxiv.org/image/2401.15077v3.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2309.17453": {
+    "key": "arxiv:2309.17453",
+    "arxiv_id": "2309.17453",
+    "task_id": "",
+    "title": "Efficient Streaming Language Models with Attention Sinks",
+    "title_zh": "利用注意力汇实现流式语言模型",
+    "authors": [
+     "Guangxuan Xiao"
+    ],
+    "org": "",
+    "published": "2023-09-15",
+    "summary": "保留开头几个词元，模型就能一直读下去。",
+    "abstract": "示例摘要。保留开头几个词元，模型就能一直读下去。保留开头几个词元，模型就能一直读下去。保留开头几个词元，模型就能一直读下去。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 50132,
+    "likes": 1817,
+    "stars": null,
+    "citations": 28108,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2306.14048": {
+    "key": "arxiv:2306.14048",
+    "arxiv_id": "2306.14048",
+    "task_id": "",
+    "title": "H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models",
+    "title_zh": "H2O：保留高频命中的缓存以提升推理效率",
+    "authors": [
+     "Zhenyu Zhang"
+    ],
+    "org": "",
+    "published": "2023-06-22",
+    "summary": "只留下最常被关注的 KV，其余丢掉。",
+    "abstract": "示例摘要。只留下最常被关注的 KV，其余丢掉。只留下最常被关注的 KV，其余丢掉。只留下最常被关注的 KV，其余丢掉。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 76003,
+    "likes": 1146,
+    "stars": 38623,
+    "citations": 20419,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2312.00752": {
+    "key": "arxiv:2312.00752",
+    "arxiv_id": "2312.00752",
+    "task_id": "",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "title_zh": "Mamba：选择性状态空间的线性时间序列建模",
+    "authors": [
+     "Albert Gu",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-12-11",
+    "summary": "让状态空间模型按内容选择记住什么。",
+    "abstract": "示例摘要。让状态空间模型按内容选择记住什么。让状态空间模型按内容选择记住什么。让状态空间模型按内容选择记住什么。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 9978,
+    "likes": 1841,
+    "stars": 23695,
+    "citations": 20359,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.13245": {
+    "key": "arxiv:2305.13245",
+    "arxiv_id": "2305.13245",
+    "task_id": "",
+    "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+    "title_zh": "GQA：从多头检查点训练分组查询注意力",
+    "authors": [
+     "Joshua Ainslie"
+    ],
+    "org": "",
+    "published": "2023-05-27",
+    "summary": "几个查询头共用一组键值，速度和质量各取一头。",
+    "abstract": "示例摘要。几个查询头共用一组键值，速度和质量各取一头。几个查询头共用一组键值，速度和质量各取一头。几个查询头共用一组键值，速度和质量各取一头。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 53731,
+    "likes": 1403,
+    "stars": null,
+    "citations": 11939,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2010.11929": {
+    "key": "arxiv:2010.11929",
+    "arxiv_id": "2010.11929",
+    "task_id": "",
+    "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+    "title_zh": "一张图等于 16×16 个词",
+    "authors": [
+     "Alexey Dosovitskiy"
+    ],
+    "org": "",
+    "published": "2020-10-25",
+    "summary": "把图像切成小块当作词，直接交给 Transformer。",
+    "abstract": "示例摘要。把图像切成小块当作词，直接交给 Transformer。把图像切成小块当作词，直接交给 Transformer。把图像切成小块当作词，直接交给 Transformer。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 60498,
+    "likes": 209,
+    "stars": 29014,
+    "citations": 22113,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2103.00020": {
+    "key": "arxiv:2103.00020",
+    "arxiv_id": "2103.00020",
+    "task_id": "",
+    "title": "Learning Transferable Visual Models From Natural Language Supervision",
+    "title_zh": "从自然语言监督中学习可迁移的视觉模型",
+    "authors": [
+     "Alec Radford",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2021-02-23",
+    "summary": "用图文对比学习，让视觉模型听得懂文字类别。",
+    "abstract": "示例摘要。用图文对比学习，让视觉模型听得懂文字类别。用图文对比学习，让视觉模型听得懂文字类别。用图文对比学习，让视觉模型听得懂文字类别。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 71103,
+    "likes": 995,
+    "stars": null,
+    "citations": 41837,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx230408485": {
+    "key": "task:t_fx230408485",
+    "arxiv_id": "2304.08485",
+    "task_id": "t_fx230408485",
+    "title": "Visual Instruction Tuning",
+    "title_zh": "视觉指令微调",
+    "authors": [
+     "Haotian Liu",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-04-11",
+    "summary": "把图像特征接进语言模型，再用生成的指令数据微调。",
+    "abstract": "示例摘要。把图像特征接进语言模型，再用生成的指令数据微调。把图像特征接进语言模型，再用生成的指令数据微调。把图像特征接进语言模型，再用生成的指令数据微调。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 10055,
+    "likes": 2259,
+    "stars": null,
+    "citations": 53477,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx250213923": {
+    "key": "task:t_fx250213923",
+    "arxiv_id": "2502.13923",
+    "task_id": "t_fx250213923",
+    "title": "Qwen2.5-VL Technical Report",
+    "title_zh": "Qwen2.5-VL 技术报告",
+    "authors": [
+     "Shuai Bai"
+    ],
+    "org": "",
+    "published": "2025-02-10",
+    "summary": "动态分辨率加绝对时间编码，读文档看长视频。",
+    "abstract": "示例摘要。动态分辨率加绝对时间编码，读文档看长视频。动态分辨率加绝对时间编码，读文档看长视频。动态分辨率加绝对时间编码，读文档看长视频。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 83307,
+    "likes": 767,
+    "stars": null,
+    "citations": 30114,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2304.07193": {
+    "key": "arxiv:2304.07193",
+    "arxiv_id": "2304.07193",
+    "task_id": "",
+    "title": "DINOv2: Learning Robust Visual Features without Supervision",
+    "title_zh": "DINOv2：无需监督的稳健视觉特征",
+    "authors": [
+     "Maxime Oquab"
+    ],
+    "org": "",
+    "published": "2023-04-09",
+    "summary": "不用标注，也能学到拿来就用的视觉特征。",
+    "abstract": "示例摘要。不用标注，也能学到拿来就用的视觉特征。不用标注，也能学到拿来就用的视觉特征。不用标注，也能学到拿来就用的视觉特征。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 56399,
+    "likes": 1271,
+    "stars": 10179,
+    "citations": 2978,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2006.11239": {
+    "key": "arxiv:2006.11239",
+    "arxiv_id": "2006.11239",
+    "task_id": "",
+    "title": "Denoising Diffusion Probabilistic Models",
+    "title_zh": "去噪扩散概率模型",
+    "authors": [
+     "Jonathan Ho",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2020-06-08",
+    "summary": "一步步去噪，就能从噪声里画出图来。",
+    "abstract": "示例摘要。一步步去噪，就能从噪声里画出图来。一步步去噪，就能从噪声里画出图来。一步步去噪，就能从噪声里画出图来。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 3915,
+    "likes": 314,
+    "stars": 7934,
+    "citations": 57022,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2112.10752": {
+    "key": "arxiv:2112.10752",
+    "arxiv_id": "2112.10752",
+    "task_id": "",
+    "title": "High-Resolution Image Synthesis with Latent Diffusion Models",
+    "title_zh": "用潜空间扩散模型合成高分辨率图像",
+    "authors": [
+     "Robin Rombach"
+    ],
+    "org": "",
+    "published": "2021-12-13",
+    "summary": "先压缩再扩散，大图也画得起。",
+    "abstract": "示例摘要。先压缩再扩散，大图也画得起。先压缩再扩散，大图也画得起。先压缩再扩散，大图也画得起。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 22000,
+    "likes": 2363,
+    "stars": 4658,
+    "citations": 22124,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx221209748": {
+    "key": "task:t_fx221209748",
+    "arxiv_id": "2212.09748",
+    "task_id": "t_fx221209748",
+    "title": "Scalable Diffusion Models with Transformers",
+    "title_zh": "可扩展的 Transformer 扩散模型",
+    "authors": [
+     "William Peebles"
+    ],
+    "org": "",
+    "published": "2022-12-25",
+    "summary": "扩散模型换上 Transformer，越大越好。",
+    "abstract": "示例摘要。扩散模型换上 Transformer，越大越好。扩散模型换上 Transformer，越大越好。扩散模型换上 Transformer，越大越好。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 20033,
+    "likes": 1869,
+    "stars": null,
+    "citations": 32701,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2210.02747": {
+    "key": "arxiv:2210.02747",
+    "arxiv_id": "2210.02747",
+    "task_id": "",
+    "title": "Flow Matching for Generative Modeling",
+    "title_zh": "用于生成建模的流匹配",
+    "authors": [
+     "Yaron Lipman",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2022-10-14",
+    "summary": "直接回归速度场，路径更直，采样更快。",
+    "abstract": "示例摘要。直接回归速度场，路径更直，采样更快。直接回归速度场，路径更直，采样更快。直接回归速度场，路径更直，采样更快。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 37087,
+    "likes": 213,
+    "stars": 1367,
+    "citations": 35349,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx170603762": {
+    "key": "task:t_fx170603762",
+    "arxiv_id": "1706.03762",
+    "task_id": "t_fx170603762",
+    "title": "Attention Is All You Need",
+    "title_zh": "注意力就是你所需要的一切",
+    "authors": [
+     "Ashish Vaswani"
+    ],
+    "org": "",
+    "published": "2017-06-17",
+    "summary": "完全用注意力搭建序列模型，训练可以并行。",
+    "abstract": "示例摘要。完全用注意力搭建序列模型，训练可以并行。完全用注意力搭建序列模型，训练可以并行。完全用注意力搭建序列模型，训练可以并行。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 22430,
+    "likes": 1588,
+    "stars": null,
+    "citations": 51352,
+    "image": "https://paper-assets.alphaxiv.org/image/1706.03762v7.png",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2001.08361": {
+    "key": "arxiv:2001.08361",
+    "arxiv_id": "2001.08361",
+    "task_id": "",
+    "title": "Scaling Laws for Neural Language Models",
+    "title_zh": "神经语言模型的缩放律",
+    "authors": [
+     "Jared Kaplan",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2020-01-10",
+    "summary": "损失随参数、数据和算力按幂律下降。",
+    "abstract": "示例摘要。损失随参数、数据和算力按幂律下降。损失随参数、数据和算力按幂律下降。损失随参数、数据和算力按幂律下降。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 25664,
+    "likes": 1839,
+    "stars": null,
+    "citations": 26370,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx220315556": {
+    "key": "task:t_fx220315556",
+    "arxiv_id": "2203.15556",
+    "task_id": "t_fx220315556",
+    "title": "Training Compute-Optimal Large Language Models",
+    "title_zh": "训练算力最优的大语言模型",
+    "authors": [
+     "Jordan Hoffmann"
+    ],
+    "org": "",
+    "published": "2022-03-27",
+    "summary": "同样的算力，数据和参数应当一起长。",
+    "abstract": "示例摘要。同样的算力，数据和参数应当一起长。同样的算力，数据和参数应当一起长。同样的算力，数据和参数应当一起长。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 77048,
+    "likes": 980,
+    "stars": 561,
+    "citations": 33192,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2101.03961": {
+    "key": "arxiv:2101.03961",
+    "arxiv_id": "2101.03961",
+    "task_id": "",
+    "title": "Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity",
+    "title_zh": "Switch Transformer：简单稀疏的万亿参数模型",
+    "authors": [
+     "William Fedus"
+    ],
+    "org": "",
+    "published": "2021-01-22",
+    "summary": "每个词元只走一个专家，参数大了算力不涨。",
+    "abstract": "示例摘要。每个词元只走一个专家，参数大了算力不涨。每个词元只走一个专家，参数大了算力不涨。每个词元只走一个专家，参数大了算力不涨。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 56425,
+    "likes": 475,
+    "stars": null,
+    "citations": 47038,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2412.19437": {
+    "key": "arxiv:2412.19437",
+    "arxiv_id": "2412.19437",
+    "task_id": "",
+    "title": "DeepSeek-V3 Technical Report",
+    "title_zh": "DeepSeek-V3 技术报告",
+    "authors": [
+     "DeepSeek-AI",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2024-12-02",
+    "summary": "多头潜在注意力加混合专家，用少得多的卡训练大模型。",
+    "abstract": "示例摘要。多头潜在注意力加混合专家，用少得多的卡训练大模型。多头潜在注意力加混合专家，用少得多的卡训练大模型。多头潜在注意力加混合专家，用少得多的卡训练大模型。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 27612,
+    "likes": 708,
+    "stars": null,
+    "citations": 9854,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2106.09685": {
+    "key": "arxiv:2106.09685",
+    "arxiv_id": "2106.09685",
+    "task_id": "",
+    "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+    "title_zh": "LoRA：大语言模型的低秩适配",
+    "authors": [
+     "Edward J. Hu",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2021-06-07",
+    "summary": "只训练两个小矩阵，就能让大模型学会新任务。",
+    "abstract": "示例摘要。只训练两个小矩阵，就能让大模型学会新任务。只训练两个小矩阵，就能让大模型学会新任务。只训练两个小矩阵，就能让大模型学会新任务。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 68942,
+    "likes": 1356,
+    "stars": null,
+    "citations": 32077,
+    "image": "",
+    "reasons": [],
+    "match": 0.0,
+    "saved": false,
+    "seen": false
+   }
+  },
+  "built_at": 1798560000,
+  "agent": "claude",
+  "model": "claude-opus-5-6"
+ },
+ "job": {
+  "status": "idle",
+  "stage": "",
+  "progress": 0,
+  "error": ""
+ }
+}

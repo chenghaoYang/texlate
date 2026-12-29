@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Connect } from "vite";
+import { exploreFixtures } from "./fixtures/server.ts";
 
 const require = createRequire(import.meta.url);
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -116,7 +117,13 @@ function katexWoff2Only(): Plugin {
 const API_TARGET = process.env.VITE_API_TARGET ?? "http://127.0.0.1:8765";
 
 export default defineConfig({
-    plugins: [solid(), pdfjsDevAssets(), katexWoff2Only(), pdfjsAssetsPlugin()],
+    plugins: [
+        solid(),
+        exploreFixtures(),
+        pdfjsDevAssets(),
+        katexWoff2Only(),
+        pdfjsAssetsPlugin(),
+    ],
     server: {
         port: 5199,
         strictPort: true,

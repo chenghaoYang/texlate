@@ -1,0 +1,1148 @@
+{
+ "edition": {
+  "date": "2026-12-29",
+  "lang": "zh",
+  "headline": "多想一会儿，值不值",
+  "intro": "你最近读的三篇都在讨论同一件事：训练结束以后，算力还能花在哪里。今天从这里开始。",
+  "stories": [
+   {
+    "id": "think-longer",
+    "format": "cover",
+    "kicker": "今日主线",
+    "title": "多想一会儿，值不值",
+    "dek": "测试时算力与更大的模型，到底该把钱花在哪边？三篇论文给出了不同的答案。",
+    "minutes": 6,
+    "art": {
+     "motif": "orbit",
+     "hue": 262,
+     "seed": 28420
+    },
+    "papers": [
+     "task:t_fx240803314",
+     "arxiv:2501.19393",
+     "arxiv:2203.11171"
+    ],
+    "by": "agent",
+    "blocks": [
+     {
+      "type": "prose",
+      "text": "给模型更多思考时间，和把模型做得更大，是两种花钱的方式。前者每回答一次都要付费，后者只在训练时付一次。\n\n**分界线在题目难度。** 简单题多想一会儿就能补上差距，难题则需要更大的模型先见过足够多的东西。[1]",
+      "cites": [
+       {
+        "paper": "task:t_fx240803314",
+        "page": 1,
+        "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+        "verified": true
+       }
+      ]
+     },
+     {
+      "type": "scatter",
+      "title": "每道题的算力与准确率（示例数据）",
+      "x_label": "每题算力，相对值",
+      "y_label": "准确率 %",
+      "x_scale": "log",
+      "note": "示例数据，仅用于界面开发。",
+      "points": [
+       {
+        "label": "小模型 · 直接回答",
+        "x": 1,
+        "y": 42,
+        "size": 1,
+        "paper": "",
+        "highlight": false,
+        "cite": null
+       },
+       {
+        "label": "小模型 · 投票",
+        "x": 8,
+        "y": 55,
+        "size": 1,
+        "paper": "arxiv:2203.11171",
+        "highlight": false,
+        "cite": null
+       },
+       {
+        "label": "小模型 · 按难度分配",
+        "x": 16,
+        "y": 66,
+        "size": 1.4,
+        "paper": "task:t_fx240803314",
+        "highlight": true,
+        "cite": null
+       },
+       {
+        "label": "大模型 · 直接回答",
+        "x": 14,
+        "y": 61,
+        "size": 2.2,
+        "paper": "",
+        "highlight": false,
+        "cite": null
+       },
+       {
+        "label": "强制续想",
+        "x": 30,
+        "y": 68,
+        "size": 1.2,
+        "paper": "arxiv:2501.19393",
+        "highlight": false,
+        "cite": null
+       }
+      ]
+     },
+     {
+      "type": "callout",
+      "tone": "question",
+      "title": "还没有答案的问题",
+      "text": "验证器出错时，多想会不会让模型更坚定地答错？"
+     },
+     {
+      "type": "papers",
+      "title": "按这个顺序读",
+      "items": [
+       {
+        "paper": "arxiv:2203.11171",
+        "reason": "先看最朴素的做法：采样后投票。"
+       },
+       {
+        "paper": "task:t_fx240803314",
+        "reason": "再看怎样按难度分配算力。"
+       },
+       {
+        "paper": "arxiv:2501.19393",
+        "reason": "最后看只用一千条数据能走多远。"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "grpo-bias",
+    "format": "versus",
+    "kicker": "两种看法",
+    "title": "GRPO 真的需要那么多技巧吗",
+    "dek": "一篇提出它，一篇拆开它。你读过前者，后者值得接着看。",
+    "minutes": 4,
+    "art": {
+     "motif": "terrain",
+     "hue": 352,
+     "seed": 45541
+    },
+    "papers": [
+     "task:t_fx240203300",
+     "arxiv:2503.20783"
+    ],
+    "by": "agent",
+    "blocks": [
+     {
+      "type": "table",
+      "title": "同一个算法，两种解释",
+      "note": "",
+      "columns": [
+       {
+        "label": "DeepSeekMath",
+        "paper": "task:t_fx240203300",
+        "align": "left"
+       },
+       {
+        "label": "重新审视 R1-Zero",
+        "paper": "arxiv:2503.20783",
+        "align": "left"
+       }
+      ],
+      "rows": [
+       {
+        "label": "优势估计",
+        "highlight": false,
+        "cells": [
+         {
+          "text": "组内标准化",
+          "mark": "",
+          "cite": null
+         },
+         {
+          "text": "认为标准化引入偏差",
+          "mark": "",
+          "cite": null
+         }
+        ]
+       },
+       {
+        "label": "长度归一",
+        "highlight": true,
+        "cells": [
+         {
+          "text": "按回答长度平均",
+          "mark": "yes",
+          "cite": null
+         },
+         {
+          "text": "去掉，避免偏好长错答",
+          "mark": "no",
+          "cite": null
+         }
+        ]
+       },
+       {
+        "label": "价值网络",
+        "highlight": false,
+        "cells": [
+         {
+          "text": "不需要",
+          "mark": "no",
+          "cite": null
+         },
+         {
+          "text": "不需要",
+          "mark": "no",
+          "cite": null
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "gap-verifier",
+    "format": "gap",
+    "kicker": "你可能错过了",
+    "title": "你的论文都在引用它",
+    "dek": "《Let’s Verify Step by Step》被你库里 4 篇论文引用，你还没有读过。",
+    "minutes": 2,
+    "art": {
+     "motif": "orbit",
+     "hue": 242,
+     "seed": 71239
+    },
+    "papers": [
+     "arxiv:2305.20050"
+    ],
+    "by": "local",
+    "blocks": []
+   },
+   {
+    "id": "number-draft",
+    "format": "number",
+    "kicker": "一个数字",
+    "title": "2.8×",
+    "dek": "在特征层做草稿，解码速度的提升（示例数据）。",
+    "minutes": 2,
+    "art": {
+     "motif": "lattice",
+     "hue": 222,
+     "seed": 73790
+    },
+    "papers": [
+     "arxiv:2401.15077"
+    ],
+    "by": "agent",
+    "blocks": [
+     {
+      "type": "bars",
+      "title": "解码速度（示例数据）",
+      "unit": "×",
+      "better": "higher",
+      "note": "示例数据，仅用于界面开发。",
+      "items": [
+       {
+        "label": "逐词生成",
+        "value": 1.0,
+        "group": "",
+        "highlight": false,
+        "cite": null
+       },
+       {
+        "label": "推测解码",
+        "value": 1.9,
+        "group": "",
+        "highlight": false,
+        "cite": null
+       },
+       {
+        "label": "EAGLE",
+        "value": 2.8,
+        "group": "",
+        "highlight": true,
+        "cite": null
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "question-sink",
+    "format": "question",
+    "kicker": "想一想",
+    "title": "为什么丢掉开头几个词元，模型就崩了",
+    "dek": "注意力汇现象的一个直观解释，以及它怎样让流式推理成为可能。",
+    "minutes": 3,
+    "art": {
+     "motif": "lattice",
+     "hue": 192,
+     "seed": 14620
+    },
+    "papers": [
+     "arxiv:2309.17453"
+    ],
+    "by": "agent",
+    "blocks": []
+   }
+  ],
+  "shelves": [
+   {
+    "id": "cocited",
+    "kind": "cocited",
+    "title": "你的论文都在引用",
+    "note": "被你库里至少三篇论文引用，还没有收入",
+    "papers": [
+     "arxiv:2305.20050",
+     "arxiv:2203.02155",
+     "arxiv:2203.11171",
+     "arxiv:2303.11366",
+     "arxiv:2305.10601",
+     "arxiv:2103.00020"
+    ]
+   },
+   {
+    "id": "similar-spec",
+    "kind": "similar",
+    "title": "接着《推测解码》往下读",
+    "note": "与你最近打开的论文内容相近",
+    "papers": [
+     "arxiv:2401.15077",
+     "arxiv:2309.17453",
+     "arxiv:2306.14048",
+     "arxiv:2305.13245",
+     "arxiv:2312.00752"
+    ]
+   },
+   {
+    "id": "trending",
+    "kind": "trending",
+    "title": "同行正在读",
+    "note": "近 7 天热度，按你的兴趣筛过",
+    "papers": [
+     "arxiv:2501.19393",
+     "arxiv:2503.20783",
+     "arxiv:2405.15793",
+     "arxiv:2304.07193"
+    ]
+   },
+   {
+    "id": "bridge",
+    "kind": "bridge",
+    "title": "跳出常看的方向",
+    "note": "与你的兴趣只有一处相连，偶尔看看",
+    "papers": [
+     "arxiv:2210.02747",
+     "arxiv:2305.16291",
+     "arxiv:2101.03961",
+     "arxiv:2006.11239"
+    ]
+   }
+  ],
+  "papers": {
+   "task:t_fx240803314": {
+    "key": "task:t_fx240803314",
+    "arxiv_id": "2408.03314",
+    "task_id": "t_fx240803314",
+    "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+    "title_zh": "优化测试时算力可以比扩大参数更有效",
+    "authors": [
+     "Charlie Snell",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2024-08-24",
+    "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 75320,
+    "likes": 885,
+    "stars": null,
+    "citations": 37449,
+    "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+    "reasons": [
+     {
+      "kind": "theme",
+      "text": "你的核心兴趣：推理与测试时算力",
+      "papers": []
+     }
+    ],
+    "match": 0.94,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2501.19393": {
+    "key": "arxiv:2501.19393",
+    "arxiv_id": "2501.19393",
+    "task_id": "",
+    "title": "s1: Simple test-time scaling",
+    "title_zh": "s1：简单的测试时扩展",
+    "authors": [
+     "Niklas Muennighoff",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2025-01-04",
+    "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
+    "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 1120,
+    "likes": 1566,
+    "stars": null,
+    "citations": 46738,
+    "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+    "reasons": [
+     {
+      "kind": "trending",
+      "text": "近 7 天浏览量上升 3 倍",
+      "papers": []
+     }
+    ],
+    "match": 0.91,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2203.11171": {
+    "key": "arxiv:2203.11171",
+    "arxiv_id": "2203.11171",
+    "task_id": "",
+    "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+    "title_zh": "自洽性提升语言模型的思维链推理",
+    "authors": [
+     "Xuezhi Wang"
+    ],
+    "org": "",
+    "published": "2022-03-17",
+    "summary": "采样多条思维链再投票，比只走一条更稳。",
+    "abstract": "示例摘要。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 8201,
+    "likes": 2187,
+    "stars": null,
+    "citations": 14334,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "4 篇引用",
+      "papers": [
+       "task:t_fx240803314",
+       "task:t_fx240203300",
+       "task:t_fx250112948",
+       "task:t_fx220111903"
+      ]
+     }
+    ],
+    "match": 0.86,
+    "saved": false,
+    "seen": false
+   },
+   "task:t_fx240203300": {
+    "key": "task:t_fx240203300",
+    "arxiv_id": "2402.03300",
+    "task_id": "t_fx240203300",
+    "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
+    "title_zh": "DeepSeekMath：开放模型数学推理的新高度",
+    "authors": [
+     "Zhihong Shao",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2024-02-02",
+    "summary": "提出 GRPO，用组内相对优势代替价值网络。",
+    "abstract": "示例摘要。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 32686,
+    "likes": 870,
+    "stars": null,
+    "citations": 57774,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "theme",
+      "text": "已在你的论文库",
+      "papers": []
+     }
+    ],
+    "match": 0.9,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2503.20783": {
+    "key": "arxiv:2503.20783",
+    "arxiv_id": "2503.20783",
+    "task_id": "",
+    "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
+    "title_zh": "重新审视 R1-Zero 式训练",
+    "authors": [
+     "Zichen Liu",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2025-03-21",
+    "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 86609,
+    "likes": 1788,
+    "stars": 23728,
+    "citations": 42383,
+    "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+    "reasons": [
+     {
+      "kind": "trending",
+      "text": "近 7 天新增 420 次收藏",
+      "papers": []
+     }
+    ],
+    "match": 0.89,
+    "saved": true,
+    "seen": false
+   },
+   "arxiv:2305.20050": {
+    "key": "arxiv:2305.20050",
+    "arxiv_id": "2305.20050",
+    "task_id": "",
+    "title": "Let's Verify Step by Step",
+    "title_zh": "让我们逐步验证",
+    "authors": [
+     "Hunter Lightman"
+    ],
+    "org": "",
+    "published": "2023-05-11",
+    "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
+    "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 24957,
+    "likes": 204,
+    "stars": null,
+    "citations": 9956,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "4 篇引用",
+      "papers": [
+       "task:t_fx240803314",
+       "task:t_fx250112948",
+       "task:t_fx240203300",
+       "task:t_fx220111903"
+      ]
+     }
+    ],
+    "match": 0.88,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2401.15077": {
+    "key": "arxiv:2401.15077",
+    "arxiv_id": "2401.15077",
+    "task_id": "",
+    "title": "EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty",
+    "title_zh": "EAGLE：重新思考推测采样中的特征不确定性",
+    "authors": [
+     "Yuhui Li",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2024-01-01",
+    "summary": "在特征层做草稿，比在词元层更好猜。",
+    "abstract": "示例摘要。在特征层做草稿，比在词元层更好猜。在特征层做草稿，比在词元层更好猜。在特征层做草稿，比在词元层更好猜。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 1093,
+    "likes": 518,
+    "stars": null,
+    "citations": 42896,
+    "image": "https://paper-assets.alphaxiv.org/image/2401.15077v3.png",
+    "reasons": [
+     {
+      "kind": "similar",
+      "text": "共同关键词：draft model、verification",
+      "papers": [
+       "task:t_fx221117192"
+      ]
+     }
+    ],
+    "match": 0.84,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2309.17453": {
+    "key": "arxiv:2309.17453",
+    "arxiv_id": "2309.17453",
+    "task_id": "",
+    "title": "Efficient Streaming Language Models with Attention Sinks",
+    "title_zh": "利用注意力汇实现流式语言模型",
+    "authors": [
+     "Guangxuan Xiao"
+    ],
+    "org": "",
+    "published": "2023-09-15",
+    "summary": "保留开头几个词元，模型就能一直读下去。",
+    "abstract": "示例摘要。保留开头几个词元，模型就能一直读下去。保留开头几个词元，模型就能一直读下去。保留开头几个词元，模型就能一直读下去。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 50132,
+    "likes": 1817,
+    "stars": null,
+    "citations": 28108,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "similar",
+      "text": "共同关键词：KV cache、streaming",
+      "papers": [
+       "task:t_fx230906180"
+      ]
+     }
+    ],
+    "match": 0.8,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2203.02155": {
+    "key": "arxiv:2203.02155",
+    "arxiv_id": "2203.02155",
+    "task_id": "",
+    "title": "Training language models to follow instructions with human feedback",
+    "title_zh": "用人类反馈训练语言模型遵循指令",
+    "authors": [
+     "Long Ouyang",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2022-03-04",
+    "summary": "监督微调、奖励模型、强化学习三步，让模型听懂要求。",
+    "abstract": "示例摘要。监督微调、奖励模型、强化学习三步，让模型听懂要求。监督微调、奖励模型、强化学习三步，让模型听懂要求。监督微调、奖励模型、强化学习三步，让模型听懂要求。",
+    "topics": [
+     "RLHF",
+     "DPO",
+     "GRPO"
+    ],
+    "views": 82984,
+    "likes": 2130,
+    "stars": null,
+    "citations": 27204,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "5 篇引用",
+      "papers": [
+       "task:t_fx230518290",
+       "task:t_fx240203300",
+       "task:t_fx250112948",
+       "task:t_fx231006770",
+       "task:t_fx250213923"
+      ]
+     }
+    ],
+    "match": 0.85,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2303.11366": {
+    "key": "arxiv:2303.11366",
+    "arxiv_id": "2303.11366",
+    "task_id": "",
+    "title": "Reflexion: Language Agents with Verbal Reinforcement Learning",
+    "title_zh": "Reflexion：用语言做强化学习的智能体",
+    "authors": [
+     "Noah Shinn",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2023-03-07",
+    "summary": "把失败写成自然语言的反思，下一轮带着教训重试。",
+    "abstract": "示例摘要。把失败写成自然语言的反思，下一轮带着教训重试。把失败写成自然语言的反思，下一轮带着教训重试。把失败写成自然语言的反思，下一轮带着教训重试。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 67709,
+    "likes": 2285,
+    "stars": 37106,
+    "citations": 57115,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "3 篇引用",
+      "papers": [
+       "task:t_fx231006770",
+       "task:t_fx221003629",
+       "task:t_fx240803314"
+      ]
+     }
+    ],
+    "match": 0.78,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.10601": {
+    "key": "arxiv:2305.10601",
+    "arxiv_id": "2305.10601",
+    "task_id": "",
+    "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+    "title_zh": "思维树：让大语言模型审慎解题",
+    "authors": [
+     "Shunyu Yao"
+    ],
+    "org": "",
+    "published": "2023-05-06",
+    "summary": "把推理变成可回溯的搜索，用模型自评决定往哪走。",
+    "abstract": "示例摘要。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。",
+    "topics": [
+     "chain-of-thought",
+     "test-time compute",
+     "verifier"
+    ],
+    "views": 81372,
+    "likes": 197,
+    "stars": null,
+    "citations": 48150,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "3 篇引用",
+      "papers": [
+       "task:t_fx240803314",
+       "task:t_fx221003629",
+       "task:t_fx220111903"
+      ]
+     }
+    ],
+    "match": 0.77,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2103.00020": {
+    "key": "arxiv:2103.00020",
+    "arxiv_id": "2103.00020",
+    "task_id": "",
+    "title": "Learning Transferable Visual Models From Natural Language Supervision",
+    "title_zh": "从自然语言监督中学习可迁移的视觉模型",
+    "authors": [
+     "Alec Radford",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2021-02-23",
+    "summary": "用图文对比学习，让视觉模型听得懂文字类别。",
+    "abstract": "示例摘要。用图文对比学习，让视觉模型听得懂文字类别。用图文对比学习，让视觉模型听得懂文字类别。用图文对比学习，让视觉模型听得懂文字类别。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 71103,
+    "likes": 995,
+    "stars": null,
+    "citations": 41837,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "cocited",
+      "text": "3 篇引用",
+      "papers": [
+       "task:t_fx230408485",
+       "task:t_fx250213923",
+       "task:t_fx221209748"
+      ]
+     }
+    ],
+    "match": 0.74,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2306.14048": {
+    "key": "arxiv:2306.14048",
+    "arxiv_id": "2306.14048",
+    "task_id": "",
+    "title": "H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models",
+    "title_zh": "H2O：保留高频命中的缓存以提升推理效率",
+    "authors": [
+     "Zhenyu Zhang"
+    ],
+    "org": "",
+    "published": "2023-06-22",
+    "summary": "只留下最常被关注的 KV，其余丢掉。",
+    "abstract": "示例摘要。只留下最常被关注的 KV，其余丢掉。只留下最常被关注的 KV，其余丢掉。只留下最常被关注的 KV，其余丢掉。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 76003,
+    "likes": 1146,
+    "stars": 38623,
+    "citations": 20419,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "similar",
+      "text": "共同关键词：KV cache",
+      "papers": [
+       "task:t_fx230906180"
+      ]
+     }
+    ],
+    "match": 0.76,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.13245": {
+    "key": "arxiv:2305.13245",
+    "arxiv_id": "2305.13245",
+    "task_id": "",
+    "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+    "title_zh": "GQA：从多头检查点训练分组查询注意力",
+    "authors": [
+     "Joshua Ainslie"
+    ],
+    "org": "",
+    "published": "2023-05-27",
+    "summary": "几个查询头共用一组键值，速度和质量各取一头。",
+    "abstract": "示例摘要。几个查询头共用一组键值，速度和质量各取一头。几个查询头共用一组键值，速度和质量各取一头。几个查询头共用一组键值，速度和质量各取一头。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 53731,
+    "likes": 1403,
+    "stars": null,
+    "citations": 11939,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "similar",
+      "text": "共同关键词：multi-query attention",
+      "papers": [
+       "task:t_fx220514135"
+      ]
+     }
+    ],
+    "match": 0.71,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2312.00752": {
+    "key": "arxiv:2312.00752",
+    "arxiv_id": "2312.00752",
+    "task_id": "",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "title_zh": "Mamba：选择性状态空间的线性时间序列建模",
+    "authors": [
+     "Albert Gu",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-12-11",
+    "summary": "让状态空间模型按内容选择记住什么。",
+    "abstract": "示例摘要。让状态空间模型按内容选择记住什么。让状态空间模型按内容选择记住什么。让状态空间模型按内容选择记住什么。",
+    "topics": [
+     "KV cache",
+     "speculative decoding",
+     "attention"
+    ],
+    "views": 9978,
+    "likes": 1841,
+    "stars": 23695,
+    "citations": 20359,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "similar",
+      "text": "共同关键词：long context",
+      "papers": [
+       "task:t_fx220514135"
+      ]
+     }
+    ],
+    "match": 0.66,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2405.15793": {
+    "key": "arxiv:2405.15793",
+    "arxiv_id": "2405.15793",
+    "task_id": "",
+    "title": "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering",
+    "title_zh": "SWE-agent：为智能体设计的计算机界面",
+    "authors": [
+     "John Yang"
+    ],
+    "org": "",
+    "published": "2024-05-20",
+    "summary": "给模型换一套顺手的命令界面，修复率随之上升。",
+    "abstract": "示例摘要。给模型换一套顺手的命令界面，修复率随之上升。给模型换一套顺手的命令界面，修复率随之上升。给模型换一套顺手的命令界面，修复率随之上升。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 36437,
+    "likes": 377,
+    "stars": 15081,
+    "citations": 54532,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "trending",
+      "text": "近 7 天浏览量上升 2 倍",
+      "papers": []
+     }
+    ],
+    "match": 0.79,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2304.07193": {
+    "key": "arxiv:2304.07193",
+    "arxiv_id": "2304.07193",
+    "task_id": "",
+    "title": "DINOv2: Learning Robust Visual Features without Supervision",
+    "title_zh": "DINOv2：无需监督的稳健视觉特征",
+    "authors": [
+     "Maxime Oquab"
+    ],
+    "org": "",
+    "published": "2023-04-09",
+    "summary": "不用标注，也能学到拿来就用的视觉特征。",
+    "abstract": "示例摘要。不用标注，也能学到拿来就用的视觉特征。不用标注，也能学到拿来就用的视觉特征。不用标注，也能学到拿来就用的视觉特征。",
+    "topics": [
+     "vision encoder",
+     "CLIP",
+     "video"
+    ],
+    "views": 56399,
+    "likes": 1271,
+    "stars": 10179,
+    "citations": 2978,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "trending",
+      "text": "近 30 天持续靠前",
+      "papers": []
+     }
+    ],
+    "match": 0.6,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2210.02747": {
+    "key": "arxiv:2210.02747",
+    "arxiv_id": "2210.02747",
+    "task_id": "",
+    "title": "Flow Matching for Generative Modeling",
+    "title_zh": "用于生成建模的流匹配",
+    "authors": [
+     "Yaron Lipman",
+     "Coauthor One"
+    ],
+    "org": "",
+    "published": "2022-10-14",
+    "summary": "直接回归速度场，路径更直，采样更快。",
+    "abstract": "示例摘要。直接回归速度场，路径更直，采样更快。直接回归速度场，路径更直，采样更快。直接回归速度场，路径更直，采样更快。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 37087,
+    "likes": 213,
+    "stars": 1367,
+    "citations": 35349,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "bridge",
+      "text": "与 DiT 相连",
+      "papers": [
+       "task:t_fx221209748"
+      ]
+     }
+    ],
+    "match": 0.44,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2305.16291": {
+    "key": "arxiv:2305.16291",
+    "arxiv_id": "2305.16291",
+    "task_id": "",
+    "title": "Voyager: An Open-Ended Embodied Agent with Large Language Models",
+    "title_zh": "Voyager：开放世界中的终身学习智能体",
+    "authors": [
+     "Guanzhi Wang",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2023-05-05",
+    "summary": "把学会的技能存成代码库，越玩越强。",
+    "abstract": "示例摘要。把学会的技能存成代码库，越玩越强。把学会的技能存成代码库，越玩越强。把学会的技能存成代码库，越玩越强。",
+    "topics": [
+     "tool use",
+     "SWE-bench",
+     "planning"
+    ],
+    "views": 40817,
+    "likes": 136,
+    "stars": null,
+    "citations": 54301,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "bridge",
+      "text": "与 ReAct 相连",
+      "papers": [
+       "task:t_fx221003629"
+      ]
+     }
+    ],
+    "match": 0.48,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2101.03961": {
+    "key": "arxiv:2101.03961",
+    "arxiv_id": "2101.03961",
+    "task_id": "",
+    "title": "Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity",
+    "title_zh": "Switch Transformer：简单稀疏的万亿参数模型",
+    "authors": [
+     "William Fedus"
+    ],
+    "org": "",
+    "published": "2021-01-22",
+    "summary": "每个词元只走一个专家，参数大了算力不涨。",
+    "abstract": "示例摘要。每个词元只走一个专家，参数大了算力不涨。每个词元只走一个专家，参数大了算力不涨。每个词元只走一个专家，参数大了算力不涨。",
+    "topics": [
+     "scaling laws",
+     "MoE",
+     "pretraining"
+    ],
+    "views": 56425,
+    "likes": 475,
+    "stars": null,
+    "citations": 47038,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "bridge",
+      "text": "与 Chinchilla 相连",
+      "papers": [
+       "task:t_fx220315556"
+      ]
+     }
+    ],
+    "match": 0.46,
+    "saved": false,
+    "seen": false
+   },
+   "arxiv:2006.11239": {
+    "key": "arxiv:2006.11239",
+    "arxiv_id": "2006.11239",
+    "task_id": "",
+    "title": "Denoising Diffusion Probabilistic Models",
+    "title_zh": "去噪扩散概率模型",
+    "authors": [
+     "Jonathan Ho",
+     "Coauthor One",
+     "Coauthor Two"
+    ],
+    "org": "",
+    "published": "2020-06-08",
+    "summary": "一步步去噪，就能从噪声里画出图来。",
+    "abstract": "示例摘要。一步步去噪，就能从噪声里画出图来。一步步去噪，就能从噪声里画出图来。一步步去噪，就能从噪声里画出图来。",
+    "topics": [
+     "diffusion",
+     "flow matching",
+     "DiT"
+    ],
+    "views": 3915,
+    "likes": 314,
+    "stars": 7934,
+    "citations": 57022,
+    "image": "",
+    "reasons": [
+     {
+      "kind": "bridge",
+      "text": "与 DiT 相连",
+      "papers": [
+       "task:t_fx221209748"
+      ]
+     }
+    ],
+    "match": 0.42,
+    "saved": false,
+    "seen": false
+   }
+  },
+  "built_at": 1798560000,
+  "agent": "claude",
+  "model": "claude-opus-5-6",
+  "sources": [
+   "本机论文库 15 篇",
+   "alphaXiv 近 7 天榜单",
+   "arXiv 最新投稿"
+  ]
+ },
+ "dates": [
+  "2026-12-29",
+  "2026-12-28",
+  "2026-12-27"
+ ],
+ "consent": false,
+ "agent": "claude",
+ "job": {
+  "status": "idle",
+  "stage": "",
+  "progress": 0,
+  "error": ""
+ }
+}

@@ -1,0 +1,77 @@
+{
+ "papers": [
+  {
+   "key": "arxiv:2503.20783",
+   "arxiv_id": "2503.20783",
+   "task_id": "",
+   "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
+   "title_zh": "重新审视 R1-Zero 式训练",
+   "authors": [
+    "Zichen Liu",
+    "Coauthor One"
+   ],
+   "org": "",
+   "published": "2025-03-21",
+   "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
+   "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
+   "topics": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "views": 86609,
+   "likes": 1788,
+   "stars": 23728,
+   "citations": 42383,
+   "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+   "reasons": [
+    {
+     "kind": "contrast",
+     "text": "对你读过的 DeepSeekMath 提出了不同看法",
+     "papers": [
+      "task:t_fx240203300"
+     ]
+    }
+   ],
+   "match": 0.89,
+   "saved": true,
+   "seen": false
+  },
+  {
+   "key": "arxiv:2305.20050",
+   "arxiv_id": "2305.20050",
+   "task_id": "",
+   "title": "Let's Verify Step by Step",
+   "title_zh": "让我们逐步验证",
+   "authors": [
+    "Hunter Lightman"
+   ],
+   "org": "",
+   "published": "2023-05-11",
+   "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
+   "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
+   "topics": [
+    "chain-of-thought",
+    "test-time compute",
+    "verifier"
+   ],
+   "views": 24957,
+   "likes": 204,
+   "stars": null,
+   "citations": 9956,
+   "image": "",
+   "reasons": [
+    {
+     "kind": "cocited",
+     "text": "4 篇引用",
+     "papers": [
+      "task:t_fx240803314"
+     ]
+    }
+   ],
+   "match": 0.88,
+   "saved": true,
+   "seen": false
+  }
+ ]
+}

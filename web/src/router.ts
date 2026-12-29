@@ -7,7 +7,10 @@ import { batch, createSignal } from "solid-js";
 export type Route =
     | { page: "home"; arxivId?: string }
     | { page: "tasks"; query?: string }
-    | { page: "discover" }
+    | { page: "discover"; story?: string }
+    | { page: "atlas"; focus?: string }
+    | { page: "ask"; thread?: string; question?: string; scope?: string[] }
+    | { page: "charts" }
     | {
           page: "reader";
           taskId: string;
@@ -65,7 +68,27 @@ export function parseHash(hash: string): Route {
         const query = new URLSearchParams(hash.split("?", 2)[1]).get("q");
         return query ? { page: "tasks", query } : { page: "tasks" };
     }
-    if (/^#\/discover(?:[/?#]|$)/.test(hash)) return { page: "discover" };
+    const [path, qs] = hash.split("?", 2);
+    const query = new URLSearchParams(qs);
+    if (/^#\/discover(?:[/?#]|$)/.test(hash)) {
+        const story = query.get("story");
+        return story ? { page: "discover", story } : { page: "discover" };
+    }
+    if (/^#\/charts(?:[/?#]|$)/.test(hash)) return { page: "charts" };
+    if (/^#\/atlas(?:[/?#]|$)/.test(hash)) {
+        const focus = query.get("focus");
+        return focus ? { page: "atlas", focus } : { page: "atlas" };
+    }
+    if (/^#\/ask(?:[/?#]|$)/.test(hash)) {
+        const out: Route = { page: "ask" };
+        const thread = /^#\/ask\/([A-Za-z0-9_-]+)$/.exec(path);
+        const question = query.get("q");
+        const scope = query.getAll("paper");
+        if (thread) out.thread = thread[1];
+        if (question) out.question = question;
+        if (scope.length) out.scope = scope;
+        return out;
+    }
     if (/^#\/settings(?:[/?#]|$)/.test(hash)) return { page: "settings" };
     return { page: "home" };
 }
@@ -78,7 +101,22 @@ export function hrefOf(to: Route): string {
                 ? "#/tasks?" + new URLSearchParams({ q: to.query })
                 : "#/tasks";
         case "discover":
-            return "#/discover";
+            return to.story
+                ? "#/discover?" + new URLSearchParams({ story: to.story })
+                : "#/discover";
+        case "charts":
+            return "#/charts";
+        case "atlas":
+            return to.focus
+                ? "#/atlas?" + new URLSearchParams({ focus: to.focus })
+                : "#/atlas";
+        case "ask": {
+            const sp = new URLSearchParams();
+            if (to.question) sp.set("q", to.question);
+            for (const key of to.scope ?? []) sp.append("paper", key);
+            const base = to.thread ? `#/ask/${to.thread}` : "#/ask";
+            return sp.size ? `${base}?${sp}` : base;
+        }
         case "settings":
             return "#/settings";
         case "reader": {

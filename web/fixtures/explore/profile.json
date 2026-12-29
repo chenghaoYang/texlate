@@ -1,0 +1,1002 @@
+{
+ "themes": [
+  {
+   "id": "reason",
+   "name": "推理与测试时算力",
+   "name_en": "chain-of-thought",
+   "summary": "让模型在作答时多想，以及怎样把这些算力花在刀刃上。",
+   "keywords": [
+    "chain-of-thought",
+    "test-time compute",
+    "verifier"
+   ],
+   "queries": [
+    "chain-of-thought",
+    "test-time compute",
+    "verifier"
+   ],
+   "questions": [
+    "什么时候多想比更大的模型划算",
+    "验证器不可靠时怎么办"
+   ],
+   "weight": 0.95,
+   "trend": "rising",
+   "pinned": true,
+   "muted": false,
+   "hue": 262,
+   "papers": [
+    "task:t_fx220111903",
+    "task:t_fx240803314"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 126
+    },
+    {
+     "month": "2026-02",
+     "count": 140
+    },
+    {
+     "month": "2026-03",
+     "count": 149
+    },
+    {
+     "month": "2026-04",
+     "count": 161
+    },
+    {
+     "month": "2026-05",
+     "count": 181
+    },
+    {
+     "month": "2026-06",
+     "count": 194
+    },
+    {
+     "month": "2026-07",
+     "count": 217
+    },
+    {
+     "month": "2026-08",
+     "count": 223
+    },
+    {
+     "month": "2026-09",
+     "count": 241
+    },
+    {
+     "month": "2026-10",
+     "count": 259
+    },
+    {
+     "month": "2026-11",
+     "count": 280
+    },
+    {
+     "month": "2026-12",
+     "count": 288
+    }
+   ]
+  },
+  {
+   "id": "rl",
+   "name": "后训练与强化学习",
+   "name_en": "RLHF",
+   "summary": "从人类偏好到可验证奖励，后训练怎样改变模型行为。",
+   "keywords": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "queries": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "questions": [
+    "可验证奖励能推广到开放任务吗"
+   ],
+   "weight": 0.82,
+   "trend": "rising",
+   "pinned": false,
+   "muted": false,
+   "hue": 340,
+   "papers": [
+    "task:t_fx230518290",
+    "task:t_fx240203300",
+    "task:t_fx250112948"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 169
+    },
+    {
+     "month": "2026-02",
+     "count": 212
+    },
+    {
+     "month": "2026-03",
+     "count": 233
+    },
+    {
+     "month": "2026-04",
+     "count": 241
+    },
+    {
+     "month": "2026-05",
+     "count": 271
+    },
+    {
+     "month": "2026-06",
+     "count": 293
+    },
+    {
+     "month": "2026-07",
+     "count": 321
+    },
+    {
+     "month": "2026-08",
+     "count": 348
+    },
+    {
+     "month": "2026-09",
+     "count": 351
+    },
+    {
+     "month": "2026-10",
+     "count": 372
+    },
+    {
+     "month": "2026-11",
+     "count": 418
+    },
+    {
+     "month": "2026-12",
+     "count": 430
+    }
+   ]
+  },
+  {
+   "id": "infer",
+   "name": "高效推理与注意力",
+   "name_en": "KV cache",
+   "summary": "把长上下文和高吞吐变便宜的系统与结构。",
+   "keywords": [
+    "KV cache",
+    "speculative decoding",
+    "attention"
+   ],
+   "queries": [
+    "KV cache",
+    "speculative decoding",
+    "attention"
+   ],
+   "questions": [
+    "稀疏注意力与缓存裁剪能否叠加"
+   ],
+   "weight": 0.76,
+   "trend": "steady",
+   "pinned": false,
+   "muted": false,
+   "hue": 204,
+   "papers": [
+    "task:t_fx220514135",
+    "task:t_fx230906180",
+    "task:t_fx221117192"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 257
+    },
+    {
+     "month": "2026-02",
+     "count": 260
+    },
+    {
+     "month": "2026-03",
+     "count": 229
+    },
+    {
+     "month": "2026-04",
+     "count": 233
+    },
+    {
+     "month": "2026-05",
+     "count": 265
+    },
+    {
+     "month": "2026-06",
+     "count": 265
+    },
+    {
+     "month": "2026-07",
+     "count": 266
+    },
+    {
+     "month": "2026-08",
+     "count": 255
+    },
+    {
+     "month": "2026-09",
+     "count": 270
+    },
+    {
+     "month": "2026-10",
+     "count": 273
+    },
+    {
+     "month": "2026-11",
+     "count": 275
+    },
+    {
+     "month": "2026-12",
+     "count": 262
+    }
+   ]
+  },
+  {
+   "id": "vlm",
+   "name": "多模态理解",
+   "name_en": "vision encoder",
+   "summary": "看图、看视频、读文档，并与语言对齐。",
+   "keywords": [
+    "vision encoder",
+    "CLIP",
+    "video"
+   ],
+   "queries": [
+    "vision encoder",
+    "CLIP",
+    "video"
+   ],
+   "questions": [
+    "长视频到底需要多少帧"
+   ],
+   "weight": 0.58,
+   "trend": "steady",
+   "pinned": false,
+   "muted": false,
+   "hue": 28,
+   "papers": [
+    "task:t_fx230408485",
+    "task:t_fx250213923"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 287
+    },
+    {
+     "month": "2026-02",
+     "count": 306
+    },
+    {
+     "month": "2026-03",
+     "count": 301
+    },
+    {
+     "month": "2026-04",
+     "count": 317
+    },
+    {
+     "month": "2026-05",
+     "count": 322
+    },
+    {
+     "month": "2026-06",
+     "count": 299
+    },
+    {
+     "month": "2026-07",
+     "count": 301
+    },
+    {
+     "month": "2026-08",
+     "count": 344
+    },
+    {
+     "month": "2026-09",
+     "count": 321
+    },
+    {
+     "month": "2026-10",
+     "count": 324
+    },
+    {
+     "month": "2026-11",
+     "count": 364
+    },
+    {
+     "month": "2026-12",
+     "count": 343
+    }
+   ]
+  },
+  {
+   "id": "agent",
+   "name": "智能体与工具",
+   "name_en": "tool use",
+   "summary": "会用工具、会规划、能修代码的模型。",
+   "keywords": [
+    "tool use",
+    "SWE-bench",
+    "planning"
+   ],
+   "queries": [
+    "tool use",
+    "SWE-bench",
+    "planning"
+   ],
+   "questions": [
+    "工具越多，选择越难吗"
+   ],
+   "weight": 0.52,
+   "trend": "rising",
+   "pinned": false,
+   "muted": false,
+   "hue": 150,
+   "papers": [
+    "task:t_fx221003629",
+    "task:t_fx231006770"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 344
+    },
+    {
+     "month": "2026-02",
+     "count": 382
+    },
+    {
+     "month": "2026-03",
+     "count": 445
+    },
+    {
+     "month": "2026-04",
+     "count": 477
+    },
+    {
+     "month": "2026-05",
+     "count": 518
+    },
+    {
+     "month": "2026-06",
+     "count": 583
+    },
+    {
+     "month": "2026-07",
+     "count": 658
+    },
+    {
+     "month": "2026-08",
+     "count": 698
+    },
+    {
+     "month": "2026-09",
+     "count": 741
+    },
+    {
+     "month": "2026-10",
+     "count": 756
+    },
+    {
+     "month": "2026-11",
+     "count": 820
+    },
+    {
+     "month": "2026-12",
+     "count": 851
+    }
+   ]
+  },
+  {
+   "id": "gen",
+   "name": "生成模型",
+   "name_en": "diffusion",
+   "summary": "扩散、流匹配与一致性模型。",
+   "keywords": [
+    "diffusion",
+    "flow matching",
+    "DiT"
+   ],
+   "queries": [
+    "diffusion",
+    "flow matching",
+    "DiT"
+   ],
+   "questions": [
+    "少步采样会丢掉什么"
+   ],
+   "weight": 0.2,
+   "trend": "new",
+   "pinned": false,
+   "muted": false,
+   "hue": 300,
+   "papers": [
+    "task:t_fx221209748"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 428
+    },
+    {
+     "month": "2026-02",
+     "count": 520
+    },
+    {
+     "month": "2026-03",
+     "count": 607
+    },
+    {
+     "month": "2026-04",
+     "count": 701
+    },
+    {
+     "month": "2026-05",
+     "count": 772
+    },
+    {
+     "month": "2026-06",
+     "count": 868
+    },
+    {
+     "month": "2026-07",
+     "count": 892
+    },
+    {
+     "month": "2026-08",
+     "count": 1005
+    },
+    {
+     "month": "2026-09",
+     "count": 1121
+    },
+    {
+     "month": "2026-10",
+     "count": 1186
+    },
+    {
+     "month": "2026-11",
+     "count": 1286
+    },
+    {
+     "month": "2026-12",
+     "count": 1318
+    }
+   ]
+  },
+  {
+   "id": "scale",
+   "name": "规模与架构",
+   "name_en": "scaling laws",
+   "summary": "缩放律、混合专家与训练配方。",
+   "keywords": [
+    "scaling laws",
+    "MoE",
+    "pretraining"
+   ],
+   "queries": [
+    "scaling laws",
+    "MoE",
+    "pretraining"
+   ],
+   "questions": [
+    "数据枯竭之后缩放律还成立吗"
+   ],
+   "weight": 0.34,
+   "trend": "fading",
+   "pinned": false,
+   "muted": false,
+   "hue": 48,
+   "papers": [
+    "task:t_fx170603762",
+    "task:t_fx220315556"
+   ],
+   "months": [
+    {
+     "month": "2026-01",
+     "count": 502
+    },
+    {
+     "month": "2026-02",
+     "count": 489
+    },
+    {
+     "month": "2026-03",
+     "count": 448
+    },
+    {
+     "month": "2026-04",
+     "count": 415
+    },
+    {
+     "month": "2026-05",
+     "count": 380
+    },
+    {
+     "month": "2026-06",
+     "count": 416
+    },
+    {
+     "month": "2026-07",
+     "count": 386
+    },
+    {
+     "month": "2026-08",
+     "count": 393
+    },
+    {
+     "month": "2026-09",
+     "count": 348
+    },
+    {
+     "month": "2026-10",
+     "count": 363
+    },
+    {
+     "month": "2026-11",
+     "count": 309
+    },
+    {
+     "month": "2026-12",
+     "count": 335
+    }
+   ]
+  }
+ ],
+ "papers": {
+  "task:t_fx240803314": {
+   "key": "task:t_fx240803314",
+   "arxiv_id": "2408.03314",
+   "task_id": "t_fx240803314",
+   "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+   "title_zh": "优化测试时算力可以比扩大参数更有效",
+   "authors": [
+    "Charlie Snell",
+    "Coauthor One",
+    "Coauthor Two"
+   ],
+   "org": "",
+   "published": "2024-08-24",
+   "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+   "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
+   "topics": [
+    "chain-of-thought",
+    "test-time compute",
+    "verifier"
+   ],
+   "views": 75320,
+   "likes": 885,
+   "stars": null,
+   "citations": 37449,
+   "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx231006770": {
+   "key": "task:t_fx231006770",
+   "arxiv_id": "2310.06770",
+   "task_id": "t_fx231006770",
+   "title": "SWE-bench: Can Language Models Resolve Real-World GitHub Issues?",
+   "title_zh": "SWE-bench：语言模型能修好真实的 GitHub 问题吗",
+   "authors": [
+    "Carlos E. Jimenez",
+    "Coauthor One",
+    "Coauthor Two"
+   ],
+   "org": "",
+   "published": "2023-10-16",
+   "summary": "用真实仓库的问题和测试来衡量改代码的能力。",
+   "abstract": "示例摘要。用真实仓库的问题和测试来衡量改代码的能力。用真实仓库的问题和测试来衡量改代码的能力。用真实仓库的问题和测试来衡量改代码的能力。",
+   "topics": [
+    "tool use",
+    "SWE-bench",
+    "planning"
+   ],
+   "views": 70832,
+   "likes": 1115,
+   "stars": null,
+   "citations": 36928,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx250213923": {
+   "key": "task:t_fx250213923",
+   "arxiv_id": "2502.13923",
+   "task_id": "t_fx250213923",
+   "title": "Qwen2.5-VL Technical Report",
+   "title_zh": "Qwen2.5-VL 技术报告",
+   "authors": [
+    "Shuai Bai"
+   ],
+   "org": "",
+   "published": "2025-02-10",
+   "summary": "动态分辨率加绝对时间编码，读文档看长视频。",
+   "abstract": "示例摘要。动态分辨率加绝对时间编码，读文档看长视频。动态分辨率加绝对时间编码，读文档看长视频。动态分辨率加绝对时间编码，读文档看长视频。",
+   "topics": [
+    "vision encoder",
+    "CLIP",
+    "video"
+   ],
+   "views": 83307,
+   "likes": 767,
+   "stars": null,
+   "citations": 30114,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx230518290": {
+   "key": "task:t_fx230518290",
+   "arxiv_id": "2305.18290",
+   "task_id": "t_fx230518290",
+   "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+   "title_zh": "直接偏好优化：语言模型本身就是奖励模型",
+   "authors": [
+    "Rafael Rafailov"
+   ],
+   "org": "",
+   "published": "2023-05-06",
+   "summary": "省掉奖励模型和强化学习，直接用偏好对训练。",
+   "abstract": "示例摘要。省掉奖励模型和强化学习，直接用偏好对训练。省掉奖励模型和强化学习，直接用偏好对训练。省掉奖励模型和强化学习，直接用偏好对训练。",
+   "topics": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "views": 56607,
+   "likes": 287,
+   "stars": null,
+   "citations": 35586,
+   "image": "https://paper-assets.alphaxiv.org/image/2305.18290v3.png",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx230408485": {
+   "key": "task:t_fx230408485",
+   "arxiv_id": "2304.08485",
+   "task_id": "t_fx230408485",
+   "title": "Visual Instruction Tuning",
+   "title_zh": "视觉指令微调",
+   "authors": [
+    "Haotian Liu",
+    "Coauthor One",
+    "Coauthor Two"
+   ],
+   "org": "",
+   "published": "2023-04-11",
+   "summary": "把图像特征接进语言模型，再用生成的指令数据微调。",
+   "abstract": "示例摘要。把图像特征接进语言模型，再用生成的指令数据微调。把图像特征接进语言模型，再用生成的指令数据微调。把图像特征接进语言模型，再用生成的指令数据微调。",
+   "topics": [
+    "vision encoder",
+    "CLIP",
+    "video"
+   ],
+   "views": 10055,
+   "likes": 2259,
+   "stars": null,
+   "citations": 53477,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx220111903": {
+   "key": "task:t_fx220111903",
+   "arxiv_id": "2201.11903",
+   "task_id": "t_fx220111903",
+   "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+   "title_zh": "思维链提示激发大语言模型的推理能力",
+   "authors": [
+    "Jason Wei",
+    "Coauthor One"
+   ],
+   "org": "",
+   "published": "2022-01-04",
+   "summary": "在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+   "abstract": "示例摘要。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+   "topics": [
+    "chain-of-thought",
+    "test-time compute",
+    "verifier"
+   ],
+   "views": 25910,
+   "likes": 987,
+   "stars": null,
+   "citations": 55477,
+   "image": "https://paper-assets.alphaxiv.org/image/2201.11903v6.png",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx250112948": {
+   "key": "task:t_fx250112948",
+   "arxiv_id": "2501.12948",
+   "task_id": "t_fx250112948",
+   "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+   "title_zh": "DeepSeek-R1：用强化学习激发推理能力",
+   "authors": [
+    "DeepSeek-AI"
+   ],
+   "org": "",
+   "published": "2025-01-03",
+   "summary": "只靠可验证奖励，长链推理就能自己长出来。",
+   "abstract": "示例摘要。只靠可验证奖励，长链推理就能自己长出来。只靠可验证奖励，长链推理就能自己长出来。只靠可验证奖励，长链推理就能自己长出来。",
+   "topics": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "views": 44798,
+   "likes": 1896,
+   "stars": 33547,
+   "citations": 58420,
+   "image": "https://paper-assets.alphaxiv.org/image/2501.12948v2.png",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx221117192": {
+   "key": "task:t_fx221117192",
+   "arxiv_id": "2211.17192",
+   "task_id": "t_fx221117192",
+   "title": "Fast Inference from Transformers via Speculative Decoding",
+   "title_zh": "用推测解码加速 Transformer 推理",
+   "authors": [
+    "Yaniv Leviathan",
+    "Coauthor One"
+   ],
+   "org": "",
+   "published": "2022-11-19",
+   "summary": "小模型先猜，大模型批量验证，结果分布不变。",
+   "abstract": "示例摘要。小模型先猜，大模型批量验证，结果分布不变。小模型先猜，大模型批量验证，结果分布不变。小模型先猜，大模型批量验证，结果分布不变。",
+   "topics": [
+    "KV cache",
+    "speculative decoding",
+    "attention"
+   ],
+   "views": 75813,
+   "likes": 991,
+   "stars": null,
+   "citations": 15975,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx230906180": {
+   "key": "task:t_fx230906180",
+   "arxiv_id": "2309.06180",
+   "task_id": "t_fx230906180",
+   "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+   "title_zh": "PagedAttention：大模型服务的高效显存管理",
+   "authors": [
+    "Woosuk Kwon"
+   ],
+   "org": "",
+   "published": "2023-09-23",
+   "summary": "像操作系统分页一样管理 KV 缓存。",
+   "abstract": "示例摘要。像操作系统分页一样管理 KV 缓存。像操作系统分页一样管理 KV 缓存。像操作系统分页一样管理 KV 缓存。",
+   "topics": [
+    "KV cache",
+    "speculative decoding",
+    "attention"
+   ],
+   "views": 74917,
+   "likes": 2161,
+   "stars": null,
+   "citations": 19335,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx240203300": {
+   "key": "task:t_fx240203300",
+   "arxiv_id": "2402.03300",
+   "task_id": "t_fx240203300",
+   "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
+   "title_zh": "DeepSeekMath：开放模型数学推理的新高度",
+   "authors": [
+    "Zhihong Shao",
+    "Coauthor One"
+   ],
+   "org": "",
+   "published": "2024-02-02",
+   "summary": "提出 GRPO，用组内相对优势代替价值网络。",
+   "abstract": "示例摘要。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。",
+   "topics": [
+    "RLHF",
+    "DPO",
+    "GRPO"
+   ],
+   "views": 32686,
+   "likes": 870,
+   "stars": null,
+   "citations": 57774,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx170603762": {
+   "key": "task:t_fx170603762",
+   "arxiv_id": "1706.03762",
+   "task_id": "t_fx170603762",
+   "title": "Attention Is All You Need",
+   "title_zh": "注意力就是你所需要的一切",
+   "authors": [
+    "Ashish Vaswani"
+   ],
+   "org": "",
+   "published": "2017-06-17",
+   "summary": "完全用注意力搭建序列模型，训练可以并行。",
+   "abstract": "示例摘要。完全用注意力搭建序列模型，训练可以并行。完全用注意力搭建序列模型，训练可以并行。完全用注意力搭建序列模型，训练可以并行。",
+   "topics": [
+    "scaling laws",
+    "MoE",
+    "pretraining"
+   ],
+   "views": 22430,
+   "likes": 1588,
+   "stars": null,
+   "citations": 51352,
+   "image": "https://paper-assets.alphaxiv.org/image/1706.03762v7.png",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx220315556": {
+   "key": "task:t_fx220315556",
+   "arxiv_id": "2203.15556",
+   "task_id": "t_fx220315556",
+   "title": "Training Compute-Optimal Large Language Models",
+   "title_zh": "训练算力最优的大语言模型",
+   "authors": [
+    "Jordan Hoffmann"
+   ],
+   "org": "",
+   "published": "2022-03-27",
+   "summary": "同样的算力，数据和参数应当一起长。",
+   "abstract": "示例摘要。同样的算力，数据和参数应当一起长。同样的算力，数据和参数应当一起长。同样的算力，数据和参数应当一起长。",
+   "topics": [
+    "scaling laws",
+    "MoE",
+    "pretraining"
+   ],
+   "views": 77048,
+   "likes": 980,
+   "stars": 561,
+   "citations": 33192,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx220514135": {
+   "key": "task:t_fx220514135",
+   "arxiv_id": "2205.14135",
+   "task_id": "t_fx220514135",
+   "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+   "title_zh": "FlashAttention：考虑读写的快速精确注意力",
+   "authors": [
+    "Tri Dao",
+    "Coauthor One",
+    "Coauthor Two"
+   ],
+   "org": "",
+   "published": "2022-05-05",
+   "summary": "按显存层级重排计算，注意力不做近似也能更快。",
+   "abstract": "示例摘要。按显存层级重排计算，注意力不做近似也能更快。按显存层级重排计算，注意力不做近似也能更快。按显存层级重排计算，注意力不做近似也能更快。",
+   "topics": [
+    "KV cache",
+    "speculative decoding",
+    "attention"
+   ],
+   "views": 61623,
+   "likes": 2210,
+   "stars": 20980,
+   "citations": 43013,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx221003629": {
+   "key": "task:t_fx221003629",
+   "arxiv_id": "2210.03629",
+   "task_id": "t_fx221003629",
+   "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+   "title_zh": "ReAct：让语言模型边推理边行动",
+   "authors": [
+    "Shunyu Yao"
+   ],
+   "org": "",
+   "published": "2022-10-09",
+   "summary": "思考与行动交替进行，推理有依据，行动有解释。",
+   "abstract": "示例摘要。思考与行动交替进行，推理有依据，行动有解释。思考与行动交替进行，推理有依据，行动有解释。思考与行动交替进行，推理有依据，行动有解释。",
+   "topics": [
+    "tool use",
+    "SWE-bench",
+    "planning"
+   ],
+   "views": 1608,
+   "likes": 1999,
+   "stars": 8550,
+   "citations": 53172,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  },
+  "task:t_fx221209748": {
+   "key": "task:t_fx221209748",
+   "arxiv_id": "2212.09748",
+   "task_id": "t_fx221209748",
+   "title": "Scalable Diffusion Models with Transformers",
+   "title_zh": "可扩展的 Transformer 扩散模型",
+   "authors": [
+    "William Peebles"
+   ],
+   "org": "",
+   "published": "2022-12-25",
+   "summary": "扩散模型换上 Transformer，越大越好。",
+   "abstract": "示例摘要。扩散模型换上 Transformer，越大越好。扩散模型换上 Transformer，越大越好。扩散模型换上 Transformer，越大越好。",
+   "topics": [
+    "diffusion",
+    "flow matching",
+    "DiT"
+   ],
+   "views": 20033,
+   "likes": 1869,
+   "stars": null,
+   "citations": 32701,
+   "image": "",
+   "reasons": [],
+   "match": 0.0,
+   "saved": false,
+   "seen": false
+  }
+ },
+ "signals": {
+  "papers": 15,
+  "insights": 12,
+  "groups": 4,
+  "opened": 9,
+  "saved": 3,
+  "feedback": 6
+ },
+ "updated_at": 1798560000,
+ "agent": "claude",
+ "model": "claude-opus-5-6",
+ "job": {
+  "status": "idle",
+  "stage": "",
+  "progress": 0,
+  "error": ""
+ }
+}

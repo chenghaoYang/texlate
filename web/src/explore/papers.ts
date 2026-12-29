@@ -1,0 +1,151 @@
+// 论文动作的唯一入口：打开、速览、稍后读与推荐反馈。任何页面里的论文都走这里，
+// 因此「已保存」状态和撤销行为全站一致。
+
+import { createSignal } from "solid-js";
+import { createStore } from "solid-js/store";
+import {
+    api,
+    errText,
+    type FeedbackRequest,
+    type PaperCard,
+} from "../api/client";
+import { pick } from "../i18n/pick";
+import { navigate } from "../router";
+import { toast } from "../stores/toastStore";
+
+const s = pick(
+    {
+        saved: "已加入稍后读",
+        unsaved: "已移出稍后读",
+        hidden: "不再推荐这篇",
+        less: "会少推荐这类论文",
+        more: "会多推荐这类论文",
+        undo: "撤销",
+    },
+    {
+        saved: "Saved for later",
+        unsaved: "Removed from saved",
+        hidden: "This paper won’t be suggested again",
+        less: "You’ll see fewer papers like this",
+        more: "You’ll see more papers like this",
+        undo: "Undo",
+    },
+);
+
+type Signal = FeedbackRequest["signal"];
+
+const UNDO: Partial<Record<Signal, Signal>> = {
+    save: "unsave",
+    unsave: "save",
+    hide: "unhide",
+    less: "more",
+    more: "less",
+};
+const TEXT: Partial<Record<Signal, string>> = {
+    save: s.saved,
+    unsave: s.unsaved,
+    hide: s.hidden,
+    less: s.less,
+    more: s.more,
+};
+
+const [savedList, setSavedList] = createSignal<PaperCard[]>([]);
+/** 本次会话内的即时状态，压过列表接口里稍旧的 saved 字段 */
+const [marks, setMarks] = createStore<
+    Record<string, { saved?: boolean; hidden?: boolean }>
+>({});
+let loaded = false;
+
+const receive = (papers: PaperCard[]) => {
+    setSavedList(papers);
+    for (const paper of papers) setMarks(paper.key, { saved: true });
+};
+
+/** 读取稍后读列表；同一会话只在首次真正请求 */
+export async function loadSaved(force = false): Promise<void> {
+    if (loaded && !force) return;
+    loaded = true;
+    try {
+        receive((await api.savedPapers()).papers);
+    } catch {
+        loaded = false;
+    }
+}
+
+export const savedPapers = savedList;
+export const isSaved = (paper: PaperCard): boolean =>
+    marks[paper.key]?.saved ?? paper.saved;
+export const isHidden = (paper: PaperCard): boolean =>
+    marks[paper.key]?.hidden ?? false;
+
+const apply = (key: string, signal: Signal) => {
+    if (signal === "save" || signal === "unsave")
+        setMarks(key, { saved: signal === "save" });
+    if (signal === "hide" || signal === "unhide")
+        setMarks(key, { hidden: signal === "hide" });
+};
+
+/** 立即更新界面再写入；失败时还原并说明，成功时给出可撤销的提示 */
+export async function react(
+    paper: PaperCard,
+    signal: Signal,
+    quiet = false,
+): Promise<void> {
+    const back = UNDO[signal];
+    apply(paper.key, signal);
+    try {
+        receive((await api.feedback({ key: paper.key, signal })).papers);
+    } catch (cause) {
+        if (back) apply(paper.key, back);
+        if (signal !== "open") toast.err(errText(cause));
+        return;
+    }
+    const text = TEXT[signal];
+    if (quiet || !text) return;
+    toast.ok(text, {
+        key: `paper:${paper.key}`,
+        action: back && {
+            label: s.undo,
+            onClick: () => void react(paper, back, true),
+        },
+    });
+}
+
+export const toggleSaved = (paper: PaperCard): Promise<void> =>
+    react(paper, isSaved(paper) ? "unsave" : "save");
+
+export interface Peek {
+    paper: PaperCard;
+    /** 速览从这个元素的位置展开 */
+    origin?: Element | null;
+}
+
+const [peek, setPeek] = createSignal<Peek>();
+export { peek };
+export const closePeek = () => setPeek(undefined);
+
+/** 速览：库内库外都可以 */
+export function peekPaper(paper: PaperCard, origin?: Element | null): void {
+    setPeek({ paper, origin });
+}
+
+/** 打开论文：库内直接进阅读器，库外先看速览 */
+export function openPaper(paper: PaperCard, origin?: Element | null): void {
+    void react(paper, "open", true);
+    if (paper.task_id) navigate({ page: "reader", taskId: paper.task_id });
+    else peekPaper(paper, origin);
+}
+
+/** 展示用标题：中文界面优先译名 */
+export const titleOf = (paper: PaperCard, zh: boolean): string =>
+    (zh && paper.title_zh) || paper.title;
+
+export const byline = (paper: PaperCard): string =>
+    [
+        paper.authors.length > 1
+            ? `${paper.authors[0]} et al.`
+            : paper.authors[0],
+        paper.published.slice(0, 4),
+    ]
+        .filter(Boolean)
+        .join(" · ");

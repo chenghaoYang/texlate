@@ -1,4 +1,5 @@
-// App —— 全站外壳与 5 页路由分发：#/  #/tasks  #/discover  #/reader/:id  #/settings。
+// App —— 全站外壳与路由分发：#/  #/tasks  #/discover  #/atlas  #/ask  #/charts
+// #/reader/:id  #/settings。
 // 路由单一事实源位于 router.ts；Reader 是重页（pdfjs+katex+marked ~1MB），按路由懒加载
 // 并在首屏空闲时预取。.topnav 仅在阅读器 Toolbar 挂载（immersive()=true）时隐藏。
 
@@ -19,13 +20,17 @@ import Tasks from "./pages/Tasks";
 import ErrorFallback from "./components/ErrorFallback";
 import MacNavigation from "./components/MacNavigation";
 import ToastHost from "./components/ToastHost";
+import PeekHost from "./paper/PeekHost";
 import { route } from "./router";
 import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
 import { t } from "./i18n";
 
 const Reader = lazy(() => import("./pages/Reader"));
-const Discover = lazy(() => import("./pages/Discover"));
+const Today = lazy(() => import("./explore/today/TodayPage"));
+const Atlas = lazy(() => import("./explore/atlas/AtlasPage"));
+const Ask = lazy(() => import("./explore/ask/AskPage"));
+const Charts = lazy(() => import("./pages/Discover"));
 const Settings = lazy(() => import("./pages/Settings"));
 
 let readerPrefetched = false;
@@ -117,7 +122,16 @@ export default function App() {
                             <Tasks />
                         </Match>
                         <Match when={route().page === "discover"}>
-                            <Discover />
+                            <Today />
+                        </Match>
+                        <Match when={route().page === "atlas"}>
+                            <Atlas />
+                        </Match>
+                        <Match when={route().page === "ask"}>
+                            <Ask />
+                        </Match>
+                        <Match when={route().page === "charts"}>
+                            <Charts />
                         </Match>
                         <Match when={route().page === "settings"}>
                             <Settings />
@@ -130,6 +144,7 @@ export default function App() {
             </ErrorBoundary>
             {/* app 级 toast 栈——窗格外事件回执统一收口（fixed 定位，页面无关） */}
             <ToastHost />
+            <PeekHost />
         </div>
     );
 }
