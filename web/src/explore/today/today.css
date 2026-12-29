@@ -162,6 +162,12 @@
 .story-cover.full h2 {
     font: 700 var(--text-display) var(--font-title);
 }
+.story-cover.full [data-size="m"] h2 {
+    font: 700 38px/48px var(--font-title);
+}
+.story-cover.full [data-size="s"] h2 {
+    font: 700 var(--text-large) var(--font-title);
+}
 .story-kicker {
     margin-bottom: 4px !important;
     color: var(--print-soft);
@@ -215,8 +221,14 @@
 .story-fan > span + span {
     margin-left: -22px;
 }
+/* 排在标题上面：题目与导语多占几行时，露出来的就少一截 */
 .story-cover.full .story-fan {
-    inset: 44px auto auto 42px;
+    position: relative;
+    inset: auto;
+    flex: 0 1 auto;
+    align-items: flex-start;
+    min-height: 0;
+    margin: 12px 0 auto 6px;
 }
 .story-cover.full .story-fan > span {
     width: 100px;
@@ -268,6 +280,17 @@
     display: block;
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
+}
+/* 没有短名的论文写整个题目，太长时截断 */
+.story-steps span > b,
+.story-spread figcaption > :is(b, span) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.story-spread figcaption > span {
+    -webkit-line-clamp: 3;
 }
 .story-thread.narrow .story-words {
     padding: 20px 22px 0;
@@ -686,7 +709,7 @@
 .today-shelf {
     margin-top: var(--gap-6);
 }
-.today-rows + .today-shelf {
+.today-rows + div > .today-shelf:first-child {
     margin-top: var(--gap-7);
 }
 
