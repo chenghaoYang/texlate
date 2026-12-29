@@ -144,10 +144,8 @@ def read_arguments(
 
 def option_value(text: str, span: Span, key: str) -> Span | None:
     """``[…, key={内容}, …]`` 里某一项取值的区间，花括号不算在内。"""
-    match = re.compile(rf"(?:^|,)\s*{key}\s*=\s*").search(text, *span)
-    if match is None:
-        return None
-    return _value(text, match.end(), span[1])
+    match = re.search(rf"(?:^|,)\s*{key}\s*=\s*", text[slice(*span)])
+    return _value(text, span[0] + match.end(), span[1]) if match else None
 
 
 def _value(text: str, pos: int, stop: int) -> Span:
