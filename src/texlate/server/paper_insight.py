@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 FILE_NAME = "insight.json"
 
 _MARKUP = re.compile(r"([\\`*_$<~])")
-_MARK = re.compile(r"\s?\[(\d{1,2})\]")
+_MARK = re.compile(r"\s?\[(\d{1,2})(?:\s*[,，、]\s*\d{1,2})*\]")
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 #: 早期的结论常把条件也写在同一句里，从这里断开，前半句才当得了标题
 _BREAK = re.compile(r"(?<=.{12})(?:[：；。](?=.)|，(?=但))")
