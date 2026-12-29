@@ -91,7 +91,7 @@ export default function Stage(props: {
 }) {
     // eslint-disable-next-line solid/reactivity -- 几个控制器在阅读器打开期间不换
     const { on } = props;
-    const { store, nav, cmd } = on;
+    const { store, nav, cmd, panes } = on;
     let row!: HTMLDivElement;
 
     keepSplit(nav);
@@ -149,7 +149,7 @@ export default function Stage(props: {
                         view="zh"
                         start={nav.readingStart()}
                         onReady={store.setReading}
-                        onDispose={() => store.setReading(null)}
+                        onDispose={panes.readingGone}
                         onScroll={nav.persistPosition}
                         onReferences={() => {}}
                         onPdf={() =>
