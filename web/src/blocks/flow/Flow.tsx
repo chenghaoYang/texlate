@@ -14,7 +14,6 @@ import {
 import type { FlowBlock } from "../../api/client";
 import Title from "../../ui/Title";
 import Chart from "../Chart";
-import CiteChip from "../Cite";
 import { createFocus, createWidth, type Focus } from "../focus";
 import { distinct } from "../plot";
 import { Inline } from "../Rich";
@@ -288,10 +287,7 @@ function Notes(props: {
                             {/* 隔一个空格，浏览器才不会把中西间隙画到名字前面 */}
                             <b>{node.label}</b>{" "}
                         </Show>
-                        <Inline text={node.detail} />
-                        <Show when={node.cite}>
-                            {(cite) => <CiteChip cite={cite()} />}
-                        </Show>
+                        <Inline text={node.detail} cite={node.cite} />
                     </p>
                 );
             }}

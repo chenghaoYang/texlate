@@ -167,7 +167,7 @@ export function exploreFixtures(): Plugin {
                 status: "error",
                 stage: "",
                 progress: 0,
-                error: "Claude Code 还没有登录。在终端运行 claude 登录后再试。",
+                error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
             };
         return state;
     };

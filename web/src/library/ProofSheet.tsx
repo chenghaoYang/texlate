@@ -3,7 +3,7 @@
 
 import { For, Show } from "solid-js";
 import type { TaskSnapshot } from "../api/client";
-import { percentOf, stepOf } from "./progress";
+import { percentOf, remainingOf, stepOf } from "./progress";
 
 /** 每行占版心的比例，段末短一些 */
 const LINES = [
@@ -48,9 +48,12 @@ export default function ProofSheet(props: {
                     )}
                 </For>
             </span>
-            <Show when={stepOf(props.task)} keyed>
-                {(step) => <span class="proof-step">{step}</span>}
-            </Show>
+            <span class="proof-step">
+                {stepOf(props.task)}
+                <Show when={remainingOf(props.task)}>
+                    {(left) => <small>{left()}</small>}
+                </Show>
+            </span>
         </span>
     );
 }

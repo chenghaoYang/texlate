@@ -21,11 +21,12 @@ import type { Rect } from "./cells";
 import type { Chart, Isle, Paper } from "./chart";
 import type { Coast } from "./coast";
 import { listen } from "./gestures";
-import type { Box, Layout, Lens } from "./lenses";
+import type { Box, Layout } from "./lenses";
 import { TITLES } from "./levels";
 import { readLook } from "./look";
 import type { Choice, Model } from "./model";
 import { createNames, type Names } from "./names";
+import { farthest, follow, leaving, origins, type Left } from "./resume";
 import { compose, gapLine } from "./scene";
 import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
@@ -52,8 +53,7 @@ const NEXT = 150;
 const AIR = [84, 44] as const;
 
 let opened = false;
-/** 从阅读器回来时，仍看着离开前的那一处 */
-let left: { built: number; lens: Lens; view: View } | undefined;
+let left: Left | undefined;
 
 const focusOf = (target: Target | undefined): unknown =>
     target && ("isle" in target ? target.isle : "gap" in target && target.gap);
@@ -63,8 +63,6 @@ export default function AtlasMap(props: {
     /** 按相似排列的位置，和那时的海岸 */
     home: Layout;
     coast: Coast;
-    /** 数据的版本，换了就不再沿用离开前的视角 */
-    built: number;
     model: Model;
     /** 四边被浮层挡住的宽度：上、右、下、左 */
     inset: Viewport["inset"];
@@ -334,6 +332,35 @@ export default function AtlasMap(props: {
         },
     };
 
+    /**
+     * 第一次摆上去：接着离开前看。图重画过时，论文从旧位置走到新位置。返回旧图里没有的
+     * 那几篇，它们稍后再长出来。
+     */
+    const enter = (stage: Stage, next: Layout): Paper[] => {
+        const from =
+            left?.lens === next.lens ? origins(left, props.chart) : undefined;
+        if (!left || !from?.size) {
+            stage.arrange(next, true);
+            return [];
+        }
+        const { camera } = stage;
+        const travels = !calmMotion() && farthest(from, next) > next.near * 0.2;
+        if (travels) {
+            const [x, y] = [next.x.slice(), next.y.slice()];
+            for (const [{ index }, spot] of from) [x[index], y[index]] = spot;
+            stage.arrange({ ...next, x, y }, true);
+            // 第一帧和离开前一模一样，越界也照旧
+            const k = left.scale / camera.base();
+            Object.assign(camera.view, left.view, { k });
+        }
+        stage.arrange(next, !travels);
+        if (!left.home) {
+            const [x, y] = follow(left.view, from, next);
+            camera.fly({ x, y, k: left.scale / camera.base() }, !travels);
+        }
+        return props.chart.papers.filter((paper) => !from.has(paper));
+    };
+
     onMount(() => {
         stage = createStage(canvas, props.chart, onFrame);
         if (!stage) {
@@ -382,23 +409,26 @@ export default function AtlasMap(props: {
             rewrite();
             stage?.dress(readLook(host));
         });
+        let fresh: Paper[] = [];
         createEffect(
             on(layout, (next, old) => {
                 before = undefined;
-                stage?.arrange(next, !old || calmMotion());
-                if (
-                    !old &&
-                    left?.built === props.built &&
-                    left.lens === next.lens
-                )
-                    camera.fly(left.view, true);
+                if (old) stage?.arrange(next, calmMotion());
+                else if (stage) fresh = enter(stage, next);
             }),
         );
         let first = true;
         createEffect(() => {
-            stage?.show(picture().scene, first || calmMotion());
+            const { scene } = picture();
+            if (first && fresh.length) {
+                const present = scene.present.slice();
+                for (const { index } of fresh) present[index] = 0;
+                stage?.show({ ...scene, present }, true);
+                first = false;
+            }
+            stage?.show(scene, first || calmMotion());
             // 本次会话第一次打开：一层一层把纸放下
-            if (first && !opened && !calmMotion()) stage?.unfold();
+            if (!opened && !calmMotion()) stage?.unfold();
             first = false;
             opened = true;
             rewrite();
@@ -518,11 +548,7 @@ export default function AtlasMap(props: {
         });
         props.ready(handle);
         onCleanup(() => {
-            left = {
-                built: props.built,
-                lens: model().lens(),
-                view: { ...camera.view },
-            };
+            left = leaving(props.chart, layout(), camera);
             stop();
             watch.disconnect();
             names?.dispose();

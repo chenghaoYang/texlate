@@ -6,6 +6,7 @@ import {
     api,
     ApiError,
     isLocalHealth,
+    type AgentName,
     type ChannelModel,
     type ChannelPreset,
     type ChannelRoute,
@@ -19,6 +20,8 @@ const [settings, setSettings] = createSignal<Settings | null>(null);
 const [loaded, setLoaded] = createSignal(false);
 /** 服务端形态标志（!isLocalHealth(health)）：为 true 时只读禁用服务端策略字段并跳过 /api/channels */
 const [serverMode, setServerMode] = createSignal(false);
+/** 这台电脑上装了的助手；还没问到、或连的是远程服务时为空 */
+const [agents, setAgents] = createSignal<AgentName[]>();
 
 // ---- 渠道（channels.json UI 面；local 形态限定）----
 // server 形态整面 403：channelsOff 置位后 Settings 页隐藏整块。
@@ -64,6 +67,7 @@ export const settingsStore = {
     settings,
     loaded,
     serverMode,
+    agents,
     floatbar,
     sentAlign,
     channels,
@@ -95,6 +99,7 @@ export const settingsStore = {
             const h = await fetchHealthShared();
             const isServer = h !== null && !isLocalHealth(h);
             setServerMode(isServer);
+            setAgents(isLocalHealth(h) ? h.agents : undefined);
             if (isServer) {
                 setChannelsOff(true);
                 setChannels(null);

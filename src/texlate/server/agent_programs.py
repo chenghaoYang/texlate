@@ -127,7 +127,7 @@ async def codex(job: Job) -> AgentReply:
                     isolatedDynamicTools=True,
                     environments=[],
                     baseInstructions=_ROLE,
-                    developerInstructions=_ROLE,
+                    developerInstructions="",
                     sandbox="read-only",
                     approvalPolicy="never",
                 )

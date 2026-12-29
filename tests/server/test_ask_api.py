@@ -533,6 +533,21 @@ class TestFollowUp:
         assert "Teacher 65.3 814.5" in prompt
         assert len(read(client, thread)["turns"]) == 2  # noqa: PLR2004 -- 一问一追问
 
+    def test_it_starts_from_the_papers_just_read(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [plan_line(DRAFT)]
+        thread = ask(client, "多猜一次有用吗？")["id"]
+        settle(client, thread)
+        assistant.plan = [None, plan_line(DRAFT)]
+        ask(client, "那和 FrameLite 比呢？", thread_id=thread)
+        until(client, thread, lambda turn: turn["steps"] and bool(_now(turn)))
+        shown = read(client, thread)["turns"][-1]
+        assert _now(shown) == "先看到 Second Chance、FrameLite"
+        assistant.release(client)
+        assert settle(client, thread)["status"] == "done"
+
 
 class TestArxiv:
     PAPERS = (

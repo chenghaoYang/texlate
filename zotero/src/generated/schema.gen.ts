@@ -11,6 +11,14 @@ export interface components {
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth";
       task_id: string;
     };
+    AgentTrial: {
+      at: number;
+      error?: string;
+      seconds: number;
+    };
+    AgentTrials: {
+      trials: Record<string, components["schemas"]["AgentTrial"]>;
+    };
     Align: "l" | "c" | "r";
     Alignment: {
       heights?: components["schemas"]["AlignmentHeights"];

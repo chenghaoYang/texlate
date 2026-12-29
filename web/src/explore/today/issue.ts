@@ -211,9 +211,12 @@ export function createIssue(): Issue {
         if (stocked() && !untrack(first)) void compose();
     });
 
+    // 要不要出邀请得看装了哪些助手；一起到齐再显示，免得邀请后插进来把卡片挤开
+    const settled = () => settingsStore.loaded();
     const blank = (): Blank => {
         const now = state();
         if (!now) return polled.error() ? "down" : "waiting";
+        if (!settled()) return "waiting";
         if (now.job.status === "running") return "composing";
         if (now.job.status === "error" || refused()) return "failed";
         const has = stocked();
@@ -226,6 +229,7 @@ export function createIssue(): Issue {
     onMount(() => {
         void polled.refresh();
         void taskStore.ensureFresh();
+        if (!settled()) void settingsStore.refresh();
         const back = () => {
             if (!document.hidden && Date.now() - read > STALE_MS)
                 void polled.refresh();
@@ -242,7 +246,7 @@ export function createIssue(): Issue {
         }
     };
     return {
-        shown,
+        shown: () => (settled() ? shown() : undefined),
         fresh,
         turn: () => show(fresh()),
         restocked: () => !!stock(),

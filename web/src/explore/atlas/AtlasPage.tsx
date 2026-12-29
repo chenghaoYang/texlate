@@ -13,16 +13,20 @@ import { unwrap } from "solid-js/store";
 import { api, errText, type AtlasAction } from "../../api/client";
 import { currentLang } from "../../i18n";
 import { canRead } from "../../library";
+import { keepShelfFresh, shelf } from "../../library/shelf";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
 import type { MenuEntry } from "../../ui/menu";
-import { createPolled } from "../polled";
+import { createPolled, keepTrying } from "../polled";
 import Blank, { type Blankness } from "./Blank";
-import Desk from "./Desk";
+import Desk, { type Held } from "./Desk";
 import { agentName, s } from "./strings";
 import { survey } from "./survey";
 import "./atlas.css";
+
+/** 改完分组多久后去取新图，毫秒；写入在这之前已经落定 */
+const SETTLE = 500;
 
 export default function AtlasPage() {
     const zh = currentLang() === "zh";
@@ -32,6 +36,8 @@ export default function AtlasPage() {
     );
     void state.refresh();
     void taskStore.ensureFresh();
+    keepTrying(state);
+    keepShelfFresh();
 
     const job = () => state.data()?.job;
     const [asking, setAsking] = createSignal(false);
@@ -39,13 +45,11 @@ export default function AtlasPage() {
     /** 数据换了版本才重画；作业进度的变化不算 */
     const drawn = createMemo(() => {
         const atlas = state.data()?.atlas;
-        if (!atlas) return undefined;
-        const { built_at } = atlas;
+        if (!atlas?.built_at) return undefined;
         const found = untrack(() => survey(unwrap(atlas), zh));
-        return found.chart.papers.length
-            ? { built: built_at, ...found }
-            : undefined;
+        return found.chart.papers.length ? found : undefined;
     });
+    let held: Held | undefined;
     createEffect(
         on(
             () => job()?.error,
@@ -83,20 +87,40 @@ export default function AtlasPage() {
         },
     ];
 
-    // 有论文却还没有图，就自己请求一次；又译好了新的论文，再请求一次
-    const readable = createMemo(
-        () => taskStore.state.tasks.filter(canRead).length,
+    const readable = createMemo(() => taskStore.state.tasks.filter(canRead));
+    /** 图照着什么画的：分组，以及能读的论文各在哪一组 */
+    const basis = createMemo(() =>
+        shelf.loaded && taskStore.state.loaded
+            ? JSON.stringify([
+                  shelf.groups.map(({ id, name, hue }) => [id, name, hue]),
+                  readable().map(({ task_id, published_rev }) => [
+                      task_id,
+                      published_rev,
+                      shelf.papers[task_id]?.group_id,
+                  ]),
+              ])
+            : "",
     );
+    // 换了分组、译好了新论文，就取一张新的；读取时后端发现有变化会自己重画
+    createEffect(
+        on(basis, (now, before) => {
+            if (!before || now === before) return;
+            const wait = setTimeout(() => void state.refresh(), SETTLE);
+            onCleanup(() => clearTimeout(wait));
+        }),
+    );
+
+    // 有论文却还没有图，就自己请求一次；又译好了新的论文，再请求一次
     const [asked, setAsked] = createSignal(0);
     const due = () =>
         !!state.data() &&
         !drawn() &&
         job()?.status === "idle" &&
-        readable() !== asked();
+        readable().length !== asked();
     createEffect(() => {
         if (!due()) return;
-        setAsked(readable());
-        if (untrack(readable)) void act("refresh");
+        setAsked(readable().length);
+        if (untrack(readable).length) void act("refresh");
     });
 
     /** 接口没有答复；画图本身出错时原因在作业里 */
@@ -104,7 +128,7 @@ export default function AtlasPage() {
     const why = (): Blankness => {
         if (running() || state.loading() || due() || !taskStore.state.loaded)
             return "drawing";
-        if (cut() || job()?.error || readable()) return "failed";
+        if (cut() || job()?.error || readable().length) return "failed";
         return taskStore.activeCount() ? "soon" : "bare";
     };
     const failed = () => why() === "failed";
@@ -147,14 +171,15 @@ export default function AtlasPage() {
                 </main>
             }
         >
-            {({ chart, home, coast, built }) => (
+            {({ chart, home, coast }) => (
                 <Desk
                     chart={chart}
                     home={home}
                     coast={coast}
-                    built={built}
                     working={running() ? job()?.stage || s.working : ""}
                     jobs={jobs}
+                    held={held}
+                    hold={(now) => (held = now)}
                 />
             )}
         </Show>

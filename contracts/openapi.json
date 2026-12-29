@@ -50,6 +50,55 @@
         "title": "AcceptedResponse",
         "type": "object"
       },
+      "AgentTrial": {
+        "description": "试了一次的结果。``error`` 为空表示能用，否则是可直接展示的原因。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "seconds"
+        ],
+        "title": "AgentTrial",
+        "type": "object"
+      },
+      "AgentTrials": {
+        "description": "每个助手最近一次的结果，没试过的不在里面。",
+        "properties": {
+          "trials": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentTrial"
+            },
+            "propertyNames": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ]
+            },
+            "title": "Trials",
+            "type": "object"
+          }
+        },
+        "required": [
+          "trials"
+        ],
+        "title": "AgentTrials",
+        "type": "object"
+      },
       "Align": {
         "enum": [
           "l",
@@ -9246,6 +9295,71 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agents/trials": {
+      "get": {
+        "description": "各个助手最近一次的结果；不会去问它们。",
+        "operationId": "agents_trials_api_agents_trials_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTrials"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agents Trials"
+      }
+    },
+    "/api/agents/{name}/trial": {
+      "post": {
+        "description": "问一句极短的话，记下能不能用、花了几秒。",
+        "operationId": "agents_try_api_agents__name__trial_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ],
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTrial"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agents Try"
+      }
+    },
     "/api/arxiv/{arxiv_id}": {
       "get": {
         "description": "论文的题目、作者与页数；编号不对时 400，查不到或连不上时 404，仍可直接翻译。",

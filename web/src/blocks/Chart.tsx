@@ -29,12 +29,15 @@ interface Origin {
 
 /** 图下的一行：条件与出处 */
 export function Notes(props: Origin) {
-    const found = () => [props.cite ?? []].flat().filter((cite) => cite.found);
+    const cited = () => [props.cite ?? []].flat().some((cite) => cite.found);
     return (
-        <Show when={props.note || found().length}>
+        <Show when={props.note || cited()}>
             <figcaption class="bk-note">
-                <Inline text={props.note ?? ""} />
-                <CiteChip cite={found()} about={props.about} />
+                <Inline
+                    text={props.note ?? ""}
+                    cite={props.cite}
+                    about={props.about}
+                />
             </figcaption>
         </Show>
     );
