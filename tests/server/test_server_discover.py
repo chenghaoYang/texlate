@@ -2,18 +2,23 @@
 
 ``_ax_get`` 全程打桩——不触真 alphaXiv；端点侧只验「桩回包 → HTTP 面」
 的映射（404→``available:false`` 链、非 200/坏 JSON/错形状 → 502
-``discover_upstream``、正/负结果同入 TTL 缓存）。
+``discover_upstream``、正/负结果同入 TTL 缓存）。榜单怎么取、怎么写关系见
+``test_explore_charts``。
 """
 
 from __future__ import annotations
 
 from http import HTTPStatus
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
+from explore_upstream import Upstream
 
 from texlate.server.http import _ApiError
 from texlate.server.routers import discover as discover_mod
+from texlate.server.schemas.discover import Chart
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -60,11 +65,27 @@ def _stub_ax(
     return calls
 
 
+def _stub_charts(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    chart: Chart | None = Chart(page=1, papers=[], at=5.0),  # noqa: B008 -- 只读
+) -> list[tuple[object, ...]]:
+    """换掉榜单服务，返回它收到的参数。"""
+    asked: list[tuple[object, ...]] = []
+
+    async def page(*wanted: object) -> Chart | None:
+        asked.append(wanted)
+        return chart
+
+    stub = SimpleNamespace(page=page, close=client.app.state.explore_charts.close)
+    monkeypatch.setattr(client.app.state, "explore_charts", stub)
+    return asked
+
+
 @pytest.fixture(autouse=True)
 def _clear_caches() -> Iterator[None]:
     """模块级 TTL 缓存前后清场——同键残留会让上游桩漏调/串用例。"""
     caches = (
-        discover_mod._feed_cache,  # noqa: SLF001
         discover_mod._search_cache,  # noqa: SLF001
         discover_mod._overview_cache,  # noqa: SLF001
         discover_mod._og_cache,  # noqa: SLF001
@@ -147,147 +168,60 @@ class TestFeed:
         assert set(categories) == {"Computer Science"}
         assert any(t["value"] == "stat.ML" for t in cs["subcategories"])
 
-    def test_topics_filter_and_cache(
+    def test_asks_for_the_page_it_is_told(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        paper = {
-            "title": "Vision paper",
-            "topics": ["Computer Science", "cs.CV", "reasoning"],
-            "abstract": "a" * 600,
-            "source_name": "arXiv",
-            "github_url": "https://github.com/example/paper",
-        }
-        calls = _stub_ax(
-            monkeypatch,
-            {"/papers/v3/feed": _Resp(200, {"papers": [paper], "page": 0})},
-        )
+        asked = _stub_charts(client, monkeypatch)
         url = "/api/discover/feed"
-        compact = client.get(
-            url, params={"topic": ["reasoning", "cs.CV", "cs.CV"], "compact": "true"}
-        ).json()
-        assert compact["papers"] == [
-            {**paper, "abstract": "a" * 480, "feed_description": ""}
-        ]
-        raw = client.get(url, params={"topic": ["cs.CV", "reasoning"]}).json()
-        assert raw == {"page": 1, "papers": [paper]}
-        assert len(calls) == 1
-        assert calls[0][1]["topics"] == '["cs.CV","reasoning"]'
-        assert calls[0][1]["pageNum"] == "0"
-
-        client.get(url, params={"topic": "Mathematics"})
-        assert calls[1][1]["topics"] == '["Mathematics"]'
-        client.get(url)
-        assert calls[2][1]["topics"] == '["Computer Science","stat.ML"]'
-        next_page = raw["page"] + 1
-        second = client.get(url, params={"page": next_page}).json()
-        assert second["page"] == next_page
-        assert calls[3][1]["pageNum"] == "1"
-
-    def test_compact_cards_do_not_change_cached_feed(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        paper = {
-            "id": "paper",
-            "title": "Example",
-            "paper_summary": {"feedDescription": "short", "other": "full"},
-            "full_authors_v2": ["large"],
-            "metrics": {"visits_count": {"all": 12}, "other": "extra"},
-        }
-        body = {"papers": [paper]}
-        calls = _stub_ax(monkeypatch, {"/papers/v3/feed": _Resp(200, body)})
-        url = "/api/discover/feed"
-        compact = client.get(url, params={"compact": "true"}).json()
-        assert compact == {
+        assert client.get(url).json() == {
             "page": 1,
-            "papers": [
-                {
-                    "id": "paper",
-                    "title": "Example",
-                    "feed_description": "short",
-                    "metrics": {"visits_count": {"all": 12}},
-                }
-            ],
+            "papers": [],
+            "library": {},
+            "at": 5.0,
         }
-        assert client.get(url).json() == body
-        assert len(calls) == 1
-
-    def test_sort_whitelist(self, client: TestClient) -> None:
-        r = client.get("/api/discover/feed", params={"sort": "Bogus"})
-        assert r.status_code == HTTPStatus.BAD_REQUEST
-        assert r.json()["code"] == "invalid_request"
-
-    def test_interval_whitelist(self, client: TestClient) -> None:
-        r = client.get("/api/discover/feed", params={"interval": "Bogus"})
-        assert r.status_code == HTTPStatus.BAD_REQUEST
-        assert r.json()["code"] == "invalid_request"
-
-    def test_page_clamp_and_cache(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        calls = _stub_ax(monkeypatch, {"/papers/v3/feed": _Resp(200, {"items": []})})
-        r = client.get("/api/discover/feed", params={"page": 0, "page_size": 999})
-        assert r.status_code == HTTPStatus.OK
-        assert r.json() == {"items": []}
-        assert calls[0][1] == {
-            "sort": "Hot",
-            "interval": "7 Days",
-            "pageNum": "0",
-            "pageSize": "30",
-            "topics": '["Computer Science","stat.ML"]',
-        }
-        # 同键二次命中缓存——不再打上游
-        r2 = client.get("/api/discover/feed", params={"page": 0, "page_size": 999})
-        assert r2.status_code == HTTPStatus.OK
-        assert len(calls) == 1
-
-    def test_page_clamp_high(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        calls = _stub_ax(monkeypatch, {"/papers/v3/feed": _Resp(200, {"items": []})})
-        client.get("/api/discover/feed", params={"page": 500})
-        assert calls[0][1]["pageNum"] == "99"
-
-    def test_upstream_5xx(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _stub_ax(monkeypatch, {"/papers/v3/feed": _Resp(503)})
-        r = client.get("/api/discover/feed")
-        assert r.status_code == HTTPStatus.BAD_GATEWAY
-        assert r.json()["code"] == "discover_upstream"
-
-    def test_upstream_net_error(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _stub_ax(
-            monkeypatch,
-            {
-                "/papers/v3/feed": _ApiError(
-                    502, {"detail": "boom", "code": "discover_upstream"}
-                )
+        client.get(
+            url,
+            params={
+                "sort": "Likes",
+                "interval": "All time",
+                "page": 500,
+                "topic": ["cs.CV", "reasoning"],
             },
         )
+        client.get(url, params={"page": 0})
+        assert asked == [
+            ("local", "Hot", "7 Days", 1, ()),
+            ("local", "Likes", "All time", 100, ["cs.CV", "reasoning"]),
+            ("local", "Hot", "7 Days", 1, ()),
+        ]
+
+    @pytest.mark.parametrize("wrong", [{"sort": "Bogus"}, {"interval": "Bogus"}])
+    def test_unknown_order_or_period_is_refused(
+        self, client: TestClient, wrong: dict[str, str]
+    ) -> None:
+        r = client.get("/api/discover/feed", params=wrong)
+        assert r.status_code == HTTPStatus.BAD_REQUEST
+        assert r.json()["code"] == "invalid_request"
+
+    def test_never_fetched_and_upstream_down(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stub_charts(client, monkeypatch, chart=None)
         r = client.get("/api/discover/feed")
         assert r.status_code == HTTPStatus.BAD_GATEWAY
         assert r.json()["code"] == "discover_upstream"
 
-    def test_bad_json(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    def test_server_mode_lists_ranks_without_anyones_library(
+        self, server_client: TestClient
     ) -> None:
-        _stub_ax(
-            monkeypatch,
-            {"/papers/v3/feed": _Resp(200, json_exc=ValueError("junk"))},
+        rows = [{"universal_paper_id": "2612.00001", "title": "Drafts"}]
+        upstream = Upstream(
+            alphaxiv=lambda _: httpx.Response(200, json={"papers": rows})
         )
-        r = client.get("/api/discover/feed")
-        assert r.status_code == HTTPStatus.BAD_GATEWAY
-        assert r.json()["code"] == "discover_upstream"
-
-    def test_wrong_shape(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _stub_ax(monkeypatch, {"/papers/v3/feed": _Resp(200, json_data=[1, 2])})
-        r = client.get("/api/discover/feed")
-        assert r.status_code == HTTPStatus.BAD_GATEWAY
-        assert r.json()["code"] == "discover_upstream"
+        server_client.app.state.explore_sources = upstream.sources()
+        r = server_client.get("/api/discover/feed")
+        assert [card["title"] for card in r.json()["papers"]] == ["Drafts"]
+        assert r.json()["library"] == {}
 
 
 class TestSearch:
@@ -302,16 +236,28 @@ class TestSearch:
         )
         assert r.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_ok_and_cache(
+    def test_arxiv_hits_come_with_a_card(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        calls = _stub_ax(
-            monkeypatch,
-            {"/search/v2/paper/fast": _Resp(200, [{"paperId": "p1"}])},
+        hit = {
+            "paperId": "2212.01234",
+            "title": "Draft  Models",
+            "snippet": "Nov 30, 2022 • A small model drafts.",
+        }
+        rows = [hit, {"paperId": "p1"}, {"paperId": "2212.01235", "title": None}]
+        calls = _stub_ax(monkeypatch, {"/search/v2/paper/fast": _Resp(200, rows)})
+        first, *others = client.get(
+            "/api/discover/search", params={"q": "kv cache"}
+        ).json()
+        assert first["paperId"] == "2212.01234"
+        card = first["card"]
+        assert (card["key"], card["title"], card["published"], card["summary"]) == (
+            "arxiv:2212.01234",
+            "Draft Models",
+            "2022-12",
+            "A small model drafts.",
         )
-        r = client.get("/api/discover/search", params={"q": "kv cache"})
-        assert r.status_code == HTTPStatus.OK
-        assert r.json() == [{"paperId": "p1"}]
+        assert [one["card"] for one in others] == [None, None]
         assert calls[0][1]["includePrivate"] == "false"
         client.get("/api/discover/search", params={"q": "kv cache"})
         assert len(calls) == 1

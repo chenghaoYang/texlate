@@ -12,7 +12,7 @@ import logging
 import re
 import time
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool
@@ -20,22 +20,21 @@ from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import httpx
+
+    from texlate.server.schemas.discover import FeedInterval, FeedSort
 
 log = logging.getLogger(__name__)
 
 _API = "https://api.alphaxiv.org"
 _THUMBNAIL = "https://thumbnails.assets.alphaxiv.org/{}v1.png"
-#: 榜单只看计算机与统计机器学习
-_SUBJECTS = json.dumps(["Computer Science", "stat.ML"], separators=(",", ":"))
+#: 没有选方向时，榜单只看计算机与统计机器学习
+_SUBJECTS = ("Computer Science", "stat.ML")
 _PARALLEL = 4
 _PAUSE = 60.0
 _TOPIC = re.compile(r"^[a-z][a-z0-9-]+$")
-
-Sort = Literal["Hot", "Likes", "Views", "GitHub"]
-Interval = Literal["3 Days", "7 Days", "30 Days", "90 Days"]
 
 
 def _new_client() -> httpx.AsyncClient:
@@ -63,17 +62,25 @@ class AlphaXiv:
         """最近一次请求没有失败；据此区分「没有这篇」和「没问成」。"""
         return time.monotonic() >= self._paused_until
 
+    def resume(self) -> None:
+        """刚失败过也马上再试；用户正等着看结果时用。"""
+        self._paused_until = 0.0
+
     async def feed(
-        self, sort: Sort, interval: Interval, page: int = 0
+        self,
+        sort: FeedSort,
+        interval: FeedInterval,
+        page: int = 0,
+        topics: Sequence[str] = _SUBJECTS,
     ) -> list[PaperCard] | None:
-        """一页榜单，每页 30 篇。"""
+        """一页榜单，每页 30 篇，页码从 0 开始；``topics`` 命中任一即可。"""
         body = await self.get(
             "/papers/v3/feed",
             sort=sort,
             interval=interval,
             pageNum=page,
             pageSize=30,
-            topics=_SUBJECTS,
+            topics=json.dumps(list(topics), separators=(",", ":")),
         )
         return _cards(body.get("papers")) if isinstance(body, dict) else None
 

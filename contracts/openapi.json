@@ -1545,6 +1545,40 @@
         "title": "ChannelsViewResponse",
         "type": "object"
       },
+      "Chart": {
+        "description": "一页榜单，按名次排列；只含有 arXiv 编号的论文。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``。``at`` 是从 alphaXiv 取到这一页\n的时刻，连不上时给的是上一次的那份。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "library": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Library",
+            "type": "object"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "papers",
+          "at"
+        ],
+        "title": "Chart",
+        "type": "object"
+      },
       "ChunkEventData": {
         "description": "``event: chunk`` 载荷。",
         "properties": {
@@ -1734,29 +1768,20 @@
         "title": "DiscoverCategory",
         "type": "object"
       },
-      "DiscoverFeedResponse": {
-        "additionalProperties": true,
-        "description": "``GET /api/discover/feed`` 透明代理响应。",
-        "properties": {
-          "page": {
-            "title": "Page",
-            "type": "integer"
-          },
-          "papers": {
-            "items": {
-              "$ref": "#/components/schemas/DiscoverPaper"
-            },
-            "title": "Papers",
-            "type": "array"
-          }
-        },
-        "title": "DiscoverFeedResponse",
-        "type": "object"
-      },
       "DiscoverHit": {
         "additionalProperties": true,
-        "description": "``GET /api/discover/search`` 快速搜索建议条目。",
+        "description": "``GET /api/discover/search`` 快速搜索建议条目；``card`` 只有 arXiv 论文才有。",
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaperCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "link": {
             "title": "Link",
             "type": "string"
@@ -1848,85 +1873,6 @@
           "available"
         ],
         "title": "DiscoverOverviewResponse",
-        "type": "object"
-      },
-      "DiscoverPaper": {
-        "additionalProperties": true,
-        "description": "alphaXiv 列表代理返回的单篇论文卡片。",
-        "properties": {
-          "abstract": {
-            "title": "Abstract",
-            "type": "string"
-          },
-          "authors": {
-            "title": "Authors"
-          },
-          "canonical_id": {
-            "title": "Canonical Id",
-            "type": "string"
-          },
-          "feed_description": {
-            "title": "Feed Description",
-            "type": "string"
-          },
-          "github_stars": {
-            "title": "Github Stars",
-            "type": "integer"
-          },
-          "github_url": {
-            "title": "Github Url",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "image_url": {
-            "title": "Image Url",
-            "type": "string"
-          },
-          "metrics": {
-            "additionalProperties": true,
-            "title": "Metrics",
-            "type": "object"
-          },
-          "organization_info": {
-            "title": "Organization Info"
-          },
-          "paper_group_id": {
-            "title": "Paper Group Id",
-            "type": "string"
-          },
-          "paper_summary": {
-            "additionalProperties": true,
-            "title": "Paper Summary",
-            "type": "object"
-          },
-          "publication_date": {
-            "title": "Publication Date",
-            "type": "string"
-          },
-          "source_name": {
-            "title": "Source Name",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "topics": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Topics",
-            "type": "array"
-          },
-          "universal_paper_id": {
-            "title": "Universal Paper Id",
-            "type": "string"
-          }
-        },
-        "title": "DiscoverPaper",
         "type": "object"
       },
       "DiscoverTopic": {
@@ -9759,7 +9705,7 @@
     },
     "/api/discover/feed": {
       "get": {
-        "description": "榜单页码从 1 开始。重复 topic 参数取并集，compact 仅返回卡片字段。",
+        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。",
         "operationId": "discover_feed_api_discover_feed_get",
         "parameters": [
           {
@@ -9768,6 +9714,14 @@
             "required": false,
             "schema": {
               "default": "Hot",
+              "enum": [
+                "Hot",
+                "Comments",
+                "Views",
+                "Likes",
+                "GitHub",
+                "Recent"
+              ],
               "title": "Sort",
               "type": "string"
             }
@@ -9778,6 +9732,13 @@
             "required": false,
             "schema": {
               "default": "7 Days",
+              "enum": [
+                "3 Days",
+                "7 Days",
+                "30 Days",
+                "90 Days",
+                "All time"
+              ],
               "title": "Interval",
               "type": "string"
             }
@@ -9790,26 +9751,6 @@
               "default": 1,
               "title": "Page",
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 12,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "compact",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Compact",
-              "type": "boolean"
             }
           },
           {
@@ -9837,7 +9778,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DiscoverFeedResponse"
+                  "$ref": "#/components/schemas/Chart"
                 }
               }
             },
@@ -9937,7 +9878,7 @@
     },
     "/api/discover/search": {
       "get": {
-        "description": "快搜建议代理（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表）。",
+        "description": "快搜（``search/v2/paper/fast``，``{paperId,title,snippet,link}`` 列表），arXiv 论文另附名片。",
         "operationId": "discover_search_api_discover_search_get",
         "parameters": [
           {
