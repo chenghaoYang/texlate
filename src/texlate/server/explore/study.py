@@ -14,6 +14,7 @@ from texlate.server.explore.brief import spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.meanwhile import glimpses
 from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.plan import MOST_PAPERS
 from texlate.server.explore.retrieval import choose_pages, compact
 from texlate.server.explore.skimming import summary
 from texlate.server.explore.threads import Reading
@@ -35,7 +36,8 @@ if TYPE_CHECKING:
 #: 一位读者一次读多少字；只读一篇时分给几位同时读
 _ROOM: Final = 36_000
 _ALONE: Final = 90_000
-_READERS: Final = 5
+#: 要细读的几篇同时读，谁也不用排队
+_READERS: Final = MOST_PAPERS
 #: 一篇至多摘几条；论文多时每篇少摘，写的人才看得过来
 _QUOTES: Final = 24
 _SHARED_QUOTES: Final = 10
