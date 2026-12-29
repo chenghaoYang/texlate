@@ -19,7 +19,7 @@ main.page.headed.lib {
     border-radius: 50%;
     background: var(--theme);
 }
-/* 细线：读到的比例，或译好的比例 */
+/* 细线：读到的比例 */
 .lib-thread {
     display: block;
     height: 2px;
@@ -392,7 +392,19 @@ main.page.headed.lib {
     pointer-events: auto;
 }
 .lib-cover-art {
+    position: relative;
     display: block;
+}
+/* 有几个译本的，封面后面露出另一张纸的边 */
+.lib-cover-art[data-editions]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+    background: color-mix(in srgb, #fff 88%, var(--ink));
+    box-shadow: var(--lift-paper);
+    transform: rotate(2.4deg);
+    transform-origin: 20% 100%;
 }
 .lib-cover[aria-selected="true"] :is(.paper-face, .proof) {
     outline: 3px solid var(--pick);
@@ -435,6 +447,8 @@ main.page.headed.lib {
 }
 .lib-cover-note > svg {
     flex: none;
+}
+.lib-cover-note > .lib-wrong {
     color: var(--danger);
 }
 .lib-more,
@@ -564,6 +578,12 @@ main.page.headed.lib {
     font: 600 max(10px, 7cqi) / 1.3 var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
+.proof-step > small {
+    display: block;
+    color: #6b675f;
+    font: inherit;
+    font-weight: 400;
+}
 [data-theme="dark"] .proof {
     filter: brightness(0.88);
 }
@@ -583,8 +603,8 @@ main.page.headed.lib {
     position: relative;
     display: grid;
     grid-template-columns:
-        30px minmax(0, 1fr) minmax(0, 176px) 62px
-        104px 52px;
+        30px minmax(0, 1fr) minmax(0, 168px) 50px
+        46px 96px 52px;
     align-items: center;
     gap: var(--gap-4);
     min-height: 52px;
@@ -642,10 +662,15 @@ main.page.headed.lib {
     white-space: nowrap;
 }
 .lib-row-date,
+.lib-row-pages,
 .lib-row-state {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.lib-row-pages {
+    text-align: end;
 }
 .lib-row-state {
     display: grid;
@@ -661,8 +686,12 @@ main.page.headed.lib {
     display: flex;
     justify-content: end;
 }
-.lib-row > .lib-offer {
-    grid-column: span 2;
+/* 待确认页里每行带着建议，把状态那一列让给它 */
+.lib-row:has(> .lib-offer) {
+    grid-template-columns: 30px minmax(0, 1fr) minmax(0, 280px) 50px 46px 52px;
+}
+.lib-row > .lib-offer ~ .lib-row-state {
+    display: none;
 }
 .lib-row[aria-selected="true"] {
     background: var(--pick-row);
@@ -687,6 +716,7 @@ main.page.headed.lib {
         .lib-row-text > span,
         .lib-row-group,
         .lib-row-date,
+        .lib-row-pages,
         .lib-row-state,
         .lib-row-tools button,
         .lib-offer b
@@ -699,6 +729,7 @@ main.page.headed.lib {
         .lib-row-text > span,
         .lib-row-group,
         .lib-row-date,
+        .lib-row-pages,
         .lib-row-state,
         .lib-row-tools button,
         .lib-offer b
@@ -718,9 +749,10 @@ main.page.headed.lib {
 /* 窄的时候把宽度留给题目：分组只剩色点，悬停的按钮盖在状态上 */
 @container lib-rows (max-width: 860px) {
     .lib-row {
-        grid-template-columns: 30px minmax(0, 1fr) 8px 58px 84px;
+        grid-template-columns: 30px minmax(0, 1fr) 8px 50px 84px;
     }
-    .lib-row-group > span {
+    .lib-row-group > span,
+    .lib-row-pages {
         display: none;
     }
     .lib-row-tools {
@@ -734,10 +766,7 @@ main.page.headed.lib {
     .lib-row:has(> .lib-offer) {
         grid-template-columns: 30px minmax(0, 1fr) auto;
     }
-    .lib-row > .lib-offer {
-        grid-column: auto;
-    }
-    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-state, .lib-row-tools) {
+    .lib-row > .lib-offer ~ :is(.lib-row-date, .lib-row-tools) {
         display: none;
     }
 }

@@ -1,13 +1,10 @@
-// 封面与列表里的那一行说明：读到哪里、什么时候发表，或者卡在哪一步。
+// 封面与列表里的那一行说明：发表年月和页数，前面只加需要留意的状态。
 
-import { t } from "../i18n";
 import { publishedOf, stateOf, type Entry } from "./entries";
-import { briefOf, remainingOf, stepOf, troubleOf } from "./progress";
+import { percentOf, stepOf, troubleOf } from "./progress";
 import { month, s } from "./strings";
 
 export const DOT = " · ";
-const line = (...parts: (string | false | undefined)[]): string =>
-    parts.filter(Boolean).join(DOT);
 
 export const readPercent = (entry: Entry): number =>
     Math.max(1, Math.round((entry.paper?.place?.fraction ?? 0) * 100));
@@ -25,47 +22,48 @@ export function placeOf(entry: Entry): string {
     return place ? s.page(place.page) : s.progress(readPercent(entry));
 }
 
-/** 阅读状态，一两个词 */
-export function statusOf(entry: Entry): string {
+/** 需要留意的状态：正在翻译、没有译成、只译了一部分，或只能下载。没有就为空 */
+export function alertOf(entry: Entry): string {
+    const { task } = entry;
     const state = stateOf(entry);
-    if (state === "active") return briefOf(entry.task);
-    if (state === "failed") return troubleOf(entry.task)?.short ?? "";
-    if (state === "reading") return s.progress(readPercent(entry));
-    if (state === "file") return s.fileOnly;
-    return s.tags[state];
+    if (state === "active")
+        return task.status === "queued"
+            ? s.queued
+            : s.translating(percentOf(task));
+    return troubleOf(task)?.short ?? (state === "file" ? s.fileOnly : "");
 }
 
-/** 封面下的一行，宽度有限，先写最要紧的 */
+/** 封面下的一行。排队已经写在封面的校样上，不再说一遍 */
 export function noteOf(entry: Entry): string {
-    const { task, paper, editions } = entry;
-    const many = editions.length > 1 && s.editions(editions.length);
-    const partly = task.status === "partial" && s.partly;
-    const state = stateOf(entry);
-    if (state === "reading") return placeOf(entry);
+    const { task, paper } = entry;
     const when = publishedOf(task);
-    const from = when ? month(when) : t.kind[task.kind];
-    if (state === "unread" || state === "finished")
-        return line(
-            state === "finished" && s.tags.finished,
-            many,
-            partly,
-            from,
-            state === "unread" && !!paper?.pages && s.pages(paper.pages),
-        );
-    // 步骤已经写在封面的校样上，这里只补封面没有的
-    if (state === "active") return remainingOf(task) || from;
-    if (state === "file") return line(t.kind[task.kind], s.fileOnly);
-    return statusOf(entry);
+    return [
+        task.status !== "queued" && alertOf(entry),
+        when && month(when),
+        !!paper?.pages && s.pages(paper.pages),
+    ]
+        .filter(Boolean)
+        .join(DOT);
+}
+
+/** 读了多少：未读、读到百分之几，或已读 */
+export function readingOf(entry: Entry): string {
+    const state = stateOf(entry);
+    if (state === "reading") return s.progress(readPercent(entry));
+    return state === "unread" || state === "finished" ? s.tags[state] : "";
 }
 
 /** 读屏念出的整句 */
 export function spokenOf(entry: Entry, title: string, group = ""): string {
+    const { task, editions } = entry;
     const state = stateOf(entry);
     return [
         title,
         group,
-        state === "active" ? stepOf(entry.task) : statusOf(entry),
-        state === "failed" && troubleOf(entry.task)?.text,
+        editions.length > 1 && s.editions(editions.length),
+        state === "active" ? stepOf(task) : alertOf(entry),
+        state === "failed" && troubleOf(task)?.text,
+        readingOf(entry),
     ]
         .filter(Boolean)
         .join(s.of);

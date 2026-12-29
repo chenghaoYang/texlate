@@ -75,11 +75,63 @@ describe("清单", () => {
             },
         });
         expect(listed()).toEqual(["a", "c"]);
-        expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
-            "2 个译本",
-        );
+        expect(item("a").getAttribute("aria-label")).toContain("2 个译本");
         doubleClick(item("a"));
         expect(here()).toEqual({ page: "reader", taskId: "a" });
+    });
+
+    it("封面和列表都只写发表年月与页数，要留意的状态写在前面", async () => {
+        await openLibrary({
+            tasks: {
+                upload: { kind: "upload_tex", paper: { pages: 1 } },
+                partly: {
+                    kind: "upload_pdf",
+                    status: "partial",
+                    paper: { pages: 27 },
+                },
+                begun: {
+                    arxiv_id: "2603.00001",
+                    paper: { ...reading(""), pages: 24 },
+                },
+                running: {
+                    arxiv_id: "2610.00001",
+                    status: "translating",
+                    progress: 40,
+                },
+                waiting: { arxiv_id: "2610.00002", status: "queued" },
+                broken: {
+                    arxiv_id: "2508.00001",
+                    status: "fault",
+                    published_rev: 0,
+                },
+            },
+        });
+        const notes = () =>
+            Object.fromEntries(
+                listed().map((id) => [
+                    id,
+                    text(item(id!).querySelector(".lib-cover-note > span")),
+                ]),
+            );
+        expect(notes()).toEqual({
+            upload: "1 页",
+            partly: "部分译文 · 27 页",
+            begun: "2026 年 3 月 · 24 页",
+            running: "正在翻译 40% · 2026 年 10 月",
+            waiting: "2026 年 10 月",
+            broken: "翻译失败 · 2025 年 8 月",
+        });
+
+        await choose("列表");
+        const cells = (id: string) =>
+            [".lib-row-date", ".lib-row-pages", ".lib-row-state"].map((css) =>
+                text(item(id).querySelector(css)),
+            );
+        expect(cells("upload")).toEqual(["", "1 页", ""]);
+        expect(cells("partly")).toEqual(["", "27 页", "部分译文"]);
+        expect(cells("begun")).toEqual(["2026.03", "24 页", ""]);
+        expect(cells("running")).toEqual(["2026.10", "", "正在翻译 40%"]);
+        expect(cells("waiting")).toEqual(["2026.10", "", "排队中"]);
     });
 
     it("引擎名与模型名不出现在清单里，简介里才有", async () => {
@@ -171,9 +223,6 @@ describe("继续阅读", () => {
         });
         const notes = $$(".lib-again > span:last-child").map(text);
         expect(notes).toEqual(["实验结果", "第 8 页"]);
-        expect(text(item("b").querySelector(".lib-cover-note > span"))).toBe(
-            "实验结果",
-        );
     });
 
     it("没有在读的就不出现，筛选时也让出位置", async () => {
