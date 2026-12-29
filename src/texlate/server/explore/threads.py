@@ -147,16 +147,18 @@ class Record(BaseModel):
         """这一轮排在第几，从 0 起；重问会移走前面的，所以每次现找。"""
         return next(n for n, other in enumerate(self.talk.turns) if other is turn)
 
-    def reopen(self) -> bool:
+    @property
+    def broken_off(self) -> bool:
+        """最后一轮停下了或者失败了，可以接着答。"""
+        return self.talk.turns[-1].status in _BROKEN_OFF
+
+    def reopen(self) -> None:
         """让停下或失败的最后一轮重新排队，写好的块和读过的论文都留着。"""
         turn = self.talk.turns[-1]
-        if turn.status not in _BROKEN_OFF:
-            return False
         turn.status, turn.error = "queued", ""
         turn.steps = [step for step in turn.steps if step.state == "done"]
         turn.started_at, turn.finished_at = time.time(), None
         self.touch()
-        return True
 
     def begin(self, agent: AgentName) -> AskTurn:
         """开始并返回最早排队的一轮；接着答时用时从上次累计，停着的不算。"""
