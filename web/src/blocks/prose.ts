@@ -301,15 +301,16 @@ const chipAt = (token: Token | undefined): CiteToken | undefined => {
         : undefined;
 };
 
-/** 角标跟紧前面的词，和后面那句隔开；后面是标点时标点跟着它，什么也没有时不隔 */
-function bind(tokens: Token[]): Token[] {
+/** 排版前的最后一步：段末的词不拆开；角标跟紧前面的词，和后面那句隔开。角标后面是标点时
+ *  标点跟着它，什么也没有时不隔 */
+export function arrange(tokens: Token[]): Token[] {
     let out: Token[] = [];
     for (const token of tokens) {
         if (token.type === "list")
             for (const item of (token as Tokens.List).items)
-                item.tokens = bind(item.tokens);
+                item.tokens = arrange(item.tokens);
         else if ("tokens" in token && token.tokens) {
-            const inner = bind(token.tokens);
+            const inner = arrange(token.tokens);
             // 列表项里的一行字是带子项的 text
             token.tokens = /^(?:paragraph|text)$/.test(token.type)
                 ? closed(inner)
@@ -346,7 +347,7 @@ function bind(tokens: Token[]): Token[] {
 }
 
 export const parse = (source: string): Token[] =>
-    bind(tightenAll(markdown.lexer(source)));
+    tightenAll(markdown.lexer(source));
 
 /** 只解析行内语法，用于图注、说明与单元格 */
 export function parseInline(source: string): Token[] {

@@ -18,6 +18,7 @@ import { Words } from "../ui/Title";
 import CiteChip, { merged, type About } from "./Cite";
 import { fitFormula } from "./fit";
 import {
+    arrange,
     closed,
     decode,
     hasMarkup,
@@ -276,7 +277,7 @@ export function Rich(props: {
     return (
         <Show when={props.text} keyed>
             {(text) => {
-                const tokens = parse(text);
+                const tokens = arrange(parse(text));
                 return (
                     <Sources.Provider
                         value={resolve(tokens, props.cites ?? [])}
@@ -306,7 +307,7 @@ export function Inline(props: {
     const short = () => props.text.length <= SHORT;
     const parts = createMemo(() => {
         const tokens = hasMarkup(props.text)
-            ? parseInline(props.text)
+            ? arrange(parseInline(props.text))
             : [text(tighten(props.text))];
         if (cites().length) return seat(tokens);
         return [short() ? tokens : closed(tokens), undefined] as const;

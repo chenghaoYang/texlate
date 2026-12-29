@@ -26,7 +26,7 @@ const seats = (root: Element) =>
     );
 
 describe("出处标签", () => {
-    it("跟前面两个字写在同一行，句号右边的空收掉", () => {
+    it("跟前面的词写在同一行，句号右边的空收掉", () => {
         const root = draw("最强的对照是另一种方法。[1]", [8]);
         expect(seats(root)).toEqual(["方法。p.8"]);
         expect(texts(root, ".bk-keep .squeeze")).toEqual(["。"]);
@@ -45,7 +45,7 @@ describe("出处标签", () => {
 
     it("后面紧跟着标点时，标点和标签在同一行，不另留空", () => {
         const root = draw("可能已经出现在语料里 [1]，所以要打折扣。", [12]);
-        expect(seats(root)).toEqual(["料里 p.12，"]);
+        expect(seats(root)).toEqual(["语料里 p.12，"]);
         expect(root.querySelector(".bk-gap")).toBeNull();
     });
 
@@ -61,8 +61,8 @@ describe("出处标签", () => {
 
     it("加粗的结论后面跟标签，标签仍然跟着结论的最后一个词", () => {
         const root = draw("**先看题目难不难。**[1] 简单题不必多想。", [1]);
-        expect(seats(root)).toEqual(["不难。p.1"]);
-        expect(texts(root, ".bk-keep strong")).toEqual(["不难。"]);
+        expect(seats(root)).toEqual(["难不难。p.1"]);
+        expect(texts(root, ".bk-keep strong")).toEqual(["难不难。"]);
     });
 
     it("没有对应的出处时照原样写出", () => {
@@ -73,7 +73,7 @@ describe("出处标签", () => {
 });
 
 describe("段落", () => {
-    it("末尾两个字不拆开，免得末行只剩一个字", () => {
+    it("最后一个词不拆开，免得末行只剩一个字", () => {
         const root = draw("再按难度挑比例：\n\n- 每步取 256 条；");
         expect(texts(root, ".bk-keep")).toEqual(["比例：", "256条；"]);
     });
