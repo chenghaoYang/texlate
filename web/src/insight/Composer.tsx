@@ -4,6 +4,7 @@
 import { batch, createSignal, Show } from "solid-js";
 import Icon from "../components/Icon";
 import { s as asking } from "../explore/ask/strings";
+import { growWith } from "../ui/grow";
 import { composing } from "../ui/keys";
 import type { Draft } from "./draft";
 import { s } from "./strings";
@@ -81,7 +82,10 @@ export default function Composer(props: {
                     )}
                 </Show>
                 <textarea
-                    ref={(el) => props.ref(el)}
+                    ref={(el) => {
+                        props.ref(el);
+                        growWith(el, () => props.draft.text());
+                    }}
                     rows={1}
                     maxLength={2000}
                     placeholder={props.draft.item() ? asking.askItem : s.ask}
