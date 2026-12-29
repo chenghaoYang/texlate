@@ -35,7 +35,8 @@
     --read-weight: 400;
     --read-weight-head: 700;
     --read-weight-title: 900;
-    --read-zh: "TX Charter", "Songti SC", "Noto Serif CJK SC", serif;
+    --read-zh:
+        "TX Charter", "TX Songti", "Songti SC", "Noto Serif CJK SC", serif;
     --read-en: "TX Charter EN", Georgia, serif;
     --read-head: var(--read-zh);
     --read-kai: "TX Charter", "Kaiti SC", "STKaiti", serif;
@@ -299,6 +300,7 @@
     font-variant-numeric: lining-nums tabular-nums;
 }
 /* 三条以上可以在逗号后面断开，整组不断会把上一行拉得很稀 */
+.read-ref.whole,
 .read-cite:not(:has(> :nth-child(3))) {
     white-space: nowrap;
 }
