@@ -26,7 +26,7 @@ from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
 from texlate.server.library_index import paper_key, title_key
-from texlate.server.paper_insight import Insight, load_insight, points
+from texlate.server.paper_insight import Edition, Insight, load_insight, points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ class CorpusLoader:
         self._deps = deps
         self._store = ExploreStore(deps.root)
         self._cache: dict[str, tuple[Entry, LibraryPaper]] = {}
-        self._readings: dict[str, tuple[tuple[float, int], _Insight]] = {}
+        self._readings: dict[str, tuple[tuple[float, Edition], _Insight]] = {}
         self._index: tuple[object, Index] | None = None
         self._lock = asyncio.Lock()
 
@@ -297,8 +297,8 @@ class CorpusLoader:
             papers: dict[str, LibraryPaper] = {}
             version: list[object] = []
             for identity, rows in editions.items():
-                tid, rev = rows[0]["id"], int(rows[0]["published_rev"])
-                stamp, (reading, insight) = self._insight(self._deps.task_dir(tid), rev)
+                tid = rows[0]["id"]
+                stamp, (reading, insight) = self._insight(rows[0])
                 read, opened = self._reading(rows, marks.get(identity))
                 paper = replace(
                     self._cache[tid][1],
@@ -345,15 +345,18 @@ class CorpusLoader:
             return False, 0.0
         return bool(opened) or mark is not None, opened
 
-    def _insight(self, folder: Path, rev: int) -> tuple[tuple[float, int], _Insight]:
+    def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
         """精读文件的版本、正文与要点；文件没变就不重读。"""
-        stamp = (_modified(folder / "insight.json"), rev)
-        cached = self._readings.get(folder.name)
+        tid, rev = row["id"], int(row["published_rev"])
+        folder = self._deps.task_dir(tid)
+        edition = Edition(folder, rev, row["en_path"], row["en_sha"])
+        stamp = (_modified(folder / "insight.json"), edition)
+        cached = self._readings.get(tid)
         if cached is None or cached[0] != stamp:
-            file = load_insight(folder, rev)
+            file = load_insight(edition)
             reading = file.reading if file else None
             found = (reading, points(reading) if reading else None)
-            cached = self._readings[folder.name] = (stamp, found)
+            cached = self._readings[tid] = (stamp, found)
         return cached
 
     def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
