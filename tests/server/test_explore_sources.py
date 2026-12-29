@@ -80,6 +80,27 @@ async def test_lookup_answers_by_the_requested_key_and_skips_unknown_ones() -> N
     assert upstream.asked == []
 
 
+@pytest.mark.asyncio
+async def test_a_number_arxiv_does_not_have_is_not_asked_again() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    await sources.lookup(["arxiv:2612.00001", "arxiv:2612.99999"])
+    assert not sources.lacks("2612.99999")
+    upstream.asked.clear()
+    assert await sources.lookup(["arxiv:2612.99999"]) == {}
+    assert upstream.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_failed_does_not_count_as_asking() -> None:
+    sources = Upstream(alphaxiv=lambda _: httpx.Response(404)).sources()
+    assert await sources.lookup(["arxiv:2612.00001"]) == {}
+    assert sources.lacks("2612.00001")
+
+
 _DETAIL = {
     "paper": {
         "paper_version": {"id": "uuid", "title": "Reflexion", "abstract": "Agents"},

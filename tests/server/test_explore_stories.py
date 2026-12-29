@@ -162,7 +162,17 @@ def test_cover_can_be_what_your_paper_keeps_mentioning(tmp_path: Path) -> None:
     assert draft.title == "TreeDraftA提到12次的Medusa"
     assert draft.papers == ["arxiv:2401.10774", "task:a"]
     assert f"{tight(step[3])}。[1]" in text_of(draft)
-    assert draft.dek.startswith("你还没有收进来。")
+    assert draft.dek == "你还没有收进来，先看TreeDraftA怎么说它。"
+
+
+def test_cover_does_not_say_the_same_sentence_twice(tmp_path: Path) -> None:
+    told = teller(tmp_path, STEPS[1], mentions=12, opened=NOW)
+    (known,) = cards_of(STEPS[1])
+    known.summary = "Medusa引入了一种解码框架，并行起草。它在7B模型上快2倍。"
+    draft = next(covers(desk_of(told, cards=[known])))
+    assert draft.dek == "你还没有收进来。Medusa是一种解码框架，并行起草。"
+    assert "### 它讲了什么\n\n它在7B模型上快2倍。" in text_of(draft)
+    assert "并行起草" not in text_of(draft).partition("怎么说它")[0]
 
 
 def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
@@ -172,7 +182,7 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
     new.summary = "本文提出 NodeDraft，让草稿逐个节点长出来。"
     draft = next(covers(desk_of(owned, cards=[new])))
     assert draft.dek == (
-        "昨天提交，和LineDraft都研究投机解码。本文提出NodeDraft，让草稿逐个节点长出来。"
+        "昨天提交，和LineDraft都研究投机解码。作者提出NodeDraft，让草稿逐个节点长出来。"
     )
     new.summary = ""
     english = next(covers(desk_of(owned, cards=[new], lang="en")))
@@ -313,7 +323,7 @@ def test_primer_uses_only_sentences_that_make_sense_alone(
     known.summary = "本文提出 Medusa，在主干网络上加几个解码头。"
     (draft,) = primers(desk_of(*tellers, cards=[known]))
     assert "各自是怎么说的" not in text_of(draft)
-    assert "本文提出Medusa" in text_of(draft)
+    assert "作者提出Medusa" in text_of(draft)
 
 
 def test_gap_names_both_sides_and_says_where_it_holds() -> None:
