@@ -66,10 +66,18 @@ export default function PaperLockup(props: {
                     <Title text={titleOf(props.paper, zh)} />
                 </button>
                 <Show when={props.gist}>
-                    <span class="paper-lockup-gist">{props.gist}</span>
+                    {(gist) => (
+                        <span class="paper-lockup-gist">
+                            <Title text={gist()} />
+                        </span>
+                    )}
                 </Show>
                 <span class="paper-lockup-note">
-                    {props.note ?? (props.paper.summary || byline(props.paper))}
+                    {props.note ?? (
+                        <Title
+                            text={props.paper.summary || byline(props.paper)}
+                        />
+                    )}
                 </span>
             </div>
             <Show when={props.size !== "cover"}>

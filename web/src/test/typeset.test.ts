@@ -215,7 +215,12 @@ describe("Title", () => {
             "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
             ["“以前", "结果”，"],
         ],
-    ])("引号里：%s", (_, text, kept) => {
+        [
+            "前括号不留在行末",
+            "本月点赞第6，属于「Agent与自动科研」（见《MARS》）",
+            ["「Agent", "（见", "《MARS》）"],
+        ],
+    ])("引号和括号里：%s", (_, text, kept) => {
         const root = document.createElement("h1");
         const dispose = renderSolid(
             () => createComponent(Title, { text, clauses: true }),

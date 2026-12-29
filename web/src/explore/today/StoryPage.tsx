@@ -153,7 +153,7 @@ export default function StoryPage(props: StoryPageProps) {
                             </button>
                         </span>
                         <span class="ui-bar-title" aria-hidden="true">
-                            {props.story.title}
+                            <Title text={props.story.title} />
                         </span>
                         <div class="ui-bar-tools">
                             <span class="ui-tools story-pager">
@@ -268,7 +268,11 @@ export default function StoryPage(props: StoryPageProps) {
                                             </strong>
                                             <span>
                                                 <b>{next().kicker}</b>
-                                                {firstSentence(next().dek)}
+                                                <Title
+                                                    text={firstSentence(
+                                                        next().dek,
+                                                    )}
+                                                />
                                             </span>
                                         </span>
                                         <Icon name="chevronRight" size={17} />
