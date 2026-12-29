@@ -104,9 +104,10 @@ class InsightRequest(BaseModel):
 
 
 class InsightBrief(_Out):
-    """精读列表中的一行；``written`` 是这一次已写好的小节数。"""
+    """精读列表中的一行；``written`` 是这一次已写好的小节数，``agent`` 是由谁写的。"""
 
     status: InsightStatus
+    agent: str
     written: int
     takeaway: str
     error: str

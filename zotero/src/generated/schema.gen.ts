@@ -712,6 +712,7 @@ export interface components {
       tasks: string[];
     };
     InsightBrief: {
+      agent: string;
       error: string;
       finished_at: number | null;
       legacy: boolean;

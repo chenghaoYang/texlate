@@ -94,9 +94,6 @@
 .insight-batch > footer > * {
     pointer-events: auto;
 }
-.insight-batch > footer > .ui-link:first-child {
-    margin-right: auto;
-}
 .insight-batch > footer > small {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
