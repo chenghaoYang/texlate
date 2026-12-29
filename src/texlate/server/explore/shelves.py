@@ -134,8 +134,8 @@ def focus(desk: Desk) -> tuple[LibraryPaper, bool] | None:
 
 
 def shortlist(desk: Desk) -> list[str]:
-    """多半会上架的论文的 arXiv 编号；联网时先给它们补全资料。"""
-    judge, found = desk.judge, focus(desk)
+    """多半会上架、又能拿去查的论文的 arXiv 编号；联网时先给它们补全资料。"""
+    judge, found, private = desk.judge, focus(desk), desk.material.private
     rankings = [
         judge.fresh(),
         judge.cited(),
@@ -144,7 +144,8 @@ def shortlist(desk: Desk) -> list[str]:
         judge.near(found[0].key) if found else [],
     ]
     chosen = (each for ranked in rankings for each in pick(ranked, _SHORTLIST))
-    return list(dict.fromkeys(each.card.arxiv_id for each in chosen))
+    ids = dict.fromkeys(each.card.arxiv_id for each in chosen)
+    return [aid for aid in ids if aid not in private]
 
 
 def _row(
