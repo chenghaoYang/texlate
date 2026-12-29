@@ -77,6 +77,8 @@ class Assistant:
             {"type": "prose", "text": "看八倍的帧更快。[E1]"},
             ENDING,
         ]
+        #: 提示词里有这句话时不作答：抛出给定的失败，``None`` 则停住等放行
+        self.trouble: dict[str, Exception | None] = {}
         self.prompts: list[tuple[str, str]] = []
         self.efforts: list[tuple[str, str]] = []
         self.gate = asyncio.Event()
@@ -97,6 +99,8 @@ class Assistant:
         step, script = self._script(prompt)
         self.prompts.append((step, prompt))
         self.efforts.append((step, effort))
+        met = [failure for words, failure in self.trouble.items() if words in prompt]
+        script = [*met, *script]
         said = ""
         for line in script:
             if line is None:

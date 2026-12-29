@@ -32,14 +32,20 @@ FOLDER: Final = "asks"
 class Reading(BaseModel):
     """为一个问题读过的一篇论文。
 
-    ``pages`` 是读了正文的哪几页，空的表示只用了摘要或已有的精读；``note`` 是读的人写的
-    小结，说这篇怎样回答问题。
+    ``pages`` 是读完的几页；``unread`` 是分给了助手、却没有读完的几页，接着答时补读。
+    ``note`` 是读的人写的小结，说这篇怎样回答问题。
     """
 
     paper: str
     pages: list[int] = Field(default_factory=list)
+    unread: list[int] = Field(default_factory=list)
     quotes: list[Evidence] = Field(default_factory=list)
     note: str = ""
+
+    @property
+    def studied(self) -> bool:
+        """细读过正文，没有读完的也算；只用了摘要或已有精读的不算。"""
+        return bool(self.pages or self.unread)
 
 
 class Work(BaseModel):

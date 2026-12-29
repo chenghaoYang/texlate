@@ -149,6 +149,10 @@ _SPOKEN: Final = frozenset({"title", "text", "note", "detail", "reason", "label"
 _GAP: Final = re.compile(r" *(《[^《》]*》) *")
 _MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
+#: 有几页没读成，写的人得知道，免得把「没读到」写成「论文没有写」
+_UNREAD: Final = (
+    "没有读到: 第 {} 页。要找的可能就在那里, 找不到时说这几页没有读到, 不说论文没有写"
+)
 #: 追问时带上最近几轮；最近一轮给得全，更早的每轮只留这么长的要点
 _TURNS: Final = 4
 _LAST: Final = 3000
@@ -254,6 +258,8 @@ class Brief:
         number, parts = 0, []
         for code, reading in zip(self._codes(), self.readings, strict=True):
             lines = [self._heading(code, reading)]
+            if reading.unread:
+                lines.append(_UNREAD.format(spans(reading.unread)))
             if reading.note:
                 lines.append(f"小结: {reading.note}")
             for quote in reading.quotes:
@@ -272,8 +278,8 @@ class Brief:
 
     def _heading(self, code: str, reading: Reading) -> str:
         card = self.cards[reading.paper]
-        if reading.pages:
-            read = f"读了第 {spans(reading.pages)} 页"
+        if reading.studied:
+            read = f"读了第 {spans(reading.pages)} 页" if reading.pages else "没有读完"
         elif is_outside(reading.paper):
             whose = "读者选的" if reading.paper in self.chosen else "查来的"
             read = f"只有摘要, 是{whose}库外论文"
