@@ -22,7 +22,7 @@
         "likes": 1566,
         "stars": null,
         "citations": 46738,
-        "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+        "image": "https://thumbnails.assets.alphaxiv.org/2501.19393v1.png",
         "reasons": [
             {
                 "kind": "similar",
@@ -67,7 +67,7 @@
                 "likes": 885,
                 "stars": null,
                 "citations": 37449,
-                "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2408.03314v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,
@@ -153,7 +153,7 @@
                 "likes": 1788,
                 "stars": 23728,
                 "citations": 42383,
-                "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2503.20783v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,

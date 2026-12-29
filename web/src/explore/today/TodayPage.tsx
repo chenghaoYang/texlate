@@ -25,14 +25,14 @@ import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
 import { arrange, columnsFor } from "./arrange";
+import Blank from "./Blank";
 import End from "./End";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
-import Plaque from "./Plaque";
 import Shelves from "./Shelves";
 import StoryCard from "./StoryCard";
 import StoryPage from "./StoryPage";
-import { agentName, dayText, monthText, s } from "./strings";
+import { agentName, dayText, localDate, monthText, s } from "./strings";
 import "./today.css";
 
 const INVITE = { id: "invite", format: "invite" } as const;
@@ -256,7 +256,7 @@ export default function TodayPage() {
             >
                 <PageHeader
                     title={issue.date() ? s.past : s.title}
-                    over={dayText(issue.shown()?.date ?? "")}
+                    over={dayText(issue.shown()?.date ?? localDate())}
                     note={issue.shown()?.intro || issue.shown()?.headline}
                     tools={
                         <>
@@ -326,157 +326,83 @@ export default function TodayPage() {
                         </>
                     }
                 />
-                <Switch fallback={<div class="today-waiting" />}>
-                    <Match when={issue.shown()}>
-                        {(edition) => (
-                            <>
-                                <Show
-                                    when={issue.job().status === "error"}
-                                    fallback={
-                                        <Show when={!online()}>
-                                            <p class="today-notice">
-                                                {s.offline}
-                                            </p>
-                                        </Show>
-                                    }
-                                >
-                                    <p class="today-notice" role="status">
-                                        <span>
-                                            <b>{s.failed}</b>
-                                            {s.failedText(issue.job().error)}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            class="ui-pill"
-                                            onClick={() =>
-                                                void issue.build(
-                                                    issue.daily()
-                                                        ? "agent"
-                                                        : "local",
-                                                )
-                                            }
-                                        >
-                                            {s.retry}
-                                        </button>
-                                    </p>
-                                </Show>
-                                <div
-                                    class="today-rows"
-                                    ref={(el) => (rows = el)}
-                                >
-                                    <For each={layout()}>
-                                        {(row) => (
-                                            <div class="today-row">
-                                                <For each={row}>
-                                                    {({ item, span }) =>
-                                                        item.format ===
-                                                        "invite" ? (
-                                                            <Invite
-                                                                span={span}
-                                                                agent={issue.agent()}
-                                                                onAccept={
-                                                                    accept
-                                                                }
-                                                                onDecline={() =>
-                                                                    decline(
-                                                                        true,
-                                                                    )
-                                                                }
-                                                            />
-                                                        ) : (
-                                                            <StoryCard
-                                                                story={item}
-                                                                papers={papersOf(
-                                                                    item,
-                                                                )}
-                                                                span={span}
-                                                                onOpen={() =>
-                                                                    open(
-                                                                        item.id,
-                                                                    )
-                                                                }
-                                                            />
-                                                        )
-                                                    }
-                                                </For>
-                                            </div>
-                                        )}
-                                    </For>
-                                </div>
-                                <Shelves edition={edition()} />
-                                <End
-                                    edition={edition()}
-                                    left={
-                                        stories().filter(
-                                            ({ id }) => !issue.opened.has(id),
-                                        ).length
-                                    }
-                                    past={!!issue.date()}
-                                />
-                            </>
-                        )}
-                    </Match>
-                    <Match when={issue.down()}>
-                        <Plaque
-                            art={{ motif: "wave", hue: 25, seed: 31 }}
-                            title={s.downTitle}
-                            text={s.downText}
-                        >
-                            <button
-                                type="button"
-                                class="ui-pill solid lg"
-                                onClick={() => issue.retry()}
+                <Show when={issue.shown()} fallback={<Blank issue={issue} />}>
+                    {(edition) => (
+                        <>
+                            <Show
+                                when={issue.job().status === "error"}
+                                fallback={
+                                    <Show when={!online()}>
+                                        <p class="today-notice">{s.offline}</p>
+                                    </Show>
+                                }
                             >
-                                {s.retry}
-                            </button>
-                        </Plaque>
-                    </Match>
-                    <Match when={busy()}>
-                        <Plaque
-                            art={{ motif: "strata", hue: 165, seed: 7 }}
-                            title={s.composing}
-                            text={s.composingText}
-                            job={issue.job()}
-                        />
-                    </Match>
-                    <Match when={issue.job().status === "error"}>
-                        <Plaque
-                            art={{ motif: "wave", hue: 25, seed: 31 }}
-                            title={s.failed}
-                            text={issue.job().error}
-                        >
-                            <button
-                                type="button"
-                                class="ui-pill solid lg"
-                                onClick={() => void issue.build("local")}
-                            >
-                                {s.retry}
-                            </button>
-                        </Plaque>
-                    </Match>
-                    <Match when={issue.ready()}>
-                        <Plaque
-                            art={{ motif: "bloom", hue: 350, seed: 12 }}
-                            title={s.emptyTitle}
-                            text={s.emptyText}
-                        >
-                            <button
-                                type="button"
-                                class="ui-pill solid lg"
-                                onClick={() => navigate({ page: "home" })}
-                            >
-                                {s.addPaper}
-                            </button>
-                            <button
-                                type="button"
-                                class="ui-pill lg"
-                                onClick={() => navigate({ page: "charts" })}
-                            >
-                                {s.toCharts}
-                            </button>
-                        </Plaque>
-                    </Match>
-                </Switch>
+                                <p class="today-notice" role="status">
+                                    <span>
+                                        <b>{s.unwritten}</b>
+                                        {s.failedText(issue.job().error)}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="ui-pill"
+                                        onClick={() =>
+                                            void issue.build(
+                                                issue.daily()
+                                                    ? "agent"
+                                                    : "local",
+                                            )
+                                        }
+                                    >
+                                        {s.retry}
+                                    </button>
+                                </p>
+                            </Show>
+                            <div class="today-rows" ref={(el) => (rows = el)}>
+                                <For each={layout()}>
+                                    {(row) => (
+                                        <div class="today-row">
+                                            <For each={row}>
+                                                {({ item, span }) =>
+                                                    item.format === "invite" ? (
+                                                        <Invite
+                                                            span={span}
+                                                            agent={issue.agent()}
+                                                            onAccept={accept}
+                                                            onDecline={() =>
+                                                                decline(true)
+                                                            }
+                                                        />
+                                                    ) : (
+                                                        <StoryCard
+                                                            story={item}
+                                                            papers={papersOf(
+                                                                item,
+                                                            )}
+                                                            span={span}
+                                                            onOpen={() =>
+                                                                open(item.id)
+                                                            }
+                                                        />
+                                                    )
+                                                }
+                                            </For>
+                                        </div>
+                                    )}
+                                </For>
+                            </div>
+                            <Shelves edition={edition()} />
+                            <End
+                                edition={edition()}
+                                left={
+                                    stories().filter(
+                                        ({ id }) => !issue.opened.has(id),
+                                    ).length
+                                }
+                                past={!!issue.date()}
+                            />
+                        </>
+                    )}
+                </Show>
             </main>
             <Show when={issue.shown() && reading()} keyed>
                 {(now) => (

@@ -797,7 +797,7 @@ main.page.headed.wide {
     aspect-ratio: 17 / 22;
     overflow: hidden;
     border-radius: 4px;
-    background: #fff;
+    background: var(--fill-3);
     box-shadow: var(--lift-paper);
 }
 .paper-face img {
@@ -806,6 +806,11 @@ main.page.headed.wide {
     height: 100%;
     object-fit: cover;
     object-position: top;
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.paper-face img.ready {
+    opacity: 1;
 }
 /* 深色界面里白纸刺眼，压低一档但保留纸色 */
 [data-theme="dark"] .paper-face img {

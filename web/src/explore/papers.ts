@@ -168,6 +168,7 @@ export async function react(
     did({
         label,
         key: `paper:${paper.key}`,
+        merge: `paper:${paper.key}`,
         undo: () => send(paper, back),
         redo: () => send(paper, signal),
     });
