@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections import OrderedDict
+import re
+from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.server._common import published_input_root, task_file_path
 from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
+from texlate.server.reading.pages import letters
 from texlate.server.reading.paper import (
     Paper,
     open_paper,
@@ -32,6 +34,8 @@ if TYPE_CHECKING:
     from texlate.server.routers.deps import AppDeps
 
 _CACHED_PAPERS: Final = 32
+#: 能直接放进地址的编号：3、A1、2.4、S3。
+_NUMBER: Final = re.compile(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*")
 _slots = asyncio.Semaphore(3)
 _measuring = ThreadPoolExecutor(max_workers=4, thread_name_prefix="figure")
 
@@ -47,7 +51,11 @@ class Panel:
 
 @dataclass(frozen=True, slots=True)
 class CatalogFigure:
-    """目录里的一张图；``id`` 在同一次发布内不变。"""
+    """目录里的一张图。
+
+    ``id`` 会写进长期保存的文章里，所以取自论文自己的编号；没有编号或编号重复时取图注
+    （没有图注就取图片文件名）的哈希。目录里多出或少掉别的图，它都不变。
+    """
 
     id: str
     figure: SourceFigure
@@ -74,14 +82,34 @@ def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
         for figure, graphic in zip(short, _measuring.map(crop, short), strict=True):
             if graphic and (panel := _panel(graphic)):
                 whole[id(figure)] = (panel,)
+    names = _names(paper)
     shown = (
-        (figure, whole.get(id(figure), found))
-        for figure, found in zip(paper.figures, panels, strict=True)
+        (name, figure, whole.get(id(figure), found))
+        for name, figure, found in zip(names, paper.figures, panels, strict=True)
     )
-    return [
-        CatalogFigure(f"f{index}", figure, found)
-        for index, (figure, found) in enumerate((s for s in shown if s[1]), 1)
-    ]
+    return [CatalogFigure(*entry) for entry in shown if entry[2]]
+
+
+def _names(paper: Paper) -> list[str]:
+    """给全部图取 id，包括这次没能取到图片的，免得它们以后出现时挤掉别人的。"""
+    counts = Counter(figure.number for figure in paper.figures)
+    names: list[str] = []
+    for figure in paper.figures:
+        number = figure.number
+        if counts[number] > 1 or not _NUMBER.fullmatch(number):
+            number = _fingerprint(figure, paper.source.text)
+        repeat = names.count(number)
+        names.append(f"{number}-{repeat + 1}" if repeat else number)
+    return names
+
+
+def _fingerprint(figure: SourceFigure, text: str) -> str:
+    """只用源码里的字母和数字，不受命令解析规则变化的影响。"""
+    if figure.caption:
+        words = letters(text[figure.caption.start : figure.caption.end])
+    else:
+        words = " ".join(graphic.path.name for graphic in figure.graphics)
+    return "x" + hashlib.sha256(words.encode()).hexdigest()[:10]
 
 
 def _panels(figure: SourceFigure) -> tuple[Panel, ...]:

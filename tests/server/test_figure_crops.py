@@ -172,6 +172,6 @@ def test_drawn_figures_are_listed_as_one_picture_from_the_pdf(tmp_path: Path) ->
     pdf.write_bytes(b"%PDF")
     (entry,) = build_catalog(paper, pdf)
     (panel,) = entry.panels
-    assert (entry.id, panel.graphic.path) == ("f1", pdf)
+    assert (entry.id, panel.graphic.path) == ("1", pdf)
     assert (panel.box.shown_width, panel.box.shown_height) == (206, 206)
     assert build_catalog(paper, None) == []
