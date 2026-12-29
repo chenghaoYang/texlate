@@ -32,6 +32,7 @@ from texlate.server.http import (
     _options_json_checked,
 )
 from texlate.server.runner import artifact_urls
+from texlate.server.schemas.art import task_art
 from texlate.server.schemas.tasks import (
     AcceptedResponse,
     RetranslateChunkResponse,
@@ -447,6 +448,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                         "published_engine": r["published_engine"],
                         # 行快照水位——前端 refresh reconcile 据以拒旧读回退
                         "last_seq": r["last_seq"],
+                        "art": task_art(r),
                     }
                     for r in rows
                 ],

@@ -1396,6 +1396,7 @@ export interface components {
     };
     TaskEventFrame: components["schemas"]["SnapshotEventFrame"] | components["schemas"]["StageEventFrame"] | components["schemas"]["ChunkEventFrame"] | components["schemas"]["LogEventFrame"] | components["schemas"]["WarningEventFrame"] | components["schemas"]["ErrorEventFrame"] | components["schemas"]["DoneEventFrame"] | components["schemas"]["ResyncEventFrame"] | components["schemas"]["FixloopEventFrame"] | components["schemas"]["LogfixEventFrame"];
     TaskListItem: {
+      art: components["schemas"]["Art"];
       arxiv_id: string | null;
       counters: components["schemas"]["TaskCounters"];
       created_at: number;
@@ -1450,6 +1451,7 @@ export interface components {
       [key: string]: unknown;
     };
     TaskSnapshot: {
+      art: components["schemas"]["Art"];
       artifacts: Record<string, string>;
       arxiv_id?: string;
       counters: components["schemas"]["TaskCounters"];

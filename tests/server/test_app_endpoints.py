@@ -31,6 +31,7 @@ from conftest import (
 from starlette.testclient import TestClient
 
 from texlate.server.schemas.common import URL_KIND
+from texlate.server.schemas.explore import PaperCard
 from texlate.server.settings import SettingsStore
 from texlate.server.store import new_task_id
 
@@ -650,6 +651,20 @@ class TestTasksListEdges:
         r = client.get("/api/tasks", params={"status": "bogus'"})
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert r.json()["code"] == "invalid_request"
+
+    def test_a_task_carries_the_cover_its_paper_card_has(
+        self, client: TestClient
+    ) -> None:
+        """还没有首页图时先看图案：列表、单个任务与论文名片画出同一张。"""
+        tid = mk_api_task(client, ARXIV)
+        title = "Reward Shaping for Tool-Use Agents"
+        client.portal.call(
+            partial(client.app.state.store.tasks.update_fields, tid, title=title)
+        )
+        card = PaperCard(key=f"task:{tid}", title=title).art.model_dump()
+        assert card["motif"] == "orbit"
+        assert client.get("/api/tasks").json()["tasks"][0]["art"] == card
+        assert client.get(f"/api/task/{tid}").json()["art"] == card
 
     def test_error_field_shape(self, client: TestClient) -> None:
         """error_json 反序列化成 dict 进列表项；counters 五键齐。"""

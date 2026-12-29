@@ -667,6 +667,7 @@ export const taskStore = {
             warnings: [],
             published_rev: 0,
             last_seq: 0,
+            art: { motif: "field", hue: 255, seed: 0 },
             created_at: Math.floor(it.at / 1000),
             updated_at: Math.floor(it.at / 1000),
             arxiv_id: it.arxiv,
