@@ -1423,8 +1423,18 @@
         "type": "object"
       },
       "Cite": {
-        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。",
+        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页，``numbers`` 表示所配数值也写在引文里。两者\n只由程序核对后置真，都不代表结论成立。",
         "properties": {
+          "found": {
+            "default": false,
+            "title": "Found",
+            "type": "boolean"
+          },
+          "numbers": {
+            "default": false,
+            "title": "Numbers",
+            "type": "boolean"
+          },
           "page": {
             "anyOf": [
               {
@@ -1445,18 +1455,14 @@
             "default": "",
             "title": "Quote",
             "type": "string"
-          },
-          "verified": {
-            "default": false,
-            "title": "Verified",
-            "type": "boolean"
           }
         },
         "required": [
           "paper",
           "page",
           "quote",
-          "verified"
+          "found",
+          "numbers"
         ],
         "title": "Cite",
         "type": "object"

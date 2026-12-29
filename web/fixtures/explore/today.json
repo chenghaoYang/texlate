@@ -32,7 +32,8 @@
         "paper": "task:t_fx240803314",
         "page": 1,
         "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
-        "verified": true
+        "found": true,
+        "numbers": false
        }
       ]
      },

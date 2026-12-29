@@ -239,10 +239,11 @@ export interface components {
       status: "pending" | "ok" | "fallback_orig" | "failed";
     };
     Cite: {
+      found: boolean;
+      numbers: boolean;
       page: number | null;
       paper: string;
       quote: string;
-      verified: boolean;
     };
     CompilerAvailability: {
       babeldoc: boolean;

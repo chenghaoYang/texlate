@@ -1,0 +1,286 @@
+"""可视化内容块的流式解析、出处核对与结构检查。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from texlate.server.evidence import Pages
+from texlate.server.explore.blockio import (
+    _SHAPES,
+    ObjectStream,
+    Sources,
+    evaluate,
+    guide,
+    read_block,
+)
+from texlate.server.schemas.blocks import Block, iter_cites
+
+PAPER = "task:t1"
+SOURCES = Sources(
+    papers={
+        PAPER: Pages(
+            {
+                1: "We propose sparse attention for long contexts.",
+                4: "Accuracy rises from 61.2 to 74.5 on MATH with 1,024 samples.",
+            }
+        )
+    },
+    current=PAPER,
+    known={"arxiv:2501.00001"},
+    figures={(PAPER, "fig2")},
+)
+
+
+def cite(quote: str, page: int = 4) -> dict[str, Any]:
+    return {"page": page, "quote": quote}
+
+
+def read(record: dict[str, Any]) -> Block | None:
+    return read_block(record, SOURCES)
+
+
+class TestObjectStream:
+    def test_objects_arrive_as_soon_as_they_close_however_the_text_is_cut(self) -> None:
+        text = '说明\n```json\n[{"a": "}{\\""},\n{"b": {"c": 1}}]\n```'
+        stream = ObjectStream()
+        assert [item for char in text for item in stream.feed(char)] == [
+            {"a": '}{"'},
+            {"b": {"c": 1}},
+        ]
+        assert ObjectStream().feed(text) == [{"a": '}{"'}, {"b": {"c": 1}}]
+
+    def test_unescaped_latex_is_repaired_and_other_damage_is_counted(self) -> None:
+        stream = ObjectStream()
+        assert stream.feed(r'{"latex": "\alpha + \sum"}') == [
+            {"latex": r"\alpha + \sum"}
+        ]
+        assert stream.feed('{"a": }{"b": 1}') == [{"b": 1}]
+        assert stream.broken == 1
+
+
+class TestCitations:
+    def test_quotes_are_located_and_numbers_compared(self) -> None:
+        block = read(
+            {
+                "type": "stats",
+                "items": [
+                    {
+                        "value": "74.5%",
+                        "label": "对得上",
+                        "cite": cite("61.2 to 74.5 on MATH", page=9),
+                    },
+                    {
+                        "value": "80%",
+                        "label": "数字不在引文里",
+                        "cite": cite("Accuracy rises from 61.2"),
+                    },
+                    {
+                        "value": "3×",
+                        "label": "查无原文",
+                        "cite": cite("three times faster"),
+                    },
+                ],
+            }
+        )
+        assert block is not None
+        first, second, third = block.items
+        assert (first.cite.page, first.cite.found, first.cite.numbers) == (
+            4,
+            True,
+            True,
+        )
+        assert (second.cite.found, second.cite.numbers) == (True, False)
+        assert third.cite is None
+
+    def test_model_cannot_claim_a_quote_was_found(self) -> None:
+        claimed = cite("invented") | {"found": True, "numbers": True}
+        block = read(
+            {
+                "type": "bars",
+                "title": "t",
+                "items": [
+                    {"label": "a", "value": 1, "cite": claimed},
+                    {"label": "b", "value": 2},
+                ],
+            }
+        )
+        assert block is not None
+        assert iter_cites(block) == []
+
+    def test_prose_marks_are_renumbered_after_a_citation_is_dropped(self) -> None:
+        block = read(
+            {
+                "type": "prose",
+                "text": "编造的[1]，真实的 [2]，越界的[7]。",
+                "cites": [cite("invented"), cite("We propose sparse attention", 1)],
+            }
+        )
+        assert block is not None
+        assert block.text == "编造的，真实的[1]，越界的。"
+        assert [item.page for item in block.cites] == [1]
+
+    def test_a_quote_without_its_source_is_not_shown(self) -> None:
+        assert read({"type": "quote", "text": "x", "cite": cite("invented")}) is None
+
+    def test_unknown_papers_are_removed(self) -> None:
+        picks = [
+            {"paper": "arxiv:2501.00001", "reason": "r"},
+            {"paper": "arxiv:9999.99999", "reason": "编造"},
+        ]
+        block = read({"type": "papers", "items": picks})
+        assert block is not None
+        assert [item.paper for item in block.items] == ["arxiv:2501.00001"]
+        assert read({"type": "papers", "items": picks[1:]}) is None
+
+
+class TestShapes:
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"type": "unknown"},
+            {
+                "type": "heatmap",
+                "title": "t",
+                "x_labels": ["a", "b"],
+                "y_labels": ["c"],
+                "values": [[1]],
+            },
+            {
+                "type": "table",
+                "columns": [{"label": "a"}, {"label": "b"}],
+                "rows": [{"cells": [{"text": "1"}]}],
+            },
+            {
+                "type": "flow",
+                "title": "t",
+                "nodes": [{"id": "a", "label": "a"}, {"id": "b", "label": "b"}],
+                "edges": [{"source": "a", "target": "missing"}],
+            },
+            {"type": "figure", "figure": "fig9"},
+        ],
+    )
+    def test_blocks_that_cannot_be_drawn_are_dropped(
+        self, record: dict[str, Any]
+    ) -> None:
+        assert read(record) is None
+
+    def test_log_axis_falls_back_when_data_has_no_logarithm(self) -> None:
+        points = [{"x": 0, "y": 1}, {"x": 10, "y": 2}]
+        block = read(
+            {
+                "type": "lines",
+                "title": "t",
+                "x_scale": "log",
+                "series": [{"name": "a", "points": points}],
+            }
+        )
+        assert block is not None
+        assert block.x_scale == "linear"
+
+    def test_latex_commands_survive_json_escapes(self) -> None:
+        # 模型少写一个反斜杠时，\beta、\frac、\nu 会被 JSON 读成控制字符
+        record = json.loads(
+            r'{"type":"equation","latex":"\beta \frac{1}{\nu} \tau",'
+            r'"terms":[{"symbol":"\beta","meaning":"动量"},{"symbol":"z","meaning":"?"}]}'
+        )
+        block = read(record)
+        assert block is not None
+        assert block.latex == r"\beta \frac{1}{\nu} \tau"
+        assert [term.symbol for term in block.terms] == [r"\beta"]
+
+
+class TestExplorer:
+    @pytest.mark.parametrize(
+        ("expr", "value"),
+        [
+            ("1-(1-p)^n", 0.75),
+            ("max(n, 3) * log2(8)", 9),
+            ("-n + sqrt(16)", 2),
+            ("1/(p-0.5)", None),
+            ("(0-1)^0.5", None),
+            ("exp(10000)", None),
+            ("q + 1", None),
+            ("__import__('os')", None),
+            ("n.real", None),
+            ("9^9^9^9", None),
+        ],
+    )
+    def test_expressions_are_evaluated_from_a_closed_grammar(
+        self, expr: str, value: float | None
+    ) -> None:
+        got = evaluate(expr, {"p": 0.5, "n": 2})
+        assert got == (None if value is None else pytest.approx(value))
+
+    def test_inputs_are_kept_inside_their_range(self) -> None:
+        record = {
+            "type": "explorer",
+            "title": "t",
+            "inputs": [
+                {
+                    "id": "n",
+                    "label": "n",
+                    "min": 0,
+                    "max": 8,
+                    "value": 99,
+                    "scale": "log",
+                }
+            ],
+            "outputs": [{"id": "y", "label": "y", "expr": "n*2"}],
+            "x": "n",
+            "y": "missing",
+        }
+        block = read(record)
+        assert block is not None
+        assert (block.inputs[0].value, block.inputs[0].scale) == (8, "linear")
+        assert (block.x, block.y) == ("", "")
+        assert (
+            read(record | {"outputs": [{"id": "y", "label": "y", "expr": "n+"}]})
+            is None
+        )
+
+
+def test_every_block_type_is_documented_for_the_model_and_accepted() -> None:
+    """说明里的每个示例去掉备注后都能通过校验，免得说明与模型定义走样。"""
+    kinds = {
+        member.model_fields["type"].annotation.__args__[0]
+        for member in Block.__args__[0].__args__
+    }
+    assert kinds == set(_SHAPES)
+    text = guide("prose", "bars")
+    assert _SHAPES["bars"] in text
+    assert _SHAPES["flow"] not in text
+
+
+def test_sample_answer_used_by_the_interface_passes_the_same_checks() -> None:
+    path = Path(__file__).parents[2] / "web/fixtures/explore/ask.json"
+    thread = json.loads(path.read_text())
+    quotes: dict[str, dict[int, str]] = {}
+    for turn in thread["turns"]:
+        for item in _cites(turn["blocks"]):
+            quotes.setdefault(item["paper"], {})[item["page"]] = item["quote"]
+    sources = Sources(
+        papers={key: Pages(pages) for key, pages in quotes.items()},
+        known=thread["papers"].keys(),
+        figures={
+            (block["paper"], block["figure"])
+            for turn in thread["turns"]
+            for block in turn["blocks"]
+            if block["type"] == "figure"
+        },
+    )
+    for turn in thread["turns"]:
+        for block in turn["blocks"]:
+            assert read_block(block, sources) is not None, block["type"]
+
+
+def _cites(value: object) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        own = [value] if "quote" in value and "page" in value else []
+        return own + [c for item in value.values() for c in _cites(item)]
+    if isinstance(value, list):
+        return [c for item in value for c in _cites(item)]
+    return []
