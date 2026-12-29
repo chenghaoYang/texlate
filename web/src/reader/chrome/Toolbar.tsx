@@ -32,8 +32,9 @@ import {
 import type { FileKind, TaskStatus } from "../../api/client";
 import { isTerminal } from "../../api/client";
 import { t } from "../../i18n";
+import { rc } from "../cmd/strings";
 
-export type Mode = "original" | "translated" | "split" | "guide";
+export type Mode = "original" | "translated" | "split" | "reading" | "guide";
 
 export interface DownloadItem {
     kind: FileKind;
@@ -45,6 +46,8 @@ interface Props {
     title: string;
     status?: TaskStatus;
     mode: Mode;
+    /** 有源码，可以重排 */
+    reflow?: boolean;
     syncing: boolean;
     zoom: string;
     page: number;
@@ -161,15 +164,16 @@ export default function Toolbar(props: Props) {
             { value: "translated", label: t.reader.translated },
             { value: "split", label: t.reader.split },
         ];
+        if (props.reflow) o.push({ value: "reading", label: rc.views.reading });
         if (props.arxivId) o.push({ value: "guide", label: t.reader.guide });
         return o;
     };
 
     const showRefs = () => Boolean(props.onRefs && (props.refsTotal ?? 0) > 0);
+    /** 重排与导读都不分页，也没有 PDF 的缩放 */
+    const paged = () => props.mode !== "guide" && props.mode !== "reading";
     const hasNarrowControls = () =>
-        props.mode !== "guide" ||
-        Boolean(props.onStats) ||
-        Boolean(props.onShare);
+        paged() || Boolean(props.onStats) || Boolean(props.onShare);
     const closeMore = () => setMoreOpen(false);
 
     const renderZoomSelect = (inMenu: boolean) => (
@@ -330,7 +334,7 @@ export default function Toolbar(props: Props) {
                     </button>
                 </Show>
 
-                <Show when={props.mode !== "guide"}>
+                <Show when={paged()}>
                     <span class="tb-page">
                         <button
                             type="button"
@@ -404,7 +408,7 @@ export default function Toolbar(props: Props) {
                     </button>
                 </Show>
 
-                <Show when={props.mode !== "guide" || Boolean(props.onStats)}>
+                <Show when={paged() || Boolean(props.onStats)}>
                     <span class="tb-sep tb-opt" aria-hidden="true" />
                 </Show>
 
@@ -645,7 +649,7 @@ export default function Toolbar(props: Props) {
                                         )}
                                     </For>
                                 </Show>
-                                <Show when={props.mode !== "guide"}>
+                                <Show when={paged()}>
                                     <label class="tb-menu-row">
                                         <span class="tb-menu-label">
                                             {t.reader.zoom}

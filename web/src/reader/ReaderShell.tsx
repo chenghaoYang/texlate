@@ -45,7 +45,11 @@ import HtmlPane from "./panes/HtmlPane";
 import DomPane from "./panes/DomPane";
 import GuidePane from "./panes/GuidePane";
 import { providePageCommands } from "./cmd/pageCommands";
-import { createReaderStore, type AnyHandle } from "./state/readerStore";
+import {
+    createReaderStore,
+    narrowWindow,
+    type AnyHandle,
+} from "./state/readerStore";
 import {
     createNavController,
     SPLIT_PCT_MAX,
@@ -55,6 +59,7 @@ import { createCommandBus } from "./state/commandBus";
 import { createAlignController } from "./state/alignController";
 
 const PdfPane = lazy(() => import("./panes/PdfPane"));
+const ReadingPane = lazy(() => import("./reading/ReadingPane"));
 
 const SPLIT_PCT_KEY = "texlate.reader.splitPct";
 
@@ -198,7 +203,10 @@ export default function ReaderShell(props: ReaderShellProps) {
             if (tgt.closest(".pane") || tgt.closest(".guide")) return;
             let el: HTMLElement | undefined;
             try {
-                el = store.handles()[store.active()]?.el;
+                el =
+                    store.mode() === "reading"
+                        ? store.reading()?.el
+                        : store.handles()[store.active()]?.el;
             } catch {
                 return;
             }
@@ -222,7 +230,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                 /* PDF 会话已卸载，跳过迟到跳转 */
             }
         };
-        const pj = nav.consumePendingJump();
+        const pj = nav.consumePendingJump(side);
         const rp = store.consumePendingRestorePos(side);
         const op = nav.consumeOriginalPage(side);
         if (op) {
@@ -232,11 +240,10 @@ export default function ReaderShell(props: ReaderShellProps) {
                 safeJump(op);
             });
         } else if (pj) {
-            const target =
-                pj.from === side ? pj.pos : store.mapper()(pj.pos, pj.from);
             const rafId = requestAnimationFrame(() => {
                 pendingRafs.delete(rafId);
-                safeJump(target);
+                nav.holdAfterJump();
+                safeJump(pj);
             });
             pendingRafs.add(rafId);
         } else if (rp) {
@@ -351,6 +358,37 @@ export default function ReaderShell(props: ReaderShellProps) {
                 </For>
             </ul>
         </Show>
+    );
+
+    /** 一种视图用过一次就留着，切回来不必重新加载；没用过的不加载 */
+    const pdfUsed = createMemo<boolean>(
+        (used) => used || (!!store.info() && store.mode() !== "reading"),
+        false,
+    );
+    const readingUsed = createMemo<boolean>(
+        (used) => used || store.mode() === "reading",
+        false,
+    );
+
+    const renderReading = () => (
+        <Suspense>
+            <ReadingPane
+                taskId={props.taskId}
+                version={store.info()?.dual_url ?? ""}
+                arxivId={store.task()?.arxiv_id ?? undefined}
+                title={store.title()}
+                shown={store.mode() === "reading"}
+                view="zh"
+                start={nav.readingStart()}
+                onReady={store.setReading}
+                onDispose={() => store.setReading(null)}
+                onScroll={nav.persistPosition}
+                onReferences={() => {}}
+                onPdf={() =>
+                    nav.planModeChange(narrowWindow() ? "translated" : "split")
+                }
+            />
+        </Suspense>
     );
 
     const renderSlot = (side: DocId) => {
@@ -556,6 +594,9 @@ export default function ReaderShell(props: ReaderShellProps) {
         formatStatsPill(store.resultStats(), store.task()?.published_engine);
 
     const paper = createMemo(() => readerPalette(currentPdfTheme()));
+    const insightId = createMemo(() =>
+        store.isPdf() ? props.taskId : undefined,
+    );
     // ---------- 渲染 ----------
     return (
         <div
@@ -594,6 +635,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                         title={store.title()}
                         status={store.task()?.status}
                         mode={store.mode()}
+                        reflow={store.info()?.reflow}
                         syncing={store.syncing()}
                         zoom={store.zoom()}
                         page={nav.pageNums()[store.active()]}
@@ -784,7 +826,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                         }}
                         on:contextmenu={cmd.ctxm.onContextMenu}
                     >
-                        {renderSlot("original")}
+                        <Show when={pdfUsed()}>{renderSlot("original")}</Show>
                         <Show when={store.mode() === "split"}>
                             <div
                                 class="pane-divider"
@@ -810,7 +852,8 @@ export default function ReaderShell(props: ReaderShellProps) {
                                 onDblClick={() => nav.setSplitPct(0.5)}
                             />
                         </Show>
-                        {renderSlot("translated")}
+                        <Show when={pdfUsed()}>{renderSlot("translated")}</Show>
+                        <Show when={readingUsed()}>{renderReading()}</Show>
                         <Show when={store.mode() === "guide"}>
                             <GuidePane
                                 arxivId={store.task()?.arxiv_id ?? undefined}
@@ -866,10 +909,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                             </div>
                         </Show>
                     </div>
-                    <InsightColumn
-                        id={store.isPdf() ? props.taskId : undefined}
-                        title={store.title()}
-                    />
+                    <InsightColumn id={insightId()} title={store.title()} />
                 </div>
 
                 {cmd.ctxm.menu()}
