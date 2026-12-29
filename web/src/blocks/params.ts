@@ -1,7 +1,7 @@
 // 小模型的参数：滑杆上的位置与实际取值互换。不依赖 DOM。
 
 import type { ExplorerBlock } from "../api/client";
-import { num } from "./numbers";
+import { num, roundStep } from "./numbers";
 
 export type Input = ExplorerBlock["inputs"][number];
 export type Values = Record<string, number>;
@@ -20,16 +20,35 @@ export const valueAt = (input: Input, share: number): number =>
         ? input.min * (input.max / input.min) ** share
         : input.min + share * (input.max - input.min);
 
-/** 落在步长上、不越界的取值 */
-export function snap(input: Input, value: number): number {
-    const steps = Math.round((value - input.min) / input.step);
-    return Math.max(
-        input.min,
-        Math.min(
-            input.max,
-            Number((input.min + steps * input.step).toPrecision(12)),
-        ),
+/** 写明的步长合不合用。没写时补上的是 1：0 到 1 之间的参数就只够停在两头，论文的取值
+ *  也落不上去 */
+function fits({ min, max, step, value }: Input): boolean {
+    const at = (value - min) / step;
+    return (
+        step > 0 &&
+        (max - min) / step >= 2 &&
+        Math.abs(at - Math.round(at)) < 1e-6
     );
+}
+
+/** 一格多大。步长不合用时按区间的百分之一走，本来数整数的仍数整数 */
+function strideOf(input: Input): number {
+    if (fits(input)) return input.step;
+    const { min, max, value } = input;
+    const fine = roundStep(max - min, 100);
+    const whole = max - min > 1 && [min, max, value].every(Number.isInteger);
+    return whole ? Math.max(1, fine) : fine;
+}
+
+/** 落在步长上、不越界的取值；对数参数的步长不合用时取两位有效数字 */
+export function snap(input: Input, value: number): number {
+    const { min, max } = input;
+    const step = strideOf(input);
+    const on =
+        logarithmic(input) && !fits(input)
+            ? value.toPrecision(2)
+            : (min + Math.round((value - min) / step) * step).toPrecision(12);
+    return Math.max(min, Math.min(max, Number(on)));
 }
 
 const WAYS: Record<string, number> = {
@@ -47,9 +66,8 @@ export function nudged(
 ): number | undefined {
     if (e.metaKey || e.ctrlKey || e.altKey || !(e.key in WAYS))
         return undefined;
-    const stride = logarithmic(input)
-        ? Math.max(input.step, value * 0.1)
-        : input.step;
+    const step = fits(input) || !logarithmic(input) ? strideOf(input) : 0;
+    const stride = logarithmic(input) ? Math.max(step, value * 0.1) : step;
     return snap(input, value + WAYS[e.key] * stride);
 }
 

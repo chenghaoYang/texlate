@@ -2,8 +2,10 @@
 // 图表共用的操作：用键盘走到一项，读数写出它；点它或按回车，把它交给所在页面。
 // 横条突出哪一根、折线按哪条线走，也在这里。
 import { afterEach, expect, it, vi } from "vitest";
-import type { BarsBlock, Block, LinesBlock } from "../api/client";
+import type { BarsBlock, Block, LinesBlock, ScatterBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
+import { closePeek, peek } from "../explore/papers";
+import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
@@ -22,11 +24,13 @@ const bars: BarsBlock = {
     note: "",
     items: [bar("甲", 40), bar("乙", 62.5, true)],
 };
-const draw = async (block: Block, onPick?: BlockContext["onPick"]) => {
+const draw = async (
+    block: Block,
+    onPick?: BlockContext["onPick"],
+    papers: BlockContext["papers"] = {},
+) => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(680);
-    mountToBody(() => (
-        <BlockView block={block} context={{ papers: {}, onPick }} />
-    ));
+    mountToBody(() => <BlockView block={block} context={{ papers, onPick }} />);
     await flush();
     return document.querySelector<HTMLElement>(".bk-plot")!;
 };
@@ -36,7 +40,9 @@ const press = (el: Element, key: string) =>
     );
 
 afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    closePeek();
 });
 
 it("没指着任何一项时，点图不当作在问哪一项", async () => {
@@ -67,6 +73,69 @@ it("读数会念出来，没指着时那句说明不念", async () => {
     plot.focus();
     press(plot, "End");
     expect(live.textContent).toContain("62.5% 乙");
+});
+
+it("滚得很快时，一次报来几条里只要有一条看得见，图就显示出来", async () => {
+    let report!: IntersectionObserverCallback;
+    vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+            constructor(callback: IntersectionObserverCallback) {
+                report = callback;
+            }
+            observe() {}
+            disconnect() {}
+        },
+    );
+    await draw(bars);
+    const chart = document.querySelector<HTMLElement>(".bk-chart")!;
+    expect(chart.dataset.phase).toBe("wait");
+    const seen = (...all: boolean[]) =>
+        all.map(
+            (isIntersecting) =>
+                ({ isIntersecting }) as IntersectionObserverEntry,
+        );
+    report(seen(false), {} as IntersectionObserver);
+    expect(chart.dataset.phase).toBe("wait");
+    report(seen(false, true), {} as IntersectionObserver);
+    expect(chart.dataset.phase).toBe("enter");
+});
+
+const scatter: ScatterBlock = {
+    type: "scatter",
+    title: "代价与效果",
+    x_label: "延迟",
+    y_label: "准确率",
+    x_scale: "linear",
+    note: "",
+    points: ["arxiv:1", ""].map((paper, i) => ({
+        label: paper ? "有论文" : "没论文",
+        x: i + 1,
+        y: 60 + i,
+        size: 1,
+        paper,
+        highlight: false,
+        cite: null,
+    })),
+};
+
+it("散点图上按回车和点击一样：有论文的点打开论文，没有的拿它来问", async () => {
+    const onPick = vi.fn();
+    const plot = await draw(scatter, onPick, { "arxiv:1": card("arxiv:1") });
+    plot.focus();
+    press(plot, "ArrowRight");
+    press(plot, "Enter");
+    expect(peek()?.paper.key).toBe("arxiv:1");
+    expect(onPick).not.toHaveBeenCalled();
+    press(plot, "ArrowRight");
+    press(plot, "Enter");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: "代价与效果", value: "没论文" }),
+    );
+    // 问完仍停在这一点上
+    expect(document.querySelector(".bk-reading")!.textContent).toContain(
+        "没论文",
+    );
 });
 
 const leads = () =>
@@ -125,6 +194,27 @@ const lines: LinesBlock = {
     cite: null,
     series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
 };
+
+/** 切到数据表，读出各行 */
+const table = async () => {
+    document.querySelector<HTMLButtonElement>(".bk-swap")!.click();
+    await flush();
+    return [...document.querySelectorAll(".bk-data tr")].map((row) =>
+        Array.from(row.children, (cell) => cell.textContent),
+    );
+};
+
+it("同一处给了两个值，数据表里两行都在", async () => {
+    const twice = { ...line("甲", [10, 20]) };
+    twice.points.splice(1, 0, { x: 1, y: 15 });
+    await draw({ ...lines, series: [twice, line("乙", [12, 18])] });
+    expect(await table()).toEqual([
+        ["样本数", "甲", "乙"],
+        ["1", "10", "12"],
+        ["1", "15", "—"],
+        ["2", "20", "18"],
+    ]);
+});
 
 it("折线图左右键沿一条线走，上下键换到别的线", async () => {
     const plot = await draw(lines);

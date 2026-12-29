@@ -263,6 +263,29 @@ describe("发问", () => {
         expect(field().value).toBe("写到一半");
     });
 
+    it("快写满时说还能写几个字，写过了头先不让发，说多了多少", async () => {
+        const server = serve();
+        await open();
+        const send = () => button(s.send) as HTMLButtonElement;
+        type("问".repeat(1700));
+        expect(document.querySelector(".ask-room")).toBeNull();
+        type("问".repeat(1950));
+        expect($(".ask-room").textContent).toBe(s.room(50));
+        // 指着图上的一项时，替人补上的那句也算在内
+        setItem({ title: "通过率", name: "甲", value: "40%" });
+        const extra = s.aboutAsk(s.about("通过率", "甲", "40%"), "").length;
+        expect($(".ask-room").textContent).toBe(s.room(50 - extra));
+        type("问".repeat(1999));
+        expect($(".ask-room").textContent).toBe(s.room(1 - extra));
+        expect(send().disabled).toBe(true);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        press("Enter");
+        expect(server.ask).not.toHaveBeenCalled();
+        expect(field().value).toHaveLength(1999);
+        setItem(undefined);
+        expect(send().disabled).toBe(false);
+    });
+
     it("没送出去时回到首页，把字还回来；已经在写别的就不动", async () => {
         const server = serve();
         server.ask.mockRejectedValue(new Error("连不上"));
@@ -482,6 +505,20 @@ describe("指定论文", () => {
         );
     });
 
+    it("句末的 @词没有对应的论文时，回车照样发出去，名单也收起来", async () => {
+        const server = serve();
+        await open();
+        type("怎么联系 @作者");
+        expect(words(".ask-picker p")).toEqual([s.noPaper("作者")]);
+        press("Enter", { shiftKey: true });
+        expect(server.ask).not.toHaveBeenCalled();
+        press("Enter");
+        expect(server.ask).toHaveBeenCalledWith(
+            sent({ question: "怎么联系 @作者", scope: [] }),
+        );
+        expect(document.querySelector(".ask-picker")).toBeNull();
+    });
+
     it("邮箱里的 @ 不算；Esc 收起名单，字还在；退格去掉最后一篇", async () => {
         serve();
         await open();
@@ -578,6 +615,49 @@ describe("从别处进来", () => {
         await flush();
         expect(location.hash).toBe("#/ask");
         expect(document.activeElement).toBe(field());
+    });
+});
+
+describe("问过的", () => {
+    it("没读到时照实说，不说成没有问过，首页和弹出框里都能再试", async () => {
+        const server = serve();
+        server.asks.mockRejectedValue(new Error("连不上"));
+        await open();
+        expect($(".ask > .ask-aside").textContent).toContain(s.loadFailed);
+        button(s.history)!.click();
+        await flush();
+        const panel = $(".ask-history");
+        expect(panel.textContent).toContain(s.loadFailed);
+        expect(panel.textContent).not.toContain(s.nothing);
+        server.asks.mockResolvedValue({
+            suggestions: [],
+            papers: {},
+            threads: [],
+        });
+        panel.querySelector<HTMLButtonElement>(".ui-link")!.click();
+        await flush();
+        expect(panel.textContent).toContain(s.nothing);
+        expect(document.querySelector(".ask-aside")).toBeNull();
+    });
+
+    it("断开一次之后自己接着读，答完了就不再写着正在回答", async () => {
+        vi.useFakeTimers();
+        const server = serve(
+            thread("a", [
+                turn("长问题", { status: "running", finished_at: null }),
+            ]),
+        );
+        window.location.hash = "#/ask";
+        resetRouterForTest();
+        mountToBody(() => <AskPage />);
+        await vi.advanceTimersByTimeAsync(20);
+        const state = () => words(".ask-threads small")[0];
+        expect(state()).toBe(s.answering);
+        server.asks.mockRejectedValueOnce(new Error("连不上"));
+        await vi.advanceTimersByTimeAsync(5000);
+        server.threads.get("a")!.turns[0] = turn("长问题");
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(state()).not.toContain(s.answering);
     });
 });
 

@@ -16,7 +16,7 @@ import {
     setPapers,
     web,
 } from "./draft";
-import { Threads } from "./History";
+import { Threads, Unlisted } from "./History";
 import Question from "./Question";
 import type { Session } from "./session";
 import { s } from "./strings";
@@ -135,17 +135,8 @@ export default function Home(props: {
                     />
                 </section>
             </Show>
-            <Show when={!list() && props.session.list.error()}>
-                <p class="ask-aside">
-                    {s.loadFailed}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.session.list.refresh()}
-                    >
-                        {s.retry}
-                    </button>
-                </p>
+            <Show when={!list()}>
+                <Unlisted session={props.session} />
             </Show>
         </>
     );
