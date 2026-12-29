@@ -20,8 +20,6 @@ import { render } from "solid-js/web";
 import { DocInfo } from "../reader/panes/PdfChrome";
 import { flush, resetHomeMocks } from "./_homekit";
 
-// 本文件直挂 DocInfo（非经 mountHome）——dispose/afterEach 仍自留；
-// _homekit 顶层 afterEach 只摘 mountHome 的件并清 body，与本件互补
 let dispose: (() => void) | undefined;
 
 beforeEach(() => {

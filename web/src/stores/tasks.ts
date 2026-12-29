@@ -358,6 +358,10 @@ const tp = createTransport({
                         "progress",
                         translateBandPct(e.done, e.total),
                     );
+                    setState("tasks", i, "counters", {
+                        done: e.done,
+                        total: e.total,
+                    });
                 }
                 // 一帧一次 produce：空洞补齐+落位先在 draft 上算完再统一
                 // 落盘——跳到 seq=N 时逐格 setState 是 N 笔写（seq 上限

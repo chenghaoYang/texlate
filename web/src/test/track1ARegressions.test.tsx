@@ -580,7 +580,6 @@ describe("Track 1A: RefsPanel 遮罩关闭与搜索过滤", () => {
 
 describe("Track 1A: i18n 单复数", () => {
     it("英文单复数键与 retxDone 成功说明就绪", () => {
-        expect(tEn.home.activeLineOne).toBe("{n} task in progress");
         expect(tEn.cite.citedByOne).toBe("{n} citation");
         expect(tEn.citeTran.failedChunksOne).toBe("{n} chunk failed");
         expect(tEn.usages.countOne).toBe("{n} usage");

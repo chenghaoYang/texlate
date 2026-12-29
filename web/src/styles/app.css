@@ -1,4 +1,4 @@
-/* TeXlate Shell 样式入口 —— 仅含外壳 / Home / Tasks / Discover / Settings / Toast。
+/* TeXlate Shell 样式入口 —— 仅含外壳 / Discover / Settings / Toast。
    Reader 专属样式已拆至 reader-bundle.css，随 pages/Reader.tsx 路由懒加载。 */
 
 @import "./base.css"; /* 设计 token / --z-* 层级 / 暗色主题 / 焦点环 / 共用控件 / 原生 Dialog */
@@ -6,11 +6,9 @@
 @import "./collections.css";
 @import "./tokens.css"; /* 字号、间距、圆角、材质、投影与动效 token */
 @import "./ui.css"; /* src/ui 公共件与论文条目 */
-@import "./home.css"; /* Home：hero / 表单 / 上传进度 / 健康指示 */
 @import "./discover.css"; /* 发现页：alphaXiv 榜单网格 / 快搜结果行 */
 @import "./settings.css"; /* Settings 表单 / 渠道管理 */
 @import "./select.css"; /* .tx-select 弹层皮肤（base-select 渐进增强） */
-@import "./taskopts.css"; /* Home 任务选项 details 折叠区 */
 @import "./states.css"; /* 路由懒加载 veil / 空态 / 骨架行 */
 @import "./responsive.css"; /* Shell 响应式 */
 @import "./motion.css"; /* 减少动态效果 */
