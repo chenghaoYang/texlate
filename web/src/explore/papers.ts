@@ -114,17 +114,35 @@ export const toggleSaved = (paper: PaperCard): Promise<void> =>
 
 export interface Peek {
     paper: PaperCard;
-    /** 速览从这个元素的位置展开 */
+    /** 速览从这个元素的位置展开，关闭时缩回去 */
     origin?: Element | null;
 }
 
-const [peek, setPeek] = createSignal<Peek>();
-export { peek };
-export const closePeek = () => setPeek(undefined);
+export type StepKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+/** 速览开着时按方向键该换成哪一篇；没有就留在原处 */
+export type Step = (key: StepKey) => Peek | undefined;
 
-/** 速览：库内库外都可以 */
-export function peekPaper(paper: PaperCard, origin?: Element | null): void {
-    setPeek({ paper, origin });
+const [peek, setPeek] = createSignal<Peek & { step?: Step }>();
+export { peek };
+export const closePeek = (): void => void setPeek(undefined);
+
+/** 速览：库内库外都可以。给出 step 就能用方向键换篇 */
+export function peekPaper(
+    paper: PaperCard,
+    origin?: Element | null,
+    step?: Step,
+): void {
+    setPeek({ paper, origin, step });
+}
+
+/** 速览里按下方向键；换了篇返回 true */
+export function stepPeek(key: string): boolean {
+    const step = peek()?.step;
+    const next = /^Arrow(Up|Down|Left|Right)$/.test(key)
+        ? step?.(key as StepKey)
+        : undefined;
+    if (next) setPeek({ ...next, step });
+    return !!next;
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */

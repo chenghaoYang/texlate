@@ -106,6 +106,7 @@ export interface components {
       summary: string;
     };
     AtlasEdge: {
+      evidence: components["schemas"]["Cite"][];
       kind: "cites" | "cocited" | "similar" | "extends" | "contrasts" | "applies";
       note: string;
       source: string;
@@ -115,6 +116,7 @@ export interface components {
     AtlasGap: {
       clusters: string[];
       id: string;
+      papers: string[];
       question: string;
       text: string;
       title: string;
@@ -564,7 +566,7 @@ export interface components {
       truncated?: boolean;
     };
     LibraryAction: {
-      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "enrich";
+      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "unmark" | "enrich";
       group_id?: string | null;
       group_ids?: string[];
       hue?: 255 | 45 | 165 | 85 | 350 | 145 | 295 | 25 | null;

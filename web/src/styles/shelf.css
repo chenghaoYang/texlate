@@ -186,7 +186,7 @@ main.shelf.paper-library {
         content: "";
         position: absolute;
         inset: 2px auto 2px 2px;
-        width: calc((100% - 4px) / 3);
+        width: calc((100% - 4px) / 2);
         border-radius: 6.5px;
         background: var(--panel);
         box-shadow:
@@ -224,14 +224,6 @@ main.shelf.paper-library {
         background: none;
         text-align: center;
         color: var(--ink-3);
-    }
-    .shelf-map {
-        padding-top: 16px;
-    }
-    .shelf-map-wait {
-        height: min(64vh, 580px);
-        border-radius: 14px;
-        background: var(--wash);
     }
 
     /* 论文实物：真实首页、书脊折痕；读过的论文夹一枚朱红书签 */

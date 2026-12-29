@@ -1,0 +1,367 @@
+r"""论文插图目录：每张图的编号、题注、子图文件与在正文中的位置。
+
+一个 ``figure`` 环境通常就是一张图；里面用 ``minipage`` 并排放了几条题注时，按题注
+拆成几张。图片路径来自不可信的源码，解析后必须仍在 ``base/`` 目录内。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.tables import strip_fname_quotes
+from texlate.server.reading.commands import DRAWING_ENVS
+from texlate.server.reading.macros import Macro, expand, read_arguments
+from texlate.server.reading.outline import (
+    FIGURE_ENVS,
+    SUBFIGURE_ENVS,
+    TABLE_ENVS,
+    Caption,
+    Env,
+    Outline,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from texlate.server.reading.source import PaperSource
+
+#: 能直接显示或能转成 PNG 的格式；没写扩展名时按此顺序查找，与 pdfLaTeX 一致。
+IMAGE_SUFFIXES: Final = (".pdf", ".png", ".jpg", ".jpeg", ".eps", ".ps", ".svg")
+
+_GRAPHIC: Final = re.compile(
+    r"\\(?P<cmd>includegraphics|adjustincludegraphics|adjincludegraphics|includesvg"
+    r"|includepdf|epsfig|psfig|epsfbox|epsffile)\*?(?![A-Za-z@])"
+)
+#: 由 TeX 直接画出、没有图片文件的内容。
+_DRAWING: Final = re.compile(
+    rf"\\begin\s*\{{(?:{'|'.join(sorted(DRAWING_ENVS))})\}}|\\tikz(?![A-Za-z@])"
+)
+_PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
+_LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
+_BP: Final = {
+    "bp": 1.0,
+    "pt": 72 / 72.27,
+    "cm": 72 / 2.54,
+    "mm": 7.2 / 2.54,
+    "in": 72.0,
+}
+#: 正文里独占一段的图至少占这么宽，旁边的文字少于这么多词，才算论文插图。
+_ALONE_WIDTH: Final = 0.4
+_ALONE_WORDS: Final = 4
+_DOCUMENT_ENVS: Final = frozenset({"document", "center", "flushleft", "flushright"})
+
+
+@dataclass(frozen=True, slots=True)
+class Graphic:
+    """一张图片文件及其裁剪方式；``trim`` 依次为左、下、右、上，单位 bp。"""
+
+    path: Path
+    at: int
+    page: int = 1
+    trim: tuple[float, float, float, float] | None = None
+    #: 相对行宽的显示宽度，未知时为 0。
+    width: float = 0
+
+
+@dataclass(slots=True)
+class SourceFigure:
+    """源码中的一张图。``start``、``end`` 是所在环境的线性区间。"""
+
+    start: int
+    end: int
+    number: str = ""
+    caption: Caption | None = None
+    graphics: list[Graphic] = field(default_factory=list)
+    panels: list[Caption] = field(default_factory=list)
+    #: 含有只能由 TeX 排出来的内容（TikZ、代码框、纯文字），图片文件不完整或没有。
+    drawn: bool = False
+
+
+def find_figures(
+    source: PaperSource, outline: Outline, macros: Mapping[str, Macro]
+) -> list[SourceFigure]:
+    """按源码顺序列出全部插图；既无题注也找不到图片的浮动体不列出。"""
+    finder = _Finder(source, macros)
+    figures: list[SourceFigure] = []
+    covered: list[Env] = []
+    for env in _figure_envs(outline):
+        covered.append(env)
+        figures.extend(finder.split(env, outline.captions))
+    figures.extend(finder.loose(outline, covered))
+    figures = [f for f in figures if f.graphics or f.drawn]
+    figures.sort(key=lambda f: f.start)
+    return figures
+
+
+def _figure_envs(outline: Outline) -> Iterable[Env]:
+    """最外层的插图环境；题注另外声明为插图的小页也算。"""
+    stack = list(reversed(outline.root.children))
+    while stack:
+        env = stack.pop()
+        if env.base in FIGURE_ENVS:
+            yield env
+        else:
+            stack.extend(reversed(env.children))
+
+
+class _Finder:
+    def __init__(self, source: PaperSource, macros: Mapping[str, Macro]) -> None:
+        self.source = source
+        self.view = source.view
+        self.macros = {
+            name: macro
+            for name, macro in macros.items()
+            # 带 @ 的是改写版式的内部命令，常常互相引用，不是作者的画图命令
+            if macro.simple
+            and "@" not in name
+            and _GRAPHIC.search(expand(macro.body, macros))
+        }
+        self.folders = self._folders()
+
+    # ---------------------------------------------------------- 分组
+
+    def split(self, env: Env, captions: list[Caption]) -> list[SourceFigure]:
+        """一个插图环境 → 一张或几张图。"""
+        inside = [c for c in captions if env.start <= c.at < env.end]
+        panels = [c for c in inside if c.kind == "sub"]
+        mains = [c for c in inside if c.kind != "sub"]
+        graphics = self.graphics(env.start, env.end)
+        if len(mains) <= 1:
+            main = mains[0] if mains else None
+            if main and main.kind != "figure":
+                return []
+            figure = SourceFigure(env.start, env.end, caption=main, panels=panels)
+            figure.number = main.number if main else ""
+            self._fill(figure, graphics)
+            return [figure]
+        return self._by_caption(env, mains, panels, graphics)
+
+    def _by_caption(
+        self,
+        env: Env,
+        mains: list[Caption],
+        panels: list[Caption],
+        graphics: list[Graphic],
+    ) -> list[SourceFigure]:
+        """几条题注并排：同一小页内的图归它，其余归紧随其后的题注。"""
+        spans: list[tuple[int, int]] = []
+        previous = env.inner
+        for caption in mains:
+            box = _caption_box(caption, mains, env)
+            span = (box.start, box.end) if box else (previous, caption.end + 1)
+            spans.append(span)
+            previous = max(previous, span[1])
+        out: list[SourceFigure] = []
+        for caption, (start, end) in zip(mains, spans, strict=True):
+            if caption.kind != "figure":
+                continue
+            figure = SourceFigure(start, end, caption.number, caption)
+            figure.panels = [p for p in panels if start <= p.at < end]
+            self._fill(figure, [g for g in graphics if start <= g.at < end])
+            out.append(figure)
+        return out
+
+    def _fill(self, figure: SourceFigure, graphics: list[Graphic]) -> None:
+        """记下图片，并判断是否还有图片之外的内容。"""
+        span = figure.start, figure.end
+        figure.graphics = graphics or self._named_files(*span)
+        captioned = figure.caption is not None and not figure.graphics
+        figure.drawn = captioned or bool(_DRAWING.search(self.view, *span))
+
+    def loose(self, outline: Outline, covered: list[Env]) -> list[SourceFigure]:
+        r"""插图环境之外的图：带 ``\captionof{figure}`` 的，或独占一段的大图。"""
+        out: list[SourceFigure] = []
+        taken = [(e.start, e.end) for e in covered]
+        for caption in outline.captions:
+            if caption.kind != "figure" or _inside(caption.at, taken):
+                continue
+            box = _caption_box(caption, [caption], outline.root) or caption.env
+            start, end = box.start, box.end
+            if box is outline.root:
+                start, end = self._surroundings(caption.at)
+            figure = SourceFigure(start, end, caption.number, caption)
+            self._fill(figure, self.graphics(start, end))
+            taken.append((start, end))
+            out.append(figure)
+        for graphic in self.graphics(self.source.body, self.source.end):
+            if _inside(graphic.at, taken) or not self._stands_alone(graphic, outline):
+                continue
+            start, end = self._paragraph(graphic.at)
+            figure = SourceFigure(start, end, graphics=self.graphics(start, end))
+            taken.append((start, end))
+            out.append(figure)
+        return out
+
+    def _stands_alone(self, graphic: Graphic, outline: Outline) -> bool:
+        """正文里的小图标、作者栏标志与表格单元里的图不算论文插图。"""
+        env = outline.root
+        while inner := next(
+            (c for c in env.children if c.start <= graphic.at < c.end), None
+        ):
+            env = inner
+        if any(e.base in TABLE_ENVS or "tabular" in e.name for e in env.ancestors()):
+            return False
+        if env.base not in _DOCUMENT_ENVS and env.name != "minipage":
+            return False
+        start, end = self._paragraph(graphic.at)
+        rest = _GRAPHIC.sub(" ", self.view[start:end])
+        words = re.sub(r"\\[A-Za-z@]+\*?|\[[^\]]*\]|\{[^{}]*\}|[^A-Za-z]", " ", rest)
+        return graphic.width >= _ALONE_WIDTH and len(words.split()) < _ALONE_WORDS
+
+    def _surroundings(self, at: int) -> tuple[int, int]:
+        """题注所在的段落；写在导言区时是包着它的那对花括号。"""
+        if at >= self.source.body:
+            return self._paragraph(at)
+        depth = 0
+        for start in range(at, -1, -1):
+            depth += {"}": 1, "{": -1}.get(self.view[start], 0)
+            if depth < 0:
+                return start, match_brace(self.view, start) or self.source.body
+        return at, self.source.body
+
+    def _paragraph(self, at: int) -> tuple[int, int]:
+        breaks = re.compile(r"\n[ \t]*\n")
+        start = self.source.body
+        for match in breaks.finditer(self.view, self.source.body, at):
+            start = match.end()
+        after = breaks.search(self.view, at, self.source.end)
+        return start, after.start() if after else self.source.end
+
+    # ---------------------------------------------------------- 图片文件
+
+    def _folders(self) -> list[Path]:
+        root = self.source.root
+        main = (root / self.source.main).parent
+        out = [main, root]
+        for match in _PATHS.finditer(self.view):
+            end = match_brace(self.view, match.end())
+            inner = self.view[match.end() + 1 : (end or match.end() + 1) - 1]
+            named = re.findall(r"\{([^{}]*)\}", inner)
+            out.extend(main / folder.strip() for folder in named)
+        return out
+
+    def graphics(self, start: int, end: int) -> list[Graphic]:
+        """区间内能找到文件的图片，按出现顺序。"""
+        out = [
+            found
+            for match in _GRAPHIC.finditer(self.view, start, end)
+            if (found := self._graphic(self.view, match, match.start()))
+        ]
+        if self.macros:
+            names = "|".join(map(re.escape, self.macros))
+            for call in re.finditer(rf"\\({names})(?![A-Za-z@])", self.view[start:end]):
+                out.extend(self._called(call[1], start + call.start()))
+        out.sort(key=lambda g: g.at)
+        return out
+
+    def _named_files(self, start: int, end: int) -> list[Graphic]:
+        """命令无法展开时，直接从它的参数里认出图片文件名。"""
+        return [
+            Graphic(path, start + match.start())
+            for match in re.finditer(r"\{([^{}\\\n]+)\}", self.view[start:end])
+            if (path := self.resolve(match[1]))
+        ]
+
+    def _called(self, name: str, at: int) -> list[Graphic]:
+        """自定义命令一次调用里的全部图片。"""
+        arguments = read_arguments(self.view, at + len(name) + 1, self.macros[name])
+        if arguments is None:
+            return []
+        text = expand(self.view[at : arguments[1]], self.macros)
+        return [
+            found
+            for match in _GRAPHIC.finditer(text)
+            if (found := self._graphic(text, match, at))
+        ]
+
+    def _graphic(self, text: str, match: re.Match[str], at: int) -> Graphic | None:
+        pos = ws_skip(text, match.end())
+        options = ""
+        while text[pos : pos + 1] == "[":
+            end = match_bracket(text, pos)
+            if end is None:
+                return None
+            options += "," + text[pos + 1 : end - 1]
+            pos = ws_skip(text, end)
+        end = match_brace(text, pos)
+        if end is None:
+            return None
+        name = text[pos + 1 : end - 1].strip()
+        if match["cmd"] in {"epsfig", "psfig"}:
+            options, named = name, re.search(r"(?:file|figure)\s*=\s*([^,]+)", name)
+            name = named[1].strip() if named else ""
+        path = self.resolve(name)
+        if path is None:
+            return None
+        page = re.search(r"\bpage\s*=\s*(\d+)", options)
+        return Graphic(
+            path=path,
+            at=at,
+            page=int(page[1]) if page else 1,
+            trim=_trim(options),
+            width=_relative_width(options),
+        )
+
+    def resolve(self, name: str) -> Path | None:
+        """源码里写的图片名 → ``base/`` 内的真实文件；越界、缺失或格式不支持为 ``None``。"""
+        name = strip_fname_quotes(name.strip()).strip()
+        if not name or "\\" in name or "#" in name or "\x00" in name:
+            return None
+        root = self.source.root
+        known = Path(name).suffix.lower() in IMAGE_SUFFIXES
+        names = [name] if known else [name + s for s in IMAGE_SUFFIXES]
+        for folder in self.folders:
+            for candidate in names:
+                try:
+                    path = (folder / candidate).resolve()
+                    if path.is_relative_to(root) and path.is_file():
+                        return path
+                except (OSError, RuntimeError, ValueError):
+                    continue
+        return None
+
+
+def _inside(at: int, spans: Iterable[tuple[int, int]]) -> bool:
+    return any(start <= at < end for start, end in spans)
+
+
+def _caption_box(caption: Caption, mains: list[Caption], outer: Env) -> Env | None:
+    """只装着这一条题注的最外层小页；题注直接写在 ``outer`` 里时为 ``None``。"""
+    box = None
+    for env in caption.env.ancestors():
+        if env is outer or env.name == "document":
+            break
+        if any(c is not caption and env.start <= c.at < env.end for c in mains):
+            break
+        if env.base not in SUBFIGURE_ENVS:
+            box = env
+    return box
+
+
+def _trim(options: str) -> tuple[float, float, float, float] | None:
+    match = re.search(r"\btrim\s*=\s*(?:\{([^{}]*)\}|([^,]*))", options)
+    if match is None or not re.search(r"\bclip\b(?!\s*=\s*false)", options):
+        return None
+    lengths = _LENGTH.findall(match[1] or match[2] or "")
+    try:
+        left, bottom, right, top = (float(n) * _BP[u or "bp"] for n, u in lengths)
+    except ValueError:  # 不是四个长度
+        return None
+    return left, bottom, right, top
+
+
+def _relative_width(options: str) -> float:
+    match = re.search(
+        r"\bwidth\s*=\s*([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth|hsize)", options
+    )
+    if match:
+        return float(match[1]) if match[1].strip(".") else 1.0
+    match = re.search(r"\bwidth\s*=\s*([\d.]+)\s*(cm|in|pt|mm|bp)", options)
+    if match:
+        return min(1.0, float(match[1]) * _BP[match[2]] / 397)
+    scale = re.search(r"\bscale\s*=\s*([\d.]+)", options)
+    return min(1.0, float(scale[1])) if scale else 0.5

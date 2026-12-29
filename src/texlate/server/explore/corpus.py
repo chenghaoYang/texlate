@@ -40,6 +40,8 @@ _NEW_ID = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}$")
 _MIN_TITLE = 12
 #: 提到这么多次才说得上反复；每条都只提一两次的论文，并没有特别看重哪一条
 _OFTEN = 6
+#: 两篇的接近程度里，共同引用占的分量，其余看内容
+REFERENCES = 0.4
 #: 期刊、会议名常被写进 title 字段，或被当作条目标题解析出来
 _NOT_TITLE = re.compile(
     r"^(advances in neural|proceedings|international conference|conference on"
@@ -119,6 +121,8 @@ class Index:
     def __init__(self, papers: Mapping[str, LibraryPaper]) -> None:
         """几百篇约需几百毫秒，读取器放在工作线程里建。"""
         self.space = Space({key: p.parts() for key, p in papers.items()})
+        #: 算过的两两接近程度
+        self.near: dict[tuple[str, str], float] = {}
         self.refs, self.known = _citations(papers)
         self.cited: dict[str, set[str]] = defaultdict(set)
         for key, refs in self.refs.items():
@@ -163,9 +167,16 @@ class Corpus:
         return min(1.0, score * 4), [known[r] for r in shared]
 
     def affinity(self, a: str, b: str) -> float:
-        """内容相似与共同引用合成的关系强度，范围 0 到 1。"""
-        text = min(1.0, cosine(self.vector(a), self.vector(b)) * 3)
-        return 0.6 * text + 0.4 * self.coupling(a, b)[0]
+        """内容相似与共同引用合成的关系强度，范围 0 到 1；与两篇的先后次序无关。"""
+        pair = (a, b) if a < b else (b, a)
+        near = self._index.near
+        if pair not in near:
+            one, other = pair
+            text = min(1.0, cosine(self.vector(one), self.vector(other)) * 3)
+            both = REFERENCES * self.coupling(one, other)[0]
+            # 求和次序不同会差在最后几位，取整后布局才逐位可复现。
+            near[pair] = round((1 - REFERENCES) * text + both, 6)
+        return near[pair]
 
     def owned(self) -> dict[str, str]:
         """可用来识别「已在库中」的编号与规范标题，值为论文键。"""
@@ -328,9 +339,17 @@ def count_mentions(dual: Path | None) -> Counter[str]:
         return count
     for chunk in chunks:
         for command in (chunk.get("ph") or {}).values():
-            for match in _CITE.finditer(command):
-                count.update(key.strip().lower() for key in match[1].split(","))
+            count.update(cited_keys(command))
     return count
+
+
+def cited_keys(command: str) -> list[str]:
+    r"""一条 TeX 命令里 ``\cite`` 的键名，一律小写；不是引用命令时为空。"""
+    return [
+        key.strip().lower()
+        for match in _CITE.finditer(command)
+        for key in match[1].split(",")
+    ]
 
 
 def read_references(

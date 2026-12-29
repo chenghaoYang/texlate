@@ -93,24 +93,44 @@ export function play(
     return el.animate(frames, { ...motion, ...options });
 }
 
+/** 把元素从自己的位置盖到另一处矩形上的变换 */
+function onto(el: HTMLElement, there: DOMRect): string | undefined {
+    const here = el.getBoundingClientRect();
+    if (!here.width || !here.height || !there.width) return undefined;
+    const x = there.left + there.width / 2 - (here.left + here.width / 2);
+    const y = there.top + there.height / 2 - (here.top + here.height / 2);
+    return `translate(${x}px, ${y}px) scale(${there.width / here.width}, ${there.height / here.height})`;
+}
+
 /** 让元素从另一处矩形飞到自己当前的位置，等价于匹配几何过渡 */
 export function flyFrom(
     el: HTMLElement,
     from: DOMRect,
     motion: Spring = SMOOTH,
 ): Animation | undefined {
-    const to = el.getBoundingClientRect();
-    if (!to.width || !to.height || !from.width) return undefined;
-    const x = from.left + from.width / 2 - (to.left + to.width / 2);
-    const y = from.top + from.height / 2 - (to.top + to.height / 2);
-    return play(
-        el,
-        [
-            {
-                transform: `translate(${x}px, ${y}px) scale(${from.width / to.width}, ${from.height / to.height})`,
-            },
-            { transform: "none" },
-        ],
-        motion,
-    );
+    const transform = onto(el, from);
+    return transform
+        ? play(el, [{ transform }, { transform: "none" }], motion)
+        : undefined;
+}
+
+/** 反过来：缩回另一处矩形并淡出，停在终点等调用方撤下它 */
+export function flyInto(
+    el: HTMLElement,
+    to: DOMRect,
+    duration = 190,
+): Animation | undefined {
+    const transform = onto(el, to);
+    return transform
+        ? play(
+              el,
+              [
+                  { opacity: 1, transform: "none" },
+                  { opacity: 1, offset: 0.55 },
+                  { opacity: 0, transform },
+              ],
+              { duration, easing: "cubic-bezier(0.4, 0, 0.6, 1)" },
+              { fill: "forwards" },
+          )
+        : undefined;
 }

@@ -14,6 +14,7 @@ class LibraryAction(BaseModel):
 
     ``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，
     论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。
+    ``unmark`` 撤回已读或未读的标记，重新按阅读位置判断。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -28,6 +29,7 @@ class LibraryAction(BaseModel):
         "forget",
         "read",
         "unread",
+        "unmark",
         "enrich",
     ]
     task_id: str | None = None

@@ -7,6 +7,7 @@ import json
 import os
 import tarfile
 from functools import partial
+from itertools import combinations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
@@ -265,6 +266,21 @@ def test_similarity_follows_topic_and_names_shared_terms() -> None:
     rl, rl2, video = (space.vectors[k] for k in ("rl", "rl2", "video"))
     assert cosine(rl, rl2) > cosine(rl, video)
     assert set(shared_terms(rl, rl2, 2)) <= {"reward", "reinforcement"}
+
+
+def test_two_papers_are_equally_close_whichever_comes_first() -> None:
+    """星图按两两接近程度摆位置，次序不同会让同一个库画出两张图。"""
+    refs = (reference("A Shared Classic Work", "2401.00001"),)
+    corpus = library(
+        paper("a", "Speculative Drafting", "spec", refs=refs),
+        paper("b", "Sparse Attention", "attn", refs=refs),
+        paper("c", "Bird Migration", "bird"),
+        groups={},
+    )
+    there = [corpus.affinity(a, b) for a, b in combinations(corpus.papers, 2)]
+    back = [corpus.affinity(b, a) for a, b in combinations(corpus.papers, 2)]
+    assert there == back
+    assert there[0] > max(there[1:])
 
 
 def test_words_unknown_to_the_library_do_not_dilute_similarity() -> None:

@@ -665,8 +665,15 @@
         "type": "object"
       },
       "AtlasEdge": {
-        "description": "节点关系。``cites`` 有方向，由 source 引用 target。",
+        "description": "节点关系，``note`` 是一句完整的说明。\n\n``cites``、``extends`` 与 ``applies`` 有方向：由 source 引用、延伸或应用 target。\n后三种由助手标注，``evidence`` 是双方核对过的原句；缺了一方，说明就以「推断」开头。",
         "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Cite"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "kind": {
             "enum": [
               "cites",
@@ -702,13 +709,14 @@
           "target",
           "kind",
           "weight",
-          "note"
+          "note",
+          "evidence"
         ],
         "title": "AtlasEdge",
         "type": "object"
       },
       "AtlasGap": {
-        "description": "两片星群之间值得追的空白；``question`` 可直接送去提问。",
+        "description": "两片星群之间值得追的空白；``question`` 可直接送去提问。\n\n``papers`` 是两侧的代表论文，先左后右，每侧一到两篇。",
         "properties": {
           "clusters": {
             "items": {
@@ -720,6 +728,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
           },
           "question": {
             "title": "Question",
@@ -739,7 +754,8 @@
           "title",
           "text",
           "clusters",
-          "question"
+          "question",
+          "papers"
         ],
         "title": "AtlasGap",
         "type": "object"
@@ -3221,7 +3237,7 @@
       },
       "LibraryAction": {
         "additionalProperties": false,
-        "description": "一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。\n\n``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，\n论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。",
+        "description": "一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。\n\n``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，\n论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。\n``unmark`` 撤回已读或未读的标记，重新按阅读位置判断。",
         "properties": {
           "action": {
             "enum": [
@@ -3235,6 +3251,7 @@
               "forget",
               "read",
               "unread",
+              "unmark",
               "enrich"
             ],
             "title": "Action",
@@ -4233,7 +4250,7 @@
         "type": "object"
       },
       "PaperFigure": {
-        "description": "论文原图与双语图注；``after_seq`` 是正文中位于它之前的译块序号。",
+        "description": "论文原图与双语图注。\n\n``id`` 可以长期保存，重新翻译或补进别的图都不会变。``label`` 只有编号（``3``、``A1``），没有编号时为空；图注里的公式写作\n``$…$``。``seq`` 是图注自己的译块序号，``after_seq`` 是正文中位于图之前的\n译块序号。``images`` 至少一张，各子图分别列出。",
         "properties": {
           "after_seq": {
             "anyOf": [
@@ -9068,6 +9085,16 @@
             "required": true,
             "schema": {
               "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Rev",
               "type": "integer"
             }
           }
