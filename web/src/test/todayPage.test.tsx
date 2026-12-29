@@ -3,7 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
+    type AgentName,
     type Edition,
+    type Health,
     type Story,
     type TaskRow,
     type TodayAction,
@@ -12,9 +14,11 @@ import {
 import { varied } from "../explore/today/issue";
 import TodayPage from "../explore/today/TodayPage";
 import { resetRouterForTest } from "../router";
+import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { clearUndo, undo } from "../stores/undo";
+import { MenuHost } from "../ui/menu";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
@@ -80,6 +84,15 @@ const texts = (selector: string) =>
         el.textContent.replaceAll("\u200b", ""),
     );
 
+/** 这台电脑上装了这些助手 */
+const install = (...agents: AgentName[]) => {
+    const health = { ok: true, compilers: {}, agents } as unknown as Health;
+    vi.spyOn(api, "health").mockResolvedValue(health);
+    vi.spyOn(api, "getSettings").mockResolvedValue({});
+    vi.spyOn(api, "getChannels").mockRejectedValue(new Error("403"));
+    return settingsStore.refresh();
+};
+
 /** 打开今日页；server 是接口现在会答复的内容，可以中途改 */
 async function open(first: TodayState, hash = "#/discover") {
     const server = { now: first };
@@ -91,12 +104,18 @@ async function open(first: TodayState, hash = "#/discover") {
         .mockImplementation(() => Promise.resolve(structuredClone(server.now)));
     window.location.hash = hash;
     resetRouterForTest();
-    mountToBody(() => <TodayPage />);
+    mountToBody(() => (
+        <>
+            <TodayPage />
+            <MenuHost />
+        </>
+    ));
     await flush();
     return { server, build };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+    await install("codex", "claude");
     localStorage.removeItem("texlate-today-declined");
     localStorage.removeItem("texlate-today-opened");
     Element.prototype.scrollIntoView = () => {};
@@ -320,6 +339,46 @@ describe("请本机助手撰写", () => {
             consent: true,
             agent: "claude",
         } satisfies TodayAction);
+    });
+
+    it("只列装了的几家，选了别家就请那一家", async () => {
+        const { build } = await open(state({ consent: false }));
+        button("换一家")!.click();
+        await flush();
+        const listed = [...document.querySelectorAll(".ui-menu [role^=menu]")];
+        expect(listed.map((el) => el.textContent.trim())).toEqual([
+            "Claude",
+            "Codex",
+        ]);
+        (listed[1] as HTMLElement).click();
+        await flush();
+        button("每天写一期")!.click();
+        expect(build.mock.lastCall?.[0].agent).toBe("codex");
+    });
+
+    it("只装了一家时就请它，不问换不换", async () => {
+        await install("zcode");
+        const { build } = await open(state({ consent: false }));
+        expect(button("换一家")).toBeUndefined();
+        button("每天写一期")!.click();
+        expect(build.mock.lastCall?.[0].agent).toBe("zcode");
+    });
+
+    it("一家都没装时不邀请，结尾说明缘由并指去设置", async () => {
+        await install();
+        await open(state({ consent: false }));
+        expect($(".story-invite")).toBeUndefined();
+        expect($(".today-end")?.textContent).toContain("没有装助手");
+        button("去设置里看看")!.click();
+        expect(window.location.hash).toBe("#/settings/general");
+    });
+
+    it("没写成时照原样说出缘由", async () => {
+        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        await open(state({ job: { ...idle, status: "error", error } }));
+        expect($(".today-notice")?.textContent).toContain(
+            `${error}。下面是本机编排的一期。`,
+        );
     });
 
     it("说了先不用，下次打开也不再出现", async () => {
