@@ -3,6 +3,7 @@ import { Dynamic, render } from "solid-js/web";
 import App from "./App";
 import ErrorFallback from "./components/ErrorFallback";
 import { publishSprings } from "./motion/spring";
+import { stylesReady } from "./styled";
 import { publishType } from "./typography/publish";
 import "./styles/app.css";
 
@@ -15,15 +16,19 @@ const Gallery =
         ? lazy(() => import("./dev/Gallery"))
         : undefined;
 
-render(
-    () => (
-        <ErrorBoundary
-            fallback={(err, reset) => <ErrorFallback err={err} reset={reset} />}
-        >
-            <Show when={Gallery} fallback={<App />}>
-                {(Page) => <Dynamic component={Page()} />}
-            </Show>
-        </ErrorBoundary>
-    ),
-    document.getElementById("app")!,
-);
+const start = () =>
+    render(
+        () => (
+            <ErrorBoundary
+                fallback={(err, reset) => (
+                    <ErrorFallback err={err} reset={reset} />
+                )}
+            >
+                <Show when={Gallery} fallback={<App />}>
+                    {(Page) => <Dynamic component={Page()} />}
+                </Show>
+            </ErrorBoundary>
+        ),
+        document.getElementById("app")!,
+    );
+void stylesReady().then(start);

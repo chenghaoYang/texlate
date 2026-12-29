@@ -163,6 +163,19 @@ def _read(build_dir: Path) -> dict[str, Any]:
     raise RevisionMismatchError(msg)
 
 
+def source_digest(build_dir: Path) -> str | None:
+    """这一版依据的源文件的摘要，快照缺失或损坏时返回 ``None``。
+
+    编译出的 PDF 每次重编字节都不同，不能用来判断原文换没换；入口、分块计划和配套文件
+    三项在单段重译与换引擎重编前后都不变，原文换了才会变。
+    """
+    try:
+        content = _read(build_dir)["content"]
+    except RevisionMismatchError:
+        return None
+    return _digest([content.get(part) for part in ("main", "plan", "support")])
+
+
 def matches_scan(build_dir: Path, scans: Mapping[str, ScanResult]) -> bool:
     """旧稿可能使用未保护程序片段的扫描计划。只有完整摘要匹配才沿用。"""
     try:

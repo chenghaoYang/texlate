@@ -1,14 +1,13 @@
 // 播放：按月份重演论文出现的先后。论文多的时段走得慢，空着的年份很快带过。
 
 import { createMemo, createSignal, onCleanup } from "solid-js";
-import type { Chart } from "./chart";
 import { timeScale } from "./timeline";
 import type { Model } from "./model";
 
 /** 从头播到尾的时长，秒 */
 const DURATION = 9;
 
-export function createPlayer(chart: () => Chart, model: Model) {
+export function createPlayer(model: Model) {
     const [playing, setPlaying] = createSignal(false);
     let request = 0;
     let last = 0;
@@ -17,9 +16,13 @@ export function createPlayer(chart: () => Chart, model: Model) {
 
     const scale = createMemo(() => {
         const [from, to] = model.span() ?? [-Infinity, Infinity];
-        const months = chart().papers.flatMap(({ month }) =>
-            month !== undefined && month >= from && month <= to ? month : [],
-        );
+        const months = model
+            .kept()
+            .flatMap(({ month }) =>
+                month !== undefined && month >= from && month <= to
+                    ? month
+                    : [],
+            );
         return months.length ? timeScale(months, 0, 1) : undefined;
     });
     /** 播到几成时是哪个月；刻度单调，二分即可 */

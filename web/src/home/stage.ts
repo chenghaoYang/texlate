@@ -240,7 +240,7 @@ const faces = new Map<string, Face>();
 export const faceOf = (taskId: string): Face | undefined => faces.get(taskId);
 
 async function send(item: Item, made: Plan): Promise<string> {
-    const { arxivId, file, own, again } = item;
+    const { arxivId, file, own, again, face } = item;
     const onProgress = (loaded: number, total: number) =>
         setStage(
             "sending",
@@ -251,7 +251,12 @@ async function send(item: Item, made: Plan): Promise<string> {
         ? api.translate(arxivId, made.arxiv(again), made.byok)
         : isShared(file!)
           ? api.shareImport(file!, made.shared, made.byok, onProgress)
-          : api.upload(file!, made.upload, made.byok, onProgress));
+          : api.upload(
+                file!,
+                { ...made.upload, title: face.title },
+                made.byok,
+                onProgress,
+            ));
     return task_id;
 }
 

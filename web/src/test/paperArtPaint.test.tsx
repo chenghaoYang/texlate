@@ -7,9 +7,29 @@ import PaperArt from "../art/PaperArt";
 import type { Design } from "../art/scene";
 import { mountToBody } from "./helpers";
 
-const paint = vi.hoisted(() => vi.fn<(subject: Subject) => void>());
+const { paint, sway, close, media } = vi.hoisted(() => {
+    /** 每条媒体查询和听它的人 */
+    const media = new Map<string, { matches: boolean; hear(): void }>();
+    window.matchMedia = (query) => {
+        const one = media.get(query) ?? { matches: false, hear() {} };
+        media.set(query, one);
+        return {
+            get matches() {
+                return one.matches;
+            },
+            addEventListener: (_: string, hear: () => void) =>
+                (one.hear = hear),
+        } as unknown as MediaQueryList;
+    };
+    return {
+        paint: vi.fn<(subject: Subject) => void>(),
+        sway: vi.fn<(x: number, y: number) => void>(),
+        close: vi.fn(),
+        media,
+    };
+});
 vi.mock("../art/easel", () => ({
-    easel: () => ({ paint, sway() {}, close() {}, dispose() {} }),
+    easel: () => ({ paint, sway, close, dispose() {} }),
 }));
 
 const ART: Art = { motif: "orbit", hue: 45, seed: 7 };
@@ -26,7 +46,7 @@ const resize = (width: number, height: number) => {
 };
 
 beforeEach(() => {
-    paint.mockClear();
+    for (const spy of [paint, sway, close]) spy.mockClear();
     vi.useFakeTimers();
     // 没有这个观察器时当作一直在视野里
     vi.stubGlobal("IntersectionObserver", undefined);
@@ -101,5 +121,38 @@ describe("剪纸封面作画", () => {
         expect(paint).toHaveBeenCalledTimes(1);
         setArt({ ...ART, hue: 165 });
         expect(paint).toHaveBeenCalledTimes(2);
+    });
+
+    it("窗口拖到更密的屏幕上，按新的像素密度重画", () => {
+        mountToBody(() => <PaperArt art={ART} />);
+        resize(300, 400);
+        expect(paint.mock.lastCall?.[0].density).toBe(1);
+        for (const [ratio, before] of [
+            [2, 1],
+            [3, 2],
+        ]) {
+            vi.stubGlobal("devicePixelRatio", ratio);
+            media.get(`(resolution: ${before}dppx)`)!.hear();
+            // 再密也只画到两倍
+            expect(paint.mock.lastCall?.[0].density).toBe(2);
+        }
+        expect(paint).toHaveBeenCalledTimes(2);
+    });
+
+    it("漂到一半打开“减弱动态效果”，回到原位停下", () => {
+        mountToBody(() => <PaperArt art={ART} drift />);
+        resize(300, 400);
+        // 窗口露出来，开始漂
+        document.dispatchEvent(new Event("visibilitychange"));
+        vi.advanceTimersByTime(2000);
+        const [x, y] = sway.mock.lastCall!;
+        expect(Math.abs(x) + Math.abs(y)).toBeGreaterThan(0.2);
+        media.get("(prefers-reduced-motion: reduce)")!.matches = true;
+        vi.advanceTimersByTime(3000);
+        expect(sway).toHaveBeenLastCalledWith(0, 0);
+        expect(close).toHaveBeenCalled();
+        sway.mockClear();
+        vi.advanceTimersByTime(3000);
+        expect(sway).not.toHaveBeenCalled();
     });
 });

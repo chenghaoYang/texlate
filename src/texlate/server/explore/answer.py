@@ -17,10 +17,11 @@ from texlate.server.local_agents import run_agent
 from texlate.server.schemas.blocks import CalloutBlock
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Sequence
 
-    from texlate.server.explore.blockio import Sources
+    from texlate.server.explore.blockio import Checked
     from texlate.server.explore.brief import Brief
+    from texlate.server.schemas.blocks import Block
     from texlate.server.schemas.common import AgentName
     from texlate.server.schemas.explore import AskTurn
 
@@ -54,67 +55,77 @@ _FOLLOWUP: Final = 40
 class Progress:
     """写作的进展告诉谁。
 
-    每收下一块就调用 ``wrote``；``thinking`` 收到动笔前已经想了多少词元，``writing``
+    ``wrote`` 收到核对过的一块；``thinking`` 收到动笔前已经想了多少词元，``writing``
     收到正在写的块的类型、标题，和写到了其中哪一项。
     """
 
-    wrote: Callable[[], None]
+    wrote: Callable[[Block], None]
     thinking: Callable[[int], None]
     writing: Callable[[str, str, str], None]
 
 
 async def write(
-    brief: Brief, turn: AskTurn, agent: AgentName, progress: Progress
-) -> None:
-    """写完一轮回答，逐块放进 ``turn``。"""
-    sources, stream = brief.sources(), ObjectStream()
+    brief: Brief,
+    written: Sequence[Block],
+    turn: AskTurn,
+    agent: AgentName,
+    progress: Progress,
+) -> bool:
+    """接在 ``written`` 后面写，写成一块交出一块；助手没有写到结尾就停了时返回假。
+
+    追问的建议、去掉了几处和用的模型直接记进 ``turn``。
+    """
+    sources, stream = brief.sources(), ObjectStream(last="followups")
     draft = _Draft()
     heard = False
 
-    def take(text: str) -> None:
-        nonlocal heard
-        heard = True
-        for record in stream.feed(text):
+    def take(records: Iterable[dict[str, Any]]) -> None:
+        for record in records:
             if "followups" in record:
                 turn.followups = _questions(brief.named(record["followups"]))
-            else:
-                _place(brief.named(record), sources, turn, _LOST[brief.lang])
-            progress.wrote()
+                continue
+            named = brief.named(record)
+            checked = check_block(named, sources)
+            turn.dropped += checked.dropped
+            if block := checked.block or _instead(named, checked, _LOST[brief.lang]):
+                progress.wrote(block)
+
+    def hear(text: str) -> None:
+        nonlocal heard
+        heard = True
+        take(stream.feed(text))
         if now := draft.hear(text):
             progress.writing(*map(brief.named, now))
 
     reply = await run_agent(
-        brief.prompt(turn.blocks),
+        brief.prompt(written),
         agent=agent,
         effort=effort(agent),
-        on_text=take,
+        on_text=hear,
         on_think=progress.thinking,
     )
     if not heard:
-        take(reply.text)
+        hear(reply.text)
+    take(stream.close())
     turn.model = reply.model
     turn.dropped += stream.broken
+    return stream.ended
 
 
-def _place(
-    record: dict[str, Any], sources: Sources, turn: AskTurn, lost: tuple[str, str, str]
-) -> None:
-    """核对一块再放进回答；画不成的图在原处说明原因。"""
-    checked = check_block(record, sources)
-    turn.dropped += checked.dropped
-    if checked.block is not None:
-        turn.blocks.append(checked.block)
-        return
+def _instead(
+    record: dict[str, Any], checked: Checked, lost: tuple[str, str, str]
+) -> CalloutBlock | None:
+    """画不成的图，在原处说明原因；没有题目的和不是图的不必说。"""
     title = str(record.get("title") or "").strip()
-    if title and record.get("type") in _VISUAL:
-        headline, unfounded, malformed = lost
-        note = CalloutBlock(
-            type="callout",
-            tone="warning",
-            title=headline.format(title=title),
-            text=unfounded if checked.unfounded else malformed,
-        )
-        turn.blocks.append(note)
+    if not title or record.get("type") not in _VISUAL:
+        return None
+    headline, unfounded, malformed = lost
+    return CalloutBlock(
+        type="callout",
+        tone="warning",
+        title=headline.format(title=title),
+        text=unfounded if checked.unfounded else malformed,
+    )
 
 
 class _Draft:

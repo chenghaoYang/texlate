@@ -9,6 +9,7 @@ import {
     pass,
     pretendScreen,
     press,
+    reshape,
     written,
     type DeskKit,
 } from "./_atlasDesk";
@@ -361,6 +362,68 @@ describe("选中以后", () => {
         expect(arrow.hidden).toBe(true);
         expect(inRoom(desk.at(paper))).toBe(true);
     });
+});
+
+it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", async () => {
+    const desk = await openDesk(atlasOf(57));
+    /** 写着整个题目的：选中的那篇，和指着的那篇 */
+    const lit = () =>
+        document.querySelectorAll(".atlas-tag.is-paper-on:not([data-gone])")
+            .length;
+    await desk.click(desk.at(biggest(desk)[0]));
+    const [row] = document.querySelectorAll<HTMLElement>(
+        ".atlas-panel .atlas-row",
+    );
+    const [title] = rows();
+    row.dispatchEvent(new PointerEvent("pointerenter"));
+    await pass(600);
+    expect(lit()).toBe(2);
+    // 点下去以后这一行就没了，指针也没有再动过
+    row.click();
+    await pass(600);
+    expect(panel()).toBe(title);
+    await press("ArrowRight");
+    await pass(600);
+    expect(panel()).not.toBe(title);
+    expect(lit()).toBe(1);
+});
+
+it("窗口拖到像素更密的屏幕上，画面跟着变密", async () => {
+    await openDesk(atlasOf(57));
+    const { width, height } = document.querySelector("canvas")!;
+    await reshape({ ratio: 2 });
+    const canvas = document.querySelector("canvas")!;
+    expect([canvas.width, canvas.height]).toEqual([width * 2, height * 2]);
+    await reshape({ ratio: 1 });
+    expect([canvas.width, canvas.height]).toEqual([width, height]);
+});
+
+it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
+    const { chart } = await openDesk(atlasOf(80));
+    const before = written();
+    // 每看一次钟就过去一毫秒，一帧里做不了几步
+    const now = performance.now.bind(performance);
+    let spent = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + spent++);
+    [...document.querySelectorAll<HTMLElement>(".atlas-legend button")]
+        .find((el) => el.textContent.startsWith("已在库"))!
+        .click();
+    await pass(20);
+    const soon = written();
+    const isles = new Set(chart.isles.map(({ label }) => label));
+    const left = new Set(
+        chart.papers.flatMap(({ kind, short }) =>
+            kind === "library" ? [] : short,
+        ),
+    );
+    expect(soon.length).toBeLessThan(before.length);
+    for (const name of soon) if (!isles.has(name)) expect(left).toContain(name);
+    // 空出来的地方，稍后轮到别的论文写名字
+    expect(soon.filter((name) => !before.includes(name))).toEqual([]);
+    await pass(5000);
+    expect(
+        written().filter((name) => !before.includes(name)).length,
+    ).toBeGreaterThan(0);
 });
 
 describe("指针停着", () => {

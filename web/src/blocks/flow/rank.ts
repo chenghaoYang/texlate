@@ -44,9 +44,15 @@ export function backward(ids: string[], links: Link[]): Set<number> {
             });
         return seen.has(to);
     };
+    const loops = (i: number) => leads(links[i].target, links[i].source);
     const turning = links.map((_, i) => i).filter((i) => jump(i) > 0);
     for (const i of turning.sort((a, b) => jump(b) - jump(a)))
-        if (leads(links[i].target, links[i].source)) back.add(i);
+        if (loops(i)) back.add(i);
+    // 后来断开的可能已经解开了先前的环。多断的那条反过来画又会成环，所以逐条接回去试
+    for (const i of [...back].reverse()) {
+        back.delete(i);
+        if (loops(i)) back.add(i);
+    }
     return back;
 }
 

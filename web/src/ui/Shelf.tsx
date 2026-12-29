@@ -12,6 +12,7 @@ import {
     type JSX,
 } from "solid-js";
 import Icon from "../components/Icon";
+import { calmMotion } from "../motion/spring";
 import { fitShelf, type ShelfFit } from "./shelfFit";
 import { ui } from "./strings";
 
@@ -71,7 +72,7 @@ export default function Shelf(props: ShelfProps) {
     const page = (dir: 1 | -1) =>
         track.scrollBy({
             left: dir * track.clientWidth * 0.9,
-            behavior: "smooth",
+            behavior: calmMotion() ? "auto" : "smooth",
         });
 
     return (
