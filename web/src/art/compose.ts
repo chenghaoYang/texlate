@@ -10,25 +10,7 @@ import {
     type Scene,
     type Sheet,
 } from "./scene";
-import { bloom } from "./motifs/bloom";
-import { circuit } from "./motifs/circuit";
-import { field } from "./motifs/field";
-import { lattice } from "./motifs/lattice";
-import { orbit } from "./motifs/orbit";
-import { strata } from "./motifs/strata";
-import { terrain } from "./motifs/terrain";
-import { wave } from "./motifs/wave";
-
-const MOTIFS: Record<Art["motif"], Design> = {
-    bloom,
-    circuit,
-    field,
-    lattice,
-    orbit,
-    strata,
-    terrain,
-    wave,
-};
+import { designOf } from "./look";
 
 /** 尺寸越小层数越少：34px 的缩略图三层，整幅封面七层 */
 export const levelsFor = (short: number): number =>
@@ -40,30 +22,33 @@ export interface Frame {
     height: number;
     /** 留给文字的占比：文字在左时是宽度的占比，否则是高度的 */
     plate: number;
-    /** 文字在左边：图案退到右边，左边盖一整张纸 */
-    beside?: boolean;
+    /** 文字在哪边，缺省在下。在左边时图案退到右边，左边盖一整张纸；在上边时整幅颠倒着画 */
+    at?: "top" | "bottom" | "left";
 }
 
 export function compose(
     art: Art,
     frame: Frame,
-    design: Design = MOTIFS[art.motif],
+    design: Design = designOf(art),
 ): Composition & Scene {
     const short = Math.min(frame.width, frame.height);
     const w = (frame.width / short) * 100;
     const h = (frame.height / short) * 100;
-    const clear = frame.beside ? w * frame.plate : 0;
+    const beside = frame.at === "left";
+    const clear = beside ? w * frame.plate : 0;
     const roll = dice(art.seed);
     const scene: Scene = {
         w: w - clear,
         h,
-        open: frame.beside ? h : h * (1 - frame.plate),
+        open: beside ? h : h * (1 - frame.plate),
         levels: levelsFor(short),
         coarse: short < 90,
+        flip: frame.at === "top",
+        hue: art.hue,
         dice: roll,
     };
     const picture = design(scene);
-    if (frame.beside) picture.sheets.push(panel(clear, h, roll));
+    if (beside) picture.sheets.push(panel(clear, h, roll));
     return { ...scene, ...picture };
 }
 

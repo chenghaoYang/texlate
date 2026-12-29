@@ -14,6 +14,10 @@ export interface Scene {
     levels: number;
     /** 小图：图形放大、数量减少 */
     coarse: boolean;
+    /** 文字在上方，整幅颠倒着画：y 越大越靠上。有上下之分的图案要看它 */
+    flip: boolean;
+    /** 整幅的色相，图案要另配一种颜色时看它 */
+    hue: number;
     dice: Dice;
 }
 
@@ -52,7 +56,7 @@ export interface Composition {
     focus: Point;
 }
 
-/** 决定一叠纸怎么剪：八种图案各是一个，今日的大卡另有自己的 */
+/** 决定一叠纸怎么剪：每种图案有几个，今日的大卡另有自己的 */
 export type Design = (scene: Scene) => Composition;
 
 /** 四周多剪出的一圈，图层错动与影子都不会露出边 */
