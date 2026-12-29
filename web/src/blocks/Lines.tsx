@@ -6,7 +6,7 @@ import Title from "../ui/Title";
 import { horizontal, thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth } from "./focus";
-import { betterOf, decimals, gap, linear, num, short } from "./numbers";
+import { betterOf, decimals, gap, linear, num, tickLabels } from "./numbers";
 import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
 
@@ -69,10 +69,7 @@ export default function Lines(props: { block: LinesBlock }) {
     );
     const digits = createMemo(() => decimals(values()));
     const y = createMemo(() => linear(values()));
-    const tickText = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => short(tick, places));
-    });
+    const tickText = createMemo(() => tickLabels(y().ticks, true));
     const py = (value: number) =>
         TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
 

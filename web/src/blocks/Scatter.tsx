@@ -15,7 +15,7 @@ import {
     linear,
     log,
     num,
-    short,
+    tickLabels,
     type Better,
 } from "./numbers";
 import { along, placeLabels, textWidth, walk, type Area } from "./plot";
@@ -67,25 +67,21 @@ export default function Scatter(props: { block: ScatterBlock }) {
             : linear(values, { count: 5 });
     });
     const calendar = createMemo(() => areYears(points().map(({ x }) => x)));
-    const ticksX = createMemo(() =>
-        x()
-            .ticks.filter((tick) => !calendar() || Number.isInteger(tick))
-            .map((tick) => ({
-                label: calendar() ? String(tick) : short(tick),
-                at: x().at(tick),
-            })),
-    );
+    const ticksX = createMemo(() => {
+        const ticks = x().ticks.filter(
+            (tick) => !calendar() || Number.isInteger(tick),
+        );
+        const labels = calendar() ? ticks.map(String) : tickLabels(ticks);
+        return ticks.map((tick, i) => ({ label: labels[i], at: x().at(tick) }));
+    });
     const y = createMemo(() => linear(points().map((point) => point.y)));
     const across = () => betterOf(props.block.x_label);
     const up = () => betterOf(props.block.y_label);
     const edge = createMemo(() => frontier(points(), across(), up()));
 
     const ticksY = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => ({
-            tick,
-            label: short(tick, places),
-        }));
+        const labels = tickLabels(y().ticks, true);
+        return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
         () =>

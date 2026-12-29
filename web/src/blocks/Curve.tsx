@@ -4,7 +4,7 @@
 import { createMemo, For, Show } from "solid-js";
 import { thin } from "./axis";
 import { createWidth } from "./focus";
-import { decimals, linear, log, num, short, withUnit } from "./numbers";
+import { linear, log, num, tickLabels, withUnit } from "./numbers";
 import {
     logarithmic,
     nudged,
@@ -56,8 +56,8 @@ export default function Curve(props: {
         ),
     );
     const ticks = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => ({ tick, label: short(tick, places) }));
+        const labels = tickLabels(y().ticks, true);
+        return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
         () =>
@@ -87,13 +87,13 @@ export default function Curve(props: {
         const scale = logarithmic(props.input)
             ? log([min, max])
             : linear([min, max]);
+        const ticks = scale.ticks.filter((tick) => tick >= min && tick <= max);
+        const labels = tickLabels(ticks);
         return thin(
-            scale.ticks
-                .filter((tick) => tick >= min && tick <= max)
-                .map((tick) => ({
-                    label: short(tick),
-                    at: shareOf(props.input, tick),
-                })),
+            ticks.map((tick, i) => ({
+                label: labels[i],
+                at: shareOf(props.input, tick),
+            })),
             inner(),
         );
     });
