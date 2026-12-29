@@ -40,6 +40,10 @@ _TEXT: Final = {
         "unreadable": "{name}没有可读的原文，改用已有的精读",
         "unread": "{name}没有读成，改用已有的精读",
         "skim": "翻另外{n}篇的精读",
+        "fetch": "取{n}篇库外论文的摘要",
+        "fetched": "{n}篇库外论文只看了摘要",
+        "partly": "{names}；没取到{lost}，这次没有用上",
+        "unfetched": "没取到{lost}，这次没有用上",
         "search": "查arXiv：{terms}",
         "searched": "只读摘要，挑出{n}篇：{names}",
         "nothing_new": "没有找到更相关的新论文",
@@ -52,6 +56,7 @@ _TEXT: Final = {
         "wrote": "{n}块，引用{k}处原文",
         "listed": "、",
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
+        "none_chosen": "你选的论文一篇也没有取到。联网后可以接着答，也可以换几篇再问",
         "no_evidence": "没有找到能回答这个问题的论文。换个问法，或打开“也找新论文”再试",
         "malformed": "助手没有按约定的格式作答，请重试",
         "unfinished": "助手没有写完就停了，可以接着写",
@@ -79,6 +84,10 @@ _TEXT: Final = {
         "unreadable": "{name} has no readable original; using its existing summary",
         "unread": "{name} could not be read; using its existing summary",
         "skim": "Going through the summaries of {n} other papers",
+        "fetch": "Fetching the abstracts of {n} papers outside the library",
+        "fetched": "{n} papers outside the library, abstracts only",
+        "partly": "{names}; could not fetch {lost}, left out this time",
+        "unfetched": "Could not fetch {lost}, left out this time",
         "search": "Searching arXiv for {terms}",
         "searched": "{n} papers, abstracts only: {names}",
         "nothing_new": "No closer new papers found",
@@ -92,6 +101,8 @@ _TEXT: Final = {
         "listed": ", ",
         "no_library": "Your library is empty. Turn on “Find new papers” and ask again,"
         " or add some papers first",
+        "none_chosen": "None of the papers you chose could be fetched. Continue"
+        " once you are online, or choose others and ask again",
         "no_evidence": "No paper answers this question. Rephrase it, or turn on"
         " “Find new papers” and try again",
         "malformed": "The assistant did not answer in the agreed format. Please retry",

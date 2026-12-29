@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from texlate.server.explore.blockio import Sources, guide
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.numerals import measured, missing, numerals
+from texlate.server.explore.outside import is_outside
 from texlate.server.insight_writer import gist
 from texlate.server.schemas.blocks import Cite
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from texlate.server.evidence import Pages
     from texlate.server.explore.extract import Evidence
@@ -52,8 +53,9 @@ _PROMPT: Final = """\
   的那一条, 不拿一行数字作证; 说「没有报告」「没有测」时不配, 除非原文自己这么说。
 - 说明以「基线」「消融」「前人」开头的原文, 讲的是对照, 不能写成这篇论文自己的做法。
 - 正文里写了论文的数字, 句末就要有编号, 第一块也一样。
-- 标着「只有摘要」的论文没有读过正文, 说到它时写明「摘要称」。库外论文只在补得上库内论文缺的那一块时
-  才提, 一两句带过, 不逐篇罗列; 问接下来读什么时除外。
+- 标着「只有摘要」的论文没有读过正文, 说到它时写明「摘要称」, 摘要里没写到的就说「摘要没有提到」。
+- 库外论文只在补得上库内论文缺的那一块时才提, 一两句带过, 不逐篇罗列; 问接下来读什么时除外, 读者自己
+  选的和正问着的也除外, 那几篇和库里的一样正面回答。
 - 提到论文照抄它的「称呼」, 从头到尾只用这一个叫法, 不写代号「论文3」; 需要填 paper 字段的地方才写
   代号。称呼是英文的, 正文里第一次提到时可以括注中文题名, 第一块和图表里不括注。读者面前不止一篇
   论文, 图表的标签写方法名或称呼, 不写「本文」「我们的方法」。
@@ -157,7 +159,8 @@ class Brief:
     """写一次回答要用的全部材料。
 
     ``readings`` 的次序决定代号：第一篇是「论文1」，其中第一条原文是 E1。``cards`` 与
-    ``names`` 的键是论文键，``names`` 是回答里对每篇的称呼。
+    ``names`` 的键是论文键，``names`` 是回答里对每篇的称呼。``chosen`` 是读者自己选的
+    论文，没有选时为空。
     """
 
     question: str
@@ -168,6 +171,7 @@ class Brief:
     originals: Mapping[str, Pages]
     figures: Mapping[str, Sequence[PaperFigure]] = field(default_factory=dict)
     earlier: str = ""
+    chosen: Collection[str] = ()
 
     @property
     def lang(self) -> Literal["zh", "en"]:
@@ -263,8 +267,9 @@ class Brief:
         card = self.cards[reading.paper]
         if reading.pages:
             read = f"读了第 {spans(reading.pages)} 页"
-        elif reading.paper.startswith("arxiv:"):
-            read = "只有摘要, 是库外的 arXiv 论文"
+        elif is_outside(reading.paper):
+            whose = "读者选的" if reading.paper in self.chosen else "查来的"
+            read = f"只有摘要, 是{whose}库外论文"
         else:
             read = "没有细读, 只有此前精读的摘录"
         about = " | ".join(

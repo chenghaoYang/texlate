@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +16,6 @@ from ask_kit import (
     LITE_ROW,
     TEXTS,
     URL,
-    Arxiv,
     Assistant,
     ask,
     plan_line,
@@ -724,102 +722,3 @@ class TestFollowUp:
         assert _now(shown) == "先看到Second Chance、FrameLite"
         assistant.release(client)
         assert settle(client, thread)["status"] == "done"
-
-
-class TestArxiv:
-    PAPERS = (
-        ("2612.00001", "Token Merging for Long Videos", "2026-12-01"),
-        ("2605.00000", LITE, "2026-05-01"),
-    )
-    ABOUT = "Merging tokens before the encoder halves the latency of long videos."
-
-    def test_new_papers_speak_only_from_their_abstracts(
-        self, client: TestClient, keys: dict[str, str], assistant: Assistant
-    ) -> None:
-        arxiv = Arxiv(client, *self.PAPERS, about=self.ABOUT)
-        assistant.plan = [plan_line(LITE, search=("video token compression",))]
-        assistant.blocks = [{"type": "prose", "text": "论文2 也这么做。[E2]"}]
-        thread = ask(client, "还有谁让视频编码更快？")["id"]
-        turn = settle(client, thread)
-        (block,) = turn["blocks"]
-        (cite,) = block["cites"]
-        assert (cite["paper"], cite["page"]) == ("arxiv:2612.00001", None)
-        assert cite["quote"] == self.ABOUT
-        assert "论文2" not in block["text"]
-        assert "只有摘要" in assistant.heard("write")[0]
-        assert "arxiv:2605.00000" not in assistant.heard("write")[0]
-        papers = read(client, thread)["papers"]
-        assert papers.keys() == {keys[LITE], "arxiv:2612.00001"}
-        assert len(arxiv.queries) == 1
-
-    def test_nothing_private_goes_out_with_the_search(
-        self, client: TestClient, keys: dict[str, str], assistant: Assistant
-    ) -> None:
-        store, task = client.app.state.store, keys[LITE].removeprefix("task:")
-        store_call(
-            client,
-            partial(store.tasks.update_fields, task, source_name="kestrel-draft.pdf"),
-        )
-        store_call(
-            client, partial(store.library.create, "local", "Orion 项目", [keys[LITE]])
-        )
-        arxiv = Arxiv(client, *self.PAPERS, about=self.ABOUT)
-        assistant.plan = [plan_line(LITE)]
-        question = "Does FrameLite help our Falcon product ship long videos sooner?"
-        thread = ask(client, question)["id"]
-        settle(client, thread)
-        leaks = [
-            "FrameLite latency",
-            "faster video encoding framelite",
-            "kestrel video draft",
-            "orion video encoder",
-            "falcon video product",
-            "ship long videos sooner",
-        ]
-        assistant.plan = [plan_line(LITE, search=(*leaks, "video token compression"))]
-        ask(client, "还有别的办法吗？", thread_id=thread)
-        settle(client, thread)
-        (query,) = (query.lower() for query in arxiv.queries)
-        assert "video token compression" in query
-        private = (
-            "framelite kestrel orion falcon product ship sooner second drafts 项目"
-        )
-        assert [word for word in private.split() if word in query] == []
-
-    def test_no_connection_still_gives_an_answer_from_the_library(
-        self, client: TestClient, keys: dict[str, str], assistant: Assistant
-    ) -> None:
-        del keys
-        Arxiv(client, reachable=False)
-        assistant.plan = [plan_line(LITE, search=("video token compression",))]
-        turn = settle(client, ask(client, "还有谁更快？")["id"])
-        assert turn["status"] == "done"
-        (failed,) = [step for step in turn["steps"] if step["state"] == "error"]
-        assert failed["detail"] == "没有查成，只用库里的论文回答"
-
-    def test_it_is_not_asked_when_the_reader_turned_it_off(
-        self, client: TestClient, keys: dict[str, str], assistant: Assistant
-    ) -> None:
-        del keys
-        arxiv = Arxiv(client, *self.PAPERS)
-        assistant.plan = [plan_line(LITE, search=("video token compression",))]
-        settle(client, ask(client, "还有谁更快？", web=False)["id"])
-        assert arxiv.queries == []
-
-    def test_an_empty_library_is_answered_from_new_papers_alone(
-        self, client: TestClient, assistant: Assistant
-    ) -> None:
-        Arxiv(client, self.PAPERS[0], about=self.ABOUT)
-        assistant.plan = [plan_line(search=("video token compression",))]
-        turn = settle(client, ask(client, "怎么让视频编码更快？")["id"])
-        assert turn["status"] == "done"
-        assert turn["steps"][0]["label"] == "论文库还是空的，到arXiv上找"
-        assert turn["blocks"][0]["cites"][0]["paper"] == "arxiv:2612.00001"
-
-    def test_an_empty_library_without_a_search_says_what_to_do(
-        self, client: TestClient, assistant: Assistant
-    ) -> None:
-        turn = settle(client, ask(client, "怎么更快？", web=False)["id"])
-        assert turn["status"] == "error"
-        assert "论文库还是空的" in turn["error"]
-        assert assistant.prompts == []

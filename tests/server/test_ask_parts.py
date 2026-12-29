@@ -138,14 +138,14 @@ class TestNaming:
     ) -> None:
         item = paper("v", "Image-First Video Encoding")
         item.card.title_zh = "图像优先视频编码"
-        assert called(question, item, proposed) == name
+        assert called(question, item.card, proposed) == name
 
     def test_a_method_name_needs_no_help_but_a_pasted_title_is_no_name(self) -> None:
         item = paper("v", "LiteFrame: Efficient Vision Encoders Unlock Frame Scaling")
-        assert called("liteframe 为什么快？", item) == "LiteFrame"
-        assert called(f"{item.card.title} 讲了什么？", item) == "LiteFrame"
+        assert called("liteframe 为什么快？", item.card) == "LiteFrame"
+        assert called(f"{item.card.title} 讲了什么？", item.card) == "LiteFrame"
         long = paper("v", "Learning to Encode Very Long Videos on One Card")
-        assert called(f"{long.card.title} 讲了什么？", long) == ""
+        assert called(f"{long.card.title} 讲了什么？", long.card) == ""
 
 
 _PAGES = Pages(
