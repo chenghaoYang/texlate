@@ -242,10 +242,11 @@ export function exploreFixtures(): Plugin {
                 const sample = atlasSample(want);
                 if (sample) return sample;
                 if (method === "POST") naming = Date.now();
-                return {
-                    ...load<object>("atlas"),
-                    job: job(naming, ["整理论文关系", "Claude 正在命名星群"]),
-                };
+                const now = job(naming, ["整理论文关系", "正在命名方向"]);
+                if (want === "first" && (!naming || now.status === "running"))
+                    return { atlas: null, job: now };
+                if (now.status === "idle") naming = 0;
+                return { ...load<object>("atlas"), job: now };
             },
         ],
         [
