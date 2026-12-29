@@ -65,6 +65,20 @@ describe("标签上的字", () => {
         expect(chips.map((chip) => chip.textContent)).toEqual(["p.7"]);
     });
 
+    it("念给读屏软件听时，当前这篇只说页码，别的论文说明是哪篇", () => {
+        const chips = draw(
+            prose("甲[1]。乙[2]。", [
+                cite(),
+                cite({ paper: "arxiv:2", page: 3 }),
+            ]),
+            { papers: PAPERS, current: PAPERS["arxiv:1"] },
+        );
+        expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual([
+            s.openCite("", 7),
+            s.openCite("Cost-Aware Pretraining", 3),
+        ]);
+    });
+
     it("谈几篇时，正文里换了论文才写名字", () => {
         const chips = draw(
             prose("甲[1]。乙[2]。丙[3]。", [
