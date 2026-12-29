@@ -1,4 +1,4 @@
-"""实测值点得回原文：引文差一句时放宽，漏了出处时补上，找不到时不硬配。"""
+"""实测值点得回原文：引文差一句时放宽，漏了出处时补上，找不到或配反时不硬配。"""
 
 from __future__ import annotations
 
@@ -22,6 +22,13 @@ variants. {WARM} {BOTH} We keep it.
   32  128K  1.398  1.830
 """
 FAR = "The run took 9.5 days."
+TEACHER, STUDENT = "Teacher  4.3  61.2", "Student (ours)  0.3  65.7"
+RESULTS = f"""Table 2 lists the results.
+Method  Latency  FID
+{TEACHER}
+{STUDENT}
+Both run on the same machine.
+"""
 SPEED = "The student encodes 256 frames in 204.0 ms."
 
 
@@ -104,6 +111,47 @@ def test_a_quote_never_runs_into_the_list_of_table_rows() -> None:
     sources = Sources({DRAFT: Pages({4: page})}, evidence={"E1": cite}, strict=True)
     _, [cite] = prose("稠密时要 0.983 秒[E1]。", sources)
     assert (cite.quote, cite.numbers) == (WARM, False)
+
+
+@pytest.fixture(params=["  ", " ", "\n"], ids=["分列", "空一格", "一格一行"])
+def results(request: pytest.FixtureRequest) -> Sources:
+    """一张两行的表，提取出来有三种样子；E1 是教师那行，E2 是学生那行。"""
+    cites = {
+        code: Cite(paper=DRAFT, page=2, quote=" ".join(row.split()), found=True)
+        for code, row in (("E1", TEACHER), ("E2", STUDENT))
+    }
+    page = RESULTS.replace("  ", request.param)
+    return Sources({DRAFT: Pages({2: page})}, evidence=cites, strict=True)
+
+
+def test_a_row_is_not_backed_by_another_row(results: Sources) -> None:
+    """学生配了教师的数，多半是写错了：不把教师那行包进引文，也不换过去。"""
+    text, [cite] = prose("学生的 FID 是 61.2[E2]。", results)
+    assert text == "学生的 FID 是 61.2[1]。"
+    assert (cite.quote, cite.numbers) == ("Student (ours) 0.3 65.7", False)
+    student = {"label": "学生", "value": 61.2, "cite": "E2"}
+    teacher = {"label": "教师", "value": 65.7, "cite": "E1"}
+    block = written(results, type="bars", title="FID", items=[student, teacher])
+    assert [item.value for item in block.items] == [61.2, 65.7]
+    assert [(cite.quote, cite.numbers) for cite in iter_cites(block)] == [
+        ("Student (ours) 0.3 65.7", False),
+        ("Teacher 4.3 61.2", False),
+    ]
+
+
+@pytest.mark.parametrize("quoted", [("E1", "E2"), ("E2", "E1")], ids=["对", "反"])
+def test_a_bar_that_quotes_the_row_of_another_bar_is_not_confirmed(
+    results: Sources, quoted: tuple[str, str]
+) -> None:
+    """数写在引文里，对象却是反的；两行都在图里，看得出来。"""
+    values = {"E1": 61.2, "E2": 65.7}
+    bars = [
+        {"label": label, "value": values[code], "cite": code}
+        for label, code in zip(("Teacher", "Student"), quoted, strict=True)
+    ]
+    block = written(results, type="bars", title="FID", items=bars)
+    right = quoted == ("E1", "E2")
+    assert [cite.numbers for cite in iter_cites(block)] == [right, right]
 
 
 def test_another_passage_of_the_same_paper_is_added_when_it_has_the_number() -> None:

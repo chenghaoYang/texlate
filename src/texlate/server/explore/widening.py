@@ -2,6 +2,9 @@
 
 助手常引对了段落，却差了一句：数写在下一句，或写在表头那一行。放宽后仍是同一页上连续的
 原文，照样能在 PDF 上找到。
+
+表格里只补紧挨着的表头，不添别的数据行：学生那一行配了教师的数，多半是写错了，把教师
+那行也包进来，只会让错的看起来有据。
 """
 
 from __future__ import annotations
@@ -26,6 +29,16 @@ _PADDING: Final = re.compile(r"[^\S\n]{2,}")
 _BREAK: Final = re.compile(r"(?<=[.!?])\s+(?=[A-Z“\"•])|(?<=[。！？])|\n\s*\n")
 #: 表格的一行至少有这么多格
 _CELLS: Final = 3
+#: 一个数，可以带正负号、误差和单位；带括号或逗号的不算，“[29, 41]”是参考文献
+_NUMBER: Final = (
+    r"[~≈<>≤≥+±\-−–$]*\d+(?:[.,]\d+)*(?:±\d+(?:\.\d+)?)?(?:[×%KMG]|ms)?[*†‡]*"
+)
+#: 只写着数的一格：以数开头，里面没有三个字母以上的词；格子之间至少空两格
+_CELL: Final = r"[^\w\s(\[]*\d(?:(?![^\W\d_]{3}|\s\s).)*(?<![.,;:])"
+#: 表格的一行数据：有一格只写着数，或者两个数挨着
+_ROW: Final = re.compile(
+    rf"(?:^|\s\s)\s*{_CELL}(?=\s\s|\s*$)|(?<!\S){_NUMBER}\s{_NUMBER}(?!\S)"
+)
 
 
 def widened(page: str, quote: str, wanted: Sequence[Numeral]) -> str:
@@ -38,11 +51,18 @@ def widened(page: str, quote: str, wanted: Sequence[Numeral]) -> str:
     return ""
 
 
+def is_row(line: str) -> bool:
+    """看起来是不是表格里的一行数据；表头不算。"""
+    return bool(_ROW.search(line))
+
+
 def _nearest(page: str, place: tuple[int, int], wanted: Sequence[Numeral]) -> str:
     first, last = place
-    cuts = _cuts(page)
-    starts = [first, *(cut for cut in cuts if last - _WIDEST <= cut < first)]
-    ends = [last, *(cut for cut in cuts if last < cut <= first + _WIDEST)]
+    floor, ceiling = _walls(page, place)
+    cuts = [floor, *_cuts(page), ceiling]
+    floor, ceiling = max(floor, last - _WIDEST), min(ceiling, first + _WIDEST)
+    starts = [first, *(cut for cut in cuts if floor <= cut < first)]
+    ends = [last, *(cut for cut in cuts if last < cut <= ceiling)]
     spans = ((end - start, start, end) for start, end in product(starts, ends))
     for length, start, end in sorted(spans):
         if length <= _WIDEST and stated(wanted, numerals(page[start:end])):
@@ -62,6 +82,21 @@ def _place(page: str, quote: str) -> tuple[int, int] | None:
     return words[owner[at]].start(), words[owner[at + len(needle) - 1]].end()
 
 
+def _walls(page: str, place: tuple[int, int]) -> tuple[int, int]:
+    """往两头最远能到哪里：碰到引文以外的数据行就停。"""
+    first, last = place
+    floor, ceiling, at = 0, len(page), 0
+    for line in page.splitlines(keepends=True):
+        start, at = at, at + len(line)
+        if not is_row(line):
+            continue
+        if at <= first:
+            floor = at
+        elif start >= last:
+            return floor, start
+    return floor, ceiling
+
+
 def _cuts(page: str) -> list[int]:
     """可以断开的地方：句末、空行，以及表格各行之间。"""
     cuts = {0, len(page), *(gap.end() for gap in _BREAK.finditer(page))}
@@ -73,4 +108,4 @@ def _cuts(page: str) -> list[int]:
     return sorted(cuts)
 
 
-__all__ = ["widened"]
+__all__ = ["is_row", "widened"]

@@ -1,7 +1,8 @@
 """回答里的实测值都点得回原文：所配的引文没写着它时，就近补上写着它的那一处。
 
 只在读过的原文里找，不再问模型：先把引文放宽，再看别的摘录里有没有。都没有就维持原样，
-界面也就只说引文见于哪一页，不说数字也在。
+界面也就只说引文见于哪一页，不说数字也在。引的是表格里的一行、这些数却一个也不在里面时，
+是行引错了还是数写错了分不清，也维持原样。
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from texlate.server.explore.numerals import (
     numerals,
     stated,
 )
-from texlate.server.explore.widening import widened
+from texlate.server.explore.widening import is_row, widened
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Cite,
@@ -59,8 +60,13 @@ def _back_part(part: Any, sources: Sources) -> None:  # noqa: ANN401 -- 各种�
     if cite is None or not cite.found:
         return
     said = " ".join(str(getattr(part, name, "")) for name in FIELDS)
-    absent = _unstated(measured(said), [cite])
-    if absent and not _widen(cite, absent, sources):
+    wanted = measured(said)
+    absent = _unstated(wanted, [cite])
+    if (
+        absent
+        and not _widen(cite, absent, sources)
+        and not _wrong_row(wanted, absent, [cite])
+    ):
         part.cite = _passage(claimed(said), {cite.paper}, sources) or cite
 
 
@@ -78,8 +84,11 @@ def _another(clause: Clause, cites: list[Cite], sources: Sources) -> int:
     """这半句还要添第几处出处，没列出的先列进 ``cites``；不用添时为 0。"""
     listed = enumerate(cites, 1)
     own = [cite for number, cite in listed if number in clause.marks and cite.found]
-    absent = _unstated(measured(clause.text), own)
+    wanted = measured(clause.text)
+    absent = _unstated(wanted, own)
     if not absent or any(_widen(cite, absent, sources) for cite in own):
+        return 0
+    if _wrong_row(wanted, absent, own):
         return 0
     if own:
         found = _passage(absent, {cite.paper for cite in own}, sources)
@@ -106,6 +115,13 @@ def _telling(clause: Clause) -> bool:
 def _unstated(wanted: Iterable[Numeral], cites: Iterable[Cite]) -> list[Numeral]:
     """这几处引文都没写着的数。"""
     return missing(wanted, [each for cite in cites for each in numerals(cite.quote)])
+
+
+def _wrong_row(
+    wanted: Sequence[Numeral], absent: Sequence[Numeral], cites: Iterable[Cite]
+) -> bool:
+    """引的是表格里的一行，要找的数却一个也不在里面。"""
+    return len(absent) == len(wanted) and any(is_row(cite.quote) for cite in cites)
 
 
 def _widen(cite: Cite, wanted: Sequence[Numeral], sources: Sources) -> bool:

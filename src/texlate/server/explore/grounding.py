@@ -24,6 +24,7 @@ from texlate.server.explore.footnotes import (
     strip_marks,
 )
 from texlate.server.explore.numerals import claimed, numerals, stated
+from texlate.server.explore.pairing import mispaired
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     BarsBlock,
@@ -144,6 +145,8 @@ def settle(block: Block, sources: Sources) -> int:
         if sources.strict:
             back(part, sources)
         _weigh(part, sources)
+    for cite in mispaired(block):
+        cite.numbers = False
     removed = _ground(block, sources) if sources.strict else 0
     if isinstance(block, PapersBlock):
         named = [item for item in block.items if sources.names(item.paper)]

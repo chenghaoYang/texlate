@@ -151,7 +151,8 @@ class TestNaming:
 _PAGES = Pages(
     {
         2: "The encoder takes 532.3 ms per clip on one GPU.",
-        5: "We only test clips shorter than an hour.\nTable 1\nOurs 65.7 532.3",
+        5: "We only test clips shorter than an hour. The longest needs 41.5 GB.\n"
+        "Table 1\nOurs 65.7 532.3",
     }
 )
 
@@ -204,22 +205,22 @@ class TestExtraction:
         ]
 
     @pytest.mark.parametrize(
-        ("says", "quote"),
+        ("says", "added"),
         [
-            ("准确率 65.7", "We only test clips shorter than an hour. Table 1 Ours"),
-            ("准确率 99.9", "We only test clips shorter than an hour."),
-            ("最长 1 小时", "We only test clips shorter than an hour."),
+            ("要 41.5 GB", " The longest needs 41.5 GB."),
+            ("准确率 65.7", ""),
+            ("准确率 99.9", ""),
+            ("最长 1 小时", ""),
         ],
-        ids=["数就在后面", "这一页没有这个数", "不是实测值"],
+        ids=["数在下一句", "数在后面的表里", "这一页没有这个数", "不是实测值"],
     )
     def test_a_quote_grows_to_hold_the_value_its_note_gives(
-        self, assistant: Assistant, says: str, quote: str
+        self, assistant: Assistant, says: str, added: str
     ) -> None:
         short = "We only test clips shorter than an hour."
         (item,), _ = _extract(assistant, {"page": 5, "quote": short, "says": says})
-        assert item.quote.startswith(quote)
+        assert item.quote == short + added
         assert _PAGES.locate(item.quote, 5) == item.page
-        assert (item.quote == short) == (quote == short)
 
     def test_what_was_found_before_a_failure_is_kept(
         self, assistant: Assistant

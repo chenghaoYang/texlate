@@ -200,7 +200,7 @@ class TestNumbersNeedASource:
         assert checked.block is not None
         assert [(item.value, item.cite.numbers) for item in checked.block.items] == [
             ("35%", True),
-            ("61.2", True),
+            ("61.2", False),
             ("更稳", False),
         ]
         assert checked.dropped == len(items) - len(checked.block.items)
