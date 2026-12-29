@@ -1,0 +1,93 @@
+// 命令表 —— 命令面板、快捷键、菜单栏与快捷键帮助的唯一来源。
+// 页面或组件用 provideCommands 登记，卸载时自动撤下；后登记的优先响应按键。
+
+import { createSignal, onCleanup } from "solid-js";
+import type { MenuItem } from "./menu";
+
+export interface Command extends MenuItem {
+    id: string;
+    /** 搜索时也匹配的叫法，如「归档」「archive」 */
+    aliases?: string[];
+    /** 不常用的命令，同分时排在后面 */
+    rare?: boolean;
+    /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
+    children?(): Command[] | Promise<Command[]>;
+}
+
+export interface CommandSet {
+    /** 这组命令作用的对象，如论文标题；有对象时面板从它开始 */
+    subject?: string;
+    commands: Command[];
+}
+
+const [sets, setSets] = createSignal<(() => CommandSet)[]>([]);
+
+/** 须在组件内调用；set 是响应式的，状态变化后面板与菜单随之更新 */
+export function provideCommands(set: () => CommandSet): void {
+    setSets((list) => [...list, set]);
+    onCleanup(() => setSets((list) => list.filter((item) => item !== set)));
+}
+
+/** 当前可用的全部命令组，最近登记的在前 */
+export const commandSets = (): CommandSet[] =>
+    sets()
+        .map((set) => set())
+        .reverse();
+
+const NAMED: Record<string, string> = {
+    "↩": "enter",
+    "⌫": "backspace",
+    "⎋": "escape",
+    "␣": " ",
+    "←": "arrowleft",
+    "→": "arrowright",
+    "↑": "arrowup",
+    "↓": "arrowdown",
+};
+
+/** 按键是否等于展示用写法，如 ⇧⌘Z、E、⌘↩ */
+export function matches(e: KeyboardEvent, keys: string): boolean {
+    const held = /^[⌃⌥⇧⌘]*/.exec(keys)?.[0] ?? "";
+    const rest = keys.slice(held.length);
+    const key = NAMED[rest] ?? rest.toLowerCase();
+    // 标点本身就可能要按住 Shift 才能打出，不比较这一位
+    const shifted = /^[a-z0-9]$/.test(key) || key.length > 1;
+    return (
+        e.key.toLowerCase() === key &&
+        e.metaKey === held.includes("⌘") &&
+        e.ctrlKey === held.includes("⌃") &&
+        e.altKey === held.includes("⌥") &&
+        (!shifted || e.shiftKey === held.includes("⇧"))
+    );
+}
+
+/** 光标在文字里时，编辑类组合键留给输入框 */
+const EDITING = /^⇧?⌘[ACVXZ]$/;
+
+const typing = (target: EventTarget | null): boolean =>
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+        /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+/** 挂在应用根部一次 */
+export function bindCommandKeys(): void {
+    const onKey = (e: KeyboardEvent) => {
+        // 输入法组字时的按键不是快捷键
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        const inText = typing(e.target);
+        const modal = !!document.querySelector("dialog[open]");
+        for (const set of commandSets())
+            for (const command of set.commands) {
+                const { keys } = command;
+                if (!keys || command.disabled || !matches(e, keys)) continue;
+                const chord = keys.includes("⌘") || keys.includes("⌃");
+                if (inText && (!chord || EDITING.test(keys))) return;
+                if (modal && !chord) return;
+                e.preventDefault();
+                command.run();
+                return;
+            }
+    };
+    window.addEventListener("keydown", onKey);
+    onCleanup(() => window.removeEventListener("keydown", onKey));
+}

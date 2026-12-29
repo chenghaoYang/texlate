@@ -12,6 +12,7 @@ import {
 import { pick } from "../i18n/pick";
 import { navigate } from "../router";
 import { toast } from "../stores/toastStore";
+import { did } from "../stores/undo";
 
 const s = pick(
     {
@@ -20,7 +21,6 @@ const s = pick(
         hidden: "不再推荐这篇",
         less: "会少推荐这类论文",
         more: "会多推荐这类论文",
-        undo: "撤销",
     },
     {
         saved: "Saved for later",
@@ -28,7 +28,6 @@ const s = pick(
         hidden: "This paper won’t be suggested again",
         less: "You’ll see fewer papers like this",
         more: "You’ll see more papers like this",
-        undo: "Undo",
     },
 );
 
@@ -100,14 +99,13 @@ export async function react(
         if (signal !== "open") toast.err(errText(cause));
         return;
     }
-    const text = TEXT[signal];
-    if (quiet || !text) return;
-    toast.ok(text, {
+    const label = TEXT[signal];
+    if (quiet || !label || !back) return;
+    did({
+        label,
         key: `paper:${paper.key}`,
-        action: back && {
-            label: s.undo,
-            onClick: () => void react(paper, back, true),
-        },
+        undo: () => react(paper, back, true),
+        redo: () => react(paper, signal, true),
     });
 }
 
@@ -149,3 +147,36 @@ export const byline = (paper: PaperCard): string =>
     ]
         .filter(Boolean)
         .join(" · ");
+
+/** 应用内拖放论文的数据类型；分组、提问框与星图都认它 */
+export const PAPER_DRAG = "application/x-texlate-papers";
+
+/** 开始拖动一篇或多篇论文；拖到别的应用时是 arXiv 链接与题目 */
+export function dragPapers(e: DragEvent, papers: PaperCard[]): void {
+    const data = e.dataTransfer;
+    if (!data) return;
+    data.effectAllowed = "copyMove";
+    data.setData(PAPER_DRAG, JSON.stringify(papers.map((paper) => paper.key)));
+    const links = papers.flatMap((paper) =>
+        paper.arxiv_id ? [`https://arxiv.org/abs/${paper.arxiv_id}`] : [],
+    );
+    if (links.length) data.setData("text/uri-list", links.join("\r\n"));
+    data.setData("text/plain", papers.map((paper) => paper.title).join("\n"));
+}
+
+/** 拖入的论文键；dragover 阶段浏览器不给内容，用 carriesPapers 判断能否放下 */
+export function droppedPapers(e: DragEvent): string[] {
+    try {
+        const keys: unknown = JSON.parse(
+            e.dataTransfer?.getData(PAPER_DRAG) || "[]",
+        );
+        return Array.isArray(keys)
+            ? keys.filter((key): key is string => typeof key === "string")
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+export const carriesPapers = (e: DragEvent): boolean =>
+    !!e.dataTransfer?.types.includes(PAPER_DRAG);

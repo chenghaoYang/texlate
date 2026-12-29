@@ -21,6 +21,10 @@ import ErrorFallback from "./components/ErrorFallback";
 import MacNavigation from "./components/MacNavigation";
 import ToastHost from "./components/ToastHost";
 import PeekHost from "./paper/PeekHost";
+import { MenuHost } from "./ui/menu";
+import { bindCommandKeys, provideCommands } from "./ui/commands";
+import { canRedo, canUndo, redo, undo } from "./stores/undo";
+import { pick } from "./i18n/pick";
 import { route } from "./router";
 import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
@@ -32,6 +36,8 @@ const Atlas = lazy(() => import("./explore/atlas/AtlasPage"));
 const Ask = lazy(() => import("./explore/ask/AskPage"));
 const Charts = lazy(() => import("./pages/Discover"));
 const Settings = lazy(() => import("./pages/Settings"));
+
+const s = pick({ undo: "撤销", redo: "重做" }, { undo: "Undo", redo: "Redo" });
 
 let readerPrefetched = false;
 
@@ -47,6 +53,25 @@ export function prefetchReader(): void {
 export default function App() {
     createRenderEffect(() => applyInterfaceTheme(document.documentElement));
     onMount(() => onCleanup(watchAppearance()));
+    bindCommandKeys();
+    provideCommands(() => ({
+        commands: [
+            {
+                id: "undo",
+                label: s.undo,
+                keys: "⌘Z",
+                disabled: !canUndo(),
+                run: undo,
+            },
+            {
+                id: "redo",
+                label: s.redo,
+                keys: "⇧⌘Z",
+                disabled: !canRedo(),
+                run: redo,
+            },
+        ],
+    }));
 
     onMount(() => {
         // 任务列表全局面：徽标/进行中提示/Tasks 页共享一份 store——
@@ -145,6 +170,7 @@ export default function App() {
             {/* app 级 toast 栈——窗格外事件回执统一收口（fixed 定位，页面无关） */}
             <ToastHost />
             <PeekHost />
+            <MenuHost />
         </div>
     );
 }
