@@ -32,6 +32,7 @@ from texlate.server.routers import (
     share,
     srccut,
     tasks,
+    translate,
     upload,
 )
 from texlate.server.routers.deps import AppDeps
@@ -69,3 +70,4 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     reading.register(app, deps)
     refs.register(app, deps)
     srccut.register(app, deps)
+    translate.register(app, deps)

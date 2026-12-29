@@ -3,6 +3,7 @@
 import { createMemo, Show } from "solid-js";
 import Icon from "../components/Icon";
 import PaperFace from "../paper/PaperFace";
+import MathText from "../text/MathText";
 import Title from "../ui/Title";
 import { cardOf } from "./card";
 import { stateOf, titleOf, type Entry } from "./entries";
@@ -52,7 +53,9 @@ export default function CoverItem(props: ItemProps) {
                 <Show when={wrong()}>
                     <Icon name="warning" size={12} />
                 </Show>
-                <span>{noteOf(props.entry)}</span>
+                <span>
+                    <MathText text={noteOf(props.entry)} />
+                </span>
                 <button
                     type="button"
                     class="lib-more"

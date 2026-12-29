@@ -18,7 +18,9 @@ from conftest import (
     reg_artifact,
     store_call,
 )
+from reading_kit import scan_paper, write_paper
 
+from texlate.pipeline.tex_base import parse_base
 from texlate.server import library_index
 from texlate.server.routers import library
 
@@ -469,56 +471,38 @@ def test_enrichment_keeps_local_evidence_beyond_display_limit(
     assert "推测解码" in papers[other]["suggestion"]["reason"]
 
 
-def test_input_abstract_uses_published_paragraphs_only(client: TestClient) -> None:
+def test_summary_keeps_the_papers_own_commands_and_formulas(
+    client: TestClient,
+) -> None:
     tid = _paper(client, "Windowed Video Summaries", "2412.90002v3")
-    root = client.app.state.data_dir / "tasks" / tid
-    source_dir = root / "base/sections"
-    source_dir.mkdir(parents=True)
-    (source_dir / "00_abstract.tex").write_text("Description.", encoding="utf-8")
-    (source_dir / "intro.tex").write_text("Body.", encoding="utf-8")
-    (root / "base/main.tex").write_text(
-        r"""% \begin{abstract}\input{sections/intro}\end{abstract}
-\begin{abstract}
-\input{sections/00_abstract}
-\end{abstract}
-\input{sections/intro}
-""",
-        encoding="utf-8",
+    folder = client.app.state.data_dir / "tasks" / tid
+    row = write_paper(
+        folder,
+        "\\begin{abstract}\n\\input{opening}\n\\end{abstract}\n"
+        "\\section{Why \\sys{} works}\n\\input{intro}\n",
+        "\\newcommand{\\sys}{\\textsc{Orbit}}",
+        opening_tex="We present \\sys{} for video with ``frozen'' weights.\n\n"
+        "It reads $8\\times$ more frames at any $q>0$ we have tried so far.",
+        intro_tex="The body of the paper is not part of its summary.",
     )
-    rows = [
-        {
-            "kind": "para",
-            "src_file": "sections/00_abstract.tex",
-            "en": "We study video encoding.",
-            "zh": "我们研究视频编码。",
-        },
-        {
-            "kind": "para",
-            "src_file": "sections/00_abstract.tex",
-            "en": "We report ``frozen'' results.",
-            "zh": "报告``冻结''结果。",
-        },
-        {
-            "kind": "para",
-            "src_file": "sections/intro.tex",
-            "en": "Body.",
-            "zh": "正文。",
-        },
-    ]
-    reg_artifact(
-        client,
-        tid,
-        "dual_json",
-        "build/dual.json",
-        json.dumps({"chunks": rows}).encode(),
-    )
-    (root / "build/revision.json").write_text(
-        json.dumps({"content": {"main": "main.tex"}}), encoding="utf-8"
-    )
+    store = client.app.state.store
+    main = partial(store.tasks.update_fields, tid, main_tex=row["main_tex"])
+    store_call(client, main)
+    _, chunks = scan_paper(folder)
+    rows = parse_base(folder / "base", "main.tex").chunk_rows
+    store_call(client, store.chunks.insert_chunks, tid, rows)
+    for found in rows:
+        done = {"translation": chunks[found["seq"]]["zh"]}
+        store_call(client, store.chunks.update_chunk, tid, found["chunk_id"], done)
+    dual = json.dumps({"chunks": list(chunks.values())}).encode()
+    reg_artifact(client, tid, "dual_json", "build/dual.json", dual)
     paper = client.get("/api/library").json()["papers"][tid]
-    original = "We study video encoding. We report “frozen” results."
-    assert paper["abstract_original"] == original
-    assert paper["abstract"] == "我们研究视频编码。报告“冻结”结果。"
+    assert paper["abstract_original"] == (
+        "We present Orbit for video with “frozen” weights. "
+        "It reads 8× more frames at any $q>0$ we have tried so far."
+    )
+    assert paper["abstract"].startswith("译We present Orbit")
+    assert paper["sections"][0]["original"] == "Why Orbit works"
 
 
 def test_queued_title_and_subsection_do_not_direct_the_report(
@@ -560,7 +544,7 @@ def test_queued_title_and_subsection_do_not_direct_the_report(
     assert "推测解码" in papers[tid]["keywords"]
 
 
-def test_shared_abstract_boilerplate_and_preserved_multiplier(
+def test_phrases_every_abstract_uses_do_not_bring_papers_together(
     client: TestClient,
 ) -> None:
     report = _paper(
@@ -570,28 +554,13 @@ def test_shared_abstract_boilerplate_and_preserved_multiplier(
         client,
         "FrameBudget",
         "2412.90004v2",
-        "Pareto frontier for 8[[MATH_1]] more frames.",
+        "Pareto frontier for eight times more frames.",
     )
     store = client.app.state.store
     for tid, text in [
         (report, "提出新的帕累托前沿。"),
-        (video, "帕累托前沿。处理 8[[MATH_1]] 帧数据。"),
+        (video, "帕累托前沿。处理八倍的帧数据。"),
     ]:
         store_call(client, store.chunks.update_chunk, tid, "c0", {"translation": text})
-    reg_artifact(
-        client,
-        video,
-        "dual_json",
-        "build/dual.json",
-        json.dumps(
-            {
-                "chunks": [
-                    {"seq": 0, "kind": "abstract", "ph": {"[[MATH_1]]": r"$\times$"}}
-                ]
-            }
-        ).encode(),
-    )
     view = _edit(client, "create", task_id=video, name="视频理解")
     assert view["papers"][report]["suggestion"] is None
-    assert "8×" in view["papers"][video]["abstract"]
-    assert "8×" in view["papers"][video]["abstract_original"]
