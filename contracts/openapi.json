@@ -8905,6 +8905,16 @@
               "title": "Index",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Rev",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
