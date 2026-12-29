@@ -304,7 +304,6 @@
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
 }
-/* 没有短名的论文写整个题目，太长时截断 */
 .story-steps span > b,
 .story-spread figcaption > :is(b, span) {
     display: -webkit-box;
@@ -422,10 +421,6 @@
         margin-bottom: 8px;
         font: 600 var(--text-title) var(--font-title);
         -webkit-line-clamp: 4;
-    }
-    /* 没有短名、写着整个题目的，小一级 */
-    .story-spread figcaption > .whole {
-        font: 600 var(--text-headline) var(--font-title);
     }
     .story-spread figcaption > span {
         -webkit-line-clamp: 6;
