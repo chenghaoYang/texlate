@@ -71,7 +71,7 @@ def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> No
     reason = _explain(library(a, groups={}), card)[0]
     assert reason.text == "TreeDraft正文12次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
-    assert reason.quote == said
+    assert reason.quote == "我们沿用LOTUS的语义算子来过滤整张表格。"
 
 
 def test_when_many_cite_it_their_number_comes_first() -> None:

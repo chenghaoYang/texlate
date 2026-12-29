@@ -394,8 +394,8 @@ class Explainer:
 
 
 def _reason(kind: ReasonKind, text: str, papers: list[str], quote: str = "") -> Reason:
-    """一条理由；引用的题目里常有手打的空格，这里去掉。"""
-    return Reason(kind=kind, text=tight(text), papers=papers, quote=quote)
+    """一条理由；引用的题目和译文里常有手打的空格，这里去掉。"""
+    return Reason(kind=kind, text=tight(text), papers=papers, quote=tight(quote))
 
 
 def _mentions_of(corpus: Corpus, key: str, other: str) -> tuple[str, int]:
