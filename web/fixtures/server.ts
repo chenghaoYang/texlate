@@ -13,6 +13,7 @@ import type {
     SavedPapers,
     TodayState,
 } from "../src/api/types.ts";
+import { atlasSample } from "./atlasSample.ts";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T =>
@@ -61,9 +62,10 @@ export function exploreFixtures(): Plugin {
         return thread;
     };
 
+    /** page 是发出请求的页面地址；返回 undefined 时交给后端 */
     const routes: [
         RegExp,
-        (m: RegExpExecArray, method: string, body: never) => unknown,
+        (m: RegExpExecArray, method: string, body: never, page: URL) => unknown,
     ][] = [
         [
             /^\/api\/explore\/today/,
@@ -151,7 +153,11 @@ export function exploreFixtures(): Plugin {
         ],
         [
             /^\/api\/explore\/atlas/,
-            (_, method) => {
+            (_, method, _body, page) => {
+                const want = page.searchParams.get("atlas");
+                if (want === "live") return undefined;
+                const sample = atlasSample(want);
+                if (sample) return sample;
                 if (method === "POST") naming = Date.now();
                 return {
                     ...load<object>("atlas"),
@@ -219,6 +225,7 @@ export function exploreFixtures(): Plugin {
                         hit[0].exec(url)!,
                         req.method ?? "GET",
                         JSON.parse(raw) as never,
+                        new URL(req.headers.referer ?? "http://localhost"),
                     );
                     if (body === undefined) return next();
                     res.setHeader("content-type", "application/json");
