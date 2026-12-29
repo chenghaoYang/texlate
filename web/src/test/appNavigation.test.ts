@@ -31,7 +31,7 @@ vi.mock("../api/client", async (importOriginal) => {
 
 vi.mock("../reader/panes/PdfPane", async () => {
     const { createRenderEffect } = await import("solid-js");
-    const { mkPaneStub } = await import("./_sharekit");
+    const { mkPaneStub } = await import("./_readerkit");
     const Stub = mkPaneStub("pdf-pane-stub");
     return {
         default: () => {
@@ -44,16 +44,17 @@ vi.mock("../reader/panes/PdfPane", async () => {
     };
 });
 vi.mock("../reader/panes/HtmlPane", async () => ({
-    default: (await import("./_sharekit")).mkPaneStub("html-pane-stub"),
+    default: (await import("./_readerkit")).mkPaneStub("html-pane-stub"),
 }));
 vi.mock("../reader/panes/DomPane", async () => ({
-    default: (await import("./_sharekit")).mkPaneStub("dom-pane-stub"),
+    default: (await import("./_readerkit")).mkPaneStub("dom-pane-stub"),
 }));
 
 import type { TaskEventHandlers } from "../api/client";
 import App from "../App";
 import ErrorFallback from "../components/ErrorFallback";
 import { t } from "../i18n";
+import { s } from "../reader/chrome/strings";
 import {
     immersive,
     lastNonReaderHref,
@@ -67,7 +68,8 @@ import { resetSidebar } from "../shell/sideState";
 import { POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { snap } from "./fakes";
-import { shareReaderInfo } from "./_sharekit";
+import { choose } from "./_dom";
+import { pdfInfo } from "./_readerkit";
 
 const localHealth = {
     ok: true,
@@ -114,7 +116,7 @@ beforeEach(() => {
     );
     mocks.files.mockResolvedValue({ artifacts: {} });
     mocks.reader.mockImplementation((id: string) =>
-        Promise.resolve(shareReaderInfo(id)),
+        Promise.resolve(pdfInfo(id)),
     );
     mocks.refsKept.mockResolvedValue({ kept: {} });
     mocks.refsLookup.mockResolvedValue({ meta: {} });
@@ -190,7 +192,7 @@ const side = () =>
     document.body.querySelector<HTMLElement>(".shell")!.dataset.side;
 
 describe("<App /> 端到端导航与阅读时的侧栏", () => {
-    it("从翻译页到论文库，双击论文进入阅读，再经菜单返回，去今日与设置", async () => {
+    it("从翻译页到论文库，双击论文进入阅读，再返回，去今日与设置", async () => {
         dispose = render(() => App(), document.body);
         await settle();
 
@@ -209,13 +211,11 @@ describe("<App /> 端到端导航与阅读时的侧栏", () => {
         expect(route()).toEqual({ page: "tasks" });
         expect(side()).toBe("docked");
 
-        // 双击论文进入 #/reader/t1（Toolbar 挂载 → 侧栏收起，把宽度让给论文）
+        // 双击论文进入 #/reader/t1，侧栏收起，把宽度让给论文
         openFromLibrary("t1");
         await vi.waitFor(
             () => {
-                expect(
-                    document.body.querySelector(".reader-toolbar"),
-                ).not.toBeNull();
+                expect(document.body.querySelector(".rd-page")).not.toBeNull();
             },
             { timeout: 5000 },
         );
@@ -224,48 +224,16 @@ describe("<App /> 端到端导航与阅读时的侧栏", () => {
         expect(immersive()).toBe(true);
         expect(side()).toBe("folded");
 
-        // 顶栏「任务」统一收拢至 ⋯ 菜单（避免与 ← 返回重复），点击后返回 #/tasks（Toolbar 卸载 → 侧栏恢复）
-        expect(
-            document.body.querySelector(
-                '.reader-toolbar > a.tb-btn[href="#/tasks"]',
-            ),
-        ).toBeNull();
-        clickLeft(
-            document.body.querySelector(
-                `.reader-toolbar .tb-more-wrap button[aria-haspopup="menu"]`,
-            ),
-        );
+        // 返回论文库，侧栏跟着回来
+        const back = vi
+            .spyOn(window.history, "back")
+            .mockImplementation(() => navigate({ page: "tasks" }));
+        await choose(s.back);
         await settle();
-        const menuTasks = document.body.querySelector<HTMLAnchorElement>(
-            '.tb-more-wrap .tb-menu a[href="#/tasks"]',
-        );
-        clickLeft(menuTasks);
-        await settle();
+        expect(back).toHaveBeenCalledOnce();
         expect(window.location.hash).toBe("#/tasks");
         expect(immersive()).toBe(false);
         expect(side()).toBe("docked");
-
-        // 再次进入 #/reader/t1，通过 ⋯ 溢出菜单的「任务」<Link> 返回
-        openFromLibrary("t1");
-        await vi.waitFor(() => {
-            expect(
-                document.body.querySelector(".reader-toolbar"),
-            ).not.toBeNull();
-        });
-        expect(immersive()).toBe(true);
-        clickLeft(
-            document.body.querySelector(
-                `.reader-toolbar .tb-more-wrap button[aria-haspopup="menu"]`,
-            ),
-        );
-        await settle();
-        const mobileTasks = document.body.querySelector<HTMLAnchorElement>(
-            '.tb-more-wrap .tb-menu a[href="#/tasks"]',
-        );
-        clickLeft(mobileTasks);
-        await settle();
-        expect(window.location.hash).toBe("#/tasks");
-        expect(immersive()).toBe(false);
 
         // #/tasks → #/discover → #/settings
         clickLeft(navLink("#/discover"));
@@ -289,7 +257,7 @@ describe("<App /> 端到端导航与阅读时的侧栏", () => {
             ).not.toBeNull();
         });
 
-        expect(document.body.querySelector(".reader-toolbar")).toBeNull();
+        expect(document.body.querySelector(".rd-page")).toBeNull();
         expect(immersive()).toBe(false);
         expect(side()).toBe("docked");
     });
@@ -378,15 +346,13 @@ describe("页面出错之后", () => {
         resetRouterForTest();
         dispose = render(() => App(), document.body);
         await vi.waitFor(() => {
-            expect(
-                document.body.querySelector(".reader-toolbar"),
-            ).not.toBeNull();
+            expect(document.body.querySelector(".rd-page")).not.toBeNull();
         });
 
         expect(immersive()).toBe(true);
         expect(side()).toBe("folded");
 
-        // Toolbar 已挂载并进入沉浸态后，子组件 PdfPane 抛错 → ErrorBoundary 卸载 Toolbar → 侧栏恢复
+        // 读到一半 PdfPane 抛错，阅读器整个撤下，侧栏要跟着回来
         setBoom(true);
         await settle();
         expect(document.body.querySelector(".broken")).not.toBeNull();

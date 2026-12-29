@@ -15,11 +15,10 @@ import Icon from "../../components/Icon";
 import { calmMotion } from "../../motion/spring";
 import { interfacePaper } from "../../theme/preferences";
 import { createAxes, type Axes } from "./axes";
-import { bridgesOf } from "./bridges";
 import type { View, Viewport } from "./camera";
 import type { Rect } from "./cells";
-import type { Chart, Isle, Paper } from "./chart";
-import type { Coast } from "./coast";
+import type { Isle, Paper } from "./chart";
+import { createFit } from "./fit";
 import { listen } from "./gestures";
 import type { Box, Layout } from "./lenses";
 import { TITLES } from "./levels";
@@ -30,6 +29,7 @@ import { farthest, follow, leaving, origins, type Left } from "./resume";
 import { compose, gapLine } from "./scene";
 import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
+import type { Survey } from "./survey";
 import type { Target } from "./tags";
 import { citation, time } from "./timeline";
 
@@ -42,8 +42,6 @@ export interface MapHandle {
     step(dx: number, dy: number): Paper | undefined;
 }
 
-/** 筛选连续变化时，标签最多隔这么久重排一次，毫秒 */
-const BEAT = 120;
 /** 离圆点多近算点中，像素 */
 const TOUCH = 14;
 /** 停多久才写出题目，毫秒；刚看过一个时下一个只等 NEXT，免得指针路过时闪个不停 */
@@ -59,16 +57,14 @@ const focusOf = (target: Target | undefined): unknown =>
     target && ("isle" in target ? target.isle : "gap" in target && target.gap);
 
 export default function AtlasMap(props: {
-    chart: Chart;
-    /** 按相似排列的位置，和那时的海岸 */
-    home: Layout;
-    coast: Coast;
+    survey: Survey;
     model: Model;
     /** 四边被浮层挡住的宽度：上、右、下、左 */
     inset: Viewport["inset"];
     /** 左边挡住的部分里，行首占多宽；没有分行时为 0 */
     gutter: number;
-    ready(handle: MapHandle): void;
+    /** 画好以后给出，撤下时收回 */
+    ready(handle: MapHandle | undefined): void;
     /** 画不出 WebGL，改用列表 */
     unable(): void;
     /** 是否已离开全貌；画面中央是哪座岛 */
@@ -86,9 +82,9 @@ export default function AtlasMap(props: {
     let stage: Stage | undefined;
     let names: Names | undefined;
     let axes: Axes | undefined;
-    let arrived = false;
+    /** 论文正在路上，或者还没有画过 */
+    let away = true;
     let stale = true;
-    let written = 0;
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -100,22 +96,17 @@ export default function AtlasMap(props: {
             a?.land === b?.land && focusOf(a?.target) === focusOf(b?.target),
     });
 
+    const { chart, home, bridges } = props.survey;
+    const fit = createFit(() => host);
     const model = () => props.model;
-    const layouts = createMemo(() => ({
-        meaning: props.home,
-        time: time(props.chart, props.home),
-        citation: citation(props.chart),
-    }));
-    const layout = () => layouts()[model().lens()];
-    const bridges = createMemo(() =>
-        bridgesOf(props.chart, props.home, props.coast),
-    );
+    const layouts = {
+        meaning: home,
+        time: time(chart, home),
+        citation: citation(chart),
+    };
+    const layout = () => layouts[model().lens()];
     const picture = createMemo(() =>
-        compose(
-            props.chart,
-            model(),
-            model().lens() === "meaning" ? bridges() : [],
-        ),
+        compose(chart, model(), model().lens() === "meaning" ? bridges : []),
     );
 
     const room = (): Rect => {
@@ -161,48 +152,36 @@ export default function AtlasMap(props: {
         if (!stage || !names || !axes) return;
         const { camera } = stage;
         const area = room();
-        if (stage.travelling()) {
-            if (arrived) {
-                arrived = false;
-                names.hush();
-                over.dataset.away = under.dataset.away = "";
-            }
-            names.follow(area);
-            return;
+        if (away !== stage.travelling()) {
+            away = !away;
+            for (const el of [over, under])
+                el.toggleAttribute("data-away", away);
+            if (!away) axes.show(layout());
         }
-        if (!arrived) {
-            arrived = true;
-            stale = true;
-            axes.show(layout());
-            delete over.dataset.away;
-            delete under.dataset.away;
-        }
-        const now = performance.now();
-        if (stale && now - written > BEAT) {
+        if (stale) {
             const { scene, ...what } = picture();
             names.write(
                 {
                     ...what,
                     layout: layout(),
-                    coast: props.coast,
                     present: model().present(),
                     alpha: scene.alpha,
                 },
                 props.gutter,
             );
             stale = false;
-            written = now;
         }
-        names.follow(area);
+        // 名字在路上就开始安排，到了就能写
+        if (names.follow(area, away)) stage.wake();
+        if (away) return;
         axes.follow(area);
         pointAway(area);
-        if (stale) stage.wake();
         const { k } = camera.view;
         const faded = camera.scale() * layout().near > TITLES || k > 1.7;
         const here = faded
             ? stage.isleAt(area.x + area.w / 2, area.y + area.h / 2)
             : -1;
-        props.onView(k > 1.05, props.chart.isles[here]);
+        props.onView(k > 1.05, chart.isles[here]);
     };
 
     const targetAt = (x: number, y: number): Target | undefined => {
@@ -212,7 +191,7 @@ export default function AtlasMap(props: {
         if (props.gutter && x < props.inset[3] - 8) return undefined;
         const paper = stage?.nearest(x, y, TOUCH);
         if (paper) return { paper };
-        const isle = props.chart.isles[stage?.isleAt(x, y) ?? -1];
+        const isle = chart.isles[stage?.isleAt(x, y) ?? -1];
         return isle && { isle };
     };
     const within = (path: [number, number][]): Paper[] =>
@@ -340,7 +319,7 @@ export default function AtlasMap(props: {
      */
     const enter = (stage: Stage, next: Layout): Paper[] => {
         const from =
-            left?.lens === next.lens ? origins(left, props.chart) : undefined;
+            left?.lens === next.lens ? origins(left, chart) : undefined;
         if (!left || !from?.size) {
             stage.arrange(next, true);
             return [];
@@ -360,16 +339,16 @@ export default function AtlasMap(props: {
             const [x, y] = follow(left.view, from, next);
             camera.fly({ x, y, k: left.scale / camera.base() }, !travels);
         }
-        return props.chart.papers.filter((paper) => !from.has(paper));
+        return chart.papers.filter((paper) => !from.has(paper));
     };
 
     onMount(() => {
-        stage = createStage(canvas, props.chart, onFrame);
+        stage = createStage(canvas, chart, onFrame);
         if (!stage) {
             props.unable();
             return;
         }
-        names = createNames(tags, stage, props.chart);
+        names = createNames(tags, stage, props.survey);
         axes = createAxes(under, over, stage);
         const { camera } = stage;
         const wake = () => stage?.wake();
@@ -386,8 +365,7 @@ export default function AtlasMap(props: {
             rewrite();
         };
         resize();
-        const watch = new ResizeObserver(resize);
-        watch.observe(host);
+        createEffect(on(fit, resize, { defer: true }));
         // 信息栏开合会改变可见区，先量好再让选中的几篇进去，两件事放在一起才有先后
         createEffect(
             on(
@@ -551,9 +529,9 @@ export default function AtlasMap(props: {
         });
         props.ready(handle);
         onCleanup(() => {
-            left = leaving(props.chart, layout(), camera);
+            props.ready(undefined);
+            left = leaving(chart, layout(), camera);
             stop();
-            watch.disconnect();
             names?.dispose();
             stage?.dispose();
         });

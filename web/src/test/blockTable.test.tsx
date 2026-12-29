@@ -49,6 +49,31 @@ describe("加粗最好的", () => {
         expect([...winners(block)]).toEqual(["0:1", "1:1"]);
     });
 
+    const bold = (label: string, texts: string[]) =>
+        [...winners(table(texts.map(String), [row(label, texts)]))].map(
+            (at) => texts[Number(at.split(":")[1])],
+        );
+    it.each([
+        ["显存", ["24 GB", "800 MB"], "800 MB"],
+        ["延迟", ["950 ms", "1.2 s"], "950 ms"],
+        ["训练时间", ["3.2 h", "45 min", "2 小时"], "45 min"],
+        ["参数量", ["1.3B", "700M", "1 亿"], "1 亿"],
+        ["准确率", ["0.71", "65.7%"], "0.71"],
+        ["准确率", ["92.1", "90.3%"], "92.1"],
+        ["准确率", ["71.2 ± 0.4%", "未报告", "", "65.7%"], "71.2 ± 0.4%"],
+    ])("单位不同时换算了再比：%s %j", (label, texts, best) => {
+        expect(bold(label, texts)).toEqual([best]);
+    });
+
+    it.each([
+        ["单位换算不了", "成本", ["$3.2", "¥20", "8 GPU 小时"]],
+        ["有一格另带条件", "准确率", ["92.1%（5-shot）", "90.3%", "88.0%"]],
+        ["有一格不是数", "显存", ["24 GB", "OOM"]],
+        ["年份不分好坏", "发表时间", ["2023", "2025"]],
+    ])("%s时不加粗", (_, label, texts) => {
+        expect(bold(label, texts)).toEqual([]);
+    });
+
     it("都一样或者不知道哪边好时不加粗", () => {
         expect(
             winners(table(["甲", "乙"], [row("准确率", ["70", "70"])])).size,

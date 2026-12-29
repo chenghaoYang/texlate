@@ -5,7 +5,9 @@ import {
     api,
     type InsightState,
     type PaperCard,
+    type PaperDetail,
     type PaperFigures,
+    type Reason,
     type TaskSnapshot,
 } from "../api/client";
 import {
@@ -85,10 +87,11 @@ interface Backend {
     sides?: string[];
     insight?: InsightState;
     figures?: PaperFigures["figures"];
+    detail?: Promise<PaperDetail>;
 }
-function serve({ sides = [], insight, figures }: Backend = {}) {
+function serve({ sides = [], insight, figures, detail }: Backend = {}) {
     const gone = () => Promise.reject(new Error("没有样例"));
-    vi.spyOn(api, "paperDetail").mockImplementation(gone);
+    vi.spyOn(api, "paperDetail").mockImplementation(() => detail ?? gone());
     vi.spyOn(api, "savedPapers").mockResolvedValue({ papers: [] });
     vi.spyOn(api, "getInsight").mockImplementation(() =>
         insight ? Promise.resolve(insight) : gone(),
@@ -258,6 +261,83 @@ describe("写在旁边的", () => {
         expect(published("2017-06-12")).toBe("2017年6月");
         expect(published("2017")).toBe("2017");
         expect(published("")).toBe("");
+    });
+});
+
+describe("库外的一篇", () => {
+    const outside = (over: Partial<PaperCard> = {}) =>
+        card("arxiv:2305.20050", {
+            arxiv_id: "2305.20050",
+            title: "Lets verify step by step",
+            ...over,
+        });
+    const reason: Reason = {
+        kind: "cocited",
+        text: "《注意力就是你所需要的一切》引用了它",
+        papers: ["task:1"],
+        quote: "",
+    };
+    const told = (over: Partial<PaperCard> = {}, note = ""): PaperDetail => ({
+        paper: outside({
+            title: "Let's Verify Step by Step",
+            title_zh: "让我们逐步验证",
+            abstract: "我们比较两种监督方式。逐步的更可靠。",
+            authors: ["Hunter Lightman"],
+            reasons: [reason],
+            ...over,
+        }),
+        related: [{ paper: own(), reason }],
+        links: {},
+        note,
+    });
+    /** 过了速览愿意等的时间才到 */
+    const late = () =>
+        new Promise<PaperDetail>((done) => setTimeout(done, 500, told()));
+
+    it("只有题目时，摘要再晚也补上，题目换成正式写法", async () => {
+        const detail = late();
+        serve({ detail });
+        await open(outside());
+        expect(text(".peek h2")).toBe("Lets verify step by step");
+        expect($(".peek-lead")).toBeNull();
+        await detail;
+        await vi.waitFor(() =>
+            expect(text(".peek-lead")).toBe("我们比较两种监督方式。"),
+        );
+        expect(text(".peek h2")).toBe("让我们逐步验证");
+        expect(text(".peek-original")).toBe("Let's Verify Step by Step");
+        expect(text(".peek-by")).toContain("Hunter Lightman");
+        $(".peek-why button")!.click();
+        await vi.waitFor(() =>
+            expect(text(".paper-why-papers")).toContain(
+                "注意力就是你所需要的一切",
+            ),
+        );
+    });
+
+    it("已经有字可读的，晚到的不推着它走", async () => {
+        const detail = late();
+        serve({ detail });
+        await open(outside({ summary: "逐步监督更可靠。" }));
+        await detail;
+        await new Promise((done) => setTimeout(done, 20));
+        expect($(".peek-original")).toBeNull();
+        expect(text(".peek-lead")).toBe("逐步监督更可靠。");
+    });
+
+    it("摘要没取到时说明原因", async () => {
+        const note = "现在连不上网，作者和摘要要等联网以后才能取来。";
+        serve({ detail: Promise.resolve(told({ abstract: "" }, note)) });
+        await open(outside());
+        expect(text(".peek-more .ui-note")).toBe(note);
+        expect($(".peek-lead")).toBeNull();
+    });
+
+    it("手上是英文摘要、取来中文的，换成中文", async () => {
+        serve({ detail: Promise.resolve(told()) });
+        await open(outside({ abstract: "We compare two kinds of feedback." }));
+        expect(text(".peek-lead")).toBe("我们比较两种监督方式。");
+        expect(text(".peek-rest")).toBe("逐步的更可靠。");
     });
 });
 

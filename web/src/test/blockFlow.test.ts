@@ -9,7 +9,7 @@ import {
     type FlowOptions,
 } from "../blocks/flow/layout";
 import { drawFlow, planFlow } from "../blocks/flow/plan";
-import { layersOf, type Link } from "../blocks/flow/rank";
+import { backward, layersOf, usable, type Link } from "../blocks/flow/rank";
 import { LABEL_HEIGHT, labelWidth } from "../blocks/flow/words";
 
 const boxes = (ids: string): Box[] =>
@@ -114,6 +114,38 @@ describe("分层", () => {
         expect([..."abc"].map((id) => layer.get(id))).toEqual([0, 1, 2]);
         const { routes } = layoutFlow(boxes("cba"), links("ab bc ca"), DOWN);
         expect(routes.filter(({ back }) => back)).toHaveLength(1);
+    });
+
+    /** 层号有没有空着的，除回流外有没有连线不往后走，画出来的坐标有没有算坏 */
+    const sound = (ids: string, all: Link[]): boolean => {
+        const layer = layersOf([...ids], all);
+        const real = usable([...ids], all);
+        const back = backward([...ids], real);
+        const depth = Math.max(...layer.values()) + 1;
+        return (
+            new Set(layer.values()).size === depth &&
+            real.every(
+                ({ source, target }, i) =>
+                    back.has(i) || layer.get(source)! < layer.get(target)!,
+            ) &&
+            !/NaN|null/.test(JSON.stringify(layoutFlow(boxes(ids), all, DOWN)))
+        );
+    };
+
+    it("环断开以后，其余连线都往后走；同两步之间可以连几条", () => {
+        // 策略 → 奖励模型 → 更新 → 策略，奖励模型到更新有两条
+        expect(sound("pur", links("pr ru up ru"))).toBe(true);
+        expect(sound("abcde", links("ac ed ae ec ad ca dc"))).toBe(true);
+        const pairs = ["ab", "ac", "bc", "ba", "ca", "cb"];
+        let graphs = [""];
+        for (let size = 0; size < 4; size++) {
+            graphs = graphs.flatMap((all) =>
+                pairs.map((pair) => `${all} ${pair}`),
+            );
+            expect(graphs.filter((all) => !sound("abc", links(all)))).toEqual(
+                [],
+            );
+        }
     });
 
     it("半路加入的输入排在它去处的前一层，不从头拖一条长线", () => {

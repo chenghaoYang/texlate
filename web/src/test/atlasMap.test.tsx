@@ -9,6 +9,7 @@ import {
     pass,
     pretendScreen,
     press,
+    reshape,
     written,
     type DeskKit,
 } from "./_atlasDesk";
@@ -54,6 +55,14 @@ const water = ({ isleAt }: DeskKit): [number, number] => {
                 return [x, y];
     throw new Error("没有水面");
 };
+
+/** 系统没有要求减少动态：论文要走一段路才到新的位置 */
+const lively = () =>
+    vi.stubGlobal("matchMedia", () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+    }));
 
 /** 按住左键依次经过这些地方，每步 20 毫秒，最后松开 */
 async function drag(
@@ -190,11 +199,7 @@ describe("拖动与滚轮", () => {
     });
 
     it("推着走时上面的纸慢半拍，停稳以后每个点都回到排好的地方", async () => {
-        vi.stubGlobal("matchMedia", () => ({
-            matches: false,
-            addEventListener: () => {},
-            removeEventListener: () => {},
-        }));
+        lively();
         const desk = await openDesk(atlasOf(57));
         await press("+");
         await press("+");
@@ -361,6 +366,88 @@ describe("选中以后", () => {
         expect(arrow.hidden).toBe(true);
         expect(inRoom(desk.at(paper))).toBe(true);
     });
+});
+
+it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", async () => {
+    const desk = await openDesk(atlasOf(57));
+    /** 写着整个题目的：选中的那篇，和指着的那篇 */
+    const lit = () =>
+        document.querySelectorAll(".atlas-tag.is-paper-on:not([data-gone])")
+            .length;
+    await desk.click(desk.at(biggest(desk)[0]));
+    const [row] = document.querySelectorAll<HTMLElement>(
+        ".atlas-panel .atlas-row",
+    );
+    const [title] = rows();
+    row.dispatchEvent(new PointerEvent("pointerenter"));
+    await pass(600);
+    expect(lit()).toBe(2);
+    // 点下去以后这一行就没了，指针也没有再动过
+    row.click();
+    await pass(600);
+    expect(panel()).toBe(title);
+    await press("ArrowRight");
+    await pass(600);
+    expect(panel()).not.toBe(title);
+    expect(lit()).toBe(1);
+});
+
+it("窗口拖到像素更密的屏幕上，画面跟着变密", async () => {
+    await openDesk(atlasOf(57));
+    const { width, height } = document.querySelector("canvas")!;
+    await reshape({ ratio: 2 });
+    const canvas = document.querySelector("canvas")!;
+    expect([canvas.width, canvas.height]).toEqual([width * 2, height * 2]);
+    await reshape({ ratio: 1 });
+    expect([canvas.width, canvas.height]).toEqual([width, height]);
+});
+
+it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
+    const { chart } = await openDesk(atlasOf(80));
+    const before = written();
+    // 每看一次钟就过去一毫秒，一帧里做不了几步
+    const now = performance.now.bind(performance);
+    let spent = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + spent++);
+    [...document.querySelectorAll<HTMLElement>(".atlas-legend button")]
+        .find((el) => el.textContent.startsWith("已在库"))!
+        .click();
+    await pass(20);
+    const soon = written();
+    const isles = new Set(chart.isles.map(({ label }) => label));
+    const left = new Set(
+        chart.papers.flatMap(({ kind, short }) =>
+            kind === "library" ? [] : short,
+        ),
+    );
+    expect(soon.length).toBeLessThan(before.length);
+    for (const name of soon) if (!isles.has(name)) expect(left).toContain(name);
+    // 空出来的地方，稍后轮到别的论文写名字
+    expect(soon.filter((name) => !before.includes(name))).toEqual([]);
+    await pass(5000);
+    expect(
+        written().filter((name) => !before.includes(name)).length,
+    ).toBeGreaterThan(0);
+});
+
+it("换排列的途中一个字也不写，名字在路上就排好，到了马上写出来", async () => {
+    lively();
+    await openDesk(atlasOf(57));
+    await pass(3000);
+    expect(written().length).toBeGreaterThan(20);
+    // 一帧里排不了几个，要许多帧才排得完
+    const now = performance.now.bind(performance);
+    let spent = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + spent++ / 2);
+    document.querySelectorAll<HTMLElement>(".atlas-lens button")[1].click();
+    await pass(16);
+    let frames = 0;
+    for (; document.querySelector("[data-away]"); frames++) {
+        expect(written()).toEqual([]);
+        await pass(16);
+    }
+    expect(frames).toBeGreaterThan(40);
+    expect(written().length).toBeGreaterThan(5);
 });
 
 describe("指针停着", () => {

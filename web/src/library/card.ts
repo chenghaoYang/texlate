@@ -28,11 +28,7 @@ export function cardOf(entry: Entry): PaperCard {
         abstract: paper?.abstract || paper?.abstract_original || "",
         published: publishedOf(task),
         image: coverOf(entry),
-        art: {
-            motif: "field",
-            hue: hueOf(paper?.group_id) ?? 255,
-            seed: Number.parseInt(task.task_id.slice(-6), 16) || 0,
-        },
+        art: { ...task.art, hue: hueOf(paper?.group_id) ?? task.art.hue },
         topics: paper?.keywords ?? [],
         authors: [],
         reasons: [],

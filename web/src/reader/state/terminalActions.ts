@@ -8,7 +8,6 @@ import {
     errText,
     type SharePackResponse,
     type TaskChunkRow,
-    type TaskSnapshot,
     type TaskStatus,
 } from "../../api/client";
 import { hrefOf, navigate } from "../../router";
@@ -76,53 +75,6 @@ export function createTaskRetry(deps: {
     };
 
     return { retrying, retryError, authKey, setAuthKey, run };
-}
-
-const HTML_FALLBACK_CODES: ReadonlySet<string> = new Set([
-    "arxiv_fetch",
-    "no_latex_source",
-]);
-
-export function createHtmlFallback(deps: { task(): TaskSnapshot | null }) {
-    const [htmlBusy, setHtmlBusy] = createSignal(false);
-    const [htmlErr, setHtmlErr] = createSignal("");
-
-    const can = () => {
-        const s = deps.task();
-        return (
-            s?.kind === "arxiv" &&
-            !!s.arxiv_id &&
-            HTML_FALLBACK_CODES.has(s.error?.code ?? "")
-        );
-    };
-
-    const run = async () => {
-        const s = deps.task();
-        if (!s?.arxiv_id || htmlBusy()) return;
-        setHtmlBusy(true);
-        setHtmlErr("");
-        try {
-            const options: Record<string, unknown> = { ...(s.options ?? {}) };
-            delete options.idempotency_key;
-            delete options.channel_id;
-            delete options.retry_model;
-            options.source = "html";
-            const res = await api.translate(s.arxiv_id, {
-                target_lang: s.target_lang,
-                glossary: s.glossary,
-                options,
-            });
-            navigate(hrefOf({ page: "reader", taskId: res.task_id }), {
-                replace: true,
-            });
-        } catch (e) {
-            setHtmlErr(apiErrText(e));
-        } finally {
-            setHtmlBusy(false);
-        }
-    };
-
-    return { htmlBusy, htmlErr, can, run };
 }
 
 const SHARE_ERR_TEXT: Record<string, string> = {

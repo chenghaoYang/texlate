@@ -55,8 +55,8 @@ describe("按题目查", () => {
         await later(1);
         expect(server.search.mock.calls).toEqual([["attention"]]);
         expect(hits()).toEqual([
-            "Attention Residuals2025 年 1 月 · arXiv:2501.14001",
-            "Attention, Revisited2024 年 12 月 · arXiv:2412.14002",
+            "Attention Residuals2025 年 1 月",
+            "Attention, Revisited2024 年 12 月",
         ]);
     });
 
@@ -141,7 +141,7 @@ describe("编号和链接", () => {
         await write("2501.14003");
         expect(hits()).toEqual(["arXiv:2501.14003正在 arXiv 上认这篇论文…"]);
         await later(250);
-        expect(hits()).toEqual(["Known PaperA B · arXiv:2501.14003"]);
+        expect(hits()).toEqual(["Known PaperA B"]);
         await later(1000);
         expect(server.search).not.toHaveBeenCalled();
     });

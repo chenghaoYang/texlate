@@ -89,6 +89,8 @@ class Filed(Story):
     about: str = ""
     leads: list[str] = Field(default_factory=list)
     teaser: str = ""
+    #: 提到的库内论文，和写的时候各自的原文是哪一份
+    originals: dict[str, str] = Field(default_factory=dict)
 
 
 class Issue(Edition):
@@ -141,7 +143,7 @@ def file(desk: Desk, draft: Draft) -> Filed:
     lead = desk.card(draft.papers[0])
     hue = next((t.hue for t in desk.themes if t.id == _home(desk, lead.key)), None)
     mark = blake2b(draft.about.encode(), digest_size=5).hexdigest()
-    return Filed(
+    story = Filed(
         id=f"{draft.format}-{mark}",
         format=draft.format,
         kicker=_TEXT[desk.lang][draft.format],
@@ -154,6 +156,19 @@ def file(desk: Desk, draft: Draft) -> Filed:
         about=draft.about,
         leads=draft.leads,
         teaser=draft.teaser,
+    )
+    papers = desk.corpus.papers
+    named = [key for key in _mentioned([story]) if key in papers]
+    story.originals = {key: papers[key].original for key in named}
+    return story
+
+
+def stands(story: Filed, corpus: Corpus) -> bool:
+    """故事依据的原文都没有换过；换过的，里面的引文和数字就靠不住了。"""
+    return all(
+        corpus.papers[key].original == original
+        for key, original in story.originals.items()
+        if key in corpus.papers
     )
 
 
@@ -367,4 +382,5 @@ __all__ = [
     "lay_out",
     "opening",
     "presented",
+    "stands",
 ]

@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from base64 import b64encode
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +30,17 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 #: SPA 产物目录环境变量名（开发期可直接指向 ``web/dist``），定义于 ``texlate.core.config.ENV_SPA_DIR``。
+
+#: 论文与模型写的内容即使漏过清洗，里面的脚本也不会运行，别的网站也不能把界面嵌进去。
+#: 样式由组件写在行内；图片可能来自 arXiv 与 alphaXiv；pdf.js 要用 WebAssembly。
+_POLICY = (
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{inline};"
+    " worker-src 'self' blob:; style-src 'self' 'unsafe-inline';"
+    " img-src 'self' data: blob: https:; font-src 'self' data: blob:;"
+    " connect-src 'self' data: blob:; object-src 'none'; base-uri 'none';"
+    " form-action 'none'; frame-ancestors 'none'"
+)
+_INLINE = re.compile(rb"<script>(.*?)</script>", re.DOTALL)
 
 
 def spa_dir() -> Path | None:
@@ -44,6 +58,13 @@ def spa_dir() -> Path | None:
     if (pkg / "index.html").is_file():
         return pkg
     return None
+
+
+def _policy(index: str | os.PathLike[str]) -> str:
+    """首页的内容安全策略；页面自带的内联脚本按内容放行。"""
+    scripts = _INLINE.findall(Path(index).read_bytes())
+    hashes = (b64encode(sha256(code).digest()).decode() for code in scripts)
+    return _POLICY.format(inline="".join(f" 'sha256-{one}'" for one in hashes))
 
 
 def mount_spa(app: FastAPI) -> bool:
@@ -85,6 +106,7 @@ def mount_spa(app: FastAPI) -> bool:
             rel_path = Path(rel)
             if rel_path.name == "index.html":
                 resp.headers["Cache-Control"] = "no-cache"
+                resp.headers["Content-Security-Policy"] = _policy(full_path)
             elif rel_path.parts and rel_path.parts[0] == "assets":
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             elif rel_path.parts and rel_path.parts[0] == "pdfjs":

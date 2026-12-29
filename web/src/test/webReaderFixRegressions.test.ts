@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Track W2 阅读器修复回归测试：覆盖 PDF 右键容差、PopoverCard Portal 与关闭、
 // usages.css / reader.css 规范、PDF 缩放恢复、bindMenuDismiss 双塌防护、
-// stats/share 互斥与隐藏栏 EscStack 过滤、同任务 ?seq=/?from= 响应式、
+// 隐藏栏 EscStack 过滤、同任务 ?seq=/?from= 响应式、
 // retranslate 重载位置保留、FindBar Enter/防抖竞态、SentAlign 公式点击跳过。
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import path from "node:path";
 import CiteCard from "../reader/cards/CiteCard";
 import UsagesCard from "../reader/cards/UsagesCard";
 import { bindMenuDismiss } from "../components/menuNav";
-import { FindBar, type EventBusLike } from "../reader/panes/PdfChrome";
+import FindBar, { type EventBusLike } from "../reader/panes/FindBar";
 import { createPdfInspect } from "../reader/pdf/pdfAnchors";
 import { usePdfCards } from "../reader/pdf/pdfCards";
 import type { PdfDestIndex } from "../reader/pdf/pdfDestIndex";
@@ -22,6 +22,7 @@ import { createReaderStore } from "../reader/state/readerStore";
 import { resetRouterForTest } from "../router";
 import { createNavController } from "../reader/state/navController";
 import { createCommandBus } from "../reader/state/commandBus";
+import { createPdfTools } from "../reader/chrome/pdfTools";
 import { SentAlignSession } from "../reader/align/sentAlign";
 import { api, type ReaderInfo } from "../api/client";
 import { taskStore } from "../stores/tasks";
@@ -273,12 +274,12 @@ describe("W2 P0/P1: CSS 主题 token 与移动端分栏条", () => {
         expect(css).toContain("var(--cinnabar-deep)");
     });
 
-    it("reader.css 在 <=640px 媒体查询下隐藏 .pane-divider", () => {
+    it("手机宽度里两栏上下叠放，不显示分界线", () => {
         const css = fs.readFileSync(
             path.join(ROOT, "styles/reader.css"),
             "utf8",
         );
-        const mediaIdx = css.indexOf("@media (max-width: 640px)");
+        const mediaIdx = css.indexOf("@container page (max-width: 640px)");
         expect(mediaIdx).toBeGreaterThan(-1);
         const tail = css.slice(mediaIdx);
         expect(tail).toMatch(/\.pane-divider\s*\{[^}]*display:\s*none/);
@@ -362,8 +363,8 @@ describe("W2 P1: bindMenuDismiss handleEscape 与 stopImmediatePropagation", () 
     });
 });
 
-describe("W2 P1: commandBus stats/share 互斥与隐藏栏 EscStack 过滤", () => {
-    it("打开 statsOpen 自动关闭 shareOpen，隐藏栏浮层不阻塞 EscStack/barSuppressed", () => {
+describe("W2 P1: 隐藏的那一栏不占 Esc", () => {
+    it("看不见的那一栏开着查找，不拦 Esc，也不压住浮条", () => {
         const fakePane = (side: "original" | "translated", open: boolean) => ({
             side,
             el: document.createElement("div"),
@@ -378,9 +379,10 @@ describe("W2 P1: commandBus stats/share 互斥与隐藏栏 EscStack 过滤", () 
         });
 
         createRoot((dispose) => {
-            const store = createReaderStore({
-                taskId: () => "t_cmd",
-            });
+            const store = {
+                ...createReaderStore({ taskId: () => "t_cmd" }),
+                views: () => ["original", "translated", "split"] as const,
+            } as unknown as ReturnType<typeof createReaderStore>;
             store.setMode("translated");
             const hiddenOrig = fakePane("original", true);
             const visTrans = fakePane("translated", false);
@@ -390,21 +392,12 @@ describe("W2 P1: commandBus stats/share 互斥与隐藏栏 EscStack 过滤", () 
             });
 
             const nav = createNavController(store);
-            const cmd = createCommandBus(store, nav, {
-                panesEl: () => undefined,
-                liveEl: () => undefined,
-                shareBtnEl: () => undefined,
-                statsBtnEl: () => undefined,
-            });
-
-            // 互斥验证
-            cmd.setShareOpen(true);
-            expect(cmd.shareOpen()).toBe(true);
-            expect(cmd.statsOpen()).toBe(false);
-            cmd.setStatsOpen(true);
-            expect(cmd.statsOpen()).toBe(true);
-            expect(cmd.shareOpen()).toBe(false);
-            cmd.setStatsOpen(false);
+            const cmd = createCommandBus(
+                store,
+                nav,
+                { panesEl: () => undefined, liveEl: () => undefined },
+                createPdfTools(store),
+            );
 
             // 隐藏侧 original 的 find 浮层不得泄漏进 EscStack
             expect(cmd.escStack.isOpen("find")).toBe(false);

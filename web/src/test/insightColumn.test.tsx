@@ -27,7 +27,7 @@ import { s } from "../insight/strings";
 import { resetRouterForTest, route } from "../router";
 import { settingsStore } from "../stores/settings";
 import { commandSets } from "../ui/commands";
-import { mountToBody } from "./helpers";
+import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
     ID,
@@ -208,6 +208,40 @@ describe("点出处", () => {
         await open();
         expect(lit()).toEqual(["p.9"]);
         await settle();
+    });
+});
+
+describe("右栏关着", () => {
+    const at = { paper: KEY, page: 9, quote: "丙" };
+    const draw = () => {
+        mountToBody(() => (
+            <>
+                <Original />
+                <InsightColumn id={ID} title="LiteFrame" />
+            </>
+        ));
+        return settle();
+    };
+
+    it("从整页精读点过来的那一处照样标在原文上，再按 Esc 撤掉", async () => {
+        setSpot({ taskId: ID, target: at, also: [] });
+        await draw();
+        expect(document.querySelector(".insight-column")).toBeNull();
+        esc();
+        expect(marks()).toEqual([]);
+        expect(spot()).toBeUndefined();
+    });
+
+    it("换个视图回来只补上标记，不再滚动", async () => {
+        const scroll = vi
+            .spyOn(Element.prototype, "scrollTo")
+            .mockImplementation(() => {});
+        setSpot({ taskId: ID, target: at, also: [] });
+        await draw();
+        expect(scroll).toHaveBeenCalledOnce();
+        unmountLast();
+        await draw();
+        expect(scroll).toHaveBeenCalledOnce();
     });
 });
 

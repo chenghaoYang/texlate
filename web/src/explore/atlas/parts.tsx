@@ -1,6 +1,6 @@
 // 信息栏、列表与图例共用的小件：种类符号、方向色块、论文行。
 
-import { Show } from "solid-js";
+import { onCleanup, Show } from "solid-js";
 import Title from "../../ui/Title";
 import { byline, dragPapers } from "../papers";
 import type { Kind, Paper } from "./chart";
@@ -37,14 +37,22 @@ export function PaperRow(props: {
     note?: string;
     onPick(paper: Paper): void;
 }) {
+    let pointed = false;
+    const point = (on: boolean) => {
+        if (on === pointed) return;
+        pointed = on;
+        props.model.setHover(on ? props.paper : undefined);
+    };
+    // 点下去以后这一行往往就没了，收不到指针离开
+    onCleanup(() => point(false));
     return (
         <button
             type="button"
             class="atlas-row"
             draggable="true"
             onDragStart={(e) => dragPapers(e, [props.paper.card])}
-            onPointerEnter={() => props.model.setHover(props.paper)}
-            onPointerLeave={() => props.model.setHover(undefined)}
+            onPointerEnter={() => point(true)}
+            onPointerLeave={() => point(false)}
             onClick={() => props.onPick(props.paper)}
         >
             <Mark kind={props.paper.kind} hue={props.hue} />

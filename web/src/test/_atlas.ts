@@ -16,7 +16,16 @@ import { card } from "./_papers";
 export const atlasOf = (count: number): Atlas =>
     atlasSample(String(count))!.atlas!;
 
-export const surveyOf = (count: number) => survey(atlasOf(count), true);
+/** 分段做的事一口气做完，给出结果 */
+export function finish<T>(work: Generator<void, T>): T {
+    let step = work.next();
+    while (!step.done) step = work.next();
+    return step.value;
+}
+
+/** 给篇数时用那个大小的样例库 */
+export const surveyOf = (it: number | Atlas) =>
+    finish(survey(typeof it === "number" ? atlasOf(it) : it, true));
 
 type Dot = Partial<AtlasNode> & { card?: Partial<PaperCard> };
 

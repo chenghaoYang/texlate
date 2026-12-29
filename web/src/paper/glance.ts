@@ -8,6 +8,7 @@ import {
     type AxOverview,
     type InsightState,
     type PaperCard,
+    type PaperDetail,
     type PaperFigure,
     type StatsBlock,
 } from "../api/client";
@@ -20,6 +21,8 @@ export type KeyNumber = StatsBlock["items"][number];
 export interface Glance {
     /** 更全的名片，带作者与机构 */
     paper?: PaperCard;
+    /** 摘要还没有取到时，说明原因的一句话 */
+    note?: string;
     /** 推荐理由里提到的论文，按键查 */
     known: Record<string, PaperCard>;
     numbers: KeyNumber[];
@@ -147,16 +150,22 @@ const fetchGlance = (paper: PaperCard): Promise<void> =>
             figures: [],
             sides: [],
         };
+        const publish = () => {
+            const known = { ...found.known };
+            if (mine === round) setGlances(paper.key, { ...found, known });
+        };
+        const learn = (answer: PaperDetail) => {
+            found.paper = answer.paper;
+            found.note = answer.note;
+            for (const { paper: near } of answer.related)
+                found.known[near.key] = near;
+        };
+        // 只在 alphaXiv 发布的，手头的名片就是全部
+        const detail = onlyOnAlphaxiv(paper)
+            ? Promise.resolve()
+            : api.paperDetail(paper.key).then(learn);
         // 哪一样取不到，就只是少显示那一样
-        const answers: Promise<unknown>[] = onlyOnAlphaxiv(paper)
-            ? []
-            : [
-                  api.paperDetail(paper.key).then((detail) => {
-                      found.paper = detail.paper;
-                      for (const { paper: near } of detail.related)
-                          found.known[near.key] = near;
-                  }),
-              ];
+        const answers: Promise<unknown>[] = [detail];
         if (id)
             answers.push(
                 api.getInsight(id).then((state) => {
@@ -175,7 +184,10 @@ const fetchGlance = (paper: PaperCard): Promise<void> =>
             Promise.allSettled(answers),
             new Promise((resolve) => setTimeout(resolve, PATIENCE)),
         ]);
-        if (mine === round) setGlances(paper.key, { ...found });
+        publish();
+        // 眼前只有题目时没有文字可推，摘要再晚也补上；没见过的论文要现去取
+        if (!found.paper && !paper.summary && !paper.abstract)
+            void detail.then(publish, () => {});
     });
 
 /** 取到的内容；还没取到时没有 */

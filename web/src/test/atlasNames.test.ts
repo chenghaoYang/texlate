@@ -4,7 +4,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { Atlas } from "../api/client";
-import { bridgesOf } from "../explore/atlas/bridges";
 import { createCamera } from "../explore/atlas/camera";
 import { overlaps, type Rect } from "../explore/atlas/cells";
 import type { Paper } from "../explore/atlas/chart";
@@ -17,10 +16,9 @@ import {
 } from "../explore/atlas/drafts";
 import { plan } from "../explore/atlas/labels";
 import { CLOSEST, dotScale } from "../explore/atlas/levels";
-import { survey } from "../explore/atlas/survey";
 import { veil } from "../explore/atlas/veil";
 import { createWording } from "../explore/atlas/wording";
-import { atlasOf, sketch } from "./_atlas";
+import { atlasOf, finish, sketch, surveyOf } from "./_atlas";
 
 // 测试环境没有画布，也解不开样式表里的变量：字宽按字数估，字号照样式表查
 const [sheet, tokens] = [
@@ -47,8 +45,9 @@ vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
 });
 
 /** 1440 × 900 的窗口里的全图；shown 是放大到某个比例时写着的字，像素坐标 */
-function mapOf(atlas: Atlas) {
-    const { chart, home, coast } = survey(atlas, true);
+function mapOf(atlas: Atlas, over: Partial<NamesView> = {}) {
+    const survey = surveyOf(atlas);
+    const { chart, home, coast, bridges } = survey;
     const camera = createCamera();
     const closest = CLOSEST / home.near;
     camera.fit(
@@ -60,21 +59,17 @@ function mapOf(atlas: Atlas) {
     document.body.append(host);
     const view: NamesView = {
         layout: home,
-        coast,
         present: new Set(chart.papers),
         alpha: new Float32Array(chart.papers.length).fill(1),
         named: [],
         framed: false,
-        bridges: bridgesOf(chart, home, coast),
+        bridges,
         arcs: [],
+        ...over,
     };
     const base = camera.base();
-    const list = createDrafts(chart, createWording(host)).list(
-        view,
-        base,
-        camera.frame(),
-        camera.seen(),
-    );
+    const drafts = createDrafts(survey, createWording(host));
+    const list = finish(drafts.list(view, base, camera.frame(), camera.seen()));
     const shrink = dotScale(home.near * base);
     const dots = [
         ...chart.papers.map((paper) => ({
@@ -85,7 +80,7 @@ function mapOf(atlas: Atlas) {
         })),
         ...wiresOf(view, BEADS).map(([x, y]) => ({ x, y, r: 1, soft: true })),
     ];
-    const slots = plan(list, dots, base, closest, camera.frame());
+    const slots = finish(plan(list, dots, base, closest, camera.frame()));
     const veiled = new Set(
         veil(list, slots, dots).flatMap(({ paper, from, to }) =>
             from <= base && to > base ? paper : [],
@@ -224,6 +219,14 @@ it.each([5, 18, 57, 80])(
         expect(bare).toHaveLength(chart.papers.length);
     },
 );
+
+it("打开时选中着论文、没有画航线，岛名也给它们留出地方，取消选中以后不用挪", () => {
+    const places = (over: Partial<NamesView>) =>
+        mapOf(atlasOf(57), over)
+            .list.filter(({ id }) => id.startsWith("isle:"))
+            .map(({ x, y, forms }) => [x, y, forms[0].spots]);
+    expect(places({ bridges: [] })).toEqual(places({}));
+});
 
 it("岛名已经说过的词，不再当关键词写一遍", () => {
     const keywords = ["多模态", "视频"];

@@ -123,6 +123,59 @@ describe("横坐标", () => {
         expect(places(block(["2020", "2021", "2024"]))).toEqual([0, 0.25, 1]);
         expect(places(block(["小", "中", "大"]))).toEqual([0, 0.5, 1]);
     });
+
+    /** 几条线各有几档，合起来从左到右怎样排 */
+    const order = (...lines: string[][]) =>
+        horizontal({
+            ...block([]),
+            x_scale: "category",
+            series: lines.flatMap((xs) => block(xs).series),
+        }).stops.map(({ key }) => key);
+
+    it.each([
+        [
+            "缺的一档插回中间",
+            [
+                ["8K", "32K"],
+                ["8K", "16K", "32K"],
+            ],
+        ],
+        [
+            "谁也没写全时按大小插",
+            [
+                ["8K", "32K", "64K"],
+                ["8K", "16K", "64K"],
+            ],
+        ],
+        [
+            "本来就从大往小排的不倒过来",
+            [
+                ["64K", "32K", "8K"],
+                ["64K", "16K"],
+            ],
+        ],
+        [
+            "不是数的只看各条线的先后",
+            [
+                ["小", "大"],
+                ["小", "中", "大"],
+            ],
+        ],
+    ])("几条线的档位不一样时，%s", (_, lines) => {
+        const all = order(...lines);
+        for (const line of lines)
+            expect(all.filter((key) => line.includes(key))).toEqual(line);
+        const sizes = all.map(parseFloat).filter(Number.isFinite);
+        const falling = sizes.at(0)! > sizes.at(-1)!;
+        expect(sizes).toEqual(
+            sizes.toSorted((a, b) => (falling ? b - a : a - b)),
+        );
+        expect(new Set(all).size).toBe(all.length);
+    });
+
+    it("几条线的先后互相矛盾时每一档仍只出现一次", () => {
+        expect(order(["甲", "乙"], ["乙", "甲"])).toEqual(["甲", "乙"]);
+    });
 });
 
 describe("横条画多长", () => {

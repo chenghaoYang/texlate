@@ -1,0 +1,223 @@
+/* 工具栏之外的几块：译稿没译好时的提示条、没有论文可读时的整页说明、分享和译文信息。 */
+
+/* ---------- 提示条 ---------- */
+
+.rd-notice {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-2) var(--gap-3);
+    min-height: 44px;
+    padding: var(--gap-2) var(--gap-3) var(--gap-2) var(--gap-5);
+    background: var(--panel);
+    box-shadow: 0 0.5px 0 var(--hairline);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    z-index: calc(var(--z-sticky) - 1);
+}
+.rd-notice > .tx-icon {
+    flex: none;
+    color: var(--ink-3);
+}
+.rd-notice > p {
+    flex: 1 1 16em;
+    margin: 0;
+}
+.rd-notice > .ui-icon {
+    color: var(--ink-3);
+}
+
+.rd-key {
+    width: 220px;
+    height: var(--control);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-mono);
+}
+.rd-key:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.rd-failure {
+    flex: 1 0 100%;
+    margin: 0;
+    color: var(--danger);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* ---------- 没有论文可读 ---------- */
+
+.rd-blank {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--gap-6);
+}
+.rd-blank .ui-empty {
+    margin: 0 auto 8vh;
+}
+.rd-blank .ui-empty-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+/* ---------- 分享 ---------- */
+
+.rd-share {
+    display: grid;
+    justify-items: start;
+    gap: var(--gap-3);
+    width: 320px;
+    padding: var(--gap-4);
+}
+.rd-share h2 {
+    margin: 0;
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.rd-share p {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.rd-share .rd-failure {
+    color: var(--danger);
+}
+.rd-share-keys {
+    display: flex;
+    gap: var(--gap-2);
+}
+
+/* ---------- 译文信息 ---------- */
+
+.rd-facts .ui-sheet-scroll {
+    display: grid;
+    align-content: start;
+    gap: var(--gap-6);
+    padding: var(--gap-6) var(--gap-5) var(--gap-7);
+}
+.rd-facts .ui-sheet-scroll > * {
+    min-width: 0;
+}
+.rd-facts .rd-about {
+    padding-right: 30px;
+}
+.rd-facts section > h2 {
+    margin: 0 0 6px;
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.rd-facts .progress-grid-wrap {
+    margin-top: var(--gap-3);
+}
+
+.rd-rows {
+    margin: 0;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.rd-rows > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--gap-4);
+    padding: 6px 0;
+    border-top: 1px solid var(--hairline);
+}
+.rd-rows > div:first-child {
+    border-top: 0;
+}
+.rd-rows dt {
+    flex: none;
+    color: var(--ink-2);
+}
+.rd-rows dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.rd-more {
+    font: 400 var(--text-body) var(--font-ui);
+}
+.rd-more > summary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 0;
+    border-top: 1px solid var(--hairline);
+    color: var(--ink);
+    list-style: none;
+    cursor: default;
+}
+.rd-more > summary::-webkit-details-marker {
+    display: none;
+}
+.rd-more > summary::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    margin-left: auto;
+    margin-right: 3px;
+    border: solid var(--ink-3);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg;
+    transition: rotate var(--spring-quick);
+}
+.rd-more[open] > summary::after {
+    rotate: 45deg;
+}
+.rd-more > summary:focus-visible {
+    border-radius: 4px;
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+.rd-more > .rd-rows {
+    padding: 0 0 var(--gap-2) var(--gap-4);
+    font-size: 12px;
+}
+.rd-warnings {
+    display: grid;
+    gap: var(--gap-2);
+    margin: 0;
+    padding: 0 0 var(--gap-3) var(--gap-4);
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+.rd-warnings small {
+    margin-left: 6px;
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-mono);
+}
+
+.rd-stages {
+    margin: 0 calc(-1 * var(--gap-5)) var(--gap-2);
+    padding: 0 var(--gap-5);
+    overflow: auto hidden;
+}
+.rd-stages table {
+    border-collapse: collapse;
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.rd-stages :is(th, td) {
+    padding: 4px 0 4px 14px;
+    font-weight: 400;
+    text-align: right;
+}
+.rd-stages :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    padding: 4px 8px 4px 0;
+    background: var(--panel);
+    text-align: left;
+}
+.rd-stages thead th {
+    color: var(--ink-3);
+}

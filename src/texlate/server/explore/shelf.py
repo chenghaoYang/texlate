@@ -64,8 +64,9 @@ class Shelf:
         方法名直接写，题目加书名号。
         """
         card, lang = self.card(key), lang or self.corpus.lang
-        name = self._record.names.get(key, "")
-        return titled(name or (short_title(card, lang) if card else key), lang)
+        name = self._record.names.get(key) or (short_title(card, lang) if card else "")
+        # 名片还没取到的库外论文，只有编号可说。
+        return titled(name or key.replace("arxiv:", "arXiv:"), lang)
 
     def names(self, keys: Iterable[str]) -> str:
         """几篇连着称呼。"""

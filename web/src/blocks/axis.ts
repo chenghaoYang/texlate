@@ -6,7 +6,8 @@ import {
     linear,
     log,
     num,
-    short,
+    readNumber,
+    tickLabels,
     yearOf,
     type Scale,
 } from "./numbers";
@@ -21,21 +22,55 @@ export interface Stop extends Tick {
     key: string;
 }
 
+/** 几条线的类别合成一个次序，每条线自己的先后都不变。有的线缺了几档、谁在前说不准时，
+ *  能读成数的按大小，其余按出现的先后 */
+function inOrder(lines: string[][]): string[] {
+    const rest = lines.map(distinct);
+    const sizes = new Map(
+        lines.flat().map((key) => [key, readNumber(key) ?? NaN]),
+    );
+    const step = (from: string, to: string) =>
+        Math.sign(sizes.get(to)! - sizes.get(from)!) || 0;
+    /** 档位多半是往大里排，还是往小里排 */
+    const way = rest
+        .flatMap((line) => line.slice(1).map((key, i) => step(line[i], key)))
+        .reduce((sum, one) => sum + one, 0);
+    const order: string[] = [];
+    while (rest.some((line) => line.length)) {
+        const heads = distinct(rest.flatMap((line) => line.slice(0, 1)));
+        // 别的线里还排在后面的，先不取；几条线互相矛盾时只好按出现的先后
+        const free = heads.filter((key) =>
+            rest.every((line) => line.indexOf(key) < 1),
+        );
+        const next = (free.length ? free : heads.slice(0, 1)).reduce((a, b) =>
+            step(a, b) * (way < 0 ? -1 : 1) < 0 ? b : a,
+        );
+        order.push(next);
+        for (const line of rest) {
+            const at = line.indexOf(next);
+            if (at >= 0) line.splice(at, 1);
+        }
+    }
+    return order;
+}
+
 /** 横轴：数值走坐标，日期按真实间隔，其余类别等距排开 */
 export function horizontal(block: LinesBlock): {
     /** 每个不同的横坐标，从左到右 */
     stops: Stop[];
     ticks: Tick[];
 } {
-    const raw = distinct(
-        block.series.flatMap((line) => line.points.map((p) => String(p.x))),
+    const lines = block.series.map(({ points }) =>
+        points.map(({ x }) => String(x)),
     );
-    const numeric = raw.map(Number);
+    const keys = distinct(lines.flat());
+    const numeric = keys.map(Number);
     const plain =
         block.x_scale !== "category" && numeric.every(Number.isFinite);
     const calendar = plain && areYears(numeric);
-    const dates = plain ? [] : raw.map((x) => yearOf(x) ?? NaN);
+    const dates = plain ? [] : keys.map((x) => yearOf(x) ?? NaN);
     const dated = !plain && dates.every(Number.isFinite);
+    const raw = plain || dated ? keys : inOrder(lines);
     const values = plain ? numeric : dated ? dates : raw.map((_, i) => i);
     const scale: Scale | undefined =
         plain && block.x_scale === "log" && Math.min(...values) > 0
@@ -45,38 +80,29 @@ export function horizontal(block: LinesBlock): {
     const span = Math.max(...values) - low || 1;
     const at = (value: number) =>
         scale ? scale.at(value) : raw.length < 2 ? 0.5 : (value - low) / span;
-    const written = (value: number, brief: (value: number) => string) =>
-        calendar ? String(value) : brief(value);
     const stops = raw
         .map((key, i) => ({
             key,
-            label: plain ? written(values[i], num) : key,
+            label: plain && !calendar ? num(values[i]) : key,
             at: at(values[i]),
             value: values[i],
         }))
         .sort((a, b) => a.at - b.at);
+    if (!plain) return { stops, ticks: stops };
+    const ticksAt = (list: number[]): Tick[] => {
+        const labels = calendar ? list.map(String) : tickLabels(list);
+        return list.map((tick, i) => ({ label: labels[i], at: at(tick) }));
+    };
     // 点不多时刻度就用数据自己的横坐标，多了才取整数刻度
-    if (!plain || stops.length <= 9)
-        return {
-            stops,
-            ticks: stops.map(({ label, at, value }) => ({
-                label: plain ? written(value, short) : label,
-                at,
-            })),
-        };
+    if (stops.length <= 9)
+        return { stops, ticks: ticksAt(stops.map(({ value }) => value)) };
     const marks = (scale ?? linear(values)).ticks.filter(
         (tick) =>
             tick >= low &&
             tick <= low + span &&
             (!calendar || Number.isInteger(tick)),
     );
-    return {
-        stops,
-        ticks: marks.map((tick) => ({
-            label: written(tick, short),
-            at: at(tick),
-        })),
-    };
+    return { stops, ticks: ticksAt(marks) };
 }
 
 /** 放不下的刻度去掉几个：等距的隔几个留一个；疏密不均的先留两头，中间从疏的一头起能放就放 */

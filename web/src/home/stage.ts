@@ -43,11 +43,12 @@ interface Stage {
     front: number;
     /** 已经有论文了，再把输入框请回来 */
     adding: boolean;
-    sending?: { id: number; at: number; total: number; percent?: number };
+    /** 正在提交哪一篇，是这一回的第几篇 */
+    sending?: { id: number; at: number; percent?: number };
     /** 台上正在翻译或刚译完的任务 */
     task: string;
     /** 渠道没有接受密钥，等用户填一个 */
-    needsKey: string;
+    needsKey: boolean;
     /** 刚才那一下为什么没成，写在输入框下面 */
     notice: string;
 }
@@ -58,7 +59,7 @@ const EMPTY: Stage = {
     adding: false,
     sending: undefined,
     task: "",
-    needsKey: "",
+    needsKey: false,
     notice: "",
 };
 const [stage, setStage] = createStore<Stage>({ ...EMPTY });
@@ -91,7 +92,7 @@ function place(items: Item[]): void {
             front: items[0].id,
             adding: false,
             task: "",
-            needsKey: "",
+            needsKey: false,
             notice: "",
         });
     });
@@ -203,18 +204,18 @@ export function drop(id: number): void {
     const at = stage.items.findIndex((item) => item.id === id);
     if (at < 0) return;
     forgetCover(stage.items[at]);
-    const rest = stage.items.filter((item) => item.id !== id);
+    const next = stage.items[at + 1] ?? stage.items[at - 1];
     setStage({
-        items: rest,
-        front: rest[Math.min(at, rest.length - 1)]?.id ?? 0,
-        needsKey: "",
+        items: stage.items.filter((item) => item.id !== id),
+        front: frontItem()?.id === id ? (next?.id ?? 0) : stage.front,
+        needsKey: false,
         notice: "",
     });
 }
 
 export function dropAll(): void {
     stage.items.forEach(forgetCover);
-    setStage({ items: [], adding: false, needsKey: "", notice: "" });
+    setStage({ items: [], adding: false, needsKey: false, notice: "" });
 }
 
 export const setAgain = (id: number, again: boolean): void =>
@@ -229,8 +230,8 @@ export const existingOf = ({ arxivId, own }: Item): TaskSnapshot | undefined =>
     arxivId && !own ? editionOf(arxivId) : undefined;
 
 /** 按下按钮就会翻译的那些；已经译好的不算，除非说了另译一版 */
-export const wanted = (): Item[] =>
-    stage.items.filter((item) => item.again || !existingOf(item));
+export const wanted = (items: Item[] = stage.items): Item[] =>
+    items.filter((item) => item.again || !existingOf(item));
 
 // ---------------------------------------------------------------- 提交
 
@@ -239,7 +240,7 @@ const faces = new Map<string, Face>();
 export const faceOf = (taskId: string): Face | undefined => faces.get(taskId);
 
 async function send(item: Item, made: Plan): Promise<string> {
-    const { arxivId, file, own, again } = item;
+    const { arxivId, file, own, again, face } = item;
     const onProgress = (loaded: number, total: number) =>
         setStage(
             "sending",
@@ -250,7 +251,12 @@ async function send(item: Item, made: Plan): Promise<string> {
         ? api.translate(arxivId, made.arxiv(again), made.byok)
         : isShared(file!)
           ? api.shareImport(file!, made.shared, made.byok, onProgress)
-          : api.upload(file!, made.upload, made.byok, onProgress));
+          : api.upload(
+                file!,
+                { ...made.upload, title: face.title },
+                made.byok,
+                onProgress,
+            ));
     return task_id;
 }
 
@@ -274,11 +280,15 @@ async function follow(taskId: string, arxivId?: string): Promise<void> {
     }
 }
 
-/** 现在还能从台上拿走：没在提交，或还没轮到它 */
-export const removable = (id: number): boolean =>
-    !stage.sending ||
-    stage.items.findIndex((item) => item.id === id) >
-        stage.items.findIndex((item) => item.id === stage.sending?.id);
+/** 还能从台上拿走的：没在提交时是全部，提交时是还没轮到的 */
+const upcoming = (): Item[] =>
+    stage.items.slice(
+        stage.items.findIndex((item) => item.id === stage.sending?.id) + 1,
+    );
+export const removable = (item: Item): boolean => upcoming().includes(item);
+/** 这一回一共提交几篇，中途拿走的不算 */
+export const sendingTotal = (): number =>
+    (stage.sending?.at ?? 0) + wanted(upcoming()).length;
 
 /**
  * 依次提交，一篇没成不影响后面的，还没轮到的随时可以拿走。送走一篇，台上就少一篇，
@@ -291,17 +301,19 @@ export async function start(): Promise<void> {
     const made = plan();
     /** 已经开始翻译的：items 里的 id 对任务编号 */
     const started = new Map<number, string>();
-    let needsKey = "";
-    setStage({ needsKey: "", notice: "" });
-    for (const [index, item] of queue.entries()) {
+    let needsKey = false;
+    let at = 0;
+    setStage({ needsKey: false, notice: "" });
+    for (const item of queue) {
         const { items } = stage;
         // 前面几篇提交的时候，这一篇被拿走了
         if (!items.some(({ id }) => id === item.id)) continue;
+        at += 1;
         batch(() => {
             setStage({
                 items: items.filter(({ id }) => !started.has(id)),
                 front: item.id,
-                sending: { id: item.id, at: index + 1, total: queue.length },
+                sending: { id: item.id, at },
             });
             change(item.id, { problem: undefined });
         });
@@ -311,8 +323,8 @@ export async function start(): Promise<void> {
         } catch (cause) {
             const running = runningIn(cause);
             if (!running) {
-                if (wantsKey(cause)) needsKey = apiErrText(cause);
-                else change(item.id, { problem: apiErrText(cause) });
+                needsKey ||= wantsKey(cause);
+                change(item.id, { problem: apiErrText(cause) });
                 continue;
             }
             id = running;
@@ -325,7 +337,7 @@ export async function start(): Promise<void> {
     const [first = ""] = started.values();
     const { items } = stage;
     const left = items.filter(({ id }) => !started.has(id));
-    const failed = left.some(({ problem }) => problem) || !!needsKey;
+    const failed = left.some(({ problem }) => problem);
     // 用过的密钥不留着；有没成的还要用它再试
     if (!failed) forgetKey();
     setStage({
@@ -341,7 +353,7 @@ export async function start(): Promise<void> {
 // ---------------------------------------------------------------- 台上的任务
 
 export const show = (task: string): void =>
-    setStage({ task, adding: false, notice: "", needsKey: "" });
+    setStage({ task, adding: false, notice: "", needsKey: false });
 
 /** 台上的任务退回清单，把输入框让出来；还没提交的论文都留着 */
 export const leave = (): void =>

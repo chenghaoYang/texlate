@@ -71,8 +71,8 @@ interface Given {
     hits?: DiscoverHit[];
     /** 正在翻译的论文分成的页，每个数是这一页译好了多少 */
     proof?: number[];
-    /** 本机服务的状况；null 是连不上 */
-    health?: Health | null;
+    /** 本机服务的状况 */
+    health?: Health;
     settings?: Settings;
     channels?: Partial<ChannelsView>;
     /** 打开哪个地址 */
@@ -159,13 +159,7 @@ export async function openTranslate({
             .spyOn(api, "cancel")
             .mockResolvedValue({ ok: true } as never),
         search: vi.spyOn(api, "discoverSearch").mockResolvedValue(hits),
-        health: vi
-            .spyOn(api, "health")
-            .mockImplementation(() =>
-                health
-                    ? Promise.resolve(health)
-                    : Promise.reject(new TypeError("Failed to fetch")),
-            ),
+        health: vi.spyOn(api, "health").mockResolvedValue(health),
         /** 改一个任务的样子，并像服务那样告诉正看着它的页面 */
         async tell(id: string, over: Partial<TaskSnapshot>) {
             Object.assign(row(id), over);
@@ -185,6 +179,7 @@ export async function openTranslate({
     );
     URL.createObjectURL ??= () => "blob:cover";
     URL.revokeObjectURL ??= () => {};
+    HTMLImageElement.prototype.decode ??= () => Promise.resolve();
     Source.open = [];
     toast.clear();
     resetStage();

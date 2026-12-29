@@ -12,6 +12,7 @@ from texlate.server.explore.excerpt import width
 from texlate.server.explore.notes import cited, method_of, stats_of
 from texlate.server.explore.questions import doubts_of, puzzles
 from texlate.server.explore.rank import pick
+from texlate.server.explore.rounds import rounds
 from texlate.server.explore.stories.desk import (
     Draft,
     callout,
@@ -19,16 +20,14 @@ from texlate.server.explore.stories.desk import (
     cite_finding,
     cite_said,
     citers,
-    closest,
-    in_turn,
     lately,
     listing,
     naming_it,
     owned_by,
     paragraph,
     picks,
-    whole,
 )
+from texlate.server.explore.stories.sentences import closest, opening
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -94,7 +93,7 @@ _TEXT: Final = {
 
 def covers(desk: Desk) -> Iterator[Draft]:
     """每种来源各自把最值得读的放在前面。"""
-    yield from in_turn(_fresh(desk), _waiting(desk), _leant_on(desk))
+    yield from rounds([_fresh(desk), _waiting(desk), _leant_on(desk)])
 
 
 # ---------- 新投稿 ----------
@@ -238,7 +237,7 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
         blocks.append(listing(words["said"].format(citer=desk.name(teller)), rows))
         blocks.append(citers(desk, words["relation"], each, _NEAR))
         blocks += _question(desk, teller, " ".join(row.plain for row in rows))
-        lead = desk.gist(key) if brief else whole(rows[0].plain, desk.lang, 1)
+        lead = desk.gist(key) if brief else opening(rows[0].plain, 1)
         count = len(citing) if many else often
         title = title.format(citer=citer, n=count, name=name)
         yield Draft(

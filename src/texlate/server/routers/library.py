@@ -14,7 +14,7 @@ from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_index import paper_key, suggest
 from texlate.server.library_place import Outline, last_read, reading_state
-from texlate.server.paper_insight import load_points
+from texlate.server.paper_insight import Edition, load_points
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.schemas.library import (
     LibraryAction,
@@ -186,7 +186,8 @@ def _annotate(
         paper.summary, paper.enriched = row["summary"], True
         words = [*json.loads(row["keywords"]), *paper.keywords]
         paper.keywords = list(dict.fromkeys(words))
-    points = load_points(folder, row["published_rev"])
+    edition = Edition(folder, row["published_rev"], row["en_path"], row["en_sha"])
+    points = load_points(edition)
     paper.takeaway = points.takeaway if points else ""
     paper.pages = max(outline.pages.values(), default=0)
     paper.place, paper.finished = reading_state(mark, *last_read(folder, outline))

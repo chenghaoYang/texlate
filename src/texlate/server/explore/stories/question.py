@@ -11,12 +11,12 @@ from texlate.server.explore.stories.desk import (
     Draft,
     callout,
     cite_finding,
-    closest,
     lately,
     owned_by,
     paragraph,
     prose,
 )
+from texlate.server.explore.stories.sentences import closest
 from texlate.server.schemas.blocks import TableBlock, TableCell, TableColumn, TableRow
 
 if TYPE_CHECKING:

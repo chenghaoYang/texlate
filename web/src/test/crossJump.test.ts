@@ -16,7 +16,7 @@ import type { DocId, Pos } from "../reader/logic/alignment";
 import { SyncEngine, type PageGeom, type PaneLike } from "../reader/logic/sync";
 import { createNavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
-import type { Mode } from "../reader/chrome/Toolbar";
+import type { Mode } from "../reader/state/views";
 
 const tick = (ms = 10): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -228,6 +228,7 @@ describe("单栏自动分栏与 navController planModeChange 防竞态", () => {
                     setZoom,
                     swapped,
                     view: () => "pdf" as const,
+                    views: () => ["original", "translated", "split"],
                     seqposMap: () => null,
                     pageCounts: () => ({ original: 5, translated: 5 }),
                     handles: () => ({ original: origH, translated: transH }),

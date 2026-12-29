@@ -68,6 +68,16 @@ export const originalOf = (entry: Entry): string =>
         ? entry.task.title
         : "";
 
+const ENGINES: Record<string, string> = {
+    "hjfy-pdflatex": "pdfLaTeX",
+    xelatex: "XeLaTeX",
+    babeldoc: "BabelDOC",
+    html: "HTML",
+};
+/** 排版引擎写给人看的名字，不认识的为空 */
+export const engineOf = (task: TaskSnapshot): string =>
+    ENGINES[task.published_engine ?? ""] ?? "";
+
 /** 新式 arXiv 编号自带投稿年月，如 2612.35428 是 2026 年 12 月 */
 export function publishedOf(task: TaskSnapshot): string {
     const id = /^(\d{2})(\d{2})\.\d{4,5}/.exec(task.arxiv_id ?? "");

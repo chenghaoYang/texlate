@@ -109,6 +109,7 @@ export interface components {
       error: string;
       finished_at: number | null;
       followups: string[];
+      missing: string[];
       model: string;
       question: string;
       started_at: number;
@@ -498,6 +499,7 @@ export interface components {
     };
     DoneEventData: {
       artifacts: Record<string, string>;
+      published_rev?: number;
       stats: components["schemas"]["DoneStats"];
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth" | "deleted";
     };
@@ -600,7 +602,7 @@ export interface components {
     };
     FeedbackRequest: {
       key: string;
-      signal: "open" | "save" | "unsave" | "more" | "less" | "hide" | "unhide";
+      signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {
       figure: string;
@@ -752,7 +754,7 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
       reading: components["schemas"]["InsightReading"] | null;
-      source: "ready" | "pending" | "failed" | "missing";
+      source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
     };
     Job: {
@@ -960,6 +962,7 @@ export interface components {
     };
     PaperDetail: {
       links: Record<string, string>;
+      note: string;
       paper: components["schemas"]["PaperCard"];
       related: components["schemas"]["RelatedPaper"][];
     };
@@ -1380,6 +1383,7 @@ export interface components {
     };
     TaskEventFrame: components["schemas"]["SnapshotEventFrame"] | components["schemas"]["StageEventFrame"] | components["schemas"]["ChunkEventFrame"] | components["schemas"]["LogEventFrame"] | components["schemas"]["WarningEventFrame"] | components["schemas"]["ErrorEventFrame"] | components["schemas"]["DoneEventFrame"] | components["schemas"]["ResyncEventFrame"] | components["schemas"]["FixloopEventFrame"] | components["schemas"]["LogfixEventFrame"];
     TaskListItem: {
+      art: components["schemas"]["Art"];
       arxiv_id: string | null;
       counters: components["schemas"]["TaskCounters"];
       created_at: number;
@@ -1434,6 +1438,7 @@ export interface components {
       [key: string]: unknown;
     };
     TaskSnapshot: {
+      art: components["schemas"]["Art"];
       artifacts: Record<string, string>;
       arxiv_id?: string;
       counters: components["schemas"]["TaskCounters"];

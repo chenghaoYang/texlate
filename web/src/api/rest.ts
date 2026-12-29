@@ -395,6 +395,8 @@ export const api = {
     upload(
         file: File,
         fields?: {
+            /** 从文件里认出的题目，不给时用文件名 */
+            title?: string;
             target_lang?: string;
             model?: string;
             main?: string;
@@ -405,6 +407,7 @@ export const api = {
     ) {
         const fd = new FormData();
         fd.append("file", file);
+        if (fields?.title) fd.append("title", fields.title);
         if (fields?.target_lang) fd.append("target_lang", fields.target_lang);
         if (fields?.model) fd.append("model", fields.model);
         if (fields?.main) fd.append("main", fields.main);
