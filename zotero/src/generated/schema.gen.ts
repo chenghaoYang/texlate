@@ -47,6 +47,11 @@ export interface components {
       suggestions: string[];
       threads: components["schemas"]["AskSummary"][];
     };
+    AskQuote: {
+      at: string;
+      cite: components["schemas"]["Cite"];
+      says: string;
+    };
     AskRequest: {
       question: string;
       scope?: string[];
@@ -56,6 +61,7 @@ export interface components {
     AskStep: {
       detail: string;
       label: string;
+      quotes: components["schemas"]["AskQuote"][];
       state: "running" | "done" | "error";
     };
     AskSummary: {

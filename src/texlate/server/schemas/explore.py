@@ -317,12 +317,21 @@ class AtlasAction(BaseModel):
     action: Literal["refresh", "annotate"]
 
 
+class AskQuote(_Out):
+    """读论文时摘到的一处原文；``says`` 说它讲了什么，``at`` 是它的位置，如 ``表 2``。"""
+
+    says: str
+    at: str = ""
+    cite: Cite
+
+
 class AskStep(_Out):
-    """回答过程中的一步。"""
+    """回答过程中的一步；``quotes`` 是这一步摘到的原文，摘到一处加一处。"""
 
     label: str
     detail: str = ""
     state: Literal["running", "done", "error"]
+    quotes: list[AskQuote] = Field(default_factory=list)
 
 
 class AskTurn(_Out):
@@ -413,6 +422,7 @@ class PaperFigures(_Out):
 
 __all__ = [
     "AskList",
+    "AskQuote",
     "AskRequest",
     "AskStep",
     "AskSummary",

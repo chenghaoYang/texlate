@@ -234,6 +234,30 @@
         "title": "AskList",
         "type": "object"
       },
+      "AskQuote": {
+        "description": "读论文时摘到的一处原文；``says`` 说它讲了什么，``at`` 是它的位置，如 ``表 2``。",
+        "properties": {
+          "at": {
+            "default": "",
+            "title": "At",
+            "type": "string"
+          },
+          "cite": {
+            "$ref": "#/components/schemas/Cite"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "says",
+          "at",
+          "cite"
+        ],
+        "title": "AskQuote",
+        "type": "object"
+      },
       "AskRequest": {
         "additionalProperties": false,
         "description": "提问；带 ``thread_id`` 即为追问。",
@@ -270,7 +294,7 @@
         "type": "object"
       },
       "AskStep": {
-        "description": "回答过程中的一步。",
+        "description": "回答过程中的一步；``quotes`` 是这一步摘到的原文，摘到一处加一处。",
         "properties": {
           "detail": {
             "default": "",
@@ -280,6 +304,13 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/AskQuote"
+            },
+            "title": "Quotes",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -294,7 +325,8 @@
         "required": [
           "label",
           "detail",
-          "state"
+          "state",
+          "quotes"
         ],
         "title": "AskStep",
         "type": "object"
@@ -9382,7 +9414,7 @@
         "summary": "Explore Asks"
       },
       "post": {
-        "description": "发起提问或追问，后台回答并立即返回对话。",
+        "description": "发起提问或追问，后台回答并立即返回对话；重问停下或失败的同一问时就地重答。",
         "operationId": "explore_ask_api_explore_asks_post",
         "requestBody": {
           "content": {
@@ -9421,7 +9453,7 @@
     },
     "/api/explore/asks/{thread_id}": {
       "delete": {
-        "description": "删除一段对话，返回剩余列表。",
+        "description": "删除一段对话，返回剩余列表；一个月内可以恢复。",
         "operationId": "explore_ask_delete_api_explore_asks__thread_id__delete",
         "parameters": [
           {
@@ -9495,6 +9527,86 @@
           }
         },
         "summary": "Explore Ask Get"
+      }
+    },
+    "/api/explore/asks/{thread_id}/restore": {
+      "post": {
+        "description": "恢复删除的对话，返回新的列表。",
+        "operationId": "explore_ask_restore_api_explore_asks__thread_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Restore"
+      }
+    },
+    "/api/explore/asks/{thread_id}/resume": {
+      "post": {
+        "description": "接着写停下或失败的最后一轮，不重读论文，也不改已有的块。",
+        "operationId": "explore_ask_resume_api_explore_asks__thread_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Resume"
       }
     },
     "/api/explore/asks/{thread_id}/stop": {

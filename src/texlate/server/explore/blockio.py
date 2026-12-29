@@ -116,14 +116,14 @@ _NUMBERED_PROSE = (
 def guide(*types: str, numbered: bool = False) -> str:
     """给模型的写作说明；``types`` 限定可用的块，缺省为全部。
 
-    ``numbered`` 为真时资料里的原文已编好号，模型只写编号，不再自己抄引文。
+    ``numbered`` 为真时资料里的论文与原文已编好代号，模型只写代号，不再自己抄引文。
     """
     shapes = [_SHAPES[name] for name in (types or _SHAPES)]
     if numbered:
         shapes = [
             _NUMBERED_PROSE
             if shape == _SHAPES["prose"]
-            else shape.replace(_CITE, '"E3"')
+            else shape.replace(_CITE, '"E3"').replace("论文键", "论文3")
             for shape in shapes
         ]
     rules = _RULES.replace("{cite}", _NUMBERED if numbered else _QUOTED)
@@ -204,12 +204,13 @@ _LATEX_NEWLINE = re.compile(r"\n(?=(?:u|abla|eq?|ot|i|parallel|mid)(?![a-z]))")
 class Checked:
     """一块的核对结果。
 
-    ``block`` 为 ``None`` 表示格式不符或失去依据；``dropped`` 是因此去掉的处数，
-    整块去掉至少计一处。
+    ``block`` 为 ``None`` 表示格式不符或失去依据，``unfounded`` 为真时是后一种；
+    ``dropped`` 是因此去掉的处数，整块去掉至少计一处。
     """
 
     block: Block | None
     dropped: int = 0
+    unfounded: bool = False
 
 
 def check_block(record: dict[str, Any], sources: Sources) -> Checked:
@@ -221,12 +222,34 @@ def check_block(record: dict[str, Any], sources: Sources) -> Checked:
     if not _sound(block, sources):
         return Checked(None, 1)
     dropped = settle(block, sources)
-    return Checked(block, dropped) if _drawable(block) else Checked(None, dropped or 1)
+    if _drawable(block):
+        return Checked(block, dropped)
+    return Checked(None, dropped or 1, unfounded=dropped > 0)
 
 
 def read_block(record: dict[str, Any], sources: Sources) -> Block | None:
     """只要块、不计处数时的 ``check_block``。"""
     return check_block(record, sources).block
+
+
+def skip_unreadable(saved: Any) -> None:  # noqa: ANN401 -- 任意 JSON 值
+    """存档里各处 ``blocks`` 中已经不合现在格式的块就地去掉，其余内容不受影响。"""
+    if isinstance(saved, dict):
+        if isinstance(saved.get("blocks"), list):
+            saved["blocks"] = [item for item in saved["blocks"] if _readable(item)]
+        for item in saved.values():
+            skip_unreadable(item)
+    elif isinstance(saved, list):
+        for item in saved:
+            skip_unreadable(item)
+
+
+def _readable(item: object) -> bool:
+    try:
+        _BLOCK.validate_python(item)
+    except ValidationError:
+        return False
+    return True
 
 
 def _mend(value: Any, *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
@@ -346,4 +369,5 @@ __all__ = [
     "check_block",
     "guide",
     "read_block",
+    "skip_unreadable",
 ]
