@@ -84,8 +84,6 @@ export interface Chart {
     papers: Paper[];
     isles: Isle[];
     gaps: Gap[];
-    /** 被引最多的一篇有几篇引用，至少算 1 */
-    most: number;
     /** 每篇论文的关系，从强到弱 */
     ties: Tie[][];
     /** 库外的论文收入以后键会变，用原来的 arxiv: 键照样找得到 */
@@ -192,7 +190,6 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         papers,
         isles,
         gaps,
-        most,
         ties,
         paper: (key) => byKey.get(key) ?? outside.get(key),
         isle: isleById,

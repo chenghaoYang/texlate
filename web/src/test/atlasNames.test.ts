@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-// 真实分量的图上写哪些字、写在哪里：岛名归自己的岛，被引用越多的越先有名字，
-// 放大到哪一步都不乱。避让的规则本身见 atlasLabels.test.ts。
+// 真实分量的图上写哪些字、写在哪里：岛名归自己的岛、离点远一点，放大到哪一步都不乱。
+// 避让的规则本身见 atlasLabels.test.ts。
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { Atlas } from "../api/client";
 import { bridgesOf } from "../explore/atlas/bridges";
 import { createCamera } from "../explore/atlas/camera";
 import { overlaps, type Rect } from "../explore/atlas/cells";
+import type { Paper } from "../explore/atlas/chart";
 import {
     BEADS,
     createDrafts,
@@ -17,6 +18,7 @@ import {
 import { plan } from "../explore/atlas/labels";
 import { CLOSEST, dotScale } from "../explore/atlas/levels";
 import { survey } from "../explore/atlas/survey";
+import { veil } from "../explore/atlas/veil";
 import { createWording } from "../explore/atlas/wording";
 import { atlasOf, sketch } from "./_atlas";
 
@@ -84,12 +86,30 @@ function mapOf(atlas: Atlas) {
         ...wiresOf(view, BEADS).map(([x, y]) => ({ x, y, r: 1, soft: true })),
     ];
     const slots = plan(list, dots, base, closest, camera.frame());
+    const veiled = new Set(
+        veil(list, slots, dots).flatMap(({ paper, from, to }) =>
+            from <= base && to > base ? paper : [],
+        ),
+    );
     return {
         chart,
-        home,
         coast,
         list,
         base,
+        /** 全图上露着的论文，没有被岛名藏起来 */
+        bare: chart.papers.filter(({ index }) => !veiled.has(index)),
+        /** 这篇的点离一块字的边有多远，左右与上下，像素；压着时都小于零 */
+        apart(
+            { index }: Paper,
+            { x, y, w, h }: Rect,
+            scale: number,
+        ): [number, number] {
+            const dot = dots[index];
+            return [
+                Math.abs(dot.x * scale - x - w / 2) - w / 2 - dot.r,
+                Math.abs(dot.y * scale - y - h / 2) - h / 2 - dot.r,
+            ];
+        },
         /** 从全图到最近，隔几档看一次 */
         scales: [0, 0.2, 0.4, 0.6, 0.8, 0.99].map(
             (t) => base * (closest / base) ** t,
@@ -108,7 +128,9 @@ function mapOf(atlas: Atlas) {
 }
 
 describe.each([5, 18, 57, 80, 300])("%i 篇", (count) => {
-    const { chart, coast, base, scales, shown } = mapOf(atlasOf(count));
+    const { chart, coast, base, scales, shown, bare, apart } = mapOf(
+        atlasOf(count),
+    );
 
     it("不论放大多少，字与字都不重叠", () => {
         for (const scale of scales) {
@@ -132,6 +154,33 @@ describe.each([5, 18, 57, 80, 300])("%i 篇", (count) => {
             before = now;
         }
         expect(before).toHaveLength(chart.papers.length);
+    });
+
+    it("全图上，岛名四周空出 8 像素，挨着的点不会像是字的一部分", () => {
+        for (const { id, ...box } of shown(base)) {
+            if (!id.startsWith("isle:")) continue;
+            const gaps = bare.map((paper) =>
+                Math.max(...apart(paper, box, base)),
+            );
+            // 算到 7：取整差的那一点不算
+            expect(Math.min(...gaps), id).toBeGreaterThanOrEqual(7);
+        }
+    });
+
+    it("题目离别的点比离自己的点远，一眼看得出是谁的", () => {
+        for (const scale of scales)
+            for (const { id, ...box } of shown(scale)) {
+                const own = chart.papers[Number(id.slice(6))];
+                // 小卡片盖住自己的点，不用看远近
+                if (!id.startsWith("paper:") || box.h > 60) continue;
+                const far = ([across, down]: [number, number]) =>
+                    Math.max(across, down);
+                const others = chart.papers.filter((paper) => paper !== own);
+                expect(
+                    Math.min(...others.map((p) => far(apart(p, box, scale)))),
+                    own.short,
+                ).toBeGreaterThan(far(apart(own, box, scale)) + 1.9);
+            }
     });
 
     it("岛名压着自己的岛或贴着自己的岸，不碰别的岛；放大以后也不离岸", () => {
@@ -161,16 +210,18 @@ describe.each([5, 18, 57, 80, 300])("%i 篇", (count) => {
 });
 
 it.each([5, 18, 57, 80])(
-    "%i 篇时，每座岛被引用最多的一篇在全图上就有名字",
+    "%i 篇时，全图上写着每座岛的名字，每座岛都有叫得出名字的论文，一个点也不藏",
     (count) => {
-        const { chart, base, shown } = mapOf(atlasOf(count));
-        const named = shown(base).map(({ id }) => id);
-        for (const isle of chart.isles) {
-            const [top] = [...isle.papers].sort((a, b) => b.cited - a.cited);
-            expect(named, `${isle.name}：${top.short}`).toContain(
-                `paper:${top.index}`,
-            );
+        const { chart, base, shown, bare } = mapOf(atlasOf(count));
+        const named = new Set(shown(base).map(({ id }) => id));
+        for (const { index, name, papers } of chart.isles) {
+            expect(named, name).toContain(`isle:${index}`);
+            expect(
+                papers.some((paper) => named.has(`paper:${paper.index}`)),
+                name,
+            ).toBe(true);
         }
+        expect(bare).toHaveLength(chart.papers.length);
     },
 );
 

@@ -313,7 +313,7 @@ export function createNames(
                     one.from <= base ? { ...one, from: 0 } : one,
                 ),
             );
-            stage.veil(veil(list, slots, dots, chart.papers.length));
+            stage.veil(veil(list, slots, dots));
             items = list.flatMap(({ own, x, y, ...one }, i) =>
                 slots[i].map(({ form, spot, from, to }): Item => {
                     const [dx, dy] = one.forms[form].spots[spot];
@@ -360,7 +360,7 @@ export function createNames(
         },
         hush() {
             items = [];
-            stage.veil(undefined);
+            stage.veil([]);
             tags.follow([], 1, { x: 0, y: 0, w: 0, h: 0 });
         },
         at: tags.at,

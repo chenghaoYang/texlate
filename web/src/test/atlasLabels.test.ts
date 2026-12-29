@@ -153,68 +153,88 @@ describe("论文点与航线", () => {
     });
 });
 
-describe("要紧的字", () => {
-    /** 两侧都有点挡着，右侧的小，左侧的大 */
-    const small = dot(0.3, 0, { own: 1, r: 4 });
-    const big = dot(-0.3, 0, { own: 2, r: 9 });
+describe("全图时就该有的", () => {
+    const only = [rightward(60)];
 
-    it("此刻没有空处时，盖住比它小的点；一样大的照旧让开", () => {
-        const [title] = planned([label(0, 0, { over: 5 })], [small, big]);
+    it("先于别的字放，后来的让它", () => {
+        const [other, title] = planned([
+            label(0, 0, { forms: only }),
+            label(0, 0, { forms: only, early: true }),
+        ]);
+        expect(title[0].from).toBe(FLOOR);
+        expect(other).toEqual([]);
+    });
+
+    it("宁可压着线，也不等放大", () => {
+        // 右侧有一条线，左侧有一个点
+        const [title] = planned(
+            [label(0, 0, { early: true })],
+            [dot(0.3, 0, { r: 1, soft: true }), dot(-0.7, 0, { r: 20 })],
+        );
         expect(title[0]).toMatchObject({ spot: 0, from: FLOOR });
-        const [equal] = planned(
-            [label(0, 0, { over: 5 })],
-            [{ ...small, r: 5 }, big],
-        );
-        expect(equal[0].from).toBeGreaterThan(FLOOR);
     });
 
-    it("有空处就写在空处，不盖住任何点", () => {
-        const [title] = planned([label(0, 0, { over: 5 })], [small]);
-        expect(title[0]).toMatchObject({ spot: 1, from: FLOOR });
-    });
-
-    it("不要紧的宁可等放大", () => {
-        const [title] = planned([label(0, 0)], [small, big]);
-        expect(title[0].from).toBeGreaterThan(FLOOR);
-    });
-
-    it("先于不要紧的放，后来的让它", () => {
-        // 两个只能写在同一处；要紧的那个此刻还要盖住一个点
-        const only = [rightward(60)];
-        const [first, second] = planned(
+    it("两侧都有点挡着时等放大，不盖住任何一个，也不先占位置", () => {
+        const dots = [dot(0.3, 0), dot(-0.3, 0)];
+        const [title, other] = planned(
             [
-                label(0, 0, { forms: only, over: 5 }),
-                label(0, 0, { forms: only }),
+                label(0, 0, { early: true }),
+                // 只写得下在它右边稍远的地方，此刻没有东西挡着
+                label(0.5, 0.05, { forms: only }),
             ],
-            [small],
+            dots,
         );
-        expect(first[0].from).toBe(FLOOR);
-        expect(second).toEqual([]);
+        expect(title[0].from).toBeGreaterThan(FLOOR);
+        expect(other[0].from).toBe(FLOOR);
+    });
+});
+
+describe("岛名与点", () => {
+    /** 占着左右各 30、上下各 8 像素 */
+    const name = label(0, 0, {
+        forms: [{ ...line(60), spots: [[-30, -8]] }],
+        must: true,
+        yields: true,
     });
 
-    it("被盖住的那篇，自己的名字也等露出来再写", () => {
-        const [, hidden] = planned(
+    it("别的字离它 8 像素以上", () => {
+        const beside = (x: number) =>
+            planned([name, label(x, 0, { forms: [rightward(60)] })])[1][0].from;
+        // 字从锚点右边 6 像素处写起
+        expect(beside(0.33)).toBe(FLOOR);
+        expect(beside(0.31)).toBeGreaterThan(FLOOR);
+    });
+
+    it("它盖住的和挨着的点都不画，放大到离开以后再出现", () => {
+        const dots = [
+            dot(0.2, 0, { own: 0 }),
+            // 点边离字 6 像素
+            dot(0.41, 0, { own: 1 }),
+            // 离字 10 像素
+            dot(0.45, 0, { own: 2 }),
+        ];
+        const labels = [name, label(5, 5)];
+        const hidden = veil(labels, planned(labels, dots), dots);
+        expect(hidden.map(({ paper }) => paper)).toEqual([0, 1]);
+        expect(hidden[0].from).toBe(FLOOR);
+        // 到隔开 7 像素为止：30 + 7 + 5 像素对应 0.2 个单位
+        expect(hidden[0].to).toBeCloseTo(42 / 0.2);
+    });
+
+    it("被它盖住的那篇，自己的名字也等露出来再写", () => {
+        const covered = dot(0.2, 0, { own: 1 });
+        const [, title] = planned(
             [
-                label(0, 0, { over: 5 }),
-                label(small.x, small.y, {
+                name,
+                label(0.2, 0, {
                     own: 1,
-                    forms: [{ ...line(30), spots: [[-15, 14]] }],
+                    forms: [{ ...line(30), spots: [[-15, 24]] }],
                 }),
             ],
-            [small, big],
+            [covered],
         );
-        // 名字在下方，本来放得下；要等题目的右端离开这个点
-        expect(hidden[0].from).toBeCloseTo((66 + small.r) / small.x);
-    });
-
-    it("盖住的点在那段比例里退淡，放大到离开以后恢复；自己的点不算", () => {
-        const labels = [label(0, 0, { own: 0, over: 5 }), label(0.9, 0.9)];
-        const dots = [dot(0, 0, { own: 0 }), small, big];
-        const slots = planned(labels, dots);
-        const { from, to } = veil(labels, slots, dots, 4);
-        expect(from[1]).toBe(FLOOR);
-        expect(to[1]).toBeCloseTo((66 + small.r) / small.x);
-        for (const other of [0, 2, 3]) expect(to[other]).toBe(0);
+        // 名字在下方，本来放得下；要等岛名的右端离开这个点
+        expect(title[0].from).toBeCloseTo((30 + covered.r) / covered.x);
     });
 });
 

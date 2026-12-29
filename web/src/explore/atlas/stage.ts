@@ -15,7 +15,7 @@ import { createDots, DOT_SIZE } from "./paint/dots";
 import type { Sight } from "./paint/sight";
 import { createTerrain } from "./paint/terrain";
 import { LAYERS, tonesOf, type Rgb } from "./paint/tones";
-import type { Veil } from "./veil";
+import type { Veiled } from "./veil";
 
 export interface Look {
     dark: boolean;
@@ -78,8 +78,8 @@ export interface Stage {
     /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
     unfold(): void;
     point(at: Pointed): void;
-    /** 每篇论文在哪段比例里被字压着，压着时退淡 */
-    veil(names: Veil | undefined): void;
+    /** 哪些论文在哪段比例里被岛名压着，压着时不画 */
+    veil(names: readonly Veiled[]): void;
     /** 这些字压着线，线到那里断开；画布上的位置，CSS 像素 */
     part(texts: readonly Rect[]): void;
     /** 世界坐标在画布上的位置，CSS 像素 */
@@ -101,8 +101,6 @@ const STAGGER = 0.16;
 /** 推着走时，每高一层纸慢这么多秒，最多错开 FRAY 像素，看得出是一叠纸 */
 const LAG = 0.0024;
 const FRAY = 2.6;
-/** 被字压着的点退淡多少 */
-const VEILED = 0.8;
 /** 第一次露面时每秒放下几层纸 */
 const LAYING = 6.5;
 /** 指针停在岛上时抬起多少，选中是 1 */
@@ -139,7 +137,7 @@ export function createStage(
     const ring = new Float32Array(count);
     const shade = new Float32Array(count);
     const shadeGoal = new Float32Array(count);
-    let veiled: Veil | undefined;
+    let veiled: readonly Veiled[] = [];
     let texts: readonly Rect[] = [];
     const layer = new Float32Array(count);
     const layerGoal = new Float32Array(count);
@@ -360,7 +358,8 @@ export function createStage(
                 const shown =
                     alpha[i] *
                     Math.min(1, points.mass[i] * 1.6) *
-                    (1 - VEILED * shade[i] * (1 - ring[i])) *
+                    // 岛名底下的不画，选中或指着它时照画
+                    (1 - shade[i] * (1 - ring[i])) *
                     // 自己踩着的那层纸落定后才出现
                     clamp((laid - layer[i] - 0.7) * 3, 0, 1);
                 if (rank !== pass || shown < 0.004) continue;
@@ -418,11 +417,9 @@ export function createStage(
             moving = true;
         }
         const scale = camera.scale();
-        for (let i = 0; i < count; i++)
-            shadeGoal[i] =
-                veiled && veiled.from[i] <= scale && veiled.to[i] > scale
-                    ? 1
-                    : 0;
+        shadeGoal.fill(0);
+        for (const { paper, from, to } of veiled)
+            if (from <= scale && to > scale) shadeGoal[paper] = 1;
         moving = approach(shade, shadeGoal, dt, 0.08) || moving;
 
         const dpr = canvas.width / viewport.width;

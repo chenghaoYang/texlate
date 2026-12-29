@@ -2,14 +2,7 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
-import {
-    byStanding,
-    dotSize,
-    headOf,
-    type Chart,
-    type Isle,
-    type Paper,
-} from "./chart";
+import { byStanding, headOf, type Chart, type Isle, type Paper } from "./chart";
 import type { Coast } from "./coast";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
@@ -68,7 +61,10 @@ const TILE = { w: 214, h: 66, face: 38 };
 const ROWS = 3;
 /** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
 const LEADING = 60;
-/** 题目依次试点的右、左、下、上；都挤时再试右下、右上、左下、左上 */
+/**
+ * 题目依次试点的右、左、下、上，再试右下、右上、左下、左上；最后还是右侧和左侧，
+ * 只是整个往上或往下错开一点，多半就让过了旁边那个点
+ */
 export const SIDES: Side[] = [
     "start",
     "end",
@@ -78,9 +74,11 @@ export const SIDES: Side[] = [
     "start",
     "end",
     "end",
+    "start",
+    "start",
+    "end",
+    "end",
 ];
-/** 名字可以盖住被引不到自己几成的点 */
-const LESSER = 0.5;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
@@ -100,8 +98,9 @@ const centred = ({ w, h }: Body, dy = 0): Point => [-w / 2, -h / 2 + dy];
 export const around = ({ look, w, h }: Body, r: number): Point[] => {
     const more = look === "paper-on" ? 11 : 0;
     const beside = r + 6 + more;
-    const below = r + 3 + more;
-    const corner = (r + more) * 0.7 + 2;
+    // 行高里已经有一点空，上下和四角贴得更近
+    const below = r + 1 + more * 1.2;
+    const corner = (r + more) * 0.7 + 1;
     return [
         [beside, -h / 2],
         [-beside - w, -h / 2],
@@ -111,6 +110,10 @@ export const around = ({ look, w, h }: Body, r: number): Point[] => {
         [corner, -corner - h],
         [-corner - w, corner],
         [-corner - w, -corner - h],
+        [beside, -h * 0.86],
+        [beside, -h * 0.14],
+        [-beside - w, -h * 0.86],
+        [-beside - w, -h * 0.14],
     ];
 };
 
@@ -305,12 +308,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 ? [near(short), cardForm]
                 : [near(short), beside(full, fullFrom), cardForm],
             sides: SIDES,
-            over: leading
-                ? dotReach(
-                      { r: dotSize((paper.cited / chart.most) * LESSER) },
-                      shrink,
-                  )
-                : undefined,
+            early: leading,
             target: { paper },
         };
     };
@@ -334,7 +332,7 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 handicap: one.handicap + 0.3,
             };
             const { lines } = compose(look, isle.label, two.room, 2);
-            return w < 130 || lines.length < 2 || lines[1].endsWith("…")
+            return w < 100 || lines.length < 2 || lines[1].endsWith("…")
                 ? [one]
                 : [one, two];
         });
@@ -377,7 +375,8 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                         })),
                     ),
                     scale: base,
-                    radius: ({ r }) => r * dotScale(layout.near * base),
+                    radius: (paper) =>
+                        dotReach(paper, dotScale(layout.near * base)),
                     frame,
                     marks: bridges.map(({ middle }) => middle),
                     lines: bridges.flatMap(({ path }) => along(path, BEADS)),
