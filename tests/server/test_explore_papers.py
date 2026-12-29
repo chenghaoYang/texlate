@@ -78,6 +78,11 @@ class Machine:
         body = {"key": key, "signal": signal}
         return self._keys(self.client.post("/api/explore/feedback", json=body))
 
+    def react_all(self, keys: list[str], signal: str) -> list[str]:
+        """对几篇给出同一种反馈。"""
+        body = {"keys": keys, "signal": signal}
+        return self._keys(self.client.post("/api/explore/feedback", json=body))
+
     def saved(self) -> list[str]:
         return self._keys(self.client.get("/api/explore/saved"))
 
@@ -118,6 +123,16 @@ def test_reading_list_is_still_there_after_a_restart(machine: Machine) -> None:
     assert machine.react(own, "unsave") == [_BIRD.key, _DRAFT.key]
     machine.restart()
     assert machine.saved() == [_BIRD.key, _DRAFT.key]
+
+
+def test_several_papers_saved_together_keep_their_order(machine: Machine) -> None:
+    machine.knows(_DRAFT, _BIRD)
+    own = machine.adds(_LIBRARY)
+    keys = [_BIRD.key, own, _DRAFT.key]
+    assert machine.react_all([*keys, "task:t_deleted"], "save") == keys
+    machine.restart()
+    assert machine.saved() == keys
+    assert machine.react_all([own, _DRAFT.key], "unsave") == [_BIRD.key]
 
 
 def test_feedback_on_one_paper_answers_with_the_whole_list(machine: Machine) -> None:
@@ -168,7 +183,7 @@ def test_papers_saved_at_the_same_moment_are_all_kept(machine: Machine) -> None:
 
     async def both() -> None:
         cards = (_DRAFT, _BIRD)
-        await asyncio.gather(*(service.react("local", c.key, "save") for c in cards))
+        await asyncio.gather(*(service.react("local", [c.key], "save") for c in cards))
 
     machine.client.portal.call(both)
     machine.restart()
