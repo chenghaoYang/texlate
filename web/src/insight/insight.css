@@ -1,4 +1,4 @@
-/* 一篇精读的版式。宽处左边留一栏放封面与目录，窄处目录收成右缘几道短线。
+/* 一篇精读的版式。够宽时左边留一栏放封面与目录，不够时目录收成右缘几道短线。
    每一块怎么画归 blocks.css，这里只管节与节、块与块之外的事。 */
 
 .insight {
@@ -77,6 +77,7 @@
 /* 全文的结论，字最大；紧跟着的条件、代价与疑点回到正文大小 */
 .insight-section > .insight-verdict {
     font: 600 21px/32px var(--font-title);
+    text-wrap: balance;
 }
 .insight-claim + .insight-numbers {
     margin-top: 28px;
@@ -111,8 +112,9 @@
 
 /* ---------- 早期的文字版：结论长，字小一档；每节先露三行 ---------- */
 
-[data-early] .insight-verdict {
+[data-early] .insight-section > .insight-verdict {
     font: 600 var(--text-headline) var(--font-title);
+    text-wrap: pretty;
 }
 .insight-folded {
     position: relative;
@@ -127,10 +129,10 @@
     -webkit-line-clamp: 3;
     overflow: hidden;
 }
-/* 压在第三行的末尾，把省略号盖住 */
+/* 压在第三行的末尾，把省略号盖住。节比正文宽时，照正文的右缘放 */
 .insight-folded > .insight-unfold {
     position: absolute;
-    right: 0;
+    right: max(0px, 100% - 684px);
     bottom: 0;
     padding: 4px 0 4px 4em;
     background: linear-gradient(
@@ -242,7 +244,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
+    gap: 4px 12px;
+    max-width: 684px;
 }
 .insight-article > footer.insight-aside {
     display: grid;
@@ -526,18 +529,12 @@
     }
 }
 
-/* ---------- 宽处：左边一栏放封面和目录，题目、正文、提问框共用右边一条左缘 ---------- */
+/* ---------- 宽处：字和间距放大一档 ---------- */
 
 @container insight (min-width: 720px) {
     .insight-heading,
     .insight-page {
-        display: grid;
-        grid-template-columns: 96px minmax(0, 1fr);
-        column-gap: 40px;
-        padding-inline: 48px 56px;
-    }
-    .insight-heading .paper-face {
-        width: 64px;
+        padding-inline: 56px;
     }
     .insight-page {
         padding-top: 32px;
@@ -552,7 +549,7 @@
     .insight-section > .insight-verdict {
         font: 700 26px/39px var(--font-title);
     }
-    [data-early] .insight-verdict {
+    [data-early] .insight-section > .insight-verdict {
         font: 700 21px/33px var(--font-title);
     }
     .insight-claim + .insight-numbers {
@@ -565,10 +562,35 @@
         font: 600 var(--text-headline) var(--font-ui);
     }
     .insight-composer {
-        padding: 32px 56px 20px 184px;
+        padding: 32px 56px 20px;
+    }
+    .insight-page.blank ~ .insight-composer {
+        padding-inline: max(56px, 50cqw - 342px);
     }
     .insight-ask {
         max-width: 684px;
+    }
+    .insight-outline ol {
+        right: -44px;
+    }
+}
+
+/* ---------- 正文还能留满一行时，左边让出一栏放封面和目录；题目、正文、提问框共用右边
+   一条左缘 ---------- */
+
+@container insight (min-width: 840px) {
+    .insight-heading,
+    .insight-page {
+        display: grid;
+        grid-template-columns: 96px minmax(0, 1fr);
+        column-gap: 40px;
+        padding-left: 48px;
+    }
+    .insight-heading .paper-face {
+        width: 64px;
+    }
+    .insight-composer {
+        padding-left: 184px;
     }
 
     .insight-outline {

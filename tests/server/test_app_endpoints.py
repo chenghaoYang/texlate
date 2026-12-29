@@ -31,6 +31,7 @@ from conftest import (
 from starlette.testclient import TestClient
 
 from texlate.server.schemas.common import URL_KIND
+from texlate.server.schemas.explore import PaperCard
 from texlate.server.settings import SettingsStore
 from texlate.server.store import new_task_id
 
@@ -197,6 +198,17 @@ class TestTranslateEdges:
         assert r2.status_code == HTTPStatus.ACCEPTED
         assert r2.json()["task_id"] == r1.json()["task_id"]
         assert r2.json()["cache"] == "idempotent"
+
+    def test_a_paper_looked_up_before_is_named_while_it_waits(
+        self, client: TestClient
+    ) -> None:
+        """查过的论文一建任务就有题目，没查过的等取源时再写。"""
+        cache = client.app.state.explore_sources.cache
+        cache.put("card", ARXIV, {"key": f"arxiv:{ARXIV}", "title": "Known Paper"})
+        named = mk_api_task(client, f"{ARXIV}v2")
+        unnamed = mk_api_task(client, "2401.00022")
+        assert get_row(client, named)["title"] == "Known Paper"
+        assert get_row(client, unnamed)["title"] == ""
 
     def test_glossary_field(self, client: TestClient) -> None:
         """body.glossary 落 options_json（worker glossary confine 的入口）。"""
@@ -650,6 +662,20 @@ class TestTasksListEdges:
         r = client.get("/api/tasks", params={"status": "bogus'"})
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert r.json()["code"] == "invalid_request"
+
+    def test_a_task_carries_the_cover_its_paper_card_has(
+        self, client: TestClient
+    ) -> None:
+        """还没有首页图时先看图案：列表、单个任务与论文名片画出同一张。"""
+        tid = mk_api_task(client, ARXIV)
+        title = "Reward Shaping for Tool-Use Agents"
+        client.portal.call(
+            partial(client.app.state.store.tasks.update_fields, tid, title=title)
+        )
+        card = PaperCard(key=f"task:{tid}", title=title).art.model_dump()
+        assert card["motif"] == "orbit"
+        assert client.get("/api/tasks").json()["tasks"][0]["art"] == card
+        assert client.get(f"/api/task/{tid}").json()["art"] == card
 
     def test_error_field_shape(self, client: TestClient) -> None:
         """error_json 反序列化成 dict 进列表项；counters 五键齐。"""
