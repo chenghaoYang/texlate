@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from texlate.server.explore.blockio import evaluate
+from texlate.server.explore.expression import evaluate
 
 TABLE = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "block_expressions.json").read_text()
