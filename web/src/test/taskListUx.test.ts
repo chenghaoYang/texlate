@@ -104,6 +104,52 @@ describe("行内产物下载 —— 懒拉时机", () => {
     });
 });
 
+describe("在新标签页打开译文 PDF", () => {
+    it("按实际产物显示入口，保留直链和独立下载选项", () => {
+        const url = "/api/files/t_pdf/zh.pdf?version=7";
+        dispose = renderList([
+            fakeSnap("t_pdf", {
+                status: "partial",
+                artifacts: { zh_pdf: url, share_zip: "/f/share.zip" },
+            }),
+            fakeSnap("t_html", { artifacts: { zh_html: "/f/zh.html" } }),
+            fakeSnap("t_src", {
+                status: "partial",
+                artifacts: { en_pdf: "/f/en.pdf" },
+            }),
+        ]);
+        const links = document.querySelectorAll<HTMLAnchorElement>(".task-pdf");
+        expect(links).toHaveLength(1);
+        const pdf = links[0];
+        expect(pdf.getAttribute("href")).toBe(url);
+        expect(pdf.target).toBe("_blank");
+        expect(pdf.hasAttribute("download")).toBe(false);
+        expect(pdf.closest(".task-row")).toBeNull();
+        const row = pdf.closest(".task-wrap")!;
+        row.querySelector<HTMLButtonElement>(".task-dlt")!.click();
+        const download = row.querySelector<HTMLAnchorElement>(".task-dl");
+        expect(download?.getAttribute("href")).toBe(url + "&download=1");
+        expect(download?.hasAttribute("download")).toBe(true);
+        expect(mocks.files).not.toHaveBeenCalled();
+    });
+
+    it("精简行复用下载按钮预取的文件清单", async () => {
+        const url = "/api/files/t_pdf/zh.pdf";
+        mocks.files.mockResolvedValueOnce({ artifacts: { zh_pdf: { url } } });
+        dispose = renderList([fakeSnap("t_pdf")]);
+        expect(document.querySelector(".task-pdf")).toBeNull();
+        expect(mocks.files).not.toHaveBeenCalled();
+        const toggle = document.querySelector<HTMLButtonElement>(".task-dlt")!;
+        toggle.focus();
+        await flush();
+        expect(document.querySelector(".task-pdf")?.getAttribute("href")).toBe(
+            url,
+        );
+        toggle.click();
+        expect(mocks.files).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe("删除互斥", () => {
     it("一单在飞 → 其余行删除钮 disabled", async () => {
         mocks.deleteTask.mockImplementation(() => new Promise(() => {}));

@@ -91,6 +91,7 @@ export const t = {
             "Delete this task? All its artifacts (source/translated PDFs, project files, workdir) will be deleted — unrecoverable.",
         delFailed: "Delete failed — please retry later",
         delWait: "Deleting another task",
+        openPdf: "Open the translated PDF in a new tab",
         dlTitle: "Download artifacts",
         dlLoading: "Fetching artifact list…",
         dlNone: "No registered artifacts yet",

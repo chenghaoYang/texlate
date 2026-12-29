@@ -304,7 +304,7 @@ describe("U8：行内快捷臂", () => {
         );
     });
 
-    it("done 行无快捷臂（只有下载/删除）", () => {
+    it("完成状态本身不保证有译文 PDF，清单加载前保留下载和删除", () => {
         renderList();
         const row = [...root.querySelectorAll(".task-wrap")].find((w) =>
             w.textContent?.includes("done beta"),

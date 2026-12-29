@@ -90,6 +90,7 @@ export const t = {
             "确定删除该任务？将一并删除其全部产物（原文/译文 PDF、工程文件、工作目录），不可恢复。",
         delFailed: "删除失败，请稍后重试",
         delWait: "正在删除其他任务",
+        openPdf: "在新标签页打开译文 PDF",
         dlTitle: "下载产物",
         dlLoading: "拉取产物清单…",
         dlNone: "暂无已登记产物",

@@ -1,4 +1,4 @@
-/** 终态任务行内产物下载折叠入口。 */
+/** 终态任务的译文 PDF 预览和产物下载。 */
 
 import { createSignal, For, Show } from "solid-js";
 import type { FileManifest, TaskSnapshot } from "../api/client";
@@ -38,19 +38,32 @@ export default function TaskDownloads(props: { task: TaskSnapshot }) {
             .finally(() => setFetching(false));
     };
 
-    const items = () => {
-        if (hasSnapArtifacts()) return downloadItems(props.task.artifacts);
+    const artifacts = (): Record<string, string> => {
+        if (hasSnapArtifacts()) return props.task.artifacts;
         const m = manifest();
-        if (!m) return [];
-        return downloadItems(
-            Object.fromEntries(
-                Object.entries(m.artifacts).map(([k, e]) => [k, e.url]),
-            ),
+        if (!m) return {};
+        return Object.fromEntries(
+            Object.entries(m.artifacts).map(([k, e]) => [k, e.url]),
         );
     };
+    const items = () => downloadItems(artifacts());
 
     return (
         <>
+            <Show when={artifacts().zh_pdf}>
+                {(url) => (
+                    <a
+                        class="task-act task-pdf"
+                        href={url()}
+                        target="_blank"
+                        rel="noopener"
+                        title={t.home.openPdf}
+                        aria-label={t.home.openPdf}
+                    >
+                        PDF
+                    </a>
+                )}
+            </Show>
             <button
                 type="button"
                 class="task-dlt"
