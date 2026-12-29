@@ -57,8 +57,6 @@ interface Props {
     title: string;
     /** 切到 PDF 时这一页留着，只是藏起来 */
     shown: boolean;
-    /** 由排版设置接管了，等 ReaderShell 不再传就删掉 */
-    view?: string;
     /** 打开时回到哪里 */
     start: ReadingSpot | null;
     onReady(handle: ReadingHandle): void;
