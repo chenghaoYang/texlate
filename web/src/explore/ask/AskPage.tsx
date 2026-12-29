@@ -43,6 +43,36 @@ import { rehearse } from "./stage";
 import { s } from "./strings";
 import Turn, { Ghost } from "./Turn";
 
+/** 一段提问读不出来：服务没答应时可以再试，已经没有了的去问新的 */
+function Unread(props: { missing: boolean; reason: string; onRetry(): void }) {
+    return (
+        <Show
+            when={props.missing}
+            fallback={
+                <Empty title={s.unread} text={props.reason}>
+                    <button
+                        type="button"
+                        class="ui-pill solid lg"
+                        onClick={() => props.onRetry()}
+                    >
+                        {s.retry}
+                    </button>
+                </Empty>
+            }
+        >
+            <Empty title={s.missing} text={s.missingWhy}>
+                <button
+                    type="button"
+                    class="ui-pill solid lg"
+                    onClick={() => navigate({ page: "ask" })}
+                >
+                    {s.another}
+                </button>
+            </Empty>
+        </Show>
+    );
+}
+
 /** 问过这么几次之后，步骤一开始就收成一行 */
 const NOVICE = 3;
 /** 问题超过这么多字，标题就小一号；再长四倍的只比正文大一点 */
@@ -202,7 +232,7 @@ export default function AskPage() {
             >
                 <Icon name="history" size={17} />
             </button>
-            <Show when={session.id()}>
+            <Show when={session.id() && !session.missing()}>
                 <button
                     type="button"
                     class="ui-icon"
@@ -264,17 +294,13 @@ export default function AskPage() {
                                 fallback={<Ghost />}
                             >
                                 {(reason) => (
-                                    <Empty title={s.gone} text={reason()}>
-                                        <button
-                                            type="button"
-                                            class="ui-pill solid lg"
-                                            onClick={() =>
-                                                void session.thread.refresh()
-                                            }
-                                        >
-                                            {s.retry}
-                                        </button>
-                                    </Empty>
+                                    <Unread
+                                        missing={session.missing()}
+                                        reason={reason()}
+                                        onRetry={() =>
+                                            void session.thread.refresh()
+                                        }
+                                    />
                                 )}
                             </Show>
                         }
@@ -289,7 +315,10 @@ export default function AskPage() {
                                     isLive(turn()) &&
                                     (threads()?.length ?? NOVICE) < NOVICE
                                 }
-                                offline={!!session.thread.error()}
+                                offline={
+                                    !!session.thread.error() &&
+                                    !session.missing()
+                                }
                                 onAsk={
                                     i === session.turns().length - 1
                                         ? (question) => void ask(question)
@@ -300,13 +329,15 @@ export default function AskPage() {
                         )}
                     </Index>
                 </div>
-                <Dock
-                    scroller={() => main}
-                    column={() => column}
-                    live={session.live}
-                >
-                    {composer}
-                </Dock>
+                <Show when={!session.missing()}>
+                    <Dock
+                        scroller={() => main}
+                        column={() => column}
+                        live={session.live}
+                    >
+                        {composer}
+                    </Dock>
+                </Show>
             </Show>
             <History
                 session={session}

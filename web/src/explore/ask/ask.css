@@ -459,6 +459,7 @@ main.page.headed.ask {
 .ask-turn > h2 {
     margin: 0 0 8px;
     font: 700 var(--text-title-lg) var(--font-title);
+    text-wrap: balance;
 }
 .ask:not(.home) .ui-page-title {
     margin-bottom: 8px;
@@ -469,6 +470,11 @@ main.page.headed.ask {
 }
 .ask.wordy .ui-page-title h1 {
     font: 600 var(--text-headline) var(--font-title);
+    text-wrap: pretty;
+}
+/* 长到成了一段话，就照一段话来排，不再一句一行 */
+.ask.wordy .ui-clause {
+    display: contents;
 }
 .ask-answer {
     min-width: 0;

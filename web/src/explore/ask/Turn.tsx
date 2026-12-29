@@ -45,7 +45,7 @@ export default function Turn(props: {
         >
             <Show when={!props.untitled}>
                 <h2>
-                    <Title text={props.turn.question} />
+                    <Title text={props.turn.question} clauses />
                 </h2>
             </Show>
             <Process
