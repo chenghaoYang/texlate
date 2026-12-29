@@ -11,9 +11,9 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import short_title, tight
+from texlate.server.explore.excerpt import naming, tight, width
 from texlate.server.explore.lexicon import TOPICS
-from texlate.server.explore.notes import conclusion, method_of, relations_of
+from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
 from texlate.server.explore.reasons import central
 from texlate.server.explore.stories.desk import (
@@ -21,6 +21,8 @@ from texlate.server.explore.stories.desk import (
     cite_finding,
     cite_said,
     in_turn,
+    listing,
+    paragraph,
     prose,
     split,
 )
@@ -49,6 +51,8 @@ _SHARED: Final = 3
 _CELL: Final = 84
 _FEW: Final = 24
 _ROOTS: Final = 3
+#: 照录的原话最宽这么多，以汉字计
+_QUOTED: Final = 160
 #: 精读写两篇关系时开头的词，和指代另一篇的说法
 _OPPOSED: Final = "对立"
 _IT = re.compile(r"对方|^它")
@@ -80,7 +84,8 @@ _TEXT: Final = {
         "own": "两篇都在你库里",
         "apart": "，有{n}篇相同的参考文献，却谁也没有引用谁。",
         "unlinked": "，谁也没有引用谁。",
-        "opposed": "**精读怎么看它们的分歧** {text}（这句是模型归纳的，细节以原文为准。）",
+        "opposed": "精读怎么看它们的分歧",
+        "inferred": "{text}（这句是模型归纳的，细节以原文为准。）",
         "linked": "，{later}引用了{earlier}。",
         "table": "逐项放在一起",
         "problem": "要解决的",
@@ -88,12 +93,12 @@ _TEXT: Final = {
         "claim": "结论",
         "found": "测到的",
         "doubt": "短处",
-        "roots": "两篇都引用了{names}等{n}篇。",
+        "roots": "两篇都引用了{names}。",
         "contrast": "{one}和{other}，差在哪",
         "said": "{one}里有一句直接的比较，全文{n}次提到对方。",
         "said_once": "{one}里有一句直接的比较。",
         "side": "这是{one}一方的说法。{other}还不在你库里，它自己怎么说，要看原文。",
-        "brief": "**{name}** {brief}",
+        "briefs": "两篇各讲了什么",
         "teaser": "把{one}和{other}放在一起比一比",
     },
     "en": {
@@ -102,7 +107,7 @@ _TEXT: Final = {
         "said_once": "{one} compares itself with {other}.",
         "side": "This is how {one} sees it. {other} is not in your library yet, so read"
         " it before you take sides.",
-        "brief": "**{name}** {brief}",
+        "briefs": "What each one says",
         "teaser": "compare {one} with {other}",
     },
 }
@@ -179,16 +184,15 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
     alike = all(topic in central(paper.topics) for paper in papers)
     blocks: list[Block] = [_table(desk, papers)]
     if opposed:
-        blocks.append(prose(words["opposed"].format(text=opposed)))
+        note = cited(words["inferred"].format(text=opposed))
+        blocks.append(paragraph(words["opposed"], note))
     if roots[_ROOTS:]:
-        names = "".join(
-            f"《{short_title(desk.titled(ref), 'zh')}》" for ref in roots[:_ROOTS]
-        )
-        blocks.append(prose(words["roots"].format(names=names, n=len(roots))))
+        names = naming([desk.titled(ref) for ref in roots], "zh", _ROOTS)
+        blocks.append(prose(words["roots"].format(names=names)))
     if topic:
         title = words["both" if alike else "one"].format(topic=TOPICS[topic].name("zh"))
     else:
-        title = words["contrast"].format(one=desk.label(one), other=desk.label(other))
+        title = words["contrast"].format(one=desk.name(one), other=desk.name(other))
     return Draft(
         format="versus",
         title=title,
@@ -275,14 +279,15 @@ def _contrasts(desk: Desk) -> Iterator[Draft]:
 
 
 def _compares(desk: Desk, teller: str, key: str, ref: str) -> Said | None:
-    """拿自己和这篇文献直接比较的一句，两边都点了名。"""
-    own, name = desk.called(teller), desk.called(key)
+    """拿自己和这篇文献直接比较的一句，两边都点了名，照录得全。"""
+    own, name = desk.called(teller), desk.called(key).lower()
     if not name:
         return None
     for said in everything_about(desk.corpus, teller, ref):
         ours = _OURS[desk.lang].search(said.text) or (own and own in said.text)
-        named = name.lower() in said.text.lower()
-        if ours and named and said.trace and _AGAINST[desk.lang].search(said.text):
+        direct = ours and _AGAINST[desk.lang].search(said.text)
+        named = name in said.text.lower() and name in said.original.lower()
+        if direct and named and said.trace and width(said.whole) <= _QUOTED:
             return said
     return None
 
@@ -291,23 +296,24 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
     words, key = _TEXT[desk.lang], each.card.key
     one, other = desk.name(teller), desk.name(key)
     often = each.citing[teller]
-    whole = said.original != said.trace
     quote = QuoteBlock(
         type="quote",
-        text=said.original if whole else f"… {said.trace} …",
-        translation=said.text if desk.lang == "zh" else "",
+        text=said.original,
+        translation=tight(said.whole) if desk.lang == "zh" else "",
         cite=cite_said(teller, said)[0],
     )
     blocks: list[Block] = [quote]
-    blocks += [
-        prose(words["brief"].format(name=name, brief=brief))
-        for name, brief in ((one, desk.brief(teller)), (other, desk.brief(key)))
-        if brief
+    rows = [
+        cited(desk.entry(which, brief))
+        for which in (teller, key)
+        if (brief := desk.brief(which))
     ]
+    if rows:
+        blocks.append(listing(words["briefs"], rows))
     blocks.append(prose(words["side"].format(one=one, other=other)))
     return Draft(
         format="versus",
-        title=words["contrast"].format(one=desk.label(teller), other=desk.label(key)),
+        title=words["contrast"].format(one=one, other=other),
         dek=words["said" if often > 1 else "said_once"].format(
             one=one, other=other, n=often
         ),
