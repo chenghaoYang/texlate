@@ -289,7 +289,7 @@ describe("故事后面", () => {
     it("提问框说清接着问什么：问题、一篇还是几篇", async () => {
         const wanted: [Story["format"], string][] = [
             ["question", "就这个问题继续问"],
-            ["cover", "继续问这篇"],
+            ["cover", "继续问“甲”"],
             ["versus", "继续问这几篇"],
         ];
         for (const [format, label] of wanted) {

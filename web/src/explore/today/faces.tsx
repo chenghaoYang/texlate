@@ -14,7 +14,7 @@ import PaperFace from "../../paper/PaperFace";
 import { navigate } from "../../router";
 import { interfaceScheme } from "../../theme/preferences";
 import Title from "../../ui/Title";
-import { titleOf } from "../papers";
+import { shortOf, titleOf } from "../papers";
 import type { Span } from "./arrange";
 import {
     alcove,
@@ -27,7 +27,7 @@ import {
     type Numeral,
 } from "./cuts";
 import Headline from "./Headline";
-import { namesIn, splitName, strung } from "./names";
+import { splitName, strung } from "./names";
 import { createPlate } from "./plate";
 import { s } from "./strings";
 
@@ -142,7 +142,6 @@ export function ThreadFace(props: FaceProps) {
         const roll = dice(props.story.art.seed);
         return hung().map(() => roll.between(-2.6, 2.6));
     });
-    const nameOf = createMemo(() => namesIn(props.story));
     const design = washline(FROM, SAG);
     return (
         <Show
@@ -165,8 +164,9 @@ export function ThreadFace(props: FaceProps) {
                                         <PaperFace paper={paper} />
                                         <span>
                                             <b>
-                                                {nameOf()(paper) ||
-                                                    titleOf(paper, zh)}
+                                                <Title
+                                                    text={shortOf(paper, zh)}
+                                                />
                                             </b>
                                             {paper.published.slice(0, 4)}
                                         </span>
@@ -198,9 +198,9 @@ export function ThreadFace(props: FaceProps) {
                             >
                                 <PaperFace paper={paper} />
                                 <figcaption>
-                                    <Show when={nameOf()(paper)}>
-                                        {(name) => <b>{name()}</b>}
-                                    </Show>
+                                    <b>
+                                        <Title text={shortOf(paper, zh)} />
+                                    </b>
                                     {paper.published.slice(0, 4)}
                                 </figcaption>
                             </figure>
@@ -213,7 +213,6 @@ export function ThreadFace(props: FaceProps) {
 }
 
 export function VersusFace(props: FaceProps) {
-    const nameOf = createMemo(() => namesIn(props.story));
     const upright = () => props.span !== "narrow" && !props.bare;
     const side = (paper: PaperCard | undefined) => (
         <Show when={paper}>
@@ -222,10 +221,8 @@ export function VersusFace(props: FaceProps) {
                     <PaperFace paper={one()} />
                     <Show when={!props.bare}>
                         <figcaption>
-                            <b classList={{ whole: !nameOf()(one()) }}>
-                                <Title
-                                    text={nameOf()(one()) || titleOf(one(), zh)}
-                                />
+                            <b>
+                                <Title text={shortOf(one(), zh)} />
                             </b>
                             <span>
                                 <Title text={one().summary} />

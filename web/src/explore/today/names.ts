@@ -1,36 +1,9 @@
-// 今日里的叫法：论文自己起的短名，如 LiteFrame，没有时用故事里对它的叫法；
-// 题目里哪一段是名字；后面的提问框怎么写。
+// 今日里的叫法：题目里哪一段是论文的名字，一条脉络挂出哪几篇，后面的提问框怎么写。
 
 import type { PaperCard, Story } from "../../api/client";
-import { shortName } from "../../blocks/context";
-import { visualLength } from "../../paper/gist";
+import { currentLang } from "../../i18n";
+import { shortOf } from "../papers";
 import { s } from "./strings";
-
-/** 论文自己起的短名；没有时为空 */
-export const nickOf = (paper: PaperCard): string => {
-    const name = shortName(paper);
-    return paper.title.startsWith(name) && name !== paper.title ? name : "";
-};
-
-/** 比这更长的是一句话，不是名字 */
-const NAME = 12;
-
-/** 脉络那一块按先后列出的论文：哪一篇，怎么叫它 */
-const steps = (story: Story) =>
-    story.blocks.flatMap((block) =>
-        block.type === "timeline" ? block.items : [],
-    );
-
-/** 题目里没有短名的（如 SPIN），用故事里对它的叫法 */
-export function namesIn(story: Story): (paper: PaperCard) => string {
-    const called = new Map(
-        steps(story).map(({ paper, title }) => [paper, title]),
-    );
-    return (paper) => {
-        const name = called.get(paper.key) ?? "";
-        return nickOf(paper) || (visualLength(name) <= NAME ? name : "");
-    };
-}
 
 /** 一条脉络里挂出来的几篇：从头到尾均匀地挑，两头总在 */
 export function strung(
@@ -38,7 +11,14 @@ export function strung(
     papers: readonly PaperCard[],
     room: number,
 ): PaperCard[] {
-    const told = new Set(steps(story).map(({ paper }) => paper));
+    /** 脉络那一块讲到的 */
+    const told = new Set(
+        story.blocks.flatMap((block) =>
+            block.type === "timeline"
+                ? block.items.map(({ paper }) => paper)
+                : [],
+        ),
+    );
     const line = papers
         .filter(({ key }) => !told.size || told.has(key))
         .toSorted((a, b) => a.published.localeCompare(b.published));
@@ -55,7 +35,7 @@ export function splitName(
     papers: readonly PaperCard[],
 ): { name: string; rest: string } | undefined {
     const [, name, rest = ""] = /^([^：:]+)(?:[：:]\s*(.+))?$/.exec(title)!;
-    return papers.some((paper) => nickOf(paper) === name)
+    return papers.some(({ nick }) => nick === name)
         ? { name, rest }
         : undefined;
 }
@@ -73,14 +53,16 @@ export const longestWord = (title: string): number =>
         ),
     );
 
-/** 讲的是一个问题、一篇论文还是几篇 */
-const ABOUT: Record<Story["format"], keyof typeof s.askMore> = {
-    question: "question",
-    cover: "paper",
-    number: "paper",
-    primer: "paper",
-    thread: "papers",
-    versus: "papers",
-    gap: "papers",
-};
-export const askLabel = ({ format }: Story): string => s.askMore[ABOUT[format]];
+/** 只讲一篇论文的几种故事 */
+const SINGLE: readonly Story["format"][] = ["cover", "number", "primer"];
+
+/** 提问框和右键菜单里的“继续问”。讲一篇论文的写出它叫什么，借用题目的加引号 */
+export function askLabel(
+    { format }: Story,
+    [first]: readonly PaperCard[],
+): string {
+    if (format === "question") return s.askMore.question;
+    if (!first || !SINGLE.includes(format)) return s.askMore.papers;
+    const name = first.nick || `“${shortOf(first, currentLang() === "zh")}”`;
+    return s.askMore.paper(name);
+}

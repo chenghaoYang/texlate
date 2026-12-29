@@ -74,7 +74,7 @@ export const s = pick(
         related: "相关论文",
         askMore: {
             question: "就这个问题继续问",
-            paper: "继续问这篇",
+            paper: (name: string) => `继续问${name}`,
             papers: "继续问这几篇",
         },
         askHint: "想问什么",
@@ -155,7 +155,7 @@ export const s = pick(
         related: "Papers in this story",
         askMore: {
             question: "Keep asking about this question",
-            paper: "Ask about this paper",
+            paper: (name: string) => `Ask about ${name}`,
             papers: "Ask about these papers",
         },
         askHint: "What do you want to know?",
