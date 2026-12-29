@@ -373,6 +373,11 @@
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
 }
+/* 连同「出处」两个字一起换行 */
+.bk-from {
+    display: inline-block;
+    max-width: 100%;
+}
 .bk-key > span + span {
     margin-left: 14px;
 }

@@ -14,7 +14,7 @@ import { s } from "../blocks/strings";
 import { closePeek, peek } from "../explore/papers";
 import { card } from "./_papers";
 import { flush } from "./_taskkit";
-import { mountToBody } from "./helpers";
+import { mountToBody, unmountLast } from "./helpers";
 
 const bar = (label: string, value: number, highlight = false) => ({
     label,
@@ -35,8 +35,11 @@ const draw = async (
     block: Block,
     onPick?: BlockContext["onPick"],
     papers: BlockContext["papers"] = {},
+    width = 680,
 ) => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(680);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+        width,
+    );
     mountToBody(() => <BlockView block={block} context={{ papers, onPick }} />);
     await flush();
     return document.querySelector<HTMLElement>(".bk-plot")!;
@@ -228,6 +231,24 @@ const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
     })),
 });
 const LOST = { found: false, page: null };
+
+it("窄处名字和出处会把条挤没时写到条的上面，够宽时仍在条的两边", async () => {
+    const papers = Object.fromEntries(
+        ["arxiv:1", "arxiv:2"].map((key, i) => [
+            key,
+            card(key, { short: `Cost-Aware Pretraining ${i}` }),
+        ]),
+    );
+    const block = backed({}, { paper: "arxiv:2" });
+    const beside = () =>
+        document.querySelectorAll(".bk-bar-track .bk-cite").length;
+    await draw(block, undefined, papers, 340);
+    expect(document.querySelectorAll(".bk-bar .bk-cite")).toHaveLength(2);
+    expect(beside()).toBe(0);
+    unmountLast();
+    await draw(block, undefined, papers, 1000);
+    expect(beside()).toBe(2);
+});
 
 it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
     await draw(backed({}, { page: 9, numbers: false }, LOST));

@@ -2,7 +2,6 @@
 
 import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { TableBlock } from "../api/client";
-import { openPaper, peekPaper } from "../explore/papers";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
@@ -11,6 +10,7 @@ import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
+import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import {
     backedIn,
@@ -30,20 +30,7 @@ function Head(props: { column: Column }) {
     const label = () => <Title text={props.column.label} />;
     return (
         <Show when={card()} fallback={label()}>
-            {(paper) => (
-                <button
-                    type="button"
-                    class="bk-paper-link"
-                    onClick={(e) => openPaper(paper(), e.currentTarget)}
-                    onKeyDown={(e) => {
-                        if (e.key !== " ") return;
-                        e.preventDefault();
-                        peekPaper(paper(), e.currentTarget);
-                    }}
-                >
-                    {label()}
-                </button>
-            )}
+            {(paper) => <PaperName paper={paper()}>{label()}</PaperName>}
         </Show>
     );
 }

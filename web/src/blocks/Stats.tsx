@@ -89,7 +89,7 @@ export default function Stats(props: { block: StatsBlock }) {
                 </For>
             </ul>
             <Notes
-                note={sources().common && s.allFrom}
+                note={sources().common ? s.allFrom : undefined}
                 cite={sources().common}
                 about="number"
             />
