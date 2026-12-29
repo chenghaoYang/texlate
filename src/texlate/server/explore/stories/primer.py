@@ -12,7 +12,7 @@ from texlate.server.explore.stories.desk import (
     Draft,
     cite_said,
     listing,
-    prose,
+    paragraph,
     telling,
 )
 
@@ -35,18 +35,16 @@ _TEXT: Final = {
     "zh": {
         "dek": "{names}都引用了它，你还没有收进来。",
         "dek_many": "{names}等{n}篇都引用了它，你还没有收进来。",
-        "what": "**它讲了什么** {brief}",
-        "how": "**引用它的几篇，各自是怎么说的**",
-        "row": "**{name}** {text}",
+        "what": "它讲了什么",
+        "how": "引用它的几篇，各自是怎么说的",
         "teaser": "补上{name}这一课",
     },
     "en": {
         "dek": "{names} all cite it, and it is not in your library yet.",
         "dek_many": "{names} and others, {n} papers in all, cite it. It is not in your"
         " library yet.",
-        "what": "**What it says** {brief}",
-        "how": "**What the papers citing it say**",
-        "row": "**{name}** {text}",
+        "what": "What it says",
+        "how": "What the papers citing it say",
         "teaser": "catch up on {name}",
     },
 }
@@ -78,16 +76,13 @@ def _draft(desk: Desk, each: Candidate) -> Draft | None:
         return None
     told.sort(key=lambda row: -row[0].weight)
     rows = [
-        cited(
-            words["row"].format(name=desk.name(citer), text=said.text),
-            cite_said(citer, said),
-        )
+        cited(desk.entry(citer, said.text), cite_said(citer, said))
         for said, citer in told[:_SHOWN]
     ]
     blocks: list[Block] = []
     if brief:
-        blocks.append(prose(words["what"].format(brief=brief)))
-    blocks += [prose(words["how"]), listing(rows)]
+        blocks.append(paragraph(words["what"], cited(brief)))
+    blocks.append(listing(words["how"], rows))
     names = desk.names(citers[:2] if citers[_CITERS:] else citers)
     dek = words["dek_many" if citers[_CITERS:] else "dek"]
     return Draft(

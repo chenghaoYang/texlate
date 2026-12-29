@@ -11,7 +11,13 @@ from texlate.server.explore.gaps import gaps
 from texlate.server.explore.islands import islands_of
 from texlate.server.explore.notes import cited
 from texlate.server.explore.stars import Sky
-from texlate.server.explore.stories.desk import Draft, callout, listing, prose
+from texlate.server.explore.stories.desk import (
+    Draft,
+    callout,
+    listing,
+    paragraph,
+    prose,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,8 +30,8 @@ _TEXT: Final = {
     "zh": {
         "title": "{one}，能不能用在{other}上",
         "dek": "{name_one}在做前者，{name_other}在做后者，你库里没有一篇同时谈到两者。",
-        "sides": "**两边各自做到了哪里**",
-        "why": "**为什么说是空白** {text}",
+        "sides": "两边各自做到了哪里",
+        "why": "为什么说是空白",
         "ask": "可以这样问下去",
         "bound": "这里只看了你库里的论文。别处也许已经有人做过，提问时会到arXiv再查一遍。",
         "teaser": "想想{one}能不能用在{other}上",
@@ -34,8 +40,8 @@ _TEXT: Final = {
         "title": "Could {one} work for {other}?",
         "dek": "{name_one} covers the first and {name_other} the second. Nothing in your"
         " library covers both.",
-        "sides": "**Where each side stands**",
-        "why": "**Why this counts as a gap** {text}",
+        "sides": "Where each side stands",
+        "why": "Why this counts as a gap",
         "ask": "A question to start from",
         "bound": "This looks only at your library. Someone may have done it already, and"
         " asking will search arXiv again.",
@@ -57,11 +63,10 @@ def _draft(desk: Desk, gap: AtlasGap, near: str, far: str) -> Draft:
     """``near`` 是出做法的一篇，``far`` 是有场景的一篇。"""
     words = _TEXT[desk.lang]
     one, _, other = gap.title.partition(" × ")
-    rows = [cited(f"**{desk.name(key)}** {desk.brief(key)}") for key in gap.papers]
+    rows = [cited(desk.entry(key, desk.brief(key))) for key in gap.papers]
     blocks: list[Block] = [
-        prose(words["sides"]),
-        listing(rows),
-        prose(words["why"].format(text=gap.text)),
+        listing(words["sides"], rows),
+        paragraph(words["why"], cited(gap.text)),
         callout("question", words["ask"], gap.question),
         prose(words["bound"]),
     ]

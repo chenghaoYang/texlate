@@ -150,8 +150,8 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
         if topic in central(paper.topics) and desk.brief(key)
     ]
     if own:
-        rows = [cited(f"**{desk.name(key)}** {desk.brief(key)}") for key in own[:3]]
-        blocks += [prose(f"**{words['own']}**"), listing(rows)]
+        rows = [cited(desk.entry(key, desk.brief(key))) for key in own[:3]]
+        blocks.append(listing(words["own"], rows))
     start, end = (
         words["month"].format(year=s.date[:4], month=month, name=month_abbr[month])
         for s in (steps[0], steps[-1])

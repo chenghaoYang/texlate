@@ -166,6 +166,11 @@ class Desk:
         label = self.label(key)
         return f"《{label}》" if self.lang == "zh" else label
 
+    def entry(self, key: str, text: str) -> str:
+        """列表里讲一篇论文的一行：名字在前，后面是说它的话。"""
+        name, colon = self.name(key), "**：" if self.lang == "zh" else ":** "
+        return f"**{name}{colon}{text}"
+
     def names(self, keys: Sequence[str]) -> str:
         """几篇连着念。"""
         shown = [self.name(key) for key in keys]
@@ -291,15 +296,15 @@ def prose(text: str, cites: Sequence[Cite] = ()) -> ProseBlock:
 
 
 def paragraph(lead: str, note: Note) -> ProseBlock:
-    """一段正文，角标留在原来的位置；``lead`` 是开头加粗的小标题，有它时文中不再加粗。"""
-    text = f"**{lead}** {note.text.replace('**', '')}" if lead else note.text
+    """一段正文，角标留在原来的位置；``lead`` 是单独占一行的小标题。"""
+    text = f"### {lead}\n\n{note.text}" if lead else note.text
     return ProseBlock(type="prose", text=tight(text), cites=note.cites)
 
 
-def listing(rows: Iterable[Note]) -> ProseBlock:
-    """每行一条，出处跟在各行里。"""
+def listing(lead: str, rows: Iterable[Note]) -> ProseBlock:
+    """小标题下每行一条，出处跟在各行里。"""
     items = [replace(row, text=f"- {row.text}") for row in rows]
-    return paragraph("", reduce(lambda one, other: joined(one, other, "\n"), items))
+    return paragraph(lead, reduce(lambda one, other: joined(one, other, "\n"), items))
 
 
 def caveat(title: str, note: Note) -> Block:

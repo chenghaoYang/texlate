@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.explore.citing import everything_about
 from texlate.server.explore.excerpt import short_title, tight
 from texlate.server.explore.lexicon import TOPICS
-from texlate.server.explore.notes import conclusion, method_of, relations_of
+from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
 from texlate.server.explore.reasons import central
 from texlate.server.explore.stories.desk import (
@@ -21,6 +21,8 @@ from texlate.server.explore.stories.desk import (
     cite_finding,
     cite_said,
     in_turn,
+    listing,
+    paragraph,
     prose,
     split,
 )
@@ -80,7 +82,8 @@ _TEXT: Final = {
         "own": "两篇都在你库里",
         "apart": "，有{n}篇相同的参考文献，却谁也没有引用谁。",
         "unlinked": "，谁也没有引用谁。",
-        "opposed": "**精读怎么看它们的分歧** {text}（这句是模型归纳的，细节以原文为准。）",
+        "opposed": "精读怎么看它们的分歧",
+        "inferred": "{text}（这句是模型归纳的，细节以原文为准。）",
         "linked": "，{later}引用了{earlier}。",
         "table": "逐项放在一起",
         "problem": "要解决的",
@@ -93,7 +96,7 @@ _TEXT: Final = {
         "said": "{one}里有一句直接的比较，全文{n}次提到对方。",
         "said_once": "{one}里有一句直接的比较。",
         "side": "这是{one}一方的说法。{other}还不在你库里，它自己怎么说，要看原文。",
-        "brief": "**{name}** {brief}",
+        "briefs": "两篇各讲了什么",
         "teaser": "把{one}和{other}放在一起比一比",
     },
     "en": {
@@ -102,7 +105,7 @@ _TEXT: Final = {
         "said_once": "{one} compares itself with {other}.",
         "side": "This is how {one} sees it. {other} is not in your library yet, so read"
         " it before you take sides.",
-        "brief": "**{name}** {brief}",
+        "briefs": "What each one says",
         "teaser": "compare {one} with {other}",
     },
 }
@@ -179,7 +182,8 @@ def _side_by_side(desk: Desk, pair: tuple[str, str], topic: str, opposed: str) -
     alike = all(topic in central(paper.topics) for paper in papers)
     blocks: list[Block] = [_table(desk, papers)]
     if opposed:
-        blocks.append(prose(words["opposed"].format(text=opposed)))
+        note = cited(words["inferred"].format(text=opposed))
+        blocks.append(paragraph(words["opposed"], note))
     if roots[_ROOTS:]:
         names = "".join(
             f"《{short_title(desk.titled(ref), 'zh')}》" for ref in roots[:_ROOTS]
@@ -299,11 +303,13 @@ def _in_their_words(desk: Desk, teller: str, each: Candidate, said: Said) -> Dra
         cite=cite_said(teller, said)[0],
     )
     blocks: list[Block] = [quote]
-    blocks += [
-        prose(words["brief"].format(name=name, brief=brief))
-        for name, brief in ((one, desk.brief(teller)), (other, desk.brief(key)))
-        if brief
+    rows = [
+        cited(desk.entry(which, brief))
+        for which in (teller, key)
+        if (brief := desk.brief(which))
     ]
+    if rows:
+        blocks.append(listing(words["briefs"], rows))
     blocks.append(prose(words["side"].format(one=one, other=other)))
     return Draft(
         format="versus",

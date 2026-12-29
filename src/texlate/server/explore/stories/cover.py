@@ -25,7 +25,6 @@ from texlate.server.explore.stories.desk import (
     owned_by,
     paragraph,
     picks,
-    prose,
     telling,
     whole,
 )
@@ -58,12 +57,12 @@ _TEXT: Final = {
         "often": "{citer}提到{n}次的{name}",
         "many": "你库里{n}篇都引用的{name}",
         "missing": "你还没有收进来。",
-        "what": "**它讲了什么** {text}",
+        "what": "它讲了什么",
         "problem": "要解决的",
         "insight": "关键观察",
         "how": "怎么做",
-        "found": "**测到了什么**",
-        "said": "**{citer}怎么说它**",
+        "found": "测到了什么",
+        "said": "{citer}怎么说它",
         "doubt": "读的时候留意",
         "near": "你库里和它最近的几篇",
         "relation": "它和你库里论文的关系",
@@ -81,8 +80,8 @@ _TEXT: Final = {
         "often": "{name}, mentioned {n} times in {citer}",
         "many": "{name}, cited by {n} papers you have",
         "missing": "It is not in your library yet. ",
-        "what": "**What it says** {text}",
-        "said": "**What {citer} says about it**",
+        "what": "What it says",
+        "said": "What {citer} says about it",
         "near": "Closest in your library",
         "relation": "How it relates to your library",
         "mentions": "Mentions it {n} times",
@@ -113,7 +112,7 @@ def _fresh(desk: Desk) -> Iterator[Draft]:
         if not reasons or not desk.brief(key):
             continue
         brief = desk.brief(key)
-        blocks: list[Block] = [prose(words["what"].format(text=brief))]
+        blocks: list[Block] = [paragraph(words["what"], cited(brief))]
         # 一篇库内论文只说一条关系，最具体的那条。
         related = {r.papers[0]: r.text for r in reversed(reasons) if r.papers}
         if related:
@@ -169,7 +168,7 @@ def _from_library(desk: Desk, paper: LibraryPaper) -> Draft:
     words, brief = _TEXT[desk.lang], desk.brief(paper.key)
     # 精读只有中文的，英文界面用摘要。
     told = _reading(paper) if desk.lang == "zh" else []
-    blocks: list[Block] = told or [prose(words["what"].format(text=brief))]
+    blocks: list[Block] = told or [paragraph(words["what"], cited(brief))]
     near = [
         (key, reason.text)
         for key in _closest(desk, paper.key)
@@ -206,7 +205,7 @@ def _reading(paper: LibraryPaper) -> list[Block]:
         blocks.append(stats)
     elif findings:
         rows = [cited(f.claim, [cite_finding(paper, f)]) for f in findings]
-        blocks += [prose(words["found"]), listing(rows)]
+        blocks.append(listing(words["found"], rows))
     if doubts := doubts_of(paper):
         blocks.append(caveat(words["doubt"], doubts[0]))
     return blocks
@@ -238,8 +237,8 @@ def _leant_on(desk: Desk) -> Iterator[Draft]:
         blocks: list[Block] = []
         brief = desk.brief(key)
         if brief:
-            blocks.append(prose(words["what"].format(text=brief)))
-        blocks += [prose(words["said"].format(citer=desk.name(teller))), listing(rows)]
+            blocks.append(paragraph(words["what"], cited(brief)))
+        blocks.append(listing(words["said"].format(citer=desk.name(teller)), rows))
         related = [
             (citer, words["mentions" if times > 1 else "cites"].format(n=times))
             for citer in citers[:_NEAR]
