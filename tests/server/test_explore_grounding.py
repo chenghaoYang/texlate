@@ -55,6 +55,17 @@ class TestNumberedEvidence:
         assert pages == [4, 7, None]
         assert dropped == 0
 
+    def test_a_mark_after_the_full_stop_still_belongs_to_that_sentence(self) -> None:
+        checked = check(type="prose", text="快 35%。[E1]准确率 60.9。 [E2]")
+        assert checked.block is not None
+        assert checked.block.text == "快 35%[1]。准确率 60.9[2]。"
+        assert [item.numbers for item in checked.block.cites] == [True, True]
+        copied = [{"paper": FAST, "page": 4, "quote": quote} for quote in (SPEED, ROW)]
+        text = "快 35%。[1]准确率 60.9。[2]"
+        checked = check(type="prose", text=text, cites=copied)
+        assert checked.block is not None
+        assert [item.numbers for item in checked.block.cites] == [True, True]
+
     def test_a_number_that_does_not_exist_is_removed_and_counted(self) -> None:
         assert prose("快 35%[E1]，更准[E9]。") == ("快 35%[1]，更准。", [4], 1)
         bars = [
