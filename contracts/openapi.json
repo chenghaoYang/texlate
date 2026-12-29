@@ -10609,7 +10609,7 @@
     },
     "/api/task/{task_id}/cover": {
       "get": {
-        "description": "返回首页 JPEG，原文优先、译本其次；没有可用首页时 404，由前端排版封面接替。",
+        "description": "返回首页 JPEG，长边 ``px`` 像素；没有可用首页时 404，由前端排版封面接替。\n\n``side`` 指定要原文（``en``）还是译文（``zh``）；不指定时原文优先、译本其次。",
         "operationId": "cover_get_api_task__task_id__cover_get",
         "parameters": [
           {
@@ -10628,6 +10628,38 @@
             "schema": {
               "default": 0,
               "title": "Rev",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Side"
+            }
+          },
+          {
+            "in": "query",
+            "name": "px",
+            "required": false,
+            "schema": {
+              "default": 560,
+              "maximum": 2400,
+              "minimum": 200,
+              "title": "Px",
               "type": "integer"
             }
           }

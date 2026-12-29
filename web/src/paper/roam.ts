@@ -87,16 +87,48 @@ export function roam(e: KeyboardEvent & { currentTarget: Element }): void {
     frame(next).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
+const KEYS: readonly StepKey[] = [
+    "ArrowRight",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowUp",
+];
+/** 往每个方向看几步 */
+const AHEAD = 2;
+
+/** 往四周各走几步会遇到的，走法由 next 给出；没有路了就停 */
+export function lookAround<T>(
+    from: T,
+    next: (from: T, key: StepKey) => T | undefined,
+): T[] {
+    const found = new Set<T>();
+    for (const key of KEYS) {
+        let at: T | undefined = from;
+        for (let i = 0; i < AHEAD; i++) {
+            at = next(at, key);
+            if (at === undefined) break;
+            found.add(at);
+        }
+    }
+    found.delete(from);
+    return [...found];
+}
+
 /** 从某个条目打开速览后，方向键接着走到同一页面里的别的论文 */
 export function stepFrom(entry: Element): Step {
     const scope = entry.closest("main, dialog, [data-roam-scope]") ?? document;
     let at = entry.querySelector("[data-roam]") ?? entry;
-    return (key) => {
-        const next = neighbour(at, key, scope, (stop) => papers.has(stop));
-        if (!next) return undefined;
-        at = next;
-        const origin = frame(next);
+    const next = (from: Element, key: StepKey): Element | undefined =>
+        neighbour(from, key, scope, (stop) => papers.has(stop));
+    const step: Step = (key) => {
+        const to = next(at, key);
+        if (!to) return undefined;
+        at = to;
+        const origin = frame(to);
         origin.scrollIntoView({ block: "nearest", inline: "nearest" });
-        return { paper: papers.get(next)!(), origin };
+        return { paper: papers.get(to)!(), origin };
     };
+    step.near = () =>
+        lookAround(at, next).flatMap((stop) => papers.get(stop)?.() ?? []);
+    return step;
 }

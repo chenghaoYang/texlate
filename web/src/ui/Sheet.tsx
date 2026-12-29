@@ -4,7 +4,7 @@
 import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../components/Icon";
-import { flyFrom, flyInto, play, SMOOTH, SNAPPY } from "../motion/spring";
+import { flyFrom, flyInto, halt, play, SMOOTH, SNAPPY } from "../motion/spring";
 import { ui } from "./strings";
 
 export interface SheetProps {
@@ -13,9 +13,13 @@ export interface SheetProps {
     label: string;
     /** 触发它的元素；给出后以它的位置为起点展开 */
     origin?: () => Element | null | undefined;
+    /** 面板里与来处相同的那一块，如速览里的封面：展开和收起时两者叠在一起 */
+    match?: () => Element | undefined;
     /** page 用于长文，card 用于速览，panel 贴在右侧 */
     size?: "page" | "card" | "panel";
     class?: string;
+    /** 面板的尺寸变量，如 --sheet-width */
+    style?: JSX.CSSProperties;
     /** 交出带动画的关闭，供按键或面板里的按钮使用 */
     closer?(close: () => void): void;
     children: JSX.Element;
@@ -58,7 +62,7 @@ function SheetBody(props: SheetProps) {
                 { transform: "translateX(48px)" },
                 { transform: "none" },
             ]);
-        else if (from) flyFrom(dialog, from, SMOOTH);
+        else if (from) flyFrom(dialog, from, SMOOTH, props.match?.());
         else
             play(
                 dialog,
@@ -78,14 +82,17 @@ function SheetBody(props: SheetProps) {
     const close = async () => {
         if (closing) return;
         closing = true;
+        dialog.dataset.leaving = "";
         const home =
             props.size === "panel" ? undefined : homeOf(props.origin?.());
+        // 展开到一半或正被下拉时，从眼前的样子接着收，不先跳回原位
+        const here = halt(dialog);
         const leave =
-            (home && flyInto(dialog, home)) ||
+            (home && flyInto(dialog, home, here, props.match?.())) ||
             play(
                 dialog,
                 [
-                    { opacity: 1 },
+                    { ...here },
                     { opacity: 0, transform: "translateY(12px) scale(0.985)" },
                 ],
                 { duration: 160, easing: "ease-in" },
@@ -96,27 +103,30 @@ function SheetBody(props: SheetProps) {
     };
     props.closer?.(() => void close());
 
+    /** 指针下面还有能往回滚的内容，这一下归它 */
+    const scrolled = (from: EventTarget | null) => {
+        for (
+            let el = from as Element | null;
+            el && el !== dialog;
+            el = el.parentElement
+        )
+            if (el.scrollTop > 0) return true;
+        return false;
+    };
     /** 已在顶部时继续下拉，面板跟手下移；松手后关闭或弹回 */
     const onWheel = (e: WheelEvent) => {
-        if (props.size === "panel" || scroller.scrollTop > 0) return;
-        if (e.deltaY >= 0 && pull === 0) return;
+        if (props.size === "panel" || closing || scrolled(e.target)) return;
+        if (pull === 0 && (e.deltaY >= 0 || Math.abs(e.deltaX) > -e.deltaY))
+            return;
         pull = Math.max(0, pull - e.deltaY * 0.4);
         dialog.style.transform = `translateY(${pull}px) scale(${1 - pull / 2400})`;
         window.clearTimeout(settle);
         settle = window.setTimeout(() => {
-            const distance = pull;
+            const far = pull > DISMISS_PULL;
             pull = 0;
-            dialog.style.transform = "";
-            if (distance > DISMISS_PULL) void close();
-            else
-                play(
-                    dialog,
-                    [
-                        { transform: `translateY(${distance}px)` },
-                        { transform: "none" },
-                    ],
-                    SNAPPY,
-                );
+            if (far) return void close();
+            const { transform } = halt(dialog);
+            play(dialog, [{ transform }, { transform: "none" }], SNAPPY);
         }, 90);
     };
 
@@ -125,6 +135,7 @@ function SheetBody(props: SheetProps) {
             <dialog
                 ref={(el) => (dialog = el)}
                 class={`ui-sheet ui-sheet-${props.size ?? "card"} ${props.class ?? ""}`}
+                style={props.style}
                 aria-label={props.label}
                 onCancel={(e) => {
                     e.preventDefault();

@@ -368,8 +368,10 @@ describe("选中与键盘", () => {
         press(" ");
         expect(peek()?.paper.task_id).toBe("a");
         // 正在翻译的没有内容可看，跳过它
-        const next = peek()?.step?.("ArrowRight");
-        expect(next?.paper.task_id).toBe("c");
+        const step = peek()!.step!;
+        expect(step.near?.().map((paper) => paper.task_id)).toEqual(["c", "d"]);
+        expect(picked()).toEqual(["a"]);
+        expect(step("ArrowRight")?.paper.task_id).toBe("c");
         expect(picked()).toEqual(["c"]);
     });
 
