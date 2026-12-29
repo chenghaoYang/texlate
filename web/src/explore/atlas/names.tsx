@@ -26,13 +26,16 @@ import { veil } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
-    /** 换排列、筛选或焦点时重新安排一遍；gutter 是行首有多宽，没有分行时为 0 */
+    /**
+     * 换排列、筛选或焦点时重新安排一遍，由之后的 follow 动手；筛掉的论文，名字马上收起。
+     * gutter 是行首有多宽，没有分行时为 0
+     */
     write(view: NamesView, gutter: number): void;
     /** 指针停在什么上：题目或介绍盖在最上层，不挤开别人。
         land 表示停在陆地上而不是岛名上，这时只补没有写出来的岛名 */
     point(target: Target | undefined, land?: boolean): void;
-    /** 跟着镜头走；room 是没有被浮层挡住的区域 */
-    follow(room: Rect): void;
+    /** 跟着镜头走；room 是没有被浮层挡住的区域。返回真时还没有安排完，要再来一帧 */
+    follow(room: Rect): boolean;
     /** 全部退场，换排列时用 */
     hush(): void;
     /** 指针落在哪个标签上 */
@@ -42,6 +45,10 @@ export interface Names {
     dispose(): void;
 }
 
+/** 一帧里最多花这么久安排，毫秒。上千篇时分好几帧排完，画面不停顿 */
+const SHARE = 6;
+/** 筛选连续变化时，排完一遍至少歇这么久再排，毫秒 */
+const BEAT = 120;
 /** 介绍一座岛的小卡片最宽多少 */
 const CARD = 250;
 /** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
@@ -60,11 +67,17 @@ export function createNames(
 ): Names {
     const wording = createWording(host);
     const drafts = createDrafts(chart, wording);
-    const tags = createTags(host);
+    const tags = createTags(host, () => stage.wake());
     let items: Item[] = [];
     let pointed: Target | undefined;
     let onLand = false;
+    /** 已经安排好的那一份 */
     let view: NamesView | undefined;
+    /** 等着安排的，和正在安排的 */
+    let waiting: [NamesView, number] | undefined;
+    let work: Generator<void> | undefined;
+    /** 从这一刻起才可以再安排一遍 */
+    let rested = 0;
     /** 画着的线经过哪些地方，世界坐标；放大以后取得更密 */
     let wires: Point[] = [];
     /** wires 是照哪个比例取的 */
@@ -269,73 +282,102 @@ export function createNames(
         );
     };
 
+    // ---------- 安排 ----------
+
+    function* arrange(next: NamesView, gutter: number): Generator<void> {
+        const { layout } = next;
+        const base = stage.camera.base();
+        const frame = stage.camera.frame();
+        const seen = stage.camera.seen();
+        const list = drafts.list(next, base, frame, seen);
+        // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
+        const shrink = dotScale(layout.near * base);
+        const dots = [...next.present].map((paper): Dot => {
+            const faint = next.alpha[paper.index] < 1;
+            return {
+                x: layout.x[paper.index],
+                y: layout.y[paper.index],
+                r: dotReach(paper, shrink),
+                own: paper.index,
+                // 退后的点能让才让
+                soft: !!next.only && faint,
+                faint,
+            };
+        });
+        const beads = wiresOf(next, BEADS).map(([x, y]) => ({
+            x,
+            y,
+            r: 1,
+            soft: true,
+        }));
+        const planned = yield* plan(
+            list,
+            [...dots, ...beads],
+            base,
+            CLOSEST / layout.near,
+            next.framed ? seen : frame,
+            next.isles || next.named.length
+                ? base * stage.camera.goal().k
+                : undefined,
+        );
+        const slots = planned.map((own) =>
+            // 缩到比全图还小时会弹回来，这期间照旧显示
+            own.map((one) => (one.from <= base ? { ...one, from: 0 } : one)),
+        );
+        view = next;
+        traced = 0;
+        stage.veil(veil(list, slots, dots));
+        items = list.flatMap(({ own, x, y, ...one }, i) =>
+            slots[i].map(({ form, spot, from, to }): Item => {
+                const [dx, dy] = one.forms[form].spots[spot];
+                return {
+                    ...one.bodies[form],
+                    id: `${one.id}:${form}:${spot}`,
+                    side: one.sides?.[spot] ?? "middle",
+                    dx,
+                    dy,
+                    from,
+                    to,
+                    own,
+                    target: one.target,
+                    faint: one.faint,
+                    anchor:
+                        own === undefined
+                            ? () => stage.project(x, y)
+                            : dotOf(own),
+                };
+            }),
+        );
+        items.push(...rowItems(layout, next.present, gutter, base));
+    }
+    /** 正在排的可能是上一份：后来又筛掉的论文，名字不写 */
+    const keep = () => {
+        if (!waiting) return;
+        const [{ present }] = waiting;
+        items = items.filter(
+            ({ own }) => own === undefined || present.has(chart.papers[own]),
+        );
+    };
+    /** 接着安排一会儿；还没有排完时为真 */
+    const proceed = (): boolean => {
+        const start = performance.now();
+        if (!work && waiting && start >= rested) {
+            work = arrange(...waiting);
+            waiting = undefined;
+        }
+        while (work && performance.now() - start < SHARE)
+            if (work.next().done) {
+                work = undefined;
+                rested = performance.now() + BEAT;
+                keep();
+            }
+        return !!(work ?? waiting);
+    };
+
     return {
         write(next, gutter) {
-            view = next;
-            traced = 0;
-            const { layout } = next;
-            const base = stage.camera.base();
-            const frame = stage.camera.frame();
-            const seen = stage.camera.seen();
-            const list = drafts.list(next, base, frame, seen);
-            // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
-            const shrink = dotScale(layout.near * base);
-            const dots = [...next.present].map((paper): Dot => {
-                const faint = next.alpha[paper.index] < 1;
-                return {
-                    x: layout.x[paper.index],
-                    y: layout.y[paper.index],
-                    r: dotReach(paper, shrink),
-                    own: paper.index,
-                    // 退后的点能让才让
-                    soft: !!next.only && faint,
-                    faint,
-                };
-            });
-            const beads = wiresOf(next, BEADS).map(([x, y]) => ({
-                x,
-                y,
-                r: 1,
-                soft: true,
-            }));
-            const slots = plan(
-                list,
-                [...dots, ...beads],
-                base,
-                CLOSEST / layout.near,
-                next.framed ? seen : frame,
-                next.isles || next.named.length
-                    ? base * stage.camera.goal().k
-                    : undefined,
-            ).map((own) =>
-                // 缩到比全图还小时会弹回来，这期间照旧显示
-                own.map((one) =>
-                    one.from <= base ? { ...one, from: 0 } : one,
-                ),
-            );
-            stage.veil(veil(list, slots, dots));
-            items = list.flatMap(({ own, x, y, ...one }, i) =>
-                slots[i].map(({ form, spot, from, to }): Item => {
-                    const [dx, dy] = one.forms[form].spots[spot];
-                    return {
-                        ...one.bodies[form],
-                        id: `${one.id}:${form}:${spot}`,
-                        side: one.sides?.[spot] ?? "middle",
-                        dx,
-                        dy,
-                        from,
-                        to,
-                        own,
-                        target: one.target,
-                        faint: one.faint,
-                        anchor:
-                            own === undefined
-                                ? () => stage.project(x, y)
-                                : dotOf(own),
-                    };
-                }),
-            );
-            items.push(...rowItems(layout, next.present, gutter, base));
+            waiting = [next, gutter];
+            keep();
         },
         point(target, land = false) {
             pointed = target;
@@ -343,6 +385,7 @@ export function createNames(
         },
         follow(room) {
             area = room;
+            const more = proceed();
             const extra = hovering(room);
             const bare = tags.follow(
                 extra
@@ -357,8 +400,11 @@ export function createNames(
                 room,
             );
             stage.part(crossed(bare));
+            return more;
         },
         hush() {
+            work = waiting = undefined;
+            rested = 0;
             items = [];
             stage.veil([]);
             tags.follow([], 1, { x: 0, y: 0, w: 0, h: 0 });

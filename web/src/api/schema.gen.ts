@@ -515,6 +515,7 @@ export interface components {
     };
     DoneEventData: {
       artifacts: Record<string, string>;
+      published_rev?: number;
       stats: components["schemas"]["DoneStats"];
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth" | "deleted";
     };
@@ -769,7 +770,7 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
       reading: components["schemas"]["InsightReading"] | null;
-      source: "ready" | "pending" | "failed" | "missing";
+      source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
     };
     Job: {
@@ -1397,6 +1398,7 @@ export interface components {
     };
     TaskEventFrame: components["schemas"]["SnapshotEventFrame"] | components["schemas"]["StageEventFrame"] | components["schemas"]["ChunkEventFrame"] | components["schemas"]["LogEventFrame"] | components["schemas"]["WarningEventFrame"] | components["schemas"]["ErrorEventFrame"] | components["schemas"]["DoneEventFrame"] | components["schemas"]["ResyncEventFrame"] | components["schemas"]["FixloopEventFrame"] | components["schemas"]["LogfixEventFrame"];
     TaskListItem: {
+      art: components["schemas"]["Art"];
       arxiv_id: string | null;
       counters: components["schemas"]["TaskCounters"];
       created_at: number;
@@ -1451,6 +1453,7 @@ export interface components {
       [key: string]: unknown;
     };
     TaskSnapshot: {
+      art: components["schemas"]["Art"];
       artifacts: Record<string, string>;
       arxiv_id?: string;
       counters: components["schemas"]["TaskCounters"];

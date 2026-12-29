@@ -77,7 +77,7 @@ class LibraryPaper(BaseModel):
     """每个译本保留独立的摘要、关键词及段落定位。
 
     带缺省值的字段不随译本固定，由接口按当前状态填入：``nick``、``short`` 与
-    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前修订的
+    ``short_zh`` 是这篇论文的名字和短称呼，同 ``PaperCard``；``takeaway`` 是当前原文的
     精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。
     """
 

@@ -49,6 +49,16 @@ it("题目开头是论文的名字才拆成两级", () => {
     expect(splitName("知识蒸馏，两篇放在一起看", [spc])).toBe(undefined);
 });
 
+it("题目写坏了也不出错，认得出名字的照样拆", () => {
+    for (const title of ["", "：", "结论：", "DeepSeek-R1:"])
+        expect(splitName(title, [nameless, spc])).toBe(undefined);
+    expect(splitName("SPC：", [spc])).toEqual({ name: "SPC", rest: "" });
+    expect(splitName("SPC：自博弈评审\n换了一行", [spc])).toEqual({
+        name: "SPC",
+        rest: "自博弈评审\n换了一行",
+    });
+});
+
 describe("继续问", () => {
     const ask = (format: Story["format"], ...papers: (typeof spc)[]) =>
         askLabel({ ...thread(), format }, papers);

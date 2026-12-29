@@ -35,6 +35,8 @@ _PROSE, _JOINTS = 20, 6
 #: 表格的一行至少两格有数，上面至多带两行表头；比 ``_CELL`` 还长的是旁边一栏的正文
 _NUMBERS, _HEADER, _CELL = 2, 2, 40
 _GAP = re.compile(r"\s{2,}")
+#: 本机工具读一份 PDF 只要几秒，这么久还没完就是卡住了
+_LIMIT_S = 60
 #: 一页的表格另外按行列出时，前面隔着这一行
 TABLES = "[本页表格, 按行]"
 _KEYS = {
@@ -63,33 +65,29 @@ def child_env() -> dict[str, str]:
     }
 
 
-async def run_quietly(
-    command: list[str],
-    data: bytes = b"",
-    *,
-    cwd: str | None = None,
-    env: dict[str, str] | None = None,
-) -> bytes | None:
-    """运行子进程并返回标准输出，失败返回 ``None``；取消时回收整个进程组。"""
+async def run_quietly(command: list[str]) -> bytes | None:
+    """运行子进程并返回标准输出，失败或一分钟还没完返回 ``None``；停下时回收整个进程组。"""
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
-            stdin=PIPE,
+            stdin=DEVNULL,
             stdout=PIPE,
             stderr=DEVNULL,
-            cwd=cwd,
-            env=child_env() | (env or {}),
+            env=child_env(),
             start_new_session=True,
         )
     except OSError:
         return None
     try:
-        output, _ = await process.communicate(data)
-    except asyncio.CancelledError:
+        async with asyncio.timeout(_LIMIT_S):
+            output, _ = await process.communicate()
+    except (asyncio.CancelledError, TimeoutError) as stopped:
         # 进程组可能恰好已退出，macOS 此时报 PermissionError。
         with suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
         await process.communicate()
+        if isinstance(stopped, TimeoutError):
+            return None
         raise
     return output if process.returncode == 0 else None
 

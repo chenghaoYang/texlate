@@ -7,8 +7,10 @@ import {
     createSignal,
     Index,
     on,
+    onCleanup,
     Show,
 } from "solid-js";
+import type { PaperCard } from "../../api/client";
 import type { BlockContext } from "../../blocks/BlockView";
 import Icon from "../../components/Icon";
 import { isLive } from "../../insight/reading";
@@ -38,6 +40,7 @@ import { createDrop } from "./drop";
 import History from "./History";
 import Home from "./Home";
 import { cardsOf, libraryPapers, withSaved } from "./library";
+import { tooLong } from "./Room";
 import { createSession } from "./session";
 import { rehearse } from "./stage";
 import { s } from "./strings";
@@ -98,7 +101,7 @@ export default function AskPage() {
     void loadSaved();
     keepTime();
 
-    const open = () => !!session.id() || !!session.sent();
+    const open = () => !!session.id() || !!session.pending();
     const threads = () => session.list.data()?.threads;
     const title = () =>
         session.turns()[0]?.question ??
@@ -129,7 +132,7 @@ export default function AskPage() {
     };
     const send = async () => {
         const question = wording();
-        if (!question || session.live()) return;
+        if (!question || tooLong(question) || session.live()) return;
         const kept = { text: text(), item: item() };
         clearWords();
         // 没送出去就把字还回来，除非已经在写别的
@@ -138,24 +141,34 @@ export default function AskPage() {
         setItem(kept.item);
     };
 
+    /** 名片到了就选上；这中间去了别处就算了 */
+    const take = (cards: Promise<PaperCard[]>) => {
+        let gone = false;
+        onCleanup(() => (gone = true));
+        void cards.then((list) => gone || setPapers(list));
+    };
     // 带着问题来的直接开始问，只带着论文来的先替人选好
     createEffect(
         on(route, (now) => {
             if (now.page !== "ask" || now.thread) return;
             const { question, scope = [] } = now;
-            if (question) void ask(question, scope);
-            if (scope.length) void cardsOf(scope, choices()).then(setPapers);
+            if (question)
+                void ask(question, scope).then((arrived) => {
+                    // 没送到就留在输入框里，改一改还能再问
+                    if (!arrived && !text()) setText(question);
+                });
+            if (scope.length) take(cardsOf(scope, choices()));
         }),
     );
-    // 看着哪段提问，就接着用它当初的范围；回到首页从头选
+    // 看着哪段提问，就接着用它当初的范围；离开它时从头选，不带进下一问
     createEffect(
         on(
             () => session.thread.data()?.id,
-            (now, before) => {
-                const scope = session.thread.data()?.scope ?? [];
-                if (now)
-                    void cardsOf(scope, Object.values(cited())).then(setPapers);
-                else if (before) setPapers([]);
+            (now) => {
+                if (!now) return;
+                const { scope, papers } = session.thread.data()!;
+                take(cardsOf(scope, Object.values(papers)));
+                onCleanup(() => setPapers([]));
             },
         ),
     );

@@ -32,6 +32,7 @@ from texlate.server.http import (
     _options_json_checked,
 )
 from texlate.server.runner import artifact_urls
+from texlate.server.schemas.art import task_art
 from texlate.server.schemas.tasks import (
     AcceptedResponse,
     RetranslateChunkResponse,
@@ -225,12 +226,14 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                 "dialect": auth.dialect,
             },
         )
+        # 查过的论文先写上题目，排队时就认得出是哪篇；取源后换成这一版自己的题目
+        known = app.state.explore_sources.known(base)
         row, status, extra = deps.create_and_enqueue(
             request,
             kind=kind,
             arxiv_id=f"{base}v{ver}" if ver else base,
             source_name=arxiv_id,
-            title="",
+            title=known.title if known else "",
             model=model,
             target_lang=target_lang,
             options=options,
@@ -447,6 +450,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                         "published_engine": r["published_engine"],
                         # 行快照水位——前端 refresh reconcile 据以拒旧读回退
                         "last_seq": r["last_seq"],
+                        "art": task_art(r),
                     }
                     for r in rows
                 ],
@@ -477,6 +481,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                     ),
                     "chunks_failed": row.get("failed_chunks", 0),
                 },
+                "published_rev": int(row.get("published_rev") or 0),
             },
         )
         return JSONResponse({"task_id": task_id, "status": "cancelled"})

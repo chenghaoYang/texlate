@@ -16,6 +16,7 @@ from texlate.pipeline._revision import (
     RevisionMismatchError,
     load_revision,
     save_revision,
+    source_digest,
 )
 from texlate.pipeline._supplement import supplement_tables
 from texlate.pipeline.config import RunConfig
@@ -279,6 +280,39 @@ def test_cold_replay_requires_matching_snapshot_and_target(tmp_path: Path) -> No
     path.write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(RevisionMismatchError):
         load("zh-CN")
+
+
+def test_source_digest_follows_the_source_and_not_its_translation(
+    tmp_path: Path,
+) -> None:
+    def digest(
+        name: str, source: str = SOURCE, *, table: str = "a,b", zh: str = "译文"
+    ) -> str | None:
+        base = tmp_path / name / "base"
+        base.mkdir(parents=True)
+        (base / "main.tex").write_text(source, encoding="utf-8")
+        (base / "results.csv").write_text(table, encoding="utf-8")
+        parsed = parse_base(base, "main.tex")
+        for row in parsed.chunk_rows:
+            row.update(status="ok", translation=zh)
+        save_revision(
+            base.parent,
+            parsed.scans,
+            parsed.chunk_rows,
+            base_dir=base,
+            main_rel="main.tex",
+            target_lang="zh-CN",
+            prefix=None,
+            parent_build_dir=None,
+        )
+        return source_digest(base.parent)
+
+    first = digest("first")
+    assert first
+    assert digest("retranslated", zh="重译过的译文") == first
+    assert digest("rewritten", SOURCE.replace("long", "short")) != first
+    assert digest("other-data", table="a,c") != first
+    assert source_digest(tmp_path) is None
 
 
 def test_table_supplement_ignores_non_cell_text() -> None:

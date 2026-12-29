@@ -1,6 +1,14 @@
 // 搜索：边打边在地图上点亮命中的论文，方向也能搜到；↩ 飞过去。
 
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    createUniqueId,
+    For,
+    on,
+    Show,
+} from "solid-js";
 import Icon from "../../components/Icon";
 import { searchText, searchWords } from "../../library";
 import { composing } from "../../ui/keys";
@@ -43,7 +51,11 @@ export default function Finder(props: {
             })),
         ].slice(0, SHOWN);
     });
-    const listing = () => open() && !!model.matches();
+    const listing = createMemo(() => open() && !!model.matches());
+    // 走到过的那一篇在地图上亮着；候选收起时放下它
+    createEffect(
+        on(listing, (now) => now || model.setHover(undefined), { defer: true }),
+    );
 
     const type = (text: string) => {
         model.setQuery(text);
@@ -53,7 +65,6 @@ export default function Finder(props: {
     const pick = (choice: Choice | undefined) => {
         if (!choice) return;
         type("");
-        model.setHover(undefined);
         props.onPick(choice);
         props.onLeave();
     };

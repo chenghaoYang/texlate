@@ -23,9 +23,13 @@ const LIST_MS = 4000;
 
 /** 已经发出、服务还没答复的一问，先照它的样子显示 */
 interface Sent {
+    /** 接在哪段提问后面；新的一段还没有编号 */
+    of: string;
     turn: AskTurn;
-    /** 换掉上一问，而不是接在后面 */
-    instead: boolean;
+    /** 重答的是原来第几问，它从那里移到最后；新问的是 -1 */
+    instead: number;
+    /** 还没送到就按了停止，送到后马上停 */
+    halt?: boolean;
 }
 
 const seconds = () => Date.now() / 1000;
@@ -71,13 +75,18 @@ export function createSession() {
     const id = createMemo(() => askRoute()?.thread ?? "");
     /** 这段提问删掉了，或者不在这台电脑上；再读多少次也读不到 */
     const [missing, setMissing] = createSignal(false);
-    const thread = createPolled<AskThread>(
-        () =>
-            api.askThread(id()).catch((cause: unknown) => {
+    const read = async () => {
+        const of = id();
+        try {
+            return await api.askThread(of);
+        } catch (cause) {
+            if (of === id())
                 setMissing(cause instanceof ApiError && cause.status === 404);
-                throw cause;
-            }),
-        ({ turns }) => isLive(turns.at(-1)),
+            throw cause;
+        }
+    };
+    const thread = createPolled<AskThread>(read, ({ turns }) =>
+        turns.some(isLive),
     );
     const list = createPolled<AskList>(
         api.asks,
@@ -85,10 +94,14 @@ export function createSession() {
         LIST_MS,
     );
     const [sent, setSent] = createSignal<Sent>();
-    /** 问题还没送到就按了停止，送到后马上停 */
-    let halt = false;
+    /** 正在看的这一段里还没送到的那一问。等答复时去看别的一段，它不跟过去 */
+    const pending = createMemo(() => {
+        const now = sent();
+        return now?.of === id() ? now : undefined;
+    });
 
     keepTrying(thread);
+    keepTrying(list);
     void list.refresh();
     createEffect(
         on(id, (now) => {
@@ -101,12 +114,12 @@ export function createSession() {
 
     const turns = createMemo((): AskTurn[] => {
         const known = thread.data()?.turns ?? [];
-        const now = sent();
+        const now = pending();
         return now
-            ? [...(now.instead ? known.slice(0, -1) : known), now.turn]
+            ? [...known.filter((_, i) => i !== now.instead), now.turn]
             : known;
     });
-    const live = createMemo(() => isLive(turns().at(-1)));
+    const live = createMemo(() => turns().some(isLive));
 
     const attempt = async (work: Promise<void>): Promise<boolean> => {
         try {
@@ -118,57 +131,61 @@ export function createSession() {
         }
     };
 
+    const halt = async (of: string) => {
+        const next = await api.stopAsk(of);
+        // 答复晚到时，人可能已经在看别的一段
+        if (next.id === id()) thread.accept(next);
+    };
     const stop = () => {
-        if (sent()) {
-            halt = true;
-            return;
-        }
-        void attempt(api.stopAsk(id()).then(thread.accept));
+        const now = pending();
+        if (now) now.halt = true;
+        else void attempt(halt(id()));
     };
 
-    const deliver = async (from: string, reply: Promise<AskThread>) => {
+    const deliver = async (now: Sent, reply: Promise<AskThread>) => {
         const next = await reply;
         // 等答复时去了别处，就不把人拉回来
-        if (!askRoute() || id() !== from) return;
-        batch(() => {
-            setSent(undefined);
-            thread.accept(next);
-            if (next.id !== from)
-                navigate(
-                    { page: "ask", thread: next.id },
-                    { replace: !!askRoute()?.question },
-                );
-        });
+        if (askRoute() && id() === now.of)
+            batch(() => {
+                setSent(undefined);
+                thread.accept(next);
+                if (next.id !== now.of)
+                    navigate(
+                        { page: "ask", thread: next.id },
+                        { replace: !!askRoute()?.question },
+                    );
+            });
+        if (now.halt) void attempt(halt(next.id));
     };
     /** 返回有没有送到 */
     const send = async (now: Sent, reply: Promise<AskThread>) => {
         setSent(now);
-        halt = false;
-        const arrived = await attempt(deliver(id(), reply));
-        setSent(undefined);
-        if (arrived && halt) stop();
+        const arrived = await attempt(deliver(now, reply));
+        setSent((other) => (other === now ? undefined : other));
         void list.refresh();
         return arrived;
     };
 
-    /** 上一问没答成时再问同一句，就地重答 */
+    /** 再问一遍没答成的同一句，算是重答，不多出一问 */
     const ask = (body: Omit<AskRequest, "thread_id">): Promise<boolean> => {
         if (live()) return Promise.resolve(false);
-        const last = turns().at(-1);
         const { question } = body;
         return send(
             {
+                of: id(),
                 turn: asking(question),
-                instead: last?.question === question && isHalted(last),
+                instead: turns().findLastIndex(
+                    (turn) => turn.question === question && isHalted(turn),
+                ),
             },
             api.ask({ ...body, thread_id: id() }),
         );
     };
     const resume = (): Promise<boolean> => {
         const last = turns().at(-1);
-        if (!last || !isHalted(last)) return Promise.resolve(false);
+        if (live() || !last || !isHalted(last)) return Promise.resolve(false);
         return send(
-            { turn: resuming(last), instead: true },
+            { of: id(), turn: resuming(last), instead: turns().length - 1 },
             api.resumeAsk(id()),
         );
     };
@@ -198,7 +215,7 @@ export function createSession() {
         thread,
         missing,
         list,
-        sent,
+        pending,
         turns,
         live,
         ask,

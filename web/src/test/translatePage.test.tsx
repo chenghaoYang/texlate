@@ -304,10 +304,10 @@ describe("提交没有成功", () => {
             new ApiError(401, "密钥无效。", "auth_required"),
         );
         await choose("开始翻译");
-        expect(words()).toContain(
-            "密钥无效。 填一个临时密钥继续，只用于这一次。",
-        );
+        expect(words()).toContain("密钥无效。");
+        expect(words()).toContain("填一个临时密钥继续，只用于这一次。");
         const input = $$<HTMLInputElement>(".home-key input")[0];
+        expect(document.activeElement).toBe(input);
         input.value = " sk-temp ";
         input.dispatchEvent(new Event("input", { bubbles: true }));
 

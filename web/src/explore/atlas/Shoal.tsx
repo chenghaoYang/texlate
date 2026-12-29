@@ -5,6 +5,7 @@ import { createEffect, onCleanup } from "solid-js";
 import { calmMotion } from "../../motion/spring";
 import { interfacePaper } from "../../theme/preferences";
 import { readChart } from "./chart";
+import { createFit } from "./fit";
 import { meaning } from "./lenses";
 import { readLook } from "./look";
 import { clamp } from "./motion";
@@ -76,8 +77,10 @@ export default function Shoal(props: { laying?: boolean }) {
     const chart = sample();
     const { papers } = chart;
     const layout = meaning(chart);
+    const fit = createFit(() => canvas);
     createEffect(() => {
         interfacePaper();
+        fit();
         const small = createSmall(chart, layout, readLook(canvas));
         if (!small) return;
         if (!props.laying || calmMotion()) {

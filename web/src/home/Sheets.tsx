@@ -1,13 +1,24 @@
 // 台上的两页纸，左边原文，右边译文。没有论文时各剪着一个字；认出论文后左边是它的首页；
 // 翻译时两边都是正在译的那一页；译好后是两份真正的首页。
 
-import { createSignal, lazy, Match, Show, Suspense, Switch } from "solid-js";
-import type { TaskSnapshot } from "../api/client";
+import {
+    createComputed,
+    createEffect,
+    createMemo,
+    lazy,
+    Match,
+    on,
+    Show,
+    Suspense,
+    Switch,
+} from "solid-js";
+import type { Proof, TaskSnapshot } from "../api/client";
 import PaperArt from "../art/PaperArt";
 import { paperLabel } from "../library";
 import { percentOf } from "../library/progress";
+import { play } from "../motion/spring";
 import { taskStore } from "../stores/tasks";
-import { isDocKind } from "../taskFiles";
+import { coverUrl, fetchCovers, isHeld, type Side } from "./covers";
 import { letterPage } from "./cuts";
 import { blankFace, type Face } from "./face";
 import FrontPage, { GreyLines } from "./FrontPage";
@@ -26,7 +37,6 @@ const CUTS = {
     original: letterPage(s.cuts[0]),
     translation: letterPage(s.cuts[1]),
 };
-type Side = keyof typeof CUTS;
 
 const faceOfTask = (task: TaskSnapshot): Face =>
     faceOf(task.task_id) ?? blankFace(paperLabel(task));
@@ -37,13 +47,10 @@ function Page(props: { side: Side; kind: string; view: ProofView }) {
         props.side === "translation"
             ? (task()?.target_lang ?? "zh-CN")
             : undefined;
-    const cover = () => {
-        const row = task();
-        return row
-            ? `/api/task/${encodeURIComponent(row.task_id)}/cover?rev=${row.published_rev}&side=${props.side === "original" ? "en" : "zh"}&px=900`
-            : "";
-    };
-    const [ready, setReady] = createSignal(false);
+    /** 翻面的前一半还看得见这一页，台上不再看校样了也留着 */
+    const proof = createMemo<Proof | undefined>(
+        (last) => props.view.proof() ?? last,
+    );
     return (
         <Switch
             fallback={
@@ -55,18 +62,16 @@ function Page(props: { side: Side; kind: string; view: ProofView }) {
         >
             <Match when={props.kind === "cover"}>
                 <img
-                    src={cover()}
+                    src={coverUrl(task(), props.side)}
                     alt=""
                     draggable={false}
-                    classList={{ ready: ready() }}
-                    onLoad={() => setReady(true)}
                 />
             </Match>
-            <Match when={props.kind === "proof" && props.view.proof()}>
-                {(proof) => (
+            <Match when={props.kind === "proof" && proof()}>
+                {(at) => (
                     <Suspense>
-                        <Show when={proof().page + 1} keyed>
-                            <ProofPage proof={proof()} lang={lang()} />
+                        <Show when={at().page + 1} keyed>
+                            <ProofPage proof={at()} lang={lang()} />
                         </Show>
                     </Suspense>
                 )}
@@ -106,27 +111,43 @@ export default function Sheets(props: {
     onEnlarge(origin: Element): void;
 }) {
     let pair!: HTMLDivElement;
-    const task = () => taskStore.task(stage.task);
-    /** 译好的稿子有首页图；Word 与 EPUB 没有 */
-    const hasCover = () => {
-        const row = task();
-        return !!row?.published_rev && !isDocKind(row.kind);
-    };
+    const cover = (side: Side) => coverUrl(taskStore.task(stage.task), side);
+    createEffect(
+        () => void fetchCovers([cover("original"), cover("translation")]),
+    );
     const running = () => phase() === "running";
     const left = () => {
         if (!stage.task)
             return stage.items.length ? `front:${front()?.id}` : "cut";
-        if (hasCover()) return "cover";
-        // 刚译完、首页图还没画好的那一会儿，正在看的这页先留着
+        if (isHeld(cover("original"))) return "cover";
+        // 刚译完、首页图还没取到的那一会儿，正在看的这页先留着
         return props.view.blank() ? `front:${stage.task}` : "proof";
     };
     const right = () => {
         if (!stage.task) return "cut";
-        if (hasCover() && !running()) return "cover";
+        if (isHeld(cover("translation")) && !running()) return "cover";
         if (!props.view.blank()) return "proof";
         return running() ? "lines" : "cut";
     };
     const open = () => left() === "proof";
+
+    // 页码条出现或收走时，两页纸滑到新的位置，不跳过去
+    let was = 0;
+    createComputed(on(open, () => (was = pair?.offsetTop ?? 0)));
+    createEffect(
+        on(
+            open,
+            () => {
+                const moved = was - pair.offsetTop;
+                if (moved)
+                    play(pair, [
+                        { transform: `translateY(${moved}px)` },
+                        { transform: "none" },
+                    ]);
+            },
+            { defer: true },
+        ),
+    );
     return (
         <div class="home-sheets" data-phase={phase()}>
             <div
