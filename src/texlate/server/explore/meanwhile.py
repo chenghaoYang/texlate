@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import re
-from itertools import chain, zip_longest
+from collections import defaultdict
+from itertools import zip_longest
+from operator import itemgetter
 from typing import TYPE_CHECKING, Final, Literal
 
 from texlate.server.explore.excerpt import clip
@@ -27,8 +29,15 @@ if TYPE_CHECKING:
 _SENTENCE: Final = re.compile(r"(?<=[.!?])\s+(?=[A-Z])|(?<=[。！？])\s*(?=\S)")
 #: 译本去掉图表编号以后剩下的空壳，如「（ (b)）」
 _HUSK: Final = re.compile(r"\s*[（(]\s*\([a-z]\)\s*[）)]")
-#: 太短的多半是小标题或表头
-_SHORT: Final = 24
+#: 编号、自造的名字在译本里已经去掉，剩下的半句不通：「Table shows」「we introduce,」
+_HOLE: Final = re.compile(
+    r"\b(?:(?:Tables?|Figures?|Sections?|Appendix)\b|(?:Figs?|Secs?|Eqs?)\.)(?! [\dA-Z])"
+    r"|\b(?:introduce|present|propose|of|with|for|by|in|and|the|to|see|than)[,.;:)]"
+    r"|:$"
+)
+#: 太短的多半是表头；段落开头的短句多半是小标题
+_SHORT: Final = 40
+_HEADING: Final = 60
 _LINE: Final = 70
 
 
@@ -49,34 +58,34 @@ def glimpses(
     words: Iterable[str],
     lang: Lang,
 ) -> list[tuple[int, str]]:
-    """要读的这几页上与 ``words`` 有关的句子，每页一句，最相关的在前。
+    """要读的这几页上与 ``words`` 有关的句子，各页轮流一句，最相关的在前。
 
     优先从译本里取，中文界面给译文；没有译本时给 PDF 里的原文。
     """
     wanted = {*tokens("; ".join(words))}
-    found: dict[int, tuple[int, str]] = {}
+    found: dict[int, list[tuple[int, int, str]]] = defaultdict(list)
     for page, en, zh in [*_translated(paper)] or _printed(paper, pages, chosen):
         hits = len(wanted.intersection(tokens(en)))
-        if page in chosen and hits > found.get(page, (0, ""))[0]:
+        if page in chosen and hits and not _HOLE.search(en):
             shown = zh if lang == "zh" and zh else en
-            found[page] = hits, clip(_HUSK.sub("", shown), _LINE)
-    ranked = sorted(found.items(), key=lambda item: (-item[1][0], item[0]))
-    return [(page, text) for page, (_, text) in ranked]
+            found[page].append((-hits, page, clip(_HUSK.sub("", shown), _LINE)))
+    best = sorted(sorted(lines, key=itemgetter(0)) for lines in found.values())
+    return [(page, text) for _, page, text in _rounds(best)]
 
 
 def _translated(paper: LibraryPaper) -> Iterator[tuple[int, str, str]]:
     """译本里的句子，原文与译文成对。"""
     for passage in read_passages(paper.dual) if paper.dual else ():
-        if passage.page is not None and passage.kind != "section_title":
+        if passage.page is not None and passage.kind == "para":
             yield from ((passage.page, en, zh) for en, zh in _pairs(passage))
 
 
 def _pairs(passage: Passage) -> list[tuple[str, str]]:
-    """逐句对上；两边句数不同时，只用译文的第一句代表整段。"""
+    """逐句对上，小标题不要；两边句数不同就整段不用。"""
     en, zh = _SENTENCE.split(passage.en), _SENTENCE.split(passage.zh)
-    if len(en) != len(zh):
-        return [(passage.en, zh[0])]
-    return [(a, b) for a, b in zip(en, zh, strict=True) if len(a) >= _SHORT]
+    least = (_HEADING, *(_SHORT for _ in en[1:]))
+    pairs = zip(en, zh, least, strict=False) if len(en) == len(zh) else ()
+    return [(a, b) for a, b, length in pairs if len(a) >= length]
 
 
 def _printed(
@@ -91,8 +100,13 @@ def _printed(
 
 def in_turn(readings: Iterable[Reading]) -> list[Evidence]:
     """已经摘到的原文，各篇轮流一条。"""
-    rounds = zip_longest(*(reading.quotes for reading in readings))
-    return [quote for quote in chain.from_iterable(rounds) if quote and quote.says]
+    told = ([quote for quote in reading.quotes if quote.says] for reading in readings)
+    return _rounds(told)
+
+
+def _rounds[T](groups: Iterable[Iterable[T]]) -> list[T]:
+    """各组轮流出一个。"""
+    return [item for row in zip_longest(*groups) for item in row if item is not None]
 
 
 __all__ = ["gist", "glimpses", "in_turn"]

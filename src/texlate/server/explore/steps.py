@@ -30,7 +30,7 @@ _TEXT: Final = {
         "read": "读{name}第 {pages} 页",
         "skimming": "先通读一遍",
         "place": "第 {page} 页",
-        "gathered": "已摘到 {name} {text}",
+        "gathered": "已摘到{name}{text}",
         "colon": "：",
         "quotes": "摘出 {n} 处原文",
         "no_quotes": "这几页没有直接回答问题的内容",
@@ -93,8 +93,9 @@ _TEXT: Final = {
 
 _ROUGH: Final = 100
 _SAYS: Final = 44
-#: 助手这么多秒没有动静，就先给读者看点别的
-_QUIET: Final = 5
+#: 助手这么多秒没有动静，就先给读者看点别的；页面隔一会儿才取一次进展，留出这一截，
+#: 读者看到的间隔才不超过五秒
+_QUIET: Final = 4
 #: 正在写的块怎么说；键是块的类型
 _WRITING: Final = {
     "zh": {
