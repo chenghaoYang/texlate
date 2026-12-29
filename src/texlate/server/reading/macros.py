@@ -210,7 +210,10 @@ def expand(
     *,
     keep: Container[str] = (),
 ) -> str:
-    """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。"""
+    """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。
+
+    参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。
+    """
     for _ in range(_MAX_DEPTH):
         out = _expand_once(text, macros, keep)
         if out == text or len(out) > _MAX_CHARS:
@@ -229,7 +232,7 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
         usable = macro is not None and name not in keep and macro.simple
         args = read_arguments(text, end, macro) if macro and usable else None
         if macro is None or args is None:
-            out.append(text[at:end])
+            out.append("" if usable else text[at:end])
             pos = end
             continue
         values, stop = args

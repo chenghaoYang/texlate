@@ -84,8 +84,9 @@ def _name(label: Label, lang: Lang) -> str:
 
 def ref_text(style: str, labels: Sequence[Label | None], lang: Lang) -> tuple[str, str]:
     r"""引用处显示的（叫法，编号）；``\ref`` 一类只显示编号的命令，叫法为空。"""
+    # 几个标签里只有个别找不到时略去它们，全找不到才写问号
     shown = []
-    for label in labels:
+    for label in [label for label in labels if label] or labels:
         number = label.number if label else ""
         equation = label is not None and label.kind == "equation"
         bracket = number and (style == "eqref" or (equation and style not in _BARE))

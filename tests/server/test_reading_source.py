@@ -2,6 +2,7 @@ r"""论文源码还原：线性视图、编号与行内片段。"""
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -111,6 +112,23 @@ def test_commands_hiding_structure_are_expanded_in_place(tmp_path: Path) -> None
     span = source.span("main.tex", call, text.index(" Done."))
     assert span is not None
     assert source.text[slice(*span)] == r"\begin{quote}\emph{We use \sys.}\end{quote}"
+
+
+def test_inline_literals_are_shown_but_not_searched(tmp_path: Path) -> None:
+    body = r"run \verb|a % \ref{b}| now"
+    source = _source(tmp_path, body)
+    assert source.shown[source.body : source.end].strip() == body
+    assert r"\ref" not in source.view
+
+
+def test_only_real_blank_lines_separate_paragraphs(tmp_path: Path) -> None:
+    body = "one % note\n% whole line\ntwo\n\\iffalse\n\nold\n\\fi\nthree\n%\n\nfour"
+    source = _source(tmp_path, body)
+    shown = source.shown[source.body : source.end]
+    assert [part.split() for part in re.split(r"\n\s*\n", shown.strip())] == [
+        ["one", "two", "three"],
+        ["four"],
+    ]
 
 
 def test_verbatim_keeps_its_edges_but_hides_its_content(tmp_path: Path) -> None:
