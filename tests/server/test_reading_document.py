@@ -345,7 +345,7 @@ def test_pseudocode_reads_line_by_line(tmp_path: Path, package: str, code: str) 
 def _publish(client: TestClient, body: str) -> str:
     """一篇已经译好的论文，返回任务号。"""
     store = client.app.state.store
-    new = partial(mk_task_row, store, arxiv_id="2609.01234")
+    new = partial(mk_task_row, store, arxiv_id="2609.01234v2")
     tid = store_call(client, new)["id"]
     folder = client.app.state.data_dir / "tasks" / tid
     write_paper(folder, body)

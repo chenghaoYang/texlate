@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Request, Response
 
+from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.server._common import task_file_path
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import CatalogFigure, image_url, load_catalog
@@ -53,7 +54,8 @@ def _render(
     pictures = {entry.figure.start: _pictures(entry, task_id, rev) for entry in catalog}
     dual, archive = files
     document = build_document(paper, read_translations(dual), pictures, archive)
-    document["published"] = published_of(str(row.get("arxiv_id") or ""))
+    base, _version = normalize_arxiv_id(str(row.get("arxiv_id") or ""))
+    document["published"] = published_of(base)
     return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
 
 
