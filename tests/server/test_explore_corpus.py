@@ -19,6 +19,7 @@ from texlate.server.explore.corpus import (
     Corpus,
     CorpusLoader,
     LibraryPaper,
+    Reference,
     count_mentions,
     published_of,
     read_references,
@@ -161,6 +162,34 @@ def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> No
     strength, shared = corpus.coupling("task:a", "task:b")
     assert strength > 0
     assert "Chain-of-Thought" in " ".join(r.title for r in shared)
+
+
+def test_emphasis_compares_mentions_within_one_paper() -> None:
+    """正文提得越多越看重；每篇各用各的引用键，同一篇列了两次的合并计数。"""
+    rows = (
+        Reference("arxiv:2201.11903", "Chain of Thought", "2201.11903", mentions=6),
+        Reference("title:chainofthought", "Chain of Thought", cite_keys=("cot2",)),
+        Reference("title:other", "Another Reference", mentions=1),
+    )
+    papers = {
+        key: LibraryPaper(
+            key=key,
+            row={},
+            card=PaperCard(key=key, title=key),
+            keywords=[],
+            abstract_original="",
+            references=refs,
+        )
+        for key, refs in {"task:a": rows, "task:b": rows[1:]}.items()
+    }
+    corpus = Corpus(papers, {})
+    chain = "arxiv:2201.11903"
+    assert corpus.emphasis("task:a", chain) == 1
+    assert 0 < corpus.emphasis("task:a", "title:other") < 1
+    assert corpus.emphasis("task:a", "title:missing") == 0
+    assert corpus.references_of("task:a")[chain].cite_keys == ("cot2",)
+    # 只写了标题的那一篇也认得出是同一条文献
+    assert corpus.references_of("task:b")[chain].arxiv_id == ""
 
 
 def test_cocited_paper_takes_the_best_written_title() -> None:

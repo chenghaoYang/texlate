@@ -117,11 +117,11 @@ class Index:
     def __init__(self, papers: Mapping[str, LibraryPaper]) -> None:
         """几百篇约需几百毫秒，读取器放在工作线程里建。"""
         self.space = Space({key: p.parts() for key, p in papers.items()})
-        self.cited, self.known = _citations(papers)
-        self.refs: dict[str, set[str]] = defaultdict(set)
-        for ref, citing in self.cited.items():
-            for key in citing:
-                self.refs[key].add(ref)
+        self.refs, self.known = _citations(papers)
+        self.cited: dict[str, set[str]] = defaultdict(set)
+        for key, refs in self.refs.items():
+            for ref in refs:
+                self.cited[ref].add(key)
 
 
 @dataclass(slots=True)
@@ -154,7 +154,8 @@ class Corpus:
         mine, other = self._index.refs[a], self._index.refs[b]
         if not mine or not other:
             return 0.0, []
-        weight = {r: 1 / math.log2(1 + len(cited[r])) for r in mine & other}
+        both = mine.keys() & other.keys()
+        weight = {r: 1 / math.log2(1 + len(cited[r])) for r in both}
         score = sum(weight.values()) / math.sqrt(len(mine) * len(other))
         shared = sorted(weight, key=lambda r: (-weight[r], r))
         return min(1.0, score * 4), [known[r] for r in shared]
@@ -172,6 +173,18 @@ class Corpus:
                 out[f"arxiv:{paper.card.arxiv_id}"] = key
             out[title_key(paper.card.title)] = key
         return out
+
+    def references_of(self, key: str) -> Mapping[str, Reference]:
+        """一篇论文的参考文献，写法与引用键都是它自己的；字典的键跨论文一致。"""
+        return self._index.refs[key]
+
+    def emphasis(self, key: str, ref: str) -> float:
+        """一篇论文有多看重某条文献，0 到 1：正文提到的次数，与提得最多的那条相比。"""
+        refs = self._index.refs[key]
+        most = max((entry.mentions for entry in refs.values()), default=0)
+        if not most or ref not in refs:
+            return 0.0
+        return math.log2(1 + refs[ref].mentions) / math.log2(1 + most)
 
     def cocited(self, minimum: int = 2) -> list[tuple[Reference, list[str]]]:
         """被至少 ``minimum`` 篇库内论文引用、但自己不在库中的文献，按引用数降序。"""
@@ -201,22 +214,29 @@ class Corpus:
 
 def _citations(
     papers: Mapping[str, LibraryPaper],
-) -> tuple[dict[str, set[str]], dict[str, Reference]]:
-    """每条文献被哪些论文引用；一处有编号、一处只有标题的按标题并到一起。"""
+) -> tuple[dict[str, dict[str, Reference]], dict[str, Reference]]:
+    """各篇的参考文献，以及每条写得最好的一份；有编号的与只有标题的按标题并到一起。"""
     by_title: dict[str, str] = {}
     for paper in papers.values():
         for ref in paper.references:
             if ref.arxiv_id:
                 by_title.setdefault(title_key(ref.title), ref.key)
     known: dict[str, Reference] = {}
-    cited: dict[str, set[str]] = defaultdict(set)
+    refs: dict[str, dict[str, Reference]] = {key: {} for key in papers}
     for key, paper in papers.items():
         for ref in paper.references:
             merged = by_title.get(title_key(ref.title), ref.key)
-            cited[merged].add(key)
+            twin = refs[key].get(merged)
+            refs[key][merged] = _joined(twin, ref) if twin else ref
             if merged not in known or _legibility(ref) > _legibility(known[merged]):
                 known[merged] = ref
-    return cited, known
+    return refs, known
+
+
+def _joined(one: Reference, other: Reference) -> Reference:
+    """同一篇文献在一份参考文献里列了两次。"""
+    keys = (*one.cite_keys, *other.cite_keys)
+    return replace(one, cite_keys=keys, mentions=one.mentions + other.mentions)
 
 
 def _legibility(ref: Reference) -> tuple[bool, bool, int]:
