@@ -154,7 +154,7 @@
     animation: ui-fade-in 0.4s ease-out;
 }
 
-/* 还没写过：邀请摆在正中，不留目录的位置 */
+/* 还没写过，或者没读到：一段话摆在正中，不留目录的位置 */
 .insight-page.blank {
     display: grid;
     flex: 1;
@@ -276,11 +276,6 @@
     flex: 1 1 14em;
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
-}
-.insight-halted small {
-    display: block;
-    color: var(--ink-3);
-    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* ---------- 追问 ---------- */

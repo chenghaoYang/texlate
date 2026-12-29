@@ -81,7 +81,7 @@ export const s = pick(
         },
         loadFailed: "没能读到这篇的精读",
         retry: "再试一次",
-        offline: "连不上本机服务，正在重试",
+        offline: "连不上 TeXlate 服务，正在重试",
 
         queued: "马上开始",
         ahead: (n: number) => `前面还有 ${n} 篇，轮到时自动开始`,
@@ -152,6 +152,7 @@ export const s = pick(
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
         renewCost: "换成新版会用掉账号额度。",
+        batchFailed: "没能读到各篇的进度",
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
@@ -215,7 +216,7 @@ export const s = pick(
         },
         loadFailed: "Couldn’t load the close reading",
         retry: "Try Again",
-        offline: "Can’t reach the local service. Retrying…",
+        offline: "Can’t reach the TeXlate service. Retrying…",
 
         queued: "Starting soon",
         ahead: (n: number) =>
@@ -301,6 +302,7 @@ export const s = pick(
                 : `Replace ${n} Early Text-Only Versions`,
         renewCost:
             " Replacing the early ones uses some of your account’s quota.",
+        batchFailed: "Couldn’t load the progress",
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",
