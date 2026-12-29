@@ -150,7 +150,7 @@
     color: var(--ink);
 }
 .bk-cite:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 .bk-cite[aria-current] {
@@ -244,7 +244,7 @@
     text-decoration-color: currentColor;
 }
 .bk-paper-link:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
     border-radius: 3px;
 }
@@ -317,7 +317,7 @@
     overscroll-behavior-x: contain;
 }
 :is(.bk-table-scroll, .bk-data):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 3px;
 }
 .bk-table table {
@@ -801,7 +801,7 @@
     color: var(--accent-text);
 }
 .bk-terms button:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
     border-radius: 4px;
 }
@@ -844,7 +844,7 @@
     box-shadow: 0 0 0 1px var(--line-strong);
 }
 .bk-figure-images button:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 .bk-figure-images img {

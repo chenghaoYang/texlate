@@ -252,7 +252,7 @@ main.page.headed.lib {
     transition: scale var(--spring-quick);
 }
 :is(.lib-hero, .lib-again):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 4px;
 }
 
@@ -324,7 +324,7 @@ main.page.headed.lib {
     color: var(--ink);
 }
 :is(.lib-chip, .lib-sort, .lib-search button, .lib-offer-more):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -883,7 +883,7 @@ main.page.headed.lib {
     padding: 0;
 }
 .lib-bar button:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: -1px;
 }
 

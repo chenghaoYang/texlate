@@ -897,7 +897,7 @@ main.page.headed.wide {
     outline: none;
 }
 .paper-lockup-open:focus-visible::after {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 .paper-lockup :is(.ui-pill, .paper-why) {
@@ -947,7 +947,7 @@ main.page.headed.wide {
 }
 .paper-why:focus-visible {
     border-radius: 3px;
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 .paper-why-papers {
