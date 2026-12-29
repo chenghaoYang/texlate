@@ -28,7 +28,7 @@ import {
 } from "../discover/feed";
 import { RefTaskChip } from "../components/RefTaskChip";
 import { t } from "../i18n";
-import { parseArxivId } from "../home/search";
+import { parseArxivId } from "../arxivId";
 import { recommendations } from "../discover/interests";
 import TopicPicker, {
     catalogMap,
