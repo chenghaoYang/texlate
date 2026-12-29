@@ -14,7 +14,7 @@ class AgentTrial(BaseModel):
 
     at: float
     seconds: float
-    error: str = ""
+    error: str
 
 
 class AgentTrials(BaseModel):

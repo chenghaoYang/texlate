@@ -58,7 +58,6 @@
             "type": "number"
           },
           "error": {
-            "default": "",
             "title": "Error",
             "type": "string"
           },
@@ -69,7 +68,8 @@
         },
         "required": [
           "at",
-          "seconds"
+          "seconds",
+          "error"
         ],
         "title": "AgentTrial",
         "type": "object"
