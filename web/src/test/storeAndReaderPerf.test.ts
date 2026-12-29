@@ -71,6 +71,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         );
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
         vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
+        vi.spyOn(api, "putPosition").mockResolvedValue(undefined as never);
         vi.spyOn(globalThis, "fetch").mockReturnValue(dualDef.promise);
 
         let dispose!: () => void;
@@ -90,6 +91,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             alignment: { kind: "pages" },
             documents: {
                 original: { url: "/en.pdf", version: "v1", pages: 2 },
+                translated: { url: "/zh.pdf", version: "v1", pages: 2 },
             },
             reading: { mode: "translated", zoom: "125%", sync: false },
         });

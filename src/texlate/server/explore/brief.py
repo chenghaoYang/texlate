@@ -9,13 +9,16 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.server.explore.blockio import Sources, guide
 from texlate.server.explore.excerpt import clip
+from texlate.server.explore.numerals import measured, missing, numerals
+from texlate.server.explore.outside import is_outside
 from texlate.server.insight_writer import gist
 from texlate.server.schemas.blocks import Cite
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from texlate.server.evidence import Pages
+    from texlate.server.explore.extract import Evidence
     from texlate.server.explore.plan import Kind
     from texlate.server.explore.threads import Reading
     from texlate.server.schemas.blocks import Block
@@ -42,6 +45,7 @@ _PROMPT: Final = """\
   160 字。
 - 倍数说清方向: 写「成本降到 1/728」「快 2.2 倍」, 不写「省 728×」。
 - 图里有的数正文不再念一遍; 正文只说图看不出来的: 为什么会这样, 什么时候不成立。
+- 不交代这份回答是怎么写的, 例如「所以没有画图」「下面分三类」, 直接写内容。
 - 单位不同的数不放进同一张图; 单位相同但模型、硬件或数据集不同的, 必须分组, 并写明只能在组内比。
   没有对照的数不单独画图。
 - 出处只能用资料里的 E 编号, 而且单看那条原文就能得出你写的这句话。「小结」帮你理解, 不能当出处:
@@ -49,8 +53,9 @@ _PROMPT: Final = """\
   的那一条, 不拿一行数字作证; 说「没有报告」「没有测」时不配, 除非原文自己这么说。
 - 说明以「基线」「消融」「前人」开头的原文, 讲的是对照, 不能写成这篇论文自己的做法。
 - 正文里写了论文的数字, 句末就要有编号, 第一块也一样。
-- 标着「只有摘要」的论文没有读过正文, 说到它时写明「摘要称」。库外论文只在补得上库内论文缺的那一块时
-  才提, 一两句带过, 不逐篇罗列; 问接下来读什么时除外。
+- 标着「只有摘要」的论文没有读过正文, 说到它时写明「摘要称」, 摘要里没写到的就说「摘要没有提到」。
+- 库外论文只在补得上库内论文缺的那一块时才提, 一两句带过, 不逐篇罗列; 问接下来读什么时除外, 读者自己
+  选的和正问着的也除外, 那几篇和库里的一样正面回答。
 - 提到论文照抄它的「称呼」, 从头到尾只用这一个叫法, 不写代号「论文3」; 需要填 paper 字段的地方才写
   代号。称呼是英文的, 正文里第一次提到时可以括注中文题名, 第一块和图表里不括注。读者面前不止一篇
   论文, 图表的标签写方法名或称呼, 不写「本文」「我们的方法」。
@@ -85,11 +90,14 @@ _SHAPE: Final[dict[Kind, str]] = {
 4. 有一条公式是看懂的钥匙就写 equation, 每个符号都解释; 拨动一个量就能看懂的关系写 explorer。
 5. 用 bars 或 stats 给出效果, 必须有基线; 最后说它在什么情况下不灵。""",
     "conflict": """\
-这道题要找分歧。先分清是真矛盾, 还是条件不同、说的不是一件事。写三到六块, 大致这样安排:
-1. 一句话: 一致还是矛盾, 关键在哪个条件。
-2. table: 一列一篇 (columns 里写 paper), 第一行是它的说法, 后面几行是证据、实验条件、没有测的部分。
-3. 各挑一句最能代表立场的原话, 用 quote, 至多两处。
-4. 一段 prose 说明差别来自哪个条件。
+这道题要看几篇的说法合不合。先分清是真矛盾, 还是条件不同、说的不是一件事。写三到六块, 大致这样安排:
+1. 一句话: 最要紧的一处互相印证或对不上, 关键在哪个条件。
+2. table, 只放一张: 一行一个说法 (三到五个, 行名就写这个说法), 至少有两篇谈到它; 一列一篇 (columns 里
+   写 paper), 只列谈到这些说法的, 至多五篇。格里用 mark 标支持 (yes)、有条件 (partial)、相反 (no), 再用
+   不超过 20 字写它的数或条件, 配 cite; 没谈到的格留空, 不标 mark。读者限定的论文有没进表的, 在 note 里
+   点名, 说它谈的是哪件别的事。
+3. 对得上和对不上各挑一处, 用一段 prose 讲清楚: 是同一个原因, 还是差在哪个条件。
+4. 有原话能代表立场就用 quote, 至多两处。
 5. callout (tone 用 idea): 做什么实验就能分出对错, 看到什么结果说明什么。""",
     "history": """\
 这道题要讲来龙去脉: 每一步为什么出现、解决了什么、又留下什么。写三到六块, 大致这样安排:
@@ -107,9 +115,12 @@ _SHAPE: Final[dict[Kind, str]] = {
     "next": """\
 这道题要给出下一步, 读者要的是有理由的次序。写三到五块, 大致这样安排:
 1. 一句话: 最该做或最该读的是哪一个, 为什么。
-2. papers: 至多五篇, 按先后; reason 写它补上哪一处缺口, 不写「相关」。资料里的 arXiv 新论文也可以列。
-3. table 或 tree: 还没解决的问题, 各由哪篇的哪条证据看出来。
-4. callout (tone 用 idea): 一个一两周能做完的小实验, 写清做什么、看哪个指标、什么结果说明什么。""",
+2. papers: 至多五篇, 按先后; reason 写读完能得到什么、补上哪一处缺口, 不写「相关」。资料里的 arXiv
+   新论文也可以列。
+3. 问各篇讲什么时放 table: 一列一篇, 三到四行, 从解决什么问题、靠什么做到、最要紧的结果、什么时候不灵
+   里选; 问还能做什么时放 table 或 tree: 还没解决的问题, 各由哪篇的哪条证据看出来。
+4. 问该做什么时写 callout (tone 用 idea): 一个一两周能做完的小实验, 写清做什么、看哪个指标、什么结果
+   说明什么。""",
     "survey": """\
 这道题要综述, 读者想从高处看清全貌, 不要逐篇摘要。写四到七块, 大致这样安排:
 1. 一句话直接回答, 带上最要紧的一个数和它的条件。
@@ -148,7 +159,8 @@ class Brief:
     """写一次回答要用的全部材料。
 
     ``readings`` 的次序决定代号：第一篇是「论文1」，其中第一条原文是 E1。``cards`` 与
-    ``names`` 的键是论文键，``names`` 是回答里对每篇的称呼。
+    ``names`` 的键是论文键，``names`` 是回答里对每篇的称呼。``chosen`` 是读者自己选的
+    论文，没有选时为空。
     """
 
     question: str
@@ -159,6 +171,7 @@ class Brief:
     originals: Mapping[str, Pages]
     figures: Mapping[str, Sequence[PaperFigure]] = field(default_factory=dict)
     earlier: str = ""
+    chosen: Collection[str] = ()
 
     @property
     def lang(self) -> Literal["zh", "en"]:
@@ -241,7 +254,7 @@ class Brief:
                 place = " ".join(
                     (f"第 {quote.page} 页" if quote.page else "摘要", quote.at)
                 ).strip()
-                says = f" {quote.says}" if quote.says else ""
+                says = f" {quote.says}{_unproven(quote)}" if quote.says else ""
                 lines.append(f"E{number} [{place}]{says} 原文: {quote.quote}")
             for figure in self.figures.get(reading.paper, ()):
                 caption = clip(figure.caption_zh or figure.caption, _CAPTION)
@@ -254,8 +267,9 @@ class Brief:
         card = self.cards[reading.paper]
         if reading.pages:
             read = f"读了第 {spans(reading.pages)} 页"
-        elif reading.paper.startswith("arxiv:"):
-            read = "只有摘要, 是库外的 arXiv 论文"
+        elif is_outside(reading.paper):
+            whose = "读者选的" if reading.paper in self.chosen else "查来的"
+            read = f"只有摘要, 是{whose}库外论文"
         else:
             read = "没有细读, 只有此前精读的摘录"
         about = " | ".join(
@@ -266,6 +280,13 @@ class Brief:
     def _written(self, block: Block) -> str:
         codes = {key: code for code, key in self._codes().items()}
         return bare(block, lambda key: codes.get(key, key))
+
+
+def _unproven(evidence: Evidence) -> str:
+    """说明里有、原文里没有的实测值，提醒写的人别拿这一条作证。"""
+    absent = missing(measured(evidence.says), numerals(evidence.quote))
+    listed = "、".join(f"{value:g}" for value, *_ in absent)
+    return f" (这条原文里没有 {listed})" if listed else ""
 
 
 def bare(block: Block, paper: Callable[[str], str]) -> str:

@@ -97,24 +97,3 @@
     background: color-mix(in srgb, var(--ochre) 30%, transparent);
     border-radius: 2px;
 }
-
-/* ---------- 结果面板细分统计块 ---------- */
-
-.stage-secs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 14px;
-    margin: 0;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-}
-
-.stage-secs .ss-label {
-    font-weight: 600;
-    color: var(--ink-2);
-}
-
-.stage-secs .ss-item {
-    white-space: nowrap;
-}

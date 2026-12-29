@@ -1,6 +1,6 @@
 // keymap + EscStack —— 阅读器里要看场合的键：C 与 L 看选中了什么，退格与 ⌥← 看有没有跳转过，
 // Esc 看开着哪一层。换视图、翻页、缩放这些随时可用的键登记在命令表里，见 pageCommands.ts。
-// 所有浮层（editor > cite > find > menu > info > sel > sent）都经这一个 EscStack 逐层收起。
+// 所有浮层（editor > cite > find > menu > tools > sel > sent）都经这一个 EscStack 逐层收起。
 
 import { composing, isSingle, overlayOpen, singleKeys } from "../../ui/keys";
 import { collapseSelection, hasLiveSelection } from "./hitContext";
@@ -12,7 +12,7 @@ export const ESC_ORDER = [
     "cite",
     "find",
     "menu",
-    "info",
+    "tools",
     "sel",
     "sent",
 ] as const;
@@ -131,7 +131,6 @@ export function ctxName(t: EventTarget | null): string {
               ? "fbInput"
               : "fbBtn";
     if (he.closest?.(".cite-card")) return "cardBtn";
-    if (he.closest?.(".docinfo")) return "infoOv";
     if (he.isContentEditable) return "ce";
     if (he.tagName === "TEXTAREA") return "ta";
     if (he.tagName === "SELECT") return "sel";
@@ -167,7 +166,7 @@ export function attachReaderKeys(
             isOpen: () => !!pdfjs().selected,
             passive: true,
         });
-        for (const layer of ["cite", "find", "menu", "info"] as const)
+        for (const layer of ["cite", "find", "menu", "tools"] as const)
             stack.bind(layer, {
                 isOpen: () => hooks.isOpen?.(layer) ?? false,
                 close: () => hooks.close?.(layer),

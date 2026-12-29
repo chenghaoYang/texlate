@@ -138,20 +138,21 @@ class TestNaming:
     ) -> None:
         item = paper("v", "Image-First Video Encoding")
         item.card.title_zh = "图像优先视频编码"
-        assert called(question, item, proposed) == name
+        assert called(question, item.card, proposed) == name
 
     def test_a_method_name_needs_no_help_but_a_pasted_title_is_no_name(self) -> None:
         item = paper("v", "LiteFrame: Efficient Vision Encoders Unlock Frame Scaling")
-        assert called("liteframe 为什么快？", item) == "LiteFrame"
-        assert called(f"{item.card.title} 讲了什么？", item) == "LiteFrame"
+        assert called("liteframe 为什么快？", item.card) == "LiteFrame"
+        assert called(f"{item.card.title} 讲了什么？", item.card) == "LiteFrame"
         long = paper("v", "Learning to Encode Very Long Videos on One Card")
-        assert called(f"{long.card.title} 讲了什么？", long) == ""
+        assert called(f"{long.card.title} 讲了什么？", long.card) == ""
 
 
 _PAGES = Pages(
     {
         2: "The encoder takes 532.3 ms per clip on one GPU.",
-        5: "We only test clips shorter than an hour.\nTable 1\nOurs 65.7 532.3",
+        5: "We only test clips shorter than an hour. The longest needs 41.5 GB.\n"
+        "Table 1\nOurs 65.7 532.3",
     }
 )
 
@@ -202,6 +203,24 @@ class TestExtraction:
         assert [item.quote for item in found] == [
             "We only test clips shorter than an hour."
         ]
+
+    @pytest.mark.parametrize(
+        ("says", "added"),
+        [
+            ("要 41.5 GB", " The longest needs 41.5 GB."),
+            ("准确率 65.7", ""),
+            ("准确率 99.9", ""),
+            ("最长 1 小时", ""),
+        ],
+        ids=["数在下一句", "数在后面的表里", "这一页没有这个数", "不是实测值"],
+    )
+    def test_a_quote_grows_to_hold_the_value_its_note_gives(
+        self, assistant: Assistant, says: str, added: str
+    ) -> None:
+        short = "We only test clips shorter than an hour."
+        (item,), _ = _extract(assistant, {"page": 5, "quote": short, "says": says})
+        assert item.quote == short + added
+        assert _PAGES.locate(item.quote, 5) == item.page
 
     def test_what_was_found_before_a_failure_is_kept(
         self, assistant: Assistant
@@ -269,11 +288,11 @@ def _write(
     assistant.blocks = list(lines)
     heard: list[tuple[str, ...]] = []
     progress = Progress(
-        wrote=lambda: None,
+        wrote=turn.blocks.append,
         thinking=lambda tokens: heard.append(("想", str(tokens))),
         writing=lambda *now: heard.append(now),
     )
-    asyncio.run(write(brief, turn, "claude", progress))
+    asyncio.run(write(brief, [], turn, "claude", progress))
     return heard
 
 
@@ -347,6 +366,14 @@ class TestWriting:
         line = spelled({"type": kind, "title": "先后", "items": [item]})
         heard = _write(assistant, _brief(), _turn(), line)
         assert heard == [(kind, "先后", said)]
+
+    def test_a_value_the_quote_does_not_state_is_pointed_out_to_the_writer(
+        self,
+    ) -> None:
+        brief = _brief()
+        (reading,) = brief.readings
+        reading.quotes[0].says = "准确率 65.7，比别人高 3.25 分"
+        assert "高 3.25 分 (这条原文里没有 3.25) 原文: Ours 65.7" in brief.prompt([])
 
     def test_continuing_shows_what_is_already_there_without_its_sources(
         self, assistant: Assistant

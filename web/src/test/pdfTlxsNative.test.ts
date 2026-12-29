@@ -176,6 +176,8 @@ function makeFakeHandle(opts: {
         },
         scrollTopFor: () => 0,
         openFind: () => {},
+        goToDest: () => {},
+        annotate: () => {},
         posAtPoint: () => ({ page: 1, fraction: 0.42 }),
         flashAtPos: (pos) => {
             opts.onFlashAtPos?.(pos);

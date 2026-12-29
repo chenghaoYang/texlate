@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Final
 
 from fastapi import Request  # noqa: TC002
 
-from texlate.server._common import confine_task_path
 from texlate.server.explore.atlas import Material, Saved, draw
 from texlate.server.explore.citing import citing_sentences
 from texlate.server.explore.storage import ExploreStore
@@ -123,10 +122,8 @@ class _AtlasService:
         """各篇译本里引用别人时说的话。"""
 
         def said(key: str) -> Mapping[str, str]:
-            row = corpus.papers[key].row
-            dual = confine_task_path(self._deps.task_dir(row["id"]), row["path"] or "")
-            rev = int(row["published_rev"])
-            return citing_sentences(dual, rev, corpus.lang) if dual else {}
+            translation = corpus.papers[key].translation
+            return citing_sentences(translation, corpus.lang) if translation else {}
 
         return said
 
