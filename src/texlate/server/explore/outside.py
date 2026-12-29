@@ -17,7 +17,7 @@ from texlate.server.explore.text import cosine
 from texlate.server.explore.threads import Reading
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable
+    from collections.abc import Collection, Iterable, Iterator
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.plan import Plan
@@ -81,6 +81,11 @@ class Outside:
                 steps.end(step, detail, steps.say("fetched", n=len(got)))
         absent = [key for key in scope if key not in self.chosen()]
         turn.missing = [*(k for k in turn.missing if k not in scope), *absent]
+
+    def published(self) -> Iterator[str]:
+        """本机存着的 arXiv 题录的题目和摘要，都是公开的文字。"""
+        for _, card in self.arxiv.cache.items("card"):
+            yield f"{card.get('title', '')}\n{card.get('abstract', '')}"
 
     def recall(self, past: Work, said: Collection[str]) -> None:
         """追问时接着用上一轮选来的和 ``said`` 里说到的库外论文。"""

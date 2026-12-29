@@ -113,6 +113,7 @@ class Answering:
             asked=[turn.question for turn in self._before],
             earlier=self._earlier(),
             recent=[*(k for k in self._studied_before() if k in papers), *outside],
+            published=self._outside.published,
         )
         self._work.plan = plan = await self._choose(inquiry, step)
         if not self._before:
