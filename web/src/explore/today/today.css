@@ -290,7 +290,7 @@
     margin-top: 6px;
 }
 .story-hung figcaption,
-.story-steps span {
+.story-steps li > span:last-child {
     color: var(--print-soft);
     font: 400 var(--text-note) var(--font-ui);
     font-variant-numeric: tabular-nums;
@@ -299,7 +299,8 @@
     margin-top: 10px;
     text-align: center;
 }
-:is(figcaption, .story-steps span) > b {
+:is(.story-hung, .story-spread) figcaption > b,
+.story-steps span > b {
     display: block;
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
@@ -347,19 +348,19 @@
 
 /* ---------- 两种看法 ---------- */
 
-/* 左右两半各有一段开头和一篇论文，两篇从同一条线开始排 */
+/* 左右两半各有开头、封面和说明，三行分别对齐。封面占剩下的高度，说明写几行它就让几行 */
 .story-spread {
     position: absolute;
     inset: 0;
     display: grid;
-    grid-template: auto minmax(0, 1fr) / 1fr 1fr;
-    row-gap: 22px;
+    grid-template: auto minmax(0, 1fr) auto / 1fr 1fr;
+    row-gap: 18px;
     padding: 26px 0;
     color: var(--print-block);
 }
 .story-spread > div {
     display: grid;
-    grid-row: span 2;
+    grid-row: span 3;
     grid-template-rows: subgrid;
     padding: 0 28px;
 }
@@ -381,14 +382,17 @@
     margin-top: 25px !important;
 }
 .story-spread figure {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-height: 0;
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
 }
 .story-spread .paper-face {
     flex: none;
-    width: min(100%, 100cqh - 316px);
+    width: auto;
+    height: 100%;
+    /* 半张卡片减去左右留白，封面不比这更宽 */
+    max-height: calc((50cqw - 62px) * 22 / 17);
+    justify-self: start;
     rotate: 1.5deg;
 }
 .story-spread > div:first-child .paper-face {
@@ -407,12 +411,14 @@
 /* 够宽时封面有整张卡片那么高，结论紧挨着题目写在旁边 */
 @container story (min-width: 860px) {
     .story-spread figure {
-        flex-direction: row;
+        display: flex;
         gap: 24px;
         align-self: center;
     }
     .story-spread .paper-face {
         width: min(50%, 250px);
+        height: auto;
+        max-height: none;
     }
     .story-spread figcaption {
         font: 400 var(--text-lead) var(--font-ui);
@@ -445,12 +451,13 @@
     margin-top: 0 !important;
 }
 .story-spread.stacked figure {
-    flex-direction: row;
+    display: flex;
     gap: 18px;
     align-items: end;
 }
 .story-spread.stacked .paper-face {
     width: 84px;
+    height: auto;
 }
 /* 故事页的封面：两张论文隔着缝，一左一右 */
 .story-spread.bare {
@@ -474,6 +481,7 @@
 .story-spread.bare .paper-face {
     width: 100%;
     height: auto;
+    max-height: none;
 }
 
 /* ---------- 空白 ---------- */
@@ -537,7 +545,7 @@
     width: 26px;
     border-radius: 2px;
 }
-.story-source span:last-child {
+.story-source > span:last-child {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;

@@ -6,6 +6,7 @@ import {
     createEffect,
     createMemo,
     createSignal,
+    ErrorBoundary,
     For,
     Match,
     on,
@@ -14,11 +15,18 @@ import {
     Show,
     Switch,
 } from "solid-js";
-import type { AgentName, Story } from "../../api/client";
+import { errText, type AgentName, type Story } from "../../api/client";
 import Icon from "../../components/Icon";
+import { calmMotion } from "../../motion/spring";
 import { paperFocus } from "../../paper/menu";
 import { roam } from "../../paper/roam";
-import { currentHistoryIdx, goBack, navigate, route } from "../../router";
+import {
+    currentHistoryIdx,
+    goBack,
+    navigate,
+    route,
+    type Route,
+} from "../../router";
 import { assistantName } from "../../stores/assistants";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
@@ -26,13 +34,12 @@ import { did } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
-import SwitchAssistant from "../../ui/SwitchAssistant";
-import Title from "../../ui/Title";
 import { arrange, columnsFor } from "./arrange";
 import Blank from "./Blank";
 import End, { toSettings } from "./End";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
+import Notice from "./Notice";
 import Shelves from "./Shelves";
 import StoryCard from "./StoryCard";
 import StoryPage from "./StoryPage";
@@ -58,12 +65,28 @@ export default function TodayPage() {
     let main!: HTMLElement;
     let rows: HTMLDivElement | undefined;
     let shelves: HTMLDivElement | undefined;
-    const issue = createIssue();
+    /** 网址里的日期与故事；去了别的页面，收起之前还照原来的画 */
+    const at = createMemo<Extract<Route, { page: "discover" }>>(
+        (before) => {
+            const to = route();
+            return to.page === "discover" ? to : before;
+        },
+        { page: "discover" },
+    );
+    const move = (date: string, replace = false) =>
+        navigate({ page: "discover", date }, { replace });
+    const issue = createIssue({ date: () => at().date ?? "", move });
     const [columns, setColumns] = createSignal(2);
     const [declined, setDeclined] = createSignal(remembered());
-    const [online, setOnline] = createSignal(navigator.onLine);
     const busy = () => issue.job().status === "running";
     const stories = createMemo(() => issue.shown()?.stories ?? []);
+    // 换上另一期时从头看起
+    const built = createMemo(() => issue.shown()?.built_at);
+    createEffect(
+        on(built, (now, before) => now && before && main.scrollTo({ top: 0 }), {
+            defer: true,
+        }),
+    );
     /** 故事里的论文随故事定下来，书架换了也不重画 */
     const cast = createMemo(on(stories, () => issue.shown()?.papers ?? {}));
     const papersOf = (story: Story) =>
@@ -79,14 +102,7 @@ export default function TodayPage() {
             watch.observe(rows);
             measure();
         });
-        const link = () => setOnline(navigator.onLine);
-        window.addEventListener("online", link);
-        window.addEventListener("offline", link);
-        onCleanup(() => {
-            watch.disconnect();
-            window.removeEventListener("online", link);
-            window.removeEventListener("offline", link);
-        });
+        onCleanup(() => watch.disconnect());
     });
 
     // 书架在眼前时不替人换，等滚出去，或者点一下
@@ -113,7 +129,7 @@ export default function TodayPage() {
             ?.toSorted((a, b) => +(b === chosen) - +(a === chosen));
     });
     const inviting = () =>
-        !!agents()?.length && !issue.daily() && !declined() && !issue.date();
+        !!agents()?.length && !issue.daily() && !declined() && !issue.past();
     const decline = (value: boolean) => {
         setDeclined(value);
         try {
@@ -122,8 +138,18 @@ export default function TodayPage() {
             // 存不下时只在这次会话里不再问
         }
     };
-    const accept = (agent: AgentName) => {
-        void issue.allow(true, agent);
+    /** 存上了才算数；没存上时说明原因 */
+    const allow = async (on: boolean, agent?: AgentName): Promise<boolean> => {
+        try {
+            await issue.allow(on, agent);
+            return true;
+        } catch (cause) {
+            toast.err(errText(cause), { key: "today-daily" });
+            return false;
+        }
+    };
+    const accept = async (agent: AgentName) => {
+        if (!(await allow(true, agent))) return;
         did({
             label: s.inviteDone(assistantName(agent)),
             key: "today-daily",
@@ -131,13 +157,24 @@ export default function TodayPage() {
             redo: () => issue.allow(true, agent),
         });
     };
+    const stop = async () => {
+        if (await allow(false)) toast.ok(s.dailyOff, { key: "today-daily" });
+    };
+    /** 从菜单里来找说明卡；它只在今天这一期里，出现了再滚过去 */
+    const [seeking, setSeeking] = createSignal(false);
     const askAgain = () => {
         decline(false);
+        if (issue.past()) move("");
+        setSeeking(true);
+    };
+    createEffect(() => {
+        if (!seeking() || !inviting()) return;
+        setSeeking(false);
         main.querySelector(".story-invite")?.scrollIntoView({
             block: "center",
-            behavior: "smooth",
+            behavior: calmMotion() ? "auto" : "smooth",
         });
-    };
+    });
     const cards = createMemo(() => {
         const list: (Story | typeof INVITE)[] = [...stories()];
         if (list.length && inviting())
@@ -148,11 +185,11 @@ export default function TodayPage() {
 
     // ---------------------------------------------------------- 打开故事
 
-    const wanted = () => {
-        const to = route();
-        return to.page === "discover" ? to.story : undefined;
-    };
-    const story = createMemo(() => stories().find(({ id }) => id === wanted()));
+    const story = createMemo(() =>
+        issue.here()
+            ? stories().find(({ id }) => id === at().story)
+            : undefined,
+    );
     /** 留在屏幕上的那一则，收回卡片之后才撤下 */
     const [reading, setReading] = createSignal<Story>();
     let direct = true;
@@ -172,11 +209,26 @@ export default function TodayPage() {
             queueMicrotask(() => (direct = false));
         }),
     );
+    /** 正在看的这一期的网址。故事总带着日期，过了零点再回来也还找得到 */
+    const here = (story?: string): Route => ({
+        page: "discover",
+        date: story || issue.past() ? issue.shown()?.date : "",
+        story,
+    });
     createEffect(() => {
-        if (!wanted() || !issue.shown() || story()) return;
-        navigate({ page: "discover" }, { replace: true });
+        if (!at().story || !issue.shown() || !issue.here() || story()) return;
+        navigate(here(), { replace: true });
         toast.err(s.gone, { key: "story-gone" });
     });
+    /** 有一则画不出来时只少这一则，不拖垮整页 */
+    const lose = ({ id, format }: Story, error: unknown) => {
+        console.error(format, error);
+        queueMicrotask(() => {
+            setReading((now) => (now?.id === id ? undefined : now));
+            issue.drop(id);
+        });
+        return null;
+    };
     const cardOf = (id: string, reveal: boolean) => {
         const card = [
             ...main.querySelectorAll<HTMLElement>("[data-story]"),
@@ -193,27 +245,29 @@ export default function TodayPage() {
     };
     const open = (id: string) => {
         direct = false;
-        navigate({ page: "discover", story: id });
+        navigate(here(id));
         opened = currentHistoryIdx();
     };
     const leave = () => {
         direct = false;
         if (opened === currentHistoryIdx()) goBack();
-        else navigate({ page: "discover" }, { replace: true });
+        else navigate(here(), { replace: true });
     };
 
     // ---------------------------------------------------------- 工具与命令
 
+    const visit = (date: string) => {
+        const other = date !== issue.shown()?.date;
+        if (other && date === issue.fresh()?.date) return issue.turn();
+        move(date === issue.dates()[0] ? "" : date);
+    };
     const pastItems = (): (Command & { date: string })[] =>
         issue.dates().map((date) => ({
             id: `today-${date}`,
             date,
             label: dayText(date),
             checked: date === issue.shown()?.date,
-            run: () => {
-                issue.visit(date);
-                main.scrollTo({ top: 0 });
-            },
+            run: () => visit(date),
         }));
     const pastMenu = (): MenuEntry[] => {
         const months = new Map<string, Command[]>();
@@ -248,26 +302,40 @@ export default function TodayPage() {
     };
     /** 知道一家都没装时为真 */
     const alone = () => agents()?.length === 0;
-    const dailyItem = (): Command =>
-        issue.daily()
-            ? {
-                  id: "today-daily",
-                  label: s.daily(assistantName(issue.agent())),
-                  checked: true,
-                  run: () =>
-                      void issue.allow(false).then(() => toast.ok(s.dailyOff)),
-              }
-            : {
-                  id: "today-daily",
-                  label: s.invite,
-                  run: alone() ? toSettings : askAgain,
-              };
+    /** 还不知道装了哪些、或连的是别的机器时，没有这一项 */
+    const dailyItems = (): Command[] => {
+        if (issue.daily())
+            return [
+                {
+                    id: "today-daily",
+                    label: s.daily(assistantName(issue.agent())),
+                    checked: true,
+                    run: () => void stop(),
+                },
+            ];
+        if (!agents()) return [];
+        return [
+            {
+                id: "today-daily",
+                label: s.invite,
+                run: alone() ? toSettings : askAgain,
+            },
+        ];
+    };
+    const makeMenu = (): MenuEntry[] => {
+        const daily = dailyItems();
+        return [
+            ...buildItems(),
+            ...(daily.length ? ["-" as const] : []),
+            ...daily,
+        ];
+    };
     provideCommands(() => ({
         commands: story()
             ? []
             : [
                   ...buildItems(),
-                  dailyItem(),
+                  ...dailyItems(),
                   {
                       id: "today-past",
                       label: s.past,
@@ -290,16 +358,16 @@ export default function TodayPage() {
                 {...focus}
             >
                 <PageHeader
-                    title={issue.date() ? s.past : s.title}
+                    title={issue.past() ? s.past : s.title}
                     over={dayText(issue.shown()?.date ?? localDate())}
                     note={issue.shown()?.intro || issue.shown()?.headline}
                     tools={
                         <>
-                            <Show when={issue.date()}>
+                            <Show when={issue.past()}>
                                 <button
                                     type="button"
                                     class="ui-pill"
-                                    onClick={() => issue.visit("")}
+                                    onClick={() => move("")}
                                 >
                                     {s.backToday}
                                 </button>
@@ -309,10 +377,7 @@ export default function TodayPage() {
                                     <button
                                         type="button"
                                         class="ui-pill solid today-fresh"
-                                        onClick={() => {
-                                            issue.turn();
-                                            main.scrollTo({ top: 0 });
-                                        }}
+                                        onClick={() => issue.turn()}
                                     >
                                         {s.freshReady}
                                     </button>
@@ -326,7 +391,11 @@ export default function TodayPage() {
                                         {s.restocked}
                                     </button>
                                 </Match>
-                                <Match when={busy() && issue.shown()}>
+                                <Match
+                                    when={
+                                        busy() && issue.shown() && !issue.past()
+                                    }
+                                >
                                     <span class="today-job" role="status">
                                         <i
                                             style={{
@@ -357,11 +426,7 @@ export default function TodayPage() {
                                     title={s.rebuild}
                                     disabled={!issue.ready()}
                                     onClick={(e) =>
-                                        showMenu(e.currentTarget, [
-                                            ...buildItems(),
-                                            "-",
-                                            dailyItem(),
-                                        ])
+                                        showMenu(e.currentTarget, makeMenu())
                                     }
                                 >
                                     <Icon name="retry" size={17} />
@@ -373,45 +438,7 @@ export default function TodayPage() {
                 <Show when={issue.shown()} fallback={<Blank issue={issue} />}>
                     {(edition) => (
                         <>
-                            <Show
-                                when={issue.job().status === "error"}
-                                fallback={
-                                    <Show when={!online()}>
-                                        <p class="today-notice">
-                                            <Title text={s.offline} />
-                                        </p>
-                                    </Show>
-                                }
-                            >
-                                <p class="today-notice" role="status">
-                                    <span>
-                                        <b>{s.unwritten}</b>
-                                        <Title
-                                            text={s.failedText(
-                                                issue.job().error,
-                                            )}
-                                        />
-                                    </span>
-                                    <SwitchAssistant
-                                        reason={issue.job().error}
-                                        agent={issue.agent()}
-                                        onRetry={() => issue.build("agent")}
-                                    />
-                                    <button
-                                        type="button"
-                                        class="ui-pill"
-                                        onClick={() =>
-                                            void issue.build(
-                                                issue.daily()
-                                                    ? "agent"
-                                                    : "local",
-                                            )
-                                        }
-                                    >
-                                        {s.retry}
-                                    </button>
-                                </p>
-                            </Show>
+                            <Notice issue={issue} />
                             <div class="today-rows" ref={(el) => (rows = el)}>
                                 <For each={layout()}>
                                     {(row) => (
@@ -430,16 +457,27 @@ export default function TodayPage() {
                                                             }
                                                         />
                                                     ) : (
-                                                        <StoryCard
-                                                            story={item}
-                                                            papers={papersOf(
-                                                                item,
-                                                            )}
-                                                            span={span}
-                                                            onOpen={() =>
-                                                                open(item.id)
+                                                        <ErrorBoundary
+                                                            fallback={(error) =>
+                                                                lose(
+                                                                    item,
+                                                                    error,
+                                                                )
                                                             }
-                                                        />
+                                                        >
+                                                            <StoryCard
+                                                                story={item}
+                                                                papers={papersOf(
+                                                                    item,
+                                                                )}
+                                                                span={span}
+                                                                onOpen={() =>
+                                                                    open(
+                                                                        item.id,
+                                                                    )
+                                                                }
+                                                            />
+                                                        </ErrorBoundary>
                                                     )
                                                 }
                                             </For>
@@ -457,7 +495,7 @@ export default function TodayPage() {
                                         ({ id }) => !issue.opened.has(id),
                                     ).length
                                 }
-                                past={!!issue.date()}
+                                past={issue.past()}
                                 alone={alone()}
                             />
                         </>
@@ -466,29 +504,29 @@ export default function TodayPage() {
             </main>
             <Show when={issue.shown() && reading()} keyed>
                 {(now) => (
-                    <StoryPage
-                        story={now}
-                        edition={issue.shown()!}
-                        open={story()?.id === now.id}
-                        card={(reveal) => cardOf(now.id, reveal)}
-                        still={() =>
-                            direct || performance.now() - typedAt < TYPED_MS
-                        }
-                        onLeave={leave}
-                        onGone={() => {
-                            batch(() => setReading(undefined));
-                            cardOf(now.id, false)
-                                ?.querySelector<HTMLElement>(".story-open")
-                                ?.focus({ preventScroll: true });
-                        }}
-                        onTurn={(next) => {
-                            direct = true;
-                            navigate(
-                                { page: "discover", story: next.id },
-                                { replace: true },
-                            );
-                        }}
-                    />
+                    <ErrorBoundary fallback={(error) => lose(now, error)}>
+                        <StoryPage
+                            story={now}
+                            edition={issue.shown()!}
+                            past={issue.past()}
+                            open={story()?.id === now.id}
+                            card={(reveal) => cardOf(now.id, reveal)}
+                            still={() =>
+                                direct || performance.now() - typedAt < TYPED_MS
+                            }
+                            onLeave={leave}
+                            onGone={() => {
+                                batch(() => setReading(undefined));
+                                cardOf(now.id, false)
+                                    ?.querySelector<HTMLElement>(".story-open")
+                                    ?.focus({ preventScroll: true });
+                            }}
+                            onTurn={(next) => {
+                                direct = true;
+                                navigate(here(next.id), { replace: true });
+                            }}
+                        />
+                    </ErrorBoundary>
                 )}
             </Show>
         </div>
