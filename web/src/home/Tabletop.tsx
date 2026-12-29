@@ -11,7 +11,7 @@ import {
     Show,
     Suspense,
 } from "solid-js";
-import { api, isTerminal } from "../api/client";
+import { isTerminal } from "../api/client";
 import PaperArt from "../art/PaperArt";
 import Link from "../components/Link";
 import { printed } from "../explore/today/StoryCard";
@@ -22,6 +22,7 @@ import Sheet from "../ui/Sheet";
 import Title from "../ui/Title";
 import { choices, langOf } from "./choices";
 import ChoiceRow from "./ChoiceRow";
+import { coverUrl, isHeld } from "./covers";
 import { fan } from "./cuts";
 import Field from "./Field";
 import type { Finder } from "./find";
@@ -80,23 +81,17 @@ export default function Tabletop(props: {
     createEffect(() => {
         if (stage.task) onCleanup(showing(stage.task));
     });
-    // 完成的消息里没有译稿的修订号，首页图要靠它
-    createEffect(
-        on(
-            () => task()?.status,
-            (status) => {
-                const row = task();
-                if (row && status && isTerminal(status) && !row.published_rev)
-                    api.snapshot(row.task_id).then(taskStore.upsert, () => {});
-            },
-        ),
-    );
+    const [large, setLarge] = createSignal<Element>();
+    /** 译完并取到首页图以后就改看首页图；正放大看着的那页，合上了再换 */
     const view = createProof(() => {
         const row = task();
-        const settled = row?.published_rev && isTerminal(row.status);
+        const settled =
+            row &&
+            isTerminal(row.status) &&
+            isHeld(coverUrl(row, "translation")) &&
+            !large();
         return settled ? undefined : row;
     });
-    const [large, setLarge] = createSignal<Element>();
     createEffect(() => {
         if (view.blank()) setLarge(undefined);
     });
