@@ -1,7 +1,8 @@
 """候选论文从哪来：近期的新论文、同行在读的、与库内论文相近的，以及它们引用的文献。
 
 ``gather`` 联网收集并只记编号，名片都在来源缓存里；``recall`` 把编号还原成排序要用
-的材料，不联网，因此断网时照样能用上一次收集到的结果。
+的材料，不联网，因此断网时照样能用上一次收集到的结果。按标题认领文献较慢，由
+``trace`` 单独做，不耽误先看到别的。
 """
 
 from __future__ import annotations
@@ -23,17 +24,19 @@ from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from texlate.server.explore.alphaxiv import Interval, Sort
     from texlate.server.explore.corpus import Corpus, Reference
     from texlate.server.explore.sources import Sources
     from texlate.server.schemas.explore import Theme
 
-    Report = Callable[[str, float], None]
+    #: 做到哪一步，以及总进度；怎么写给用户看由调用方决定
+    Report = Callable[["Stage", float], None]
 
 #: 每个方向查这么多篇。六个检索词并列时大致是一周到两周的新论文
 _PER_THEME = 200
+Stage = Literal["arxiv", "alphaxiv", "references", "details"]
 #: alphaXiv 的两张榜：一周热门与一个月点赞，各取前几页
 Board = Literal["hot", "likes"]
 _BOARDS: dict[Board, tuple[Sort, Interval]] = {
@@ -47,6 +50,8 @@ _NEIGHBOURS = 12
 _CLAIMS = 50
 #: 需要补全摘要的引用文献，一次请求取完
 _LOOKUPS = 90
+#: 隔了这么久，即使没有新论文也再查一次热度
+_STALE = 20 * 3600.0
 #: 词表的指纹：改过词表后，先前匹配好的主题作废
 _LEXICON = blake2b(
     "\n".join(f"{t.id} {t.pattern.pattern}" for t in TOPICS.values()).encode(),
@@ -57,7 +62,11 @@ _LEXICON = blake2b(
 class Pool(BaseModel):
     """``explore/pool.json``：最近一次收集到的 arXiv 编号。"""
 
+    #: 上次查到新论文的时刻；``filled`` 是收集并补全资料的时刻，内容变了它就变
     at: float = 0
+    filled: float = 0
+    #: 收集时库里有哪些论文
+    library: list[str] = Field(default_factory=list)
     fresh: list[str] = Field(default_factory=list)
     heat: dict[Board, list[str]] = Field(default_factory=dict)
     #: 库内论文键到内容相近的论文
@@ -84,52 +93,110 @@ class Material:
     authors: dict[str, list[str]] = field(default_factory=dict)
 
 
-async def gather(
-    corpus: Corpus, themes: list[Theme], sources: Sources, old: Pool, report: Report
+def searches(themes: Iterable[Theme]) -> list[list[str]]:
+    """要到 arXiv 上查的各组检索词，每个方向一组；静音的方向不查。"""
+    return [theme.queries for theme in themes if theme.queries and not theme.muted]
+
+
+def lacking(
+    corpus: Corpus,
+    groups: Iterable[Sequence[str]],
+    sources: Sources,
+    pool: Pool,
+    since: float,
+) -> bool:
+    """该不该再收集一轮：有方向还没查过新论文，库里来了新论文，或隔得太久了。"""
+    return (
+        corpus.now - pool.filled > _STALE
+        or not corpus.papers.keys() <= set(pool.library)
+        or not all(_searched(group, sources, since) for group in groups)
+    )
+
+
+def _searched(group: Sequence[str], sources: Sources, since: float) -> bool:
+    return sources.searched(group, limit=_PER_THEME, since=since)
+
+
+async def gather(  # noqa: PLR0913 -- 收集要用到的材料各不相同，都由调用方给
+    corpus: Corpus,
+    themes: Iterable[Theme],
+    sources: Sources,
+    old: Pool,
+    report: Report,
+    *,
+    since: float = 0,
 ) -> Pool:
-    """联网收集一轮；哪一步失败都沿用缓存或上一次的结果。"""
-    pool = Pool(at=corpus.now, near=dict(old.near))
-    pool.topics, pool.lexicon = old.topics, old.lexicon
-    report("正在查 arXiv 上的新论文", 0.05)
-    wanted = [theme for theme in themes if theme.queries and not theme.muted]
+    """联网收集一轮；哪一步失败都沿用缓存或上一次的结果。
+
+    ``since`` 是最近一次公布新论文的时刻，在它之前查到的不算新。
+    """
+    pool = old.model_copy(update={"library": list(corpus.papers)})
+    groups = searches(themes)
     fresh: dict[str, None] = {}
-    for done, theme in enumerate(wanted, start=1):
-        found = await sources.search(theme.queries, limit=_PER_THEME)
+    for done, group in enumerate(groups):
+        report("arxiv", 0.05 + 0.3 * done / len(groups))
+        found = await sources.search(group, limit=_PER_THEME, since=since)
         fresh.update(dict.fromkeys(card.arxiv_id for card in found))
-        report("正在查 arXiv 上的新论文", 0.05 + 0.3 * done / len(wanted))
+    if any(_searched(group, sources, since) for group in groups):
+        pool.at = corpus.now
     pool.fresh = list(fresh) or old.fresh
 
-    report("正在看同行在读什么", 0.4)
-    for board, (sort, interval) in _BOARDS.items():
-        pages = [
-            card.arxiv_id
-            for page in range(_PAGES)
-            for card in await sources.trending(sort, interval, page)
-        ]
-        pool.heat[board] = list(dict.fromkeys(pages)) or old.heat.get(board, [])
-    lately = sorted(
-        (paper for paper in corpus.papers.values() if paper.card.arxiv_id),
-        key=lambda paper: (paper.key in pool.near, -max(paper.opened, paper.added)),
-    )[:_NEIGHBOURS]
-    lists = await asyncio.gather(*(sources.similar(p.card.arxiv_id) for p in lately))
-    for paper, cards in zip(lately, lists, strict=True):
-        if cards:
-            pool.near[paper.key] = [card.arxiv_id for card in cards]
-    pool.near = {key: ids for key, ids in pool.near.items() if key in corpus.papers}
+    report("alphaxiv", 0.4)
+    pool.heat = {board: await _board(board, sources, old) for board in _BOARDS}
+    pool.near = await _neighbours(corpus, sources, old)
 
-    report("正在核对你的论文引用了谁", 0.55)
-    refs = [
-        corpus.reference(ref)
-        for ref, citing in sorted(
-            corpus.missing(), key=lambda row: (-leaning_on(corpus, *row), row[0])
-        )
-    ]
-    await claim(sources, refs, limit=_CLAIMS)
-    ids = [ref.arxiv_id or claimed(sources.cache, ref.title) for ref in refs]
+    report("references", 0.55)
     own = [paper.card.arxiv_id for paper in corpus.papers.values()]
-    named = [aid for aid in dict.fromkeys(ids) if aid][:_LOOKUPS]
-    await sources.lookup(f"arxiv:{aid}" for aid in (*own, *named) if aid)
+    await _look_up(sources, [*own, *(ref.arxiv_id for ref in _cited(corpus))])
     return pool
+
+
+async def _board(board: Board, sources: Sources, old: Pool) -> list[str]:
+    """一张榜上的论文，名次靠前的在前。"""
+    sort, interval = _BOARDS[board]
+    pages = [await sources.trending(sort, interval, page) for page in range(_PAGES)]
+    found = dict.fromkeys(card.arxiv_id for page in pages for card in page)
+    return list(found) or old.heat.get(board, [])
+
+
+async def _neighbours(
+    corpus: Corpus, sources: Sources, old: Pool
+) -> dict[str, list[str]]:
+    """与库内论文内容相近的，每次查几篇：没查过的和最近读的在前。"""
+    near = {key: ids for key, ids in old.near.items() if key in corpus.papers}
+    papers = sorted(
+        (paper for paper in corpus.papers.values() if paper.card.arxiv_id),
+        key=lambda paper: (paper.key in near, -max(paper.opened, paper.added)),
+    )[:_NEIGHBOURS]
+    lists = await asyncio.gather(*(sources.similar(p.card.arxiv_id) for p in papers))
+    for paper, cards in zip(papers, lists, strict=True):
+        if cards:
+            near[paper.key] = [card.arxiv_id for card in cards]
+    return near
+
+
+async def trace(corpus: Corpus, sources: Sources, report: Report) -> bool:
+    """给没有编号的参考文献按标题认领 arXiv 论文；有新认到的返回真。"""
+    report("references", 0.85)
+    refs = [ref for ref in _cited(corpus) if not ref.arxiv_id]
+    known = {ref.key for ref in refs if claimed(sources.cache, ref.title)}
+    await claim(sources, refs, limit=_CLAIMS)
+    found = {ref.key: aid for ref in refs if (aid := claimed(sources.cache, ref.title))}
+    await _look_up(sources, found.values())
+    return found.keys() > known
+
+
+def _cited(corpus: Corpus) -> list[Reference]:
+    """库内论文引用而库里没有的文献，最受倚重的在前。"""
+    rows = corpus.missing()
+    rows.sort(key=lambda row: (-leaning_on(corpus, *row), row[0]))
+    return [corpus.reference(ref) for ref, _ in rows]
+
+
+async def _look_up(sources: Sources, ids: Iterable[str]) -> None:
+    """取来这些论文的题目、作者与摘要；太多就只取前面的。"""
+    named = [aid for aid in dict.fromkeys(ids) if aid][:_LOOKUPS]
+    await sources.lookup(f"arxiv:{aid}" for aid in named)
 
 
 async def enrich(ids: Iterable[str], sources: Sources, report: Report) -> None:
@@ -141,13 +208,16 @@ async def enrich(ids: Iterable[str], sources: Sources, report: Report) -> None:
         nonlocal done
         await asyncio.gather(sources.describe(aid), sources.references(aid))
         done += 1
-        report("正在补全入围论文的资料", 0.65 + 0.25 * done / len(ids))
+        report("details", 0.6 + 0.2 * done / len(ids))
 
     await asyncio.gather(*(one(aid) for aid in ids))
 
 
 def recall(corpus: Corpus, pool: Pool, sources: Sources) -> Material:
-    """从缓存取出全部材料，不联网；已经在库里的论文不算候选。"""
+    """从缓存取出全部材料，不联网；已经在库里的论文不算候选。
+
+    名片上的简介用界面语言，还没有中文介绍的保留英文。
+    """
     owned = corpus.owned()
     out = Material(topics=pool.topics if pool.lexicon == _LEXICON else {})
 
@@ -156,12 +226,21 @@ def recall(corpus: Corpus, pool: Pool, sources: Sources) -> Material:
             card = sources.known(aid)
             if card is None or title_key(card.title) in owned:
                 return False
+            if corpus.lang == "zh":
+                told = sources.digest(aid)
+                card.summary = (
+                    told.get("summary") or told.get("abstract") or card.summary
+                )
             out.cards[aid] = card
         return aid in out.cards
 
     out.fresh = [aid for aid in pool.fresh if known(aid)]
     out.heat = {k: [a for a in ids if known(a)] for k, ids in pool.heat.items()}
-    out.near = {key: [a for a in ids if known(a)] for key, ids in pool.near.items()}
+    out.near = {
+        key: [aid for aid in ids if known(aid)]
+        for key, ids in pool.near.items()
+        if key in corpus.papers
+    }
     for key, _ in corpus.missing():
         ref = corpus.reference(key)
         aid = ref.arxiv_id or claimed(sources.cache, ref.title)
@@ -199,4 +278,14 @@ def _from_reference(aid: str, ref: Reference) -> PaperCard:
     )
 
 
-__all__ = ["Material", "Pool", "enrich", "gather", "match_topics", "recall"]
+__all__ = [
+    "Material",
+    "Pool",
+    "enrich",
+    "gather",
+    "lacking",
+    "match_topics",
+    "recall",
+    "searches",
+    "trace",
+]

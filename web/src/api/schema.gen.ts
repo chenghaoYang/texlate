@@ -13,7 +13,7 @@ export interface components {
     };
     AgentTrial: {
       at: number;
-      error?: string;
+      error: string;
       seconds: number;
     };
     AgentTrials: {

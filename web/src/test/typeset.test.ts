@@ -26,6 +26,14 @@ describe("tidySpaces", () => {
         );
         expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2% 以上");
     });
+
+    it("短书名里的空格不让断行，长英文题名照常断", () => {
+        expect(tidySpaces("《Gemma 4》在做后者")).toBe(
+            "《Gemma\u00a04》在做后者",
+        );
+        const long = "《Attention Is All You Need》";
+        expect(tidySpaces(long)).toBe(long);
+    });
 });
 
 describe("titleWords", () => {
@@ -176,6 +184,19 @@ describe("Title", () => {
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
+        dispose();
+    });
+
+    it("引号和它挨着的词不分到两行", () => {
+        const root = document.createElement("h1");
+        const text = "收益来自记住“试过什么”，还是归因正确？";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(["“试过", "什么”，"]);
         dispose();
     });
 

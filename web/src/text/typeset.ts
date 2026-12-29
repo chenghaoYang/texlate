@@ -14,11 +14,12 @@ export function needsGap(before: string, after: string): boolean {
 }
 
 /** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。
- *  单位符号后面的空格保留：浏览器不在那里加间隙。 */
+ *  单位符号后面的空格保留：浏览器不在那里加间隙。《Gemma 4》这样的短书名不在空格处断开。 */
 export function tidySpaces(text: string): string {
     return text
         .replace(/(\p{Script=Han}) +(?=[\p{Script=Latin}\p{Nd}])/gu, "$1")
-        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1");
+        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1")
+        .replace(/《[^》]{1,20}》/g, (name) => name.replaceAll(" ", "\u00a0"));
 }
 
 // ---------------------------------------------------------------- 标题断行

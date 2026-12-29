@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from texlate.server.explore.lexicon import AREAS, TOPICS, Topic, count_topics
 from texlate.server.explore.text import cosine, mean
+from texlate.server.library_index import title_key
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -89,12 +90,37 @@ def cluster(corpus: Corpus, custom: Mapping[str, str]) -> list[Cluster]:
     for each in (*found, *auto):
         each.topics = _representative(corpus, each)
     for each in added:
-        own = [TOPICS[tid] for tid in weigh([(each.name, 1.0)])]
+        own = named(each.name)
         rest = _representative(corpus, each)
         each.topics = own + [topic for topic in rest if topic not in own]
     for each in (*found, *added):
-        each.name_en = each.topics[0].en if each.topics else ""
+        lead = each.topics[0].en if each.topics else ""
+        each.name_en = AREAS.get(_area_called(each.name), ("", lead))[1]
     return [*found, *added, *auto]
+
+
+def named(name: str) -> list[Topic]:
+    """用户给方向起的名字说的是哪些主题。
+
+    只说了大方向的，如「智能体」「视觉语言模型」，展开成那个方向里的具体主题。
+    """
+    wanted = title_key(name)
+    said = [TOPICS[tid] for tid in weigh([(name, 1.0)])]
+    exact = [t for t in said if wanted in (title_key(t.zh), title_key(t.en))]
+    area = _area_called(name)
+    specific = [topic for topic in said if not topic.broad]
+    if specific and not area:
+        return specific
+    lead = (exact or said)[:1]
+    area = area or (lead[0].area if lead else "")
+    within = (t for t in TOPICS.values() if t.area == area and not t.broad)
+    return lead + [topic for topic in within if topic not in lead]
+
+
+def _area_called(name: str) -> str:
+    """正好叫这个名字的大方向；没有时为空。"""
+    wanted = title_key(name)
+    return next((a for a, both in AREAS.items() if wanted in map(title_key, both)), "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,5 +311,6 @@ __all__ = [
     "centre_of",
     "cluster",
     "features",
+    "named",
     "weigh",
 ]
