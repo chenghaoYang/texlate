@@ -172,9 +172,11 @@ class TodayService:
         late = reset(issue, corpus) if issue and corpus else set[str]()
         if corpus is None or not late:
             return
-        pages = await read_originals(Originals(self._deps), corpus, late)
+        found = await read_originals(Originals(self._deps), corpus, late)
+        # 这会儿读不出来的留着，下次打开再改。
+        pages = {key: each for key, each in found.items() if each.pages}
         # 读原文的工夫里这一期可能又补了几则，以现在存着的为准。
-        if issue := self._issue(day):
+        if pages and (issue := self._issue(day)):
             repage(issue, corpus, pages)
             self._store.write(f"{_FOLDER}/{day}", issue)
 

@@ -115,6 +115,15 @@ def test_missing_or_damaged_translation_reads_as_empty(
     assert read_passages(Translation(dual)) == []
 
 
+def test_translation_that_cannot_be_read_right_now_is_not_empty(tmp_path: Path) -> None:
+    dual = write_dual(tmp_path, [{"zh": "正文。"}])
+    dual.chmod(0)
+    with pytest.raises(PermissionError):
+        read_passages(Translation(dual))
+    dual.chmod(0o600)
+    assert len(read_passages(Translation(dual))) == 1
+
+
 _PREAMBLE = r"""\documentclass{article}
 \newcommand{\ours}{\texorpdfstring{\textsc{TreeDraft}}{TreeDraft}\xspace}
 \def\small{\fontsize{9}{10}\selectfont}

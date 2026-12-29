@@ -94,7 +94,7 @@ class PaperService:
         if not (inside and signal == "open"):
             home = await self._home(corpus, card)
             # 前面等待时别的反馈可能已经写过，读出来到写回去之间不能再等。
-            corpus.taste = self._store.read(Taste, "taste") or Taste()
+            corpus.taste = self._store.kept(Taste, "taste")
             corpus.taste.settle(corpus)
             corpus.taste.recollect(self._sources)
             corpus.taste.react(card, signal, home)
