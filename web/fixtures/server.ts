@@ -240,7 +240,8 @@ export function exploreFixtures(): Plugin {
         [
             /^\/api\/explore\/atlas/,
             (_, method, _body, { page }) => {
-                const sample = atlasSample(page.get("atlas"));
+                const want = page.get("atlas");
+                const sample = atlasSample(want);
                 if (sample) return sample;
                 if (method === "POST") naming = Date.now();
                 const now = job(naming, ["整理论文关系", "正在命名方向"]);
