@@ -299,7 +299,8 @@
     margin-top: 10px;
     text-align: center;
 }
-:is(figcaption, .story-steps span) > b {
+:is(.story-hung, .story-spread) figcaption > b,
+.story-steps span > b {
     display: block;
     color: var(--print);
     font: 600 var(--text-body) var(--font-ui);
