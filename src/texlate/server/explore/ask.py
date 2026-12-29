@@ -114,7 +114,8 @@ class Answering:
         self._names |= {pick.paper: pick.called for pick in plan.papers if pick.called}
         keys = [pick.paper for pick in plan.papers]
         self._talk.papers |= {key: papers[key].card for key in keys}
-        name = "picked" if keys else "nothing" if papers else "outside"
+        picked = "guessed" if plan.guessed else "picked"
+        name = picked if keys else "nothing" if papers else "outside"
         label = steps.say("given" if scope else name, n=len(papers), k=len(keys))
         steps.end(step, self._shelf.names(keys), label)
         return plan

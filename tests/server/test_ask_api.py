@@ -140,6 +140,16 @@ class TestAnswering:
         assert "读 FrameLite 第 1–4 页 | 摘出 1 处原文" in lines
         assert lines[-1] == "写回答 | 1 块，引用 1 处原文"
 
+    def test_papers_picked_without_the_assistant_say_so(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.plan = [AgentError("Claude Code 超过 1 分钟没有完成，已停止")]
+        turn = settle(client, ask(client, "FrameLite 快多少？")["id"])
+        assert turn["status"] == "done"
+        label = "助手没给出判断，按检索从 2 篇里挑出 2 篇"
+        assert turn["steps"][0]["label"] == label
+
     def test_each_passage_shows_up_the_moment_it_is_found(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:
