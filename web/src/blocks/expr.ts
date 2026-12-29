@@ -36,8 +36,9 @@ const CALLS: Record<string, (args: number[]) => number> = {
     abs: (args) => (args.length === 1 ? Math.abs(args[0]) : FAIL),
 };
 
+/** 数字写法照 Python：5. 与 .5 都行，1_000 可以，01 不行 */
 const TOKEN =
-    /\s*(?:((?:\d[\d_]*)?\.?\d[\d_]*(?:e[+-]?\d+)?|\d[\d_]*\.(?:e[+-]?\d+)?)|([A-Za-z_]\w*)|(\*\*|[-+*/^(),]))/iy;
+    /\s*(?:((?:(?!0[\d_]*[1-9][\d_]*(?![\d_.e]))\d+(?:_\d+)*(?:\.(?:\d+(?:_\d+)*)?)?|\.\d+(?:_\d+)*)(?:e[+-]?\d+)?)|([A-Za-z_]\w*)|(\*\*|[-+*/^(),]))/iy;
 
 function tokens(source: string): string[] | undefined {
     const list: string[] = [];
@@ -117,7 +118,7 @@ export function compile(
         }
         if (/^[\d.]/.test(token)) {
             const value = Number(token.replaceAll("_", ""));
-            return Number.isFinite(value) ? () => value : bad();
+            return () => value;
         }
         if (!/^[A-Za-z_]/.test(token)) return bad();
         if (!eat("("))

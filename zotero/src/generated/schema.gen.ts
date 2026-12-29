@@ -106,6 +106,7 @@ export interface components {
       summary: string;
     };
     AtlasEdge: {
+      evidence: components["schemas"]["Cite"][];
       kind: "cites" | "cocited" | "similar" | "extends" | "contrasts" | "applies";
       note: string;
       source: string;
@@ -115,6 +116,7 @@ export interface components {
     AtlasGap: {
       clusters: string[];
       id: string;
+      papers: string[];
       question: string;
       text: string;
       title: string;

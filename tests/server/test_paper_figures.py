@@ -13,10 +13,12 @@ from unittest.mock import Mock
 import pytest
 from conftest import mk_chunk_row, mk_task_row, reg_artifact, store_call
 
+from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import render
 from texlate.server.reading.figures import SourceFigure, find_figures
 from texlate.server.reading.macros import read_macros
 from texlate.server.reading.outline import read_outline
+from texlate.server.reading.paper import open_paper
 from texlate.server.reading.source import load_source
 
 if TYPE_CHECKING:
@@ -54,7 +56,7 @@ def _names(figure: SourceFigure) -> list[str]:
 def images(tmp_path: Path) -> Path:
     root = tmp_path / "base"
     (root / "img").mkdir(parents=True)
-    for name in ("a", "b", "c"):
+    for name in ("a", "b", "c", "d"):
         (root / "img" / f"{name}.png").write_bytes(_png(40, 20))
     (tmp_path / "secret.png").write_bytes(_png(8, 8))
     return root
@@ -122,12 +124,74 @@ def test_figures_without_files_are_marked_as_typeset(images: Path) -> None:
     assert (drawn.drawn, text.drawn) == (True, True)
 
 
+def test_a_picture_set_into_the_title_is_the_first_figure(images: Path) -> None:
+    title = (
+        r"\renewcommand{\note}[1]{\captionof{figure}{#1}}\let\@old\@maketitle"
+        r"\renewcommand{\@maketitle}{\@old\includegraphics{img/a}"
+        r"\captionof{figure}{Teaser}\label{t}}"
+    )
+    body = r"\maketitle\begin{figure}\includegraphics{img/b}\caption{x}\end{figure}"
+    figures = _figures(images, body, title)
+    assert [(f.number, _names(f)) for f in figures] == [
+        ("1", ["a.png"]),
+        ("2", ["b.png"]),
+    ]
+
+
 def test_small_inline_icons_are_not_figures(images: Path) -> None:
     body = (
         "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"
         "\\includegraphics[width=\\linewidth]{img/b}\n\nThe end."
     )
     assert [_names(f) for f in _figures(images, body)] == [["b.png"]]
+
+
+# -------------------------------------------------------------- 图的 id
+
+
+def _ids(root: Path, body: str) -> dict[str, str]:
+    """每张列出的图：图片文件名 → id。"""
+    main = f"{len(list(root.glob('*.tex')))}.tex"
+    text = f"\\begin{{document}}{body}\\end{{document}}"
+    (root / main).write_text(text, encoding="utf-8")
+    paper = open_paper(root.parent, {"main_tex": main}, ())
+    assert paper is not None
+    return {
+        entry.panels[0].graphic.path.stem: entry.id
+        for entry in build_catalog(paper, None)
+    }
+
+
+def _numbered(name: str, caption: str = r"\caption{x}") -> str:
+    return rf"\begin{{figure}}\includegraphics{{img/{name}}}{caption}\end{{figure}}"
+
+
+def test_ids_come_from_the_papers_own_numbers(images: Path) -> None:
+    body = (
+        rf"{_numbered('a')}\renewcommand{{\thefigure}}{{A\arabic{{figure}}}}"
+        rf"{_numbered('b')}"
+    )
+    assert _ids(images, body) == {"a": "1", "b": "A2"}
+
+
+def test_ids_stay_when_other_figures_appear(images: Path) -> None:
+    free = _numbered("b", r"\caption*{A photo.}") + "\n\n" + _numbered("c", "")
+    before = _ids(images, r"\begin{figure}\foo\caption{?}\end{figure}" + free)
+    # 第一张图原来取不到图片，后来取到了；没编号的图前面又多出一张
+    after = _ids(images, _numbered("a") + _numbered("d", "") + free)
+    assert after.pop("a") == "1"
+    assert after.items() >= before.items()
+    assert len(set(after.values())) == len(after)
+
+
+def test_repeated_numbers_never_point_at_the_wrong_figure(images: Path) -> None:
+    body = (
+        rf"{_numbered('a', r'\caption{One}')}\setcounter{{figure}}{{0}}"
+        rf"{_numbered('b', r'\caption{Two}')}"
+    )
+    ids = _ids(images, body)
+    assert "1" not in ids.values()
+    assert ids["b"] == _ids(images, body.replace("One", "Other"))["b"] != ids["a"]
 
 
 # -------------------------------------------------------------- 接口
@@ -184,7 +248,7 @@ def test_figures_carry_bilingual_captions_and_their_place(
     (figure,) = client.get(f"/api/task/{tid}/figures").json()["figures"]
     urls = [image["url"] for image in figure.pop("images")]
     assert figure == {
-        "id": "f1",
+        "id": "1",
         "label": "1",
         "caption": "See Figure 1 for Omni.",
         "caption_zh": "Omni见图1。",
@@ -204,7 +268,7 @@ def test_vector_figures_are_converted_once_and_cached(
     (images / "img" / "a.png").rename(images / "img" / "a.pdf")
 
     def run(cmd: list[str], *, cwd: Path, **_: object) -> tuple[int, str, float, bool]:
-        if cmd[0] == "pdftocairo":
+        if cmd[0] == "pdftoppm":
             (cwd / "figure.png").write_bytes(_png(1800, 900))
         return 0, "Page size:  300 x 150 pts\nPage rot: 0\n", 0.0, False
 
@@ -221,7 +285,7 @@ def test_vector_figures_are_converted_once_and_cached(
     assert process.call_count == before + 1
 
 
-@pytest.mark.parametrize("path", ["f1/9", "f9/0", "..%2F..%2Fbase/0"])
+@pytest.mark.parametrize("path", ["1/9", "9/0", "..%2F..%2Fbase/0"])
 def test_unknown_images_are_not_found(
     client: TestClient, images: Path, path: str
 ) -> None:
