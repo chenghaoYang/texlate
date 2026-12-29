@@ -9,7 +9,7 @@ import type { Layout } from "./lenses";
 import { readLook } from "./look";
 import type { Model } from "./model";
 import { Swatch } from "./parts";
-import { drawSmall } from "./small";
+import { createSmall } from "./small";
 import type { Quarter } from "./strip";
 import { s, spanText } from "./strings";
 
@@ -32,15 +32,11 @@ export default function Quarters(props: {
     };
     createEffect(() => {
         interfacePaper();
-        drawSmall(
-            props.chart,
-            props.layout,
-            readLook(host),
-            props.quarters.map(({ papers }, i) => ({
-                canvas: canvases[i],
-                papers,
-            })),
+        const small = createSmall(props.chart, props.layout, readLook(host));
+        props.quarters.forEach(({ papers }, i) =>
+            small?.draw(canvases[i], { papers, backdrop: true }),
         );
+        small?.dispose();
     });
     return (
         <section
@@ -75,7 +71,7 @@ export default function Quarters(props: {
                                         <Swatch hue={lead().isle.hue} />
                                         <em>
                                             {s.lead(
-                                                lead().isle.name,
+                                                lead().isle.call,
                                                 lead().count,
                                             )}
                                         </em>

@@ -32,7 +32,7 @@ export default function Composer(props: {
                 void send();
             }}
         >
-            <div class="insight-ask">
+            <div class="insight-ask ui-glass">
                 <textarea
                     rows={1}
                     placeholder={s.ask}

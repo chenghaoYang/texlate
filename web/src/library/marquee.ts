@@ -111,16 +111,20 @@ export function bindMarquee(page: HTMLElement, on: MarqueeEvents): () => void {
             stop();
             on.cancel();
         };
+        // 拖框时浏览器会顺带选中路过的文字
+        const plain = (event: Event) => event.preventDefault();
         stop();
         stop = () => {
             cancelAnimationFrame(frame);
             box?.remove();
+            window.removeEventListener("selectstart", plain);
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
             window.removeEventListener("pointercancel", up);
             window.removeEventListener("keydown", escape, true);
             stop = () => {};
         };
+        window.addEventListener("selectstart", plain);
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);
         window.addEventListener("pointercancel", up);

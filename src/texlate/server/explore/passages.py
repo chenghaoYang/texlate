@@ -39,7 +39,7 @@ Rightarrow=⇒ implies=⇒ Longrightarrow=⇒ infty=∞ in=∈ notin=∉ subset=
 subseteq=⊆ cup=∪ cap=∩ emptyset=∅ varnothing=∅ setminus=∖ sum=Σ prod=Π
 int=∫ sqrt=√ partial=∂ nabla=∇ circ=∘ odot=⊙ oplus=⊕ otimes=⊗ mid=|
 Vert=‖ langle=⟨ rangle=⟩ lfloor=⌊ rfloor=⌋ lceil=⌈ rceil=⌉ neg=¬ land=∧
-lor=∨ forall=∀ exists=∃ triangleq=≜ coloneqq=≔ top=ᵀ dagger=† ddagger=‡
+lor=∨ forall=∀ exists=∃ triangleq=≜ coloneqq=≔ top=ᵀ dagger=† ddagger=‡ eg=e.g. ie=i.e.
 ldots=… dots=… cdots=… ell=ℓ alpha=α beta=β gamma=γ delta=δ epsilon=ε
 varepsilon=ε zeta=ζ eta=η theta=θ vartheta=θ kappa=κ lambda=λ mu=μ nu=ν
 xi=ξ pi=π rho=ρ sigma=σ tau=τ phi=φ varphi=φ chi=χ psi=ψ omega=ω Gamma=Γ
@@ -55,6 +55,9 @@ widetilde overline underline underbrace substack quad qquad displaystyle limits 
 noindent paragraph small footnotesize scriptsize centering raggedright nonumber newline
 xspace"""
 _DROPPED = frozenset(_LAYOUT.split())
+_KNOWN = _DROPPED | _SYMBOLS.keys()
+_OWN = re.compile(r"\\([a-zA-Z]+)(?:\{\})?(?![a-zA-Z]|\s*[{\[])")
+_CJK = re.compile(r"[一-鿿]")
 #: 数学里要显示出来的花括号先换成这两个字符，免得与 TeX 的分组括号混淆
 _BRACES: Final = {r"\{": "\ue000", r"\}": "\ue001"}
 
@@ -142,9 +145,15 @@ def _plain(text: str) -> str:
     text = _WRAPPER.sub("{", text)
     text = _COMMAND.sub(lambda m: "" if m[1] in _DROPPED else m[1] + " ", text)
     text = re.sub(r"\\[ ,;:!\\]?", " ", text)
-    for mark, shown in (("---", "——"), ("``", "“"), ("''", "”")):
+    dash = "——" if _CJK.search(text) else "—"
+    for mark, shown in (("---", dash), ("--", "–"), ("``", "“"), ("''", "”")):
         text = text.replace(mark, shown)
     return text.translate(_SYNTAX)
+
+
+def hide_names(text: str) -> str:
+    """把作者自定义的无参命令换成占位符：多半是方法名，光看译本不知道显示成什么。"""
+    return _OWN.sub(lambda m: m[0] if m[1] in _KNOWN else "[[OWN_0]]", text)
 
 
 _SYNTAX: Final = str.maketrans({"~": " ", "$": None, "{": None, "}": None})
@@ -153,6 +162,7 @@ __all__ = [
     "BARE_COMMAND",
     "MARK",
     "Passage",
+    "hide_names",
     "read_chunks",
     "read_passages",
     "readable",

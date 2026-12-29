@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.server.reading.counters import Counters
+from texlate.server.reading.environments import read_arguments, spec_of
 from texlate.server.reading.mathrows import ONE_NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
@@ -45,6 +46,15 @@ TABLE_ENVS: Final = frozenset(
 _NUMBERED_LEVEL: Final = 3
 SUBFIGURE_ENVS: Final = frozenset({"subfigure", "subcaptionblock", "subtable"})
 _ALGORITHM_ENVS: Final = frozenset({"algorithm", "algorithm2e"})
+#: ``\captionof`` 的第一个参数 → 题注种类；没见过的按图算。
+_CAPTION_OF: Final = {
+    "figure": "figure",
+    "table": "table",
+    "algorithm": "algorithm",
+    "algocf": "algorithm",
+    "listing": "listing",
+    "lstlisting": "listing",
+}
 #: 题注写在可选参数里的代码环境。
 LISTING_ENVS: Final = frozenset({"lstlisting", "minted", "tcblisting"})
 
@@ -74,9 +84,18 @@ _WRAPS: Final = re.compile(
     r"\\(?:begin\s*\{|@captype\s*\{?|refstepcounter\s*\{|@float\s*\{)([a-z]+)"
 )
 _NEW_THEOREM: Final = re.compile(
-    r"\\(?:newtheorem|spnewtheorem|declaretheorem)(\*?)\s*(\[[^\]]*\])?\s*\{([^{}]*)\}"
-    r"\s*(?:\[([^\]]*)\])?\s*(?:\{([^{}]*)\})?\s*(?:\[([^\]]*)\])?"
+    r"\\(?:sp)?newtheorem(?P<star>\*?)\s*\{(?P<name>[^{}]*)\}\s*(?:\[(?P<shared>[^\]]*)\])?"
+    r"\s*\{(?P<title>[^{}]*)\}\s*(?:\[(?P<parent>[^\]]*)\])?"
+    r"|\\declaretheorem\s*(?:\[(?P<options>[^\]]*)\])?\s*\{(?P<declared>[^{}]*)\}"
+    r"|\\newtcbtheorem\s*(?:\[[^\]]*\])?\s*\{(?P<box>[^{}]*)\}\s*\{(?P<shown>[^{}]*)\}"
 )
+#: ``\declaretheorem`` 的选项 → 含义；同一含义有几种写法。
+_THEOREM_OPTIONS: Final = {
+    **dict.fromkeys(("numberwithin", "within", "parent"), "parent"),
+    **dict.fromkeys(("sibling", "numberlike", "sharenumber"), "shared"),
+    **dict.fromkeys(("name", "title", "heading"), "title"),
+    "numbered": "numbered",
+}
 
 
 @dataclass(slots=True, eq=False)
@@ -91,6 +110,8 @@ class Env:
     parent: Env | None = None
     children: list[Env] = field(default_factory=list)
     number: str = ""
+    #: 按哪种定理编号；``restatable`` 是它转述的那一种。
+    theorem: str = ""
     #: 其中题注的种类：figure、table、algorithm 或 sub；空串表示随外层。
     caption: str = ""
 
@@ -148,6 +169,8 @@ class Outline:
     equations: dict[int, list[str]] = field(default_factory=dict)
     #: 定理类环境名 → 显示名。
     theorems: dict[str, str] = field(default_factory=dict)
+    #: 附录从这里开始；没有附录时为 ``None``。
+    appendix: int | None = None
 
 
 def read_outline(source: PaperSource) -> Outline:
@@ -217,26 +240,31 @@ class _Walker:
             body = self.view[match.end() + 1 : end - 1]
             self.counters.formats[match["which"]] = body
 
-    def _on_appendix(self, _match: re.Match[str]) -> None:
-        self._appendix()
+    def _on_appendix(self, match: re.Match[str]) -> None:
+        self._appendix(match.start())
 
-    def _appendix(self) -> None:
+    def _appendix(self, at: int) -> None:
+        if self.out.appendix is None:
+            self.out.appendix = at
         self.counters.values["section"] = 0
         self.counters.formats["section"] = r"\Alph{section}"
 
     def _theorems(self) -> None:
-        for match in _NEW_THEOREM.finditer(self.view):
-            star, _, name, shared, title, parent = match.groups()
-            name = name.strip()
-            self.out.theorems[name] = (title or name).strip()
-            if star:
+        for match in _NEW_THEOREM.finditer(f"{self.source.packages}\n{self.view}"):
+            name = (match["name"] or match["declared"] or match["box"] or "").strip()
+            found = _theorem_options(match["options"] or "")
+            title = match["title"] or match["shown"] or found.get("title")
+            shared = (match["shared"] or found.get("shared") or "").strip()
+            parent = (match["parent"] or found.get("parent") or "").strip()
+            self.out.theorems[name] = (title or name.capitalize()).strip()
+            if match["star"] or found.get("numbered") == "no":
                 self.shared[name] = ""
             elif shared:
-                self.shared[name] = self.shared.get(shared.strip(), shared.strip())
+                self.shared[name] = self.shared.get(shared, shared)
             else:
                 self.shared[name] = name
                 if parent:
-                    self.counters.within(name, parent.strip())
+                    self.counters.within(name, parent)
 
     # ---------------------------------------------------------- 环境
 
@@ -261,10 +289,12 @@ class _Walker:
         elif name in LISTING_ENVS:
             self._listing(env)
         elif name == "appendices":
-            self._appendix()
-        elif self.shared.get(name):
-            env.number = self.counters.step(self.shared[name])
-            title = self.out.theorems[name]
+            self._appendix(env.start)
+        elif theorem := self._theorem(env):
+            env.theorem = theorem
+            counter = self.shared[theorem]
+            env.number = self.counters.step(counter) if counter else ""
+            title = self.out.theorems[theorem]
             self.current = Label("theorem", env.number, match.start(), title)
         elif name == "subequations":
             number = self.counters.step("equation")
@@ -275,6 +305,14 @@ class _Walker:
                 "equation", r"\arabic{equation}"
             )
             self.counters.formats["equation"] = f"{number}\\alph{{equation}}"
+
+    def _theorem(self, env: Env) -> str:
+        r"""定理类环境名；``restatable`` 取它参数里写的那一种，其余环境为空。"""
+        if env.base != "restatable":
+            return env.name if env.name in self.out.theorems else ""
+        spans, _ = read_arguments(self.view, env.inner, spec_of(env.name).signature)
+        name = self.view[slice(*spans[1])].strip() if spans[1] else ""
+        return name if name in self.out.theorems else ""
 
     def _listing(self, env: Env) -> None:
         """代码环境的题注与标签写在 ``[caption={…},label=…]`` 里。"""
@@ -376,7 +414,7 @@ class _Walker:
             named = self._argument(pos)
             if named is None:
                 return
-            kind = self.view[named[0] : named[1]].strip()
+            kind = _CAPTION_OF.get(self.view[slice(*named)].strip(), "figure")
             pos = named[1] + 1
         elif match["caption"] == "subcaption":
             kind = "sub"
@@ -409,6 +447,16 @@ class _Walker:
         letter = self.counters.step(f"sub{main}")
         self.current = Label("sub", f"{self.counters.peek(main)}{letter}", at)
         return letter
+
+
+def _theorem_options(text: str) -> dict[str, str]:
+    r"""``\declaretheorem`` 的方括号选项 → 上级计数器、共用计数器、叫法。"""
+    pairs = (part.partition("=") for part in text.split(","))
+    return {
+        _THEOREM_OPTIONS[key.strip()]: value.strip().strip("{}")
+        for key, _, value in pairs
+        if key.strip() in _THEOREM_OPTIONS
+    }
 
 
 def _caption_kind(env: Env) -> str:

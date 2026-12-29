@@ -9,10 +9,13 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root
-from texlate.server.reading.figures import SourceFigure, find_figures
+from texlate.server.reading.environments import EnvSpec, read_environments
+from texlate.server.reading.figures import SourceFigure, find_drawn, find_figures
+from texlate.server.reading.fragments import is_citation, understands
 from texlate.server.reading.inline import InlineReader
 from texlate.server.reading.macros import Macro, read_macros
 from texlate.server.reading.outline import Outline, read_outline
+from texlate.server.reading.references import cites_in_text
 from texlate.server.reading.source import PaperSource, load_source
 
 if TYPE_CHECKING:
@@ -40,13 +43,24 @@ class Paper:
     source: PaperSource
     outline: Outline
     macros: dict[str, Macro]
+    environments: dict[str, EnvSpec]
     figures: list[SourceFigure]
+    #: 含有图片或绘图、排不成文字的表格与算法。
+    drawn: list[SourceFigure]
     chunks: list[PlacedChunk]
+    #: 译块序号 → 位置。
+    placed: dict[int, PlacedChunk] = field(init=False)
     reader: InlineReader = field(init=False)
 
     def __post_init__(self) -> None:
-        """建立共用命令表和标签表的行内解析器。"""
-        self.reader = InlineReader(self.macros, self.outline.labels)
+        """建立按序号的索引，以及共用命令、环境和标签表的行内解析器。"""
+        self.placed = {chunk.seq: chunk for chunk in self.chunks}
+        self.reader = InlineReader(
+            self.macros,
+            self.outline.labels,
+            self.environments,
+            cites_in_text(self.source),
+        )
 
     def chunks_in(self, start: int, end: int) -> list[PlacedChunk]:
         """起点落在区间内的译块。"""
@@ -80,15 +94,42 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     if source is None:
         return None
     outline = read_outline(source)
-    macros = read_macros(source.view)
+    macros = _macros(source)
     chunks = [
         PlacedChunk(seq, kind, *at)
         for seq, file, start, end, kind in spans
         if (at := source.span(file, start, end))
     ]
     chunks.sort(key=_chunk_start)
-    figures = find_figures(source, outline, macros)
-    return Paper(source, outline, macros, figures, chunks)
+    return Paper(
+        source=source,
+        outline=outline,
+        macros=macros,
+        environments=read_environments(f"{source.packages}\n{source.view}"),
+        figures=find_figures(source, outline, macros),
+        drawn=find_drawn(source, outline, macros),
+        chunks=chunks,
+    )
+
+
+def _macros(source: PaperSource) -> dict[str, Macro]:
+    r"""论文自己的命令。
+
+    宏包里只取能直接替换、又不与通用命令同名的，版式命令不算；把 ``\cite`` 改成
+    ``\citep`` 这样的引文设置例外。
+    """
+    shared = {
+        name: macro
+        for name, macro in read_macros(source.packages).items()
+        if macro.simple
+        and "@" not in name + macro.body
+        and (not understands(name) or _renames_citation(name, macro))
+    }
+    return shared | read_macros(source.view)
+
+
+def _renames_citation(name: str, macro: Macro) -> bool:
+    return is_citation(name) and is_citation(macro.body.strip().removeprefix("\\"))
 
 
 def spans_of(rows: Iterable[dict[str, Any]]) -> _Spans:

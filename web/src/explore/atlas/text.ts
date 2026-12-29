@@ -69,6 +69,16 @@ function wrap(
     return lines;
 }
 
+/** 从末尾一个词一个词地去掉，直到连省略号也放得下；只剩一个长词时才在词里截断 */
+function cut(line: string, font: string, room: number): string {
+    const fits = (text: string) => widthOf(`${text}…`, font) <= room;
+    const words = pieces(line);
+    while (words.length > 1 && !fits(words.join("").trimEnd())) words.pop();
+    let rest = words.join("").replace(/[\s，、；：,;:]+$/, "");
+    while (rest && !fits(rest)) rest = rest.slice(0, -1).trimEnd();
+    return `${rest}…`;
+}
+
 /** 断成不超过 rows 行，放不下的以省略号收尾；放得下时各行长短相近 */
 export function breakLines(
     text: string,
@@ -81,12 +91,9 @@ export function breakLines(
     if (known) return known;
     const parts = pieces(text);
     let lines = wrap(parts, font, room, rows);
-    let last = lines.pop()!;
-    if (widthOf(last, font) > room) {
-        while (last && widthOf(`${last}…`, font) > room)
-            last = last.slice(0, -1).trimEnd();
-        lines.push(`${last}…`);
-    } else {
+    const last = lines.pop()!;
+    if (widthOf(last, font) > room) lines.push(cut(last, font, room));
+    else {
         lines.push(last);
         // 收窄行宽，直到再窄就要多出一行
         let low = room / 2;

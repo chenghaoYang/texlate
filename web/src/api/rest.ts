@@ -286,6 +286,12 @@ export const api = {
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
     stopAsk: (id: string) =>
         postJson<AskThread>(`/explore/asks/${encodeURIComponent(id)}/stop`, {}),
+    /** 接着写停下或没答完的最后一问，已有的内容不动 */
+    resumeAsk: (id: string) =>
+        postJson<AskThread>(
+            `/explore/asks/${encodeURIComponent(id)}/resume`,
+            {},
+        ),
     deleteAsk: (id: string) =>
         request<AskList>(`/explore/asks/${encodeURIComponent(id)}`, {
             method: "DELETE",

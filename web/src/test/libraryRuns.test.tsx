@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type TaskError, type TaskSnapshot } from "../api/client";
 import ProofSheet from "../library/ProofSheet";
 import {
+    briefOf,
     createRemaining,
     percentOf,
     stepOf,
@@ -54,6 +55,19 @@ describe("做到哪一步", () => {
         expect(stepOf(translating(12, 80))).toBe("已译 12 / 80 段");
         expect(at("compiling")).toBe("正在排版 PDF");
         expect(at("compiling", { kind: "docx" })).toBe("正在生成文件");
+    });
+
+    it("一个词的进度：开始逐段翻译以后才写百分比，不写 0%", () => {
+        expect(
+            briefOf(snap("t", { status: "queued", queue_position: 2 })),
+        ).toBe("排队中");
+        expect(briefOf(snap("t", { status: "parsing", progress: 12 }))).toBe(
+            "正在解析",
+        );
+        expect(briefOf({ ...translating(12, 80), progress: 34 })).toBe("34%");
+        expect(briefOf(snap("t", { status: "compiling" }))).toBe(
+            "正在排版 PDF",
+        );
     });
 
     it("译到一成、看够十几秒之后才估计还要多久", () => {
@@ -119,7 +133,11 @@ describe("没译成的原因与办法", () => {
 
     it("自己停下的不算出错，可以接着译", () => {
         const stopped = snap("t", { status: "cancelled" });
-        expect(troubleOf(stopped)?.short).toBe("已停止");
+        expect(troubleOf(stopped)).toMatchObject({
+            short: "已停止",
+            calm: true,
+        });
+        expect(troubleOf(broken("compile"))?.calm).toBeUndefined();
         expect(remedyOf(stopped)?.label).toBe("接着翻译");
         expect(canRerun(stopped)).toBe(true);
         expect(troubleOf(snap("t", { status: "translating" }))).toBeUndefined();

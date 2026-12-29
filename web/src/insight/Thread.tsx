@@ -4,6 +4,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { AskTurn } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import Icon from "../components/Icon";
+import Title from "../ui/Title";
 import { isLive, type Reading, type View } from "./reading";
 import { s } from "./strings";
 
@@ -27,7 +28,9 @@ function Turn(props: {
             class="insight-turn"
             data-live={isLive(props.turn) || undefined}
         >
-            <h3>{props.turn.question}</h3>
+            <h3>
+                <Title text={props.turn.question} />
+            </h3>
             <BlockList blocks={props.turn.blocks} context={props.context} />
             <Show when={isLive(props.turn)}>
                 <p class="insight-step">
@@ -104,7 +107,7 @@ export default function Thread(props: {
                                         type="button"
                                         onClick={() => props.onAsk(question)}
                                     >
-                                        <span>{question}</span>
+                                        <Title text={question} />
                                         <Icon name="arrowUp" size={13} />
                                     </button>
                                 </li>

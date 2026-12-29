@@ -1,0 +1,320 @@
+r"""重排文档：源码与译块拼成的内容块，顺序、层次与文字都不能丢。"""
+
+from __future__ import annotations
+
+import json
+import re
+from functools import partial
+from http import HTTPStatus
+from typing import TYPE_CHECKING
+
+import pytest
+from conftest import mk_task_row, reg_artifact, store_call
+from reading_kit import read_paper, said, scan_paper, sketch, write_paper
+
+from texlate.pipeline.tex_base import parse_base
+from texlate.server.reading.document import build_document
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+LONG = "Every sentence in this test is long enough to be sent for translation."
+
+
+def _lines(folder: Path, body: str, preamble: str = "", **files: str) -> list[str]:
+    return sketch(read_paper(folder, body, preamble, **files)["blocks"])
+
+
+# -------------------------------------------------------------- 段落与标题
+
+
+def test_floats_follow_the_paragraph_they_interrupt(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\section{Setup}\\label{s}\n"
+        f"{LONG} It goes on\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{The first picture.}\\label{f}"
+        "\\end{figure}\n"
+        "after the figure, see Figure~\\ref{f} and Section~\\ref{s}.\n",
+    )
+    assert lines[0] == "# 1 译Setup"
+    assert lines[1] == (
+        f"译{LONG} It goes on译after the figure, see <Figure 1> and <Section 1>."
+    )
+    assert lines[2:] == ["figure 1: 译The first picture."]
+
+
+def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
+    lines = _lines(tmp_path, f"\\section{{A}}\n\\paragraph{{Roots}} {LONG}")
+    assert lines[1].startswith("译Roots: 译Every sentence")
+
+
+def test_footnotes_stay_inside_their_paragraph(tmp_path: Path) -> None:
+    (line,) = _lines(
+        tmp_path, f"{LONG}\\footnote{{A note that says something more.}} And then on."
+    )
+    assert "(注: 译A note that says something more.)" in line
+    assert line.endswith("And then on.")
+
+
+def test_equation_numbers_follow_formulas_moved_by_the_translation(
+    tmp_path: Path,
+) -> None:
+    body = (
+        "We begin with the first relation\n"
+        "\\begin{equation}\\label{a} x = 1 \\end{equation}\n"
+        "and then we continue with the second relation\n"
+        "\\begin{equation}\\label{b} y = 2 \\end{equation}\n"
+        "which completes the argument, by Eq.~\\eqref{b}."
+    )
+
+    def swapped(english: str) -> str:
+        first, second = re.findall(r"\[\[DMATH_\d+\]\]", english)
+        return f"先看{second}，再由{first}得到结论。"
+
+    (block,) = read_paper(tmp_path, body, translate=swapped)["blocks"]
+    assert "relation [x = 1#1] and" in said(block["text"], "en")
+    assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
+
+
+def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
+    """读法不认识的结构里也有译块时，按原文位置补成普通段落。"""
+    body = (
+        f"{LONG}\n\n"
+        "\\begin{tikzpicture}\\node {A sentence hidden inside a drawing, still "
+        "translated for the reader.};\\end{tikzpicture}\n\n"
+        "The closing paragraph of the paper comes after the drawing."
+    )
+    write_paper(tmp_path, body)
+    paper, rows = scan_paper(tmp_path)
+    text = "\n".join(sketch(build_document(paper, rows, {})["blocks"]))
+    for row in rows.values():
+        words = row["en"].partition("[[")[0].strip(" .")
+        assert words in text
+
+
+def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\definecolor{ink}{rgb}{0,0,1}\\vskip 0.1in\\parskip=3pt plus 1pt "
+        "\\crefalias{section}{appendix}\\setlength{\\tabcolsep}{4pt}\n\n"
+        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\n\n"
+        "\\addcontentsline{toc}{section}{Hidden}\\hspace{-3pt}"
+        "The next paragraph follows with nothing in between them.",
+    )
+    assert lines == [
+        f"译{LONG}",
+        "译The next paragraph follows with nothing in between them.",
+    ]
+
+
+def test_text_spanning_both_columns_is_read_like_any_other(tmp_path: Path) -> None:
+    lines = _lines(tmp_path, f"\\twocolumn[\\section{{Top}}\n{LONG}]\n\n{LONG}")
+    assert lines == ["# 1 EN Top", f"EN {LONG}", f"译{LONG}"]
+
+
+# -------------------------------------------------------------- 首页
+
+
+def test_the_front_page_becomes_title_authors_and_abstract(tmp_path: Path) -> None:
+    document = read_paper(
+        tmp_path,
+        f"\\maketitle\n\\section{{Start}}\n{LONG}",
+        "\\title{A Study of \\textbf{Trees}}\n"
+        "\\author{Paper by Ada Lovelace$^1$\\thanks{Equal work} \\and Alan Turing$^2$\\\\"
+        "$^1$University of Trees}\n"
+        "\\abstract{We study how trees grow and what they need to do it.}",
+    )
+    assert said(document["title"], "en") == "A Study of *Trees*"
+    assert document["authors"] == ["Ada Lovelace", "Alan Turing"]
+    assert sketch(document["blocks"]) == [
+        "abstract",
+        "  译We study how trees grow and what they need to do it.",
+        "# 1 译Start",
+        f"译{LONG}",
+    ]
+
+
+# -------------------------------------------------------------- 列表、定理与方框
+
+
+def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{enumerate}[label=(\\alph*)]\n"
+        "\\item The first item of the outer list is here.\n"
+        "\\item The second item has a list of its own.\n"
+        "\\begin{itemize}\\item The inner item is also long enough.\\end{itemize}\n"
+        "\\end{enumerate}\n"
+        "\\begin{description}\\item[Speed] How fast the whole thing really is."
+        "\\end{description}",
+        "\\usepackage{enumitem}",
+    )
+    assert lines == [
+        "(a)",
+        "  译The first item of the outer list is here.",
+        "(b)",
+        "  译The second item has a list of its own.",
+        "  -",
+        "    译The inner item is also long enough.",
+        "译Speed",
+        "  How fast the whole thing really is.",
+    ]
+
+
+def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{lemma}[Tall trees]\\label{l} Every tall tree has very deep roots."
+        "\\end{lemma}\n"
+        "\\begin{proof} We look at all of the trees and see their roots.\\end{proof}\n"
+        "By Lemma~\\ref{l} every tree that we have seen is a stable one.",
+        "\\usepackage{amsthm}\\newtheorem{lemma}{Lemma}",
+    )
+    assert lines == [
+        "引理 1 译Tall trees",
+        "  Every tall tree has very deep roots.",
+        "proof",
+        "  译We look at all of the trees and see their roots.",
+        "译By <Lemma 1> every tree that we have seen is a stable one.",
+    ]
+
+
+def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> None:
+    finding = (
+        "\\newcounter{finding}\\newcommand{\\finding}[1]{\\refstepcounter{finding}"
+        "\\begin{tcolorbox}\\textbf{Finding \\thefinding.} #1\\end{tcolorbox}}"
+    )
+    lines = _lines(
+        tmp_path,
+        "\\finding{Trees grow much faster when it rains a lot.}\n\n"
+        "\\finding{They stop growing when the winter comes again.}",
+        f"\\usepackage{{tcolorbox}}{finding}",
+    )
+    text = " ".join(lines)
+    assert [line for line in lines if line == "box"] == ["box", "box"]
+    assert text.index("Finding 1.") < text.index("rains") < text.index("Finding 2.")
+
+
+# -------------------------------------------------------------- 图、表与算法
+
+
+def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -> None:
+    panel = (
+        "\\begin{{subfigure}}{{0.48\\linewidth}}\\includegraphics{{{0}}}"
+        "\\caption{{Panel {0} of the picture.}}\\end{{subfigure}}"
+    )
+    body = (
+        "\\begin{figure}"
+        + "".join(map(panel.format, "ab"))
+        + "\n\n"
+        + panel.format("c")
+        + "\\caption{Three panels in two rows.}\\end{figure}"
+    )
+    write_paper(tmp_path, "")
+    for name in "abc":
+        (tmp_path / "base" / f"{name}.png").write_bytes(b"\x89PNG")
+    lines = _lines(tmp_path, body, "\\usepackage{graphicx,subcaption}")
+    assert lines == [
+        "figure 1: 译Three panels in two rows.",
+        "  a.png (a) 译Panel a of the picture. + b.png (b) 译Panel b of the picture.",
+        "  c.png (c) 译Panel c of the picture.",
+    ]
+
+
+def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
+    document = read_paper(
+        tmp_path,
+        "\\begin{table}\\caption{Scores of all the models that we tried.}\n"
+        "\\begin{tabular}{l|cc}\\toprule\n"
+        "\\multirow{2}{*}{Model} & \\multicolumn{2}{c}{Score}\\\\\\cmidrule(lr){2-3}\n"
+        " & A & B\\\\\\midrule\n"
+        "\\rowcolor{gray!10} Ours & \\textbf{1} & 2\\\\\\bottomrule\n"
+        "\\end{tabular}\\end{table}",
+        "\\usepackage{booktabs,multirow}",
+    )
+    (float_,) = document["blocks"]
+    (table,) = float_["blocks"]
+    assert (float_["kind"], float_["number"], table["head"]) == ("table", "1", 2)
+    assert table["align"] == ["l", "c", "c"]
+    assert table["rows"][0]["under"] == [[1, 2]]
+    assert table["rows"][2]["tint"] is True
+    assert sketch([table]) == [
+        "<1x2>译Model | <2x1>译Score",
+        "A | B",
+        "Ours | *1* | 2",
+    ]
+
+
+def test_table_captions_outside_floats_still_show(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{LONG}\n\n\\begin{{center}}\\captionof{{table}}{{A table set by hand.}}\n"
+        "\\begin{tabular}{ll}a & b\\\\\\end{tabular}\\end{center}",
+        "\\usepackage{caption}",
+    )
+    assert lines[1:] == ["table 1: 译A table set by hand.", "  a | b"]
+
+
+_PSEUDOCODE = (
+    "\\begin{algorithmic}[1]\\For{$i<n$}\\State $x \\gets i$\\EndFor"
+    "\\State \\Return $x$\\end{algorithmic}"
+)
+
+
+@pytest.mark.parametrize(
+    ("package", "code"),
+    [
+        ("algpseudocode", _PSEUDOCODE),
+        ("algorithm2e", "\\For{$i<n$}{$x \\gets i$\\;}\\Return $x$\\;"),
+    ],
+)
+def test_pseudocode_reads_line_by_line(tmp_path: Path, package: str, code: str) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\begin{{algorithm}}\\caption{{Counting upwards}}{code}\\end{{algorithm}}",
+        f"\\usepackage{{{package}}}",
+    )
+    assert lines[0] == "algorithm 1: 译Counting upwards"
+    assert [line.strip() for line in lines[1:3]] == ["*for* $i<n$ *do*", "$x \\gets i$"]
+    assert lines[2].startswith("    ")
+    assert lines[-1].strip() == "*return* $x$"
+
+
+# -------------------------------------------------------------- 接口
+
+
+def _publish(client: TestClient, body: str) -> str:
+    """一篇已经译好的论文，返回任务号。"""
+    store = client.app.state.store
+    new = partial(mk_task_row, store, arxiv_id="2609.01234")
+    tid = store_call(client, new)["id"]
+    folder = client.app.state.data_dir / "tasks" / tid
+    write_paper(folder, body)
+    chunks = parse_base(folder / "base", "main.tex").chunk_rows
+    _, rows = scan_paper(folder)
+    store_call(client, partial(store.chunks.insert_chunks, tid, chunks))
+    fields = partial(store.tasks.update_fields, tid, published_rev=1)
+    store_call(client, partial(fields, main_tex="main.tex"))
+    blob = json.dumps({"chunks": list(rows.values())}).encode()
+    reg_artifact(client, tid, "dual_json", "builds/rev-1/dual.json", blob)
+    return tid
+
+
+def test_the_endpoint_serves_the_published_translation(client: TestClient) -> None:
+    tid = _publish(client, f"\\section{{One}}\n{LONG}")
+    response = client.get(f"/api/task/{tid}/reading")
+    assert response.status_code == HTTPStatus.OK
+    document = response.json()
+    assert document["published"] == "2026-09"
+    assert sketch(document["blocks"]) == ["# 1 译One", f"译{LONG}"]
+
+
+def test_papers_without_source_have_no_document(client: TestClient) -> None:
+    new = partial(mk_task_row, client.app.state.store, kind="upload_pdf")
+    tid = store_call(client, new)["id"]
+    response = client.get(f"/api/task/{tid}/reading")
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.json()["code"] == "no_latex_source"

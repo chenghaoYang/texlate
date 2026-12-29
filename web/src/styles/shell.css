@@ -42,6 +42,7 @@
 /* ---------- 页面区 ---------- */
 
 .shell-main {
+    container: page / inline-size;
     position: relative;
     display: flex;
     flex: 1;

@@ -7,8 +7,7 @@ import { percentOf, stepOf } from "./progress";
 
 /** 每行占版心的比例，段末短一些 */
 const LINES = [
-    1, 0.97, 1, 0.94, 0.62, 1, 0.98, 1, 0.71, 0.99, 1, 0.95, 1, 0.4, 1, 0.96,
-    0.55,
+    1, 0.97, 1, 0.94, 0.62, 1, 0.98, 1, 0.71, 0.99, 1, 0.95, 1, 0.55,
 ];
 
 export default function ProofSheet(props: {

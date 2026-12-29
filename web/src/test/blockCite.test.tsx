@@ -207,23 +207,56 @@ describe("核对到了哪一步", () => {
     });
 });
 
-it("点标签交给所在页面处理，没有接管时打开阅读器那一页", async () => {
-    const onCite = vi.fn();
-    const [chip] = draw(prose("一句话[1]。", [cite()]), {
-        papers: PAPERS,
-        onCite,
+describe("和所在页面配合", () => {
+    const [first, second] = [cite(), cite({ quote: "Another." })];
+    const target = ({ paper, page, quote }: Cite) => ({ paper, page, quote });
+
+    it("点标签交给所在页面处理，并在一起的几句都给出去", () => {
+        const onCite = vi.fn();
+        const context = { papers: PAPERS, onCite };
+        const [chip] = draw(prose("一句话[1]。", [first]), context);
+        chip.click();
+        expect(onCite).toHaveBeenLastCalledWith(target(first), []);
+        document.body.replaceChildren();
+        const [merged] = draw(
+            prose("一句话[1][2]。", [first, second]),
+            context,
+        );
+        merged.click();
+        expect(onCite).toHaveBeenLastCalledWith(target(first), [
+            target(second),
+        ]);
     });
-    chip.click();
-    expect(onCite).toHaveBeenCalledWith({
-        paper: "arxiv:1",
-        page: 7,
-        quote: "Coverage explains 0.13 points.",
+
+    it("没有接管时打开阅读器那一页", () => {
+        const [chip] = draw(prose("一句话[1]。", [first]), {
+            papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
+        });
+        chip.click();
+        expect(location.hash).toContain("t1");
+        expect(location.hash).toContain("7");
     });
-    document.body.replaceChildren();
-    const [other] = draw(prose("一句话[1]。", [cite()]), {
-        papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
+
+    it("指着标签时说出是哪一处，移开时说已经移开", () => {
+        const onPoint = vi.fn();
+        const [chip] = draw(prose("一句话[1]。", [first]), {
+            papers: PAPERS,
+            onPoint,
+        });
+        chip.dispatchEvent(new Event("pointerenter"));
+        expect(onPoint).toHaveBeenLastCalledWith(target(first));
+        chip.dispatchEvent(new Event("pointerleave"));
+        expect(onPoint).toHaveBeenLastCalledWith();
     });
-    other.click();
-    expect(location.hash).toContain("t1");
-    expect(location.hash).toContain("7");
+
+    it("在别处看着一篇论文时，只有它的标签亮着", () => {
+        const chips = draw(
+            prose("甲[1]。乙[2]。", [first, cite({ paper: "arxiv:2" })]),
+            { papers: PAPERS, lit: "arxiv:2" },
+        );
+        expect(chips.map((chip) => "lit" in chip.dataset)).toEqual([
+            false,
+            true,
+        ]);
+    });
 });

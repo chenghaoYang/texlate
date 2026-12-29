@@ -22,7 +22,7 @@ export function follow(taskId: string, target: CiteTarget): void {
 /** 每篇读到哪里，收起右栏再打开时还在那里 */
 export const places = new Map<string, number>();
 
-export const LIMITS = { min: 340, max: 680, usual: 440 };
+export const LIMITS = { min: 360, max: 680, usual: 440 };
 const KEY = "texlate-insight-width";
 const fit = (width: number) =>
     Math.round(Math.min(LIMITS.max, Math.max(LIMITS.min, width)));

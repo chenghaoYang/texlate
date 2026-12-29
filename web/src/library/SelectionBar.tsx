@@ -6,7 +6,7 @@ import { play, SNAPPY } from "../motion/spring";
 import { showMenu } from "../ui/menu";
 import type { Actions } from "./actions";
 import type { Desk } from "./desk";
-import { release } from "./selection";
+import { leave } from "./selection";
 import { a, s } from "./strings";
 
 /** 直接露出来的几项，按使用频率排；其余收进「更多」 */
@@ -104,9 +104,7 @@ function Bar(props: { desk: Desk; actions: Actions }) {
                 class="lib-bar-icon"
                 aria-label={a.clear}
                 title={`${a.clear} Esc`}
-                onClick={() =>
-                    props.desk.select(release(props.desk.selection()))
-                }
+                onClick={() => props.desk.select(leave(props.desk.selection()))}
             >
                 <Icon name="close" size={13} />
             </button>

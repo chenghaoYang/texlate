@@ -713,14 +713,7 @@ export default function Toolbar(props: Props) {
                     </Show>
                 </div>
                 <Show when={!props.pageUnit && props.taskId}>
-                    {(id) => (
-                        <InsightButton
-                            id={id()}
-                            title={props.title}
-                            reader
-                            class="tb-btn tb-icon-btn"
-                        />
-                    )}
+                    <InsightButton class="tb-btn tb-icon-btn" />
                 </Show>
             </div>
         </header>

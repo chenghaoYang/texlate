@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import said_about
 from texlate.server.explore.excerpt import short_title, width
 from texlate.server.explore.grouping import ASIDES
 from texlate.server.explore.lexicon import TOPICS
+from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import Reason
 
 if TYPE_CHECKING:
@@ -122,6 +124,10 @@ class Explainer:
         self._words = _WORDS[corpus.lang]
         self._themes = {theme.id: theme for theme in themes}
 
+    @cached_property
+    def _links(self) -> set[tuple[str, str]]:
+        return set(self._corpus.citations_within())
+
     def of(self, each: Candidate, *first: ReasonKind, near: str = "") -> list[Reason]:
         """这篇候选的理由，``first`` 所列种类在前；``near`` 指定先比哪一篇库内论文。"""
         found = [
@@ -135,6 +141,26 @@ class Explainer:
         order = {kind: rank for rank, kind in enumerate(first)}
         found.sort(key=lambda reason: order.get(reason.kind, len(order)))
         return found[:_MOST]
+
+    def between(self, key: str, other: str) -> Reason | None:
+        """库内两篇的关系，写给 ``other`` 的名片：谁引用谁、相同的参考文献、同一个主题。"""
+        words, corpus, links = self._words, self._corpus, self._links
+        if (key, other) in links:
+            name, times = _mentions_of(corpus, key, other)
+            said = said_about(corpus, key, name)
+            often = words.mentions if times >= _OFTEN else words.cited
+            text, quote = self._say(often, key, n=times), said.text if said else ""
+            return Reason(kind="cocited", text=text, papers=[key], quote=quote)
+        shared = len(corpus.coupling(key, other)[1])
+        topic = self._shared_topic(corpus.papers[other].topics, key)
+        for fact, template in (
+            ((other, key) in links, words.cites),
+            (shared >= _REFS, words.refs),
+            (topic, words.topic),
+        ):
+            if fact and (text := self._say(template, key, n=shared, topic=topic)):
+                return Reason(kind="similar", text=text, papers=[key])
+        return None
 
     # ---- 引用 ----
 
@@ -275,7 +301,10 @@ class Explainer:
 
     def common(self, each: Candidate, key: str) -> str:
         """它和某篇库内论文都着重在谈的主题；没有则为空。"""
-        mine, theirs = each.topics, self._corpus.papers[key].topics
+        return self._shared_topic(each.topics, key)
+
+    def _shared_topic(self, mine: Mapping[str, float], key: str) -> str:
+        theirs = self._corpus.papers[key].topics
         both = central(mine) & central(theirs)
         best = min(both, key=lambda t: (-mine[t] * theirs[t], t), default="")
         return self._name(best) if best else ""
@@ -292,6 +321,18 @@ class Explainer:
         card = paper.card if paper else self._corpus.taste.papers[key].card
         title = short_title(card, self._corpus.lang, min(room, _ROOMY))
         return template.format(title, **facts)
+
+
+def _mentions_of(corpus: Corpus, key: str, other: str) -> tuple[str, int]:
+    """库内论文 ``key`` 引用库内论文 ``other`` 的那条文献，和正文提到它的次数。"""
+    owned = corpus.owned()
+    found = (
+        (name, ref.mentions)
+        for name, ref in corpus.references_of(key).items()
+        if other in (owned.get(name), owned.get(title_key(ref.title)))
+    )
+    # 同一篇文献以两种题目各列一次时，合并后留下的题目可能对不上。
+    return next(found, ("", 0))
 
 
 def central(topics: Mapping[str, float]) -> set[str]:

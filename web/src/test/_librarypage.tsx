@@ -159,6 +159,20 @@ export async function type(css: string, value: string) {
 }
 /** 打开着的菜单里的各项 */
 export const menu = () => $$(".ui-menu [role=menuitem] > span").map(text);
+/** 同上，按分隔线分开 */
+export const menuGroups = () =>
+    $$(".ui-menu > *").reduce<string[][]>(
+        (groups, el) => {
+            if (el.matches("hr")) groups.push([]);
+            else groups.at(-1)!.push(text(el.querySelector("span")));
+            return groups;
+        },
+        [[]],
+    );
+export const rightClick = (id: string) =>
+    item(id).dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
 
 /** 按名字点一个按钮、链接或菜单项 */
 export async function choose(name: string, root: ParentNode = document.body) {

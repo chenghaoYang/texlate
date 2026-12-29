@@ -15,8 +15,9 @@ export interface Bin {
 
 export interface Strip {
     bins: Bin[];
-    /** 第一格是「更早」，不是单个月 */
+    /** 第一格是「更早」，好几年并在一起，不是单个月 */
     earlier: boolean;
+    /** 单个月最多几篇；「更早」不参与比较，否则别的月份都会矮得看不见 */
     tallest: number;
 }
 
@@ -35,10 +36,11 @@ export function stripOf(papers: readonly Paper[], [first, last]: Span): Strip {
             bins[
                 Math.max(0, paper.month - start + (earlier ? 1 : 0))
             ].papers.push(paper);
+    const months = earlier ? bins.slice(1) : bins;
     return {
         bins,
         earlier,
-        tallest: Math.max(1, ...bins.map((bin) => bin.papers.length)),
+        tallest: Math.max(1, ...months.map((bin) => bin.papers.length)),
     };
 }
 

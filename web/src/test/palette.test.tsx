@@ -57,8 +57,13 @@ const open = async (
             paper: filed("vlm", {
                 title_zh: "视频模型是学习器",
                 sections: [
-                    { title: "推理", original: "Inference", seq: 3 },
-                    { title: "附录", original: "Appendix", seq: null },
+                    { level: 1, title: "推理", original: "Inference", seq: 3 },
+                    {
+                        level: 1,
+                        title: "附录",
+                        original: "Appendix",
+                        seq: null,
+                    },
                 ],
             }),
         },

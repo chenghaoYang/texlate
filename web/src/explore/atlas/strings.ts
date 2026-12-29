@@ -23,6 +23,7 @@ export const s = pick(
             `${papers} 篇论文，${isles} 个方向`,
         here: (name: string) => `在「${name}」`,
         count: (n: number) => `${n} 篇`,
+        countPapers: (n: number) => `${n} 篇论文`,
         notHere: "这篇论文还不在星图里",
 
         lens: "排列方式",
@@ -46,8 +47,14 @@ export const s = pick(
         citedShort: "未收入",
         candidateShort: "新论文",
         citedBy: (n: number) => `你库里有 ${n} 篇引用了它`,
-        uncited: "你库里还没有论文引用它",
-        citedLine: (n: number) => (n ? `被 ${n} 篇引用` : "还没被引用"),
+        /** 为零就不说 */
+        citedLine: (n: number) => (n ? `被 ${n} 篇引用` : ""),
+        citedRow: (from: number, to: number) =>
+            !to
+                ? "还没被引用"
+                : from === to
+                  ? `被 ${to} 篇引用`
+                  : `被 ${from}–${to} 篇引用`,
         ofKind: (kind: string, n: number) => `${kind} ${n} 篇`,
 
         year: (y: number) => `${y}`,
@@ -58,7 +65,8 @@ export const s = pick(
         between: (a: string, b: string) => `${a}至 ${b}`,
         before: (y: number) => `${y} 年以前`,
         earlier: "更早",
-        undated: "年份不详",
+        undated: "日期不详",
+        alsoUndated: (n: number) => `另有 ${n} 篇没有日期`,
 
         search: "在星图里找",
         searchHint: "题目、作者、关键词或方向",
@@ -72,6 +80,7 @@ export const s = pick(
         list: "列表",
         map: "地图",
         more: "更多",
+        less: "收起",
         close: "关闭",
         panel: "选中的内容",
         backToChosen: "回到选中的论文",
@@ -87,7 +96,7 @@ export const s = pick(
 
         open: "打开",
         read: "继续阅读",
-        translate: "翻译并收入论文库",
+        translate: "翻译并收入",
         save: "稍后读",
         saved: "已保存",
         unsave: "移出稍后读",
@@ -109,6 +118,8 @@ export const s = pick(
         moreRelations: (n: number) => `另有 ${n} 条较弱的关系没有画出来。`,
         toIt: "引用了它",
         fromIt: "它引用了",
+        /** 写在两篇之间的线上 */
+        citing: "引用",
         cocited: "常被一起引用",
         similar: "内容相似",
         extends: "在它的基础上",
@@ -171,6 +182,7 @@ export const s = pick(
             `${papers(n)}, ${isles} ${isles === 1 ? "field" : "fields"}`,
         here: (name: string) => `In “${name}”`,
         count: papers,
+        countPapers: papers,
         notHere: "This paper isn’t on the atlas yet",
 
         lens: "Arrange by",
@@ -197,8 +209,13 @@ export const s = pick(
         citedShort: "Not added",
         candidateShort: "New",
         citedBy: (n: number) => `Cited by ${papers(n)} in your library`,
-        uncited: "Not cited in your library yet",
-        citedLine: (n: number) => (n ? `Cited by ${n}` : "Not cited yet"),
+        citedLine: (n: number) => (n ? `Cited by ${n}` : ""),
+        citedRow: (from: number, to: number) =>
+            !to
+                ? "Not cited yet"
+                : from === to
+                  ? `Cited by ${to}`
+                  : `Cited by ${from}–${to}`,
         ofKind: (kind: string, n: number) => `${n} ${kind.toLowerCase()}`,
 
         year: (y: number) => `${y}`,
@@ -210,6 +227,7 @@ export const s = pick(
         before: (y: number) => `Before ${y}`,
         earlier: "Earlier",
         undated: "Undated",
+        alsoUndated: (n: number) => `${n} more undated`,
 
         search: "Find in atlas",
         searchHint: "Title, author, keyword or field",
@@ -224,6 +242,7 @@ export const s = pick(
         list: "List",
         map: "Map",
         more: "More",
+        less: "Less",
         close: "Close",
         panel: "Selection",
         backToChosen: "Back to the selected paper",
@@ -262,6 +281,7 @@ export const s = pick(
             `${n} weaker ${n === 1 ? "link is" : "links are"} not drawn.`,
         toIt: "Cites it",
         fromIt: "Cited by it",
+        citing: "Cites",
         cocited: "Often cited together",
         similar: "Similar content",
         extends: "Builds on it",

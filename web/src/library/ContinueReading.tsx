@@ -31,7 +31,7 @@ export default function ContinueReading(props: {
             .slice(0, MOST),
     );
     const menu = (entry: Entry) => (e: MouseEvent) =>
-        contextMenu(() => props.actions.menu([entry], e))(e);
+        contextMenu(() => props.actions.shortMenu([entry], e))(e);
     const when = (entry: Entry) =>
         entry.task.last_read_at ? ago(entry.task.last_read_at) : "";
     const group = (entry: Entry) => groupOf(entry.paper?.group_id)?.name;
