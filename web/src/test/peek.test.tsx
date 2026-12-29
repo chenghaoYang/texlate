@@ -193,7 +193,7 @@ describe("写在旁边的", () => {
                 order[i].compareDocumentPosition(el) &
                     Node.DOCUMENT_POSITION_FOLLOWING,
             ).toBeTruthy();
-        expect(text(".peek-by")).toBe("甲、乙 等2017年6月");
+        expect(text(".peek-by")).toBe("甲、乙等2017年6月");
         expect(text(".peek-lead")).toBe("只用注意力就能做翻译。");
         expect(
             [...document.querySelectorAll(".peek footer button")].map((el) =>

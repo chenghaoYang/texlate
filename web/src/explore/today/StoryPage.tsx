@@ -11,7 +11,7 @@ import {
     Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { Edition, Story } from "../../api/client";
+import type { Edition, PaperCard, Story } from "../../api/client";
 import { BlockList } from "../../blocks/BlockView";
 import Icon from "../../components/Icon";
 import { calmMotion } from "../../motion/spring";
@@ -239,7 +239,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     </For>
                                 </section>
                             </Show>
-                            <AskOn story={props.story} />
+                            <AskOn story={props.story} papers={papers()} />
                             <Show when={beside(1)}>
                                 {(next) => (
                                     <button
@@ -284,8 +284,9 @@ export default function StoryPage(props: StoryPageProps) {
 }
 
 /** 带着这则故事的论文去提问 */
-function AskOn(props: { story: Story }) {
+function AskOn(props: { story: Story; papers: PaperCard[] }) {
     const [text, setText] = createSignal("");
+    const label = () => askLabel(props.story, props.papers);
     const ready = () => ASKING.includes(props.story.format);
     const question = () => text().trim() || (ready() ? props.story.title : "");
     return (
@@ -301,12 +302,14 @@ function AskOn(props: { story: Story }) {
                 });
             }}
         >
-            <h2>{askLabel(props.story)}</h2>
+            <h2>
+                <Title text={label()} />
+            </h2>
             <div>
                 <input
                     type="text"
                     value={text()}
-                    aria-label={askLabel(props.story)}
+                    aria-label={label()}
                     placeholder={ready() ? props.story.title : s.askHint}
                     onInput={(e) => setText(e.currentTarget.value)}
                 />
