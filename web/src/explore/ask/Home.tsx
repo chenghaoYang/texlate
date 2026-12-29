@@ -2,7 +2,7 @@
 // 再往下是可以问的问题和最近问过的。
 
 import { For, Show, type JSX } from "solid-js";
-import type { AskSuggestion, PaperCard } from "../../api/client";
+import type { PaperCard } from "../../api/client";
 import { currentLang } from "../../i18n";
 import { flyFrom, SNAPPY } from "../../motion/spring";
 import PaperFace from "../../paper/PaperFace";
@@ -17,6 +17,7 @@ import {
     web,
 } from "./draft";
 import { Threads, Unlisted } from "./History";
+import { createIdeas, type Idea } from "./ideas";
 import { isOutside } from "./library";
 import Question from "./Question";
 import type { Session } from "./session";
@@ -68,6 +69,35 @@ function Desk(props: { papers: readonly PaperCard[] }) {
     );
 }
 
+/** 说到的就是选中的这几篇时，不必在每条下面再写一遍 */
+const othersIn = ({ papers }: Idea): PaperCard[] =>
+    papers.every(isPicked) ? [] : papers;
+
+/** 点了就只问它说到的那几篇 */
+function Ideas(props: {
+    ideas: Idea[];
+    /** 换成别的一份了，只占着地方 */
+    away?: boolean;
+    onAsk(question: string): void;
+}) {
+    return (
+        <ul class="ask-questions" data-away={props.away || undefined}>
+            <For each={props.ideas}>
+                {(idea) => (
+                    <Question
+                        text={idea.question}
+                        papers={othersIn(idea)}
+                        onAsk={() => {
+                            setPapers(idea.papers);
+                            props.onAsk(idea.question);
+                        }}
+                    />
+                )}
+            </For>
+        </ul>
+    );
+}
+
 export default function Home(props: {
     session: Session;
     library: readonly PaperCard[];
@@ -78,9 +108,7 @@ export default function Home(props: {
 }) {
     const list = () => props.session.list.data();
     const threads = () => props.session.threads() ?? [];
-    const ideas = () => list()?.suggestions ?? [];
-    const papersOf = (idea: AskSuggestion) =>
-        idea.papers.flatMap((key) => list()?.papers[key] ?? []);
+    const ideas = createIdeas(list);
     return (
         <>
             <PageHeader
@@ -100,23 +128,22 @@ export default function Home(props: {
             <Show when={props.library.length > 1}>
                 <Desk papers={props.library.slice(0, DESK)} />
             </Show>
-            <Show when={ideas().length}>
+            <Show when={ideas.library().length || ideas.near()}>
                 <section class="ask-section">
                     <h2>{s.ideas}</h2>
-                    <ul class="ask-questions">
-                        <For each={ideas()}>
-                            {(idea) => (
-                                <Question
-                                    text={idea.question}
-                                    papers={papersOf(idea)}
-                                    onAsk={() => {
-                                        setPapers(papersOf(idea));
-                                        props.onAsk(idea.question);
-                                    }}
-                                />
+                    {/* 换成围着论文的几条时，原来的隐在下面占住高度，后面的不跳 */}
+                    <div class="ask-ideas">
+                        <Ideas
+                            ideas={ideas.library()}
+                            away={!!ideas.near()}
+                            onAsk={props.onAsk}
+                        />
+                        <Show when={ideas.near()} keyed>
+                            {(near) => (
+                                <Ideas ideas={near} onAsk={props.onAsk} />
                             )}
-                        </For>
-                    </ul>
+                        </Show>
+                    </div>
                 </section>
             </Show>
             <Show when={threads().length}>

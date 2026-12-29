@@ -137,6 +137,17 @@ main.page.headed.ask {
     text-decoration: none;
     cursor: default;
 }
+/* 论文库的问题和围着论文的问题叠在同一处，高度照长的那份 */
+.ask-ideas {
+    display: grid;
+}
+.ask-ideas > ul {
+    grid-area: 1 / 1;
+    animation: ui-fade-in 0.2s ease-out;
+}
+.ask-ideas > [data-away] {
+    visibility: hidden;
+}
 /* 问的是哪几篇 */
 .ask-questions small {
     display: block;
