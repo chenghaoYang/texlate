@@ -1,0 +1,441 @@
+// 地图上该写哪些字：岛名、关键词、论文题目、小卡片、空白的问号与关系说明，按先后排好。
+// 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
+
+import type { Bridge } from "./bridges";
+import { byStanding, type Chart, type Isle, type Paper } from "./chart";
+import type { Coast } from "./coast";
+import { along, onArc, type Point } from "./curve";
+import type { Dot, Label } from "./labels";
+import type { Box, Layout } from "./lenses";
+import { CARDS, dotScale, TITLES, WORDS } from "./levels";
+import { clamp } from "./motion";
+import { seats, type Seat } from "./seats";
+import { s } from "./strings";
+import type { Side, Target } from "./tags";
+import type { Body, Look, Wording } from "./wording";
+
+export interface NamesView {
+    layout: Layout;
+    /** 按相似排列时的海岸，岛名据此找位置 */
+    coast: Coast;
+    present: ReadonlySet<Paper>;
+    /** 选中的论文一定有名字 */
+    chosen: readonly Paper[];
+    /** 有焦点时只标这些论文，值是写在题目下的一句话 */
+    only?: ReadonlyMap<Paper, string>;
+    /** 与当前焦点有关的岛；缺省为全部 */
+    isles?: ReadonlySet<Isle>;
+    bridges: readonly Bridge[];
+    /** 画出来的关系；text 写在弧线最高处 */
+    arcs: readonly { from: Paper; to: Paper; text?: string }[];
+}
+
+/** 一个标签的几种写法与位置；own 是它跟着走的那篇论文 */
+export interface Draft extends Label {
+    id: string;
+    /** 与 forms 一一对应 */
+    bodies: Body[];
+    sides?: Side[];
+    target?: Target;
+    faint?: boolean;
+}
+
+export interface Drafts {
+    /** 按先后列出所有该写的字：先到的先占位置。base 是全图的比例，frame 是全图时看得见的范围 */
+    list(view: NamesView, base: number, frame: Box): Draft[];
+    /** 换了字体，岛名重新找位置 */
+    forget(): void;
+}
+
+/** 航线上隔这么远取一点，文字绕开它们；世界坐标 */
+const BEADS = 0.03;
+const TILE = { w: 214, h: 66, face: 38 };
+/** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
+const LEADING = 48;
+/** 题目依次试点的右、左、下、上 */
+export const SIDES: Side[] = ["start", "end", "middle", "middle"];
+/** 岛名的字号，从大到小 */
+const PLACES: Look[] = ["place-l", "place-m", "place-s"];
+
+const centred = ({ w, h }: Body, dy = 0): Point => [-w / 2, -h / 2 + dy];
+
+/** 点的右、左、下、上；有底衬的写法要给底衬和选中环多让一点 */
+export const around = ({ look, w, h }: Body, r: number): Point[] => {
+    const more = look === "paper-on" ? 11 : 0;
+    return [
+        [r + 6 + more, -h / 2],
+        [-r - 6 - more - w, -h / 2],
+        [-w / 2, r + 3 + more],
+        [-w / 2, -r - 3 - more - h],
+    ];
+};
+
+/** 航线上不能压字的点 */
+const beadsOf = (bridges: readonly Bridge[]): Point[] =>
+    bridges.flatMap(({ path }) => along(path, BEADS));
+
+/** 画着的线，连同航线：文字尽量不压在上面 */
+export const wiresOf = ({ layout, bridges, arcs }: NamesView): Dot[] => [
+    ...beadsOf(bridges).map(([x, y]) => ({ x, y, r: 1, soft: true })),
+    ...arcs.flatMap(({ from, to }) => {
+        const [a, b] = [from, to].map(({ index }): Point => [
+            layout.x[index],
+            layout.y[index],
+        ]);
+        const count = Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / BEADS);
+        return Array.from({ length: Math.max(0, count - 1) }, (_, i): Dot => {
+            const [x, y] = onArc(a, b, (i + 1) / count);
+            return { x, y, r: 1, soft: true };
+        });
+    }),
+];
+
+const seamOf = ({ gap, toward }: Bridge): Body["seam"] => ({
+    hues: [gap.isles[0].hue, gap.isles[1].hue],
+    toward,
+});
+
+/** 问号连同题目：问号留在原处，题目向右展开 */
+export function gapSign(
+    wording: Wording,
+    bridge: Bridge,
+    notes?: string[],
+): Body {
+    const text = wording.compose("gap", bridge.gap.title, 190, 2, notes);
+    return {
+        ...text,
+        w: text.w + 42,
+        h: Math.max(26, text.h + 10),
+        seam: seamOf(bridge),
+    };
+}
+
+/** 小卡片的第二行：年份与被引 */
+const byLine = ({ month, cited }: Paper): string =>
+    [
+        month === undefined ? "" : s.year(Math.floor(month / 12)),
+        s.citedLine(cited),
+    ]
+        .filter(Boolean)
+        .join(" · ");
+
+export function createDrafts(chart: Chart, wording: Wording): Drafts {
+    const { compose } = wording;
+    /** 岛名的写法与位置只随排列和窗口变，选中或筛选时不挪动 */
+    let homes:
+        { of: Layout; base: number; seats: (Seat | undefined)[] } | undefined;
+
+    const placeAt = (layout: Layout, { index }: Paper) => ({
+        x: layout.x[index],
+        y: layout.y[index],
+        own: index,
+    });
+    const formOf = (body: Body, spots: Point[], from = 0) => ({
+        w: body.w,
+        h: body.h,
+        spots,
+        from,
+    });
+
+    // ---------- 论文 ----------
+
+    const picked = (layout: Layout, paper: Paper, must: boolean): Draft => {
+        const body = compose("paper-on", paper.title, 190, 2);
+        return {
+            ...placeAt(layout, paper),
+            id: `paper:${paper.index}`,
+            bodies: [body],
+            forms: [formOf(body, around(body, paper.r))],
+            sides: SIDES,
+            must,
+            target: { paper },
+        };
+    };
+    /** 与焦点有关的：先保证都有名字，再写全名和关系 */
+    const related = (layout: Layout, paper: Paper, note: string): Draft => {
+        const bodies = [
+            compose("paper", paper.short, 132, 2),
+            compose("paper", paper.title, 190, 2, [note]),
+        ];
+        return {
+            ...placeAt(layout, paper),
+            id: `paper:${paper.index}`,
+            bodies,
+            forms: bodies.map((body) => formOf(body, around(body, paper.r))),
+            sides: SIDES,
+            target: { paper },
+        };
+    };
+    /** 从短名、全名到小卡片 */
+    const titled = (layout: Layout, paper: Paper, first: number): Draft => {
+        const short = compose("paper", paper.short, 132, 2);
+        const full = compose("paper", paper.title, 176, 2);
+        const card: Body = {
+            ...compose("tile", paper.title, TILE.w - TILE.face - 28, 2, [
+                byLine(paper),
+            ]),
+            w: TILE.w,
+            h: TILE.h,
+            tile: paper,
+        };
+        const beside = (body: Body, from: number) =>
+            formOf(body, around(body, paper.r), from);
+        // 封面正好盖住点
+        const half = TILE.face / 2 + 8;
+        const cardForm = formOf(
+            card,
+            [
+                [-half, -TILE.h / 2],
+                [half - TILE.w, -TILE.h / 2],
+            ],
+            CARDS / layout.near,
+        );
+        const fullFrom = Math.max(first, TITLES / layout.near);
+        const same = short.lines.join() === full.lines.join();
+        return {
+            ...placeAt(layout, paper),
+            id: `paper:${paper.index}`,
+            bodies: same ? [full, card] : [short, full, card],
+            forms: same
+                ? [beside(full, first), cardForm]
+                : [beside(short, first), beside(full, fullFrom), cardForm],
+            sides: SIDES,
+            target: { paper },
+        };
+    };
+
+    // ---------- 岛 ----------
+
+    /** 岛名的几种写法，从最想用的到最将就的；最后一种是截短的一行 */
+    const recipesOf = (isle: Isle) => {
+        const most = Math.max(
+            ...chart.isles.map(({ papers }) => papers.length),
+        );
+        const big = Math.sqrt(isle.papers.length / most) > 0.7;
+        const whole = PLACES.slice(big ? 0 : 1).flatMap((look, i) => {
+            const one = { look, room: 400, rows: 1, handicap: i * 0.8 };
+            const { w } = compose(look, isle.label, one.room, 1);
+            // 比一行略窄，刚好断成长短相近的两行；断不开的长词只写一行
+            const two = {
+                look,
+                room: w - 4,
+                rows: 2,
+                handicap: one.handicap + 0.3,
+            };
+            const { lines } = compose(look, isle.label, two.room, 2);
+            return w < 130 || lines.length < 2 || lines[1].endsWith("…")
+                ? [one]
+                : [one, two];
+        });
+        return [
+            ...whole,
+            { look: "place-s" as Look, room: 84, rows: 1, handicap: 4 },
+        ];
+    };
+    const nameOf = (
+        isle: Isle,
+        { look, room, rows }: { look: Look; room: number; rows: number },
+        count: number,
+    ) =>
+        compose(look, isle.label, room, rows, [
+            [isle.twin && isle.field, s.count(count)]
+                .filter(Boolean)
+                .join(" · "),
+        ]);
+
+    const namesOf = (
+        { layout, coast, isles, only, bridges }: NamesView,
+        here: Paper[][],
+        base: number,
+        frame: Box,
+    ): Draft[] => {
+        // 信息栏开合只让全图缩放一点，名字留在原处
+        if (homes?.of !== layout || Math.abs(Math.log(base / homes.base)) > 0.3)
+            homes = {
+                of: layout,
+                base,
+                seats: seats({
+                    isles: chart.isles,
+                    papers: chart.papers,
+                    layout,
+                    coast,
+                    forms: chart.isles.map((isle) =>
+                        recipesOf(isle).map((recipe) => ({
+                            ...nameOf(isle, recipe, isle.papers.length),
+                            handicap: recipe.handicap,
+                        })),
+                    ),
+                    scale: base,
+                    radius: ({ r }) => r * dotScale(layout.near * base),
+                    frame,
+                    marks: bridges.map(({ middle }) => middle),
+                    lines: beadsOf(bridges),
+                }),
+            };
+        const { seats: places } = homes;
+        return chart.isles.flatMap((isle, i): Draft[] => {
+            const seat = places[i];
+            const near = !isles || isles.has(isle);
+            if (!seat || !here[i].length || (only && !near)) return [];
+            const body = nameOf(
+                isle,
+                recipesOf(isle)[seat.form],
+                here[i].length,
+            );
+            // 信息栏打开后全图缩小了一点，靠边的名字往里收，不会被挡住
+            const [halfW, halfH] = [body.w / 2 / base, body.h / 2 / base];
+            return [
+                {
+                    x: clamp(seat.at[0], frame[0] + halfW, frame[2] - halfW),
+                    y: clamp(seat.at[1], frame[1] + halfH, frame[3] - halfH),
+                    // 看单篇时退场，改在左上角写「在哪座岛」
+                    to: Math.max(TITLES / layout.near, base * 1.7),
+                    id: `isle:${i}`,
+                    faint: !near,
+                    bodies: [body],
+                    forms: [formOf(body, [centred(body)], seat.from)],
+                    must: !only,
+                    target: { isle },
+                },
+            ];
+        });
+    };
+
+    const wordsOf = (layout: Layout, isle: Isle, here: Paper[]): Draft[] =>
+        isle.keywords.flatMap((word): Draft[] => {
+            // 岛名已经说过的不再说一遍
+            if (word === isle.label) return [];
+            const own = here.filter((paper) => paper.keywords.includes(word));
+            if (own.length < 2) return [];
+            const body = compose("word", word, 160, 1);
+            return [
+                {
+                    x:
+                        own.reduce((sum, p) => sum + layout.x[p.index], 0) /
+                        own.length,
+                    y:
+                        own.reduce((sum, p) => sum + layout.y[p.index], 0) /
+                        own.length,
+                    to: TITLES / layout.near,
+                    id: `word:${isle.index}:${word}`,
+                    bodies: [body],
+                    forms: [
+                        formOf(
+                            body,
+                            [0, -20, 20, -38, 38].map((dy) =>
+                                centred(body, dy),
+                            ),
+                            WORDS / layout.near,
+                        ),
+                    ],
+                },
+            ];
+        });
+
+    // ---------- 空白与关系 ----------
+
+    const gapOf = (bridge: Bridge, layout: Layout): Draft => {
+        const { gap, middle } = bridge;
+        const mark: Body = {
+            look: "gap",
+            lines: [],
+            note: [],
+            w: 26,
+            h: 26,
+            seam: seamOf(bridge),
+        };
+        const full = gapSign(wording, bridge);
+        return {
+            x: middle[0],
+            y: middle[1],
+            id: `gap:${gap.id}`,
+            bodies: [mark, full],
+            forms: [
+                formOf(mark, [centred(mark)]),
+                formOf(full, [[-13, -full.h / 2]], WORDS / layout.near),
+            ],
+            must: true,
+            target: { gap },
+        };
+    };
+    const captionOf = (
+        { from, to }: NamesView["arcs"][number],
+        text: string,
+        { x, y }: Layout,
+    ): Draft => {
+        const at = onArc(
+            [x[from.index], y[from.index]],
+            [x[to.index], y[to.index]],
+        );
+        const body = compose("caption", text, 170, 2);
+        return {
+            x: at[0],
+            y: at[1],
+            id: `caption:${from.index}>${to.index}`,
+            bodies: [body],
+            forms: [
+                formOf(
+                    body,
+                    [0, -30, 30, -56, 56].map((dy) => centred(body, dy)),
+                ),
+            ],
+            must: true,
+        };
+    };
+
+    return {
+        list(view, base, frame) {
+            const { layout, present, chosen, only, isles } = view;
+            const here = chart.isles.map((isle) =>
+                isle.papers.filter((paper) => present.has(paper)),
+            );
+            const list = [
+                ...view.bridges.map((bridge) => gapOf(bridge, layout)),
+                // 圈中一大片时，名字也要互相让开
+                ...chosen.map((paper) =>
+                    picked(layout, paper, chosen.length < 3),
+                ),
+                ...view.arcs.flatMap((arc) =>
+                    arc.text ? [captionOf(arc, arc.text, layout)] : [],
+                ),
+            ];
+            const names =
+                layout.lens === "meaning"
+                    ? namesOf(view, here, base, frame)
+                    : [];
+            if (only) {
+                for (const [paper, note] of only)
+                    if (present.has(paper) && !chosen.includes(paper))
+                        list.push(related(layout, paper, note));
+                return [...list, ...names];
+            }
+            const wanted = chart.isles.filter(
+                (isle) => !isles || isles.has(isle),
+            );
+            const rest = new Set(
+                wanted.flatMap((isle) => here[isle.index]).sort(byStanding),
+            );
+            for (const paper of chosen) rest.delete(paper);
+            // 全图时就有短题的代表作：各岛分到差不多的几篇；引用排列里看的是谁最高
+            const each = Math.max(2, Math.round(LEADING / wanted.length));
+            const leading =
+                layout.lens === "citation"
+                    ? [...rest]
+                          .sort((a, b) => b.cited - a.cited)
+                          .slice(0, LEADING)
+                    : wanted.flatMap((isle) => here[isle.index].slice(0, each));
+            list.push(...names);
+            for (const paper of leading)
+                if (rest.delete(paper)) list.push(titled(layout, paper, 0));
+            if (layout.lens === "meaning")
+                for (const isle of wanted)
+                    list.push(...wordsOf(layout, isle, here[isle.index]));
+            for (const paper of rest)
+                list.push(titled(layout, paper, WORDS / layout.near));
+            return list;
+        },
+        forget() {
+            homes = undefined;
+        },
+    };
+}

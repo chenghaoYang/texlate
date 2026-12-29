@@ -4,15 +4,17 @@
 import { createCamera, type Camera, type Viewport } from "./camera";
 import { createCells, type Cells } from "./cells";
 import type { Chart, Kind, Paper } from "./chart";
+import { bendOf, type Point } from "./curve";
 import { createField, islandAt, layerAt, raise, type Points } from "./field";
 import type { Layout } from "./lenses";
-import { CLOSEST } from "./levels";
+import { CLOSEST, dotScale } from "./levels";
 import { advance, approach, clamp, glide, mix, still } from "./motion";
-import { ARC_SIZE, createArcs } from "./paint/arcs";
+import { createLines, LINE_SIZE, STYLES } from "./paint/lines";
 import { createDots, DOT_SIZE } from "./paint/dots";
 import type { Sight } from "./paint/sight";
-import { createTerrain, ISLES } from "./paint/terrain";
-import { tonesOf, type Rgb } from "./paint/tones";
+import { createTerrain } from "./paint/terrain";
+import { LAYERS, tonesOf, type Rgb } from "./paint/tones";
+import type { Veil } from "./seats";
 
 export interface Look {
     dark: boolean;
@@ -24,20 +26,17 @@ export interface Look {
     ring: Rgb;
 }
 
-/** 弧线的一端：论文点，或世界里的一处 */
-export type End = Paper | readonly [number, number];
-
-export interface Arc {
+export interface Line {
     id: string;
-    from: End;
-    to: End;
-    /** 弯度，占两端距离的比例；缺省一律向上拱 */
-    bend?: number;
-    style: "solid" | "dashed" | "dotted";
+    /** 连着两篇论文的弧线，或依次经过这些地方的航线 */
+    way: { from: Paper; to: Paper } | { path: readonly Point[] };
+    style: keyof typeof STYLES;
     width: number;
     alpha: number;
     /** 有方向的关系从起点到终点由粗变细 */
     taper: boolean;
+    /** 放大到这个比例才画；缺省总是画 */
+    from?: number;
 }
 
 export interface Scene {
@@ -51,7 +50,14 @@ export interface Scene {
     lifted: readonly number[];
     /** 有焦点时其余的岛退后多少 */
     dim: number;
-    arcs: Arc[];
+    lines: Line[];
+}
+
+/** 指针停在什么上：论文恢复不透明并套一圈细环，岛抬起一点，航线变深 */
+export interface Pointed {
+    paper?: Paper;
+    isles?: readonly number[];
+    line?: string;
 }
 
 export interface Spot {
@@ -68,8 +74,11 @@ export interface Stage {
     /** 换镜头：点从现在的位置出发，镜头同时退回全图 */
     arrange(layout: Layout, calm: boolean): void;
     show(scene: Scene, calm: boolean): void;
-    /** 指针悬停的论文：恢复不透明，套一圈细环 */
-    point(paper: Paper | undefined): void;
+    /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
+    unfold(): void;
+    point(at: Pointed): void;
+    /** 每篇论文在哪段比例里被岛名压着，压着时退淡 */
+    veil(names: Veil | undefined): void;
     /** 世界坐标在画布上的位置，CSS 像素 */
     project(x: number, y: number, layer?: number): [number, number];
     spot(paper: Paper): Spot;
@@ -88,10 +97,12 @@ const TRAVEL = 0.82;
 const STAGGER = 0.16;
 /** 每高一层纸，平移时多走的比例 */
 const DEPTH = 0.007;
-const STYLES = { solid: 0, dashed: 1, dotted: 2 } as const;
-/** 弧线拱起的高度，占两端距离的比例；一律向上拱 */
-export const bendOf = (from: number, to: number): number =>
-    to > from ? 0.16 : -0.16;
+/** 被岛名压着的点退淡多少 */
+const VEILED = 0.8;
+/** 第一次露面时每秒放下几层纸 */
+const LAYING = 6.5;
+/** 指针停在岛上时抬起多少，选中是 1 */
+const NUDGE = 0.6;
 /** 后画的压在上面：库内论文最后画 */
 const ORDER: Record<Kind, number> = { candidate: 0, cited: 1, library: 2 };
 
@@ -122,13 +133,18 @@ export function createStage(
     const start = { x: points.x, y: points.y, reach: 0.3 };
     const alpha = new Float32Array(count);
     const ring = new Float32Array(count);
+    const shade = new Float32Array(count);
+    const shadeGoal = new Float32Array(count);
+    let veiled: Veil | undefined;
     const layer = new Float32Array(count);
     const layerGoal = new Float32Array(count);
-    const lift = new Float32Array(ISLES);
-    const liftGoal = new Float32Array(ISLES);
+    const lift = new Float32Array(isles.length);
+    const liftGoal = new Float32Array(isles.length);
     const sea = still(0);
     const dim = still(0);
-    const live = new Map<string, { arc: Arc; grow: number; alpha: number }>();
+    /** 已经放下几层纸 */
+    let laid: number = LAYERS;
+    const live = new Map<string, { line: Line; grow: number; alpha: number }>();
     const order = [...papers].sort(
         (a, b) =>
             ORDER[a.kind] - ORDER[b.kind] ||
@@ -136,7 +152,7 @@ export function createStage(
             a.index - b.index,
     );
     const dotData = new Float32Array(count * DOT_SIZE);
-    let arcData = new Float32Array(ARC_SIZE * 32);
+    let lineData = new Float32Array(LINE_SIZE * 64);
     let layout: Layout | undefined;
     let cells: Cells<Paper> = createCells(1);
     let scene: Scene = {
@@ -145,11 +161,11 @@ export function createStage(
         ring: new Float32Array(count),
         lifted: [],
         dim: 0,
-        arcs: [],
+        lines: [],
     };
     const alphaGoal = new Float32Array(count).fill(1);
     const ringGoal = new Float32Array(count);
-    let pointed: Paper | undefined;
+    let pointed: Pointed = {};
     let look: Look | undefined;
     let viewport: Viewport = { width: 1, height: 1, inset: [0, 0, 0, 0] };
     let spent = Infinity;
@@ -166,7 +182,7 @@ export function createStage(
         gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
         return {
             terrain: createTerrain(gl!),
-            arcs: createArcs(gl!),
+            lines: createLines(gl!),
             dots: createDots(gl!),
         };
     }
@@ -192,14 +208,11 @@ export function createStage(
     canvas.addEventListener("webglcontextlost", lost);
     canvas.addEventListener("webglcontextrestored", restored);
 
-    const depth = () => DEPTH;
-    /** 挤在一起时整体缩小，相邻的点不会糊成一片 */
     const radius = (paper: Paper): number =>
-        paper.r *
-        clamp((layout?.near ?? 0.1) * camera.scale() * 0.055, 0.42, 1);
+        paper.r * dotScale((layout?.near ?? 0.1) * camera.scale());
     const project = (x: number, y: number, z = 0): [number, number] => {
         const [ex, ey] = camera.eye();
-        const scale = camera.scale() * (1 + depth() * z);
+        const scale = camera.scale() * (1 + DEPTH * z);
         return [
             ex + (x - camera.view.x) * scale,
             ey + (y - camera.view.y) * scale,
@@ -219,56 +232,94 @@ export function createStage(
         return true;
     };
     /** 位置、所在层、与点之间留的空 */
-    const endOf = (end: End): [number, number, number, number] =>
-        "index" in end
-            ? [
-                  points.x[end.index],
-                  points.y[end.index],
-                  layer[end.index],
-                  radius(end) + 3,
-              ]
-            : [end[0], end[1], 0, 0];
-    const drawArcs = (sight: Sight, dt: number): boolean => {
+    const endOf = (paper: Paper): [number, number, number, number] => [
+        points.x[paper.index],
+        points.y[paper.index],
+        layer[paper.index],
+        radius(paper) + 3,
+    ];
+    /** 一条线拆成画笔认识的小段，追加到 lineData；返回一共写了几段 */
+    const writeLine = (
+        { way, style, width, taper }: Line,
+        grow: number,
+        alpha: number,
+        n: number,
+    ): number => {
+        const pieces = "path" in way ? way.path.length - 1 : 1;
+        if (lineData.length < (n + pieces) * LINE_SIZE) {
+            const wider = new Float32Array((n + pieces) * LINE_SIZE * 2);
+            wider.set(lineData);
+            lineData = wider;
+        }
+        const pen = [width, STYLES[style], alpha];
+        if ("from" in way) {
+            const from = endOf(way.from);
+            const to = endOf(way.to);
+            const bend = bendOf(from[0], to[0]);
+            lineData.set(
+                [...from, ...to, bend, ...pen, grow, taper ? 0.35 : 1, 0, 0],
+                n * LINE_SIZE,
+            );
+            return n + 1;
+        }
+        let gone = 0;
+        const { path } = way;
+        const spans = path
+            .slice(1)
+            .map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1]));
+        const reach = spans.reduce((a, b) => a + b, 0) * grow;
+        spans.forEach((span, i) => {
+            const share = clamp((reach - gone) / span, 0, 1);
+            if (share)
+                lineData.set(
+                    [
+                        ...path[i],
+                        0,
+                        0,
+                        ...path[i + 1],
+                        0,
+                        0,
+                        0,
+                        ...pen,
+                        share,
+                        1,
+                        gone,
+                        0,
+                    ],
+                    n++ * LINE_SIZE,
+                );
+            gone += span;
+        });
+        return n;
+    };
+    const drawLines = (sight: Sight, dt: number): boolean => {
         let moving = false;
         let n = 0;
-        if (arcData.length < live.size * ARC_SIZE)
-            arcData = new Float32Array(live.size * ARC_SIZE * 2);
         for (const [key, item] of live) {
-            const goal = scene.arcs.includes(item.arc) ? item.arc.alpha : 0;
+            const shown =
+                scene.lines.includes(item.line) &&
+                camera.scale() >= (item.line.from ?? 0);
+            const goal = !shown
+                ? 0
+                : pointed.line === key
+                  ? 0.9
+                  : item.line.alpha;
             const step = 1 - Math.exp(-dt / (goal ? 0.09 : 0.05));
             if (Math.abs(goal - item.alpha) > 0.004) {
                 item.alpha += (goal - item.alpha) * step;
                 moving = true;
             } else item.alpha = goal;
-            if (item.grow < 1) {
+            if (item.grow < 1 && shown) {
                 item.grow = Math.min(1, item.grow + dt / 0.34);
                 moving = true;
             }
-            if (!goal && item.alpha === 0) {
-                live.delete(key);
+            if (!item.alpha) {
+                if (!scene.lines.includes(item.line)) live.delete(key);
                 continue;
             }
-            const { style, width, taper, bend } = item.arc;
-            const from = endOf(item.arc.from);
-            const to = endOf(item.arc.to);
-            arcData.set(
-                [
-                    ...from,
-                    ...to,
-                    bend ?? bendOf(from[0], to[0]),
-                    width,
-                    STYLES[style],
-                    item.alpha,
-                    glide(item.grow),
-                    taper ? 0.35 : 1,
-                    0,
-                    0,
-                ],
-                n * ARC_SIZE,
-            );
-            n++;
+            n = writeLine(item.line, glide(item.grow), item.alpha, n);
         }
-        if (look) brushes.arcs.draw(sight, look.ink, arcData, n);
+        if (look) brushes.lines.draw(sight, look.ink, lineData, n);
         return moving;
     };
     const drawDots = (sight: Sight) => {
@@ -278,7 +329,12 @@ export function createStage(
             for (const paper of order) {
                 const { index: i, kind, isle } = paper;
                 const rank = ring[i] > 0.01 ? 2 : alpha[i] < 0.9 ? 0 : 1;
-                const shown = alpha[i] * Math.min(1, points.mass[i] * 1.6);
+                const shown =
+                    alpha[i] *
+                    Math.min(1, points.mass[i] * 1.6) *
+                    (1 - VEILED * shade[i] * (1 - ring[i])) *
+                    // 自己踩着的那层纸落定后才出现
+                    clamp((laid - layer[i] - 0.7) * 3, 0, 1);
                 if (rank !== pass || shown < 0.004) continue;
                 dotData.set(
                     [
@@ -309,7 +365,7 @@ export function createStage(
         if (walked || grown || stale) {
             const t = glide(clamp(spent / (TRAVEL + STAGGER), 0, 1));
             const reach = mix(start.reach, layout?.reach ?? 0.3, t);
-            raise(field, points, Math.min(isles.length, ISLES), reach);
+            raise(field, points, isles.length, reach);
             peak = field.height.reduce((a, b) => Math.max(a, b), 0);
             brushes.terrain.load(field);
             for (let i = 0; i < count; i++)
@@ -327,6 +383,17 @@ export function createStage(
         moving = approach(ring, ringGoal, dt, 0.045) || moving;
         moving = approach(layer, layerGoal, dt, 0.09) || moving;
         moving = approach(lift, liftGoal, dt, 0.08) || moving;
+        if (laid < LAYERS) {
+            laid = Math.min(LAYERS, laid + dt * LAYING);
+            moving = true;
+        }
+        const scale = camera.scale();
+        for (let i = 0; i < count; i++)
+            shadeGoal[i] =
+                veiled && veiled.from[i] <= scale && veiled.to[i] > scale
+                    ? 1
+                    : 0;
+        moving = approach(shade, shadeGoal, dt, 0.08) || moving;
 
         const dpr = canvas.width / viewport.width;
         const [ex, ey] = camera.eye();
@@ -336,7 +403,7 @@ export function createStage(
             camera: [camera.view.x, camera.view.y],
             eye: [ex * dpr, ey * dpr],
             scale: camera.scale() * dpr,
-            depth: depth(),
+            depth: DEPTH,
         };
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0, 0, 0, 0);
@@ -346,8 +413,9 @@ export function createStage(
                 sea: sea.value,
                 dim: dim.value,
                 lift,
+                laid,
             });
-        moving = drawArcs(sight, dt) || moving;
+        moving = drawLines(sight, dt) || moving;
         drawDots(sight);
         if (moving) wake();
         else last = 0;
@@ -357,11 +425,15 @@ export function createStage(
         if (!request) request = requestAnimationFrame(frame);
     };
     const aim = () => {
+        const { paper, isles = [] } = pointed;
         alphaGoal.set(scene.alpha);
         ringGoal.set(scene.ring);
-        if (!pointed) return;
-        alphaGoal[pointed.index] = 1;
-        ringGoal[pointed.index] = Math.max(ringGoal[pointed.index], 0.55);
+        liftGoal.fill(0);
+        for (const isle of isles) liftGoal[isle] = NUDGE;
+        for (const isle of scene.lifted) liftGoal[isle] = 1;
+        if (!paper) return;
+        alphaGoal[paper.index] = 1;
+        ringGoal[paper.index] = Math.max(ringGoal[paper.index], 0.55);
     };
 
     return {
@@ -416,13 +488,11 @@ export function createStage(
         },
         show(next, calm) {
             scene = next;
-            liftGoal.fill(0);
-            for (const isle of next.lifted) liftGoal[isle] = 1;
             dim.target = next.dim;
-            for (const arc of next.arcs) {
-                const old = live.get(arc.id);
-                live.set(arc.id, {
-                    arc,
+            for (const line of next.lines) {
+                const old = live.get(line.id);
+                live.set(line.id, {
+                    line,
                     grow: old?.grow ?? (calm ? 1 : 0),
                     alpha: old?.alpha ?? 0,
                 });
@@ -436,9 +506,17 @@ export function createStage(
             }
             wake();
         },
-        point(paper) {
-            pointed = paper;
+        unfold() {
+            laid = 0;
+            wake();
+        },
+        point(at) {
+            pointed = at;
             aim();
+            wake();
+        },
+        veil(names) {
+            veiled = names;
             wake();
         },
         project,
@@ -473,7 +551,7 @@ export function createStage(
             if (layout?.lens === "citation") return -1;
             return islandAt(field, ...camera.toWorld(px, py));
         },
-        travelling: () => spent <= TRAVEL + STAGGER,
+        travelling: () => spent <= TRAVEL + STAGGER || laid < LAYERS / 2,
         wake,
         dispose() {
             cancelAnimationFrame(request);

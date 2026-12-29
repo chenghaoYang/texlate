@@ -249,9 +249,8 @@ export function exploreFixtures(): Plugin {
             },
         ],
         [
-            /^\/api\/explore\/asks\/([\w-]+)\/(stop|restore)/,
-            ([, id, act]) =>
-                act === "stop" ? asks.stop(id) : asks.restore(id),
+            /^\/api\/explore\/asks\/([\w-]+)\/(stop|resume|restore)/,
+            ([, id, act]) => asks[act as "stop" | "resume" | "restore"](id),
         ],
         [
             /^\/api\/explore\/asks\/([\w-]+)/,

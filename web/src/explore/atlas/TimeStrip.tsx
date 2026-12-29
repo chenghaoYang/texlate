@@ -57,7 +57,10 @@ export default function TimeStrip(props: {
         return choice?.kind === "isle" ? choice.isle : undefined;
     };
     const share = (papers: readonly Paper[]) =>
-        `${(papers.length / strip().tallest) * 100}%`;
+        `${Math.min(1, papers.length / strip().tallest) * 100}%`;
+    /** 没有日期的论文，看全部时间时才在场 */
+    const undated = () =>
+        [...model.present()].filter(({ month }) => month === undefined).length;
     const years = createMemo(() =>
         strip().bins.flatMap(({ span: [from] }, slot) =>
             from % 12 === 0 &&
@@ -124,7 +127,7 @@ export default function TimeStrip(props: {
         track.addEventListener("pointerup", finish, { signal });
         track.addEventListener("pointercancel", () => held.abort(), { signal });
     };
-    const nudge = (edge: Edge) => (e: KeyboardEvent) => {
+    const nudge = (edge: Edge, e: KeyboardEvent) => {
         const step = STEPS[e.key];
         if (!step) return;
         e.preventDefault();
@@ -150,15 +153,29 @@ export default function TimeStrip(props: {
             return {
                 text: spanText([month, month]),
                 count: model.present().size,
+                rest: 0,
             };
         }
         if (slot !== undefined && bins[slot])
-            return { text: monthText(slot), count: bins[slot].papers.length };
+            return {
+                text: monthText(slot),
+                count: bins[slot].papers.length,
+                rest: 0,
+            };
         return {
             text: span ? spanText(span) : s.wholeSpan,
-            count: model.present().size,
+            count: model.present().size - undated(),
+            rest: undated(),
         };
     };
+    const Bar = (own: { papers: readonly Paper[]; hue?: number }) => (
+        <Show when={own.papers.length}>
+            <b
+                classList={{ hued: own.hue !== undefined }}
+                style={{ "--hue": own.hue, height: share(own.papers) }}
+            />
+        </Show>
+    );
     const Handle = (own: { edge: Edge }) => {
         const slot = () => range()[own.edge === "from" ? 0 : 1];
         return (
@@ -175,7 +192,7 @@ export default function TimeStrip(props: {
                 aria-valuemax={last()}
                 aria-valuenow={slot()}
                 aria-valuetext={monthText(slot())}
-                onKeyDown={nudge(own.edge)}
+                onKeyDown={(e) => nudge(own.edge, e)}
             />
         );
     };
@@ -186,6 +203,9 @@ export default function TimeStrip(props: {
                 <strong>{reading().text}</strong>
                 <span>
                     {s.count(reading().count)}
+                    <Show when={reading().rest}>
+                        {(rest) => <em>{s.alsoUndated(rest())}</em>}
+                    </Show>
                     <Show when={model.span()}>
                         <button
                             type="button"
@@ -215,23 +235,18 @@ export default function TimeStrip(props: {
                                 classList={{
                                     out: i() < range()[0] || i() > range()[1],
                                     over: over() === i(),
+                                    cut: bin.papers.length > strip().tallest,
                                 }}
                             >
-                                <b style={{ height: share(bin.papers) }} />
+                                <Bar papers={bin.papers} />
                                 <Show when={isle()}>
                                     {(isle) => (
-                                        <b
-                                            class="hued"
-                                            style={{
-                                                "--hue": isle().hue,
-                                                height: share(
-                                                    bin.papers.filter(
-                                                        (paper) =>
-                                                            paper.isle ===
-                                                            isle().index,
-                                                    ),
-                                                ),
-                                            }}
+                                        <Bar
+                                            hue={isle().hue}
+                                            papers={bin.papers.filter(
+                                                (paper) =>
+                                                    paper.isle === isle().index,
+                                            )}
                                         />
                                     )}
                                 </Show>

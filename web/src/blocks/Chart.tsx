@@ -8,6 +8,7 @@ import Title from "../ui/Title";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable, type DataTable } from "./capture";
 import CiteChip, { type About } from "./Cite";
+import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
 import { Inline } from "./Rich";
 import { s } from "./strings";
@@ -89,8 +90,15 @@ interface ChartProps extends Origin {
 export default function Chart(props: ChartProps) {
     const [listed, setListed] = createSignal(false);
     const id = createUniqueId();
+    const blocks = useBlocks();
     let root!: HTMLElement;
     let pressed = false;
+    const pick = () => {
+        const now = props.readout;
+        if (!now) return;
+        const { name, value } = now;
+        blocks().onPick?.({ title: props.title, name, value });
+    };
     const phase = createEntrance(() => root);
     const actions = (): MenuEntry[] => [
         {
@@ -170,7 +178,11 @@ export default function Chart(props: ChartProps) {
                     aria-roledescription={s.chartRole}
                     aria-labelledby={id}
                     tabindex="0"
-                    onKeyDown={(e) => props.onKey?.(e)}
+                    onKeyDown={(e) => {
+                        props.onKey?.(e);
+                        if (e.key === "Enter") pick();
+                    }}
+                    onClick={pick}
                     onPointerLeave={() => props.onLeave?.()}
                     // 去点读数里的出处时图会失去焦点，正在看的点要留着
                     onBlur={() => pressed || props.onBlur?.()}

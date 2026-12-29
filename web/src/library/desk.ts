@@ -251,6 +251,14 @@ export function createDesk() {
     const picked = createMemo(() =>
         shown().filter((entry) => selection().picked.has(entry.id)),
     );
+    /** 键盘归别处的控件时为真：选中的变灰，也没有当前项 */
+    const [quiet, setQuiet] = createSignal(false);
+    /** 命令与快捷键的对象：选中的那些，一篇没选时是当前项 */
+    const current = createMemo(() => {
+        if (picked().length) return picked();
+        const at = quiet() ? undefined : byId().get(selection().cursor ?? "");
+        return at ? [at] : [];
+    });
     let columns = () => 1;
     const reveal = (id: string) =>
         itemOf(id)?.scrollIntoView({ block: "nearest" });
@@ -266,8 +274,8 @@ export function createDesk() {
         return to.index === from.index ? undefined : to;
     };
     const cursor = (): Walk => {
-        const index = ids().indexOf(selection().cursor ?? "");
-        return { index, column };
+        const { cursor, anchor } = selection();
+        return { index: ids().indexOf(cursor ?? anchor ?? ""), column };
     };
     /** 方向键：返回应该落到的那一篇 */
     const stride = (key: string): string | undefined => {
@@ -337,6 +345,9 @@ export function createDesk() {
         selection,
         select: (next: Selection) => void setSelection(next),
         picked,
+        current,
+        quiet,
+        setQuiet,
         stride,
         land,
         reveal,

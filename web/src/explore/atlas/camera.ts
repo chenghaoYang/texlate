@@ -27,9 +27,15 @@ export interface Camera {
     toWorld(px: number, py: number): [number, number];
     /** 正好放下全图时的比例 */
     base(): number;
-    /** 画布尺寸、浮层或内容变化。画面上的东西先留在原处；closest 是最大比例 */
+    /** 全图时看得见的范围，世界坐标；放大后也只能在这里面走 */
+    frame(): Box;
+    /** 正飞往哪里；没有在飞时就是现在的视角 */
+    goal(): View;
+    /** 飞到以后看得见的范围 */
+    seen(): Box;
+    /** 画布尺寸、浮层或内容变化。画面上的东西先留在原处，正在飞的接着飞；closest 是最大比例 */
     fit(viewport: Viewport, box: Box, closest: number): void;
-    /** 正好停在全貌 */
+    /** 停在全貌，或正在回全貌的路上 */
     atHome(): boolean;
     /** 按像素平移；手指往哪边，画面就往哪边 */
     pan(dx: number, dy: number): void;
@@ -41,6 +47,17 @@ export interface Camera {
     fly(to: View, calm: boolean): void;
     /** 刚好容下一块区域的视角 */
     framing(area: Box, most?: number): View;
+    /**
+     * 让一块区域进入视野，左右与上下各留 air 像素：已经看得见就不动；移一移就够的
+     * 不缩放；移也不够才缩小。k 是最多放大到多少倍，缺省保持现在的；centred 时一律
+     * 摆到正中。
+     */
+    holding(
+        area: Box,
+        air: readonly [number, number],
+        k?: number,
+        centred?: boolean,
+    ): View;
     /** 推进 dt 秒，返回是否还在动 */
     tick(dt: number): boolean;
 }
@@ -109,13 +126,15 @@ export function flight(
 export function createCamera(): Camera {
     const view: View = { x: 0, y: 0, k: 1 };
     let port: Viewport = { width: 1, height: 1, inset: [0, 0, 0, 0] };
-    let box: Box = [-1, -1, 1, 1];
+    let frame: Box = [-1, -1, 1, 1];
     let most = 8;
     let base = 1;
     /** 手指还按着，或已经停稳：不再自己动 */
     let held = true;
     let speed = [0, 0];
-    let trip: { at(t: number): Sight; time: number; spent: number } | undefined;
+    let trip:
+        | { at(t: number): Sight; time: number; spent: number; end: View }
+        | undefined;
 
     const room = () => [
         Math.max(80, port.width - port.inset[1] - port.inset[3]),
@@ -129,11 +148,16 @@ export function createCamera(): Camera {
     /** 镜头在一个方向上允许停留的范围；放得下整张图时只能停在正中 */
     const span = (axis: 0 | 1, k: number): [number, number] => {
         const half = room()[axis] / 2 / (base * k);
-        const middle = (box[axis] + box[axis + 2]) / 2;
+        const middle = (frame[axis] + frame[axis + 2]) / 2;
         return [
-            Math.min(middle, box[axis] + half),
-            Math.max(middle, box[axis + 2] - half),
+            Math.min(middle, frame[axis] + half),
+            Math.max(middle, frame[axis + 2] - half),
         ];
+    };
+    /** 某个视角下看得见的范围 */
+    const windowOf = ({ x, y, k }: View): Box => {
+        const [w, h] = room().map((side) => side / 2 / (base * k));
+        return [x - w, y - h, x + w, y + h];
     };
     const inside = (to: View): View => {
         const k = clamp(to.k, 1, most);
@@ -167,6 +191,9 @@ export function createCamera(): Camera {
         view,
         scale,
         base: () => base,
+        frame: () => frame,
+        goal: () => trip?.end ?? view,
+        seen: () => windowOf(trip?.end ?? view),
         eye,
         toWorld(px, py) {
             const [ex, ey] = eye();
@@ -175,14 +202,19 @@ export function createCamera(): Camera {
         fit(next, area, closest) {
             const was = scale();
             const from = eye();
+            const bound = trip && { ...trip.end, scale: base * trip.end.k };
             port = next;
-            box = area;
             const [w, h] = room();
             base = Math.min(
                 w / (area[2] - area[0]),
                 h / (area[3] - area[1]),
                 WIDEST,
             );
+            frame = windowOf({
+                x: (area[0] + area[2]) / 2,
+                y: (area[1] + area[3]) / 2,
+                k: 1,
+            });
             most = Math.max(2, closest / base);
             const to = eye();
             view.k = was / base;
@@ -190,8 +222,9 @@ export function createCamera(): Camera {
             view.y += (to[1] - from[1]) / was;
             stop();
             held = false;
+            if (bound) this.fly({ ...bound, k: bound.scale / base }, false);
         },
-        atHome: () => view.k < 1.02 && !trip,
+        atHome: () => (trip?.end ?? view).k < 1.02,
         pan(dx, dy) {
             stop();
             held = true;
@@ -226,6 +259,7 @@ export function createCamera(): Camera {
                     at: path.at,
                     time: clamp(0.3 + path.length * 0.24, 0.32, 0.8),
                     spent: 0,
+                    end,
                 };
         },
         framing(area, limit = most) {
@@ -240,6 +274,28 @@ export function createCamera(): Camera {
                 y: (area[1] + area[3]) / 2,
                 k,
             });
+        },
+        holding(area, air, k, centred) {
+            const from = trip?.end ?? view;
+            const sides = room();
+            const fits = Math.min(
+                ...sides.map(
+                    (side, axis) =>
+                        (side - air[axis] * 2) /
+                        Math.max(area[axis + 2] - area[axis], 1e-6) /
+                        base,
+                ),
+            );
+            const next = Math.max(1, Math.min(k ?? from.k, fits));
+            const [x, y] = sides.map((side, axis) => {
+                const slack = (side / 2 - air[axis]) / (base * next);
+                const low = area[axis + 2] - slack;
+                const high = area[axis] + slack;
+                return centred || low > high
+                    ? (low + high) / 2
+                    : clamp(axis ? from.y : from.x, low, high);
+            });
+            return inside({ x, y, k: next });
         },
         tick(dt) {
             if (trip) {

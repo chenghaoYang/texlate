@@ -4,7 +4,7 @@
 import { createSignal } from "solid-js";
 import { errText } from "../api/client";
 import { pick } from "../i18n/pick";
-import { toast } from "./toastStore";
+import { toast, type ToastOpts } from "./toastStore";
 
 const s = pick(
     {
@@ -55,8 +55,25 @@ const joined = (prior: Step, step: Step): Step => ({
     },
 });
 
-/** 登记一步刚完成的操作，并给出可撤销的提示 */
-export function did(next: Step): void {
+/** 每条提示条上的按钮管的是哪一步，那一步还在 from 里才按得动 */
+const offers = new Map<number, { step: Step; from: () => Step[] }>();
+
+/** 提示一步；已经用快捷键撤销、重做或作废了的，旧提示条跟着收起 */
+function offer(
+    step: Step,
+    from: () => Step[],
+    text: string,
+    opts: ToastOpts,
+): void {
+    offers.set(toast.ok(text, opts), { step, from });
+    for (const [id, its] of offers) {
+        if (its.from().includes(its.step)) continue;
+        offers.delete(id);
+        toast.dismiss(id);
+    }
+}
+
+function record(next: Step): void {
     const prior = done().at(-1);
     const merges =
         !!prior &&
@@ -68,12 +85,17 @@ export function did(next: Step): void {
     setDone((list) =>
         [...(merges ? list.slice(0, -1) : list), step].slice(-DEPTH),
     );
-    setUndone([]);
-    toast.ok(step.label, {
+    offer(step, done, step.label, {
         key: step.key ?? step.merge,
         ttl: UNDO_TTL_MS,
         action: { label: s.undo, onClick: () => void revert(step) },
     });
+}
+
+/** 登记一步刚完成的操作，并给出可撤销的提示；之前撤销掉的不能再重做 */
+export function did(step: Step): void {
+    setUndone([]);
+    record(step);
 }
 
 async function revert(step: Step): Promise<void> {
@@ -82,9 +104,9 @@ async function revert(step: Step): Promise<void> {
     try {
         await step.undo();
         setUndone((list) => [...list, step]);
-        toast.ok(s.undone(step.label), {
+        offer(step, undone, s.undone(step.label), {
             key: step.key ?? "undo",
-            action: { label: s.redo, onClick: () => repeat(step) },
+            action: { label: s.redo, onClick: () => void repeat(step) },
         });
     } catch (cause) {
         setDone((list) => [...list, step]);
@@ -102,12 +124,10 @@ export function undo(): boolean {
 /** 重做之后别的撤销记录还在，连按几次可以一路重做回来 */
 async function repeat(step: Step): Promise<void> {
     if (!undone().includes(step)) return;
-    const rest = undone().filter((item) => item !== step);
-    setUndone(rest);
+    setUndone((list) => list.filter((item) => item !== step));
     try {
         await step.redo();
-        did(step);
-        setUndone(rest);
+        record(step);
     } catch (cause) {
         toast.err(errText(cause));
     }
@@ -123,4 +143,5 @@ export function redo(): boolean {
 export function clearUndo(): void {
     setDone([]);
     setUndone([]);
+    offers.clear();
 }

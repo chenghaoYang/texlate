@@ -50,6 +50,14 @@
         "title": "AcceptedResponse",
         "type": "object"
       },
+      "Align": {
+        "enum": [
+          "l",
+          "c",
+          "r"
+        ],
+        "type": "string"
+      },
       "Alignment": {
         "description": "嵌入在 ``dual.json`` 与阅读器元数据中的跨栏对齐表。",
         "properties": {
@@ -1788,6 +1796,1101 @@
         "title": "DiscoverTopic",
         "type": "object"
       },
+      "DocAlgorithm": {
+        "additionalProperties": false,
+        "description": "伪代码。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DocLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "type": {
+            "const": "algorithm",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "lines"
+        ],
+        "title": "DocAlgorithm",
+        "type": "object"
+      },
+      "DocBlock": {
+        "discriminator": {
+          "mapping": {
+            "abstract": "#/components/schemas/DocSection",
+            "algorithm": "#/components/schemas/DocAlgorithm",
+            "box": "#/components/schemas/DocSection",
+            "code": "#/components/schemas/DocCode",
+            "float": "#/components/schemas/DocFloat",
+            "heading": "#/components/schemas/DocHeading",
+            "images": "#/components/schemas/DocImages",
+            "list": "#/components/schemas/DocList",
+            "para": "#/components/schemas/DocParagraph",
+            "proof": "#/components/schemas/DocSection",
+            "quote": "#/components/schemas/DocSection",
+            "references": "#/components/schemas/DocReferences",
+            "table": "#/components/schemas/DocTable",
+            "theorem": "#/components/schemas/DocTheorem"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DocHeading"
+          },
+          {
+            "$ref": "#/components/schemas/DocParagraph"
+          },
+          {
+            "$ref": "#/components/schemas/DocList"
+          },
+          {
+            "$ref": "#/components/schemas/DocTheorem"
+          },
+          {
+            "$ref": "#/components/schemas/DocSection"
+          },
+          {
+            "$ref": "#/components/schemas/DocFloat"
+          },
+          {
+            "$ref": "#/components/schemas/DocImages"
+          },
+          {
+            "$ref": "#/components/schemas/DocTable"
+          },
+          {
+            "$ref": "#/components/schemas/DocAlgorithm"
+          },
+          {
+            "$ref": "#/components/schemas/DocCode"
+          },
+          {
+            "$ref": "#/components/schemas/DocReferences"
+          }
+        ]
+      },
+      "DocBreak": {
+        "additionalProperties": false,
+        "description": "强制换行。",
+        "properties": {
+          "type": {
+            "const": "break",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "DocBreak",
+        "type": "object"
+      },
+      "DocCell": {
+        "additionalProperties": false,
+        "description": "单元格；``span``、``rows`` 是横向与纵向合并的格数，``tint`` 表示有底色。",
+        "properties": {
+          "align": {
+            "$ref": "#/components/schemas/Align"
+          },
+          "en": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "En",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "span": {
+            "title": "Span",
+            "type": "integer"
+          },
+          "tint": {
+            "title": "Tint",
+            "type": "boolean"
+          },
+          "zh": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Zh",
+            "type": "array"
+          }
+        },
+        "title": "DocCell",
+        "type": "object"
+      },
+      "DocChunk": {
+        "additionalProperties": false,
+        "description": "混在一段话里的一个译块；整段就是一个译块时序号写在 ``DocText`` 上。",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "type": {
+            "const": "chunk",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "children"
+        ],
+        "title": "DocChunk",
+        "type": "object"
+      },
+      "DocCite": {
+        "additionalProperties": false,
+        "description": "引文。``paren`` 放在括号里，``text`` 写出作者，其余两种只写作者或年份。",
+        "properties": {
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "style": {
+            "enum": [
+              "paren",
+              "text",
+              "author",
+              "year"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "type": {
+            "const": "cite",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "style",
+          "keys"
+        ],
+        "title": "DocCite",
+        "type": "object"
+      },
+      "DocCode": {
+        "additionalProperties": false,
+        "description": "代码与提示词。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "type": {
+            "const": "code",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "code"
+        ],
+        "title": "DocCode",
+        "type": "object"
+      },
+      "DocFloat": {
+        "additionalProperties": false,
+        "description": "带题注的图、表、算法或代码清单。",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "caption": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FloatKind"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "type": {
+            "const": "float",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "kind",
+          "number",
+          "blocks"
+        ],
+        "title": "DocFloat",
+        "type": "object"
+      },
+      "DocFormula": {
+        "additionalProperties": false,
+        "description": "独占一行的公式；``env`` 是源码里的环境名，``$$…$$`` 与方括号写法为空。",
+        "properties": {
+          "env": {
+            "title": "Env",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DocRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "type": {
+            "const": "display",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "env",
+          "rows"
+        ],
+        "title": "DocFormula",
+        "type": "object"
+      },
+      "DocHeading": {
+        "additionalProperties": false,
+        "description": "章节标题；``level`` 从 1 数起。",
+        "properties": {
+          "appendix": {
+            "title": "Appendix",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "type": {
+            "const": "heading",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "level",
+          "number",
+          "appendix",
+          "text"
+        ],
+        "title": "DocHeading",
+        "type": "object"
+      },
+      "DocImage": {
+        "additionalProperties": false,
+        "description": "一张图片；宽高是像素，可直接用来占位。",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "src",
+          "width",
+          "height"
+        ],
+        "title": "DocImage",
+        "type": "object"
+      },
+      "DocImages": {
+        "additionalProperties": false,
+        "description": "一张图里的全部子图，按源码里的排法分行。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/DocPanel"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "type": {
+            "const": "images",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "rows"
+        ],
+        "title": "DocImages",
+        "type": "object"
+      },
+      "DocInline": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "discriminator": {
+              "mapping": {
+                "break": "#/components/schemas/DocBreak",
+                "caps": "#/components/schemas/DocSpan",
+                "chunk": "#/components/schemas/DocChunk",
+                "cite": "#/components/schemas/DocCite",
+                "code": "#/components/schemas/DocSpan",
+                "display": "#/components/schemas/DocFormula",
+                "em": "#/components/schemas/DocSpan",
+                "link": "#/components/schemas/DocLink",
+                "math": "#/components/schemas/DocMath",
+                "note": "#/components/schemas/DocSpan",
+                "ref": "#/components/schemas/DocRef",
+                "strike": "#/components/schemas/DocSpan",
+                "strong": "#/components/schemas/DocSpan",
+                "sub": "#/components/schemas/DocSpan",
+                "sup": "#/components/schemas/DocSpan",
+                "tex": "#/components/schemas/DocTex",
+                "underline": "#/components/schemas/DocSpan"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocSpan"
+              },
+              {
+                "$ref": "#/components/schemas/DocChunk"
+              },
+              {
+                "$ref": "#/components/schemas/DocMath"
+              },
+              {
+                "$ref": "#/components/schemas/DocFormula"
+              },
+              {
+                "$ref": "#/components/schemas/DocCite"
+              },
+              {
+                "$ref": "#/components/schemas/DocRef"
+              },
+              {
+                "$ref": "#/components/schemas/DocLink"
+              },
+              {
+                "$ref": "#/components/schemas/DocBreak"
+              },
+              {
+                "$ref": "#/components/schemas/DocTex"
+              }
+            ]
+          }
+        ]
+      },
+      "DocItem": {
+        "additionalProperties": false,
+        "description": "列表的一项；``label`` 是作者自己写的标记，``mark`` 是自动编号。",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "mark": {
+            "title": "Mark",
+            "type": "string"
+          },
+          "type": {
+            "const": "item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "blocks"
+        ],
+        "title": "DocItem",
+        "type": "object"
+      },
+      "DocLine": {
+        "additionalProperties": false,
+        "description": "伪代码的一行；``note`` 是行末注释。",
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "en": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "En",
+            "type": "array"
+          },
+          "note": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Note",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "depth",
+          "en"
+        ],
+        "title": "DocLine",
+        "type": "object"
+      },
+      "DocLink": {
+        "additionalProperties": false,
+        "description": "网址。",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "type": {
+            "const": "link",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "href",
+          "children"
+        ],
+        "title": "DocLink",
+        "type": "object"
+      },
+      "DocList": {
+        "additionalProperties": false,
+        "description": "列表。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DocItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "style": {
+            "enum": [
+              "bullet",
+              "ordered",
+              "described"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "type": {
+            "const": "list",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "style",
+          "items"
+        ],
+        "title": "DocList",
+        "type": "object"
+      },
+      "DocMath": {
+        "additionalProperties": false,
+        "description": "行内公式。",
+        "properties": {
+          "tex": {
+            "title": "Tex",
+            "type": "string"
+          },
+          "type": {
+            "const": "math",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "tex"
+        ],
+        "title": "DocMath",
+        "type": "object"
+      },
+      "DocName": {
+        "additionalProperties": false,
+        "description": "程序写出的双语名称，例如「定理」与「Theorem」。",
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "zh": {
+            "title": "Zh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "zh"
+        ],
+        "title": "DocName",
+        "type": "object"
+      },
+      "DocPanel": {
+        "additionalProperties": false,
+        "description": "共用一条子题注的图片；没有图片时只有子题注。",
+        "properties": {
+          "caption": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/DocImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "images"
+        ],
+        "title": "DocPanel",
+        "type": "object"
+      },
+      "DocParagraph": {
+        "additionalProperties": false,
+        "description": "段落。``lead`` 是排在段首的小标题；``continued`` 表示接着上文、没有另起一段。",
+        "properties": {
+          "continued": {
+            "title": "Continued",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lead": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "text": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "type": {
+            "const": "para",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "DocParagraph",
+        "type": "object"
+      },
+      "DocRef": {
+        "additionalProperties": false,
+        "description": "交叉引用。``labels`` 只含找得到的标签；显示 ``text``，或作者自己写的内容。",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "ref",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "labels"
+        ],
+        "title": "DocRef",
+        "type": "object"
+      },
+      "DocReference": {
+        "additionalProperties": false,
+        "description": "一条参考文献；``name`` 是「Radford 等」这样的简称，样式没有给出时为空。",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "text": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Text",
+            "type": "array"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "number",
+          "name",
+          "year",
+          "text"
+        ],
+        "title": "DocReference",
+        "type": "object"
+      },
+      "DocReferences": {
+        "additionalProperties": false,
+        "description": "参考文献列表的位置，内容在 ``ReadingDocument.references``。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "references",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "DocReferences",
+        "type": "object"
+      },
+      "DocRow": {
+        "additionalProperties": false,
+        "description": "公式的一行；``number`` 为空表示没有编号，``labels`` 供交叉引用定位。",
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "tex": {
+            "title": "Tex",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tex",
+          "number"
+        ],
+        "title": "DocRow",
+        "type": "object"
+      },
+      "DocSection": {
+        "additionalProperties": false,
+        "description": "摘要、证明、整段引文与带底色的方框。",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "type": {
+            "enum": [
+              "abstract",
+              "proof",
+              "quote",
+              "box"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "blocks"
+        ],
+        "title": "DocSection",
+        "type": "object"
+      },
+      "DocSpan": {
+        "additionalProperties": false,
+        "description": "带样式的一段文字；``note`` 是脚注，排在正文之外。",
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "strong",
+              "em",
+              "code",
+              "caps",
+              "underline",
+              "strike",
+              "sup",
+              "sub",
+              "note"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "children"
+        ],
+        "title": "DocSpan",
+        "type": "object"
+      },
+      "DocTable": {
+        "additionalProperties": false,
+        "description": "表格；前 ``head`` 行是表头。",
+        "properties": {
+          "align": {
+            "items": {
+              "$ref": "#/components/schemas/Align"
+            },
+            "title": "Align",
+            "type": "array"
+          },
+          "caption": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "head": {
+            "title": "Head",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DocTableRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "type": {
+            "const": "table",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "align",
+          "head",
+          "rows"
+        ],
+        "title": "DocTable",
+        "type": "object"
+      },
+      "DocTableRow": {
+        "additionalProperties": false,
+        "description": "表格的一行；``rule`` 是上方的贯通横线，``under`` 是下方只跨几列的短线。",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/DocCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "boolean"
+          },
+          "tint": {
+            "title": "Tint",
+            "type": "boolean"
+          },
+          "under": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Under",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "title": "DocTableRow",
+        "type": "object"
+      },
+      "DocTex": {
+        "additionalProperties": false,
+        "description": "没能还原的命令，照原样显示。",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "tex",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "DocTex",
+        "type": "object"
+      },
+      "DocText": {
+        "additionalProperties": false,
+        "description": "一段双语文字。``seq`` 是开头那个译块的序号；没有译文时 ``zh`` 为空。",
+        "properties": {
+          "en": {
+            "items": {
+              "$ref": "#/components/schemas/DocInline"
+            },
+            "title": "En",
+            "type": "array"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "zh": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocInline"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zh"
+          }
+        },
+        "required": [
+          "seq",
+          "en",
+          "zh"
+        ],
+        "title": "DocText",
+        "type": "object"
+      },
+      "DocTheorem": {
+        "additionalProperties": false,
+        "description": "定理、引理、定义等带编号的陈述。",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/DocText"
+          },
+          "type": {
+            "const": "theorem",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "number",
+          "blocks"
+        ],
+        "title": "DocTheorem",
+        "type": "object"
+      },
       "DoneEventData": {
         "description": "``event: done`` 载荷。",
         "properties": {
@@ -2638,6 +3741,15 @@
         ],
         "title": "FixloopRound",
         "type": "object"
+      },
+      "FloatKind": {
+        "enum": [
+          "figure",
+          "table",
+          "algorithm",
+          "listing"
+        ],
+        "type": "string"
       },
       "FlowBlock": {
         "description": "方法流程图。",
@@ -5111,6 +6223,64 @@
           "view"
         ],
         "title": "ReaderInfoResponse",
+        "type": "object"
+      },
+      "ReadingDocument": {
+        "additionalProperties": false,
+        "description": "``GET /api/task/{task_id}/reading`` 的响应。\n\n``published`` 是「2026-09」这样的年月，未知时为空；``labels`` 把交叉引用的标签\n指到它所在的内容块。",
+        "properties": {
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "object"
+          },
+          "published": {
+            "title": "Published",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/DocReference"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "authors",
+          "published",
+          "blocks",
+          "labels",
+          "references"
+        ],
+        "title": "ReadingDocument",
         "type": "object"
       },
       "ReadingPositions": {
@@ -9921,6 +11091,46 @@
           }
         },
         "summary": "Reader Put"
+      }
+    },
+    "/api/task/{task_id}/reading": {
+      "get": {
+        "description": "整篇论文的双语重排文档；没有 LaTeX 源码的论文返回 404。",
+        "operationId": "task_reading_api_task__task_id__reading_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Reading"
       }
     },
     "/api/task/{task_id}/refs.bib": {

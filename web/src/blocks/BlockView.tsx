@@ -11,6 +11,7 @@ import {
     introduced,
     type BlockContext,
     type CiteTarget,
+    type Picked,
 } from "./context";
 import Equation from "./Equation";
 import Explorer from "./Explorer";
@@ -24,7 +25,7 @@ import Stats from "./Stats";
 import { Callout, Papers, Quote, Timeline, Tree } from "./Story";
 import Table from "./Table";
 
-export type { BlockContext, CiteTarget };
+export type { BlockContext, CiteTarget, Picked };
 
 function Prose(props: { block: ProseBlock }) {
     return (

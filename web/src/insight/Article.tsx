@@ -1,25 +1,33 @@
 // 一篇精读的正文，按一篇短文来排：结论用大字，关键数字紧跟其后，其余各节有小标题。
 // 写作途中写好一段显示一段，已显示的不再挪动。
 
-import { For, Match, Show, Switch } from "solid-js";
+import type { Token } from "marked";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { InsightReading, InsightSection } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
+import CiteChip from "../blocks/Cite";
+import { BlockScope } from "../blocks/context";
+import { decode, parseInline } from "../blocks/prose";
+import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
 import { Empty } from "../ui/controls";
+import Title from "../ui/Title";
 import {
     agentName,
     chosenAgent,
-    createElapsed,
     isLive,
     nameOf,
     stepOf,
     type Reading,
     type View,
 } from "./reading";
+import Step from "./Step";
 import { s } from "./strings";
 
-/** 过了这么多秒才显示用时，短的等待不必提 */
-const LONG_WAIT = 10;
+/** 想了多少词元只说个大概，免得数字一直跳 */
+const ROUGH = 100;
+/** 大段文字超过这么多字才收起来，再短就一眼看得完 */
+const GLANCE = 120;
 
 const dayOf = (seconds: number): string =>
     new Intl.DateTimeFormat(currentLang() === "zh" ? "zh-CN" : "en-US", {
@@ -35,18 +43,133 @@ const dayOf = (seconds: number): string =>
 const untitled = (section: InsightSection) =>
     section.name === "claim" || section.name === "numbers";
 
-function Section(props: { section: InsightSection; context: BlockContext }) {
+const proseOf = (section: InsightSection) =>
+    section.blocks.filter((block) => block.type === "prose");
+
+/** 正在看的那处出处在不在这一节里 */
+const holds = (section: InsightSection, { active }: BlockContext): boolean =>
+    proseOf(section).some(({ cites }) =>
+        cites.some(
+            ({ page, quote }) =>
+                page === active?.page && quote === active.quote,
+        ),
+    );
+
+/** 一行里的字，不含角标；夹着公式或代码时排不成标题，返回空 */
+function wordsOf(tokens: readonly Token[]): string | undefined {
+    const parts = tokens
+        .filter(({ type }) => type !== "cite")
+        .map((token) =>
+            token.type === "strong"
+                ? wordsOf(token.tokens ?? [])
+                : token.type === "text" || token.type === "escape"
+                  ? decode(token.text)
+                  : undefined,
+        );
+    return parts.includes(undefined) ? undefined : parts.join("");
+}
+
+/** 结论的第一段按标题来排：大字，放不下时先在分句处换行。其余几段照正文排 */
+function Verdict(props: { section: InsightSection; context: BlockContext }) {
+    const parts = createMemo(() => {
+        const [first, ...others] = props.section.blocks;
+        if (first?.type !== "prose") return undefined;
+        const [line, ...rest] = first.text.split(/\n\s*\n/);
+        const tokens = parseInline(line);
+        // 只有一句时，末尾的句号和标题放在一起显得多余
+        const title = wordsOf(tokens)?.replace(/^([^。]+)。$/, "$1");
+        if (!title) return undefined;
+        const text = rest.join("\n\n");
+        return {
+            title,
+            pages: [...resolve(tokens, first.cites).values()].flat(),
+            rest: text ? [{ ...first, text }, ...others] : others,
+        };
+    });
+    return (
+        <Show
+            when={parts()}
+            fallback={
+                <BlockList
+                    blocks={props.section.blocks}
+                    context={props.context}
+                />
+            }
+        >
+            {(parts) => (
+                <>
+                    <h2 class="insight-verdict">
+                        <BlockScope value={() => props.context}>
+                            <Title text={parts().title} clauses>
+                                <For each={parts().pages}>
+                                    {({ cites }) => <CiteChip cite={cites} />}
+                                </For>
+                            </Title>
+                        </BlockScope>
+                    </h2>
+                    <BlockList blocks={parts().rest} context={props.context} />
+                </>
+            )}
+        </Show>
+    );
+}
+
+function Section(props: {
+    section: InsightSection;
+    context: BlockContext;
+    /** 整节都是大段文字，先只露出开头几行 */
+    wordy?: boolean;
+}) {
+    let root!: HTMLElement;
+    // eslint-disable-next-line solid/reactivity -- 只决定刚打开时的样子
+    const [open, setOpen] = createSignal(holds(props.section, props.context));
+    const folded = () =>
+        props.wordy &&
+        !open() &&
+        !untitled(props.section) &&
+        proseOf(props.section).reduce((n, { text }) => n + text.length, 0) >
+            GLANCE;
     return (
         <section
+            ref={(el) => (root = el)}
             class={`insight-section insight-${props.section.name}`}
+            classList={{ "insight-folded": folded() }}
             data-part={props.section.name}
             aria-label={nameOf(props.section)}
             tabindex="-1"
+            onFocusIn={(e) => {
+                // 用键盘走到收起来的出处上时，它得露出来
+                if (e.target.matches(".blocks :focus-visible")) setOpen(true);
+            }}
         >
             <Show when={!untitled(props.section)}>
                 <h2>{nameOf(props.section)}</h2>
             </Show>
-            <BlockList blocks={props.section.blocks} context={props.context} />
+            <Show
+                when={props.section.name === "claim"}
+                fallback={
+                    <BlockList
+                        blocks={props.section.blocks}
+                        context={props.context}
+                    />
+                }
+            >
+                <Verdict section={props.section} context={props.context} />
+            </Show>
+            <Show when={folded()}>
+                <button
+                    type="button"
+                    class="ui-link insight-unfold"
+                    aria-expanded="false"
+                    aria-label={s.unfoldPart(nameOf(props.section))}
+                    onClick={() => {
+                        setOpen(true);
+                        root.focus({ preventScroll: true });
+                    }}
+                >
+                    {s.unfold}
+                </button>
+            </Show>
         </section>
     );
 }
@@ -57,9 +180,15 @@ function Progress(props: {
     shown: InsightReading;
     ahead: number;
 }) {
-    const seconds = createElapsed(() => props.shown.started_at);
     const step = () =>
         props.reading.error() ? s.offline : stepOf(props.shown, props.ahead);
+    /** 动笔前唯一在变的真实进展 */
+    const thought = () => {
+        const tokens = Math.floor(props.shown.thought / ROUGH) * ROUGH;
+        return props.shown.stage === "reading" && tokens
+            ? s.thought(tokens)
+            : undefined;
+    };
     return (
         <div class="insight-progress">
             <Show when={!props.shown.sections.length}>
@@ -69,14 +198,7 @@ function Progress(props: {
                     <i />
                 </div>
             </Show>
-            <p>
-                <i class="insight-pulse" aria-hidden="true" />
-                <span role="status">{step()}</span>
-                <Show when={seconds() >= LONG_WAIT}>
-                    <span class="insight-elapsed" aria-hidden="true">
-                        {s.elapsed(seconds())}
-                    </span>
-                </Show>
+            <Step text={step()} since={props.shown.started_at} more={thought()}>
                 <button
                     type="button"
                     class="ui-link"
@@ -84,7 +206,7 @@ function Progress(props: {
                 >
                     {s.stop}
                 </button>
-            </p>
+            </Step>
             <Show when={!props.shown.sections.length}>
                 <p class="insight-aside">{s.leave}</p>
             </Show>
@@ -149,19 +271,7 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                 <p>{s.dropped(props.shown.dropped)}</p>
             </Show>
             <Show when={props.shown.unread.length}>
-                <p>{s.unread(props.shown.unread.join("、"))}</p>
-            </Show>
-            <Show when={props.shown.legacy}>
-                <p>
-                    {s.legacy}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
-                    >
-                        {s.renew}
-                    </button>
-                </p>
+                <p>{s.unread(props.shown.unread)}</p>
             </Show>
         </footer>
     );
@@ -191,6 +301,7 @@ export default function Article(props: {
         <article
             class="insight-article"
             data-live={isLive(props.shown) || undefined}
+            data-early={props.shown.legacy || undefined}
         >
             <Show when={props.view.failed}>
                 <p class="insight-aside" role="status">
@@ -204,12 +315,28 @@ export default function Article(props: {
                     </button>
                 </p>
             </Show>
+            <Show when={props.shown.legacy && !props.view.failed}>
+                <p class="insight-aside">
+                    {s.legacy}{" "}
+                    <button
+                        type="button"
+                        class="ui-link"
+                        onClick={() => void props.reading.rewrite()}
+                    >
+                        {s.renew}
+                    </button>
+                </p>
+            </Show>
             <Show when={props.shown.abstract_only}>
                 <p class="insight-aside">{s.abstractOnly}</p>
             </Show>
             <For each={props.shown.sections}>
                 {(section) => (
-                    <Section section={section} context={props.context} />
+                    <Section
+                        section={section}
+                        context={props.context}
+                        wordy={props.shown.legacy}
+                    />
                 )}
             </For>
             <Switch

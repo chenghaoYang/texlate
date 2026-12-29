@@ -62,14 +62,15 @@ export default function InsightPanel(props: {
         <Sheet
             open
             size="page"
+            class="insight-sheet"
             label={s.nameOf(props.title)}
             origin={props.origin}
             onClose={props.onClose}
         >
             <Insight
                 reading={reading}
-                onCite={(target) => {
-                    follow(reading.id, target);
+                onCite={(target, also) => {
+                    follow({ taskId: reading.id, target, also });
                     props.onPage(target.page ?? 1);
                 }}
             >

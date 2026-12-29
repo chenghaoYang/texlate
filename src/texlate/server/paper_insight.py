@@ -145,17 +145,14 @@ def _convert(early: _Early) -> InsightFile:
     """把早期的几段纯文字和引文排进固定的小节，文字与引文一处不少。"""
     old = early.result
     total = re.search(r"共 (\d+) 页", old.scope)
-    method = [("### 卡在哪", old.problem), ("### 办法", old.method)]
-    trust = ["\n".join(f"- {_literal(item)}" for item in old.limitations)]
-    trust += ["### 推断", _literal(old.insight)] if old.insight else []
+    method = {"卡在哪": _literal(old.problem), "办法": _literal(old.method)}
+    limits = "\n".join(f"- {_literal(item)}" for item in old.limitations)
+    trust = {"局限": limits, "推断": _literal(old.insight)}
     sections: list[tuple[SectionName, list[Block]]] = [
         ("claim", _prose("\n\n".join(_BREAK.split(_literal(old.takeaway), 1)))),
-        (
-            "method",
-            _prose("\n\n".join(f"{k}\n\n{_literal(v)}" for k, v in method if v)),
-        ),
+        ("method", _headed(method)),
         ("evidence", _findings(old.findings)),
-        ("trust", _prose("\n\n".join(trust))),
+        ("trust", _headed(trust)),
     ]
     reading = InsightReading(
         status="done",
@@ -168,6 +165,11 @@ def _convert(early: _Early) -> InsightFile:
     )
     thread = [_convert_turn(turn) for turn in early.thread]
     return InsightFile(rev=early.rev, reading=reading, thread=thread)
+
+
+def _headed(parts: dict[str, str]) -> list[Block]:
+    """每段文字前面加上小标题，空的不写。"""
+    return _prose("\n\n".join(f"### {k}\n\n{v}" for k, v in parts.items() if v))
 
 
 def _findings(findings: list[Finding]) -> list[Block]:

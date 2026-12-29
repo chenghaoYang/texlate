@@ -55,6 +55,11 @@
 .ui-whole {
     white-space: nowrap;
 }
+/* 收成一块而不是随行排：WebKit 量宽度时算了词尾与空格的字距，排版时没算，差半个像素就会多折一行 */
+.ui-last {
+    display: inline-block;
+    white-space: nowrap;
+}
 .gap-s {
     margin-inline-start: 0.125em;
 }
@@ -74,7 +79,15 @@
 
 /* ---------- 页面与页头 ---------- */
 
+/* 登记成长度，main 上算出像素值再往下传：工具栏、书架这些子元素用负边距通到窗口
+   两边，要的是同一个数。cqw 量的是 .shell-main */
+@property --page-inset {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 40px;
+}
 main.page.headed {
+    --page-inset: max(var(--page-x), calc((100cqw - var(--page-max)) / 2));
     padding: 0 var(--page-inset) 80px;
     border-top: 0;
     /* 键盘与锚点滚动时不被页头盖住 */

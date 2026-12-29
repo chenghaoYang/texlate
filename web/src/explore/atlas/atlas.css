@@ -82,8 +82,7 @@ main.page.atlas {
 .atlas-tag[data-side="middle"] {
     text-align: center;
 }
-.atlas-tag small,
-.atlas-tag.is-note {
+.atlas-tag small {
     color: color-mix(in srgb, var(--ink) 66%, transparent);
     font: 400 var(--text-caption) var(--font-ui);
 }
@@ -93,8 +92,8 @@ main.page.atlas {
 .atlas-tag.is-place-m {
     font: 700 var(--text-headline) var(--font-title);
 }
-.atlas-tag.is-place-l small {
-    font: 400 var(--text-note) var(--font-ui);
+.atlas-tag.is-place-s {
+    font: 700 var(--text-lead) var(--font-title);
 }
 .atlas-tag.is-faint {
     opacity: 0.4;
@@ -111,8 +110,7 @@ main.page.atlas {
     font: 600 var(--text-note) var(--font-ui);
 }
 /* 底衬伸到字外面，不影响字的位置 */
-.atlas-tag.is-paper-on::before,
-.atlas-tag.is-lane::before {
+.atlas-tag.is-paper-on::before {
     content: "";
     position: absolute;
     inset: -5px -9px;
@@ -142,14 +140,47 @@ main.page.atlas {
     text-align: left;
 }
 .atlas-tag.is-gap i {
+    position: relative;
     flex: none;
     width: 26px;
     color: var(--accent-text);
     font: 700 var(--text-body) var(--font-ui);
+    line-height: 26px;
     text-align: center;
 }
-.atlas-tag.is-lane {
-    font: 600 var(--text-lead) var(--font-title);
+/* 外圈一半一种颜色，各朝着自己的岛：两岛挨着、中间没有航线时也看得出连着谁 */
+.atlas-tag.is-gap i::before {
+    content: "";
+    position: absolute;
+    inset: 2.5px;
+    padding: 2px;
+    border-radius: 50%;
+    background: conic-gradient(
+        from calc(var(--toward) - 90deg),
+        oklch(var(--hue-mark) var(--one)) 180deg,
+        oklch(var(--hue-mark) var(--two)) 0
+    );
+    mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+/* 行首 */
+.atlas-tag.is-row {
+    font: 600 var(--text-body) var(--font-title);
+}
+.atlas-tag.is-card {
+    z-index: 2;
+    box-sizing: border-box;
+    padding: 11px 14px;
+    border-radius: var(--radius-card);
+    background: var(--panel);
+    box-shadow: var(--lift-2);
+    font: 700 var(--text-lead) var(--font-title);
+}
+.atlas-tag.is-card small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
 }
 .atlas-tag.is-tile {
     display: flex;
@@ -180,14 +211,32 @@ main.page.atlas {
     opacity: 0;
     transition-duration: 0.1s;
 }
-.atlas-tick {
+/* 岛滑到行首下面时，行名仍然读得清 */
+.atlas-ticks.has-rows::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--atlas-gutter) + 8px);
+    background: linear-gradient(
+        to right,
+        var(--paper) 82%,
+        color-mix(in srgb, var(--paper) 0%, transparent)
+    );
+}
+.atlas-tick,
+.atlas-undated {
     position: absolute;
     top: 0;
     left: 0;
     transition: opacity 0.2s ease-out;
 }
-.atlas-tick[data-on="0"] {
+:is(.atlas-tick, .atlas-undated)[data-on="0"] {
     opacity: 0;
+}
+/* 没有日期的论文单独占一列 */
+.atlas-undated {
+    height: 100%;
+    background: var(--fill-4);
 }
 i.atlas-tick.is-x {
     width: 1px;
@@ -252,7 +301,7 @@ main.page.atlas {
 .atlas-head::before {
     content: "";
     position: absolute;
-    inset: 0 0 -36px;
+    inset: 0 0 -20px;
     z-index: -1;
     pointer-events: none;
     background: linear-gradient(
@@ -431,6 +480,12 @@ main.page.atlas {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
+.atlas-row :is(b, small) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
 .atlas-found b {
     overflow: hidden;
     white-space: nowrap;
@@ -556,6 +611,11 @@ button.atlas-origin:hover {
     margin: 14px 0 0;
     font: 400 var(--text-body) var(--font-ui);
     line-height: 1.6;
+}
+.atlas-gist .ui-link {
+    margin-left: 6px;
+    padding: 0;
+    line-height: inherit;
 }
 .atlas-actions {
     display: flex;
@@ -729,13 +789,17 @@ button.atlas-origin:hover {
 }
 .atlas-strip-reading > span {
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 0 8px;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
 .atlas-strip-reading .ui-link {
     padding: 0;
     font: inherit;
+}
+.atlas-strip-reading em {
+    font-style: normal;
 }
 .atlas-strip-track {
     position: relative;
@@ -756,8 +820,14 @@ button.atlas-origin:hover {
 .atlas-strip-bars b {
     position: absolute;
     inset: auto min(12%, 2px) 0;
+    /* 一篇也看得见 */
+    min-height: 3px;
     border-radius: 2px 2px 0 0;
     background: color-mix(in srgb, var(--ink) 32%, transparent);
+}
+/* 高得画不下，截去一段 */
+.atlas-strip-bars i.cut b {
+    mask: linear-gradient(#000 5px, #0000 5px 8px, #000 8px);
 }
 .atlas-strip-bars b.hued {
     background: var(--theme);

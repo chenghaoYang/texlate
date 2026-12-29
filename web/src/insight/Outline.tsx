@@ -39,14 +39,16 @@ export default function Outline(props: { stops: Stop[] }) {
     const locate = () => {
         const view = scroller();
         if (!view || picked) return;
-        const { top, height } = view.getBoundingClientRect();
+        const frame = view.getBoundingClientRect();
+        // 大面板展开的途中整个是缩小的，量到的距离要还原
+        const scale = frame.height / view.offsetHeight || 1;
         const range = view.scrollHeight - view.clientHeight;
-        const reach = height - LINE;
+        const reach = view.clientHeight - LINE;
         // 最后一屏里判断线跟着往下走，末尾几节才轮得到
         const tail = Math.min(range, reach);
         const done =
             tail > 0 ? Math.max(0, 1 - (range - view.scrollTop) / tail) : 0;
-        const line = top + LINE + reach * done;
+        const line = frame.top + (LINE + reach * done) * scale;
         const passed = props.stops.filter((stop) => {
             const part = partOf(stop.part);
             return part && part.getBoundingClientRect().top <= line;

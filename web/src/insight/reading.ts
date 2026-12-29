@@ -1,6 +1,6 @@
 // 一篇精读的状态：眼前该显示哪一版、正在做哪一步、能做哪些操作。
 
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import {
     api,
     errText,
@@ -11,13 +11,10 @@ import {
     type InsightState,
     type PaperCard,
 } from "../api/client";
-import { createPolled } from "../explore/polled";
+import { createPolled, keepTrying } from "../explore/polled";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { s } from "./strings";
-
-/** 与本机服务断开后，隔多久再连一次 */
-const RECONNECT_MS = 4000;
 
 export const isLive = (item?: { status: string } | null): boolean =>
     item?.status === "queued" || item?.status === "running";
@@ -58,12 +55,7 @@ export function createReading(id: string) {
         }
     };
     void polled.refresh();
-    // 内容已经在眼前时断开，自己接着连，不用人去点
-    createEffect(() => {
-        if (polled.loading() || !polled.error() || !polled.data()) return;
-        const timer = setTimeout(() => void polled.refresh(), RECONNECT_MS);
-        onCleanup(() => clearTimeout(timer));
-    });
+    keepTrying(polled);
     return {
         id,
         view: polled.data,

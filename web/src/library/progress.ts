@@ -42,9 +42,9 @@ const s = pick(
         fetching: "Getting the source",
         reading: "Reading the file",
         parsing: "Parsing",
-        preparing: "Preparing to translate",
+        preparing: "Preparing",
         translating: (done: number, all: number) => `${done} of ${all} parts`,
-        compiling: "Typesetting the PDF",
+        compiling: "Typesetting",
         packing: "Building the file",
         soon: "Under a minute left",
         minutes: (n: number) => `About ${n} min left`,
@@ -180,21 +180,43 @@ export const percentOf = (task: TaskSnapshot): number =>
         ? 100
         : Math.max(0, Math.min(100, Math.round(task.progress ?? 0)));
 
+/** 有数可报的进度：已经开始逐段翻译，或译完了正在排版 */
+export const isCounted = (task: TaskSnapshot): boolean =>
+    task.status === "compiling" ||
+    (task.status === "translating" && !!task.counters?.total);
+
+/** 一个词的进度：译到一半写百分比，其余写正在做什么 */
+export const briefOf = (task: TaskSnapshot): string =>
+    task.status === "queued"
+        ? s.queued
+        : task.status === "translating" && isCounted(task)
+          ? `${percentOf(task)}%`
+          : stepOf(task);
+
 export interface Trouble {
     /** 一两个词，放在封面和列表里 */
     short: string;
     /** 原因与办法，完整的一句 */
     text: string;
     remedy: Remedy;
+    /** 自己停下的，不是出了错 */
+    calm?: true;
 }
 
 /** 没译成或只译了一部分的原因；一切正常或还在进行时没有 */
 export function troubleOf(task: TaskSnapshot): Trouble | undefined {
     if (!isTerminal(task.status) || task.status === "done") return undefined;
-    if (task.status === "cancelled" || task.status === "interrupted")
+    if (task.status === "cancelled")
         return {
-            short: s.short[task.status],
-            text: s[task.status],
+            short: s.short.cancelled,
+            text: s.cancelled,
+            remedy: "retry",
+            calm: true,
+        };
+    if (task.status === "interrupted")
+        return {
+            short: s.short.interrupted,
+            text: s.interrupted,
             remedy: "retry",
         };
     if (task.status === "needs_auth")
@@ -232,7 +254,7 @@ interface Mark {
 const ENOUGH = { parts: 3, ms: 12_000, share: 0.1 };
 
 /**
- * 按本次打开后实际看到的速度估计翻译还要多久。译到一成以前不估计；
+ * 按本次打开后实际看到的速度估计翻译还要多久，译到一成以前不估计。
  * 只算翻译，不含最后的排版。
  */
 export function createRemaining(now: () => number = Date.now) {
@@ -260,3 +282,6 @@ export function createRemaining(now: () => number = Date.now) {
         return minutes < 1 ? s.soon : s.minutes(Math.ceil(minutes));
     };
 }
+
+/** 各处共用同一份速度记录，换了页面不必从头估计 */
+export const remainingOf = createRemaining();
