@@ -216,7 +216,12 @@ describe("Title", () => {
             "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
             ["“以前", "结果”，"],
         ],
-    ])("引号里：%s", (_, text, kept) => {
+        [
+            "括号跟着里面的头尾",
+            "先看（A），再看轨迹采样（verifiers）：代价多大？",
+            ["（A），", "（ver", "iers）："],
+        ],
+    ])("引号和括号里：%s", (_, text, kept) => {
         const root = document.createElement("h1");
         const dispose = renderSolid(
             () => createComponent(Title, { text, clauses: true }),
