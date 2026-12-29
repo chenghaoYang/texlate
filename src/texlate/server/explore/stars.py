@@ -21,8 +21,9 @@ from texlate.server.schemas.explore import PaperCard
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.islands import Island
+    from texlate.server.explore.references import Reference
     from texlate.server.explore.text import Vector
 
 type Kind = Literal["library", "cited", "candidate"]

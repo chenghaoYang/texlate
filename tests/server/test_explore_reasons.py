@@ -15,7 +15,8 @@ from texlate.server.explore.reasons import Explainer
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.references import Reference
     from texlate.server.schemas.explore import PaperCard, Reason
 
 _GROUPS = {"fast": "推理加速", "rl": "后训练"}
@@ -68,7 +69,7 @@ def test_repeated_mentions_are_counted_and_quote_the_paper(tmp_path: Path) -> No
     a.dual = write_dual(tmp_path, [row])
     card = outside("2407.11111", _LOTUS, days=400)
     reason = _explain(library(a, groups={}), card)[0]
-    assert reason.text == "《TreeDraft》正文12次提到它"
+    assert reason.text == "TreeDraft正文12次提到它"
     assert (reason.kind, reason.papers) == ("cocited", ["task:a"])
     assert reason.quote == said
 
@@ -92,14 +93,14 @@ def test_paper_cited_by_several_lists_them_all() -> None:
 def test_new_paper_says_when_it_came_out_and_what_it_shares() -> None:
     card = outside("2612.00001", "Tree Drafts for Speculative Decoding", "spec")
     reason = _explain(_library(), card)[0]
-    assert reason.text == "昨天提交，和《TreeDraft》都研究投机解码"
+    assert reason.text == "昨天提交，和TreeDraft都研究投机解码"
     assert (reason.kind, reason.papers) == ("fresh", ["task:a"])
 
 
 def test_older_paper_mentions_the_relation_without_a_date() -> None:
     card = outside("2612.00001", "Drafts, Revisited", "spec", days=9)
     reason = _explain(_library(), card)[0]
-    assert (reason.kind, reason.text) == ("similar", "和《TreeDraft》都研究投机解码")
+    assert (reason.kind, reason.text) == ("similar", "和TreeDraft都研究投机解码")
 
 
 @pytest.mark.parametrize(("title", "about", "shared", "said"), [
@@ -116,7 +117,7 @@ def test_shared_references_need_to_be_more_when_the_papers_differ(
 ) -> None:
     card = outside("2612.00001", title, about, days=9)
     reasons = _explain(_library(), card, cites={card.arxiv_id: set(_ROOTS[:shared])})
-    assert (f"和《TreeDraft》有{shared}篇相同的参考文献" in _texts(reasons)) is said
+    assert (f"和TreeDraft有{shared}篇相同的参考文献" in _texts(reasons)) is said
 
 
 def test_citing_a_library_paper_and_shared_authors_are_worth_saying() -> None:
@@ -130,9 +131,9 @@ def test_citing_a_library_paper_and_shared_authors_are_worth_saying() -> None:
         authors={"task:a": ["Bo Wu", "Ann Li", "Cy Xu"], "task:b": ["Bo Wu"]},
     )
     assert _texts(reasons) == [
-        "引用了你库里的《TreeDraft》",
-        "作者也写过你库里的《TreeDraft》",
-        "和《TreeDraft》都研究投机解码",
+        "引用了你库里的TreeDraft",
+        "作者也写过你库里的TreeDraft",
+        "和TreeDraft都研究投机解码",
     ]
 
 
@@ -179,10 +180,10 @@ def test_saved_and_wanted_papers_are_given_as_the_cause() -> None:
     card = outside("2612.00001", "Tree Drafts for Decoding", "spec", days=9)
     corpus = _library()
     corpus.taste.react(saved, "save", "fast")
-    assert _explain(corpus, card, "feedback")[0].text == "因为你保存了《GoodDraft》"
+    assert _explain(corpus, card, "feedback")[0].text == "因为你保存了GoodDraft"
     corpus.taste.react(saved, "more", "fast")
     reason = _explain(corpus, card, "feedback")[0]
-    assert reason.text == "因为你想多看《GoodDraft》这样的"
+    assert reason.text == "因为你想多看GoodDraft这样的"
     assert reason.papers == ["arxiv:2612.00009"]
 
 
@@ -194,7 +195,7 @@ def test_named_library_paper_is_compared_first() -> None:
     )
     reasons = _explain(_library(), card, "similar", near="task:b")
     assert reasons[0].papers == ["task:b"]
-    assert reasons[0].text == "和《SparseLong》都研究稀疏注意力"
+    assert reasons[0].text == "和SparseLong都研究稀疏注意力"
 
 
 def test_nothing_in_common_means_nothing_to_say() -> None:
@@ -219,10 +220,10 @@ def test_two_library_papers_are_related_by_who_cites_whom() -> None:
     a = reference("TreeDraft: Faster Decoding", "2611.00001")
     b = reference("RuleRL: GRPO with Rewards", "2611.00002")
     often = reference("RuleRL: GRPO with Rewards", "2611.00002", mentions=7)
-    assert _between((b, *roots), roots) == ["cocited", "《TreeDraft》引用了它"]
-    assert _between((often,), ()) == ["cocited", "《TreeDraft》正文7次提到它"]
-    assert _between(roots, (a, *roots)) == ["similar", "引用了你库里的《TreeDraft》"]
-    assert _between(roots, roots) == ["similar", "和《TreeDraft》有3篇相同的参考文献"]
+    assert _between((b, *roots), roots) == ["cocited", "TreeDraft引用了它"]
+    assert _between((often,), ()) == ["cocited", "TreeDraft正文7次提到它"]
+    assert _between(roots, (a, *roots)) == ["similar", "引用了你库里的TreeDraft"]
+    assert _between(roots, roots) == ["similar", "和TreeDraft有3篇相同的参考文献"]
     assert _between((), ()) == []
 
 
@@ -234,7 +235,7 @@ def test_two_library_papers_on_one_topic_say_which() -> None:
     )
     reason = Explainer(corpus, []).between("task:a", "task:b")
     assert reason is not None
-    assert reason.text == "和《TreeDraft》都研究投机解码"
+    assert reason.text == "和TreeDraft都研究投机解码"
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

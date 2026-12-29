@@ -56,7 +56,7 @@ noindent paragraph small footnotesize scriptsize centering raggedright nonumber 
 xspace"""
 _DROPPED = frozenset(_LAYOUT.split())
 _KNOWN = _DROPPED | _SYMBOLS.keys()
-_OWN = re.compile(r"\\([a-zA-Z]+)(?:\{\})?(?![a-zA-Z]|\s*[{\[])")
+_OWN = re.compile(r"\\([a-zA-Z]+)(?:\{\})?(?![a-zA-Z]|\s*(?:\{|\[(?!\[)))")
 _CJK = re.compile(r"[一-鿿]")
 #: 数学里要显示出来的花括号先换成这两个字符，免得与 TeX 的分组括号混淆
 _BRACES: Final = {r"\{": "\ue000", r"\}": "\ue001"}

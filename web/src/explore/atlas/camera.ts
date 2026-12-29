@@ -24,8 +24,8 @@ export interface Camera {
     scale(): number;
     /** 镜头对准的点落在画布上的位置：没被浮层挡住的部分的中心 */
     eye(): [number, number];
-    /** 画布上一点对应世界的哪里；那里的东西比海面近多少倍由 near 说，见 Stage.nearAt */
-    toWorld(px: number, py: number, near?: number): [number, number];
+    /** 画布上一点对应世界的哪里 */
+    toWorld(px: number, py: number): [number, number];
     /** 正好放下全图时的比例 */
     base(): number;
     /** 全图时看得见的范围，世界坐标；放大后也只能在这里面走 */
@@ -40,8 +40,8 @@ export interface Camera {
     atHome(): boolean;
     /** 按像素平移；手指往哪边，画面就往哪边 */
     pan(dx: number, dy: number): void;
-    /** 以画布上一点为中心缩放，那里的东西留在原处；near 同上 */
-    zoom(factor: number, px: number, py: number, near?: number): void;
+    /** 以画布上一点为中心缩放，那里的东西留在原处 */
+    zoom(factor: number, px: number, py: number): void;
     /** 手指离开：带着速度（像素每秒）滑行，越界则弹回 */
     release(vx?: number, vy?: number): void;
     /** 飞过去；calm 时直接到位 */
@@ -202,10 +202,9 @@ export function createCamera(): Camera {
         goal: () => trip?.end ?? view,
         seen: () => windowOf(trip?.end ?? view),
         eye,
-        toWorld(px, py, near = 1) {
+        toWorld(px, py) {
             const [ex, ey] = eye();
-            const unit = scale() * near;
-            return [view.x + (px - ex) / unit, view.y + (py - ey) / unit];
+            return [view.x + (px - ex) / scale(), view.y + (py - ey) / scale()];
         },
         fit(next, area, closest) {
             const was = scale();
@@ -239,15 +238,14 @@ export function createCamera(): Camera {
             view.x += resist(0, view.x, -dx / scale());
             view.y += resist(1, view.y, -dy / scale());
         },
-        zoom(factor, px, py, near = 1) {
+        zoom(factor, px, py) {
             stop();
             held = true;
-            const [x, y] = this.toWorld(px, py, near);
+            const [x, y] = this.toWorld(px, py);
             view.k = clamp(soften(factor), 0.6, most * 1.6);
             const [ex, ey] = eye();
-            const unit = scale() * near;
-            view.x = x - (px - ex) / unit;
-            view.y = y - (py - ey) / unit;
+            view.x = x - (px - ex) / scale();
+            view.y = y - (py - ey) / scale();
         },
         release(vx = 0, vy = 0) {
             held = false;
