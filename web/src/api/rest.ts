@@ -26,6 +26,8 @@ import {
     type Health,
     type LibraryAction,
     type LibraryResponse,
+    type InsightBatchRequest,
+    type InsightIndex,
     type InsightState,
     type InsightRequest,
     type KeptRef,
@@ -294,11 +296,10 @@ export const api = {
     getInsight: (id: string) =>
         request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
     requestInsight: (id: string, body: InsightRequest) =>
-        request<InsightState>(`/task/${encodeURIComponent(id)}/insight`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        }),
+        postJson<InsightState>(`/task/${encodeURIComponent(id)}/insight`, body),
+    insights: () => request<InsightIndex>("/insights"),
+    batchInsights: (body: InsightBatchRequest) =>
+        postJson<InsightIndex>("/insights", body),
     library: () => request<LibraryResponse>("/library"),
     editLibrary: (action: LibraryAction) =>
         request<LibraryResponse>("/library", {

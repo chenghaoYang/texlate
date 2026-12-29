@@ -21,6 +21,7 @@ import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { bindMenuDismiss } from "../components/menuNav";
 import Icon from "../components/Icon";
+import InsightColumn from "../insight/InsightColumn";
 import ProgressGrid from "../components/ProgressGrid";
 import { fmtCompactTokens, type ResultStats } from "../taskStats";
 import { t } from "../i18n";
@@ -766,96 +767,103 @@ export default function ReaderShell(props: ReaderShellProps) {
                     )}
                 </Show>
 
-                <div
-                    class="panes"
-                    ref={(el) => (panesEl = el)}
-                    classList={{
-                        swapped: store.swapped(),
-                        single: store.mode() !== "split",
-                        guide: store.mode() === "guide",
-                    }}
-                    on:contextmenu={cmd.ctxm.onContextMenu}
-                >
-                    {renderSlot("original")}
-                    <Show when={store.mode() === "split"}>
-                        <div
-                            class="pane-divider"
-                            role="separator"
-                            tabIndex={0}
-                            aria-orientation="vertical"
-                            aria-label={t.reader.splitDivider}
-                            aria-valuenow={Math.round(nav.splitPct() * 100)}
-                            aria-valuemin={Math.round(SPLIT_PCT_MIN * 100)}
-                            aria-valuemax={Math.round(SPLIT_PCT_MAX * 100)}
-                            title={t.reader.splitDividerTip}
-                            style={{
-                                cursor: "col-resize",
-                                flex: "none",
-                                width: "5px",
-                                "margin-inline": "-2px",
-                                "z-index": 7,
-                            }}
-                            onPointerDown={(e) => {
-                                if (panesEl) nav.onDividerDown(e, panesEl);
-                            }}
-                            onKeyDown={onDividerKeyDown}
-                            onDblClick={() => nav.setSplitPct(0.5)}
-                        />
-                    </Show>
-                    {renderSlot("translated")}
-                    <Show when={store.mode() === "guide"}>
-                        <GuidePane
-                            arxivId={store.task()?.arxiv_id ?? undefined}
-                        />
-                    </Show>
-                    <Show
-                        when={
-                            store.mode() !== "guide" &&
-                            (nav.navStack.canBack() || nav.navStack.canFwd())
-                        }
+                <div class="reader-row">
+                    <div
+                        class="panes"
+                        ref={(el) => (panesEl = el)}
+                        classList={{
+                            swapped: store.swapped(),
+                            single: store.mode() !== "split",
+                            guide: store.mode() === "guide",
+                        }}
+                        on:contextmenu={cmd.ctxm.onContextMenu}
                     >
-                        <div
-                            class="nav-chip"
-                            role="region"
-                            aria-label={t.cite.navBackJump}
+                        {renderSlot("original")}
+                        <Show when={store.mode() === "split"}>
+                            <div
+                                class="pane-divider"
+                                role="separator"
+                                tabIndex={0}
+                                aria-orientation="vertical"
+                                aria-label={t.reader.splitDivider}
+                                aria-valuenow={Math.round(nav.splitPct() * 100)}
+                                aria-valuemin={Math.round(SPLIT_PCT_MIN * 100)}
+                                aria-valuemax={Math.round(SPLIT_PCT_MAX * 100)}
+                                title={t.reader.splitDividerTip}
+                                style={{
+                                    cursor: "col-resize",
+                                    flex: "none",
+                                    width: "5px",
+                                    "margin-inline": "-2px",
+                                    "z-index": 7,
+                                }}
+                                onPointerDown={(e) => {
+                                    if (panesEl) nav.onDividerDown(e, panesEl);
+                                }}
+                                onKeyDown={onDividerKeyDown}
+                                onDblClick={() => nav.setSplitPct(0.5)}
+                            />
+                        </Show>
+                        {renderSlot("translated")}
+                        <Show when={store.mode() === "guide"}>
+                            <GuidePane
+                                arxivId={store.task()?.arxiv_id ?? undefined}
+                            />
+                        </Show>
+                        <Show
+                            when={
+                                store.mode() !== "guide" &&
+                                (nav.navStack.canBack() ||
+                                    nav.navStack.canFwd())
+                            }
                         >
-                            <Show when={nav.navStack.canBack()}>
-                                <button
-                                    type="button"
-                                    class="nav-chip-btn"
-                                    onClick={() => nav.navBack()}
-                                >
-                                    ↩{" "}
-                                    {!nav.navStack.topSource() ||
-                                    nav.navStack.topSource() === "link"
-                                        ? t.cite.navBack
-                                        : t.cite.navBackJump}
-                                </button>
-                            </Show>
-                            <Show when={nav.navStack.canFwd()}>
-                                <button
-                                    type="button"
-                                    class="nav-chip-btn"
-                                    onClick={() => nav.navFwd()}
-                                >
-                                    ↪{" "}
-                                    {!nav.navStack.nextSource() ||
-                                    nav.navStack.nextSource() === "link"
-                                        ? t.cite.navFwd
-                                        : t.cite.navFwdJump}
-                                </button>
-                            </Show>
-                            <button
-                                type="button"
-                                class="nav-chip-close"
-                                title={t.pane.close}
-                                aria-label={t.pane.close}
-                                onClick={() => nav.clearNav()}
+                            <div
+                                class="nav-chip"
+                                role="region"
+                                aria-label={t.cite.navBackJump}
                             >
-                                <Icon name="close" size={12} />
-                            </button>
-                        </div>
-                    </Show>
+                                <Show when={nav.navStack.canBack()}>
+                                    <button
+                                        type="button"
+                                        class="nav-chip-btn"
+                                        onClick={() => nav.navBack()}
+                                    >
+                                        ↩{" "}
+                                        {!nav.navStack.topSource() ||
+                                        nav.navStack.topSource() === "link"
+                                            ? t.cite.navBack
+                                            : t.cite.navBackJump}
+                                    </button>
+                                </Show>
+                                <Show when={nav.navStack.canFwd()}>
+                                    <button
+                                        type="button"
+                                        class="nav-chip-btn"
+                                        onClick={() => nav.navFwd()}
+                                    >
+                                        ↪{" "}
+                                        {!nav.navStack.nextSource() ||
+                                        nav.navStack.nextSource() === "link"
+                                            ? t.cite.navFwd
+                                            : t.cite.navFwdJump}
+                                    </button>
+                                </Show>
+                                <button
+                                    type="button"
+                                    class="nav-chip-close"
+                                    title={t.pane.close}
+                                    aria-label={t.pane.close}
+                                    onClick={() => nav.clearNav()}
+                                >
+                                    <Icon name="close" size={12} />
+                                </button>
+                            </div>
+                        </Show>
+                    </div>
+                    <InsightColumn
+                        id={store.isPdf() ? props.taskId : undefined}
+                        title={store.title()}
+                    />
                 </div>
 
                 {cmd.ctxm.menu()}

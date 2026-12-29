@@ -21,10 +21,12 @@ type S = components["schemas"];
 
 export type PassageSpot = S["PassageSpot"];
 export type InsightState = S["InsightState"];
+export type InsightReading = S["InsightReading"];
+export type InsightSection = S["InsightSection"];
 export type InsightRequest = S["InsightRequest"];
-export type Insight = S["Insight"];
-export type Evidence = S["Evidence"];
-export type Turn = S["Turn"];
+export type InsightBrief = S["InsightBrief"];
+export type InsightIndex = S["InsightIndex"];
+export type InsightBatchRequest = S["InsightBatchRequest"];
 
 // 探索：今日刊、画像、星图、提问与可视化块
 export type Job = S["Job"];

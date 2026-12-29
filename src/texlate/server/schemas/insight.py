@@ -105,11 +105,11 @@ class InsightIndex(_Out):
 
 
 class InsightBatchRequest(BaseModel):
-    """对多篇论文做同一件事；没有原文 PDF 的跳过。"""
+    """对多篇论文做同一件事；没有原文 PDF 的跳过。``refresh`` 从头重写。"""
 
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["analyze", "stop"]
+    action: Literal["analyze", "refresh", "stop"]
     tasks: list[str] = Field(min_length=1, max_length=500)
 
 

@@ -43,7 +43,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     async def post_insights(
         request: Request, body: InsightBatchRequest
     ) -> InsightIndex:
-        """批量精读或停止；已写完的不重复。"""
+        """批量精读、重写或停止；补写时已写完的不重复。"""
         _require_local()
         for task_id in body.tasks:
             # 已删除或还没有原文 PDF 的跳过，不影响其余各篇。
@@ -52,7 +52,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
                 if body.action == "stop":
                     service.stop(row, "reading")
                 else:
-                    service.analyze(row)
+                    service.analyze(row, fresh=body.action == "refresh")
         return service.index(deps.auth(request).tenant)
 
     @app.get("/api/task/{task_id}/insight")

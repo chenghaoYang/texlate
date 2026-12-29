@@ -2854,11 +2854,12 @@
       },
       "InsightBatchRequest": {
         "additionalProperties": false,
-        "description": "对多篇论文做同一件事；没有原文 PDF 的跳过。",
+        "description": "对多篇论文做同一件事；没有原文 PDF 的跳过。``refresh`` 从头重写。",
         "properties": {
           "action": {
             "enum": [
               "analyze",
+              "refresh",
               "stop"
             ],
             "title": "Action",
@@ -8789,7 +8790,7 @@
         "summary": "Get Insights"
       },
       "post": {
-        "description": "批量精读或停止；已写完的不重复。",
+        "description": "批量精读、重写或停止；补写时已写完的不重复。",
         "operationId": "post_insights_api_insights_post",
         "requestBody": {
           "content": {

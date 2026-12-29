@@ -498,7 +498,7 @@ export interface components {
       y_labels: string[];
     };
     InsightBatchRequest: {
-      action: "analyze" | "stop";
+      action: "analyze" | "refresh" | "stop";
       tasks: string[];
     };
     InsightBrief: {
