@@ -3,7 +3,7 @@
 // 压住的点退淡（见 veil.ts）；怎么都放不下的，放大到放得下时才写。
 
 import { overlaps, type Rect } from "./cells";
-import type { Isle, Paper } from "./chart";
+import { dotSize, type Isle, type Paper } from "./chart";
 import { extentOf, type Coast } from "./coast";
 import type { Point } from "./curve";
 import type { Box, Layout } from "./lenses";
@@ -35,8 +35,8 @@ const ALOOF = 14;
 const ASHORE = 0.35;
 /** 名字与论文点之间留的空，像素 */
 const AIR = 3;
-/** 点最大画多大，见 chart.ts；压住大点比压住小点糟得多 */
-const BIGGEST = 11;
+/** 压住大点比压住小点糟得多，按它占最大的点几成算 */
+const BIGGEST = dotSize(1);
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
 /** 全图放不下时，依次试放大到这些倍数 */

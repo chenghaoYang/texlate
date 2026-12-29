@@ -2,7 +2,13 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
-import { byStanding, type Chart, type Isle, type Paper } from "./chart";
+import {
+    byStanding,
+    dotSize,
+    type Chart,
+    type Isle,
+    type Paper,
+} from "./chart";
 import type { Coast } from "./coast";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
@@ -70,13 +76,13 @@ export const SIDES: Side[] = [
     "end",
     "end",
 ];
-/** 名字可以盖住比自己的点小这么多的点 */
-const LESSER = 0.75;
+/** 名字可以盖住被引不到自己几成的点 */
+const LESSER = 0.5;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
 /** 点占的半径，连同外圈的纸边；shrink 是画成几成大 */
-export const dotReach = ({ r }: Paper, shrink: number): number =>
+export const dotReach = ({ r }: { r: number }, shrink: number): number =>
     r * shrink + 1;
 /** 岛名的字号，从大到小 */
 const PLACES: Look[] = ["place-l", "place-m", "place-s"];
@@ -284,7 +290,12 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 ? [near(full), cardForm]
                 : [near(short), beside(full, fullFrom), cardForm],
             sides: SIDES,
-            over: leading ? dotReach(paper, shrink * LESSER) : undefined,
+            over: leading
+                ? dotReach(
+                      { r: dotSize((paper.cited / chart.most) * LESSER) },
+                      shrink,
+                  )
+                : undefined,
             target: { paper },
         };
     };
