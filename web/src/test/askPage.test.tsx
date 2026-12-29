@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 提问页：发问、追问、停下、重答与接着写、指定论文、删除撤销，以及从别处带着问题进来。
+import { Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
@@ -12,7 +13,7 @@ import {
 import AskPage from "../explore/ask/AskPage";
 import { setPapers, setText, setItem, setWeb } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
-import { navigate, resetRouterForTest } from "../router";
+import { navigate, resetRouterForTest, route } from "../router";
 import { clearUndo, undo } from "../stores/undo";
 import { commandSets } from "../ui/commands";
 import { card } from "./_papers";
@@ -456,6 +457,13 @@ describe("停下与没答完", () => {
     });
 });
 
+/** 一段只问了一篇论文的提问 */
+const limited = () =>
+    thread("a", [turn("问题")], {
+        scope: ["arxiv:1"],
+        papers: { "arxiv:1": card("arxiv:1", { short_zh: "Agentless" }) },
+    });
+
 describe("指定论文", () => {
     it("打 @ 选论文，字里不留 @，只问选中的", async () => {
         const server = serve();
@@ -493,13 +501,7 @@ describe("指定论文", () => {
     });
 
     it("回看一段提问时用它当初的范围，再问新的时重新选", async () => {
-        const one = card("arxiv:1", { short_zh: "Agentless" });
-        serve(
-            thread("a", [turn("问题")], {
-                scope: ["arxiv:1"],
-                papers: { "arxiv:1": one },
-            }),
-        );
+        serve(limited());
         await open("#/ask/a");
         expect(words(".ask-paper > .paper-face + span")).toEqual(["Agentless"]);
         navigate({ page: "ask" });
@@ -510,6 +512,24 @@ describe("指定论文", () => {
 });
 
 describe("从别处进来", () => {
+    it("看过一段限定了论文的提问，去了别的页面再回来，从头选", async () => {
+        serve(limited());
+        window.location.hash = "#/ask/a";
+        resetRouterForTest();
+        mountToBody(() => (
+            <Show when={route().page === "ask"} fallback={<p>别处</p>}>
+                <AskPage />
+            </Show>
+        ));
+        await flush();
+        await flush();
+        expect(document.querySelectorAll(".ask-paper")).toHaveLength(1);
+        navigate({ page: "tasks" });
+        navigate({ page: "ask" });
+        await flush();
+        expect(document.querySelector(".ask-paper")).toBeNull();
+    });
+
     it("带着问题和论文来的直接开始问，返回时不再问一遍", async () => {
         const server = serve();
         const before = history.length;
@@ -519,6 +539,14 @@ describe("从别处进来", () => {
         );
         expect(location.hash).toBe("#/ask/new");
         expect(history.length).toBe(before + 1);
+    });
+
+    it("带来的问题没送到时留在输入框里", async () => {
+        const server = serve();
+        server.ask.mockRejectedValue(new Error("选的论文已经不在库里"));
+        await open("#/ask?q=它好在哪&paper=arxiv%3A2");
+        expect(field().value).toBe("它好在哪");
+        expect(document.querySelectorAll(".ask-paper")).toHaveLength(1);
     });
 
     it("只带着论文来的先选好，等人来问", async () => {
