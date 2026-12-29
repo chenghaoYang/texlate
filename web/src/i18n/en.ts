@@ -133,6 +133,8 @@ export const t = {
         appearance: "Page color",
         paperAuto: "Match interface",
         paperNone: "Original (white)",
+        paperIvory: "Ivory",
+        paperNight: "Night",
         paperDark: "Warm dark",
         paperOnedark: "One Dark Pro",
         paperBlack: "Black",

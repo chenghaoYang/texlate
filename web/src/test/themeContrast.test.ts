@@ -12,6 +12,7 @@ import {
     uiTheme,
     paperTheme,
 } from "../theme/preferences";
+import { TYPE_KEY } from "../typography/settings";
 
 beforeAll(() => {
     const style = document.createElement("style");
@@ -206,22 +207,26 @@ describe("界面和阅读纸色相互独立", () => {
             }
         });
     }
-    it("跨标签同步，不将命名纸色写入界面设置", () => {
+    it("跨标签同步纸色，浅色与深色外观各记一种", () => {
         const dispose = watchAppearance();
+        const elsewhere = (key: string, value: string) => {
+            localStorage.setItem(key, value);
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+        };
         try {
             uiTheme.set("light");
-            localStorage.setItem("texlate-paper-theme", "onedark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-paper-theme" }),
+            elsewhere(
+                TYPE_KEY,
+                JSON.stringify({
+                    preset: "paper",
+                    changes: { paper: { light: "onedark", dark: "mocha" } },
+                }),
             );
             expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
             expect(interfaceScheme()).toBe("light");
-            localStorage.setItem("texlate-ui-theme", "dark");
-            window.dispatchEvent(
-                new StorageEvent("storage", { key: "texlate-ui-theme" }),
-            );
+            elsewhere("texlate-ui-theme", "dark");
             expect(interfaceScheme()).toBe("dark");
-            expect(currentPdfTheme()).toBe(PAPER_THEMES.onedark);
+            expect(currentPdfTheme()).toBe(PAPER_THEMES.mocha);
         } finally {
             dispose();
         }
@@ -244,9 +249,7 @@ describe("界面和阅读纸色相互独立", () => {
             media.dispatchEvent(new Event("change"));
             expect(pref.interfaceScheme()).toBe("light");
             pref.applyInterfaceTheme(document.documentElement);
-            expect(palette.currentPdfTheme()).toMatchObject({
-                background: "#ffffff",
-            });
+            expect(palette.currentPdfTheme()).toBe(catalog.PAPER_THEMES.ivory);
             pref.uiTheme.set("light");
             pref.paperTheme.set("sepia");
             media.matches = true;

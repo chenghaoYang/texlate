@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 
+import { PAPER_THEME_IDS } from "../theme/catalog";
 import { paperTheme } from "../theme/preferences";
 import Toolbar from "../reader/chrome/Toolbar";
 import {
@@ -216,7 +217,9 @@ describe("Track 1A: Toolbar 三区结构与翻页步进", () => {
         )!;
         picker.click();
         const panel = document.querySelector("dialog .paper-dialog")!;
-        expect(panel.querySelectorAll(".paper-preview")).toHaveLength(14);
+        expect(panel.querySelectorAll(".paper-preview")).toHaveLength(
+            PAPER_THEME_IDS.length,
+        );
         const original = paperTheme.get();
         try {
             panel
