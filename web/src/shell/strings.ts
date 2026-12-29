@@ -30,6 +30,21 @@ export const sh = pick(
         translating: (n: number) => `${n} 篇正在翻译`,
         translatingOne: (title: string, stage: string, percent: number) =>
             `${title}，${stage}，已完成 ${percent}%`,
+        dropFiles: (n: number) =>
+            n > 1 ? `松开就翻译这 ${n} 个文件` : "松开就翻译这个文件",
+        unreachable: "连不上 TeXlate 服务，正在重试…",
+        reconnected: "已重新连上",
+        updated: "TeXlate 已更新",
+        reload: "重新载入",
+        broken: {
+            title: "这一页出了问题",
+            text: "重新载入通常就能恢复。论文和批注都存在这台电脑上，不会受影响。",
+            offline: "连不上 TeXlate 服务",
+            offlineText: "服务恢复后，这一页会自动打开。",
+            updating: "正在换到新版本…",
+            home: "回到今日",
+            detail: "错误信息",
+        },
     },
     {
         nav: "Main navigation",
@@ -60,5 +75,21 @@ export const sh = pick(
         translating: (n: number) => `Translating ${n} papers`,
         translatingOne: (title: string, stage: string, percent: number) =>
             `${title}, ${stage}, ${percent}% done`,
+        dropFiles: (n: number) =>
+            n > 1 ? `Drop to translate ${n} files` : "Drop to translate",
+        unreachable: "Can’t reach the TeXlate service. Trying again…",
+        reconnected: "Connected again",
+        updated: "TeXlate has been updated",
+        reload: "Reload",
+        broken: {
+            title: "Something went wrong on this page",
+            text: "Reloading usually fixes it. Your papers and highlights are stored on this computer and are not affected.",
+            offline: "Can’t reach the TeXlate service",
+            offlineText:
+                "This page will open by itself once the service is back.",
+            updating: "Switching to the new version…",
+            home: "Go to Today",
+            detail: "Error details",
+        },
     },
 );

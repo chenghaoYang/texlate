@@ -558,10 +558,6 @@ export interface components {
       data: components["schemas"]["ErrorEventData"];
       event: "error";
     };
-    Evidence: {
-      page: number;
-      quote: string;
-    };
     ExplorerBlock: {
       cite: components["schemas"]["Cite"] | null;
       inputs: components["schemas"]["ExplorerInput"][];
@@ -611,10 +607,6 @@ export interface components {
     };
     FileManifestResponse: {
       artifacts: Record<string, components["schemas"]["FileEntry"]>;
-    };
-    Finding: {
-      claim: string;
-      evidence: components["schemas"]["Evidence"];
     };
     FixloopCell: {
       actions?: unknown[];
@@ -683,26 +675,54 @@ export interface components {
       x_labels: string[];
       y_labels: string[];
     };
-    Insight: {
-      findings: components["schemas"]["Finding"][];
-      insight: string;
-      limitations: string[];
-      method: string;
-      model: string;
-      problem: string;
-      scope: string;
+    InsightBatchRequest: {
+      action: "analyze" | "refresh" | "stop";
+      tasks: string[];
+    };
+    InsightBrief: {
+      error: string;
+      finished_at: number | null;
+      legacy: boolean;
+      questions: number;
+      status: "queued" | "running" | "done" | "stopped" | "error";
       takeaway: string;
+      written: number;
+    };
+    InsightIndex: {
+      papers: Record<string, components["schemas"]["InsightBrief"]>;
+    };
+    InsightReading: {
+      abstract_only: boolean;
+      agent: string;
+      dropped: number;
+      error: string;
+      finished_at: number | null;
+      followups: string[];
+      legacy: boolean;
+      model: string;
+      pages: number;
+      sections: components["schemas"]["InsightSection"][];
+      stage: "" | "text" | "reading" | "writing";
+      started_at: number;
+      status: "queued" | "running" | "done" | "stopped" | "error";
+      thought: number;
+      unread: number[];
+      writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
     InsightRequest: {
-      action: "analyze" | "ask";
-      force?: boolean;
-      question?: string | null;
+      action: "analyze" | "refresh" | "ask" | "stop" | "stop_answer";
+      question?: string;
+    };
+    InsightSection: {
+      blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
+      name: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related";
     };
     InsightState: {
-      error: string;
-      result: components["schemas"]["Insight"] | null;
-      status: "empty" | "queued" | "running" | "ready" | "error";
-      thread: components["schemas"]["Turn"][];
+      ahead: number;
+      draft: components["schemas"]["InsightReading"] | null;
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      reading: components["schemas"]["InsightReading"] | null;
+      thread: components["schemas"]["AskTurn"][];
     };
     Job: {
       error: string;
@@ -926,6 +946,16 @@ export interface components {
       title: string;
       type: "papers";
     };
+    PassageLine: {
+      height: number;
+      left: number;
+      top: number;
+      width: number;
+    };
+    PassageSpot: {
+      lines: components["schemas"]["PassageLine"][];
+      page: number;
+    };
     Pos: {
       fraction: number;
       page: number;
@@ -1022,6 +1052,7 @@ export interface components {
     Reason: {
       kind: "theme" | "cocited" | "similar" | "trending" | "fresh" | "feedback" | "bridge" | "contrast";
       papers: string[];
+      quote: string;
       text: string;
     };
     RefLookupItem: {
@@ -1392,7 +1423,7 @@ export interface components {
       queries: string[];
       questions: string[];
       summary: string;
-      trend: "new" | "rising" | "steady" | "fading";
+      trend: "new" | "rising" | "steady" | "fading" | null;
       weight: number;
     };
     TimelineBlock: {
@@ -1434,11 +1465,6 @@ export interface components {
       detail: string;
       label: string;
       paper: string;
-    };
-    Turn: {
-      answer: string;
-      evidence: components["schemas"]["Evidence"][];
-      question: string;
     };
     ValidationError: {
       ctx?: Record<string, unknown>;

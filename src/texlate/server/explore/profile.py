@@ -10,12 +10,13 @@ import hashlib
 import math
 from typing import TYPE_CHECKING, Literal
 
-from texlate.server.explore.excerpt import open_question
+from texlate.server.explore.cards import library_cards
 from texlate.server.explore.grouping import Cluster, cluster
 from texlate.server.explore.memory import Direction
+from texlate.server.explore.questions import puzzles
 from texlate.server.library_index import title_key
 from texlate.server.schemas.art import HUES
-from texlate.server.schemas.explore import Theme
+from texlate.server.schemas.explore import Job, Profile, Signals, Theme
 
 if TYPE_CHECKING:
     from texlate.server.explore.corpus import Corpus
@@ -60,6 +61,29 @@ def themes_of(corpus: Corpus) -> list[Theme]:
         for (each, saved), share in zip(kept, presence, strict=True)
     ]
     return sorted(themes, key=lambda t: (t.muted, not t.pinned, -t.weight, t.id))
+
+
+def profile_of(corpus: Corpus, job: Job | None = None) -> Profile:
+    """画像页的全部内容；``job`` 是正在进行的归纳。"""
+    themes = themes_of(corpus)
+    state, papers = corpus.profile, corpus.papers.values()
+    marks = corpus.taste.papers.values()
+    return Profile(
+        themes=themes,
+        papers=library_cards(corpus, (key for t in themes for key in t.papers)),
+        signals=Signals(
+            papers=len(papers),
+            insights=sum(paper.insight is not None for paper in papers),
+            groups=len(corpus.groups),
+            opened=sum(paper.read for paper in papers),
+            saved=sum(bool(mark.saved_at) for mark in marks),
+            feedback=sum(bool(mark.taste) or mark.hidden for mark in marks),
+        ),
+        updated_at=max((state.updated_at, *(paper.added for paper in papers))),
+        agent=state.agent,
+        model=state.model,
+        job=job or Job(),
+    )
 
 
 def _clusters(corpus: Corpus) -> list[Cluster]:
@@ -121,15 +145,19 @@ def _leaning(corpus: Corpus, theme: str) -> float:
 
 
 def _questions(corpus: Corpus, each: Cluster) -> list[str]:
+    """精读里还没有定论的问题，每篇取一个，最近入库的在前。精读只有中文的。"""
+    if corpus.lang == "en":
+        return []
     papers = sorted((corpus.papers[key] for key in each.papers), key=lambda p: -p.added)
-    asked = (open_question(paper, corpus.lang) for paper in papers)
-    return [question for question in asked if question]
+    return [found[0].question for paper in papers if (found := puzzles(paper))]
 
 
-def trend_of(months: list[Month]) -> Literal["new", "rising", "steady", "fading"]:
-    """按近月投稿量判断升降；没有统计时不下结论。"""
+def trend_of(
+    months: list[Month],
+) -> Literal["new", "rising", "steady", "fading"] | None:
+    """按近月投稿量判断升降；统计的月份不够时不下结论。"""
     if len(months) < _LATE + _EARLY:
-        return "steady"
+        return None
     counts = [month.count for month in months]
     late = sum(counts[-_LATE:]) / _LATE
     early = sum(counts[-_LATE - _EARLY : -_LATE]) / _EARLY
@@ -223,4 +251,4 @@ def _add(corpus: Corpus, action: ProfileAction) -> bool:
     return True
 
 
-__all__ = ["edit", "settle_hues", "themes_of", "trend_of"]
+__all__ = ["edit", "profile_of", "settle_hues", "themes_of", "trend_of"]

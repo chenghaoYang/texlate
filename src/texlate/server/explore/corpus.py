@@ -24,7 +24,7 @@ from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
 from texlate.server.library_index import build_paper, paper_key, title_key
-from texlate.server.paper_insight import Insight, load_points
+from texlate.server.paper_insight import Insight, load_insight, points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -32,12 +32,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.server.routers.deps import AppDeps
+    from texlate.server.schemas.insight import InsightReading
     from texlate.server.store._library import ReadMark
+
+    type _Insight = tuple[InsightReading | None, Insight | None]
 
 _FIELD = r"(?im)^\s*,?\s*{name}\s*=\s*"
 _YEAR = re.compile(r"\b(19[89]\d|20[0-4]\d)\b")
 _NEW_ID = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}$")
 _MIN_TITLE = 12
+#: 提到这么多次才说得上反复；每条都只提一两次的论文，并没有特别看重哪一条
+_OFTEN = 6
 #: 两篇的接近程度里，共同引用占的分量，其余看内容
 REFERENCES = 0.4
 #: 期刊、会议名常被写进 title 字段，或被当作条目标题解析出来
@@ -85,12 +90,16 @@ class LibraryPaper:
     keywords: list[str]
     abstract_original: str
     group_id: str | None = None
+    #: 写完的精读，以及从中提炼的要点
+    reading: InsightReading | None = None
     insight: Insight | None = None
     references: tuple[Reference, ...] = ()
     read: bool = False
     #: 入库与上次打开阅读的时间；没打开过为 0
     added: float = 0
     opened: float = 0
+    #: 已发布的译本，原文与译文逐段对照
+    dual: Path | None = None
     #: 词表主题的分量，构造时由题目、关键词与摘要算出
     topics: dict[str, float] = field(default_factory=dict)
 
@@ -192,24 +201,34 @@ class Corpus:
     def emphasis(self, key: str, ref: str) -> float:
         """一篇论文有多看重某条文献，0 到 1：正文提到的次数，与提得最多的那条相比。"""
         refs = self._index.refs[key]
-        most = max((entry.mentions for entry in refs.values()), default=0)
-        if not most or ref not in refs:
+        if ref not in refs:
             return 0.0
+        most = max(_OFTEN, *(entry.mentions for entry in refs.values()))
         return math.log2(1 + refs[ref].mentions) / math.log2(1 + most)
+
+    def missing(self) -> list[tuple[str, dict[str, int]]]:
+        """库内论文引用了、但库里没有的文献键，以及各篇正文提到它的次数。"""
+        owned = self.owned()
+        refs, known = self._index.refs, self._index.known
+        return [
+            (ref, {key: refs[key][ref].mentions for key in sorted(citing)})
+            for ref, citing in self._index.cited.items()
+            if ref not in owned and title_key(known[ref].title) not in owned
+        ]
 
     def cocited(self, minimum: int = 2) -> list[tuple[Reference, list[str]]]:
         """被至少 ``minimum`` 篇库内论文引用、但自己不在库中的文献，按引用数降序。"""
-        cited, known = self._index.cited, self._index.known
-        owned = self.owned()
         rows = [
-            (known[key], sorted(papers))
-            for key, papers in cited.items()
-            if len(papers) >= minimum
-            and key not in owned
-            and title_key(known[key].title) not in owned
+            (self._index.known[ref], list(citing))
+            for ref, citing in self.missing()
+            if len(citing) >= minimum
         ]
         rows.sort(key=lambda r: (-len(r[1]), -(r[0].year or 0), r[0].title))
         return rows
+
+    def reference(self, ref: str) -> Reference:
+        """一条文献写得最好的一份。"""
+        return self._index.known[ref]
 
     def citations_within(self) -> list[tuple[str, str]]:
         """库内论文之间的引用关系 ``(引用者, 被引者)``。"""
@@ -390,7 +409,7 @@ class CorpusLoader:
         self._deps = deps
         self._store = ExploreStore(deps.root)
         self._cache: dict[str, tuple[int, LibraryPaper]] = {}
-        self._points: dict[str, tuple[tuple[float, int], Insight | None]] = {}
+        self._readings: dict[str, tuple[tuple[float, int], _Insight]] = {}
         self._index: tuple[object, Index] | None = None
         self._lock = asyncio.Lock()
 
@@ -410,18 +429,21 @@ class CorpusLoader:
                 cached = self._cache.get(row["id"])
                 if cached is None or cached[0] != rev:
                     cached = self._cache[row["id"]] = (rev, await self._read(row))
-                points = self._insight(self._deps.task_dir(row["id"]), rev)
+                stamp, (reading, insight) = self._insight(
+                    self._deps.task_dir(row["id"]), rev
+                )
                 read, opened = self._reading(rows, marks.get(identity))
                 paper = replace(
                     cached[1],
                     group_id=choices.get(identity),
-                    insight=points[1],
+                    reading=reading,
+                    insight=insight,
                     read=read,
                     opened=opened,
                     added=min(row["created_at"] for row in rows),
                 )
                 papers[paper.key] = paper
-                version.append((paper.key, points[0]))
+                version.append((paper.key, stamp))
             if self._index is None or self._index[0] != version:
                 self._index = (version, await asyncio.to_thread(Index, papers))
             return self._attach(tenant, papers, self._index[1])
@@ -456,14 +478,15 @@ class CorpusLoader:
             return False, 0.0
         return bool(opened) or mark is not None, opened
 
-    def _insight(
-        self, folder: Path, rev: int
-    ) -> tuple[tuple[float, int], Insight | None]:
-        """精读文件的版本与要点；文件没变就不重读。"""
+    def _insight(self, folder: Path, rev: int) -> tuple[tuple[float, int], _Insight]:
+        """精读文件的版本、正文与要点；文件没变就不重读。"""
         stamp = (_modified(folder / "insight.json"), rev)
-        cached = self._points.get(folder.name)
+        cached = self._readings.get(folder.name)
         if cached is None or cached[0] != stamp:
-            cached = self._points[folder.name] = (stamp, load_points(folder, rev))
+            file = load_insight(folder, rev)
+            reading = file.reading if file else None
+            found = (reading, points(reading) if reading else None)
+            cached = self._readings[folder.name] = (stamp, found)
         return cached
 
     async def _read(self, row: dict[str, Any]) -> LibraryPaper:
@@ -496,6 +519,7 @@ class CorpusLoader:
                 keywords=list(dict.fromkeys(words)),
                 abstract_original=entry.abstract_original,
                 references=read_references(source, count_mentions(dual)),
+                dual=dual,
             )
 
         return await asyncio.to_thread(parse)

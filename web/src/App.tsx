@@ -12,14 +12,19 @@ import {
     Suspense,
     Switch,
 } from "solid-js";
+import { render } from "solid-js/web";
 import Home from "./pages/Home";
 import Tasks from "./pages/Tasks";
 import ErrorFallback from "./components/ErrorFallback";
 import ToastHost from "./components/ToastHost";
+import SidebarGroups from "./library/SidebarGroups";
 import PeekHost from "./paper/PeekHost";
+import { watchConnection } from "./shell/connection";
+import DropHint from "./shell/DropHint";
 import Frame from "./shell/Frame";
 import { provideGlobalCommands } from "./shell/globals";
 import { bindMac } from "./shell/mac";
+import { watchTitle } from "./shell/title";
 import { MenuHost } from "./ui/menu";
 import { bindCommandKeys } from "./ui/commands";
 import { route } from "./router";
@@ -52,9 +57,17 @@ export default function App() {
     bindCommandKeys();
     provideGlobalCommands();
     bindMac(root);
+    watchConnection();
+    watchTitle();
 
     // 侧栏进度、论文库与翻译页共用一份任务列表
     onMount(() => void taskStore.ensureFresh());
+    // 论文分组常驻侧栏，内容由论文库提供。直接画在那里而不用 Portal：
+    // Portal 里的按键不会经过侧栏，上下键就走不到分组
+    onMount(() => {
+        const host = document.getElementById("library-sidebar");
+        if (host) onCleanup(render(() => <SidebarGroups />, host));
+    });
 
     createEffect(() => {
         if (readerPrefetched || taskStore.activeCount() <= 0) return;
@@ -83,7 +96,7 @@ export default function App() {
                         fallback={
                             <div class="route-loading">
                                 <span class="spinner" />
-                                <span class="muted">{t.reader.loading}</span>
+                                <span>{t.reader.loading}</span>
                             </div>
                         }
                     >
@@ -123,6 +136,7 @@ export default function App() {
                     </Suspense>
                 </ErrorBoundary>
             </Frame>
+            <DropHint />
             <ToastHost />
             <PeekHost />
             <MenuHost />

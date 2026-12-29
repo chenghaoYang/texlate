@@ -1,7 +1,7 @@
 // PaperArt —— 由论文内容决定的剪纸封面。同样的参数总是画出同一张。
 // 只在临近视野时才画；指针停上去时各层按深浅错动，离开后弹回。
 
-import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js";
 import type { Art } from "../api/client";
 import { calmMotion } from "../motion/spring";
 import { interfaceScheme } from "../theme/preferences";
@@ -34,9 +34,29 @@ const SETTLE = 120;
 const OMEGA = 13;
 const ZETA = 0.78;
 
+const alike = <T extends object>(a: T, b: T): boolean =>
+    (Object.keys(b) as (keyof T)[]).every((key) => a[key] === b[key]);
+
 export default function PaperArt(props: PaperArtProps) {
     let host!: HTMLDivElement;
     let canvas!: HTMLCanvasElement;
+
+    // 作画发生在观察器的回调里，那里不属于任何组件；JSX 里带条件的 props 在那里读一次
+    // 就多一个没人释放的计算。所以先在这里取好，作画时只读现成的
+    const wanted = createMemo(
+        () => ({
+            motif: props.art.motif,
+            hue: props.art.hue,
+            seed: props.art.seed,
+            plate: props.plate ?? 0,
+            plateAt: props.plateAt,
+            design: props.design,
+            scheme: interfaceScheme(),
+        }),
+        undefined,
+        { equals: alike },
+    );
+    const drift = createMemo(() => !!props.drift);
 
     onMount(() => {
         const stand = easel(canvas);
@@ -47,38 +67,24 @@ export default function PaperArt(props: PaperArtProps) {
 
         const paint = () => {
             if (!near || !size.width || !size.height) return;
-            const { plate = 0 } = props;
+            const { plate, plateAt, design, scheme, ...art } = wanted();
             stand.paint({
-                art: props.art,
+                art,
                 frame: {
                     ...size,
                     plate:
                         typeof plate === "number"
                             ? plate
                             : plate(size.width, size.height),
-                    beside: props.plateAt === "left",
+                    beside: plateAt === "left",
                 },
-                flip: props.plateAt === "top",
-                scheme: interfaceScheme(),
-                design: props.design,
+                flip: plateAt === "top",
+                scheme,
+                design,
             });
             painted = true;
         };
-        createEffect(
-            on(
-                () => [
-                    props.art.motif,
-                    props.art.hue,
-                    props.art.seed,
-                    props.plate,
-                    props.plateAt,
-                    props.design,
-                    interfaceScheme(),
-                ],
-                paint,
-                { defer: true },
-            ),
-        );
+        createEffect(on(wanted, paint, { defer: true }));
 
         const measure = new ResizeObserver(([entry]) => {
             const { width, height } = entry.contentRect;
@@ -91,17 +97,6 @@ export default function PaperArt(props: PaperArtProps) {
             resizing = window.setTimeout(paint, SETTLE);
         });
         measure.observe(host);
-
-        const forget = nearby(host, (next, visible) => {
-            near = next;
-            if (!near) return halt();
-            const show = () => {
-                if (!painted) paint();
-                wake();
-            };
-            if (visible) show();
-            else whenIdle(host, show);
-        });
 
         // ---- 错动 ----
         let frame = 0;
@@ -118,12 +113,12 @@ export default function PaperArt(props: PaperArtProps) {
         const step = (now: number) => {
             frame = 0;
             // 漂移很慢，三十帧足够；指针在上面时跟满屏幕刷新率
-            if (!hovering && props.drift && now - last < 30) return run();
+            if (!hovering && drift() && now - last < 30) return run();
             const dt = Math.min(0.034, (now - last) / 1000 || 0.016);
             last = now;
             if (!hovering) {
-                aim.x = props.drift ? Math.sin(now / 5200) * 0.7 : 0;
-                aim.y = props.drift ? Math.cos(now / 7300) * 0.7 : 0;
+                aim.x = drift() ? Math.sin(now / 5200) * 0.7 : 0;
+                aim.y = drift() ? Math.cos(now / 7300) * 0.7 : 0;
             }
             for (const axis of ["x", "y"] as const) {
                 const v = axis === "x" ? "vx" : "vy";
@@ -134,7 +129,7 @@ export default function PaperArt(props: PaperArtProps) {
             const still =
                 Math.abs(at.x) + Math.abs(at.y) < 0.004 &&
                 Math.abs(at.vx) + Math.abs(at.vy) < 0.02;
-            if (still && !hovering && !props.drift) {
+            if (still && !hovering && !drift()) {
                 Object.assign(at, { x: 0, y: 0, vx: 0, vy: 0 });
                 stand.sway(0, 0);
                 stand.close();
@@ -152,8 +147,19 @@ export default function PaperArt(props: PaperArtProps) {
             stand.close();
         };
         const wake = () => {
-            if (props.drift && lively() && near) run();
+            if (drift() && lively() && near) run();
         };
+
+        const forget = nearby(host, (next, visible) => {
+            near = next;
+            if (!near) return halt();
+            const show = () => {
+                if (!painted) paint();
+                wake();
+            };
+            if (visible) show();
+            else whenIdle(host, show);
+        });
 
         // 卡片上盖着文字和按钮，所以听整张卡片的指针，而不是画布自己的
         const stage = host.closest<HTMLElement>("[data-stage]") ?? host;

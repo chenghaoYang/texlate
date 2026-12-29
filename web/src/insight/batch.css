@@ -1,0 +1,99 @@
+/* 批量精读：一列论文，各带封面、一句结论和一个动作。 */
+
+.insight-batch {
+    padding: 36px 32px 0;
+}
+.insight-batch > h2 {
+    margin: 0;
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.insight-batch > p {
+    max-width: 44em;
+    margin: 6px 0 20px;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-batch > ul {
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.insight-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 4px;
+}
+/* 分隔线从文字左缘起，与别处的论文条目一致 */
+.insight-row + .insight-row::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 74px;
+    border-top: 1px solid var(--hairline);
+}
+.insight-row-lead {
+    display: grid;
+    place-items: center start;
+}
+.insight-row-lead input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.insight-row-about {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    padding: 10px 16px 10px 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: default;
+}
+.insight-row-about:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.insight-row .paper-face {
+    border-radius: 3px;
+}
+.insight-row :is(strong, small) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+}
+.insight-row strong {
+    font: 500 var(--text-body) var(--font-ui);
+    -webkit-line-clamp: 1;
+}
+.insight-row small {
+    margin-top: 2px;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    -webkit-line-clamp: 2;
+}
+.insight-batch > footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: end;
+    gap: 8px 14px;
+    margin-inline: -32px;
+    padding: 32px 32px 20px;
+    background: linear-gradient(to top, var(--panel) 65%, transparent);
+    pointer-events: none;
+}
+.insight-batch > footer > * {
+    pointer-events: auto;
+}
+.insight-batch > footer > .ui-link:first-child {
+    margin-right: auto;
+}

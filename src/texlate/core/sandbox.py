@@ -249,9 +249,10 @@ def _drain_bounded(  # noqa: PLR0913, PLR0917 -- 排干环参数面集中声明
             left = deadline - time.monotonic()
             if left <= 0:
                 raise subprocess.TimeoutExpired(cmd, timeout, output=b"".join(chunks))
-            if eof:  # 输出先关、进程稍后才退出：一退出就收，不等满一个轮询间隔
+            if eof:
+                # 输出已收完，只差进程退出；退出即返回，不必等满一个轮询周期
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=min(_CANCEL_POLL_S, left))
+                    proc.wait(min(_CANCEL_POLL_S, left))
             else:
                 data, eof = _pump_once(sel, fd, min(_CANCEL_POLL_S, left))
                 if data:

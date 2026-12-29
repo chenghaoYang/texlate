@@ -23,6 +23,7 @@ from texlate.server.routers import (
     insights,
     library,
     meta,
+    passage,
     reader,
     reading,
     refs,
@@ -55,6 +56,7 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     meta.register(app, deps)
     reader.register(app, deps)
     cover.register(app, deps)
+    passage.register(app, deps)
     settings.register(app, deps)
     channels.register(app, deps)
     discover.register(app, deps)

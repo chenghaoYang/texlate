@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from dual_kit import marked, write_dual
 
-from texlate.server.explore.citing import citing_sentences
+from texlate.server.explore.citing import Said, citations, citing_sentences
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -111,3 +111,45 @@ def test_new_edition_is_read_again(tmp_path: Path) -> None:
 def test_unreadable_translation_has_no_sentences(tmp_path: Path) -> None:
     """译本缺失时不报错。"""
     assert citing_sentences(tmp_path / "dual.json", 1) == {}
+
+
+@pytest.mark.parametrize(
+    "lead", [r"\textbf{Latent Reasoning.}", "[[CMD_2]]"], ids=["plain", "own command"]
+)
+def test_run_in_heading_is_not_part_of_the_sentence(tmp_path: Path, lead: str) -> None:
+    """段首与正文连写的小标题不算那句话的一部分。"""
+    row = marked(
+        lead + " 我们的思维词元受到潜在推理技术的启发 [[CITE_1]]。",
+        CITE_1=r"\cite{x}",
+        CMD_2=r"\xhdr{Latent Reasoning.}",
+    )
+    said = citing_sentences(write_dual(tmp_path, [row]), 1)
+    assert said == {"x": "我们的思维词元受到潜在推理技术的启发。"}
+
+
+def test_translated_sentence_keeps_a_trace_of_the_original(tmp_path: Path) -> None:
+    """译文后面跟着原文里最长的一段和页码，供到 PDF 里核对；公式和角标处断开。"""
+    row = marked(
+        "我们沿用推测解码的接受规则 [[CITE_1]]，它把步长设为 [[MATH_1]]。",
+        CITE_1=r"\cite{Main}",
+        MATH_1="$k$",
+    )
+    row["en"] = (
+        "Drafts are cheap. We follow the acceptance rule of speculative decoding"
+        " [[CITE_1]] with step [[MATH_1]] per token."
+    )
+    dual = write_dual(tmp_path, [row], s0={"o": 4, "t": 5})
+    assert citations(dual, 1, "zh")["main"] == Said(
+        text="我们沿用推测解码的接受规则，它把步长设为 k。",
+        original="We follow the acceptance rule of speculative decoding",
+        page=4,
+    )
+
+
+def test_original_too_short_to_find_is_left_out(tmp_path: Path) -> None:
+    """几个词的片段在 PDF 里到处都是，不当出处。"""
+    row = marked("我们沿用推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
+    row["en"] = "We use it [[CITE_1]] as is."
+    said = citations(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    assert said.text
+    assert said.original == ""

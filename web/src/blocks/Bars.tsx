@@ -125,6 +125,7 @@ export default function Bars(props: { block: BarsBlock }) {
             }}
             note={props.block.note}
             cite={sources().common}
+            about="number"
             onKey={(e) => focus.key(e, shown().length)}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
@@ -209,6 +210,7 @@ export default function Bars(props: { block: BarsBlock }) {
                                                         {(cite) => (
                                                             <CiteChip
                                                                 cite={cite()}
+                                                                about="number"
                                                             />
                                                         )}
                                                     </Show>

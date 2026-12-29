@@ -1,0 +1,467 @@
+/* 一篇精读的版式。宽处左边留一栏放封面与目录，窄处目录收成右缘几道短线。
+   每一块怎么画归 blocks.css，这里只管节与节、块与块之外的事。 */
+
+.insight {
+    container: insight / inline-size;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+.insight .block {
+    --ground: var(--panel);
+}
+.insight-page {
+    padding: 24px 24px 12px;
+}
+.insight :is(h1, h2, h3, p, ul, ol) {
+    margin: 0;
+}
+
+/* ---------- 题目 ---------- */
+
+.insight-heading {
+    position: relative;
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: center;
+    padding: 52px 24px 0;
+}
+.insight-heading h1 {
+    font: 600 var(--text-headline) var(--font-title);
+}
+.insight-heading p {
+    margin-top: 4px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+/* 与面板的关闭键同一排 */
+.insight-tools {
+    position: absolute;
+    top: 14px;
+    right: 50px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+}
+
+/* ---------- 节 ---------- */
+
+.insight-section {
+    scroll-margin-top: 24px;
+}
+.insight-section:focus {
+    outline: none;
+}
+.insight-section + .insight-section {
+    margin-top: 36px;
+}
+.insight-section > h2 {
+    margin-bottom: 12px;
+    font: 600 var(--text-headline) var(--font-title);
+}
+
+/* 开头一段是全文的结论，字最大；紧跟着的代价与疑点回到正文大小 */
+.insight-claim .bk-prose {
+    max-width: none;
+}
+.insight-claim .bk-prose > p:first-child {
+    font: 600 21px/32px var(--font-title);
+    text-align: start;
+    text-wrap: pretty;
+}
+.insight-claim .bk-prose > p + p {
+    margin-top: 12px !important;
+}
+.insight-claim + .insight-numbers {
+    margin-top: 28px;
+}
+
+/* 写好一块显现一块，只变透明度，已在眼前的不动 */
+[data-live] .block {
+    animation: ui-fade-in 0.4s ease-out;
+}
+
+/* ---------- 正在写 ---------- */
+
+.insight-progress {
+    margin-top: 32px;
+}
+.insight-progress:first-child {
+    margin-top: 0;
+}
+.insight-progress > p:not(.insight-aside),
+.insight-step {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-step {
+    margin-top: 12px !important;
+}
+.insight-elapsed {
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.insight-pulse {
+    flex: none;
+    align-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: insight-pulse 1.8s ease-in-out infinite;
+}
+@keyframes insight-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+/* 第一句话来之前先占住它的位置；很快就到的话不闪 */
+.insight-ghost {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 24px;
+    animation: ui-fade-in 0.2s ease-out 0.2s backwards;
+}
+.insight-ghost i {
+    height: 20px;
+    border-radius: 6px;
+    background: var(--fill-3);
+}
+.insight-ghost i:nth-child(1) {
+    width: 94%;
+}
+.insight-ghost i:nth-child(3) {
+    width: 52%;
+}
+
+/* ---------- 旁注与中断 ---------- */
+
+.insight-aside {
+    max-width: 38em;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.insight-aside .ui-link {
+    padding: 0;
+    font: inherit;
+}
+.insight-article > p.insight-aside {
+    margin-bottom: 20px;
+}
+.insight-article > footer.insight-aside {
+    display: grid;
+    gap: 2px;
+    margin-top: 32px;
+}
+.insight-progress > .insight-aside,
+.insight-turn > .insight-aside {
+    margin-top: 8px;
+}
+.insight-halted {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline);
+}
+.insight-halted p {
+    flex: 1 1 14em;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-halted small {
+    display: block;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* ---------- 追问 ---------- */
+
+.insight-article + .insight-section {
+    margin-top: 40px;
+    padding-top: 28px;
+    border-top: 1px solid var(--hairline);
+}
+.insight-turn {
+    scroll-margin-top: 24px;
+}
+.insight-turn + .insight-turn {
+    margin-top: 32px;
+}
+.insight-turn h3 {
+    margin-bottom: 10px;
+    font: 600 var(--text-lead) var(--font-ui);
+    text-wrap: pretty;
+}
+.insight-next ul {
+    padding: 0;
+    list-style: none;
+}
+.insight-next li + li {
+    border-top: 1px solid var(--hairline);
+}
+.insight-next button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 9px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    text-align: left;
+    cursor: default;
+}
+.insight-next svg {
+    flex: none;
+    align-self: center;
+    color: var(--ink-3);
+    transition: color var(--fade);
+}
+.insight-next button:hover svg {
+    color: var(--accent-text);
+}
+.insight-next button:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+/* ---------- 提问框：正文从它下面滑过 ---------- */
+
+.insight-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: 28px 24px 16px;
+    background: linear-gradient(to top, var(--panel) 45%, transparent);
+    pointer-events: none;
+}
+.insight-ask {
+    display: flex;
+    align-items: end;
+    gap: 8px;
+    max-width: 640px;
+    padding: 4px 4px 4px 18px;
+    border-radius: 18px;
+    pointer-events: auto;
+}
+.insight-ask textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 28px;
+    max-height: 8lh;
+    padding: 3px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    resize: none;
+    field-sizing: content;
+}
+.insight-ask textarea:focus {
+    outline: none;
+}
+.insight-ask textarea::placeholder {
+    color: var(--ink-3);
+}
+.insight-ask:focus-within {
+    outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.insight-send {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade),
+        scale var(--spring-quick);
+}
+.insight-send:active {
+    scale: 0.95;
+}
+.insight-send:disabled {
+    background: var(--fill-2);
+    color: var(--ink-3);
+}
+.insight-send.stop {
+    background: var(--ink);
+    color: var(--panel);
+}
+.insight-send:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+/* ---------- 目录 ---------- */
+
+.insight-outline {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 0;
+}
+.insight-outline ol {
+    position: absolute;
+    top: 20px;
+    right: -20px;
+    padding: 0;
+    list-style: none;
+}
+.insight-outline ol::before {
+    content: "";
+    position: absolute;
+    inset: -8px -2px -8px -92px;
+    border-radius: var(--radius-md);
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--lift-2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--fade);
+}
+.insight-outline button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+}
+.insight-outline button::after {
+    content: "";
+    width: 10px;
+    height: 2px;
+    border-radius: 1px;
+    background: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+.insight-outline button[aria-current]::after {
+    width: 16px;
+    background: var(--ink);
+}
+.insight-outline button[aria-current] {
+    color: var(--ink);
+}
+.insight-outline button:disabled {
+    color: var(--ink-3);
+}
+.insight-outline span {
+    position: absolute;
+    right: 24px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--fade);
+}
+.insight-outline ol:is(:hover, :focus-within)::before,
+.insight-outline ol:is(:hover, :focus-within) span {
+    opacity: 1;
+}
+.insight-outline button:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+}
+
+/* ---------- 宽处：左边一栏放封面和目录，题目、正文、提问框共用右边一条左缘 ---------- */
+
+@container insight (min-width: 720px) {
+    .insight-heading,
+    .insight-page {
+        display: grid;
+        grid-template-columns: 96px minmax(0, 1fr);
+        column-gap: 40px;
+        padding-inline: 48px 56px;
+    }
+    .insight-heading .paper-face {
+        width: 64px;
+    }
+    .insight-page {
+        padding-top: 32px;
+    }
+    .insight-section + .insight-section {
+        margin-top: 48px;
+    }
+    .insight-section > h2 {
+        margin-bottom: 14px;
+        font: 700 var(--text-title) var(--font-title);
+    }
+    .insight-claim .bk-prose > p:first-child {
+        font: 700 26px/39px var(--font-title);
+    }
+    .insight-claim + .insight-numbers {
+        margin-top: 32px;
+    }
+    .insight-ghost i {
+        height: 24px;
+    }
+    .insight-turn h3 {
+        font: 600 var(--text-headline) var(--font-ui);
+    }
+    .insight-composer {
+        padding: 32px 56px 20px 184px;
+    }
+
+    .insight-outline {
+        top: 32px;
+        align-self: start;
+        height: auto;
+        padding-top: 8px;
+    }
+    .insight-outline ol {
+        position: static;
+    }
+    .insight-outline ol::before,
+    .insight-outline button::after {
+        display: none;
+    }
+    .insight-outline button {
+        width: auto;
+        height: auto;
+        padding: 4px 0;
+        color: var(--ink-3);
+        transition: color var(--fade);
+    }
+    .insight-outline button:hover {
+        color: var(--ink-2);
+    }
+    .insight-outline button[aria-current] {
+        color: var(--ink);
+    }
+    .insight-outline span {
+        position: static;
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .insight-pulse,
+    [data-live] .block {
+        animation: none;
+    }
+}

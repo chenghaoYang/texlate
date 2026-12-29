@@ -30,11 +30,30 @@
     font: 400 var(--text-body) var(--font-ui);
 }
 
+/* 只给读屏听的文字 */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* ---------- 中文排版补充，见 src/text/typeset.ts ---------- */
 
 .ui-words {
     word-break: keep-all;
     overflow-wrap: anywhere;
+}
+.ui-clause {
+    display: inline-block;
+}
+.ui-whole {
+    white-space: nowrap;
 }
 .gap-s {
     margin-inline-start: 0.125em;
@@ -354,7 +373,7 @@ main.page.headed.wide {
     .btn-ghost,
     .segmented-item
 ):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -689,7 +708,7 @@ main.page.headed.wide {
     translate: 10px;
 }
 .ui-switch input:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 .ui-switch:has(:disabled) {
@@ -778,7 +797,7 @@ main.page.headed.wide {
     aspect-ratio: 17 / 22;
     overflow: hidden;
     border-radius: 4px;
-    background: #fff;
+    background: var(--fill-3);
     box-shadow: var(--lift-paper);
 }
 .paper-face img {
@@ -787,6 +806,11 @@ main.page.headed.wide {
     height: 100%;
     object-fit: cover;
     object-position: top;
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.paper-face img.ready {
+    opacity: 1;
 }
 /* 深色界面里白纸刺眼，压低一档但保留纸色 */
 [data-theme="dark"] .paper-face img {
@@ -798,7 +822,7 @@ main.page.headed.wide {
 /* 剪纸封面上的题目，印在上半张没有剪开的纸上 */
 .paper-face-title {
     position: absolute;
-    inset: 8% 9% auto;
+    inset: 7% 9% auto;
     display: -webkit-box;
     max-height: 5lh;
     overflow: hidden;
@@ -821,6 +845,7 @@ main.page.headed.wide {
     align-items: center;
     gap: var(--gap-3);
     min-width: 0;
+    padding: 10px 0;
 }
 .paper-lockup.size-s {
     --face: 34px;
@@ -828,50 +853,112 @@ main.page.headed.wide {
 .paper-lockup.size-l {
     --face: 64px;
 }
-.paper-lockup-main {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--gap-3);
-    min-width: 0;
-    padding: 10px 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: none;
-    color: inherit;
-    text-align: left;
-    cursor: default;
-}
-.paper-lockup-main:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
-    outline-offset: 2px;
-}
 .paper-lockup .paper-face {
     width: var(--face);
     border-radius: 3px;
 }
+/* 悬停只让封面暗一档 */
+.paper-lockup .paper-face::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 0);
+    transition: background-color var(--fade);
+}
+.paper-lockup:hover .paper-face::after {
+    background: rgb(0 0 0 / 0.06);
+}
 .paper-lockup-text {
     display: grid;
+    flex: 1;
     gap: 2px;
     min-width: 0;
 }
-.paper-lockup-text strong,
-.paper-lockup-text > span {
+.paper-lockup-open,
+.paper-lockup-gist,
+.paper-lockup-note {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
-.paper-lockup-text strong {
+.paper-lockup-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
     font: 500 var(--text-body) var(--font-ui);
+    text-align: left;
+    cursor: default;
 }
-.paper-lockup.size-l .paper-lockup-text strong {
+/* 整个条目都能点，其余按钮浮在这层上面 */
+.paper-lockup-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sm);
+}
+.paper-lockup-open:focus {
+    outline: none;
+}
+.paper-lockup-open:focus-visible::after {
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+.paper-lockup :is(.ui-pill, .paper-why) {
+    position: relative;
+    z-index: 1;
+}
+.paper-lockup.size-l .paper-lockup-open {
     font: 600 var(--text-lead) var(--font-ui);
 }
-.paper-lockup-text > span {
+.paper-lockup-gist,
+.paper-lockup-note {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
+.paper-lockup-gist {
+    color: var(--ink);
+}
+/* 竖排的大封面，宽度随外面的格子 */
+.paper-lockup.size-cover {
+    --face: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+}
+.size-cover .paper-face {
+    border-radius: 5px;
+}
+.size-cover .paper-lockup-text {
+    flex: none;
+    gap: 3px;
+}
+/* 推荐理由：点开看是哪几篇论文 */
+.paper-why {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline dotted var(--ink-3);
+    text-underline-offset: 3px;
+    cursor: default;
+}
+.paper-why:hover {
+    color: var(--ink);
+    text-decoration-style: solid;
+}
+.paper-why:focus-visible {
+    border-radius: 3px;
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.paper-why-papers {
+    width: 360px;
+}
+
 .paper-rank {
     flex: none;
     width: 1.6em;
@@ -884,11 +971,18 @@ main.page.headed.wide {
 .paper-lockup:has(> .paper-rank) {
     --rank: calc(1.6 * 17px + var(--gap-3));
 }
-.paper-lockup + .paper-lockup::before {
+.paper-lockup:not(.size-cover) + .paper-lockup::before {
     content: "";
     position: absolute;
     inset: 0 0 auto calc(var(--rank, 0px) + var(--face) + var(--gap-3));
     border-top: 1px solid var(--hairline);
+}
+/* 书架里一列列往右排，每列第一条上面没有线 */
+[data-rows="1"] > .paper-lockup.paper-lockup::before,
+[data-rows="2"] > .paper-lockup:nth-child(2n + 1)::before,
+[data-rows="3"] > .paper-lockup:nth-child(3n + 1)::before,
+[data-rows="4"] > .paper-lockup:nth-child(4n + 1)::before {
+    content: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

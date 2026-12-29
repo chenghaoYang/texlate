@@ -2,7 +2,7 @@
 // 一份，侧栏、论文库和星图读的都是它。改动先上屏再写入，写入失败就还原；
 // 每一步都能撤销，因此这里没有任何确认框。
 
-import { batch, createEffect, on } from "solid-js";
+import { batch, createEffect, createSignal, on } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
 import {
     api,
@@ -13,10 +13,12 @@ import {
     type LibraryPaper,
     type LibraryResponse,
 } from "../api/client";
-import { paperLabel } from "../library";
+import { canonArxivKey } from "../arxivId";
+import { editionsOf, paperLabel } from "../library";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { did } from "../stores/undo";
+import type { MenuEntry } from "../ui/menu";
 import { s } from "./strings";
 
 /** 八种主题色相，与后端一致；新分组依次取用得最少的一种 */
@@ -108,24 +110,37 @@ async function edit(
 interface Move {
     label: string;
     key: string;
+    /** 受影响的任务，撤销和重做之后页面把它们指给用户看 */
+    ids?: readonly string[];
     run(): Promise<unknown>;
     undo(): Promise<unknown>;
 }
 
+/** 最近一次撤销或重做动过的任务 */
+const [touched, setTouched] = createSignal<readonly string[]>([], {
+    equals: false,
+});
+export { touched };
+
 /** 做一步可撤销的事；没做成就说明原因，返回 false */
-async function perform({ label, key, run, undo }: Move): Promise<boolean> {
+async function perform({
+    label,
+    key,
+    ids = [],
+    run,
+    undo,
+}: Move): Promise<boolean> {
     try {
         await run();
     } catch (cause) {
         toast.err(apiErrText(cause));
         return false;
     }
-    did({
-        label,
-        key,
-        undo: async () => void (await undo()),
-        redo: async () => void (await run()),
-    });
+    const then = (step: () => Promise<unknown>) => async () => {
+        await step();
+        setTouched(ids);
+    };
+    did({ label, key, undo: then(undo), redo: then(run) });
     return true;
 }
 
@@ -133,6 +148,23 @@ const nameOf = (ids: readonly string[]): string => {
     const task = taskStore.task(ids[0]);
     return paperOf(ids[0])?.title_zh || (task ? paperLabel(task) : "");
 };
+
+/** 同一篇的几个译本总是一起归类、一起标记，给出任意一个就够 */
+const withEditions = (ids: readonly string[]): string[] => [
+    ...new Set(
+        ids.flatMap((id) => [
+            id,
+            ...editionsOf(
+                taskStore.state.tasks,
+                taskStore.task(id)?.arxiv_id,
+            ).map((row) => row.task_id),
+        ]),
+    ),
+];
+
+const papersIn = (ids: readonly string[]): number =>
+    new Set(ids.map((id) => canonArxivKey(taskStore.task(id)?.arxiv_id) || id))
+        .size;
 
 // ---------------------------------------------------------------- 归类
 
@@ -178,28 +210,35 @@ function remember(ids: readonly string[]) {
     };
 }
 
-/** 移到一个分组；group 为空表示移出分组。ids 是任务 ID，同一篇的几个译本一起给 */
-export function moveTo(ids: string[], group: string | null): Promise<boolean> {
-    const papers = new Set(ids.map((id) => taskStore.task(id)?.arxiv_id || id));
+/** 移到一个分组；group 为空表示移出分组。papers 是任务 ID，每篇给一个就行 */
+export function moveTo(
+    papers: readonly string[],
+    group: string | null,
+): Promise<boolean> {
+    const ids = withEditions(papers);
     const name = groupOf(group)?.name;
     return perform({
         key: "library:move",
         label: name
-            ? s.moved(papers.size, nameOf(ids), name)
-            : s.unfiledDone(papers.size, nameOf(ids)),
+            ? s.moved(papersIn(ids), nameOf(ids), name)
+            : s.unfiledDone(papersIn(ids), nameOf(ids)),
+        ids,
         run: () => place(ids, group),
         undo: remember(ids),
     });
 }
 
 /** 不采纳建议，论文留在未分组，以后也不再建议 */
-export const dismissSuggestion = (id: string): Promise<boolean> =>
-    perform({
+export function dismissSuggestion(paper: string): Promise<boolean> {
+    const ids = withEditions([paper]);
+    return perform({
         key: "library:move",
         label: s.dismissed,
-        run: () => place([id], null),
-        undo: remember([id]),
+        ids,
+        run: () => place(ids, null),
+        undo: remember(ids),
     });
+}
 
 // ---------------------------------------------------------------- 分组
 
@@ -208,7 +247,7 @@ const newId = () =>
         byte.toString(16).padStart(2, "0"),
     ).join("");
 
-const nextHue = (): Hue => {
+export const nextHue = (): Hue => {
     const used = (hue: number) =>
         shelf.groups.filter((group) => group.hue === hue).length;
     return [...HUES].sort((a, b) => used(a) - used(b))[0];
@@ -250,16 +289,18 @@ const sortGroups = (order: string[]) =>
 /** 新建分组，可同时收入几篇论文 */
 export function createGroup(
     name: string,
-    ids: string[] = [],
+    papers: readonly string[] = [],
     hue: Hue = nextHue(),
 ): Promise<boolean> {
+    const ids = withEditions(papers);
     const group = { id: newId(), name, hue };
     const back = remember(ids);
     return perform({
         key: "library:group",
         label: ids.length
-            ? s.createdWith(ids.length, nameOf(ids), name)
+            ? s.createdWith(papersIn(ids), nameOf(ids), name)
             : s.created(name),
+        ids,
         run: () => addGroup(group, ids),
         undo: async () => {
             await dropGroup(group.id);
@@ -331,6 +372,52 @@ export function arrangeGroups(order: string[]): Promise<boolean> {
     });
 }
 
+/** 正在填写的新分组，可以带上几篇论文 */
+export interface GroupDraft {
+    papers: readonly string[];
+    /** 浮层贴着它；缺省贴着侧栏里的新建键 */
+    at?: Element | null;
+}
+
+const [draft, setDraft] = createSignal<GroupDraft>();
+export { draft };
+export const draftGroup = (
+    papers: readonly string[] = [],
+    at?: Element | null,
+): void => void setDraft({ papers, at });
+export const closeDraft = (): void => void setDraft(undefined);
+
+/** 「移到分组」菜单的内容；论文所在的那一组打勾，at 供新建分组的浮层定位 */
+export function groupMenu(
+    papers: readonly string[],
+    at?: Element | null,
+): MenuEntry[] {
+    const all = (group: string | null) =>
+        papers.every((id) => (paperOf(id)?.group_id ?? null) === group);
+    return [
+        ...shelf.groups.map((group) => ({
+            label: group.name,
+            hue: group.hue,
+            checked: all(group.id),
+            run: () => void moveTo(papers, group.id),
+        })),
+        ...(shelf.groups.length ? (["-"] as const) : []),
+        {
+            label: s.noGroup,
+            checked: all(null),
+            run: () => void moveTo(papers, null),
+        },
+        {
+            label:
+                papers.length > 1
+                    ? s.newGroupWith(papers.length)
+                    : s.newGroupMenu,
+            icon: "folderPlus",
+            run: () => draftGroup(papers, at),
+        },
+    ];
+}
+
 // ---------------------------------------------------------------- 已读
 
 const mark = (ids: string[], action: "read" | "unread" | "unmark") =>
@@ -344,7 +431,11 @@ const mark = (ids: string[], action: "read" | "unread" | "unmark") =>
           })
         : Promise.resolve();
 
-export function markRead(ids: string[], finished: boolean): Promise<boolean> {
+export function markRead(
+    papers: readonly string[],
+    finished: boolean,
+): Promise<boolean> {
+    const ids = withEditions(papers);
     // 撤销要回到原样：在读的撤回标记，进度照旧；其余写回原来的标记
     const was = (hit: (paper: LibraryPaper) => boolean) =>
         ids.filter((id) => {
@@ -357,7 +448,8 @@ export function markRead(ids: string[], finished: boolean): Promise<boolean> {
     const label = finished ? s.finishedDone : s.unfinishedDone;
     return perform({
         key: "library:read",
-        label: label(ids.length, nameOf(ids)),
+        label: label(papersIn(ids), nameOf(ids)),
+        ids,
         run: () => mark(ids, finished ? "read" : "unread"),
         undo: async () => {
             await mark(read, "read");
@@ -382,5 +474,6 @@ export function resetShelf(): void {
     edits = 0;
     queue = Promise.resolve();
     known = undefined;
+    setDraft(undefined);
     setShelf(reconcile({ groups: [], papers: {}, loaded: false, failure: "" }));
 }

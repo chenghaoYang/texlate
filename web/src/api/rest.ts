@@ -2,6 +2,7 @@
 // client.ts 门面对外再导出。
 
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
+import { reportUnreachable } from "./reach";
 import {
     ApiError,
     type AskList,
@@ -26,6 +27,8 @@ import {
     type Health,
     type LibraryAction,
     type LibraryResponse,
+    type InsightBatchRequest,
+    type InsightIndex,
     type InsightState,
     type InsightRequest,
     type KeptRef,
@@ -34,6 +37,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageSpot,
     type ProbeReport,
     type Profile,
     type ProfileAction,
@@ -100,6 +104,10 @@ async function fetchResponse(
         ...init,
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
+    }).catch((cause: unknown) => {
+        // 取消和超时不是这种错误；只有没连上才去探测
+        if (cause instanceof TypeError) void reportUnreachable();
+        throw cause;
     });
     if (!res.ok) {
         let body: unknown;
@@ -251,6 +259,9 @@ const postJson = <T>(path: string, body: unknown) =>
         body: JSON.stringify(body),
     });
 
+const passagePath = (id: string, page: number, quote: string, kind = "") =>
+    `/task/${encodeURIComponent(id)}/passage${kind}?page=${page}&quote=${encodeURIComponent(quote)}`;
+
 export const api = {
     today: (date = "") =>
         request<TodayState>(
@@ -279,16 +290,27 @@ export const api = {
         request<AskList>(`/explore/asks/${encodeURIComponent(id)}`, {
             method: "DELETE",
         }),
+    /** 找回删除的对话，30 天内有效 */
+    restoreAsk: (id: string) =>
+        postJson<AskList>(
+            `/explore/asks/${encodeURIComponent(id)}/restore`,
+            {},
+        ),
     figures: (taskId: string) =>
         request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
+    /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
+    passage: (id: string, page: number, quote: string) =>
+        request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
+    passageUrl: (id: string, page: number, quote: string) =>
+        BASE + passagePath(id, page, quote, "/image"),
     getInsight: (id: string) =>
         request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
     requestInsight: (id: string, body: InsightRequest) =>
-        request<InsightState>(`/task/${encodeURIComponent(id)}/insight`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        }),
+        postJson<InsightState>(`/task/${encodeURIComponent(id)}/insight`, body),
+    insights: () => request<InsightIndex>("/insights"),
+    batchInsights: (body: InsightBatchRequest) =>
+        postJson<InsightIndex>("/insights", body),
     library: () => request<LibraryResponse>("/library"),
     editLibrary: (action: LibraryAction) =>
         request<LibraryResponse>("/library", {

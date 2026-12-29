@@ -1,0 +1,164 @@
+"""撰写单篇精读与回答追问：运行所选助手，边收边核对，逐块写进结果。
+
+关键数字必须带得出处，图表里的数必须在原文里查得到；不符的当场去掉并计数，
+不因为一处不符就整份作废。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from texlate.server.explore.blockio import ObjectStream, check_block
+from texlate.server.insight_prompt import answer_prompt, reading_prompt
+from texlate.server.local_agents import run_agent
+from texlate.server.paper_insight import plain
+from texlate.server.schemas.blocks import Block, ProseBlock, StatsBlock
+from texlate.server.schemas.insight import SECTIONS, InsightReading, InsightSection
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from texlate.server.insight_prompt import Material
+    from texlate.server.paper_insight import InsightFile
+    from texlate.server.schemas.common import AgentName
+    from texlate.server.schemas.explore import AskTurn
+
+#: 少于这么多节就不成一篇精读
+_MIN_SECTIONS = 3
+_MAX_FOLLOWUPS = 3
+_KEPT_TURNS = 6
+_PART = re.compile(r'"part"\s*:\s*"(\w+)"')
+_PART_WINDOW = 400
+
+
+class InsightError(RuntimeError):
+    """可直接展示的失败原因，不含原文、提问、模型输出或诊断信息。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Scribe:
+    """一次撰写所需的资料和助手；每写成一块就调用 ``saved``。"""
+
+    material: Material
+    agent: AgentName
+    saved: Callable[[], None]
+
+    async def read(self, reading: InsightReading) -> None:
+        """写一篇精读；``reading`` 已有内容时接着写。"""
+        done = "\n".join(
+            f"{section.name}: {block.model_dump_json(exclude_defaults=True)}"
+            for section in reading.sections
+            for block in section.blocks
+        )
+
+        def place(part: str, block: Block) -> None:
+            _section(reading, part).blocks.append(block)
+
+        def begin(part: str) -> None:
+            name = next((name for name in SECTIONS if name == part), None)
+            if name and name != reading.writing:
+                reading.stage, reading.writing = "writing", name
+                self.saved()
+
+        reading.stage, reading.thought = "reading", 0
+        self.saved()
+        prompt = reading_prompt(self.material, done)
+        await self._write(reading, prompt, place, begin)
+        if len(reading.sections) < _MIN_SECTIONS:
+            reason = "助手没有写完整，可以接着写或重新来"
+            raise InsightError(reason)
+
+    async def answer(self, file: InsightFile) -> None:
+        """回答最后一问，带上已有精读和此前几轮的要点。"""
+        *history, turn = file.thread
+        reading = file.reading or file.draft
+        sections = reading.sections if reading else []
+        known = "\n".join(gist(block) for part in sections for block in part.blocks)
+        asked = "\n\n".join(
+            f"问: {old.question}\n答: " + "\n".join(map(gist, old.blocks))
+            for old in [old for old in history if old.blocks][-_KEPT_TURNS:]
+        )
+        prompt = answer_prompt(self.material, turn.question, known, asked)
+        await self._write(turn, prompt, lambda _, block: turn.blocks.append(block))
+        if not turn.blocks:
+            reason = "助手没有按约定的格式作答，请重试"
+            raise InsightError(reason)
+
+    async def _write(
+        self,
+        target: InsightReading | AskTurn,
+        prompt: str,
+        place: Callable[[str, Block], None],
+        begin: Callable[[str], None] = lambda _: None,
+    ) -> None:
+        """运行助手，把输出流里的对象逐个核对后放进 ``target``。
+
+        ``begin`` 在助手刚开始写某一节时收到节名，这一块此时还没有写完。
+        """
+        stream, sources = ObjectStream(), self.material.sources()
+        heard = ""
+
+        def take(text: str) -> None:
+            for record in stream.feed(text):
+                part = str(record.get("part", ""))
+                if part == "next":
+                    target.followups = _questions(record.get("questions"))
+                    self.saved()
+                    continue
+                checked = check_block(record, sources)
+                target.dropped += checked.dropped
+                if checked.block:
+                    place(part, checked.block)
+                self.saved()
+
+        def hear(text: str) -> None:
+            nonlocal heard
+            # 节名写在每块开头，只看最近一小段就能认出来。
+            heard = (heard + text)[-_PART_WINDOW:]
+            for part in _PART.findall(heard)[-1:]:
+                begin(part)
+            take(text)
+
+        def think(tokens: int) -> None:
+            # 只供界面查看进度，不值得为它落盘。
+            if isinstance(target, InsightReading):
+                target.thought = tokens
+
+        reply = await run_agent(prompt, agent=self.agent, on_text=hear, on_think=think)
+        if not heard:
+            take(reply.text)
+        target.model = reply.model
+        target.dropped += stream.broken
+
+
+def gist(block: Block) -> str:
+    """一块的要点，追问时只需让助手知道已经说过什么。"""
+    if isinstance(block, ProseBlock):
+        return plain(block.text)
+    if isinstance(block, StatsBlock):
+        return "; ".join(f"{i.label} {i.value}{i.unit}" for i in block.items)
+    return getattr(block, "title", "") or block.type
+
+
+def _section(reading: InsightReading, part: str) -> InsightSection:
+    """取出一节，没有就按固定顺序插入；没写或写错节名的归到正在写的那一节。"""
+    if part not in SECTIONS:
+        part = reading.sections[-1].name if reading.sections else SECTIONS[0]
+    for section in reading.sections:
+        if section.name == part:
+            return section
+    section = InsightSection.model_validate({"name": part, "blocks": []})
+    reading.sections.append(section)
+    reading.sections.sort(key=lambda s: SECTIONS.index(s.name))
+    return section
+
+
+def _questions(value: object) -> list[str]:
+    items = value if isinstance(value, list) else []
+    texts = [item.strip() for item in items if isinstance(item, str)]
+    return [text for text in texts if text][:_MAX_FOLLOWUPS]
+
+
+__all__ = ["InsightError", "Scribe", "gist"]

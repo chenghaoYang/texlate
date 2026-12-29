@@ -150,8 +150,21 @@ button {
 
 /* 全站零权重焦点环兜底：保证任意可交互控件具备键盘焦点可见性 */
 :where(button, a, summary, [tabindex="0"]):focus-visible {
-    outline: 2px solid var(--cinnabar);
+    outline: var(--ring);
     outline-offset: 2px;
+}
+
+/* 菜单、清单和对话框自己拿着焦点时不描边，里面的当前项或第一个控件才是焦点所在 */
+:is([role="menu"], [role="listbox"], [role="dialog"]):focus-visible {
+    outline: none;
+}
+
+/* 视图过渡只动起了名的元素，其余部分过渡期间照常能点。两条缺一不可 */
+:root {
+    view-transition-name: none;
+}
+::view-transition {
+    pointer-events: none;
 }
 
 /* 常用交互控件统一微过渡（遵循 prefers-reduced-motion） */
@@ -194,7 +207,7 @@ button {
     .task-del,
     .task-dlt
 ):focus-visible {
-    outline: 2px solid var(--cinnabar);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 

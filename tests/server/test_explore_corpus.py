@@ -317,8 +317,7 @@ def test_month_is_read_from_new_style_ids(aid: str, month: str) -> None:
 
 def test_quotes_must_be_found_on_one_page() -> None:
     pages = Pages({1: "Accuracy im-\nproves by 12%", 2: "we train", 3: "we train"})
-    assert pages.locate("improves by 12%", 1) is None
-    assert pages.locate("proves  by 12%", 9) == 1
+    assert pages.locate("improves by 12%", 9) == 1
     exact = 3
     assert pages.locate("we train", exact) == exact
     assert pages.locate("we train", 1) is None
@@ -348,3 +347,9 @@ def test_documents_survive_restart_and_reject_odd_names(tmp_path: Path) -> None:
     assert store.read(SavedPapers, "asks/one") is None
     with pytest.raises(ValueError, match="非法文档名"):
         store.write("../escape", SavedPapers(papers=[]))
+
+
+def test_mentioning_everything_once_singles_nothing_out() -> None:
+    refs = (reference("One of Many"), reference("Another of Many"))
+    corpus = library(paper("a", "A Short Paper", "spec", refs=refs), groups={})
+    assert corpus.emphasis("task:a", refs[0].key) < 0.5  # noqa: PLR2004 -- 不到一半

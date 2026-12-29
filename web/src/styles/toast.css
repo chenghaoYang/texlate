@@ -1,83 +1,177 @@
-/* app 级 toast 栈 —— 窗格外事件回执（SSE 断流 / 删除 / 提交回执 / 引用翻译）。
-   视觉沿用 .pane-toast 的 pill 口径（ink 底 paper 字圆胶囊），改 fixed 视口
-   底中纵向栈；层级须压过全部常驻件（现存最高 z-index 40=kbdhelp/tasklist） */
+/* 提示条：内容区底部居中的玻璃胶囊。位置与叠放由 ToastHost 写入
+   --lift（离底边的距离）与 --depth（前面还有几条）。
+   翻译论文页底部有多选操作栏时，由那一页在根节点上写 --bottom-bar 让位。 */
 
 .toast-host {
     position: fixed;
-    left: 50%;
-    bottom: 18px;
-    transform: translateX(-50%);
+    inset: auto auto calc(18px + var(--bottom-bar, 0px))
+        calc(var(--content-left, 0px) + (100% - var(--content-left, 0px)) / 2);
     z-index: var(--z-toast);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    width: max-content;
-    max-width: min(92vw, 560px);
-    /* 栈壳不挡下层交互；命中面在 .toast 自身 */
+    width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: none;
+    color: inherit;
+    /* 空的外层不挡下面的内容 */
     pointer-events: none;
 }
 
 .toast {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    border-radius: 20px;
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--lift-2);
+    color: var(--ink);
     pointer-events: auto;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 7px 14px;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--paper);
-    background: var(--ink);
-    border-radius: 999px;
-    box-shadow: var(--shadow-pop);
-    max-width: 100%;
-}
-
-/* 档级前缀点：ok=松绿 / err=朱砂（双主题 token 同口径） */
-.toast::before {
-    content: "";
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--pine);
-}
-
-.toast.t-err::before {
-    background: var(--danger);
-}
-
-.toast-msg {
-    overflow-wrap: anywhere;
-}
-
-/* 行内动作钮/链——暗底上反白描边小胶囊 */
-.toast-act {
-    flex: none;
-    padding: 2px 10px;
-    font-size: 12px;
-    color: inherit;
-    background: transparent;
-    border: 1px solid currentcolor;
-    border-radius: 999px;
-    cursor: pointer;
-    text-decoration: none;
-}
-
-.toast-act:hover {
-    background: color-mix(in srgb, currentcolor 16%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .toast {
-        animation: toast-in 0.15s ease-out;
+    transform: translate(-50%, calc(var(--lift) * -1))
+        scale(calc(1 - var(--depth) * 0.05));
+    transform-origin: 50% 0;
+    transition:
+        transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+        opacity 0.18s ease-out;
+    @starting-style {
+        opacity: 0;
+        transform: translate(-50%, 24px);
     }
 }
+.toast[data-placed] {
+    transition:
+        transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+        width 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+        height 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+        opacity 0.18s ease-out;
+}
+.toast-host[data-open] .toast {
+    transform: translate(-50%, calc(var(--lift) * -1));
+}
+.toast[data-gone],
+.toast[data-gone][data-placed] {
+    opacity: 0;
+    pointer-events: none;
+    transition-duration: 0.18s;
+}
+.toast[data-gone]:not([data-behind]) {
+    transform: translate(-50%, 6px) scale(0.97);
+    transform-origin: 50% 100%;
+}
 
-@keyframes toast-in {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
+.toast-body {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: max-content;
+    max-width: min(
+        560px,
+        calc(100vw - var(--content-left, 0px) - var(--gap-7))
+    );
+    min-height: 40px;
+    padding: 8px 16px 8px 13px;
+    font: 500 var(--text-body) var(--font-ui);
+    transform: translateX(-50%);
+    transition: opacity 0.18s ease-out;
+}
+/* 右端有按钮时，按钮离边与上下一样近 */
+.toast-body:has(> :is(.toast-act, .toast-close)) {
+    padding-right: 6px;
+}
+.toast-host:not([data-open]) .toast[data-behind] .toast-body {
+    opacity: 0;
+}
+.toast-body > svg {
+    flex: none;
+    color: var(--pine);
+}
+.toast.t-err .toast-body > svg {
+    color: var(--danger);
+}
+.toast-body > .spinner {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    margin: 1px;
+    border-color: var(--fill-1);
+    border-top-color: var(--ink-2);
+}
+.toast-msg {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+.toast-act {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 28px;
+    margin-left: 5px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-2);
+    color: var(--accent-text);
+    font: 600 var(--text-body) var(--font-ui);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: default;
+}
+.toast-act:hover {
+    background: var(--fill-1);
+}
+.toast-close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink-2);
+    cursor: default;
+}
+.toast-close:hover {
+    background: var(--fill-2);
+    color: var(--ink);
+}
+:is(.toast-act, .toast-close):focus-visible {
+    outline: var(--ring);
+    outline-offset: 0;
+}
+
+/* 展开时两条之间的空隙也算在内，指针移过去不会收拢 */
+.toast-host[data-open]::before {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 320px;
+    height: var(--stack);
+    transform: translateX(-50%);
+    pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .toast,
+    .toast[data-placed] {
+        transition: opacity 0.12s ease-out;
+        @starting-style {
+            transform: translate(-50%, calc(var(--lift) * -1))
+                scale(calc(1 - var(--depth) * 0.05));
+        }
+    }
+    .toast[data-gone]:not([data-behind]) {
+        transform: translate(-50%, 0);
     }
 }

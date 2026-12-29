@@ -15,6 +15,7 @@ import Title from "../ui/Title";
 import CiteChip from "./Cite";
 import { paperOf, shortName, useBlocks } from "./context";
 import { yearOf } from "./numbers";
+import { langOf } from "./prose";
 import { Inline, Rich } from "./Rich";
 import { s } from "./strings";
 
@@ -106,7 +107,8 @@ const countOf = (node: Node): number =>
 
 function Branch(props: { node: Node; depth: number; folded: boolean }) {
     const blocks = useBlocks();
-    const [open, setOpen] = createSignal(!(props.folded && props.depth > 0));
+    // eslint-disable-next-line solid/reactivity -- 只决定一开始展不展开，此后由读者自己开合
+    const [open, setOpen] = createSignal(!props.folded || !props.depth);
     const paper = () =>
         props.node.paper ? paperOf(blocks(), props.node.paper) : undefined;
     return (
@@ -229,7 +231,7 @@ export function Quote(props: { block: QuoteBlock }) {
             class="bk-quote"
             classList={{ paired: !!props.block.translation }}
         >
-            <blockquote lang="en">
+            <blockquote lang={langOf(props.block.text)}>
                 <p>{props.block.text}</p>
             </blockquote>
             <Show when={props.block.translation}>

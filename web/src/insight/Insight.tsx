@@ -1,0 +1,135 @@
+// 一篇精读：正文、追问和常驻底部的提问框。论文库的大面板与阅读器右栏共用，
+// 滚动区由外层提供，这里只管内容。
+
+import { createMemo, Show, type JSX } from "solid-js";
+import type { BlockContext, CiteTarget } from "../blocks/BlockView";
+import { calmMotion } from "../motion/spring";
+import Article, { Invitation } from "./Article";
+import Composer from "./Composer";
+import "./insight.css";
+import Outline, { type Stop } from "./Outline";
+import { isLive, nameOf, type Reading } from "./reading";
+import { s } from "./strings";
+import Thread from "./Thread";
+
+export default function Insight(props: {
+    reading: Reading;
+    /** 点开一处出处 */
+    onCite(target: CiteTarget): void;
+    /** 正在看的那处出处 */
+    active?: CiteTarget;
+    /** 正文之前的内容，如题目 */
+    children?: JSX.Element;
+}) {
+    let root!: HTMLDivElement;
+    const view = () => props.reading.view();
+    const answering = () => isLive(view()?.thread.at(-1));
+    const context = createMemo<BlockContext>(() => ({
+        papers: view()?.papers ?? {},
+        current: view()?.papers[`task:${props.reading.id}`],
+        onCite: (target) => props.onCite(target),
+        active: props.active,
+    }));
+    const stops = createMemo<Stop[]>(() => {
+        const { shown, thread = [] } = view() ?? {};
+        const sections = shown?.sections ?? [];
+        const writing = isLive(shown) ? shown?.writing : null;
+        return [
+            ...sections.map((section) => ({
+                part: section.name,
+                label: nameOf(section),
+            })),
+            ...(writing && !sections.some(({ name }) => name === writing)
+                ? [{ part: writing, label: s[writing], pending: true }]
+                : []),
+            ...(thread.length ? [{ part: "thread", label: s.thread }] : []),
+        ];
+    });
+
+    const ask = async (question: string): Promise<boolean> => {
+        const sent = await props.reading.ask(question);
+        // 把刚问的那一句带到眼前，回答从它下面长出来
+        if (sent)
+            root.querySelector(".insight-turn:last-child")?.scrollIntoView({
+                block: "start",
+                behavior: calmMotion() ? "auto" : "smooth",
+            });
+        return sent;
+    };
+
+    return (
+        <div ref={(el) => (root = el)} class="insight">
+            {props.children}
+            <div class="insight-page">
+                <Outline stops={stops()} />
+                <div>
+                    <Show
+                        when={view()}
+                        fallback={
+                            <Show
+                                when={props.reading.error()}
+                                fallback={
+                                    <div
+                                        class="insight-ghost loading"
+                                        aria-hidden="true"
+                                    >
+                                        <i />
+                                        <i />
+                                        <i />
+                                    </div>
+                                }
+                            >
+                                <div class="insight-halted" role="alert">
+                                    <p>
+                                        {s.loadFailed}
+                                        <small>{props.reading.error()}</small>
+                                    </p>
+                                    <button
+                                        type="button"
+                                        class="ui-pill"
+                                        onClick={() => props.reading.retry()}
+                                    >
+                                        {s.retry}
+                                    </button>
+                                </div>
+                            </Show>
+                        }
+                    >
+                        {(view) => (
+                            <>
+                                <Show
+                                    when={view().shown}
+                                    fallback={
+                                        <Invitation reading={props.reading} />
+                                    }
+                                >
+                                    {(shown) => (
+                                        <Article
+                                            reading={props.reading}
+                                            shown={shown()}
+                                            view={view()}
+                                            context={context()}
+                                        />
+                                    )}
+                                </Show>
+                                <Thread
+                                    reading={props.reading}
+                                    view={view()}
+                                    context={context()}
+                                    onAsk={(question) => void ask(question)}
+                                />
+                            </>
+                        )}
+                    </Show>
+                </div>
+            </div>
+            <Show when={view()}>
+                <Composer
+                    answering={answering()}
+                    onAsk={ask}
+                    onStop={() => void props.reading.stopAnswer()}
+                />
+            </Show>
+        </div>
+    );
+}

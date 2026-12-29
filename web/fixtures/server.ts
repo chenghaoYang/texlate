@@ -1,18 +1,26 @@
 // 界面开发用的探索接口样例：VITE_EXPLORE_FIXTURES=1 时由 Vite 直接应答，
 // 其余接口照常转发给后端。样例只含公开论文与标注「示例数据」的数字，不进入构建产物。
+// 网址里加 ?fx=状态 可以看少见的情形，如 http://localhost:5201/?fx=empty#/discover：
+//   empty 论文库为空   few 只有两三篇   first 今天这一期还没排好   stuck 怎么排都没成
+//   writing 正在撰写   failed 没有写成   agreed 已同意每天撰写   down 服务没有响应
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import type {
-    AskThread,
+    AskRequest,
     Job,
     PaperDetail,
     Profile,
+    ProfileAction,
     SavedPapers,
+    TodayAction,
     TodayState,
 } from "../src/api/types.ts";
+import { askSamples } from "./asks.ts";
+import { atlasSample } from "./atlasSample.ts";
+import { FIGURES } from "./figures.ts";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T =>
@@ -33,91 +41,167 @@ function job(started: number, stages: string[], ms = 1400): Job {
           };
 }
 
+/** 照接口的含义改画像；新方向从关键词起步，没有论文和走势 */
+function edited(profile: Profile, body: ProfileAction): Profile {
+    const { action, theme_id: id, name, weight } = body;
+    if (action === "add")
+        profile = {
+            ...profile,
+            themes: [
+                ...profile.themes,
+                {
+                    ...profile.themes[0],
+                    id: `own-${profile.themes.length}`,
+                    name: name ?? "",
+                    name_en: name ?? "",
+                    summary: "",
+                    keywords: [name ?? ""],
+                    questions: [],
+                    weight: 0.5,
+                    trend: "new",
+                    pinned: false,
+                    hue: 25,
+                    papers: [],
+                    months: [],
+                },
+            ],
+        };
+    return {
+        ...profile,
+        themes: profile.themes.flatMap((theme) => {
+            if (theme.id !== id) return theme;
+            if (action === "remove") return [];
+            return {
+                ...theme,
+                name: action === "rename" ? (name ?? theme.name) : theme.name,
+                weight:
+                    action === "weight"
+                        ? (weight ?? theme.weight)
+                        : theme.weight,
+                pinned:
+                    action === "pin" || (action !== "unpin" && theme.pinned),
+                muted:
+                    action === "mute" || (action !== "unmute" && theme.muted),
+            };
+        }),
+    };
+}
+
+const WRITING = [
+    "读取论文库",
+    "查找新论文",
+    "挑选与排序",
+    "Claude 正在撰写",
+    "核对引文",
+];
+
+/** 按本机规则重排只要一秒 */
+const LOCAL = ["读取论文库"];
+
+/** 接口拒绝时说的话 */
+class Refusal {
+    readonly code = "not_ready";
+    readonly detail: string;
+    constructor(detail: string) {
+        this.detail = detail;
+    }
+}
+
+/** query 是接口自己的参数，page 是发出请求的页面的参数，fx 是其中要看的状态 */
+interface Visit {
+    fx: string;
+    query: URLSearchParams;
+    page: URLSearchParams;
+}
+
 export function exploreFixtures(): Plugin {
     let building = 0;
+    let steps = WRITING;
+    let consent = false;
     let naming = 0;
+    let sorting = 0;
     let saved = load<SavedPapers>("saved");
     let profile = load<Profile>("profile");
-    const live = new Map<string, { at: number; thread: AskThread }>();
+    const asks = askSamples(load);
 
-    /** 回答逐块到达：先走步骤，再每 900 毫秒多一块 */
-    const answer = (id: string): AskThread => {
-        const entry = live.get(id);
-        if (!entry) return { ...load<AskThread>("ask"), id };
-        const thread = structuredClone(entry.thread);
-        const turn = thread.turns[thread.turns.length - 1];
-        const full = load<AskThread>("ask").turns[0];
-        const tick = Math.floor((Date.now() - entry.at) / 900);
-        const steps = full.steps.slice(0, Math.min(tick + 1, 4));
-        const blocks = full.blocks.slice(0, Math.max(0, tick - 3));
-        const done = blocks.length === full.blocks.length;
-        turn.steps = steps.map((step, i) => ({
-            ...step,
-            state: done || i < steps.length - 1 ? "done" : "running",
-        }));
-        turn.blocks = blocks;
-        if (turn.status !== "stopped") turn.status = done ? "done" : "running";
-        if (done) turn.followups = full.followups;
-        return thread;
+    const today = (fx: string, date: string): TodayState => {
+        const state = load<TodayState>("today");
+        const edition = state.edition!;
+        state.consent = consent || fx === "agreed";
+        state.job = job(building, steps, steps === LOCAL ? 1000 : undefined);
+        // 写完后是新的一期：次序变了，时间也更新
+        if (building && state.job.status === "idle") {
+            edition.built_at = building / 1000;
+            edition.stories.push(...edition.stories.splice(0, 3));
+        }
+        if (date && date !== edition.date) {
+            edition.date = date;
+            edition.stories.reverse();
+        }
+        // 每次重新载入都从头来：刚排过的才算有
+        const unmade =
+            state.job.status === "running" || Date.now() - building > 10_000;
+        if (/^(empty|stuck)$/.test(fx) || (fx === "first" && unmade))
+            return { ...state, edition: null, dates: [] };
+        if (fx === "few") {
+            edition.stories = edition.stories.slice(5);
+            edition.shelves = edition.shelves.slice(0, 1);
+        }
+        if (fx === "writing")
+            state.job = {
+                status: "running",
+                stage: WRITING[3],
+                progress: 0.62,
+                error: "",
+            };
+        if (fx === "failed")
+            state.job = {
+                status: "error",
+                stage: "",
+                progress: 0,
+                error: "Claude Code 还没有登录。在终端运行 claude 登录后再试。",
+            };
+        return state;
     };
 
     const routes: [
         RegExp,
-        (m: RegExpExecArray, method: string, body: never) => unknown,
+        (m: RegExpExecArray, method: string, body: never, at: Visit) => unknown,
     ][] = [
         [
             /^\/api\/explore\/today/,
-            (_, method) => {
-                if (method === "POST") building = Date.now();
-                return {
-                    ...load<TodayState>("today"),
-                    job: job(building, [
-                        "读取论文库",
-                        "查找新论文",
-                        "挑选与排序",
-                        "Claude 正在撰写",
-                        "核对引文",
-                    ]),
-                };
+            (_, method, body: TodayAction, { fx, query }) => {
+                if (method === "POST") {
+                    if (fx === "stuck")
+                        return new Refusal(
+                            "论文库正在整理，还读不出来。过一会儿再试。",
+                        );
+                    building = Date.now();
+                    steps = body.mode === "local" ? LOCAL : WRITING;
+                    consent = body.consent ?? consent;
+                }
+                return today(fx, query.get("date") ?? "");
             },
         ],
         [
+            /^\/api\/(tasks|library)$/,
+            ([, name], _method, _body, { fx }) =>
+                fx !== "empty"
+                    ? undefined
+                    : name === "tasks"
+                      ? []
+                      : { groups: [], papers: {} },
+        ],
+        [
             /^\/api\/explore\/profile/,
-            (
-                _,
-                method,
-                body: { action: string; theme_id: string; weight: number },
-            ) => {
-                if (method === "POST")
-                    profile = {
-                        ...profile,
-                        themes: profile.themes
-                            .filter(
-                                (x) =>
-                                    body.action !== "remove" ||
-                                    x.id !== body.theme_id,
-                            )
-                            .map((x) =>
-                                x.id !== body.theme_id
-                                    ? x
-                                    : {
-                                          ...x,
-                                          weight:
-                                              body.action === "weight"
-                                                  ? body.weight
-                                                  : x.weight,
-                                          pinned:
-                                              body.action === "pin" ||
-                                              (body.action !== "unpin" &&
-                                                  x.pinned),
-                                          muted:
-                                              body.action === "mute" ||
-                                              (body.action !== "unmute" &&
-                                                  x.muted),
-                                      },
-                            ),
-                    };
-                return profile;
+            (_, method, body: ProfileAction, { fx }) => {
+                if (method === "POST") profile = edited(profile, body);
+                if (body.action === "rebuild") sorting = Date.now();
+                return {
+                    ...profile,
+                    ...(fx === "empty" ? { themes: [], papers: {} } : {}),
+                    job: job(sorting, ["归纳研究方向", "Claude 正在归纳"]),
+                };
             },
         ],
         [
@@ -149,9 +233,14 @@ export function exploreFixtures(): Plugin {
                       : undefined;
             },
         ],
+        [/^\/api\/task\/t_fx\w+\/figures/, () => ({ figures: FIGURES })],
         [
             /^\/api\/explore\/atlas/,
-            (_, method) => {
+            (_, method, _body, { page }) => {
+                const want = page.get("atlas");
+                if (want === "live") return undefined;
+                const sample = atlasSample(want);
+                if (sample) return sample;
                 if (method === "POST") naming = Date.now();
                 return {
                     ...load<object>("atlas"),
@@ -160,45 +249,23 @@ export function exploreFixtures(): Plugin {
             },
         ],
         [
-            /^\/api\/explore\/asks\/([\w-]+)\/stop/,
-            (m) => {
-                const entry = live.get(m[1]);
-                const thread = answer(m[1]);
-                const turn = thread.turns[thread.turns.length - 1];
-                turn.status = "stopped";
-                if (entry) entry.thread = thread;
-                return thread;
-            },
+            /^\/api\/explore\/asks\/([\w-]+)\/(stop|restore)/,
+            ([, id, act]) =>
+                act === "stop" ? asks.stop(id) : asks.restore(id),
         ],
-        [/^\/api\/explore\/asks\/([\w-]+)/, (m) => answer(m[1])],
+        [
+            /^\/api\/explore\/asks\/([\w-]+)/,
+            ([, id], method) =>
+                method === "DELETE" ? asks.remove(id) : asks.get(id),
+        ],
         [
             /^\/api\/explore\/asks/,
-            (_, method, body: { question: string; scope: string[] }) => {
-                if (method !== "POST") return load("asks");
-                const id = `fx-${Date.now().toString(36)}`;
-                const base = load<AskThread>("ask");
-                live.set(id, {
-                    at: Date.now(),
-                    thread: {
-                        ...base,
-                        id,
-                        title: body.question,
-                        scope: body.scope,
-                        turns: [
-                            {
-                                ...base.turns[0],
-                                question: body.question,
-                                status: "running",
-                                steps: [],
-                                blocks: [],
-                                followups: [],
-                                finished_at: null,
-                            },
-                        ],
-                    },
-                });
-                return answer(id);
-            },
+            (_, method, body: AskRequest, { fx }) =>
+                method === "POST"
+                    ? asks.ask(body)
+                    : fx === "empty"
+                      ? { threads: [], suggestions: [] }
+                      : asks.all(),
         ],
     ];
 
@@ -208,9 +275,20 @@ export function exploreFixtures(): Plugin {
         configureServer(server) {
             if (process.env.VITE_EXPLORE_FIXTURES !== "1") return;
             server.middlewares.use((req, res, next) => {
-                const url = (req.url ?? "").split("?")[0];
+                const [url, search] = (req.url ?? "").split("?");
                 const hit = routes.find(([rx]) => rx.test(url));
                 if (!hit) return next();
+                const page = new URLSearchParams(
+                    (req.headers.referer ?? "").split("?")[1],
+                );
+                const fx = page.get("fx") ?? "";
+                const answer = (body: unknown) => {
+                    if (body instanceof Refusal) res.statusCode = 503;
+                    res.setHeader("content-type", "application/json");
+                    res.end(JSON.stringify(body));
+                };
+                if (fx === "down")
+                    return answer(new Refusal("本机服务没有响应"));
                 const parts: Buffer[] = [];
                 req.on("data", (part: Buffer) => parts.push(part));
                 req.on("end", () => {
@@ -219,10 +297,10 @@ export function exploreFixtures(): Plugin {
                         hit[0].exec(url)!,
                         req.method ?? "GET",
                         JSON.parse(raw) as never,
+                        { fx, query: new URLSearchParams(search), page },
                     );
                     if (body === undefined) return next();
-                    res.setHeader("content-type", "application/json");
-                    res.end(JSON.stringify(body));
+                    answer(body);
                 });
             });
         },

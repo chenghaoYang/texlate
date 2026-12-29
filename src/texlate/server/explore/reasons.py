@@ -1,0 +1,304 @@
+"""推荐理由：程序按模板写，格式是「你库里的某样东西 + 具体关系 + 能核对的数字」。
+
+只说数得出来的事实，拿不出事实的关系就不写。不写「根据你的兴趣」，不给百分比。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from texlate.server.explore.citing import said_about
+from texlate.server.explore.excerpt import short_title, width
+from texlate.server.explore.grouping import ASIDES
+from texlate.server.explore.lexicon import TOPICS
+from texlate.server.schemas.explore import Reason
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping, Sequence
+
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.facts import Candidate
+    from texlate.server.schemas.explore import ReasonKind, Theme
+
+#: 一条理由的宽度，以汉字计；书名至少留这么宽，最多写这么宽
+_LIMIT: Final = 28
+_TIGHT, _ROOMY = 5, 16
+#: 一张名片上最多写几条
+_MOST: Final = 3
+#: 正文提到这么多次才报次数；引用它的有这么多篇时，先说有几篇
+_OFTEN: Final = 4
+_MANY: Final = 3
+#: 相同的参考文献有这么多篇才值得说；内容不相近的两篇要更多，几篇人人都引的说明不了什么
+_REFS, _DISTANT_REFS = 3, 5
+#: 着重谈到的主题：分量至少是最重那个的一半，而且不是在摘要里只提过一次
+_CENTRAL, _TWICE = 0.5, 2.0
+#: 与保存过的论文接近到这个程度，才说是因为保存了它
+_LIKED: Final = 0.35
+#: 榜上前二十名才报名次；浏览次数只在提交不满一季、又胜过七成同龄论文时才报
+_TOP: Final = 20
+_SEASON, _WARM = 90, 0.7
+#: 一个主题在这边的分量至少是那边的两倍，才说是这边的
+_OURS: Final = 2.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Words:
+    """一种语言里的说法；``{}`` 处填书名。"""
+
+    mentions: str
+    citers: str
+    cited: str
+    cites: str
+    cites_many: str
+    refs: str
+    authors: str
+    topic: str
+    saved: str
+    more: str
+    boards: Mapping[str, str]
+    views: str
+    also: str
+    within: str
+    picked: str
+    both: str
+    ago: Mapping[int, str]
+
+
+_WORDS: Final = {
+    "zh": _Words(
+        mentions="《{}》正文 {n} 次提到它",
+        citers="你库里 {n} 篇都引用了它",
+        cited="《{}》引用了它",
+        cites="引用了你库里的《{}》",
+        cites_many="引用了你库里的 {n} 篇论文",
+        refs="和《{}》有 {n} 篇相同的参考文献",
+        authors="作者也写过你库里的《{}》",
+        topic="和《{}》都研究{topic}",
+        saved="因为你保存了《{}》",
+        more="因为你想多看《{}》这样的",
+        boards={"hot": "alphaXiv 本周第 {n}", "likes": "alphaXiv 本月点赞第 {n}"},
+        views="{days} 天里 {n} 次浏览",
+        also="，也研究{topic}",
+        within="，属于「{theme}」",
+        picked="从「{theme}」近 {days} 天 {n} 篇里选出",
+        both="同时研究{one}和{other}",
+        ago={0: "今天提交，{}", 1: "昨天提交，{}", 2: "前天提交，{}"},
+    ),
+    "en": _Words(
+        mentions="Mentioned {n} times in {}",
+        citers="Cited by {n} papers in your library",
+        cited="Cited by {}",
+        cites="Cites {} from your library",
+        cites_many="Cites {n} papers from your library",
+        refs="Shares {n} references with {}",
+        authors="From authors of {} in your library",
+        topic="About {topic}, like {}",
+        saved="Because you saved {}",
+        more="Because you want more like {}",
+        boards={
+            "hot": "No. {n} on alphaXiv this week",
+            "likes": "No. {n} by likes on alphaXiv this month",
+        },
+        views="{n} views in {days} days",
+        also="; also {topic}",
+        within="; in {theme}",
+        picked="From {n} new {theme} papers in {days} days",
+        both="Both {one} and {other}",
+        ago={0: "{}; new today", 1: "{}; one day old", 2: "{}; two days old"},
+    ),
+}
+
+
+class Explainer:
+    """替候选写理由；同一篇在不同的排里，先说与那一排有关的一条。
+
+    引用原话取自译本，首次读每篇约需几十毫秒，因此在工作线程里用。
+    """
+
+    def __init__(self, corpus: Corpus, themes: Sequence[Theme]) -> None:
+        """``themes`` 是当前的研究方向。"""
+        self._corpus = corpus
+        self._words = _WORDS[corpus.lang]
+        self._themes = {theme.id: theme for theme in themes}
+
+    def of(self, each: Candidate, *first: ReasonKind, near: str = "") -> list[Reason]:
+        """这篇候选的理由，``first`` 所列种类在前；``near`` 指定先比哪一篇库内论文。"""
+        found = [
+            *self._citing(each),
+            *self._relations(each, near or each.near),
+            *self._feedback(each),
+            *self._trending(each),
+            *self._bridge(each),
+            *self._picked(each),
+        ]
+        order = {kind: rank for rank, kind in enumerate(first)}
+        found.sort(key=lambda reason: order.get(reason.kind, len(order)))
+        return found[:_MOST]
+
+    # ---- 引用 ----
+
+    def _citing(self, each: Candidate) -> Iterator[Reason]:
+        """库内论文怎样引用它。"""
+        citers = sorted(each.citing, key=lambda key: (-each.citing[key], key))
+        if not citers:
+            return
+        words, top = self._words, citers[0]
+        said = {
+            key: found.text
+            for key in citers
+            if (found := said_about(self._corpus, key, each.ref))
+        }
+        often = each.citing[top]
+        found = []
+        if often >= _OFTEN:
+            found.append((self._say(words.mentions, top, n=often), [top]))
+        if citers[1:]:
+            quoted = sorted(citers, key=lambda key: key not in said)
+            found.append((words.citers.format(n=len(citers)), quoted))
+        elif often < _OFTEN:
+            found.append((self._say(words.cited, top), [top]))
+        if len(citers) >= _MANY:
+            found.reverse()
+        for text, papers in found:
+            if text:
+                quote = said.get(papers[0], "")
+                yield Reason(kind="cocited", text=text, papers=papers, quote=quote)
+
+    def _relations(self, each: Candidate, near: str) -> Iterator[Reason]:
+        """它与某一篇库内论文的关系：引用、相同的参考文献、同一批作者、同一个主题。"""
+        for papers, text in self._related(each, near):
+            if not text:
+                continue
+            ago = self._words.ago.get(-1 if each.age is None else each.age, "")
+            if ago and width(dated := ago.format(text)) <= _LIMIT:
+                yield Reason(kind="fresh", text=dated, papers=papers)
+            else:
+                yield Reason(kind="similar", text=text, papers=papers)
+
+    def _related(self, each: Candidate, near: str) -> Iterator[tuple[list[str], str]]:
+        words = self._words
+        if len(each.cites) > 1:
+            yield each.cites, words.cites_many.format(n=len(each.cites))
+        elif each.cites:
+            yield each.cites, self._say(words.cites, each.cites[0])
+        peer = near
+        if each.shared.get(near, 0) < _REFS:
+            peer = max(each.shared, key=lambda k: (each.shared[k], k), default="")
+        if each.shared.get(peer, 0) >= (_REFS if peer == near else _DISTANT_REFS):
+            yield [peer], self._say(words.refs, peer, n=each.shared[peer])
+        if each.authors:
+            peer = near if near in each.authors else each.authors[0]
+            yield [peer], self._say(words.authors, peer)
+        if near and (topic := self.common(each, near)):
+            yield [near], self._say(words.topic, near, topic=topic)
+
+    # ---- 其他来源 ----
+
+    def _feedback(self, each: Candidate) -> Iterator[Reason]:
+        mark = self._corpus.taste.papers.get(each.liked_key)
+        if mark is None or each.liked < _LIKED:
+            return
+        template = self._words.more if mark.taste > 0 else self._words.saved
+        if text := self._say(template, each.liked_key):
+            yield Reason(kind="feedback", text=text, papers=[each.liked_key])
+
+    def _trending(self, each: Candidate) -> Iterator[Reason]:
+        """榜上的名次或浏览次数，再说它和库里哪一篇有关。"""
+        board, place, _ = each.listed or ("hot", _TOP + 1, 0)
+        if place <= _TOP:
+            text = self._words.boards[board].format(n=place)
+        elif 0 < (each.age or 0) <= _SEASON and (each.warmth or 0) >= _WARM:
+            text = self._words.views.format(days=each.age, n=f"{each.card.views:,}")
+        else:
+            return
+        topic = self.common(each, each.near) if each.near else ""
+        related = self._words.also.format(topic=topic) if topic else ""
+        if not related and each.theme in self._themes:
+            related = self._words.within.format(theme=self._themes[each.theme].name)
+        if width(text + related) > _LIMIT:
+            related = ""
+        papers = [each.near] if topic and related else []
+        yield Reason(kind="trending", text=text + related, papers=papers)
+
+    def _bridge(self, each: Candidate) -> Iterator[Reason]:
+        """两个方向各取一个它着重谈到的主题，和各自最相关的一篇论文。"""
+        if each.second not in self._themes:
+            return
+        one = self._side(each, each.theme, each.second)
+        other = self._side(each, each.second, each.theme)
+        if one and other:
+            names = {"one": self._name(one[0]), "other": self._name(other[0])}
+            text = self._words.both.format(**names)
+            if width(text) <= _LIMIT:
+                papers = [one[1], other[1]]
+                yield Reason(kind="bridge", text=text, papers=papers)
+
+    def _side(self, each: Candidate, here: str, there: str) -> tuple[str, str] | None:
+        """它着重谈到、主要属于 ``here`` 的主题，以及那边谈得最多的一篇论文。"""
+        ours, theirs = self._share(here), self._share(there)
+        found = [
+            (each.topics[tid] * ours[tid], tid)
+            for tid in central(each.topics) & ours.keys()
+            if ours[tid] >= _OURS * theirs.get(tid, 0.0)
+        ]
+        if not found:
+            return None
+        topic = max(found)[1]
+        papers = self._corpus.papers
+        lead = max(
+            self._themes[here].papers, key=lambda k: (papers[k].topics.get(topic, 0), k)
+        )
+        return topic, lead
+
+    def _share(self, theme: str) -> dict[str, float]:
+        """各主题在一个方向里的分量，按篇平均。"""
+        keys = self._themes[theme].papers
+        total: dict[str, float] = {}
+        for key in keys:
+            for tid in central(self._corpus.papers[key].topics):
+                total[tid] = total.get(tid, 0.0) + 1 / len(keys)
+        return total
+
+    def _picked(self, each: Candidate) -> Iterator[Reason]:
+        """从某个方向近几天的多少篇里选出；别的都说不出时才用得上。"""
+        if each.theme not in self._themes or each.among is None:
+            return
+        days, count = each.among
+        name = self._themes[each.theme].name
+        text = self._words.picked.format(theme=name, days=days, n=count)
+        if count > 1 and width(text) <= _LIMIT:
+            papers = [each.near] if each.near else []
+            yield Reason(kind="theme", text=text, papers=papers)
+
+    # ---- 用词 ----
+
+    def common(self, each: Candidate, key: str) -> str:
+        """它和某篇库内论文都着重在谈的主题；没有则为空。"""
+        mine, theirs = each.topics, self._corpus.papers[key].topics
+        both = central(mine) & central(theirs)
+        best = min(both, key=lambda t: (-mine[t] * theirs[t], t), default="")
+        return self._name(best) if best else ""
+
+    def _name(self, topic: str) -> str:
+        return TOPICS[topic].name(self._corpus.lang)
+
+    def _say(self, template: str, key: str, **facts: object) -> str:
+        """把书名填进模板，长短以剩下的宽度为限；太挤了就不说。"""
+        room = _LIMIT - width(template.format("", **facts))
+        if room < _TIGHT:
+            return ""
+        paper = self._corpus.papers.get(key)
+        card = paper.card if paper else self._corpus.taste.papers[key].card
+        title = short_title(card, self._corpus.lang, min(room, _ROOMY))
+        return template.format(title, **facts)
+
+
+def central(topics: Mapping[str, float]) -> set[str]:
+    """一篇论文着重谈到的具体主题；各方向都会提到的侧面不算。"""
+    specific = {t: w for t, w in topics.items() if not TOPICS[t].broad}
+    least = max(_TWICE, _CENTRAL * max(specific.values(), default=0.0))
+    return {t for t, w in specific.items() if w >= least and t not in ASIDES}
+
+
+__all__ = ["Explainer", "central"]
