@@ -19,7 +19,7 @@ from texlate.server._common import confine_task_path, src_tar_path
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.explore.text import Space, Vector, cosine
 from texlate.server.library_index import build_paper, paper_key
-from texlate.server.paper_insight import Insight
+from texlate.server.paper_insight import Insight, load_points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -310,7 +310,7 @@ class CorpusLoader:
                 papers[paper.key] = replace(
                     paper,
                     group_id=choices.get(identity),
-                    insight=_load_insight(folder, rev),
+                    insight=load_points(folder, rev),
                     read=(folder / "reading.json").is_file(),
                 )
             return Corpus(papers, groups)
@@ -348,12 +348,3 @@ class CorpusLoader:
             )
 
         return await asyncio.to_thread(parse)
-
-
-def _load_insight(folder: Path, rev: int) -> Insight | None:
-    """读取与当前修订对应的精读；缺失或过期返回 ``None``。"""
-    try:
-        saved = json.loads((folder / "insight.json").read_bytes())
-        return Insight.model_validate(saved["result"]) if saved["rev"] == rev else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
