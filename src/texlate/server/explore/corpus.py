@@ -11,6 +11,7 @@ import math
 import re
 import time
 from collections import defaultdict
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -339,7 +340,9 @@ class CorpusLoader:
         )
         corpus.taste.settle(corpus)
         if settle_hues(corpus):
-            self._store.write("profile", corpus.profile)
+            # 只差颜色没记住，不该让整个探索打不开；下次读库时再存。
+            with suppress(OSError):
+                self._store.write("profile", corpus.profile)
         return corpus
 
     def _reading(
