@@ -2,7 +2,7 @@
 
 import { t } from "../i18n";
 import { publishedOf, stateOf, type Entry } from "./entries";
-import { percentOf, stepOf, troubleOf } from "./progress";
+import { briefOf, remainingOf, stepOf, troubleOf } from "./progress";
 import { month, s } from "./strings";
 
 export const DOT = " · ";
@@ -28,7 +28,7 @@ export function placeOf(entry: Entry): string {
 /** 阅读状态，一两个词 */
 export function statusOf(entry: Entry): string {
     const state = stateOf(entry);
-    if (state === "active") return `${percentOf(entry.task)}%`;
+    if (state === "active") return briefOf(entry.task);
     if (state === "failed") return troubleOf(entry.task)?.short ?? "";
     if (state === "reading") return s.progress(readPercent(entry));
     if (state === "file") return s.fileOnly;
@@ -42,16 +42,18 @@ export function noteOf(entry: Entry): string {
     const partly = task.status === "partial" && s.partly;
     const state = stateOf(entry);
     if (state === "reading") return placeOf(entry);
-    if (state === "unread" || state === "finished") {
-        const when = publishedOf(task);
+    const when = publishedOf(task);
+    const from = when ? month(when) : t.kind[task.kind];
+    if (state === "unread" || state === "finished")
         return line(
             state === "finished" && s.tags.finished,
             many,
             partly,
-            when ? month(when) : t.kind[task.kind],
+            from,
             state === "unread" && !!paper?.pages && s.pages(paper.pages),
         );
-    }
+    // 步骤已经写在封面的校样上，这里只补封面没有的
+    if (state === "active") return remainingOf(task) || from;
     if (state === "file") return line(t.kind[task.kind], s.fileOnly);
     return statusOf(entry);
 }

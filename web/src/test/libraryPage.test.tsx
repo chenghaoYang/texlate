@@ -2,7 +2,7 @@
 // 论文库页：清单、搜索与筛选、选中与键盘、删除与找回、分组建议。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { peek, savedPapers } from "../explore/papers";
+import { closePeek, peek, savedPapers } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
 import { closePalette, palette } from "../ui/commands";
 import { filed, group, paper } from "./_librarykit";
@@ -17,9 +17,11 @@ import {
     list,
     listed,
     menu,
+    menuGroups,
     openLibrary,
     picked,
     press,
+    rightClick,
     text,
     type,
 } from "./_librarypage";
@@ -40,6 +42,11 @@ const reading = (section = "方法", fraction = 0.4) => ({
 const search = ".lib-search input";
 const chip = (name: string) => choose(name, $$(".lib-chips")[0]);
 const chips = () => $$(".lib-chip").map(text);
+/** 描着焦点环的那一篇 */
+const current = () =>
+    $$('.lib-list:not([data-quiet]) [data-cursor][aria-selected="false"]').map(
+        (el) => el.dataset.paper,
+    );
 
 describe("清单", () => {
     it("正在翻译的在最前，排队的按先来后到，其余新的在前", async () => {
@@ -113,6 +120,25 @@ describe("清单", () => {
             expect.arrayContaining(["查看原因", "再翻译一次", "换个排版引擎…"]),
         );
         expect(menu()).not.toContain("标为已读");
+    });
+
+    it("右键只列常用的三组和删除，其余在条目的「更多」里", async () => {
+        await openLibrary({ tasks: { a: { arxiv_id: "2612.00001" }, b: {} } });
+        const usual = [
+            ["打开", "速览", "就这篇提问"],
+            ["稍后读", "标为已读"],
+            ["移到分组…", "复制链接"],
+            ["删除"],
+        ];
+        rightClick("a");
+        expect(menuGroups()).toEqual(usual);
+
+        await choose("《A》的更多操作", item("a"));
+        const extra =
+            "AI 精读、在星图中查看、显示简介、复制题目、下载…、另译一版…";
+        expect(menu()).toEqual(
+            expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
+        );
     });
 });
 
@@ -302,9 +328,9 @@ describe("选中与键盘", () => {
 
     it("方向键移动，X 勾选，⌘A 全选，Esc 取消", async () => {
         await openLibrary({ tasks: four });
-        list().focus();
         press("ArrowRight");
-        expect(picked()).toEqual(["b"]);
+        expect(picked()).toEqual(["a"]);
+        press("ArrowRight");
         press("ArrowRight", { shiftKey: true });
         expect(picked()).toEqual(["b", "c"]);
         press("Escape");
@@ -398,6 +424,80 @@ describe("选中与键盘", () => {
         undo();
         await flush();
         expect(data.papers.a.group_id).toBe("g1");
+    });
+
+    it("一篇没选时，空格、S、E、G 和删除作用于描着边的当前项", async () => {
+        const { data, trashed } = await openLibrary({
+            groups: [group("g1", "视频理解")],
+            tasks: four,
+        });
+        const feedback = vi
+            .spyOn(api, "feedback")
+            .mockResolvedValue({ papers: [card("task:b", { saved: true })] });
+        click("b");
+        press("Escape");
+        expect(picked()).toEqual([]);
+        expect(current()).toEqual(["b"]);
+
+        press(" ");
+        expect(peek()?.paper.task_id).toBe("b");
+        closePeek();
+        press("s");
+        await flush();
+        expect(feedback).toHaveBeenCalledWith({
+            key: "task:b",
+            signal: "save",
+        });
+        press("e");
+        await flush();
+        expect(data.papers.b.finished).toBe(true);
+        press("g");
+        (await palette()!.at!.children!())[0].run();
+        closePalette();
+        await flush();
+        expect(data.papers.b.group_id).toBe("g1");
+        press("Backspace", { metaKey: true });
+        await flush();
+        expect([...trashed]).toEqual(["b"]);
+        // 删掉之后当前项落到下一篇，可以接着按
+        expect(current()).toEqual(["c"]);
+        press("Backspace");
+        await flush();
+        expect([...trashed]).toEqual(["b", "c"]);
+        press("Enter");
+        await flush();
+        const now = here();
+        expect(now.page === "reader" && now.taskId).toBe("d");
+    });
+
+    it("点空白处之后没有当前项，快捷键不动任何一篇，方向键接着走", async () => {
+        const { trashed } = await openLibrary({ tasks: four });
+        click("b");
+        const page = $$("main.lib")[0];
+        // jsdom 没有布局，不写宽度会当成按在滚动条上
+        Object.defineProperty(page, "clientWidth", { value: 800 });
+        for (const type of ["pointerdown", "pointerup"])
+            page.dispatchEvent(
+                new PointerEvent(type, { bubbles: true, pointerType: "mouse" }),
+            );
+        expect([picked(), current()]).toEqual([[], []]);
+        press(" ");
+        press("Backspace");
+        await flush();
+        expect(peek()).toBeUndefined();
+        expect(trashed.size).toBe(0);
+        press("ArrowRight");
+        expect(picked()).toEqual(["c"]);
+    });
+
+    it("点过工具栏上的按钮、没有控件拿着焦点时，按键仍归清单", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        list().blur();
+        expect(document.activeElement).toBe(document.body);
+        press("ArrowRight");
+        expect(picked()).toEqual(["b"]);
+        expect(document.activeElement).toBe(list());
     });
 
     it("焦点离开清单后，选中变灰而不丢", async () => {

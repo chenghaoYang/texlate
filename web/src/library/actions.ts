@@ -25,6 +25,21 @@ import {
 import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
 import { a } from "./strings";
 
+/** 右键菜单里的各组：打开与提问、标记、整理与带走、删除 */
+const USUAL = [
+    [
+        "library.open",
+        "library.peek",
+        "library.compare",
+        "library.ask",
+        "library.stop",
+        "library.rerun",
+    ],
+    ["library.keep", "library.read"],
+    ["library.group", "library.link"],
+    ["library.remove"],
+];
+
 const taskIds = (entries: readonly Entry[]) =>
     entries.flatMap((entry) => entry.editions.map((task) => task.task_id));
 
@@ -82,7 +97,10 @@ export function createActions(desk: Desk) {
         });
     };
 
-    /** 按「打开、高频、整理、研究、资料、复制与导出、删除」分段 */
+    /**
+     * 能做的全部，按「打开、整理、了解、带走、重译、删除」分段。命令面板、菜单栏
+     * 和条目上的「更多」列出全部，右键只列常用的（见 USUAL）。
+     */
     const parts = (entries: readonly Entry[], at: () => At): Command[][] => {
         const n = entries.length;
         const one = n === 1 ? entries[0] : undefined;
@@ -128,11 +146,72 @@ export function createActions(desk: Desk) {
                     // 还不能读的没有内容可看，改为说明它的情况
                     run: () => (canRead ? desk.peek(one!) : setInfo(one!.id)),
                 }),
+                ...only(explore && canRead && n > 1, {
+                    id: "library.compare",
+                    label: a.compare(n),
+                    icon: "versus",
+                    disabled: n > ASK_LIMIT,
+                    run: () => askAbout(entries, a.compareQuestion),
+                }),
+                ...common.ask,
                 ...only(state === "active", {
                     id: "library.stop",
                     label: a.stop,
                     icon: "stop",
                     run: () => void stop(task!),
+                }),
+            ],
+            [...common.keep, ...common.read, ...common.group],
+            [
+                ...only(explore && canRead && one, {
+                    id: "library.insight",
+                    label: a.insight,
+                    icon: "sparkle",
+                    aliases: ["insight", "精读", "解读"],
+                    run: () => setInsight(one),
+                }),
+                ...common.atlas,
+                ...only(one, {
+                    id: "library.info",
+                    label: a.info,
+                    icon: "info",
+                    keys: "⌘I",
+                    aliases: ["info", "index", "目录", "摘要", "章节"],
+                    run: () =>
+                        setInfo(info() === one!.id ? undefined : one!.id),
+                }),
+            ],
+            [
+                ...common.link,
+                ...common.title,
+                ...common.pdf,
+                ...only(task && isTerminal(task.status) && state !== "failed", {
+                    id: "library.files",
+                    label: a.files,
+                    icon: "download",
+                    rare: true,
+                    aliases: ["download", "导出", "分享包"],
+                    run: () => void showDownloads(task!, at()),
+                }),
+            ],
+            [
+                ...only(one && one.editions.length > 1, {
+                    id: "library.editions",
+                    label: a.editions,
+                    icon: "stack",
+                    run: () =>
+                        setEditions({
+                            entry: one!,
+                            at: coverElement(one!.id) ?? document.body,
+                        }),
+                }),
+                ...only(canRead && task?.arxiv_id, {
+                    id: "library.another",
+                    label: a.another,
+                    icon: "translate",
+                    rare: true,
+                    run: () =>
+                        navigate({ page: "home", arxivId: task!.arxiv_id! }),
                 }),
                 ...only(task && canRerun(task), {
                     id: "library.rerun",
@@ -153,67 +232,6 @@ export function createActions(desk: Desk) {
                     ),
                 ),
             ],
-            [...common.keep, ...common.read, ...common.group],
-            [
-                ...only(explore && canRead && one, {
-                    id: "library.insight",
-                    label: a.insight,
-                    icon: "sparkle",
-                    aliases: ["insight", "精读", "解读"],
-                    run: () => setInsight(one),
-                }),
-                ...only(explore && canRead && n > 1, {
-                    id: "library.compare",
-                    label: a.compare(n),
-                    icon: "versus",
-                    disabled: n > ASK_LIMIT,
-                    run: () => askAbout(entries, a.compareQuestion),
-                }),
-                ...common.ask,
-                ...common.atlas,
-            ],
-            [
-                ...only(one, {
-                    id: "library.info",
-                    label: a.info,
-                    icon: "info",
-                    keys: "⌘I",
-                    aliases: ["info", "index", "目录", "摘要", "章节"],
-                    run: () =>
-                        setInfo(info() === one!.id ? undefined : one!.id),
-                }),
-                ...only(one && one.editions.length > 1, {
-                    id: "library.editions",
-                    label: a.editions,
-                    icon: "stack",
-                    run: () =>
-                        setEditions({
-                            entry: one!,
-                            at: coverElement(one!.id) ?? document.body,
-                        }),
-                }),
-                ...only(canRead && task?.arxiv_id, {
-                    id: "library.another",
-                    label: a.another,
-                    icon: "translate",
-                    rare: true,
-                    run: () =>
-                        navigate({ page: "home", arxivId: task!.arxiv_id! }),
-                }),
-            ],
-            [
-                ...common.link,
-                ...common.title,
-                ...common.pdf,
-                ...only(task && isTerminal(task.status) && state !== "failed", {
-                    id: "library.files",
-                    label: a.files,
-                    icon: "download",
-                    rare: true,
-                    aliases: ["download", "导出", "分享包"],
-                    run: () => void showDownloads(task!, at()),
-                }),
-            ],
             [
                 {
                     id: "library.remove",
@@ -228,17 +246,31 @@ export function createActions(desk: Desk) {
         ].filter((part) => part.length > 0) as Command[][];
     };
 
+    const lined = (groups: MenuEntry[][]): MenuEntry[] =>
+        groups
+            .filter((group) => group.length)
+            .flatMap((group, index) => (index ? ["-", ...group] : group));
+    /** 从按钮弹出的菜单：全部列出 */
     const menu = (entries: readonly Entry[], at: At): MenuEntry[] =>
-        parts(entries, () => at).flatMap((part, index) => [
-            ...(index ? (["-"] as const) : []),
-            ...part,
-        ]);
+        lined(parts(entries, () => at));
+    /** 右键菜单：只留常用的三组，删除单独在最后 */
+    const shortMenu = (entries: readonly Entry[], at: At): MenuEntry[] => {
+        const all = new Map(
+            parts(entries, () => at)
+                .flat()
+                .map((command) => [command.id, command]),
+        );
+        return lined(
+            USUAL.map((ids) => ids.flatMap((id) => all.get(id) ?? [])),
+        );
+    };
 
     return {
         open,
         remove,
         parts,
         menu,
+        shortMenu,
         chooseGroup,
         askAbout,
         remedy: (entry: Entry) => remedyOf(entry.task),

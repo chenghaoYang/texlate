@@ -69,6 +69,20 @@ describe("右键菜单", () => {
         expect(names()).toEqual(["打开↩", "重试"]);
     });
 
+    it("按钮下面放不开时翻到按钮上面，不盖住按钮", () => {
+        mountToBody(() => <MenuHost />);
+        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+            300,
+        );
+        const button = document.createElement("button");
+        button.getBoundingClientRect = () =>
+            ({ left: 10, top: 700, bottom: 730 }) as DOMRect;
+        showMenu(button, [item("打开"), item("删除")]);
+        const { style } = document.querySelector<HTMLElement>(".ui-menu")!;
+        expect(Number.parseInt(style.top) + 300).toBeLessThan(700);
+        vi.restoreAllMocks();
+    });
+
     it("系统菜单返回的序号对应过滤之后的那一项", async () => {
         const open = item("打开");
         const postMessage = vi.fn().mockResolvedValue(0);
