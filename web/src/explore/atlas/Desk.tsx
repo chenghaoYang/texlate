@@ -28,19 +28,20 @@ import {
 } from "./actions";
 import AtlasMap, { type MapHandle } from "./AtlasMap";
 import type { Chart, Isle } from "./chart";
+import type { Coast } from "./coast";
 import Finder from "./Finder";
 import Inspector from "./Inspector";
 import Legend from "./Legend";
-import { meaning, type Lens } from "./lenses";
+import type { Layout, Lens } from "./lenses";
 import { createModel, type Choice } from "./model";
-import type { Target } from "./names";
 import Outline, { type OutlineHandle } from "./Outline";
 import { Swatch } from "./parts";
 import { createPlayer } from "./play";
 import Quarters from "./Quarters";
 import { quartersOf } from "./strip";
-import TimeStrip from "./TimeStrip";
 import { kindName, s, spanText } from "./strings";
+import type { Target } from "./tags";
+import TimeStrip from "./TimeStrip";
 
 const LENSES: Lens[] = ["meaning", "time", "citation"];
 /** 浮层离窗口边的距离，以及顶栏、时间条、四季度小图各多高，与 atlas.css 一致 */
@@ -49,8 +50,11 @@ const BAR = 52;
 const STRIP = 72;
 const QUARTERS = 188;
 const PANEL = 340;
-/** 图例那一行；全图时岛屿不被它压住 */
-const LEGEND = 40;
+/** 图例那一行，连同上面留的一点空；全图时岛屿不被它压住 */
+const LEGEND = 50;
+/** 分行的两种排列：行首多宽（窄窗口时窄一些），刻度字多高 */
+const GUTTER = [136, 100] as const;
+const TICKS = 22;
 
 const ARROWS: Record<string, [number, number]> = {
     ArrowLeft: [-1, 0],
@@ -71,6 +75,9 @@ const focusOf = (choice: Choice | undefined): string | undefined => {
 
 export default function Desk(props: {
     chart: Chart;
+    /** 按相似排列的位置，和那时的海岸 */
+    home: Layout;
+    coast: Coast;
     built: number;
     /** 后台正在做的事；没有在做时为空 */
     working: string;
@@ -97,17 +104,18 @@ export default function Desk(props: {
             ? quartersOf(chart.papers, chart.isles, calendar[1])
             : [];
     });
-    const home = createMemo(() => meaning(chart));
     const panel = () => Math.min(PANEL, Math.round(width() * 0.46));
+    const rowed = () => model.lens() !== "meaning";
+    const gutter = () => (rowed() ? GUTTER[width() < 860 ? 1 : 0] : 0);
     const inset = createMemo(
         (): [number, number, number, number] => [
-            BAR + 6,
+            BAR + EDGE + (rowed() ? TICKS : 0),
             model.choice() ? panel() + EDGE * 2 : EDGE * 2,
             (model.calendar() ? STRIP + EDGE : 0) +
                 (comparing() ? QUARTERS + EDGE : 0) +
                 EDGE +
                 LEGEND,
-            EDGE * 2,
+            EDGE * 2 + gutter(),
         ],
         undefined,
         { equals: (a, b) => a.join() === b.join() },
@@ -185,7 +193,6 @@ export default function Desk(props: {
         if (!next) return;
         if (extend && model.chosen().length) model.toggle(next);
         else model.choose([next]);
-        handle()?.reveal({ kind: "papers", papers: [next] }, false);
     };
     const onKey = (e: KeyboardEvent) => {
         if (e.defaultPrevented || e.isComposing) return;
@@ -385,6 +392,7 @@ export default function Desk(props: {
                 "--atlas-quarters": `${QUARTERS}px`,
                 "--atlas-low": `${inset()[2] - LEGEND}px`,
                 "--atlas-aside": `${model.choice() ? panel() + EDGE : 0}px`,
+                "--atlas-gutter": `${EDGE * 2 + gutter()}px`,
             }}
         >
             <Show
@@ -400,9 +408,12 @@ export default function Desk(props: {
             >
                 <AtlasMap
                     chart={chart}
+                    home={props.home}
+                    coast={props.coast}
                     built={props.built}
                     model={model}
                     inset={inset()}
+                    gutter={gutter()}
                     ready={setHandle}
                     unable={() => setFlat(true)}
                     onView={(away, here) => {
@@ -442,23 +453,25 @@ export default function Desk(props: {
                             {(isle) => (
                                 <p>
                                     <Swatch hue={isle().hue} />
-                                    {s.here(isle().name)}
+                                    {s.here(isle().call)}
                                 </p>
                             )}
                         </Show>
                     </Show>
                 </div>
-                <div class="atlas-lens ui-glass">
-                    <Segmented
-                        ariaLabel={s.lens}
-                        value={model.lens()}
-                        options={LENSES.map((value) => ({
-                            value,
-                            label: s[value],
-                        }))}
-                        onChange={model.setLens}
-                    />
-                </div>
+                <Show when={model.calendar()} fallback={<span />}>
+                    <div class="atlas-lens ui-glass">
+                        <Segmented
+                            ariaLabel={s.lens}
+                            value={model.lens()}
+                            options={LENSES.map((value) => ({
+                                value,
+                                label: s[value],
+                            }))}
+                            onChange={model.setLens}
+                        />
+                    </div>
+                </Show>
                 <div class="atlas-head-tools">
                     <Finder
                         chart={chart}
@@ -562,7 +575,7 @@ export default function Desk(props: {
                 <Show when={comparing()}>
                     <Quarters
                         chart={chart}
-                        layout={home()}
+                        layout={props.home}
                         model={model}
                         quarters={quarters()}
                         onClose={() => setComparing(false)}

@@ -1,6 +1,8 @@
 // 地形：论文越密的地方越高。每个星群各自累加密度，再减去邻居的密度，
 // 两座岛之间因此总有一道水面。高度场画在固定网格上，点移动或增减时重算。
 
+import { cutAt } from "./paint/grain";
+
 /** 世界坐标的画幅：三个镜头共用，原点在中心，y 轴向下 */
 export const WORLD = { width: 2.8, height: 2 } as const;
 
@@ -102,35 +104,55 @@ export function raise(
         height[at] = Math.max(0, height[at] - rival[at] * APART);
 }
 
-/** 某处的高度，双线性插值 */
-export function heightAt(field: Field, x: number, y: number): number {
+/** 某处的高度，三次 B 样条；与着色器算得一样 */
+function splineAt(field: Field, x: number, y: number): number {
     const { cols, rows, cell, left, top, height } = field;
-    const u = Math.min(cols - 1.001, Math.max(0, (x - left) / cell - 0.5));
-    const v = Math.min(rows - 1.001, Math.max(0, (y - top) / cell - 0.5));
-    const i = Math.floor(u);
-    const j = Math.floor(v);
-    const fx = u - i;
-    const fy = v - j;
-    const at = j * cols + i;
-    return (
-        (height[at] * (1 - fx) + height[at + 1] * fx) * (1 - fy) +
-        (height[at + cols] * (1 - fx) + height[at + cols + 1] * fx) * fy
-    );
+    const u = (x - left) / cell - 0.5;
+    const v = (y - top) / cell - 0.5;
+    const i = Math.floor(u) - 1;
+    const j = Math.floor(v) - 1;
+    if (i < 0 || j < 0 || i + 3 >= cols || j + 3 >= rows) return 0;
+    const [a, b, c, d] = spline(u - i - 1);
+    const down = spline(v - j - 1);
+    let sum = 0;
+    for (let k = 0; k < 4; k++) {
+        const at = (j + k) * cols + i;
+        sum +=
+            down[k] *
+            (a * height[at] +
+                b * height[at + 1] +
+                c * height[at + 2] +
+                d * height[at + 3]);
+    }
+    return sum;
 }
+const spline = (f: number): [number, number, number, number] => {
+    const g = 1 - f;
+    return [
+        (g * g * g) / 6,
+        (4 - 6 * f * f + 3 * f * f * f) / 6,
+        (4 - 6 * g * g + 3 * g * g * g) / 6,
+        (f * f * f) / 6,
+    ];
+};
 
 /** 某处踩在第几层纸上，0 是海岸那一层，水面返回 -1 */
 export function layerAt(field: Field, x: number, y: number): number {
-    const height = heightAt(field, x, y);
     let layer = -1;
-    while (layer + 1 < LEVELS.length && height > LEVELS[layer + 1]) layer++;
+    while (
+        layer + 1 < LEVELS.length &&
+        splineAt(field, ...cutAt(x, y, layer + 1)) > LEVELS[layer + 1]
+    )
+        layer++;
     return layer;
 }
 
-/** 某处是哪座岛，水面返回 -1 */
+/** 某处是哪座岛，水面返回 -1；岸线与画面上的一致 */
 export function islandAt(field: Field, x: number, y: number): number {
-    if (heightAt(field, x, y) <= LEVELS[0]) return -1;
+    const [u, v] = cutAt(x, y, 0);
+    if (splineAt(field, u, v) <= LEVELS[0]) return -1;
     const { cols, rows, cell, left, top, owner } = field;
-    const i = Math.floor((x - left) / cell);
-    const j = Math.floor((y - top) / cell);
+    const i = Math.floor((u - left) / cell);
+    const j = Math.floor((v - top) / cell);
     return i < 0 || j < 0 || i >= cols || j >= rows ? -1 : owner[j * cols + i];
 }

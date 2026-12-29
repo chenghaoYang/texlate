@@ -1,15 +1,14 @@
-// 弧线：论文之间的关系，以及两岛之间表示空白的虚线桥。
+// 线：论文之间的关系是一条弧，两岛之间的航线由许多小段首尾相接。
 // 有方向的关系从起点到终点由粗变细。
 
 import { createProgram } from "./program";
 import { SIGHT, sightUniforms, type Sight } from "./sight";
 import type { Rgb } from "./tones";
 
-/** 每条弧的数据：起点 x、y、层、起点留空；终点同；弯度、线宽、线型、透明度；生长、收细、备用两位 */
-export const ARC_SIZE = 16;
-export const SOLID = 0;
-export const DASHED = 1;
-export const DOTTED = 2;
+/** 每一段的数据：起点 x、y、层、起点留空；终点同；弯度、线宽、线型、透明度；
+    画到几成、终点收到几成宽、前面已经走了多远（世界坐标）、备用 */
+export const LINE_SIZE = 16;
+export const STYLES = { solid: 0, dashed: 1, dotted: 2 } as const;
 
 const STEPS = 48;
 
@@ -18,7 +17,7 @@ precision highp float;
 layout(location = 0) in vec4 aFrom;
 layout(location = 1) in vec4 aTo;
 layout(location = 2) in vec4 aLook;  // 弯度、线宽、线型、透明度
-layout(location = 3) in vec4 aGrow;  // 画到几成、终点收到几成宽
+layout(location = 3) in vec4 aGrow;  // 画到几成、终点收到几成宽、前面走了多远
 ${SIGHT}
 out float vSide;
 out float vAlong;
@@ -28,7 +27,7 @@ void main() {
     vec2 a = project(aFrom.xyz);
     vec2 b = project(aTo.xyz);
     vec2 chord = b - a;
-    float far = max(length(chord), 1.0);
+    float far = max(length(chord), 0.01);
     vec2 bend = vec2(chord.y, -chord.x) * aLook.x;
     vec2 c = (a + b) * 0.5 + bend;
     float from = min(0.45, aFrom.w * uDpr / far);
@@ -41,7 +40,8 @@ void main() {
     float sign = float(gl_VertexID & 1) * 2.0 - 1.0;
     vHalf = aLook.y * uDpr * 0.5 * mix(1.0, aGrow.y, t);
     vSide = sign * (vHalf + uDpr);
-    vAlong = t * far * (1.0 + aLook.x * aLook.x * 1.6);
+    // 接着前一段往下数，虚线才不会在接头处断开
+    vAlong = aGrow.z * uScale + t * far * (1.0 + aLook.x * aLook.x * 1.6);
     vStyle = aLook.zw;
     gl_Position = toClip(at + side * vSide);
 }`;
@@ -69,11 +69,11 @@ void main() {
     color = vec4(uInk * alpha, alpha);
 }`;
 
-export interface Arcs {
+export interface Lines {
     draw(sight: Sight, ink: Rgb, data: Float32Array, count: number): void;
 }
 
-export function createArcs(gl: WebGL2RenderingContext): Arcs {
+export function createLines(gl: WebGL2RenderingContext): Lines {
     const program = createProgram(gl, VERTEX, FRAGMENT);
     const array = gl.createVertexArray();
     const buffer = gl.createBuffer();
@@ -81,7 +81,7 @@ export function createArcs(gl: WebGL2RenderingContext): Arcs {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (const at of [0, 1, 2, 3]) {
         gl.enableVertexAttribArray(at);
-        gl.vertexAttribPointer(at, 4, gl.FLOAT, false, ARC_SIZE * 4, at * 16);
+        gl.vertexAttribPointer(at, 4, gl.FLOAT, false, LINE_SIZE * 4, at * 16);
         gl.vertexAttribDivisor(at, 1);
     }
     gl.bindVertexArray(null);
@@ -97,7 +97,7 @@ export function createArcs(gl: WebGL2RenderingContext): Arcs {
                 data,
                 gl.DYNAMIC_DRAW,
                 0,
-                count * ARC_SIZE,
+                count * LINE_SIZE,
             );
             gl.drawArraysInstanced(
                 gl.TRIANGLE_STRIP,
