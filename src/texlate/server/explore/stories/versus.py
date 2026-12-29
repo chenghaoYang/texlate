@@ -11,7 +11,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import everything_about
-from texlate.server.explore.excerpt import naming, tight, width
+from texlate.server.explore.excerpt import naming, tight
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.explore.notes import cited, conclusion, method_of, relations_of
 from texlate.server.explore.questions import doubts_of
@@ -51,8 +51,8 @@ _SHARED: Final = 3
 _CELL: Final = 84
 _FEW: Final = 24
 _ROOTS: Final = 3
-#: 照录的原话最宽这么多，以汉字计
-_QUOTED: Final = 160
+#: 照录的原话最多这么多个字符
+_QUOTED: Final = 400
 #: 精读写两篇关系时开头的词，和指代另一篇的说法
 _OPPOSED: Final = "对立"
 _IT = re.compile(r"对方|^它")
@@ -71,7 +71,7 @@ _AGAINST: Final = {
     ),
 }
 _OURS: Final = {
-    "zh": re.compile(r"我们|本文|本方法|本研究|这一得分|这一结果"),
+    "zh": re.compile(r"我们|本文|本方法|本研究"),
     "en": re.compile(r"\b(?:we|our|ours)\b", re.IGNORECASE),
 }
 
@@ -284,10 +284,10 @@ def _compares(desk: Desk, teller: str, key: str, ref: str) -> Said | None:
     if not name:
         return None
     for said in everything_about(desk.corpus, teller, ref):
-        ours = _OURS[desk.lang].search(said.text) or (own and own in said.text)
+        ours = _OURS[desk.lang].search(said.whole) or (own and own in said.whole)
         direct = ours and _AGAINST[desk.lang].search(said.text)
         named = name in said.text.lower() and name in said.original.lower()
-        if direct and named and said.trace and width(said.whole) <= _QUOTED:
+        if direct and named and said.trace and len(said.original) <= _QUOTED:
             return said
     return None
 

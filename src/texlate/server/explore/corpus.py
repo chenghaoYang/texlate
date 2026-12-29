@@ -13,13 +13,19 @@ import re
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, src_tar_path
+from texlate.server._common import (
+    confine_task_path,
+    published_input_root,
+    src_tar_path,
+)
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
+from texlate.server.explore.passages import Translation
 from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
@@ -29,7 +35,6 @@ from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.insight import InsightReading
@@ -98,8 +103,9 @@ class LibraryPaper:
     #: 入库与上次打开阅读的时间；没打开过为 0
     added: float = 0
     opened: float = 0
-    #: 已发布的译本，原文与译文逐段对照
+    #: 已发布的译本，原文与译文逐段对照；和它的 LaTeX 源码所在的目录
     dual: Path | None = None
+    base: Path = Path()
     #: 词表主题的分量，构造时由题目、关键词与摘要算出
     topics: dict[str, float] = field(default_factory=dict)
 
@@ -109,6 +115,14 @@ class LibraryPaper:
             abstract = self.abstract_original or self.card.abstract
             words = "; ".join(self.keywords)
             self.topics = weigh(((self.card.title, 3.0), (words, 2.0), (abstract, 1.0)))
+
+    @property
+    def translation(self) -> Translation | None:
+        """已发布的译本；没有时为空。"""
+        if self.dual is None:
+            return None
+        rev, main = int(self.row["published_rev"]), self.row.get("main_tex")
+        return Translation(self.dual, rev, self.base, str(main or ""))
 
     def parts(self) -> list[tuple[str, float]]:
         """参与内容相似度的文本及权重。"""
@@ -520,6 +534,7 @@ class CorpusLoader:
                 abstract_original=entry.abstract_original,
                 references=read_references(source, count_mentions(dual)),
                 dual=dual,
+                base=published_input_root(folder, row) / "base",
             )
 
         return await asyncio.to_thread(parse)
