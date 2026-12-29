@@ -22,7 +22,7 @@ from texlate.arxiv.ratelimit import RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
 from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
-from texlate.server.explore.corpus import published_of, title_key
+from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import Month, PaperCard
 
 if TYPE_CHECKING:
@@ -38,14 +38,12 @@ _ARXIV_SHARE = 120
 #: 检索与榜单半天内复用：每天首次打开必定重查，同一天反复编排不重复请求
 _FRESH = 6 * HOUR
 _NEIGHBOURS = 7 * DAY
-#: 查不到的标题、还没有的导读和参考文献，隔这么久再问一次
-_ABSENT_TITLE = 30 * DAY
-_ABSENT_DETAIL = 2 * DAY
-_FIELDS = "(cat:cs.* OR cat:stat.ML OR cat:eess.AS OR cat:eess.IV)"
-#: 一次检索最多并列的短语数，以及一次按标题认领的篇数；受网址长度限制
+#: 还没有的导读和参考文献，隔这么久再问一次
+_ABSENT = 2 * DAY
+FIELDS = "(cat:cs.* OR cat:stat.ML OR cat:eess.AS OR cat:eess.IV)"
+#: 一次检索最多并列的短语数，受网址长度限制
 _MAX_PHRASES = 6
-_TITLES_PER_QUERY = 10
-_TITLE_WORDS = 14
+_MOST_WORDS = 14
 #: arXiv 失败时改由 alphaXiv 逐篇查，篇数太多就算了
 _FALLBACK = 12
 
@@ -84,7 +82,7 @@ class Sources:
         clauses = [c for p in phrases[:_MAX_PHRASES] if (c := _clause(p))]
         if not clauses:
             return []
-        query = f"({' OR '.join(clauses)}) AND {_FIELDS}"
+        query = f"({' OR '.join(clauses)}) AND {FIELDS}"
         key = f"{limit} {query}"
         ids = self.cache.get("search", key, _FRESH)
         if ids is None:
@@ -123,33 +121,16 @@ class Sources:
             if (card := self.known(aid)) is not None
         }
 
-    async def find(self, titles: Iterable[str]) -> dict[str, PaperCard]:
-        """按标题认领 arXiv 论文，键为 ``title_key``；认不出的不返回。"""
-        wanted = {title_key(title): title for title in titles}
-        out: dict[str, PaperCard] = {}
-        unknown: list[str] = []
-        for key in wanted:
-            aid = self.cache.get("title", key)
-            if aid and (card := self.known(aid)) is not None:
-                out[key] = card
-            elif self.cache.get("title", key, _ABSENT_TITLE) is None:
-                unknown.append(key)
-        for start in range(0, len(unknown), _TITLES_PER_QUERY):
-            batch = unknown[start : start + _TITLES_PER_QUERY]
-            query = " OR ".join(f'ti:"{_plain(wanted[key])}"' for key in batch)
-            found = await self._arxiv(
-                lambda f, q=query: search_metadata(q, fetcher=f, limit=60, newest=False)
-            )
-            if found is None:
-                break
-            hits = {title_key(paper.title): paper for paper in found[0]}
-            self._remember(map(_card, hits.values()))
-            for key in batch:
-                hit = hits.get(key)
-                self.cache.put("title", key, hit.arxiv_id if hit else "")
-                if hit and (card := self.known(hit.arxiv_id)) is not None:
-                    out[key] = card
-        return out
+    async def query(self, query: str, *, limit: int) -> list[PaperCard] | None:
+        """按相关度查 arXiv，``query`` 是完整的检索式；请求没有成功时为 ``None``。"""
+        found = await self._arxiv(
+            lambda f: search_metadata(query, fetcher=f, limit=limit, newest=False)
+        )
+        if found is None:
+            return None
+        self._remember(map(_card, found[0]))
+        ids = (paper.arxiv_id for paper in found[0])
+        return [card for aid in ids if (card := self.known(aid)) is not None]
 
     async def monthly(
         self, phrases: Sequence[str], months: Sequence[str]
@@ -162,7 +143,7 @@ class Sources:
         out: list[Month] = []
         current = f"{date.today():%Y-%m}"  # noqa: DTZ011 -- 与用户所见日期一致
         for month in months if clauses else ():
-            query = f"({' OR '.join(clauses)}) AND {_FIELDS} AND {_within(month)}"
+            query = f"({' OR '.join(clauses)}) AND {FIELDS} AND {_within(month)}"
             count = self.cache.get("month", query, DAY if month >= current else None)
             if count is None:
                 found = await self._arxiv(
@@ -262,10 +243,15 @@ class Sources:
         """近两天问过，或当前离线，就不必再问。"""
         return (
             env_flag(ENV_OFFLINE, default=False)
-            or self.cache.get(kind, arxiv_id, _ABSENT_DETAIL) is not None
+            or self.cache.get(kind, arxiv_id, _ABSENT) is not None
         )
 
-    # ---- 名片 ----
+    # ---- 只读缓存，不联网 ----
+
+    def cited_by(self, arxiv_id: str) -> list[str]:
+        """某篇引用的 arXiv 编号；还没取过参考文献时为空。"""
+        saved = self.cache.get("references", arxiv_id) or []
+        return [aid for aid, _ in saved if aid]
 
     def known(self, arxiv_id: str) -> PaperCard | None:
         """缓存里的名片，附上中文题目；不联网。"""
@@ -317,9 +303,9 @@ def _card(paper: PaperMeta) -> PaperCard:
     )
 
 
-def _plain(phrase: str) -> str:
+def plain(phrase: str) -> str:
     """去掉检索式里有含义的符号，只留词。"""
-    return " ".join(re.findall(r"[\w.+-]*\w", phrase)[:_TITLE_WORDS])
+    return " ".join(re.findall(r"[\w.+-]*\w", phrase)[:_MOST_WORDS])
 
 
 def _clause(phrase: str) -> str:
@@ -327,7 +313,7 @@ def _clause(phrase: str) -> str:
 
     带中文的短语不是通用检索词，多半是用户自己的话，一律不发。
     """
-    words = _plain(phrase)
+    words = plain(phrase)
     if not words or not words.isascii():
         return ""
     if words.count(" ") <= 2:  # noqa: PLR2004 -- 三个词以内
@@ -363,4 +349,4 @@ async def lookup(keys: Iterable[str]) -> dict[str, PaperCard]:
     return await _active.lookup(keys)
 
 
-__all__ = ["Sources", "install", "lookup", "search_arxiv"]
+__all__ = ["FIELDS", "Sources", "install", "lookup", "plain", "search_arxiv"]

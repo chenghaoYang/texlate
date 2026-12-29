@@ -836,6 +836,7 @@ export interface components {
     Reason: {
       kind: "theme" | "cocited" | "similar" | "trending" | "fresh" | "feedback" | "bridge" | "contrast";
       papers: string[];
+      quote: string;
       text: string;
     };
     RefLookupItem: {
