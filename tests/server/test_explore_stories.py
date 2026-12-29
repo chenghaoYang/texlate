@@ -76,6 +76,45 @@ def test_a_step_that_gave_two_names_goes_by_the_first(tmp_path: Path) -> None:
     assert block_of(draft, TimelineBlock).items[-1].title == "SEQUOIA"
 
 
+def test_a_sentence_about_two_papers_is_a_step_for_the_one_it_names_first(
+    tmp_path: Path,
+) -> None:
+    both = (
+        "Medusa 和 Medusa-2 都在主干网络上加几个解码头来并行起草",
+        "Medusa and Medusa-2 add several decoding heads on top of the backbone",
+    )
+    first = (*STEPS[1][:3], *both)
+    second = ("2404.09999", "Medusa-2: More Decoding Heads", "2024-04-15", *both)
+    steps = (STEPS[0], first, second, *STEPS[2:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    line = block_of(next(threads(desk)), TimelineBlock)
+    assert [item.title for item in line.items] == [
+        "SpecDec",
+        "Medusa",
+        "EAGLE",
+        "Sequoia",
+    ]
+
+
+def test_a_step_drops_words_that_only_lead_on_from_the_sentence_before(
+    tmp_path: Path,
+) -> None:
+    aid, title, day, *_ = STEPS[0]
+    leading = "近期，SpecDec 则让小模型先猜几个词元，再由大模型一次验证"
+    steps = ((aid, title, day, leading, STEPS[0][4]), *STEPS[1:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    first = block_of(next(threads(desk)), TimelineBlock).items[0]
+    assert first.detail == "SpecDec让小模型先猜几个词元，再由大模型一次验证。"
+
+
+def test_naming_a_paper_in_passing_does_not_make_it_a_step(tmp_path: Path) -> None:
+    aid, title, day, *_ = STEPS[1]
+    passing = ("随后，两组都通过 Medusa 起草", "Both groups then draft with Medusa")
+    steps = (STEPS[0], (aid, title, day, *passing), *STEPS[2:])
+    desk = desk_of(teller(tmp_path, *steps), cards=cards_of(*steps))
+    assert list(threads(desk)) == []
+
+
 def test_three_steps_are_not_a_thread(tmp_path: Path) -> None:
     desk = desk_of(teller(tmp_path, *STEPS[:3]), cards=cards_of(*STEPS[:3]))
     assert list(threads(desk)) == []
