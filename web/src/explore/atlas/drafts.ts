@@ -367,12 +367,21 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                 recipesOf(isle)[seat.form],
                 here[i].length,
             );
-            // 信息栏打开后全图缩小了一点，靠边的名字往里收，不会被挡住
-            const [halfW, halfH] = [body.w / 2 / base, body.h / 2 / base];
+            /** 左或上边离锚点多远；信息栏打开后全图缩小了一点，靠边的往里收，不会被挡住 */
+            const edge = (axis: 0 | 1, size: number): number => {
+                const at = seat.at[axis] * base;
+                return (
+                    clamp(
+                        at + seat.lean[axis] - size / 2,
+                        frame[axis] * base,
+                        frame[axis + 2] * base - size,
+                    ) - at
+                );
+            };
             return [
                 {
-                    x: clamp(seat.at[0], frame[0] + halfW, frame[2] - halfW),
-                    y: clamp(seat.at[1], frame[1] + halfH, frame[3] - halfH),
+                    x: seat.at[0],
+                    y: seat.at[1],
                     // 近得在看单篇时退场，改在左上角写「在哪座岛」；有焦点时留着，
                     // 看得出有关的几篇各在哪个方向
                     to: only
@@ -381,7 +390,13 @@ export function createDrafts(chart: Chart, wording: Wording): Drafts {
                     id: `isle:${i}`,
                     faint: !near,
                     bodies: [body],
-                    forms: [formOf(body, [centred(body)], seat.from)],
+                    forms: [
+                        formOf(
+                            body,
+                            [[edge(0, body.w), edge(1, body.h)]],
+                            seat.from,
+                        ),
+                    ],
                     must: !only,
                     yields: true,
                     target: { isle },
