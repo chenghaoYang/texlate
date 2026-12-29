@@ -24,7 +24,7 @@ from texlate.server.reading.paper import (
     read_translations,
     spans_of,
 )
-from texlate.server.reading.render import Box, measure, output_size, render
+from texlate.server.reading.render import DRAWING, Box, measure, output_size, render
 from texlate.server.schemas.explore import FigureImage, PaperFigure
 
 if TYPE_CHECKING:
@@ -203,8 +203,8 @@ def _describe(
 
 
 def image_url(task_id: str, figure_id: str, index: int, rev: int) -> str:
-    """图片地址；带上修订号，浏览器可以一直缓存。"""
-    return f"/api/task/{task_id}/figures/{figure_id}/{index}?rev={rev}"
+    """图片地址；带上修订号与画法的版本，浏览器可以一直缓存。"""
+    return f"/api/task/{task_id}/figures/{figure_id}/{index}?rev={rev}&v={DRAWING}"
 
 
 async def figure_image(
@@ -228,8 +228,8 @@ async def figure_image(
 
 
 def _cache_name(panel: Panel) -> str:
-    """缓存文件名随源文件内容、页码、裁剪和输出尺寸变化。"""
+    """缓存文件名随画法、源文件内容、页码、裁剪和输出尺寸变化。"""
     stat = panel.graphic.path.stat()
-    key = (panel.graphic.path.name, stat.st_size, stat.st_mtime_ns)
+    key = (DRAWING, panel.graphic.path.name, stat.st_size, stat.st_mtime_ns)
     key += (panel.graphic.page, panel.graphic.trim, panel.size)
     return hashlib.sha256(repr(key).encode()).hexdigest()[:24] + ".png"
