@@ -149,7 +149,8 @@ class TestNumbersNeedASource:
             {"label": "a", "value": 5.8, "cite": "E1"},
             {"label": "b", "value": 9.9, "cite": "E1"},
         ]
-        assert check(type="bars", title="t", items=bars) == Checked(None, 1)
+        lost = check(type="bars", title="t", items=bars)
+        assert lost == Checked(None, 1, unfounded=True)
 
     def test_a_curve_is_backed_when_the_page_prints_every_point(self) -> None:
         def line(*ys: float) -> Checked:
