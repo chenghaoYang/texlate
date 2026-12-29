@@ -1186,3 +1186,613 @@
 .ch-health small {
     font-size: inherit;
 }
+
+/* 设置页精修：主题样张、分组表单、渠道与编辑抽屉 */
+.settings,
+.ch-drawer {
+    --set-text: 13px;
+    --set-field-text: 13px;
+    --set-control: 30px;
+    --set-accent: var(--accent);
+    --set-accent-ink: color-mix(in srgb, var(--accent) 80%, var(--ink));
+    --set-field: var(--panel);
+    --set-fill: color-mix(in srgb, var(--ink) 5%, transparent);
+    --set-well: color-mix(in srgb, var(--ink) 2.5%, transparent);
+    --set-lift: 0 1px 2px rgb(0 0 0 / 0.04);
+    --set-page: 0 1px 1px rgb(0 0 0 / 0.05), 0 6px 16px rgb(0 0 0 / 0.09);
+    --ring: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+html[data-theme="dark"] :is(.settings, .ch-drawer) {
+    --set-field: color-mix(in srgb, var(--ink) 6%, var(--panel));
+    --set-fill: color-mix(in srgb, var(--ink) 9%, transparent);
+    --set-well: color-mix(in srgb, var(--ink) 4%, transparent);
+    --set-lift:
+        inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 3px rgb(0 0 0 / 0.22);
+    --set-page: 0 1px 1px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.36);
+    --ring: color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+/* 页面骨架：底部留白交给伪元素，未保存栏才能贴近视口底边 */
+.settings {
+    padding: 34px 24px 0;
+    scroll-padding-block: 24px 96px;
+}
+.settings::after {
+    content: "";
+    display: block;
+    height: 72px;
+}
+.settings > :not(dialog, .ch-drawer) {
+    max-width: 760px;
+    margin-inline: auto;
+}
+.settings > h1 {
+    margin-bottom: 26px;
+    font: 700 26px/1.2 var(--font-ui);
+    letter-spacing: -0.015em;
+}
+.settings > h2,
+.settings .chs > h2,
+.settings .appearance-head h2 {
+    font: 600 15px/1.4 var(--font-ui);
+}
+.settings .paper-head :is(h2, h3) {
+    font: 600 13px/1.4 var(--font-ui);
+}
+:is(.settings, .ch-drawer) input {
+    accent-color: var(--set-accent);
+}
+:is(.settings, .ch-drawer)
+    :is(
+        button:not(.segmented button),
+        summary,
+        .ch-toggle input
+    ):focus-visible {
+    outline: 2px solid var(--set-accent);
+    outline-offset: 2px;
+}
+
+/* 主题样张：纸页从底边探出，选中环只套样张，样张内取色不变 */
+.settings .palette-options {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 14px 18px;
+}
+.settings .palette-options .palette-option {
+    overflow: visible;
+    border: 0;
+    outline: 0;
+    background: none;
+    box-shadow: none;
+}
+.settings .palette-sample {
+    gap: 12px;
+    min-height: 80px;
+    padding: 0 13px 0 14px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent);
+    border-radius: 10px;
+}
+.settings .palette-sheet {
+    align-self: stretch;
+    margin: 14px 0 -8px;
+    padding: 6px 12px 14px;
+    border-radius: 7px 7px 0 0;
+    box-shadow: var(--set-page);
+}
+.settings .palette-sheet strong {
+    font-size: 24px;
+}
+.settings .palette-inks {
+    grid-template-columns: 1fr;
+}
+.settings .palette-inks i {
+    width: 9px;
+    height: 9px;
+}
+.settings .palette-option:has(:checked) .palette-sample {
+    outline: 2.5px solid var(--set-accent);
+    outline-offset: 2px;
+}
+.settings .palette-option:has(:focus-visible) .palette-sample {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--set-accent) 32%, transparent);
+}
+.settings .palette-caption {
+    min-height: 34px;
+    padding: 8px 24px 8px 2px;
+    color: var(--ink-2);
+    line-height: 1.4;
+}
+.settings .palette-option:has(:checked) .palette-caption {
+    color: var(--ink);
+}
+.settings .palette-option > input {
+    right: 2px;
+    bottom: 10px;
+    width: 14px;
+    height: 14px;
+    outline: 0;
+}
+.settings .palette-option > input:checked {
+    border: 0;
+    background: radial-gradient(circle, #fff 0 2.5px, transparent 3px)
+        var(--set-accent);
+    box-shadow: none;
+}
+
+/* 分组表单：分隔线内缩，标签在左、控件在右 */
+.settings .settings-form {
+    gap: 10px;
+}
+.settings .settings-server-fields,
+.settings .settings-local:not(.appearance),
+.settings .ch-routing,
+.settings .ch-card {
+    background: var(--panel);
+    box-shadow: var(--set-lift);
+}
+.settings
+    .settings-server-fields
+    > :is(.settings-field, label, .settings-advanced),
+.settings .settings-local:not(.appearance) > :is(.settings-field, label) {
+    margin-inline: 16px;
+    padding: 12px 0;
+    font-size: var(--set-text);
+}
+.settings > :is(.settings-form, .settings-local) em {
+    max-width: 58ch;
+    margin-top: 3px;
+    line-height: 1.5;
+}
+.settings
+    .settings-form
+    :is(input, select, textarea):where(:not([type="checkbox"], [type="radio"])),
+.settings :is(.settings-local, .ch-route) select {
+    min-height: var(--set-control);
+    padding: 5px 10px;
+    font-size: var(--set-field-text);
+    border-color: var(--line-strong);
+    border-radius: 7px;
+    background-color: var(--set-field);
+    box-shadow: 0 1px 1px rgb(0 0 0 / 0.03);
+}
+.settings .settings-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 104px;
+    padding: 9px 11px;
+    line-height: 1.6;
+}
+.settings :is(.settings-form, .settings-local, .ch-route) select {
+    --tick-a: linear-gradient(
+        45deg,
+        transparent 40%,
+        var(--ink-2) 40% 60%,
+        transparent 60%
+    );
+    --tick-b: linear-gradient(
+        -45deg,
+        transparent 40%,
+        var(--ink-2) 40% 60%,
+        transparent 60%
+    );
+    appearance: none;
+    max-width: 100%;
+    padding-right: 28px;
+    text-overflow: ellipsis;
+    background-image:
+        var(--tick-b), var(--tick-a), var(--tick-a), var(--tick-b);
+    background-position:
+        right 14px top calc(50% - 3px),
+        right 10px top calc(50% - 3px),
+        right 14px top calc(50% + 3px),
+        right 10px top calc(50% + 3px);
+    background-size: 4px 4px;
+    background-repeat: no-repeat;
+}
+.settings
+    .settings-form
+    :is(input, select, textarea):where(
+        :not([type="checkbox"], [type="radio"])
+    ):focus-visible,
+.settings :is(.settings-local, .ch-route) select:focus-visible {
+    border-color: var(--set-accent);
+    box-shadow: 0 0 0 3px var(--ring);
+}
+.settings .settings-server-fields > .settings-advanced {
+    padding: 0;
+}
+.settings .settings-advanced > summary {
+    padding: 14px 0;
+    font-size: var(--set-text);
+}
+.settings .settings-advanced > :not(summary) {
+    margin-top: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+    font-size: var(--set-text);
+}
+.settings :is(.settings-advanced, .ch-health) summary {
+    list-style: none;
+}
+.settings :is(.settings-advanced, .ch-health) summary::-webkit-details-marker {
+    display: none;
+}
+.settings :is(.settings-advanced, .ch-health) summary::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 9px 2px 1px;
+    border: solid var(--ink-3);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+}
+.settings details[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+/* 只读与保存状态：只读时数值保持清晰，有改动时保存栏浮起 */
+.settings .settings-readonly {
+    position: relative;
+    padding: 11px 16px 11px 38px;
+    line-height: 1.5;
+}
+.settings .settings-readonly::before {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: 16px;
+    width: 11px;
+    height: 14px;
+    border-radius: 0 0 2px 2px;
+    background:
+        linear-gradient(var(--ink-3), var(--ink-3)) bottom / 100% 8px no-repeat,
+        radial-gradient(
+            circle at 50% 5px,
+            transparent 2px,
+            var(--ink-3) 2.5px 3.6px,
+            transparent 4px
+        );
+}
+.settings
+    .settings-form:has(.settings-readonly)
+    .settings-server-fields:disabled {
+    opacity: 1;
+    background: var(--set-well);
+    box-shadow: none;
+}
+.settings
+    .settings-form:has(.settings-readonly)
+    fieldset:disabled
+    :is(input, select, textarea):where(
+        :not([type="checkbox"], [type="radio"])
+    ) {
+    color: var(--ink);
+    opacity: 1;
+    border-color: transparent;
+    background-color: var(--set-fill);
+    box-shadow: none;
+}
+.settings .settings-form:has(.settings-readonly) fieldset:disabled .segmented {
+    opacity: 0.7;
+}
+.settings .settings-actions {
+    justify-content: flex-end;
+    padding: 10px 16px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+}
+.settings .settings-actions button {
+    min-height: var(--set-control);
+    padding: 5px 16px;
+}
+.settings .settings-dirty {
+    order: -1;
+    margin-right: auto;
+}
+.settings .settings-dirty:not(:empty)::before,
+.settings .ch-card.active .ch-head strong::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 9px 1px 2px;
+    border-radius: 50%;
+    background: var(--ochre);
+}
+.settings .settings-form:has(.settings-dirty:not(:empty)) .settings-actions {
+    position: sticky;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    z-index: 2;
+    border-color: var(--line-strong);
+    background: color-mix(in srgb, var(--panel) 84%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: var(--shadow-pop);
+}
+
+/* 渠道：当前项有状态点，模型清单收进浅槽，次要操作保持安静 */
+.settings
+    .ch-routing
+    > :is(.ch-route, .ch-active)
+    + :is(.ch-route, .ch-active) {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+.settings .ch-route .btn-ghost {
+    min-height: var(--set-control);
+    padding-block: 4px;
+}
+.settings .ch-card {
+    gap: 10px;
+}
+.settings .ch-card.off {
+    background: transparent;
+    box-shadow: none;
+}
+.settings .ch-card.active .ch-head strong::before {
+    background: var(--pine);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pine) 18%, transparent);
+}
+.settings .ch-url {
+    margin-top: -6px;
+}
+.settings :is(.ch-badge, .ch-preset) {
+    padding: 2px 7px;
+    border-color: transparent;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.settings .ch-preset {
+    background: var(--set-fill);
+}
+.settings :is(.ch-meta, .ch-probe, .ch-health) {
+    font-variant-numeric: tabular-nums;
+}
+.settings .ch-card .ch-toggle input {
+    appearance: none;
+    flex: none;
+    width: 32px;
+    height: 19px;
+    margin: 0 2px 0 0;
+    border-radius: 10px;
+    background: radial-gradient(
+            circle,
+            #fff 7px,
+            rgb(0 0 0 / 0.16) 7.5px,
+            transparent 8.5px
+        )
+        0 50% / 19px 19px no-repeat
+        color-mix(in srgb, var(--ink) 26%, transparent);
+    cursor: inherit;
+}
+.settings .ch-card .ch-toggle input:checked {
+    background-color: var(--set-accent);
+    background-position: 100% 50%;
+}
+.settings .ch-card .ch-toggle input:disabled {
+    opacity: 0.45;
+}
+.settings .ch-models:has(> .ch-model-line) {
+    gap: 0;
+    padding: 2px 6px;
+    border-radius: 9px;
+    background: var(--set-well);
+}
+.settings .ch-model-line {
+    padding: 5px 0;
+    border: 0;
+}
+.settings .ch-model-line + .ch-model-line {
+    border-top: 1px solid var(--line);
+}
+.settings .ch-health {
+    margin-top: 2px;
+    padding: 0 9px 3px;
+}
+.settings .ch-model-main .ch-try {
+    color: var(--ink-2);
+    border-color: transparent;
+}
+.settings .ch-chip {
+    border-radius: 7px;
+    background: var(--set-fill);
+}
+.settings .ch-model-main .ch-chip {
+    flex: 1 1 200px;
+    padding-inline: 8px;
+    background: transparent;
+}
+.settings .ch-chip:enabled:hover:not([aria-pressed="true"]) {
+    color: var(--ink);
+    border-color: transparent;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.settings .ch-chip[aria-pressed="true"] {
+    color: var(--set-accent-ink);
+    border-color: transparent;
+    background: var(--accent-soft);
+}
+.settings .ch-models .ch-more {
+    color: var(--set-accent-ink);
+    border-color: transparent;
+    background: none;
+}
+.settings .ch-actions {
+    margin: 0 -9px -4px;
+}
+.settings .ch-actions .btn-ghost {
+    color: var(--ink-2);
+    background: transparent;
+}
+.settings .ch-actions .btn-ghost:last-child {
+    color: var(--ink-3);
+}
+
+/* 渠道编辑抽屉 */
+.ch-drawer .ch-drawer-head {
+    min-height: 54px;
+    padding: 10px 16px 10px 20px;
+}
+.ch-drawer .ch-drawer-head h3 {
+    min-width: 0;
+    font: 600 15px/1.4 var(--font-ui);
+    overflow-wrap: anywhere;
+}
+.ch-drawer-head .ch-x {
+    border-radius: 50%;
+    background: var(--set-fill);
+}
+.ch-drawer .ch-nav-item {
+    min-height: 32px;
+    padding: 6px 10px;
+    border-radius: 7px;
+}
+.ch-drawer .ch-nav-item:hover {
+    background: var(--set-fill);
+}
+.ch-drawer
+    .ch-nav-item:is(
+        .active,
+        .on,
+        [aria-selected="true"],
+        [aria-pressed="true"],
+        [aria-current]:not([aria-current="false"])
+    ) {
+    color: var(--set-accent-ink);
+    background: var(--accent-soft);
+}
+.ch-drawer
+    .ch-sec
+    label
+    > :is(input, select, textarea):where(
+        :not([type="checkbox"], [type="radio"])
+    ) {
+    border-radius: 7px;
+    background-color: var(--set-field);
+}
+.ch-drawer .ch-sec :is(input, select, textarea):focus {
+    border-color: var(--set-accent);
+}
+.ch-drawer .ch-sec [aria-invalid="true"]:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+@media (min-width: 641px) {
+    .settings .settings-server-fields > .settings-field,
+    .settings .settings-local:not(.appearance) > .settings-field,
+    .settings .settings-advanced > :is(.settings-field, label) {
+        grid-template-columns: minmax(11em, 1fr) minmax(0, auto);
+        column-gap: 28px;
+        min-height: 48px;
+    }
+    .settings .settings-form :is(.settings-field, label):has(> textarea) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .settings .settings-field > .segmented {
+        align-self: center;
+        justify-self: end;
+    }
+    .settings
+        .settings-form
+        :is(.settings-field, .settings-advanced > label)
+        > input:where(
+            :not([type="number"], [type="checkbox"], [type="radio"])
+        ) {
+        width: 300px;
+        max-width: 100%;
+    }
+    .settings .ch-chip {
+        min-height: 28px;
+        padding-block: 3px;
+    }
+    .settings .ch-actions .btn-ghost {
+        padding: 5px 8px;
+    }
+    .ch-drawer .ch-nav {
+        width: 188px;
+        gap: 2px;
+        background: color-mix(in srgb, var(--paper-2) 50%, var(--panel));
+    }
+    .ch-drawer .ch-sec {
+        padding: 20px 24px 32px;
+    }
+}
+@media (min-width: 960px) {
+    .ch-drawer {
+        border-radius: 14px 0 0 14px;
+        overflow: clip;
+    }
+}
+@media (max-width: 640px) {
+    .settings {
+        --set-text: 15px;
+        --set-field-text: 16px;
+        --set-control: 42px;
+        padding: 22px 16px 0;
+    }
+    .settings .ch-card .ch-toggle {
+        min-height: 40px;
+    }
+    .ch-drawer .ch-nav {
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 8px 12px;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+    }
+    .ch-drawer .ch-nav-item {
+        flex: none;
+        min-height: 40px;
+    }
+    .ch-drawer .ch-sec label > :is(input, select, textarea) {
+        font-size: 16px;
+    }
+}
+@media (prefers-contrast: more) {
+    .settings,
+    .ch-drawer {
+        --line: var(--line-strong);
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .settings
+        .settings-form:has(.settings-dirty:not(:empty))
+        .settings-actions {
+        background: var(--panel);
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .settings .palette-sheet {
+        transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .settings .palette-option:hover .palette-sheet {
+        transform: translateY(-4px);
+    }
+    .settings :is(.ch-chip, .ch-toggle input, .settings-actions) {
+        transition:
+            background 0.16s ease,
+            border-color 0.16s ease,
+            box-shadow 0.16s ease;
+    }
+    .settings summary::before {
+        transition: transform 0.16s ease;
+    }
+    .ch-drawer {
+        animation: set-drawer-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+}
+@keyframes set-drawer-in {
+    from {
+        opacity: 0;
+        transform: translateX(20px);
+    }
+}
+html[data-native="mac"]
+    :is(.settings, .ch-drawer)
+    :is(button, select, summary, label) {
+    cursor: default;
+}

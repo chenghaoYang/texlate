@@ -354,3 +354,792 @@ main.page.discover {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* 发现页 · 阅览台：论文首页是唯一主视觉，控件退到纸张之后。
+   密度 2 左页右文，3–4 版面特写，5–6 整页书架。 */
+.discover,
+.topics-modal {
+    --dx-ctl: 30px;
+    --dx-hair: color-mix(in srgb, var(--ink) 10%, transparent);
+    --dx-track: color-mix(in srgb, var(--ink) 5%, transparent);
+    --dx-raised: var(--panel);
+    --dx-knob: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2.5px rgb(0 0 0 / 0.14);
+    --dx-link: color-mix(in srgb, var(--accent) 86%, var(--ink));
+    --dx-ring: color-mix(in srgb, var(--accent) 30%, transparent);
+    --dx-well-a: color-mix(in srgb, var(--ink) 3%, var(--paper));
+    --dx-well-b: color-mix(in srgb, var(--ink) 7.5%, var(--paper));
+    --dx-ghost: color-mix(in srgb, var(--panel) 58%, transparent);
+    --dx-cover: var(--panel);
+    --dx-rest:
+        0 0 0 0.5px rgb(0 0 0 / 0.13), 0 1px 2px rgb(0 0 0 / 0.07),
+        0 12px 22px -10px rgb(0 0 0 / 0.24);
+    --dx-lift:
+        0 0 0 0.5px rgb(0 0 0 / 0.15), 0 2px 5px rgb(0 0 0 / 0.08),
+        0 22px 34px -14px rgb(0 0 0 / 0.34);
+}
+html[data-theme="dark"] :is(.discover, .topics-modal) {
+    --dx-hair: color-mix(in srgb, var(--ink) 13%, transparent);
+    --dx-track: color-mix(in srgb, var(--ink) 8%, transparent);
+    --dx-raised: color-mix(in srgb, var(--ink) 22%, var(--paper));
+    --dx-knob: 0 0 0 0.5px rgb(255 255 255 / 0.07), 0 1px 3px rgb(0 0 0 / 0.36);
+    --dx-link: color-mix(in srgb, var(--accent) 76%, var(--ink));
+    --dx-ring: color-mix(in srgb, var(--accent) 42%, transparent);
+    --dx-well-a: color-mix(in srgb, var(--ink) 10%, var(--paper));
+    --dx-well-b: color-mix(in srgb, var(--ink) 5%, var(--paper));
+    --dx-ghost: color-mix(in srgb, var(--ink) 5%, transparent);
+    --dx-cover: color-mix(in srgb, var(--ink) 15%, var(--paper));
+    --dx-rest:
+        0 0 0 0.5px rgb(255 255 255 / 0.08), 0 2px 4px rgb(0 0 0 / 0.3),
+        0 14px 26px -10px rgb(0 0 0 / 0.62);
+    --dx-lift:
+        0 0 0 0.5px rgb(255 255 255 / 0.12), 0 3px 6px rgb(0 0 0 / 0.32),
+        0 24px 36px -12px rgb(0 0 0 / 0.76);
+}
+
+/* 页首与主题 */
+main.page.discover {
+    padding: 28px max(28px, calc((100% - 1240px) / 2)) 64px;
+}
+.discover .page-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    margin-bottom: 14px;
+    font: 700 26px/1.2 var(--font-ui);
+    letter-spacing: -0.022em;
+}
+.discover .ax-via {
+    margin: 0;
+    line-height: 1.4;
+}
+.discover-topics {
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 0;
+    border: 0;
+}
+.topic-shortcuts {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+    padding-right: 28px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+.discover-topics button,
+.selected-topics button,
+.favorite-topics button {
+    flex: none;
+    height: var(--dx-ctl);
+    padding: 0 12px;
+    border-radius: 999px;
+    font: 500 13px/1 var(--font-ui);
+}
+.selected-topics button,
+.favorite-topics button {
+    height: calc(var(--dx-ctl) - 4px);
+    padding: 0 10px;
+    font-size: 12px;
+    background: var(--dx-track);
+}
+.selected-topics {
+    gap: 6px;
+    margin: 0 0 12px;
+}
+.selected-topics button {
+    color: var(--dx-link);
+    background: var(--accent-soft);
+}
+.selected-topics button:last-child {
+    color: var(--ink-2);
+    background: none;
+}
+.discover-topics button:hover,
+.selected-topics button:hover,
+.favorite-topics button:hover {
+    color: var(--ink);
+    background: var(--dx-track);
+}
+.discover-topics button[aria-pressed="true"],
+.favorite-topics button[aria-pressed="true"] {
+    color: var(--dx-link);
+    background: var(--accent-soft);
+    font-weight: 500;
+}
+.discover-topics .topics-open {
+    border: 0;
+    color: var(--dx-link);
+}
+.discover-topics .topics-open:hover {
+    color: var(--dx-link);
+    background: var(--accent-soft);
+}
+
+/* 搜索、排序、时间窗、密度 */
+.discover .disc-controls {
+    container: dx-controls / inline-size;
+    gap: 10px 12px;
+    margin-bottom: 24px;
+}
+.discover .disc-controls .task-chips {
+    height: var(--dx-ctl);
+    gap: 0;
+    padding: 2px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--dx-track);
+    scrollbar-width: none;
+}
+.discover .disc-controls .task-chip {
+    position: relative;
+    align-self: stretch;
+    height: auto;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    font: 500 12.5px/1 var(--font-ui);
+    white-space: nowrap;
+    color: var(--ink-2);
+}
+.discover .disc-controls .task-chip.on {
+    color: var(--ink);
+    background: var(--dx-raised);
+    box-shadow: var(--dx-knob);
+}
+html[data-theme="dark"] .discover .disc-controls .task-chips {
+    background: var(--dx-track);
+}
+html[data-theme="dark"] .discover .disc-controls .task-chip.on {
+    background: var(--dx-raised);
+}
+.discover .task-chip + .task-chip::before {
+    content: "";
+    position: absolute;
+    inset: 7px auto 7px 0;
+    width: 1px;
+    background: var(--dx-hair);
+}
+.discover .task-chip.on::before,
+.discover .task-chip.on + .task-chip::before {
+    opacity: 0;
+}
+.discover .ax-density {
+    height: var(--dx-ctl);
+    margin-left: auto;
+    padding: 2px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--dx-track);
+}
+.discover .ax-den-btn {
+    width: calc(var(--dx-ctl) - 4px);
+    padding: 0;
+    border-radius: 6px;
+    font-size: 15px;
+}
+.discover .ax-den-btn:hover:not(:disabled) {
+    background: var(--dx-raised);
+    box-shadow: var(--dx-knob);
+}
+.discover .ax-den-n {
+    min-width: 20px;
+    font-weight: 600;
+    color: var(--ink-2);
+}
+
+/* 搜索框固定左缘：进入搜索后向右展开，正在输入的文字不跳动 */
+.discover .disc-search {
+    order: -1;
+    flex: 1 1 220px;
+    max-width: 340px;
+    height: var(--dx-ctl);
+    margin-left: 0;
+    padding: 0 10px 0 30px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    appearance: none;
+    background:
+        radial-gradient(
+                circle,
+                transparent 3.5px,
+                var(--ink-3) 3.9px 4.7px,
+                transparent 5.1px
+            )
+            9px calc(50% - 1px) / 12px 12px no-repeat,
+        linear-gradient(
+                45deg,
+                transparent 38%,
+                var(--ink-3) 40% 60%,
+                transparent 62%
+            )
+            18px calc(50% + 4px) / 4px 4px no-repeat,
+        var(--dx-track);
+}
+.discover .disc-search:hover {
+    border-color: var(--dx-hair);
+}
+.discover .disc-search:focus-visible {
+    border-color: var(--accent);
+    background-color: var(--panel);
+    outline: 3px solid var(--dx-ring);
+    outline-offset: 0;
+}
+.discover:has(.disc-hits) .disc-search {
+    flex: 1 1 100%;
+    max-width: none;
+}
+@container dx-controls (max-width: 800px) {
+    .discover .disc-search {
+        flex-basis: 100%;
+        max-width: none;
+    }
+}
+
+/* 网格：宽度足够时密度数字即列数，更窄时按可读宽度回落 */
+.discover .ax-grid {
+    --ax-pad: 0px;
+    --ax-gap: 22px;
+    --dx-ratio: 8 / 5;
+    --dx-w: 66%;
+    --dx-m: 7%;
+    --dx-mb: 0px;
+    --dx-page: 66 / 55.5;
+    --dx-corner: 2px 2px 0 0;
+    --dx-clip: inset(-40px -40px 0);
+    --dx-origin: 50% 100%;
+    --dx-frame: -6px;
+    gap: 36px var(--ax-gap);
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(100%, calc(var(--ax-min, 316px) * 0.9)), 1fr)
+    );
+}
+.discover .ax-grid.dense {
+    --ax-gap: 18px;
+    --dx-ratio: 100 / 117.76;
+    --dx-w: 74%;
+    --dx-m: 11%;
+    --dx-mb: 11%;
+    --dx-page: 17 / 22;
+    --dx-corner: 2px;
+    --dx-clip: none;
+    --dx-origin: 50% 50%;
+    --dx-frame: 10px;
+    row-gap: 30px;
+}
+@supports (width: calc(1px * (2px / 1px))) {
+    .discover .ax-grid {
+        --dx-share: calc((var(--ax-min, 316px) + 14px) / 1000px);
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(
+                min(
+                    100%,
+                    max(
+                        var(--ax-min, 316px) * 0.86,
+                        (100% + var(--ax-gap)) * var(--dx-share) - var(--ax-gap)
+                    )
+                ),
+                1fr
+            )
+        );
+    }
+}
+
+/* 封面：台面、纸张、描边三层；图片未到或损坏时留下一张空白纸 */
+.discover .ax-card {
+    position: relative;
+    container: ax-card / inline-size;
+    overflow: visible;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    box-shadow: none;
+}
+.discover .ax-card-top {
+    isolation: isolate;
+}
+.discover .ax-card-top::before,
+.discover .ax-card-top::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    aspect-ratio: var(--dx-ratio);
+    border-radius: 12px;
+}
+.discover .ax-card-top::before {
+    z-index: -1;
+    background: linear-gradient(var(--dx-well-a), var(--dx-well-b));
+}
+.discover .ax-card-top::after {
+    z-index: 1;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.discover .ax-card-top :is(.ax-thumb, .ax-thumb-ph),
+.discover .ax-card-head::before {
+    width: var(--dx-w);
+    height: auto;
+    margin: var(--dx-m) auto var(--dx-mb);
+    aspect-ratio: var(--dx-page);
+    border: 0;
+    border-radius: var(--dx-corner);
+}
+.discover .ax-card-head::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    background: var(--dx-ghost);
+    box-shadow: 0 0 0 0.5px var(--dx-hair);
+}
+.discover .ax-card-top :is(.ax-thumb, .ax-thumb-ph) {
+    position: relative;
+    flex: none;
+    box-shadow: var(--dx-rest);
+    clip-path: var(--dx-clip);
+    transform-origin: var(--dx-origin);
+    transition:
+        opacity 0.35s ease,
+        scale 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
+        box-shadow 0.32s ease,
+        filter 0.2s ease;
+}
+.discover .ax-thumb {
+    background: #fff;
+    object-position: 50% 0;
+}
+.discover .ax-skel .sk-img {
+    aspect-ratio: var(--dx-ratio);
+    border-radius: 12px;
+}
+
+/* 无首页图：素白书封，双线框内是真实 arXiv 编号 */
+.discover .ax-thumb-ph {
+    overflow: hidden;
+    padding: 0 14px;
+    background: var(--dx-cover);
+    font-size: clamp(9px, 5.8cqi, 12px);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+    color: var(--ink-2);
+}
+.discover .ax-thumb-ph::before {
+    content: "";
+    position: absolute;
+    inset: 10px 10px var(--dx-frame);
+    border: 1px solid color-mix(in srgb, var(--cinnabar) 46%, transparent);
+    box-shadow:
+        0 0 0 2px var(--dx-cover),
+        0 0 0 3px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.discover .ax-card-top:hover :is(.ax-thumb, .ax-thumb-ph) {
+    box-shadow: var(--dx-lift);
+}
+html[data-theme="dark"] .discover .ax-thumb {
+    filter: brightness(0.87);
+}
+html[data-theme="dark"] .discover .ax-card-top:hover .ax-thumb {
+    filter: brightness(0.97);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .discover .ax-card-top:hover :is(.ax-thumb, .ax-thumb-ph) {
+        scale: 1.03;
+    }
+    .discover .ax-card-top:active :is(.ax-thumb, .ax-thumb-ph) {
+        scale: 1.012;
+    }
+}
+
+/* 文字：序号移到台面，标题独占整行；看过的标题退一级 */
+.discover .ax-rank {
+    position: absolute;
+    z-index: 2;
+    top: 12px;
+    left: 13px;
+    font: 600 12px/1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-2);
+}
+.discover .ax-card-head {
+    padding: 14px 0 0;
+}
+.discover .ax-card-title {
+    font: 600 15px/1.38 var(--font-ui);
+    letter-spacing: -0.01em;
+    -webkit-line-clamp: 4;
+}
+.discover .ax-card-top:visited .ax-card-title {
+    color: var(--ink-2);
+}
+.discover .ax-card-desc {
+    margin-top: 6px;
+    line-height: 1.6;
+}
+.discover :is(.personal-note, .match-reason) {
+    gap: 6px;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+.discover :is(.personal-note, .match-reason) svg {
+    flex: none;
+    color: var(--cinnabar);
+}
+.discover .personal-note {
+    margin: 0 0 18px;
+}
+.discover .match-reason {
+    align-items: flex-start;
+    margin: 10px 0 0;
+}
+.discover .match-reason svg {
+    margin-top: 2px;
+}
+.discover .ax-tags {
+    gap: 0 4px;
+    margin: 8px 0 0 -6px;
+    padding: 0;
+    overflow: clip;
+}
+.discover .ax-tags button {
+    position: relative;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: none;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+.discover .ax-tags button + button::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -3px;
+    translate: 0 -50%;
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: var(--ink-3);
+}
+.discover .ax-tags button:hover {
+    color: var(--dx-link);
+    background: var(--accent-soft);
+    box-shadow: none;
+}
+.discover .ax-card-foot {
+    gap: 8px 12px;
+    margin: 10px 0 0;
+    padding: 0;
+    border: 0;
+}
+.discover .ax-go {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: calc(var(--dx-ctl) - 4px);
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--dx-track);
+    box-shadow: none;
+    font: 600 12px/1 var(--font-ui);
+    white-space: nowrap;
+    color: var(--dx-link);
+    transition:
+        color 0.15s ease,
+        background-color 0.15s ease;
+}
+.discover .ax-go:hover:not(:disabled) {
+    color: #fff;
+    background: var(--accent);
+}
+.discover .ax-go:disabled {
+    opacity: 0.45;
+}
+.discover .ax-link {
+    color: var(--ink-2);
+}
+.discover .ax-link:hover {
+    color: var(--dx-link);
+    text-decoration: none;
+}
+
+.discover .dense .ax-card-head {
+    padding-top: 11px;
+}
+.discover .ax-grid.dense .ax-card-title {
+    font-size: 13px;
+    line-height: 1.42;
+    -webkit-line-clamp: 5;
+}
+.discover .ax-grid.dense .ax-link {
+    display: inline;
+}
+.discover .dense .ax-rank {
+    top: 8px;
+    left: 8px;
+    min-width: 19px;
+    padding: 4px 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    text-align: center;
+    background: color-mix(in srgb, var(--paper) 90%, transparent);
+    box-shadow: 0 0 0 0.5px var(--dx-hair);
+}
+
+@container ax-card (340px <= width < 440px) or (width >= 540px) {
+    .discover .ax-card-foot .ax-meta {
+        flex: 1 1 0;
+    }
+    .discover .ax-foot-actions {
+        flex: none;
+        gap: 14px;
+    }
+}
+@container ax-card (min-width: 440px) {
+    .discover .ax-card-top {
+        --dx-ratio: auto;
+        --dx-w: 26%;
+        --dx-page: 17 / 22;
+        --dx-corner: 2px;
+        --dx-clip: none;
+        --dx-origin: 50% 50%;
+        --dx-frame: 10px;
+        min-height: 34cqi;
+        padding-left: calc(36% + 24px);
+    }
+    .discover .ax-card-top::before,
+    .discover .ax-card-top::after {
+        width: 36%;
+        height: 100%;
+    }
+    .discover .ax-card-top :is(.ax-thumb, .ax-thumb-ph),
+    .discover .ax-card-head::before {
+        position: absolute;
+        inset: 50% auto auto 18%;
+        margin: 0;
+        translate: -50% -50%;
+    }
+    .discover .ax-card-head {
+        padding-top: 2px;
+    }
+    .discover .ax-card-title {
+        font-size: 17px;
+        line-height: 1.34;
+        letter-spacing: -0.014em;
+    }
+    .discover .ax-card-desc {
+        margin-top: 8px;
+        -webkit-line-clamp: 5;
+    }
+    .discover :is(.match-reason, .ax-card-foot) {
+        margin-left: calc(36% + 24px);
+    }
+    .discover .ax-tags {
+        margin-left: calc(36% + 18px);
+    }
+    .discover .ax-skel .sk-img {
+        width: 36%;
+        aspect-ratio: 5 / 6;
+    }
+}
+
+/* 搜索结果：连续列表，标题完整换行，摘要两行 */
+.discover .disc-hits {
+    gap: 0;
+}
+.discover .disc-hit {
+    position: relative;
+    gap: 16px;
+    margin-inline: -14px;
+    padding: 13px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    transition: background-color 0.15s ease;
+}
+.discover .disc-hit:hover {
+    background: var(--dx-track);
+    box-shadow: none;
+}
+.discover .disc-hit + .disc-hit::before {
+    content: "";
+    position: absolute;
+    inset: 0 14px auto;
+    height: 1px;
+    background: var(--dx-hair);
+}
+.discover .disc-hit:hover::before,
+.discover .disc-hit:hover + .disc-hit::before {
+    opacity: 0;
+}
+.discover .disc-hit-body {
+    gap: 4px;
+}
+.discover .disc-hit-title {
+    font: 600 14px/1.42 var(--font-ui);
+    letter-spacing: -0.006em;
+    text-wrap: pretty;
+}
+.discover a.disc-hit-title:hover {
+    color: var(--dx-link);
+    text-decoration: none;
+}
+.discover .disc-hit-snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+}
+.discover .disc-local {
+    font-family: var(--font-ui);
+}
+.discover .disc-local-label {
+    margin: 16px 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* 键盘焦点 */
+.discover :is(a, button):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.discover
+    :is(.topic-shortcuts, .task-chips, .ax-density, .ax-tags)
+    button:focus-visible {
+    outline-offset: -2px;
+}
+.discover .ax-card-top:focus-visible {
+    outline: none;
+}
+.discover .ax-card:has(> .ax-card-top:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 6px;
+}
+
+/* 主题弹窗 */
+.topics-modal {
+    border-radius: 14px;
+    box-shadow:
+        0 0 0 0.5px var(--dx-hair),
+        var(--shadow-modal);
+}
+.topics-modal h2 {
+    font: 700 17px/1.3 var(--font-ui);
+    letter-spacing: -0.016em;
+}
+.topics-modal p {
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+.topics-modal .topic-search {
+    border-color: transparent;
+    border-radius: 8px;
+    background: var(--dx-track);
+}
+.topics-modal .topic-search:focus-within {
+    border-color: var(--accent);
+    outline: 3px solid var(--dx-ring);
+}
+.topics-modal .topic-search input {
+    padding-block: 8px;
+    color: var(--ink);
+}
+.topics-modal .topic-option {
+    border-radius: 8px;
+    transition: background-color 0.15s ease;
+}
+.topics-modal .topic-option:hover {
+    background: var(--dx-track);
+}
+.topics-modal .topic-option:has(input:checked) {
+    background: var(--accent-soft);
+}
+.topics-modal .topic-option:has(input:checked) label {
+    color: var(--dx-link);
+}
+.topics-modal .topic-option input {
+    accent-color: var(--accent);
+}
+.topics-modal .topic-option small {
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.topics-modal .topic-option .icon-action[aria-pressed="true"] svg {
+    color: var(--cinnabar);
+}
+.topics-modal footer {
+    padding-block: 14px;
+    border-top-color: var(--dx-hair);
+}
+.topics-modal :is(button, .topic-option input):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+    main.page.discover {
+        padding: 20px 16px 48px;
+    }
+    .discover .page-title {
+        margin-bottom: 12px;
+        font-size: 24px;
+    }
+    .discover .disc-controls {
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+    .discover .disc-controls .task-chip {
+        padding: 0 10px;
+    }
+    .discover .ax-grid {
+        --ax-gap: 14px;
+        --dx-ratio: 2 / 1;
+        --dx-w: 64%;
+        --dx-m: 6%;
+        --dx-page: 64 / 44;
+        row-gap: 30px;
+    }
+    .discover .ax-grid.dense {
+        --ax-gap: 14px;
+    }
+}
+@media (pointer: coarse), (max-width: 480px) {
+    .discover,
+    .topics-modal {
+        --dx-ctl: 38px;
+    }
+    .discover .ax-tags button {
+        padding-block: 6px;
+    }
+    .topics-modal .topic-search input {
+        font-size: 16px;
+    }
+}
+@media (prefers-contrast: more) {
+    .discover :is(.disc-search, .task-chips, .ax-density, .ax-go),
+    .topics-modal .topic-search {
+        box-shadow: 0 0 0 1px var(--ink-3);
+    }
+    .discover .ax-card-top::after {
+        box-shadow: inset 0 0 0 1px var(--ink-3);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .discover .ax-card-top :is(.ax-thumb, .ax-thumb-ph),
+    .discover :is(.disc-hit, .ax-go, button, a),
+    .topics-modal :is(.topic-option, button) {
+        transition: none;
+    }
+}
