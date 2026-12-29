@@ -12,9 +12,9 @@
     grid-template-columns: minmax(120px, 1fr) auto minmax(max-content, 1fr);
     align-items: center;
     gap: 12px;
-    min-height: 44px;
-    height: 44px;
-    padding: 0 10px;
+    height: 52px;
+    /* 左边是红绿灯和侧栏键 */
+    padding: 0 10px 0 max(10px, var(--window-leading));
     background: var(--panel);
     border-bottom: 1px solid var(--line);
 }
@@ -655,8 +655,8 @@
     .reader-toolbar {
         display: flex;
         height: auto;
-        min-height: 44px;
-        padding: 6px 8px 8px;
+        min-height: 52px;
+        padding: 6px 8px 8px max(8px, var(--window-leading));
         gap: 6px;
         flex-wrap: wrap;
     }

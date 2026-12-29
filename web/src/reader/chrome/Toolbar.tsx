@@ -215,7 +215,7 @@ export default function Toolbar(props: Props) {
     };
 
     return (
-        <header class="reader-toolbar">
+        <header class="reader-toolbar" data-window-drag>
             {/* 左区：返回 + 截断标题 */}
             <div class="tb-zone tb-left">
                 <button
