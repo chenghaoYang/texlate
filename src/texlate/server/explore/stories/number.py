@@ -128,13 +128,13 @@ def _picks(paper: LibraryPaper) -> Iterator[_Pick]:
                 )
                 if not result or _BEFORE.search(before) or after.startswith("→"):
                     continue
-                values = numerals(match["shown"])
+                values = numerals(match[0])
                 if not stated(values, written):
                     continue
                 unit = match["unit"]
                 gap = "" if unit in _TIGHT else " "
                 clause = _around(sentence, match.start())
-                worth = _worth(max(v[0] for v in values), unit)
+                worth = _worth(max(each.value for each in values), unit)
                 shown = _RANGE.sub("~", match["shown"])
                 yield _Pick(f"{shown}{gap}{unit}", clause, finding, worth)
 
@@ -199,7 +199,7 @@ def _chart(paper: LibraryPaper, pick: _Pick) -> Block | None:
             if match and match["what"]:
                 before, after = numerals(match["a"])[0], numerals(match["b"])[0]
                 if stated([before, after], written):
-                    found.append((match, before[0], after[0]))
+                    found.append((match, before.value, after.value))
     cite = cite_finding(paper, pick.finding)
     if len(found) == 1:
         match, before, after = found[0]

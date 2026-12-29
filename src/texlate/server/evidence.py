@@ -1,7 +1,8 @@
 """论文原文的逐页提取与引文核对。
 
 解读、提问和今日刊都用这里的口径：引文除空白、断词和引号写法外必须逐字出现在
-某一页；页码写错但全文只有一处命中时改用真实页码，命中零处或多处都算核对失败。
+某一页，不能把一个数切开，也不能把两个数连成一个；页码写错但全文只有一处命中时改用
+真实页码，命中零处或多处都算核对失败。
 """
 
 from __future__ import annotations
@@ -29,6 +30,12 @@ _SPELLING = {
 }
 #: 词里的连字符：断行时加上的与原有的分不清，一律不比；数字之间的保留
 _HYPHEN = re.compile(r"(?<=[^\W\d_])-|(?<=\d)-(?!\d)")
+#: 两个数之间的空白：去掉就成了另一个数，``3  5.8`` 不是 ``35.8``
+_APART = re.compile(r"(?<=\d)\s+(?=\d)|(?<=\d[.,])\s+(?=\d)")
+#: 不在一个数的中间：``15.8`` 里没有 ``5.8`` 这个数
+_EDGE = re.compile(r"(?!(?<=\d)[.,]?\d|(?<=\d[.,])\d)")
+#: 压缩后还不到这么多字的，在哪里都可能碰巧出现，证明不了什么
+_SHORTEST = 6
 _LETTER = re.compile(r"[^\W\d_]")
 #: 一行有这么多字母才算正文；一页有这么多处相连的正文才判断分栏
 _PROSE, _JOINTS = 20, 6
@@ -169,10 +176,10 @@ class Pages:
     def __init__(self, pages: dict[int, str]) -> None:
         """预先压缩各页文字。"""
         self.pages = pages
-        self._plain = {page: squash(text) for page, text in pages.items()}
+        self._plain = {page: _apart(text) for page, text in pages.items()}
 
     def locate(self, quote: str, page: int | None) -> int | None:
-        """返回引文所在的真实页码，无法唯一确定时返回 ``None``。"""
+        """返回引文所在的真实页码，太短或无法唯一确定时返回 ``None``。"""
         hits = self._hits(quote)
         if page in hits:
             return page
@@ -183,5 +190,23 @@ class Pages:
         return min(self._hits(quote), key=lambda n: abs(n - page), default=page)
 
     def _hits(self, quote: str) -> list[int]:
-        needle = squash(quote)
-        return [n for n, text in self._plain.items() if needle and needle in text]
+        """哪几页有这段引文；太短的一律算没有。"""
+        needle = _apart(quote)
+        if len(needle) < _SHORTEST:
+            return []
+        return [n for n, text in self._plain.items() if _holds(text, needle)]
+
+
+def _apart(text: str) -> str:
+    """同 ``squash``，但两个数之间仍然隔开。"""
+    return squash(_APART.sub("\0", text))
+
+
+def _holds(text: str, needle: str) -> bool:
+    """整段都在里面，两头也没有把一个数切成两半。"""
+    at = text.find(needle)
+    while at >= 0:
+        if _EDGE.match(text, at) and _EDGE.match(text, at + len(needle)):
+            return True
+        at = text.find(needle, at + 1)
+    return False

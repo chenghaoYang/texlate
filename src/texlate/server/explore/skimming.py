@@ -77,7 +77,8 @@ def backed(claim: str, quote: str) -> tuple[str, str]:
 
 
 def _numbers(text: str) -> list[Numeral]:
-    return [n for n in numerals(text) if max(n) >= _TELLING or max(n) % 1]
+    sizes = ((n, n.full if n.kind == "count" else n.value) for n in numerals(text))
+    return [n for n, size in sizes if size >= _TELLING or size % 1]
 
 
 __all__ = ["backed", "sentences", "summary"]

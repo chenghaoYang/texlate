@@ -197,4 +197,4 @@ def test_two_papers_with_the_same_number_leave_the_sentence_without_a_source() -
     ],
 )
 def test_only_precise_values_count_as_measured(text: str, values: list[float]) -> None:
-    assert [value for value, *_ in measured(text)] == values
+    assert [number.value for number in measured(text)] == values
