@@ -10,7 +10,7 @@ import {
     Show,
 } from "solid-js";
 import { Portal } from "solid-js/web";
-import InsightBatch from "../library/InsightBatch";
+import InsightBatch from "../insight/InsightBatch";
 import { settingsStore } from "../stores/settings";
 import type { TaskSnapshot } from "../api/client";
 import { api, errText, isFailed, isTerminal } from "../api/client";

@@ -3,7 +3,7 @@ import type { LibraryPaper, LibrarySection, TaskSnapshot } from "../api/client";
 import Dialog, { ConfirmDialog } from "../components/Dialog";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
-import InsightButton from "./InsightButton";
+import InsightButton from "../insight/InsightButton";
 import { fmt, t } from "../i18n";
 import { canRead, paperLabel, searchText, searchWords } from "../library";
 import { settingsStore } from "../stores/settings";
@@ -315,6 +315,7 @@ export default function PaperTools(props: {
                             <InsightButton
                                 id={tid()}
                                 title={paperLabel(props.task)}
+                                class="paper-open-index paper-insight"
                             />
                         </Show>
                         <Show
