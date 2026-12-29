@@ -15,11 +15,11 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, src_tar_path
+from texlate.server._common import src_tar_path
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.explore.text import Space, Vector, cosine
-from texlate.server.library_index import build_paper, paper_key
-from texlate.server.paper_insight import Insight
+from texlate.server.library_index import build_paper, paper_key, title_key
+from texlate.server.paper_insight import Insight, load_points
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -168,11 +168,6 @@ class Corpus:
         return cited, known
 
 
-def title_key(title: str) -> str:
-    """忽略大小写、标点与 LaTeX 花括号的标题键。"""
-    return "title:" + re.sub(r"[^a-z0-9一-鿿]+", "", title.lower())
-
-
 def published_of(arxiv_id: str) -> str:
     """新式 arXiv 编号自带投稿年月；旧式编号与上传文件返回空串。"""
     match = _NEW_ID.match(arxiv_id)
@@ -256,29 +251,6 @@ def read_references(src: Path | None) -> tuple[Reference, ...]:
     return tuple(out.values())
 
 
-def _plain_title(text: str) -> str:
-    """去掉标题里的换行、转义与 TeX 引号。"""
-    text = re.sub(r"\\\\(\[[^\]]*\])?", " ", text)
-    text = re.sub(r"\\([&%#$_])", r"\1", text)
-    text = re.sub(r"``(.+?)''", r"“\1”", text)
-    return " ".join(clean_bib_text(text).split())
-
-
-def _title_zh(dual: Path | None, title: str) -> str:
-    """译本里与原标题一致的译块即中文标题。"""
-    if dual is None or not dual.is_file():
-        return ""
-    wanted = title_key(title)
-    try:
-        chunks = json.loads(dual.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
-        return ""
-    for chunk in chunks[:40]:
-        if title_key(clean_bib_text(chunk.get("en") or "")) == wanted:
-            return _plain_title(chunk.get("zh") or "")
-    return ""
-
-
 class CorpusLoader:
     """按 ``(任务, 修订)`` 复用解析结果的语料读取器，只能在事件循环线程使用。"""
 
@@ -310,7 +282,7 @@ class CorpusLoader:
                 papers[paper.key] = replace(
                     paper,
                     group_id=choices.get(identity),
-                    insight=_load_insight(folder, rev),
+                    insight=load_points(folder, rev),
                     read=(folder / "reading.json").is_file(),
                 )
             return Corpus(papers, groups)
@@ -319,7 +291,6 @@ class CorpusLoader:
         deps, tid = self._deps, row["id"]
         folder = deps.task_dir(tid)
         chunks = deps.store.library.headings(tid)
-        dual = confine_task_path(folder, row["path"]) if row.get("path") else None
         source = src_tar_path(deps, tid)
 
         def parse() -> LibraryPaper:
@@ -335,7 +306,7 @@ class CorpusLoader:
                     arxiv_id=aid,
                     task_id=tid,
                     title=title,
-                    title_zh=_title_zh(dual, title),
+                    title_zh=entry.title_zh,
                     published=published_of(aid),
                     summary=row["summary"] or "",
                     abstract=entry.abstract or entry.abstract_original,
@@ -348,12 +319,3 @@ class CorpusLoader:
             )
 
         return await asyncio.to_thread(parse)
-
-
-def _load_insight(folder: Path, rev: int) -> Insight | None:
-    """读取与当前修订对应的精读；缺失或过期返回 ``None``。"""
-    try:
-        saved = json.loads((folder / "insight.json").read_bytes())
-        return Insight.model_validate(saved["result"]) if saved["rev"] == rev else None
-    except (OSError, ValueError, KeyError, TypeError):
-        return None

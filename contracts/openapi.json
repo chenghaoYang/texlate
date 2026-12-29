@@ -3221,15 +3221,20 @@
       },
       "LibraryAction": {
         "additionalProperties": false,
-        "description": "一次分组或索引编辑。移回未分组时显式传入空的 group_id。",
+        "description": "一次论文库编辑。``task_id`` 与 ``task_ids`` 合并生效。\n\n``move`` 移回未分组时显式传入空的 ``group_id``；``forget`` 撤回归类决定，\n论文重新得到建议。``create`` 带 ``group_id`` 时原样恢复刚删除的分组。",
         "properties": {
           "action": {
             "enum": [
               "create",
               "rename",
+              "color",
+              "arrange",
               "delete",
               "move",
               "dismiss",
+              "forget",
+              "read",
+              "unread",
               "enrich"
             ],
             "title": "Action",
@@ -3238,6 +3243,7 @@
           "group_id": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -3245,6 +3251,35 @@
               }
             ],
             "title": "Group Id"
+          },
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "hue": {
+            "anyOf": [
+              {
+                "enum": [
+                  255,
+                  45,
+                  165,
+                  85,
+                  350,
+                  145,
+                  295,
+                  25
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hue"
           },
           "name": {
             "anyOf": [
@@ -3269,6 +3304,14 @@
               }
             ],
             "title": "Task Id"
+          },
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Task Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -3278,8 +3321,12 @@
         "type": "object"
       },
       "LibraryGroup": {
-        "description": "用户创建的分组。",
+        "description": "用户创建的分组。``hue`` 是主题色相，今日与星图里同一方向用同一颜色。",
         "properties": {
+          "hue": {
+            "title": "Hue",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3291,13 +3338,14 @@
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "hue"
         ],
         "title": "LibraryGroup",
         "type": "object"
       },
       "LibraryPaper": {
-        "description": "每个译本保留独立的摘要、关键词及段落定位。",
+        "description": "每个译本保留独立的摘要、关键词及段落定位。\n\n带缺省值的字段不随译本固定，由接口按当前状态填入：``takeaway`` 是当前修订的\n精读结论；``decided`` 表示用户已决定过归属，包括明确留在未分组。",
         "properties": {
           "abstract": {
             "title": "Abstract",
@@ -3307,8 +3355,19 @@
             "title": "Abstract Original",
             "type": "string"
           },
+          "decided": {
+            "default": false,
+            "title": "Decided",
+            "type": "boolean"
+          },
           "enriched": {
+            "default": false,
             "title": "Enriched",
+            "type": "boolean"
+          },
+          "finished": {
+            "default": false,
+            "title": "Finished",
             "type": "boolean"
           },
           "group_id": {
@@ -3329,6 +3388,21 @@
             "title": "Keywords",
             "type": "array"
           },
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryPlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sections": {
             "items": {
               "$ref": "#/components/schemas/LibrarySection"
@@ -3347,21 +3421,61 @@
             ]
           },
           "summary": {
+            "default": "",
             "title": "Summary",
+            "type": "string"
+          },
+          "takeaway": {
+            "default": "",
+            "title": "Takeaway",
+            "type": "string"
+          },
+          "title_zh": {
+            "title": "Title Zh",
             "type": "string"
           }
         },
         "required": [
-          "group_id",
+          "title_zh",
           "abstract",
           "abstract_original",
           "sections",
           "keywords",
           "summary",
           "enriched",
+          "takeaway",
+          "pages",
+          "place",
+          "finished",
+          "group_id",
+          "decided",
           "suggestion"
         ],
         "title": "LibraryPaper",
+        "type": "object"
+      },
+      "LibraryPlace": {
+        "description": "上次读到的位置：正在看的一栏的页码、全文进度与所在章节。",
+        "properties": {
+          "fraction": {
+            "title": "Fraction",
+            "type": "number"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "fraction",
+          "section"
+        ],
+        "title": "LibraryPlace",
         "type": "object"
       },
       "LibraryResponse": {
@@ -8313,7 +8427,7 @@
     },
     "/api/library": {
       "get": {
-        "description": "返回双语索引、用户分组和建议。",
+        "description": "返回双语索引、阅读位置、用户分组和建议。",
         "operationId": "library_get_api_library_get",
         "responses": {
           "200": {
@@ -8330,7 +8444,7 @@
         "summary": "Library Get"
       },
       "post": {
-        "description": "编辑单项偏好或显式请求模型细化索引，返回更新后的论文库。",
+        "description": "编辑分组与论文偏好，或显式请求模型细化索引，返回更新后的论文库。",
         "operationId": "library_edit_api_library_post",
         "requestBody": {
           "content": {
