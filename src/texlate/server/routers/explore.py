@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Request  # noqa: TC002
 
+from texlate.server.explore.cache import Cache
+from texlate.server.explore.sources import Sources, install
 from texlate.server.http import _api_error
 from texlate.server.schemas.explore import (
     FeedbackRequest,
@@ -34,7 +36,14 @@ def require_local(deps: AppDeps, request: Request) -> str:
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:
-    """注册今日刊、画像、反馈与论文速览。"""
+    """注册今日刊、画像、反馈与论文速览，并装配全部探索功能共用的库外来源。"""
+    sources = Sources(
+        Cache(deps.root / "explore" / "cache.sqlite"),
+        ratelimit=deps.runner.source_cache().root / "ratelimit.json",
+        fetcher=deps.runner.fetcher,
+    )
+    install(sources)
+    app.state.explore_sources = sources
 
     def settings() -> dict[str, Any]:
         return dict(deps.settings_store.load())
@@ -95,4 +104,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:
 
 async def aclose(app: FastAPI) -> None:
     """停止后台编排；须在 ``store.close()`` 之前调用。"""
-    del app
+    sources: Sources | None = getattr(app.state, "explore_sources", None)
+    if sources is not None:
+        await sources.close()
