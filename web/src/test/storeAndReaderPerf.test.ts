@@ -14,6 +14,7 @@ import {
     api,
     ApiError,
     type DualChunk,
+    type Health,
     type ReaderInfo,
     type TaskSnapshot,
 } from "../api/client";
@@ -24,12 +25,13 @@ import { settingsStore } from "../stores/settings";
 import { mergeTaskError, POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { snap } from "./fakes";
 
-const localHealth = {
+const localHealth: Health = {
     ok: true,
     version: "1.0",
     commit: "abc",
     started_at: "2026-01-01T00:00:00Z",
     data_dir: "/tmp",
+    agents: [],
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
 };
 
