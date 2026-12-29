@@ -177,6 +177,7 @@ class TestFeed:
             "page": 1,
             "papers": [],
             "library": {},
+            "hues": {},
             "at": 5.0,
         }
         client.get(

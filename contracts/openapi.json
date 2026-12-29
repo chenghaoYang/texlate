@@ -1546,11 +1546,18 @@
         "type": "object"
       },
       "Chart": {
-        "description": "一页榜单，按名次排列；只含有 arXiv 编号的论文。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``。``at`` 是从 alphaXiv 取到这一页\n的时刻，连不上时给的是上一次的那份。",
+        "description": "一页榜单，按名次排列；只含有 arXiv 编号的论文。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``hues`` 是有关的这些各属于哪个\n方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到这一页的时刻，连不上时给的是\n上一次的那份。",
         "properties": {
           "at": {
             "title": "At",
             "type": "number"
+          },
+          "hues": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Hues",
+            "type": "object"
           },
           "library": {
             "additionalProperties": {
@@ -1574,6 +1581,8 @@
         "required": [
           "page",
           "papers",
+          "library",
+          "hues",
           "at"
         ],
         "title": "Chart",

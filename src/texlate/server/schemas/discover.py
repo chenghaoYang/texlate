@@ -35,13 +35,17 @@ class Chart(BaseModel):
     """一页榜单，按名次排列；只含有 arXiv 编号的论文。
 
     本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在
-    ``reasons``，理由提到的论文按键存在 ``library``。``at`` 是从 alphaXiv 取到这一页
-    的时刻，连不上时给的是上一次的那份。
+    ``reasons``，理由提到的论文按键存在 ``library``；``hues`` 是有关的这些各属于哪个
+    方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到这一页的时刻，连不上时给的是
+    上一次的那份。
     """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
     page: int
     papers: list[PaperCard]
     library: dict[str, PaperCard] = Field(default_factory=dict)
+    hues: dict[str, int] = Field(default_factory=dict)
     at: float
 
 

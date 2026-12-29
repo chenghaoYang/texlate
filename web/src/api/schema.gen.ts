@@ -257,7 +257,8 @@ export interface components {
     };
     Chart: {
       at: number;
-      library?: Record<string, components["schemas"]["PaperCard"]>;
+      hues: Record<string, number>;
+      library: Record<string, components["schemas"]["PaperCard"]>;
       page: number;
       papers: components["schemas"]["PaperCard"][];
     };

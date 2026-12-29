@@ -14,6 +14,7 @@ from explore_upstream import Upstream
 from texlate.server.explore import sources as sources_mod
 from texlate.server.explore.charts import Charts, related
 from texlate.server.explore.memory import Direction, ProfileState, Reaction, Taste
+from texlate.server.explore.profile import themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.schemas.discover import Chart
 
@@ -142,6 +143,21 @@ def test_a_paper_says_how_it_relates_to_yours() -> None:
         key for card in chart.papers for reason in card.reasons for key in reason.papers
     }
     assert chart.library["task:a"].title == "TreeDraft: Drafting Trees"
+
+
+def test_related_papers_carry_the_colour_of_their_direction() -> None:
+    corpus = _library()
+    [theme] = themes_of(corpus)
+    chart, cards = _ranked(
+        corpus,
+        outside(_BIRDS, "Where Birds Go", "bird"),
+        outside(_CITED, "DraftRoot: Speculative Decoding", "spec"),
+        outside(_MINE, "LineDraft: Drafting Lines", "spec"),
+    )
+    assert chart.hues == {
+        cards[_CITED].key: theme.hue,
+        cards[_MINE].key: theme.hue,
+    }
 
 
 def test_a_paper_you_have_shows_your_copy_and_keeps_its_heat() -> None:

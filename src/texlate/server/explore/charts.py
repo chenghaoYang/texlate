@@ -100,6 +100,8 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
     judge = Judge(corpus, themes, material, today=today)
     explainer = Explainer(corpus, themes)
     heard = {theme.id: theme for theme in themes if not theme.muted}
+    home = {key: theme.hue for theme in themes for key in theme.papers}
+    hues: dict[str, int] = {}
     owned, unwanted = corpus.owned(), corpus.taste.unwanted()
 
     def reasons(each: Candidate) -> list[Reason]:
@@ -118,10 +120,14 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
     def dress(card: PaperCard) -> PaperCard:
         mine = owned.get(card.key) or owned.get(title_key(card.title))
         if mine:
+            if mine in home:
+                hues[mine] = home[mine]
             heat = card.model_dump(include={"views", "likes", "stars", "citations"})
             return dressed(corpus, corpus.papers[mine].card.model_copy(update=heat))
         each = judge.of(card.arxiv_id)
-        return dressed(corpus, each.card, reasons(each))
+        if found := reasons(each):
+            hues[each.card.key] = heard[each.theme].hue
+        return dressed(corpus, each.card, found)
 
     papers = [dress(card) for card in chart.papers]
     mentioned = {
@@ -130,6 +136,7 @@ def related(corpus: Corpus, chart: Chart, material: Material, today: date) -> Ch
     return chart.model_copy(
         update={
             "papers": papers,
+            "hues": hues,
             "library": {key: _mine(corpus, key) for key in sorted(mentioned)},
         }
     )
