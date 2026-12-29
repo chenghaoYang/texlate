@@ -206,12 +206,11 @@ describe("整理分组", () => {
         expect(names()[0]).toBe("视频理解");
     });
 
-    it("右键可以改名、排序、换色与删除，第一组不能再上移", async () => {
+    it("右键可以改名、排序、换色与删除，第一组没有上移", async () => {
         const { data } = await openLibrary(given());
         rightClick(row("视频理解"));
         expect(menu()).toEqual([
             "改名",
-            "上移",
             "下移",
             "蓝",
             "橙",
@@ -223,10 +222,6 @@ describe("整理分组", () => {
             "红",
             "删除分组",
         ]);
-        const up = $$<HTMLButtonElement>(".ui-menu button").find(
-            (each) => text(each.querySelector("span")) === "上移",
-        );
-        expect(up?.disabled).toBe(true);
         await choose("紫", $$(".ui-menu")[0]);
         expect(data.groups[0].hue).toBe(295);
         expect(lastToast()).toBe("「视频理解」换成紫色");
