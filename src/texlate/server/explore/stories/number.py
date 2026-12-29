@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import spaced, width
+from texlate.server.explore.excerpt import tight, width
 from texlate.server.explore.notes import charts_of, stats_of
 from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.questions import doubts_of
@@ -36,9 +36,9 @@ if TYPE_CHECKING:
 _TEXT: Final = {
     "before": "之前",
     "after": "之后",
-    "change": "从 {} 到 {}",
+    "change": "从{}到{}",
     "doubt": "这个数字要打什么折扣",
-    "teaser": "看看 {} 这个数字要打什么折扣",
+    "teaser": "看看“{}”这个数字要打什么折扣",
 }
 _NUMBER: Final = r"\d[\d,]*(?:\.\d+)?"
 #: 倍数、百分点与百分比，可以是「12–20 倍」这样的一段；没有单位的数离开上文没有意思
@@ -157,7 +157,7 @@ def _around(sentence: str, at: int) -> str:
             break
         low, high = wider
     clause = "，".join(parts[low : high + 1])
-    return spaced(_ASIDE.sub("", clause) if width(clause) > _MOST else clause)
+    return _ASIDE.sub("", clause) if width(clause) > _MOST else clause
 
 
 def _bare(parts: list[str]) -> str:
@@ -206,7 +206,7 @@ def _chart(paper: LibraryPaper, pick: _Pick) -> Block | None:
         rows = ((_TEXT["before"], before), (_TEXT["after"], after))
         return BarsBlock(
             type="bars",
-            title=spaced(match["what"].strip()),
+            title=tight(match["what"].strip()),
             unit=match["end"] or match["unit"] or "",
             items=[
                 Bar(label=label, value=value, highlight=value == after, cite=cite)
@@ -220,7 +220,7 @@ def _chart(paper: LibraryPaper, pick: _Pick) -> Block | None:
                 Stat(
                     value=match["b"],
                     unit=match["end"] or match["unit"] or "",
-                    label=spaced(match["what"].strip()),
+                    label=tight(match["what"].strip()),
                     note=_TEXT["change"].format(match["a"], match["b"]),
                     cite=cite,
                 )

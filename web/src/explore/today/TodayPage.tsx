@@ -27,6 +27,7 @@ import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
 import SwitchAssistant from "../../ui/SwitchAssistant";
+import Title from "../../ui/Title";
 import { arrange, columnsFor } from "./arrange";
 import Blank from "./Blank";
 import End, { toSettings } from "./End";
@@ -376,14 +377,20 @@ export default function TodayPage() {
                                 when={issue.job().status === "error"}
                                 fallback={
                                     <Show when={!online()}>
-                                        <p class="today-notice">{s.offline}</p>
+                                        <p class="today-notice">
+                                            <Title text={s.offline} />
+                                        </p>
                                     </Show>
                                 }
                             >
                                 <p class="today-notice" role="status">
                                     <span>
                                         <b>{s.unwritten}</b>
-                                        {s.failedText(issue.job().error)}
+                                        <Title
+                                            text={s.failedText(
+                                                issue.job().error,
+                                            )}
+                                        />
                                     </span>
                                     <SwitchAssistant
                                         reason={issue.job().error}

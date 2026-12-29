@@ -1,11 +1,14 @@
-// 今日里论文的叫法：题目里的短名、故事里的叫法，以及一条脉络挂出哪几篇。
-import { describe, expect, it } from "vitest";
-import type { Block, Story } from "../api/client";
-import { namesIn, splitName, strung } from "../explore/today/names";
-import { card } from "./_papers";
+// @vitest-environment jsdom
+// 今日里论文的叫法：题目里哪一段是名字，一条脉络挂出哪几篇，接着问的话怎么写。
+import { describe, expect, it, vi } from "vitest";
 
-const paper = (key: string, title: string, published = "2025-01-01") =>
-    card(key, { title, published });
+vi.hoisted(() => {
+    localStorage.setItem("texlate-lang", "zh");
+});
+
+import type { Block, Story } from "../api/client";
+import { askLabel, splitName, strung } from "../explore/today/names";
+import { card } from "./_papers";
 
 /** 一条脉络，每一步写着论文的键与叫法 */
 const thread = (...steps: [key: string, title: string][]): Story => ({
@@ -32,37 +35,46 @@ const thread = (...steps: [key: string, title: string][]): Story => ({
     by: "local",
 });
 
-describe("论文叫什么", () => {
-    const spin = paper("甲", "Self-Play Fine-Tuning Converts Weak Models");
-    const spc = paper("乙", "SPC: Evolving Self-Play Critic");
+const spc = card("乙", { nick: "SPC", short_zh: "SPC" });
+const nameless = card("甲", { short_zh: "自训练与自博弈" });
 
-    it("题目里没有短名时用故事里的叫法", () => {
-        const nameOf = namesIn(thread(["甲", "SPIN"], ["乙", "自博弈评审"]));
-        expect(nameOf(spin)).toBe("SPIN");
-        expect(nameOf(spc)).toBe("SPC");
+it("题目开头是论文的名字才拆成两级", () => {
+    expect(splitName("SPC：自博弈评审", [nameless, spc])).toEqual({
+        name: "SPC",
+        rest: "自博弈评审",
+    });
+    expect(splitName("自博弈：从 SPIN 到 GASP", [nameless, spc])).toBe(
+        undefined,
+    );
+    expect(splitName("知识蒸馏，两篇放在一起看", [spc])).toBe(undefined);
+});
+
+describe("继续问", () => {
+    const ask = (format: Story["format"], ...papers: (typeof spc)[]) =>
+        askLabel({ ...thread(), format }, papers);
+
+    it("讲一篇论文的写出它的名字，补一课里引用它的几篇不算", () => {
+        expect(ask("cover", spc)).toBe("继续问SPC");
+        expect(ask("primer", spc, nameless)).toBe("继续问SPC");
     });
 
-    it("故事里写的是一句话时不当成名字", () => {
-        const nameOf = namesIn(thread(["甲", "第一次让模型自己和自己下棋"]));
-        expect(nameOf(spin)).toBe("");
-        expect(namesIn(thread())(spin)).toBe("");
+    it("没有名字的论文，借用题目的那一截加引号", () => {
+        expect(ask("number", nameless)).toBe("继续问“自训练与自博弈”");
     });
 
-    it("题目开头是论文的名字才拆成两级", () => {
-        expect(splitName("SPC：自博弈评审", [spin, spc])).toEqual({
-            name: "SPC",
-            rest: "自博弈评审",
-        });
-        expect(splitName("自博弈：从 SPIN 到 GASP", [spin, spc])).toBe(
-            undefined,
-        );
-        expect(splitName("知识蒸馏，两篇放在一起看", [spc])).toBe(undefined);
+    it("讲一个问题或几篇论文的不点名", () => {
+        expect(ask("question", spc)).toBe("就这个问题继续问");
+        expect(ask("versus", spc, nameless)).toBe("继续问这几篇");
+        expect(ask("thread", spc, nameless)).toBe("继续问这几篇");
+        expect(ask("gap", spc)).toBe("继续问这几篇");
     });
 });
 
 describe("挂出来的几篇", () => {
     const papers = ["丙", "甲", "乙", "丁", "戊", "外"].map((key) =>
-        paper(key, key, `2025-0${"甲乙丙丁戊外".indexOf(key) + 1}-01`),
+        card(key, {
+            published: `2025-0${"甲乙丙丁戊外".indexOf(key) + 1}-01`,
+        }),
     );
     const story = thread(
         ...["甲", "乙", "丙", "丁", "戊"].map((key): [string, string] => [

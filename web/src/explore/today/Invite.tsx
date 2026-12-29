@@ -1,7 +1,7 @@
 // Invite —— 卡片流里的说明卡：要不要每天由本机助手撰写。
 // 写清楚用哪家、会读什么、不会做什么，再让人决定。
 
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { AgentName, Art } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
 import { assistantName } from "../../stores/assistants";
@@ -59,9 +59,19 @@ export default function Invite(props: {
                         clauses
                     />
                 </h2>
-                <p class="story-dek">{s.inviteWho(assistantName(agent()))}</p>
-                <p class="story-dek">{s.inviteReads}</p>
-                <p class="story-dek">{s.inviteNever}</p>
+                <For
+                    each={[
+                        s.inviteWho(assistantName(agent())),
+                        s.inviteReads,
+                        s.inviteNever,
+                    ]}
+                >
+                    {(line) => (
+                        <p class="story-dek">
+                            <Title text={line} />
+                        </p>
+                    )}
+                </For>
                 <div class="today-actions">
                     <button
                         type="button"

@@ -4,6 +4,7 @@
 import { batch, createEffect, createMemo, createSignal, on } from "solid-js";
 import {
     api,
+    ApiError,
     errText,
     type AskList,
     type AskRequest,
@@ -67,8 +68,14 @@ export type Session = ReturnType<typeof createSession>;
 /** 须在组件内调用 */
 export function createSession() {
     const id = createMemo(() => askRoute()?.thread ?? "");
+    /** 这段提问删掉了，或者不在这台电脑上；再读多少次也读不到 */
+    const [missing, setMissing] = createSignal(false);
     const thread = createPolled<AskThread>(
-        () => api.askThread(id()),
+        () =>
+            api.askThread(id()).catch((cause: unknown) => {
+                setMissing(cause instanceof ApiError && cause.status === 404);
+                throw cause;
+            }),
         ({ turns }) => isLive(turns.at(-1)),
     );
     const list = createPolled<AskList>(
@@ -86,6 +93,7 @@ export function createSession() {
         on(id, (now) => {
             if (now === (thread.data()?.id ?? "")) return;
             thread.reset();
+            setMissing(false);
             if (now) void thread.refresh();
         }),
     );
@@ -184,5 +192,17 @@ export function createSession() {
             });
     };
 
-    return { id, thread, list, sent, turns, live, ask, resume, stop, remove };
+    return {
+        id,
+        thread,
+        missing,
+        list,
+        sent,
+        turns,
+        live,
+        ask,
+        resume,
+        stop,
+        remove,
+    };
 }

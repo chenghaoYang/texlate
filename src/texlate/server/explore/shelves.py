@@ -56,14 +56,14 @@ _DAY: Final = 86400
 _TEXT: Final = {
     "zh": {
         "fresh": "新到的论文",
-        "fresh_note": "arXiv 近 {n} 天的投稿里，和你的方向最近的几篇",
-        "fresh_until": "上次联网查到 {month} 月 {day} 日为止",
+        "fresh_note": "arXiv近{n}天的投稿里，和你的方向最近的几篇",
+        "fresh_until": "上次联网查到{month}月{day}日为止",
         "cocited": "你的论文反复提到",
         "cocited_note": "还没收进论文库",
         "similar_opened": "接着《{}》往下读",
         "similar_added": "《{}》周围还有这些",
         "trending": "同行正在读",
-        "trending_note": "alphaXiv 上近来的热度，只留和你方向有关的",
+        "trending_note": "alphaXiv上近来的热度，只留和你方向有关的",
         "bridge": "离你平时读的远一点",
         "bridge_note": "同时连着你的两个方向",
     },
@@ -84,8 +84,8 @@ _TEXT: Final = {
 
 #: 上次打开或收进来是今天、昨天，还是更早；键的后半是打开过没有
 _SINCE: Final = {
-    ("zh", True): ("你今天打开过它", "你昨天打开过它", "你 {n} 天前打开过它"),
-    ("zh", False): ("你今天把它收了进来", "你昨天把它收了进来", "你 {n} 天前收进来的"),
+    ("zh", True): ("你今天打开过它", "你昨天打开过它", "你{n}天前打开过它"),
+    ("zh", False): ("你今天把它收了进来", "你昨天把它收了进来", "你{n}天前收进来的"),
     ("en", True): (
         "You opened it today",
         "You opened it yesterday",

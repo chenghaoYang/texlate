@@ -287,7 +287,11 @@ function Notes(props: {
                             {/* 隔一个空格，浏览器才不会把中西间隙画到名字前面 */}
                             <b>{node.label}</b>{" "}
                         </Show>
-                        <Inline text={node.detail} cite={node.cite} />
+                        <Inline
+                            text={node.detail}
+                            cite={node.cite}
+                            beside={[node.label]}
+                        />
                     </p>
                 );
             }}

@@ -158,7 +158,7 @@ async def codex(job: Job) -> AgentReply:
     error = turn.get("error") or {}
     why = _CODEX_WHY.get(str(error.get("codexErrorInfo")))
     if why:
-        msg = f"Codex {why}{_again(str(error.get('message')))}"
+        msg = f"Codex{why}{_again(str(error.get('message')))}"
         raise AgentError(msg)
     done = turn.get("status") == "completed"
     return AgentReply("".join(written) if done else "", model)
@@ -177,8 +177,8 @@ def _again(message: str) -> str:
     if not found:
         return ""
     month, day, hour, minute, half = found.groups()
-    when = f"{_MONTHS.index(month) // 3 + 1} 月 {day} 日" if month else "今天"
-    return f"，{when} {int(hour) % 12 + 12 * (half == 'P'):02}:{minute} 恢复"
+    when = f"{_MONTHS.index(month) // 3 + 1}月{day}日" if month else "今天"
+    return f"，{when}{int(hour) % 12 + 12 * (half == 'P'):02}:{minute}恢复"
 
 
 _AGY_WRITER = f"""---

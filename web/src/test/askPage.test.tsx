@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
+    ApiError,
     type AskRequest,
     type AskThread,
     type AskTurn,
@@ -67,7 +68,12 @@ function serve(...known: AskThread[]) {
     const threads = new Map(known.map((item) => [item.id, item]));
     const gone = new Map<string, AskThread>();
     const list = () => ({
-        suggestions: ["GRPO 和 PPO 差在哪？"],
+        suggestions: [
+            { question: "GRPO 和 PPO 差在哪？", papers: ["arxiv:3"] },
+        ],
+        papers: {
+            "arxiv:3": card("arxiv:3", { title: "GRPO: Group Rewards" }),
+        },
         threads: [...threads.values()].map(
             ({ id, title, turns, updated_at }) => ({
                 id,
@@ -94,7 +100,7 @@ function serve(...known: AskThread[]) {
             .mockImplementation((id) =>
                 threads.has(id)
                     ? copy(threads.get(id)!)
-                    : Promise.reject(new Error("没有这段提问")),
+                    : Promise.reject(new ApiError(404, "没有这段提问")),
             ),
         ask: vi
             .spyOn(api, "ask")
@@ -214,13 +220,13 @@ describe("发问", () => {
         expect(server.ask).not.toHaveBeenCalled();
     });
 
-    it("点一条建议就问它，写了一半的字还在", async () => {
+    it("点一条建议就只拿它问那篇论文，写了一半的字还在", async () => {
         const server = serve();
         await open();
         type("写到一半");
         button("GRPO 和 PPO 差在哪？")!.click();
         expect(server.ask).toHaveBeenCalledWith(
-            sent({ question: "GRPO 和 PPO 差在哪？" }),
+            sent({ question: "GRPO 和 PPO 差在哪？", scope: ["arxiv:3"] }),
         );
         expect(field().value).toBe("写到一半");
     });
@@ -387,7 +393,7 @@ describe("指定论文", () => {
     });
 
     it("回看一段提问时用它当初的范围，再问新的时重新选", async () => {
-        const one = card("arxiv:1", { title: "Agentless: Agents" });
+        const one = card("arxiv:1", { short_zh: "Agentless" });
         serve(
             thread("a", [turn("问题")], {
                 scope: ["arxiv:1"],
@@ -422,15 +428,28 @@ describe("从别处进来", () => {
         expect(document.querySelectorAll(".ask-paper")).toHaveLength(1);
     });
 
-    it("打不开的说明原因，可以再试", async () => {
-        const server = serve();
-        await open("#/ask/lost");
-        expect(document.body.textContent).toContain(s.gone);
-        expect(document.body.textContent).toContain("没有这段提问");
-        server.threads.set("lost", thread("lost", [turn("找回来了")]));
+    it("一时读不到的说明原因，可以再试", async () => {
+        const server = serve(thread("a", [turn("找回来了")]));
+        server.thread.mockRejectedValueOnce(new Error("连不上本机服务"));
+        await open("#/ask/a");
+        expect(words(".ui-empty h2")).toEqual([s.unread]);
+        expect(document.body.textContent).toContain("连不上本机服务");
         button(s.retry)!.click();
         await flush();
         expect(words("h1")).toEqual(["找回来了"]);
+    });
+
+    it("已经没有的不劝人再试，去问一个新的", async () => {
+        serve();
+        await open("#/ask/lost");
+        expect(words(".ui-empty h2")).toEqual([s.missing]);
+        expect(button(s.retry)).toBeFalsy();
+        // 接不上一段没有了的提问，底部的输入框也收起来
+        expect(field()).toBeFalsy();
+        button(s.another)!.click();
+        await flush();
+        expect(location.hash).toBe("#/ask");
+        expect(document.activeElement).toBe(field());
     });
 });
 

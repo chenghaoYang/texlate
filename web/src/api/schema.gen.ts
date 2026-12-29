@@ -62,7 +62,8 @@ export interface components {
       version?: number | null;
     };
     AskList: {
-      suggestions: string[];
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
       threads: components["schemas"]["AskSummary"][];
     };
     AskQuote: {
@@ -81,6 +82,10 @@ export interface components {
       label: string;
       quotes: components["schemas"]["AskQuote"][];
       state: "running" | "done" | "error";
+    };
+    AskSuggestion: {
+      papers: string[];
+      question: string;
     };
     AskSummary: {
       id: string;

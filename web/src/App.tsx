@@ -9,6 +9,7 @@ import {
     Match,
     onCleanup,
     onMount,
+    Show,
     Suspense,
     Switch,
 } from "solid-js";
@@ -25,6 +26,7 @@ import Frame from "./shell/Frame";
 import { provideGlobalCommands } from "./shell/globals";
 import { bindMac } from "./shell/mac";
 import KeyHelp from "./shell/KeyHelp";
+import { introduceNews, newsShown } from "./shell/news/state";
 import Palette from "./shell/palette/Palette";
 import { provideReadingPaper } from "./shell/reading";
 import { watchTitle } from "./shell/title";
@@ -41,6 +43,7 @@ const Atlas = lazy(() => import("./explore/atlas/AtlasPage"));
 const Ask = lazy(() => import("./explore/ask/AskPage"));
 const Charts = lazy(() => import("./pages/Discover"));
 const Settings = lazy(() => import("./pages/Settings"));
+const News = lazy(() => import("./shell/news/News"));
 
 let readerPrefetched = false;
 
@@ -63,6 +66,7 @@ export default function App() {
     bindMac(root);
     watchConnection();
     watchTitle();
+    onMount(() => onCleanup(introduceNews()));
 
     // 侧栏进度、论文库与翻译页共用一份任务列表
     onMount(() => void taskStore.ensureFresh());
@@ -143,6 +147,9 @@ export default function App() {
             <DropHint />
             <Palette />
             <KeyHelp />
+            <Show when={newsShown()}>
+                <News />
+            </Show>
             <ToastHost />
             <PeekHost />
             <MenuHost />

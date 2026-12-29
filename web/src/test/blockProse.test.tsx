@@ -32,6 +32,11 @@ describe("出处标签", () => {
         expect(texts(root, ".bk-keep .squeeze")).toEqual(["。"]);
     });
 
+    it("标签前面连着几个标点时，每个右边的空都收掉", () => {
+        const root = draw("只训了八百轮（见附录）。[1]", [19]);
+        expect(texts(root, ".bk-keep .squeeze")).toEqual(["）", "。"]);
+    });
+
     it("前面是数时，数和单位都带上", () => {
         const root = draw("每题固定采样 64 次 [1]", [2]);
         expect(seats(root)).toEqual(["64次 p.2"]);
@@ -83,6 +88,13 @@ describe("段落", () => {
         expect(root.textContent).toBe("准确率从44%升到63%，用beam search时。");
     });
 
+    it("数和它的单位不拆到两行", () => {
+        const root = draw("端到端从 516.4 ms 降到 314.9 ms，一共 32 frames。");
+        expect(root.textContent).toBe(
+            "端到端从516.4\u00a0ms降到314.9\u00a0ms，一共32 frames。",
+        );
+    });
+
     it("整段英文标明语言，中英夹杂的不标", () => {
         const root = draw(
             "Easy questions gain more.\n\n用 beam search 时更明显。\n\n- One item\n- 一条",
@@ -92,6 +104,45 @@ describe("段落", () => {
                 el.getAttribute("lang"),
             ),
         ).toEqual(["en", null, "en", null]);
+    });
+
+    it("几乎全是汉字的段落两端对齐，夹着长英文名或西文太多的靠左", () => {
+        const han =
+            "先把每一帧各自编码，再用一个很小的网络把相邻几帧合在一起，这样编码器只要跑一遍就够了";
+        const root = draw(
+            [
+                `${han}，耗时少了 40%。`,
+                `${han}，它不动 Image-FirstEncoder。`,
+                "从 669.8 减到 327.4 ms，比 SPIN 和 MARS 都快。",
+            ].join("\n\n"),
+        );
+        expect(
+            [...root.querySelectorAll("p")].map((p) =>
+                p.classList.contains("bk-even"),
+            ),
+        ).toEqual([true, false, false]);
+    });
+
+    it("段首加粗、后面空一格的几个字是写在段里的小标题", () => {
+        const root = draw(
+            "**怎么做** 先分段再打分。\n\n**先分段**再打分。\n\n**《甲书》** 是一本。",
+        );
+        expect(texts(root, ".bk-lead")).toEqual(["怎么做", "《甲书》"]);
+        expect(root.querySelectorAll(".bk-lead.hollow")).toHaveLength(1);
+        expect(texts(root, "p > strong:not(.bk-lead)")).toEqual(["先分段"]);
+    });
+
+    it("一段只有一句加粗时是小标题，写成整句的仍是正文", () => {
+        const root = draw("**怎么做**\n\n先分段。\n\n**先分段，再打分。**");
+        expect(texts(root, "h3")).toEqual(["怎么做"]);
+        expect(root.querySelectorAll("p")).toHaveLength(2);
+    });
+
+    it("段首的左括号收掉左边空着的半个字", () => {
+        const root = draw(
+            "（只比较小模型）结论一样。\n\n**「甲」** 说的是乙。",
+        );
+        expect(texts(root, ".bk-open")).toEqual(["（", "「"]);
     });
 
     it("直接写在正文里的网址不写协议", () => {

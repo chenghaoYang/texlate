@@ -9,7 +9,10 @@ import "./charts.css";
 import {
     BlockScope,
     introduced,
+    isMixed,
+    openingOf,
     type BlockContext,
+    type BlockSurroundings,
     type CiteTarget,
     type Picked,
 } from "./context";
@@ -62,7 +65,7 @@ const VIEWS: {
 
 export default function BlockView(props: {
     block: Block;
-    context: BlockContext;
+    context: BlockSurroundings;
 }) {
     const named = createMemo(() => introduced(props.block));
     const scope = createMemo(() => ({ ...props.context, named: named() }));
@@ -91,10 +94,21 @@ export default function BlockView(props: {
 }
 
 export function BlockList(props: { blocks: Block[]; context: BlockContext }) {
+    const mixed = createMemo(() => isMixed(props.blocks, props.context));
+    const opening = createMemo(() => openingOf(props.blocks));
     return (
         <div class="blocks">
             <For each={props.blocks}>
-                {(block) => <BlockView block={block} context={props.context} />}
+                {(block, i) => (
+                    <BlockView
+                        block={block}
+                        context={{
+                            ...props.context,
+                            mixed: mixed(),
+                            plain: !mixed() && i() > opening(),
+                        }}
+                    />
+                )}
             </For>
         </div>
     );

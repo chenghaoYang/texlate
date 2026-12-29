@@ -175,7 +175,7 @@ def test_citation_quotes_what_the_paper_said() -> None:
     notes = {e.source: e.note for e in drawn.atlas.edges if e.kind == "cites"}
     assert notes == {
         "task:a": "《Speculative Drafting》写道：“我们沿用推测解码的接受规则”",
-        "task:b": "《Sparse Attention》正文 4 次提到《A Shared Classic Work Number 1》",
+        "task:b": "《Sparse Attention》正文4次提到《A Shared Classic Work Number 1》",
     }
 
 
@@ -216,7 +216,7 @@ def test_gap_rests_on_shared_ground_and_asks_about_real_papers() -> None:
     assert "两边都引用了《A Shared Classic Work Number 1》" in gap.text
     corpus = _small()
     titles = [corpus.papers[key].card.title for key in gap.papers]
-    assert all(f"《{title}》" in gap.question for title in titles)
+    assert all(title in gap.question for title in titles)
 
 
 def test_no_gap_without_evidence() -> None:
