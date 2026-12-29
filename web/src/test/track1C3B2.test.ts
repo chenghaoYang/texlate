@@ -77,14 +77,27 @@ afterEach(() => {
 });
 
 describe("Icon 共享 SVG 图标", () => {
-    it("输出 14px 线性 currentColor SVG 且 aria-hidden=true", () => {
-        dispose = render(() => Icon({ name: "retry" }), document.body);
-        const svg = document.body.querySelector("svg.tx-icon");
-        expect(svg).not.toBeNull();
-        expect(svg?.getAttribute("width")).toBe("14");
-        expect(svg?.getAttribute("stroke")).toBe("currentColor");
-        expect(svg?.getAttribute("fill")).toBe("none");
-        expect(svg?.getAttribute("aria-hidden")).toBe("true");
+    const draw = (props: Parameters<typeof Icon>[0]) => {
+        dispose?.();
+        dispose = render(() => Icon(props), document.body);
+        return document.body.querySelector("svg.tx-icon")!;
+    };
+
+    it("缺省 14px，跟随文字颜色，对读屏隐藏", () => {
+        const svg = draw({ name: "retry" });
+        expect(svg.getAttribute("width")).toBe("14");
+        expect(svg.getAttribute("fill")).toBe("currentColor");
+        expect(svg.getAttribute("aria-hidden")).toBe("true");
+    });
+
+    it("小尺寸用粗线，大尺寸用常规线，选中态可指定实心", () => {
+        const shape = (props: Parameters<typeof Icon>[0]) =>
+            draw(props).querySelector("path")!.getAttribute("d");
+        const small = shape({ name: "bookmark" });
+        const large = shape({ name: "bookmark", size: 18 });
+        const filled = shape({ name: "bookmark", size: 18, weight: "fill" });
+        expect(new Set([small, large, filled]).size).toBe(3);
+        expect(shape({ name: "bookmark", weight: "regular" })).toBe(large);
     });
 });
 
