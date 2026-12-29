@@ -193,19 +193,28 @@ def _citations(
 ) -> tuple[dict[str, set[str]], dict[str, Reference]]:
     """每条文献被哪些论文引用；一处有编号、一处只有标题的按标题并到一起。"""
     by_title: dict[str, str] = {}
-    known: dict[str, Reference] = {}
     for paper in papers.values():
         for ref in paper.references:
             if ref.arxiv_id:
                 by_title.setdefault(title_key(ref.title), ref.key)
-                known.setdefault(ref.key, ref)
+    known: dict[str, Reference] = {}
     cited: dict[str, set[str]] = defaultdict(set)
     for key, paper in papers.items():
         for ref in paper.references:
             merged = by_title.get(title_key(ref.title), ref.key)
-            known.setdefault(merged, ref)
             cited[merged].add(key)
+            if merged not in known or _legibility(ref) > _legibility(known[merged]):
+                known[merged] = ref
     return cited, known
+
+
+def _legibility(ref: Reference) -> tuple[bool, bool, int]:
+    """各篇抄录的标题质量不一：先要有编号，再避开只写了编号的，最后取大小写完整的。"""
+    return (
+        bool(ref.arxiv_id),
+        not ref.title.lower().startswith("arxiv"),
+        sum(word[0].isupper() for word in ref.title.split()),
+    )
 
 
 def published_of(arxiv_id: str) -> str:

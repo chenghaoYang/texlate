@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from conftest import force_status, mk_task_row, store_call
+from explore_library import library, paper, reference
 
 from texlate.server.evidence import Pages
 from texlate.server.explore.corpus import (
@@ -125,6 +126,17 @@ def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> No
     strength, shared = corpus.coupling("task:a", "task:b")
     assert strength > 0
     assert "Chain-of-Thought" in " ".join(r.title for r in shared)
+
+
+def test_cocited_paper_takes_the_best_written_title() -> None:
+    written = ("arXiv:2501.12948, 2025", "deepseek-r1: incentivizing reasoning")
+    written += ("DeepSeek-R1: Incentivizing Reasoning",)
+    papers = [
+        paper(str(i), f"Paper {i}", refs=(reference(title, "2501.12948"),))
+        for i, title in enumerate(written)
+    ]
+    ((ref, citing),) = library(*papers, groups={}).cocited()
+    assert (ref.title, len(citing)) == (written[-1], 3)
 
 
 def _published(client: TestClient, title: str, aid: str) -> str:
