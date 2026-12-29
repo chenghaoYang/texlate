@@ -886,7 +886,8 @@ main.page.headed.wide {
     gap: 2px;
     min-width: 0;
 }
-.paper-lockup-open,
+/* WebKit 的按钮不能限制行数，题目的限制写在按钮里面那层 */
+.paper-lockup-open > span,
 .paper-lockup-gist,
 .paper-lockup-note {
     display: -webkit-box;
