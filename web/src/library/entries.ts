@@ -27,11 +27,10 @@ export function entriesOf(
         const first = editions.reduce((a, b) =>
             b.created_at < a.created_at ? b : a,
         );
-        const task = editions.reduce((a, b) =>
-            (b.last_read_at ?? 0) - (a.last_read_at ?? 0) ||
-            b.created_at - a.created_at > 0
-                ? b
-                : a,
+        const [task] = [...editions].sort(
+            (a, b) =>
+                (b.last_read_at ?? 0) - (a.last_read_at ?? 0) ||
+                b.created_at - a.created_at,
         );
         return {
             id: first.task_id,

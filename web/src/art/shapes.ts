@@ -38,21 +38,38 @@ export function smoothLoop(points: readonly Point[]): string {
     return `${d}Z`;
 }
 
-/** 一条横贯画面的曲线以下的整片纸 */
-export function below(
-    curve: (x: number) => number,
-    { w, h }: Pick<Scene, "w" | "h">,
-    step = 3,
+type Curve = (t: number) => number;
+type Size = Pick<Scene, "w" | "h">;
+
+/** 一条曲线与画面某一边之间的整片纸；upright 时曲线自上而下，边在左右 */
+function stretch(
+    curve: Curve,
+    length: number,
+    edge: number,
+    step: number,
+    upright = false,
 ): string {
+    const place = (t: number, v: number): Point => (upright ? [v, t] : [t, v]);
     const points: Point[] = [];
-    for (let x = -BLEED; x < w + BLEED + step; x += step)
-        points.push([x, curve(x)]);
-    let d = `M${at([-BLEED, h + BLEED])}L${at(points[0])}`;
+    let end = -BLEED;
+    for (let t = -BLEED; t < length + BLEED + step; t += step)
+        points.push(place((end = t), curve(t)));
+    let d = `M${at(place(-BLEED, edge))}L${at(points[0])}`;
     for (let i = 1; i < points.length - 1; i++)
         d += `Q${at(points[i])} ${at(middle(points[i], points[i + 1]))}`;
-    const last = points[points.length - 1];
-    return `${d}L${at(last)}L${at([last[0], h + BLEED])}Z`;
+    return `${d}L${at(points[points.length - 1])}L${at(place(end, edge))}Z`;
 }
+
+/** 横贯画面的曲线以下、以上的整片纸 */
+export const below = (curve: Curve, { w, h }: Size, step = 3): string =>
+    stretch(curve, w, h + BLEED, step);
+export const over = (curve: Curve, { w }: Size, step = 3): string =>
+    stretch(curve, w, -BLEED, step);
+/** 自上而下的曲线以左、以右的整片纸 */
+export const leftOf = (curve: Curve, { h }: Size, step = 3): string =>
+    stretch(curve, h, -BLEED, step, true);
+export const rightOf = (curve: Curve, { w, h }: Size, step = 3): string =>
+    stretch(curve, h, w + BLEED, step, true);
 
 /** 半片叶子：一边是笔直的叶脉，一边鼓出 width；side 决定鼓向哪边，angle 为弧度 */
 export function halfLeaf(

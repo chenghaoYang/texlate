@@ -44,6 +44,12 @@ describe("快捷键写法", () => {
         expect(matches(e, "?")).toBe(true);
     });
 
+    it("⌘+ 不必按住 Shift：同一个键打出来的是 =", () => {
+        const e = new KeyboardEvent("keydown", { key: "=", metaKey: true });
+        expect(matches(e, "⌘+")).toBe(true);
+        expect(matches(e, "⌘-")).toBe(false);
+    });
+
     it("回车与方向键用符号书写", () => {
         expect(
             matches(

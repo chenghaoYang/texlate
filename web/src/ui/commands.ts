@@ -78,7 +78,8 @@ export function matches(e: KeyboardEvent, keys: string): boolean {
     // 标点本身就可能要按住 Shift 才能打出，不比较这一位
     const shifted = /^[a-z0-9]$/.test(key) || key.length > 1;
     return (
-        e.key.toLowerCase() === key &&
+        // 放大写作 ⌘+，按的往往是同一个键上的 =
+        (e.key.toLowerCase() === key || (key === "+" && e.key === "=")) &&
         e.metaKey === held.includes("⌘") &&
         e.ctrlKey === held.includes("⌃") &&
         e.altKey === held.includes("⌥") &&

@@ -55,14 +55,16 @@ const cite: TokenizerExtension = {
     level: "inline",
     start: seek(/\[\d/),
     tokenizer(src) {
-        const found = /^\[(\d{1,2}(?:\s*[,，、]\s*\d{1,2})*)\](?![(:])/.exec(
-            src,
-        );
+        // 紧挨着的 [2][3] 当作一处
+        const found =
+            /^\[\d{1,2}(?:(?:\s*[,，、]\s*|\]\s*\[)\d{1,2})*\](?![(:])/.exec(
+                src,
+            );
         return found
             ? {
                   type: "cite",
                   raw: found[0],
-                  marks: found[1].split(/\D+/).map(Number),
+                  marks: (found[0].match(/\d+/g) ?? []).map(Number),
               }
             : undefined;
     },
@@ -90,6 +92,10 @@ const strong: TokenizerExtension = {
 
 const markdown = new Marked();
 markdown.use({ extensions: [math, cite, strong] });
+
+/** 整段外文要标明语言，字体、行高与断词都按它来 */
+export const langOf = (text: string): "en" | undefined =>
+    /\p{Script=Han}/u.test(text) ? undefined : "en";
 
 const EAST = "\\p{Script=Han}，。、；：？！（）【】《》〈〉「」『』";
 const WEST = "\\p{Script=Latin}\\p{Script=Greek}\\p{Nd}“”";

@@ -72,24 +72,40 @@ class Space:
 
     def __init__(self, docs: Mapping[str, Iterable[tuple[str, float]]]) -> None:
         """统计词频与文档频率，并预先归一化每篇文档。"""
-        counts: dict[str, Vector] = {}
+        found: dict[str, Vector] = {}
         df: Counter[str] = Counter()
         for key, parts in docs.items():
-            tf = _weigh(parts)
-            counts[key] = tf
+            tf = counts(parts)
+            found[key] = tf
             df.update(tf.keys())
-        self._total = max(1, len(counts))
+        self._total = max(1, len(found))
         self._df = df
         self.vectors: dict[str, Vector] = {
-            key: self._scale(tf) for key, tf in counts.items()
+            key: self._scale(tf) for key, tf in found.items()
         }
+        self._postings: dict[str, list[tuple[str, float]]] = {}
+        for key, vector in self.vectors.items():
+            for term, value in vector.items():
+                self._postings.setdefault(term, []).append((key, value))
 
     def embed(self, parts: Iterable[tuple[str, float]]) -> Vector:
-        """把空间外的文本投影进来，空间里没出现过的词不算。
+        """把空间外的文本投影进来。"""
+        return self.project(counts(parts))
+
+    def project(self, found: Vector) -> Vector:
+        """由词频得到向量，空间里没出现过的词不算。
 
         这些词占一篇新论文向量长度的八成以上，又不可能与谁相同，留着只会冲淡相似度。
         """
-        return self._scale({t: n for t, n in _weigh(parts).items() if t in self._df})
+        return self._scale({t: n for t, n in found.items() if t in self._df})
+
+    def nearest(self, vector: Vector, limit: int) -> list[str]:
+        """与给定向量最相似的几篇文档，最像的在前；经倒排表计算，文档多也不慢。"""
+        total: dict[str, float] = {}
+        for term, value in vector.items():
+            for key, weight in self._postings.get(term, ()):
+                total[key] = total.get(key, 0.0) + value * weight
+        return sorted(total, key=lambda key: (-total[key], key))[:limit]
 
     def shared(self, key: str) -> Vector:
         """某篇文档里别的文档也用到的词；拿它与其他文档比较，同样是为了不被冲淡。"""
@@ -110,7 +126,8 @@ def _unit(vector: Vector) -> Vector:
     return {term: value / norm for term, value in vector.items()}
 
 
-def _weigh(parts: Iterable[tuple[str, float]]) -> Vector:
+def counts(parts: Iterable[tuple[str, float]]) -> Vector:
+    """若干 ``(文本, 权重)`` 合计的加权词频。"""
     tf: Vector = {}
     for text, weight in parts:
         for token in tokens(text):

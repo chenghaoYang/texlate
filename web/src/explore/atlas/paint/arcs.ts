@@ -1,0 +1,111 @@
+// 弧线：论文之间的关系，以及两岛之间表示空白的虚线桥。
+// 有方向的关系从起点到终点由粗变细。
+
+import { createProgram } from "./program";
+import { SIGHT, sightUniforms, type Sight } from "./sight";
+import type { Rgb } from "./tones";
+
+/** 每条弧的数据：起点 x、y、层、起点留空；终点同；弯度、线宽、线型、透明度；生长、收细、备用两位 */
+export const ARC_SIZE = 16;
+export const SOLID = 0;
+export const DASHED = 1;
+export const DOTTED = 2;
+
+const STEPS = 48;
+
+const VERTEX = `
+precision highp float;
+layout(location = 0) in vec4 aFrom;
+layout(location = 1) in vec4 aTo;
+layout(location = 2) in vec4 aLook;  // 弯度、线宽、线型、透明度
+layout(location = 3) in vec4 aGrow;  // 画到几成、终点收到几成宽
+${SIGHT}
+out float vSide;
+out float vAlong;
+flat out vec2 vStyle;
+out float vHalf;
+void main() {
+    vec2 a = project(aFrom.xyz);
+    vec2 b = project(aTo.xyz);
+    vec2 chord = b - a;
+    float far = max(length(chord), 1.0);
+    vec2 bend = vec2(chord.y, -chord.x) * aLook.x;
+    vec2 c = (a + b) * 0.5 + bend;
+    float from = min(0.45, aFrom.w * uDpr / far);
+    float to = 1.0 - min(0.45, aTo.w * uDpr / far);
+    float t = mix(from, mix(from, to, aGrow.x),
+        float(gl_VertexID >> 1) / ${STEPS}.0);
+    vec2 at = mix(mix(a, c, t), mix(c, b, t), t);
+    vec2 way = mix(c - a, b - c, t);
+    vec2 side = normalize(vec2(-way.y, way.x) + 1e-5);
+    float sign = float(gl_VertexID & 1) * 2.0 - 1.0;
+    vHalf = aLook.y * uDpr * 0.5 * mix(1.0, aGrow.y, t);
+    vSide = sign * (vHalf + uDpr);
+    vAlong = t * far * (1.0 + aLook.x * aLook.x * 1.6);
+    vStyle = aLook.zw;
+    gl_Position = toClip(at + side * vSide);
+}`;
+
+const FRAGMENT = `
+precision highp float;
+in float vSide;
+in float vAlong;
+in float vHalf;
+flat in vec2 vStyle;
+uniform vec3 uInk;
+uniform float uDpr;
+out vec4 color;
+void main() {
+    float cover = clamp(vHalf - abs(vSide) + 0.5, 0.0, 1.0);
+    if (vStyle.x > 0.5) {
+        float period = (vStyle.x > 1.5 ? 5.0 : 11.0) * uDpr;
+        float filled = (vStyle.x > 1.5 ? 0.01 : 6.5) * uDpr;
+        // 圆头的虚线：到最近一段线的距离
+        float x = mod(vAlong, period) - period * 0.5;
+        float far = length(vec2(max(abs(x) - filled * 0.5, 0.0), vSide));
+        cover = clamp(vHalf - far + 0.5, 0.0, 1.0);
+    }
+    float alpha = cover * vStyle.y;
+    color = vec4(uInk * alpha, alpha);
+}`;
+
+export interface Arcs {
+    draw(sight: Sight, ink: Rgb, data: Float32Array, count: number): void;
+}
+
+export function createArcs(gl: WebGL2RenderingContext): Arcs {
+    const program = createProgram(gl, VERTEX, FRAGMENT);
+    const array = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    for (const at of [0, 1, 2, 3]) {
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, 4, gl.FLOAT, false, ARC_SIZE * 4, at * 16);
+        gl.vertexAttribDivisor(at, 1);
+    }
+    gl.bindVertexArray(null);
+    return {
+        draw(sight, ink, data, count) {
+            if (!count) return;
+            program.use();
+            program.set({ ...sightUniforms(sight), uInk: ink });
+            gl.bindVertexArray(array);
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(
+                gl.ARRAY_BUFFER,
+                data,
+                gl.DYNAMIC_DRAW,
+                0,
+                count * ARC_SIZE,
+            );
+            gl.drawArraysInstanced(
+                gl.TRIANGLE_STRIP,
+                0,
+                (STEPS + 1) * 2,
+                count,
+            );
+            gl.bindVertexArray(null);
+        },
+    };
+}

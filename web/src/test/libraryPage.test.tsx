@@ -1,0 +1,550 @@
+// @vitest-environment jsdom
+// 论文库页：清单、搜索与筛选、选中与键盘、删除与找回、分组建议。
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../api/client";
+import { peek, savedPapers } from "../explore/papers";
+import { redo, undo } from "../stores/undo";
+import { closePalette, palette } from "../ui/commands";
+import { filed, group, paper } from "./_librarykit";
+import {
+    $$,
+    choose,
+    click,
+    doubleClick,
+    here,
+    item,
+    lastToast,
+    list,
+    listed,
+    menu,
+    openLibrary,
+    picked,
+    press,
+    text,
+    type,
+} from "./_librarypage";
+import { flush } from "./_taskkit";
+
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+afterEach(() => {
+    closePalette();
+    vi.restoreAllMocks();
+});
+
+const at = (minute: number) => 1_700_000_000 + minute * 60;
+const reading = (section = "方法", fraction = 0.4) => ({
+    pages: 20,
+    place: { page: 8, fraction, section },
+});
+const search = ".lib-search input";
+const chip = (name: string) => choose(name, $$(".lib-chips")[0]);
+const chips = () => $$(".lib-chip").map(text);
+
+describe("清单", () => {
+    it("正在翻译的在最前，排队的按先来后到，其余新的在前", async () => {
+        await openLibrary({
+            tasks: {
+                old: { created_at: at(1) },
+                second: { status: "queued", created_at: at(5) },
+                first: { status: "queued", created_at: at(3) },
+                now: { status: "translating", created_at: at(2) },
+                fresh: { created_at: at(9) },
+            },
+        });
+        expect(listed()).toEqual(["now", "first", "second", "fresh", "old"]);
+    });
+
+    it("同一篇的几个译本合成一项，双击接着读最近读过的那个", async () => {
+        await openLibrary({
+            tasks: {
+                a: {
+                    arxiv_id: "2612.00001v1",
+                    created_at: at(1),
+                    last_read_at: at(8),
+                },
+                b: { arxiv_id: "2612.00001", created_at: at(5) },
+                c: { arxiv_id: "2612.00002", created_at: at(3) },
+            },
+        });
+        expect(listed()).toEqual(["a", "c"]);
+        expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
+            "2 个译本",
+        );
+        doubleClick(item("a"));
+        expect(here()).toEqual({ page: "reader", taskId: "a" });
+    });
+
+    it("引擎名与模型名不出现在清单里，简介里才有", async () => {
+        await openLibrary({
+            tasks: {
+                a: {
+                    model: "deepseek-chat",
+                    published_engine: "hjfy-pdflatex",
+                },
+            },
+        });
+        await choose("列表");
+        expect(text(list())).not.toMatch(/deepseek|pdflatex/i);
+        click("a");
+        press("i", { metaKey: true });
+        await flush();
+        const info = text($$(".lib-info-facts")[0]);
+        expect(info).toContain("deepseek-chat");
+        expect(info).toContain("pdfLaTeX");
+    });
+
+    it("没译成的写明卡在哪里，菜单里给出办法", async () => {
+        await openLibrary({
+            tasks: {
+                a: {
+                    status: "fault",
+                    published_rev: 0,
+                    arxiv_id: "2612.00001",
+                    error: { code: "compile", message: "! Undefined control" },
+                },
+            },
+        });
+        expect(text(item("a").querySelector(".lib-cover-note"))).toContain(
+            "没能排成 PDF",
+        );
+        item("a").querySelector<HTMLElement>("[data-menu]")!.click();
+        expect(menu()).toEqual(
+            expect.arrayContaining(["查看原因", "再翻译一次", "换个排版引擎…"]),
+        );
+        expect(menu()).not.toContain("标为已读");
+    });
+});
+
+describe("继续阅读", () => {
+    it("只有读到一半的论文，最近读的在最前，点一下回到那里", async () => {
+        await openLibrary({
+            tasks: {
+                a: { last_read_at: at(1), paper: reading("引言") },
+                b: { last_read_at: at(9), paper: reading("实验结果") },
+                done: {
+                    last_read_at: at(8),
+                    paper: { ...reading(), finished: true },
+                },
+                never: {},
+            },
+        });
+        const hero = $$(".lib-hero")[0];
+        expect(text(hero)).toContain("实验结果");
+        expect(text(hero)).toContain("第 8 页，共 20 页");
+        expect($$(".lib-again")).toHaveLength(1);
+        hero.click();
+        expect(here()).toEqual({ page: "reader", taskId: "b" });
+    });
+
+    it("没有在读的就不出现，筛选时也让出位置", async () => {
+        await openLibrary({ tasks: { a: { paper: reading() }, b: {} } });
+        expect($$(".lib-resume")).toHaveLength(1);
+        await type(search, "b");
+        expect($$(".lib-resume")).toHaveLength(0);
+    });
+});
+
+describe("搜索与筛选", () => {
+    const tasks = {
+        spec: {
+            title: "Fast Inference",
+            paper: {
+                title_zh: "投机解码",
+                sections: [
+                    {
+                        title: "接受率分析",
+                        original: "Acceptance Rate",
+                        level: 1,
+                        seq: 42,
+                    },
+                    {
+                        title: "附录",
+                        original: "Appendix",
+                        level: 1,
+                        seq: null,
+                    },
+                ],
+            },
+        },
+        video: {
+            title: "Video Understanding",
+            paper: { keywords: ["视频"], ...reading() },
+        },
+        broken: { status: "fault" as const, published_rev: 0 },
+    };
+
+    it("译名、原文章节名和关键词都搜得到，命中的章节可以直接跳过去", async () => {
+        await openLibrary({ tasks });
+        await type(search, "acceptance");
+        expect(listed()).toEqual(["spec"]);
+        const hit = item("spec").querySelector<HTMLElement>(".lib-hits a")!;
+        expect(text(hit)).toBe("接受率分析");
+        hit.click();
+        expect(here()).toEqual({ page: "reader", taskId: "spec", seq: 42 });
+    });
+
+    it("拼音没选完字时清单不跟着跳", async () => {
+        await openLibrary({ tasks });
+        const input = $$<HTMLInputElement>(search)[0];
+        input.value = "shi'p";
+        input.dispatchEvent(
+            new InputEvent("input", { bubbles: true, isComposing: true }),
+        );
+        await flush();
+        expect(listed()).toHaveLength(3);
+        input.value = "视频";
+        input.dispatchEvent(
+            new CompositionEvent("compositionend", { bubbles: true }),
+        );
+        await flush();
+        expect(listed()).toEqual(["video"]);
+    });
+
+    it("数量为零的筛选不显示，几种状态之间是或", async () => {
+        await openLibrary({ tasks });
+        expect(chips()).toEqual(["在读1", "未读1", "没有译成1"]);
+        await chip("在读1");
+        expect(listed()).toEqual(["video"]);
+        await chip("未读1");
+        expect(listed().sort()).toEqual(["spec", "video"]);
+    });
+
+    it("筛光了就写明条件，一键清除之后还能撤销回来", async () => {
+        await openLibrary({ tasks });
+        await chip("在读1");
+        await type(search, "投机");
+        expect(listed()).toEqual([]);
+        expect(text($$(".ui-empty")[0])).toContain("搜索“投机”、在读");
+        await choose("清除条件");
+        expect(listed()).toHaveLength(3);
+        undo();
+        await flush();
+        expect(listed()).toEqual([]);
+        expect($$<HTMLInputElement>(search)[0].value).toBe("投机");
+    });
+
+    it("读完回来筛选还在；从别处带着新的搜索词过来就从头开始", async () => {
+        await openLibrary({ tasks });
+        await chip("在读1");
+        window.location.hash = "#/tasks?q=fast";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+        await flush();
+        expect(listed()).toEqual(["spec"]);
+        expect($$('.lib-chip[aria-pressed="true"]')).toHaveLength(0);
+    });
+
+    it("Esc 先清空搜索，再回到清单", async () => {
+        await openLibrary({ tasks });
+        press("f", { metaKey: true });
+        expect(document.activeElement).toBe($$(search)[0]);
+        await type(search, "投机");
+        press("Escape");
+        await flush();
+        expect(listed()).toHaveLength(3);
+        press("Escape");
+        expect(document.activeElement).toBe(list());
+    });
+});
+
+describe("排序", () => {
+    it("按分组或发表时间排时分段，段名写清楚", async () => {
+        await openLibrary({
+            groups: [group("g1", "视频理解"), group("g2", "强化学习", 45)],
+            tasks: {
+                a: { arxiv_id: "2611.00001", paper: filed("g2") },
+                b: { arxiv_id: "2612.00002", paper: filed("g1") },
+                c: { arxiv_id: "2612.00003" },
+            },
+        });
+        const heads = () => $$(".lib-section-head").map(text);
+        $$(".lib-sort")[0].click();
+        await choose("分组", $$(".ui-menu")[0]);
+        expect(heads()).toEqual(["视频理解1", "强化学习1", "未分组1"]);
+        $$(".lib-sort")[0].click();
+        await choose("发表时间");
+        expect(heads()).toEqual(["2026 年 12 月2", "2026 年 11 月1"]);
+    });
+});
+
+describe("选中与键盘", () => {
+    const four = {
+        a: { created_at: at(4) },
+        b: { created_at: at(3) },
+        c: { created_at: at(2) },
+        d: { created_at: at(1) },
+    };
+
+    it("单击只选一篇，⇧ 选到那里，⌘ 逐篇增减", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        click("c", { shiftKey: true });
+        expect(picked()).toEqual(["a", "b", "c"]);
+        click("b", { metaKey: true });
+        expect(picked()).toEqual(["a", "c"]);
+        click("d");
+        expect(picked()).toEqual(["d"]);
+    });
+
+    it("方向键移动，X 勾选，⌘A 全选，Esc 取消", async () => {
+        await openLibrary({ tasks: four });
+        list().focus();
+        press("ArrowRight");
+        expect(picked()).toEqual(["b"]);
+        press("ArrowRight", { shiftKey: true });
+        expect(picked()).toEqual(["b", "c"]);
+        press("Escape");
+        expect(picked()).toEqual([]);
+        press("x");
+        expect(picked()).toEqual(["c"]);
+        press("a", { metaKey: true });
+        expect(picked()).toHaveLength(4);
+    });
+
+    it("选中两篇以上出现操作条，一篇时不打扰", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        expect($$(".lib-bar")).toHaveLength(0);
+        click("b", { metaKey: true });
+        const bar = $$(".lib-bar")[0];
+        expect(text(bar.querySelector(".lib-bar-count"))).toBe("已选 2 篇");
+        expect([...bar.querySelectorAll("button > span")].map(text)).toEqual([
+            "移到分组",
+            "稍后读",
+            "对比",
+            "提问",
+        ]);
+        await choose("对比", bar);
+        const now = here();
+        expect(now.page === "ask" && now.scope).toEqual(["task:a", "task:b"]);
+        expect(now.page === "ask" && now.question).toContain("对比这几篇");
+    });
+
+    it("空格速览选中的那篇，方向键换篇时选中跟着走", async () => {
+        await openLibrary({
+            tasks: { ...four, b: { ...four.b, status: "translating" } },
+        });
+        click("a");
+        press(" ");
+        expect(peek()?.paper.task_id).toBe("a");
+        // 正在翻译的没有内容可看，跳过它
+        const next = peek()?.step?.("ArrowRight");
+        expect(next?.paper.task_id).toBe("c");
+        expect(picked()).toEqual(["c"]);
+    });
+
+    it("S 加入稍后读，E 标为已读，都能撤销", async () => {
+        const { data } = await openLibrary({
+            tasks: { a: { paper: reading() }, b: {} },
+        });
+        const feedback = vi
+            .spyOn(api, "feedback")
+            .mockResolvedValue({ papers: [] });
+        click("a");
+        press("s");
+        await flush();
+        expect(feedback).toHaveBeenCalledWith({
+            key: "task:a",
+            signal: "save",
+        });
+        expect(lastToast()).toBe("《A》加入稍后读");
+        press("e");
+        await flush();
+        expect(data.papers.a.finished).toBe(true);
+        undo();
+        await flush();
+        expect(data.papers.a.finished).toBe(false);
+        expect(data.papers.a.place?.section).toBe("方法");
+        expect(savedPapers()).toEqual([]);
+    });
+
+    it("G 打开分组名单，所在的组打着勾，选一个就移过去", async () => {
+        const { data } = await openLibrary({
+            groups: [group("g1", "视频理解"), group("g2", "强化学习", 45)],
+            tasks: { a: { paper: filed("g1") }, b: { paper: filed("g1") } },
+        });
+        click("a");
+        press("g");
+        const groups = await palette()!.at!.children!();
+        expect(groups.map((each) => each.label)).toEqual([
+            "视频理解",
+            "强化学习",
+            "不分组",
+            "新建分组…",
+        ]);
+        expect(groups.filter((each) => each.checked)).toEqual([groups[0]]);
+        groups[1].run();
+        await flush();
+        expect(data.papers.a.group_id).toBe("g2");
+        expect(data.papers.b.group_id).toBe("g1");
+        undo();
+        await flush();
+        expect(data.papers.a.group_id).toBe("g1");
+    });
+
+    it("焦点离开清单后，选中变灰而不丢", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        expect(list().dataset.quiet).toBeUndefined();
+        $$(search)[0].focus();
+        expect(list().dataset.quiet).toBe("");
+        expect(picked()).toEqual(["a"]);
+    });
+});
+
+describe("删除", () => {
+    it("马上从清单里消失，撤销后连同所有译本一起回来", async () => {
+        const { trashed } = await openLibrary({
+            tasks: {
+                a: { arxiv_id: "2612.00001", created_at: at(1) },
+                a2: { arxiv_id: "2612.00001", created_at: at(2) },
+                b: { arxiv_id: "2612.00002", created_at: at(3) },
+            },
+        });
+        click("a");
+        press("Backspace");
+        await flush();
+        await flush();
+        expect([...trashed].sort()).toEqual(["a", "a2"]);
+        expect(listed()).toEqual(["b"]);
+        expect(lastToast()).toContain("三十天内可以找回");
+        undo();
+        await vi.waitFor(() => expect(listed()).toEqual(["b", "a"]));
+        expect(trashed.size).toBe(0);
+        redo();
+        await vi.waitFor(() => expect(listed()).toEqual(["b"]));
+    });
+
+    it("写不进去时论文留在原处，并说明原因", async () => {
+        const { trash } = await openLibrary({ tasks: { a: {}, b: {} } });
+        trash.mockRejectedValueOnce(new ApiError(500, "磁盘已满"));
+        click("a");
+        press("Backspace");
+        await flush();
+        expect(listed().sort()).toEqual(["a", "b"]);
+        expect(lastToast()).toContain("磁盘已满");
+    });
+
+    it("正在翻译的不能删，菜单里也是灰的", async () => {
+        const { trash } = await openLibrary({
+            tasks: { a: { status: "translating" } },
+        });
+        click("a");
+        press("Backspace");
+        await flush();
+        expect(trash).not.toHaveBeenCalled();
+        item("a").querySelector<HTMLElement>("[data-menu]")!.click();
+        const remove = $$<HTMLButtonElement>(".ui-menu button").find((el) =>
+            text(el).startsWith("删除"),
+        );
+        expect(remove?.disabled).toBe(true);
+    });
+
+    it("一次删掉没有译成的几篇，只动它们", async () => {
+        const { trashed } = await openLibrary({
+            tasks: {
+                a: { status: "fault", published_rev: 0 },
+                b: { status: "cancelled", published_rev: 0 },
+                c: {},
+            },
+        });
+        await choose("更多");
+        await choose("删除没有译成的 2 篇");
+        expect([...trashed].sort()).toEqual(["a", "b"]);
+        expect(listed()).toEqual(["c"]);
+    });
+
+    it("最近删除里能放回，立即删除要先确认", async () => {
+        const { trashed } = await openLibrary({ tasks: { a: {}, b: {} } });
+        const erase = vi.spyOn(api, "deleteTask").mockResolvedValue(undefined);
+        click("a");
+        press("Backspace");
+        await flush();
+        await choose("更多");
+        await choose("最近删除（1）");
+        const sheet = () => $$(".lib-trash")[0];
+        await vi.waitFor(() => expect(text(sheet())).toContain("A"));
+        await choose("立即删除", sheet());
+        expect(erase).not.toHaveBeenCalled();
+        await choose("取消");
+        await choose("放回", sheet());
+        expect(trashed.size).toBe(0);
+        await vi.waitFor(() => expect(text(sheet())).toContain("这里是空的"));
+    });
+});
+
+describe("分组建议", () => {
+    const given = {
+        groups: [group("g1", "视频理解"), group("g2", "强化学习", 45)],
+        tasks: {
+            a: { paper: filed("g1") },
+            b: {
+                title: "Reward Model",
+                paper: paper({
+                    suggestion: {
+                        name: "强化学习",
+                        group_id: "g2",
+                        reason: "都在讲奖励模型",
+                    },
+                }),
+            },
+        },
+    };
+
+    it("出现在标题旁边，一键收入，撤销后建议还在", async () => {
+        const { data } = await openLibrary(given);
+        const offer = $$(".lib-suggest")[0];
+        expect(text(offer)).toContain("Reward Model");
+        expect(offer.querySelector("[title]")?.getAttribute("title")).toBe(
+            "依据：都在讲奖励模型",
+        );
+        await choose("收入", offer);
+        expect(data.papers.b.group_id).toBe("g2");
+        expect($$(".lib-suggest")).toHaveLength(0);
+        undo();
+        await flush();
+        await flush();
+        expect(data.papers.b).toMatchObject({ group_id: null, decided: false });
+    });
+
+    it("看着某一组时，只提适合这一组的", async () => {
+        await openLibrary({ ...given, at: "#/tasks?group=g1" });
+        expect($$(".lib-suggest")).toHaveLength(0);
+    });
+
+    it("待确认页里每篇跟着自己的建议，可以换一个或不要", async () => {
+        const { data } = await openLibrary({
+            ...given,
+            at: "#/tasks?group=review",
+        });
+        expect(listed()).toEqual(["b"]);
+        await choose("换一个", item("b"));
+        expect(menu()).toEqual([
+            "视频理解",
+            "强化学习",
+            "不分组",
+            "新建分组…",
+            "不用",
+        ]);
+        await choose("不用", $$(".ui-menu")[0]);
+        expect(data.papers.b).toMatchObject({ group_id: null, decided: true });
+        expect(text($$(".ui-empty")[0])).toContain("没有等你确认的论文");
+    });
+});
+
+describe("没有内容时", () => {
+    it("从来没有论文，指路去翻译或看今日", async () => {
+        await openLibrary({ tasks: {} });
+        const empty = text($$(".ui-empty")[0]);
+        expect(empty).toContain("论文库还是空的");
+        expect(empty).toContain("翻译一篇论文");
+    });
+
+    it("空的分组说明怎么把论文放进来", async () => {
+        await openLibrary({
+            groups: [group("g1", "视频理解")],
+            tasks: { a: {} },
+            at: "#/tasks?group=g1",
+        });
+        expect(text($$(".ui-empty")[0])).toContain("「视频理解」里还没有论文");
+    });
+});

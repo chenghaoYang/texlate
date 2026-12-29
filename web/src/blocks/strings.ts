@@ -7,6 +7,8 @@ export const s = pick(
         openPaper: "打开论文",
         found: (n: number | string) => `逐字见于第 ${n} 页`,
         foundNumbers: (n: number | string) => `句子和数字都在第 ${n} 页`,
+        dataFrom: (n: number | string) => `数据来自第 ${n} 页`,
+        moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
         missing: "没在原文找到这句话",
         chartRole: "图表",
         table: "看数据表",
@@ -41,9 +43,6 @@ export const s = pick(
             output: "输出",
         },
         ends: "输入与输出",
-        walk: "逐步看",
-        previousStep: "上一步",
-        nextStep: "下一步",
         tones: {
             insight: "看点",
             warning: "当心",
@@ -83,6 +82,8 @@ export const s = pick(
         found: (n: number | string) => `Quoted word for word from page ${n}`,
         foundNumbers: (n: number | string) =>
             `The sentence and the numbers are both on page ${n}`,
+        dataFrom: (n: number | string) => `Data from page ${n}`,
+        moreQuotes: (n: number) => `${n} more on the same page`,
         missing: "This sentence wasn’t found in the paper",
         chartRole: "chart",
         table: "Show Data Table",
@@ -117,9 +118,6 @@ export const s = pick(
             output: "Output",
         },
         ends: "Input and output",
-        walk: "Step through",
-        previousStep: "Previous step",
-        nextStep: "Next step",
         tones: {
             insight: "Key point",
             warning: "Watch out",

@@ -12,10 +12,12 @@ import {
     Suspense,
     Switch,
 } from "solid-js";
+import { render } from "solid-js/web";
 import Home from "./pages/Home";
 import Tasks from "./pages/Tasks";
 import ErrorFallback from "./components/ErrorFallback";
 import ToastHost from "./components/ToastHost";
+import SidebarGroups from "./library/SidebarGroups";
 import PeekHost from "./paper/PeekHost";
 import { watchConnection } from "./shell/connection";
 import DropHint from "./shell/DropHint";
@@ -60,6 +62,12 @@ export default function App() {
 
     // 侧栏进度、论文库与翻译页共用一份任务列表
     onMount(() => void taskStore.ensureFresh());
+    // 论文分组常驻侧栏，内容由论文库提供。直接画在那里而不用 Portal：
+    // Portal 里的按键不会经过侧栏，上下键就走不到分组
+    onMount(() => {
+        const host = document.getElementById("library-sidebar");
+        if (host) onCleanup(render(() => <SidebarGroups />, host));
+    });
 
     createEffect(() => {
         if (readerPrefetched || taskStore.activeCount() <= 0) return;
