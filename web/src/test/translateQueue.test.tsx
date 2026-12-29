@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
-import { ApiError } from "../api/client";
+import { api, ApiError } from "../api/client";
 import {
     $$,
     choose,
@@ -31,6 +31,9 @@ https://arxiv.org/abs/2501.12948
 https://arxiv.org/pdf/2412.19437v2，还有 arXiv:2301.12345`;
 
 const names = () => queue().map((row) => row.split(" | ")[0]);
+const lines = () => queue().map((row) => row.split(" | ")[1]);
+/** 左边摆着的是清单里的哪一篇 */
+const shown = () => text($$(".home-queue > [data-front] span")[0]);
 const buttons = () => $$(".home-queue .ui-icon").map((el) => el.ariaLabel);
 
 /** 让提交停在半路，返回放行的办法 */
@@ -74,6 +77,35 @@ describe("一次放进来几篇", () => {
         expect(front()).toBe("Third Paper");
     });
 
+    it("拿走别的一篇，左边不变；拿走左边那一篇，换成它后面的", async () => {
+        await openTranslate();
+        await paste("2501.20001 2412.20002 2301.20003");
+        $$(".home-queue > li > button:first-child")[1].click();
+        await choose("不译《arXiv:2501.20001》");
+        expect(shown()).toBe("arXiv:2412.20002");
+        await choose("不译《arXiv:2412.20002》");
+        expect(title()).toBe("arXiv:2301.20003");
+    });
+
+    it("还在认的写正在认，查不到题目的写仍然可以翻译", async () => {
+        const answers: (() => void)[] = [];
+        await openTranslate();
+        vi.spyOn(api, "arxivPaper").mockImplementation(
+            () =>
+                new Promise((_, reject) => {
+                    answers.push(() => reject(new ApiError(404, "没有这篇")));
+                }),
+        );
+        await paste("2501.21001 2412.21002");
+        expect(lines()).toEqual(Array(2).fill("正在 arXiv 上认这篇论文…"));
+        answers[0]();
+        await settle();
+        expect(lines()).toEqual([
+            "没有查到题目，仍然可以翻译",
+            "正在 arXiv 上认这篇论文…",
+        ]);
+    });
+
     it("同一篇贴两次只算一篇", async () => {
         await openTranslate();
         await paste("2501.20001 2412.20002");
@@ -112,8 +144,11 @@ describe("一次放进来几篇", () => {
             "不译《arXiv:2412.20002》",
             "不译《arXiv:2301.20003》",
         ]);
+        expect(words()).toContain("正在提交第 1 篇，共 3 篇");
         await choose("不译《arXiv:2412.20002》");
+        expect(words()).toContain("正在提交第 1 篇，共 2 篇");
         await held.next();
+        expect(words()).toContain("正在提交第 2 篇，共 2 篇");
         await held.next();
         expect(server.translate.mock.calls.map(([id]) => id)).toEqual([
             "2501.20001",

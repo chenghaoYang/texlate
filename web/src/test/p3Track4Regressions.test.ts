@@ -64,6 +64,7 @@ function makeSnap(over: Partial<TaskSnapshot> = {}): TaskSnapshot {
         published_rev: 1,
         published_engine: "hjfy-pdflatex",
         last_seq: 42,
+        art: { motif: "field", hue: 255, seed: 1 },
         created_at: 1700000000,
         updated_at: 1700000100,
         model: "deepseek-chat",

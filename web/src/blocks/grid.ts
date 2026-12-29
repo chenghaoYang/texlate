@@ -2,7 +2,7 @@
 
 import type { TableBlock } from "../api/client";
 import { titleWords } from "../text/typeset";
-import { betterOf, readNumber, type Better } from "./numbers";
+import { betterOf, comparable, readNumber, type Better } from "./numbers";
 import { textWidth } from "./plot";
 
 type Cell = TableBlock["rows"][number]["cells"][number];
@@ -17,18 +17,24 @@ export const numeric = (text: string): number | undefined =>
 
 // ---------------------------------------------------------------- 加粗
 
-/** 这几格里最好的；说不清哪边好、或者不够两个数时返回空 */
+/** 没有数的格子：空着、画一条横线，或者写明没有报告 */
+const BLANK = /^(?:[\s—–-]*|n\/?a|[未没](?:有?报告|测))$/iu;
+
+/** 这几格里最好的；说不清哪边好、不够两个数、单位换算不了或者有一格读不准时返回空 */
 function best(
     cells: (Cell | undefined)[],
     better: Better,
 ): number[] | undefined {
-    const values = cells.map((cell) => numeric(cell?.text ?? ""));
-    const known = values.filter((value) => value !== undefined);
-    if (!better || known.length < 2) return undefined;
-    const top = better === "higher" ? Math.max(...known) : Math.min(...known);
-    return known.every((value) => value === top)
+    const written = cells.flatMap((cell, i) =>
+        cell && !BLANK.test(cell.text) ? [{ i, text: cell.text }] : [],
+    );
+    if (!better || written.length < 2) return undefined;
+    const values = comparable(written.map(({ text }) => text));
+    if (!values) return undefined;
+    const top = better === "higher" ? Math.max(...values) : Math.min(...values);
+    return values.every((value) => value === top)
         ? []
-        : values.flatMap((value, i) => (value === top ? [i] : []));
+        : written.flatMap(({ i }, at) => (values[at] === top ? [i] : []));
 }
 
 /** 要加粗的格子，写成「行:列」。整张表只朝一个方向比：看是行名还是列名说得清好坏 */

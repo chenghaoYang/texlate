@@ -34,7 +34,8 @@ export function splitName(
     title: string,
     papers: readonly PaperCard[],
 ): { name: string; rest: string } | undefined {
-    const [, name, rest = ""] = /^([^：:]+)(?:[：:]\s*(.+))?$/.exec(title)!;
+    const [, name, rest = ""] =
+        /^([^：:]+)(?:[：:]\s*(.*))?$/s.exec(title) ?? [];
     return papers.some(({ nick }) => nick === name)
         ? { name, rest }
         : undefined;

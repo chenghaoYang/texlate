@@ -162,10 +162,9 @@ export default function Bars(props: { block: BarsBlock }) {
                     "--zero": sized().zero,
                     "--label": widest(
                         bars().map((bar) => bar.label),
-                        13,
+                        14,
                         220,
                     ),
-                    // 组名是半粗的，按大一号估
                     "--group": widest(
                         groups().map((group) => group.name),
                         13,
