@@ -19,6 +19,12 @@ export * from "./enums.gen";
 
 type S = components["schemas"];
 
+export type InsightState = S["InsightState"];
+export type InsightRequest = S["InsightRequest"];
+export type Insight = S["Insight"];
+export type Evidence = S["Evidence"];
+export type Turn = S["Turn"];
+
 export type LibraryResponse = S["LibraryResponse"];
 export type LibraryAction = S["LibraryAction"];
 export type LibraryPaper = S["LibraryPaper"];

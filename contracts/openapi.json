@@ -1162,6 +1162,25 @@
         "title": "ErrorEventFrame",
         "type": "object"
       },
+      "Evidence": {
+        "description": "一处原文依据; page 是 PDF 物理页序, 从 1 起.",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "quote"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
       "FileEntry": {
         "description": "单条已登记的任务产物元数据。",
         "properties": {
@@ -1218,6 +1237,24 @@
           "artifacts"
         ],
         "title": "FileManifestResponse",
+        "type": "object"
+      },
+      "Finding": {
+        "description": "一条论点及其原文依据.",
+        "properties": {
+          "claim": {
+            "title": "Claim",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          }
+        },
+        "required": [
+          "claim",
+          "evidence"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "FixloopCell": {
@@ -1375,6 +1412,140 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Insight": {
+        "description": "一篇论文的解读; scope 与 model 由程序填写.",
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "insight": {
+            "title": "Insight",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "takeaway": {
+            "title": "Takeaway",
+            "type": "string"
+          }
+        },
+        "required": [
+          "takeaway",
+          "problem",
+          "method",
+          "findings",
+          "limitations",
+          "insight",
+          "scope",
+          "model"
+        ],
+        "title": "Insight",
+        "type": "object"
+      },
+      "InsightRequest": {
+        "description": "论文解读操作：发起分析，或基于已有结果追问。",
+        "properties": {
+          "action": {
+            "enum": [
+              "analyze",
+              "ask"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "InsightRequest",
+        "type": "object"
+      },
+      "InsightState": {
+        "description": "当前发布修订的解读状态，供前端轮询。",
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Insight"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "empty",
+              "queued",
+              "running",
+              "ready",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thread": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "title": "Thread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "result",
+          "thread",
+          "error"
+        ],
+        "title": "InsightState",
         "type": "object"
       },
       "KeptRef": {
@@ -3810,6 +3981,33 @@
         "title": "TranslateRequest",
         "type": "object"
       },
+      "Turn": {
+        "description": "一轮追问与回答; question 由程序填写.",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer",
+          "evidence"
+        ],
+        "title": "Turn",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5043,6 +5241,94 @@
           }
         },
         "summary": "Cover Get"
+      }
+    },
+    "/api/task/{task_id}/insight": {
+      "get": {
+        "description": "查询论文解读状态，只读且不触发模型。",
+        "operationId": "get_insight_api_task__task_id__insight_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Insight"
+      },
+      "post": {
+        "description": "提交分析或追问，后台执行并立即返回最新状态。",
+        "operationId": "post_insight_api_task__task_id__insight_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Insight"
       }
     },
     "/api/task/{task_id}/latex": {

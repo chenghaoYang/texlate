@@ -20,6 +20,8 @@ import {
     type Health,
     type LibraryAction,
     type LibraryResponse,
+    type InsightState,
+    type InsightRequest,
     type KeptRef,
     type KeptRefsResponse,
     type LatexCutRequest,
@@ -229,6 +231,14 @@ async function createRequest<T>(
 }
 
 export const api = {
+    getInsight: (id: string) =>
+        request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
+    requestInsight: (id: string, body: InsightRequest) =>
+        request<InsightState>(`/task/${encodeURIComponent(id)}/insight`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }),
     library: () => request<LibraryResponse>("/library"),
     editLibrary: (action: LibraryAction) =>
         request<LibraryResponse>("/library", {

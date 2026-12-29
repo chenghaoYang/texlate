@@ -35,7 +35,13 @@ if TYPE_CHECKING:
 # ~11s+ 重解析，撞上前端 15s 超时即 "signal timed out"），
 # export-state/prefix.json 供单块重译复用冻结前缀（KV 缓存命中）。
 _TASK_LOCAL_KEEP = frozenset(
-    {"reading.json", "seqpos.json", "sentmap.json", "export-state/prefix.json"}
+    {
+        "reading.json",
+        "insight.json",
+        "seqpos.json",
+        "sentmap.json",
+        "export-state/prefix.json",
+    }
 )
 
 

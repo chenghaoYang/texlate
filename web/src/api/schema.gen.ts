@@ -230,6 +230,10 @@ export interface components {
       data: components["schemas"]["ErrorEventData"];
       event: "error";
     };
+    Evidence: {
+      page: number;
+      quote: string;
+    };
     FileEntry: {
       bytes?: number | null;
       created_at: number;
@@ -238,6 +242,10 @@ export interface components {
     };
     FileManifestResponse: {
       artifacts: Record<string, components["schemas"]["FileEntry"]>;
+    };
+    Finding: {
+      claim: string;
+      evidence: components["schemas"]["Evidence"];
     };
     FixloopCell: {
       actions?: unknown[];
@@ -275,6 +283,27 @@ export interface components {
     };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
+    };
+    Insight: {
+      findings: components["schemas"]["Finding"][];
+      insight: string;
+      limitations: string[];
+      method: string;
+      model: string;
+      problem: string;
+      scope: string;
+      takeaway: string;
+    };
+    InsightRequest: {
+      action: "analyze" | "ask";
+      force?: boolean;
+      question?: string | null;
+    };
+    InsightState: {
+      error: string;
+      result: components["schemas"]["Insight"] | null;
+      status: "empty" | "queued" | "running" | "ready" | "error";
+      thread: components["schemas"]["Turn"][];
     };
     KeptRef: {
       arxivId?: string;
@@ -725,6 +754,11 @@ export interface components {
       model?: string;
       options?: components["schemas"]["TaskOptions"];
       target_lang?: "zh-CN" | "zh-TW" | "en";
+    };
+    Turn: {
+      answer: string;
+      evidence: components["schemas"]["Evidence"][];
+      question: string;
     };
     ValidationError: {
       ctx?: Record<string, unknown>;
