@@ -53,6 +53,13 @@ export function short(value: number, digits?: number): string {
     return num(Number((value / unit).toPrecision(3))) + suffix;
 }
 
+/** 全是 1900 到 2100 之间的整数时当作年份，不加千分位 */
+export const areYears = (values: readonly number[]): boolean =>
+    values.length > 0 &&
+    values.every(
+        (value) => Number.isInteger(value) && value >= 1900 && value <= 2100,
+    );
+
 const YEAR = /^(?:19|20)\d\d$/;
 
 /** 文字里四位以上的整数加千分位；年份不加 */

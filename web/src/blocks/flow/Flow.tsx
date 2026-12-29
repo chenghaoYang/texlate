@@ -14,7 +14,7 @@ import {
 import type { FlowBlock } from "../../api/client";
 import Title from "../../ui/Title";
 import Chart from "../Chart";
-import { createFocus, createWidth, type Focus } from "../focus";
+import { createFocus, createWidth, stepping, type Focus } from "../focus";
 import { distinct } from "../plot";
 import { Inline } from "../Rich";
 import { s } from "../strings";
@@ -118,7 +118,7 @@ export default function Flow(props: { block: FlowBlock }) {
                 }),
             }}
             note={props.block.note}
-            onKey={(e) => focus.key(e, layout().order.length)}
+            onKey={(e) => focus.key(e, stepping(layout().order.length))}
             onLeave={() => focus.hover(-1)}
             onBlur={focus.clear}
         >
