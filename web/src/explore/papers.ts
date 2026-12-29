@@ -199,8 +199,12 @@ export interface Peek {
 }
 
 export type StepKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
-/** 速览开着时按方向键该换成哪一篇；没有就留在原处 */
-export type Step = (key: StepKey) => Peek | undefined;
+export interface Step {
+    /** 速览开着时按方向键该换成哪一篇；没有就留在原处 */
+    (key: StepKey): Peek | undefined;
+    /** 从现在这篇往四周走会遇到谁，只看不走；速览据此提前取好它们的内容 */
+    near?(): PaperCard[];
+}
 
 const [peek, setPeek] = createSignal<Peek & { step?: Step }>();
 export { peek };
