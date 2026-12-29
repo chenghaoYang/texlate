@@ -153,7 +153,7 @@
     outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
     outline-offset: 1px;
 }
-.bk-cite[aria-current] {
+.bk-cite:is([aria-current], [data-lit]) {
     background: var(--accent-soft);
     color: var(--accent-text);
 }

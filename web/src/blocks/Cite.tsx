@@ -12,6 +12,7 @@ import {
     paperOf,
     sameTarget,
     shortName,
+    targetOf,
     useBlocks,
     type BlockContext,
 } from "./context";
@@ -178,6 +179,7 @@ export default function CiteChip(props: {
                         ref={(el) => (chip = el)}
                         type="button"
                         class="bk-cite"
+                        data-lit={first().paper === blocks().lit || undefined}
                         aria-current={
                             cites().some((cite) =>
                                 sameTarget(cite, blocks().active),
@@ -188,9 +190,15 @@ export default function CiteChip(props: {
                             nameOf(blocks(), first()),
                             first().page,
                         )}
-                        onPointerEnter={card.enter}
+                        onPointerEnter={(e) => {
+                            card.enter(e);
+                            blocks().onPoint?.(targetOf(first()));
+                        }}
                         onPointerMove={card.enter}
-                        onPointerLeave={card.leave}
+                        onPointerLeave={() => {
+                            card.leave();
+                            blocks().onPoint?.();
+                        }}
                         onBlur={() => card.shown()?.byKey && card.close()}
                         // 空格看原句，回车打开那一页
                         onKeyDown={(e) => {
@@ -202,7 +210,7 @@ export default function CiteChip(props: {
                         onClick={(e) => {
                             e.stopPropagation();
                             card.close();
-                            openCite(blocks(), first());
+                            openCite(blocks(), cites());
                         }}
                     >
                         {citeLabel(
