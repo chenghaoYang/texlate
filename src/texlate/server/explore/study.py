@@ -7,16 +7,15 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.evidence import Pages
 from texlate.server.explore.brief import spans
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.retrieval import choose_pages, compact
+from texlate.server.explore.skimming import summary
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
 from texlate.server.local_agents import AgentError
@@ -26,7 +25,7 @@ from texlate.server.schemas.explore import AskQuote
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from texlate.server.explore.corpus import LibraryPaper
+    from texlate.server.evidence import Pages
     from texlate.server.explore.plan import Pick, Plan
     from texlate.server.explore.shelf import Shelf
     from texlate.server.explore.steps import Steps
@@ -40,11 +39,7 @@ _READERS: Final = 5
 #: 一篇至多摘几条；论文多时每篇少摘，写的人才看得过来
 _QUOTES: Final = 24
 _SHARED_QUOTES: Final = 10
-#: 没有细读的论文，每篇只取几条
-_SKIM_QUOTES: Final = 4
 _SAYS: Final = 44
-_SENTENCE: Final = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-_SHORT: Final = 40
 
 
 @dataclass(slots=True)
@@ -180,7 +175,7 @@ class Study:
         count = 0
         for key in keys:
             paper = self.shelf.corpus.papers[key]
-            reading = _summary(paper, self.shelf.pages.get(key))
+            reading = summary(paper, self.shelf.pages.get(key))
             count += len(reading.quotes)
             if reading.quotes:
                 self.work.readings[key] = reading
@@ -213,33 +208,4 @@ def _split(pages: Pages, chosen: Sequence[int]) -> list[list[int]]:
     return parts
 
 
-def _summary(paper: LibraryPaper, pages: Pages | None) -> Reading:
-    """一篇已有精读里仍能在原文找到的摘录；没有精读时取摘要的前几句。"""
-    insight, quotes = paper.insight, []
-    for finding in insight.findings if insight and pages else ():
-        proof = finding.evidence
-        page = pages.locate(proof.quote, proof.page) if pages else None
-        if page is not None:
-            quotes.append(
-                Evidence(
-                    paper=paper.key, page=page, quote=proof.quote, says=finding.claim
-                )
-            )
-    if not quotes:
-        source = pages or Pages({0: paper.abstract_original})
-        quotes = [
-            Evidence(paper=paper.key, page=page or None, quote=text)
-            for text in sentences(paper.abstract_original)
-            if (page := source.locate(text, 1)) is not None
-        ]
-    note = insight.takeaway if insight else ""
-    return Reading(paper=paper.key, quotes=quotes[:_SKIM_QUOTES], note=note)
-
-
-def sentences(abstract: str) -> list[str]:
-    """摘要逐句拆开，太短的碎句不要。"""
-    parts = _SENTENCE.split(" ".join(abstract.split()))
-    return [part for part in parts if len(part) >= _SHORT]
-
-
-__all__ = ["Study", "sentences"]
+__all__ = ["Study"]

@@ -17,9 +17,10 @@ from texlate.server.explore.extract import Evidence
 from texlate.server.explore.plan import MOST_PAPERS, Inquiry, make_plan
 from texlate.server.explore.retrieval import find_papers, widen
 from texlate.server.explore.shelf import Shelf
+from texlate.server.explore.skimming import sentences
 from texlate.server.explore.sources import FIELDS, plain
 from texlate.server.explore.steps import Steps
-from texlate.server.explore.study import Study, sentences
+from texlate.server.explore.study import Study
 from texlate.server.explore.text import cosine
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
