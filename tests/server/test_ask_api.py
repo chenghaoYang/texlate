@@ -291,6 +291,24 @@ class TestReading:
         assert len(finds) > 1
         assert set(finds) == {"摘出 1 处原文"}
 
+    def test_a_comparison_also_reads_where_the_hardware_is_named(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        del keys
+        appendix = {5: "Our prompts are listed here. ", 6: "We used one H200 GPU. "}
+        for page, text in appendix.items():
+            monkeypatch.setitem(TEXTS[LITE], page, text * 5)
+        monkeypatch.setattr(study, "_ROOM", 400)
+        for kind, pages in (("compare", "1–4、6"), ("explain", "1–5")):
+            assistant.plan = [plan_line(LITE, DRAFT, kind=kind)]
+            turn = settle(client, ask(client, "两篇哪个更快？")["id"])
+            labels = [step["label"] for step in turn["steps"]]
+            assert f"读 FrameLite 第 {pages} 页" in labels
+
     def test_a_limited_question_reads_only_those_papers(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:

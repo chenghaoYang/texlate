@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from texlate.server.evidence import Pages
-    from texlate.server.explore.plan import Pick, Plan
+    from texlate.server.explore.plan import Kind, Pick, Plan
     from texlate.server.explore.shelf import Shelf
     from texlate.server.explore.steps import Steps
     from texlate.server.explore.threads import Work
@@ -38,6 +38,9 @@ _ROOM: Final = 36_000
 _ALONE: Final = 90_000
 #: 要细读的几篇同时读，谁也不用排队
 _READERS: Final = MOST_PAPERS
+#: 比数字的问题离不开实验条件，而在什么硬件上测的常常只在附录里说一次
+_MEASURED: Final[frozenset[Kind]] = frozenset({"compare", "estimate"})
+_CONDITIONS: Final = "GPU hardware"
 #: 一篇至多摘几条；论文多时每篇少摘，写的人才看得过来
 _QUOTES: Final = 24
 _SHARED_QUOTES: Final = 10
@@ -91,6 +94,8 @@ class Study:
             await self._fall_back(key, "unreadable")
             return None
         wanted = [self.question, *pick.look]
+        if self.plan.kind in _MEASURED:
+            wanted.append(_CONDITIONS)
         chosen = choose_pages(pages.pages, wanted, _ALONE if alone else _ROOM)
         parts = _split(pages, chosen)
         task = Assignment(
