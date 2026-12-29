@@ -88,9 +88,6 @@ const SKELETON_AFTER = 200;
 /** 一行至少这么多字，两端对齐才不会把字距拉松 */
 const EVEN = 33.5;
 
-/** 页边至少留出这么多才放得下目录：150 的文字加两侧空白，与样式里 .read-toc 一致 */
-const TOC_ROOM = 190;
-
 export default function ReadingPane(props: Props) {
     let pane!: HTMLElement;
     let scroller!: HTMLDivElement;
@@ -240,7 +237,7 @@ export default function ReadingPane(props: Props) {
         text: () => body.textContent ?? "",
         bilingual: () => props.shown,
         hold(change) {
-            if (!props.shown || !page) {
+            if (!props.shown) {
                 change();
                 width = 0; // 露出来的时候重新量
                 return;
@@ -248,7 +245,6 @@ export default function ReadingPane(props: Props) {
             const refit = () => {
                 change();
                 measure();
-                fitWide([body]);
             };
             holdPlace(scroller, refit, spotProbe);
         },
@@ -291,19 +287,30 @@ export default function ReadingPane(props: Props) {
         props.onScroll();
     };
 
-    /** 版心旁边还空着多少，伸出版心的宽图也算在版心里；一行够长才两端对齐 */
+    /** 上一次按什么条件安排的宽表宽式 */
+    let fitted = "";
+    /**
+     * 版心旁边还空着多少，伸出版心的宽图也算在版心里；一行够长才两端对齐。宽表宽式按几个字宽来排，
+     * 换字号时整页一起放大，这些都没变，不用再量。
+     */
     const measure = () => {
         const style = getComputedStyle(article);
-        const bleed = style.getPropertyValue("--read-bleed");
-        const side = (scroller.clientWidth - article.offsetWidth) / 2;
-        setRoom(side - (parseFloat(bleed) || 0));
-        pane.style.setProperty("--room", `${room()}px`);
+        const px = (name: string) => parseFloat(style.getPropertyValue(name));
+        const em = px("font-size") || 1;
+        const bleed = px("--read-bleed") || 0;
+        const column = article.offsetWidth;
+        setRoom((scroller.clientWidth - column) / 2 - bleed);
         const { align } = typeLook();
-        const columns = view() === "side" ? 2 : 1;
-        const letters =
-            article.offsetWidth / columns / (parseFloat(style.fontSize) || 1);
+        const letters = column / (view() === "side" ? 2 : 1) / em;
         pane.dataset.align =
             align !== "auto" ? align : letters >= EVEN ? "han" : "start";
+        const now = [column, bleed, px("letter-spacing") || 0]
+            .map((size) => (size / em).toFixed(2))
+            .concat(style.fontFamily, view())
+            .join();
+        if (now === fitted) return;
+        fitted = now;
+        fitWide([body]);
     };
 
     let width = 0;
@@ -312,7 +319,6 @@ export default function ReadingPane(props: Props) {
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        fitWide([body]);
         target ??= seen;
         land();
     };
@@ -425,7 +431,7 @@ export default function ReadingPane(props: Props) {
                     lang={view() === "en" ? "en" : "zh"}
                     current={current()}
                     progress={progress()}
-                    roomy={room() >= TOC_ROOM}
+                    room={room()}
                     onPick={pick}
                 />
             </Show>

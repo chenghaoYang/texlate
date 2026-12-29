@@ -382,6 +382,24 @@
     text-autospace: no-autospace;
     hanging-punctuation: none;
 }
+/* 一篇论文里八成的节点在公式内部，那里用不到这些变量。到这里断开，改行距时就不必逐个重算 */
+.read-type .katex > * {
+    --type-size: initial;
+    --type-zoom: initial;
+    --type-line: initial;
+    --type-line-en: initial;
+    --type-measure: initial;
+    --type-gap: initial;
+    --type-indent: initial;
+    --type-track: initial;
+    --type-second: initial;
+    --read-line: initial;
+    --read-lh: initial;
+    --read-em: initial;
+    --read-column: initial;
+    --read-bleed: initial;
+    --read-gutter: initial;
+}
 .read-math {
     margin-block: 0.9em;
     overflow: auto hidden;
