@@ -53,14 +53,17 @@ const remembered = (): boolean => {
 export default function TodayPage() {
     let main!: HTMLElement;
     let rows: HTMLDivElement | undefined;
+    let shelves: HTMLDivElement | undefined;
     const issue = createIssue();
     const [columns, setColumns] = createSignal(2);
     const [declined, setDeclined] = createSignal(remembered());
     const [online, setOnline] = createSignal(navigator.onLine);
     const busy = () => issue.job().status === "running";
-    const stories = () => issue.shown()?.stories ?? [];
+    const stories = createMemo(() => issue.shown()?.stories ?? []);
+    /** 故事里的论文随故事定下来，书架换了也不重画 */
+    const cast = createMemo(on(stories, () => issue.shown()?.papers ?? {}));
     const papersOf = (story: Story) =>
-        story.papers.flatMap((key) => issue.shown()?.papers[key] ?? []);
+        story.papers.flatMap((key) => cast()[key] ?? []);
 
     onMount(() => {
         const measure = () =>
@@ -80,6 +83,20 @@ export default function TodayPage() {
             window.removeEventListener("online", link);
             window.removeEventListener("offline", link);
         });
+    });
+
+    // 书架在眼前时不替人换，等滚出去，或者点一下
+    const inView = (el: Element) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        const view = main.getBoundingClientRect();
+        return bottom > view.top && top < view.bottom;
+    };
+    createEffect(() => {
+        if (!issue.restocked() || story()) return;
+        const settle = () => (!shelves || !inView(shelves)) && issue.restock();
+        settle();
+        main.addEventListener("scroll", settle, { passive: true });
+        onCleanup(() => main.removeEventListener("scroll", settle));
     });
 
     // ---------------------------------------------------------- 请助手撰写
@@ -282,6 +299,15 @@ export default function TodayPage() {
                                         {s.freshReady}
                                     </button>
                                 </Match>
+                                <Match when={issue.restocked()}>
+                                    <button
+                                        type="button"
+                                        class="ui-pill today-fresh"
+                                        onClick={() => issue.restock()}
+                                    >
+                                        {s.restocked}
+                                    </button>
+                                </Match>
                                 <Match when={busy() && issue.shown()}>
                                     <span class="today-job" role="status">
                                         <i
@@ -390,7 +416,9 @@ export default function TodayPage() {
                                     )}
                                 </For>
                             </div>
-                            <Shelves edition={edition()} />
+                            <div ref={(el) => (shelves = el)}>
+                                <Shelves edition={edition()} />
+                            </div>
                             <End
                                 edition={edition()}
                                 left={

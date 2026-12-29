@@ -42,6 +42,7 @@ export const s = pick(
         dailyOff: "已停止每天撰写",
         invite: "请本机助手撰写…",
         freshReady: "新一期写好了",
+        restocked: "书架有新论文",
 
         arranging: "正在排今天这一期",
         composing: "正在编排第一期",
@@ -111,6 +112,7 @@ export const s = pick(
         dailyOff: "Daily writing is off",
         invite: "Have an assistant write it…",
         freshReady: "A new issue is ready",
+        restocked: "New papers on the shelves",
 
         arranging: "Laying out today’s issue",
         composing: "Putting together your first issue",
