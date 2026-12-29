@@ -7,6 +7,7 @@ import {
     type PaperCard,
     type PaperDetail,
     type PaperFigures,
+    type Reason,
     type TaskSnapshot,
 } from "../api/client";
 import {
@@ -270,23 +271,22 @@ describe("库外的一篇", () => {
             title: "Lets verify step by step",
             ...over,
         });
+    const reason: Reason = {
+        kind: "cocited",
+        text: "《注意力就是你所需要的一切》引用了它",
+        papers: ["task:1"],
+        quote: "",
+    };
     const told = (over: Partial<PaperCard> = {}, note = ""): PaperDetail => ({
         paper: outside({
             title: "Let's Verify Step by Step",
             title_zh: "让我们逐步验证",
             abstract: "我们比较两种监督方式。逐步的更可靠。",
             authors: ["Hunter Lightman"],
-            reasons: [
-                {
-                    kind: "cocited",
-                    text: "你库里两篇都引用了它",
-                    papers: ["task:1"],
-                    quote: "",
-                },
-            ],
+            reasons: [reason],
             ...over,
         }),
-        related: [{ paper: own(), reason: "引用了它" }],
+        related: [{ paper: own(), reason }],
         links: {},
         note,
     });

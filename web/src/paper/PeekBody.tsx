@@ -73,9 +73,7 @@ export default function PeekBody(props: {
     let more!: HTMLDivElement;
     const zh = currentLang() === "zh";
     const glance = () => glanceOf(props.paper);
-    const paper = createMemo(() =>
-        completed(props.paper, glance()?.paper, zh),
-    );
+    const paper = createMemo(() => completed(props.paper, glance()?.paper, zh));
     const title = () => titleOf(paper(), zh);
     const gist = createMemo(() => gistOf(paper()));
     /** 作者、机构、年月，有什么写什么 */
