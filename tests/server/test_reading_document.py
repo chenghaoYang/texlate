@@ -155,6 +155,36 @@ def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
         assert words in text
 
 
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"{LONG} We write [[EQ_5]] and [[URL_1]].",
+            f"译{LONG} We write [[EQ_5]] and [[URL_1]].",
+            id="in a paragraph",
+        ),
+        pytest.param("[[CHUNK_0]].", "EN [[CHUNK_0]].", id="outside the translation"),
+        pytest.param(
+            r"\begin{tabular}{ll}[[EQ_5]] & [[HEAD_1]]\\\verb|[[CHUNK_9]]| & "
+            r"[[TEXLATE_CHUNK_9]]\end{tabular}",
+            "[[EQ_5]] | [[HEAD_1]] ; [[CHUNK_9]] | [[TEXLATE_CHUNK_9]]",
+            id="in a table",
+        ),
+        pytest.param(
+            r"\begin{figure}\includegraphics{a}\caption{[[CHUNK_0]]}\end{figure}",
+            "figure 1: EN [[CHUNK_0]]",
+            id="in a caption",
+        ),
+        pytest.param(r"\section{[[EQ_0]]}", "# 1 EN [[EQ_0]]", id="in a heading"),
+    ],
+)
+def test_text_that_looks_like_a_placeholder_is_shown_as_written(
+    tmp_path: Path, body: str, shown: str
+) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n{body}")
+    assert " ; ".join(lines[1:]) == shown
+
+
 def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,

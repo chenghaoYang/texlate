@@ -227,10 +227,15 @@ def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
 
 
 def _placeholder(cur: Cursor, key: str) -> Iterable[Inline]:
-    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。"""
-    raw = cur.known.ph.get(key, "")
+    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。
+
+    查不到的照样写出：或者论文里本来就这样写，或者是译文多出来的。
+    """
     if chunk := cur.known.chunks.get(key):
         return ({"type": "chunk", "seq": chunk.seq, "children": chunk.children},)
+    raw = cur.known.ph.get(key)
+    if raw is None:
+        return (key,)
     if key in cur.known.equations:
         return _equation(cur, raw.strip(), cur.known.equations[key])
     if key.startswith("[[URL"):
