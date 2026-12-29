@@ -169,9 +169,9 @@ async def test_codex_streams_from_a_session_without_tools_or_history(
 @pytest.mark.parametrize(
     ("message", "when"),
     [
-        ("… or try again at Jan 5th, 2027 7:43 AM.", "，1 月 5 日 07:43 恢复"),
-        ("… or try again at Oct 22nd, 2027 12:05 PM.", "，10 月 22 日 12:05 恢复"),
-        ("… or try again at 3:05 PM.", "，今天 15:05 恢复"),
+        ("… or try again at Jan 5th, 2027 7:43 AM.", "，1月5日07:43恢复"),
+        ("… or try again at Oct 22nd, 2027 12:05 PM.", "，10月22日12:05恢复"),
+        ("… or try again at 3:05 PM.", "，今天15:05恢复"),
         ("Try again later.", ""),
     ],
 )
@@ -189,7 +189,7 @@ async def test_codex_out_of_quota_says_when_it_comes_back(
     )
     with pytest.raises(AgentError) as caught:
         await run_agent("问", agent="codex")
-    assert str(caught.value) == f"Codex 额度用完了{when}"
+    assert str(caught.value) == f"Codex额度用完了{when}"
 
 
 @pytest.mark.asyncio
@@ -198,7 +198,7 @@ async def test_codex_refusing_the_session_is_a_plain_failure(install: Install) -
         "codex",
         "sys.stdin.readline(); say(id=1, error={'code': -1, 'message': '机密'})",
     )
-    with pytest.raises(AgentError, match="Codex 调用失败") as caught:
+    with pytest.raises(AgentError, match="Codex调用失败") as caught:
         await run_agent("问", agent="codex")
     assert "机密" not in str(caught.value)
 
@@ -232,7 +232,7 @@ async def test_antigravity_writes_as_an_assistant_that_has_no_tools(
 @pytest.mark.asyncio
 async def test_antigravity_error_is_not_taken_for_an_answer(install: Install) -> None:
     install("agy", _AGY.replace("STATUS", "ERROR"))
-    with pytest.raises(AgentError, match="Antigravity 调用失败"):
+    with pytest.raises(AgentError, match="Antigravity调用失败"):
         await run_agent("问", agent="agy")
 
 
@@ -258,5 +258,5 @@ async def test_only_installed_assistants_are_offered(
     install("agy", "")
     install("claude", "")
     assert available_agents() == ["claude", "agy"]
-    with pytest.raises(AgentError, match="没有找到 Codex"):
+    with pytest.raises(AgentError, match="没有找到Codex"):
         await run_agent("问", agent="codex")

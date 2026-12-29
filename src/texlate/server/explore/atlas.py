@@ -239,10 +239,10 @@ def _summary(sky: Sky, island: Island, keywords: Sequence[str]) -> str:
 
 _SUMMARY: Final[dict[str, Mapping[str, str]]] = {
     "zh": {
-        "count": "{n} 篇论文",
+        "count": "{n}篇论文",
         "about": "多谈{}",
         "all": "都引用了《{title}》",
-        "some": "其中 {n} 篇都引用了《{title}》",
+        "some": "其中{n}篇都引用了《{title}》",
         "joint": "、",
         "stop": "，",
         "end": "。",

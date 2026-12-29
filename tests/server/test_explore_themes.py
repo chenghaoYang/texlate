@@ -152,7 +152,7 @@ def test_questions_come_from_what_the_insight_left_open() -> None:
         groups={},
     )
     (theme,) = themes_of(corpus)
-    assert theme.questions == ["Drafter 的收益来自加深，还是挑得准？"]
+    assert theme.questions == ["Drafter的收益来自加深，还是挑得准？"]
 
 
 @pytest.mark.parametrize(

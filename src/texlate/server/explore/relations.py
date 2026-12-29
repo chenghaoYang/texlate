@@ -71,7 +71,7 @@ class _Words:
 _WORDS: Final = {
     "zh": _Words(
         quoted="《{a}》写道：“{text}”",
-        mentions="《{a}》正文 {n} 次提到《{b}》",
+        mentions="《{a}》正文{n}次提到《{b}》",
         listed="《{a}》引用了《{b}》",
         refs="都引用了{names}",
         topics="都谈{names}",
@@ -80,7 +80,7 @@ _WORDS: Final = {
         title="《{}》",
         pair="和",
         joint="、",
-        many="{}{}等 {n} 篇",
+        many="{}{}等{n}篇",
         stop="；",
     ),
     "en": _Words(

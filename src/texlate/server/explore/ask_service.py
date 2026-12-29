@@ -250,7 +250,7 @@ class AskService:
             record = self._store.read(Record, f"{FOLDER}/{thread_id}")
             if record is not None:
                 return record
-        raise _api_error(404, f"没有找到对话 {thread_id}", "not_found")
+        raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
 
     def _save(self, record: Record) -> None:
         self._store.write(f"{FOLDER}/{record.talk.id}", record)

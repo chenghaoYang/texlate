@@ -10,7 +10,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import said_about
-from texlate.server.explore.excerpt import short_title, spaced, width
+from texlate.server.explore.excerpt import short_title, tight, width
 from texlate.server.explore.grouping import ASIDES, named
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.library_index import title_key
@@ -69,22 +69,22 @@ class _Words:
 
 _WORDS: Final = {
     "zh": _Words(
-        mentions="《{}》正文 {n} 次提到它",
-        citers="你库里 {n} 篇都引用了它",
+        mentions="《{}》正文{n}次提到它",
+        citers="你库里{n}篇都引用了它",
         cited="《{}》引用了它",
         cites="引用了你库里的《{}》",
-        cites_many="引用了你库里的 {n} 篇论文",
-        refs="和《{}》有 {n} 篇相同的参考文献",
+        cites_many="引用了你库里的{n}篇论文",
+        refs="和《{}》有{n}篇相同的参考文献",
         authors="作者也写过你库里的《{}》",
         topic="和《{}》都研究{topic}",
         saved="因为你保存了《{}》",
         more="因为你想多看《{}》这样的",
-        boards={"hot": "alphaXiv 本周第 {n}", "likes": "alphaXiv 本月点赞第 {n}"},
-        views="{days} 天里 {n} 次浏览",
+        boards={"hot": "alphaXiv本周第{n}", "likes": "alphaXiv本月点赞第{n}"},
+        views="{days}天里{n}次浏览",
         also="，也研究{topic}",
         within="，属于「{theme}」",
         followed="你关注「{theme}」，它研究{topic}",
-        picked="从「{theme}」近 {days} 天 {n} 篇里选出",
+        picked="从「{theme}」近{days}天{n}篇里选出",
         both="同时研究{one}和{other}",
         ago={0: "今天提交，{}", 1: "昨天提交，{}", 2: "前天提交，{}"},
     ),
@@ -346,7 +346,7 @@ class Explainer:
 
 def _reason(kind: ReasonKind, text: str, papers: list[str], quote: str = "") -> Reason:
     """一条理由；主题名常以英文开头，拼进中文时补上空格。"""
-    return Reason(kind=kind, text=spaced(text), papers=papers, quote=quote)
+    return Reason(kind=kind, text=tight(text), papers=papers, quote=quote)
 
 
 def _mentions_of(corpus: Corpus, key: str, other: str) -> tuple[str, int]:

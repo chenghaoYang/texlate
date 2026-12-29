@@ -18,6 +18,7 @@ from explore_library import (
     reference,
 )
 
+from texlate.server.explore.excerpt import tight
 from texlate.server.explore.stories.cover import covers
 from texlate.server.explore.stories.gap import gaps_between
 from texlate.server.explore.stories.number import numbers
@@ -147,8 +148,8 @@ def test_thread_orders_the_steps_by_date_in_the_words_of_your_papers(
 ) -> None:
     desk = _desk(_teller(tmp_path, *reversed(_STEPS)), cards=_cards(*_STEPS))
     draft = next(threads(desk))
-    assert draft.title == "投机解码：从 SpecDec 到 Sequoia"
-    assert draft.dek == "2022 年 11 月到 2025 年 6 月，4 篇论文各改了哪一步。"
+    assert draft.title == "投机解码：从SpecDec到Sequoia"
+    assert draft.dek == "2022年11月到2025年6月，4篇论文各改了哪一步。"
     line = _block(draft, TimelineBlock)
     assert [item.title for item in line.items] == [
         "SpecDec",
@@ -156,7 +157,7 @@ def test_thread_orders_the_steps_by_date_in_the_words_of_your_papers(
         "EAGLE",
         "Sequoia",
     ]
-    assert line.items[1].detail == "Medusa 在主干网络上加了几个解码头来并行起草。"
+    assert line.items[1].detail == "Medusa在主干网络上加了几个解码头来并行起草。"
     cites = iter_cites(draft.blocks)
     assert [cite.paper for cite in cites] == ["task:a"] * 4
     assert cites[1].quote.startswith("Medusa adds several decoding heads")
@@ -182,8 +183,8 @@ def test_contrast_quotes_the_one_who_makes_it_and_says_so(tmp_path: Path) -> Non
     step = (aid, title, day, *_AGAINST)
     desk = _desk(_teller(tmp_path, step, mentions=6), cards=_cards(step))
     draft = next(versus(desk))
-    assert draft.title == "TreeDraftA 和 Medusa，差在哪"
-    assert draft.dek == "《TreeDraftA》里有一句直接的比较，全文 6 次提到对方。"
+    assert draft.title == "TreeDraftA和Medusa，差在哪"
+    assert draft.dek == "《TreeDraftA》里有一句直接的比较，全文6次提到对方。"
     quote = _block(draft, QuoteBlock)
     assert quote.translation == f"{_AGAINST[0]}。"
     assert (quote.cite.paper, quote.cite.page) == ("task:a", 2)
@@ -203,12 +204,12 @@ def test_two_library_papers_are_laid_side_by_side() -> None:
     draft = next(versus(_desk(*_pair())))
     assert draft.title == "投机解码，两种做法"
     assert draft.dek == (
-        "你库里的两篇都研究它，有 4 篇相同的参考文献，却谁也没有引用谁。"
+        "你库里的两篇都研究它，有4篇相同的参考文献，却谁也没有引用谁。"
     )
     table = _block(draft, TableBlock)
     assert [column.paper for column in table.columns] == ["task:a", "task:b"]
     found = next(row for row in table.rows if row.label == "测到的")
-    assert found.cells[1].text == "速度提升 2 倍。"
+    assert found.cells[1].text == "速度提升2倍。"
     assert found.cells[1].cite is not None
     assert found.cells[1].cite.paper == "task:b"
 
@@ -232,8 +233,8 @@ def test_cover_is_a_library_paper_you_have_not_opened() -> None:
     )
     (draft,) = covers(_desk(unread, opened))
     assert draft.leads == ["task:a"]
-    assert draft.dek == "收进来 3 天了，还没打开过。省时但不涨点。"
-    assert "速度提升 2 倍" in _text(draft)
+    assert draft.dek == "收进来3天了，还没打开过。省时但不涨点。"
+    assert "速度提升2倍" in _text(draft)
     assert {cite.paper for cite in iter_cites(draft.blocks)} == {"task:a"}
     near = _block(draft, PapersBlock)
     assert [(p.paper, p.reason) for p in near.items] == [
@@ -245,9 +246,9 @@ def test_cover_can_be_what_your_paper_keeps_mentioning(tmp_path: Path) -> None:
     step = _STEPS[1]
     told = _teller(tmp_path, step, mentions=12, opened=NOW)
     draft = next(covers(_desk(told, cards=_cards(step))))
-    assert draft.title == "《TreeDraftA》提到 12 次的《Medusa》"
+    assert draft.title == "《TreeDraftA》提到12次的《Medusa》"
     assert draft.papers == ["arxiv:2401.10774", "task:a"]
-    assert f"{step[3]}。[1]" in _text(draft)
+    assert f"{tight(step[3])}。[1]" in _text(draft)
     assert draft.dek.startswith("你还没有收进来。")
 
 
@@ -258,7 +259,7 @@ def test_new_paper_is_a_cover_only_when_it_can_be_introduced() -> None:
     new.summary = "本文提出 NodeDraft，让草稿逐个节点长出来。"
     draft = next(covers(_desk(owned, cards=[new])))
     assert draft.dek == (
-        "昨天提交，和《LineDraft》都研究投机解码。本文提出 NodeDraft，让草稿逐个节点长出来。"
+        "昨天提交，和《LineDraft》都研究投机解码。本文提出NodeDraft，让草稿逐个节点长出来。"
     )
     new.summary = ""
     english = next(covers(_desk(owned, cards=[new], lang="en")))
@@ -277,7 +278,7 @@ def test_number_comes_with_what_it_measures_and_its_discount() -> None:
     assert _block(draft, StatsBlock).items[0].cite == Cite(
         paper="task:a", page=6, quote=cite.quote
     )
-    assert "长文本只有 1.4 倍" in str(draft.blocks[-1])
+    assert "长文本只有1.4倍" in str(draft.blocks[-1])
 
 
 def test_older_readings_give_the_number_in_their_claims() -> None:
@@ -317,7 +318,7 @@ def test_question_shows_how_to_tell_and_whose_guess_it_is() -> None:
         "若随机选点接近现方案，说明排序可以简化；若明显更差，挑选才有价值。"
     )
     (draft,) = questions(_desk(paper("a", "TreeDraft", "spec", reading=reading(doubt))))
-    assert draft.title == "TreeDraft 的收益来自加深，还是挑得准？"
+    assert draft.title == "TreeDraft的收益来自加深，还是挑得准？"
     table = _block(draft, TableBlock)
     assert [[cell.text for cell in row.cells] for row in table.rows] == [
         ["随机选点接近现方案", "排序可以简化"],
@@ -332,7 +333,7 @@ def test_primer_collects_what_each_paper_says_about_it(tmp_path: Path) -> None:
     (draft,) = primers(_desk(*tellers, cards=_cards(step)))
     assert draft.title == "Medusa"
     assert draft.dek.endswith("都引用了它，你还没有收进来。")
-    assert _text(draft).count(step[3]) == len(tellers)
+    assert _text(draft).count(tight(step[3])) == len(tellers)
     assert {cite.paper for cite in iter_cites(draft.blocks)} == {
         "task:a",
         "task:b",
