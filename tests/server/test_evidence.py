@@ -118,5 +118,32 @@ def test_a_wrong_page_is_corrected_only_when_there_is_one_match() -> None:
     assert pages.locate("See above", 3) == 3  # noqa: PLR2004 -- 上面写在第 3 页
 
 
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("Ours 3 5.8 1,536", True),
+        ("Ours 3 5.8", True),
+        ("by 35 % on long videos", True),
+        ("from 12, 24 and 48", True),
+        # 两格连成了一个数，或把一个数拆成了两个
+        ("Ours 35.8 1,536", False),
+        ("by 3 5% on long videos", False),
+        # 从一个数的中间开始或结束
+        ("8 1,536 It is faster", False),
+        ("Ours 3 5.8 1", False),
+        ("It is faster by 3", False),
+        # 太短，哪里都找得到
+        ("Ours 3", False),
+        ("5.8", False),
+    ],
+)
+def test_a_quote_neither_cuts_nor_joins_numbers(quote: str, *, found: bool) -> None:
+    page = (
+        "Method  Rank  FPS\nOurs  3  5.8  1,536\nIt is faster by 35% on long videos,\n"
+        "rising from 12, 24 and 48."
+    )
+    assert (Pages({4: page}).locate(quote, 4) is not None) is found
+
+
 def test_number_ranges_are_not_joined_into_one_number() -> None:
     assert Pages({1: "between 10-20 samples"}).locate("between 1020 samples", 1) is None
