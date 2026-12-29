@@ -22,7 +22,9 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 仅 `enrich` 会请求模型，限本机模式。按 `task_id` 读取标题、原文摘要和章节名，使用当前渠道生成概述与关键词。结果随任务和已发布修订号生效。模型失败或输出无效返回 502，生成期间修订变化返回 409，均不覆盖原索引。
 
-`GET /api/discover/feed?compact=true` 只返回页码和卡片所需字段，省去完整作者和机构清单。默认响应仍保留上游字段，两种请求共用同一份榜单缓存。
+`GET /api/discover/topics` 返回 alphaXiv 的计算机与 AI 方向目录。每项使用 `value` 查询、`label` 显示。榜单从第 1 页开始，转发时减 1 对齐上游。重复 `topic` 参数表示并集，如 `/api/discover/feed?topic=cs.CL&topic=cs.CV`。省略时取计算机科学与统计机器学习。筛选、页码、排序和时间范围参与缓存分区。
+
+`GET /api/discover/feed?compact=true` 返回页码、标题、来源、主题和最长 480 字符的摘要等卡片字段，省去完整作者和机构清单。默认响应仍保留上游字段，两种请求共用同一份榜单缓存。
 
 ### 修订发布和重试
 
