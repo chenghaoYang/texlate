@@ -382,11 +382,19 @@ class AskSummary(_Out):
     updated_at: float
 
 
+class AskSuggestion(_Out):
+    """一条可以直接问的问题；``papers`` 是它讲的几篇，照原样作为提问的范围。"""
+
+    question: str
+    papers: list[str]
+
+
 class AskList(_Out):
-    """全部对话与为当前画像准备的提问建议。"""
+    """全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。"""
 
     threads: list[AskSummary]
-    suggestions: list[str]
+    suggestions: list[AskSuggestion]
+    papers: dict[str, PaperCard]
 
 
 class FigureImage(_Out):
@@ -425,6 +433,7 @@ __all__ = [
     "AskQuote",
     "AskRequest",
     "AskStep",
+    "AskSuggestion",
     "AskSummary",
     "AskThread",
     "AskTurn",

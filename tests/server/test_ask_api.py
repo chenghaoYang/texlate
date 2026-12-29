@@ -566,6 +566,24 @@ class TestDeleting:
         assert not path.exists()
 
 
+class TestSuggestions:
+    def test_each_one_comes_with_the_papers_it_would_read(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        """点下去就只问那几篇；一起读过的几篇，以后不再请人一起问。"""
+        listed = client.get(URL).json()
+        named = [key for each in listed["suggestions"] for key in each["papers"]]
+        assert set(named) == listed["papers"].keys() == set(keys.values())
+        both = next(e for e in listed["suggestions"] if len(e["papers"]) > 1)
+        thread = ask(client, both["question"], scope=both["papers"])
+        settle(client, thread["id"])
+        (prompt,) = assistant.heard("plan")
+        assert "读者限定只看上面这几篇" in prompt
+        left = client.get(URL).json()["suggestions"]
+        assert left
+        assert all(set(e["papers"]) != set(both["papers"]) for e in left)
+
+
 class TestNames:
     def test_a_paper_keeps_the_name_the_reader_gave_it(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

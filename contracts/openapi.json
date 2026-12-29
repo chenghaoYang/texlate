@@ -323,11 +323,18 @@
         "type": "object"
       },
       "AskList": {
-        "description": "全部对话与为当前画像准备的提问建议。",
+        "description": "全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。",
         "properties": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
           "suggestions": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AskSuggestion"
             },
             "title": "Suggestions",
             "type": "array"
@@ -342,7 +349,8 @@
         },
         "required": [
           "threads",
-          "suggestions"
+          "suggestions",
+          "papers"
         ],
         "title": "AskList",
         "type": "object"
@@ -442,6 +450,28 @@
           "quotes"
         ],
         "title": "AskStep",
+        "type": "object"
+      },
+      "AskSuggestion": {
+        "description": "一条可以直接问的问题；``papers`` 是它讲的几篇，照原样作为提问的范围。",
+        "properties": {
+          "papers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "papers"
+        ],
+        "title": "AskSuggestion",
         "type": "object"
       },
       "AskSummary": {
