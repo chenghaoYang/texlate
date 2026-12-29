@@ -108,7 +108,10 @@ export default function Insight(props: {
                                 <Show
                                     when={view().shown}
                                     fallback={
-                                        <Invitation reading={props.reading} />
+                                        <Invitation
+                                            reading={props.reading}
+                                            view={view()}
+                                        />
                                     }
                                 >
                                     {(shown) => (

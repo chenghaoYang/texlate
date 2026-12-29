@@ -106,6 +106,18 @@ async def test_failed_call_reports_a_reason_without_the_output(
     assert "机密" not in str(caught.value)
 
 
+@pytest.mark.parametrize("program", [None, "sys.exit(1)", "time.sleep(9)"])
+@pytest.mark.asyncio
+async def test_every_failure_names_the_assistant(
+    install: Install, program: str | None
+) -> None:
+    """界面靠原因里的名字认出这是助手的问题，才提议换一个来写。"""
+    if program:
+        install("claude", program)
+    with pytest.raises(AgentError, match="Claude"):
+        await run_agent("问", limit=0.5)
+
+
 @pytest.mark.asyncio
 async def test_cancelling_stops_the_program(install: Install, tmp_path: Path) -> None:
     late = tmp_path / "late"

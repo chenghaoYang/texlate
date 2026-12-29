@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from itertools import zip_longest
 from typing import TYPE_CHECKING, Literal
 
 from texlate.server.explore.cards import library_cards
@@ -87,12 +88,7 @@ def profile_of(corpus: Corpus, job: Job | None = None) -> Profile:
 
 
 def _clusters(corpus: Corpus) -> list[Cluster]:
-    custom = {
-        tid: each.name
-        for tid, each in corpus.profile.directions.items()
-        if each.custom and not each.removed
-    }
-    return cluster(corpus, custom)
+    return cluster(corpus, corpus.profile.wanted())
 
 
 def _theme(
@@ -103,7 +99,9 @@ def _theme(
     auto = next(filter(None, names), "")
     title = saved.title_en if corpus.lang == "en" else saved.title
     words = [t.en if corpus.lang == "en" else t.zh for t in each.topics]
-    queries = [*saved.queries, *(topic.queries[0] for topic in each.topics)]
+    # 先取各主题的第一种说法，主题少的再补上别的说法。
+    spoken = zip_longest(*(topic.queries for topic in each.topics))
+    queries = [*saved.queries, *(query for row in spoken for query in row if query)]
     weight = _WANTED if saved.custom and not each.papers else math.sqrt(share)
     weight *= 1 + _NUDGE * _leaning(corpus, each.id)
     return Theme(

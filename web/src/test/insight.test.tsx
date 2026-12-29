@@ -83,7 +83,9 @@ describe("开始与写作途中", () => {
             action: "analyze",
             question: "",
         });
-        expect(words("[role=status]")).toEqual([s.readingPages(12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
     });
 
     it("写好一段显示一段，已经在眼前的不重画，写完就不再去取", async () => {
@@ -131,10 +133,40 @@ describe("开始与写作途中", () => {
         });
     });
 
-    it("排队时说清前面还有几篇", async () => {
+    it("排队时说清前面还有几篇，等了多久不算进用时", async () => {
         serveInsight({ draft: writing({ status: "queued" }), ahead: 2 });
         await open();
+        await pass(20_000);
         expect(words("[role=status]")).toEqual([s.ahead(2)]);
+        expect(words(".insight-elapsed")).toEqual([]);
+        expect(words(".insight-aside")).toEqual([s.leave("")]);
+    });
+
+    it("按以往的用时说大概要等多久，超过了就说比平时久；没有记录时不猜", async () => {
+        const pace = { first: 40, whole: 65 };
+        const server = serveInsight({ pace });
+        await open();
+        expect(document.body.textContent).toContain(
+            s.emptyText("Claude Code", pace),
+        );
+        server.state.draft = writing();
+        button(s.start)!.click();
+        await pass();
+        expect(words(".insight-aside")).toEqual([s.leave(s.usual(pace))]);
+        await pass(61_000);
+        expect(words(".insight-aside")).toEqual([s.leave(s.late)]);
+        server.state.pace = null;
+        await pass(1000);
+        expect(words(".insight-aside")).toEqual([s.leave(s.gradual)]);
+    });
+
+    it("一口气写完的助手，不分开说第一段", () => {
+        expect(s.usual({ first: 38, whole: 65 })).toBe(
+            "通常约 40 秒后出现第一段，1 分钟左右写完。",
+        );
+        expect(s.usual({ first: 118, whole: 120 })).toBe(
+            "通常 2 分钟左右写完。",
+        );
     });
 
     it("连不上服务时留着已有的内容，自己重新连上", async () => {
@@ -149,7 +181,9 @@ describe("开始与写作途中", () => {
         expect(words("[role=status]")).toEqual([s.offline]);
         expect(words(".insight-verdict")).toEqual(["先看这句"]);
         await pass(4000);
-        expect(words("[role=status]")).toEqual([s.readingPages(12)]);
+        expect(words("[role=status]")).toEqual([
+            s.readingPages("Claude Code", 12),
+        ]);
     });
 });
 

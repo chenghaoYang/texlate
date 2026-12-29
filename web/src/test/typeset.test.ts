@@ -26,6 +26,14 @@ describe("tidySpaces", () => {
         );
         expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2% 以上");
     });
+
+    it("短书名里的空格不让断行，长英文题名照常断", () => {
+        expect(tidySpaces("《Gemma 4》在做后者")).toBe(
+            "《Gemma\u00a04》在做后者",
+        );
+        const long = "《Attention Is All You Need》";
+        expect(tidySpaces(long)).toBe(long);
+    });
 });
 
 describe("titleWords", () => {
@@ -38,6 +46,12 @@ describe("titleWords", () => {
         const parts = titleWords("稀疏注意力（MoE）为何有效？《综述》与实验");
         expect(parts.some((part) => /^[）？》]/.test(part))).toBe(false);
         expect(parts.some((part) => /[（《]$/.test(part))).toBe(false);
+    });
+
+    it("引号里的短语整个留在一行", () => {
+        expect(titleWords("收益来自记住“试过什么”，还是归因正确？")).toContain(
+            "“试过什么”，",
+        );
     });
 
     it("纯英文标题不切", () => {
@@ -176,6 +190,29 @@ describe("Title", () => {
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole")];
         expect(whole.map((el) => el.textContent)).toEqual(["1/100：", "3-5"]);
+        dispose();
+    });
+
+    it.each([
+        [
+            "短语整个不拆",
+            "收益来自记住“试过什么”，还是归因正确？",
+            ["“试过什么”，"],
+        ],
+        [
+            "长句可以拆，引号跟着挨着的词",
+            "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
+            ["“以前", "结果”，"],
+        ],
+    ])("引号里：%s", (_, text, kept) => {
+        const root = document.createElement("h1");
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(root.textContent).toBe(text);
+        const whole = [...root.querySelectorAll(".ui-whole")];
+        expect(whole.map((el) => el.textContent)).toEqual(kept);
         dispose();
     });
 

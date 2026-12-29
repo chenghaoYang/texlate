@@ -10,11 +10,12 @@ import {
     titleWords,
 } from "../text/typeset";
 
-/** 1/100、3-5 这样的数，浏览器会从符号处断行，这里把它们收成一段 */
-const NUMBER = /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?)/;
+/** 浏览器会从 1/100、3-5 的符号处和引号里侧断行，这里把它们收成一段 */
+const WHOLE =
+    /([\w.]*\d[/–-]\d[\w.%]*[，。、；：！？]?|[“‘]\S{1,12}|\S{1,4}[”’][，。、；：！？]?)/;
 
 function Word(props: { text: string }) {
-    const parts = () => props.text.split(NUMBER);
+    const parts = () => props.text.split(WHOLE);
     return (
         <For each={parts()}>
             {(part, index) => (
@@ -98,14 +99,16 @@ export default function Title(props: {
                 <For each={clauses()}>
                     {(words) => (
                         <span class="ui-clause">
-                            <Words
-                                words={words}
-                                tail={
-                                    words === clauses().at(-1)
-                                        ? tail()
-                                        : undefined
-                                }
-                            />
+                            <span>
+                                <Words
+                                    words={words}
+                                    tail={
+                                        words === clauses().at(-1)
+                                            ? tail()
+                                            : undefined
+                                    }
+                                />
+                            </span>
                         </span>
                     )}
                 </For>

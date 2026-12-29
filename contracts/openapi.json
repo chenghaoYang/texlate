@@ -50,6 +50,55 @@
         "title": "AcceptedResponse",
         "type": "object"
       },
+      "AgentTrial": {
+        "description": "试了一次的结果。``error`` 为空表示能用，否则是可直接展示的原因。",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "at",
+          "seconds",
+          "error"
+        ],
+        "title": "AgentTrial",
+        "type": "object"
+      },
+      "AgentTrials": {
+        "description": "每个助手最近一次的结果，没试过的不在里面。",
+        "properties": {
+          "trials": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentTrial"
+            },
+            "propertyNames": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ]
+            },
+            "title": "Trials",
+            "type": "object"
+          }
+        },
+        "required": [
+          "trials"
+        ],
+        "title": "AgentTrials",
+        "type": "object"
+      },
       "Align": {
         "enum": [
           "l",
@@ -4195,8 +4244,22 @@
         "type": "object"
       },
       "InsightIndex": {
-        "description": "全部有精读或正在精读的论文，键为任务 ID。",
+        "description": "全部有精读或正在精读的论文，键为任务 ID；``abreast`` 是最多同时写几篇。",
         "properties": {
+          "abreast": {
+            "title": "Abreast",
+            "type": "integer"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InsightPace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "papers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/InsightBrief"
@@ -4206,13 +4269,34 @@
           }
         },
         "required": [
-          "papers"
+          "papers",
+          "pace",
+          "abreast"
         ],
         "title": "InsightIndex",
         "type": "object"
       },
+      "InsightPace": {
+        "description": "所选助手在这台电脑上写一篇通常要几秒，取最近几篇的中位数。\n\n``first`` 到出现第一块为止，``whole`` 到全部写完。",
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "number"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "number"
+          }
+        },
+        "required": [
+          "first",
+          "whole"
+        ],
+        "title": "InsightPace",
+        "type": "object"
+      },
       "InsightReading": {
-        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
         "properties": {
           "abstract_only": {
             "default": false,
@@ -4244,6 +4328,17 @@
               }
             ],
             "title": "Finished At"
+          },
+          "first_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First At"
           },
           "followups": {
             "items": {
@@ -4349,6 +4444,7 @@
           "agent",
           "model",
           "started_at",
+          "first_at",
           "finished_at",
           "legacy"
         ],
@@ -4485,7 +4581,7 @@
         "type": "object"
       },
       "InsightState": {
-        "description": "一篇论文当前修订的精读，供前端轮询。\n\n``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后\n取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。",
+        "description": "一篇论文当前修订的精读，供前端轮询。\n\n``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后\n取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。\n``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。",
         "properties": {
           "ahead": {
             "default": 0,
@@ -4496,6 +4592,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/InsightReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InsightPace"
               },
               {
                 "type": "null"
@@ -4532,7 +4638,8 @@
           "draft",
           "thread",
           "papers",
-          "ahead"
+          "ahead",
+          "pace"
         ],
         "title": "InsightState",
         "type": "object"
@@ -9188,6 +9295,71 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agents/trials": {
+      "get": {
+        "description": "各个助手最近一次的结果；不会去问它们。",
+        "operationId": "agents_trials_api_agents_trials_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTrials"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agents Trials"
+      }
+    },
+    "/api/agents/{name}/trial": {
+      "post": {
+        "description": "问一句极短的话，记下能不能用、花了几秒。",
+        "operationId": "agents_try_api_agents__name__trial_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "zcode"
+              ],
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTrial"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agents Try"
+      }
+    },
     "/api/arxiv/{arxiv_id}": {
       "get": {
         "description": "论文的题目、作者与页数；编号不对时 400，查不到或连不上时 404，仍可直接翻译。",
@@ -10186,7 +10358,7 @@
     },
     "/api/explore/today": {
       "get": {
-        "description": "读取某天的今日刊，缺省为最近一期；不触发联网或模型。",
+        "description": "读取某天的今日刊，缺省为最近一期；今天的还没排时在后台排好。",
         "operationId": "explore_today_api_explore_today_get",
         "parameters": [
           {

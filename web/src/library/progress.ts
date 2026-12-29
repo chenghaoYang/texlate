@@ -33,7 +33,8 @@ const s = pick(
             interrupted: "中途断开",
             key: "需要密钥",
             engine: "没能排成 PDF",
-            other: "没有译成",
+            partial: "部分译文",
+            other: "翻译失败",
         },
     },
     {
@@ -58,6 +59,7 @@ const s = pick(
             interrupted: "Cut off",
             key: "Needs a key",
             engine: "No PDF",
+            partial: "Partly translated",
             other: "Not translated",
         },
     },
@@ -185,14 +187,6 @@ export const isCounted = (task: TaskSnapshot): boolean =>
     task.status === "compiling" ||
     (task.status === "translating" && !!task.counters?.total);
 
-/** 一个词的进度：译到一半写百分比，其余写正在做什么 */
-export const briefOf = (task: TaskSnapshot): string =>
-    task.status === "queued"
-        ? s.queued
-        : task.status === "translating" && isCounted(task)
-          ? `${percentOf(task)}%`
-          : stepOf(task);
-
 export interface Trouble {
     /** 一两个词，放在封面和列表里 */
     short: string;
@@ -228,7 +222,7 @@ export function troubleOf(task: TaskSnapshot): Trouble | undefined {
     const code = task.error?.code ?? "";
     if (canRead(task))
         return {
-            short: s.short.other,
+            short: s.short.partial,
             text: s.partial,
             remedy: REMEDY[code] ?? "retry",
         };

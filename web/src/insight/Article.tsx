@@ -15,6 +15,7 @@ import Title from "../ui/Title";
 import {
     agentName,
     chosenAgent,
+    createElapsed,
     isLive,
     nameOf,
     stepOf,
@@ -26,6 +27,8 @@ import { s } from "./strings";
 
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
+/** 等到平时的这么多倍还没有第一段，就说明比平时久 */
+const LATE = 1.5;
 /** 大段文字超过这么多字才收起来，再短就一眼看得完 */
 const GLANCE = 120;
 
@@ -178,16 +181,27 @@ function Section(props: {
 function Progress(props: {
     reading: Reading;
     shown: InsightReading;
-    ahead: number;
+    view: View;
 }) {
+    const queued = () => props.shown.status === "queued";
+    const seconds = createElapsed(() => props.shown.started_at);
     const step = () =>
-        props.reading.error() ? s.offline : stepOf(props.shown, props.ahead);
+        props.reading.error()
+            ? s.offline
+            : stepOf(props.shown, props.view.ahead);
     /** 动笔前唯一在变的真实进展 */
     const thought = () => {
         const tokens = Math.floor(props.shown.thought / ROUGH) * ROUGH;
         return props.shown.stage === "reading" && tokens
             ? s.thought(tokens)
             : undefined;
+    };
+    /** 第一段大约什么时候出现；没有用这个助手写过就不猜 */
+    const usual = () => {
+        const { pace } = props.view;
+        if (queued()) return "";
+        if (!pace) return s.gradual;
+        return seconds() > pace.first * LATE ? s.late : s.usual(pace);
     };
     return (
         <div class="insight-progress">
@@ -198,7 +212,11 @@ function Progress(props: {
                     <i />
                 </div>
             </Show>
-            <Step text={step()} since={props.shown.started_at} more={thought()}>
+            <Step
+                text={step()}
+                since={queued() ? undefined : props.shown.started_at}
+                more={thought()}
+            >
                 <button
                     type="button"
                     class="ui-link"
@@ -208,7 +226,7 @@ function Progress(props: {
                 </button>
             </Step>
             <Show when={!props.shown.sections.length}>
-                <p class="insight-aside">{s.leave}</p>
+                <p class="insight-aside">{s.leave(usual())}</p>
             </Show>
         </div>
     );
@@ -277,9 +295,12 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
     );
 }
 
-export function Invitation(props: { reading: Reading }) {
+export function Invitation(props: { reading: Reading; view: View }) {
     return (
-        <Empty title={s.emptyTitle} text={s.emptyText(chosenAgent())}>
+        <Empty
+            title={s.emptyTitle}
+            text={s.emptyText(chosenAgent(), props.view.pace)}
+        >
             <button
                 type="button"
                 class="ui-pill solid lg"
@@ -348,7 +369,7 @@ export default function Article(props: {
                     <Progress
                         reading={props.reading}
                         shown={props.shown}
-                        ahead={props.view.ahead}
+                        view={props.view}
                     />
                 </Match>
                 <Match when={props.shown.status === "done"}>

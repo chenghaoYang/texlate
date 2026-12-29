@@ -57,6 +57,14 @@ class ProfileState(BaseModel):
     agent: str = ""
     model: str = ""
 
+    def wanted(self) -> dict[str, str]:
+        """用户自己新增、还留着的方向：id 到名字。"""
+        return {
+            tid: each.name
+            for tid, each in self.directions.items()
+            if each.custom and not each.removed
+        }
+
 
 class Reaction(BaseModel):
     """用户对一篇论文的全部反应；``theme`` 是当时所属的方向。"""
@@ -114,6 +122,10 @@ class Taste(BaseModel):
             if home and home != key:
                 del self.papers[key]
                 self.papers.setdefault(home, mark)
+
+    def unwanted(self) -> set[str]:
+        """用户隐藏或要求少推的论文。"""
+        return {k for k, mark in self.papers.items() if mark.hidden or mark.taste < 0}
 
     def saved(self) -> list[Reaction]:
         """稍后读，最近保存的在前。"""

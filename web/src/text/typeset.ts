@@ -14,11 +14,12 @@ export function needsGap(before: string, after: string): boolean {
 }
 
 /** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。
- *  单位符号后面的空格保留：浏览器不在那里加间隙。 */
+ *  单位符号后面的空格保留：浏览器不在那里加间隙。《Gemma 4》这样的短书名不在空格处断开。 */
 export function tidySpaces(text: string): string {
     return text
         .replace(/(\p{Script=Han}) +(?=[\p{Script=Latin}\p{Nd}])/gu, "$1")
-        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1");
+        .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1")
+        .replace(/《[^》]{1,20}》/g, (name) => name.replaceAll(" ", "\u00a0"));
 }
 
 // ---------------------------------------------------------------- 标题断行
@@ -30,7 +31,9 @@ let words: Intl.Segmenter | undefined;
 
 // 浏览器的分词器不认得论文里的术语，会切成“优|化”“测试|时|算|力”“大|语言|模型”。
 // 边界切错的几个词直接列出，其余零散的单字按下面三条接回去。
-const TERMS = /(大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
+// 引号里的短语也不拆：“试过什么”。
+const TERMS =
+    /(“[^“”]{1,6}”|大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
 /** 跟在后面的字：助词、词尾与方位，接在前一个词上 */
 const TAIL =
     /^[了着的地得们吗呢吧啊儿化性率度器机型式者体人头集链树律点题值时中上下内里间]$/;
