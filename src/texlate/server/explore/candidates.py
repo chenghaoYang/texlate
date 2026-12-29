@@ -24,7 +24,7 @@ from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Collection, Iterable, Sequence
 
     from texlate.server.explore.alphaxiv import Interval, Sort
     from texlate.server.explore.corpus import Corpus
@@ -179,7 +179,7 @@ async def _neighbours(
 async def trace(corpus: Corpus, sources: Sources, report: Report) -> bool:
     """给没有编号的参考文献按标题认领 arXiv 论文；有新认到的返回真。"""
     report("references", 0.85)
-    refs = [ref for ref in _cited(corpus) if not ref.arxiv_id]
+    refs = _unnumbered(corpus)
     known = {ref.key for ref in refs if claimed(sources.cache, ref.title)}
     await claim(sources, refs, limit=_CLAIMS)
     found = {ref.key: aid for ref in refs if (aid := claimed(sources.cache, ref.title))}
@@ -187,11 +187,25 @@ async def trace(corpus: Corpus, sources: Sources, report: Report) -> bool:
     return found.keys() > known
 
 
-def _cited(corpus: Corpus) -> list[Reference]:
-    """库内论文引用而库里没有的文献，最受倚重的在前。"""
+def _cited(corpus: Corpus, by: Collection[str] | None = None) -> list[Reference]:
+    """库内论文引用而库里没有的文献，最受倚重的在前；``by`` 限定由哪几篇引用。"""
     rows = corpus.missing()
     rows.sort(key=lambda row: (-leaning_on(corpus, *row), row[0]))
-    return [corpus.reference(ref) for ref, _ in rows]
+    return [
+        corpus.reference(ref)
+        for ref, citing in rows
+        if by is None or not citing.keys().isdisjoint(by)
+    ]
+
+
+def _unnumbered(corpus: Corpus) -> list[Reference]:
+    """没有编号、要拿标题去查的文献。
+
+    只取已经公开的论文列出的，它们的参考文献本来就谁都查得到；用户自己上传的文件引用了
+    什么不外传。
+    """
+    public = [key for key, paper in corpus.papers.items() if paper.card.arxiv_id]
+    return [ref for ref in _cited(corpus, public) if not ref.arxiv_id]
 
 
 async def _look_up(sources: Sources, ids: Iterable[str]) -> None:

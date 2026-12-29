@@ -18,6 +18,7 @@ from texlate.server.explore.candidates import (
     outside,
     recall,
     recall_one,
+    trace,
 )
 from texlate.server.explore.profile import edit, themes_of
 from texlate.server.library_index import title_key
@@ -102,6 +103,23 @@ async def test_nothing_private_is_sent_out() -> None:
     assert "speculative decoding" in sent
     private = ("zebra", "secret", "confidential", "机密", "私房", "只有我", "task:")
     assert not [word for word in private if word in sent]
+
+
+@pytest.mark.asyncio
+async def test_titles_are_looked_up_for_public_papers_only() -> None:
+    drafts = (reference("Quill: A Paper Only My Draft Cites"),)
+    listed = (reference("Heron: A Paper Without a Number"),)
+    corpus = library(
+        paper("mine", "My Own Draft", "spec", refs=drafts),
+        paper("a", "TreeDraft: Trees", "spec", aid="2611.00001", refs=listed),
+        groups={},
+    )
+    upstream = Upstream(arxiv=lambda _: atom())
+    assert not await trace(corpus, upstream.sources(), lambda *_: None)
+    sent = " ".join(unquote_plus(str(url)) for url in upstream.asked)
+    assert "A Paper Without a Number" in sent
+    assert "Quill" not in sent
+    assert "Only My Draft Cites" not in sent
 
 
 @pytest.mark.asyncio
