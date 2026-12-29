@@ -321,7 +321,9 @@ class AppDeps:
             # settings 侧受信术语表根（worker 的 glossary 相对路径解析根之一；
             # 不透传请求面，防调用方自选根绕 confine）
             "glossary_dir": str(auth.settings.get("glossary_dir") or ""),
-            "engine": str(options.get("engine") or "auto"),
+            "engine": str(
+                options.get("engine") or auth.settings.get("engine") or "auto"
+            ),
             "context_guidance": auth.settings.get("context_guidance", True),
             # 任务并发缺省 = settings.concurrency（服务级并发单源）——
             # 原 ``or 3`` 硬编码把 settings 旋钮写成死键（读侧在
