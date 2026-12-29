@@ -1,0 +1,237 @@
+r"""论文原图接口：从源码找图，配双语图注与正文位置，转换结果按任务缓存。"""
+
+from __future__ import annotations
+
+import json
+import struct
+import zlib
+from functools import partial
+from http import HTTPStatus
+from typing import TYPE_CHECKING
+from unittest.mock import Mock
+
+import pytest
+from conftest import mk_chunk_row, mk_task_row, reg_artifact, store_call
+
+from texlate.server.reading import render
+from texlate.server.reading.figures import SourceFigure, find_figures
+from texlate.server.reading.macros import read_macros
+from texlate.server.reading.outline import read_outline
+from texlate.server.reading.source import load_source
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+
+def _png(width: int, height: int) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + crc
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    pixels = zlib.compress(b"".join(b"\0" + b"\xff" * width for _ in range(height)))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        chunk(*part) for part in ((b"IHDR", header), (b"IDAT", pixels), (b"IEND", b""))
+    )
+
+
+def _figures(root: Path, body: str, preamble: str = "") -> list[SourceFigure]:
+    (root / "main.tex").write_text(
+        f"{preamble}\\begin{{document}}{body}\\end{{document}}", encoding="utf-8"
+    )
+    source = load_source(root, "main.tex")
+    assert source is not None
+    return find_figures(source, read_outline(source), read_macros(source.view))
+
+
+def _names(figure: SourceFigure) -> list[str]:
+    return [graphic.path.name for graphic in figure.graphics]
+
+
+@pytest.fixture
+def images(tmp_path: Path) -> Path:
+    root = tmp_path / "base"
+    (root / "img").mkdir(parents=True)
+    for name in ("a", "b", "c"):
+        (root / "img" / f"{name}.png").write_bytes(_png(40, 20))
+    (tmp_path / "secret.png").write_bytes(_png(8, 8))
+    return root
+
+
+# -------------------------------------------------------------- 找图
+
+
+def test_graphics_are_found_through_paths_macros_and_options(images: Path) -> None:
+    (figure,) = _figures(
+        images,
+        r"\begin{figure*}\includegraphics[trim=1 2 3 4,clip,width=.5\linewidth]{a}"
+        r"\two{b}{c}\caption{All}\end{figure*}",
+        r"\graphicspath{{img/}}"
+        r"\newcommand{\two}[2]{\includegraphics{#1}\includegraphics{#2.png}}",
+    )
+    assert _names(figure) == ["a.png", "b.png", "c.png"]
+    assert figure.graphics[0].trim == (1, 2, 3, 4)
+    assert (figure.number, figure.drawn) == ("1", False)
+
+
+@pytest.mark.parametrize("name", ["../secret", "/etc/hosts", "missing", "main.tex"])
+def test_files_outside_the_source_are_never_figures(images: Path, name: str) -> None:
+    body = rf"\begin{{figure}}\includegraphics{{{name}}}\caption{{x}}\end{{figure}}"
+    assert all(not figure.graphics for figure in _figures(images, body))
+
+
+def test_side_by_side_captions_become_separate_figures(images: Path) -> None:
+    def box(name: str) -> str:
+        return (
+            rf"\begin{{minipage}}{{2in}}\includegraphics{{img/{name}}}"
+            rf"\caption{{{name}}}\end{{minipage}}"
+        )
+
+    figures = _figures(images, rf"\begin{{figure}}{box('a')}{box('b')}\end{{figure}}")
+    assert [(f.number, _names(f)) for f in figures] == [
+        ("1", ["a.png"]),
+        ("2", ["b.png"]),
+    ]
+
+
+def test_table_captions_inside_figures_are_not_figures(images: Path) -> None:
+    body = (
+        r"\begin{figure}\captionsetup{type=table}\includegraphics{img/a}"
+        r"\caption{Scores}\end{figure}"
+    )
+    assert _figures(images, body) == []
+
+
+def test_file_names_given_to_an_opaque_command_still_count(images: Path) -> None:
+    (figure,) = _figures(
+        images,
+        r"\begin{figure}\grid{img/a.png}{img/b.png}{label}\caption{x}\end{figure}",
+        r"\def\grid#1#2#3{\ifx#3\relax\else\includegraphics{#1}\fi}",
+    )
+    assert _names(figure) == ["a.png", "b.png"]
+
+
+def test_figures_without_files_are_marked_as_typeset(images: Path) -> None:
+    drawn, text = _figures(
+        images,
+        r"\begin{figure}\begin{tikzpicture}\end{tikzpicture}\caption{a}\end{figure}"
+        r"\begin{figure}Only words.\caption{b}\end{figure}",
+    )
+    assert (drawn.drawn, text.drawn) == (True, True)
+
+
+def test_small_inline_icons_are_not_figures(images: Path) -> None:
+    body = (
+        "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"
+        "\\includegraphics[width=\\linewidth]{img/b}\n\nThe end."
+    )
+    assert [_names(f) for f in _figures(images, body)] == [["b.png"]]
+
+
+# -------------------------------------------------------------- 接口
+
+BODY = (
+    "First paragraph.\n\n"
+    "\\begin{figure}\\includegraphics{img/a}\\includegraphics{img/b}"
+    "\\caption{See \\cref{f} for \\sys.}\\label{f}\\end{figure}\n\nLast."
+)
+SOURCE = f"\\newcommand{{\\sys}}{{Omni}}\\begin{{document}}{BODY}\\end{{document}}"
+
+
+def _publish(client: TestClient, images: Path) -> str:
+    """建一篇已发布的论文：源码、两张图、译块与双语产物。"""
+    store = client.app.state.store
+    tid = store_call(client, partial(mk_task_row, store, title="Example"))["id"]
+    fields = partial(store.tasks.update_fields, tid, published_rev=1)
+    store_call(client, partial(fields, main_tex="main.tex"))
+    base = client.app.state.data_dir / "tasks" / tid / "base"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    images.rename(base)
+    (base / "main.tex").write_text(SOURCE, encoding="utf-8")
+    spans = [("para", "First paragraph."), ("caption", "See \\cref{f} for \\sys.")]
+    rows = [
+        mk_chunk_row(
+            seq,
+            kind=kind,
+            byte_start=SOURCE.index(part),
+            byte_end=SOURCE.index(part) + len(part),
+            src_text=part,
+        )
+        for seq, (kind, part) in enumerate(spans)
+    ]
+    store_call(client, partial(store.chunks.insert_chunks, tid, rows))
+    dual = {
+        "chunks": [
+            {"seq": 0, "zh": "第一段。", "ph": {}},
+            {
+                "seq": 1,
+                "zh": "[[CMD_2]] 见 [[REF_1]]。",
+                "ph": {"[[REF_1]]": "\\cref{f}", "[[CMD_2]]": "\\sys"},
+            },
+        ]
+    }
+    blob = json.dumps(dual).encode()
+    reg_artifact(client, tid, "dual_json", "builds/rev-1-x/dual.json", blob)
+    return tid
+
+
+def test_figures_carry_bilingual_captions_and_their_place(
+    client: TestClient, images: Path
+) -> None:
+    tid = _publish(client, images)
+    (figure,) = client.get(f"/api/task/{tid}/figures").json()["figures"]
+    urls = [image["url"] for image in figure.pop("images")]
+    assert figure == {
+        "id": "f1",
+        "label": "1",
+        "caption": "See Figure 1 for Omni.",
+        "caption_zh": "Omni见图1。",
+        "seq": 1,
+        "after_seq": 0,
+    }
+    for url in urls:
+        image = client.get(url)
+        assert (image.status_code, image.content) == (200, _png(40, 20))
+        assert image.headers["content-type"] == "image/png"
+        assert "immutable" in image.headers["cache-control"]
+
+
+def test_vector_figures_are_converted_once_and_cached(
+    client: TestClient, images: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (images / "img" / "a.png").rename(images / "img" / "a.pdf")
+
+    def run(cmd: list[str], *, cwd: Path, **_: object) -> tuple[int, str, float, bool]:
+        if cmd[0] == "pdftocairo":
+            (cwd / "figure.png").write_bytes(_png(1800, 900))
+        return 0, "Page size:  300 x 150 pts\nPage rot: 0\n", 0.0, False
+
+    process = Mock(side_effect=run)
+    monkeypatch.setattr(render, "find_tool", lambda name: name)
+    monkeypatch.setattr(render, "run_process", process)
+    monkeypatch.setattr(render, "_apply_sandbox", lambda cmd, **_: (cmd, "off"))
+    tid = _publish(client, images)
+    (figure,) = client.get(f"/api/task/{tid}/figures").json()["figures"]
+    first = figure["images"][0]
+    assert (first["width"], first["height"]) == (1800, 900)
+    before = process.call_count
+    assert [client.get(first["url"]).status_code for _ in range(2)] == [200, 200]
+    assert process.call_count == before + 1
+
+
+@pytest.mark.parametrize("path", ["f1/9", "f9/0", "..%2F..%2Fbase/0"])
+def test_unknown_images_are_not_found(
+    client: TestClient, images: Path, path: str
+) -> None:
+    tid = _publish(client, images)
+    answer = client.get(f"/api/task/{tid}/figures/{path}")
+    assert answer.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_papers_without_source_have_no_figures(client: TestClient) -> None:
+    new = partial(mk_task_row, client.app.state.store, kind="upload_pdf")
+    tid = store_call(client, new)["id"]
+    assert client.get(f"/api/task/{tid}/figures").json() == {"figures": []}
+    assert client.get("/api/task/t_missing/figures").status_code == HTTPStatus.NOT_FOUND

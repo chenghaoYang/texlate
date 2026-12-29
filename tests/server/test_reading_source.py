@@ -1,0 +1,293 @@
+r"""论文源码还原：线性视图、编号与行内片段。"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from texlate.server.reading.inline import InlineReader, plain
+from texlate.server.reading.macros import expand, read_macros
+from texlate.server.reading.naming import Label
+from texlate.server.reading.outline import Outline, read_outline
+from texlate.server.reading.source import PaperSource, load_source
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _source(root: Path, body: str, preamble: str = "", **files: str) -> PaperSource:
+    for name, text in files.items():
+        path = root / f"{name}.tex"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    (root / "main.tex").write_text(
+        f"\\documentclass{{article}}\n{preamble}\n"
+        f"\\begin{{document}}\n{body}\n\\end{{document}}\n",
+        encoding="utf-8",
+    )
+    source = load_source(root, "main.tex")
+    assert source is not None
+    return source
+
+
+def _outline(root: Path, body: str, preamble: str = "") -> Outline:
+    return read_outline(_source(root, body, preamble))
+
+
+def _number(outline: Outline, key: str) -> str:
+    return outline.labels[key].number
+
+
+# -------------------------------------------------------------- 线性视图
+
+
+def test_included_files_are_read_in_place_and_offsets_round_trip(
+    tmp_path: Path,
+) -> None:
+    source = _source(
+        tmp_path, "before \\input{intro} after", intro="one \\input{deep}", deep="two"
+    )
+    body = source.text[source.body : source.end]
+    assert body.split() == ["before", "one", "two", "after"]
+    at = source.locate("deep.tex", 1)
+    assert at is not None
+    assert source.text[at] == "w"
+    assert source.origin(at) == ("deep.tex", 1)
+    assert source.locate("missing.tex", 0) is None
+
+
+@pytest.mark.parametrize("name", ["../secret", "/etc/passwd", "main"])
+def test_inputs_outside_the_source_or_in_a_loop_are_ignored(
+    tmp_path: Path, name: str
+) -> None:
+    root = tmp_path / "base"
+    root.mkdir()
+    (tmp_path / "secret.tex").write_text("SECRET", encoding="utf-8")
+    source = _source(root, f"body \\input{{{name}}} end")
+    assert source.files == {"main.tex"}
+    assert "SECRET" not in source.text
+
+
+def test_symlinked_input_cannot_leave_the_source(tmp_path: Path) -> None:
+    root = tmp_path / "base"
+    root.mkdir()
+    (tmp_path / "secret.tex").write_text("SECRET", encoding="utf-8")
+    (root / "link.tex").symlink_to(tmp_path / "secret.tex")
+    assert "SECRET" not in _source(root, "\\input{link}").text
+
+
+def test_only_branches_known_to_be_off_are_hidden(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "\\iffalse gone \\fi \\ifdraft draft \\else final \\fi"
+        " \\ifunknown both \\else sides \\fi",
+        "\\newif\\ifdraft \\draftfalse",
+    )
+    words = source.view[source.body : source.end].split()
+    assert {"gone", "draft"}.isdisjoint(words)
+    assert {"final", "both", "sides"} <= set(words)
+
+
+def test_verbatim_keeps_its_edges_but_hides_its_content(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "\\begin{lstlisting}[language=C]\n\\section{no}\n\\end{lstlisting}",
+    )
+    assert "\\begin{lstlisting}[language=C]" in source.view
+    assert "\\section" not in source.view
+    assert len(source.view) == len(source.text)
+
+
+# -------------------------------------------------------------- 编号
+
+
+def test_sections_equations_and_floats_are_numbered_like_latex(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"""
+\section{A}\label{a}\subsection{B}\label{b}\section*{Star}
+\begin{equation}x\label{e1}\end{equation}
+\begin{align}x\label{e2}\\y\nonumber\\z\label{e3}\end{align}
+\begin{subequations}\begin{align}p\label{s1}\\q\label{s2}\end{align}\end{subequations}
+\begin{equation}x\label{e4}\tag{M}\end{equation}
+\begin{figure}\caption{One}\label{f1}\end{figure}
+\begin{table}\caption{T}\label{t1}\end{table}
+\appendix
+\section{C}\label{c}\begin{figure}\caption{Two}\label{f2}\end{figure}
+""",
+    )
+    wanted = {"a": "1", "b": "1.1", "e1": "1", "e2": "2", "e3": "3", "e4": "M"}
+    wanted |= {"s1": "4a", "s2": "4b", "f1": "1", "t1": "1", "c": "A", "f2": "2"}
+    assert {key: _number(outline, key) for key in wanted} == wanted
+    assert [(h.level, h.number) for h in outline.headings] == [
+        (1, "1"),
+        (2, "1.1"),
+        (1, ""),
+        (1, "A"),
+    ]
+
+
+def test_counter_settings_change_the_shown_number(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"""
+\section{A}\begin{equation}x\label{e}\end{equation}
+\begin{theorem}t\label{t}\end{theorem}\begin{lemma}l\label{l}\end{lemma}
+\begin{figure}\caption{One}\label{f}\end{figure}
+""",
+        r"""
+\numberwithin{equation}{section}\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}\renewcommand{\thefigure}{S\arabic{figure}}
+""",
+    )
+    numbers = [_number(outline, key) for key in "etlf"]
+    assert numbers == ["1.1", "1.1", "1.2", "S1"]
+    assert outline.labels["l"].name == "Lemma"
+
+
+@pytest.mark.parametrize(
+    "panels",
+    [
+        (
+            r"\begin{subfigure}{1in}\caption{a}\end{subfigure}"
+            r"\begin{subfigure}{1in}\caption{b}\label{p}\end{subfigure}"
+        ),
+        r"\subfloat[a]{x}\subfloat[b\label{p}]{y}",
+        r"\phantomsubcaption \phantomsubcaption\label{p}",
+    ],
+)
+def test_panels_are_lettered_within_their_figure(tmp_path: Path, panels: str) -> None:
+    outline = _outline(
+        tmp_path,
+        rf"\begin{{figure}}{panels}\caption{{One}}\label{{f}}\end{{figure}}"
+        r"\begin{figure}\phantomsubcaption\label{q}\caption{Two}\end{figure}",
+    )
+    assert [_number(outline, key) for key in "pfq"] == ["1b", "1", "2a"]
+
+
+def test_wrapped_algorithms_do_not_use_up_figure_numbers(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"\begin{breakablealgorithm}\caption{Steps}\end{breakablealgorithm}"
+        r"\begin{figure}\caption{One}\label{f}\end{figure}",
+        r"\newenvironment{breakablealgorithm}{\begin{center}"
+        r"\refstepcounter{algorithm}}{\end{center}}",
+    )
+    assert _number(outline, "f") == "1"
+    assert [c.kind for c in outline.captions] == ["algorithm", "figure"]
+
+
+def test_listing_options_carry_its_caption_and_label(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        "\\begin{lstlisting}[style=x,caption={A \\emph{prompt}.}, label={lst}]\n"
+        "\\caption{no}\n\\end{lstlisting}",
+    )
+    outline = read_outline(source)
+    assert outline.labels["lst"].kind == "listing"
+    (caption,) = outline.captions
+    assert source.text[caption.start : caption.end] == "A \\emph{prompt}."
+
+
+# -------------------------------------------------------------- 命令与行内片段
+
+
+def test_macros_expand_with_optional_and_nested_arguments() -> None:
+    macros = read_macros(
+        r"\newcommand{\pair}[2][x]{(#1,#2)}\def\twice#1{#1#1}"
+        r"\DeclareMathOperator*{\argmin}{arg\,min}\newcommand{\sys}{Omni\xspace}"
+        r"\newcommand{\odd}[1]{\ifx#1a b\else c\fi}"
+    )
+    text = r"\pair{\twice{y}} \pair[a]{b} $\argmin_x$ \sys, \sys is \odd{a}"
+    assert expand(text, macros) == (
+        r"(x,yy) (a,b) $\operatorname*{arg\,min}_x$ Omni, Omni is \odd{a}"
+    )
+
+
+def test_runaway_macros_stop_expanding() -> None:
+    macros = read_macros(r"\newcommand{\a}{\a\a\b}\newcommand{\b}{\a}")
+    limit = 200_000
+    assert len(expand(r"\a", macros)) <= limit
+
+
+def _read(tex: str, lang: str = "en", **ph: str) -> list:
+    table = {f"[[{key}]]": body for key, body in ph.items()}
+    labels = {
+        "f": Label("figure", "3", 0),
+        "s": Label("section", "2.1", 0),
+        "app": Label("section", "B", 0),
+        "e": Label("equation", "7", 0),
+        "l": Label("theorem", "4", 0, "Lemma"),
+    }
+    return InlineReader(labels=labels).read(tex, table, lang)
+
+
+def test_inline_styles_math_and_symbols() -> None:
+    parts = _read(r"\textbf{Bold \emph{both}} {\it old} $a_1$ ``q'' 5\% -- caf\'e")
+    assert parts == [
+        {"type": "strong", "children": ["Bold ", {"type": "em", "children": ["both"]}]},
+        " ",
+        {"type": "em", "children": ["old"]},
+        " ",
+        {"type": "math", "tex": "a_1"},
+        " “q” 5% – café",
+    ]
+
+
+def test_citations_keep_keys_and_notes() -> None:
+    (cite,) = _read(r"\citep[see][p.~3]{a, b}")
+    assert cite["keys"] == ["a", "b"]
+    assert cite["before"] == ["see"]
+    assert cite["after"] == ["p.\u00a03"]
+
+
+@pytest.mark.parametrize(
+    ("tex", "lang", "shown"),
+    [
+        (r"\cref{f}", "en", "Figure 3"),
+        (r"\cref{f}", "zh", "图3"),
+        (r"Fig.~\ref{f}", "en", "Fig.\u00a03"),
+        (r"图~\ref{f}", "zh", "图3"),
+        (r"图 \cref{f}", "zh", "图3"),
+        (r"第 \ref{s} 节", "zh", "第2.1节"),
+        (r"\cref{s}", "zh", "第2.1节"),
+        (r"\cref{app}", "zh", "附录B"),
+        (r"\eqref{e}", "en", "(7)"),
+        (r"\cref{e}", "zh", "式(7)"),
+        (r"\Cref{l}", "zh", "引理4"),
+        (r"\ref{gone}", "en", "?"),
+    ],
+)
+def test_references_read_as_names_and_numbers(tex: str, lang: str, shown: str) -> None:
+    (ref,) = _read(tex, lang)
+    assert (ref["type"], ref["text"]) == ("ref", shown)
+
+
+def test_spaces_beside_chinese_are_dropped_across_markup() -> None:
+    tex = "\\textbf{概览。} MARS 将 $x$ 的\n值 与 [[CMD_1]] 比较。"
+    assert plain(_read(tex, "zh", CMD_1="B C")) == "概览。MARS将$x$的值与B C比较。"
+
+
+def test_placeholders_verbatim_and_unknown_commands_never_lose_text() -> None:
+    parts = _read(
+        r"[[VERB_1]] [[VERB_2]] \newthing{kept} [[URL_1]] \verb|c_d|",
+        VERB_1=r"\verb|a_b|",
+        VERB_2=r"\texttt{097}",
+        URL_1=r"\url{https://x.org/a_b}",
+    )
+    link = "https://x.org/a_b"
+    assert parts == [
+        {"type": "code", "children": ["a_b"]},
+        " ",
+        {"type": "code", "children": ["097"]},
+        " kept ",
+        {"type": "link", "href": link, "children": [link]},
+        " ",
+        {"type": "code", "children": ["c_d"]},
+    ]
+
+
+def test_drawings_inside_captions_are_skipped() -> None:
+    tex = r"Dashed (\tikz[baseline]{\draw (0,0) -- (1,0);}) lines \draw[red] (0,0); end"
+    assert plain(_read(tex)) == "Dashed lines end"

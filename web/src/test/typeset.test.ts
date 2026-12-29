@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { tidySpaces, titleWords, typeset } from "../text/typeset";
+import { createComponent } from "solid-js";
+import { render as renderSolid } from "solid-js/web";
+import { needsGap, tidySpaces, titleWords, typeset } from "../text/typeset";
+import Title from "../ui/Title";
 
 const render = (html: string) => {
     const root = document.createElement("div");
@@ -8,13 +11,14 @@ const render = (html: string) => {
     typeset(root);
     return root;
 };
+const math = '<span class="katex"><i>x</i></span>';
 
 describe("tidySpaces", () => {
-    it("去掉汉字与字母数字之间的空格，保留英文词间空格", () => {
+    it("去掉汉字与字母数字之间的空格，保留英文词间与单位后的空格", () => {
         expect(tidySpaces("用 GPT 4o 生成 120 条数据")).toBe(
             "用GPT 4o生成120条数据",
         );
-        expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2%以上");
+        expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2% 以上");
     });
 });
 
@@ -35,52 +39,87 @@ describe("titleWords", () => {
     });
 });
 
+describe("needsGap", () => {
+    it("汉字与字母、数字、单位相接时留空，与标点相接时不留", () => {
+        expect(needsGap("使用", "Adam")).toBe(true);
+        expect(needsGap("72.4%", "提高")).toBe(true);
+        expect(needsGap("使用", "（Adam")).toBe(false);
+        expect(needsGap("使用", "优化")).toBe(false);
+    });
+});
+
 describe("typeset", () => {
-    it("汉字后面的行内英文在开头补间隙，结尾由浏览器处理", () => {
+    it("行内英文挨着汉字的两侧都补间隙", () => {
         const b = render("使用<b>Adam</b>优化").querySelector("b")!;
-        expect(b.className).toBe("gap-s");
+        expect(b.className).toBe("gap-s gap-e");
     });
 
     it("嵌套的行内元素只在最外层补一次", () => {
         const root = render("见<a><b>Table 2</b></a>所示");
-        expect(root.querySelectorAll(".gap-s")).toHaveLength(1);
-        expect(root.querySelector("a")!.className).toBe("gap-s");
+        expect(root.querySelector("a")!.className).toBe("gap-s gap-e");
+        expect(root.querySelector("b")!.className).toBe("");
+    });
+
+    it("相邻的两个行内元素之间只留一次", () => {
+        const root = render("<b>方法</b><i>Adam</i>");
+        expect(root.querySelector("b")!.className).toBe("");
+        expect(root.querySelector("i")!.className).toBe("gap-s");
     });
 
     it("公式两侧挨着汉字时都补，挨着标点时不补", () => {
-        const math = '<span class="katex"><i>x</i></span>';
         const both = render(`令${math}为输入`).querySelector(".katex")!;
-        expect(both.classList.contains("gap-s")).toBe(true);
-        expect(both.classList.contains("gap-e")).toBe(true);
+        expect(both.className).toBe("katex gap-s gap-e");
         const none = render(`（${math}，其余不变`).querySelector(".katex")!;
         expect(none.className).toBe("katex");
     });
 
-    it("脚注上标与换段不补", () => {
-        expect(
-            render("见正文<sup>12</sup>").querySelector(".gap-s"),
-        ).toBeNull();
-        expect(
-            render("<p>正文</p><p><b>Adam</b></p>").querySelector(".gap-s"),
-        ).toBeNull();
+    it("脚注上标紧跟正文", () => {
+        const sup = render("见正文<sup>12</sup>所述").querySelector("sup")!;
+        expect(sup.className).toBe("gap-0");
     });
 
-    it("相邻的全角标点收半个字，文字内容不变，重复调用结果相同", () => {
-        const root = render("如《综述》（见附录）。“好”，完。");
-        const marks = [...root.querySelectorAll(".squeeze")].map(
-            (el) => el.textContent,
-        );
-        expect(marks).toEqual(["》", "）"]);
+    it("换段后重新开始", () => {
+        const root = render("<p>正文</p><p><b>Adam</b></p>");
+        expect(root.querySelector("b")!.className).toBe("");
+    });
+
+    it("相邻的全角标点收半个字，单位后留空，重复调用结果相同", () => {
+        const text = "如《综述》（见附录）。“好”，提升3.2%以上。";
+        const root = render(text);
+        const of = (name: string) =>
+            [...root.querySelectorAll(name)].map((el) => el.textContent);
+        expect(of(".squeeze")).toEqual(["》", "）"]);
+        expect(of(".gap-e")).toEqual(["%"]);
         const html = root.innerHTML;
         typeset(root);
         expect(root.innerHTML).toBe(html);
-        expect(root.textContent).toBe("如《综述》（见附录）。“好”，完。");
+        expect(root.textContent).toBe(text);
     });
 
     it("代码里不动", () => {
         const root = render(
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",
         );
-        expect(root.querySelector(".squeeze")).toBeNull();
+        expect(root.querySelector(".mark")).toBeNull();
+    });
+});
+
+describe("Title", () => {
+    it("读出来是完整标题，中西相接处的间隙放在前一个词末尾", () => {
+        const root = document.createElement("h1");
+        const text = "把 GPT-4 的准确率提升 72.4%以上";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text }),
+            root,
+        );
+        expect(root.textContent).toBe("把GPT-4的准确率提升72.4%以上");
+        const gaps = [...root.querySelectorAll(".gap-e")];
+        expect(gaps.map((el) => el.textContent)).toEqual([
+            "把",
+            "GPT-4",
+            "提升",
+            "72.4%",
+        ]);
+        dispose();
     });
 });
