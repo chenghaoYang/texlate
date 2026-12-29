@@ -526,8 +526,59 @@
     font-weight: inherit;
     vertical-align: middle;
 }
-.read-frame .short {
+.read-frame :is(.number, .short) {
     white-space: nowrap;
+}
+.read-frame.tight :is(th, td) {
+    padding-inline: 0.5em;
+}
+.read-frame.tight .short {
+    white-space: normal;
+    word-break: keep-all;
+}
+/* 横着滑的表：右边一直用到窗口边上，第一列留在原处，后面还有内容时右缘淡出 */
+@property --read-more {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+}
+@keyframes read-more {
+    from,
+    96% {
+        --read-more: 0;
+    }
+}
+.read-frame.slides {
+    margin-inline-end: calc(
+        -1 * max(0px, (100cqw - var(--read-column)) / 2 - var(--read-pad))
+    );
+    animation: read-more linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+    mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+}
+.read-frame.slides > table {
+    margin-inline: 0 auto;
+}
+.read-frame.slides .first:not([colspan]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--read-paper);
+    background-clip: padding-box;
+}
+/* 横跨整张表的小标题，文字也留在原处 */
+.read-frame.slides .first[colspan] > * {
+    position: sticky;
+    inset-inline-start: 0.7em;
 }
 .measuring .read-frame > table,
 .measuring.read-frame > table {
