@@ -147,7 +147,7 @@ describe("选项", () => {
             share: true,
             glossary: " attention = 注意力 ",
         });
-        expect(row().at(-1)).toBe("选项，改了 6 项");
+        expect(row().at(-1)).toBe("选项（6）");
         await paste("2501.13005");
         await sent();
         expect(server.translate.mock.calls[0][1]).toEqual({
@@ -168,7 +168,7 @@ describe("选项", () => {
         change({ lang: "en", channel: "mac", model: "claude-local" });
         await choose("选项");
         change({ html: true, main: "a.tex" });
-        expect(row().at(-1)).toBe("选项，改了 2 项");
+        expect(row().at(-1)).toBe("选项（2）");
         await choose("恢复默认");
         expect(row()).toEqual(["译成英文", "Claude Code", "选项"]);
     });
@@ -181,7 +181,7 @@ describe("选项", () => {
                 .find((el) => text(el) === name)!
                 .click();
         engine("自动");
-        expect(row().at(-1)).toBe("选项，改了 1 项");
+        expect(row().at(-1)).toBe("选项（1）");
         engine("XeLaTeX");
         expect(row().at(-1)).toBe("选项");
     });
