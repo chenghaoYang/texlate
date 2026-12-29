@@ -1,6 +1,6 @@
 // 岛名放在哪里。只有两种位置：压在自己的岛上，或者紧贴自己的岸；碰到别的岛一概不行，
 // 所以一眼就知道名字是谁的。在合格的位置里挑压住论文最少、最靠近岛心的。
-// 压住的点退淡（见 veil.ts）；怎么都放不下的，放大到放得下时才写。
+// 压住的点藏起来（见 veil.ts）；怎么都放不下的，放大到放得下时才写。
 
 import { overlaps, type Rect } from "./cells";
 import { dotSize, type Isle, type Paper } from "./chart";
@@ -33,9 +33,10 @@ const TOUCH = 4;
 const ALOOF = 14;
 /** 有这么大一部分在岸上，就算压在岛上 */
 const ASHORE = 0.35;
-/** 名字与论文点之间留的空，像素 */
-const AIR = 3;
-/** 压住大点比压住小点糟得多，按它占最大的点几成算 */
+/** 名字四周给论文点留的空，像素；再近，点看上去就像字的一部分 */
+export const AIR = 8;
+/** 压住或挨着一个点有多不想要；点越大越不想 */
+const PRESSED = 3;
 const BIGGEST = dotSize(1);
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
@@ -148,12 +149,14 @@ export function seats(site: Site): (Seat | undefined)[] {
                 if (taken.some((other) => overlaps(grown(rect, px), other)))
                     continue;
                 for (const paper of near) {
-                    const air = (site.radius(paper) + AIR) * px;
-                    if (
-                        Math.abs(x[paper.index] - mx) < w / 2 + air &&
-                        Math.abs(y[paper.index] - my) < h / 2 + air
-                    )
-                        cost += 0.3 + (paper.r / BIGGEST) ** 2 * 1.6;
+                    const r = site.radius(paper) * px;
+                    // 点心离名字的框多远，在框里时小于零
+                    const off = Math.max(
+                        Math.abs(x[paper.index] - mx) - w / 2,
+                        Math.abs(y[paper.index] - my) - h / 2,
+                    );
+                    if (off - r < AIR * px)
+                        cost += PRESSED + (paper.r / BIGGEST) ** 2 * 1.6;
                 }
                 for (const [lx, ly] of lines)
                     if (Math.abs(lx - mx) < w / 2 && Math.abs(ly - my) < h / 2)

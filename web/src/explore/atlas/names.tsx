@@ -3,7 +3,7 @@
 // 换排列、筛选或选中时一次算好，之后逐帧只比较比例、移动位置。
 
 import type { Rect } from "./cells";
-import type { Chart, Paper } from "./chart";
+import { headOf, type Chart, type Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
@@ -182,7 +182,9 @@ export function createNames(
         const shown = written({ paper })?.item;
         if (shown?.look === "tile" || shown?.look === "paper-on")
             return undefined;
-        const body = wording.compose("paper-on", paper.title, 220, 3, [
+        const [head, under] = headOf(paper);
+        const body = wording.compose("paper-on", head, 220, 3, [
+            under,
             view.only?.get(paper) ?? "",
         ]);
         const spots = around(body, paper.r);
@@ -311,7 +313,7 @@ export function createNames(
                     one.from <= base ? { ...one, from: 0 } : one,
                 ),
             );
-            stage.veil(veil(list, slots, dots, chart.papers.length));
+            stage.veil(veil(list, slots, dots));
             items = list.flatMap(({ own, x, y, ...one }, i) =>
                 slots[i].map(({ form, spot, from, to }): Item => {
                     const [dx, dy] = one.forms[form].spots[spot];
@@ -358,7 +360,7 @@ export function createNames(
         },
         hush() {
             items = [];
-            stage.veil(undefined);
+            stage.veil([]);
             tags.follow([], 1, { x: 0, y: 0, w: 0, h: 0 });
         },
         at: tags.at,

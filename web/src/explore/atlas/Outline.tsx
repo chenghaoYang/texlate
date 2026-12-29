@@ -3,10 +3,10 @@
 
 import { createEffect, createMemo, For, on, Show } from "solid-js";
 import Title from "../../ui/Title";
-import { byline, dragPapers } from "../papers";
+import { dragPapers } from "../papers";
 import type { Chart, Paper } from "./chart";
 import type { Model } from "./model";
-import { Mark, Swatch } from "./parts";
+import { beneath, Mark, Swatch } from "./parts";
 import { kindName, s } from "./strings";
 
 export interface OutlineHandle {
@@ -111,7 +111,7 @@ export default function Outline(props: {
                                     <b>
                                         <Title text={paper.title} />
                                     </b>
-                                    <small>{byline(paper.card)}</small>
+                                    <small>{beneath(paper)}</small>
                                     <small>{kindName[paper.kind]}</small>
                                     <small>{s.citedLine(paper.cited)}</small>
                                 </div>
