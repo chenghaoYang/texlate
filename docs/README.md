@@ -31,7 +31,7 @@ TeXlate 将 arXiv LaTeX 源码翻译并重编译成中文 PDF，提供双语阅�
 
 ## 开发
 
-[开发与验证](dev/development.md)说明环境、检查和诊断；[代码约定](dev/conventions.md)说明命名、注释和测试替换位置；[运行评测](dev/bench.md)说明计划、成本、恢复与存储。决策理由按主题维护在 [Agent Notes](../.agents/notes/README.md)，不另建 ADR 或工程日志目录。
+[开发与验证](dev/development.md)说明环境、检查和诊断；[代码约定](dev/conventions.md)说明命名、注释和测试替换位置；[界面设计规范](dev/design-system.md)说明字、色、材质、动效与交互；[运行评测](dev/bench.md)说明计划、成本、恢复与存储。决策理由按主题维护在 [Agent Notes](../.agents/notes/README.md)，不另建 ADR 或工程日志目录。
 
 ## 实验与依据
 
