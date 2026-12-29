@@ -120,6 +120,12 @@ describe("typeset", () => {
         expect(root.textContent).toBe(text);
     });
 
+    it("词与词之间的断点不占位置，间隙照样补上", () => {
+        const root = render("使用<wbr><b>Adam</b><wbr>优化");
+        expect(root.querySelector("b")!.className).toBe("gap-s gap-e");
+        expect(root.querySelector("wbr")!.className).toBe("");
+    });
+
     it("代码里不动", () => {
         const root = render(
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",

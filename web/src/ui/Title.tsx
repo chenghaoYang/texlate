@@ -24,7 +24,8 @@ function Word(props: { text: string }) {
     );
 }
 
-function Words(props: { words: string[] }) {
+/** 一串不该拆开的小段，只在段与段之间换行 */
+export function Words(props: { words: string[] }) {
     return (
         <For each={props.words}>
             {(word, index) => (
