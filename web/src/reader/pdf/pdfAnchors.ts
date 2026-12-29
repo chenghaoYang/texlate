@@ -41,6 +41,10 @@ export interface PaneHandle extends PaneLike {
     jump(pos: Pos, viewportFrac?: number): void;
     scrollTopFor(pos: Pos): number | null;
     openFind(query?: string): void;
+    /** 从目录点过来，跳转可以退回 */
+    goToDest(dest: unknown): void;
+    /** 拖选文字就标亮，或者停下 */
+    annotate(on: boolean): void;
     mirrorDest?(dest: unknown): Promise<{ pre: Pos; post: Pos } | null>;
     resolveDestPos?(dest: unknown): Promise<Pos | null>;
     dests?(): ReadonlySet<string>;
@@ -75,7 +79,6 @@ export interface PaneHandle extends PaneLike {
 export interface PdfPaneProps {
     url: string;
     side: DocId;
-    annotName?: string;
     active?: boolean;
     /** 初始/当前缩放值（例如 "page-width"、"page-fit"、"150%"），供 pagesinit 读取 */
     scaleValue?: string;

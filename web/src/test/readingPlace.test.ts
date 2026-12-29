@@ -3,17 +3,21 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
-import { api, type ReadingSpot } from "../api/client";
-import type { Mode } from "../reader/chrome/Toolbar";
+import { api, type ReaderInfo, type ReadingSpot } from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
 import { buildSeqIndex } from "../reader/pdf/pdfSeq";
 import { pdfToSpot, spotToPdf } from "../reader/pdf/pdfSpot";
 import { createNavController } from "../reader/state/navController";
+import type { ReaderStore } from "../reader/state/readerStore";
 import {
     lastView,
     openingView,
-    type ReaderStore,
-} from "../reader/state/readerStore";
+    viewsBefore,
+    viewsOf,
+    type Mode,
+} from "../reader/state/views";
+
+const ALL: Mode[] = ["original", "translated", "split", "reading", "insight"];
 
 const spot = (seq: number, part = 0): ReadingSpot => ({
     block: "",
@@ -148,7 +152,7 @@ describe("换视图", () => {
             taskId: () => "t1",
             task: () => null,
             info: () => ({ documents: {} }),
-            canInsight: () => true,
+            views: () => ALL,
             dual: () => null,
             mode,
             setMode,
@@ -234,9 +238,52 @@ describe("换视图", () => {
     });
 });
 
+describe("有哪几个视图", () => {
+    const info = (part: Partial<ReaderInfo>) =>
+        ({
+            view: "pdf",
+            reflow: true,
+            documents: { original: {}, translated: {} },
+            ...part,
+        }) as unknown as ReaderInfo;
+
+    it("有源码的论文五个都有，没有内容的不出现", () => {
+        expect(viewsOf(info({}), false)).toEqual(ALL);
+        expect(viewsOf(info({ reflow: false }), false)).not.toContain(
+            "reading",
+        );
+        const onlyTranslated = { translated: {} } as ReaderInfo["documents"];
+        expect(viewsOf(info({ documents: onlyTranslated }), false)).toEqual([
+            "translated",
+            "reading",
+        ]);
+    });
+
+    it("连着别处的服务器时没有助手，不给精读", () => {
+        expect(viewsOf(info({}), true)).not.toContain("insight");
+        expect(viewsBefore("arxiv", true)).toEqual([]);
+    });
+
+    it("没有 PDF 的译文按段落左右对照", () => {
+        const rows = info({ view: "html", reflow: false, documents: {} });
+        expect(viewsOf(rows, false)).toEqual([
+            "original",
+            "translated",
+            "split",
+        ]);
+    });
+
+    it("还在翻译时能看进度，也能先精读；助手读不了的来源没得换", () => {
+        expect(viewsBefore("arxiv", false)).toEqual(["translated", "insight"]);
+        expect(viewsBefore("epub", false)).toEqual([]);
+    });
+});
+
 describe("打开时用哪种视图", () => {
     const narrow = (is: boolean) =>
         vi.stubGlobal("matchMedia", () => ({ matches: is }));
+    const without = (...gone: Mode[]) =>
+        ALL.filter((mode) => !gone.includes(mode));
     beforeEach(() => narrow(false));
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -245,28 +292,32 @@ describe("打开时用哪种视图", () => {
 
     it("这一篇看过就用它上次的，没看过的用最近一次选的", () => {
         lastView.set("reading");
-        expect(openingView("translated", true)).toBe("translated");
-        expect(openingView(undefined, true)).toBe("reading");
+        expect(openingView("translated", ALL)).toBe("translated");
+        expect(openingView(undefined, ALL)).toBe("reading");
     });
 
     it("没有源码就不能重排，退回左右对照", () => {
         lastView.set("reading");
-        expect(openingView("reading", false)).toBe("split");
+        expect(openingView("reading", without("reading"))).toBe("split");
         lastView.set("original");
-        expect(openingView("reading", false)).toBe("original");
+        expect(openingView("reading", without("reading"))).toBe("original");
     });
 
     it("上次停在精读的接着看精读；不能精读、或存着已经没有的视图时，照没看过的来", () => {
-        expect(openingView("insight", true, true)).toBe("insight");
-        expect(openingView("insight", true)).toBe("split");
+        expect(openingView("insight", ALL)).toBe("insight");
+        expect(openingView("insight", without("insight"))).toBe("split");
         lastView.set("translated");
-        expect(openingView("guide", true, true)).toBe("translated");
+        expect(openingView("guide", ALL)).toBe("translated");
+    });
+
+    it("只有译文时就看译文", () => {
+        expect(openingView(undefined, ["translated"])).toBe("translated");
     });
 
     it("窄窗口放不下左右对照，先看译文", () => {
         narrow(true);
-        expect(openingView(undefined, true)).toBe("translated");
+        expect(openingView(undefined, ALL)).toBe("translated");
         lastView.set("reading");
-        expect(openingView(undefined, true)).toBe("reading");
+        expect(openingView(undefined, ALL)).toBe("reading");
     });
 });

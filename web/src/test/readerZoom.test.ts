@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
         jump: vi.fn(),
         scrollTopFor: () => null as number | null,
         openFind: vi.fn(),
+        annotate: vi.fn(),
     });
     const stub =
         (extra: Record<string, unknown>) =>
