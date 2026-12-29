@@ -56,6 +56,7 @@ import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
 import type { ReadingHandle } from "../reading/ReadingPane";
 import type { HitCtx } from "../cmd/hitContext";
+import { createReflow } from "./reflow";
 import {
     createSharePack,
     createTaskRetry,
@@ -762,6 +763,16 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         return createPositionMapper(merged, pageCounts());
     });
 
+    // 看 PDF 时，等 PDF 出来了再取重排稿，不和它抢
+    const reflow = createReflow({
+        taskId,
+        version: () => info()?.dual_url ?? "",
+        wanted: () =>
+            !!info()?.reflow &&
+            (mode() === "reading" || Object.keys(handles()).length > 0),
+        watched: () => mode() === "reading",
+    });
+
     const citeIndex = createMemo(() => buildCiteIndex(dual()));
 
     const downloads = createMemo<TaskDownload[]>(() => {
@@ -950,6 +961,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         setHandles,
         reading,
         setReading,
+        reflow,
         restoredSides,
         consumePendingRestorePos,
         setUsageIndex,

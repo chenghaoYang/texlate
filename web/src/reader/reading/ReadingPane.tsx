@@ -11,12 +11,7 @@ import {
     untrack,
 } from "solid-js";
 
-import {
-    ApiError,
-    type DocReference,
-    type ReadingDocument,
-    type ReadingSpot,
-} from "../../api/client";
+import type { ReadingDocument, ReadingSpot } from "../../api/client";
 import { prepare } from "../../typography/faces";
 import { holdPlace } from "../../typography/hold";
 import {
@@ -25,19 +20,19 @@ import {
     provideLongText,
     view,
 } from "../../typography/settings";
-import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
 import type { DocId } from "../logic/alignment";
 import { bringToTop, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
+import type { Reflow } from "../state/reflow";
 import Contents from "./Contents";
-import { readingDocument } from "./document";
 import { el } from "./dom";
 import { fitWide, outgrown } from "./fit";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
 import { heightOf, spotAt } from "./spot";
+import Stop from "./Stop";
 import { rd } from "./strings";
 import "./reading.css";
 import "./lost.css";
@@ -52,9 +47,7 @@ export interface ReadingHandle {
 }
 
 interface Props {
-    taskId: string;
-    /** 译文换了一版（单段重译之后）时随之变化 */
-    version: string;
+    reflow: Reflow;
     arxivId?: string;
     /** 源码里没写题目时用它 */
     title: string;
@@ -65,7 +58,6 @@ interface Props {
     onReady(handle: ReadingHandle): void;
     onDispose(handle: ReadingHandle): void;
     onScroll(): void;
-    onReferences(references: readonly DocReference[]): void;
     /** 这里看不了，去左右两栏看；放不下两栏时看 `side` 那一栏，`at` 指定看哪一处 */
     onPanes(side: DocId, at?: ReadingSpot): void;
 }
@@ -100,9 +92,14 @@ export default function ReadingPane(props: Props) {
     let body!: HTMLDivElement;
 
     const [doc, setDoc] = createSignal<ReadingDocument>();
-    const [phase, setPhase] = createSignal<
-        "loading" | "ready" | "none" | "failed"
-    >("loading");
+    /** 要去的那一段排好了，页面可以露面 */
+    const [ready, setReady] = createSignal(false);
+    const [broken, setBroken] = createSignal(false);
+    /** 为什么没有东西可看；译文换版之后新的一份没取到，就接着看旧的 */
+    const stopped = () => {
+        if (ready()) return undefined;
+        return broken() ? "failed" : props.reflow.trouble();
+    };
     const [slow, setSlow] = createSignal(false);
     const [current, setCurrent] = createSignal("");
     const [progress, setProgress] = createSignal(0);
@@ -146,8 +143,8 @@ export default function ReadingPane(props: Props) {
         tending = 0;
         fitWide(fresh);
         fresh = [];
-        if (land() && phase() === "loading") {
-            setPhase("ready");
+        if (land() && !ready()) {
+            setReady(true);
             if (document.activeElement === document.body)
                 scroller.focus({ preventScroll: true });
         }
@@ -161,22 +158,11 @@ export default function ReadingPane(props: Props) {
         if (!tending) tending = requestAnimationFrame(tend);
     };
 
-    const open = async (gone: () => boolean) => {
-        let next: ReadingDocument;
-        try {
-            next = await readingDocument(props.taskId, props.version);
-        } catch (error) {
-            if (gone()) return;
-            const missing =
-                error instanceof ApiError && error.code === "no_latex_source";
-            setPhase(missing ? "none" : "failed");
-            return;
-        }
+    const typeset = async (next: ReadingDocument, gone: () => boolean) => {
         await fontsReady(next);
         if (gone()) return;
         const again = !!page;
         setDoc(next);
-        props.onReferences(next.references);
         if (!again) {
             complete = false;
             page = await layOut(next, body, gone, grown);
@@ -203,12 +189,17 @@ export default function ReadingPane(props: Props) {
 
     createEffect(
         on(
-            () => [props.taskId, props.version],
-            () => {
+            () => props.reflow.doc(),
+            (next) => {
+                if (!next) return;
                 let gone = false;
                 onCleanup(() => (gone = true));
-                if (!page) setPhase("loading");
-                void open(() => gone);
+                setBroken(false);
+                typeset(next, () => gone).catch((error: unknown) => {
+                    if (gone) return;
+                    console.error(error);
+                    setBroken(true);
+                });
             },
         ),
     );
@@ -427,13 +418,13 @@ export default function ReadingPane(props: Props) {
                 tabindex="0"
                 role="region"
                 aria-label={props.title}
-                aria-busy={phase() === "loading"}
+                aria-busy={!ready() && !stopped()}
                 on:scroll={{ handleEvent: scrolled, passive: true }}
             >
                 <article
                     ref={(node) => (article = node)}
                     class="read-page"
-                    classList={{ ready: phase() === "ready" }}
+                    classList={{ ready: ready() }}
                 >
                     <Show when={doc()}>
                         {(shown) => (
@@ -452,7 +443,7 @@ export default function ReadingPane(props: Props) {
                     />
                 </article>
             </div>
-            <Show when={phase() === "ready" && entries().length > 1}>
+            <Show when={ready() && entries().length > 1}>
                 <Contents
                     entries={entries()}
                     lang={view() === "en" ? "en" : "zh"}
@@ -462,7 +453,7 @@ export default function ReadingPane(props: Props) {
                     onPick={pick}
                 />
             </Show>
-            <Show when={phase() === "loading" && slow()}>
+            <Show when={!ready() && !stopped() && slow()}>
                 <div class="read-wait" role="status" aria-label={rd.loading}>
                     <i />
                     <i />
@@ -472,21 +463,15 @@ export default function ReadingPane(props: Props) {
                     <i />
                 </div>
             </Show>
-            <Show when={phase() === "none" || phase() === "failed"}>
-                <div class="read-stop">
-                    <Empty
-                        title={phase() === "none" ? rd.noSource : rd.failed}
-                        text={phase() === "none" ? rd.noSourceHint : undefined}
-                    >
-                        <button
-                            type="button"
-                            class="btn-primary"
-                            onClick={() => props.onPanes("translated")}
-                        >
-                            {rd.toSplit}
-                        </button>
-                    </Empty>
-                </div>
+            <Show when={stopped()}>
+                {(why) => (
+                    <Stop
+                        why={why()}
+                        busy={props.reflow.busy()}
+                        onRetry={() => props.reflow.retry()}
+                        onPanes={() => props.onPanes("translated")}
+                    />
+                )}
             </Show>
         </section>
     );

@@ -159,8 +159,7 @@ export default function Stage(props: {
             <Show when={readingUsed()}>
                 <Suspense>
                     <ReadingPane
-                        taskId={store.taskId()}
-                        version={store.info()?.dual_url ?? ""}
+                        reflow={store.reflow}
                         arxivId={store.task()?.arxiv_id ?? undefined}
                         title={store.title()}
                         shown={store.mode() === "reading"}
@@ -168,7 +167,6 @@ export default function Stage(props: {
                         onReady={store.setReading}
                         onDispose={panes.readingGone}
                         onScroll={nav.persistPosition}
-                        onReferences={() => {}}
                         onPanes={toPanes}
                     />
                 </Suspense>
