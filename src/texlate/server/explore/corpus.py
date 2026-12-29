@@ -87,12 +87,17 @@ class LibraryPaper:
             self.topics = weigh(((self.card.title, 3.0), (words, 2.0), (abstract, 1.0)))
 
     @property
+    def rev(self) -> int:
+        """已发布的是第几版译本，每次重新翻译或排版都加一。"""
+        return int(self.row["published_rev"])
+
+    @property
     def translation(self) -> Translation | None:
         """已发布的译本；没有时为空。"""
         if self.dual is None:
             return None
-        rev, main = int(self.row["published_rev"]), self.row.get("main_tex")
-        return Translation(self.dual, rev, self.base, str(main or ""))
+        main = self.row.get("main_tex")
+        return Translation(self.dual, self.rev, self.base, str(main or ""))
 
     def parts(self) -> list[tuple[str, float]]:
         """参与内容相似度的文本及权重。"""

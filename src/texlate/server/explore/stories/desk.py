@@ -27,6 +27,7 @@ from texlate.server.explore.stories.sentences import (
     lang_of,
     main_sentence,
     opening,
+    position,
     sentences,
     stands_alone,
 )
@@ -204,9 +205,9 @@ def telling(desk: Desk, teller: str, ref: str) -> list[Said]:
 
 def naming_it(desk: Desk, teller: str, each: Candidate) -> list[Said]:
     """其中点了那篇文献的名、离开上文也读得懂的几句。"""
-    name = desk.called(each.card.key).lower()
+    name = desk.called(each.card.key)
     said = telling(desk, teller, each.ref) if name else []
-    return [x for x in said if name in x.text.lower() and stands_alone(x.text)]
+    return [x for x in said if position(name, x.text) >= 0 and stands_alone(x.text)]
 
 
 # ---------- 出处 ----------

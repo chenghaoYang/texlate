@@ -55,6 +55,20 @@ _POINTS = re.compile(
     r"|its|their)\b)",
     re.IGNORECASE,
 )
+#: 句子中间的「这一平台期」。``this with``、「这使得」说的是本句，不算
+_THIS: Final = {
+    "zh": re.compile(r"(?:这[一种些个类]|此类|上述)\s?([A-Za-z-]*)\s?([一-鿿]{2,4})"),
+    "en": re.compile(
+        r"\b(?:this|these|those)\s+(?!(?:with|by|to|in|into|is|are|and|for|as|can)\b)"
+        r"([a-z][\w-]*)()",
+        re.IGNORECASE,
+    ),
+}
+#: 泛指本句前半做法的词，前面不必出现过
+_AT_LARGE = re.compile(
+    r"^(?:过程|方法|做法|办法|思路|方式|设计|机制|框架|结果|现象|特性"
+    r"|process|method|approach|design|mechanism|framework|result|setup|runtime)"
+)
 #: 简介最多这么长，只取完整的句子
 _BRIEF: Final = {"zh": 130, "en": 320}
 #: 至少有这么多相同的词，才算在讲同一件事
@@ -96,7 +110,29 @@ def opening(text: str, limit: int = 0) -> str:
 
 def stands_alone(sentence: str) -> bool:
     """一句话单独拿出来也读得懂。"""
-    return not (_CONTINUES.match(sentence) or _POINTS.match(sentence))
+    if _CONTINUES.match(sentence) or _POINTS.match(sentence):
+        return False
+    return not any(
+        _unheard_of(found, sentence[: found.start()].lower())
+        for found in _THIS[lang_of(sentence)].finditer(sentence)
+    )
+
+
+def _unheard_of(found: re.Match[str], before: str) -> bool:
+    """「这一平台期」前面没有提过平台期，单独看就不知道指什么。"""
+    word, noun = found[1].lower(), found[2]
+    if re.search(r"[，,]", before) and _AT_LARGE.match(word or noun):
+        return False
+    if word and word in before:
+        return False
+    return not any(noun[i : i + 2] in before for i in range(len(noun) - 1))
+
+
+def position(name: str, text: str) -> int:
+    """名字在一句话里第一次出现的位置，没有时为 -1；``ReST-EM`` 里不算有 ``ReST``。"""
+    whole = rf"(?<![\w-]){re.escape(name)}(?![\w+-])"
+    found = re.search(whole, text, re.IGNORECASE | re.ASCII)
+    return found.start() if found else -1
 
 
 def deed(text: str) -> str:
