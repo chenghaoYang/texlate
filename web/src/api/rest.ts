@@ -2,6 +2,7 @@
 // client.ts 门面对外再导出。
 
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
+import { reportUnreachable } from "./reach";
 import {
     ApiError,
     type AskList,
@@ -100,6 +101,10 @@ async function fetchResponse(
         ...init,
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
+    }).catch((cause: unknown) => {
+        // 取消和超时不是这种错误；只有没连上才去探测
+        if (cause instanceof TypeError) void reportUnreachable();
+        throw cause;
     });
     if (!res.ok) {
         let body: unknown;
