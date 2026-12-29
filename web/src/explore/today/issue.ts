@@ -1,4 +1,5 @@
 // 今日刊的状态：正在看的这一期、写好待换的一期、往期，以及编排进行到哪一步。
+// 看哪一天由网址决定：读到了才换上，读不到就留在眼前这一期、把网址改回来。
 
 import {
     batch,
@@ -24,9 +25,9 @@ import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
 import { tidySpaces } from "../../text/typeset";
-import { createPolled } from "../polled";
+import { createPolled, keepTrying } from "../polled";
 import { createOpened } from "./opened";
-import { s } from "./strings";
+import { localDate, s } from "./strings";
 
 /** 离开这么久再回来时重新读一次，也许已经是新的一天 */
 const STALE_MS = 10 * 60_000;
@@ -86,9 +87,27 @@ function stocked(): boolean | undefined {
     return tasks.some(canRead) || (loaded && !loadError ? false : undefined);
 }
 
+/** 网址里写的是哪一天 */
+export interface Address {
+    /** 空串是最近一期 */
+    date(): string;
+    /** replace 时不留下一步可以后退的 */
+    move(date: string, replace?: boolean): void;
+}
+
+/** 接口的一次答复，和当时问的是哪一天 */
+interface Answer extends TodayState {
+    asked: string;
+}
+const latest = (state: TodayState): Answer => ({ ...state, asked: "" });
+
 export interface Issue {
     /** 正在看的这一期 */
     shown(): Edition | undefined;
+    /** 正在看的是不是往期 */
+    past(): boolean;
+    /** 正在看的就是网址要的那一期；还在读的时候为假 */
+    here(): boolean;
     /** 看的时候又写好了一期 */
     fresh(): Edition | undefined;
     /** 换上写好的那一期 */
@@ -99,17 +118,17 @@ export interface Issue {
     restock(): void;
     /** 改了关注方向之后重新读，书架直接换上 */
     reread(): Promise<void>;
+    /** 有哪几期，新的在前 */
     dates(): string[];
-    /** 看某一天的，空串回到最近一期 */
-    visit(date: string): void;
-    /** 正在看往期时是那一天，否则为空串 */
-    date(): string;
+    /** 有一则画不出来，把它从这一期里拿掉，其余照常 */
+    drop(id: string): void;
     job(): Job;
     agent(): AgentName;
     /** 已允许助手每天撰写 */
     daily(): boolean;
+    /** 重新排今天的一期；在看往期时跟着回到今天 */
     build(mode: "local" | "agent"): Promise<void>;
-    /** 同意或停止每天撰写；同意时马上写一期 */
+    /** 同意或停止每天撰写，同意时马上写一期。没存上时抛出原因 */
     allow(on: boolean, agent?: AgentName): Promise<void>;
     /** 接口应答过了，不论有没有内容 */
     ready(): boolean;
@@ -123,58 +142,81 @@ export interface Issue {
 
 const IDLE: Job = { status: "idle", stage: "", progress: 0, error: "" };
 
-export function createIssue(): Issue {
-    const [date, setDate] = createSignal("");
+export function createIssue(address: Address): Issue {
     const [shown, setShown] = createSignal<Edition>();
+    const [past, setPast] = createSignal(false);
     const [fresh, setFresh] = createSignal<Edition>();
     const [stock, setStock] = createSignal<Edition>();
-    let turning = false;
     let edited = -Infinity;
     let read = 0;
-    const polled = createPolled<TodayState>(
-        () => {
+
+    /** 眼前的就是这一天的；空串问的是最近一期 */
+    const holds = (date: string) =>
+        !!shown() && (date ? shown()!.date === date : !past());
+    const here = () => holds(address.date());
+    const polled = createPolled<Answer>(
+        async () => {
             read = Date.now();
-            return api.today(date());
+            // 看着最近一期时不写日期，过了零点才知道有新的一期
+            const asked = here() && !past() ? "" : address.date();
+            return { ...(await api.today(asked)), asked };
         },
-        (state) => state.job.status === "running",
+        (answer) => answer.job.status === "running",
     );
+    keepTrying(polled);
     const state = polled.data;
     /** 论文库里有论文、却还没有这一期时，自动排一次本机版 */
     const [first, setFirst] = createSignal<"" | "asking" | "answered">("");
     const [refused, setRefused] = createSignal("");
 
-    const show = (edition: Edition | undefined) => {
-        turning = false;
+    const show = (edition: Edition | undefined, old = false) =>
         batch(() => {
             setShown(edition);
+            setPast(old);
             setFresh(undefined);
             setStock(undefined);
         });
+    /** 网址要的那一天看不了，说明原因，留在眼前这一期 */
+    const stay = (reason: string) => {
+        toast.err(reason, { key: "today-past" });
+        address.move(past() ? shown()!.date : "", true);
     };
     createEffect(
         on(
             () => {
-                const edition = state()?.edition;
-                return edition && stampOf(edition);
+                const { asked, edition } = state() ?? {};
+                return [asked, edition && stampOf(edition)];
             },
-            (stamp) => {
-                const next = state()?.edition;
-                const now = shown();
-                if (!next && date()) {
-                    // 那天的一期已经不在了，留在原来那一期
-                    turning = false;
-                    setDate("");
-                    toast.err(s.gonePast, { key: "today-past" });
+            () => {
+                const { asked, edition, dates } = state()!;
+                if (!edition && asked) {
+                    stay(s.gonePast);
                     return void polled.refresh();
                 }
-                if (!stamp || !next) return show(undefined);
-                if (now && stamp === stampOf(now)) return;
-                if (!now || turning) show(keep(next));
-                else setFresh(keep(next));
+                if (!edition) return show(undefined);
+                // 看的时候写好了新的一期，先不换；换到另一天去看时直接换上
+                if (!holds(asked))
+                    show(keep(edition), !!asked && asked !== dates[0]);
+                else if (stampOf(edition) !== stampOf(shown()!))
+                    setFresh(keep(edition));
             },
             { defer: true },
         ),
     );
+    createEffect(
+        on(
+            address.date,
+            () => {
+                // 要的就是眼前这一期时，也把还在路上的那一次作废
+                if (!here() || polled.loading()) void polled.refresh();
+            },
+            { defer: true },
+        ),
+    );
+    createEffect(() => {
+        const reason = polled.loading() ? "" : polled.error();
+        if (reason && untrack(() => shown() && !here())) stay(reason);
+    });
 
     const restock = () => {
         const next = stock();
@@ -212,7 +254,7 @@ export function createIssue(): Issue {
         setFirst("asking");
         setRefused("");
         try {
-            polled.accept(await api.buildToday({ mode: "local" }));
+            polled.accept(latest(await api.buildToday({ mode: "local" })));
         } catch (cause) {
             setRefused(errText(cause));
         }
@@ -220,7 +262,8 @@ export function createIssue(): Issue {
     };
     createEffect(() => {
         const now = state();
-        if (!now || now.edition || date() || now.job.status !== "idle") return;
+        if (!now || now.edition || now.asked || now.job.status !== "idle")
+            return;
         if (stocked() && !untrack(first)) void compose();
     });
 
@@ -244,22 +287,32 @@ export function createIssue(): Issue {
         void taskStore.ensureFresh();
         if (!settled()) void settingsStore.refresh();
         const back = () => {
-            if (!document.hidden && Date.now() - read > STALE_MS)
-                void polled.refresh();
+            const old =
+                Date.now() - read > STALE_MS || localDate(read) !== localDate();
+            if (old && !document.hidden) void polled.refresh();
         };
+        // 窗口一直露着时没有人叫醒它，过了零点自己看一眼
+        let midnight: ReturnType<typeof setTimeout>;
+        const wait = () => {
+            const next = new Date().setHours(24, 0, 1, 0);
+            midnight = setTimeout(() => {
+                back();
+                wait();
+            }, next - Date.now());
+        };
+        wait();
         document.addEventListener("visibilitychange", back);
-        onCleanup(() => document.removeEventListener("visibilitychange", back));
+        window.addEventListener("focus", back);
+        onCleanup(() => {
+            clearTimeout(midnight);
+            document.removeEventListener("visibilitychange", back);
+            window.removeEventListener("focus", back);
+        });
     });
-
-    const act = async (call: () => Promise<TodayState>) => {
-        try {
-            polled.accept(await call());
-        } catch (cause) {
-            toast.err(errText(cause), { key: "today-build" });
-        }
-    };
     return {
         shown: () => (settled() ? shown() : undefined),
+        past,
+        here,
         fresh,
         turn: () => show(fresh()),
         restocked: () => !!stock(),
@@ -269,25 +322,33 @@ export function createIssue(): Issue {
             return polled.refresh();
         },
         dates: () => state()?.dates ?? [],
-        date,
-        visit: (next) => {
-            turning = true;
-            setDate(next === state()?.dates[0] ? "" : next);
-            void polled.refresh();
-        },
+        drop: (id) =>
+            setShown(
+                (now) =>
+                    now && {
+                        ...now,
+                        stories: now.stories.filter((story) => story.id !== id),
+                    },
+            ),
         job: () => state()?.job ?? IDLE,
         agent: () => state()?.agent ?? "claude",
         daily: () => state()?.consent ?? false,
-        build: (mode) => act(() => api.buildToday({ mode })),
+        build: async (mode) => {
+            try {
+                const next = latest(await api.buildToday({ mode }));
+                batch(() => {
+                    if (past()) address.move("");
+                    polled.accept(next);
+                });
+            } catch (cause) {
+                toast.err(errText(cause), { key: "today-build" });
+            }
+        },
         allow: async (on, agent) => {
-            if (on)
-                return act(() =>
-                    api.buildToday({ mode: "agent", consent: true, agent }),
-                );
-            await act(async () => {
-                await settingsStore.save({ explore_daily: false });
-                return api.today(date());
-            });
+            await (on
+                ? api.buildToday({ mode: "agent", consent: true, agent })
+                : settingsStore.save({ explore_daily: false }));
+            await polled.refresh();
         },
         ready: () => !!state(),
         blank,

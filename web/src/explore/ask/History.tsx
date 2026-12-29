@@ -69,6 +69,24 @@ export function Threads(props: {
     );
 }
 
+/** 一次也没读到问过的内容。不能说成没有问过 */
+export function Unlisted(props: { session: Session }) {
+    return (
+        <Show when={props.session.list.error()}>
+            <p class="ask-aside">
+                {s.loadFailed}{" "}
+                <button
+                    type="button"
+                    class="ui-link"
+                    onClick={() => void props.session.list.refresh()}
+                >
+                    {s.retry}
+                </button>
+            </p>
+        </Show>
+    );
+}
+
 export default function History(props: {
     session: Session;
     open: boolean;
@@ -121,18 +139,25 @@ export default function History(props: {
                 />
             </label>
             <Show
-                when={hits().length}
-                fallback={
-                    <p>
-                        {query().trim() ? s.noMatch(query().trim()) : s.nothing}
-                    </p>
-                }
+                when={props.session.list.data()}
+                fallback={<Unlisted session={props.session} />}
             >
-                <Threads
-                    session={props.session}
-                    threads={hits()}
-                    onOpen={props.onClose}
-                />
+                <Show
+                    when={hits().length}
+                    fallback={
+                        <p>
+                            {query().trim()
+                                ? s.noMatch(query().trim())
+                                : s.nothing}
+                        </p>
+                    }
+                >
+                    <Threads
+                        session={props.session}
+                        threads={hits()}
+                        onOpen={props.onClose}
+                    />
+                </Show>
             </Show>
         </Popover>
     );

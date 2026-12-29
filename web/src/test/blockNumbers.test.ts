@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
     decimals,
     grouped,
+    linear,
     num,
     readNumber,
     splitValue,
+    tickLabels,
 } from "../blocks/numbers";
 
 describe("小数位", () => {
@@ -14,9 +16,54 @@ describe("小数位", () => {
         expect(decimals([0.123456])).toBe(4);
     });
 
+    it("很小的数写到第三位有效数字，不写成另一个数", () => {
+        expect(num(0.00015)).toBe("0.00015");
+        expect(num(0.000123456)).toBe("0.000123");
+        const rates = [0.00015, 0.00012, 0.00024];
+        expect(rates.map((rate) => num(rate, decimals(rates)))).toEqual([
+            "0.00015",
+            "0.00012",
+            "0.00024",
+        ]);
+        expect(num(0.00003)).toBe("3×10⁻⁵");
+    });
+
     it("相加留下的尾数不算小数位", () => {
         expect(decimals([0.1 + 0.2, 0.9])).toBe(1);
         expect(decimals([1.1 * 100])).toBe(0);
+    });
+});
+
+describe("一排刻度", () => {
+    it.each([
+        ["一万以下写全", [0, 5000, 10000], ["0", "5,000", "10K"]],
+        ["四位有效数字写得准的照样写短", [12340, 12380], ["12.34K", "12.38K"]],
+        ["写短了分不清的写全", [1000100, 1000300], ["1,000,100", "1,000,300"]],
+        ["数据自己的横坐标取三位", [131072, 1048576], ["131K", "1.05M"]],
+        ["对数刻度各写各的", [1, 1000, 1000000], ["1", "1,000", "1M"]],
+    ])("%s", (_, ticks, labels) => {
+        expect(tickLabels(ticks)).toEqual(labels);
+    });
+
+    it("相邻两格从不写成同一个数，写出来的也不走样", () => {
+        for (const range of [
+            [12340, 12400],
+            [128000, 128900],
+            [112500, 137500],
+            [1000100, 1000900],
+            [0.00012, 0.00024],
+        ]) {
+            const { ticks } = linear(range);
+            const read = tickLabels(ticks, true).map((label) =>
+                readNumber(label)!,
+            );
+            read.forEach((value, i) => expect(value).toBeCloseTo(ticks[i], 6));
+        }
+    });
+
+    it("上下排开时小数补到一样多位", () => {
+        expect(tickLabels([0, 0.5, 1], true)).toEqual(["0.0", "0.5", "1.0"]);
+        expect(tickLabels([0, 0.5, 1])).toEqual(["0", "0.5", "1"]);
     });
 });
 

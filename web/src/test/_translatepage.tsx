@@ -185,6 +185,7 @@ export async function openTranslate({
     );
     URL.createObjectURL ??= () => "blob:cover";
     URL.revokeObjectURL ??= () => {};
+    HTMLImageElement.prototype.decode ??= () => Promise.resolve();
     Source.open = [];
     toast.clear();
     resetStage();

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -139,7 +141,8 @@ for line in sys.stdin:
     if call["method"] == "initialize":
         say(id=1, result={"userAgent": "codex"})
     elif call["method"] == "thread/start":
-        say(id=2, result={"thread": {"id": "t1"}, "model": "gpt-astra"})
+        say(id=2, result={"thread": {"id": "t1"}, "model": "gpt-astra",
+            "isolatedDynamicTools": True})
     elif call["method"] == "turn/start":
         say(id=3, result={"turn": {"id": "u1", "status": "inProgress"}})
         TURN
@@ -198,7 +201,7 @@ async def test_codex_refusing_the_session_is_a_plain_failure(install: Install) -
         "codex",
         "sys.stdin.readline(); say(id=1, error={'code': -1, 'message': '机密'})",
     )
-    with pytest.raises(AgentError, match="Codex调用失败") as caught:
+    with pytest.raises(AgentError, match="Codex没有写出内容") as caught:
         await run_agent("问", agent="codex")
     assert "机密" not in str(caught.value)
 
@@ -232,22 +235,118 @@ async def test_antigravity_writes_as_an_assistant_that_has_no_tools(
 @pytest.mark.asyncio
 async def test_antigravity_error_is_not_taken_for_an_answer(install: Install) -> None:
     install("agy", _AGY.replace("STATUS", "ERROR"))
-    with pytest.raises(AgentError, match="Antigravity调用失败"):
+    with pytest.raises(AgentError, match="Antigravity没有写出内容"):
         await run_agent("问", agent="agy")
 
 
-@pytest.mark.asyncio
-async def test_zcode_answers_in_one_piece(
+@pytest.fixture
+def zcode(
     install: Install, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> Callable[[str], Path]:
+    """装好 ZCode；它的命令行由 node 运行，``body`` 是假的 node。"""
     for name in ("_ZCODE_CLI", "_ZCODE_CONFIG"):
         (tmp_path / name).touch()
         monkeypatch.setattr(agent_programs, name, tmp_path / name)
-    log = install("node", "note(''); print(json.dumps({'response': '你好'}, indent=1))")
+    return partial(install, "node")
+
+
+@pytest.mark.asyncio
+async def test_zcode_answers_in_one_piece(zcode: Callable[[str], Path]) -> None:
+    log = zcode("note(''); print(json.dumps({'response': '你好'}, indent=1))")
     assert (await run_agent("问", agent="zcode")).text == "你好"
     argv = json.loads(log.read_text())["argv"]
     assert argv[argv.index("--prompt") + 1] == "问"
     assert "Bash" in argv[argv.index("--disallowed-tools") + 1].split()
+    # 其他模式会不问就放行用户装的 MCP 工具
+    assert argv[argv.index("--mode") + 1] == "build"
+
+
+@pytest.mark.asyncio
+async def test_an_expired_subscription_is_named(zcode: Callable[[str], Path]) -> None:
+    zcode("sys.exit('Your account does not have a valid CodingPlan subscription')")
+    with pytest.raises(AgentError) as caught:
+        await run_agent("问", agent="zcode")
+    assert str(caught.value) == "ZCode没有有效的订阅"
+
+
+@pytest.mark.asyncio
+async def test_codex_that_does_not_confirm_a_bare_session_gets_no_paper(
+    install: Install,
+) -> None:
+    body = _CODEX.replace('"isolatedDynamicTools": True', "").replace("TURN", "pass")
+    log = install("codex", body.replace("note(asked)", "") + "    note(asked)\n")
+    with pytest.raises(AgentError, match="Codex版本太旧"):
+        await run_agent("论文全文", agent="codex")
+    assert "论文全文" not in log.read_text(encoding="utf-8")
+
+
+def _says(result: str) -> str:
+    return f"say(type='result', is_error=True, result={result!r}); sys.exit(1)"
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("sys.exit(\"error: unknown option '--safe-mode'\")", "版本太旧"),
+        (_says("Prompt is too long"), "一次读不下"),
+        (_says("API Error: 529 Overloaded"), "现在太忙"),
+        (_says("Invalid API key · Please run /login"), "还没有登录"),
+        (_says("You've hit your session limit · resets 5pm"), "额度用完了"),
+        (_says("fetch failed: ECONNREFUSED"), "连不上网络"),
+        (_says("???"), "没有写出内容。请在终端里运行它一次"),
+        ("say(type='stream_event', event='?')", "没有写出内容"),
+        ("say(type='stream_event', event={'delta': {'type': 'text_delta'}})", "没有"),
+        ("say(subtype='thinking_tokens', estimated_tokens=None)", "没有写出内容"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_failures_say_what_to_do_next(
+    install: Install, body: str, reason: str
+) -> None:
+    install("claude", body)
+    with pytest.raises(AgentError, match=f"^Claude Code{reason}"):
+        await run_agent("问", limit=9)
+
+
+_CHILD = """
+import subprocess
+child = subprocess.Popen(["/bin/sleep", "30"])
+open(PID, "w").write(str(child.pid))
+"""
+
+
+def _running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("ending", ["", "time.sleep(30)", "signal.pause()"])
+@pytest.mark.asyncio
+async def test_a_finished_answer_does_not_wait_for_the_program(
+    install: Install, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """程序说完了还不退出，或留下占着管道的子进程，答案都照用，进程一并结束。"""
+    monkeypatch.setattr(agent_programs, "_PATIENCE", 0.2)
+    pid = tmp_path / "pid"
+    deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    child = _CHILD.replace("PID", repr(str(pid)))
+    install("claude", f"{child}{deaf}{_CLAUDE}{ending}\n")
+    assert (await run_agent("问", limit=9)).text == "你好"
+    await asyncio.sleep(0.2)
+    assert not _running(int(pid.read_text()))
+
+
+@pytest.mark.asyncio
+async def test_a_crash_is_noticed_while_a_child_holds_the_pipe(
+    install: Install, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_programs, "_PATIENCE", 0.2)
+    install("claude", _CHILD.replace("PID", repr(str(tmp_path / "pid"))))
+    with pytest.raises(AgentError, match="没有写出内容"):
+        await run_agent("问", limit=9)
 
 
 @pytest.mark.asyncio

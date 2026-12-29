@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
 import { api, type Proof } from "../api/client";
-import { taskStore } from "../stores/tasks";
 import {
     $$,
     choose,
@@ -48,8 +47,10 @@ const proof = (pages: number[], page: number): Proof => ({
     ],
 });
 
-async function watching(pages: number[], at: number) {
-    const server = await openTranslate({ tasks: [RUNNING] });
+async function watching(pages: number[], at: number, id = ID) {
+    const server = await openTranslate({
+        tasks: [{ ...RUNNING, task_id: id }],
+    });
     const asked = vi
         .spyOn(api, "proof")
         .mockImplementation((_id, page) =>
@@ -113,17 +114,49 @@ describe("正在翻译的那一页", () => {
         expect(asked.mock.lastCall).toEqual([ID, 2]);
     });
 
-    it("完成的消息先到、首页图后到，中间这一页先留着", async () => {
+    const DONE = { status: "done", published_rev: 1 } as const;
+    const pictures = () =>
+        $$<HTMLImageElement>(".home-leaf img").map((el) =>
+            el.getAttribute("src"),
+        );
+    const covers = (id: string) =>
+        ["en", "zh"].map((side) =>
+            expect.stringContaining(`/api/task/${id}/cover?rev=1&side=${side}`),
+        );
+
+    it("译完后两张首页图都取到才翻过去，之前仍是刚才那一页", async () => {
         const { server } = await watching([1, 1, 0.9], 2);
-        const done = { ...RUNNING, status: "done" as const };
-        Object.assign(server.row(ID), done, { published_rev: 1 });
-        taskStore.upsert(done);
+        const arrive: (() => void)[] = [];
+        vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(
+            () => new Promise((next) => arrive.push(next)),
+        );
+        await server.tell(ID, DONE);
+        expect(arrive).toHaveLength(2);
+        arrive[0]();
+        await settle();
         expect($$(".home-strip")).toHaveLength(1);
+        expect(pictures()).toEqual([]);
+
+        arrive[1]();
         await settle();
         expect($$(".home-strip")).toHaveLength(0);
-        expect($$(".home-leaf img")[0].getAttribute("src")).toContain(
-            `/api/task/${ID}/cover?rev=1&side=en`,
-        );
+        expect(pictures()).toEqual(covers(ID));
+    });
+
+    it("译完时正放大看着一页，合上以后才换成首页", async () => {
+        const { server } = await watching([1, 1, 0.9], 2, "t_00000000000000d2");
+        await choose("放大看这一页");
+        await server.tell("t_00000000000000d2", DONE);
+        await settle();
+        expect($$(".home-spread .home-proof")).toHaveLength(2);
+
+        // Esc 到了面板那里是一个 cancel 事件
+        document
+            .querySelector(".home-spread")!
+            .dispatchEvent(new Event("cancel", { cancelable: true }));
+        await settle();
+        expect($$(".home-spread .home-proof")).toHaveLength(0);
+        expect(pictures()).toEqual(covers("t_00000000000000d2"));
     });
 
     it("没有逐段译文可看时，右边按进度一行行印出来", async () => {

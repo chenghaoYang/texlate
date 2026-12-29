@@ -7,6 +7,9 @@ const clockZh = (seconds: number) =>
 const clockEn = (seconds: number) =>
     `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
+const characters = (n: number) =>
+    `${n} ${n === 1 ? "character" : "characters"}`;
+
 /** 这次从哪里找答案：指定了几篇、库里有几篇、联不联网 */
 export interface Reach {
     picked: number;
@@ -42,6 +45,8 @@ export const s = pick(
         web: "也找新论文",
         webHint: "也找新论文：会到 arXiv 上搜，需要联网",
         full: (n: number) => `一次最多指定 ${n} 篇`,
+        room: (left: number) =>
+            left < 0 ? `多了 ${-left} 字，删短才能问` : `还能写 ${left} 字`,
         papers: "选论文",
         noPaper: (text: string) => `库里没有叫“${text}”的论文`,
         noLibrary: "论文库还是空的，先翻译一篇就能在这里指定",
@@ -122,6 +127,10 @@ export const s = pick(
         web: "Find new papers",
         webHint: "Find new papers on arXiv. Needs a connection",
         full: (n: number) => `Pick up to ${n} papers at a time`,
+        room: (left: number) =>
+            left < 0
+                ? `Too long by ${characters(-left)}`
+                : `${characters(left)} left`,
         papers: "Papers",
         noPaper: (text: string) => `No paper called “${text}” in your library`,
         noLibrary: "Your library is empty. Translate a paper to pick it here",

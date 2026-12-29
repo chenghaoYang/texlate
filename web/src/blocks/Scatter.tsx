@@ -15,7 +15,7 @@ import {
     linear,
     log,
     num,
-    short,
+    tickLabels,
     type Better,
 } from "./numbers";
 import { along, placeLabels, textWidth, walk, type Area } from "./plot";
@@ -67,25 +67,21 @@ export default function Scatter(props: { block: ScatterBlock }) {
             : linear(values, { count: 5 });
     });
     const calendar = createMemo(() => areYears(points().map(({ x }) => x)));
-    const ticksX = createMemo(() =>
-        x()
-            .ticks.filter((tick) => !calendar() || Number.isInteger(tick))
-            .map((tick) => ({
-                label: calendar() ? String(tick) : short(tick),
-                at: x().at(tick),
-            })),
-    );
+    const ticksX = createMemo(() => {
+        const ticks = x().ticks.filter(
+            (tick) => !calendar() || Number.isInteger(tick),
+        );
+        const labels = calendar() ? ticks.map(String) : tickLabels(ticks);
+        return ticks.map((tick, i) => ({ label: labels[i], at: x().at(tick) }));
+    });
     const y = createMemo(() => linear(points().map((point) => point.y)));
     const across = () => betterOf(props.block.x_label);
     const up = () => betterOf(props.block.y_label);
     const edge = createMemo(() => frontier(points(), across(), up()));
 
     const ticksY = createMemo(() => {
-        const places = decimals(y().ticks);
-        return y().ticks.map((tick) => ({
-            tick,
-            label: short(tick, places),
-        }));
+        const labels = tickLabels(y().ticks, true);
+        return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
         () =>
@@ -181,10 +177,10 @@ export default function Scatter(props: { block: ScatterBlock }) {
         const key = points()[i]?.paper;
         return key ? paperOf(blocks(), key) : undefined;
     };
-    const open = (i: number, from?: Element) => {
+    /** 打开这一点说的论文；没有论文时返回假，点它就是拿它来问 */
+    const open = (i: number, from: Element) => {
         const card = paper(i);
         if (card) openPaper(card, from);
-        else if (i >= 0) focus.pin(i);
         return !!card;
     };
 
@@ -209,9 +205,8 @@ export default function Scatter(props: { block: ScatterBlock }) {
             cite={sources().common}
             about="number"
             onKey={(e) => {
-                if (e.key === "Enter" && focus.at() >= 0) {
-                    e.preventDefault();
-                    open(focus.at(), plot);
+                if (e.key === "Enter") {
+                    if (open(focus.at(), plot)) e.preventDefault();
                     return;
                 }
                 // 键盘按横坐标从左到右走
@@ -230,10 +225,11 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 classList={{ aimed: focus.at() >= 0 }}
                 style={{ height: `${height()}px` }}
                 onPointerMove={aim}
-                // 打开了论文就不再当作指着这一点来问
-                onClick={(e) =>
-                    open(focus.at(), e.currentTarget) && e.stopPropagation()
-                }
+                onClick={(e) => {
+                    // 打开了论文就不再当作指着这一点来问
+                    if (open(focus.at(), e.currentTarget)) e.stopPropagation();
+                    else if (focus.at() >= 0) focus.pin(focus.at());
+                }}
             >
                 <svg width={width()} height={height()} aria-hidden="true">
                     <For each={ticksY()}>
