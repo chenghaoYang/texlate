@@ -1,5 +1,5 @@
 // SwitchAssistant —— 助手没写成时的出路：换另一个装了的来写。放在页面写着原因的那句话
-// 旁边；失败不是助手造成的、或者没有别的助手可换时，什么都不画。
+// 旁边；失败不是助手造成的、没有别的助手可换、或者已经换过了，就什么都不画。
 
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import type { AgentName } from "../api/client";
@@ -7,6 +7,7 @@ import { pick } from "../i18n/pick";
 import {
     assistantName,
     assistantTrials,
+    currentAssistant,
     loadTrials,
     switchAssistant,
 } from "../stores/assistants";
@@ -52,7 +53,9 @@ export default function SwitchAssistant(props: {
     });
     const failing = (id: AgentName) => !!assistantTrials()[id]?.error;
     const others = createMemo(() =>
-        ready() && blamed(props.reason, props.agent)
+        ready() &&
+        currentAssistant() === props.agent &&
+        blamed(props.reason, props.agent)
             ? (settingsStore.agents() ?? []).filter((id) => id !== props.agent)
             : [],
     );
