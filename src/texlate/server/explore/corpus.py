@@ -1,7 +1,7 @@
 """论文库语料：每篇的文本、精读、参考文献与内容向量，以及用户对方向和论文的设置。
 
-``CorpusLoader`` 按任务修订缓存解析结果，首次读取每篇约需几十毫秒，之后只处理
-新增或重新发布的论文。所有解析都在工作线程内完成，存储读取留在事件循环线程。
+``CorpusLoader`` 从 ``library_entry`` 取解析好的条目，条目或论文信息变了才重建。
+耗时的计算都在工作线程内完成，存储读取留在事件循环线程。
 """
 
 from __future__ import annotations
@@ -11,19 +11,18 @@ import json
 import math
 import re
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, src_tar_path
-from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
+from texlate.server._common import confine_task_path
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
 from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
-from texlate.server.library_index import build_paper, paper_key, title_key
+from texlate.server.library_index import paper_key, title_key
 from texlate.server.paper_insight import Insight, load_insight, points
 from texlate.server.schemas.explore import PaperCard
 
@@ -31,53 +30,19 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from texlate.server.explore.references import Reference
+    from texlate.server.library_entry import Entry
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.insight import InsightReading
     from texlate.server.store._library import ReadMark
 
     type _Insight = tuple[InsightReading | None, Insight | None]
 
-_FIELD = r"(?im)^\s*,?\s*{name}\s*=\s*"
-_YEAR = re.compile(r"\b(19[89]\d|20[0-4]\d)\b")
 _NEW_ID = re.compile(r"^(\d{2})(\d{2})\.\d{4,5}$")
-_MIN_TITLE = 12
 #: 提到这么多次才说得上反复；每条都只提一两次的论文，并没有特别看重哪一条
 _OFTEN = 6
 #: 两篇的接近程度里，共同引用占的分量，其余看内容
 REFERENCES = 0.4
-#: 期刊、会议名常被写进 title 字段，或被当作条目标题解析出来
-_NOT_TITLE = re.compile(
-    r"^(advances in neural|proceedings|international conference|conference on"
-    r"|transactions|journal of|arxiv|https?:|doi\b|url\b)",
-    re.IGNORECASE,
-)
-#: 排版条目常把网址、卷号接在标题后面
-_TAIL = re.compile(r"[\s.,]*(?:https?://|volume abs/|arxiv:\s?\d).*$", re.IGNORECASE)
-#: 排版条目里一句的结尾；人名缩写只有一个大写字母，不算句末
-_SENTENCE_END = re.compile(
-    r"(?:(?<=[a-z0-9)\]?!])|(?<=[A-Z]{2}))\.\s+(?=[A-Z0-9]|arXiv)"
-)
-#: 正文里的引用命令；``\\nocite`` 只为列出条目，不算引用
-_CITE = re.compile(
-    r"\\(?!nocite)[a-z]*cite[a-z]*\*?\s*(?:\[[^\]]*\]\s*)*\{([^}]*)\}", re.IGNORECASE
-)
-
-
-@dataclass(frozen=True, slots=True)
-class Reference:
-    r"""一条参考文献。
-
-    ``key`` 优先用 arXiv 编号，否则用规范化标题；``cite_keys`` 是源码里 ``\cite`` 用的
-    键名，凭它找到正文在哪一句引用了这篇。``mentions`` 是正文提到它的次数，读不出为 0。
-    """
-
-    key: str
-    title: str
-    arxiv_id: str = ""
-    year: int | None = None
-    authors: str = ""
-    cite_keys: tuple[str, ...] = ()
-    mentions: int = 0
 
 
 @dataclass(slots=True)
@@ -284,131 +249,14 @@ def published_of(arxiv_id: str) -> str:
     return f"20{match[1]}-{match[2]}" if match else ""
 
 
-def _bib_field(raw: str, name: str) -> str:
-    """取 BibTeX 字段值，支持花括号嵌套与引号。"""
-    match = re.search(_FIELD.format(name=name), raw)
-    if not match:
-        return ""
-    rest = raw[match.end() :]
-    if not rest:
-        return ""
-    if rest[0] == '"':
-        end = rest.find('"', 1)
-        return rest[1:end] if end > 0 else ""
-    if rest[0] != "{":
-        return re.split(r"[,\n}]", rest, maxsplit=1)[0]
-    depth = 0
-    for i, ch in enumerate(rest):
-        depth += (ch == "{") - (ch == "}")
-        if depth == 0:
-            return rest[1:i]
-    return ""
-
-
-def _reference(title: str, text: str, year: str, authors: str) -> Reference | None:
-    title = _TAIL.sub("", " ".join(clean_bib_text(title).split())).strip(" .,\"'“”")
-    if len(title) < _MIN_TITLE or _NOT_TITLE.match(title):
-        return None
-    arxiv, _ = extract_ids(text)
-    aid = normalize_arxiv_id(arxiv)[0] if arxiv else ""
-    found = _YEAR.search(year)
-    first = re.split(r"\s+and\s+|,", clean_bib_text(authors), maxsplit=1)[0].strip()
-    return Reference(
-        key=f"arxiv:{aid}" if aid else title_key(title),
-        title=title,
-        arxiv_id=aid,
-        year=int(found[1]) if found else None,
-        authors=first,
-    )
-
-
-def _bibitem_title(text: str) -> str:
-    """从排版后的参考条目里取标题：优先引号内文字，否则取作者之后的一句。"""
-    quoted = re.search(r"[“\"`]{1,2}([^”\"']{12,240})[”\"']", text)
-    if quoted:
-        return quoted[1]
-    return next(
-        (
-            part
-            for part in _SENTENCE_END.split(text)[1:3]
-            if len(part) >= _MIN_TITLE and not _NOT_TITLE.match(part)
-        ),
-        "",
-    )
-
-
-def count_mentions(dual: Path | None) -> Counter[str]:
-    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。"""
-    count: Counter[str] = Counter()
-    try:
-        chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
-    except (OSError, ValueError, KeyError, TypeError):
-        return count
-    for chunk in chunks:
-        for command in (chunk.get("ph") or {}).values():
-            count.update(cited_keys(command))
-    return count
-
-
-def cited_keys(command: str) -> list[str]:
-    r"""一条 TeX 命令里 ``\cite`` 的键名，一律小写；不是引用命令时为空。"""
-    return [
-        key.strip().lower()
-        for match in _CITE.finditer(command)
-        for key in match[1].split(",")
-    ]
-
-
-def read_references(
-    src: Path | None, mentions: Mapping[str, int] | None = None
-) -> tuple[Reference, ...]:
-    r"""从论文源码包解析参考文献；没有 ``.bib`` 时退回 ``\bibitem`` 排版文字。
-
-    作者常把整个文献库随源码上传，``mentions`` 给出时只留正文真正引用过的条目；
-    一条都对不上说明键名没读出来，此时全部保留，``mentions`` 记 0。
-    """
-    index = load_src_index(src)
-    out: dict[str, Reference] = {}
-
-    def keep(cite_key: str, ref: Reference | None) -> None:
-        # 同一篇文献可能以两个键名各列一次。
-        if ref:
-            first = out.setdefault(ref.key, ref)
-            out[ref.key] = replace(first, cite_keys=(*first.cite_keys, cite_key))
-
-    # 模板自带的示例 .bib 会混入无关条目；有 .bbl 时只认真正被引用的键。
-    used = {k.lower() for k in index.bibitems}
-    for key, (_, raw) in index.bib.items():
-        if used and key.lower() not in used:
-            continue
-        ref = _reference(
-            _bib_field(raw, "title"),
-            raw,
-            _bib_field(raw, "year") or _bib_field(raw, "date"),
-            _bib_field(raw, "author"),
-        )
-        keep(key, ref)
-    known = {k.lower() for k in index.bib}
-    for key, text in index.bibitems.items():
-        if key.lower() in known:
-            continue
-        keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
-    counted = [
-        replace(ref, mentions=sum(mentions.get(k.lower(), 0) for k in ref.cite_keys))
-        for ref in out.values()
-        if mentions
-    ]
-    return tuple(ref for ref in counted if ref.mentions) or tuple(out.values())
-
-
 class CorpusLoader:
-    """按 ``(任务, 修订)`` 复用解析结果的语料读取器，只能在事件循环线程使用。"""
+    """按论文复用语料的读取器，只能在事件循环线程使用。"""
 
     def __init__(self, deps: AppDeps) -> None:
         """记录装配依赖；首次 ``load`` 时才读取数据。"""
         self._deps = deps
         self._store = ExploreStore(deps.root)
-        self._cache: dict[str, tuple[int, LibraryPaper]] = {}
+        self._cache: dict[str, tuple[Entry, LibraryPaper]] = {}
         self._readings: dict[str, tuple[tuple[float, int], _Insight]] = {}
         self._index: tuple[object, Index] | None = None
         self._lock = asyncio.Lock()
@@ -422,19 +270,17 @@ class CorpusLoader:
             for row in library.editions(tenant):
                 if row["published_rev"]:
                     editions.setdefault(paper_key(row), []).append(row)
+            newest = [rows[0] for rows in editions.values()]
+            entries = await self._deps.entries.load(newest)
+            await asyncio.to_thread(self._refresh, newest, entries)
             papers: dict[str, LibraryPaper] = {}
             version: list[object] = []
             for identity, rows in editions.items():
-                row, rev = rows[0], int(rows[0]["published_rev"])
-                cached = self._cache.get(row["id"])
-                if cached is None or cached[0] != rev:
-                    cached = self._cache[row["id"]] = (rev, await self._read(row))
-                stamp, (reading, insight) = self._insight(
-                    self._deps.task_dir(row["id"]), rev
-                )
+                tid, rev = rows[0]["id"], int(rows[0]["published_rev"])
+                stamp, (reading, insight) = self._insight(self._deps.task_dir(tid), rev)
                 read, opened = self._reading(rows, marks.get(identity))
                 paper = replace(
-                    cached[1],
+                    self._cache[tid][1],
                     group_id=choices.get(identity),
                     reading=reading,
                     insight=insight,
@@ -489,40 +335,39 @@ class CorpusLoader:
             cached = self._readings[folder.name] = (stamp, found)
         return cached
 
-    async def _read(self, row: dict[str, Any]) -> LibraryPaper:
-        deps, tid = self._deps, row["id"]
-        folder = deps.task_dir(tid)
-        chunks = deps.store.library.headings(tid)
-        source = src_tar_path(deps, tid)
+    def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
+        """重建条目换过、或题名与关键词改过的论文。"""
+        for row in rows:
+            entry, held = entries[row["id"]], self._cache.get(row["id"])
+            if held is None or held[0] is not entry or held[1].row != row:
+                self._cache[row["id"]] = (entry, self._paper(row, entry))
 
-        def parse() -> LibraryPaper:
-            entry = build_paper(folder, row, chunks)
-            dual = confine_task_path(folder, row["path"]) if row["path"] else None
-            title = " ".join(str(row["title"] or row["source_name"] or tid).split())
-            aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
-            words = [*json.loads(row["keywords"] or "[]"), *entry.keywords]
-            return LibraryPaper(
+    def _paper(self, row: dict[str, Any], entry: Entry) -> LibraryPaper:
+        tid, indexed = row["id"], entry.paper
+        folder = self._deps.task_dir(tid)
+        title = " ".join(str(row["title"] or row["source_name"] or tid).split())
+        aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
+        words = [*json.loads(row["keywords"] or "[]"), *indexed.keywords]
+        return LibraryPaper(
+            key=f"task:{tid}",
+            row=dict(row),
+            card=PaperCard(
                 key=f"task:{tid}",
-                row=dict(row),
-                card=PaperCard(
-                    key=f"task:{tid}",
-                    arxiv_id=aid,
-                    task_id=tid,
-                    title=title,
-                    title_zh=entry.title_zh,
-                    published=published_of(aid),
-                    summary=row["summary"] or "",
-                    abstract=entry.abstract or entry.abstract_original,
-                    topics=list(dict.fromkeys(words))[:8],
-                    image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
-                ),
-                keywords=list(dict.fromkeys(words)),
-                abstract_original=entry.abstract_original,
-                references=read_references(source, count_mentions(dual)),
-                dual=dual,
-            )
-
-        return await asyncio.to_thread(parse)
+                arxiv_id=aid,
+                task_id=tid,
+                title=title,
+                title_zh=indexed.title_zh,
+                published=published_of(aid),
+                summary=row["summary"] or "",
+                abstract=indexed.abstract or indexed.abstract_original,
+                topics=list(dict.fromkeys(words))[:8],
+                image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
+            ),
+            keywords=list(dict.fromkeys(words)),
+            abstract_original=indexed.abstract_original,
+            references=entry.references,
+            dual=confine_task_path(folder, row["path"]) if row["path"] else None,
+        )
 
 
 def _modified(path: Path) -> float:

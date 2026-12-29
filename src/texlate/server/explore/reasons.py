@@ -10,7 +10,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.citing import said_about
-from texlate.server.explore.excerpt import short_title, tight, width
+from texlate.server.explore.excerpt import mention, tight, width
 from texlate.server.explore.grouping import ASIDES, named
 from texlate.server.explore.lexicon import TOPICS
 from texlate.server.library_index import title_key
@@ -45,7 +45,7 @@ _OURS: Final = 2.0
 
 @dataclass(frozen=True, slots=True)
 class _Words:
-    """一种语言里的说法；``{}`` 处填书名。"""
+    """一种语言里的说法；``{}`` 处填论文的称呼。"""
 
     mentions: str
     citers: str
@@ -69,16 +69,16 @@ class _Words:
 
 _WORDS: Final = {
     "zh": _Words(
-        mentions="《{}》正文{n}次提到它",
+        mentions="{}正文{n}次提到它",
         citers="你库里{n}篇都引用了它",
-        cited="《{}》引用了它",
-        cites="引用了你库里的《{}》",
+        cited="{}引用了它",
+        cites="引用了你库里的{}",
         cites_many="引用了你库里的{n}篇论文",
-        refs="和《{}》有{n}篇相同的参考文献",
-        authors="作者也写过你库里的《{}》",
-        topic="和《{}》都研究{topic}",
-        saved="因为你保存了《{}》",
-        more="因为你想多看《{}》这样的",
+        refs="和{}有{n}篇相同的参考文献",
+        authors="作者也写过你库里的{}",
+        topic="和{}都研究{topic}",
+        saved="因为你保存了{}",
+        more="因为你想多看{}这样的",
         boards={"hot": "alphaXiv本周第{n}", "likes": "alphaXiv本月点赞第{n}"},
         views="{days}天里{n}次浏览",
         also="，也研究{topic}",
@@ -337,10 +337,10 @@ class Explainer:
         return TOPICS[topic].name(self._corpus.lang)
 
     def _say(self, template: str, key: str, **facts: object) -> str:
-        """把书名填进模板；写不下就不说。"""
+        """把论文的称呼填进模板；写不下就不说。"""
         paper = self._corpus.papers.get(key)
         card = paper.card if paper else self._corpus.taste.papers[key].card
-        text = template.format(short_title(card, self._corpus.lang), **facts)
+        text = template.format(mention(card, self._corpus.lang), **facts)
         return text if width(text) <= _LIMIT else ""
 
 

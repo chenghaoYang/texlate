@@ -14,7 +14,8 @@ from texlate.server.explore.blockio import Sources, guide
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from texlate.server.explore.corpus import Corpus, Reference
+    from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.references import Reference
     from texlate.server.schemas.explore import PaperFigure
 
 _CAPTION = 240

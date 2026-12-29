@@ -64,6 +64,15 @@
     min-width: 0;
     margin-inline-end: 0.5em;
 }
+/* 全角前括号的左半边是空的，落在行首就像缩进了半个字。先往左收半个字，再用一个半字宽的
+   空格补回来：行首的空格会自己消失，行中的看上去和原来一样 */
+.ui-open {
+    margin-inline-start: -0.5em;
+}
+.ui-open::before {
+    content: " ";
+    word-spacing: 0.26em;
+}
 .ui-whole,
 .ui-last {
     white-space: nowrap;

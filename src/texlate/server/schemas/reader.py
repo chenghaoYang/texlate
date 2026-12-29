@@ -10,7 +10,7 @@ from texlate.server.schemas.common import omit_none
 
 ReaderViewKind = Literal["pdf", "html", "dom"]
 ReaderSide = Literal["original", "translated"]
-ReaderMode = Literal["original", "translated", "split", "reading", "guide"]
+ReaderMode = Literal["original", "translated", "split", "reading", "insight"]
 
 
 class Pos(BaseModel):

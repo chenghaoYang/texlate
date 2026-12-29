@@ -542,7 +542,7 @@ describe("统一配对 NavStack（不可变 pre/post + 单栈 + clear）", () =>
         dispose();
     });
 
-    it("applyNavEntry 仅跳转可见窗格；单栏切到另一侧时经 mapper 映射隐藏侧坐标；guide 模式不暗跳", () => {
+    it("applyNavEntry 仅跳转可见窗格；单栏切到另一侧时经 mapper 映射隐藏侧坐标；精读时不暗跳", () => {
         const [mode, setMode] = createSignal<Mode>("original");
         const orig = makeMockHandle("original", {
             initial: { page: 1, fraction: 0.1 },
@@ -577,10 +577,10 @@ describe("统一配对 NavStack（不可变 pre/post + 单栈 + clear）", () =>
                 fraction: 0.25,
             });
 
-            // 切到 guide 模式：两窗格均不可见，navFwd 不暗跳任一隐藏窗格
+            // 切到精读：两窗格均不可见，navFwd 不暗跳任一隐藏窗格
             orig.jump.mockClear();
             trans.jump.mockClear();
-            setMode("guide");
+            setMode("insight");
             nav.navFwd();
             expect(orig.jump).not.toHaveBeenCalled();
             expect(trans.jump).not.toHaveBeenCalled();

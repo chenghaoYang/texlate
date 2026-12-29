@@ -5,10 +5,9 @@ import Icon from "../../components/Icon";
 import { searchText, searchWords } from "../../library";
 import { composing } from "../../ui/keys";
 import Title from "../../ui/Title";
-import { byline } from "../papers";
 import type { Chart } from "./chart";
 import type { Choice, Model } from "./model";
-import { Mark, Swatch } from "./parts";
+import { beneath, Mark, Swatch } from "./parts";
 import { s } from "./strings";
 
 /** 列出最前面的几条，其余看地图 */
@@ -163,9 +162,7 @@ export default function Finder(props: {
                                                     />
                                                 </b>
                                                 <small>
-                                                    {byline(
-                                                        choice.papers[0].card,
-                                                    )}
+                                                    {beneath(choice.papers[0])}
                                                 </small>
                                             </span>
                                         </>

@@ -10,8 +10,9 @@ from functools import cache
 from itertools import combinations
 from typing import TYPE_CHECKING
 
-from texlate.server.explore.corpus import Corpus, LibraryPaper, Reference
+from texlate.server.explore.corpus import Corpus, LibraryPaper
 from texlate.server.explore.crowd import Chart
+from texlate.server.explore.references import Reference
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:

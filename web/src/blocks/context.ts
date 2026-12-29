@@ -36,6 +36,11 @@ export interface BlockContext {
      * 一个标签可能并了同一页的几句引文，其余的在 also 里，没有就是空的。
      */
     onCite?: (cite: CiteTarget, also: CiteTarget[]) => void;
+    /**
+     * 眼前看不见原文的页面，点出处先把原句的卡片留在旁边，
+     * 卡片里写着这几个字的按钮才真的过去。
+     */
+    citeAction?: string;
     /** 正在看的那处出处，对应的页码标签保持选中 */
     active?: CiteTarget;
     /** 点了图上的一项；提问页据此接着问 */

@@ -70,7 +70,6 @@ class _Step:
 
     key: str
     date: str
-    name: str
     teller: str
     said: Said
 
@@ -96,8 +95,7 @@ def _by_topic(desk: Desk) -> dict[str, list[_Step]]:
             said = next((x for x in told if _introduces(desk, teller, name, x)), None)
             old = best.get(aid)
             if said and (old is None or said.weight > old.said.weight):
-                date = card.published[:7]
-                best[aid] = _Step(card.key, date, desk.label(card.key), teller, said)
+                best[aid] = _Step(card.key, card.published[:7], teller, said)
     out: dict[str, list[_Step]] = defaultdict(list)
     for aid, step in best.items():
         for topic in central(desk.judge.of(aid).topics):
@@ -135,9 +133,12 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
         title=words["line"].format(topic=name),
         items=[
             TimelineItem(
-                date=s.date, title=s.name, detail=tight(s.said.text), paper=s.key
+                date=step.date,
+                title=desk.label(step.key),
+                detail=tight(step.said.text),
+                paper=step.key,
             )
-            for s in steps
+            for step in steps
         ],
     )
     blocks: list[Block] = [
@@ -150,25 +151,22 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
         if topic in central(paper.topics) and desk.brief(key)
     ]
     if own:
-        rows = [cited(f"**{desk.name(key)}** {desk.brief(key)}") for key in own[:3]]
-        blocks += [prose(f"**{words['own']}**"), listing(rows)]
+        rows = [cited(desk.entry(key, desk.brief(key))) for key in own[:3]]
+        blocks.append(listing(words["own"], rows))
     start, end = (
         words["month"].format(year=s.date[:4], month=month, name=month_abbr[month])
         for s in (steps[0], steps[-1])
         for month in (int(s.date[5:7]),)
     )
+    ends = {"first": desk.name(steps[0].key), "last": desk.name(steps[-1].key)}
     return Draft(
         format="thread",
-        title=words["title"].format(
-            topic=name, first=steps[0].name, last=steps[-1].name
-        ),
+        title=words["title"].format(topic=name, **ends),
         dek=words["dek"].format(start=start, end=end, n=len(steps)),
         papers=[*(s.key for s in steps), *own],
         blocks=blocks,
         about=f"thread {topic}",
-        teaser=words["teaser"].format(
-            topic=plain, first=steps[0].name, last=steps[-1].name
-        ),
+        teaser=words["teaser"].format(topic=plain, **ends),
     )
 
 

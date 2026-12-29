@@ -4,10 +4,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { AskTurn } from "../../api/client";
 import { BlockList, type BlockContext } from "../../blocks/BlockView";
-import Icon from "../../components/Icon";
 import { isLive } from "../../insight/reading";
 import Title from "../../ui/Title";
 import Process, { Growing } from "./Process";
+import Question from "./Question";
 import { isHalted } from "./session";
 import Sources, { sourcesOf } from "./Sources";
 import { s } from "./strings";
@@ -79,10 +79,16 @@ export default function Turn(props: {
                 <Show when={props.onAsk && props.turn.followups.length}>
                     <section class="ask-next">
                         <h2>{s.next}</h2>
-                        <Questions
-                            items={props.turn.followups}
-                            onAsk={(question) => props.onAsk?.(question)}
-                        />
+                        <ul class="ask-questions">
+                            <For each={props.turn.followups}>
+                                {(question) => (
+                                    <Question
+                                        text={question}
+                                        onAsk={() => props.onAsk?.(question)}
+                                    />
+                                )}
+                            </For>
+                        </ul>
                     </section>
                 </Show>
             </div>
@@ -140,29 +146,5 @@ export function Ghost() {
             <i />
             <i />
         </div>
-    );
-}
-
-/** 点了就问的一列问题 */
-export function Questions(props: {
-    items: readonly string[];
-    onAsk(question: string): void;
-}) {
-    return (
-        <ul class="ask-questions">
-            <For each={props.items}>
-                {(question) => (
-                    <li>
-                        <button
-                            type="button"
-                            onClick={() => props.onAsk(question)}
-                        >
-                            <span>{question}</span>
-                            <Icon name="arrowUp" size={13} />
-                        </button>
-                    </li>
-                )}
-            </For>
-        </ul>
     );
 }

@@ -10,6 +10,7 @@ import {
 import InsightBatch from "../insight/InsightBatch";
 import { s } from "../insight/strings";
 import type { Entry } from "../library/entries";
+import { tidySpaces } from "../text/typeset";
 import { snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
 import { installAssistants, serveInsight } from "./_insightkit";
@@ -218,6 +219,8 @@ describe("批量精读", () => {
     it("筛选里没有能精读的论文时说明这里会有什么", async () => {
         serve({});
         await open();
-        expect(document.body.textContent).toContain(s.batchNoneText);
+        expect(document.body.textContent).toContain(
+            tidySpaces(s.batchNoneText),
+        );
     });
 });

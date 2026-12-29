@@ -34,7 +34,7 @@ import { isTerminal } from "../../api/client";
 import { t } from "../../i18n";
 import { rc } from "../cmd/strings";
 
-export type Mode = "original" | "translated" | "split" | "reading" | "guide";
+export type Mode = "original" | "translated" | "split" | "reading" | "insight";
 
 export interface DownloadItem {
     kind: FileKind;
@@ -48,6 +48,8 @@ interface Props {
     mode: Mode;
     /** 有源码，可以重排 */
     reflow?: boolean;
+    /** 有原文 PDF 和本机的助手，可以精读 */
+    insight?: boolean;
     syncing: boolean;
     zoom: string;
     page: number;
@@ -165,13 +167,14 @@ export default function Toolbar(props: Props) {
             { value: "split", label: t.reader.split },
         ];
         if (props.reflow) o.push({ value: "reading", label: rc.views.reading });
-        if (props.arxivId) o.push({ value: "guide", label: t.reader.guide });
+        if (props.insight)
+            o.push({ value: "insight", label: rc.views.insight });
         return o;
     };
 
     const showRefs = () => Boolean(props.onRefs && (props.refsTotal ?? 0) > 0);
-    /** 重排与导读都不分页，也没有 PDF 的缩放 */
-    const paged = () => props.mode !== "guide" && props.mode !== "reading";
+    /** 重排与精读都不分页，也没有 PDF 的缩放 */
+    const paged = () => props.mode !== "insight" && props.mode !== "reading";
     const hasNarrowControls = () =>
         paged() || Boolean(props.onStats) || Boolean(props.onShare);
     const closeMore = () => setMoreOpen(false);
@@ -716,7 +719,7 @@ export default function Toolbar(props: Props) {
                         </div>
                     </Show>
                 </div>
-                <Show when={!props.pageUnit && props.taskId}>
+                <Show when={props.insight && props.mode !== "insight"}>
                     <InsightButton class="tb-btn tb-icon-btn" />
                 </Show>
             </div>

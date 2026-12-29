@@ -434,7 +434,7 @@ export function createCommandBus(
                                 ),
                         ) ?? null;
                 if (!inScope(target)) target = altAnchor();
-                if (!inScope(target) || target.closest(".guide")) return null;
+                if (!inScope(target) || store.mode() === "insight") return null;
                 const pdfPosFor = (el: Element | null): Pos | null => {
                     const pane = el?.closest(".pane-pdf");
                     if (!pane) return null;

@@ -64,7 +64,7 @@ def test_each_shelf_has_one_kind_of_reason_and_no_paper_twice() -> None:
     shown = [key for row in rows.values() for key in row.shelf.papers]
     assert len(shown) == len(set(shown))
     assert rows["cocited"].reasons["arxiv:2504.10000"][0].text == (
-        "《TreeDraft》正文9次提到它"
+        "TreeDraft正文9次提到它"
     )
 
 
@@ -76,7 +76,7 @@ def test_what_a_story_already_tells_is_not_shelved_again() -> None:
 
 def test_reading_on_names_the_paper_you_last_opened() -> None:
     shelf = _rows()["similar"].shelf
-    assert (shelf.title, shelf.note) == ("接着《TreeDraft》往下读", "你昨天打开过它")
+    assert (shelf.title, shelf.note) == ("接着TreeDraft往下读", "你昨天打开过它")
     english = _rows(_library(lang="en"))["similar"].shelf
     assert (english.title, english.note) == (
         "After TreeDraft",
