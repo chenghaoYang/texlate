@@ -1,0 +1,60 @@
+// 数字怎样写：小数位、千分位、单位和好坏方向。
+import { describe, expect, it } from "vitest";
+import {
+    decimals,
+    grouped,
+    num,
+    readNumber,
+    splitValue,
+} from "../blocks/numbers";
+
+describe("小数位", () => {
+    it("一组数对齐到最多的那一位，最多四位", () => {
+        expect(decimals([1, 2.5, 3.25])).toBe(2);
+        expect(decimals([0.123456])).toBe(4);
+    });
+
+    it("相加留下的尾数不算小数位", () => {
+        expect(decimals([0.1 + 0.2, 0.9])).toBe(1);
+        expect(decimals([1.1 * 100])).toBe(0);
+    });
+});
+
+describe("千分位", () => {
+    it("四位以上的整数分节，小数部分不动", () => {
+        expect(grouped("1000")).toBe("1,000");
+        expect(grouped("1048576")).toBe("1,048,576");
+        expect(grouped("0.12345")).toBe("0.12345");
+        expect(grouped("12,000")).toBe("12,000");
+    });
+
+    it("年份不分节", () => {
+        expect(grouped("2024")).toBe("2024");
+        expect(grouped("2024", "年")).toBe("2024");
+        expect(grouped("2024", "条")).toBe("2,024");
+    });
+});
+
+describe("数字和单位分开", () => {
+    it.each([
+        ["1000", "条", ["1,000", "条"]],
+        ["71.2%", "", ["71.2", "%"]],
+        ["2.3×", "×", ["2.3", "×"]],
+        ["+4.4", "个百分点", ["+4.4", "个百分点"]],
+        ["12.4 ± 0.3", "ms", ["12.4 ± 0.3", "ms"]],
+        ["持平", "", ["持平", ""]],
+    ])("%s 与 %s", (value, unit, parts) => {
+        expect(splitValue(value, unit)).toEqual(parts);
+    });
+});
+
+it("读数时认得千分位、负号和 K、M 这类缩写", () => {
+    expect(readNumber("−1,024")).toBe(-1024);
+    expect(readNumber("约 7B 参数")).toBe(7e9);
+    expect(readNumber("没提到")).toBeUndefined();
+});
+
+it("负零不带负号，极小的数写成科学记数", () => {
+    expect(num(-0.00001, 2)).toMatch(/10⁻⁵$/);
+    expect(num(-0.001, 2)).toBe("0.00");
+});
