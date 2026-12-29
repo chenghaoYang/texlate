@@ -506,7 +506,7 @@
                 "likes": 885,
                 "stars": null,
                 "citations": 37449,
-                "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2408.03314v1.png",
                 "reasons": [
                     {
                         "kind": "theme",
@@ -539,7 +539,7 @@
                 "likes": 1566,
                 "stars": null,
                 "citations": 46738,
-                "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2501.19393v1.png",
                 "reasons": [
                     {
                         "kind": "trending",
@@ -643,7 +643,7 @@
                 "likes": 1788,
                 "stars": 23728,
                 "citations": 42383,
-                "image": "https://paper-assets.alphaxiv.org/image/2503.20783v2.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2503.20783v1.png",
                 "reasons": [
                     {
                         "kind": "trending",
@@ -714,7 +714,7 @@
                 "likes": 518,
                 "stars": null,
                 "citations": 42896,
-                "image": "https://paper-assets.alphaxiv.org/image/2401.15077v3.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2401.15077v1.png",
                 "reasons": [
                     {
                         "kind": "similar",
@@ -1285,7 +1285,7 @@
                 "likes": 287,
                 "stars": null,
                 "citations": 35586,
-                "image": "https://paper-assets.alphaxiv.org/image/2305.18290v3.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2305.18290v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,
@@ -1339,7 +1339,7 @@
                 "likes": 987,
                 "stars": null,
                 "citations": 55477,
-                "image": "https://paper-assets.alphaxiv.org/image/2201.11903v6.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2201.11903v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,
@@ -1366,7 +1366,7 @@
                 "likes": 1896,
                 "stars": 33547,
                 "citations": 58420,
-                "image": "https://paper-assets.alphaxiv.org/image/2501.12948v2.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/2501.12948v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,
@@ -1447,7 +1447,7 @@
                 "likes": 1588,
                 "stars": null,
                 "citations": 51352,
-                "image": "https://paper-assets.alphaxiv.org/image/1706.03762v7.png",
+                "image": "https://thumbnails.assets.alphaxiv.org/1706.03762v1.png",
                 "reasons": [],
                 "match": 0.0,
                 "saved": false,
