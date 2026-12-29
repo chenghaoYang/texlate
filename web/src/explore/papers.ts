@@ -10,6 +10,7 @@ import {
     type PaperCard,
     type SavedPapers,
 } from "../api/client";
+import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
 import { navigate } from "../router";
 import { toast } from "../stores/toastStore";
@@ -80,9 +81,11 @@ let stored: PaperCard[] | undefined;
 /** 收没收起不在列表里，读不回来：记下每篇最后一次改动的编号，和已经存上的结果 */
 const folds = new Map<string, { at: number; stored: boolean }>();
 
-/** 收入论文库以后键会变，arXiv 编号不变 */
-const names = (paper: PaperCard): string[] =>
-    paper.arxiv_id ? [paper.key, `arxiv:${paper.arxiv_id}`] : [paper.key];
+/** 收入论文库以后键会变，arXiv 编号不变；两个名下都记，换个键也认得出是同一篇 */
+function names({ key, arxiv_id }: PaperCard): string[] {
+    const id = canonArxivKey(arxiv_id);
+    return id ? [...new Set([key, `arxiv:${id}`])] : [key];
+}
 
 /** 界面回到服务端的样子：列表里没有的就是没保存 */
 const settle = () =>
@@ -120,8 +123,10 @@ export function loadSaved(force = false): Promise<void> {
 }
 
 export const savedPapers = (): PaperCard[] => savedList() ?? [];
-export const isSaved = (paper: PaperCard): boolean =>
-    marks[paper.key]?.saved ?? (!savedList() && paper.saved);
+export function isSaved(paper: PaperCard): boolean {
+    const known = names(paper).flatMap((name) => marks[name]?.saved ?? []);
+    return known.length ? known.includes(true) : !savedList() && paper.saved;
+}
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
@@ -131,7 +136,10 @@ async function send(paper: PaperCard, signal: Signal): Promise<void> {
     const at = ++edits;
     const hidden = HIDES[signal];
     if (signal === "save" || signal === "unsave")
-        setMarks(key, { saved: signal === "save" });
+        batch(() => {
+            for (const name of names(paper))
+                setMarks(name, { saved: signal === "save" });
+        });
     if (hidden !== undefined) {
         folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
         setMarks(key, { hidden });
@@ -174,8 +182,15 @@ export async function react(
     });
 }
 
-export const toggleSaved = (paper: PaperCard): Promise<void> =>
-    react(paper, isSaved(paper) ? "unsave" : "save");
+/** 移出时用清单里那张名片的键：它可能是收入论文库之前存的 */
+export function toggleSaved(paper: PaperCard): Promise<void> {
+    if (!isSaved(paper)) return react(paper, "save");
+    const own = names(paper);
+    const listed = savedPapers().find((other) =>
+        names(other).some((name) => own.includes(name)),
+    );
+    return react(listed ?? paper, "unsave");
+}
 
 export interface Peek {
     paper: PaperCard;
