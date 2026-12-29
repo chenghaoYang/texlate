@@ -826,9 +826,12 @@ export interface components {
       finished: boolean;
       group_id: string | null;
       keywords: string[];
+      nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
       sections: components["schemas"]["LibrarySection"][];
+      short: string;
+      short_zh: string;
       suggestion: components["schemas"]["LibrarySuggestion"] | null;
       summary: string;
       takeaway: string;
@@ -949,11 +952,14 @@ export interface components {
       key: string;
       likes: number | null;
       match: number;
+      nick: string;
       org: string;
       published: string;
       reasons: components["schemas"]["Reason"][];
       saved: boolean;
       seen: boolean;
+      short: string;
+      short_zh: string;
       stars: number | null;
       summary: string;
       task_id: string;

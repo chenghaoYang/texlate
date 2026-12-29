@@ -44,7 +44,6 @@ _KEYWORDS: Final = 8
 #: 库内论文的关键词比文献的更能说明一座岛
 _ASIDE: Final = 0.5
 _NAMED: Final = 3
-_TITLE: Final = 20
 #: 岛上的论文换掉一半以上，为它写的名字和概述就不再可信
 _SAME: Final = 0.5
 
@@ -227,7 +226,7 @@ def _summary(sky: Sky, island: Island, keywords: Sequence[str]) -> str:
     )
     top = min(shared, key=lambda key: (-shared[key], key), default="")
     count = shared[top]
-    named = short_title(sky.stars[top].card, corpus.lang, _TITLE) if top else ""
+    named = short_title(sky.stars[top].card, corpus.lang) if top else ""
     words = _SUMMARY[corpus.lang]
     parts = [words["count"].format(n=len(members))]
     if keywords:

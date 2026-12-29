@@ -75,8 +75,6 @@ _CONTINUES = re.compile(
     r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
     re.IGNORECASE,
 )
-#: 文中提到一篇论文时，名字最宽这么多，以汉字计
-_NAME: Final = {"zh": 14, "en": 20}
 #: 简介最多这么长，只取完整的句子
 _BRIEF: Final = {"zh": 130, "en": 320}
 #: 至少有这么多相同的词，才算在讲同一件事
@@ -133,7 +131,7 @@ class Desk:
         return found or PaperCard(key=ref.key, title=ref.title)
 
     def called(self, key: str) -> str:
-        """大家对它的称呼：题目里的名字，题目没写就看引用它的论文怎么叫；没有时为空。"""
+        """正文里怎么写它，用来在原话里找它；题目没写名字就看引用者怎么叫，没有时为空。"""
         if key not in self._called:
             self._called[key] = self._nickname(key)
         return self._called[key]
@@ -154,13 +152,14 @@ class Desk:
         own = [word for word, _ in used.most_common() if not topics_in(word)]
         return next(iter((*same, *filter(None, [name]), *own)), "")
 
-    def name(self, key: str, limit: float = 0) -> str:
-        """文中提到它时的写法：中文题目带书名号，题目里没有的称呼不带。"""
-        card, called = self.card(key), self.called(key)
-        if called and nickname(card.title).lower() != called.lower():
-            return called
-        title = called or short_title(card, self.lang, limit or _NAME[self.lang])
-        return f"《{title}》" if self.lang == "zh" else title
+    def label(self, key: str) -> str:
+        """给读者看的称呼，标题、表头与正文里都是这一个，也和界面上的出处标签一致。"""
+        return short_title(self.card(key), self.lang)
+
+    def name(self, key: str) -> str:
+        """句子里提到它时的写法，中文带书名号。"""
+        label = self.label(key)
+        return f"《{label}》" if self.lang == "zh" else label
 
     def names(self, keys: Sequence[str]) -> str:
         """几篇连着念。"""
