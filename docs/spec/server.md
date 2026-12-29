@@ -36,7 +36,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `POST /api/library` 按 `action` 编辑并返回更新后的库。`create` 可随 `task_id` 将论文归入新组，`rename` 和 `delete` 按 `group_id` 操作，解散组不删除任务。`move` 须显式提供 `group_id`，传 `null` 或执行 `dismiss` 都会记录用户保留该论文在「未分组」的选择，停止对它的推荐。
 
-论文库的编辑操作中仅 `enrich` 会请求模型，限本机模式。按 `task_id` 读取标题、原文摘要和章节名，使用当前渠道生成概述与关键词。结果随任务和已发布修订号生效。模型失败或输出无效返回 502，生成期间修订变化返回 409，均不覆盖原索引。
+论文库的编辑操作中仅 `enrich` 会请求模型，限本机模式。按 `task_id` 读取标题、原文摘要和章节名，使用当前渠道生成概述与关键词。结果和精读一样认原文：重译、换引擎重编后照旧，原文换了就不再返回。模型失败或输出无效返回 502，生成期间换了原文返回 409，均不覆盖原索引。
 
 `GET /api/discover/topics` 返回 alphaXiv 的计算机与 AI 方向目录。每项使用 `value` 查询、`label` 显示。榜单从第 1 页开始，转发时减 1 对齐上游。重复 `topic` 参数表示并集，如 `/api/discover/feed?topic=cs.CL&topic=cs.CV`。省略时取计算机科学与统计机器学习。筛选、页码、排序和时间范围参与缓存分区。
 

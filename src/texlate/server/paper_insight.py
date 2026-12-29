@@ -34,7 +34,7 @@ from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import InsightReading, InsightSection, SectionName
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
 FILE_NAME = "insight.json"
@@ -98,11 +98,26 @@ class Edition:
     pdf: str | None
     sha: str | None
 
+    @classmethod
+    def of(cls, folder: Path, row: Mapping[str, Any]) -> Edition:
+        """由论文库的一行得到。"""
+        return cls(folder, row["published_rev"], row["en_path"], row["en_sha"])
+
     @property
     def original(self) -> str:
         """原文的指纹；没有原文 PDF 时为空。"""
         path = confine_task_path(self.folder, self.pdf) if self.pdf else None
         return _fingerprint(path, self.sha) if path else ""
+
+    def follows(self, rev: int, original: str) -> bool:
+        """第 ``rev`` 版到现在，原文是不是没换过；``original`` 是那时记下的指纹。"""
+        if rev == self.rev:
+            return True
+        if original:
+            return original == self.original
+        # 早先没有记指纹，那一版的 PDF 还没清理掉时，拿它来比。
+        then = self.folder.glob(f"builds/rev-{rev}-*/en.pdf")
+        return any(_fingerprint(pdf) == self.original for pdf in then)
 
 
 @lru_cache(maxsize=1024)
@@ -113,13 +128,14 @@ def _fingerprint(pdf: Path, sha: str | None = None) -> str:
 
 def holds(file: InsightFile, edition: Edition) -> bool:
     """存档依据的是不是当前的原文；看不懂的更新格式一律当作是，以免被覆盖。"""
-    if file.version > VERSION or file.rev == edition.rev:
-        return True
-    if file.original:
-        return file.original == edition.original
-    # 早先的存档没有指纹，那一版的 PDF 还没清理掉时，拿它来比。
-    then = edition.folder.glob(f"builds/rev-{file.rev}-*/en.pdf")
-    return any(_fingerprint(pdf) == edition.original for pdf in then)
+    return file.version > VERSION or edition.follows(file.rev, file.original)
+
+
+def model_index(row: Mapping[str, Any], edition: Edition) -> tuple[str, list[str]]:
+    """论文库一行里模型提炼的概述与关键词；依据的原文换掉以后不再算数。"""
+    if row["summary"] and edition.follows(row["indexed_rev"], row["indexed_original"]):
+        return row["summary"], json.loads(row["keywords"])
+    return "", []
 
 
 def load_insight(edition: Edition) -> InsightFile | None:

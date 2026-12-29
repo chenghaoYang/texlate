@@ -202,7 +202,7 @@ class InsightService:
         """先存下这一次再开始；存不下就当没有开始过，免得写完才发现放不进去。"""
         task_id = row["id"]
         try:
-            set_aside(self._edition(row))
+            set_aside(self._deps.edition(row))
             self._save(task_id, file)
         except (OSError, InsightError) as exc:
             _halt(file, kind)
@@ -294,14 +294,9 @@ class InsightService:
 
     # ---------- 存档 ----------
 
-    def _edition(self, row: dict[str, Any]) -> Edition:
-        pdf = self._deps.store.files.file_record(row["id"], _SOURCE) or {}
-        folder, rev = self._deps.task_dir(row["id"]), row["published_rev"] or 0
-        return Edition(folder, rev, pdf.get("path"), pdf.get("sha256"))
-
     def _open(self, row: dict[str, Any]) -> InsightFile:
         """取一篇的存档；原文换掉以后，旧作业的结果已无处可写，一并取消。"""
-        task_id, edition = row["id"], self._edition(row)
+        task_id, edition = row["id"], self._deps.edition(row)
         paper = self._live.get(task_id)
         if paper and holds(paper.file, edition):
             return paper.file
@@ -325,7 +320,7 @@ class InsightService:
     def _save(self, task_id: str, file: InsightFile) -> None:
         """仅在任务仍在且原文未换时落盘；须保持同步，校验与写入之间不得 await。"""
         row = self._deps.store.get(task_id)
-        edition = self._edition(row) if row else None
+        edition = self._deps.edition(row) if row else None
         # atomic_json 会按需创建父目录，目录已被删除时必须放弃写入。
         if not (edition and edition.folder.is_dir() and holds(file, edition)):
             raise _Gone
@@ -354,7 +349,7 @@ class InsightService:
         task_id = row["id"]
         if task_id in self._live:
             return _glance(self._open(row))
-        edition = self._edition(row)
+        edition = self._deps.edition(row)
         try:
             changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
         except OSError:
