@@ -164,7 +164,26 @@ def test_neg_vspace_scrubbed() -> None:
     assert "\\vspace" not in out
     assert "\\hspace" not in out
     assert "\\vskip" not in out
-    assert "\\caption{cap tail" in out
+    assert "\\caption{cap tail\n  {}\n  {}\n  }" in out
+
+
+def test_caption_spacing_preserves_line_breaks_without_new_paragraphs() -> None:
+    tex = _PRE + (
+        "\\begin{wrapfigure}{r}{0.5\\textwidth}\n"
+        "\\caption{before\\vspace{-20pt}after\n\n"
+        "  \\vspace*{-2pt} \\hspace{-1mm} % keep comment\n"
+        "\\vspace{\n-20pt\n}\n"
+        "next\\vspace{4pt} line\\hspace{-2mm}}\n"
+        "\\end{wrapfigure}\n\\end{document}\n"
+    )
+    out, _ = _demote_wrapfloats_text(tex)
+    assert (
+        "\\caption{beforeafter\n\n"
+        "   {} % keep comment\n"
+        "{}\n{}\n{}\n"
+        "next\\vspace{4pt} line}"
+    ) in out
+    assert out.count("\n") == tex.count("\n")
 
 
 def test_pos_vspace_kept() -> None:

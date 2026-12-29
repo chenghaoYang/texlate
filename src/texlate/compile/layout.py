@@ -407,7 +407,7 @@ def _pop_to(stack: list[str], pending: dict[int, _WrapRec], name: str) -> None:
 
 
 def _neg_space_edits(vis: str, lo: int, hi: int) -> list[tuple[int, int, str]]:
-    out: list[tuple[int, int, str]] = []
+    spans: list[tuple[int, int]] = []
     for m in re.finditer(r"\\(?:vspace|hspace)\*?", vis[lo:hi]):
         i = ws_skip(vis, lo + m.end())
         if i >= hi or vis[i] != "{":
@@ -416,14 +416,30 @@ def _neg_space_edits(vis: str, lo: int, hi: int) -> list[tuple[int, int, str]]:
         if end > hi:
             continue
         if vis[i + 1 : end - 1].lstrip().startswith("-"):
-            out.append((lo + m.start(), end, ""))
-    out.extend(
-        (lo + m.start(), lo + m.end(), "")
+            spans.append((lo + m.start(), end))
+    spans.extend(
+        (lo + m.start(), lo + m.end())
         for m in re.finditer(
             r"\\vskip\s*-(?:\s*[0-9.]+\s*[a-z]{2}|\s*\\[a-zA-Z@]+)", vis[lo:hi]
         )
     )
-    return out
+    # 删除整行命令会在图注内产生 \par。逐行删除，只有行上最后一个
+    # 命令删完会留下空行时才补空组，保留行号和行尾注释。
+    edits: list[tuple[int, int, str]] = []
+    removed_prefix = 0
+    line_part = re.compile(r"[^\r\n]+")
+    line_end = re.compile(r"[ \t\r]*(?:\n|$)")
+    for start, end in sorted(spans):
+        for part in line_part.finditer(vis, start, end):
+            a, b = part.span()
+            left = max(removed_prefix, vis.rfind("\n", 0, a) + 1)
+            replacement = ""
+            if not vis[left:a].strip():
+                removed_prefix = b
+                if line_end.match(vis, b):
+                    replacement = "{}"
+            edits.append((a, b, replacement))
+    return edits
 
 
 def _demote_pair(rec: _WrapRec) -> tuple[str, str]:
