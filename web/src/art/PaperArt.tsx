@@ -92,17 +92,6 @@ export default function PaperArt(props: PaperArtProps) {
         });
         measure.observe(host);
 
-        const forget = nearby(host, (next, visible) => {
-            near = next;
-            if (!near) return halt();
-            const show = () => {
-                if (!painted) paint();
-                wake();
-            };
-            if (visible) show();
-            else whenIdle(host, show);
-        });
-
         // ---- 错动 ----
         let frame = 0;
         let last = 0;
@@ -154,6 +143,17 @@ export default function PaperArt(props: PaperArtProps) {
         const wake = () => {
             if (props.drift && lively() && near) run();
         };
+
+        const forget = nearby(host, (next, visible) => {
+            near = next;
+            if (!near) return halt();
+            const show = () => {
+                if (!painted) paint();
+                wake();
+            };
+            if (visible) show();
+            else whenIdle(host, show);
+        });
 
         // 卡片上盖着文字和按钮，所以听整张卡片的指针，而不是画布自己的
         const stage = host.closest<HTMLElement>("[data-stage]") ?? host;

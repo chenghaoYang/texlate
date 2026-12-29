@@ -12,7 +12,7 @@ const PLATE = 0.46;
 
 /** 题目越长字越小，单位是封面宽度的百分之一 */
 const titleSize = (title: string) =>
-    title.length > 88 ? 7.4 : title.length > 44 ? 8.8 : 11;
+    title.length > 88 ? 7.4 : title.length > 44 ? 8.2 : 10.4;
 
 export default function PaperFace(props: { paper: PaperCard; class?: string }) {
     const [broken, setBroken] = createSignal("");
