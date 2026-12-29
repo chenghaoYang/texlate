@@ -601,6 +601,26 @@ class TestDeleting:
         assert (row["id"], row["status"]) == (thread, "done")
         assert len(read(client, thread)["turns"][0]["blocks"]) == 1
 
+    def test_a_question_still_waiting_survives_being_deleted_and_restored(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        assistant.blocks = [PROSE, None, ENDING]
+        first = ask(client, "第一问？")["id"]
+        until(client, first, _written)
+        resumed, asked = (ask(client, f"第{n}问？")["id"] for n in ("二", "三"))
+        post(client, f"/{asked}/stop")
+        for thread in (resumed, asked):
+            client.delete(f"{URL}/{thread}")
+            post(client, f"/{thread}/restore")
+        post(client, f"/{resumed}/resume")
+        ask(client, "那显存呢？", thread_id=asked)
+        assistant.release(client)
+        assert settle(client, resumed)["status"] == "done"
+        assert settle(client, asked)["status"] == "done"
+        listed = {row["id"] for row in client.get(URL).json()["threads"]}
+        assert listed == {first, resumed, asked}
+
     def test_deleting_stops_the_answer(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:

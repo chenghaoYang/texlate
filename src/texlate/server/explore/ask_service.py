@@ -216,6 +216,8 @@ class AskService:
         self._queue = [other for other in self._queue if other != thread_id]
         if self._job and self._job[0] == thread_id:
             self._job[1].cancel()
+        else:
+            self._live.pop(thread_id, None)
         if record.halt():
             record.touch()
             self._save(record)
@@ -248,11 +250,11 @@ class AskService:
 
     def _record(self, thread_id: str, *, deleted: bool = False) -> Record:
         """取一段对话；没有，或删没删除与所要的不符时报 404。"""
-        if thread_id in self._live and not deleted:
-            return self._live[thread_id]
         entry = self._index.get(thread_id)
         if entry and entry.deleted == deleted:
-            record = self._store.read(Record, f"{FOLDER}/{thread_id}")
+            record = self._live.get(thread_id) or self._store.read(
+                Record, f"{FOLDER}/{thread_id}"
+            )
             if record is not None:
                 return record
         raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
