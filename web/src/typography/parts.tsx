@@ -13,7 +13,7 @@ import {
     uiTheme,
 } from "../theme/preferences";
 import { Slider, Switch } from "../ui/controls";
-import { stacks, usable } from "./faces";
+import { prepare, stacks, usable } from "./faces";
 import {
     changed,
     chooseFonts,
@@ -83,13 +83,26 @@ function Choices<T extends string>(props: {
 }
 
 /** 左边写名字，右边放控件 */
-function Row(props: { label: string; children: JSX.Element }) {
+export function Row(props: { label: string; children: JSX.Element }) {
     return (
         <div class="ty-row">
             <span aria-hidden="true">{props.label}</span>
             {props.children}
         </div>
     );
+}
+
+let warm = false;
+/** 每种字体都写着自己的名字，指到按钮上时先取来，展开时不必等 */
+export function warmUp(): void {
+    if (warm) return;
+    warm = true;
+    const names = [
+        ...PRESET_IDS.map((id) => presetOf(id).name.zh),
+        ...PAIRING_IDS.map((id) => pairingOf(id).name.zh),
+        ...ty.sample,
+    ].join("");
+    for (const id of PAIRING_IDS.filter(usable)) void prepare(id, names);
 }
 
 // ---------------------------------------------------------------- 常用的四样

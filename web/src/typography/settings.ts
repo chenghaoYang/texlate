@@ -274,6 +274,8 @@ export const setHyphens = (hyphens: boolean): void =>
 /** 大一号或小一号，到头就停；`undefined` 回到预设的字号 */
 export function resize(by?: number): void {
     const { min, max } = RANGES.size;
-    const size = by === undefined ? usual().size : look().size + by;
-    tune({ size: Math.min(Math.max(size, min), max) });
+    const now = look().size;
+    const next = by === undefined ? usual().size : now + by;
+    const size = Math.min(Math.max(next, min), max);
+    if (size !== now) tune({ size });
 }

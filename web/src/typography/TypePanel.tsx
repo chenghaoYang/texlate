@@ -84,7 +84,9 @@ export default function TypePanel() {
                     <Spacing />
                     <Paragraphs />
                 </div>
-                <Papers />
+                <div class="ty-group">
+                    <Papers />
+                </div>
                 <div class="ty-group">
                     <Finer />
                 </div>
