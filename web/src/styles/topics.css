@@ -838,7 +838,7 @@ html[data-theme="dark"] .discover .ax-card-top:hover .ax-thumb {
     padding: 0;
     border: 0;
 }
-.discover .ax-go {
+.discover .ref-task-chip.is-idle {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -856,11 +856,11 @@ html[data-theme="dark"] .discover .ax-card-top:hover .ax-thumb {
         color 0.15s ease,
         background-color 0.15s ease;
 }
-.discover .ax-go:hover:not(:disabled) {
+.discover .ref-task-chip.is-idle:hover:not(:disabled) {
     color: #fff;
     background: var(--accent);
 }
-.discover .ax-go:disabled {
+.discover .ref-task-chip.is-idle:disabled {
     opacity: 0.45;
 }
 .discover .ax-link {
@@ -1128,7 +1128,8 @@ html[data-theme="dark"] .discover .ax-card-top:hover .ax-thumb {
     }
 }
 @media (prefers-contrast: more) {
-    .discover :is(.disc-search, .task-chips, .ax-density, .ax-go),
+    .discover
+        :is(.disc-search, .task-chips, .ax-density, .ref-task-chip.is-idle),
     .topics-modal .topic-search {
         box-shadow: 0 0 0 1px var(--ink-3);
     }
@@ -1138,7 +1139,7 @@ html[data-theme="dark"] .discover .ax-card-top:hover .ax-thumb {
 }
 @media (prefers-reduced-motion: reduce) {
     .discover .ax-card-top :is(.ax-thumb, .ax-thumb-ph),
-    .discover :is(.disc-hit, .ax-go, button, a),
+    .discover :is(.disc-hit, .ref-task-chip.is-idle, button, a),
     .topics-modal :is(.topic-option, button) {
         transition: none;
     }
