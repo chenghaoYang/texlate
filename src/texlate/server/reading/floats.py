@@ -182,6 +182,12 @@ class FloatReader:
 
     # ---------------------------------------------------------- 浮动体之外
 
+    def opening(self) -> list[Block]:
+        r"""写在导言区里的首页大图，例如改写 ``\maketitle`` 时放进去的那张。"""
+        figures = (f for f in self.paper.figures if f.start < self.paper.source.body)
+        root = self.paper.outline.root
+        return [block for f in figures for block in self._loose_figure(f, root)]
+
     def loose(
         self, start: int, end: int
     ) -> list[tuple[int, int, Callable[[Env], list[Block]]]]:
@@ -208,9 +214,9 @@ class FloatReader:
         return self._captioned([], caption, caption.at, caption.kind)
 
     def _loose_figure(self, figure: SourceFigure, env: Env) -> list[Block]:
-        found = self.pictures[figure.start]
-        blocks = [self._images(figure, found)]
-        if found.whole:
+        found = self.pictures.get(figure.start)
+        blocks = [self._images(figure, found)] if found else []
+        if found and found.whole:
             self.done.append((figure.start, figure.end))
         else:
             inner = next((c for c in env.children if c.start == figure.start), None)

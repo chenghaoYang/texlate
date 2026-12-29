@@ -44,7 +44,7 @@ def build_document(
     reader.front_end = front.end
     root = paper.outline.root
     title = reader.texts.pair(*front.title) if front.title else None
-    blocks: list[Block] = []
+    blocks = reader.floats.opening()
     if front.abstract:
         blocks += reader.abstract(front.abstract)
     blocks += reader.flow(root, root.inner, root.inner_end)
