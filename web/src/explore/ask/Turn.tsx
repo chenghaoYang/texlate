@@ -6,6 +6,7 @@ import type { AskTurn } from "../../api/client";
 import { BlockList, type BlockContext } from "../../blocks/BlockView";
 import { BlockScope } from "../../blocks/context";
 import { isLive } from "../../insight/reading";
+import SwitchAssistant from "../../ui/SwitchAssistant";
 import Title from "../../ui/Title";
 import Process, { Growing } from "./Process";
 import Question from "./Question";
@@ -135,13 +136,14 @@ export default function Turn(props: {
     );
 }
 
-/** 停下或没答完的地方：说明原因，能接着写，也能从头重答 */
+/** 停下或没答完的地方：说明原因，能接着写、换个助手写，也能从头重答 */
 function Halted(props: {
     turn: AskTurn;
     onAsk?: (question: string) => void;
     onResume?: () => void;
 }) {
     const begun = () => props.turn.steps.length || props.turn.blocks.length;
+    const again = () => props.onAsk?.(props.turn.question);
     return (
         <div class="ask-halted" role="status">
             <p>{props.turn.error || s.halted}</p>
@@ -156,10 +158,15 @@ function Halted(props: {
                             {s.resume}
                         </button>
                     </Show>
+                    <SwitchAssistant
+                        reason={props.turn.error}
+                        agent={props.turn.agent}
+                        onRetry={() => (begun() ? props.onResume?.() : again())}
+                    />
                     <button
                         type="button"
                         class={begun() ? "ui-link" : "ui-pill"}
-                        onClick={() => props.onAsk?.(props.turn.question)}
+                        onClick={again}
                     >
                         {s.again}
                     </button>

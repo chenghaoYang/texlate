@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // 提问页：发问、追问、停下、重答与接着写，回看问过的，删除与撤销。
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, type AskThread, type AskTurn } from "../api/client";
+import { api, ApiError, type AskThread, type AskTurn } from "../api/client";
 import AskPage from "../explore/ask/AskPage";
 import { setItem } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
 import { navigate, resetRouterForTest } from "../router";
+import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { undo } from "../stores/undo";
 import { commandSets } from "../ui/commands";
@@ -328,6 +329,55 @@ describe("停下与没答完", () => {
             unmountLast();
             await open("#/ask/a");
             expect(old()).toBeTruthy();
+        });
+    });
+
+    describe("换一个助手", () => {
+        const switchable = (over: Partial<AskTurn>) => {
+            const server = serve(
+                thread("a", [turn("问题", { status: "error", ...over })]),
+            );
+            vi.spyOn(settingsStore, "loaded").mockReturnValue(true);
+            vi.spyOn(settingsStore, "agents").mockReturnValue([
+                "claude",
+                "codex",
+            ]);
+            vi.spyOn(api, "agentTrials").mockResolvedValue({ trials: {} });
+            const save = vi
+                .spyOn(settingsStore, "save")
+                .mockImplementation((patch) => Promise.resolve(patch));
+            return { server, save };
+        };
+        const use = async () => {
+            await open("#/ask/a");
+            button("换 Codex 写")!.click();
+            await flush();
+        };
+
+        it("写了一半的接着写，已有的内容不丢", async () => {
+            const { server, save } = switchable({
+                error: "Claude 额度用完了",
+                blocks: [bars()],
+            });
+            await use();
+            expect(save).toHaveBeenCalledWith({ explore_agent: "codex" });
+            expect(server.resume).toHaveBeenCalledWith("a");
+            expect(server.ask).not.toHaveBeenCalled();
+        });
+
+        it("还没动笔的从头问一遍", async () => {
+            const { server } = switchable({ error: "Claude 还没有登录" });
+            await use();
+            expect(server.ask).toHaveBeenCalledWith(
+                sent({ question: "问题", thread_id: "a" }),
+            );
+        });
+
+        it("不是助手的问题就不劝人换", async () => {
+            switchable({ error: "你库里的论文都没有谈到这个问题" });
+            await open("#/ask/a");
+            expect(button(s.again)).toBeTruthy();
+            expect(button("换 Codex 写")).toBeUndefined();
         });
     });
 
