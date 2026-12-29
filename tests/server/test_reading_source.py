@@ -3,6 +3,7 @@ r"""论文源码还原：线性视图、编号与行内片段。"""
 from __future__ import annotations
 
 import re
+from time import thread_time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -251,6 +252,13 @@ def test_runaway_macros_stop_expanding() -> None:
     macros = read_macros(r"\newcommand{\a}{\a\a\b}\newcommand{\b}{\a}")
     limit = 200_000
     assert len(expand(r"\a", macros)) <= limit
+
+
+def test_long_runs_of_small_pieces_are_read_quickly() -> None:
+    start = thread_time()
+    (text,) = _read(r"a\% " * 10_000)
+    assert text == ("a% " * 10_000).rstrip()
+    assert thread_time() - start < 1
 
 
 def _read(tex: str, lang: str = "en", **ph: str) -> list:
