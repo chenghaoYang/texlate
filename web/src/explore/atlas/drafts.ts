@@ -6,7 +6,7 @@ import { byStanding, headOf, type Isle, type Paper } from "./chart";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
-import { CARDS, dotScale, TITLES, WORDS } from "./levels";
+import { CARDS, dotScale, NAMES, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
 import { AIR, seats, type Seat } from "./seats";
 import { s } from "./strings";
@@ -272,7 +272,10 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     ): Draft => {
         const { layout } = view;
         const shrink = dotScale(layout.near * base);
-        const first = leading ? 0 : WORDS / layout.near;
+        // 分行排列时行与行之间有空，早一点就写得下
+        const first = leading
+            ? 0
+            : (layout.rows ? 0.6 : 1) * (NAMES / layout.near);
         const [head, under] = headOf(paper);
         const short = shortly(paper);
         const full = compose("paper", head, 176, ROWS, [under]);
