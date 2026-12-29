@@ -22,6 +22,8 @@ export interface Command extends MenuItem {
     aliases?: string[];
     /** 不常用的命令，同分时排在后面 */
     rare?: boolean;
+    /** 按住不放时连续执行，如翻页、缩放和撤销；其余的按住只算一次 */
+    holds?: boolean;
     /** 归到菜单栏的哪一项。缺省时有对象的归「论文」，其余归「显示」；false 表示只在面板里 */
     menu?: MenuPlace | false;
     /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
@@ -32,11 +34,20 @@ export interface Command extends MenuItem {
     otherwise?(typed: string): Command;
 }
 
+/** 写进快捷键帮助、却不是命令的按键，如方向键与 ⌘ 单击。几种按法并列时各占一项 */
+export interface KeyHint {
+    keys: string[];
+    label: string;
+}
+
 export interface CommandSet {
     /** 这组命令作用的对象，如论文标题；有对象时面板从它开始 */
     subject?: string;
     /** 对象是论文时它们的键（见 PaperCard.key）；从面板提问时只看这几篇 */
     papers?: string[];
+    /** 在快捷键帮助里的小标题，没写的归到「通用」 */
+    title?: string;
+    hints?: KeyHint[];
     commands: Command[];
 }
 
@@ -114,6 +125,7 @@ export function bindCommandKeys(): void {
                 if (!chord && covered) return;
                 if (isSingle(keys) && singleKeys.get() === "off") return;
                 e.preventDefault();
+                if (e.repeat && !command.holds) return;
                 // 面板开着时按了别的组合键：先收起，焦点回到页面再执行
                 if (palette() && command.id !== "palette") closePalette();
                 invoke(command);
