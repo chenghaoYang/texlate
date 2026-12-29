@@ -2,27 +2,25 @@
 
 import { titleWords } from "../text/typeset";
 
-const WIDE =
-    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。、：；！？（）「」]/u;
-const NARROW = /[ilIjtf.,:;'|()[\]\s·]/u;
-const DIGIT = /[\d+=×−–<>~]/u;
-const BROAD = /[A-Zmw@&]/u;
+/** 各类字符占几个字宽，按系统字体 12px 量的，取每一类里偏宽的 */
+const WIDTHS: [RegExp, number][] = [
+    [
+        /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。、：；！？（）「」《》]/u,
+        1,
+    ],
+    [/[mMW@%…→]/, 0.93],
+    [/[ilIj.,:;'|!·\s]/, 0.31],
+    [/[ftr()[\]{}]/, 0.4],
+    [/[-*"“”°]/, 0.48],
+    [/[A-Zw&]/, 0.74],
+    [/[\d+=×−–<>~]/, 0.64],
+];
 
-/** 估计一行字占的宽度，略偏宽；用来给坐标轴和线尾的名字留位置 */
+/** 估计一行字占的宽度，略偏宽；用来给坐标轴和线尾的名字留位置。半粗的字按大一号估 */
 export function textWidth(text: string, size: number): number {
     let em = 0;
     for (const char of text)
-        em += WIDE.test(char)
-            ? 1
-            : NARROW.test(char)
-              ? 0.34
-              : DIGIT.test(char)
-                ? 0.64
-                : BROAD.test(char)
-                  ? 0.72
-                  : char === "%"
-                    ? 0.9
-                    : 0.58;
+        em += WIDTHS.find(([kind]) => kind.test(char))?.[1] ?? 0.6;
     return Math.ceil(em * size);
 }
 

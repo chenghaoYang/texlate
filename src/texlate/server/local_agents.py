@@ -15,8 +15,8 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from texlate.server.agent_programs import (
-    AgentError,
     AgentReply,
+    DeclinedError,
     Effort,
     Job,
     agy,
@@ -45,14 +45,18 @@ _PROGRAMS: dict[AgentName, Callable[[Job], Awaitable[AgentReply]]] = {
 }
 
 
+class AgentError(RuntimeError):
+    """可直接展示的失败原因，开头就是助手的名字。"""
+
+
 def available_agents() -> list[AgentName]:
     """本机装了哪些助手，按偏好顺序排列。"""
     return [name for name in LABELS if installed(name)]
 
 
 def defuse(prompt: str) -> str:
-    """命令行助手会把 ``@路径`` 展开成本机文件，补空格使其失效。"""
-    return re.sub(r"(?<![0-9A-Za-z])@", "@ ", prompt)
+    """命令行助手会把 ``@路径`` 展开成本机文件，补空格使其失效；命令行里也不能有空字符。"""
+    return re.sub(r"(?<![0-9A-Za-z])@", "@ ", prompt.replace("\0", ""))
 
 
 async def run_agent(  # noqa: PLR0913 -- 都是可省略的具名参数
@@ -79,14 +83,12 @@ async def run_agent(  # noqa: PLR0913 -- 都是可省略的具名参数
         )
         try:
             async with asyncio.timeout(limit):
-                reply = await _PROGRAMS[agent](job)
+                return await _PROGRAMS[agent](job)
         except TimeoutError:
             msg = f"{label}超过{round(limit / 60)}分钟没有完成，已停止"
-            raise AgentError(msg) from None
-    if not reply.text.strip():
-        msg = f"{label}调用失败，请确认它已登录，并且还有额度"
-        raise AgentError(msg)
-    return reply
+        except DeclinedError as declined:
+            msg = f"{label}{declined}"
+        raise AgentError(msg) from None
 
 
 __all__ = [

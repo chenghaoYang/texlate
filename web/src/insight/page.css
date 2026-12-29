@@ -15,21 +15,35 @@
 }
 
 @container insight (min-width: 720px) {
-    /* 正文 684 宽，居中；目录宽 96，离正文 40，再左边至少留 48 */
+    /* 正文 684 宽，居中 */
+    .insight-view :is(.insight-page, .insight-composer) {
+        --edge: max(56px, 50cqw - 342px);
+        padding-left: var(--edge);
+    }
+    .insight-view .insight-page:not(.blank) {
+        padding-block: 56px 40px;
+    }
+    .insight-view .insight-outline {
+        top: 24px;
+    }
+    .insight-view .insight-outline ol {
+        top: 0;
+    }
+    .insight-view .insight-article:not([data-early]) .insight-verdict {
+        font: 700 32px/46px var(--font-title);
+    }
+}
+@container insight (min-width: 840px) {
+    /* 目录宽 96，离正文 40，再左边至少留 48 */
     .insight-view :is(.insight-page, .insight-composer) {
         --edge: max(184px, 50cqw - 342px);
     }
     .insight-view .insight-page:not(.blank) {
         grid-template-columns: 96px minmax(0, 855px);
-        padding: 72px 56px 40px calc(var(--edge) - 136px);
+        padding-block: 72px 40px;
+        padding-left: calc(var(--edge) - 136px);
     }
     .insight-view .insight-outline {
         top: 72px;
-    }
-    .insight-view .insight-section > .insight-verdict {
-        font: 700 32px/46px var(--font-title);
-    }
-    .insight-view .insight-composer {
-        padding-left: var(--edge);
     }
 }
