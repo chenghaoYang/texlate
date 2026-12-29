@@ -172,6 +172,20 @@ describe("稍后读", () => {
     });
 });
 
+describe("多推与少推", () => {
+    it.each(["more", "less"] as const)(
+        "撤销 %s 是收回这句话，不是反过来再说一句",
+        async (signal) => {
+            void app.react(paper, signal);
+            await app.answer(true);
+            app.undo();
+            await app.answer(true);
+            expect(app.sent).toEqual([`${signal} 甲`, "undo 甲"]);
+            expect(app.isHidden(paper)).toBe(false);
+        },
+    );
+});
+
 describe("不再显示", () => {
     it("没写成就放回来", async () => {
         void app.react(paper, "hide");
