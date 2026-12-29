@@ -1,14 +1,20 @@
 // 在 jsdom 里打开星图的台面。画布给一个什么都答应的 WebGL：位置、镜头、手势与标签照常
 // 运行，只是画不出像素。时间由假时钟推进，一帧 16 毫秒。
 
+import { createRoot } from "solid-js";
 import { vi } from "vitest";
 import type { Atlas } from "../api/client";
 import type { Paper } from "../explore/atlas/chart";
 import Desk, { type Held } from "../explore/atlas/Desk";
-import * as stages from "../explore/atlas/stage";
+import { createModel } from "../explore/atlas/model";
+import * as naming from "../explore/atlas/names";
+import type { Names } from "../explore/atlas/names";
+import * as staging from "../explore/atlas/stage";
 import type { Stage } from "../explore/atlas/stage";
 import { survey } from "../explore/atlas/survey";
 import { resetRouterForTest } from "../router";
+import { bindCommandKeys } from "../ui/commands";
+import { MenuHost } from "../ui/menu";
 import { mountToBody } from "./helpers";
 
 const WIDTH = 1440;
@@ -44,31 +50,58 @@ export function pretendScreen(webgl = true): void {
 /** 过多少毫秒 */
 export const pass = (ms = 400) => vi.advanceTimersByTimeAsync(ms);
 
+interface Arrival {
+    /** 网址里指明的论文、岛或空白 */
+    focus?: string;
+    /** 图刚重画过：换掉的那张看到哪里 */
+    held?: Held;
+    /** 接着上一次离开时看；缺省从全图开始，不受前一个用例影响 */
+    resume?: boolean;
+}
+
 export async function openDesk(
     atlas: Atlas,
-    { focus, held }: { focus?: string; held?: Held } = {},
+    { focus, held, resume = !!held }: Arrival = {},
 ) {
     window.location.hash = focus
         ? `#/atlas?focus=${encodeURIComponent(focus)}`
         : "#/atlas";
     resetRouterForTest();
-    const create = vi.spyOn(stages, "createStage");
+    const stages = vi.spyOn(staging, "createStage");
+    const names = vi.spyOn(naming, "createNames");
     const { chart, home, coast } = survey(atlas, true);
+    if (!resume)
+        createRoot((dispose) => {
+            const { setLens, showAll } = createModel(() => chart);
+            setLens("meaning");
+            showAll();
+            dispose();
+        });
     let left: Held | undefined;
-    const el = mountToBody(() => (
-        <Desk
-            chart={chart}
-            home={home}
-            coast={coast}
-            working=""
-            jobs={() => []}
-            held={held}
-            hold={(now) => (left = now)}
-        />
-    ));
-    await pass();
+    const el = mountToBody(() => {
+        bindCommandKeys();
+        return (
+            <>
+                <Desk
+                    chart={chart}
+                    home={home}
+                    coast={coast}
+                    working=""
+                    jobs={() => []}
+                    held={held}
+                    hold={(now) => (left = now)}
+                />
+                <MenuHost />
+            </>
+        );
+    });
     const map = el.querySelector<HTMLElement>(".atlas-map")!;
-    const stage = () => create.mock.results.at(-1)!.value as Stage;
+    const stage = () => stages.mock.results.at(-1)!.value as Stage;
+    if (!resume && !focus) {
+        const { camera } = stage();
+        camera.fly(camera.framing(home.box), true);
+    }
+    await pass();
     /** 这篇此刻在屏幕上的位置 */
     const at = (paper: Paper): [number, number] => {
         const { x, y } = stage().spot(paper);
@@ -96,6 +129,12 @@ export async function openDesk(
         held: () => left,
         at,
         click,
+        /** 它的点露在外面，没有被别的字盖住 */
+        bare: (paper: Paper): boolean => {
+            const { at: textAt } = names.mock.results.at(-1)!.value as Names;
+            const hit = textAt(...at(paper));
+            return !hit || ("paper" in hit && hit.paper === paper);
+        },
         /** 放大到几倍；1 是全图 */
         zoom: () => stage().camera.view.k,
         /** 屏幕上这一处是哪座岛，水面是 -1 */

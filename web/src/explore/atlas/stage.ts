@@ -87,6 +87,8 @@ export interface Stage {
     /** 指针附近最近的在场论文 */
     nearest(px: number, py: number, within: number): Paper | undefined;
     isleAt(px: number, py: number): number;
+    /** 这一处看见的那层纸比海面近多少倍。缩放以它为准，指着的东西才不会漂走 */
+    nearAt(px: number, py: number): number;
     /** 点还在换位置的途中 */
     travelling(): boolean;
     /** 安排下一帧 */
@@ -567,6 +569,15 @@ export function createStage(
         isleAt(px, py) {
             if (layout?.lens === "citation") return -1;
             return islandAt(field, ...camera.toWorld(px, py));
+        },
+        nearAt(px, py) {
+            // 从最上层往下找，第一层盖住这一处的就是看见的
+            for (let z = LAYERS - 1; z > 0; z--) {
+                const near = 1 + DEPTH * z;
+                if (layerAt(field, ...camera.toWorld(px, py, near)) >= z)
+                    return near;
+            }
+            return 1;
         },
         travelling: () => spent <= TRAVEL + STAGGER || laid < LAYERS / 2,
         wake,
