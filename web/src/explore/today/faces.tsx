@@ -1,15 +1,7 @@
 // 七种故事各有自己的版式。这里只排卡片正面：画面用剪纸，字印在最前一层纸上；
 // 外框、点击与展开在 StoryCard。bare 时只留画面，给故事页左侧的封面用。
 
-import {
-    createMemo,
-    createSignal,
-    For,
-    onCleanup,
-    onMount,
-    Show,
-    type JSX,
-} from "solid-js";
+import { createMemo, For, Show, type JSX } from "solid-js";
 import type { PaperCard, Story } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
 import { companionHue, paperPalette } from "../../art/paper";
@@ -25,6 +17,7 @@ import Title from "../../ui/Title";
 import { titleOf } from "../papers";
 import type { Span } from "./arrange";
 import { alcove, chasm, lineAt, numeral, peel, seam, washline } from "./cuts";
+import { createPlate } from "./plate";
 import { s } from "./strings";
 
 export interface FaceProps {
@@ -55,26 +48,6 @@ function Words(props: {
             </Show>
         </div>
     );
-}
-
-/** 文字块有多高，最前一层纸就留多高 */
-function createPlate(): [() => number, (el: HTMLElement) => void] {
-    let words: HTMLElement | undefined;
-    const [plate, setPlate] = createSignal(0.36);
-    onMount(() => {
-        const card = words?.offsetParent;
-        if (!words || !card) return;
-        const measure = () => {
-            if (card.clientHeight)
-                setPlate(words!.offsetHeight / card.clientHeight);
-        };
-        measure();
-        const watch = new ResizeObserver(measure);
-        watch.observe(words);
-        watch.observe(card);
-        onCleanup(() => watch.disconnect());
-    });
-    return [plate, (el) => (words = el)];
 }
 
 /** 几篇论文像手里的牌一样展开 */
@@ -198,10 +171,12 @@ export function VersusFace(props: FaceProps) {
             {(one) => (
                 <figure>
                     <PaperFace paper={one()} />
-                    <figcaption>
-                        <b>{shortName(one())}</b>
-                        {one().summary}
-                    </figcaption>
+                    <Show when={!props.bare}>
+                        <figcaption>
+                            <b>{shortName(one())}</b>
+                            {one().summary}
+                        </figcaption>
+                    </Show>
                 </figure>
             )}
         </Show>
@@ -219,7 +194,10 @@ export function VersusFace(props: FaceProps) {
             />
             <div
                 class="story-spread"
-                classList={{ stacked: !upright(), bare: props.bare }}
+                classList={{
+                    stacked: !upright() && !props.bare,
+                    bare: props.bare,
+                }}
             >
                 <div>
                     <Show when={!props.bare}>
@@ -284,19 +262,26 @@ const UNIT = 0.56;
 /** 大写字高占字号的比例 */
 const RISE = 0.72;
 
-/** 把「2.8×」分成数字与单位，按卡片能用的宽高定字号，整体居中 */
-export function setNumeral(
-    text: string,
-    widthOf: (text: string) => number,
-    box: { x: number; y: number; w: number; h: number },
-) {
+type Measure = (text: string) => number;
+interface Room {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+const splitNumeral = (text: string): [digits: string, unit: string] => {
     const [, digits, unit] = /^([\d.,/:~<>+−-]*)(.*)$/.exec(text)!;
-    const parts = digits
-        ? [
-              { text: digits, scale: 1 },
-              { text: unit.trim(), scale: UNIT },
-          ].filter((part) => part.text)
-        : [{ text, scale: 1 }];
+    return digits ? [digits, unit.trim()] : [text, ""];
+};
+
+/** 把「2.8×」分成数字与单位，按卡片能用的宽高定字号，整体居中 */
+export function setNumeral(text: string, widthOf: Measure, box: Room) {
+    const [digits, unit] = splitNumeral(text);
+    const parts = [
+        { text: digits, scale: 1 },
+        { text: unit, scale: UNIT },
+    ].filter((part) => part.text);
     const total = parts.reduce(
         (sum, part) => sum + widthOf(part.text) * part.scale,
         0,
@@ -309,6 +294,31 @@ export function setNumeral(
         x += widthOf(text) * size * scale;
         return run;
     });
+}
+
+/** 竖长的画面里数字与单位各占一行，字才大得起来 */
+export function stackNumeral(
+    text: string,
+    widthOf: Measure,
+    { w, h }: Pick<Room, "w" | "h">,
+) {
+    const [digits, unit] = splitNumeral(text);
+    const x = w * 0.08;
+    const across = w - 2 * x;
+    if (!unit) return setNumeral(digits, widthOf, { x, y: 0, w: across, h });
+    const [upper] = setNumeral(digits, widthOf, {
+        x,
+        y: h * 0.12,
+        w: across,
+        h: h * 0.36,
+    });
+    const [lower] = setNumeral(unit, widthOf, {
+        x,
+        y: h * 0.52,
+        w: across,
+        h: Math.min(h * 0.3, upper.size * RISE),
+    });
+    return [upper, lower];
 }
 
 function letterWidth(text: string): number {
@@ -324,6 +334,11 @@ export function NumberFace(props: FaceProps) {
         const { bare } = props;
         return (scene) => {
             const { w, h } = scene;
+            if (bare && h > w * 1.2)
+                return numeral(stackNumeral(title, letterWidth, scene), [
+                    w / 2,
+                    h * 0.4,
+                ])(scene);
             const box = {
                 x: w * 0.07,
                 y: h * (bare ? 0.2 : 0.12),
@@ -404,7 +419,7 @@ export function PrimerFace(props: FaceProps) {
         book()?.reasons.find(({ kind }) => kind === "cocited")?.papers.length ??
         0;
     const wide = () => props.span !== "narrow" && !props.bare;
-    const base = () => (props.bare ? 0.84 : wide() ? 0.9 : 0.985 - plate());
+    const base = () => (props.bare ? 0.8 : wide() ? 0.9 : 0.985 - plate());
     /** 引用它的论文排在旁边，每篇一条书脊 */
     const spines = createMemo(() => {
         const roll = dice(props.story.art.seed);
