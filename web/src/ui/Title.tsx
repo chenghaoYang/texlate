@@ -99,14 +99,16 @@ export default function Title(props: {
                 <For each={clauses()}>
                     {(words) => (
                         <span class="ui-clause">
-                            <Words
-                                words={words}
-                                tail={
-                                    words === clauses().at(-1)
-                                        ? tail()
-                                        : undefined
-                                }
-                            />
+                            <span>
+                                <Words
+                                    words={words}
+                                    tail={
+                                        words === clauses().at(-1)
+                                            ? tail()
+                                            : undefined
+                                    }
+                                />
+                            </span>
                         </span>
                     )}
                 </For>
