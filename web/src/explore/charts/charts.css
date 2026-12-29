@@ -1,0 +1,360 @@
+/* 榜单：一行控件、三张大封面、其余按窗口宽窄排成一到三列。 */
+
+.charts .ui-page-title {
+    margin-bottom: var(--gap-5);
+}
+.charts .ui-page-title .ui-link {
+    margin-inline-start: 6px;
+}
+
+.charts-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3) var(--gap-4);
+    margin-bottom: var(--gap-6);
+}
+/* 末尾的小箭头与内容右沿对齐，键自己的留白伸到外面 */
+.charts-bar > span {
+    display: flex;
+    gap: var(--gap-4);
+    min-width: 0;
+    margin-inline-end: -4px;
+}
+
+/* ---------- 前三名 ---------- */
+
+.charts-top {
+    --cover: min(200px, 58%);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--gap-6) var(--gap-5);
+}
+/* 名次与热度在封面右边，文字在封面下面，整块还是一个能点的条目 */
+.charts-top > .paper-lockup {
+    display: grid;
+    grid-template:
+        "cover rank" auto
+        "cover tail" 1fr
+        "text text" auto / var(--cover) minmax(0, 1fr);
+    gap: 0 var(--gap-4);
+}
+.charts-top .paper-face {
+    grid-area: cover;
+}
+.charts-top .paper-rank {
+    grid-area: rank;
+    width: auto;
+    /* 数字的顶端与封面上沿对齐 */
+    margin-top: -9px;
+    font: 700 var(--text-display) var(--font-title);
+    text-align: left;
+}
+.charts-top .paper-lockup-text {
+    grid-area: text;
+    gap: 4px;
+    padding-top: var(--gap-3);
+}
+.charts-top .paper-lockup-open {
+    font: 700 var(--text-title) var(--font-title);
+}
+.charts-top :is(.paper-lockup-gist, .paper-lockup-note) {
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    -webkit-line-clamp: 3;
+}
+.charts-top .charts-tail {
+    grid-area: tail;
+    align-self: end;
+}
+
+/* ---------- 其余各名 ---------- */
+
+.charts-rows {
+    display: grid;
+    grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
+    gap: 0 var(--gap-7);
+    margin-top: var(--gap-6);
+}
+.charts-rows > .paper-lockup {
+    min-height: 82px;
+}
+.charts-rows .paper-rank {
+    width: 30px;
+    text-align: left;
+}
+.charts-rows > .paper-lockup:has(> .paper-rank) {
+    --rank: calc(30px + var(--gap-3));
+}
+/* 第一行上面没有线 */
+.charts-rows > .paper-lockup:nth-child(-n + 2)::before {
+    content: none;
+}
+
+/* 和你有什么关系：圆点是那个方向在侧栏里的颜色 */
+.charts-tie {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.charts-tie::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--theme);
+    translate: 0 -1px;
+}
+
+/* ---------- 右端：平时写机构与热度，指到时换成动作键 ---------- */
+
+.charts-tail {
+    display: grid;
+    flex: none;
+}
+.charts-tail > * {
+    grid-area: 1 / 1;
+    transition: opacity var(--fade);
+}
+.charts-facts {
+    display: grid;
+    align-content: end;
+    min-width: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.charts-facts > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.charts-facts > span + span {
+    color: var(--ink-3);
+}
+.charts-keys {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: end;
+    gap: 6px;
+}
+.charts-tail:not(.busy) > .charts-keys,
+.charts-entry:is(:hover, :focus-within) .charts-facts,
+.charts-tail.busy > .charts-facts {
+    opacity: 0;
+}
+.charts-entry:is(:hover, :focus-within) .charts-keys {
+    opacity: 1;
+}
+.charts-rows .charts-tail {
+    width: 134px;
+}
+.charts-rows .charts-facts {
+    align-content: center;
+    text-align: right;
+}
+.charts-rows .charts-facts > span {
+    white-space: nowrap;
+}
+.charts-rows .charts-keys {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: end;
+}
+
+/* ---------- 换榜、等待与说明 ---------- */
+
+.charts-list {
+    transition: opacity var(--fade);
+}
+.charts-list.turning {
+    opacity: 0.4;
+}
+.charts-waiting {
+    animation: ui-fade-in 0.3s 0.2s ease-out backwards;
+}
+.charts-waiting i {
+    border-radius: 5px;
+    background: var(--fill-4);
+}
+.charts-waiting .charts-top > i {
+    width: var(--cover);
+    aspect-ratio: 17 / 22;
+    margin-bottom: 118px;
+}
+.charts-waiting .charts-rows > i {
+    height: 60px;
+    margin-block: 11px;
+}
+.charts-note,
+.charts-foot p {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.charts-note {
+    margin-bottom: var(--gap-5);
+}
+:is(.charts-note, .charts-foot) .ui-link {
+    margin-inline-start: 6px;
+}
+.charts-foot {
+    min-height: 1px;
+    margin-top: var(--gap-7);
+}
+.charts-foot p {
+    color: var(--ink-3);
+}
+.charts-late {
+    animation: ui-fade-in 0.3s 0.6s ease-out backwards;
+}
+
+/* ---------- 搜索结果 ---------- */
+
+.charts-found ~ :is(.charts-found, .charts-note, .charts-waiting) {
+    margin-top: var(--gap-7);
+}
+.charts-found .charts-rows {
+    margin-top: 0;
+}
+
+/* ---------- 选方向 ---------- */
+
+.charts-picker {
+    display: flex;
+    flex-direction: column;
+    width: 280px;
+    padding: 0;
+    overflow: hidden;
+}
+.charts-find {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--hairline);
+    color: var(--ink-2);
+}
+.charts-find input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.charts-find input::placeholder {
+    color: var(--ink-3);
+}
+.charts-topics {
+    height: 380px;
+    padding: 5px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+.charts-topics h3 {
+    margin: 0;
+    padding: 10px 9px 3px;
+    color: var(--ink-3);
+    font: 600 var(--text-caption) var(--font-ui);
+}
+.charts-topics [role="option"] {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 26px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font: 400 var(--text-body) var(--font-ui);
+    cursor: default;
+}
+.charts-topics [role="option"] > :is(i, svg) {
+    flex: none;
+    width: 13px;
+}
+.charts-topics [role="option"] > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.charts-topics [role="option"].at {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+/* 收藏了的一直有星标，别的指到才出现 */
+.charts-topics b {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-right: -9px;
+    color: var(--ink-3);
+    opacity: 0;
+}
+.charts-topics :is(b.on, .at > b) {
+    opacity: 1;
+}
+.charts-topics .at > b {
+    color: inherit;
+}
+.charts-topics p {
+    margin: 0;
+    padding: 12px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.charts-keep {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+    height: 34px;
+    padding: 0 14px;
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    cursor: default;
+}
+.charts-keep:is(:hover, :focus-visible) {
+    background: var(--fill-3);
+    color: var(--ink);
+    outline: none;
+}
+.charts-keep > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.charts-keep kbd {
+    color: var(--ink-3);
+    font: inherit;
+}
+
+/* ---------- 窗口宽窄 ---------- */
+
+@container page (min-width: 1480px) {
+    .charts-rows {
+        --columns: 3;
+    }
+    .charts-rows > .paper-lockup:nth-child(-n + 3)::before {
+        content: none;
+    }
+}
+@container page (max-width: 980px) {
+    .charts-rows {
+        --columns: 1;
+    }
+    .charts-rows > .paper-lockup:nth-child(2)::before {
+        content: "";
+    }
+}

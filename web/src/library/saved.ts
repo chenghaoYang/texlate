@@ -3,8 +3,8 @@
 
 import { canonArxivKey } from "../arxivId";
 import type { PaperCard } from "../api/client";
-import { isSaved, react, savedPapers } from "../explore/papers";
-import { did } from "../stores/undo";
+import { isSaved, savedPapers, send } from "../explore/papers";
+import { perform } from "../stores/undo";
 import { cardOf } from "./card";
 import { titleOf, type Entry } from "./entries";
 import { s } from "./strings";
@@ -28,22 +28,19 @@ export async function keep(
     entries: readonly Entry[],
     saved: boolean,
 ): Promise<void> {
-    const cards = entries
-        .filter((entry) => isKept(entry) !== saved)
-        .map(cardFor);
-    const write = async (next: boolean) => {
-        for (const card of cards)
-            await react(card, next ? "save" : "unsave", true);
-    };
-    await write(saved);
-    // 没写成的已经由 react 说明并还原，不再算一步
-    if (!cards.length || cards.some((card) => isSaved(card) !== saved)) return;
-    did({
+    const changing = entries.filter((entry) => isKept(entry) !== saved);
+    if (!changing.length) return;
+    const cards = changing.map(cardFor);
+    const write = (next: boolean) =>
+        Promise.all(cards.map((card) => send(card, next ? "save" : "unsave")));
+    await perform({
         key: "library:saved",
         label: (saved ? s.keptDone : s.unkeptDone)(
             cards.length,
-            titleOf(entries[0]),
+            titleOf(changing[0]),
         ),
+        about: changing.map(({ task }) => task.task_id),
+        queued: true,
         undo: () => write(!saved),
         redo: () => write(saved),
     });

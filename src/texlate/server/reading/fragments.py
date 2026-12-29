@@ -34,7 +34,7 @@ from texlate.server.reading.commands import (
     SYMBOLS,
 )
 from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
-from texlate.server.reading.mathrows import MATH_ENVS, clean, display
+from texlate.server.reading.mathrows import MATH_ENVS, NUMBERED, clean, display
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -76,6 +76,11 @@ _SETTING: Final = re.compile(
     r"|-?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|\\[A-Za-z@]+))\s*"
 )
 _SPECIAL: Final = re.compile(r"[\\{}$%~\n\t`'\[-]")
+_FORMULA: Final = re.compile(
+    rf"\\begin\s*\{{(?P<env>(?:{'|'.join(sorted(MATH_ENVS))})\*?)\}}(?P<body>.*?)"
+    r"\\end\s*\{(?P=env)\}",
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,7 +246,22 @@ def _equation(cur: Cursor, raw: str, numbers: Sequence[str]) -> Iterable[Inline]
     if begin is None:  # \[…\] 与 $$…$$，两端各两个字符
         return (display("", raw[2:-2], cur.known.labels),)
     body = raw[begin.end() : raw.rfind("\\end")]
+    if begin[1] == "subequations":
+        return _grouped(cur, body, list(numbers))
     return (display(begin[1], body, cur.known.labels, numbers),)
+
+
+def _grouped(cur: Cursor, body: str, numbers: list[str]) -> Iterable[Inline]:
+    """``subequations`` 只管编号：里面的公式各排各的，公式之间的文字照常显示。"""
+    out: list[Inline] = []
+    pos = 0
+    for match in _FORMULA.finditer(body):
+        own = numbers if match["env"] in NUMBERED else []
+        block = display(match["env"], match["body"], cur.known.labels, own)
+        del own[: len(block["rows"])]
+        out += (*_inside(cur, body[pos : match.start()]), block)
+        pos = match.end()
+    return [*out, *_inside(cur, body[pos:])]
 
 
 def read_literal(text: str, at: int) -> tuple[tuple[Inline, ...], int]:

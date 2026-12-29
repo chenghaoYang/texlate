@@ -1,31 +1,20 @@
-"""alphaXiv 发现页代理接口模型与筛选枚举。"""
+"""alphaXiv 榜单、检索与导读的接口模型与筛选枚举。"""
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from texlate.server.schemas.common import omit_none
-
-FEED_SORTS: Final[tuple[str, ...]] = (
-    "Hot",
-    "Comments",
-    "Views",
-    "Likes",
-    "GitHub",
-    "Recent",
-)
-FEED_INTERVALS: Final[tuple[str, ...]] = (
-    "3 Days",
-    "7 Days",
-    "30 Days",
-    "90 Days",
-    "All time",
+from texlate.server.schemas.explore import (
+    PaperCard,  # noqa: TC001 -- pydantic 运行时需要
 )
 
 FeedSort = Literal["Hot", "Comments", "Views", "Likes", "GitHub", "Recent"]
 FeedInterval = Literal["3 Days", "7 Days", "30 Days", "90 Days", "All time"]
+FEED_SORTS: Final[tuple[str, ...]] = get_args(FeedSort)
+FEED_INTERVALS: Final[tuple[str, ...]] = get_args(FeedInterval)
 
 
 class DiscoverTopic(BaseModel):
@@ -42,41 +31,30 @@ class DiscoverCategory(DiscoverTopic):
     custom_categories: list[DiscoverTopic]
 
 
-class DiscoverPaper(BaseModel):
-    """alphaXiv 列表代理返回的单篇论文卡片。"""
+class Chart(BaseModel):
+    """一页榜单，按名次排列。
 
-    model_config = ConfigDict(extra="allow")
+    只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，
+    原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。
 
-    id: str | None = omit_none()
-    paper_group_id: str | None = omit_none()
-    universal_paper_id: str | None = omit_none()
-    canonical_id: str | None = omit_none()
-    title: str | None = omit_none()
-    source_name: str | None = omit_none()
-    abstract: str | None = omit_none()
-    feed_description: str | None = omit_none()
-    image_url: str | None = omit_none()
-    topics: list[str] | None = omit_none()
-    github_stars: int | None = omit_none()
-    github_url: str | None = omit_none()
-    publication_date: str | None = omit_none()
-    authors: Any = None
-    organization_info: Any = None
-    paper_summary: dict[str, Any] | None = omit_none()
-    metrics: dict[str, Any] | None = omit_none()
+    本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在
+    ``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，
+    ``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到
+    这一页的时刻，连不上时给的是上一次的那份。
+    """
 
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
-class DiscoverFeedResponse(BaseModel):
-    """``GET /api/discover/feed`` 透明代理响应。"""
-
-    model_config = ConfigDict(extra="allow")
-
-    papers: list[DiscoverPaper] | None = omit_none()
-    page: int | None = omit_none()
+    page: int
+    papers: list[PaperCard]
+    library: dict[str, PaperCard] = Field(default_factory=dict)
+    themes: list[str] = Field(default_factory=list)
+    hues: dict[str, int] = Field(default_factory=dict)
+    at: float
 
 
 class DiscoverHit(BaseModel):
-    """``GET /api/discover/search`` 快速搜索建议条目。"""
+    """``GET /api/discover/search`` 快速搜索建议条目，``card`` 是它的名片。"""
 
     model_config = ConfigDict(extra="allow")
 
@@ -84,6 +62,7 @@ class DiscoverHit(BaseModel):
     paperId: str | None = omit_none()  # noqa: N815 -- alphaXiv 线协议键名
     title: str | None = omit_none()
     snippet: str | None = omit_none()
+    card: PaperCard | None = None
 
 
 class AxSummary(BaseModel):
@@ -129,11 +108,10 @@ __all__ = [
     "FEED_SORTS",
     "AxCitation",
     "AxSummary",
+    "Chart",
     "DiscoverCategory",
-    "DiscoverFeedResponse",
     "DiscoverHit",
     "DiscoverOverviewResponse",
-    "DiscoverPaper",
     "DiscoverTopic",
     "FeedInterval",
     "FeedSort",

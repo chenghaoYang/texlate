@@ -18,6 +18,7 @@ vi.mock("../api/client", async (importOriginal) => {
     return clientModuleMock(importOriginal, mocks);
 });
 
+import { PAPER_THEME_IDS } from "../theme/catalog";
 import {
     applyInterfaceTheme,
     paperTheme,
@@ -269,7 +270,9 @@ it("所有纸色卡片与阅读器共用偏好，自动预览随明暗切换且�
         expect(area.querySelectorAll(".interface-options input")).toHaveLength(
             7,
         );
-        expect(area.querySelectorAll(".paper-preview")).toHaveLength(14);
+        expect(area.querySelectorAll(".paper-preview")).toHaveLength(
+            PAPER_THEME_IDS.length,
+        );
         const bg = (key: string) =>
             area
                 .querySelector<HTMLElement>(
@@ -291,7 +294,7 @@ it("所有纸色卡片与阅读器共用偏好，自动预览随明暗切换且�
         area.querySelector<HTMLInputElement>(
             '.paper-options input[value="dawn"]',
         )!.click();
-        expect(localStorage.getItem("texlate-paper-theme")).toBe("dawn");
+        expect(paperTheme.get()).toBe("dawn");
         expect(uiPalette.get()).toBe(old.palette);
         expect(uiTheme.get()).toBe("dark");
         paperTheme.set("onedark");

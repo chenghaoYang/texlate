@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import math
 import re
 import time
@@ -26,7 +25,13 @@ from texlate.server.explore.profile import settle_hues
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.text import Space, Vector, cosine
 from texlate.server.library_index import paper_key, title_key
-from texlate.server.paper_insight import Edition, Insight, load_insight, points
+from texlate.server.paper_insight import (
+    Edition,
+    Insight,
+    load_insight,
+    model_index,
+    points,
+)
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
@@ -349,7 +354,7 @@ class CorpusLoader:
 
     def _insight(self, row: dict[str, Any]) -> tuple[tuple[float, Edition], _Insight]:
         """精读文件的版本、正文与要点；文件没变就不重读。"""
-        edition = self._edition(row)
+        edition = Edition.of(self._deps.task_dir(row["id"]), row)
         stamp = (_modified(edition.folder / "insight.json"), edition)
         cached = self._readings.get(row["id"])
         if cached is None or cached[0] != stamp:
@@ -358,10 +363,6 @@ class CorpusLoader:
             found = (reading, points(reading) if reading else None)
             cached = self._readings[row["id"]] = (stamp, found)
         return cached
-
-    def _edition(self, row: dict[str, Any]) -> Edition:
-        folder, rev = self._deps.task_dir(row["id"]), int(row["published_rev"])
-        return Edition(folder, rev, row["en_path"], row["en_sha"])
 
     def _refresh(self, rows: list[dict[str, Any]], entries: dict[str, Entry]) -> None:
         """重建条目换过、或题名与关键词改过的论文。"""
@@ -375,7 +376,9 @@ class CorpusLoader:
         folder = self._deps.task_dir(tid)
         title = " ".join(str(row["title"] or row["source_name"] or tid).split())
         aid = normalize_arxiv_id(row["arxiv_id"])[0] if row["arxiv_id"] else ""
-        words = [*json.loads(row["keywords"] or "[]"), *indexed.keywords]
+        edition = Edition.of(folder, row)
+        summary, words = model_index(row, edition)
+        words = list(dict.fromkeys([*words, *indexed.keywords]))
         return LibraryPaper(
             key=f"task:{tid}",
             row=dict(row),
@@ -386,14 +389,14 @@ class CorpusLoader:
                 title=title,
                 title_zh=indexed.title_zh,
                 published=published_of(aid),
-                summary=row["summary"] or "",
+                summary=summary,
                 abstract=indexed.abstract or indexed.abstract_original,
-                topics=list(dict.fromkeys(words))[:8],
+                topics=words[:8],
                 image=f"/api/task/{tid}/cover?rev={row['published_rev']}",
             ),
-            keywords=list(dict.fromkeys(words)),
+            keywords=words,
             abstract_original=indexed.abstract_original,
-            original=self._edition(row).original or str(row["published_rev"]),
+            original=edition.original or str(row["published_rev"]),
             references=entry.references,
             dual=confine_task_path(folder, row["path"]) if row["path"] else None,
             base=published_input_root(folder, row) / "base",

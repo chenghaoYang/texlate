@@ -386,6 +386,24 @@ class TestUsage:
             s2.close()
 
 
+def test_columns_added_later_reach_an_existing_database(tmp_path: Path) -> None:
+    store = Store(tmp_path / "old.db")
+    store.open()
+    row = mk_task_row(store)
+    store.chunks.insert_chunks(row["id"], [mk_chunk_row(1)])
+    store.library.enrich(row["id"], 1, "先蒸馏, 再适配。", ["视频理解"], original="a1")
+    for table, column in (("chunks", "sent_groups"), ("paper_insights", "original")):
+        store.conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    store.close()
+    store.open()
+    try:
+        store.chunks.insert_chunks(row["id"], [mk_chunk_row(2, sent_groups=None)])
+        (kept,) = store.library.editions(row["tenant"])
+        assert (kept["summary"], kept["indexed_original"]) == ("先蒸馏, 再适配。", "")
+    finally:
+        store.close()
+
+
 class TestCachePutBatch:
     def test_empty_batch_is_noop(self, store: Store) -> None:
         store.cache.cache_put_batch([])

@@ -17,6 +17,13 @@ import {
     type ReadingDocument,
     type ReadingSpot,
 } from "../../api/client";
+import { prepare } from "../../typography/faces";
+import {
+    fonts,
+    look as typeLook,
+    provideLongText,
+    view,
+} from "../../typography/settings";
 import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
 import { FOCUS_LINE } from "../logic/sync";
@@ -31,9 +38,6 @@ import { turn } from "./paging";
 import { heightOf, spotAt } from "./spot";
 import { rd } from "./strings";
 import "./reading.css";
-
-/** 译文、上下对照、左右对照、原文 */
-export type ReadingView = "zh" | "pair" | "side" | "en";
 
 /** 阅读器其余部分用来问「读到哪里」和「去那里」 */
 export interface ReadingHandle {
@@ -53,7 +57,6 @@ interface Props {
     title: string;
     /** 切到 PDF 时这一页留着，只是藏起来 */
     shown: boolean;
-    view: ReadingView;
     /** 打开时回到哪里 */
     start: ReadingSpot | null;
     onReady(handle: ReadingHandle): void;
@@ -64,32 +67,24 @@ interface Props {
     onPdf(): void;
 }
 
-/** 正文与公式用到的字体。先到齐再排，免得排好之后又挪动 */
-const FACES = [
-    '18px "TX Charter"',
-    '18px "TX Charter EN"',
-    '18px "TX Songti"',
-    '700 18px "TX Songti"',
+const FORMULAS = [
     "18px KaTeX_Main",
     "italic 18px KaTeX_Math",
     "18px KaTeX_Size1",
     "18px KaTeX_AMS",
 ];
-const FONT_WAIT = 600;
-
-const fontsReady = () =>
-    Promise.race([
-        Promise.all(
-            FACES.map((face) => document.fonts?.load(face).catch(() => [])),
-        ),
-        new Promise((resolve) => setTimeout(resolve, FONT_WAIT)),
+/** 正文与公式用到的字体先到齐再排，免得排好之后又挪动 */
+const fontsReady = (doc: ReadingDocument) =>
+    Promise.all([
+        prepare(fonts(), JSON.stringify(doc.blocks)),
+        ...FORMULAS.map((face) => document.fonts?.load(face).catch(() => [])),
     ]);
 
 /** 骨架晚一点才出现，打开得快时不闪一下 */
 const SKELETON_AFTER = 200;
 
-/** 页边至少留出这么多才放得下目录：150 的文字加两侧空白，与样式里 .read-toc 一致 */
-const TOC_ROOM = 190;
+/** 一行至少这么多字，两端对齐才不会把字距拉松 */
+const EVEN = 33.5;
 
 export default function ReadingPane(props: Props) {
     let pane!: HTMLElement;
@@ -153,6 +148,7 @@ export default function ReadingPane(props: Props) {
     };
     const grown = (next: Page) => {
         page = next;
+        writeOriginals();
         const last = next.tops.at(-1);
         if (last) fresh.push(last);
         if (!tending) tending = requestAnimationFrame(tend);
@@ -161,10 +157,7 @@ export default function ReadingPane(props: Props) {
     const open = async (gone: () => boolean) => {
         let next: ReadingDocument;
         try {
-            [next] = await Promise.all([
-                readingDocument(props.taskId, props.version),
-                fontsReady(),
-            ]);
+            next = await readingDocument(props.taskId, props.version);
         } catch (error) {
             if (gone()) return;
             const missing =
@@ -172,6 +165,7 @@ export default function ReadingPane(props: Props) {
             setPhase(missing ? "none" : "failed");
             return;
         }
+        await fontsReady(next);
         if (gone()) return;
         const again = !!page;
         setDoc(next);
@@ -219,35 +213,40 @@ export default function ReadingPane(props: Props) {
         cancelAnimationFrame(looking);
     });
 
-    // ---------- 语言 ----------
+    // ---------- 语言与排版 ----------
 
     /** 原文在第一次要看时才写，只看译文的人不必等它 */
     const writeOriginals = () => {
-        if (props.view === "zh" || !page) return;
+        if (view() === "zh" || !page) return;
         for (const write of page.sheet.originals.values()) write();
         page.sheet.originals.clear();
     };
+    createEffect(
+        on(view, (view) => {
+            writeOriginals();
+            pane.dataset.view = view;
+        }),
+    );
     const spotProbe = () => {
         const here = spot();
         return here ? () => heightOf(body, here) ?? undefined : undefined;
     };
-    createEffect(
-        on(
-            () => props.view,
-            (view) => {
-                holdPlace(
-                    scroller,
-                    () => {
-                        writeOriginals();
-                        pane.dataset.view = view;
-                        fitWide([body]);
-                    },
-                    spotProbe,
-                );
+    provideLongText({
+        text: () => body.textContent ?? "",
+        bilingual: () => props.shown,
+        hold(change) {
+            if (!props.shown) {
+                change();
+                width = 0; // 露出来的时候重新量
+                return;
+            }
+            const refit = () => {
+                change();
                 measure();
-            },
-        ),
-    );
+            };
+            holdPlace(scroller, refit, spotProbe);
+        },
+    });
 
     // ---------- 滚动、目录与进度 ----------
 
@@ -286,13 +285,30 @@ export default function ReadingPane(props: Props) {
         props.onScroll();
     };
 
-    /** 版心旁边还空着多少，伸出版心的宽图也算在版心里 */
+    /** 上一次按什么条件安排的宽表宽式 */
+    let fitted = "";
+    /**
+     * 版心旁边还空着多少，伸出版心的宽图也算在版心里；一行够长才两端对齐。宽表宽式按几个字宽来排，
+     * 换字号时整页一起放大，这些都没变，不用再量。
+     */
     const measure = () => {
-        const bleed =
-            getComputedStyle(article).getPropertyValue("--read-bleed");
-        const side = (scroller.clientWidth - article.offsetWidth) / 2;
-        setRoom(side - (parseFloat(bleed) || 0));
-        pane.style.setProperty("--room", `${room()}px`);
+        const style = getComputedStyle(article);
+        const px = (name: string) => parseFloat(style.getPropertyValue(name));
+        const em = px("font-size") || 1;
+        const bleed = px("--read-bleed") || 0;
+        const column = article.offsetWidth;
+        setRoom((scroller.clientWidth - column) / 2 - bleed);
+        const { align } = typeLook();
+        const letters = column / (view() === "side" ? 2 : 1) / em;
+        pane.dataset.align =
+            align !== "auto" ? align : letters >= EVEN ? "han" : "start";
+        const now = [column, bleed, px("letter-spacing") || 0]
+            .map((size) => (size / em).toFixed(2))
+            .concat(style.fontFamily, view())
+            .join();
+        if (now === fitted) return;
+        fitted = now;
+        fitWide([body]);
     };
 
     let width = 0;
@@ -301,7 +317,6 @@ export default function ReadingPane(props: Props) {
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        fitWide([body]);
         target ??= seen;
         land();
     };
@@ -399,7 +414,7 @@ export default function ReadingPane(props: Props) {
                         {(shown) => (
                             <Masthead
                                 doc={shown()}
-                                english={props.view === "en"}
+                                english={view() === "en"}
                                 arxivId={props.arxivId}
                                 fallback={props.title}
                             />
@@ -411,10 +426,10 @@ export default function ReadingPane(props: Props) {
             <Show when={phase() === "ready" && entries().length > 1}>
                 <Contents
                     entries={entries()}
-                    lang={props.view === "en" ? "en" : "zh"}
+                    lang={view() === "en" ? "en" : "zh"}
                     current={current()}
                     progress={progress()}
-                    roomy={room() >= TOC_ROOM}
+                    room={room()}
                     onPick={pick}
                 />
             </Show>

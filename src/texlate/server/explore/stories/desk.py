@@ -21,10 +21,13 @@ from texlate.server.explore.excerpt import (
 )
 from texlate.server.explore.lexicon import topics_in
 from texlate.server.explore.notes import cited, conclusion, joined
+from texlate.server.explore.stories.plainest import plainest
+from texlate.server.explore.stories.retelling import retold
 from texlate.server.explore.stories.sentences import (
     lang_of,
     main_sentence,
     opening,
+    sentences,
     stands_alone,
 )
 from texlate.server.schemas.blocks import (
@@ -155,14 +158,24 @@ class Desk:
 
     def brief(self, key: str, limit: int = 0) -> str:
         """它讲了什么，一两句，用界面语言；手头没有这种语言的介绍时为空。"""
-        return opening(self._about(key), limit)
+        return retold(opening(self._about(key), limit))
 
     def gist(self, key: str) -> str:
-        """它做了什么，只一句；没有界面语言的介绍时用原文的。"""
+        """它做了什么，只一句，没读过的人也看得懂；没有界面语言的介绍时用原文的。"""
         paper, card = self.corpus.papers.get(key), self.card(key)
-        if self.lang == "zh" and paper and (told := conclusion(paper)):
-            return opening(told[0], 1)
-        return main_sentence(self._about(key) or card.summary or card.abstract)
+        if self.lang == "zh" and paper:
+            told = [opening(part, 1) for part in conclusion(paper)[:1]]
+            title, name = f"{card.title} {card.title_zh}", nickname(card.title)
+            texts = (card.summary, card.abstract)
+            if found := plainest("".join(told), texts, title, name):
+                return found
+        return retold(main_sentence(self._about(key) or card.summary or card.abstract))
+
+    def further(self, key: str) -> str:
+        """介绍开头几句里，除了 :meth:`gist` 那一句还讲了什么；没有了就为空。"""
+        about = self._about(key)
+        rest = [x for x in sentences(opening(about)) if x != main_sentence(about)]
+        return retold(("" if self.lang == "zh" else " ").join(rest))
 
     def _about(self, key: str) -> str:
         """手头最好的一段介绍，用界面语言；没有时为空。"""

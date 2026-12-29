@@ -375,7 +375,12 @@ export default function Article(props: {
                     <Trouble
                         text={s.rewriteFailed(failed().error)}
                         of={failed()}
-                        again={{ label: s.retry, run: props.reading.rewrite }}
+                        again={
+                            failed().sections.length
+                                ? { label: s.resume, run: props.reading.write }
+                                : { label: s.retry, run: props.reading.rewrite }
+                        }
+                        onDismiss={() => void props.reading.stop()}
                     />
                 )}
             </Show>

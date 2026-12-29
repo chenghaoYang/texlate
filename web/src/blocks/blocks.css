@@ -275,11 +275,27 @@
     background: var(--accent-soft);
     color: var(--accent-text);
 }
-.doubtful {
+/* 没找到出处的数 */
+.bk-missing {
     text-decoration: underline dashed
         color-mix(in srgb, var(--ink) 40%, transparent);
     text-decoration-thickness: 1px;
     text-underline-offset: 0.24em;
+}
+/* 数和引文对不上的出处 */
+.bk-mismatch {
+    outline: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+    outline-offset: -1px;
+    background: none;
+}
+/* 句子没找到出处：一句小字，不做成标签的样子 */
+.bk-cite.bk-missing,
+.bk-cite.bk-missing:hover {
+    padding: 0;
+    background: none;
+}
+.bk-cite.bk-missing:not(:hover) {
+    color: var(--ink-3);
 }
 
 .bk-cite-card {
@@ -324,6 +340,14 @@
     color: var(--ink);
     font-weight: 500;
 }
+/* 说到的那几个数 */
+.bk-cite-card mark > b {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
+}
 .bk-cite-zh {
     margin-top: 8px !important;
     padding-top: 8px;
@@ -348,6 +372,23 @@
     margin-top: 10px;
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
+}
+/* 连同「出处」两个字一起换行 */
+.bk-from {
+    display: inline-block;
+    max-width: 100%;
+}
+.bk-key > span + span {
+    margin-left: 14px;
+}
+.bk-key i {
+    margin-inline-end: 2px;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    font-style: normal;
+}
+.bk-key .bk-missing {
+    padding: 0;
 }
 .bk-absent {
     color: var(--ink-3);
@@ -412,7 +453,7 @@
         var(--font-ui);
     white-space: nowrap;
 }
-.bk-stat.doubtful {
+.bk-stat .bk-missing {
     text-underline-offset: 0.14em;
 }
 .bk-stat small {
@@ -533,6 +574,8 @@
 /* 数字后面的页码标签另占一栏，有没有标签，数字都上下对齐 */
 .bk-slot {
     display: inline-block;
+    box-sizing: border-box;
+    padding-inline-start: 4px;
     text-align: left;
 }
 /* 突出的一行：底色往两边各探出一点，字仍和别的行对齐 */

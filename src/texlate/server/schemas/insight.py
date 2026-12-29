@@ -98,9 +98,9 @@ class InsightState(_Out):
 class InsightRequest(BaseModel):
     """对一篇论文的操作。
 
-    ``analyze`` 把精读写完：已有则不动，上次停下的接着写。``refresh`` 从头重写，
-    写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
-    分别停止精读和回答，已收到的内容保留。
+    ``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头
+    重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
+    分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)

@@ -12,7 +12,7 @@ import logging
 import re
 import time
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool
@@ -20,22 +20,21 @@ from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import httpx
+
+    from texlate.server.schemas.discover import FeedInterval, FeedSort
 
 log = logging.getLogger(__name__)
 
 _API = "https://api.alphaxiv.org"
 _THUMBNAIL = "https://thumbnails.assets.alphaxiv.org/{}v1.png"
-#: 榜单只看计算机与统计机器学习
-_SUBJECTS = json.dumps(["Computer Science", "stat.ML"], separators=(",", ":"))
+#: 没有选方向时，榜单只看计算机与统计机器学习
+_SUBJECTS = ("Computer Science", "stat.ML")
 _PARALLEL = 4
 _PAUSE = 60.0
 _TOPIC = re.compile(r"^[a-z][a-z0-9-]+$")
-
-Sort = Literal["Hot", "Likes", "Views", "GitHub"]
-Interval = Literal["3 Days", "7 Days", "30 Days", "90 Days"]
 
 
 def _new_client() -> httpx.AsyncClient:
@@ -64,22 +63,30 @@ class AlphaXiv:
         """最近一次请求没有失败；据此区分「没有这篇」和「没问成」。"""
         return time.monotonic() >= self._paused_until
 
+    def resume(self) -> None:
+        """刚失败过也马上再试；用户正等着看结果时用。"""
+        self._paused_until = 0.0
+
     @property
     def connected(self) -> bool:
         """没有刚刚才连不上；对方答复了错误也算连得上。"""
         return self.reachable or not self._cut
 
     async def feed(
-        self, sort: Sort, interval: Interval, page: int = 0
+        self,
+        sort: FeedSort,
+        interval: FeedInterval,
+        page: int = 0,
+        topics: Sequence[str] = _SUBJECTS,
     ) -> list[PaperCard] | None:
-        """一页榜单，每页 30 篇。"""
+        """一页榜单，每页 30 篇，页码从 0 开始；``topics`` 命中任一即可。"""
         body = await self.get(
             "/papers/v3/feed",
             sort=sort,
             interval=interval,
             pageNum=page,
             pageSize=30,
-            topics=_SUBJECTS,
+            topics=json.dumps(list(topics), separators=(",", ":")),
         )
         return _cards(body.get("papers")) if isinstance(body, dict) else None
 
@@ -174,16 +181,28 @@ def thumbnail(arxiv_id: str) -> str:
     return _THUMBNAIL.format(arxiv_id)
 
 
+def key_of(name: str) -> str:
+    """站内编号对应的论文键；只在 alphaXiv 发布的文章没有 arXiv 编号，另用一种键。"""
+    aid = known_id(name)
+    return f"arxiv:{aid}" if aid else f"alphaxiv:{name}"
+
+
+def id_of(card: PaperCard) -> str:
+    """缓存与排序里用的编号：arXiv 编号；没有的用论文键。"""
+    return card.arxiv_id or card.key
+
+
 def card_of(record: dict[str, Any]) -> PaperCard | None:
-    """榜单条目转名片；没有 arXiv 编号的条目不收。"""
-    aid = known_id(record.get("universal_paper_id"))
+    """榜单条目转名片；撤下的不收。"""
+    name = str(record.get("universal_paper_id") or record.get("canonical_id") or "")
+    aid = known_id(name)
     title = " ".join(str(record.get("title") or "").split())
-    if not aid or not title or record.get("withdrawn"):
+    if not name or not title or record.get("withdrawn"):
         return None
     metrics = _dict(record.get("metrics"))
     summary = _dict(record.get("paper_summary"))
     return PaperCard(
-        key=f"arxiv:{aid}",
+        key=key_of(name),
         arxiv_id=aid,
         title=title,
         authors=[str(name) for name in record.get("authors") or []],
@@ -200,7 +219,7 @@ def card_of(record: dict[str, Any]) -> PaperCard | None:
         likes=_count(metrics.get("public_total_votes")),
         stars=_count(record.get("github_stars")) or None,
         citations=_count(record.get("citations_count")) or None,
-        image=str(record.get("image_url") or thumbnail(aid)),
+        image=str(record.get("image_url") or (thumbnail(aid) if aid else "")),
     )
 
 
@@ -219,6 +238,8 @@ def _count(value: object) -> int | None:
 
 def _published(arxiv_id: str, raw: str) -> str:
     """首次提交日；站方对旧论文记的是收录日，与编号里的年月对不上时只留年月。"""
+    if not arxiv_id:
+        return raw[:10]
     month = published_of(arxiv_id)
     return raw[:10] if month and raw.startswith(month) else month
 
@@ -233,4 +254,4 @@ def _org(rows: object) -> str:
     return ""
 
 
-__all__ = ["AlphaXiv", "card_of", "known_id", "thumbnail"]
+__all__ = ["AlphaXiv", "card_of", "id_of", "key_of", "known_id", "thumbnail"]

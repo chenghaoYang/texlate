@@ -84,10 +84,13 @@ function collectLicenses(): string {
             /* 解析不到就跳过该依赖 */
         }
     }
+    const notes = (file: string) => readFileSync(path.join(rootDir, file), "utf8");
     return (
         out +
+        "\n## Fonts\n\n" +
+        notes("FONTS.txt") +
         "\n## Interface and reading palettes\n\n" +
-        readFileSync(path.join(rootDir, "PALETTES.txt"), "utf8")
+        notes("PALETTES.txt")
     );
 }
 
@@ -114,11 +117,29 @@ function katexWoff2Only(): Plugin {
     };
 }
 
+/**
+ * 内置中文字体的分片表。字还没到时宁可空着几十毫秒，也不先露出另一款字再换掉；
+ * 思源宋体的 extra 一片有 6.5 MB，全是生僻字和符号，不带，由系统宋体补上。
+ */
+function slicedFonts(): Plugin {
+    return {
+        name: "texlate-sliced-fonts",
+        enforce: "pre",
+        transform(code, id) {
+            if (!/(noto-serif-sc|lxgw-wenkai).*\.css/.test(id)) return;
+            return code
+                .replace(/@font-face\s*\{[^}]*-extra-[^}]*\}/g, "")
+                .replace(/font-display:\s*swap/g, "font-display: block");
+        },
+    };
+}
+
 const API_TARGET = process.env.VITE_API_TARGET ?? "http://127.0.0.1:8765";
 
 export default defineConfig({
     plugins: [
         solid(),
+        slicedFonts(),
         exploreFixtures(),
         pdfjsDevAssets(),
         katexWoff2Only(),

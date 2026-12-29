@@ -2,13 +2,17 @@
 
 import { createSignal } from "solid-js";
 import Icon from "../../components/Icon";
+import { typeCommands } from "../../typography/commands";
+import { warmUp } from "../../typography/parts";
+import { ty } from "../../typography/strings";
+import TypePanel from "../../typography/TypePanel";
+import { provideCommands } from "../../ui/commands";
 import Popover from "../../ui/Popover";
-import { ty } from "./strings";
-import "./type.css";
 
 export default function TypeButton() {
     let button!: HTMLButtonElement;
     const [open, setOpen] = createSignal(false);
+    provideCommands(() => ({ commands: typeCommands(() => setOpen(true)) }));
     return (
         <>
             <button
@@ -19,6 +23,8 @@ export default function TypeButton() {
                 aria-label={ty.title}
                 aria-haspopup="dialog"
                 aria-expanded={open()}
+                onPointerEnter={warmUp}
+                onFocus={warmUp}
                 onClick={() => setOpen((on) => !on)}
             >
                 <Icon name="textSize" size={17} />
@@ -30,7 +36,7 @@ export default function TypeButton() {
                 label={ty.title}
                 class="type-panel"
             >
-                <h2>{ty.title}</h2>
+                <TypePanel />
             </Popover>
         </>
     );

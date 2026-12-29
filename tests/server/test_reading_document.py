@@ -80,6 +80,48 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
 
 
+_PAIR = "\\begin{align}a&=b\\label{b}\\\\%s c&=d\\label{c}\\end{align}"
+_GROUP = "\\begin{subequations}\\label{a}%s\\end{subequations}"
+
+
+@pytest.mark.parametrize(
+    ("formulas", "shown", "last", "told"),
+    [
+        pytest.param(
+            _GROUP % (_PAIR % ""),
+            *("[a&=b#2a | c&=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="one formula in a group",
+        ),
+        pytest.param(
+            _GROUP % "\\begin{equation}a=b\\label{b}\\end{equation} where we have "
+            "\\begin{equation}c=d\\label{c}\\end{equation}",
+            *("[a=b#2a] where we have [c=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="two formulas in a group",
+        ),
+        pytest.param(
+            _PAIR % "\n% z&=w\\\\\n",
+            *("[a&=b#2 | c&=d#3]", 4, "<?>, <(2)>, <(3)>"),
+            id="row commented out",
+        ),
+    ],
+)
+def test_equation_numbers_stay_in_step_inside_a_paragraph(
+    tmp_path: Path, formulas: str, shown: str, last: int, told: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        "We begin with the first quantity \\begin{equation}x=y\\end{equation} "
+        f"and add the others {formulas} until we reach the last "
+        "\\begin{equation}p=q\\end{equation} as told by \\eqref{a}, \\eqref{b}, "
+        "\\eqref{c}.",
+        "\\usepackage{amsmath}",
+    )
+    assert line == (
+        f"译We begin with the first quantity [x=y#1] and add the others {shown} "
+        f"until we reach the last [p=q#{last}] as told by {told}."
+    )
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:
@@ -182,6 +224,45 @@ def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{enumerate}}\\begin{{multicols}}{{2}}\\item {LONG}\\item {LONG}"
+            "\\begin{quote}A quote that belongs to the second item.\\end{quote}"
+            f"\\end{{multicols}}\\item {LONG}\\end{{enumerate}}",
+            [
+                *("1.", f"  译{LONG}", "2.", f"  译{LONG}", "  quote"),
+                "    译A quote that belongs to the second item.",
+                *("3.", f"  译{LONG}"),
+            ],
+            id="items set in columns",
+        ),
+        pytest.param(
+            f"\\begin{{takeaway}}{LONG}\\end{{takeaway}}",
+            [f"译{LONG}"],
+            id="item written by the environment",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\begin{{itemize}}\\item {LONG}"
+            "\\end{itemize}\\end{itemize}",
+            ["-", f"  译{LONG}"],
+            id="only a list inside",
+        ),
+        pytest.param(
+            "\\begin{itemize}\n% \\item gone\n\\end{itemize}",
+            [],
+            id="items commented out",
+        ),
+    ],
+)
+def test_lists_without_items_of_their_own_keep_their_content(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    preamble = "\\newenvironment{takeaway}{\\begin{itemize}\\item[]}{\\end{itemize}}"
+    assert _lines(tmp_path, f"{LONG}\n\n{body}", preamble) == [f"译{LONG}", *shown]
+
+
 def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
@@ -217,6 +298,23 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
 
 
 # -------------------------------------------------------------- 图、表与算法
+
+
+@pytest.mark.parametrize("options", ["{0},{1}", "{1},{0}"])
+def test_options_are_found_wherever_they_are_written(
+    tmp_path: Path, options: str
+) -> None:
+    title = options.format("title={Hint for you}", "colback=white")
+    language = options.format("language=C", "numbers=left")
+    document = read_paper(
+        tmp_path,
+        f"\\begin{{tcolorbox}}[{title}]{LONG}\\end{{tcolorbox}}\n\n"
+        f"\\begin{{lstlisting}}[{language}]\nreturn 0;\n\\end{{lstlisting}}",
+        "\\usepackage{tcolorbox,listings}",
+    )
+    box, code = document["blocks"]
+    assert sketch([box])[0].endswith("Hint for you")
+    assert code["language"] == "c"
 
 
 def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -> None:
@@ -266,6 +364,77 @@ def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
     ]
 
 
+_HEAD = "\\toprule Name & Value\\\\\\midrule\\end"
+_FIRST_PAGE = f"\\caption{{The settings.}}\\label{{tab:a}}\\\\{_HEAD}firsthead\n"
+_LATER_PAGES = f"\\caption[]{{The settings (continued).}}\\\\{_HEAD}head\n"
+_FEET = (
+    "\\midrule\\multicolumn{2}{r}{Continued on the next page}\\\\\\endfoot\n"
+    "\\bottomrule\\multicolumn{2}{l}{Chosen by hand}\\\\\\endlastfoot\n"
+)
+_ROWS = "Rate & 0.1\\\\\nDecay & 0.2\\\\\n"
+_ROW_LINES = ["Rate | 0.1", "Decay | 0.2"]
+
+
+@pytest.mark.parametrize(
+    ("table", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{longtable}}{{ll}}{_FIRST_PAGE}{_LATER_PAGES}{_FEET}{_ROWS}"
+            "\\end{longtable}",
+            [
+                "table 1: 译The settings.",
+                *(f"  {x}" for x in ("Name | Value", *_ROW_LINES)),
+                "  <2x1>译Chosen by hand",
+            ],
+            id="head and foot on every page",
+        ),
+        pytest.param(
+            f"\\begin{{center}}\\begin{{xltabular}}{{\\linewidth}}{{lX}}{_LATER_PAGES}"
+            f"{_FIRST_PAGE}{_ROWS}\\end{{xltabular}}\\end{{center}}",
+            [
+                "table 1: 译The settings.",
+                *(f"  {x}" for x in ("Name | Value", *_ROW_LINES)),
+            ],
+            id="head of later pages first",
+        ),
+        pytest.param(
+            "\\begin{longtblr}[caption={The settings.},label={tab:a}]{ll}"
+            f"{_ROWS}\\end{{longtblr}}",
+            ["table 1: EN The settings.", *(f"  {x}" for x in _ROW_LINES)],
+            id="caption among the options",
+        ),
+        pytest.param(
+            "\\begin{table}\\caption{The settings.}\\label{tab:a}"
+            f"\\begin{{supertabular}}{{ll}}{_ROWS}\\end{{supertabular}}\\end{{table}}",
+            ["table 1: 译The settings.", *(f"  {x}" for x in _ROW_LINES)],
+            id="inside a float",
+        ),
+    ],
+)
+def test_tables_that_break_across_pages_read_as_one_table(
+    tmp_path: Path, table: str, shown: list[str]
+) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n{table}\n\nSee Table~\\ref{{tab:a}}.")
+    assert lines[1:] == [*shown, "EN See <Table 1>."]
+
+
+def test_long_tables_without_a_caption_still_take_a_number(tmp_path: Path) -> None:
+    def table(rows: str, name: str = "longtable") -> str:
+        return f"\\begin{{{name}}}{{ll}}{rows}\\end{{{name}}}\n\n"
+
+    body = (
+        table(_ROWS)
+        + table(_ROWS, name="longtable*")
+        + f"{{\\def\\LTcaptype{{none}} % not counted\n{table(_ROWS)}}}"
+        + table(f"\\caption{{The settings.}}\\\\{_ROWS}")
+    )
+    assert _lines(tmp_path, body) == [
+        *(_ROW_LINES * 3),
+        "table 2: 译The settings.",
+        *(f"  {x}" for x in _ROW_LINES),
+    ]
+
+
 def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None:
     def table(cell: str) -> str:
         return f"\\begin{{tabular}}{{l}}{cell}\\\\\\end{{tabular}}"
@@ -295,6 +464,70 @@ def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None
     ]
 
 
+def test_float_types_added_by_the_paper_do_not_count_as_figures(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{LONG} See \\cref{{p:a}}.\n\n"
+        "\\begin{prompt}[t]\\caption{The words we sent.}\\label{p:a}"
+        f"\\begin{{quote}}{LONG}\\end{{quote}}\\end{{prompt}}\n\n"
+        "\\begin{minipage}{5cm}\\captionsetup{type=scheme}\\includegraphics{a}"
+        "\\caption{The steps of the method.}\\end{minipage}\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture of it.}\\end{figure}",
+        "\\usepackage{caption,cleveref}\\newfloat{prompt}{t}{lop}",
+        a_png="PNG",
+    )
+    assert lines == [
+        f"译{LONG} See <Prompt 1>.",
+        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("figure : 译The steps of the method.", "  a.png"),
+        *("figure 1: 译A picture of it.", "  a.png"),
+    ]
+
+
+_OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"
+
+
+@pytest.mark.parametrize(
+    ("preamble", "opening"),
+    [
+        pytest.param(
+            f"\\makeatletter\\renewcommand{{\\@maketitle}}{{\\@title {_OPENING}}}",
+            "\\maketitle",
+            id="in the title block",
+        ),
+        pytest.param(
+            f"\\teaser{{{_OPENING.replace('captionof{figure}', 'caption')}}}",
+            "\\maketitle",
+            id="in a command of the template",
+        ),
+        pytest.param(
+            "",
+            f"\\twocolumn[{{\\maketitle\\begin{{center}}{_OPENING}\\end{{center}}}}]",
+            id="above both columns",
+        ),
+    ],
+)
+def test_a_figure_set_with_the_title_opens_the_page(
+    tmp_path: Path, preamble: str, opening: str
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{opening}\\begin{{abstract}}{LONG}\\end{{abstract}}\\section{{Method}}\n"
+        f"{LONG} See Figure~\\ref{{fig:a}}.\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A later picture.}\\end{figure}",
+        f"\\usepackage{{caption}}\\title{{A Title}}{preamble}",
+        a_png="PNG",
+    )
+    assert lines == [
+        *("figure 1: EN What it does.", "  a.png"),
+        *("abstract", f"  译{LONG}"),
+        *("# 1 译Method", f"译{LONG} See <Figure 1>."),
+        *("figure 2: 译A later picture.", "  a.png"),
+    ]
+
+
 def test_restyled_floats_still_hide_their_placement(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
@@ -313,6 +546,120 @@ def test_table_captions_outside_floats_still_show(tmp_path: Path) -> None:
         "\\usepackage{caption}",
     )
     assert lines[1:] == ["table 1: 译A table set by hand.", "  a | b"]
+
+
+_HAND_PICTURE = "\\includegraphics{a}\\captionof{figure}{A picture set by hand.}"
+_HAND_TABLE = (
+    "\\captionof{table}{A table set by hand.}"
+    "\\begin{tabular}{ll}a & b\\\\\\end{tabular}"
+)
+_PICTURE_LINES = ["figure 1: 译A picture set by hand.", "  a.png"]
+_TABLE_LINES = ["table 1: 译A table set by hand.", "  a | b"]
+
+
+def _box(content: str) -> str:
+    return f"\\begin{{minipage}}{{.5\\textwidth}}{content}\\end{{minipage}}"
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{center}}{_box(_HAND_PICTURE)}{_box(_HAND_TABLE)}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="two boxes side by side",
+        ),
+        pytest.param(
+            f"\\begin{{center}}{_HAND_PICTURE}\n\n{_HAND_TABLE}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="two captions in one box",
+        ),
+        pytest.param(
+            f"\\begin{{center}}\\begin{{tabular}}{{cc}}{_box(_HAND_PICTURE)}"
+            f"&{_box(_HAND_TABLE)}\\end{{tabular}}\\end{{center}}",
+            [*_PICTURE_LINES, *_TABLE_LINES],
+            id="cells of a layout table",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\item {LONG}\\begin{{center}}{_HAND_TABLE}"
+            f"\\end{{center}}\\item {LONG}\\end{{itemize}}",
+            ["-", f"  译{LONG}", *(f"  {x}" for x in _TABLE_LINES), "-", f"  译{LONG}"],
+            id="item of a list",
+        ),
+    ],
+)
+def test_floats_set_by_hand_show_once_at_any_depth(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    assert _lines(tmp_path, body, "\\usepackage{caption}", a_png="PNG") == shown
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{multicols}}{{2}}{LONG}\n\n{_HAND_PICTURE}\n\n{LONG}\n\n"
+            f"{_HAND_TABLE}\n\n{LONG}\\end{{multicols}}",
+            [
+                *(f"译{LONG}", *_PICTURE_LINES, f"译{LONG}"),
+                *("table 1: 译A table set by hand.", "a | b", f"译{LONG}"),
+            ],
+            id="columns",
+        ),
+        pytest.param(
+            f"\\begin{{itemize}}\\item {LONG}\n{_HAND_PICTURE}\n"
+            f"\\item {LONG}\\end{{itemize}}",
+            [
+                "-",
+                f"  译{LONG}",
+                *(f"  {x}" for x in _PICTURE_LINES),
+                "-",
+                f"  译{LONG}",
+            ],
+            id="items of a list",
+        ),
+        pytest.param(
+            f"{LONG}\n{_HAND_PICTURE}\n{LONG}",
+            [f"译{LONG} 译{LONG}", *_PICTURE_LINES],
+            id="middle of a paragraph",
+        ),
+        pytest.param(
+            f"\\begin{{tcolorbox}}{LONG}\n\n{_HAND_PICTURE}\\end{{tcolorbox}}",
+            ["box", f"  译{LONG}", *(f"  {x}" for x in _PICTURE_LINES)],
+            id="framed box",
+        ),
+    ],
+)
+def test_floats_set_by_hand_leave_the_text_around_them_alone(
+    tmp_path: Path, body: str, shown: list[str]
+) -> None:
+    preamble = "\\usepackage{caption,multicol,tcolorbox}"
+    assert _lines(tmp_path, body, preamble, a_png="PNG") == shown
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        "\\begin{{algorithm}}\\caption{{{0}}}{1}\\end{{algorithm}}",
+        "\\captionsetup{{type=algorithm}}\\caption{{{0}}}{1}",
+    ],
+)
+def test_captions_inside_another_float_are_not_repeated(
+    tmp_path: Path, inner: str
+) -> None:
+    code = "\\begin{algorithmic}\\State $x$\\end{algorithmic}"
+    boxes = [_box(inner.format(f"Counting {way}", code)) for way in ("up", "down")]
+    lines = _lines(
+        tmp_path,
+        f"\\begin{{figure}}{''.join(boxes)}\\end{{figure}}",
+        "\\usepackage{caption,algorithm,algpseudocode}",
+    )
+    assert lines == [
+        "algorithm 1: 译Counting up",
+        "  $x$",
+        "algorithm 2: 译Counting down",
+        "  $x$",
+    ]
 
 
 _PSEUDOCODE = (

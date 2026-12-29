@@ -34,7 +34,7 @@ def _progress(point: dict[str, Any], pages: int) -> float:
 
 
 def read_outline(dual: Path | None, sections: list[LibrarySection]) -> Outline:
-    """读取页数与章节位置；对位缓存还没生成时只有页数。"""
+    """读取页数与章节位置；对位缓存还没生成或已损坏时只有页数。"""
     outline = Outline({}, {})
     if dual is None:
         return outline
@@ -55,7 +55,7 @@ def read_outline(dual: Path | None, sections: list[LibrarySection]) -> Outline:
                 for section, point in points
                 if point
             )
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return outline
 

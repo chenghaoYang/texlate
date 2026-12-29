@@ -27,5 +27,6 @@ only the minimal macro surface needed to compile affected papers is
 reimplemented here. See the header comment in each stub file.
 
 Web bundle — the built SPA (`web/dist`, produced by `npm run build`)
-includes pdf.js viewer assets (Apache-2.0) and other npm dependencies;
+includes pdf.js viewer assets (Apache-2.0), four typefaces under the SIL
+Open Font License (listed in `web/FONTS.txt`) and other npm dependencies;
 its own `THIRD_PARTY_LICENSES.txt` is generated alongside the bundle.

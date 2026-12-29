@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.blockio import ObjectStream, check_block
 from texlate.server.insight_prompt import answer_prompt, reading_prompt
@@ -32,6 +32,8 @@ _MAX_FOLLOWUPS = 3
 _KEPT_TURNS = 6
 _PART = re.compile(r'"part"\s*:\s*"(\w+)"')
 _PART_WINDOW = 400
+#: 结尾那一行才有的字段：接下来可以问什么
+_LAST = "questions"
 
 
 class InsightError(RuntimeError):
@@ -120,22 +122,19 @@ class Scribe:
 
         ``begin`` 在助手刚开始写某一节时收到节名，这一块此时还没有写完。
         """
-        stream, sources = ObjectStream(), self.material.sources()
-        heard, ended = "", False
+        stream, sources = ObjectStream(last=_LAST), self.material.sources()
+        heard = ""
 
-        def take(text: str) -> None:
-            nonlocal ended
-            for record in stream.feed(text):
-                part = str(record.get("part", ""))
-                if part == "next":
-                    ended = True
-                    target.followups = _questions(record.get("questions"))
+        def take(records: list[dict[str, Any]]) -> None:
+            for record in records:
+                if _LAST in record:
+                    target.followups = _questions(record[_LAST])
                     self.saved()
                     continue
                 checked = check_block(record, sources)
                 target.dropped += checked.dropped
                 if checked.block:
-                    place(part, checked.block)
+                    place(str(record.get("part", "")), checked.block)
                 self.saved()
 
         def hear(text: str) -> None:
@@ -144,7 +143,7 @@ class Scribe:
             heard = (heard + text)[-_PART_WINDOW:]
             for part in _PART.findall(heard)[-1:]:
                 begin(part)
-            take(text)
+            take(stream.feed(text))
 
         def think(tokens: int) -> None:
             # 只供界面查看进度，不值得为它落盘。
@@ -153,10 +152,11 @@ class Scribe:
 
         reply = await run_agent(prompt, agent=self.agent, on_text=hear, on_think=think)
         if not heard:
-            take(reply.text)
+            take(stream.feed(reply.text))
+        take(stream.close())
         target.model = reply.model
         target.dropped += stream.broken
-        return ended
+        return stream.ended
 
 
 def gist(block: Block) -> str:

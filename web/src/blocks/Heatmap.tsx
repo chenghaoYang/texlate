@@ -8,6 +8,7 @@ import { decimals, num, withUnit } from "./numbers";
 import { textWidth } from "./plot";
 import { langOf } from "./prose";
 import { s } from "./strings";
+import { heatmapTable } from "./tables";
 
 const GAP = 2;
 
@@ -110,15 +111,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
                 )
             }
             readout={readout()}
-            data={{
-                columns: ["", ...props.block.x_labels],
-                rows: props.block.y_labels.map((label, y) => [
-                    label,
-                    ...props.block.x_labels.map((_, x) =>
-                        text(props.block.values[y]?.[x] ?? null),
-                    ),
-                ]),
-            }}
+            data={heatmapTable(props.block)}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"

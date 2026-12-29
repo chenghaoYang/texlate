@@ -23,10 +23,11 @@ import {
     titleOf,
     type Entry,
 } from "./entries";
+import { enrichPaper } from "./filing";
 import { findSections } from "./filters";
 import { DOT, pageOf } from "./note";
 import { troubleOf } from "./progress";
-import { enrichPaper, groupOf } from "./shelf";
+import { groupOf } from "./shelf";
 import { a, month, s } from "./strings";
 import { ago } from "./when";
 

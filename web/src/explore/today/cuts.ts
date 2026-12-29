@@ -23,13 +23,15 @@ import {
     wholeSheet,
 } from "../../art/shapes";
 
+/** 长短三条波，后一个数是起伏的大小 */
+const WAVES = [
+    [46, 1],
+    [21, 0.42],
+    [9.5, 0.16],
+];
 /** 一道剪口的起伏：长短三条波叠在一起 */
 function ripple(dice: Dice, size: number): (t: number) => number {
-    const waves = [
-        [46, 1],
-        [21, 0.42],
-        [9.5, 0.16],
-    ].map(([length, weight]) => ({
+    const waves = WAVES.map(([length, weight]) => ({
         k: (Math.PI * 2) / (length * dice.between(0.85, 1.2)),
         weight,
         phase: dice.between(0, Math.PI * 2),
@@ -70,20 +72,28 @@ export const chasm =
 /** 另一半用的浅纸，印深色字 */
 export const PALE = 0.9;
 
+/** 口子每一层比中线宽出多少 */
+const TEAR = [0.9, 2.5, 4.2];
+const waver = (upright: boolean) => (upright ? 2.2 : 1.6);
+/** 口子的边最远离中线多少，画幅短边的百分之几。文字排在它外面 */
+export const seamReach = (upright: boolean): number =>
+    Math.max(...TEAR) +
+    waver(upright) * WAVES.reduce((sum, [, weight]) => sum + weight, 0);
+
 /** 两张纸一深一浅对开，中间撕开一道口子，一层层露到底下的点睛色。
     upright 为左右对开，否则上下；at 是口子的位置 */
 export const seam =
     (partner: number, upright: boolean, at = 0.5): Design =>
     (scene) => {
         const { w, h, dice } = scene;
-        const cut = ripple(dice, upright ? 2.2 : 1.6);
+        const cut = ripple(dice, waver(upright));
         const middle = (upright ? w : h) * at;
         const [near, far] = upright ? [leftOf, rightOf] : [over, below];
         const sheets: Sheet[] = [
             { solid: [wholeSheet(scene)], depth: 0, accent: true },
         ];
         // 越靠上的一层口子越宽，两边各自往中间色过渡
-        for (const [i, gap] of [0.9, 2.5, 4.2].entries()) {
+        for (const [i, gap] of TEAR.entries()) {
             const front = i === 2;
             const own = ripple(dice, front ? 0 : 0.35);
             sheets.push(

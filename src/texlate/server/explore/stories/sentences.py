@@ -15,11 +15,16 @@ if TYPE_CHECKING:
 _HAN: Final = re.compile(r"[一-鿿]")
 _SENTENCES: Final = {
     "zh": re.compile(r"[^。！？]+[。！？]?"),
-    "en": re.compile(r"\S.*?(?:[.!?](?=\s+[A-Z\"“])|$)", re.DOTALL),
+    "en": re.compile(
+        r"\S.*?(?:(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\bal)(?<!\bcf)(?<!\bFig)(?<!\bSec)"
+        r"[.!?](?=\s+[A-Z\"“])|$)",
+        re.DOTALL,
+    ),
 }
 #: 说自己做了什么的句子：提出了什么的优先，其次是发现了什么
 _WHO: Final = {
-    "zh": r"(?:我们|本文|本研究|该(?:方法|框架|研究|论文|工作)|研究(?:人员|者|团队)).{0,24}?",
+    "zh": r"(?:我们|作者|论文|本文|本研究|该(?:方法|框架|研究|工作)|研究(?:人员|者|团队))"
+    r".{0,24}?",
     "en": r"\b(?:we|this (?:paper|work|study|report|article))\b.{0,50}?\b",
 }
 _DID: Final = {
@@ -41,7 +46,7 @@ _DID: Final = {
 }
 #: 接着上文往下说的句子，和一开头就指着上文的句子，单独拿出来都读不懂
 _CONTINUES = re.compile(
-    r"^(?:此外|另外|因此|然而|不过|最后|同时|also|and|but|moreover|furthermore"
+    r"^(?:此外|另外|因此|然而|不过|接下来|最后|同时|also|and|but|moreover|furthermore"
     r"|additionally|in addition|however|finally|thus|therefore|hence|then|second)",
     re.IGNORECASE,
 )
@@ -86,9 +91,7 @@ def opening(text: str, limit: int = 0) -> str:
         if out and len(out) + len(sentence) > (limit or _BRIEF[lang]):
             break
         out += ("" if lang == "zh" or not out else " ") + sentence
-    if lang == "zh" and out[-1] not in "。！？":
-        out += "。"
-    return out
+    return ended(out) if lang == "zh" else out
 
 
 def stands_alone(sentence: str) -> bool:
@@ -96,12 +99,21 @@ def stands_alone(sentence: str) -> bool:
     return not (_CONTINUES.match(sentence) or _POINTS.match(sentence))
 
 
-def main_sentence(text: str) -> str:
-    """一段介绍里说做了什么的那一句：摘要开头常常只是背景。没有这样的就取第一句。"""
-    said = sentences(text)
-    alone = [sentence for sentence in said if not _CONTINUES.match(sentence)]
+def deed(text: str) -> str:
+    """一段介绍里说自己做了什么的那一句，摘要开头常常只是背景；没有这样的句子时为空。"""
+    alone = [each for each in sentences(text) if not _CONTINUES.match(each)]
     found = (x for pattern in _DID[lang_of(text)] for x in alone if pattern.search(x))
-    return next(found, next(iter(said), ""))
+    return next(found, "")
+
+
+def main_sentence(text: str) -> str:
+    """最能代表一段介绍的一句：说做了什么的，没有就取第一句。"""
+    return deed(text) or next(iter(sentences(text)), "")
+
+
+def ended(text: str) -> str:
+    """补上句号。"""
+    return text if text[-1] in "。！？" else f"{text}。"
 
 
 def closest(about: str, texts: Sequence[str]) -> str:
@@ -114,6 +126,8 @@ def closest(about: str, texts: Sequence[str]) -> str:
 
 __all__ = [
     "closest",
+    "deed",
+    "ended",
     "lang_of",
     "main_sentence",
     "opening",

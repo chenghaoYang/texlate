@@ -118,6 +118,13 @@ def test_a_wrong_page_is_corrected_only_when_there_is_one_match() -> None:
     assert pages.locate("See above", 3) == 3  # noqa: PLR2004 -- 上面写在第 3 页
 
 
+def test_a_quote_is_followed_to_the_nearest_page_it_now_stands_on() -> None:
+    pages = Pages({2: "Costs fall by half.", 5: "See above.", 9: "See above."})
+    assert pages.moved("Costs fall by half", 3) == 2  # noqa: PLR2004 -- 只在第 2 页
+    assert [pages.moved("See above", at) for at in (4, 5, 8)] == [5, 5, 9]
+    assert pages.moved("No such line", 3) == 3  # noqa: PLR2004 -- 找不到就不动
+
+
 @pytest.mark.parametrize(
     ("quote", "found"),
     [
