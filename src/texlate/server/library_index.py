@@ -9,20 +9,26 @@ from contextlib import suppress
 from html import unescape
 from itertools import pairwise
 from operator import itemgetter
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.sandbox import find_tool, run_process
-from texlate.core.texscan import mask_tex
-from texlate.latex.flatten import resolve_input
 from texlate.server._common import confine_task_path, published_input_root
 from texlate.server.bibexport import clean_bib_text
+from texlate.server.reading.abstract import read_abstract, read_heading
+from texlate.server.reading.paper import open_paper, read_translations, spans_of
 from texlate.server.schemas.library import (
     LibraryPaper,
     LibrarySection,
     LibrarySuggestion,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from pathlib import Path
+
+    from texlate.server.reading.naming import Lang
+    from texlate.server.reading.paper import Paper
 
 _HEADING = re.compile(
     rb"\\(chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]*\])?\s*\{\s*$"
@@ -124,19 +130,24 @@ def _filled_title(en: str, zh: str, title: str) -> str:
     return _plain_title(_HOLE.sub(lambda hole: words.get(hole[0], ""), zh))
 
 
-def _title_zh(dual: Path | None, title: str) -> str:
+def _title_zh(rows: Iterable[Mapping[str, Any]], title: str) -> str:
     """译本里与原标题一致的译块即中文标题。它常在正文之后才被切到，因此逐块查找。"""
-    if dual is None or not dual.is_file():
-        return ""
-    try:
-        chunks = json.loads(dual.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
-        return ""
-    found = (_filled_title(c.get("en") or "", c.get("zh") or "", title) for c in chunks)
+    found = (_filled_title(r.get("en") or "", r.get("zh") or "", title) for r in rows)
     return next(filter(None, found), "")
 
 
-def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
+def _headings(
+    base: Path,
+    chunks: list[dict[str, Any]],
+    paper: Paper | None,
+    rows: Mapping[int, Mapping[str, Any]],
+) -> list[LibrarySection]:
+    def said(chunk: dict[str, Any], lang: Lang) -> str:
+        tex = chunk["src_text"] if lang == "en" else chunk["translation"] or ""
+        if paper is None:
+            return _plain(tex)
+        return read_heading(paper, rows.get(chunk["seq"], {}), lang, tex)
+
     sources: dict[str, bytes] = {}
     headings = []
     for c in chunks:
@@ -151,8 +162,8 @@ def _headings(base: Path, chunks: list[dict[str, Any]]) -> list[LibrarySection]:
                     sources[name] = path.read_bytes()
         start = c["byte_start"]
         match = _HEADING.search(sources[name][max(0, start - 256) : start])
-        original = _plain(c["src_text"])
-        title = _plain(c["translation"] or "") or original
+        original = said(c, "en")
+        title = said(c, "zh") or original
         if title:
             headings.append(
                 LibrarySection(
@@ -233,62 +244,20 @@ def _keywords(title: str, abstract: str, sections: list[LibrarySection]) -> list
     return list(terms.values())[:8]
 
 
-def _abstract_inputs(base: Path, dual: Path) -> set[str]:
-    """多文件模板可能把摘要环境写在主文件中，正文全部由子文件提供。"""
-    revision = json.loads(dual.with_name("revision.json").read_text(encoding="utf-8"))
-    main = confine_task_path(base, revision["content"]["main"])
-    if main is None:
-        return set()
-    text = mask_tex(main.read_text(encoding="utf-8"))
-    files = set()
-    for body in re.findall(
-        r"\\begin\{abstract\}(.*?)\\end\{abstract\}", text, re.DOTALL
-    ):
-        for name in re.findall(r"\\input\s*\{([^{}]+)\}", body):
-            path = resolve_input(name.strip(), str(main.parent), str(base))
-            if path:
-                files.add(Path(path).relative_to(base.resolve()).as_posix())
-    return files
-
-
-def _math_text(text: str, marks: dict[str, str]) -> str:
-    """保留摘要中的倍率、误差等符号，不将复杂公式去掉命令后误读成数字。"""
-    for tag, formula in marks.items():
-        if tag.startswith("[[MATH_"):
-            value = formula.strip("$").replace(r"\times", "×").replace(r"\pm", "±")
-            if re.fullmatch(r"[\d.,+×±=% -]+", value):
-                text = text.replace(tag, value)
-    return text
-
-
-def _abstract_text(
-    base: Path, dual: Path | None, chunks: list[dict[str, Any]]
+def _summary(
+    paper: Paper | None,
+    rows: Mapping[int, Mapping[str, Any]],
+    chunks: list[dict[str, Any]],
 ) -> tuple[str, str]:
-    """仅在摘要由子文件提供或含数学符号时回读已发布的双语片段。"""
-    rows = [c for c in chunks if c["kind"] == "abstract"]
-    marks = {}
-    if dual and (not rows or any("[[MATH_" in c["src_text"] for c in rows)):
-        with suppress(OSError, ValueError, KeyError):
-            inputs = set() if rows else _abstract_inputs(base, dual)
-            if inputs or rows:
-                dual_rows = json.loads(dual.read_text(encoding="utf-8"))["chunks"]
-                marks = {c["seq"]: c["ph"] for c in dual_rows if c.get("ph")}
-                if inputs:
-                    rows = [
-                        {
-                            "src_text": c["en"],
-                            "translation": c.get("zh"),
-                            "seq": c.get("seq"),
-                        }
-                        for c in dual_rows
-                        if c.get("kind") == "para" and c.get("src_file") in inputs
-                    ]
-    originals, translated = [], []
-    for row in rows:
-        ph = marks.get(row["seq"], {})
-        originals.append(_math_text(row["src_text"], ph))
-        translated.append(_math_text(row["translation"] or row["src_text"], ph))
-    return _plain(" ".join(originals)), _plain(" ".join(translated))
+    """双语摘要。没有 LaTeX 源码可查时，取标成摘要的译块，公式与命令略去。"""
+    found = read_abstract(paper, rows) if paper else ("", "")
+    if found[0]:
+        return found[0], found[1] or found[0]
+    marked = [c for c in chunks if c["kind"] == "abstract"]
+    return (
+        _plain(" ".join(c["src_text"] for c in marked)),
+        _plain(" ".join(c["translation"] or c["src_text"] for c in marked)),
+    )
 
 
 def _pdf_paragraph(text: str) -> str:
@@ -417,9 +386,11 @@ def build_paper(
         title_zh = _pdf_title_zh(dual.parent, title)
     else:
         base = published_input_root(root, row) / "base"
-        original, abstract = _abstract_text(base, dual, chunks)
-        headings = _headings(base, chunks)
-        title_zh = _title_zh(dual, title)
+        paper = open_paper(root, row, spans_of(chunks))
+        rows = read_translations(dual)
+        original, abstract = _summary(paper, rows, chunks)
+        headings = _headings(base, chunks, paper, rows)
+        title_zh = _title_zh(rows.values(), title)
     if row["kind"] not in {"arxiv_html", "upload_pdf"}:
         _locate(headings, chunks, _positions(dual) if dual else {})
     if row["published_rev"] and not keywords:

@@ -44,13 +44,12 @@ class Paper:
     outline: Outline
     macros: dict[str, Macro]
     environments: dict[str, EnvSpec]
-    figures: list[SourceFigure]
-    #: 含有图片或绘图、排不成文字的表格与算法。
-    drawn: list[SourceFigure]
     chunks: list[PlacedChunk]
     #: 译块序号 → 位置。
     placed: dict[int, PlacedChunk] = field(init=False)
     reader: InlineReader = field(init=False)
+    _figures: list[SourceFigure] | None = field(init=False, default=None)
+    _drawn: list[SourceFigure] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         """建立按序号的索引，以及共用命令、环境和标签表的行内解析器。"""
@@ -61,6 +60,20 @@ class Paper:
             self.environments,
             cites_in_text(self.source),
         )
+
+    @property
+    def figures(self) -> list[SourceFigure]:
+        """插图。找图比读文字慢得多，用到时才找。"""
+        if self._figures is None:
+            self._figures = find_figures(self.source, self.outline, self.macros)
+        return self._figures
+
+    @property
+    def drawn(self) -> list[SourceFigure]:
+        """含有图片或绘图、排不成文字的表格与算法。"""
+        if self._drawn is None:
+            self._drawn = find_drawn(self.source, self.outline, self.macros)
+        return self._drawn
 
     def chunks_in(self, start: int, end: int) -> list[PlacedChunk]:
         """起点落在区间内的译块。"""
@@ -106,8 +119,6 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
         outline=outline,
         macros=macros,
         environments=read_environments(f"{source.packages}\n{source.view}"),
-        figures=find_figures(source, outline, macros),
-        drawn=find_drawn(source, outline, macros),
         chunks=chunks,
     )
 

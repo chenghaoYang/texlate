@@ -3,6 +3,7 @@
 import { createMemo, For, Show } from "solid-js";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
+import MathText from "../text/MathText";
 import { readable } from "./desk";
 import type { Entry } from "./entries";
 import { findSections } from "./filters";
@@ -36,7 +37,11 @@ export default function Hits(props: {
                             stopPropagation
                         >
                             <Icon name="search" size={11} />
-                            <span>{section.title || section.original}</span>
+                            <span>
+                                <MathText
+                                    text={section.title || section.original}
+                                />
+                            </span>
                         </Link>
                     )}
                 </For>
