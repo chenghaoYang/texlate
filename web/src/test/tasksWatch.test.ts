@@ -137,6 +137,11 @@ describe("taskStore 单槽 SSE 策略（MAX_SSE_TASKS = 1）", () => {
         };
         h.chunk?.(chunk);
         expect(taskStore.task(id)?.progress).toBe(51);
+        // 写着「已译几段」的地方看的是这个数
+        expect(taskStore.task(id)?.counters).toMatchObject({
+            done: 235,
+            total: 523,
+        });
         h.stage?.({ stage: "compiling", progress: 90, message: "", at: 1 });
         h.chunk?.({ ...chunk, done: 523 });
         expect(taskStore.task(id)?.progress).toBe(90);

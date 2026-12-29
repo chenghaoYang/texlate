@@ -21,6 +21,7 @@ const nothing: InsightState = {
     draft: null,
     thread: [],
     papers: {},
+    source: "ready",
     ahead: 0,
     pace: null,
 };

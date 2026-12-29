@@ -1,6 +1,14 @@
 // 一篇精读的状态：眼前该显示哪一版、正在做哪一步、能做哪些操作。
 
-import { batch, createMemo, createSignal, onCleanup } from "solid-js";
+import {
+    batch,
+    createEffect,
+    createMemo,
+    createSignal,
+    on,
+    onCleanup,
+} from "solid-js";
+import { unwrap } from "solid-js/store";
 import {
     api,
     errText,
@@ -14,6 +22,7 @@ import {
 } from "../api/client";
 import { createPolled, keepTrying } from "../explore/polled";
 import { assistantName } from "../stores/assistants";
+import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { s } from "./strings";
 
@@ -27,6 +36,8 @@ export interface View {
     failed?: InsightReading;
     thread: AskTurn[];
     papers: Record<string, PaperCard>;
+    /** 有没有原文可读；没有就不能写，也不能追问 */
+    source: InsightState["source"];
     /** 排队时前面还有几篇 */
     ahead: number;
     /** 所选助手通常写多久；没有用它写过时为空 */
@@ -34,10 +45,10 @@ export interface View {
 }
 
 export function viewOf(state: InsightState): View {
-    const { reading, draft, thread, papers, ahead, pace } = state;
+    const { reading, draft, ...rest } = state;
     const shown = isLive(draft) ? draft : (reading ?? draft);
     const failed = shown === reading && draft?.error ? draft : undefined;
-    return { shown, failed, thread, papers, ahead, pace };
+    return { shown, failed, ...rest };
 }
 
 /** 刚送出的追问：还没得到答复就先摆上 */
@@ -67,12 +78,22 @@ function withTurn(view: View, turn: AskTurn): View {
 
 export type Reading = ReturnType<typeof createReading>;
 
+/** 上次看到的样子：换个地方接着看时先摆出来，再去取最新的 */
+export const lastSeen = new Map<string, View>();
+
 /** 读取并跟进一篇精读；须在组件内调用 */
 export function createReading(id: string) {
     const polled = createPolled<View>(
         async () => viewOf(await api.getInsight(id)),
         (view) => isLive(view.shown) || isLive(view.thread.at(-1)),
     );
+    const before = lastSeen.get(id);
+    if (before) polled.accept(before);
+    // 一有内容就记下，不等离开时：换视图时新的一处先挂上，旧的才卸下
+    createEffect(() => {
+        const now = polled.data();
+        if (now) lastSeen.set(id, unwrap(now));
+    });
     const [sent, setSent] = createSignal<AskTurn>();
     const view = createMemo(() => {
         const now = polled.data();
@@ -95,6 +116,17 @@ export function createReading(id: string) {
     };
     void polled.refresh();
     keepTrying(polled);
+    // 译完、没译成或译文换了一版，能不能精读和精读本身都跟着变
+    createEffect(
+        on(
+            () => {
+                const task = taskStore.task(id);
+                return [task?.status, task?.published_rev];
+            },
+            () => void polled.refresh(),
+            { defer: true },
+        ),
+    );
     return {
         id,
         view,

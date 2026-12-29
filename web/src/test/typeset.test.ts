@@ -228,7 +228,17 @@ describe("Title", () => {
             "收益来自记住“以前试过哪些做法和结果”，还是归因正确？",
             ["“以前", "结果”，"],
         ],
-    ])("引号里：%s", (_, text, kept) => {
+        [
+            "省略号不和后面的括号分开",
+            "《模型应以多快的速度…》等5篇都引用了它",
+            ["《模型应", "的速度…》"],
+        ],
+        [
+            "括号跟着里面的头尾",
+            "先看（A），再看轨迹采样（verifiers）：代价多大？",
+            ["（A），", "（ver", "iers）："],
+        ],
+    ])("引号和括号里：%s", (_, text, kept) => {
         const root = document.createElement("h1");
         const dispose = renderSolid(
             () => createComponent(Title, { text, clauses: true }),
@@ -240,7 +250,7 @@ describe("Title", () => {
         dispose();
     });
 
-    it("前括号不单独留在行尾，至少带着后面一个字；它左边的空要收掉", () => {
+    it("前括号左边的空要收掉，在行首时才和别的行对齐", () => {
         const root = document.createElement("h1");
         const text = "稀疏注意力（MoE）与《超越组相对策略优化》比";
         const dispose = renderSolid(
@@ -249,7 +259,10 @@ describe("Title", () => {
         );
         expect(root.textContent).toBe(text);
         const whole = [...root.querySelectorAll(".ui-whole.ui-open")];
-        expect(whole.map((el) => el.textContent)).toEqual(["（MoE）", "《超"]);
+        expect(whole.map((el) => el.textContent)).toEqual([
+            "（MoE）",
+            "《超越组",
+        ]);
         dispose();
     });
 

@@ -1,6 +1,7 @@
 // 表单小件：开关、滑杆与空状态。均以原生控件为底，键盘与读屏行为不自造。
 
 import { Show, type JSX } from "solid-js";
+import Title from "./Title";
 
 export function Switch(props: {
     label: string;
@@ -76,9 +77,15 @@ export function Empty(props: {
                     {props.art}
                 </div>
             </Show>
-            <h2>{props.title}</h2>
+            <h2>
+                <Title text={props.title} />
+            </h2>
             <Show when={props.text}>
-                <p>{props.text}</p>
+                {(text) => (
+                    <p>
+                        <Title text={text()} />
+                    </p>
+                )}
             </Show>
             <Show when={props.children}>
                 <div class="ui-empty-actions">{props.children}</div>

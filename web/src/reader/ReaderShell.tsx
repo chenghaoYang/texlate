@@ -23,6 +23,7 @@ import { toast } from "../stores/toastStore";
 import { bindMenuDismiss } from "../components/menuNav";
 import Icon from "../components/Icon";
 import InsightColumn from "../insight/InsightColumn";
+import InsightPage from "../insight/InsightPage";
 import ProgressGrid from "../components/ProgressGrid";
 import { fmtCompactTokens, type ResultStats } from "../taskStats";
 import { t } from "../i18n";
@@ -43,7 +44,6 @@ import LatexCard from "./cards/LatexCard";
 import RefsPanel from "./cards/RefsPanel";
 import HtmlPane from "./panes/HtmlPane";
 import DomPane from "./panes/DomPane";
-import GuidePane from "./panes/GuidePane";
 import { providePageCommands } from "./cmd/pageCommands";
 import {
     createReaderStore,
@@ -200,7 +200,7 @@ export default function ReaderShell(props: ReaderShellProps) {
             if (e.ctrlKey || e.metaKey || !panesEl) return;
             const tgt = e.target as Element | null;
             if (!tgt || !panesEl.contains(tgt)) return;
-            if (tgt.closest(".pane") || tgt.closest(".guide")) return;
+            if (tgt.closest(".pane") || store.mode() === "insight") return;
             let el: HTMLElement | undefined;
             try {
                 el =
@@ -362,7 +362,9 @@ export default function ReaderShell(props: ReaderShellProps) {
 
     /** 一种视图用过一次就留着，切回来不必重新加载；没用过的不加载 */
     const pdfUsed = createMemo<boolean>(
-        (used) => used || (!!store.info() && store.mode() !== "reading"),
+        (used) =>
+            used ||
+            (!!store.info() && !["reading", "insight"].includes(store.mode())),
         false,
     );
     const readingUsed = createMemo<boolean>(
@@ -595,7 +597,7 @@ export default function ReaderShell(props: ReaderShellProps) {
 
     const paper = createMemo(() => readerPalette(currentPdfTheme()));
     const insightId = createMemo(() =>
-        store.isPdf() ? props.taskId : undefined,
+        store.canInsight() ? props.taskId : undefined,
     );
     // ---------- 渲染 ----------
     return (
@@ -636,6 +638,7 @@ export default function ReaderShell(props: ReaderShellProps) {
                         status={store.task()?.status}
                         mode={store.mode()}
                         reflow={store.info()?.reflow}
+                        insight={store.canInsight()}
                         syncing={store.syncing()}
                         zoom={store.zoom()}
                         page={nav.pageNums()[store.active()]}
@@ -822,7 +825,6 @@ export default function ReaderShell(props: ReaderShellProps) {
                         classList={{
                             swapped: store.swapped(),
                             single: store.mode() !== "split",
-                            guide: store.mode() === "guide",
                         }}
                         on:contextmenu={cmd.ctxm.onContextMenu}
                     >
@@ -854,14 +856,15 @@ export default function ReaderShell(props: ReaderShellProps) {
                         </Show>
                         <Show when={pdfUsed()}>{renderSlot("translated")}</Show>
                         <Show when={readingUsed()}>{renderReading()}</Show>
-                        <Show when={store.mode() === "guide"}>
-                            <GuidePane
-                                arxivId={store.task()?.arxiv_id ?? undefined}
+                        <Show when={store.mode() === "insight"}>
+                            <InsightPage
+                                id={props.taskId}
+                                title={store.title()}
                             />
                         </Show>
                         <Show
                             when={
-                                store.mode() !== "guide" &&
+                                store.mode() !== "insight" &&
                                 (nav.navStack.canBack() ||
                                     nav.navStack.canFwd())
                             }
@@ -909,7 +912,9 @@ export default function ReaderShell(props: ReaderShellProps) {
                             </div>
                         </Show>
                     </div>
-                    <InsightColumn id={insightId()} title={store.title()} />
+                    <Show when={store.mode() !== "insight"}>
+                        <InsightColumn id={insightId()} title={store.title()} />
+                    </Show>
                 </div>
 
                 {cmd.ctxm.menu()}

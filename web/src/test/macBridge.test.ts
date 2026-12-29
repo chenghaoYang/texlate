@@ -7,7 +7,7 @@ import { takeFiles, waitingFiles } from "../shell/inbox";
 import { bindMac } from "../shell/mac";
 import { findCommand, menuSummary } from "../shell/menubar";
 import { resetRouterForTest, route } from "../router";
-import { announceDone } from "../stores/announce";
+import { announceDone, showing } from "../stores/announce";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import {
@@ -210,6 +210,13 @@ describe("在 Mac 应用里", () => {
         window.location.hash = "#/reader/t1";
         await announceDone(paper);
         expect(toast.toasts()).toEqual([]);
+        window.location.hash = "";
+        const away = showing("t1");
+        await announceDone(paper);
+        expect(toast.toasts()).toEqual([]);
+        away();
+        await announceDone(paper);
+        expect(toast.toasts()).toHaveLength(1);
     });
 
     it("程序坞角标等于正在翻译的篇数", () => {

@@ -73,7 +73,8 @@ export function createNavController(store: ReaderStore) {
     let pendingSpot: ReadingSpot | null = null;
     /** 从重排换到 PDF 时读到哪里、各栏因此停在哪里 */
     let crossed: { spot: ReadingSpot; at: Map<DocId, Pos> } | null = null;
-    let guideReturn: Place | null = null;
+    /** 换到精读时论文读到哪里，换回来还在那里 */
+    let aside: Place | null = null;
 
     interface PendingMirrorItem {
         dest: unknown;
@@ -137,7 +138,10 @@ export function createNavController(store: ReaderStore) {
         Math.abs((a.viewport ?? 0) - (b.viewport ?? 0)) < 0.01;
 
     // ---------- 位置持久化 ----------
-    const saveNow = (opts?: { keepalive?: boolean }) => {
+    const saveNow = ({
+        mode = store.mode(),
+        keepalive,
+    }: { mode?: Mode; keepalive?: boolean } = {}) => {
         const positions: Partial<Record<DocId, Pos>> = {};
         const spot =
             store.mode() === "reading" ? store.reading()?.spot() : undefined;
@@ -153,25 +157,27 @@ export function createNavController(store: ReaderStore) {
                 /* 拆解期跳过 */
             }
         }
-        if (!spot && Object.keys(positions).length === 0) return;
+        const placed = !!spot || Object.keys(positions).length > 0;
+        // 精读自己记着停在哪里，这里只记这一篇上次看的是精读
+        if (!placed && !(mode === "insight" && store.info())) return;
         const state: ReadingState = {
             positions,
             spot: spot ?? undefined,
             active: store.active(),
-            mode: store.mode(),
+            mode,
             zoom: store.zoom(),
             sync: store.syncing(),
             swapped: store.swapped(),
             document_version: store.info()?.documents.translated?.version,
         };
         void api
-            .putPosition(store.taskId(), state, opts)
+            .putPosition(store.taskId(), state, { keepalive })
             .catch(() => undefined);
     };
 
     const persistPosition = () => {
         window.clearTimeout(saveTimer);
-        saveTimer = window.setTimeout(saveNow, SAVE_DEBOUNCE_MS);
+        saveTimer = window.setTimeout(() => saveNow(), SAVE_DEBOUNCE_MS);
     };
 
     const clearSaveTimer = () => {
@@ -700,7 +706,7 @@ export function createNavController(store: ReaderStore) {
 
     /** 现在读到哪里，换模式之前先记下来 */
     const here = (): Place | null => {
-        if (store.mode() === "guide") return guideReturn;
+        if (store.mode() === "insight") return aside;
         if (store.mode() === "reading") {
             const spot = store.reading()?.spot();
             return spot ? { spot } : null;
@@ -779,7 +785,7 @@ export function createNavController(store: ReaderStore) {
 
     const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
         if (next === store.mode()) return;
-        if (next === "guide" && !store.task()?.arxiv_id) return;
+        if (next === "insight" && !store.canInsight()) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
@@ -787,10 +793,10 @@ export function createNavController(store: ReaderStore) {
         }
         const place = here();
         pendingJump.clear();
-        guideReturn = null;
-        if (next === "guide") {
-            guideReturn = place;
-            saveNow();
+        aside = null;
+        if (next === "insight") {
+            aside = place;
+            saveNow({ mode: next });
             clearSaveTimer();
             store.setMode(next);
             return;
@@ -835,8 +841,10 @@ export function createNavController(store: ReaderStore) {
                 pendingJump.clear();
                 onNavBegin();
             } else {
-                // 正在看重排的人多半要对着译文看这一页
-                const both = store.mode() === "reading" && !narrowWindow();
+                // 从重排、精读过来的人多半要对着译文看这一页
+                const both =
+                    ["reading", "insight"].includes(store.mode()) &&
+                    !narrowWindow();
                 planModeChange(both ? "split" : "original", {
                     skipAutoJump: true,
                 });

@@ -282,8 +282,12 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
     );
 }
 
-/** 文末的小字：谁写的、依据多少页、去掉了几处 */
-function Colophon(props: { reading: Reading; shown: InsightReading }) {
+/** 文末的小字：谁写的、依据多少页、去掉了几处；不满意就从这里重写 */
+function Colophon(props: {
+    reading: Reading;
+    shown: InsightReading;
+    view: View;
+}) {
     return (
         <footer class="insight-aside">
             <Show when={props.shown.finished_at}>
@@ -294,6 +298,21 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
                             props.shown.pages,
                             dayOf(at()),
                         )}
+                        <Show
+                            when={
+                                !props.shown.legacy &&
+                                props.view.source === "ready"
+                            }
+                        >
+                            {" "}
+                            <button
+                                type="button"
+                                class="ui-link"
+                                onClick={() => void props.reading.rewrite()}
+                            >
+                                {s.rewrite}
+                            </button>
+                        </Show>
                     </p>
                 )}
             </Show>
@@ -307,23 +326,35 @@ function Colophon(props: { reading: Reading; shown: InsightReading }) {
     );
 }
 
+/** 还没写过：说清由谁写、写成什么样、要多久，点了才开始；写不了的说明原因 */
 export function Invitation(props: { reading: Reading; view: View }) {
+    const unready = () =>
+        props.view.source === "ready"
+            ? undefined
+            : s.unready[props.view.source];
     return (
-        <Empty
-            title={s.emptyTitle}
-            text={s.emptyText(
-                assistantName(currentAssistant()),
-                props.view.pace,
-            )}
+        <Show
+            when={unready()}
+            fallback={
+                <Empty
+                    title={s.emptyTitle}
+                    text={s.emptyText(
+                        assistantName(currentAssistant()),
+                        props.view.pace,
+                    )}
+                >
+                    <button
+                        type="button"
+                        class="ui-pill solid lg"
+                        onClick={() => void props.reading.write()}
+                    >
+                        {s.start}
+                    </button>
+                </Empty>
+            }
         >
-            <button
-                type="button"
-                class="ui-pill solid lg"
-                onClick={() => void props.reading.write()}
-            >
-                {s.start}
-            </button>
-        </Empty>
+            {(why) => <Empty title={why().title} text={why().text} />}
+        </Show>
     );
 }
 
@@ -385,7 +416,11 @@ export default function Article(props: {
                     />
                 </Match>
                 <Match when={props.shown.status === "done"}>
-                    <Colophon reading={props.reading} shown={props.shown} />
+                    <Colophon
+                        reading={props.reading}
+                        shown={props.shown}
+                        view={props.view}
+                    />
                 </Match>
             </Switch>
         </article>

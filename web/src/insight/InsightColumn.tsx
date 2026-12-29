@@ -1,26 +1,25 @@
 // 阅读器右侧的精读栏。点一处出处，左边原文翻到那一页并标出那句话，
 // 栏里那一处保持选中，直到点别处、按 Esc 或收起。
 
-import { createEffect, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, onCleanup, Show } from "solid-js";
 import type { CiteTarget } from "../blocks/BlockView";
 import Icon from "../components/Icon";
-import { navigate, route } from "../router";
 import { settingsStore } from "../stores/settings";
 import { provideCommands } from "../ui/commands";
-import { composing, overlayOpen } from "../ui/keys";
 import {
     columnOpen,
     LIMITS,
-    places,
     resize,
     setColumnOpen,
     setSpot,
-    spot,
+    turnTo,
+    useSpot,
     width,
+    type Spot,
 } from "./column";
 import "./column.css";
 import Insight from "./Insight";
-import More from "./More";
+import { keepPlace } from "./place";
 import { createReading } from "./reading";
 import { pageInView, spotlight } from "./spotlight";
 import { s } from "./strings";
@@ -65,59 +64,21 @@ function Grip() {
     );
 }
 
-function Column(props: { id: string; title: string }) {
+function Column(props: { id: string; title: string; spot?: Spot }) {
     // eslint-disable-next-line solid/reactivity -- 换一篇时整栏重新挂载
     const { id } = props;
     const reading = createReading(id);
     let scroller!: HTMLDivElement;
-    const here = () => (spot()?.taskId === id ? spot() : undefined);
-
-    createEffect(() => {
-        const at = here();
-        if (at) onCleanup(spotlight(at));
+    keepPlace(reading, () => scroller);
+    // 收起就不再指着；只换个视图时右栏还算开着
+    onCleanup(() => {
+        if (!columnOpen()) setSpot(undefined);
     });
 
     const look = (target: CiteTarget, also: CiteTarget[]) => {
         setSpot({ taskId: id, target, also });
-        if (!target.page || pageInView(target.page)) return;
-        const now = route();
-        navigate(
-            {
-                page: "reader",
-                taskId: id,
-                originalPage: target.page,
-                from: now.page === "reader" ? now.from : undefined,
-            },
-            { replace: true },
-        );
+        if (target.page && !pageInView(target.page)) turnTo(id, target.page);
     };
-
-    // 带着一处出处过来时停在那一处，否则回到上次读到的地方
-    createEffect<boolean>((ready) => {
-        if (ready || !reading.view()) return ready;
-        requestAnimationFrame(() => {
-            const chip = scroller.querySelector(".bk-cite[aria-current]");
-            if (chip) chip.scrollIntoView({ block: "center" });
-            else scroller.scrollTop = places.get(id) ?? 0;
-        });
-        return true;
-    }, false);
-
-    onMount(() => {
-        // 阅读器自己的浮层先收，轮到这里时先撤标记，再收起整栏
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key !== "Escape" || e.defaultPrevented) return;
-            if (composing(e) || overlayOpen()) return;
-            if (here()) setSpot(undefined);
-            else setColumnOpen(false);
-        };
-        window.addEventListener("keydown", onKey);
-        onCleanup(() => window.removeEventListener("keydown", onKey));
-    });
-    onCleanup(() => {
-        places.set(id, scroller.scrollTop);
-        if (here()) setSpot(undefined);
-    });
 
     return (
         <aside
@@ -128,7 +89,6 @@ function Column(props: { id: string; title: string }) {
             <Grip />
             <header>
                 <h2>{s.name}</h2>
-                <More reading={reading} />
                 <button
                     type="button"
                     class="ui-icon"
@@ -147,16 +107,24 @@ function Column(props: { id: string; title: string }) {
                 <Insight
                     reading={reading}
                     onCite={look}
-                    active={here()?.target}
+                    active={props.spot?.target}
                 />
             </div>
         </aside>
     );
 }
 
-/** 放在阅读器主行的最后；收起时什么也不渲染 */
+/**
+ * 放在阅读器主行的最后，看得见原文的视图里都要挂着：收起时不画出右栏，
+ * 但原文上的标记仍归它画，从整页精读过来时才看得见那句话。
+ */
 export default function InsightColumn(props: { id?: string; title: string }) {
     const id = () => (settingsStore.serverMode() ? undefined : props.id);
+    const here = useSpot(id, () => setColumnOpen(false));
+    createEffect(() => {
+        const at = here();
+        if (at) onCleanup(spotlight(at));
+    });
     provideCommands(() => ({
         commands: id()
             ? [
@@ -172,7 +140,7 @@ export default function InsightColumn(props: { id?: string; title: string }) {
     }));
     return (
         <Show when={columnOpen() && id()} keyed>
-            {(id) => <Column id={id} title={props.title} />}
+            {(id) => <Column id={id} title={props.title} spot={here()} />}
         </Show>
     );
 }
