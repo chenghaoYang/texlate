@@ -4,7 +4,7 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#f5f1e8" />
+        <meta name="theme-color" content="#ffffff" />
         <script>
             // 主脚本和样式表加载前只初始化界面。阅读器纸色由阅读器自己解析。
             (() => {
@@ -12,7 +12,7 @@
                 try {
                     mode = localStorage.getItem("texlate-ui-theme");
                     document.documentElement.dataset.palette =
-                        localStorage.getItem("texlate-ui-palette") || "classic";
+                        localStorage.getItem("texlate-ui-palette") || "studio";
                 } catch {}
                 const dark =
                     mode === "dark" ||
@@ -24,15 +24,15 @@
                     : "light";
                 if (dark)
                     document.querySelector('meta[name="theme-color"]').content =
-                        "#17140f";
+                        "#141517";
             })();
         </script>
         <style>
             html {
-                background: var(--paper, #f5f1e8);
+                background: var(--paper, #ffffff);
             }
             html[data-theme="dark"] {
-                background: var(--paper, #17140f);
+                background: var(--paper, #141517);
             }
         </style>
         <link

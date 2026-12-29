@@ -1,40 +1,82 @@
-import { createMemo, Show } from "solid-js";
-import type { TaskSnapshot } from "../api/client";
+import { createMemo, For, Show } from "solid-js";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
 import { t } from "../i18n";
-import { canRead, paperLabel } from "../library";
+import { canRead, groupPapers, paperLabel } from "../library";
+import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 
 export default function ResumeReading() {
-    // 同一论文的不同译本各有阅读位置，按阅读时间选取具体任务。
-    const latest = createMemo(() => {
-        let recent: TaskSnapshot | undefined;
-        for (const task of taskStore.state.tasks) {
-            if (
-                (task.last_read_at ?? 0) > (recent?.last_read_at ?? 0) &&
-                canRead(task)
-            ) {
-                recent = task;
-            }
-        }
-        return recent;
+    const papers = createMemo(() => {
+        const rows = taskStore.state.tasks
+            .filter(canRead)
+            .sort(
+                (a, b) =>
+                    (b.last_read_at || 0) - (a.last_read_at || 0) ||
+                    b.created_at - a.created_at,
+            );
+        return [...groupPapers(rows).values()]
+            .slice(0, 4)
+            .map((group) => group[0]);
     });
-
+    const otherLang = (lang?: string) =>
+        !!lang && lang !== (settingsStore.settings()?.target_lang ?? "zh-CN");
     return (
-        <Show when={latest()}>
-            {(task) => (
-                <Link
-                    class="home-resume"
-                    to={{ page: "reader", taskId: task().task_id }}
-                    title={paperLabel(task())}
-                >
-                    <Icon name="bookRefs" size={18} />
-                    <strong>{t.home.resume}</strong>
-                    <span>{paperLabel(task())}</span>
-                    <Icon name="chevronRight" size={16} />
-                </Link>
-            )}
+        <Show when={papers().length}>
+            <section class="reading-history">
+                <header>
+                    <h2>
+                        {papers()[0].last_read_at
+                            ? t.workspace.history
+                            : t.workspace.recent}
+                    </h2>
+                    <Link to={{ page: "tasks" }}>
+                        {t.home.tasks} <Icon name="chevronRight" size={15} />
+                    </Link>
+                </header>
+                <div class="reading-cards">
+                    <For each={papers()}>
+                        {(paper, i) => (
+                            <Link
+                                class="reading-card"
+                                classList={{
+                                    "home-resume":
+                                        i() === 0 && !!paper.last_read_at,
+                                }}
+                                to={{ page: "reader", taskId: paper.task_id }}
+                            >
+                                <span class="reading-cover" aria-hidden="true">
+                                    <i />
+                                    <i />
+                                    <i />
+                                    <i />
+                                    <i />
+                                </span>
+                                <span class="reading-copy">
+                                    <small>
+                                        {paper.arxiv_id
+                                            ? "arXiv · " + paper.arxiv_id
+                                            : t.kind[paper.kind]}
+                                        <Show
+                                            when={otherLang(paper.target_lang)}
+                                        >
+                                            {" "}
+                                            · {paper.target_lang}
+                                        </Show>
+                                    </small>
+                                    <strong>{paperLabel(paper)}</strong>
+                                </span>
+                                <span class="reading-go">
+                                    {paper.last_read_at
+                                        ? t.home.resume
+                                        : t.home.readNow}
+                                    <Icon name="chevronRight" size={15} />
+                                </span>
+                            </Link>
+                        )}
+                    </For>
+                </div>
+            </section>
         </Show>
     );
 }
