@@ -367,13 +367,18 @@ class AskStep(_Out):
 
 
 class AskTurn(_Out):
-    """一轮问答；``blocks`` 随模型输出逐块增加。"""
+    """一轮问答；``blocks`` 随模型输出逐块增加。
+
+    ``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有
+    取到摘要。
+    """
 
     question: str
     status: Literal["queued", "running", "done", "error", "stopped"]
     steps: list[AskStep]
     blocks: list[Block]
     followups: list[str]
+    missing: list[str] = Field(default_factory=list)
     dropped: int = 0
     error: str = ""
     agent: str = ""
@@ -394,7 +399,10 @@ class AskThread(_Out):
 
 
 class AskRequest(BaseModel):
-    """提问；带 ``thread_id`` 即为追问。"""
+    """提问；带 ``thread_id`` 即为追问。
+
+    ``scope`` 是限定的论文；库外的 arXiv 论文写作 ``arxiv:<编号>``，只读它的摘要。
+    """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

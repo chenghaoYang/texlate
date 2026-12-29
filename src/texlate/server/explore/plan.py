@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from pydantic import BaseModel, Field
@@ -20,8 +20,9 @@ from texlate.server.local_agents import AgentError, run_agent
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.common import AgentName
+    from texlate.server.schemas.explore import PaperCard
 
 Kind = Literal[
     "compare", "explain", "conflict", "history", "estimate", "next", "survey", "other"
@@ -43,7 +44,7 @@ _PROMPT: Final = """\
 - kind 只能是下面之一:
   compare 对比读者点名的几篇或几种做法; explain 解释一个方法、概念或结果;
   conflict 各篇说法是否一致; history 来龙去脉; estimate 要算一算, 或换个条件推演;
-  next 接下来读什么、做什么; survey 综述整个库或一个方向, 没有点名是哪几篇, 例如「我库里这些
+  next 先读哪篇、接下来读什么或做什么; survey 综述整个库或一个方向, 没有点名是哪几篇, 例如「我库里这些
   论文都在做什么」「这个方向谁做得最好」; other 其余。
 - title 是这段对话的名字, 不超过 14 个字的名词短语, 不带标点。
 - papers 按用处从大到小排, 至多 {most} 篇, 只选回答时真的要引用的, 宁少勿凑; 与哪篇都无关就给
@@ -56,6 +57,10 @@ _PROMPT: Final = """\
   读每一篇时都会去找它们。只读一篇, 或者问题用不着比数字时给空数组。
 - search 是查 arXiv 用的 2 到 3 个英文学术短语, 各 2 到 4 个词, 要通用: 不写论文名和方法名,
   不照抄问题。只问某一篇里写了什么, 或者只问库里这些论文时给空数组。
+"""
+
+_SCOPED: Final = """\
+读者限定只看上面这几篇, papers 全部列出, 库外的也列; 他没有问到别处的工作, search 就给空数组。
 """
 
 _GUESS: Final[tuple[tuple[Kind, re.Pattern[str]], ...]] = tuple(
@@ -75,6 +80,8 @@ _PICKED: Final = re.compile(r'"paper"\s*:\s*"(论文\d+)"')
 _CANDIDATES: Final = 40
 MOST_PAPERS: Final = 6
 _GIST: Final = 60
+#: 库外论文没有现成的要点，多给一截摘要
+_ABSTRACT: Final = 240
 _TITLE: Final = 16
 _MEASURES: Final = 3
 
@@ -110,13 +117,15 @@ class Plan(BaseModel):
 class Inquiry:
     """一个问题和它的背景。
 
-    ``ranked`` 是全库按相关程度的次序，``scope`` 是读者限定的几篇；追问时 ``asked``
-    是此前的问题，``earlier`` 是此前问答的要点，``recent`` 是上一轮细读过的论文。
+    ``ranked`` 是全库按相关程度的次序，``outside`` 是读者带来的库外论文，``scope`` 是
+    读者限定的几篇，库内库外都算；追问时 ``asked`` 是此前的问题，``earlier`` 是此前问答
+    的要点，``recent`` 是上一轮读过的论文。
     """
 
     question: str
     corpus: Corpus
     ranked: Sequence[str]
+    outside: Mapping[str, PaperCard] = field(default_factory=dict)
     scope: Sequence[str] = ()
     asked: Sequence[str] = ()
     earlier: str = ""
@@ -126,6 +135,11 @@ class Inquiry:
         """给助手挑选的论文，键是提示词里的代号。"""
         keys = self.scope or dict.fromkeys((*self.recent, *self.ranked))
         return {f"论文{n}": k for n, k in enumerate([*keys][:_CANDIDATES], 1)}
+
+    def cards(self) -> dict[str, PaperCard]:
+        """能挑的全部论文的名片。"""
+        owned = {key: paper.card for key, paper in self.corpus.papers.items()}
+        return owned | dict(self.outside)
 
 
 async def make_plan(
@@ -148,16 +162,13 @@ async def make_plan(
             picking(now)
 
     prompt = _PROMPT.format(
-        library="\n".join(
-            _line(name, inquiry.corpus.papers[key], inquiry.corpus)
-            for name, key in shown.items()
-        )
+        library="\n".join(_line(name, key, inquiry) for name, key in shown.items())
         or "(还是空的, papers 给空数组, search 必须写)",
         earlier=f"\n<此前问答>\n{inquiry.earlier}\n</此前问答>\n"
         if inquiry.earlier
         else "",
         question=inquiry.question,
-        scope="读者限定只看上面这几篇, papers 全部列出。\n" if inquiry.scope else "",
+        scope=_SCOPED if inquiry.scope else "",
         most=len(inquiry.scope) or MOST_PAPERS,
     )
     try:
@@ -171,7 +182,8 @@ async def make_plan(
         )
     except AgentError:
         return guess(inquiry)
-    records = ObjectStream().feed(reply.text)
+    stream = ObjectStream()
+    records = [*stream.feed(reply.text), *stream.close()]
     return _settle(records[0], inquiry) if records else guess(inquiry)
 
 
@@ -179,19 +191,18 @@ def guess(inquiry: Inquiry) -> Plan:
     """不靠助手的判断：看问法归类，用点名的和检索排在最前的几篇。"""
     question = inquiry.question
     kind: Kind = next((k for k, words in _GUESS if words.search(question)), "other")
-    keys = list(inquiry.scope)
+    cards, keys = inquiry.cards(), list(inquiry.scope)
     if not keys:
-        named = named_papers(question, inquiry.corpus)
+        named = named_papers(question, cards)
         room = 1 if kind == "explain" and named else 4
         picked = (*named, *inquiry.recent, *inquiry.ranked[:room])
         keys = list(dict.fromkeys(picked))[:MOST_PAPERS]
     look = widen(question).split("; ")[1:]
-    papers = inquiry.corpus.papers
     return Plan(
         kind=kind,
         title=clip(question, _TITLE),
         papers=[
-            Pick(paper=key, called=called(question, papers[key]), look=look)
+            Pick(paper=key, called=called(question, cards[key]), look=look)
             for key in keys
         ],
         search=known_phrases(question),
@@ -204,23 +215,23 @@ def _chosen(said: str, shown: Mapping[str, str]) -> list[str]:
     return [shown[name] for name in _PICKED.findall(said) if name in shown]
 
 
-def _line(name: str, paper: LibraryPaper, corpus: Corpus) -> str:
-    """论文库清单里的一行：代号、题目、年月、分组和一句要点。"""
-    card = paper.card
-    gist = paper.insight.takeaway if paper.insight else ""
-    parts = (
-        name,
-        card.title,
-        card.published[:7],
-        corpus.groups.get(paper.group_id or "", ""),
-        clip(gist or card.summary or card.abstract, _GIST),
-    )
+def _line(name: str, key: str, inquiry: Inquiry) -> str:
+    """论文库清单里的一行：代号、题目、年月、分组和一句要点；库外的写明只有摘要。"""
+    paper = inquiry.corpus.papers.get(key)
+    card = paper.card if paper else inquiry.outside[key]
+    if paper:
+        known = paper.insight.takeaway if paper.insight else ""
+        about = clip(known or card.summary or card.abstract, _GIST)
+        place = inquiry.corpus.groups.get(paper.group_id or "", "")
+    else:
+        about, place = clip(card.abstract, _ABSTRACT), "库外, 只有摘要"
+    parts = (name, card.title, card.published[:7], place, about)
     return " | ".join(" ".join(part.split()) for part in parts if part)
 
 
 def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
     """核对助手的判断；缺的、写错的用本机的补上。"""
-    local, shown = guess(inquiry), inquiry.shown()
+    local, shown, cards = guess(inquiry), inquiry.shown(), inquiry.cards()
     kinds: dict[str, Kind] = {kind: kind for kind, _ in _GUESS}
     chosen = {
         shown[name]: pick
@@ -234,7 +245,7 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
             paper=key,
             called=called(
                 inquiry.question,
-                inquiry.corpus.papers[key],
+                cards[key],
                 str(chosen.get(key, {}).get("called") or "").strip(),
             ),
             look=_texts(chosen.get(key, {}).get("look")) or fallback,

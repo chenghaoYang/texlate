@@ -17,6 +17,7 @@ from texlate.server.explore.ask import Answering, AskError, mentioned
 from texlate.server.explore.cards import dressed, library_cards
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.originals import Originals
+from texlate.server.explore.outside import is_outside, unified
 from texlate.server.explore.shelf import Desk
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.suggest import suggestions
@@ -26,7 +27,7 @@ from texlate.server.local_agents import AgentError
 from texlate.server.schemas.explore import AskList, AskThread
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.sources import Sources
@@ -90,10 +91,14 @@ class AskService:
     # ---------- 操作 ----------
 
     async def ask(self, tenant: str, body: AskRequest) -> AskThread:
-        """发起提问或追问，排队等候回答；每一问各自限定论文，不限定就看全库。"""
+        """发起提问或追问，排队等候回答；每一问各自限定论文，不限定就看全库。
+
+        限定的可以是库外的 arXiv 论文，只读它的摘要；已经删掉的记进 ``missing``。
+        """
         corpus = await self._open(tenant)
-        scope = [key for key in dict.fromkeys(body.scope) if key in corpus.papers]
-        if body.scope and not scope:
+        chosen = unified(body.scope, corpus)
+        scope = [key for key in chosen if key in corpus.papers or is_outside(key)]
+        if chosen and not scope:
             raise _api_error(400, "选的论文已经不在库里", "invalid_request")
         if body.thread_id:
             record = self._record(body.thread_id)
@@ -108,8 +113,9 @@ class AskService:
                     updated_at=0,
                 )
             )
-        record.talk.papers |= {key: corpus.papers[key].card for key in scope}
-        record.add(body.question, scope=scope, web=body.web)
+        record.talk.papers |= self._cards(scope, corpus)
+        missing = [key for key in chosen if key not in scope]
+        record.add(body.question, scope=scope, web=body.web, missing=missing)
         self._enqueue(tenant, record)
         return _view(record, corpus)
 
@@ -187,7 +193,7 @@ class AskService:
             self._save(record)
 
         agent = self._deps.settings_store.load()["explore_agent"]
-        index, error, lang = record.begin(agent), "", "zh"
+        turn, error, lang = record.begin(agent), "", "zh"
         keep()
         try:
             corpus = await self._deps.corpus.load(tenant)
@@ -196,7 +202,7 @@ class AskService:
                 Desk(self._deps, self._originals, self._arxiv()),
                 corpus,
                 record,
-                index=index,
+                turn,
                 agent=agent,
                 saved=keep,
             ).run()
@@ -206,8 +212,9 @@ class AskService:
             # 异常文本可能夹带原文，日志只记录类型。
             logger.warning("提问没有答完 error=%s", _cause(exc))
             error = _UNFINISHED[lang]
-        record.finish(index, "error" if error else "done", error)
-        keep()
+        if turn.status == "running":
+            record.finish(turn, "error" if error else "done", error)
+            keep()
 
     def _halt(self, record: Record) -> None:
         """停下这段对话里排队的和正在跑的。"""
@@ -215,6 +222,8 @@ class AskService:
         self._queue = [other for other in self._queue if other != thread_id]
         if self._job and self._job[0] == thread_id:
             self._job[1].cancel()
+        else:
+            self._live.pop(thread_id, None)
         if record.halt():
             record.touch()
             self._save(record)
@@ -247,11 +256,11 @@ class AskService:
 
     def _record(self, thread_id: str, *, deleted: bool = False) -> Record:
         """取一段对话；没有，或删没删除与所要的不符时报 404。"""
-        if thread_id in self._live and not deleted:
-            return self._live[thread_id]
         entry = self._index.get(thread_id)
         if entry and entry.deleted == deleted:
-            record = self._store.read(Record, f"{FOLDER}/{thread_id}")
+            record = self._live.get(thread_id) or self._store.read(
+                Record, f"{FOLDER}/{thread_id}"
+            )
             if record is not None:
                 return record
         raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
@@ -259,6 +268,17 @@ class AskService:
     def _save(self, record: Record) -> None:
         self._store.write(f"{FOLDER}/{record.talk.id}", record)
         self._index[record.talk.id] = _Entry.of(record)
+
+    def _cards(self, keys: Iterable[str], corpus: Corpus) -> dict[str, PaperCard]:
+        """几篇论文的名片；库外的只用已经存下的，没有就等取到摘要时再补。"""
+        known = self._arxiv().known
+        cards = {
+            key: corpus.papers[key].card
+            if key in corpus.papers
+            else known(key.removeprefix("arxiv:"))
+            for key in keys
+        }
+        return {key: card for key, card in cards.items() if card}
 
     async def _list(self, corpus: Corpus) -> AskList:
         shown = [entry for entry in self._index.values() if not entry.deleted]
@@ -288,7 +308,8 @@ def _view(record: Record, corpus: Corpus) -> AskThread:
     talk = record.talk
     plans = [work.plan for work in record.work if work.plan]
     used = {pick.paper for plan in plans for pick in plan.papers}
-    used |= {*talk.scope} | mentioned([b for turn in talk.turns for b in turn.blocks])
+    used |= {*talk.scope} | {key for turn in talk.turns for key in turn.missing}
+    used |= mentioned([block for turn in talk.turns for block in turn.blocks])
     owned = corpus.owned()
     return talk.model_copy(
         update={
