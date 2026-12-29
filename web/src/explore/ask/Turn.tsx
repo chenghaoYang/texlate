@@ -12,6 +12,11 @@ import { isHalted } from "./session";
 import Sources, { sourcesOf } from "./Sources";
 import { s } from "./strings";
 
+/** 问题超过这么多字，标题小一号；再长四倍的是一段话，只比正文大一点 */
+const LONG = 42;
+export const sizeOf = (question: string): "" | "long" | "wordy" =>
+    question.length > LONG * 4 ? "wordy" : question.length > LONG ? "long" : "";
+
 export default function Turn(props: {
     turn: AskTurn;
     context: BlockContext;
@@ -44,7 +49,7 @@ export default function Turn(props: {
             data-fresh={props.fresh || undefined}
         >
             <Show when={!props.untitled}>
-                <h2>
+                <h2 class={sizeOf(props.turn.question)}>
                     <Title text={props.turn.question} clauses />
                 </h2>
             </Show>

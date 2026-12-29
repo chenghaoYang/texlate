@@ -388,7 +388,7 @@ describe("指定论文", () => {
     });
 
     it("回看一段提问时用它当初的范围，再问新的时重新选", async () => {
-        const one = card("arxiv:1", { title: "Agentless: Agents" });
+        const one = card("arxiv:1", { short_zh: "Agentless" });
         serve(
             thread("a", [turn("问题")], {
                 scope: ["arxiv:1"],

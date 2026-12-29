@@ -41,7 +41,7 @@ import { cardsOf, libraryPapers, withSaved } from "./library";
 import { createSession } from "./session";
 import { rehearse } from "./stage";
 import { s } from "./strings";
-import Turn, { Ghost } from "./Turn";
+import Turn, { Ghost, sizeOf } from "./Turn";
 
 /** 一段提问读不出来：服务没答应时可以再试，已经没有了的去问新的 */
 function Unread(props: { missing: boolean; reason: string; onRetry(): void }) {
@@ -75,8 +75,6 @@ function Unread(props: { missing: boolean; reason: string; onRetry(): void }) {
 
 /** 问过这么几次之后，步骤一开始就收成一行 */
 const NOVICE = 3;
-/** 问题超过这么多字，标题就小一号；再长四倍的只比正文大一点 */
-const LONG = 42;
 
 export default function AskPage() {
     let main!: HTMLElement;
@@ -261,12 +259,7 @@ export default function AskPage() {
     return (
         <main
             ref={(el) => (main = el)}
-            class="page headed ask"
-            classList={{
-                home: !open(),
-                long: title().length > LONG,
-                wordy: title().length > LONG * 4,
-            }}
+            class={`page headed ask ${open() ? sizeOf(title()) : "home"}`}
             onDragEnter={drop.accept}
             onDragOver={drop.accept}
             onDrop={drop.drop}
