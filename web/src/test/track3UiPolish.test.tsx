@@ -343,22 +343,6 @@ describe("Track 3: CSS 响应式与防裁切契约", () => {
         expect(settings).toContain("max-width: 48%");
         expect(settings).toMatch(/@media \(max-width: 640px\)/);
 
-        const tasklist = readCss("tasklist.css");
-        expect(tasklist).toContain(".task-maint .retry-menu");
-        const tasklistMobile = tasklist.slice(
-            tasklist.indexOf("@media (max-width: 640px)"),
-        );
-        expect(tasklistMobile).toMatch(
-            /\.task-maint\s*\{\s*margin-left:\s*auto;/s,
-        );
-        expect(tasklistMobile).toMatch(
-            /\.task-maint \.retry-menu\s*\{\s*max-width:\s*calc\(100vw - 32px\);/s,
-        );
-        expect(tasklist).not.toMatch(
-            /\.task-maint \.retry-menu\s*\{[^}]*left:\s*0;/s,
-        );
-        expect(tasklist).toContain("flex-wrap: wrap");
-
         const progress = readCss("progress.css");
         expect(progress).toContain("@media (max-width: 680px)");
 

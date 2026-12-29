@@ -81,11 +81,11 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
         return None
     outline = read_outline(source)
     macros = read_macros(source.view)
-    chunks = []
-    for seq, file, start, end, kind in spans:
-        at = source.locate(file, start)
-        if at is not None:
-            chunks.append(PlacedChunk(seq, kind, at, at + end - start))
+    chunks = [
+        PlacedChunk(seq, kind, *at)
+        for seq, file, start, end, kind in spans
+        if (at := source.span(file, start, end))
+    ]
     chunks.sort(key=_chunk_start)
     figures = find_figures(source, outline, macros)
     return Paper(source, outline, macros, figures, chunks)

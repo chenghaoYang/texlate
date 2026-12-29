@@ -1,0 +1,329 @@
+// 今日大卡的剪法。封面故事用论文主题的八种图案，其余几种版式各有自己的一叠纸：
+// 两色对开、一道空隙、镂空的数字、掀起一角的色纸、摆书的拱窗、挂论文的线。
+
+import type { Scheme } from "../../art/paper";
+import type { Dice } from "../../art/random";
+import {
+    BLEED,
+    type Design,
+    type Letters,
+    type Point,
+    type Scene,
+    type Sheet,
+} from "../../art/scene";
+import {
+    below,
+    channel,
+    leftOf,
+    over,
+    polygon,
+    rightOf,
+    wholeSheet,
+} from "../../art/shapes";
+
+/** 一道剪口的起伏：长短三条波叠在一起 */
+function ripple(dice: Dice, size: number): (t: number) => number {
+    const waves = [
+        [46, 1],
+        [21, 0.42],
+        [9.5, 0.16],
+    ].map(([length, weight]) => ({
+        k: (Math.PI * 2) / (length * dice.between(0.85, 1.2)),
+        weight,
+        phase: dice.between(0, Math.PI * 2),
+    }));
+    return (t) =>
+        waves.reduce(
+            (sum, { k, weight, phase }) =>
+                sum + size * weight * Math.sin(k * t + phase),
+            0,
+        );
+}
+
+/** 两块纸之间露出一道空隙，一级级往下沉。from、to 是空隙上下缘占画幅高度的比例 */
+export const chasm =
+    (from: number, to: number): Design =>
+    (scene) => {
+        const { w, h, levels, dice } = scene;
+        const steps = levels - 1;
+        const tread = Math.min(2.3, h * 0.02);
+        // 上下缘是同一道剪口，看得出原本是一整张
+        const cut = ripple(dice, 2.4);
+        const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 0 }];
+        for (let k = 1; k <= steps; k++) {
+            const inset = (steps - k) * tread;
+            const own = ripple(dice, k === steps ? 0 : 0.45);
+            sheets.push({
+                solid: [
+                    over((x) => h * from + cut(x) + own(x) + inset, scene),
+                    below((x) => h * to + cut(x + 3) - own(x) - inset, scene),
+                ],
+                depth: k / steps,
+                rise: k === steps ? 1.3 : 0.8,
+            });
+        }
+        return { sheets, focus: [w * 0.5, (h * (from + to)) / 2] };
+    };
+
+/** 两张色纸对开，中间一道亮缝。upright 为左右对开，否则上下；at 是缝的位置 */
+export const seam =
+    (other: number, scheme: Scheme, upright: boolean, at = 0.5): Design =>
+    (scene) => {
+        const { w, h, dice } = scene;
+        const cut = ripple(dice, upright ? 2.2 : 1.6);
+        const middle = (upright ? w : h) * at;
+        // 白天缝里最亮的是最前一档的浅纸，夜里是最里面透出来的光
+        const glow = scheme === "light" ? [1, 0.8, 0.6] : [0, 0.22, 0.45];
+        const sheets: Sheet[] = [
+            { solid: [wholeSheet(scene)], depth: glow[0] },
+        ];
+        const pair = upright
+            ? ([leftOf, rightOf] as const)
+            : ([over, below] as const);
+        for (const [i, inset] of [0.7, 2.1, 3.7].entries()) {
+            const half = 3.7 - inset + 0.7;
+            const own = ripple(dice, i === 2 ? 0 : 0.3);
+            const front = i === 2;
+            const layer = {
+                depth: glow[Math.min(2, i + 1)],
+                block: front,
+                rise: front ? 1.1 : 0.5,
+            };
+            sheets.push(
+                {
+                    ...layer,
+                    solid: [
+                        pair[0](
+                            (t) => middle + cut(t) + own(t) - (3.7 - half),
+                            scene,
+                        ),
+                    ],
+                },
+                {
+                    ...layer,
+                    solid: [
+                        pair[1](
+                            (t) => middle + cut(t) - own(t) + (3.7 - half),
+                            scene,
+                        ),
+                    ],
+                    hue: other,
+                    rests: true,
+                },
+            );
+        }
+        return { sheets, focus: [w * 0.5, h * 0.4] };
+    };
+
+/** 数字镂空成一口深井；每段字的位置由卡片按字宽算好，单位是画幅 */
+export const numeral =
+    (runs: Letters["runs"], focus: Point): Design =>
+    (scene) => {
+        const steps = scene.levels - 1;
+        // 笔画粗细约为字号的四分之一，几级台阶加起来不能把它填满
+        const tread = 0.078 / steps;
+        const sheets: Sheet[] = [
+            { solid: [wholeSheet(scene)], depth: 0.18, accent: true },
+        ];
+        for (let k = 1; k <= steps; k++)
+            sheets.push({
+                solid: [wholeSheet(scene)],
+                letters: { runs, inset: (steps - k) * tread },
+                depth: k / steps,
+                rise: 0.6,
+            });
+        return { sheets, focus };
+    };
+
+/** 整面色纸掀起右下角，露出下面几张 */
+export const peel =
+    (width: number, height: number): Design =>
+    (scene) => {
+        const { w, h, levels, dice } = scene;
+        const steps = levels - 2;
+        const lift = dice.between(0.94, 1.08);
+        /** 折痕从底边的 a 到右边的 b，往外鼓一点 */
+        const fold = (grow: number) => {
+            const a: Point = [w - width * lift - grow, h];
+            const b: Point = [w, h - (height / lift + grow)];
+            const bulge: Point = [
+                (a[0] + b[0]) / 2 + 3.2,
+                (a[1] + b[1]) / 2 + 3.2,
+            ];
+            return { a, b, bulge };
+        };
+        const at = ([x, y]: Point) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+        const corner = (grow: number) => {
+            const { a, b, bulge } = fold(grow);
+            const far = `${w + BLEED} ${h + BLEED}`;
+            return (
+                `M${at([a[0], h + BLEED])}L${at(a)}Q${at(bulge)} ${at(b)}` +
+                `L${at([w + BLEED, b[1]])}L${far}Z`
+            );
+        };
+        const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 0 }];
+        for (let k = 1; k <= steps; k++)
+            sheets.push({
+                solid: [wholeSheet(scene)],
+                cut: [corner(-(steps + 1 - k) * 4.4)],
+                depth: k / (steps + 0.6),
+                accent: k === 2,
+                rise: 0.7,
+            });
+        sheets.push({
+            solid: [wholeSheet(scene)],
+            cut: [corner(0)],
+            depth: 1,
+            block: true,
+            rise: 1.1,
+        });
+        // 掀起来的那一片：纸角沿折痕翻过来，露出浅色的背面
+        const { a, b, bulge } = fold(0);
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const t = ((w - a[0]) * dx + (h - a[1]) * dy) / (dx * dx + dy * dy);
+        const foot: Point = [a[0] + dx * t, a[1] + dy * t];
+        const tip: Point = [w + (foot[0] - w) * 1.86, h + (foot[1] - h) * 1.86];
+        const toward = (p: Point, by: number): Point => [
+            p[0] + (tip[0] - p[0]) * 0.55 + by,
+            p[1] + (tip[1] - p[1]) * 0.55 + by,
+        ];
+        sheets.push({
+            solid: [
+                `M${at(a)}Q${at(bulge)} ${at(b)}` +
+                    `Q${at(toward(b, 2))} ${at(tip)}Q${at(toward(a, 2))} ${at(a)}Z`,
+            ],
+            depth: 0.92,
+            rise: 1.6,
+        });
+        return { sheets, focus: [w * 0.86, h * 0.88] };
+    };
+
+/** 拱窗：一层层退进去的门洞，前缘是摆书的台面。top、base 是窗顶与台面占高度的比例，
+    at 是窗的中线占宽度的比例 */
+export const alcove =
+    (top: number, base: number, at = 0.5): Design =>
+    (scene) => {
+        const { w, h, levels } = scene;
+        const steps = levels - 1;
+        const tread = 2.5;
+        const half = Math.min(w * 0.37, h * (base - top) * 0.62);
+        const arch = (inset: number): string => {
+            const r = half - inset;
+            const x = w * at;
+            const y = h * top + half + inset * 0.1;
+            const floor = h * base - inset * 0.62;
+            return (
+                `M${x - r} ${floor}L${x - r} ${y}` +
+                `A${r} ${r} 0 0 1 ${x + r} ${y}L${x + r} ${floor}Z`
+            );
+        };
+        const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 0 }];
+        for (let k = 1; k <= steps; k++)
+            sheets.push({
+                solid: [wholeSheet(scene)],
+                cut: [arch((steps - k) * tread)],
+                depth: k / steps,
+                accent: k === 1,
+                rise: k === steps ? 1.2 : 0.8,
+            });
+        return { sheets, focus: [w * at, h * top + half] };
+    };
+
+/** 挂论文的线在横向 u 处垂到画面高度的几成 */
+export const lineAt = (u: number, from: number, sag: number): number =>
+    from + sag * 4 * u * (1 - u);
+
+/** 一张整纸前面拉一根线，两头伸出画外 */
+export const washline =
+    (from: number, sag: number): Design =>
+    (scene) => {
+        const { w, h, levels, dice } = scene;
+        const line: Point[] = [];
+        for (let x = -BLEED; x <= w + BLEED; x += w / 24)
+            line.push([x, h * lineAt(x / w, from, sag)]);
+        const sheets: Sheet[] = [{ solid: [wholeSheet(scene)], depth: 1 }];
+        sheets.push(...hills(scene, dice, levels));
+        sheets.push({
+            solid: [channel(line, 0.62)],
+            depth: 0.3,
+            rise: 1.5,
+        });
+        return { sheets, focus: [w / 2, h * from] };
+    };
+
+/** 画面底部几道矮矮的山，只比底色深一点 */
+function hills(scene: Scene, dice: Dice, levels: number): Sheet[] {
+    const { h } = scene;
+    const count = Math.min(3, levels - 3);
+    return Array.from({ length: count }, (_, i) => {
+        const curve = ripple(dice, 2.2);
+        const base = h * (0.845 + i * 0.055);
+        return {
+            solid: [below((x) => base + curve(x), scene)],
+            depth: 0.9 - i * 0.09,
+            rise: 0.7,
+        };
+    });
+}
+
+/** 一页稿子：一行行字是剪出来的缝，露出底下的颜色 */
+export const manuscript: Design = (scene) => {
+    const { w, h, dice } = scene;
+    const page = { w: Math.min(74, w * 0.62), x: w * dice.between(0.3, 0.36) };
+    const slits: string[] = [];
+    let left = 0;
+    for (let y = 17, row = 0; y < h + BLEED; y += 7.2, row++) {
+        // 每段第一行是小标题，短而粗；末行随机收短
+        if (!left) {
+            left = dice.whole(3, 4);
+            slits.push(bar(page.x + 7, y, page.w * 0.36, 3));
+            continue;
+        }
+        const last = --left === 0;
+        const length =
+            page.w - 14 - (last ? page.w * dice.between(0.2, 0.5) : 0);
+        slits.push(bar(page.x + 7, y, length, 1.7));
+        if (last) y += 3.4;
+    }
+    const sheet = (dx: number, dy: number, turn: number) =>
+        polygon(
+            [
+                [page.x, 6],
+                [page.x + page.w, 6],
+                [page.x + page.w, h + BLEED * 2],
+                [page.x, h + BLEED * 2],
+            ].map(([x, y]) => {
+                const cx = page.x + page.w / 2;
+                return [
+                    cx +
+                        (x - cx) * Math.cos(turn) -
+                        (y - h) * Math.sin(turn) +
+                        dx,
+                    h +
+                        (x - cx) * Math.sin(turn) +
+                        (y - h) * Math.cos(turn) +
+                        dy,
+                ] as Point;
+            }),
+        );
+    return {
+        sheets: [
+            { solid: [wholeSheet(scene)], depth: 0.42 },
+            { solid: [sheet(9, 3, 0.1)], depth: 0.6, rise: 0.8 },
+            { solid: [sheet(-7, 1, -0.06)], depth: 0.76, rise: 0.8 },
+            { solid: slits, depth: 0.4, accent: true, rise: 0.1 },
+            { solid: [sheet(0, 0, 0)], cut: slits, depth: 1, rise: 1 },
+        ],
+        focus: [w / 2, h / 2],
+    };
+};
+
+/** 圆头的一条缝 */
+function bar(x: number, y: number, length: number, thick: number): string {
+    const r = thick / 2;
+    return (
+        `M${x + r} ${y - r}h${length - thick}a${r} ${r} 0 0 1 0 ${thick}` +
+        `h${thick - length}a${r} ${r} 0 0 1 0 ${-thick}Z`
+    );
+}

@@ -10,7 +10,6 @@ import {
     ApiError,
     errText,
     forgetTaskEvents,
-    isFailed,
     isTerminal,
     liveSeqWatermark,
     type ChunkItem,
@@ -27,12 +26,10 @@ import {
     type TaskLive,
 } from "./liveFrames";
 import { createTransport } from "./taskTransport";
-import { toast } from "./toastStore";
+import { announceDone } from "./announce";
 import { translateBandPct } from "../taskStats";
 import { canRead } from "../library";
 import { canonArxivKey } from "../arxivId";
-import { hrefOf, navigate, readerTaskIdOfHash } from "../router";
-import { fmt, t } from "../i18n";
 
 // 门面再导出：live 面类型与传输调参常量是 store 公开面的一部分——
 // 消费方（TaskProgress/tests）从 tasks.ts 单点拿，不追内部文件布局
@@ -254,49 +251,6 @@ let listReqSeq = 0;
 let lastAppliedListSeq = 0;
 const ignoreListThrough = new Map<string, number>();
 
-function notifyDone(task: TaskSnapshot): void {
-    // node 测试环境无通知面——store 状态路径不受影响
-    if (typeof window === "undefined" || typeof document === "undefined")
-        return;
-    // 用户前台正停留在该任务的阅读页时不再弹应用内完成 toast，避免打断阅读
-    if (
-        !document.hidden &&
-        readerTaskIdOfHash(window.location.hash) === task.task_id
-    )
-        return;
-    const status = task.status;
-    const title = task.title ?? task.arxiv_id ?? task.task_id;
-    const tpl = isFailed(status) ? t.taskNotify.failed : t.taskNotify.done;
-    const text = fmt(tpl, {
-        title,
-        status: t.status[status] ?? status,
-    });
-    const key = `texlate-${task.task_id}`;
-    // 显示门：页面藏起且已授权 → 系统通知（tag 幂等去重）；其余 in-app toast
-    if (
-        document.hidden &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-    ) {
-        try {
-            const n = new Notification(text, { tag: key });
-            n.onclick = () => {
-                window.focus();
-                navigate(hrefOf({ page: "reader", taskId: task.task_id }));
-            };
-            return;
-        } catch {
-            /* 构造被拒（非安全上下文等）——回落 toast */
-        }
-    }
-    const action = {
-        label: t.taskNotify.view,
-        href: hrefOf({ page: "reader", taskId: task.task_id }),
-    };
-    if (isFailed(status)) toast.err(text, { key, action });
-    else toast.ok(text, { key, action });
-}
-
 /**
  * 终态收敛统一入口：合成 done 兜底 + settleLive + unwant。
  *
@@ -318,7 +272,7 @@ function convergeTerminal(taskId: string, s: TaskSnapshot) {
             stats: {},
         });
         // 守卫内发一次——迟到的真实 done 帧见 live.done 已在即不重发
-        notifyDone(s);
+        void announceDone(s);
     }
     settleLive(taskId);
     tp.unwant(taskId);
@@ -471,7 +425,7 @@ const tp = createTransport({
             // 迟到 done 帧不重发；首见 done 才报（行不在册则无从跳转，不报）
             if (!hadDone) {
                 const row = rowOf(taskId);
-                if (row) notifyDone(row);
+                if (row) void announceDone(row);
             }
         },
     }),

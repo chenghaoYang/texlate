@@ -19,7 +19,7 @@ from texlate.latex.chars import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Mapping
+    from collections.abc import Container, Iterator, Mapping
 
 _DEFINE = re.compile(
     r"\\(?P<cmd>newcommand|renewcommand|providecommand|DeclareRobustCommand"
@@ -55,23 +55,35 @@ class Macro:
         return not _PROGRAM.search(self.body)
 
 
-def read_macros(view: str) -> dict[str, Macro]:
-    """按出现顺序读取全部定义，后定义的覆盖先定义的。``view`` 须已去掉注释。"""
-    out: dict[str, Macro] = {}
+def _definitions(view: str) -> Iterator[tuple[re.Match[str], str, Macro, int]]:
+    """依次给出每条定义：开头的命令、命令名、内容与结束位置。"""
     pos = 0
     while match := _DEFINE.search(view, pos):
         pos = match.end()
         found = _READERS.get(match["cmd"], _latex_definition)(view, pos)
-        if found is None:
+        if found:
+            pos = found[2]
+            yield match, *found
+
+
+def definition_spans(view: str) -> list[tuple[int, int]]:
+    """按先后给出每条命令定义所占的区间；定义本身没有可见内容。"""
+    return [(match.start(), end) for match, _, _, end in _definitions(view)]
+
+
+def read_macros(view: str) -> dict[str, Macro]:
+    """按出现顺序读取全部定义，后定义的覆盖先定义的。``view`` 须已去掉注释。"""
+    out: dict[str, Macro] = {}
+    for match, name, found, _ in _definitions(view):
+        command = match["cmd"]
+        if command == "providecommand" and name in out:
             continue
-        name, macro, pos = found
-        if match["cmd"] == "providecommand" and name in out:
-            continue
-        if match["cmd"] == "DeclareMathOperator":
+        macro = found
+        if command == "DeclareMathOperator":
             operator = r"\operatorname*" if match["star"] else r"\operatorname"
-            macro = Macro(0, f"{operator}{{{macro.body}}}")
-        elif match["cmd"] == "let":
-            macro = out.get(macro.body[1:], macro)
+            macro = Macro(0, f"{operator}{{{found.body}}}")
+        elif command == "let":
+            macro = out.get(found.body[1:], found)
         out[name] = macro
     return out
 
@@ -214,12 +226,9 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
         out.append(text[pos:at])
         name, end = read_cmd_name(text, at)
         macro = macros.get(name)
-        if macro is None or name in keep or not macro.simple:
-            out.append(text[at:end])
-            pos = end
-            continue
-        args = read_arguments(text, end, macro)
-        if args is None:
+        usable = macro is not None and name not in keep and macro.simple
+        args = read_arguments(text, end, macro) if macro and usable else None
+        if macro is None or args is None:
             out.append(text[at:end])
             pos = end
             continue
@@ -245,15 +254,30 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
 
 def read_arguments(text: str, pos: int, macro: Macro) -> tuple[list[str], int] | None:
     """按定义读取一次调用的实参，返回（实参，调用之后的位置）；残缺时为 ``None``。"""
+    found = argument_spans(text, pos, macro)
+    if found is None:
+        return None
+    spans, end = found
+    default = macro.default or ""
+    return [text[span[0] : span[1]] if span else default for span in spans], end
+
+
+type Span = tuple[int, int]
+
+
+def argument_spans(
+    text: str, pos: int, macro: Macro
+) -> tuple[list[Span | None], int] | None:
+    """一次调用各实参的区间与调用结束的位置；省略的可选参数为 ``None``。"""
     if macro.star and text[pos : pos + 1] == "*":
         pos += 1
-    values: list[str] = []
+    spans: list[Span | None] = []
     if macro.default is not None and macro.args:
         at = ws_skip_arg(text, pos)
         end = match_bracket(text, at) if text[at : at + 1] == "[" else None
-        values.append(text[at + 1 : end - 1] if end else macro.default)
+        spans.append((at + 1, end - 1) if end else None)
         pos = end or pos
-    while len(values) < macro.args:
+    while len(spans) < macro.args:
         at = ws_skip_arg(text, pos)
         if at >= len(text):
             return None
@@ -261,12 +285,9 @@ def read_arguments(text: str, pos: int, macro: Macro) -> tuple[list[str], int] |
             end = match_brace(text, at)
             if end is None:
                 return None
-            values.append(text[at + 1 : end - 1])
-        elif text[at] == "\\":
-            end = read_cmd_name(text, at)[1]
-            values.append(text[at:end])
+            spans.append((at + 1, end - 1))
         else:
-            end = at + 1
-            values.append(text[at])
+            end = read_cmd_name(text, at)[1] if text[at] == "\\" else at + 1
+            spans.append((at, end))
         pos = end
-    return values, pos
+    return spans, pos

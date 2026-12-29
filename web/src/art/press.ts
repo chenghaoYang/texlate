@@ -38,10 +38,13 @@ export const brush = (canvas: HTMLCanvasElement): CanvasRenderingContext2D =>
 /** 剪纸用的草稿，每种尺寸留一张。画布互相取用时整张拷贝，
     草稿比画面大多少就白拷多少，所以不共用一张大的 */
 const drafts = new Map<string, HTMLCanvasElement>();
-const KEEP = 4;
+const KEEP = 5;
 
-function draft({ width, height }: Table): CanvasRenderingContext2D {
-    const key = `${width}x${height}`;
+function draft(
+    { width, height }: Table,
+    use = "sheet",
+): CanvasRenderingContext2D {
+    const key = `${use} ${width}x${height}`;
     const canvas = drafts.get(key) ?? blank(width, height);
     // 重新放到末尾，超出数量时先丢最久没用的
     drafts.delete(key);
@@ -124,45 +127,62 @@ function cutOut(
     g.fillStyle = tone(colors.rim);
     place(rim);
     fill(holes);
-    if (sheet.letters && !sheet.letters.inset) {
-        const { text, at } = write(g, sheet.letters);
-        g.fillStyle = tone(-colors.crease);
-        place(-rim);
-        g.fillText(text, ...at);
-        g.fillStyle = tone(colors.rim);
-        place(rim);
-        g.fillText(text, ...at);
-    }
     g.globalCompositeOperation = "destination-out";
     place(0);
     fill(holes);
-    if (sheet.letters) {
-        const { text, at, inset } = write(g, sheet.letters);
-        g.fillText(text, ...at);
-        // 里层的剪口窄一圈：沿笔画边缘补回一条纸，受光的一侧仍然亮
-        g.globalCompositeOperation = "destination-over";
-        g.lineWidth = inset * 2;
-        const line = (color: string | CanvasGradient, shift: number) => {
-            g.strokeStyle = color;
-            place(shift);
-            if (inset) g.strokeText(text, ...at);
+    for (const run of sheet.letters?.runs ?? []) {
+        const hole = stamp(run, sheet.letters!.inset * run.size, table);
+        const press = (color: string, shift: number) => {
+            hole.globalCompositeOperation = "source-in";
+            hole.fillStyle = color;
+            hole.fillRect(0, 0, table.width, height);
+            g.drawImage(hole.canvas, shift * 0.8, shift);
         };
-        line(shade(g, table, tone, focus, scheme), 0);
-        line(tone(colors.rim), -rim);
-        line(tone(-colors.crease), rim);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalCompositeOperation = "source-atop";
+        press(tone(-colors.crease), -rim);
+        press(tone(colors.rim), rim);
+        g.globalCompositeOperation = "destination-out";
+        g.drawImage(hole.canvas, 0, 0);
     }
     return g.canvas;
 }
 
-/** 镂空字用最粗的系统字，笔画够宽才容得下几级台阶 */
+/** 镂空字用笔画最粗的窄体，才容得下几级台阶 */
 export const LETTER_FONT = (size: number) =>
-    `900 ${size}px -apple-system, system-ui, sans-serif`;
+    `900 ${size}px "Avenir Next Condensed", -apple-system, sans-serif`;
+/** 收窄字形时取几个方向，十二个已看不出棱角 */
+const TURNS = 12;
 
-function write(g: CanvasRenderingContext2D, letters: Letters): Letters {
-    g.font = LETTER_FONT(letters.size);
-    g.textAlign = "center";
-    g.lineJoin = "round";
-    return letters;
+/** 一段字的形状，四周往里收 inset。把字朝一圈方向各挪一点，取它们的交集 */
+function stamp(
+    { text, at, size }: Letters["runs"][number],
+    inset: number,
+    table: Table,
+): CanvasRenderingContext2D {
+    const { unit, pad, left = 0 } = table;
+    const g = draft(table, "letters");
+    g.font = LETTER_FONT(size);
+    const write = (dx: number, dy: number) => {
+        g.setTransform(
+            unit,
+            0,
+            0,
+            unit,
+            pad + left + dx * unit,
+            pad + dy * unit,
+        );
+        g.fillText(text, ...at);
+    };
+    write(0, 0);
+    g.globalCompositeOperation = "destination-in";
+    const turns = inset ? TURNS : 0;
+    for (let i = 0; i < turns; i++) {
+        const turn = (i / TURNS) * Math.PI * 2;
+        write(Math.cos(turn) * inset, Math.sin(turn) * inset);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    return g;
 }
 
 /** 把一层纸连同影子放到目标画布上 */
