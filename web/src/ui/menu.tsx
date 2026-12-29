@@ -5,6 +5,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { menuRoving } from "../components/menuNav";
 import Icon, { type IconName } from "../components/Icon";
+import { keysText } from "./keys";
 
 export interface MenuItem {
     label: string;
@@ -161,7 +162,7 @@ function Row(props: { item: MenuItem; close: () => void }) {
             </Show>
             <span>{props.item.label}</span>
             <Show when={props.item.keys}>
-                <kbd>{props.item.keys}</kbd>
+                {(keys) => <kbd>{keysText(keys())}</kbd>}
             </Show>
         </button>
     );

@@ -24,6 +24,8 @@ import DropHint from "./shell/DropHint";
 import Frame from "./shell/Frame";
 import { provideGlobalCommands } from "./shell/globals";
 import { bindMac } from "./shell/mac";
+import Palette from "./shell/palette/Palette";
+import { provideReadingPaper } from "./shell/reading";
 import { watchTitle } from "./shell/title";
 import { MenuHost } from "./ui/menu";
 import { bindCommandKeys } from "./ui/commands";
@@ -56,6 +58,7 @@ export default function App() {
     onMount(() => onCleanup(watchAppearance()));
     bindCommandKeys();
     provideGlobalCommands();
+    provideReadingPaper();
     bindMac(root);
     watchConnection();
     watchTitle();
@@ -137,6 +140,7 @@ export default function App() {
                 </ErrorBoundary>
             </Frame>
             <DropHint />
+            <Palette />
             <ToastHost />
             <PeekHost />
             <MenuHost />

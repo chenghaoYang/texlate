@@ -23,8 +23,7 @@
     --ochre-deep: #7d5f00;
     /* 品牌橘红：只给双纸插画、拖放态和译本题签，不作交互色，各色板通用 */
     --brand: #d9512f;
-    /* 焦点光晕/小压印/弹层三级阴影——全部 token 化,暗色下需要更重的黑 */
-    --ring: color-mix(in srgb, var(--cinnabar) 12%, transparent);
+    /* 小压印/弹层三级阴影——全部 token 化,暗色下需要更重的黑 */
     --shadow: 0 1px 2px rgb(33 27 18 / 8%), 0 4px 16px rgb(33 27 18 / 7%);
     --shadow-sm: 0 1px 2px rgb(33 27 18 / 12%);
     --shadow-pop: 0 8px 28px rgb(0 0 0 / 18%);
@@ -73,7 +72,6 @@ html[data-theme="dark"] {
     --pine: #63a884;
     --ochre: #cfa226;
     --ochre-deep: #e0bc4d;
-    --ring: color-mix(in srgb, var(--cinnabar) 16%, transparent);
     --shadow: 0 1px 2px rgb(0 0 0 / 35%), 0 4px 16px rgb(0 0 0 / 30%);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-pop: 0 8px 28px rgb(0 0 0 / 55%);
@@ -148,14 +146,26 @@ button {
     cursor: pointer;
 }
 
-/* 全站零权重焦点环兜底：保证任意可交互控件具备键盘焦点可见性 */
-:where(button, a, summary, [tabindex="0"]):focus-visible {
+/* 键盘焦点环的默认样子。整条不占权重，组件自己写的一律优先 */
+:where(button, a, summary, input, select, textarea, [tabindex="0"]):where(
+    :focus-visible
+) {
     outline: var(--ring);
-    outline-offset: 2px;
+    outline-offset: 1px;
+}
+/* 输入框的环贴着边框，与系统一致 */
+:where(input, select, textarea):where(:focus-visible) {
+    outline-offset: 0;
 }
 
-/* 菜单、清单和对话框自己拿着焦点时不描边，里面的当前项或第一个控件才是焦点所在 */
-:is([role="menu"], [role="listbox"], [role="dialog"]):focus-visible {
+/* 菜单、列表和对话框自己拿着焦点时不描边，里面的当前项才是焦点所在 */
+:where(
+    [role="menu"],
+    [role="listbox"],
+    [role="tree"],
+    [role="grid"],
+    [role="dialog"]
+):where(:focus-visible) {
     outline: none;
 }
 
@@ -181,38 +191,6 @@ button {
     :where(.btn-primary, .btn-ghost, .segmented-item, .rail-btn, .fb-btn) {
         transition: none;
     }
-}
-
-/* 全站统一焦点环:button 此前全靠 UA 默认 outline,风格不一且 Firefox 表现差 */
-:is(
-    .btn-primary,
-    .btn-ghost,
-    .tb-btn,
-    .segmented-item,
-    .task-row,
-    .jump-back,
-    .nav-chip-btn,
-    .nav-chip-close,
-    .tb-menu a,
-    .log-drawer summary,
-    .tb-select,
-    .tb-page input,
-    .rail-btn,
-    .fb-btn,
-    .fb-input,
-    .ol-caret,
-    .ol-item,
-    .att-item,
-    .thumb-btn,
-    .task-del,
-    .task-dlt
-):focus-visible {
-    outline: var(--ring);
-    outline-offset: 2px;
-}
-
-.task-row:focus-visible {
-    outline-offset: -2px;
 }
 
 ::selection {
