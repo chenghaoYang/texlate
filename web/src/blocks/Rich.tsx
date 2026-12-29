@@ -15,7 +15,8 @@ import {
 import type { Cite } from "../api/client";
 import { titleWords, typeset } from "../text/typeset";
 import { Words } from "../ui/Title";
-import CiteChip, { merged, type About } from "./Cite";
+import { foundIn, pagesOf, type Backed } from "./backing";
+import CiteChip from "./Cite";
 import type { Naming } from "./context";
 import { keepEven } from "./even";
 import { fitFormula } from "./fit";
@@ -217,7 +218,7 @@ function List(props: { list: Tokens.List }) {
 }
 
 /** 一个角标指的几页；同一页的引文合成一处 */
-type Pages = ({ cites: Cite[] } & Naming)[];
+type Pages = (Backed & Naming)[];
 
 /** 每个角标落到哪几页。这句话自己说清了是哪篇，或者上一处说的就是它，都不再写论文的名字 */
 export function resolve(
@@ -226,17 +227,18 @@ export function resolve(
 ): Map<CiteToken, Pages> {
     let last: string | undefined;
     return new Map(
-        marksIn(tokens).map(({ mark, beside }) => [
-            mark,
-            merged(mark.marks.flatMap((number) => cites[number - 1] ?? [])).map(
-                (page) => {
-                    const { paper } = page[0];
-                    const named = paper !== last;
-                    if (page.some((cite) => cite.found)) last = paper;
-                    return { cites: page, named, beside };
-                },
-            ),
-        ]),
+        marksIn(tokens).map(({ mark, beside, says }) => {
+            const along = mark.marks.flatMap(
+                (number) => cites[number - 1] ?? [],
+            );
+            const pages = pagesOf(along).map((page) => {
+                const { paper, found } = page[0];
+                const named = paper !== last;
+                if (found) last = paper;
+                return { cites: page, along, says, named, beside };
+            });
+            return [mark, pages];
+        }),
     );
 }
 
@@ -258,10 +260,10 @@ function Marks(props: {
                 <span class="bk-keep">
                     {props.word}
                     <Show when={pages()[0]} keyed fallback={props.token.raw}>
-                        {({ cites, ...naming }) => (
+                        {({ cites, ...rest }) => (
                             <CiteChip
                                 cite={cites}
-                                {...naming}
+                                {...rest}
                                 tight={props.tight}
                             />
                         )}
@@ -270,12 +272,12 @@ function Marks(props: {
                 </span>
             </span>
             <For each={pages().slice(1)}>
-                {({ cites, ...naming }, i) => (
+                {({ cites, ...rest }, i) => (
                     <>
                         {" "}
                         <span>
                             <span class="bk-keep">
-                                <CiteChip cite={cites} {...naming} tight />
+                                <CiteChip cite={cites} {...rest} tight />
                                 {after(i() === pages().length - 2)}
                             </span>
                         </span>
@@ -324,17 +326,14 @@ export function Rich(props: {
 /** 比这长的说明当正文排，按字换行 */
 const SHORT = 32;
 
-interface InlineProps extends Naming {
+interface InlineProps extends Naming, Pick<Backed, "about" | "says"> {
     text: string;
     cite?: Cite | readonly Cite[] | null;
-    about?: About;
 }
 
 /** 一行说明：可以有加粗与公式，末尾可以跟着出处。短的按词换行，不把一个词拆到两行 */
 export function Inline(props: InlineProps) {
-    const cites = createMemo(() =>
-        [props.cite ?? []].flat().filter((cite) => cite.found),
-    );
+    const cites = createMemo(() => foundIn([props.cite ?? []].flat()));
     const short = () => props.text.length <= SHORT;
     const parts = createMemo(() => {
         const tokens = hasMarkup(props.text)
@@ -362,6 +361,11 @@ export function Inline(props: InlineProps) {
                                         <CiteChip
                                             cite={cites()}
                                             about={props.about}
+                                            says={
+                                                props.about
+                                                    ? props.says
+                                                    : props.text
+                                            }
                                             of={props.of}
                                             named={props.named}
                                             beside={[

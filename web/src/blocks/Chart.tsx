@@ -13,13 +13,14 @@ import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import CiteChip, { type About } from "./Cite";
+import { doubtOf, type About, type Doubt } from "./backing";
+import CiteChip from "./Cite";
 import { useBlocks } from "./context";
 import { createEntrance } from "./focus";
 import Heading from "./Heading";
 import { Inline } from "./Rich";
 import { s } from "./strings";
-import type { DataTable } from "./tables";
+import type { DataTable, RowSource } from "./tables";
 
 /** 指到一点时的读数：数值领头，随后是它是谁、和谁相差多少 */
 export interface Readout {
@@ -27,6 +28,8 @@ export interface Readout {
     name: string;
     note?: string;
     cite?: Cite | null;
+    /** 出处所配的数，缺省时就是 value */
+    says?: string;
 }
 
 interface Origin {
@@ -37,7 +40,7 @@ interface Origin {
 
 /** 图下的一行：条件与出处 */
 export function Notes(props: Origin) {
-    const cited = () => [props.cite ?? []].flat().some((cite) => cite.found);
+    const cited = () => [props.cite ?? []].flat().length > 0;
     return (
         <Show when={props.note || cited()}>
             <figcaption class="bk-note">
@@ -47,6 +50,64 @@ export function Notes(props: Origin) {
                     about={props.about}
                 />
             </figcaption>
+        </Show>
+    );
+}
+
+/** 图表里的一个数；没找到出处的画虚下划线 */
+export function Value(props: {
+    doubt: Doubt | undefined;
+    children: JSX.Element;
+}) {
+    const missing = () => props.doubt === "missing";
+    return (
+        <span
+            classList={{ "bk-missing": missing() }}
+            title={missing() ? s.missing : undefined}
+        >
+            {props.children}
+        </span>
+    );
+}
+
+const DOUBTS = ["mismatch", "missing"] as const;
+
+/** 数字旁边的记号是什么意思；没有用到的不说。复制成图片时，读者靠它才看得懂 */
+export function Key(props: { doubts: readonly (Doubt | undefined)[] }) {
+    const used = () => DOUBTS.filter((doubt) => props.doubts.includes(doubt));
+    return (
+        <Show when={used().length}>
+            <p class="bk-note bk-key">
+                <For each={used()}>
+                    {(doubt) => (
+                        <span>
+                            <i class={`bk-${doubt}`}>{s.marks[doubt]}</i>{" "}
+                            {s[doubt]}
+                        </span>
+                    )}
+                </For>
+            </p>
+        </Show>
+    );
+}
+
+/** 数据表里一行的出处；有疑问的直接写明 */
+function RowOrigin(props: { source: RowSource; beside: readonly string[] }) {
+    const loose = () => doubtOf(props.source.cite, true) === "mismatch";
+    return (
+        <Show when={props.source.cite} fallback={s.missing}>
+            {(cite) => (
+                <>
+                    <CiteChip
+                        cite={cite()}
+                        about="number"
+                        says={props.source.says}
+                        beside={props.beside}
+                        tight
+                    />
+                    {loose() ? ` ${s.mismatch}` : ""}
+                </>
+            )}
         </Show>
     );
 }
@@ -66,7 +127,7 @@ export function DataView(props: { data: DataTable; label: string }) {
                         <For each={data().columns}>
                             {(name) => <th scope="col">{name}</th>}
                         </For>
-                        <Show when={data().cites}>
+                        <Show when={data().sources}>
                             <th scope="col">{s.source}</th>
                         </Show>
                     </tr>
@@ -79,20 +140,13 @@ export function DataView(props: { data: DataTable; label: string }) {
                                 <For each={row.slice(1)}>
                                     {(text) => <td>{text}</td>}
                                 </For>
-                                <Show when={data().cites}>
-                                    {(cites) => (
+                                <Show when={data().sources}>
+                                    {(sources) => (
                                         <td>
-                                            <Show
-                                                when={cites()[y()]?.found}
-                                                fallback={s.missing}
-                                            >
-                                                <CiteChip
-                                                    cite={cites()[y()]!}
-                                                    about="number"
-                                                    beside={row}
-                                                    tight
-                                                />
-                                            </Show>
+                                            <RowOrigin
+                                                source={sources()[y()]}
+                                                beside={row}
+                                            />
                                         </td>
                                     )}
                                 </Show>
@@ -113,6 +167,8 @@ interface ChartProps extends Origin {
     rest: JSX.Element | null;
     readout: Readout | undefined;
     data: DataTable;
+    /** 图上的数字各有什么疑问 */
+    doubts?: readonly (Doubt | undefined)[];
     onKey?(e: KeyboardEvent): void;
     onLeave?(): void;
     onBlur?(): void;
@@ -196,6 +252,10 @@ export default function Chart(props: ChartProps) {
                                                 <CiteChip
                                                     cite={cite()}
                                                     about="number"
+                                                    says={
+                                                        now().says ??
+                                                        now().value
+                                                    }
                                                     named
                                                 />
                                             )}
@@ -226,6 +286,9 @@ export default function Chart(props: ChartProps) {
                 </div>
             </Show>
             <Notes note={props.note} cite={props.cite} about={props.about} />
+            <Show when={!listed()}>
+                <Key doubts={props.doubts ?? []} />
+            </Show>
         </figure>
     );
 }

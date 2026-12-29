@@ -13,7 +13,7 @@ const cite = (paper: string, page: number | null, found = true): Cite => ({
     page,
     quote: "",
     found,
-    numbers: false,
+    numbers: true,
 });
 const papers = {
     a: card("a", {
@@ -75,9 +75,9 @@ describe("正文", () => {
         );
     });
 
-    it("没对上原文的角标不冒充出处，也不留下编号", () => {
-        expect(write(prose("这句没找到[1]。", cite("a", 3, false)))).toBe(
-            "这句没找到。",
+    it("没在原文里找到的写明没找到，不留下编号", () => {
+        expect(write(prose("这样更省[1]。", cite("a", 3, false)))).toBe(
+            "这样更省（没找到出处）。",
         );
     });
 });
@@ -92,11 +92,21 @@ describe("图写成它背后的数据", () => {
                 "| --- | --- | --- |",
                 "| 甲 | 1 | GRPO p.3 |",
                 "| 乙 | 2 | PPO p.9 |",
-                "| 丙 | 3 | 没在原文找到这句话 |",
+                "| 丙 | 3 | 没找到出处 |",
                 "",
                 "越低越好；同一张卡",
             ].join("\n"),
         );
+    });
+
+    it("数和引文对不上的写明，不和没有出处混在一起", () => {
+        const loose = { ...cite("a", 3), numbers: false };
+        const text = write(bars(cite("a", 3), loose, null));
+        expect(text.split("\n").slice(4, 7)).toEqual([
+            "| 甲 | 1 | GRPO p.3 |",
+            "| 乙 | 2 | p.3，数和引文对不上 |",
+            "| 丙 | 3 | 没找到出处 |",
+        ]);
     });
 
     it("都出自同一页时只在表下写一处", () => {
@@ -130,6 +140,7 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
         steps: [],
         blocks: [],
         followups: [],
+        missing: [],
         dropped: 0,
         error: "",
         agent: "claude",

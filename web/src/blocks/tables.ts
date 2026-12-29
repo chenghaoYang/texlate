@@ -10,7 +10,7 @@ import type {
     ScatterBlock,
 } from "../api/client";
 import { horizontal } from "./axis";
-import { sourcing } from "./Cite";
+import { sourcing } from "./backing";
 import { bare } from "./naming";
 import { areYears, decimals, num, withUnit } from "./numbers";
 import {
@@ -25,18 +25,22 @@ import {
 import { distinct } from "./plot";
 import { s } from "./strings";
 
+/** 一行的数和它们的出处 */
+export interface RowSource {
+    cite: Cite | null;
+    says: string;
+}
+
 export interface DataTable {
     columns: string[];
     rows: string[][];
     /** 每行的数各自出自哪里；都出自一处的写在图下，这里就没有 */
-    cites?: Origins;
+    sources?: RowSource[];
 }
 
-type Origins = readonly (Cite | null)[];
-
-const apart = (cites: Origins): Origins | undefined => {
-    const { common, some } = sourcing(cites);
-    return some && !common ? cites : undefined;
+const apart = (sources: RowSource[]): RowSource[] | undefined => {
+    const { common, some } = sourcing(sources.map(({ cite }) => cite));
+    return some && !common ? sources : undefined;
 };
 
 /** 没有值的格子 */
@@ -56,7 +60,9 @@ export function barsTable({ items, unit }: BarsBlock): DataTable {
             bare(label),
             num(value, digits),
         ]),
-        cites: apart(bars.map(({ cite }) => cite)),
+        sources: apart(
+            bars.map(({ cite, value }) => ({ cite, says: `${value}` })),
+        ),
     };
 }
 
@@ -95,7 +101,9 @@ export function scatterTable(block: ScatterBlock): DataTable {
             calendar ? String(x) : num(x, across),
             num(y, up),
         ]),
-        cites: apart(points.map(({ cite }) => cite)),
+        sources: apart(
+            points.map(({ cite, x, y }) => ({ cite, says: `${x} ${y}` })),
+        ),
     };
 }
 
