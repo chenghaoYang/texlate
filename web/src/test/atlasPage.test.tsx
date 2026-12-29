@@ -18,7 +18,7 @@ import { atlasOf } from "./_atlas";
 import { pass, press, pretendScreen, written } from "./_atlasDesk";
 import { filed, group, libraryServer } from "./_librarykit";
 import { snap } from "./_taskkit";
-import { mountToBody } from "./helpers";
+import { mountToBody, unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
@@ -203,6 +203,29 @@ describe("已经有图", () => {
         await pass(1200);
         expect($(".atlas-map")).toBeDefined();
         expect(toast.toasts().at(-1)?.text).toBe("读不到参考文献。");
+    });
+
+    it("没重画成的原因只提示一次，离开再回来不重复；再失败时照样提示", async () => {
+        const err = vi.spyOn(toast, "err");
+        const failed = state(atlasOf(18), {
+            status: "error",
+            error: "磁盘满了。",
+        });
+        await open({ now: failed });
+        expect(err.mock.calls).toEqual([["磁盘满了。"]]);
+        unmountLast();
+        const { server } = await open({
+            now: failed,
+            answer: state(atlasOf(18), { status: "running", stage: "重画" }),
+        });
+        expect(err).toHaveBeenCalledTimes(1);
+        button("更多")!.click();
+        await pass(50);
+        button("重新计算")!.click();
+        await pass(100);
+        server.now = failed;
+        await pass(1200);
+        expect(err).toHaveBeenCalledTimes(2);
     });
 
     it("读取中断开了连接，图留着，自己再连", async () => {
