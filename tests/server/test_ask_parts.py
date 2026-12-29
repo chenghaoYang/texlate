@@ -316,6 +316,40 @@ class TestWriting:
         assert prose.text == "《LiteFrame》是单卡时延，E9 和 E2E 不动[1]。"
         assert (formula.latex, formula.text) == ("E1 + b", "《LiteFrame》的时延")
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "检索器用 E1-base，不是 BGE",
+            "E1-base 是检索器",
+            "向量模型换成 E1 后更慢",
+            "CPU 是 Xeon E1-2680 v4",
+            "三个基线：E2-TTS、E1 和 F5",
+        ],
+    )
+    def test_models_and_chips_named_like_a_source_number_keep_their_names(
+        self, assistant: Assistant, text: str
+    ) -> None:
+        turn, items = _turn(), [{"label": text, "value": "65.7", "cite": "E1"}]
+        _write(
+            assistant,
+            _brief(),
+            turn,
+            {"type": "prose", "text": f"{text}。[E1]"},
+            {"type": "stats", "items": items},
+        )
+        prose, stats = turn.blocks
+        assert prose.text == f"{text}[1]。"
+        assert stats.items[0].label == text
+
+    def test_a_name_that_the_paper_itself_uses_is_not_a_source_number(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        pages = Pages({5: "Ours 65.7 532.3 with E1 as the retriever"})
+        brief = replace(_brief(), originals={"task:video": pages})
+        _write(assistant, brief, turn, {"type": "prose", "text": "E1是检索器。[E1]"})
+        assert turn.blocks[0].text == "E1是检索器[1]。"
+
     def test_a_chart_in_the_wrong_shape_says_so_in_place(
         self, assistant: Assistant
     ) -> None:
