@@ -244,6 +244,10 @@ export function openPaper(
 export const titleOf = (paper: PaperCard, zh: boolean): string =>
     (zh && paper.title_zh) || paper.title;
 
+/** 短称呼：有通行的名字时就是名字，没有时是题目里能单独看懂的一截 */
+export const shortOf = (paper: PaperCard, zh: boolean): string =>
+    zh ? paper.short_zh : paper.short;
+
 export const byline = (paper: PaperCard): string =>
     [
         paper.authors.length > 1

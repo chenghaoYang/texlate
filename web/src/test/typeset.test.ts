@@ -228,6 +228,21 @@ describe("Title", () => {
         dispose();
     });
 
+    it("换行写的标题照样换行，每行各自分句", () => {
+        const root = document.createElement("h1");
+        const text = "先看编码器。\n再看免训练版，\n  会不会掉？";
+        const dispose = renderSolid(
+            () => createComponent(Title, { text, clauses: true }),
+            root,
+        );
+        expect(
+            [...root.querySelectorAll("br, .ui-clause")].map(
+                (el) => el.textContent,
+            ),
+        ).toEqual(["先看编码器。", "", "再看免训练版，", "", "会不会掉？"]);
+        dispose();
+    });
+
     it("数字与前后的汉字各留一份间隙", () => {
         const root = document.createElement("h1");
         const text = "直接训练高约2–5个百分点，第3-5步最明显";
