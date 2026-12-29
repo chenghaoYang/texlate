@@ -23,14 +23,28 @@ export interface Sheet {
     rule?: "evenodd";
     /** 从外形里剪掉的部分，同样取并集 */
     cut?: string[];
+    /** 剪成字的镂空 */
+    letters?: Letters;
     /** 0 在最里面，1 在最前面，决定颜色 */
     depth: number;
     /** 用点睛色的那张 */
     accent?: boolean;
+    /** 整面铺开的色纸，上面印浅色字；不随 depth 变化 */
+    block?: boolean;
+    /** 不用整幅的色相，两色对开时用 */
+    hue?: number;
     /** 离下面一层多高，决定影子落多远；缺省 1 */
     rise?: number;
     /** 搁在下面那层上的小件，图层错动时跟着它走 */
     rests?: boolean;
+}
+
+/** 镂空的字：at 是基线的中点。越往里的纸 inset 越大，剪口越窄，露出一级级台阶 */
+export interface Letters {
+    text: string;
+    at: Point;
+    size: number;
+    inset: number;
 }
 
 /** 从里到外的一叠纸，与光最亮的位置 */
@@ -38,6 +52,9 @@ export interface Composition {
     sheets: Sheet[];
     focus: Point;
 }
+
+/** 决定一叠纸怎么剪：八种图案各是一个，今日的大卡另有自己的 */
+export type Design = (scene: Scene) => Composition;
 
 /** 四周多剪出的一圈，图层错动与影子都不会露出边 */
 export const BLEED = 14;

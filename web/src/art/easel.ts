@@ -5,7 +5,7 @@ import type { Art } from "../api/client";
 import { compose, type Frame } from "./compose";
 import { paperPalette, type Scheme } from "./paper";
 import { blank, brush, lay, texture, type Table } from "./press";
-import type { Composition } from "./scene";
+import type { Composition, Design } from "./scene";
 
 export interface Subject {
     art: Art;
@@ -13,6 +13,8 @@ export interface Subject {
     /** 文字区在上方时整幅上下翻转 */
     flip: boolean;
     scheme: Scheme;
+    /** 不用主题图案，换一种剪法 */
+    design?: Design;
 }
 
 /** 最里一层错动的最大距离，CSS 像素 */
@@ -26,13 +28,14 @@ export function easel(canvas: HTMLCanvasElement) {
     let layers: HTMLCanvasElement[] | undefined;
 
     const table = (pad: number): Table => {
-        const { width, height } = subject!.frame;
+        const { width, height, plate, beside } = subject!.frame;
         const short = Math.min(width, height);
         return {
             width: Math.round(width * density()) + pad * 2,
             height: Math.round(height * density()) + pad * 2,
             unit: (short / 100) * density(),
             pad,
+            left: beside ? width * plate * density() : 0,
             flip: subject!.flip,
             rim: Math.min(1.1, Math.max(0.5, short * 0.0016)) * density(),
         };
@@ -52,7 +55,7 @@ export function easel(canvas: HTMLCanvasElement) {
     const paint = (next: Subject) => {
         close();
         subject = next;
-        picture = compose(next.art, next.frame);
+        picture = compose(next.art, next.frame, next.design);
         const flat = table(0);
         canvas.width = flat.width;
         canvas.height = flat.height;

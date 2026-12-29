@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Art } from "../api/client";
 import { compose, levelsFor } from "../art/compose";
 import {
+    blockLch,
     companionHue,
     paperLch,
     paperPalette,
@@ -92,6 +93,24 @@ describe("剪纸封面的形状", () => {
             }
     });
 
+    it("文字在左边时，盖住左边的那张纸从上到下没有缺口", () => {
+        for (const motif of MOTIFS)
+            for (let seed = 0; seed < 12; seed++) {
+                const { sheets } = compose(
+                    { motif, hue: 25, seed },
+                    { width: 1128, height: 440, plate: 0.4, beside: true },
+                );
+                const front = sheets[sheets.length - 1];
+                expect(front.depth).toBe(1);
+                expect(front.cut).toBeUndefined();
+                // 图案从 0 开始，右缘只能盖过去，不能露出后面
+                const [, top, bottom] =
+                    /L(-?[\d.]+) .*? (-?[\d.]+) [\d.]+L/.exec(front.solid[0])!;
+                expect(+top).toBeGreaterThan(-2);
+                expect(+bottom).toBeGreaterThan(-2);
+            }
+    });
+
     it("尺寸越小层数越少", () => {
         expect([34, 64, 150, 300, 534].map(levelsFor)).toEqual([3, 4, 5, 6, 7]);
         const layers = (size: number) =>
@@ -137,6 +156,20 @@ describe("纸张配色", () => {
                 ).toBeGreaterThanOrEqual(7);
                 expect(
                     contrast(paper, luminance(parse(inkSoft))),
+                ).toBeGreaterThanOrEqual(4.5);
+            }
+    });
+
+    it("印在色纸上的浅色字也看得清", () => {
+        for (const scheme of SCHEMES)
+            for (let hue = 0; hue < 360; hue += 5) {
+                const paper = luminance(blockLch(hue, scheme));
+                const { blockInk, blockInkSoft } = paperPalette(hue, scheme);
+                expect(
+                    contrast(paper, luminance(parse(blockInk))),
+                ).toBeGreaterThanOrEqual(5.5);
+                expect(
+                    contrast(paper, luminance(parse(blockInkSoft))),
                 ).toBeGreaterThanOrEqual(4.5);
             }
     });

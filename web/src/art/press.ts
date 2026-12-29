@@ -2,9 +2,9 @@
 // 受光的切口亮一线，背光的暗一线，最后统一压一遍纸的颗粒。
 // 光固定从左上来；星图的岛屿也用它，两处的纸看起来出自同一张桌子。
 
-import type { PaperPalette, Scheme } from "./paper";
+import { paperPalette, type PaperPalette, type Scheme } from "./paper";
 import { dice } from "./random";
-import type { Point, Sheet } from "./scene";
+import type { Letters, Point, Sheet } from "./scene";
 
 export interface Table {
     /** 画布像素尺寸 */
@@ -14,6 +14,8 @@ export interface Table {
     unit: number;
     /** 画布四周多留的像素，图层错动时用 */
     pad: number;
+    /** 图案整体右移的像素，文字在左边时使用 */
+    left?: number;
     /** 上下翻转：文字区在上方时使用。光的方向不变 */
     flip?: boolean;
     /** 切口亮线的粗细，画布像素 */
@@ -60,12 +62,12 @@ function draft({ width, height }: Table): CanvasRenderingContext2D {
     渐变随画布变换缩放，所以按画幅坐标定义 */
 function shade(
     g: CanvasRenderingContext2D,
-    { width, height, pad, unit, flip }: Table,
+    { width, height, pad, unit, left = 0, flip }: Table,
     tone: (shift: number) => string,
     [x, y]: Point,
     scheme: Scheme,
 ): CanvasGradient {
-    const w = (width - 2 * pad) / unit;
+    const w = (width - 2 * pad - left) / unit;
     const h = (height - 2 * pad) / unit;
     const day = scheme === "light";
     const light = day
@@ -84,10 +86,14 @@ function cutOut(
     focus: Point,
     scheme: Scheme,
 ): HTMLCanvasElement {
-    const { height, unit, pad, rim, flip } = table;
+    const { height, unit, pad, left = 0, rim, flip } = table;
     const g = draft(table);
     const tone = (shift: number) =>
-        sheet.accent ? colors.accent(shift) : colors.sheet(sheet.depth, shift);
+        sheet.accent
+            ? colors.accent(shift)
+            : sheet.block
+              ? colors.block(shift)
+              : colors.sheet(sheet.depth, shift);
     const solid = sheet.solid.map((d) => new Path2D(d));
     const holes = sheet.cut?.map((d) => new Path2D(d)) ?? [];
     /** shift 沿光的方向错开几个像素 */
@@ -97,7 +103,7 @@ function cutOut(
             0,
             0,
             flip ? -unit : unit,
-            pad + shift * 0.8,
+            pad + left + shift * 0.8,
             (flip ? height - pad : pad) + shift,
         );
     const fill = (paths: Path2D[], rule?: CanvasFillRule) => {
@@ -118,10 +124,45 @@ function cutOut(
     g.fillStyle = tone(colors.rim);
     place(rim);
     fill(holes);
+    if (sheet.letters && !sheet.letters.inset) {
+        const { text, at } = write(g, sheet.letters);
+        g.fillStyle = tone(-colors.crease);
+        place(-rim);
+        g.fillText(text, ...at);
+        g.fillStyle = tone(colors.rim);
+        place(rim);
+        g.fillText(text, ...at);
+    }
     g.globalCompositeOperation = "destination-out";
     place(0);
     fill(holes);
+    if (sheet.letters) {
+        const { text, at, inset } = write(g, sheet.letters);
+        g.fillText(text, ...at);
+        // 里层的剪口窄一圈：沿笔画边缘补回一条纸，受光的一侧仍然亮
+        g.globalCompositeOperation = "destination-over";
+        g.lineWidth = inset * 2;
+        const line = (color: string | CanvasGradient, shift: number) => {
+            g.strokeStyle = color;
+            place(shift);
+            if (inset) g.strokeText(text, ...at);
+        };
+        line(shade(g, table, tone, focus, scheme), 0);
+        line(tone(colors.rim), -rim);
+        line(tone(-colors.crease), rim);
+    }
     return g.canvas;
+}
+
+/** 镂空字用最粗的系统字，笔画够宽才容得下几级台阶 */
+export const LETTER_FONT = (size: number) =>
+    `900 ${size}px -apple-system, system-ui, sans-serif`;
+
+function write(g: CanvasRenderingContext2D, letters: Letters): Letters {
+    g.font = LETTER_FONT(letters.size);
+    g.textAlign = "center";
+    g.lineJoin = "round";
+    return letters;
 }
 
 /** 把一层纸连同影子放到目标画布上 */
@@ -134,7 +175,9 @@ export function lay(
     scheme: Scheme,
 ) {
     const { width, unit } = table;
-    const paper = cutOut(sheet, table, colors, focus, scheme);
+    const own =
+        sheet.hue === undefined ? colors : paperPalette(sheet.hue, scheme);
+    const paper = cutOut(sheet, table, own, focus, scheme);
     const rise = sheet.rise ?? 1;
     /** 纸画在画布外，只让影子落进来，切口的抗锯齿因此不会被叠粗 */
     const cast = (fall: number, blur: number, color: string) => {

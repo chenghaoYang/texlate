@@ -54,6 +54,21 @@ export default function ArtGallery(props: { only?: string }) {
                     </For>
                 </div>
             )}
+            {show("beside") && (
+                <div style={row}>
+                    <For each={SET}>
+                        {([motif, hue]) => (
+                            <div style={tile(1128, 440)}>
+                                <PaperArt
+                                    art={art(motif, hue)}
+                                    plate={0.4}
+                                    plateAt="left"
+                                />
+                            </div>
+                        )}
+                    </For>
+                </div>
+            )}
             {show("narrow") && (
                 <div style={row}>
                     <For each={SET}>

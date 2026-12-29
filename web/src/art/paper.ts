@@ -129,7 +129,21 @@ export interface PaperPalette {
     /** 印在最前一层上的字：标题与说明 */
     ink: string;
     inkSoft: string;
+    /** 整面铺开的色纸，与印在上面的浅色字 */
+    block(shift?: number): string;
+    blockInk: string;
+    blockInkSoft: string;
 }
+
+/** 色纸的亮度与彩度：白天浓一些，夜里沉一些，浅色字都看得清 */
+const BLOCK: Record<Scheme, readonly [number, number]> = {
+    light: [0.47, 0.145],
+    dark: [0.36, 0.1],
+};
+export const blockLch = (hue: number, scheme: Scheme, shift = 0): Lch => {
+    const [l, c] = BLOCK[scheme];
+    return fit(l + shift, c, lean(hue, l));
+};
 
 export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
     const day = scheme === "light";
@@ -149,5 +163,8 @@ export function paperPalette(hue: number, scheme: Scheme): PaperPalette {
         shadow: day ? dark(0.16, 0.06, 0.42) : "rgb(0 0 0 / 0.5)",
         ink: day ? css(fit(0.25, 0.07, hue)) : css(fit(0.965, 0.012, hue)),
         inkSoft: day ? css(fit(0.43, 0.075, hue)) : css(fit(0.8, 0.035, hue)),
+        block: (shift = 0) => css(blockLch(hue, scheme, shift)),
+        blockInk: css(fit(0.985, 0.012, hue)),
+        blockInkSoft: css(fit(0.9, 0.035, hue)),
     };
 }

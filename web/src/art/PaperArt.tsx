@@ -8,14 +8,17 @@ import { interfaceScheme } from "../theme/preferences";
 import { easel } from "./easel";
 import { inSight, nearby, whenIdle } from "./nearby";
 import { paperPalette } from "./paper";
+import type { Design } from "./scene";
 import "./paperArt.css";
 
 export interface PaperArtProps {
     art: Art;
-    /** 最前一层纸留给文字的高度占比 */
-    plate?: number;
-    /** 文字区在下方（缺省）还是上方 */
-    plateAt?: "top" | "bottom";
+    /** 最前一层纸留给文字的占比：左边按宽度算，上下按高度算；也可按画幅决定 */
+    plate?: number | ((width: number, height: number) => number);
+    /** 文字区的位置，缺省在下方 */
+    plateAt?: "top" | "bottom" | "left";
+    /** 不用主题图案，换一种剪法；art 仍决定颜色与种子 */
+    design?: Design;
     /** 没有指针时也缓慢漂移，只给一屏里最大的那张 */
     drift?: boolean;
     class?: string;
@@ -44,11 +47,20 @@ export default function PaperArt(props: PaperArtProps) {
 
         const paint = () => {
             if (!near || !size.width || !size.height) return;
+            const { plate = 0 } = props;
             stand.paint({
                 art: props.art,
-                frame: { ...size, plate: props.plate ?? 0 },
+                frame: {
+                    ...size,
+                    plate:
+                        typeof plate === "number"
+                            ? plate
+                            : plate(size.width, size.height),
+                    beside: props.plateAt === "left",
+                },
                 flip: props.plateAt === "top",
                 scheme: interfaceScheme(),
+                design: props.design,
             });
             painted = true;
         };
@@ -60,6 +72,7 @@ export default function PaperArt(props: PaperArtProps) {
                     props.art.seed,
                     props.plate,
                     props.plateAt,
+                    props.design,
                     interfaceScheme(),
                 ],
                 paint,
