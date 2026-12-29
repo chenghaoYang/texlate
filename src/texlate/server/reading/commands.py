@@ -5,7 +5,10 @@ r"""行内 LaTeX 命令的含义：样式、符号、重音，以及没有可见
 
 from __future__ import annotations
 
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 #: 带一个参数的字体与装饰命令 → 片段类型。
 STYLES: Final = {
@@ -36,42 +39,81 @@ SWITCHES: Final = {
     "sc": "caps",
     "scshape": "caps",
 }
-#: 不产生可见内容的命令 → 随之略去的花括号参数个数。
-SILENT: Final = {
-    "addcontentsline": 3,
-    **dict.fromkeys(("fontsize", "setlength", "addtolength", "rule", "pdfbookmark"), 2),
+#: 不产生可见内容的命令 → 随之略去的参数：``m`` 是花括号参数，``o`` 是方括号参数。
+SILENT: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        "addcontentsline definecolor providecolor crefname Crefname".split(),  # noqa: SIM905 -- 词表字面量
+        "mmm",
+    ),
     **dict.fromkeys(
         """
-        label index vspace hspace captionsetup phantom hphantom vphantom color
-        pagestyle thispagestyle bibliographystyle setcounter fontseries fontshape
-        fontfamily fontencoding vskip hskip kern graphicspath input include
-        bibliography cellcolor rowcolor columncolor hypersetup needspace Needspace
+        fontsize setlength addtolength rule pdfbookmark setcounter addtocounter
+        settowidth settoheight colorlet crefalias markboth AtBeginEnvironment
+        AddToHook counterwithin counterwithout numberwithin addtocontents
         """.split(),  # noqa: SIM905 -- 词表字面量
-        1,
+        "mm",
+    ),
+    **dict.fromkeys(
+        """
+        label index vspace captionsetup phantom hphantom vphantom color
+        pagestyle thispagestyle bibliographystyle fontseries fontshape
+        fontfamily fontencoding graphicspath input include bibliography
+        cellcolor rowcolor columncolor hypersetup needspace Needspace
+        includegraphics includesvg addvspace arraystretch setstretch linespread
+        titlespacing raisetag stepcounter refstepcounter suppressfloats markright
+        tikzset pgfplotsset usetikzlibrary tcbset lstset sisetup setlist
+        IEEEtriggeratref IEEEtriggercmd
+        """.split(),  # noqa: SIM905 -- 词表字面量
+        "m",
+    ),
+    **dict.fromkeys(
+        """
+        allowdisplaybreaks pagebreak nopagebreak nolinebreak footnotemark toprule
+        midrule bottomrule addlinespace
+        """.split(),  # noqa: SIM905 -- 词表字面量
+        "o",
     ),
     **dict.fromkeys(
         """
         centering noindent indent tiny scriptsize footnotesize small normalsize
-        large Large LARGE huge Huge smallskip medskip bigskip hfill hfil vfill
-        vfil nolinebreak allowbreak relax protect null strut sloppy fussy
+        large Large LARGE huge Huge smallskip medskip bigskip hfil vfill
+        vfil allowbreak relax protect null strut sloppy fussy
         raggedright raggedleft xspace normalfont upshape mdseries rmfamily
         sffamily selectfont leavevmode ignorespaces unskip nobreak clearpage
-        newpage pagebreak cleardoublepage boldmath unboldmath displaystyle
+        newpage cleardoublepage boldmath unboldmath displaystyle
         textstyle maketitle FloatBarrier begingroup endgroup bgroup egroup
-        toprule midrule bottomrule hline rm sf makeatletter makeatother
-        noalign nopagebreak looseness frenchspacing onecolumn twocolumn
-        tableofcontents appendix qed qedhere balance footnotemark / - @ !
+        hline rm sf makeatletter makeatother noalign frenchspacing onecolumn
+        twocolumn tableofcontents listoffigures listoftables appendix qed qedhere
+        balance phantomsection phantomsubcaption phantomcaption hrule vrule
+        opensans nointerlineskip IEEEpeerreviewmaketitle
+        / - @ !
+        expandafter noexpand global long let string fi else endcsname
         """.split(),  # noqa: SIM905 -- 词表字面量
-        0,
+        "",
     ),
 }
-#: 显示为一个空格的命令。
-SPACES: Final = frozenset(
-    [
-        *("quad", "qquad", "enspace", "thinspace", "space", "par", "nobreakspace"),
-        *(",", ":", ";", ">", " ", "\n", "\t"),
-    ]
+#: 后面直接写着长度或数值的 TeX 设置，例如 ``\vskip 2ex``、``\parskip=3pt plus 1pt``。
+AMOUNTS: Final = frozenset(
+    """
+    vskip hskip kern mskip vglue hglue penalty clubpenalty widowpenalty
+    displaywidowpenalty brokenpenalty interlinepenalty hyphenpenalty
+    exhyphenpenalty tolerance pretolerance emergencystretch hbadness vbadness
+    hfuzz vfuzz looseness parindent parskip baselineskip lineskip lineskiplimit
+    leftskip rightskip tabcolsep columnsep itemsep topsep parsep partopsep
+    abovecaptionskip belowcaptionskip abovedisplayskip belowdisplayskip
+    abovedisplayshortskip belowdisplayshortskip textfloatsep floatsep intextsep
+    dbltextfloatsep dblfloatsep arrayrulewidth fboxsep fboxrule extrarowheight
+    """.split()  # noqa: SIM905 -- 词表字面量
 )
+#: 间隔命令 → 显示的空白；明显宽于词距的用全身或半身空格，汉字旁边也保留。
+SPACES: Final = {
+    **dict.fromkeys(("thinspace", "space", "par", "nobreakspace"), " "),
+    **dict.fromkeys((",", ":", ";", ">", " ", "\n", "\t"), " "),
+    "enspace": "\u2002",
+    "quad": "\u2003",
+    "qquad": "\u2003\u2003",
+    "hfill": "\u2003",
+}
 #: 只显示最后一个参数的命令 → 花括号参数总数。
 LAST_ARGUMENT: Final = {
     "textcolor": 2,
@@ -81,6 +123,7 @@ LAST_ARGUMENT: Final = {
     "resizebox": 3,
     "raisebox": 2,
     "rotatebox": 2,
+    "adjustbox": 2,
     "parbox": 2,
     "hypertarget": 2,
     "hyperlink": 2,

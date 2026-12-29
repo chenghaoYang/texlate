@@ -35,6 +35,16 @@
     color: var(--ink-2);
     font: 400 var(--text-body) var(--font-ui);
 }
+/* 这一面没有图，关闭键不必垫深色 */
+.insight-sheet > .ui-sheet-close {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    color: var(--ink);
+}
+.insight-sheet > .ui-sheet-close:hover {
+    background: var(--fill-3);
+}
 /* 与面板的关闭键同一排 */
 .insight-tools {
     position: absolute;
@@ -62,20 +72,67 @@
     font: 600 var(--text-headline) var(--font-title);
 }
 
-/* 开头一段是全文的结论，字最大；紧跟着的代价与疑点回到正文大小 */
-.insight-claim .bk-prose {
-    max-width: none;
-}
-.insight-claim .bk-prose > p:first-child {
+/* 全文的结论，字最大；紧跟着的条件、代价与疑点回到正文大小 */
+.insight-section > .insight-verdict {
     font: 600 21px/32px var(--font-title);
-    text-align: start;
-    text-wrap: pretty;
-}
-.insight-claim .bk-prose > p + p {
-    margin-top: 12px !important;
 }
 .insight-claim + .insight-numbers {
     margin-top: 28px;
+}
+
+/* 一节里的小标题。窄处自成一行，宽处退到左边一栏，像规格表那样一眼扫得到 */
+.insight .bk-prose > h3 {
+    color: var(--ink-2);
+    font: 600 var(--text-body) var(--font-ui);
+}
+.insight .bk-prose > * + h3 {
+    margin-top: 18px !important;
+}
+.insight .bk-prose > h3 + * {
+    margin-top: 3px !important;
+}
+@container block (min-width: 560px) {
+    .insight .bk-prose:has(> h3) {
+        display: grid;
+        grid-template-columns: 4.4em minmax(0, 1fr);
+        gap: 0.75lh 1em;
+        align-items: baseline;
+        max-width: var(--figure);
+    }
+    .insight .bk-prose:has(> h3) > * {
+        grid-column: 2;
+        margin-top: 0 !important;
+    }
+    .insight .bk-prose:has(> h3) > h3 {
+        grid-column: 1;
+    }
+}
+
+/* ---------- 早期的文字版：结论长，字小一档；每节先露三行 ---------- */
+
+[data-early] .insight-verdict {
+    font: 600 var(--text-headline) var(--font-title);
+}
+.insight-folded {
+    position: relative;
+}
+.insight-folded :is(.block + .block, .bk-prose > :nth-child(n + 3)),
+.insight-folded .bk-prose > :first-child:not(h3) ~ * {
+    display: none;
+}
+.insight-folded .bk-prose > :not(h3) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+/* 压在第三行的末尾，把省略号盖住 */
+.insight-folded > .insight-unfold {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    padding: 4px 0 4px 4em;
+    background: linear-gradient(to right, transparent, var(--panel) 2.5em);
 }
 
 /* 写好一块显现一块，只变透明度，已在眼前的不动 */
@@ -388,6 +445,17 @@
     outline: var(--ring);
 }
 
+/* ---------- 窄处：节名比图题大一级；一个分句多半占不满整行，按词折行就好 ---------- */
+
+@container insight (max-width: 719px) {
+    .insight .block :not(.bk-prose) > .ui-headline {
+        font: 600 var(--text-lead) var(--font-title);
+    }
+    .insight-verdict .ui-clause {
+        display: inline;
+    }
+}
+
 /* ---------- 宽处：左边一栏放封面和目录，题目、正文、提问框共用右边一条左缘 ---------- */
 
 @container insight (min-width: 720px) {
@@ -411,8 +479,11 @@
         margin-bottom: 14px;
         font: 700 var(--text-title) var(--font-title);
     }
-    .insight-claim .bk-prose > p:first-child {
+    .insight-section > .insight-verdict {
         font: 700 26px/39px var(--font-title);
+    }
+    [data-early] .insight-verdict {
+        font: 700 21px/33px var(--font-title);
     }
     .insight-claim + .insight-numbers {
         margin-top: 32px;

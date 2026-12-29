@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from dual_kit import write_dual
 
-from texlate.server.explore.passages import read_passages, readable
+from texlate.server.explore.passages import hide_names, read_passages, readable
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,6 +33,14 @@ if TYPE_CHECKING:
         ),
         ("参数 [[MATH_1]]", {"[[MATH_1]]": r"$\bar{\vtheta}$"}, "参数 θ"),
         ("一种``廉价''的做法", {}, "一种“廉价”的做法"),
+        ("一种做法---很便宜", {}, "一种做法——很便宜"),
+        (
+            "a cheap draft---one token at a time",
+            {},
+            "a cheap draft—one token at a time",
+        ),
+        ("pages 3--5", {}, "pages 3–5"),
+        (r"methods, \eg{} drafting", {}, "methods, e.g. drafting"),
         ("（[[CITE_1]]；[[CITE_2]]）结论", {}, "结论"),
         (None, {}, ""),
     ],
@@ -42,6 +50,22 @@ def test_placeholders_and_commands_become_readable_text(
 ) -> None:
     """公式保留含义，引用、编号与排版命令不留痕迹。"""
     assert readable(text, marks) == shown
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        (r"\systemname{} is fast", "[[OWN_0]] is fast"),
+        (r"Both \ours and \eg{} drafting", r"Both [[OWN_0]] and \eg{} drafting"),
+        (r"\textbf{Drafts} are cheap", r"\textbf{Drafts} are cheap"),
+        (r"a step of \alpha", r"a step of \alpha"),
+    ],
+)
+def test_names_only_the_author_knows_are_marked_as_unknown(
+    text: str, hidden: str
+) -> None:
+    """作者自定义的名字换成占位符；排版命令、符号与带参数的命令照旧。"""
+    assert hide_names(text) == hidden
 
 
 def test_passages_know_their_section_and_original_page(tmp_path: Path) -> None:

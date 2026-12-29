@@ -62,6 +62,7 @@ export default function InsightPanel(props: {
         <Sheet
             open
             size="page"
+            class="insight-sheet"
             label={s.nameOf(props.title)}
             origin={props.origin}
             onClose={props.onClose}

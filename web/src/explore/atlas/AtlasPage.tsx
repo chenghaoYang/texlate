@@ -19,10 +19,10 @@ import { toast } from "../../stores/toastStore";
 import type { MenuEntry } from "../../ui/menu";
 import { Empty } from "../../ui/controls";
 import { createPolled } from "../polled";
-import { readChart } from "./chart";
 import Desk from "./Desk";
 import Shoal from "./Shoal";
 import { agentName, s } from "./strings";
+import { survey } from "./survey";
 import "./atlas.css";
 
 export default function AtlasPage() {
@@ -41,8 +41,10 @@ export default function AtlasPage() {
         const atlas = state.data()?.atlas;
         if (!atlas) return undefined;
         const { built_at } = atlas;
-        const chart = untrack(() => readChart(unwrap(atlas), zh));
-        return chart.papers.length ? { built: built_at, chart } : undefined;
+        const found = untrack(() => survey(unwrap(atlas), zh));
+        return found.chart.papers.length
+            ? { built: built_at, ...found }
+            : undefined;
     });
     const working = () => {
         const now = job();
@@ -166,9 +168,11 @@ export default function AtlasPage() {
 
     return (
         <Show when={drawn()} keyed fallback={<Blank />}>
-            {({ chart, built }) => (
+            {({ chart, home, coast, built }) => (
                 <Desk
                     chart={chart}
+                    home={home}
+                    coast={coast}
                     built={built}
                     working={working()}
                     jobs={jobs}

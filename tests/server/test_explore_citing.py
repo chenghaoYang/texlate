@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from dual_kit import marked, write_dual
 
-from texlate.server.explore.citing import Said, citations, citing_sentences
+from texlate.server.explore.citing import citing_sentences, mentions
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -127,8 +127,8 @@ def test_run_in_heading_is_not_part_of_the_sentence(tmp_path: Path, lead: str) -
     assert said == {"x": "我们的思维词元受到潜在推理技术的启发。"}
 
 
-def test_translated_sentence_keeps_a_trace_of_the_original(tmp_path: Path) -> None:
-    """译文后面跟着原文里最长的一段和页码，供到 PDF 里核对；公式和角标处断开。"""
+def test_translated_sentence_keeps_its_original_and_a_trace(tmp_path: Path) -> None:
+    """译文后面跟着原文整句，和其中够在 PDF 里认出它的一段；角标和公式处断开。"""
     row = marked(
         "我们沿用推测解码的接受规则 [[CITE_1]]，它把步长设为 [[MATH_1]]。",
         CITE_1=r"\cite{Main}",
@@ -139,17 +139,74 @@ def test_translated_sentence_keeps_a_trace_of_the_original(tmp_path: Path) -> No
         " [[CITE_1]] with step [[MATH_1]] per token."
     )
     dual = write_dual(tmp_path, [row], s0={"o": 4, "t": 5})
-    assert citations(dual, 1, "zh")["main"] == Said(
-        text="我们沿用推测解码的接受规则，它把步长设为 k。",
-        original="We follow the acceptance rule of speculative decoding",
-        page=4,
+    (said,) = mentions(dual, 1, "zh")["main"]
+    assert said.text == "我们沿用推测解码的接受规则，它把步长设为 k。"
+    assert said.original == (
+        "We follow the acceptance rule of speculative decoding with step k per token."
     )
+    trace = "We follow the acceptance rule of speculative decoding"
+    assert (said.trace, said.page) == (trace, 4)
 
 
-def test_original_too_short_to_find_is_left_out(tmp_path: Path) -> None:
+def test_trace_follows_the_mark_when_it_comes_after_a_name(tmp_path: Path) -> None:
+    """「某某 [1] 训练……」说的事在角标之后，紧挨着角标的是对它的称呼。"""
+    row = marked("SPC 用对抗博弈训练一个批评模型 [[CITE_1]]。", CITE_1=r"\cite{Main}")
+    row["en"] = "While SPC [[CITE_1]] trains a critic through adversarial games."
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    assert said.trace == "trains a critic through adversarial games."
+    assert said.called == "SPC"
+
+
+@pytest.mark.parametrize("word", ["models", "GANs", "Recently"])
+def test_common_words_before_a_mark_are_not_names(tmp_path: Path, word: str) -> None:
+    """一类东西的统称不是对那篇文献的称呼。"""
+    row = marked("许多工作都在提高小模型的推理能力 [[CITE_1]]。", CITE_1=r"\cite{a}")
+    row["en"] = f"Many efforts improve the reasoning of {word} [[CITE_1]]."
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["a"]
+    assert not said.called
+
+
+def test_sentence_with_the_authors_own_command_is_not_quoted_whole(
+    tmp_path: Path,
+) -> None:
+    """自定义命令多半是方法名，译本里看不出显示成什么；整句读不全，只留认得出的一段。"""
+    row = marked("两者都沿用了推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
+    row["en"] = (
+        r"Both \systemname{} and ours follow the acceptance rule of speculative"
+        " decoding [[CITE_1]]."
+    )
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    assert "systemname" not in said.original
+    assert said.original == said.trace
+
+
+def test_original_too_short_to_find_has_no_trace(tmp_path: Path) -> None:
     """几个词的片段在 PDF 里到处都是，不当出处。"""
     row = marked("我们沿用推测解码的接受规则 [[CITE_1]]。", CITE_1=r"\cite{Main}")
     row["en"] = "We use it [[CITE_1]] as is."
-    said = citations(write_dual(tmp_path, [row]), 1, "zh")["main"]
+    (said,) = mentions(write_dual(tmp_path, [row]), 1, "zh")["main"]
     assert said.text
-    assert said.original == ""
+    assert said.trace == ""
+
+
+def test_every_mention_is_kept_with_the_clearest_first(tmp_path: Path) -> None:
+    """一篇文献引用过几次就有几句，专门说它的排在一串里顺带提到的前面。"""
+    dual = write_dual(
+        tmp_path,
+        [
+            marked(
+                "相关工作很多，都在提高解码速度 [[CITE_1]]。", CITE_1=r"\cite{a,Main}"
+            ),
+            marked("我们沿用推测解码的接受规则 [[CITE_2]]。", CITE_2=r"\cite{Main}"),
+        ],
+    )
+    first, second = mentions(dual, 1, "zh")["main"]
+    assert first.alone
+    assert not second.alone
+    assert first.weight > second.weight
+
+
+def test_sentence_whose_subject_was_the_mark_is_not_quoted(tmp_path: Path) -> None:
+    """角标自己当了主语，去掉以后这句话没头没尾。"""
+    row = marked("[[CITE_1]] 提出了一种新的推测解码接受规则。", CITE_1=r"\citet{Main}")
+    assert mentions(write_dual(tmp_path, [row]), 1, "zh") == {}

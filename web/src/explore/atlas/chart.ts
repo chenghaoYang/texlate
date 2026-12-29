@@ -31,7 +31,16 @@ export interface Paper {
 export interface Isle {
     index: number;
     id: string;
+    /** 全名；大方向拆成几座时写作「方向 · 主题」 */
     name: string;
+    /** 地图上写的短名：拆出来的岛只写自己的主题 */
+    label: string;
+    /** 所属的大方向；没有拆开的为空 */
+    field: string;
+    /** 别的岛也叫这个短名，要连大方向一起写才分得清 */
+    twin: boolean;
+    /** 单独提到它时怎么叫：短名分得清就用短名，否则用全名 */
+    call: string;
     summary: string;
     hue: number;
     keywords: string[];
@@ -90,12 +99,22 @@ export const byStanding = (a: Paper, b: Paper): number =>
     (b.month ?? 0) - (a.month ?? 0) ||
     a.index - b.index;
 
+/** 后端把拆出来的岛写作「方向 · 主题」 */
+const JOINT = " · ";
+
 export function readChart(atlas: Atlas, zh: boolean): Chart {
-    const all: Isle[] = atlas.clusters.map((cluster, index) => ({
-        ...cluster,
-        index,
-        papers: [],
-    }));
+    const all: Isle[] = atlas.clusters.map((cluster, index) => {
+        const at = cluster.name.indexOf(JOINT);
+        return {
+            ...cluster,
+            index,
+            label: cluster.name.slice(at < 0 ? 0 : at + JOINT.length),
+            field: cluster.name.slice(0, Math.max(0, at)),
+            twin: false,
+            call: "",
+            papers: [],
+        };
+    });
     const home = new Map(all.map((isle) => [isle.id, isle]));
     const byKey = new Map<string, Paper>();
     for (const node of atlas.nodes) {
@@ -125,6 +144,10 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     const isles = all.filter((isle) => isle.papers.length);
     isles.forEach((isle, index) => {
         isle.index = index;
+        isle.twin = isles.some(
+            (other) => other !== isle && other.label === isle.label,
+        );
+        isle.call = isle.twin ? isle.name : isle.label;
         isle.papers.sort(byStanding);
         for (const paper of isle.papers) paper.isle = index;
     });
@@ -146,10 +169,7 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
         const [a, b] = gap.clusters.map(isleById);
         if (!a || !b) return [];
         const { id, title, text, question } = gap;
-        // 旧数据没有列出支撑论文，用两侧的代表作代替
-        const named = (gap as { papers?: string[] }).papers ?? [];
-        const proof = named.flatMap((key) => byKey.get(key) ?? []);
-        const papers = proof.length ? proof : [a.papers[0], b.papers[0]];
+        const papers = gap.papers.flatMap((key) => byKey.get(key) ?? []);
         return [{ id, title, text, question, isles: [a, b], papers }];
     });
     return {

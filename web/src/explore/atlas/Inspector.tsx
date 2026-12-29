@@ -2,9 +2,12 @@
 // 一篇、两篇、一片、一座岛和一处空白各有一种内容，外框相同。
 
 import {
+    createEffect,
     createMemo,
+    createSignal,
     For,
     Match,
+    on,
     onMount,
     Show,
     Switch,
@@ -27,9 +30,10 @@ import {
     type Paper,
     type Tie,
 } from "./chart";
+import { gistOf } from "./gist";
 import { MOST_TIES, type Choice, type Model } from "./model";
 import { PaperRow, Swatch } from "./parts";
-import { tieNote } from "./scene";
+import { tieNote, tieWhy } from "./scene";
 import { kindName, s, spanText } from "./strings";
 
 interface Shared {
@@ -60,6 +64,27 @@ function Rows(props: Shared & { papers: readonly Paper[]; title: string }) {
                 )}
             </For>
         </section>
+    );
+}
+
+/** 先给一句话贡献，点「更多」再看整段 */
+function Gist(props: { text: string }) {
+    const [open, setOpen] = createSignal(false);
+    const gist = createMemo(() => gistOf(props.text));
+    return (
+        <p class="atlas-gist">
+            {open() ? props.text : gist().line}
+            <Show when={gist().more}>
+                <button
+                    type="button"
+                    class="ui-link"
+                    aria-expanded={open()}
+                    onClick={() => setOpen(!open())}
+                >
+                    {open() ? s.less : s.more}
+                </button>
+            </Show>
+        </p>
     );
 }
 
@@ -162,11 +187,11 @@ function OnePaper(props: Shared & { paper: Paper }) {
                 </button>
             </div>
             <Show when={card().summary || card().abstract}>
-                {(text) => <p class="atlas-gist">{text()}</p>}
+                {(text) => <Gist text={text()} />}
             </Show>
-            <p class="atlas-facts">
-                {props.paper.cited ? s.citedBy(props.paper.cited) : s.uncited}
-            </p>
+            <Show when={props.paper.cited}>
+                {(count) => <p class="atlas-facts">{s.citedBy(count())}</p>}
+            </Show>
             <For
                 each={groups()}
                 fallback={<p class="atlas-facts">{s.noRelations}</p>}
@@ -182,7 +207,7 @@ function OnePaper(props: Shared & { paper: Paper }) {
                                         paper={other}
                                         hue={hueOf(props.chart, other)}
                                         model={props.model}
-                                        note={tieNote(tie, props.paper)}
+                                        note={tieWhy(tie, props.paper)}
                                         onPick={(paper) =>
                                             props.go({
                                                 kind: "papers",
@@ -328,9 +353,11 @@ function OneIsle(props: Shared & { isle: Isle }) {
         <>
             <span class="atlas-origin">
                 <Swatch hue={props.isle.hue} />
-                {s.direction}
+                {props.isle.field || s.direction}
             </span>
-            <h2>{props.isle.name}</h2>
+            <h2>
+                <Title text={props.isle.label} />
+            </h2>
             <p class="atlas-facts">
                 {KINDS.map((kind) => ({
                     kind,
@@ -414,6 +441,7 @@ function OneGap(props: Shared & { gap: Gap }) {
 
 export default function Inspector(props: Shared & { choice: Choice }) {
     let panel!: HTMLElement;
+    let scroller!: HTMLDivElement;
     const papers = () =>
         props.choice.kind === "papers" ? props.choice.papers : [];
     onMount(() =>
@@ -424,6 +452,14 @@ export default function Inspector(props: Shared & { choice: Choice }) {
                 { opacity: 1, transform: "none" },
             ],
             QUICK,
+        ),
+    );
+    // 换了一样东西，从头看起
+    createEffect(
+        on(
+            () => props.choice,
+            () => (scroller.scrollTop = 0),
+            { defer: true },
         ),
     );
     const body = (): JSX.Element => (
@@ -454,7 +490,9 @@ export default function Inspector(props: Shared & { choice: Choice }) {
             class="atlas-panel ui-glass"
             aria-label={s.panel}
         >
-            <div class="atlas-panel-scroll">{body()}</div>
+            <div ref={(el) => (scroller = el)} class="atlas-panel-scroll">
+                {body()}
+            </div>
             <button
                 type="button"
                 class="ui-icon atlas-panel-close"

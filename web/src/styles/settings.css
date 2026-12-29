@@ -124,7 +124,7 @@
 .settings-form textarea:focus,
 .settings-local select:focus {
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .settings-form textarea {
@@ -248,9 +248,8 @@
 }
 
 .ch-route select:focus {
-    outline: none;
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .ch-route-hint {
@@ -623,7 +622,7 @@
 .ch-sec input:not(.ch-cell-in):not(.ch-th-search):focus,
 .ch-sec select:not(.ch-cell-in):focus {
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .ch-cred-row {
@@ -776,7 +775,7 @@
 
 .ch-th-search:focus {
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 /* 行内编辑输入——无边框观感，聚焦才出描边 */
@@ -800,7 +799,7 @@
 .ch-cell-in:focus {
     border-color: var(--cinnabar);
     background: var(--panel);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .ch-rowops {
@@ -885,7 +884,7 @@
 
 .ch-pick-search:focus {
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .ch-pick {
@@ -961,7 +960,7 @@
 
 .ch-test-bar select:focus {
     border-color: var(--cinnabar);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 
 .ch-test-rows {
@@ -1200,7 +1199,6 @@
     --set-well: color-mix(in srgb, var(--ink) 2.5%, transparent);
     --set-lift: 0 1px 2px rgb(0 0 0 / 0.04);
     --set-page: 0 1px 1px rgb(0 0 0 / 0.05), 0 6px 16px rgb(0 0 0 / 0.09);
-    --ring: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 html[data-theme="dark"] :is(.settings, .ch-drawer) {
     --set-field: color-mix(in srgb, var(--ink) 6%, var(--panel));
@@ -1209,7 +1207,6 @@ html[data-theme="dark"] :is(.settings, .ch-drawer) {
     --set-lift:
         inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 3px rgb(0 0 0 / 0.22);
     --set-page: 0 1px 1px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.36);
-    --ring: color-mix(in srgb, var(--accent) 44%, transparent);
 }
 
 /* 页面骨架：底部留白交给伪元素，未保存栏才能贴近视口底边 */
@@ -1395,7 +1392,7 @@ html[data-theme="dark"] :is(.settings, .ch-drawer) {
     ):focus-visible,
 .settings :is(.settings-local, .ch-route) select:focus-visible {
     border-color: var(--set-accent);
-    box-shadow: 0 0 0 3px var(--ring);
+    outline: var(--ring);
 }
 .settings .settings-server-fields > .settings-advanced {
     padding: 0;

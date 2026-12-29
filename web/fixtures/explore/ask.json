@@ -23,6 +23,11 @@
                     "state": "done"
                 },
                 {
+                    "label": "读《Tree of Thoughts》第 1–8 页",
+                    "detail": "原文没有下载成功，回答里没有用到它",
+                    "state": "error"
+                },
+                {
                     "label": "写回答",
                     "detail": "",
                     "state": "done"

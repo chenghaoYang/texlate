@@ -42,9 +42,10 @@ export const s = pick(
         ahead: (n: number) => `前面还有 ${n} 篇，轮到时自动开始`,
         extracting: "正在取出原文",
         readingPages: (n: number) => `正在通读 ${n} 页`,
+        thought: (n: number) => `已想约 ${n} 个词元`,
         writing: (part: string) => `正在写「${part}」`,
         elapsed: clockZh,
-        leave: "写好一段就出现一段。可以先去做别的，回来时都在这里。",
+        leave: "会依次写出结论、关键数字、做法、证据和疑点，约一分钟。写好一段出现一段，可以先去做别的。",
         stop: "停止",
 
         failedTitle: "这次没有写成",
@@ -53,12 +54,14 @@ export const s = pick(
         rewrite: "从头重写",
         rewriteFailed: (why: string) =>
             `重写没有完成：${why}。下面是之前那版。`,
-        dropped: (n: number) => `${n} 处没通过原文核对，已去掉。`,
+        dropped: (n: number) => `${n} 处没通过核对，已去掉。`,
         abstractOnly: "这篇只有摘要，没有正文，细节和实验都无从核对。",
         unread: (pages: string) =>
             `第 ${pages} 页没有可读的文字，多半是扫描图。`,
-        legacy: "这是早期的精读，只有文字。",
-        renew: "换成带图表的新版",
+        legacy: "这是早期的文字版。",
+        renew: "换成新版精读",
+        unfold: "更多",
+        unfoldPart: (part: string) => `更多：${part}`,
         written: (agent: string, pages: number, date: string) =>
             pages
                 ? `${agent} 通读 ${pages} 页写成，${date}。`
@@ -91,7 +94,7 @@ export const s = pick(
                 .filter(Boolean)
                 .join("，") + "。",
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
-        renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版`,
+        renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
@@ -153,9 +156,10 @@ export const s = pick(
         extracting: "Extracting the text",
         readingPages: (n: number) =>
             n === 1 ? "Reading 1 page" : `Reading ${n} pages`,
+        thought: (n: number) => `about ${n} tokens of thinking so far`,
         writing: (part: string) => `Writing “${part}”`,
         elapsed: clockEn,
-        leave: "Each part appears as soon as it’s written. You can leave and come back.",
+        leave: "You’ll get the conclusion, key numbers, method, evidence, and doubts, in that order, in about a minute. Each part appears as soon as it’s written, and you can leave and come back.",
         stop: "Stop",
 
         failedTitle: "The Close Reading Wasn’t Finished",
@@ -166,14 +170,16 @@ export const s = pick(
             `The rewrite didn’t finish: ${why}. This is the previous version.`,
         dropped: (n: number) =>
             n === 1
-                ? "One item didn’t match the paper and was removed."
-                : `${n} items didn’t match the paper and were removed.`,
+                ? "One item didn’t pass the check against the paper and was removed."
+                : `${n} items didn’t pass the check against the paper and were removed.`,
         abstractOnly:
             "Only the abstract is available, so details and experiments can’t be checked.",
         unread: (pages: string) =>
             `No readable text on page ${pages}, probably scanned images.`,
-        legacy: "This is an early, text-only close reading.",
-        renew: "Replace It with One That Has Charts",
+        legacy: "This is an early, text-only version.",
+        renew: "Replace with a New Close Reading",
+        unfold: "more",
+        unfoldPart: (part: string) => `more: ${part}`,
         written: (agent: string, pages: number, date: string) =>
             pages
                 ? `Written by ${agent} from all ${pages} pages, ${date}.`
@@ -203,8 +209,8 @@ export const s = pick(
             n === 1 ? "This one is done." : `All ${n} are done.`,
         renewAll: (n: number) =>
             n === 1
-                ? "Rewrite 1 Early Text-Only Reading"
-                : `Rewrite ${n} Early Text-Only Readings`,
+                ? "Replace 1 Early Text-Only Version"
+                : `Replace ${n} Early Text-Only Versions`,
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",
