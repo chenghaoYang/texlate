@@ -4,6 +4,7 @@ import { Show } from "solid-js";
 import type { Art, Edition } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
 import { navigate } from "../../router";
+import Title from "../../ui/Title";
 import { dusk } from "./cuts";
 import { printed } from "./StoryCard";
 import { s } from "./strings";
@@ -33,24 +34,37 @@ export default function End(props: {
             />
             <div>
                 <h2>
-                    {props.left
-                        ? s.left(props.left)
-                        : props.past
-                          ? s.finishedPast
-                          : s.finished}
+                    <Title
+                        text={
+                            props.left
+                                ? s.left(props.left)
+                                : props.past
+                                  ? s.finishedPast
+                                  : s.finished
+                        }
+                        clauses
+                    />
                 </h2>
                 <Show when={!props.left && !props.past}>
-                    <p>{s.finishedText}</p>
+                    <p>
+                        <Title text={s.finishedText} />
+                    </p>
                 </Show>
                 <Show
                     when={total() < FEW}
                     fallback={
                         <Show when={props.edition.sources.length}>
-                            <p>{s.sources(props.edition.sources)}</p>
+                            <p>
+                                <Title
+                                    text={s.sources(props.edition.sources)}
+                                />
+                            </p>
                         </Show>
                     }
                 >
-                    <p>{s.fewText}</p>
+                    <p>
+                        <Title text={s.fewText} />
+                    </p>
                     <button
                         type="button"
                         class="ui-pill"
@@ -61,7 +75,7 @@ export default function End(props: {
                 </Show>
                 <Show when={props.alone}>
                     <p>
-                        {s.alone}
+                        <Title text={s.alone} />
                         <button
                             type="button"
                             class="ui-link"

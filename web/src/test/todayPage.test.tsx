@@ -267,7 +267,7 @@ describe("故事页", () => {
         button("返回今日")!.click();
         await flush();
         expect(window.location.hash).toBe("#/discover");
-        expect($(".today-end h2")?.textContent).toContain("还有 1 则没看");
+        expect($(".today-end h2")?.textContent).toContain("还有1则没看");
     });
 
     it("网址里的故事不在这一期时回到今日并说明", async () => {
@@ -407,7 +407,7 @@ describe("请本机助手撰写", () => {
     });
 
     it("没写成时照原样说出缘由", async () => {
-        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const error = "Codex额度用完了，1月5日07:43恢复";
         await open(state({ job: { ...idle, status: "error", error } }));
         expect($(".today-notice")?.textContent).toContain(
             `${error}。下面是本机编排的一期。`,
@@ -420,7 +420,7 @@ describe("请本机助手撰写", () => {
         vi.spyOn(api, "getSettings").mockResolvedValue(chosen);
         await settingsStore.refresh();
         const save = vi.spyOn(api, "putSettings").mockResolvedValue({});
-        const error = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const error = "Codex额度用完了，1月5日07:43恢复";
         const { build } = await open(
             state({
                 agent: "codex",
