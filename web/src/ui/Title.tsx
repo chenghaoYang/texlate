@@ -11,11 +11,14 @@ import {
 } from "../text/typeset";
 
 const STOP = "[，。、；：！？]?";
-/** 按词断行时 WebKit 在任何标点后面都肯断：左括号会留在行尾，1/100、3-5、pass@20 会从
-    符号处分开。这里把它们收成一段；名字后面的版本号也跟着名字走 */
+/** 数字连同正负号、单位；中间夹着小数点、千分位、比号的几段算一个：3,611、88.0%±2.9% */
+const DIGITS = String.raw`\d[\w%‰×°]*`;
+/** 按词断行时 WebKit 在任何标点后面都肯断：16.1% 会断成“16.”和“1%”，1/100、3-5、pass@20
+    会从符号处分开，左括号会留在行尾。这里把它们收成一段；名字后面的版本号也跟着名字走 */
 const WHOLE = new RegExp(
     `(${[
-        String.raw`[\w.]*\d[/–-]\d[\w.%]*${STOP}`,
+        String.raw`[+−±~≈<>≤≥=$¥€]?[\w.-]*${DIGITS}(?:[.,:±/–-][+−]?${DIGITS})+(?:-\w+)*${STOP}`,
+        String.raw`(?<!\w)\w{1,2}(?:[./&]\w{1,2})+(?!\w)\.?${STOP}`,
         String.raw`[\w.]+@[\w.%]+${STOP}`,
         String.raw`[A-Z][\w-]* \d+(?:\.\d+)*(?![\w%])${STOP}`,
         String.raw`[(\[][\w.,%+-]{1,14}[)\]]?(?:[,.;:]|${STOP})`,
@@ -38,7 +41,7 @@ function Word(props: { text: string }) {
                         {(piece, i) => (
                             <>
                                 {i() > 0 && <wbr />}
-                                {piece}
+                                <Pieces text={piece} />
                             </>
                         )}
                     </For>
