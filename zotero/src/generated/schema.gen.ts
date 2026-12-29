@@ -43,6 +43,16 @@ export interface components {
       motif: "field" | "orbit" | "lattice" | "wave" | "strata" | "bloom" | "circuit" | "terrain";
       seed: number;
     };
+    ArxivPaper: {
+      abstract?: string;
+      arxiv_id: string;
+      authors?: string[];
+      category?: string;
+      pages?: number | null;
+      published?: string;
+      title: string;
+      version?: number | null;
+    };
     AskList: {
       suggestions: string[];
       threads: components["schemas"]["AskSummary"][];
@@ -989,6 +999,23 @@ export interface components {
       name?: string;
       theme_id?: string;
       weight?: number | null;
+    };
+    Proof: {
+      fill: number;
+      page: number;
+      pages: number[];
+      parts: components["schemas"]["ProofPart"][];
+      sections: components["schemas"]["ProofSection"][];
+      title: string;
+    };
+    ProofPart: {
+      kind: "title" | "abstract" | "heading" | "para" | "item" | "figure" | "table";
+      number: string;
+      text: components["schemas"]["DocText"];
+    };
+    ProofSection: {
+      page: number;
+      title: string;
     };
     ProseBlock: {
       cites: components["schemas"]["Cite"][];
