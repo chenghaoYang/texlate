@@ -139,14 +139,14 @@ class InsightService:
         if self._running(row["id"], "reading") or (file.reading and not fresh):
             return
         self._require_source(row, file)
-        if fresh or file.draft is None:
+        if file.draft is None or (fresh and file.reading):
             file.draft = InsightReading(status="queued")
         file.draft.status, file.draft.error = "queued", ""
         file.draft.started_at = time.time()
-        self._start(row, file, "reading", partial(self._read, row, file))
+        self._start(row, file, "reading", partial(self._read, row, file, fresh=fresh))
 
     def ask(self, row: dict[str, Any], question: str) -> None:
-        """追问；重问刚才失败或停下的同一个问题时，替换那一轮。"""
+        """追问；重问刚才失败或停下的同一个问题时，写在那一轮里。"""
         if not question:
             raise _api_error(400, "请输入追问内容", "invalid_request")
         if self._running(row["id"], "answer"):
@@ -155,17 +155,18 @@ class InsightService:
         self._require_source(row, file)
         last = file.thread[-1] if file.thread else None
         if last and last.status in {"error", "stopped"} and last.question == question:
-            file.thread.pop()
-        file.thread.append(
-            AskTurn(
-                question=question,
-                status="queued",
-                steps=[],
-                blocks=[],
-                followups=[],
-                started_at=time.time(),
+            last.status, last.error, last.started_at = "queued", "", time.time()
+        else:
+            file.thread.append(
+                AskTurn(
+                    question=question,
+                    status="queued",
+                    steps=[],
+                    blocks=[],
+                    followups=[],
+                    started_at=time.time(),
+                )
             )
-        )
         self._start(row, file, "answer", partial(self._answer, row, file))
 
     def stop(self, row: dict[str, Any], kind: _Kind) -> None:
@@ -235,7 +236,9 @@ class InsightService:
         paper.jobs.pop(kind, None)
         self._release(task_id)
 
-    async def _read(self, row: dict[str, Any], file: InsightFile) -> None:
+    async def _read(
+        self, row: dict[str, Any], file: InsightFile, *, fresh: bool
+    ) -> None:
         draft, saved = file.draft, partial(self._save, row["id"], file)
         if draft is None:
             return
@@ -246,7 +249,7 @@ class InsightService:
         material, total = await self._gather(row, file)
         draft.pages, draft.abstract_only = total, material.abstract_only
         draft.unread = [n for n in range(1, total + 1) if n not in material.pages]
-        await Scribe(material, agent, saved).read(draft)
+        await Scribe(material, agent, saved).read(draft, fresh=fresh)
 
     async def _answer(self, row: dict[str, Any], file: InsightFile) -> None:
         turn, saved = file.thread[-1], partial(self._save, row["id"], file)

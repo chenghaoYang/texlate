@@ -6,7 +6,7 @@ import json
 import time
 from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import force_status, mk_task_row, store_call
@@ -21,6 +21,7 @@ from insight_kit import (
     PAGES,
     TRUST,
     Agent,
+    Line,
     Paper,
     block,
     cite,
@@ -238,6 +239,67 @@ def test_a_refresh_replaces_the_reading_only_when_it_is_complete(
     assert block(done["reading"], "claim")["text"] == "新的结论。"
 
 
+def test_a_refresh_that_breaks_off_does_not_replace_a_whole_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    whole = paper.read()["reading"]
+    # 已经有三节，但没有收到结尾那一行：输出在第四块中间断了。
+    torn = json.dumps(EVIDENCE, ensure_ascii=False)[:60]
+    agent.script = (CLAIM, NUMBERS, METHOD, torn)
+    paper.post("refresh")
+    broken = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert broken["reading"] == whole
+    assert "没有写完整" in broken["draft"]["error"]
+
+
+def test_continuing_without_reaching_the_end_is_not_a_finished_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, NUMBERS, METHOD, None)
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"] and len(s["draft"]["sections"]) > 2)  # noqa: PLR2004
+    paper.post("stop")
+    agent.script = ("抱歉，我无法继续。",)
+    paper.post("analyze")
+    state = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert state["reading"] is None
+    assert names(state["draft"]) == ["claim", "numbers", "method"]
+
+
+def test_starting_over_keeps_the_half_page_until_the_new_one_has_begun(
+    client: TestClient, agent: Agent
+) -> None:
+    def refused(*script: Line) -> dict[str, Any]:
+        agent.script = (*script, AgentError("额度用完了"))
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+
+    paper = Paper(client)
+    half = refused(CLAIM, NUMBERS, METHOD)["draft"]
+    assert half["dropped"] == 1
+    # 什么都没写出来，上次的半份还在，也还能接着写。
+    kept = refused()["draft"]
+    assert kept["sections"] == half["sections"]
+    begun = refused({**CLAIM, "text": "新的结论。"})["draft"]
+    assert (names(begun), begun["dropped"]) == (["claim"], 0)
+    assert block(begun, "claim")["text"] == "新的结论。"
+
+
+def test_starting_over_a_half_page_needs_a_whole_new_one(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    agent.script = (CLAIM, NUMBERS, METHOD, AgentError("额度用完了"))
+    paper.post("analyze")
+    paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    agent.script = (NEXT,)
+    paper.post("refresh")
+    state = paper.wait(lambda s: s["draft"] is None or s["draft"]["status"] == "error")
+    assert (state["reading"], len(state["draft"]["sections"])) == (None, 3)
+
+
 def test_unfinished_work_is_shown_as_stopped_after_a_restart(
     client: TestClient, agent: Agent
 ) -> None:
@@ -274,6 +336,30 @@ def test_questions_need_no_reading_and_a_retry_replaces_the_failed_turn(
     paper.post("ask", "比谁快?")
     paper.wait(lambda s: s["thread"][-1]["status"] == "done")
     assert "问: 多快?\n答: 532.3 ms。" in agent.prompts[-1]
+
+
+def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(
+    client: TestClient, agent: Agent
+) -> None:
+    def ask(*script: Line) -> dict[str, Any]:
+        agent.script = script
+        paper.post("ask", "多快?")
+        (turn,) = paper.wait(lambda s: s["thread"][0]["finished_at"])["thread"]
+        return turn
+
+    paper = Paper(client)
+    slow = {"type": "prose", "text": "532.3 ms。[1]", "cites": [cite()]}
+    fast = {"type": "prose", "text": "比原版快三成。"}
+    half = ask(slow, AgentError("额度用完了"))
+    for nothing in (AgentError("额度用完了"), NEXT):
+        turn = ask(nothing)
+        assert (turn["status"], turn["blocks"]) == ("error", half["blocks"])
+    # 写了一块却没有结尾，是没写完，不是答完。
+    torn = ask(fast)
+    assert [each["text"] for each in torn["blocks"]] == ["比原版快三成。"]
+    assert (torn["status"], "没有写完整" in torn["error"]) == ("error", True)
+    whole = ask(fast, slow, NEXT)
+    assert (whole["status"], whole["error"], len(whole["blocks"])) == ("done", "", 2)
 
 
 def test_a_second_question_waits_for_the_first(

@@ -124,7 +124,7 @@ export const s = pick(
         send: "提问",
         stopAnswer: "停止回答",
         answering: "正在原文里找答案",
-        answeringOn: "正在接着写",
+        answeringOn: "正在写回答",
         answerStopped: "回答停在这里了。",
         askAgain: "再问一次",
 
@@ -266,7 +266,7 @@ export const s = pick(
         send: "Ask",
         stopAnswer: "Stop Answering",
         answering: "Looking for the answer in the paper",
-        answeringOn: "Still writing",
+        answeringOn: "Writing the answer",
         answerStopped: "The answer stops here.",
         askAgain: "Ask Again",
 
