@@ -122,6 +122,20 @@ def test_figures_without_files_are_marked_as_typeset(images: Path) -> None:
     assert (drawn.drawn, text.drawn) == (True, True)
 
 
+def test_a_picture_set_into_the_title_is_the_first_figure(images: Path) -> None:
+    title = (
+        r"\renewcommand{\note}[1]{\captionof{figure}{#1}}\let\@old\@maketitle"
+        r"\renewcommand{\@maketitle}{\@old\includegraphics{img/a}"
+        r"\captionof{figure}{Teaser}\label{t}}"
+    )
+    body = r"\maketitle\begin{figure}\includegraphics{img/b}\caption{x}\end{figure}"
+    figures = _figures(images, body, title)
+    assert [(f.number, _names(f)) for f in figures] == [
+        ("1", ["a.png"]),
+        ("2", ["b.png"]),
+    ]
+
+
 def test_small_inline_icons_are_not_figures(images: Path) -> None:
     body = (
         "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"
@@ -204,7 +218,7 @@ def test_vector_figures_are_converted_once_and_cached(
     (images / "img" / "a.png").rename(images / "img" / "a.pdf")
 
     def run(cmd: list[str], *, cwd: Path, **_: object) -> tuple[int, str, float, bool]:
-        if cmd[0] == "pdftocairo":
+        if cmd[0] == "pdftoppm":
             (cwd / "figure.png").write_bytes(_png(1800, 900))
         return 0, "Page size:  300 x 150 pts\nPage rot: 0\n", 0.0, False
 

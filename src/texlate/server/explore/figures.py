@@ -1,6 +1,7 @@
 """论文原图目录：从 LaTeX 源码找出插图，配上双语图注与正文位置。
 
-目录只量尺寸，图片在第一次被请求时才转换，并存进任务目录里可随时重建的缓存。
+源码里没有图片文件的图（TikZ 画的、文字拼的）从原文 PDF 裁出来，整张算一幅。目录只量
+尺寸，图片在第一次被请求时才转换，并存进任务目录里可随时重建的缓存。
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root, task_file_path
+from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
 from texlate.server.reading.paper import (
     Paper,
@@ -55,20 +57,40 @@ class CatalogFigure:
 _catalogs: OrderedDict[tuple[str, int], list[CatalogFigure]] = OrderedDict()
 
 
-def build_catalog(paper: Paper) -> list[CatalogFigure]:
-    """给每张图编号并量出尺寸；没有一张能显示的图不进目录。"""
-    out: list[CatalogFigure] = []
-    graphics = [g for f in paper.figures for g in f.graphics]
-    boxes = dict(zip(map(id, graphics), _measuring.map(measure, graphics), strict=True))
-    for figure in paper.figures:
-        panels = tuple(
-            Panel(graphic, box, output_size(graphic, box))
-            for graphic in figure.graphics
-            if (box := boxes[id(graphic)])
-        )
-        if panels:
-            out.append(CatalogFigure(f"f{len(out) + 1}", figure, panels))
-    return out
+def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
+    """给每张图编号并量出尺寸；没有一张能显示的图不进目录。
+
+    ``original`` 是原文 PDF；没有它时，只列出有图片文件的图。
+    """
+    panels = list(_measuring.map(_panels, paper.figures))
+    short = [
+        figure
+        for figure, found in zip(paper.figures, panels, strict=True)
+        if figure.caption and (figure.drawn or len(found) < len(figure.graphics))
+    ]
+    whole: dict[int, tuple[Panel, ...]] = {}
+    if original and short:
+        crop = Cropper(paper, original).crop_figure
+        for figure, graphic in zip(short, _measuring.map(crop, short), strict=True):
+            if graphic and (panel := _panel(graphic)):
+                whole[id(figure)] = (panel,)
+    shown = (
+        (figure, whole.get(id(figure), found))
+        for figure, found in zip(paper.figures, panels, strict=True)
+    )
+    return [
+        CatalogFigure(f"f{index}", figure, found)
+        for index, (figure, found) in enumerate((s for s in shown if s[1]), 1)
+    ]
+
+
+def _panels(figure: SourceFigure) -> tuple[Panel, ...]:
+    return tuple(filter(None, map(_panel, figure.graphics)))
+
+
+def _panel(graphic: Graphic) -> Panel | None:
+    box = measure(graphic)
+    return Panel(graphic, box, output_size(graphic, box)) if box else None
 
 
 async def load_catalog(
@@ -84,7 +106,8 @@ async def load_catalog(
         return None, []
     key = (task_id, rev)
     if key not in _catalogs:
-        _catalogs[key] = await asyncio.to_thread(build_catalog, paper)
+        original = task_file_path(deps, task_id, "en_pdf")
+        _catalogs[key] = await asyncio.to_thread(build_catalog, paper, original)
         while len(_catalogs) > _CACHED_PAPERS:
             _catalogs.popitem(last=False)
     _catalogs.move_to_end(key)

@@ -219,7 +219,11 @@ REFERENCES: Final = frozenset(
     Autoref fullref secref figref tabref Ref
     """.split()  # noqa: SIM905 -- 词表字面量
 )
-DRAWING_ENVS: Final = frozenset({"tikzpicture", "pspicture", "picture", "axis"})
+DRAWING_ENVS: Final = frozenset(
+    """
+    tikzpicture axis forest circuitikz pspicture picture tikzcd overpic
+    """.split()  # noqa: SIM905 -- 词表字面量
+)
 #: 绘图命令一直写到分号；它们只在图里有意义，混进题注时整句略去。
 DRAWS: Final = frozenset(
     "draw fill filldraw path node shade shadedraw clip coordinate addplot tikz".split()  # noqa: SIM905 -- 词表字面量
