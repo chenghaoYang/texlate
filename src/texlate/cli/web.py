@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import signal
 import webbrowser
 from pathlib import Path  # noqa: TC003 -- typer eval_str 解析 Annotated 实参
 from typing import IO, Annotated
@@ -27,6 +28,13 @@ def _connect_url(host: str, port: int) -> str:
     if ":" in host:  # IPv6 字面量——不 bracket 则 host:port 拼出非法 URL
         return f"http://[{host}]:{port}"
     return f"http://{host}:{port}"
+
+
+def _stop_on_hangup() -> None:
+    """关掉终端窗口也按正常停止收尾，否则正在写的助手会继续跑；``nohup`` 启动的照旧不理。"""
+    hangup = getattr(signal, "SIGHUP", None)
+    if hangup is not None and signal.getsignal(hangup) is signal.SIG_DFL:
+        signal.signal(hangup, lambda *_: signal.raise_signal(signal.SIGTERM))
 
 
 def _service_lock(
@@ -150,4 +158,5 @@ def web(
     except OSError as e:
         typer.echo(f"web 起服失败（{host}:{port}）: {e}", err=True)
         raise typer.Exit(1) from None
+    _stop_on_hangup()
     uvicorn.run(asgi, host=host, port=port)
