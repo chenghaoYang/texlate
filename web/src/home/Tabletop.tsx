@@ -15,6 +15,7 @@ import { isTerminal } from "../api/client";
 import PaperArt from "../art/PaperArt";
 import Link from "../components/Link";
 import { printed } from "../explore/today/StoryCard";
+import { calmMotion } from "../motion/spring";
 import { showing } from "../stores/announce";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
@@ -114,6 +115,19 @@ export default function Tabletop(props: {
                         ?.focus({ preventScroll: true }),
                 );
             },
+        ),
+    );
+
+    // 在页面下方点开一篇，或往页面上贴了一篇，都回到台面来看
+    createEffect(
+        on(
+            () => [stage.task, stage.items.length].join(),
+            () =>
+                floor.scrollIntoView({
+                    block: "nearest",
+                    behavior: calmMotion() ? "auto" : "smooth",
+                }),
+            { defer: true },
         ),
     );
 
