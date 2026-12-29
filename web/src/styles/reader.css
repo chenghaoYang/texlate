@@ -83,17 +83,6 @@
     min-width: 0;
 }
 
-.kbd-help-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.kbd-help-head .rp-status {
-    margin: 0;
-}
-
 .pop-close {
     flex: none;
     width: 24px;
