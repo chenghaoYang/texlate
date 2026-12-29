@@ -8079,7 +8079,7 @@
     },
     "/api/explore/atlas": {
       "get": {
-        "description": "读取星图。",
+        "description": "读取星图；论文库有变化时顺带更新。",
         "operationId": "explore_atlas_api_explore_atlas_get",
         "responses": {
           "200": {
