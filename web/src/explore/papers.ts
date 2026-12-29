@@ -5,7 +5,7 @@ import { batch, createSignal } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import {
     api,
-    errText,
+    apiErrText,
     type FeedbackRequest,
     type PaperCard,
     type SavedPapers,
@@ -14,7 +14,8 @@ import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
 import { navigate } from "../router";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
+import { createLine } from "../stores/line";
+import { perform } from "../stores/undo";
 
 const s = pick(
     {
@@ -75,7 +76,7 @@ const [marks, setMarks] = createStore<
 /** 每次改动加一；只有它没变时才采用服务端的答复，免得旧答复盖住后来的改动 */
 let edits = 0;
 /** 读写排成一队，依次发送 */
-let queue: Promise<unknown> = Promise.resolve();
+const line = createLine();
 /** 服务端最近一次答复的列表，界面可能走在它前面 */
 let stored: PaperCard[] | undefined;
 /** 收没收起不在列表里，读不回来：记下每篇最后一次改动的编号，和已经存上的结果 */
@@ -106,9 +107,7 @@ const settle = () =>
 /** 排队发一次请求；等待期间没有新的改动才采用答复 */
 async function sync(call: () => Promise<SavedPapers>): Promise<void> {
     const at = edits;
-    const answer = queue.then(call);
-    queue = answer.catch(() => {});
-    stored = (await answer).papers;
+    stored = (await line(call)).papers;
     if (at === edits) settle();
 }
 
@@ -130,8 +129,8 @@ export function isSaved(paper: PaperCard): boolean {
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
-/** 先改界面再写入；没写成时还原并抛出原因 */
-async function send(paper: PaperCard, signal: Signal): Promise<void> {
+/** 先改界面再写入；没写成时还原并抛出原因。连着发几次时按先后写入 */
+export async function send(paper: PaperCard, signal: Signal): Promise<void> {
     const { key } = paper;
     const at = ++edits;
     const hidden = HIDES[signal];
@@ -164,22 +163,24 @@ export async function react(
     signal: Signal,
     quiet = false,
 ): Promise<void> {
+    const back = UNDO[signal];
+    const label = TEXT[signal]?.(paper);
+    if (label && back && !quiet) {
+        await perform({
+            label,
+            key: `paper:${paper.key}`,
+            merge: `paper:${paper.key}`,
+            queued: true,
+            undo: () => send(paper, back),
+            redo: () => send(paper, signal),
+        });
+        return;
+    }
     try {
         await send(paper, signal);
     } catch (cause) {
-        if (signal !== "open") toast.err(errText(cause));
-        return;
+        if (signal !== "open") toast.err(apiErrText(cause));
     }
-    const back = UNDO[signal];
-    const label = TEXT[signal]?.(paper);
-    if (quiet || !label || !back) return;
-    did({
-        label,
-        key: `paper:${paper.key}`,
-        merge: `paper:${paper.key}`,
-        undo: () => send(paper, back),
-        redo: () => send(paper, signal),
-    });
 }
 
 /** 移出时用清单里那张名片的键：它可能是收入论文库之前存的 */
