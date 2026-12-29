@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from texlate.server.explore.excerpt import nickname
+from texlate.server.explore.excerpt import own_name
 from texlate.server.explore.known import _KNOWN, known_name
 
 
@@ -30,4 +30,4 @@ def test_a_famous_paper_goes_by_the_name_people_use(title: str, name: str) -> No
 
 
 def test_the_table_only_lists_papers_whose_title_does_not_name_them() -> None:
-    assert [title for title, name in _KNOWN.items() if nickname(title) == name] == []
+    assert [title for title, name in _KNOWN.items() if own_name(title) == name] == []

@@ -1,6 +1,6 @@
 """广为人知的论文平时怎么叫：题目里没写名字的，按题目查这张表。
 
-题目本身带名字的不收，如 ``LoRA: Low-Rank Adaptation of …``，那是 ``nickname`` 的事。
+题目本身带名字的不收，如 ``LoRA: Low-Rank Adaptation of …``，那是 ``own_name`` 的事。
 """
 
 from __future__ import annotations
@@ -28,9 +28,14 @@ _KNOWN = {
     "Long Short-Term Memory": "LSTM",
     "Sequence to Sequence Learning with Neural Networks": "Seq2Seq",
     "Efficient Estimation of Word Representations in Vector Space": "word2vec",
+    "Bridging Nonlinearities and Stochastic Regularizers with Gaussian Error Linear Units": "GELU",
+    "Averaging Weights Leads to Wider Optima and Better Generalization": "SWA",
+    "The Curious Case of Neural Text Degeneration": "Nucleus Sampling",
+    "Think You Have Solved Question Answering? Try ARC, the AI2 Reasoning Challenge": "ARC",
     # 推理与强化学习
     "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models": "CoT",
     "Large Language Models are Zero-Shot Reasoners": "Zero-Shot CoT",
+    "Chain-of-Thought Reasoning Without Prompting": "CoT-Decoding",
     "Self-Consistency Improves Chain of Thought Reasoning in Language Models": "Self-Consistency",
     "Tree of Thoughts: Deliberate Problem Solving with Large Language Models": "Tree of Thoughts",
     "Solving Quantitative Reasoning Problems with Language Models": "Minerva",
@@ -47,6 +52,18 @@ _KNOWN = {
     "Self-Play Fine-Tuning Converts Weak Language Models to Strong Language Models": "SPIN",
     "Reinforced Self-Training (ReST) for Language Modeling": "ReST",
     "Beyond Human Data: Scaling Self-Training for Problem-Solving with Language Models": "ReST-EM",
+    "Reinforcement Learning via Self-Distillation": "SDPO",
+    "Self-Distillation Enables Continual Learning": "SDFT",
+    "Self-Play Preference Optimization for Language Model Alignment": "SPPO",
+    "Toward Training Superintelligent Software Agents through Self-Play SWE-RL": "Self-Play SWE-RL",
+    "Process Reinforcement through Implicit Rewards": "PRIME",
+    "Training Language Models to Self-Correct via Reinforcement Learning": "SCoRe",
+    "Reinforcement Learning for Reasoning in Large Language Models with One Training Example": (
+        "1-shot RLVR"
+    ),
+    "Hierarchical Reasoning Model": "HRM",
+    "Less is More: Recursive Reasoning with Tiny Networks": "TRM",
+    "Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach": "Huginn",
     "On-Policy Distillation of Language Models: Learning from Self-Generated Mistakes": "GKD",
     "Training a Helpful and Harmless Assistant with Reinforcement Learning from Human Feedback": (
         "HH-RLHF"
@@ -60,6 +77,8 @@ _KNOWN = {
     # 推理加速与架构
     "Fast Inference from Transformers via Speculative Decoding": "Speculative Decoding",
     "Accelerating Large Language Model Decoding with Speculative Sampling": "Speculative Sampling",
+    "Recurrent Drafter for Fast Speculative Decoding in Large Language Models": "ReDrafter",
+    "Rethinking Attention with Performers": "Performer",
     "Efficient Memory Management for Large Language Model Serving with PagedAttention": "vLLM",
     "Efficiently Programming Large Language Models using SGLang": "SGLang",
     "Efficient Streaming Language Models with Attention Sinks": "StreamingLLM",
@@ -88,12 +107,24 @@ _KNOWN = {
     "An Image is Worth 1/2 Tokens After Layer 2: Plug-and-Play Inference Acceleration for Large "
     "Vision-Language Models": "FastV",
     "Robust Speech Recognition via Large-Scale Weak Supervision": "Whisper",
+    "Scaling Up Visual and Vision-Language Representation Learning With Noisy Text Supervision": (
+        "ALIGN"
+    ),
+    "Robust Fine-Tuning of Zero-Shot Models": "WiSE-FT",
+    "Imagine while Reasoning in Space: Multimodal Visualization-of-Thought": "MVoT",
+    "Machine Mental Imagery: Empower Multimodal Reasoning with Latent Visual Tokens": "Mirage",
+    "Attend Before Attention: Efficient and Scalable Video Understanding via Autoregressive "
+    "Gazing": "AutoGaze",
+    "Video Compression Commander: Plug-and-Play Inference Acceleration for Video Large Language "
+    "Models": "VidCom2",
     # 生成
     "Auto-Encoding Variational Bayes": "VAE",
+    "Importance Weighted Autoencoders": "IWAE",
     "Generative Adversarial Nets": "GAN",
     "Generative Adversarial Networks": "GAN",
     "Denoising Diffusion Probabilistic Models": "DDPM",
     "Denoising Diffusion Implicit Models": "DDIM",
+    "Classifier-Free Diffusion Guidance": "CFG",
     "Score-Based Generative Modeling through Stochastic Differential Equations": "Score SDE",
     "High-Resolution Image Synthesis with Latent Diffusion Models": "Latent Diffusion",
     "Scalable Diffusion Models with Transformers": "DiT",
@@ -106,6 +137,14 @@ _KNOWN = {
     "Dense Passage Retrieval for Open-Domain Question Answering": "DPR",
     "Representation Learning with Contrastive Predictive Coding": "CPC",
     "Matryoshka Representation Learning": "Matryoshka",
+    "Text Embeddings by Weakly-Supervised Contrastive Pre-training": "E5",
+    "Towards General Text Embeddings with Multi-stage Contrastive Learning": "GTE",
+    "Generative Representational Instruction Tuning": "GRIT",
+    "Document Expansion by Query Prediction": "doc2query",
+    "Multiview Identifiers Enhanced Generative Retrieval": "MINDER",
+    "Is ChatGPT Good at Search? Investigating Large Language Models as Re-Ranking Agents": (
+        "RankGPT"
+    ),
     "Measuring Massive Multitask Language Understanding": "MMLU",
     "Measuring Mathematical Problem Solving With the MATH Dataset": "MATH",
     "Training Verifiers to Solve Math Word Problems": "GSM8K",
@@ -117,6 +156,15 @@ _KNOWN = {
     "Can LLM Already Serve as A Database Interface? A BIg Bench for Large-Scale Database "
     "Grounded Text-to-SQLs": "BIRD",
     # 智能体
+    "Executable Code Actions Elicit Better LLM Agents": "CodeAct",
+    "Recursive Language Models": "RLM",
+    "Describe, Explain, Plan and Select: Interactive Planning with Large Language Models Enables "
+    "Open-World Multi-Task Agents": "DEPS",
+    "Check Your Facts and Try Again: Improving Large Language Models with External Knowledge and "
+    "Automated Feedback": "LLM-Augmenter",
+    'Automatic Prompt Optimization with "Gradient Descent" and Beam Search': "ProTeGi",
+    "Identifying the Risks of LM Agents with an LM-Emulated Sandbox": "ToolEmu",
+    "A StrongREJECT for Empty Jailbreaks": "StrongREJECT",
     "The AI Scientist: Towards Fully Automated Open-Ended Scientific Discovery": "AI Scientist",
 }
 

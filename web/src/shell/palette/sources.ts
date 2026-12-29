@@ -250,10 +250,11 @@ export function fromArxiv(hit: {
     if (!/^\d{4}\.\d{4,5}|^[a-z-]+\/\d{7}/.test(id) || !hit.title)
         return undefined;
     if (taskStore.taskByArxiv(id)) return undefined;
+    const title = hit.title.replace(/\s+/g, " ").trim();
     const paper: PaperCard = {
         key: `arxiv:${canonArxivKey(id)}`,
         arxiv_id: id,
-        title: hit.title.replace(/\s+/g, " ").trim(),
+        title,
         abstract: "",
         art: { motif: "field", hue: 255, seed: 0 },
         authors: [],
@@ -270,6 +271,9 @@ export function fromArxiv(hit: {
         summary: "",
         task_id: "",
         title_zh: "",
+        nick: "",
+        short: title,
+        short_zh: title,
         topics: [],
         views: null,
     };
