@@ -24,6 +24,7 @@ export interface components {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
       pairs?: components["schemas"]["AlignmentPair"][];
+      references?: components["schemas"]["AlignmentReference"][];
       regions?: components["schemas"]["AlignmentRegion"][];
     };
     AlignmentHeights: {
@@ -34,6 +35,12 @@ export interface components {
       id?: string;
       original: components["schemas"]["Pos"];
       translated: components["schemas"]["Pos"];
+    };
+    AlignmentReference: {
+      key: string;
+      kind: string;
+      original: components["schemas"]["LabelPlace"];
+      translated: components["schemas"]["LabelPlace"];
     };
     AlignmentRegion: {
       id?: string;
@@ -780,6 +787,11 @@ export interface components {
     };
     KeptRefsResponse: {
       kept: Record<string, components["schemas"]["KeptRef"]>;
+    };
+    LabelPlace: {
+      dest: string;
+      fraction: number;
+      page: number;
     };
     LatexCutRequest: {
       gaps?: boolean;
