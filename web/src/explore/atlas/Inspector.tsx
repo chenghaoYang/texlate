@@ -13,6 +13,8 @@ import {
     Switch,
     type JSX,
 } from "solid-js";
+import CiteChip, { merged } from "../../blocks/Cite";
+import { BlockScope } from "../../blocks/context";
 import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
 import { play, QUICK } from "../../motion/spring";
@@ -35,6 +37,7 @@ import { MOST_TIES, type Choice, type Model } from "./model";
 import { PaperRow, Swatch } from "./parts";
 import { tieNote, tieWhy } from "./scene";
 import { kindName, s, spanText } from "./strings";
+import "../../blocks/blocks.css";
 
 interface Shared {
     chart: Chart;
@@ -66,6 +69,17 @@ function Rows(props: Shared & { papers: readonly Paper[]; title: string }) {
         </section>
     );
 }
+
+/** 这条关系是照哪几句原话说的 */
+const Proof = (props: { tie: Tie }) => (
+    <Show when={props.tie.evidence.length}>
+        <p class="atlas-proof">
+            <For each={merged(props.tie.evidence)}>
+                {(cites) => <CiteChip cite={cites} named />}
+            </For>
+        </p>
+    </Show>
+);
 
 /** 先给一句话贡献，点「更多」再看整段 */
 function Gist(props: { text: string }) {
@@ -203,18 +217,21 @@ function OnePaper(props: Shared & { paper: Paper }) {
                             {(tie) => {
                                 const other = otherEnd(tie, props.paper);
                                 return (
-                                    <PaperRow
-                                        paper={other}
-                                        hue={hueOf(props.chart, other)}
-                                        model={props.model}
-                                        note={tieWhy(tie, props.paper)}
-                                        onPick={(paper) =>
-                                            props.go({
-                                                kind: "papers",
-                                                papers: [paper],
-                                            })
-                                        }
-                                    />
+                                    <>
+                                        <PaperRow
+                                            paper={other}
+                                            hue={hueOf(props.chart, other)}
+                                            model={props.model}
+                                            note={tieWhy(tie, props.paper)}
+                                            onPick={(paper) =>
+                                                props.go({
+                                                    kind: "papers",
+                                                    papers: [paper],
+                                                })
+                                            }
+                                        />
+                                        <Proof tie={tie} />
+                                    </>
                                 );
                             }}
                         </For>
@@ -285,7 +302,12 @@ function TwoPapers(props: Shared & { papers: readonly [Paper, Paper] }) {
                                 }
                             />
                             <Show when={stop.tie}>
-                                {(tie) => <p>{tieNote(tie(), tie().from)}</p>}
+                                {(tie) => (
+                                    <>
+                                        <p>{tieNote(tie(), tie().from)}</p>
+                                        <Proof tie={tie()} />
+                                    </>
+                                )}
                             </Show>
                         </li>
                     )}
@@ -444,6 +466,11 @@ export default function Inspector(props: Shared & { choice: Choice }) {
     let scroller!: HTMLDivElement;
     const papers = () =>
         props.choice.kind === "papers" ? props.choice.papers : [];
+    const cards = createMemo(() => ({
+        papers: Object.fromEntries(
+            props.chart.papers.map(({ key, card }) => [key, card]),
+        ),
+    }));
     onMount(() =>
         play(
             panel,
@@ -491,7 +518,7 @@ export default function Inspector(props: Shared & { choice: Choice }) {
             aria-label={s.panel}
         >
             <div ref={(el) => (scroller = el)} class="atlas-panel-scroll">
-                {body()}
+                <BlockScope value={cards}>{body()}</BlockScope>
             </div>
             <button
                 type="button"

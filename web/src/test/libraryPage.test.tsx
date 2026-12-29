@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { closePeek, peek, savedPapers } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
-import { closePalette, palette } from "../ui/commands";
+import { closePalette, commandSets, palette } from "../ui/commands";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -125,7 +125,7 @@ describe("清单", () => {
     it("右键只列常用的三组和删除，其余在条目的「更多」里", async () => {
         await openLibrary({ tasks: { a: { arxiv_id: "2612.00001" }, b: {} } });
         const usual = [
-            ["打开", "速览", "就这篇提问"],
+            ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
             ["移到分组…", "复制链接"],
             ["删除"],
@@ -134,8 +134,7 @@ describe("清单", () => {
         expect(menuGroups()).toEqual(usual);
 
         await choose("《A》的更多操作", item("a"));
-        const extra =
-            "AI 精读、在星图中查看、显示简介、复制题目、下载…、另译一版…";
+        const extra = "在星图中查看、显示简介、复制题目、下载…、另译一版…";
         expect(menu()).toEqual(
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
@@ -360,6 +359,15 @@ describe("选中与键盘", () => {
         expect(now.page === "ask" && now.question).toContain("对比这几篇");
     });
 
+    it("命令面板知道选中的是哪几篇，从那里提问只看它们", async () => {
+        await openLibrary({ tasks: four });
+        click("a");
+        click("c", { metaKey: true });
+        const set = commandSets().find(({ subject }) => subject);
+        expect(set?.subject).toBe("已选 2 篇");
+        expect(set?.papers).toEqual(["task:a", "task:c"]);
+    });
+
     it("空格速览选中的那篇，方向键换篇时选中跟着走", async () => {
         await openLibrary({
             tasks: { ...four, b: { ...four.b, status: "translating" } },
@@ -368,8 +376,10 @@ describe("选中与键盘", () => {
         press(" ");
         expect(peek()?.paper.task_id).toBe("a");
         // 正在翻译的没有内容可看，跳过它
-        const next = peek()?.step?.("ArrowRight");
-        expect(next?.paper.task_id).toBe("c");
+        const step = peek()!.step!;
+        expect(step.near?.().map((paper) => paper.task_id)).toEqual(["c", "d"]);
+        expect(picked()).toEqual(["a"]);
+        expect(step("ArrowRight")?.paper.task_id).toBe("c");
         expect(picked()).toEqual(["c"]);
     });
 
@@ -388,6 +398,9 @@ describe("选中与键盘", () => {
             signal: "save",
         });
         expect(lastToast()).toBe("《A》加入稍后读");
+        rightClick("a");
+        expect(menuGroups()[1]).toContain("移出稍后读");
+        press("Escape");
         press("e");
         await flush();
         expect(data.papers.a.finished).toBe(true);

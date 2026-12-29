@@ -24,6 +24,7 @@ from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
 from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import Month, PaperCard
+from texlate.server.schemas.translate import ArxivPaper
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -46,6 +47,10 @@ _MAX_PHRASES = 6
 _MOST_WORDS = 14
 #: arXiv 失败时改由 alphaXiv 逐篇查，篇数太多就算了
 _FALLBACK = 12
+
+#: 名片与首页信息里意思相同的字段
+_SHARED = {"arxiv_id", "title", "authors", "abstract", "published"}
+_PAGES = re.compile(r"(\d{1,4})[ ~-]*pages?\b", re.IGNORECASE)
 
 #: 只由程序在响应时填写的字段不进缓存
 _VOLATILE = {"art", "reasons", "match", "saved", "seen", "task_id"}
@@ -120,6 +125,27 @@ class Sources:
             for key, aid in wanted.items()
             if (card := self.known(aid)) is not None
         }
+
+    async def about(
+        self, arxiv_id: str, version: int | None = None
+    ) -> ArxivPaper | None:
+        """某一版的首页信息；arXiv 没有回应时用旧记录或名片里已有的部分。"""
+        name = f"{arxiv_id}v{version}" if version else arxiv_id
+        saved = self.cache.get("record", name, DAY)
+        if saved is None:
+            found = await self._arxiv(lambda f: fetch_metadata_batch([name], fetcher=f))
+            if paper := (found or {}).get(arxiv_id):
+                self._remember([_card(paper)])
+                saved = _record(paper).model_dump()
+                self.cache.put("record", name, saved)
+            else:
+                saved = self.cache.get("record", name)
+        if saved is not None:
+            return ArxivPaper.model_validate(saved)
+        card = self.known(arxiv_id) or await self.describe(arxiv_id)
+        if card is None:
+            return None
+        return ArxivPaper(**card.model_dump(include=_SHARED), version=version)
 
     async def query(self, query: str, *, limit: int) -> list[PaperCard] | None:
         """按相关度查 arXiv，``query`` 是完整的检索式；请求没有成功时为 ``None``。"""
@@ -300,6 +326,17 @@ def _card(paper: PaperMeta) -> PaperCard:
         published=paper.published[:10] or published_of(paper.arxiv_id),
         abstract=paper.abstract,
         image=thumbnail(paper.arxiv_id),
+    )
+
+
+def _record(paper: PaperMeta) -> ArxivPaper:
+    # 「9 页正文，共 23 页」这样写了不止一个数的，不猜是哪一个
+    counts = _PAGES.findall(paper.comment)
+    return ArxivPaper(
+        **_card(paper).model_dump(include=_SHARED),
+        version=paper.resolved_version,
+        category=paper.primary_category,
+        pages=int(counts[0]) if len(counts) == 1 else None,
     )
 
 

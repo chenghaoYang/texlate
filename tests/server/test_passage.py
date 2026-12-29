@@ -79,6 +79,20 @@ def test_superscripts_stay_in_their_line(layout: Callable[..., None]) -> None:
     assert found.lines == [(90, 119, 146, 130)]
 
 
+def test_a_table_row_is_found_without_its_overlong_cell(
+    layout: Callable[..., None],
+) -> None:
+    layout(
+        (100, [(60, "Banking77"), (110, "77"), (150, "Think"), (300, "0.700")]),
+        (120, [(60, "Emotion"), (110, "6"), (150, "Can"), (300, "0.428")]),
+    )
+    found = passage.locate(PDF, 8, "Banking77  77  0.700")
+    assert found
+    assert found.lines == [(60, 100, 325, 110)]
+    # 不能从别的行里凑
+    assert passage.locate(PDF, 8, "Banking77  77  0.428") is None
+
+
 def test_missing_quote_and_missing_text_layer_are_not_found(
     layout: Callable[..., None],
 ) -> None:

@@ -7,7 +7,7 @@ r"""环境的用途与参数：``\begin{…}`` 后面跟着哪些参数，整段
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.texscan import VERBATIM_ENVS
@@ -105,10 +105,16 @@ class EnvSpec:
 
 
 def spec_of(name: str, custom: Mapping[str, EnvSpec] | None = None) -> EnvSpec:
-    """环境的写法；没见过的环境当作没有参数。"""
-    if custom and (found := custom.get(name)):
-        return found
-    return EnvSpec(_STARRED.get(name) or _SIGNATURES.get(name.rstrip("*"), ""))
+    r"""环境的写法；没见过的环境当作没有参数。
+
+    期刊样式改写 ``table`` 一类标准环境时不声明参数，``[!ht]`` 交给里面的
+    ``\@float`` 去读，所以仍按标准的参数形式算。
+    """
+    standard = _STARRED.get(name) or _SIGNATURES.get(name.rstrip("*"), "")
+    found = custom.get(name) if custom else None
+    if found is None:
+        return EnvSpec(standard)
+    return found if found.signature else replace(found, signature=standard)
 
 
 def read_arguments(

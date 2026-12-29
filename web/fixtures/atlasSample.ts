@@ -1,6 +1,7 @@
 // 各种规模与状态的星图样例，查看界面用。在网址里写 ?atlas=，井号之前：
 //   /?atlas=300#/atlas    按这个数量生成论文，每次都一样
-//   none 还没有、busy 正在画、failed 没画出来、down 接口不通、live 用后端的真数据
+//   first 还没有，请求后几秒画好、none 没有论文可画、busy 正在画、failed 没画出来、
+//   down 接口不通、live 用后端的真数据
 
 import type {
     Atlas,

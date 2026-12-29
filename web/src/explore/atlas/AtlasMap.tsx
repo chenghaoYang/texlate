@@ -179,17 +179,14 @@ export default function AtlasMap(props: {
         }
         const now = performance.now();
         if (stale && now - written > BEAT) {
-            const { only, isles, bridges, arcs } = picture();
+            const { scene, ...what } = picture();
             names.write(
                 {
+                    ...what,
                     layout: layout(),
                     coast: props.coast,
                     present: model().present(),
-                    chosen: model().chosen(),
-                    only,
-                    isles,
-                    bridges,
-                    arcs,
+                    alpha: scene.alpha,
                 },
                 props.gutter,
             );

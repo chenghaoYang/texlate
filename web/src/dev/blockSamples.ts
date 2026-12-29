@@ -141,7 +141,21 @@ const twig = (
     detail = "",
     children: Twig[] = [],
     paper = "",
-): Twig => ({ label, detail, paper, children });
+    source: Cite | null = null,
+): Twig => ({ label, detail, paper, cite: source, children });
+
+type Event = Of<"timeline">["items"][number];
+const event = (
+    date: string,
+    title: string,
+    more: Partial<Event> = {},
+): Event => ({ date, title, detail: "", paper: "", cite: null, ...more });
+
+const pick = (
+    paper: string,
+    reason: string,
+    source: Cite | null = null,
+): Of<"papers">["items"][number] => ({ paper, reason, cite: source });
 
 type Input = Of<"explorer">["inputs"][number];
 const input = (
@@ -1134,36 +1148,26 @@ export const SAMPLES: Samples = {
                 type: "timeline",
                 title: "从提示技巧到分配算力，用了两年半",
                 items: [
-                    {
-                        date: "2022-01",
-                        title: "思维链",
+                    event("2022-01", "思维链", {
                         detail: "在提示里给出中间步骤，足够大的模型就能解出多步推理题。",
                         paper: COT,
-                    },
-                    {
-                        date: "2022-03",
-                        title: "自洽投票",
+                    }),
+                    event("2022-03", "自洽投票", {
                         detail: "采样多条思维链再投票，比只走一条更稳。",
                         paper: VOTE,
-                    },
-                    {
-                        date: "2023-05",
-                        title: "过程监督",
+                    }),
+                    event("2023-05", "过程监督", {
                         detail: "逐步打分，比只看最终答案更可靠。",
                         paper: STEP,
-                    },
-                    {
-                        date: "2024-08",
-                        title: "按难度分配",
+                    }),
+                    event("2024-08", "按难度分配", {
                         detail: "同样的算力，先看题目难不难再决定怎么花。",
                         paper: SNELL,
-                    },
-                    {
-                        date: "2025-01",
-                        title: "一千条样本就够",
-                        detail: "",
-                        paper: S1,
-                    },
+                        cite: cite(3, "depends critically on both the nature", {
+                            numbers: false,
+                        }),
+                    }),
+                    event("2025-01", "一千条样本就够", { paper: S1 }),
                 ],
             },
         },
@@ -1173,13 +1177,8 @@ export const SAMPLES: Samples = {
                 type: "timeline",
                 title: "只有两件事",
                 items: [
-                    { date: "早期", title: "规则系统", detail: "", paper: "" },
-                    {
-                        date: "2017 年秋",
-                        title: "注意力",
-                        detail: "",
-                        paper: "没有这篇",
-                    },
+                    event("早期", "规则系统"),
+                    event("2017 年秋", "注意力", { paper: "没有这篇" }),
                 ],
             },
         },
@@ -1188,16 +1187,20 @@ export const SAMPLES: Samples = {
             block: {
                 type: "timeline",
                 title: "注意力机制十年",
-                items: Array.from({ length: 16 }, (_, i) => ({
-                    date: `${2010 + Math.floor(i * 0.94)}-${String(((i * 5) % 12) + 1).padStart(2, "0")}`,
-                    title:
+                items: Array.from({ length: 16 }, (_, i) =>
+                    event(
+                        `${2010 + Math.floor(i * 0.94)}-${String(((i * 5) % 12) + 1).padStart(2, "0")}`,
                         i % 5
                             ? `第 ${i + 1} 件事`
                             : "一个标题写得特别长、把方法和结论都塞进去、因此一定会折行的事件",
-                    detail:
-                        i % 3 ? "" : "这里有一句补充说明，解释它为什么重要。",
-                    paper: "",
-                })),
+                        {
+                            detail:
+                                i % 3
+                                    ? ""
+                                    : "这里有一句补充说明，解释它为什么重要。",
+                        },
+                    ),
+                ),
             },
         },
     ],
@@ -1214,7 +1217,15 @@ export const SAMPLES: Samples = {
                         twig("验证器挑选", "", [], STEP),
                     ]),
                     twig("一次想更久", "顺序修订或续想", [
-                        twig("自我修订", "", [], SNELL),
+                        twig(
+                            "自我修订",
+                            "容易的题更合适",
+                            [],
+                            SNELL,
+                            cite(3, "iteratively refining an initial answer", {
+                                numbers: false,
+                            }),
+                        ),
                         twig("强制续想", "", [], S1),
                     ]),
                     twig("边想边搜", "", [
@@ -1270,11 +1281,12 @@ export const SAMPLES: Samples = {
                 type: "papers",
                 title: "接着读",
                 items: [
-                    {
-                        paper: S1,
-                        reason: "最省事的复现路线：一千条样本，26 分钟。",
-                    },
-                    { paper: STEP, reason: "验证器从哪里来，怎么标注。" },
+                    pick(
+                        S1,
+                        "最省事的复现路线：一千条样本，26 分钟。",
+                        cite(2, "just 26 minutes of training", { paper: S1 }),
+                    ),
+                    pick(STEP, "验证器从哪里来，怎么标注。"),
                 ],
             },
         },
@@ -1284,10 +1296,10 @@ export const SAMPLES: Samples = {
                 type: "papers",
                 title: "",
                 items: [
-                    {
-                        paper: TREE,
-                        reason: "如果题目可以分步检查（例如 24 点或填字），搜索比投票更省；但它要你写清楚每一步怎么判断好坏，开放问题上很难做到，读的时候留意第 4 节的提示词。",
-                    },
+                    pick(
+                        TREE,
+                        "如果题目可以分步检查（例如 24 点或填字），搜索比投票更省；但它要你写清楚每一步怎么判断好坏，开放问题上很难做到，读的时候留意第 4 节的提示词。",
+                    ),
                 ],
             },
         },
@@ -1296,12 +1308,7 @@ export const SAMPLES: Samples = {
             block: {
                 type: "papers",
                 title: "接着读",
-                items: [
-                    {
-                        paper: "arxiv:0000.00000",
-                        reason: "这篇的名片不在手边。",
-                    },
-                ],
+                items: [pick("arxiv:0000.00000", "这篇的名片不在手边。")],
             },
         },
     ],
@@ -1346,7 +1353,12 @@ export const SAMPLES: Samples = {
                 type: "callout",
                 tone: "warning",
                 title: "别忽略的前提",
-                text: "这些结论来自有标准答案的数学题。没有可靠验证器的开放任务，不能直接照搬。",
+                text: "这些结论来自有标准答案的数学题[1]。没有可靠验证器的开放任务，不能直接照搬。",
+                cites: [
+                    cite(3, "depends critically on both the nature", {
+                        numbers: false,
+                    }),
+                ],
             },
         },
         {
@@ -1356,6 +1368,7 @@ export const SAMPLES: Samples = {
                 tone: "question",
                 title: "",
                 text: "论文没有说明验证器是用同一批题训练的，还是用了别的数据。",
+                cites: [],
             },
         },
         {
@@ -1365,6 +1378,7 @@ export const SAMPLES: Samples = {
                 tone: "idea",
                 title: "可以在自己的任务上先试这三件事",
                 text: "- 取 50 道题，量一下验证器选对的比例 $v$；\n- 如果 $v > 0.7$，把采样数从 1 加到 8；\n- 仍然不涨，说明题目超出了模型的能力，换大一号的模型。",
+                cites: [],
             },
         },
     ],

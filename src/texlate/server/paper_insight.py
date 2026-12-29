@@ -13,8 +13,9 @@ from functools import lru_cache
 from itertools import batched
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from texlate.server.explore.blockio import skip_unreadable
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Block,
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 
 FILE_NAME = "insight.json"
 
-_BLOCK: TypeAdapter[Block] = TypeAdapter(Block)
 _MARKUP = re.compile(r"([\\`*_$<~])")
 _MARK = re.compile(r"\s?\[(\d{1,2})\]")
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
@@ -110,27 +110,8 @@ def _parse(raw: Any) -> InsightFile:  # noqa: ANN401 -- 任意 JSON 值
         return InsightFile.model_validate(raw)
     except ValidationError:
         # 块的定义会演进，读不懂的旧块跳过，不连累整份精读。
-        _skip_unreadable(raw)
+        skip_unreadable(raw)
         return InsightFile.model_validate(raw)
-
-
-def _skip_unreadable(value: Any) -> None:  # noqa: ANN401 -- 任意 JSON 值
-    if isinstance(value, dict):
-        if isinstance(value.get("blocks"), list):
-            value["blocks"] = [item for item in value["blocks"] if _readable(item)]
-        for item in value.values():
-            _skip_unreadable(item)
-    elif isinstance(value, list):
-        for item in value:
-            _skip_unreadable(item)
-
-
-def _readable(item: object) -> bool:
-    try:
-        _BLOCK.validate_python(item)
-    except ValidationError:
-        return False
-    return True
 
 
 class _EarlyReading(Insight):

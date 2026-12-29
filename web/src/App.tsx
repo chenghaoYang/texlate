@@ -24,6 +24,7 @@ import DropHint from "./shell/DropHint";
 import Frame from "./shell/Frame";
 import { provideGlobalCommands } from "./shell/globals";
 import { bindMac } from "./shell/mac";
+import KeyHelp from "./shell/KeyHelp";
 import Palette from "./shell/palette/Palette";
 import { provideReadingPaper } from "./shell/reading";
 import { watchTitle } from "./shell/title";
@@ -141,6 +142,7 @@ export default function App() {
             </Frame>
             <DropHint />
             <Palette />
+            <KeyHelp />
             <ToastHost />
             <PeekHost />
             <MenuHost />

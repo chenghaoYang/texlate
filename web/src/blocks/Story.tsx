@@ -3,6 +3,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type {
     CalloutBlock,
+    Cite,
     PaperCard,
     PapersBlock,
     QuoteBlock,
@@ -34,6 +35,18 @@ export function PaperName(props: { paper: PaperCard; label?: string }) {
         >
             {props.label ?? shortName(props.paper)}
         </button>
+    );
+}
+
+/** 一句说明，后面跟着它的出处 */
+function Told(props: { text: string; cite: Cite | null }) {
+    return (
+        <>
+            <Inline text={props.text} />
+            <Show when={props.cite}>
+                {(cite) => <CiteChip cite={cite()} />}
+            </Show>
+        </>
     );
 }
 
@@ -84,9 +97,12 @@ export function Timeline(props: { block: TimelineBlock }) {
                                         )}
                                     </Show>
                                 </p>
-                                <Show when={item.detail}>
+                                <Show when={item.detail || item.cite}>
                                     <p class="bk-event-text">
-                                        <Inline text={item.detail} />
+                                        <Told
+                                            text={item.detail}
+                                            cite={item.cite}
+                                        />
                                     </p>
                                 </Show>
                             </div>
@@ -129,9 +145,12 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                             )}
                         </Show>
                     </b>
-                    <Show when={props.node.detail}>
+                    <Show when={props.node.detail || props.node.cite}>
                         <small>
-                            <Inline text={props.node.detail} />
+                            <Told
+                                text={props.node.detail}
+                                cite={props.node.cite}
+                            />
                         </small>
                     </Show>
                 </span>
@@ -210,7 +229,12 @@ export function Papers(props: { block: PapersBlock }) {
                             {(paper) => (
                                 <PaperLockup
                                     paper={paper()}
-                                    note={<Inline text={item.reason} />}
+                                    note={
+                                        <Told
+                                            text={item.reason}
+                                            cite={item.cite}
+                                        />
+                                    }
                                 />
                             )}
                         </Show>
@@ -265,7 +289,7 @@ export function Callout(props: { block: CalloutBlock }) {
                         <Title text={props.block.title} />
                     </h3>
                 </Show>
-                <Rich text={props.block.text} />
+                <Rich text={props.block.text} cites={props.block.cites} />
             </div>
         </aside>
     );

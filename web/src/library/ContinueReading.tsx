@@ -2,6 +2,7 @@
 
 import { createMemo, For, Show } from "solid-js";
 import PaperFace from "../paper/PaperFace";
+import MathText from "../text/MathText";
 import { contextMenu } from "../ui/menu";
 import Shelf from "../ui/Shelf";
 import Title from "../ui/Title";
@@ -62,7 +63,9 @@ export default function ContinueReading(props: {
                                 </strong>
                                 {thread(entry())}
                                 <span class="lib-hero-foot">
-                                    <span>{placeOf(entry())}</span>
+                                    <span>
+                                        <MathText text={placeOf(entry())} />
+                                    </span>
                                     <time>{when(entry())}</time>
                                     <b class="ui-pill solid">{s.resume}</b>
                                 </span>
@@ -83,7 +86,9 @@ export default function ContinueReading(props: {
                             <strong>
                                 <Title text={titleOf(entry)} />
                             </strong>
-                            <span title={when(entry)}>{placeOf(entry)}</span>
+                            <span title={when(entry)}>
+                                <MathText text={placeOf(entry)} />
+                            </span>
                         </button>
                     )}
                 </For>

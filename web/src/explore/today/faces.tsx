@@ -10,6 +10,7 @@ import { dice } from "../../art/random";
 import type { Design } from "../../art/scene";
 import { shortName } from "../../blocks/context";
 import { currentLang } from "../../i18n";
+import { visualLength } from "../../paper/gist";
 import PaperFace from "../../paper/PaperFace";
 import { navigate } from "../../router";
 import { interfaceScheme } from "../../theme/preferences";
@@ -29,20 +30,29 @@ export interface FaceProps {
 
 const zh = currentLang() === "zh";
 
+/** 标题越长字越小一级，长题目也不会挤到别的东西 */
+const sizeOf = (title: string, [large, medium]: readonly [number, number]) => {
+    const length = visualLength(title);
+    return length <= large ? "l" : length <= medium ? "m" : "s";
+};
+
 function Words(props: {
     story: Story;
     ref?: (el: HTMLElement) => void;
-    /** 标题另有画法时不重复 */
-    untitled?: boolean;
+    /** 摆在文字上面的东西 */
+    children?: JSX.Element;
 }) {
     return (
-        <div class="story-words" ref={(el) => props.ref?.(el)}>
+        <div
+            class="story-words"
+            data-size={sizeOf(props.story.title, [14, 24])}
+            ref={(el) => props.ref?.(el)}
+        >
+            {props.children}
             <p class="story-kicker">{props.story.kicker}</p>
-            <Show when={!props.untitled}>
-                <h2>
-                    <Title text={props.story.title} clauses />
-                </h2>
-            </Show>
+            <h2>
+                <Title text={props.story.title} clauses />
+            </h2>
             <Show when={props.story.dek}>
                 <p class="story-dek">{props.story.dek}</p>
             </Show>
@@ -73,6 +83,11 @@ function Fan(props: { papers: PaperCard[] }) {
 export function CoverFace(props: FaceProps) {
     const [plate, words] = createPlate();
     const beside = () => props.span === "full" && !props.bare;
+    const fan = () => (
+        <Show when={props.span !== "narrow" && props.papers.length > 1}>
+            <Fan papers={props.papers} />
+        </Show>
+    );
     return (
         <>
             <PaperArt
@@ -82,14 +97,21 @@ export function CoverFace(props: FaceProps) {
                 drift={props.bare || props.span !== "narrow"}
             />
             <Show when={!props.bare}>
-                <Words story={props.story} ref={words} />
-                <Show when={props.span !== "narrow" && props.papers.length > 1}>
-                    <Fan papers={props.papers} />
-                </Show>
+                {/* 整行时排在文字上面，字多了就让出地方；半行时在右下角 */}
+                <Words story={props.story} ref={words}>
+                    <Show when={beside()}>{fan()}</Show>
+                </Words>
+                <Show when={!beside()}>{fan()}</Show>
             </Show>
         </>
     );
 }
+
+/** 论文自己起的短名，如 LiteFrame；没有时为空 */
+const nickOf = (paper: PaperCard): string => {
+    const name = shortName(paper);
+    return paper.title.startsWith(name) && name !== paper.title ? name : "";
+};
 
 /** 从远到近挂在一根线上；窄卡里改成一列 */
 export function ThreadFace(props: FaceProps) {
@@ -124,7 +146,10 @@ export function ThreadFace(props: FaceProps) {
                                     <li>
                                         <PaperFace paper={paper} />
                                         <span>
-                                            <b>{shortName(paper)}</b>
+                                            <b>
+                                                {nickOf(paper) ||
+                                                    titleOf(paper, zh)}
+                                            </b>
                                             {paper.published.slice(0, 4)}
                                         </span>
                                     </li>
@@ -151,7 +176,9 @@ export function ThreadFace(props: FaceProps) {
                             >
                                 <PaperFace paper={paper} />
                                 <figcaption>
-                                    <b>{shortName(paper)}</b>
+                                    <Show when={nickOf(paper)}>
+                                        {(name) => <b>{name()}</b>}
+                                    </Show>
                                     {paper.published.slice(0, 4)}
                                 </figcaption>
                             </figure>
@@ -173,8 +200,8 @@ export function VersusFace(props: FaceProps) {
                     <PaperFace paper={one()} />
                     <Show when={!props.bare}>
                         <figcaption>
-                            <b>{shortName(one())}</b>
-                            {one().summary}
+                            <b>{nickOf(one()) || titleOf(one(), zh)}</b>
+                            <span>{one().summary}</span>
                         </figcaption>
                     </Show>
                 </figure>
@@ -351,7 +378,6 @@ export function NumberFace(props: FaceProps) {
 }
 
 export function QuestionFace(props: FaceProps) {
-    const length = () => [...props.story.title].length;
     return (
         <Show
             when={!props.bare}
@@ -360,7 +386,7 @@ export function QuestionFace(props: FaceProps) {
             <PaperArt art={props.story.art} design={peel(34, 32)} />
             <div
                 class="story-poster"
-                data-size={length() > 26 ? "s" : length() > 15 ? "m" : "l"}
+                data-size={sizeOf(props.story.title, [15, 26])}
             >
                 <p class="story-kicker">{props.story.kicker}</p>
                 <h2>
@@ -407,13 +433,13 @@ export function PrimerFace(props: FaceProps) {
                 design={alcove(
                     props.bare ? 0.16 : 0.07,
                     base(),
-                    wide() ? 0.7 : 0.5,
+                    wide() ? 0.72 : 0.5,
                 )}
             />
             <div
                 class="story-ledge"
                 style={{
-                    left: wide() ? "70%" : "50%",
+                    left: wide() ? "72%" : "50%",
                     bottom: `${(1 - base()) * 100}%`,
                 }}
             >

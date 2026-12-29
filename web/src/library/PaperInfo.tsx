@@ -8,6 +8,7 @@ import Link from "../components/Link";
 import { t } from "../i18n";
 import PaperFace from "../paper/PaperFace";
 import { settingsStore } from "../stores/settings";
+import MathText from "../text/MathText";
 import { tidySpaces } from "../text/typeset";
 import Sheet from "../ui/Sheet";
 import Title from "../ui/Title";
@@ -68,7 +69,13 @@ function Abstract(props: { translated: string; original: string }) {
             }
         >
             <p lang={english() ? "en" : undefined}>
-                {english() ? props.original : tidySpaces(props.translated)}
+                <MathText
+                    text={
+                        english()
+                            ? props.original
+                            : tidySpaces(props.translated)
+                    }
+                />
             </p>
         </Part>
     );
@@ -82,13 +89,19 @@ function Sections(props: { entry: Entry; onPick(): void }) {
     );
     const Line = (at: { section: LibrarySection }) => (
         <>
-            <span>{tidySpaces(at.section.title || at.section.original)}</span>
+            <span>
+                <MathText
+                    text={tidySpaces(at.section.title || at.section.original)}
+                />
+            </span>
             <Show
                 when={
                     at.section.title && at.section.original !== at.section.title
                 }
             >
-                <small lang="en">{at.section.original}</small>
+                <small lang="en">
+                    <MathText text={at.section.original} />
+                </small>
             </Show>
         </>
     );

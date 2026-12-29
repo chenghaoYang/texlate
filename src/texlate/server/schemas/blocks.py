@@ -225,6 +225,7 @@ class TimelineItem(_Part):
     title: Text
     detail: str = ""
     paper: str = ""
+    cite: Cite | None = None
 
 
 class TimelineBlock(_Part):
@@ -241,6 +242,7 @@ class TreeNode(_Part):
     label: Text
     detail: str = ""
     paper: str = ""
+    cite: Cite | None = None
     children: list[TreeNode] = Field(default_factory=list, max_length=12)
 
 
@@ -257,6 +259,7 @@ class PaperPick(_Part):
 
     paper: Text
     reason: Text
+    cite: Cite | None = None
 
 
 class PapersBlock(_Part):
@@ -277,12 +280,13 @@ class QuoteBlock(_Part):
 
 
 class CalloutBlock(_Part):
-    """提示：洞见、风险、疑问或可做的事。"""
+    """提示：洞见、风险、疑问或可做的事。``text`` 与 ``cites`` 的写法同正文。"""
 
     type: Literal["callout"]
     tone: Literal["insight", "warning", "question", "idea"] = "insight"
     title: str = ""
     text: Text
+    cites: list[Cite] = Field(default_factory=list, max_length=MAX_CITES)
 
 
 class EquationTerm(_Part):

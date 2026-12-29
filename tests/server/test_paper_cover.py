@@ -67,6 +67,33 @@ def test_cover_prefers_original_and_caches_published_revision(
     assert {Path(call.args[0][-2]).name for call in process.call_args_list} == {source}
 
 
+def test_cover_renders_requested_side_and_size(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _stub_tool(monkeypatch)
+    url = f"/api/task/{_task(client, 'en_pdf', 'zh_pdf')}/cover?rev=1"
+    for query in ("", "&side=en&px=1480", "&side=zh&px=1480"):
+        assert client.get(url + query).status_code == HTTPStatus.OK
+    calls = [call.args[0] for call in process.call_args_list]
+    assert [Path(cmd[-2]).name for cmd in calls] == ["en.pdf", "en.pdf", "zh.pdf"]
+    assert [cmd[cmd.index("-scale-to") + 1] for cmd in calls] == ["560", "1480", "1480"]
+
+
+def test_cover_of_missing_side_is_not_replaced_by_the_other(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _stub_tool(monkeypatch)
+    url = f"/api/task/{_task(client, 'en_pdf')}/cover?rev=1"
+    assert client.get(f"{url}&side=zh").status_code == HTTPStatus.NOT_FOUND
+    assert process.call_count == 0
+
+
+@pytest.mark.parametrize("px", [0, 199, 2401])
+def test_cover_size_is_limited(client: TestClient, px: int) -> None:
+    url = f"/api/task/{_task(client, 'en_pdf')}/cover?rev=1&px={px}"
+    assert client.get(url).status_code == HTTPStatus.BAD_REQUEST
+
+
 @pytest.mark.parametrize(
     "reason", ["unpublished", "no_pdf", "no_tool", "render_failed"]
 )
