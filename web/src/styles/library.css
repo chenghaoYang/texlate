@@ -826,7 +826,8 @@ main.page.headed.lib {
 
 .lib-bar-place {
     position: sticky;
-    bottom: 20px;
+    /* 吸附时页面底部的留白已经算在内 */
+    bottom: 0;
     z-index: var(--z-float);
     display: flex;
     align-items: end;

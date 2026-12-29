@@ -43,6 +43,7 @@ import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { fmtBytes } from "../taskFiles";
 import { provideCommands, type Command } from "../ui/commands";
+import { edgeScroll } from "../ui/edgeScroll";
 import { showMenu, type MenuEntry } from "../ui/menu";
 import PageHeader from "../ui/PageHeader";
 import "../styles/library.css";
@@ -64,6 +65,7 @@ export default function Tasks() {
         void taskStore.ensureFresh();
         if (!settingsStore.serverMode()) void loadSaved();
         onCleanup(actions.closeAll);
+        onCleanup(edgeScroll(page));
         // 从别的页面回来时，方向键直接可用
         if (document.activeElement === document.body)
             list()?.focus({ preventScroll: true });

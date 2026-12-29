@@ -51,6 +51,10 @@
 .side-group {
     position: relative;
 }
+/* 侧栏的行默认拖不动，分组要能拖着排序 */
+.side-group[draggable="true"] {
+    -webkit-user-drag: element;
+}
 /* 能放下的一行：描边加一层浅底，不改变大小 */
 .side-group[data-over] {
     background: var(--accent-soft);
