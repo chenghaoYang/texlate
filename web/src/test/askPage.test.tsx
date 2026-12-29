@@ -482,6 +482,20 @@ describe("指定论文", () => {
         );
     });
 
+    it("句末的 @词没有对应的论文时，回车照样发出去，名单也收起来", async () => {
+        const server = serve();
+        await open();
+        type("怎么联系 @作者");
+        expect(words(".ask-picker p")).toEqual([s.noPaper("作者")]);
+        press("Enter", { shiftKey: true });
+        expect(server.ask).not.toHaveBeenCalled();
+        press("Enter");
+        expect(server.ask).toHaveBeenCalledWith(
+            sent({ question: "怎么联系 @作者", scope: [] }),
+        );
+        expect(document.querySelector(".ask-picker")).toBeNull();
+    });
+
     it("邮箱里的 @ 不算；Esc 收起名单，字还在；退格去掉最后一篇", async () => {
         serve();
         await open();

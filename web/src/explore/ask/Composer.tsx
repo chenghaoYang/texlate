@@ -98,20 +98,28 @@ export default function Composer(props: {
         field.focus();
     };
 
+    const send = () => {
+        setMention(undefined);
+        props.onSend();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
         // 输入法选字时的回车、方向键与 Esc 都归输入法
         if (composing(e)) return;
         const step = STEPS[e.key];
-        if (mention()) {
-            if (step && hits().length) {
-                setAt((i) => (i + step + hits().length) % hits().length);
-            } else if (/^(Enter|Tab)$/.test(e.key) && hits().length) {
-                choose(hits()[at()]);
-            } else if (e.key === "Escape") {
-                setMention(undefined);
-            } else return;
+        // 名单里没有论文时没得可选，按键照平常的用
+        if (step && hits().length) {
+            setAt((i) => (i + step + hits().length) % hits().length);
+        } else if (
+            /^(Enter|Tab)$/.test(e.key) &&
+            !e.shiftKey &&
+            hits().length
+        ) {
+            choose(hits()[at()]);
+        } else if (e.key === "Escape" && mention()) {
+            setMention(undefined);
         } else if (e.key === "Enter" && !e.shiftKey) {
-            props.onSend();
+            send();
         } else if (e.key === "Escape") {
             // 先退出输入框，写了一半的字留着
             field.blur();
@@ -128,7 +136,7 @@ export default function Composer(props: {
             classList={{ large: props.large }}
             onSubmit={(e) => {
                 e.preventDefault();
-                props.onSend();
+                send();
             }}
         >
             <div
