@@ -68,6 +68,8 @@ interface Props {
 const FACES = [
     '18px "TX Charter"',
     '18px "TX Charter EN"',
+    '18px "TX Songti"',
+    '700 18px "TX Songti"',
     "18px KaTeX_Main",
     "italic 18px KaTeX_Math",
     "18px KaTeX_Size1",

@@ -145,7 +145,9 @@ function reference(part: Part<"ref">, lang: Lang, tables: Tables): Node {
         ? inline(part.children, lang, tables)
         : document.createTextNode((part.text ?? "").replace(/\u00a0/g, " "));
     if (!part.labels.length) return inner;
-    const link = el("a", "read-ref", inner);
+    // 「附录 I」「第 3.4.2 节」不拆成两行；作者自己写的链接文字可能是一整句，照常换行
+    const short = !part.children?.length && part.labels.length === 1;
+    const link = el("a", short ? "read-ref whole" : "read-ref", inner);
     link.dataset.labels = part.labels.join(" ");
     link.role = "button";
     link.tabIndex = 0;

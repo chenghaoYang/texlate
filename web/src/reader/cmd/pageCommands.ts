@@ -14,7 +14,11 @@ const VIEWS: { mode: Mode; icon: IconName; aliases: string[] }[] = [
     { mode: "translated", icon: "translate", aliases: ["translation", "译文"] },
     { mode: "split", icon: "columns", aliases: ["split", "bilingual", "双语"] },
     { mode: "reading", icon: "book", aliases: ["reading", "reflow", "阅读"] },
-    { mode: "guide", icon: "bookOpen", aliases: ["alphaxiv", "overview"] },
+    {
+        mode: "insight",
+        icon: "sparkle",
+        aliases: ["insight", "summary", "解读"],
+    },
 ];
 
 const ZOOMS = [50, 75, 100, 125, 150, 200];
@@ -64,8 +68,8 @@ export function providePageCommands(
     ready: () => boolean,
 ): void {
     const offered = (mode: Mode) =>
-        mode === "guide"
-            ? !!store.task()?.arxiv_id
+        mode === "insight"
+            ? store.canInsight()
             : mode !== "reading" || !!store.info()?.reflow;
     const views = (): Command[] =>
         VIEWS.filter(({ mode }) => offered(mode)).map(
@@ -80,9 +84,9 @@ export function providePageCommands(
             }),
         );
 
-    /** 重排和导读不分页，也不能缩放和查找 */
+    /** 重排和精读不分页，也不能缩放和查找 */
     const paged = (): Command[] => {
-        const disabled = ["reading", "guide"].includes(store.mode());
+        const disabled = ["reading", "insight"].includes(store.mode());
         const zoom = (by: 1 | -1) => () =>
             nav.applyZoom(zoomStep(store.zoom(), by));
         return [

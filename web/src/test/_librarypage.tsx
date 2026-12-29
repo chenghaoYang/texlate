@@ -12,14 +12,12 @@ import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
+import { $$, text } from "./_dom";
 import { mountToBody } from "./helpers";
 import { libraryServer, paper, type Group } from "./_librarykit";
 import { flush, snap } from "./_taskkit";
 
-// jsdom 不做布局，滚动与浮层只留下能调用的壳
-Element.prototype.scrollIntoView ??= () => {};
-HTMLElement.prototype.showPopover ??= () => {};
-HTMLElement.prototype.hidePopover ??= () => {};
+export { $$, choose, press, text, type } from "./_dom";
 
 interface Given {
     /** 键为任务 ID；库里的信息写在 paper 里，缺省是没归过类 */
@@ -31,12 +29,6 @@ interface Given {
     /** 打开哪个地址 */
     at?: string;
 }
-
-const $$ = <T extends HTMLElement = HTMLElement>(css: string) => [
-    ...document.body.querySelectorAll<T>(css),
-];
-const text = (el: Element | null | undefined) =>
-    el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 
 /** 给出任务和分组，打开论文库；返回后端与一组动作 */
 export async function openLibrary({
@@ -139,24 +131,6 @@ export const doubleClick = (el: Element) =>
     );
 export const list = () => $$(".lib-list")[0];
 
-/** 在当前焦点上按键 */
-export function press(key: string, held: KeyboardEventInit = {}) {
-    (document.activeElement ?? document.body).dispatchEvent(
-        new KeyboardEvent("keydown", {
-            key,
-            bubbles: true,
-            cancelable: true,
-            ...held,
-        }),
-    );
-}
-export async function type(css: string, value: string) {
-    const input = $$<HTMLInputElement>(css)[0];
-    input.focus();
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    await flush();
-}
 /** 打开着的菜单里的各项 */
 export const menu = () => $$(".ui-menu [role=menuitem] > span").map(text);
 /** 同上，按分隔线分开 */
@@ -173,27 +147,6 @@ export const rightClick = (id: string) =>
     item(id).dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
-
-/** 按名字点一个按钮、链接或菜单项 */
-export async function choose(name: string, root: ParentNode = document.body) {
-    const el = [
-        ...root.querySelectorAll<HTMLElement>(
-            "button, a, [role=menuitem], label",
-        ),
-    ].find(
-        (each) =>
-            each.getAttribute("aria-label") === name ||
-            text(each.querySelector(":scope > span")) === name ||
-            text(each) === name,
-    );
-    if (!el) throw new Error(`没有叫「${name}」的按钮`);
-    el.dispatchEvent(new PointerEvent("pointerenter"));
-    await flush();
-    el.click();
-    await flush();
-    await flush();
-}
-export { $$, text };
 
 /** 拖动中的数据；jsdom 没有自己的 DataTransfer */
 export function cargo() {

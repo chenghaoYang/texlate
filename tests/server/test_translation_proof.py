@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-#: 三百多个字符的一段话，四段左右凑满一页。
+#: 三百多个字符的一段话，五段左右凑满一页。
 PARAGRAPH = "Every sentence in this paragraph is here only to take up room. " * 5
 
 
@@ -92,6 +92,15 @@ def test_the_page_being_translated_comes_up_by_itself(tmp_path: Path) -> None:
     assert _read(tmp_path, _rows(tmp_path, done=6), page=0)["page"] == 0
     assert _read(tmp_path, _rows(tmp_path, done=14))["page"] == 0
     assert _read(tmp_path, _rows(tmp_path), page=99)["page"] == count - 1
+
+
+def test_passages_settled_ahead_of_time_do_not_turn_the_page(tmp_path: Path) -> None:
+    """附录里的代码不用译，一开始就算完成；这时该看的还是第一页。"""
+    write_paper(tmp_path, "\n\n".join([PARAGRAPH] * 14))
+    rows = _rows(tmp_path)
+    rows[-1] |= {"status": "ok", "translation": rows[-1]["src_text"]}
+    assert _read(tmp_path, rows)["pages"][-1] > 0
+    assert _read(tmp_path, rows)["page"] == 0
 
 
 def test_pages_stay_the_same_while_the_translation_arrives(tmp_path: Path) -> None:

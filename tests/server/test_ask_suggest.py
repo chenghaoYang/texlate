@@ -91,7 +91,7 @@ def test_what_one_direction_does_is_carried_over_to_another() -> None:
     )
     [question] = [q for q in _asked(suggestions(corpus, ())) if "能不能用到" in q]
     assert question.startswith("Speculative Drafting的")
-    assert "Watcher 研究的" in question
+    assert "Watcher研究的" in question
     assert question.count("？") == 1
 
 

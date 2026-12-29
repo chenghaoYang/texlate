@@ -16,6 +16,7 @@ SectionName = Literal[
 SECTIONS: Final[tuple[SectionName, ...]] = get_args(SectionName)
 
 InsightStatus = Literal["queued", "running", "done", "stopped", "error"]
+InsightSource = Literal["ready", "pending", "failed", "missing"]
 
 
 class _Out(BaseModel):
@@ -79,12 +80,15 @@ class InsightState(_Out):
     ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
     取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
     ``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。
+    ``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译
+    没成；``missing`` 是这一类来源本来就没有。不是 ``ready`` 时不能写，也不能追问。
     """
 
     reading: InsightReading | None
     draft: InsightReading | None
     thread: list[AskTurn]
     papers: dict[str, PaperCard]
+    source: InsightSource
     ahead: int = 0
     pace: InsightPace | None = None
 
@@ -142,6 +146,7 @@ __all__ = [
     "InsightReading",
     "InsightRequest",
     "InsightSection",
+    "InsightSource",
     "InsightState",
     "InsightStatus",
     "SectionName",
