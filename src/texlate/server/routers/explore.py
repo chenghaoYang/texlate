@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from fastapi import Request  # noqa: TC002
 
 from texlate.server.explore.cache import Cache
+from texlate.server.explore.charts import Charts
 from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, profile_of
 from texlate.server.explore.sources import Sources, install
@@ -46,6 +47,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
     install(sources)
     app.state.explore_sources = sources
+    app.state.explore_charts = Charts(deps, sources)
     today = TodayService(deps, sources)
     papers = PaperService(deps, sources, today.shown)
     app.state.explore_today, app.state.explore_papers = today, papers
@@ -107,10 +109,11 @@ def _papers(app: FastAPI, deps: AppDeps, service: PaperService) -> None:
 
 
 async def aclose(app: FastAPI) -> None:
-    """停止后台编排与取资料；须在 ``store.close()`` 之前调用。"""
-    services: list[TodayService | PaperService | None] = [
+    """停止后台编排、取资料与补全；须在 ``store.close()`` 之前调用。"""
+    services: list[TodayService | PaperService | Charts | None] = [
         getattr(app.state, "explore_today", None),
         getattr(app.state, "explore_papers", None),
+        getattr(app.state, "explore_charts", None),
     ]
     for service in services:
         if service is not None:

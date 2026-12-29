@@ -158,6 +158,19 @@ describe("段落", () => {
         expect(texts(root, ".bk-open")).toEqual(["（", "「"]);
     });
 
+    it.each([
+        ["横线", "- DAPO\n-《超越》：先训教师\n•“自评”", "ul > li", 3],
+        ["序号", "1、先训教师\n2、再蒸给学生", "ol > li", 2],
+        ["小数和负数不是列表", "3.5 倍的速度\n\n-2 分", "li", 0],
+    ])("列表的符号紧挨着中文写，也认得是列表：%s", (_, text, item, count) => {
+        expect(draw(text).querySelectorAll(item)).toHaveLength(count);
+    });
+
+    it("写在正文里的表格照原样列出，字不会丢", () => {
+        const root = draw("| 方法 | 分数 |\n| --- | --- |\n| 甲 | 50 |");
+        expect(root.textContent).toContain("| 甲 | 50 |");
+    });
+
     it("直接写在正文里的网址不写协议", () => {
         const link = draw("见 https://www.example.com/a/b").querySelector("a")!;
         expect(link.textContent).toBe("example.com/a/b");

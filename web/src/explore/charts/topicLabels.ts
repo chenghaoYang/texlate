@@ -1,4 +1,5 @@
-import { currentLang } from "../i18n";
+import type { PaperCard } from "../../api/client";
+import { currentLang } from "../../i18n";
 
 // alphaXiv 的多条学科代码可共用同一 label。仅翻译展示名，筛选仍用原始 value。
 const zh: Record<string, string> = {
@@ -177,3 +178,16 @@ export function topicLabel(topic: { value: string; label: string }): string {
         })
         .join(" ");
 }
+
+/** 库外论文所属的方向，可以拿去筛榜单；自己收的论文上写的是关键词，不算 */
+export const topicsOf = (
+    paper: PaperCard,
+): { value: string; name: string }[] =>
+    paper.task_id
+        ? []
+        : paper.topics.flatMap((topic) => {
+              const value = topic.replaceAll(" ", "-");
+              return Object.hasOwn(zh, value)
+                  ? [{ value, name: topicLabel({ value, label: value }) }]
+                  : [];
+          });

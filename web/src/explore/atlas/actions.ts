@@ -11,7 +11,6 @@ import {
 } from "../../library/paperCommands";
 import { paperOf } from "../../library/shelf";
 import { a } from "../../library/strings";
-import { linkOf } from "../../paper/menu";
 import { navigate } from "../../router";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
@@ -19,6 +18,7 @@ import type { Command } from "../../ui/commands";
 import type { MenuEntry } from "../../ui/menu";
 import {
     isSaved,
+    linkOf,
     openPaper,
     peekPaper,
     toggleSaved,

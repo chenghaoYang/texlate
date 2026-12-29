@@ -7,15 +7,14 @@ import { fill, type Tables } from "./inline";
 type Images = Extract<DocBlock, { type: "images" }>;
 type Panel = Images["rows"][number][number];
 
-/** 判断白底时缩到这么大，四边各取这么宽，这么多像素接近白色才算 */
+/** 判断白底时缩到这么大，只看最外一圈。照片一圈里几乎没有白色；示意图常有线框、坐标轴
+    或贴边的小图，白色只占两成的也有 */
 const SAMPLE = 96;
-const EDGE = 2;
 const NEAR_WHITE = 245;
-const WHITE_SHARE = 0.85;
+const WHITE_SHARE = 0.15;
 
 let pen: CanvasRenderingContext2D | null | undefined;
 
-/** 四条边几乎都是白的，就当作白底图；照片不算 */
 function whiteEdged(image: HTMLImageElement): boolean {
     pen ??= Object.assign(el("canvas"), {
         width: SAMPLE,
@@ -26,18 +25,21 @@ function whiteEdged(image: HTMLImageElement): boolean {
     pen.fillRect(0, 0, SAMPLE, SAMPLE);
     pen.drawImage(image, 0, 0, SAMPLE, SAMPLE);
     const { data } = pen.getImageData(0, 0, SAMPLE, SAMPLE);
-    let edge = 0;
-    let white = 0;
-    for (let y = 0; y < SAMPLE; y++)
-        for (let x = 0; x < SAMPLE; x++) {
-            const inside = (v: number) => v >= EDGE && v < SAMPLE - EDGE;
-            if (inside(x) && inside(y)) continue;
-            const at = (y * SAMPLE + x) * 4;
-            edge++;
-            if (Math.min(data[at], data[at + 1], data[at + 2]) > NEAR_WHITE)
-                white++;
-        }
-    return white >= edge * WHITE_SHARE;
+    const white = (x: number, y: number) => {
+        const at = (y * SAMPLE + x) * 4;
+        return Math.min(data[at], data[at + 1], data[at + 2]) > NEAR_WHITE;
+    };
+    const last = SAMPLE - 1;
+    let count = 0;
+    for (let i = 0; i < last; i++)
+        for (const [x, y] of [
+            [i, 0],
+            [last, i],
+            [last - i, last],
+            [0, last - i],
+        ])
+            if (white(x, y)) count++;
+    return count >= last * 4 * WHITE_SHARE;
 }
 
 const ratioOf = ({ images }: Panel): number =>

@@ -4,6 +4,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { BarsBlock, Block, LinesBlock, ScatterBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
+import { s } from "../blocks/strings";
 import { closePeek, peek } from "../explore/papers";
 import { card } from "./_papers";
 import { flush } from "./_taskkit";
@@ -203,6 +204,28 @@ const table = async () => {
         Array.from(row.children, (cell) => cell.textContent),
     );
 };
+
+it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
+    const cite = (page: number, found = true) => ({
+        paper: "arxiv:1",
+        page,
+        quote: "",
+        found,
+        numbers: true,
+    });
+    const items = [cite(3), cite(9), cite(9, false)].map((cite, i) => ({
+        ...bars.items[0],
+        label: ["甲", "乙", "丙"][i],
+        cite,
+    }));
+    await draw({ ...bars, items });
+    expect((await table()).map((row) => row.at(-1))).toEqual([
+        s.source,
+        "p.3",
+        "p.9",
+        s.missing,
+    ]);
+});
 
 it("同一处给了两个值，数据表里两行都在", async () => {
     const twice = { ...line("甲", [10, 20]) };

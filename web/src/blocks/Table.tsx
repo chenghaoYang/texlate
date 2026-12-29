@@ -12,7 +12,13 @@ import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
 import { Inline } from "./Rich";
-import { createSheet, markOf, type Column, type Sheet } from "./sheet";
+import {
+    createSheet,
+    gridTable,
+    markOf,
+    type Column,
+    type Sheet,
+} from "./sheet";
 import { s } from "./strings";
 
 /** 列名；对比论文时点开就是那一篇 */
@@ -304,7 +310,7 @@ export default function Table(props: { block: TableBlock }) {
                 {
                     label: s.copyData,
                     icon: "copy",
-                    run: () => void copyTable(sheet.data()),
+                    run: () => void copyTable(gridTable(props.block)),
                 },
             ])}
         >

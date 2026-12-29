@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
-import { topicLabel } from "../discover/topicLabels";
+import { topicLabel } from "../explore/charts/topicLabels";
 
 afterEach(() => localStorage.removeItem("texlate-lang"));
 

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from datetime import date
@@ -22,9 +23,10 @@ from texlate.arxiv.fetch import Fetcher
 from texlate.arxiv.meta import fetch_metadata_batch, search_metadata
 from texlate.arxiv.ratelimit import RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
-from texlate.server.explore.alphaxiv import AlphaXiv, known_id, thumbnail
+from texlate.server.explore.alphaxiv import AlphaXiv, id_of, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
 from texlate.server.explore.corpus import published_of
+from texlate.server.schemas.discover import Chart
 from texlate.server.schemas.explore import Month, PaperCard
 from texlate.server.schemas.translate import ArxivPaper
 
@@ -33,13 +35,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.arxiv.meta import PaperMeta
-    from texlate.server.explore.alphaxiv import Interval, Sort
+    from texlate.server.schemas.discover import FeedInterval, FeedSort
 
 #: 当天 arXiv 请求到这个数就不再为探索发出，余下的留给翻译取源（每日上限 180，
 #: 每篇翻译约用三次）
 _ARXIV_SHARE = 120
 #: 检索与榜单半天内复用：每天首次打开必定重查，同一天反复编排不重复请求
 _FRESH = 6 * HOUR
+#: 用户正在翻看的榜单，隔这么久就重新取
+_LIVE = 600.0
 _NEIGHBOURS = 7 * DAY
 #: 还没有的导读和参考文献，隔这么久再问一次
 _ABSENT = 2 * DAY
@@ -230,8 +234,37 @@ class Sources:
 
     # ---- alphaXiv ----
 
+    async def chart(
+        self,
+        sort: FeedSort,
+        interval: FeedInterval,
+        page: int = 1,
+        topics: Iterable[str] = (),
+    ) -> Chart | None:
+        """用户正在翻看的一页榜单，页码从 1 开始，方向的先后不影响结果。
+
+        连不上时给上一次取到的那份，``at`` 是它的时刻；从没取到过时为 ``None``。
+        只在 alphaXiv 发布的文章也在榜上，其余几种来源只给 arXiv 论文。
+        """
+        chosen = sorted({name for topic in topics if (name := topic.strip())})
+        key = json.dumps([sort, interval, page, *chosen])
+        saved: dict[str, Any] | None = self.cache.get("chart", key, _LIVE)
+        if saved is None and not env_flag(ENV_OFFLINE, default=False):
+            self.alphaxiv.resume()
+            wanted = {"topics": chosen} if chosen else {}
+            found = await self.alphaxiv.feed(sort, interval, page - 1, **wanted)
+            if found is not None:
+                self._remember(found)
+                saved = {"at": time.time(), "ids": [id_of(card) for card in found]}
+                self.cache.put("chart", key, saved)
+        saved = saved or self.cache.get("chart", key)
+        if saved is None:
+            return None
+        papers = [card for aid in saved["ids"] if (card := self.known(aid)) is not None]
+        return Chart(page=page, papers=papers, at=saved["at"])
+
     async def trending(
-        self, sort: Sort, interval: Interval, page: int = 0
+        self, sort: FeedSort, interval: FeedInterval, page: int = 0
     ) -> list[PaperCard]:
         """一页榜单，带浏览、点赞与机构。"""
         return await self._listed(
@@ -258,8 +291,9 @@ class Sources:
         if ids is None and not env_flag(ENV_OFFLINE, default=False):
             found: list[PaperCard] | None = await fetch()
             if found is not None:
-                self._remember(found)
-                ids = [card.arxiv_id for card in found]
+                listed = [card for card in found if card.arxiv_id]
+                self._remember(listed)
+                ids = [card.arxiv_id for card in listed]
                 self.cache.put(kind, key, ids)
         if ids is None:
             ids = self.cache.get(kind, key) or []
@@ -340,13 +374,13 @@ class Sources:
             fresh = card.model_dump(
                 mode="json", exclude=_VOLATILE, exclude_defaults=True
             )
-            saved = self.cache.get("card", card.arxiv_id) or {}
+            saved = self.cache.get("card", id_of(card)) or {}
             dates = [d for c in (saved, fresh) if (d := c.get("published"))]
             # 站方的日期可能只到月份，保留更精确的那个。
             fresh["published"] = max(dates, key=len, default="")
             merged = saved | {k: v for k, v in fresh.items() if v}
             if merged != saved:
-                self.cache.put("card", card.arxiv_id, merged)
+                self.cache.put("card", id_of(card), merged)
 
     async def close(self) -> None:
         """关闭连接与缓存文件。"""

@@ -24,6 +24,30 @@ function letter(scroller: HTMLElement): Probe | undefined {
 /** 字体晚到或图片刚量出尺寸，都在这几帧里补上 */
 const SETTLE_FRAMES = 3;
 
+/** 盯住的地方，按可靠程度排列；`tops` 是它们原来的高度 */
+interface Anchor {
+    probes: Probe[];
+    tops: (number | undefined)[];
+    /** 上一次归位之后滚动条在哪里 */
+    at: number;
+}
+const anchors = new WeakMap<HTMLElement, Anchor>();
+const still = (scroller: HTMLElement, { at }: Anchor) =>
+    Math.abs(scroller.scrollTop - at) <= 1;
+
+/** 连着改几次而没有滚动过，一直盯着最初那个字，改回原样时一个像素也不差 */
+function anchorOf(
+    scroller: HTMLElement,
+    spare?: () => Probe | undefined,
+): Anchor {
+    const last = anchors.get(scroller);
+    if (last && still(scroller, last) && last.probes[0]?.() !== undefined)
+        return last;
+    const probes = [letter(scroller), spare?.()].filter((probe) => !!probe);
+    const tops = probes.map((probe) => probe());
+    return { probes, tops, at: scroller.scrollTop };
+}
+
 /**
  * 做一次会让全文重排的改动，读到的那一行留在原位。盯住的那个字可能随语言一起藏了起来，
  * 这时改用 `spare` 给出的办法。
@@ -33,30 +57,29 @@ export function holdPlace(
     change: () => void,
     spare?: () => Probe | undefined,
 ): void {
-    const probes = [letter(scroller), spare?.()].filter((probe) => !!probe);
-    const before = probes.map((probe) => probe());
+    const anchor = anchorOf(scroller, spare);
+    anchors.set(scroller, anchor);
     const settle = () => {
-        probes.some((probe, at) => {
+        anchor.probes.some((probe, index) => {
             const now = probe();
-            if (now === undefined || before[at] === undefined) return false;
-            scroller.scrollTop += now - before[at];
+            const top = anchor.tops[index];
+            if (now === undefined || top === undefined) return false;
+            scroller.scrollTop += now - top;
             return true;
         });
+        anchor.at = scroller.scrollTop;
     };
     change();
     settle();
     let left = SETTLE_FRAMES;
-    let last = scroller.scrollTop;
-    const mine = () => Math.abs(scroller.scrollTop - last) <= 1;
     const again = () => {
         // 用户已经自己滚动，就不再拉回
-        if (!mine()) return;
+        if (!still(scroller, anchor)) return;
         settle();
-        last = scroller.scrollTop;
         if (--left) requestAnimationFrame(again);
         else
             void document.fonts?.ready.then(() => {
-                if (mine()) settle();
+                if (still(scroller, anchor)) settle();
             });
     };
     requestAnimationFrame(again);

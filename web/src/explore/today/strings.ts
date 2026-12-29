@@ -95,7 +95,7 @@ export const s = pick(
             `用这台Mac上已登录的${name}，每天第一次打开时写一期，约两三分钟。`,
         inviteReads: "会把论文的题目、摘要、分组、精读和相关的原文片段发给它。",
         inviteNever:
-            "不碰别的文件。到arXiv查新论文只用通用学术词，不带题目和分组名。",
+            "不碰别的文件。到arXiv和alphaXiv查论文时，只发送主题词、论文编号，和公开论文参考文献里的题名与作者；你上传的文件不会发过去。",
         inviteYes: "每天写一期",
         inviteNo: "先不用",
         inviteOther: "换一家",
@@ -177,7 +177,7 @@ export const s = pick(
         inviteReads:
             "It’s sent paper titles, abstracts, groups, deep reads, and relevant excerpts.",
         inviteNever:
-            "No other files are touched. Searches on arXiv use general academic terms, never your titles or group names.",
+            "No other files are touched. Lookups on arXiv and alphaXiv send only topic words, paper IDs, and the titles and authors that public papers list as references. Files you uploaded are never sent there.",
         inviteYes: "Write it daily",
         inviteNo: "Not now",
         inviteOther: "Use another",

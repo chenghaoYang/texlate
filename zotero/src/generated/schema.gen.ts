@@ -256,6 +256,14 @@ export interface components {
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
     };
+    Chart: {
+      at: number;
+      hues: Record<string, number>;
+      library: Record<string, components["schemas"]["PaperCard"]>;
+      page: number;
+      papers: components["schemas"]["PaperCard"][];
+      themes: string[];
+    };
     ChunkEventData: {
       cached: number;
       done: number;
@@ -290,12 +298,8 @@ export interface components {
       subcategories: components["schemas"]["DiscoverTopic"][];
       value: string;
     };
-    DiscoverFeedResponse: {
-      page?: number;
-      papers?: components["schemas"]["DiscoverPaper"][];
-      [key: string]: unknown;
-    };
     DiscoverHit: {
+      card?: components["schemas"]["PaperCard"] | null;
       link?: string;
       paperId?: string;
       snippet?: string;
@@ -312,26 +316,6 @@ export interface components {
       overview?: string | Record<string, unknown> | null;
       summary?: components["schemas"]["AxSummary"] | null;
       title?: string;
-    };
-    DiscoverPaper: {
-      abstract?: string;
-      authors?: unknown;
-      canonical_id?: string;
-      feed_description?: string;
-      github_stars?: number;
-      github_url?: string;
-      id?: string;
-      image_url?: string;
-      metrics?: Record<string, unknown>;
-      organization_info?: unknown;
-      paper_group_id?: string;
-      paper_summary?: Record<string, unknown>;
-      publication_date?: string;
-      source_name?: string;
-      title?: string;
-      topics?: string[];
-      universal_paper_id?: string;
-      [key: string]: unknown;
     };
     DiscoverTopic: {
       label: string;

@@ -73,6 +73,34 @@ export function marksIn(
     return found;
 }
 
+/** 照原样写出这段 Markdown，只把角标换掉。代码和公式里的方括号不是角标，不会动 */
+export function withMarks(
+    source: string,
+    tokens: readonly Token[],
+    write: (mark: CiteToken) => string,
+): string {
+    let out = "";
+    let at = 0;
+    const walk = (list: readonly Token[]) => {
+        for (const token of list) {
+            const inner = innerOf(token);
+            if (inner) {
+                walk(inner);
+                continue;
+            }
+            const from = source.indexOf(token.raw, at);
+            // 缩进的几行在切词时去掉了缩进，对不上就留着原文，接着找下一处
+            if (from < 0) continue;
+            out += source.slice(at, from);
+            out +=
+                token.type === "cite" ? write(token as CiteToken) : token.raw;
+            at = from + token.raw.length;
+        }
+    };
+    walk(tokens);
+    return out + source.slice(at);
+}
+
 const seek = (pattern: RegExp) => (src: string) => {
     const at = src.search(pattern);
     return at < 0 ? undefined : at;
@@ -449,8 +477,16 @@ export function arrange(tokens: Token[]): Token[] {
     return out;
 }
 
+/** 中文里列表的横线和序号常常紧挨着字写，标准语法认不出来，替它们隔开 */
+const BULLET =
+    /^([ \t]*)(?:[-•·]|(\d{1,2})[.、）)])(?=[\p{Script=Han}《「『“（【])/gmu;
+export const listed = (source: string): string =>
+    source.replace(BULLET, (_, indent: string, number?: string) =>
+        number ? `${indent}${number}. ` : `${indent}- `,
+    );
+
 export const parse = (source: string): Token[] =>
-    tightenAll(markdown.lexer(source));
+    tightenAll(markdown.lexer(listed(source)));
 
 /** 只解析行内语法，用于图注、说明与单元格 */
 export function parseInline(source: string): Token[] {

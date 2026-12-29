@@ -3,23 +3,22 @@
 
 import { onMount, Show, type JSX } from "solid-js";
 import type { PaperCard } from "../api/client";
-import Icon from "../components/Icon";
 import {
     byline,
     dragPapers,
-    isSaved,
     openPaper,
     peekPaper,
+    readableTask,
+    shortOf,
     titleOf,
-    toggleSaved,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
 import { contextMenu } from "../ui/menu";
 import Title from "../ui/Title";
 import { paperMenu } from "./menu";
 import PaperFace from "./PaperFace";
+import { OpenKey, SaveKey } from "./PaperKeys";
 import { enroll, stepFrom } from "./roam";
-import { s } from "./strings";
 
 export default function PaperLockup(props: {
     paper: PaperCard;
@@ -30,11 +29,16 @@ export default function PaperLockup(props: {
     rank?: number;
     /** cover 是竖排的大封面，不带动作键 */
     size?: "s" | "m" | "l" | "cover";
+    /** 封面大到上面印的题目读得清，下面就只写简称 */
+    brief?: boolean;
+    /** 末尾放什么；缺省是一个动作键 */
+    end?: JSX.Element;
     class?: string;
 }) {
     let root!: HTMLElement;
     let stop!: HTMLButtonElement;
     const zh = currentLang() === "zh";
+    const title = () => titleOf(props.paper, zh);
     const open = () => openPaper(props.paper, root, stepFrom(root));
     onMount(() => enroll(stop, () => props.paper));
     return (
@@ -55,6 +59,7 @@ export default function PaperLockup(props: {
                     type="button"
                     class="paper-lockup-open"
                     data-roam
+                    aria-label={props.brief ? title() : undefined}
                     onClick={open}
                     onKeyDown={(e) => {
                         // 空格速览，与访达一致
@@ -63,37 +68,39 @@ export default function PaperLockup(props: {
                         peekPaper(props.paper, root, stepFrom(root));
                     }}
                 >
-                    <Title text={titleOf(props.paper, zh)} />
+                    <Title
+                        text={props.brief ? shortOf(props.paper, zh) : title()}
+                    />
                 </button>
                 <Show when={props.gist}>
-                    <span class="paper-lockup-gist">{props.gist}</span>
+                    {(gist) => (
+                        <span class="paper-lockup-gist">
+                            <Title text={gist()} />
+                        </span>
+                    )}
                 </Show>
                 <span class="paper-lockup-note">
-                    {props.note ?? (props.paper.summary || byline(props.paper))}
+                    {props.note ?? (
+                        <Title
+                            text={props.paper.summary || byline(props.paper)}
+                        />
+                    )}
                 </span>
             </div>
-            <Show when={props.size !== "cover"}>
-                <button
-                    type="button"
-                    class="ui-pill"
-                    classList={{ on: isSaved(props.paper) }}
-                    aria-pressed={
-                        props.paper.task_id ? undefined : isSaved(props.paper)
-                    }
-                    onClick={() =>
-                        props.paper.task_id
-                            ? open()
-                            : void toggleSaved(props.paper)
-                    }
-                >
-                    <Show
-                        when={!props.paper.task_id && isSaved(props.paper)}
-                        fallback={props.paper.task_id ? s.open : s.saveBrief}
-                    >
-                        <Icon name="bookmark" size={13} />
-                        {s.saved}
+            <Show
+                when={"end" in props}
+                fallback={
+                    <Show when={props.size !== "cover"}>
+                        <Show
+                            when={readableTask(props.paper)}
+                            fallback={<SaveKey paper={props.paper} />}
+                        >
+                            <OpenKey paper={props.paper} />
+                        </Show>
                     </Show>
-                </button>
+                }
+            >
+                {props.end}
             </Show>
         </article>
     );

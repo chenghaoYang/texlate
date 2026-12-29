@@ -1,6 +1,7 @@
 // REST 面 —— §2 JSON/上传端点。错误一律 {detail, code?} → ApiError。
 // client.ts 门面对外再导出。
 
+import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
 import {
@@ -22,8 +23,10 @@ import {
     type ChannelRuntimeResponse,
     type ChannelsView,
     type ChannelWrite,
+    type Chart,
+    type ChartSort,
+    type ChartSpan,
     type DiscoverCategory,
-    type DiscoverFeed,
     type DiscoverHit,
     type FeedbackRequest,
     type FileKind,
@@ -579,28 +582,27 @@ export const api = {
 
     // ---------- discover：alphaXiv 代理面（上游挂 → 502，调用方整块隐藏） ----------
     discoverTopics: () => request<DiscoverCategory[]>("/discover/topics"),
-    discoverFeed(opts?: {
-        topics?: string[];
-        sort?: string;
-        interval?: string;
-        page?: number;
-        pageSize?: number;
+    /** 一页榜单，页码从 1 起，每页最多 30 篇；topics 取并集 */
+    chart(want: {
+        sort: ChartSort;
+        span: ChartSpan;
+        topics: readonly string[];
+        page: number;
     }) {
-        const q = new URLSearchParams();
-        q.set("compact", "true");
-        for (const topic of opts?.topics ?? []) q.append("topic", topic);
-        if (opts?.sort) q.set("sort", opts.sort);
-        if (opts?.interval) q.set("interval", opts.interval);
-        if (opts?.page != null) q.set("page", String(opts.page));
-        if (opts?.pageSize != null) q.set("page_size", String(opts.pageSize));
-        const qs = q.toString();
-        return request<DiscoverFeed>(`/discover/feed${qs ? `?${qs}` : ""}`);
+        const query = new URLSearchParams({
+            sort: want.sort,
+            interval: want.span,
+            page: String(want.page),
+        });
+        for (const topic of want.topics) query.append("topic", topic);
+        return request<Chart>(`/discover/feed?${query}`);
     },
     discoverSearch: (q: string) =>
         request<DiscoverHit[]>(`/discover/search?q=${encodeURIComponent(q)}`),
+    /** alphaXiv 的导读，优先给界面语言的 */
     discoverOverview: (arxivId: string) =>
         request<AxOverview>(
-            `/discover/overview/${encodeURIComponent(arxivId)}`,
+            `/discover/overview/${encodeURIComponent(arxivId)}?lang=${currentLang()}`,
         ),
     /** OG 卡 PNG 直链（img src 用，不经 request——二进制非 JSON） */
     discoverOgUrl: (arxivId: string) =>

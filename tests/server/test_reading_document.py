@@ -258,6 +258,23 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
 # -------------------------------------------------------------- 图、表与算法
 
 
+@pytest.mark.parametrize("options", ["{0},{1}", "{1},{0}"])
+def test_options_are_found_wherever_they_are_written(
+    tmp_path: Path, options: str
+) -> None:
+    title = options.format("title={Hint for you}", "colback=white")
+    language = options.format("language=C", "numbers=left")
+    document = read_paper(
+        tmp_path,
+        f"\\begin{{tcolorbox}}[{title}]{LONG}\\end{{tcolorbox}}\n\n"
+        f"\\begin{{lstlisting}}[{language}]\nreturn 0;\n\\end{{lstlisting}}",
+        "\\usepackage{tcolorbox,listings}",
+    )
+    box, code = document["blocks"]
+    assert sketch([box])[0].endswith("Hint for you")
+    assert code["language"] == "c"
+
+
 def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -> None:
     panel = (
         "\\begin{{subfigure}}{{0.48\\linewidth}}\\includegraphics{{{0}}}"
@@ -402,6 +419,28 @@ def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None
         "  a.png",
         "table 5: 译Caption above it.",
         "  three",
+    ]
+
+
+def test_float_types_added_by_the_paper_do_not_count_as_figures(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{LONG} See \\cref{{p:a}}.\n\n"
+        "\\begin{prompt}[t]\\caption{The words we sent.}\\label{p:a}"
+        f"\\begin{{quote}}{LONG}\\end{{quote}}\\end{{prompt}}\n\n"
+        "\\begin{minipage}{5cm}\\captionsetup{type=scheme}\\includegraphics{a}"
+        "\\caption{The steps of the method.}\\end{minipage}\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture of it.}\\end{figure}",
+        "\\usepackage{caption,cleveref}\\newfloat{prompt}{t}{lop}",
+        a_png="PNG",
+    )
+    assert lines == [
+        f"译{LONG} See <Prompt 1>.",
+        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("figure : 译The steps of the method.", "  a.png"),
+        *("figure 1: 译A picture of it.", "  a.png"),
     ]
 
 

@@ -53,7 +53,8 @@ function sample() {
             keywords: [],
         })),
     );
-    const card = { title: "", title_zh: "", nick: "", published: "" };
+    const blank = { title: "", title_zh: "", short: "", short_zh: "" };
+    const card = { ...blank, nick: "", published: "" };
     return readChart(
         {
             clusters: ISLES.map(([hue], i) => ({

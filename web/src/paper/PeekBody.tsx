@@ -1,31 +1,46 @@
 // 速览里的内容：左边完整的首页，右边题目、作者、一句话贡献、关键数字和动作。
 // 不用滚动就能看完；摘要写不下时在自己那一块里滚。
 
-import { createEffect, createMemo, For, on, Show } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    For,
+    Match,
+    on,
+    Show,
+    Switch,
+} from "solid-js";
 import type { PaperCard } from "../api/client";
 import { canonStrip } from "../arxivId";
 import { splitValue } from "../blocks/numbers";
 import Icon from "../components/Icon";
-import { isSaved, titleOf, toggleSaved } from "../explore/papers";
+import { topicsOf } from "../explore/charts/topicLabels";
+import {
+    alphaxivOf,
+    isSaved,
+    linkOf,
+    onlyOnAlphaxiv,
+    readableTask,
+    runningTask,
+    titleOf,
+    toggleSaved,
+} from "../explore/papers";
 import { currentLang } from "../i18n";
 import MathText, { hasMath } from "../text/MathText";
 import Title from "../ui/Title";
 import { gistOf } from "./gist";
-import { glanceOf } from "./glance";
-import { linkOf } from "./menu";
+import { glanceOf, guideOf } from "./glance";
 import type { PeekFrame } from "./peekFrame";
 import PeekStage from "./PeekStage";
 import { published, s } from "./strings";
 import Why from "./Why";
 import "./peek.css";
 
-function Text(props: { text: string; /** 按词断行 */ words?: boolean }) {
+/** 按词断行，末行至少有一个完整的词；带公式的交给公式排版 */
+function Text(props: { text: string }) {
     return (
-        <Show
-            when={props.words && !hasMath(props.text)}
-            fallback={<MathText text={props.text} />}
-        >
-            <Title text={props.text} />
+        <Show when={hasMath(props.text)} fallback={<Title text={props.text} />}>
+            <MathText text={props.text} />
         </Show>
     );
 }
@@ -52,6 +67,7 @@ function completed(
         authors: own.authors.length ? own.authors : full.authors,
         org: own.org || full.org,
         published: own.published || full.published,
+        topics: own.topics.length ? own.topics : full.topics,
         summary: told(own.summary, full.summary),
         abstract: told(own.abstract, full.abstract),
         reasons: own.reasons.length ? own.reasons : full.reasons,
@@ -60,6 +76,7 @@ function completed(
 
 const MOST_AUTHORS = 3;
 const MOST_FIGURES = 6;
+const MOST_TOPICS = 4;
 
 export default function PeekBody(props: {
     paper: PaperCard;
@@ -69,24 +86,45 @@ export default function PeekBody(props: {
     /** 打开论文；库外的是去翻译 */
     onOpen(): void;
     onAsk(): void;
+    /** 去看这个方向的榜单 */
+    onTopic(value: string): void;
 }) {
     let more!: HTMLDivElement;
     const zh = currentLang() === "zh";
     const glance = () => glanceOf(props.paper);
     const paper = createMemo(() => completed(props.paper, glance()?.paper, zh));
     const title = () => titleOf(paper(), zh);
+    const only = () => onlyOnAlphaxiv(props.paper);
+    const guide = createMemo(() => guideOf(props.paper));
+    const guideLang = () =>
+        english(guide()[0]?.points[0] ?? "") ? "en" : undefined;
     const gist = createMemo(() => gistOf(paper()));
-    /** 作者、机构、年月，有什么写什么 */
+    /** 作者、机构、年月，有什么写什么；库外的再写有多少人在看 */
     const facts = () => {
-        const { authors, org, published: date } = paper();
+        const { authors, org, published: date, task_id, ...heat } = paper();
         const all = authors.length <= MOST_AUTHORS;
         const who = all ? authors : authors.slice(0, MOST_AUTHORS - 1);
+        const seen = task_id
+            ? []
+            : (["views", "likes", "stars"] as const).map((name) =>
+                  heat[name] ? s[name](heat[name]) : "",
+              );
         return [
             who.length ? s.authors(who, all) : "",
             org,
             published(date),
+            ...seen,
         ].filter(Boolean);
     };
+    const links = () => {
+        const { arxiv_id } = paper();
+        const id = arxiv_id && canonStrip(arxiv_id).base;
+        return [
+            { name: `arXiv ${id}`, href: id && linkOf(paper()) },
+            { name: "alphaXiv", href: alphaxivOf(paper()) },
+        ].filter(({ href }) => href);
+    };
+    const topics = () => topicsOf(paper()).slice(0, MOST_TOPICS);
     const numbers = () => glance()?.numbers ?? [];
     const figures = () =>
         (glance()?.figures ?? [])
@@ -128,23 +166,37 @@ export default function PeekBody(props: {
                             {paper().title}
                         </p>
                     </Show>
-                    <Show when={facts().length || linkOf(paper())}>
+                    <Show when={facts().length || links().length}>
                         <p class="peek-by">
                             <For each={facts()}>
                                 {(part) => <span>{part}</span>}
                             </For>
-                            <Show when={linkOf(paper())}>
-                                {(link) => (
+                            <For each={links()}>
+                                {({ name, href }) => (
                                     <a
-                                        href={link()}
+                                        href={href}
                                         target="_blank"
                                         rel="noreferrer"
                                     >
-                                        arXiv{" "}
-                                        {canonStrip(paper().arxiv_id).base}
+                                        {name}
                                     </a>
                                 )}
-                            </Show>
+                            </For>
+                        </p>
+                    </Show>
+                    <Show when={topics().length}>
+                        <p class="peek-topics">
+                            <For each={topics()}>
+                                {({ value, name }) => (
+                                    <button
+                                        type="button"
+                                        title={s.sameTopic}
+                                        onClick={() => props.onTopic(value)}
+                                    >
+                                        {name}
+                                    </button>
+                                )}
+                            </For>
                         </p>
                     </Show>
                 </header>
@@ -161,7 +213,7 @@ export default function PeekBody(props: {
                             class="peek-lead"
                             lang={english(gist().lead) ? "en" : undefined}
                         >
-                            <Text text={gist().lead} words />
+                            <Text text={gist().lead} />
                         </p>
                     </Show>
                     <Show when={numbers().length}>
@@ -230,38 +282,65 @@ export default function PeekBody(props: {
                             <Text text={gist().rest} />
                         </p>
                     </Show>
+                    <Show when={guide().length}>
+                        <section class="peek-guide" lang={guideLang()}>
+                            <For each={guide()}>
+                                {({ name, points }) => (
+                                    <>
+                                        <h3>{s.guide[name]}</h3>
+                                        <ul>
+                                            <For each={points}>
+                                                {(point) => (
+                                                    <li>
+                                                        <Text text={point} />
+                                                    </li>
+                                                )}
+                                            </For>
+                                        </ul>
+                                    </>
+                                )}
+                            </For>
+                            <p>{s.guideFrom}</p>
+                        </section>
+                    </Show>
                 </div>
                 <footer>
-                    <Show when={paper().task_id || paper().arxiv_id}>
+                    <button
+                        type="button"
+                        class="ui-pill solid lg"
+                        onClick={() => props.onOpen()}
+                    >
+                        <Switch fallback={s.translate}>
+                            <Match when={readableTask(paper())}>{s.open}</Match>
+                            <Match when={only()}>{s.site}</Match>
+                            <Match when={runningTask(paper())}>
+                                {s.progress}
+                            </Match>
+                        </Switch>
+                    </button>
+                    <Show when={!only()}>
                         <button
                             type="button"
-                            class="ui-pill solid lg"
-                            onClick={() => props.onOpen()}
+                            class="btn-ghost"
+                            aria-pressed={isSaved(paper())}
+                            onClick={() => void toggleSaved(paper())}
                         >
-                            {paper().task_id ? s.open : s.translate}
+                            <Icon
+                                name="bookmark"
+                                size={15}
+                                weight={isSaved(paper()) ? "fill" : "bold"}
+                            />
+                            {isSaved(paper()) ? s.saved : s.save}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn-ghost"
+                            onClick={() => props.onAsk()}
+                        >
+                            <Icon name="ask" size={15} />
+                            {s.ask}
                         </button>
                     </Show>
-                    <button
-                        type="button"
-                        class="btn-ghost"
-                        aria-pressed={isSaved(paper())}
-                        onClick={() => void toggleSaved(paper())}
-                    >
-                        <Icon
-                            name="bookmark"
-                            size={15}
-                            weight={isSaved(paper()) ? "fill" : "bold"}
-                        />
-                        {isSaved(paper()) ? s.saved : s.save}
-                    </button>
-                    <button
-                        type="button"
-                        class="btn-ghost"
-                        onClick={() => props.onAsk()}
-                    >
-                        <Icon name="ask" size={15} />
-                        {s.ask}
-                    </button>
                 </footer>
             </div>
         </article>

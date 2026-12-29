@@ -6,6 +6,7 @@ import type { PaperCard } from "../api/client";
 import { toneOf } from "../art/look";
 import PaperArt from "../art/PaperArt";
 import { paperPalette } from "../art/paper";
+import { titleOf } from "../explore/papers";
 import { interfaceScheme } from "../theme/preferences";
 
 /** 比这更窄时题目印上去也认不出，整张都留给图案 */
@@ -35,6 +36,7 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
         const { task_id, image } = props.paper;
         return task_id && image !== broken() ? image : "";
     };
+    const title = () => titleOf(props.paper, false);
     const tone = () => toneOf(props.paper.art);
     const palette = () =>
         paperPalette(
@@ -64,10 +66,10 @@ export default function PaperFace(props: { paper: PaperCard; class?: string }) {
                             lang="en"
                             style={{
                                 color: palette().ink,
-                                "font-size": `max(7px, ${titleSize(props.paper.title)}cqi)`,
+                                "font-size": `max(7px, ${titleSize(title())}cqi)`,
                             }}
                         >
-                            {props.paper.title}
+                            {title()}
                         </b>
                     </>
                 }
