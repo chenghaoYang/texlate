@@ -305,6 +305,77 @@ def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
     ]
 
 
+_HEAD = "\\toprule Name & Value\\\\\\midrule\\end"
+_FIRST_PAGE = f"\\caption{{The settings.}}\\label{{tab:a}}\\\\{_HEAD}firsthead\n"
+_LATER_PAGES = f"\\caption[]{{The settings (continued).}}\\\\{_HEAD}head\n"
+_FEET = (
+    "\\midrule\\multicolumn{2}{r}{Continued on the next page}\\\\\\endfoot\n"
+    "\\bottomrule\\multicolumn{2}{l}{Chosen by hand}\\\\\\endlastfoot\n"
+)
+_ROWS = "Rate & 0.1\\\\\nDecay & 0.2\\\\\n"
+_ROW_LINES = ["Rate | 0.1", "Decay | 0.2"]
+
+
+@pytest.mark.parametrize(
+    ("table", "shown"),
+    [
+        pytest.param(
+            f"\\begin{{longtable}}{{ll}}{_FIRST_PAGE}{_LATER_PAGES}{_FEET}{_ROWS}"
+            "\\end{longtable}",
+            [
+                "table 1: 译The settings.",
+                *(f"  {x}" for x in ("Name | Value", *_ROW_LINES)),
+                "  <2x1>译Chosen by hand",
+            ],
+            id="head and foot on every page",
+        ),
+        pytest.param(
+            f"\\begin{{center}}\\begin{{xltabular}}{{\\linewidth}}{{lX}}{_LATER_PAGES}"
+            f"{_FIRST_PAGE}{_ROWS}\\end{{xltabular}}\\end{{center}}",
+            [
+                "table 1: 译The settings.",
+                *(f"  {x}" for x in ("Name | Value", *_ROW_LINES)),
+            ],
+            id="head of later pages first",
+        ),
+        pytest.param(
+            "\\begin{longtblr}[caption={The settings.},label={tab:a}]{ll}"
+            f"{_ROWS}\\end{{longtblr}}",
+            ["table 1: EN The settings.", *(f"  {x}" for x in _ROW_LINES)],
+            id="caption among the options",
+        ),
+        pytest.param(
+            "\\begin{table}\\caption{The settings.}\\label{tab:a}"
+            f"\\begin{{supertabular}}{{ll}}{_ROWS}\\end{{supertabular}}\\end{{table}}",
+            ["table 1: 译The settings.", *(f"  {x}" for x in _ROW_LINES)],
+            id="inside a float",
+        ),
+    ],
+)
+def test_tables_that_break_across_pages_read_as_one_table(
+    tmp_path: Path, table: str, shown: list[str]
+) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n{table}\n\nSee Table~\\ref{{tab:a}}.")
+    assert lines[1:] == [*shown, "EN See <Table 1>."]
+
+
+def test_long_tables_without_a_caption_still_take_a_number(tmp_path: Path) -> None:
+    def table(rows: str, name: str = "longtable") -> str:
+        return f"\\begin{{{name}}}{{ll}}{rows}\\end{{{name}}}\n\n"
+
+    body = (
+        table(_ROWS)
+        + table(_ROWS, name="longtable*")
+        + f"{{\\def\\LTcaptype{{none}} % not counted\n{table(_ROWS)}}}"
+        + table(f"\\caption{{The settings.}}\\\\{_ROWS}")
+    )
+    assert _lines(tmp_path, body) == [
+        *(_ROW_LINES * 3),
+        "table 2: 译The settings.",
+        *(f"  {x}" for x in _ROW_LINES),
+    ]
+
+
 def test_captions_sharing_a_float_keep_their_own_content(tmp_path: Path) -> None:
     def table(cell: str) -> str:
         return f"\\begin{{tabular}}{{l}}{cell}\\\\\\end{{tabular}}"

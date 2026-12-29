@@ -143,22 +143,22 @@ class _TableReader:
         self.rows: list[_Row] = []
         #: 表头行数；还没遇到分隔表头的横线时为 ``None``。
         self.head: int | None = None
-        #: ``longtable`` 首页表头的行数；之后重复的表头与页脚不要。
-        self.kept: int | None = None
+        #: 跨页长表各页的表头与页脚：``\endhead`` 一类命令名 → 它前面的几行。
+        self.parts: dict[str, list[_Row]] = {}
 
     def read(self, start: int, end: int) -> tuple[list[_Row], int]:
         """返回全部行与表头行数。"""
         for spans in self._split(start, end):
             row = _Row()
             first = self._prefix(row, *spans[0])
-            cells = [(first, spans[0][1]), *spans[1:]]
-            empty = len(cells) == 1 and not self.view[first : cells[0][1]].strip()
             if row.rule and self.rows and self.head is None:
                 self.head = len(self.rows)
                 row.rule = False
-            if not empty:
-                row.cells = self._cells(cells)
+            row.cells = self._cells([(first, spans[0][1]), *spans[1:]])
+            # 只有一格又没有字的，是调间距的空行，或者题注占的那一行
+            if len(row.cells) > 1 or "en" in row.cells[0]:
                 self.rows.append(row)
+        self.rows = [*self._part("head"), *self.rows, *self._part("foot")]
         head = self.head if self.head is not None and self.head < len(self.rows) else 0
         if head > _MAX_HEAD:
             self.rows[head].rule, head = True, 0
@@ -217,11 +217,14 @@ class _TableReader:
         return pos
 
     def _page_part(self, name: str) -> None:
-        """跨页长表：只留首页的表头，去掉续页表头与页脚。"""
-        if self.kept is None:
-            self.kept = len(self.rows)
-        elif name != "endfirsthead":
-            del self.rows[self.kept :]
+        """跨页长表：这条命令前面的几行是某些页的表头或页脚，先从正文里拿出来。"""
+        self.parts[name], self.rows = self.rows, []
+        self.head = len(self._part("head")) or None
+
+    def _part(self, name: str) -> list[_Row]:
+        """不分页时该有的表头或页脚：首页的表头、末页的页脚，没有另写时各页都一样。"""
+        special = {"head": "endfirsthead", "foot": "endlastfoot"}[name]
+        return self.parts.get(special, self.parts.get(f"end{name}", []))
 
     # ---------------------------------------------------------- 单元格
 

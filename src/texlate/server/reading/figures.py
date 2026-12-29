@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.latex.chars import match_brace, match_bracket, ws_skip
 from texlate.latex.tables import strip_fname_quotes
 from texlate.server.reading.commands import DRAWING_ENVS
-from texlate.server.reading.environments import TABULARS, kind_of
+from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS, kind_of
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
     LISTING_ENVS,
@@ -45,7 +45,7 @@ _DRAWING: Final = re.compile(
 #: 题注说明的内容：图片、绘图、表格、伪代码或代码。
 _CONTENT: Final = re.compile(
     rf"{_GRAPHIC.pattern.replace('?P<cmd>', '?:')}|{_DRAWING.pattern}"
-    r"|\\begin\s*\{(?:[a-zN]*tabu|algorithmic|algpseudocode|lstlisting|minted)"
+    rf"|\\begin\s*\{{(?:{'|'.join(sorted(TABULARS | PSEUDOCODE | CODE))})"
 )
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
 _LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")

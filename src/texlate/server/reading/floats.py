@@ -83,23 +83,24 @@ class FloatReader:
         self.pictures = pictures
         self.flow = flow
         self.captions = paper.outline.captions
-        #: 内容已经包含在图片里的区间。
-        self.pictured: list[Span] = []
-        texts.hidden += [(c.at, c.end + 1) for c in self.captions]
+        #: 不必再排的区间：内容已经在图片里，或是长表续页重复的题注。
+        self.done: list[Span] = list(paper.outline.repeated)
+        texts.hidden += [(c.at, c.end + 1) for c in self.captions] + self.done
 
     # ---------------------------------------------------------- 整个浮动体
 
     def read(self, env: Env) -> list[Block]:
         """一个浮动体；里面有几条题注就拆成几份。
 
-        套在别的浮动体里时，题注已经随外层排出，这里只剩内容。
+        套在别的浮动体里时，题注已经随外层排出，这里只剩内容；没有题注的长表就是一张
+        普通的表格。
         """
         start = self._start(env)
-        if env.in_float:
-            return self._content(env, start, env.inner_end)
         mains = [
             c for c in self.captions if env.start <= c.at < env.end and c.kind != "sub"
         ]
+        if env.in_float or (env.base in TABULARS and not mains):
+            return self._content(env, start, env.inner_end)
         if len(mains) <= 1:
             main = mains[0] if mains else None
             return self._part(env, (start, env.inner_end), main, env.start)
@@ -138,12 +139,14 @@ class FloatReader:
             return []
         block = self._images(figure, found)
         if found.whole:
-            self.pictured.append((figure.start, figure.end))
+            self.done.append((figure.start, figure.end))
             return [block]
         return [block, *self._content(env, *span)]
 
     def _content(self, env: Env, start: int, end: int) -> list[Block]:
         """浮动体里除题注之外的全部内容。"""
+        if env.base in TABULARS and (start, end) == (self._start(env), env.inner_end):
+            return self.tabular(env)
         owner = env
         while inner := next((c for c in owner.children if c.holds(start, end)), None):
             owner = inner
@@ -208,7 +211,7 @@ class FloatReader:
         found = self.pictures[figure.start]
         blocks = [self._images(figure, found)]
         if found.whole:
-            self.pictured.append((figure.start, figure.end))
+            self.done.append((figure.start, figure.end))
         else:
             inner = next((c for c in env.children if c.start == figure.start), None)
             if inner:
