@@ -4372,7 +4372,7 @@
         "type": "object"
       },
       "PaperFigure": {
-        "description": "论文原图与双语图注；``after_seq`` 是正文中位于它之前的译块序号。",
+        "description": "论文原图与双语图注。\n\n``label`` 只有编号（``3``、``A1``），没有编号时为空；图注里的公式写作\n``$…$``。``seq`` 是图注自己的译块序号，``after_seq`` 是正文中位于图之前的\n译块序号。``images`` 至少一张，各子图分别列出。",
         "properties": {
           "after_seq": {
             "anyOf": [
@@ -9185,6 +9185,16 @@
             "required": true,
             "schema": {
               "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Rev",
               "type": "integer"
             }
           }
