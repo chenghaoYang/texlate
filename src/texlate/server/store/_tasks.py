@@ -153,9 +153,10 @@ class TaskRepo(_Repo):
         status: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        trashed: bool = False,
     ) -> tuple[list[sqlite3.Row], int]:
-        """分页任务列表（只选列表 API 消费列）+ total。"""
-        where = "WHERE tenant = ?"
+        """分页任务列表（只选列表 API 消费列）+ total；``trashed`` 改列「最近删除」。"""
+        where = f"WHERE tenant = ? AND trashed_at IS {'NOT ' if trashed else ''}NULL"
         params: list[Any] = [tenant]
         if status:
             where += " AND status = ?"
@@ -164,7 +165,7 @@ class TaskRepo(_Repo):
             "SELECT id, kind, status, stage, progress, message, title, arxiv_id,"  # noqa: S608 -- where 由内部字面量拼装，值全走绑定参数
             " source_name, target_lang, model, created_at, updated_at,"
             " total_chunks, done_chunks, cached_chunks, failed_chunks, tokens,"
-            " error_json, published_rev, published_engine,"
+            " error_json, published_rev, published_engine, trashed_at,"
             " (EXISTS(SELECT 1 FROM files f WHERE f.task_id=tasks.id AND f.kind='dual_json')"
             " AND EXISTS(SELECT 1 FROM files f WHERE f.task_id=tasks.id"
             " AND f.kind IN ('zh_pdf','zh_html'))) AS readable,"
@@ -208,6 +209,7 @@ class TaskRepo(_Repo):
         """
         row = self.conn.execute(
             "SELECT * FROM tasks WHERE cache_key = ? AND status = 'needs_auth'"
+            " AND trashed_at IS NULL"
             " AND (? IS NULL OR tenant = ?) ORDER BY created_at DESC LIMIT 1",
             (cache_key, tenant, tenant),
         ).fetchone()
@@ -227,7 +229,7 @@ class TaskRepo(_Repo):
         """
         row = self.conn.execute(
             "SELECT * FROM tasks WHERE cache_key = ? AND status = 'done'"  # noqa: S608 -- _MOCK_RUN_EXCLUDE 是模块内常量片段，非外部输入
-            f"{_MOCK_RUN_EXCLUDE}"
+            f"{_MOCK_RUN_EXCLUDE} AND trashed_at IS NULL"
             " AND (? IS NULL OR tenant = ?) ORDER BY created_at DESC LIMIT 1",
             (cache_key, tenant, tenant),
         ).fetchone()
@@ -272,6 +274,22 @@ class TaskRepo(_Repo):
             f"SELECT id FROM tasks WHERE status IN {_TERMINAL_IN}"  # noqa: S608 -- 同上
             " ORDER BY COALESCE(finished_at, updated_at), id",
             _TERMINAL_ARGS,
+        ).fetchall()
+        return [str(r["id"]) for r in rows]
+
+    def set_trashed(self, tenant: str, task_ids: list[str], *, trashed: bool) -> None:
+        """移到「最近删除」或放回论文库，产物与记录都不动。"""
+        now = time.time() if trashed else None
+        with self._tx() as conn:
+            conn.executemany(
+                "UPDATE tasks SET trashed_at = ? WHERE tenant = ? AND id = ?",
+                [(now, tenant, task_id) for task_id in task_ids],
+            )
+
+    def expired_trash(self, cutoff: float) -> list[str]:
+        """在「最近删除」里放到期限的任务 id。"""
+        rows = self.conn.execute(
+            "SELECT id FROM tasks WHERE trashed_at < ?", (cutoff,)
         ).fetchall()
         return [str(r["id"]) for r in rows]
 

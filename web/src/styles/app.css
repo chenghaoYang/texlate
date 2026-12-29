@@ -1,7 +1,7 @@
 /* TeXlate Shell 样式入口 —— 仅含外壳 / Home / Tasks / Discover / Settings / Toast。
    Reader 专属样式已拆至 reader-bundle.css，随 pages/Reader.tsx 路由懒加载。 */
 
-@import "./base.css"; /* 设计 token / --z-* 层级 / 暗色主题 / 焦点环 / 顶导航 / 共用控件 / 原生 Dialog */
+@import "./base.css"; /* 设计 token / --z-* 层级 / 暗色主题 / 焦点环 / 共用控件 / 原生 Dialog */
 @import "./fonts.css"; /* 混排用的西文字体 */
 @import "./collections.css";
 @import "./tokens.css"; /* 字号、间距、圆角、材质、投影与动效 token */
@@ -19,4 +19,3 @@
 @import "./toast.css"; /* app 级 toast 栈（ToastHost + toastStore） */
 @import "./library.css";
 @import "./topics.css";
-@import "./mac-shell.css";

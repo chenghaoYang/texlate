@@ -18,7 +18,7 @@ from asyncio.subprocess import DEVNULL, PIPE
 from contextlib import suppress
 from dataclasses import dataclass
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.server.evidence import child_env
 
@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from texlate.server.schemas.common import AgentName
+
+#: 动笔前想多久。中档约二十秒后开始输出，高档要等几分钟
+Effort = Literal["low", "medium", "high"]
 
 LABELS: dict[AgentName, str] = {
     "claude": "Claude Code",
@@ -69,6 +72,7 @@ async def run_agent(
     prompt: str,
     *,
     agent: AgentName = "claude",
+    effort: Effort = "medium",
     on_text: Callable[[str], None] | None = None,
     limit: float = 900,
 ) -> AgentReply:
@@ -79,13 +83,15 @@ async def run_agent(
         raise AgentError(msg)
     try:
         async with asyncio.timeout(limit):
-            return await _claude(prompt, on_text)
+            return await _claude(prompt, effort, on_text)
     except TimeoutError:
         msg = f"{label} 超过 {round(limit / 60)} 分钟没有完成，已停止"
         raise AgentError(msg) from None
 
 
-async def _claude(prompt: str, on_text: Callable[[str], None] | None) -> AgentReply:
+async def _claude(
+    prompt: str, effort: Effort, on_text: Callable[[str], None] | None
+) -> AgentReply:
     failure = "Claude Code 调用失败, 请确认本机已安装、登录且额度可用"
     final: dict[str, Any] = {}
 
@@ -99,8 +105,10 @@ async def _claude(prompt: str, on_text: Callable[[str], None] | None) -> AgentRe
                 if delta.get("type") == "text_delta":
                     on_text(delta["text"])
 
+    # 用户自己的设置可能是最高档，环境变量的优先级高于命令行参数。
+    env: dict[str, str] = {"CLAUDE_CODE_EFFORT_LEVEL": effort}
     with TemporaryDirectory(prefix="texlate-") as cwd:
-        code = await stream_lines(_CLAUDE, defuse(prompt), event, cwd=cwd)
+        code = await stream_lines(_CLAUDE, defuse(prompt), event, cwd=cwd, env=env)
     text = final.get("result")
     if (
         code != 0

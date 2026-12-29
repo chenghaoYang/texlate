@@ -1,0 +1,77 @@
+"""译本段落：占位符还原成能读的文字，页码取自原文。"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from dual_kit import write_dual
+
+from texlate.server.explore.passages import read_passages, readable
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.mark.parametrize(
+    ("text", "marks", "shown"),
+    [
+        (
+            "速度提升 [[MATH_1]] 倍",
+            {"[[MATH_1]]": r"$2.4\times$"},
+            "速度提升 2.4× 倍",
+        ),
+        ("见前作 [[CITE_1]]。", {"[[CITE_1]]": r"~\cite{a,b}"}, "见前作。"),
+        (r"准确率 95\% 以上", {}, "准确率 95% 以上"),
+        (r"\textbf{重点}在这里", {}, "重点在这里"),
+        (r"\mypar{结论}一致\vspace{2mm}", {}, "结论一致"),
+        ("共 [[MATH_1]] 份", {"[[MATH_1]]": r"$\frac{1}{4}$"}, "共 1/4 份"),
+        ("（[[CITE_1]]；[[CITE_2]]）结论", {}, "结论"),
+        (None, {}, ""),
+    ],
+)
+def test_placeholders_and_commands_become_readable_text(
+    text: str | None, marks: dict[str, str], shown: str
+) -> None:
+    """公式保留含义，引用、编号与排版命令不留痕迹。"""
+    assert readable(text, marks) == shown
+
+
+def test_passages_know_their_section_and_original_page(tmp_path: Path) -> None:
+    """没有定位的段落沿用上一段的页码；译文 PDF 的页码不拿来顶替。"""
+    dual = write_dual(
+        tmp_path,
+        [
+            {"kind": "section_title", "en": "Method", "zh": "方法"},
+            {"en": "First.", "zh": "第一段。"},
+            {"en": "Second.", "zh": "第二段。"},
+            {"en": "Third.", "zh": "第三段。"},
+        ],
+        s1={"o": 3, "t": 5},
+        s3={"t": 9},
+    )
+    passages = read_passages(dual)
+    assert [(p.section, p.page) for p in passages] == [
+        ("方法", None),
+        ("方法", 3),
+        ("方法", 3),
+        ("方法", 3),
+    ]
+
+
+def test_page_does_not_carry_over_to_another_source_file(tmp_path: Path) -> None:
+    """换了源文件，上一段的页码说明不了什么。"""
+    chunks = [{"zh": "正文。"}, {"zh": "附录。", "src_file": "appendix.tex"}]
+    passages = read_passages(write_dual(tmp_path, chunks, s0={"o": 4}))
+    assert [p.page for p in passages] == [4, None]
+
+
+@pytest.mark.parametrize("content", [None, "", "[]", '{"chunks": null}'])
+def test_missing_or_damaged_translation_reads_as_empty(
+    tmp_path: Path, content: str | None
+) -> None:
+    """译本读不出来时不报错。"""
+    dual = tmp_path / "dual.json"
+    if content is not None:
+        dual.write_text(content)
+    assert read_passages(dual) == []

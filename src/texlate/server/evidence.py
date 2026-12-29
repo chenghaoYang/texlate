@@ -18,7 +18,17 @@ if TYPE_CHECKING:
 
 # LaTeX 合字 U+FB00 至 U+FB04；模型抄录时常自行拆开，先行展开以免误拒引文。
 _LIGATURES = dict(enumerate(("ff", "fi", "fl", "ffi", "ffl"), 0xFB00))
-_KEYS = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"}
+_KEYS = {
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+}
+#: 应用若从终端里的 Claude Code 启动，会带上那次会话的编号、思考强度等变量；
+#: 只保留登录凭据
+_SESSION = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "CLAUDE_EFFORT")
+_LOGIN = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 class ExtractError(RuntimeError):
@@ -26,8 +36,12 @@ class ExtractError(RuntimeError):
 
 
 def child_env() -> dict[str, str]:
-    """子进程环境：去掉会让本机助手改走付费接口的密钥。"""
-    return {key: value for key, value in os.environ.items() if key not in _KEYS}
+    """子进程环境：去掉会让本机助手改走付费接口的设置，以及外层会话留下的变量。"""
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key == _LOGIN or not (key in _KEYS or key.startswith(_SESSION))
+    }
 
 
 async def run_quietly(

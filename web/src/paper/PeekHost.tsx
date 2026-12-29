@@ -1,6 +1,13 @@
 // PeekHost —— 全站唯一的论文速览。挂在应用根部，由 peekPaper() 打开。
 
-import { createResource, For, Show } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    createResource,
+    For,
+    onCleanup,
+    Show,
+} from "solid-js";
 import { api, type PaperCard } from "../api/client";
 import { currentLang } from "../i18n";
 import { pick } from "../i18n/pick";
@@ -9,6 +16,7 @@ import {
     closePeek,
     isSaved,
     peek,
+    stepPeek,
     titleOf,
     toggleSaved,
 } from "../explore/papers";
@@ -138,11 +146,43 @@ function Body(props: { paper: PaperCard }) {
     );
 }
 
+/** 按住空格超过这么久算「看一眼」，松手就收起 */
+const GLANCE_MS = 250;
+
 export default function PeekHost() {
+    let dismiss = closePeek;
+    const open = createMemo(() => !!peek());
+    // 与访达的快速查看一致：方向键换篇，再按一次空格收起
+    createEffect(() => {
+        if (!open()) return;
+        const since = performance.now();
+        let held = true;
+        const down = (e: KeyboardEvent) => {
+            const on = e.target instanceof Element ? e.target : null;
+            if (on?.closest("input, textarea")) return;
+            if (stepPeek(e.key)) e.preventDefault();
+            else if (e.key === " " && !on?.closest("a[href], button")) {
+                e.preventDefault();
+                if (!e.repeat) dismiss();
+            }
+        };
+        const up = (e: KeyboardEvent) => {
+            if (e.key !== " " || !held) return;
+            held = false;
+            if (performance.now() - since >= GLANCE_MS) dismiss();
+        };
+        window.addEventListener("keydown", down);
+        window.addEventListener("keyup", up);
+        onCleanup(() => {
+            window.removeEventListener("keydown", down);
+            window.removeEventListener("keyup", up);
+        });
+    });
     return (
         <Sheet
-            open={!!peek()}
+            open={open()}
             onClose={closePeek}
+            closer={(close) => (dismiss = close)}
             origin={() => peek()?.origin}
             label={peek()?.paper.title ?? ""}
             size="card"

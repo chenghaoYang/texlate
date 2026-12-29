@@ -86,6 +86,7 @@ export type LibraryAction = S["LibraryAction"];
 export type LibraryPaper = S["LibraryPaper"];
 export type LibraryGroup = S["LibraryGroup"];
 export type LibrarySection = S["LibrarySection"];
+export type Hue = NonNullable<LibraryAction["hue"]>;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskStage = (typeof STAGES)[number];
@@ -125,6 +126,7 @@ export type TranslateOptions = S["TranslateRequest"];
 export type TranslateResponse = S["AcceptedResponse"];
 export type SharePackResponse = S["SharePackResponse"];
 export type SlimReport = S["SlimReport"];
+export type TaskTrashResponse = S["TaskTrashResponse"];
 export type LatexCutRequest = S["LatexCutRequest"];
 export type LatexCutResponse = S["LatexCutResponse"];
 

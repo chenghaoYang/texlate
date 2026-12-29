@@ -20,7 +20,7 @@ from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
 from texlate.server._common import task_file_path
 from texlate.server.evidence import ExtractError, read_pages
-from texlate.server.explore.corpus import CorpusLoader, published_of
+from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
 from texlate.server.http import _api_error
 from texlate.server.insight_prompt import Material, neighbours
@@ -71,7 +71,6 @@ class InsightService:
     def __init__(self, deps: AppDeps) -> None:
         """存储此时尚未打开，只记录装配依赖。"""
         self._deps = deps
-        self._corpus = CorpusLoader(deps)
         self._slots: dict[_Kind, asyncio.Semaphore] = {
             "reading": asyncio.Semaphore(_MAX_READINGS),
             "answer": asyncio.Semaphore(_MAX_ANSWERS),
@@ -232,7 +231,7 @@ class InsightService:
             raise InsightError(reason)
         (pages, total), corpus, figures = await asyncio.gather(
             read_pages(pdf),
-            self._corpus.load(row["tenant"]),
+            self._deps.corpus.load(row["tenant"]),
             paper_figures(self._deps, task_id),
         )
         related = neighbours(corpus, key)
