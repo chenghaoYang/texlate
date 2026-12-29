@@ -80,7 +80,7 @@ main.page.atlas {
 .atlas-tag > span {
     display: grid;
 }
-.atlas-tag :is(b, small) {
+.atlas-tag > span > :is(b, small) {
     display: block;
     font-weight: inherit;
 }
