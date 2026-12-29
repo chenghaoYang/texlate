@@ -57,7 +57,7 @@
     border-color: var(--cinnabar);
 }
 .palette-option:has(:focus-visible) {
-    outline: 2px solid var(--cinnabar);
+    outline: var(--ring);
     outline-offset: 3px;
 }
 .palette-caption {

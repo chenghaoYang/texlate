@@ -37,6 +37,7 @@ class InsightReading(_Out):
     ``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：
     ``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，
     此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。
+    ``thought`` 是动笔前已经想了多少词元，由助手估计。
     ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。
     ``legacy`` 表示由早期的纯文字精读转换而来。
     """
@@ -44,6 +45,7 @@ class InsightReading(_Out):
     status: InsightStatus
     stage: Literal["", "text", "reading", "writing"] = ""
     writing: SectionName | None = None
+    thought: int = 0
     sections: list[InsightSection] = Field(default_factory=list)
     followups: list[str] = Field(default_factory=list)
     pages: int = 0

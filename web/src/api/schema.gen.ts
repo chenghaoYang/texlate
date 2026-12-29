@@ -527,6 +527,7 @@ export interface components {
       stage: "" | "text" | "reading" | "writing";
       started_at: number;
       status: "queued" | "running" | "done" | "stopped" | "error";
+      thought: number;
       unread: number[];
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
@@ -1236,7 +1237,7 @@ export interface components {
       queries: string[];
       questions: string[];
       summary: string;
-      trend: "new" | "rising" | "steady" | "fading";
+      trend: "new" | "rising" | "steady" | "fading" | null;
       weight: number;
     };
     TimelineBlock: {

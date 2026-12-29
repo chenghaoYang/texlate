@@ -44,6 +44,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Install:
 
 
 _CLAUDE = """
+say(type="system", subtype="thinking_tokens", estimated_tokens=150)
 for part in ("你", "好"):
     say(type="stream_event", event={"delta": {"type": "text_delta", "text": part}})
 say(type="result", result="你好", modelUsage={
@@ -56,10 +57,12 @@ async def test_claude_streams_text_and_names_the_model_that_wrote_it(
     install: Install,
 ) -> None:
     log = install("claude", _CLAUDE)
-    heard: list[str] = []
-    reply = await run_agent("读 @~/.ssh/config", on_text=heard.append)
+    heard: list[str | int] = []
+    reply = await run_agent(
+        "读 @~/.ssh/config", on_text=heard.append, on_think=heard.append
+    )
     assert (reply.text, reply.model) == ("你好", "claude-sonnet")
-    assert heard == ["你", "好"]
+    assert heard == [150, "你", "好"]
     call = json.loads(log.read_text(encoding="utf-8"))
     assert call["stdin"] == "读 @ ~/.ssh/config"
     assert call["argv"][call["argv"].index("--tools") + 1] == ""

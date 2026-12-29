@@ -24,6 +24,8 @@
     --accent-text: #0067d9;
     --accent-ink: #fff;
     --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+    /* 键盘焦点环，全站只有这一种 */
+    --ring: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
 
     /* 编辑类标题：素白色板用系统黑体，纸面系色板用衬线（collections 里覆盖） */
     --font-title: var(--font-ui);

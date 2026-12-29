@@ -2958,7 +2958,7 @@
         "type": "object"
       },
       "InsightReading": {
-        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数。\n``legacy`` 表示由早期的纯文字精读转换而来。",
         "properties": {
           "abstract_only": {
             "default": false,
@@ -3047,6 +3047,11 @@
             "title": "Status",
             "type": "string"
           },
+          "thought": {
+            "default": 0,
+            "title": "Thought",
+            "type": "integer"
+          },
           "unread": {
             "items": {
               "type": "integer"
@@ -3079,6 +3084,7 @@
           "status",
           "stage",
           "writing",
+          "thought",
           "sections",
           "followups",
           "pages",
@@ -7254,7 +7260,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -7324,15 +7330,21 @@
             "type": "string"
           },
           "trend": {
-            "default": "steady",
-            "enum": [
-              "new",
-              "rising",
-              "steady",
-              "fading"
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "rising",
+                  "steady",
+                  "fading"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Trend",
-            "type": "string"
+            "title": "Trend"
           },
           "weight": {
             "title": "Weight",

@@ -1,4 +1,81 @@
-/* 今日页：大卡的版式。字都印在剪纸最前一层上，颜色由 StoryCard 的 printed() 给。 */
+/* 今日页。字都印在剪纸最前一层上，颜色由 StoryCard 的 printed() 给。 */
+
+.today-stage {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+.today-stage > main {
+    min-height: 0;
+}
+
+/* ---------- 页头里的进度与新一期 ---------- */
+
+@property --done {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+.today-job {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap-2);
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+}
+/* 一圈走满就是写完 */
+.today-job > i {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: conic-gradient(
+        var(--accent) calc(var(--done) * 1turn),
+        var(--fill-1) 0
+    );
+    -webkit-mask: radial-gradient(circle, transparent 4.5px, #000 5px);
+    mask: radial-gradient(circle, transparent 4.5px, #000 5px);
+    transition: --done 0.8s ease-out;
+}
+.today-fresh {
+    height: var(--control);
+    animation: today-fresh var(--spring-bouncy) both;
+}
+@keyframes today-fresh {
+    from {
+        opacity: 0;
+        scale: 0.86;
+    }
+}
+.today-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-4);
+    margin: 0 0 var(--gap-5);
+    padding: 12px 16px;
+    border-radius: var(--radius-md);
+    background: var(--fill-4);
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-notice > span {
+    flex: 1;
+}
+.today-notice b {
+    color: var(--ink);
+    font-weight: 600;
+}
+.today-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-3);
+}
+
+/* ---------- 大卡的行 ---------- */
 
 .today-rows {
     display: grid;
@@ -93,6 +170,7 @@
     margin-top: 8px !important;
     color: var(--print-soft);
     font: 400 var(--text-body) var(--font-ui);
+    text-wrap: pretty;
 }
 .story.wide .story-dek,
 .story.full .story-dek {
@@ -293,6 +371,26 @@
 .story-spread.stacked .paper-face {
     width: 84px;
 }
+/* 故事页的封面：两张论文隔着缝，一左一右 */
+.story-spread.bare {
+    grid-template: 1fr 1fr / 1fr;
+}
+.story-spread.bare > div {
+    display: grid;
+    place-items: center start;
+    padding: 0 12%;
+}
+.story-spread.bare > div + div {
+    justify-items: end;
+    padding: 0 12%;
+}
+.story-spread.bare figure {
+    position: static;
+    width: 58%;
+}
+.story-spread.bare .paper-face {
+    width: 100%;
+}
 
 /* ---------- 空白 ---------- */
 
@@ -409,16 +507,18 @@
 /* ---------- 补一课 ---------- */
 
 .story-ledge {
+    /* 尺寸都按它算，故事页的封面里随封面放大缩小 */
+    --u: 1px;
     position: absolute;
     display: flex;
     align-items: end;
-    gap: 3px;
-    height: 196px;
+    gap: calc(3 * var(--u));
+    height: calc(196 * var(--u));
     translate: -50%;
 }
 .story-spine {
     display: block;
-    width: 13px;
+    width: calc(13 * var(--u));
     border-radius: 2px 2px 1px 1px;
     box-shadow:
         inset 1px 0 0 rgb(255 255 255 / 0.22),
@@ -427,13 +527,13 @@
 }
 /* 斜投影的一本书，三个面都是平面变换 */
 .story-book {
-    --thick: 24px;
+    --thick: calc(24 * var(--u));
     --lean: 4deg;
     --turn: 14deg;
     position: relative;
     display: block;
-    width: 132px;
-    margin: 0 26px 0 var(--thick);
+    width: calc(132 * var(--u));
+    margin: 0 calc(26 * var(--u)) 0 var(--thick);
 }
 .story-book .paper-face {
     border-radius: 0 2px 2px 0;
@@ -468,4 +568,143 @@
     flex-direction: column;
     justify-content: end;
     width: 46%;
+}
+
+/* ---------- 每天撰写的说明 ---------- */
+
+.story-invite .today-actions {
+    position: relative;
+    z-index: 3;
+    margin-top: 18px;
+}
+.story-invite .ui-pill:not(.solid) {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+.story-invite .ui-link {
+    color: var(--print-soft);
+}
+.story.story-invite .story-dek {
+    max-width: 32em;
+    font: 400 var(--text-body) var(--font-ui);
+}
+
+/* ---------- 大牌子：空、编排中、连不上 ---------- */
+
+.today-plaque,
+.today-end {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    color: var(--print);
+    box-shadow: var(--lift-1);
+}
+:is(.today-plaque, .today-end) > .paper-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+.today-plaque {
+    display: flex;
+    height: min(560px, 100cqh);
+}
+.today-plaque > div:last-child {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    width: 46%;
+    padding: 36px 28px 40px 40px;
+}
+:is(.today-plaque, .today-end) :is(h2, p) {
+    margin: 0;
+}
+.today-plaque h2 {
+    font: 700 var(--text-large) var(--font-title);
+    text-wrap: balance;
+}
+.today-plaque p {
+    margin-top: 10px;
+    color: var(--print-soft);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.today-plaque .today-actions {
+    margin-top: 24px;
+}
+.today-plaque .ui-pill:not(.solid) {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+.today-progress {
+    display: grid;
+    gap: 8px;
+    margin-top: 28px;
+    color: var(--print-soft);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-progress progress {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border: 0;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--print) 14%, transparent);
+    overflow: hidden;
+}
+.today-progress ::-webkit-progress-bar {
+    background: none;
+}
+.today-progress ::-webkit-progress-value {
+    border-radius: 3px;
+    background: var(--print);
+    transition: width 0.8s ease-out;
+}
+/* 还没有应答：过一会儿才显出占位，通常看不到 */
+.today-waiting {
+    height: 476px;
+    border-radius: var(--radius-card);
+    background: var(--fill-4);
+    animation: ui-fade-in 0.3s 0.2s ease-out backwards;
+}
+
+/* ---------- 书架 ---------- */
+
+.today-shelf {
+    margin-top: var(--gap-6);
+}
+.today-rows + .today-shelf {
+    margin-top: var(--gap-7);
+}
+
+/* ---------- 结尾 ---------- */
+
+.today-end {
+    height: 236px;
+    margin-top: var(--gap-8);
+}
+.today-end > div:last-child {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    max-width: 62%;
+    padding: 28px 32px;
+}
+.today-end h2 {
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.today-end p {
+    color: var(--print-soft);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-end .ui-pill {
+    margin-top: 8px;
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+
+@container (max-width: 720px) {
+    .today-plaque {
+        height: 520px;
+    }
 }

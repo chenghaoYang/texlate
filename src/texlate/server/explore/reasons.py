@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.citing import sentence_about
+from texlate.server.explore.citing import said_about
 from texlate.server.explore.excerpt import short_title, width
 from texlate.server.explore.grouping import ASIDES
 from texlate.server.explore.lexicon import TOPICS
@@ -144,13 +144,17 @@ class Explainer:
         if not citers:
             return
         words, top = self._words, citers[0]
-        said = {key: sentence_about(self._corpus, key, each.ref) for key in citers}
+        said = {
+            key: found.text
+            for key in citers
+            if (found := said_about(self._corpus, key, each.ref))
+        }
         often = each.citing[top]
         found = []
         if often >= _OFTEN:
             found.append((self._say(words.mentions, top, n=often), [top]))
         if citers[1:]:
-            quoted = sorted(citers, key=lambda key: not said[key])
+            quoted = sorted(citers, key=lambda key: key not in said)
             found.append((words.citers.format(n=len(citers)), quoted))
         elif often < _OFTEN:
             found.append((self._say(words.cited, top), [top]))
@@ -158,7 +162,7 @@ class Explainer:
             found.reverse()
         for text, papers in found:
             if text:
-                quote = said[papers[0]]
+                quote = said.get(papers[0], "")
                 yield Reason(kind="cocited", text=text, papers=papers, quote=quote)
 
     def _relations(self, each: Candidate, near: str) -> Iterator[Reason]:
