@@ -42,6 +42,13 @@
 .gap-e {
     margin-inline-end: 0.125em;
 }
+/* 零宽空格挡住 WebKit 画错位置的间隙，也让换行落在间隙处，行首不会多出空 */
+.gap-s::before,
+.gap-e::after,
+.gap-0::before,
+.gap-0::after {
+    content: "\200b";
+}
 .squeeze {
     margin-inline-end: -0.5em;
 }

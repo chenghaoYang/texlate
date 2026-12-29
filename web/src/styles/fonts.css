@@ -40,3 +40,31 @@
         U+20-7E, U+A0-B6, U+B8-24F, U+370-3FF, U+1E00-1EFF, U+2010-2013,
         U+2020-2022, U+2032-2033, U+20AC, U+2122, U+2212;
 }
+
+/* 整段英文用这一份：不限字符范围，否则撇号、引号和省略号会取中文字体的 */
+@font-face {
+    font-family: "TX Charter EN";
+    src: local("Charter-Roman");
+    font-weight: 400;
+    size-adjust: 105%;
+}
+@font-face {
+    font-family: "TX Charter EN";
+    src: local("Charter-Italic");
+    font-style: italic;
+    font-weight: 400;
+    size-adjust: 105%;
+}
+@font-face {
+    font-family: "TX Charter EN";
+    src: local("Charter-Bold");
+    font-weight: 700;
+    size-adjust: 105%;
+}
+@font-face {
+    font-family: "TX Charter EN";
+    src: local("Charter-BoldItalic");
+    font-style: italic;
+    font-weight: 700;
+    size-adjust: 105%;
+}
