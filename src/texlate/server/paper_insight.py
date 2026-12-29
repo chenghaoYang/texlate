@@ -1,27 +1,15 @@
 """单篇论文的原文提取、AI 解读与追问."""
 
-import asyncio
 import json
-import os
-import re
-import shlex
-import signal
-from asyncio.subprocess import DEVNULL, PIPE
 from contextlib import suppress
 from itertools import groupby
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from pydantic import BaseModel, ConfigDict
 
-# LaTeX 合字 U+FB00 至 U+FB04; 模型抄录时常自行拆开, 先行展开以免误拒引文.
-_LIGATURES = dict(enumerate(("ff", "fi", "fl", "ffi", "ffl"), 0xFB00))
-# 这些变量会使 CLI 弃用本机登录而改走密钥, 故不传给子进程.
-_KEYS = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
-_CLAUDE = shlex.split(
-    "claude -p --tools '' --safe-mode --strict-mcp-config --disable-slash-commands"
-    " --no-chrome --no-session-persistence --output-format json",
-)
+from texlate.server.evidence import ExtractError, Pages, read_pages
+from texlate.server.local_agents import AgentError, run_agent
+
 _NONBLANK = ConfigDict(str_strip_whitespace=True, str_min_length=1)
 
 _RULES = """\
@@ -127,43 +115,6 @@ def _require(condition: object, reason: str) -> None:
         raise InsightError(reason)
 
 
-def _squash(text: str) -> str:
-    """去除全部空白, 使比对只取决于非空白字符."""
-    return "".join(text.split())
-
-
-async def _run(
-    command: list[str],
-    failure: str,
-    data: bytes = b"",
-    cwd: str | None = None,
-) -> bytes:
-    """运行子进程并返回标准输出; 诊断输出直接丢弃, 取消时回收整个进程组."""
-    env = {key: value for key, value in os.environ.items() if key not in _KEYS}
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdin=PIPE,
-            stdout=PIPE,
-            stderr=DEVNULL,
-            cwd=cwd,
-            env=env,
-            start_new_session=True,
-        )
-    except OSError:
-        raise InsightError(failure) from None
-    try:
-        output, _ = await process.communicate(data)
-    except asyncio.CancelledError:
-        # 进程组可能恰好已退出, macOS 此时报 PermissionError.
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-        await process.communicate()
-        raise
-    _require(process.returncode == 0, failure)
-    return output
-
-
 def _ranges(pages: list[int]) -> str:
     """把升序页码合并为连续区间."""
     runs = groupby(enumerate(pages), lambda pair: pair[1] - pair[0])
@@ -175,16 +126,12 @@ def _ranges(pages: list[int]) -> str:
 
 async def _read(pdf: Path, title: str) -> tuple[dict[int, str], str]:
     """提取原文全部可读页，保留空白页所占的物理页码。"""
-    output = await _run(
-        ["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"],
-        "PDF 提取失败, 请确认已安装 pdftotext 且文件未损坏或加密",
-    )
-    sheets = output.decode(errors="replace").removesuffix("\f").split("\f")
-    pages = {page: text for page, text in enumerate(sheets, 1) if text.strip()}
-    _require(pages, "PDF 没有可提取的正文, 可能是未经文字识别的扫描件")
+    try:
+        pages, total = await read_pages(pdf)
+    except ExtractError as exc:
+        raise InsightError(str(exc)) from None
     kind = "仅摘要" if "摘要笔记" in title or "仅摘要" in title else "全文可提取文字"
-    scope = f"{kind} · 第 {_ranges(list(pages))} 页，共 {len(sheets)} 页"
-    return {n: text.translate(_LIGATURES) for n, text in pages.items()}, scope
+    return pages, f"{kind} · 第 {_ranges(list(pages))} 页，共 {total} 页"
 
 
 def _compose(
@@ -210,20 +157,12 @@ def _compose(
 
 
 async def _claude(prompt: str) -> tuple[str, str]:
-    """在空目录中调用本机 Claude Code, 返回模型正文与模型名."""
-    failure = "Claude Code 调用失败, 请确认本机已安装、登录且额度可用"
-    # CLI 会展开 @路径 并读入本机文件, 补空格使其失效; 引文核对忽略空白, 不受影响.
-    data = re.sub(r"(?<![0-9A-Za-z])@", "@ ", prompt).encode()
-    with TemporaryDirectory(prefix="texlate-") as cwd:
-        output = await _run(_CLAUDE, failure, data, cwd)
-    with suppress(AttributeError, KeyError, TypeError, ValueError):
-        envelope = json.loads(output)
-        usage = envelope["modelUsage"]
-        # 辅助小模型也会计入用量, 输出最多者才是正文作者.
-        model = max(usage, key=lambda name: usage[name].get("outputTokens", 0))
-        if not envelope.get("is_error"):
-            return envelope["result"], model
-    raise InsightError(failure)
+    """调用本机 Claude Code, 返回模型正文与模型名."""
+    try:
+        reply = await run_agent(prompt)
+    except AgentError as exc:
+        raise InsightError(str(exc)) from None
+    return reply.text, reply.model
 
 
 def _parse[Model: BaseModel](kind: type[Model], text: str, **filled: str) -> Model:
@@ -238,13 +177,13 @@ def _parse[Model: BaseModel](kind: type[Model], text: str, **filled: str) -> Mod
 
 def _verify(evidence: list[Evidence], pages: dict[int, str]) -> None:
     """核对引文逐字见于所供单页; 页码不符时仅接受唯一重定位, 否则整体拒绝."""
-    plain = {page: _squash(text) for page, text in pages.items()}
+    source = Pages(pages)
     for item in evidence:
-        quote = _squash(item.quote)
-        hits = [page for page, text in plain.items() if quote in text]
-        if item.page not in hits:
-            _require(len(hits) == 1, "有引文无法在原文中核实, 已拒绝该结果, 请重试")
-            item.page = hits[0]
+        page = source.locate(item.quote, item.page)
+        if page is None:
+            reason = "有引文无法在原文中核实, 已拒绝该结果, 请重试"
+            raise InsightError(reason)
+        item.page = page
 
 
 async def analyze(pdf: Path, title: str) -> Insight:

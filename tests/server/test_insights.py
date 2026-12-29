@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 from conftest import force_status, mk_task_row, reg_artifact, store_call
 
-from texlate.server import paper_insight
+from texlate.server import evidence, paper_insight
 from texlate.server.paper_insight import Evidence, Finding, Insight, Turn
 from texlate.server.routers import insights
 
@@ -110,13 +110,13 @@ def test_full_text_and_original_page_numbers(
 ) -> None:
     """长报告也保留中间的证据，空白页占用页码。"""
     data = "a" * 130000 + "\f\fFinding with exact numbers.\f" + "b" * 130000 + "\f"
-    monkeypatch.setattr(paper_insight, "_run", AsyncMock(return_value=data.encode()))
-    evidence = {"page": 2, "quote": "Finding with exact numbers."}
+    monkeypatch.setattr(evidence, "run_quietly", AsyncMock(return_value=data.encode()))
+    proof = {"page": 2, "quote": "Finding with exact numbers."}
     answer = {
         "takeaway": "核心结论",
         "problem": "关键问题",
         "method": "方法",
-        "findings": [{"claim": "实验条件", "evidence": evidence}],
+        "findings": [{"claim": "实验条件", "evidence": proof}],
         "limitations": ["适用范围"],
         "insight": "下一步",
     }
@@ -126,8 +126,8 @@ def test_full_text_and_original_page_numbers(
     read = asyncio.run(paper_insight.analyze(path, "Report"))
     assert "全文" in read.scope
     assert "[第 3 页]\nFinding with exact numbers." in cli.await_args.args[0]
-    assert read.findings[0].evidence == Evidence(page=3, quote=evidence["quote"])
-    evidence["quote"] = "Invented result"
+    assert read.findings[0].evidence == Evidence(page=3, quote=proof["quote"])
+    proof["quote"] = "Invented result"
     cli.return_value = (json.dumps(answer), "test")
     with pytest.raises(paper_insight.InsightError, match="核实"):
         asyncio.run(paper_insight.analyze(path, "Report"))
