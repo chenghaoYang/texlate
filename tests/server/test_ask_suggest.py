@@ -78,6 +78,17 @@ def test_a_direction_with_several_papers_is_checked_for_agreement() -> None:
     assert not any("“视频”" in q for q in found)
 
 
+def test_a_group_counts_only_the_papers_already_filed_in_it() -> None:
+    """论文库只是建议归进来的还不算，问句里的篇数才和侧栏一样。"""
+    third = paper("c", "Speculative Decoding on Phones", "spec", group="g1", opened=NOW)
+    advised = paper("d", "Speculative Decoding at Scale", "spec", opened=NOW)
+    advised.advised = "g1"
+    corpus = library(*_pair(opened=NOW), third, advised, groups=_GROUPS)
+    found = _asked(suggestions(corpus, ()))
+    [papers] = [papers for q, papers in found.items() if "“推理加速”这3篇" in q]
+    assert sorted(papers) == ["task:a", "task:b", "task:c"]
+
+
 def test_what_one_direction_does_is_carried_over_to_another() -> None:
     """两个方向根基相通又没有论文连起来时，问一边的做法能不能用到另一边，只留头一问。"""
     shared = tuple(
