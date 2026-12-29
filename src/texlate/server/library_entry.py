@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import math
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -86,20 +88,34 @@ class EntryLoader:
         self._held: dict[str, Entry] = {}
         self._lock = asyncio.Lock()
 
-    async def load(self, rows: Iterable[dict[str, Any]]) -> dict[str, Entry]:
-        """各任务的条目。存着的一次读完，其余逐篇解析；还没发布的不留存。"""
-        library = self._deps.store.library
+    async def load(
+        self, rows: Iterable[dict[str, Any]], *, within: float = math.inf
+    ) -> dict[str, Entry]:
+        """已发布的各任务的条目：存着的一次读完，其余逐篇解析。还没发布的没有条目。
+
+        ``within`` 是最多用来解析的秒数，到时先返回已有的，剩下的由下一次调用接着解析。
+        """
+        wanted = {row["id"]: row for row in rows if row["published_rev"]}
         async with self._lock:
-            wanted = {row["id"]: row for row in rows}
             found = await asyncio.to_thread(self._stored, wanted)
-            for tid, row in wanted.items():
-                if tid in found:
-                    continue
-                chunks = library.headings(tid) if row["published_rev"] else []
-                source = src_tar_path(self._deps, tid)
-                found[tid] = await asyncio.to_thread(self._parse, row, chunks, source)
-            self._held |= {t: e for t, e in found.items() if wanted[t]["published_rev"]}
-            return found
+            self._held |= found
+        until = time.monotonic() + within
+        for tid, row in wanted.items():
+            if tid in found:
+                continue
+            if time.monotonic() >= until:
+                break
+            # 每次只占用一篇的时间：几处同时要的时候共用进度，谁都不用等别人全部读完
+            async with self._lock:
+                found |= await asyncio.to_thread(self._stored, {tid: row})
+                if tid not in found:
+                    chunks = self._deps.store.library.headings(tid)
+                    source = src_tar_path(self._deps, tid)
+                    found[tid] = await asyncio.to_thread(
+                        self._parse, row, chunks, source
+                    )
+                self._held[tid] = found[tid]
+        return found
 
     def _dual(self, row: dict[str, Any]) -> Path | None:
         path = row.get("path")
@@ -123,7 +139,7 @@ class EntryLoader:
     def _parse(
         self, row: dict[str, Any], chunks: list[dict[str, Any]], source: Path | None
     ) -> Entry:
-        """解析一篇；已发布的存到译稿旁边，写不进去只是下次再解析。"""
+        """解析一篇并存到译稿旁边，写不进去只是下次再解析。"""
         dual = self._dual(row)
         paper = build_paper(self._deps.task_dir(row["id"]), row, chunks)
         rules, rev, title = _made_from(row)
@@ -136,7 +152,7 @@ class EntryLoader:
             outline=read_outline(dual, paper.sections),
             references=read_references(source, count_mentions(dual)),
         )
-        if dual is not None and rev:
+        if dual is not None:
             with contextlib.suppress(OSError):
                 atomic_write(dual.with_name(FILE_NAME), entry.model_dump_json())
         return entry

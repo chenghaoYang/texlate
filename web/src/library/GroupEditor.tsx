@@ -4,14 +4,8 @@ import { createEffect, createSignal, For, on, Show } from "solid-js";
 import type { Hue } from "../api/client";
 import { composing } from "../ui/keys";
 import Popover from "../ui/Popover";
-import {
-    closeDraft,
-    createGroup,
-    draft,
-    HUES,
-    nextHue,
-    paperOf,
-} from "./shelf";
+import { closeDraft, createGroup, draft, nextHue } from "./filing";
+import { HUES, paperOf } from "./shelf";
 import { s } from "./strings";
 
 /** 给几篇论文起个名字：系统建议过的分组名，或它们共有的关键词 */

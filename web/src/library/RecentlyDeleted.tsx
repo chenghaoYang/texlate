@@ -9,7 +9,7 @@ import Sheet from "../ui/Sheet";
 import { paperLabel } from "../library";
 import { cardOf } from "./card";
 import { s } from "./strings";
-import { erase, loadTrash, restore, trash } from "./upkeep";
+import { erase, loadTrash, restore, trash } from "./trash";
 
 const KEEP_DAYS = 30;
 const DAY = 86_400;
@@ -20,7 +20,12 @@ const daysLeft = (task: TaskSnapshot): number => {
 };
 
 function Body() {
-    const [doomed, setDoomed] = createSignal<readonly TaskSnapshot[]>([]);
+    const [marked, setMarked] = createSignal<readonly TaskSnapshot[]>([]);
+    /** 等着确认时按了 ⌘Z 放回去的，不再算在里面 */
+    const doomed = () => {
+        const ids = new Set(marked().map((task) => task.task_id));
+        return trash().filter((task) => ids.has(task.task_id));
+    };
     const [busy, setBusy] = createSignal(false);
     onMount(() => void loadTrash().catch(() => {}));
     return (
@@ -66,7 +71,7 @@ function Body() {
                                 <button
                                     type="button"
                                     class="ui-link lib-erase"
-                                    onClick={() => setDoomed([task])}
+                                    onClick={() => setMarked([task])}
                                 >
                                     {s.erase}
                                 </button>
@@ -78,7 +83,7 @@ function Body() {
                     <button
                         type="button"
                         class="ui-link lib-erase"
-                        onClick={() => setDoomed(trash())}
+                        onClick={() => setMarked(trash())}
                     >
                         {s.eraseAll}
                     </button>
@@ -103,12 +108,12 @@ function Body() {
                 cancelLabel={s.cancel}
                 danger
                 busy={busy()}
-                onCancel={() => setDoomed([])}
+                onCancel={() => setMarked([])}
                 onConfirm={() => {
                     setBusy(true);
                     void erase(doomed()).finally(() => {
                         setBusy(false);
-                        setDoomed([]);
+                        setMarked([]);
                     });
                 }}
             />

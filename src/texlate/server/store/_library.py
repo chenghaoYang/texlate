@@ -38,6 +38,13 @@ class LibraryRepo(_Repo):
         )
         return [dict(r) for r in rows]
 
+    def identities(self, tenant: str) -> list[dict[str, Any]]:
+        """全部任务各是哪一篇，包括在「最近删除」里的。"""
+        rows = self.conn.execute(
+            "SELECT id, arxiv_id FROM tasks WHERE tenant=?", (tenant,)
+        )
+        return [dict(r) for r in rows]
+
     def headings(self, task_id: str) -> list[dict[str, Any]]:
         """读取各块的序号与来源文件，仅为摘要和标题取出正文列。"""
         rows = self.conn.execute(

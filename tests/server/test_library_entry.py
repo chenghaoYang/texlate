@@ -136,8 +136,32 @@ def test_section_places_appear_once_the_alignment_is_ready(
         assert _load(client, fresh).outline.marks == {"translated": [(0.5, "Method")]}
 
 
-def test_unpublished_papers_are_not_stored(client: TestClient, paper: str) -> None:
-    fields = client.app.state.store.tasks.update_fields
-    store_call(client, partial(fields, paper, published_rev=0))
-    assert not _load(client, _loader(client)).paper.sections
+def test_unpublished_papers_have_no_entry(client: TestClient, paper: str) -> None:
+    store = client.app.state.store
+    store_call(client, partial(store.tasks.update_fields, paper, published_rev=0))
+    rows = store_call(client, store.library.editions, "local")
+    assert not client.portal.call(_loader(client).load, rows)
     assert not (_folder(client, paper) / library_entry.FILE_NAME).exists()
+
+
+def test_parsing_stops_when_the_time_is_up_and_goes_on_next_time(
+    client: TestClient, paper: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = Mock(side_effect=library_entry.build_paper)
+    monkeypatch.setattr(library_entry, "build_paper", build)
+    rows = store_call(client, client.app.state.store.library.editions, "local")
+    # 三篇内容相同、编号不同，都读这一篇的译稿
+    several = [rows[0] | {"id": tid, "path": None} for tid in ("one", "two", "three")]
+    clock = iter(range(100))
+    monkeypatch.setattr(library_entry.time, "monotonic", lambda: next(clock))
+    loader = _loader(client)
+
+    def load(within: float) -> list[str]:
+        return list(client.portal.call(partial(loader.load, several, within=within)))
+
+    assert load(0) == []
+    assert load(2) == ["one"]
+    assert load(2) == ["one", "two"]
+    assert load(9) == ["one", "two", "three"]
+    assert build.call_count == 3  # noqa: PLR2004
+    assert paper not in load(9)

@@ -103,6 +103,7 @@ export type ProofPart = S["ProofPart"];
 export type ProofSection = S["ProofSection"];
 
 export type LibraryResponse = S["LibraryResponse"];
+export type LibraryChange = S["LibraryChange"];
 export type LibraryAction = S["LibraryAction"];
 export type LibraryPaper = S["LibraryPaper"];
 export type LibraryGroup = S["LibraryGroup"];

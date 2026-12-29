@@ -2,13 +2,11 @@
 // 因此名字、快捷键和可用条件处处一致。能撤销的一律直接执行，不弹确认。
 
 import { batch, createSignal } from "solid-js";
-import { api, apiErrText, isTerminal } from "../api/client";
+import { isTerminal } from "../api/client";
 import { openPaper } from "../explore/papers";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
-import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
 import type { Command } from "../ui/commands";
 import { showMenu, type MenuEntry, type MenuItem } from "../ui/menu";
 import { cardOf } from "./card";
@@ -25,6 +23,7 @@ import {
 import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
 import { a } from "./strings";
 import { canStudy, study } from "./study";
+import { discard } from "./trash";
 
 /** 右键菜单里的各组：打开与细读、标记、整理与带走、删除 */
 const USUAL = [
@@ -42,8 +41,11 @@ const USUAL = [
     ["library.remove"],
 ];
 
-const taskIds = (entries: readonly Entry[]) =>
-    entries.flatMap((entry) => entry.editions.map((task) => task.task_id));
+/** 还在翻译的不能删，要先停下来 */
+const removable = (entries: readonly Entry[]) =>
+    entries.filter((entry) =>
+        entry.editions.every((task) => isTerminal(task.status)),
+    );
 
 export function createActions(desk: Desk) {
     const [info, setInfo] = createSignal<string>();
@@ -60,43 +62,16 @@ export function createActions(desk: Desk) {
         else navigate({ page: "reader", taskId: entry.task.task_id });
     };
 
-    const removable = (entries: readonly Entry[]) =>
-        entries.filter((entry) =>
-            entry.editions.every((task) => isTerminal(task.status)),
-        );
-
-    /** 删除先移到「最近删除」，三十天内都能放回；文件此时一个不动 */
-    const remove = async (entries: readonly Entry[]) => {
-        const ids = taskIds(removable(entries));
-        if (!ids.length) return;
-        const write = async (trashed: boolean) => {
-            desk.hide(ids, trashed);
-            try {
-                await api.trash(ids, trashed);
-            } catch (cause) {
-                desk.hide(ids, !trashed);
-                throw cause;
-            }
-            await taskStore.refresh();
-            // 列表已经是新的，不必再替它遮着；没读到新列表时继续遮
-            if (!ids.some(taskStore.task)) desk.hide(ids, false);
-        };
-        const label = a.removed(entries.length, titleOf(entries[0]));
-        try {
-            await write(true);
-        } catch (cause) {
-            toast.err(apiErrText(cause));
-            return;
-        }
-        did({
-            key: "library:trash",
-            label,
-            undo: async () => {
-                await write(false);
-                desk.flash(ids);
-            },
-            redo: () => write(true),
-        });
+    /** 移到「最近删除」。选中的里面有还在翻译的，那几篇留下 */
+    const remove = (entries: readonly Entry[]) => {
+        const ready = removable(entries);
+        if (ready.length)
+            void discard(
+                ready.flatMap((entry) => entry.editions),
+                ready.length,
+                titleOf(ready[0]),
+            );
+        else if (entries.length) toast.err(a.stopFirst, { key: "stopFirst" });
     };
 
     /**
@@ -111,6 +86,7 @@ export function createActions(desk: Desk) {
         const canRead = entries.every(readable);
         const explore = !settingsStore.serverMode();
         const studied = entries.filter(canStudy);
+        const doomed = removable(entries).length;
         const common = paperCommands(entries, at);
         const only = (test: unknown, ...commands: Command[]): Command[] =>
             test ? commands : [];
@@ -238,12 +214,12 @@ export function createActions(desk: Desk) {
             [
                 {
                     id: "library.remove",
-                    label: a.remove(n),
+                    label: a.remove(doomed || n),
                     icon: "trash",
                     keys: "⌫",
                     danger: true,
-                    disabled: removable(entries).length < n,
-                    run: () => void remove(entries),
+                    disabled: !doomed,
+                    run: () => remove(entries),
                 },
             ],
         ].filter((part) => part.length > 0) as Command[][];

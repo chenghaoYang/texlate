@@ -31,6 +31,7 @@ import {
     type GlossaryTable,
     type Health,
     type LibraryAction,
+    type LibraryChange,
     type LibraryResponse,
     type InsightBatchRequest,
     type InsightIndex,
@@ -78,6 +79,9 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** /reader 首开的宽限——seqpos 缓存未命中时服务端懒算要重解析整本
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
+
+/** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
+const LIBRARY_TIMEOUT_MS = 60_000;
 
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -328,9 +332,18 @@ export const api = {
     insights: () => request<InsightIndex>("/insights"),
     batchInsights: (body: InsightBatchRequest) =>
         postJson<InsightIndex>("/insights", body),
-    library: () => request<LibraryResponse>("/library"),
+    /**
+     * 整座论文库。第一次要逐篇整理：最多等 wait 秒，还剩几篇写在 pending 里；
+     * 不给时等到全部做完
+     */
+    library: (wait?: number) =>
+        request<LibraryResponse>(
+            `/library${wait === undefined ? "" : `?wait=${wait}`}`,
+            { signal: AbortSignal.timeout?.(LIBRARY_TIMEOUT_MS) ?? null },
+        ),
+    /** 只答复变了的部分 */
     editLibrary: (action: LibraryAction) =>
-        request<LibraryResponse>("/library", {
+        request<LibraryChange>("/library", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(action),

@@ -6,8 +6,8 @@ import { listJoin } from "../i18n";
 import { taskStore } from "../stores/tasks";
 import { did } from "../stores/undo";
 import { Empty } from "../ui/controls";
-import { REVIEW, UNFILED, type Desk } from "./desk";
-import { groupOf } from "./shelf";
+import type { Desk } from "./desk";
+import { groupOf, REVIEW, UNFILED } from "./shelf";
 import { s } from "./strings";
 
 export default function Nothing(props: { desk: Desk }) {

@@ -7,11 +7,12 @@ import { snap } from "./fakes";
 const topics = new Map(
     ["agents", "agentic-frameworks", "solar-forecasting"].map((v) => [v, v]),
 );
+type Library = Omit<LibraryResponse, "pending">;
 const recommendations = (
     papers: DiscoverPaper[],
     tasks: Parameters<typeof matchInterests>[1],
-    library: LibraryResponse,
-) => matchInterests(papers, tasks, library, topics);
+    library: Library,
+) => matchInterests(papers, tasks, { ...library, pending: 0 }, topics);
 const recent = snap("report", {
     arxiv_id: "2612.35428v2",
     title: "INTELLECT-4: Technical Report",
@@ -30,7 +31,7 @@ const report = paper({
         },
     ],
 });
-const library: LibraryResponse = { groups: [], papers: { report } };
+const library: Library = { groups: [], papers: { report } };
 const harness: DiscoverPaper = {
     canonical_id: "2612.39739v1",
     title: "The Harness: One Agent Harness for Anything that Acts",

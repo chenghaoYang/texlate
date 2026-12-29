@@ -2,6 +2,7 @@
 // 分组与已读：先上屏再写入，做得到的都能撤销，撤销后与原来一模一样。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
+import { createRoot } from "solid-js";
 import { cardOf } from "../library/card";
 import { entryOf } from "../library/entries";
 import {
@@ -9,13 +10,12 @@ import {
     createGroup,
     deleteGroup,
     dismissSuggestion,
-    loadShelf,
     markRead,
     moveTo,
     recolorGroup,
     renameGroup,
-    shelf,
-} from "../library/shelf";
+} from "../library/filing";
+import { keepShelfFresh, loadShelf, shelf } from "../library/shelf";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { canUndo, redo, undo } from "../stores/undo";
@@ -137,4 +137,93 @@ it("接连改动时，先到的旧结果不会盖住后来的改动", async () =
         ["b"],
     ]);
     expect(api.library).toHaveBeenCalledTimes(1);
+});
+
+it("没读到会自己再读，读到为止，期间分组不消失", async () => {
+    vi.useFakeTimers();
+    const load = server.read.getMockImplementation()!;
+    server.read.mockRejectedValue(new DOMException("超时", "TimeoutError"));
+    await loadShelf();
+    expect(shelf.failed).toBe(true);
+    expect(shelf.groups).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(12_000);
+    server.read.mockImplementation(load);
+    server.data.groups.push(group("g3", "推理加速"));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shelf.failed).toBe(false);
+    expect(shelf.groups).toHaveLength(3);
+    const reads = server.read.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.read).toHaveBeenCalledTimes(reads);
+    vi.useRealTimers();
+});
+
+it("第一次打开要逐篇整理：先用上已经好的，再接着读剩下的", async () => {
+    server.read.mockClear();
+    const { a, b, c, d } = server.data.papers;
+    const answer = (papers: typeof server.data.papers, pending: number) =>
+        Promise.resolve(
+            structuredClone({ groups: server.data.groups, papers, pending }),
+        );
+    let more = () => {};
+    server.read
+        .mockImplementationOnce(() =>
+            answer({ a: { ...a, title_zh: "" }, b, c, d }, 3),
+        )
+        .mockImplementationOnce(async () => {
+            await new Promise<void>((go) => (more = go));
+            return answer({ a, b, c, d }, 0);
+        });
+    const done = loadShelf();
+    await flush();
+    expect(shelf.pending).toBe(3);
+    expect(shelf.papers.a.title_zh).toBe("");
+    expect(shelf.papers.a.group_id).toBe("g1");
+    more();
+    await done;
+    expect(shelf.pending).toBe(0);
+    expect(shelf.papers.a.title_zh).toBe("图像优先视频编码");
+    // 第一次不等，之后才等久一点
+    expect(server.read.mock.calls).toEqual([[0], [2]]);
+});
+
+it("读到一半又改了归类，读到的旧样子不算数", async () => {
+    const real = server.read.getMockImplementation()!;
+    let release = () => {};
+    server.read.mockImplementationOnce(async () => {
+        const old = await real();
+        await new Promise<void>((go) => (release = go));
+        return old;
+    });
+    const reading = loadShelf();
+    await flush();
+    await moveTo(["a"], "g2");
+    release();
+    await reading;
+    expect(shelf.papers.a.group_id).toBe("g2");
+});
+
+it("来了新译稿或放回论文时重新读取，进度变化与删除都不触发", async () => {
+    const dispose = createRoot((end) => {
+        keepShelfFresh();
+        return end;
+    });
+    const rows = (...ids: string[]) =>
+        ids.map((id) => snap(id, { published_rev: 1 }));
+    const list = vi.spyOn(api, "tasks");
+    const after = async (tasks: ReturnType<typeof rows>) => {
+        server.read.mockClear();
+        list.mockResolvedValue(tasks);
+        await taskStore.refresh();
+        await flush();
+        return server.read.mock.calls.length;
+    };
+    await after(rows("a", "b"));
+    expect(await after(rows("a", "b"))).toBe(0);
+    expect(await after([...rows("a"), snap("b", { published_rev: 2 })])).toBe(
+        1,
+    );
+    expect(await after(rows("a"))).toBe(0);
+    expect(await after(rows("a", "b"))).toBe(1);
+    dispose();
 });

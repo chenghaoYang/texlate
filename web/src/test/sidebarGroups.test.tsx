@@ -2,6 +2,7 @@
 // 侧栏里的分组：计数、接住拖来的论文、排序、改名、换色与删除，都能撤销。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAPER_DRAG } from "../explore/papers";
+import { navigate } from "../router";
 import { undo } from "../stores/undo";
 import { filed, group, paper } from "./_librarykit";
 import {
@@ -286,6 +287,27 @@ describe("整理分组", () => {
         await flush();
         expect(names()).toEqual(["视频理解", "强化学习", "高效推理"]);
         expect(data.papers.a.group_id).toBe("g1");
+    });
+
+    it("删掉正在看的分组后去读论文，写完时不会被拉回来", async () => {
+        const { edit } = await openLibrary({
+            ...given(),
+            at: "#/tasks?group=g1",
+        });
+        const real = edit.getMockImplementation()!;
+        let release = () => {};
+        edit.mockImplementation(async (action) => {
+            await new Promise<void>((go) => (release = go));
+            return real(action);
+        });
+        row("视频理解").focus();
+        press("Backspace");
+        expect(here()).toEqual({ page: "tasks" });
+        navigate({ page: "reader", taskId: "b" });
+        await flush();
+        release();
+        await flush();
+        expect(here().page).toBe("reader");
     });
 
     it("新建分组时可以带上拖来的论文，颜色取用得最少的那种", async () => {
