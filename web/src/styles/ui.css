@@ -373,7 +373,7 @@ main.page.headed.wide {
     .btn-ghost,
     .segmented-item
 ):focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 1px;
 }
 
@@ -708,7 +708,7 @@ main.page.headed.wide {
     translate: 10px;
 }
 .ui-switch input:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 .ui-switch:has(:disabled) {
@@ -862,7 +862,7 @@ main.page.headed.wide {
     cursor: default;
 }
 .paper-lockup-main:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 .paper-lockup .paper-face {

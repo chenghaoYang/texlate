@@ -116,7 +116,7 @@
 }
 
 .pop-close:focus-visible {
-    outline: 2px solid var(--cinnabar);
+    outline: var(--ring);
     outline-offset: 2px;
 }
 
