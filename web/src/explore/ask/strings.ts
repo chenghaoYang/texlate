@@ -48,6 +48,10 @@ export const s = pick(
 
         desk: "最近在读，点一张只问它",
         ideas: "可以从这些问起",
+        among: (names: string[]) =>
+            names.length > 2
+                ? `${names[0]}等${names.length}篇`
+                : names.join("、"),
         recent: "最近问过",
         all: (n: number) => `全部 ${n} 条`,
         turns: (n: number) => (n > 1 ? `${n} 问` : ""),
@@ -124,6 +128,10 @@ export const s = pick(
 
         desk: "Recently read. Click one to ask about it alone",
         ideas: "Try asking",
+        among: (names: string[]) =>
+            names.length > 2
+                ? `${names[0]} and ${names.length - 1} more papers`
+                : names.join(" and "),
         recent: "Recent",
         all: (n: number) => `All ${n}`,
         turns: (n: number) => (n > 1 ? `${n} questions` : ""),
