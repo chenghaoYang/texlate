@@ -95,7 +95,8 @@ class Sources:
 def expand(value: Any, sources: Sources, name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
     """把短代号换成论文键、把编号换成已核对的原文；``name`` 是所在的字段。"""
     if isinstance(value, dict):
-        if value.get("type") in {"prose", "callout"}:
+        # 与元组比较：助手偶尔把 type 写成数组或对象，放进集合里找会报错。
+        if value.get("type") in ("prose", "callout"):
             value = number_marks(value, lambda name: _numbered(name, sources))
         elif sources.evidence:
             value = _lift(value)

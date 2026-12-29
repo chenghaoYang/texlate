@@ -327,6 +327,16 @@ class TestWriting:
         assert "格式" in note.text
         assert turn.dropped == 1
 
+    def test_one_oddly_shaped_block_does_not_cost_the_rest(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        text = {"type": "prose", "text": "每段 532.3 毫秒。[E1]"}
+        odd = {"type": ["bars"], "title": "更快", "items": []}
+        _write(assistant, _brief(), turn, text, odd, text)
+        assert [block.type for block in turn.blocks] == ["prose", "prose"]
+        assert turn.dropped == 1
+
     def test_an_english_question_gets_english_notes(self, assistant: Assistant) -> None:
         turn = _turn()
         brief = _brief("How fast is it?")
