@@ -1,7 +1,6 @@
 // taskActions 回归（createHtmlFallback 为主）：
 //  - can() 闸：kind==="arxiv" + arxiv_id + 取源段错误码三枚才放行
-//  - run()：options 全量透传但摘 idempotency_key、改 source:"html"，
-//    model/target_lang/glossary 随行；navigate 落 reader hash
+//  - run()：新译跟随当前模型渠道，保留语言、术语表和翻译选项；成功进入新稿。
 //  - 失败面：htmlErr 走 apiErrText（ApiError→detail，其余→message）
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +39,8 @@ const snap = (over: Partial<TaskSnapshot> = {}): TaskSnapshot =>
             concurrency: 4,
             prefer: "fresh",
             idempotency_key: "idem-123",
+            channel_id: "old-channel",
+            retry_model: "old-model",
         },
         error: { code: "arxiv_fetch", message: "fetch boom" },
         ...over,
@@ -82,7 +83,7 @@ describe("createHtmlFallback.can()", () => {
 });
 
 describe("createHtmlFallback.run()", () => {
-    it("options 透传 + 摘 idempotency_key + source:html；navigate 落新任务 reader", async () => {
+    it("HTML 新译保留语言与术语，使用当前默认渠道并打开新任务", async () => {
         const nav = vi.spyOn(router, "navigate");
         const a = createHtmlFallback({ task: () => snap() });
         await a.run();
@@ -90,8 +91,8 @@ describe("createHtmlFallback.run()", () => {
         expect(mocks.translate).toHaveBeenCalledTimes(1);
         const [arxivId, body] = mocks.translate.mock.calls[0];
         expect(arxivId).toBe("2501.00001");
+        expect(body).not.toHaveProperty("model");
         expect(body).toMatchObject({
-            model: "swe-2-medium",
             target_lang: "zh-CN",
             glossary: "gloss.tex",
         });
@@ -100,6 +101,8 @@ describe("createHtmlFallback.run()", () => {
         expect(options.concurrency).toBe(4);
         expect(options.prefer).toBe("fresh");
         expect("idempotency_key" in options).toBe(false);
+        expect(options).not.toHaveProperty("channel_id");
+        expect(options).not.toHaveProperty("retry_model");
         expect(snap().options?.idempotency_key).toBe("idem-123");
         expect(nav).toHaveBeenCalledWith("#/reader/t_new", { replace: true });
         nav.mockRestore();

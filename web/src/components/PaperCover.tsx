@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
 import type { TaskSnapshot } from "../api/client";
 import { paperLabel } from "../library";
 import { isDocKind } from "../taskFiles";
@@ -17,7 +17,7 @@ const FORMAT: Record<TaskSnapshot["kind"], string> = {
 const seen = new Map<string, "page" | "slide">();
 
 function FirstPage(props: { url: string; onBroken: () => void }) {
-    const [shape, setShape] = createSignal(seen.get(props.url));
+    const [shape, setShape] = createSignal(untrack(() => seen.get(props.url)));
     return (
         <img
             class="paper-cover-page"
