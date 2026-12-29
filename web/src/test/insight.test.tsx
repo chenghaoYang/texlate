@@ -449,6 +449,22 @@ describe("追问", () => {
         expect(server.send).not.toHaveBeenCalled();
     });
 
+    it("写过了头先不让发，说多了多少；删到刚好就能问", async () => {
+        const server = serveInsight({ reading: reading() });
+        await open();
+        type("问".repeat(2001));
+        press("Enter");
+        expect(server.send).not.toHaveBeenCalled();
+        expect(words(".ask-room")).toEqual([asking.room(-1)]);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        type("问".repeat(2000));
+        press("Enter");
+        expect(server.send).toHaveBeenCalledWith(ID, {
+            action: "ask",
+            question: "问".repeat(2000),
+        });
+    });
+
     it("没送出去时撤下问题，把字还回来；已经在写别的就不动", async () => {
         const server = serveInsight({ reading: reading() });
         server.send.mockRejectedValue(new Error("连不上"));

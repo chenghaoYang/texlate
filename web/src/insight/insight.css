@@ -390,6 +390,18 @@
     flex: none;
     color: var(--ink-3);
 }
+/* 快写满时说还能写多少字，自占一行，写在字的上面 */
+.insight-ask .ask-room {
+    grid-area: auto / 1 / auto / -1;
+    justify-self: end;
+    padding: 2px 8px 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.insight-ask .ask-room[data-over] {
+    color: var(--danger);
+}
 .insight-ask textarea {
     min-height: 28px;
     max-height: 8lh;
