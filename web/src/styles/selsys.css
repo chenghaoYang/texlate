@@ -71,6 +71,7 @@
     font-size: 13px;
     line-height: 1.4;
     user-select: none;
+    outline: none;
     animation: ctx-in 0.1s ease-out;
 }
 

@@ -38,8 +38,11 @@
     display: none;
 }
 
-/* ---------- 页面对位 ----------
-   canvas 像素由 Blender 渲染期接管（web/src/reader/pdf/blender.ts + pdfTheme.ts,
-   ADR-0020）——中性色映射色板 ramp、彩色保 Lab 色相、图片按类分治。
-   .page 底色 --page-bg-color 与 --gutter 只在 .reader 内继承，
-   更改纸色不影响站点导航。 */
+/* 高亮在浅色的纸上是叠底，黄底衬黑字；深色的纸上叠底会把黄压没，只剩字变了颜色，所以改成提亮 */
+[data-page-theme="dark"] .canvasWrapper svg.highlight {
+    mix-blend-mode: screen;
+    fill-opacity: 0.3;
+}
+
+/* 页面里的颜色在画好之后整页换，见 reader/pdf/pdfTheme.ts。页底色 --page-bg-color 和衬底
+   --gutter 只在 .reader 里有值，换纸色不影响别的页面。 */

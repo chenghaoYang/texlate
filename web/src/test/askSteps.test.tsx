@@ -3,7 +3,7 @@
 import { expect, it, vi } from "vitest";
 import type { AskStep, Cite } from "../api/client";
 import { s } from "../explore/ask/strings";
-import { $, open, serve, thread, turn, words } from "./_askkit";
+import { $, bars, open, serve, thread, turn, words } from "./_askkit";
 import { card } from "./_papers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -54,6 +54,32 @@ it("读过论文的那一步点开，看摘了哪些话、各在哪里；没有�
     ]);
     fold.click();
     expect(document.querySelector(".ask-process ul")).toBeNull();
+});
+
+it("正在做的那一步，收着时写在这一行，摊开以后只写在下面", async () => {
+    const running: AskStep = {
+        ...step("读论文"),
+        detail: "第 3 页",
+        state: "running",
+    };
+    serve(
+        thread("a", [
+            turn("问题", {
+                status: "running",
+                finished_at: null,
+                steps: [step("挑论文"), running],
+                blocks: [bars()],
+            }),
+        ]),
+        // 问过几次以后，步骤一开始是收着的
+        ...["b", "c"].map((id) => thread(id, [turn("以前的问题")])),
+    );
+    await open("#/ask/a");
+    const line = $(".ask-process > .ask-fold");
+    expect(line.textContent).toContain("读论文第 3 页");
+    line.click();
+    expect(line.textContent).toBe(s.answering);
+    expect(words(".ask-process ol > li")).toEqual(["挑论文", "读论文第 3 页"]);
 });
 
 it("只看过摘要的论文，在来源里写明没有读正文", async () => {

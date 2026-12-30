@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
@@ -25,9 +26,14 @@ if TYPE_CHECKING:
     from texlate.server.schemas.common import AgentName
     from texlate.server.schemas.explore import AskTurn
 
+logger = logging.getLogger(__name__)
+
 _TYPE: Final = re.compile(r'"type"\s*:\s*"(\w+)"')
 _TITLE: Final = re.compile(r'"title"\s*:\s*"([^"\\]{2,60})"')
 _NAMED: Final = re.compile(r'"(label|title|paper)"\s*:\s*"([^"\\]{1,60})"')
+#: 一整段文字的块，和它写到一半的正文
+_PROSE: Final = ("prose", "callout")
+_BODY: Final = re.compile(r'"text"\s*:\s*"((?:[^"\\]|\\.)*)')
 #: 一块里的各项用哪个字段称呼；没有列出的块用 label
 _ITEM: Final = {"timeline": "title", "papers": "paper"}
 #: 作废时要在原处说明的块：少了它，读者会觉得漏了一张图。用元组是因为助手写的
@@ -57,12 +63,12 @@ class Progress:
     """写作的进展告诉谁。
 
     ``wrote`` 收到核对过的一块；``thinking`` 收到动笔前已经想了多少词元，``writing``
-    收到正在写的块的类型、标题，和写到了其中哪一项。
+    收到正在写的块的类型、标题、写到了其中哪一项；写的是一段文字时，还有已经写出来的部分。
     """
 
     wrote: Callable[[Block], None]
     thinking: Callable[[int], None]
-    writing: Callable[[str, str, str], None]
+    writing: Callable[[str, str, str, str], None]
 
 
 async def write(
@@ -88,6 +94,11 @@ async def write(
             named = brief.named(record)
             checked = check_block(named, sources)
             turn.dropped += checked.dropped
+            if checked.block is None:
+                # 内容可能夹带原文，日志只记录种类与原因。
+                kind = named["type"] if named.get("type") in _VISUAL else "text"
+                why = "unfounded" if checked.dropped else "malformed"
+                logger.warning("回答里有一块没有采用 type=%s error=%s", kind, why)
             if block := checked.block or _instead(named, checked, _LOST[brief.lang]):
                 progress.wrote(block)
             if block is checked.block:
@@ -99,7 +110,8 @@ async def write(
         heard = True
         take(stream.feed(text))
         if now := draft.hear(text):
-            progress.writing(*map(brief.named, now))
+            kind, title, item, body = now
+            progress.writing(kind, brief.named(title), brief.named(item), body)
 
     reply = await run_agent(
         brief.prompt(written),
@@ -137,10 +149,10 @@ class _Draft:
 
     def __init__(self) -> None:
         self._line = ""
-        self._last = ("", "", "")
+        self._last = ("", "", "", "")
 
-    def hear(self, text: str) -> tuple[str, str, str] | None:
-        """正在写的块的类型、标题和写到的那一项；和上次说的一样就为空。"""
+    def hear(self, text: str) -> tuple[str, str, str, str] | None:
+        """正在写的块的类型、标题、写到的那一项和已经写出的正文；没有变化就为空。"""
         self._line = (self._line + text).rpartition("\n")[2]
         # 图的内部也有 type 字段，第一个才是块的类型。
         kind, title = _TYPE.search(self._line), _TITLE.search(self._line)
@@ -149,7 +161,13 @@ class _Draft:
         rest = self._line[title.end() :] if title else ""
         field = _ITEM.get(kind[1], "label")
         items = [value for name, value in _NAMED.findall(rest) if name == field]
-        now = (kind[1], title[1] if title else "", items[-1] if items else "")
+        body = _BODY.search(self._line) if kind[1] in _PROSE else None
+        now = (
+            kind[1],
+            title[1] if title else "",
+            items[-1] if items else "",
+            body[1] if body else "",
+        )
         if now == self._last:
             return None
         self._last = now

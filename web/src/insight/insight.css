@@ -156,7 +156,7 @@
     animation: ui-fade-in 0.4s ease-out;
 }
 
-/* 还没写过，或者没读到：一段话摆在正中，不留目录的位置 */
+/* 还没写过、没写成，或者没读到：一段话摆在正中，不留目录的位置 */
 .insight-page.blank {
     display: grid;
     flex: 1;
@@ -170,6 +170,10 @@
 .insight-page.blank .ui-empty {
     margin-block: 8vh;
 }
+/* 下面还有问过的问题时，对着正文那么宽的一栏居中 */
+.insight-page:not(.blank) .ui-empty {
+    margin-left: max(0px, (min(100%, var(--line)) - 440px) / 2);
+}
 .insight-page.blank ~ .insight-composer {
     padding-inline: max(24px, 50cqw - 342px);
 }
@@ -182,12 +186,22 @@
 .insight-progress:first-child {
     margin-top: 0;
 }
+/* 圆点单独占左边一小条，折行后字仍对齐 */
 .insight-step {
+    position: relative;
     display: flex;
+    flex-wrap: wrap;
+    align-content: start;
     align-items: baseline;
-    gap: 10px;
+    gap: 0 10px;
+    padding-left: 18px;
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-step > .insight-pulse {
+    position: absolute;
+    top: calc(0.5lh - 4px);
+    left: 0;
 }
 .insight-turn > .insight-step {
     margin-top: 12px;
@@ -197,8 +211,6 @@
     font-variant-numeric: tabular-nums;
 }
 .insight-pulse {
-    flex: none;
-    align-self: center;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -282,7 +294,7 @@
 
 /* ---------- 追问 ---------- */
 
-.insight-article + .insight-section {
+:is(.insight-article, .insight .ui-empty) + .insight-section {
     margin-top: 40px;
     padding-top: 28px;
     border-top: 1px solid var(--hairline);
@@ -542,6 +554,14 @@
     }
     .insight-verdict :is(.ui-clause, .ui-clause > span) {
         display: contents;
+    }
+    /* 等第一段时一行写不下：用时另起一行，先留出位置，停止键和下面的字都不会挪 */
+    .insight-ghost + .insight-step {
+        min-height: 2lh;
+    }
+    .insight-ghost + .insight-step > .insight-elapsed {
+        order: 1;
+        flex-basis: 100%;
     }
 }
 

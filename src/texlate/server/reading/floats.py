@@ -16,6 +16,7 @@ from texlate.server.reading.algorithms import read_algorithm2e, read_algorithmic
 from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import TABULARS, read_arguments, spec_of
 from texlate.server.reading.figures import caption_spans, relative_width
+from texlate.server.reading.naming import label_name
 from texlate.server.reading.outline import (
     LISTING_ENVS,
     SUBFIGURE_ENVS,
@@ -170,6 +171,9 @@ class FloatReader:
             "number": caption.number if caption else "",
             "blocks": blocks,
         }
+        if caption and (label := caption.label):
+            names = {lang: label_name(label, lang) for lang in ("en", "zh")}
+            block |= {"name": names, "number": label.number}
         if text:
             block["caption"] = text
         return [block]

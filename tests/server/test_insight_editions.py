@@ -22,7 +22,7 @@ from insight_kit import CLAIM, EARLY, METHOD, NEXT, PAGES, TRUST, Agent, Paper, 
 from starlette.testclient import TestClient
 
 from texlate.server.evidence import Pages
-from texlate.server.explore import compose, today
+from texlate.server.explore import compose, issues
 from texlate.server.explore.originals import Originals
 from texlate.xlat.mock import MockTranslator
 
@@ -264,7 +264,7 @@ def test_todays_stories_stay_until_the_original_is_replaced(
     times: list[int] = []
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
     monkeypatch.setattr(Originals, "pages", pages)
-    monkeypatch.setattr(today, "compose", written)
+    monkeypatch.setattr(issues, "compose", written)
     paper.read()
     before = _today(paper)
     assert "532.3 ms" in str(before["stories"])

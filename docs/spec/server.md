@@ -12,6 +12,8 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 同缓存键的活跃任务通过数据库去重索引避免重复执行；冲突时返回 HTTP 409 与现存 `task_id`，客户端可收养并继续跟踪。任务级缓存键与共享包指纹统一由 `pipeline/share.py` 定义。`task_usage` 聚合真实调用次数、输入/输出/缓存命中 token 与 API 延迟。
 
+提交时没有可用密钥的任务直接停在 `needs_auth`，从没跑过。之后有了密钥，`POST /api/task/{task_id}/retry` 与重新提交同一篇都接着这一条：模型、端点与缓存键换成那时的缺省渠道，点名要的模型和指定的渠道不变；仍没有密钥时，前者返回 401，后者返回 200 与原来那条。用请求头密钥建的任务重试时必须重带密钥。
+
 ### 论文库与发现
 
 `GET /api/tasks` 通过文件登记表判断是否同时存在 `dual_json` 和 `zh_pdf` 或 `zh_html`，结果写入 `readable`。执行状态仍由 `status` 表示。可读行有已保存的阅读位置时，`last_read_at` 返回 `reading.json` 的修改时间，单位为 Unix 秒。取源成功后，任务标题优先使用对应 arXiv 版本的元数据，查询失败时保留已有标题。
@@ -40,7 +42,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/discover/topics` 返回 alphaXiv 的计算机与 AI 方向目录。每项使用 `value` 查询、`label` 显示。榜单从第 1 页开始，转发时减 1 对齐上游，每页最多 30 篇。重复 `topic` 参数表示并集，如 `/api/discover/feed?topic=cs.CL&topic=cs.CV`。省略时取计算机科学与统计机器学习。
 
-`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；alphaXiv 连不上时返回上一次的那份，`at` 是它的取得时刻，从没取到过时返回 502 `discover_upstream`。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
+`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；没有取到新的时返回上一次的那份，`at` 是它的取得时刻，`trouble` 是没取到的原因，从没取到过时返回 502。原因分三种，`trouble` 写 `unreachable`、`limited`、`upstream`，错误码前面加 `discover_`：连不上 alphaXiv（没有网，或这个网络到不了它），它限制了访问次数（429），它出了错或答复读不懂。搜索和导读接口失败时用同样的三种错误码。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
 
 ### 修订发布和重试
 
@@ -91,7 +93,7 @@ SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构�
 
 `files` 表按规范 `kind` 登记产物路径、字节数与 `sha256` 摘要，客户端按 OpenAPI 生成的 `KIND_URL`/`URL_KIND` 映射请求与校验。中文 PDF 缺失时仍可能保留译后源码或编译日志，客户端不得仅凭终态假定全部文件齐备。
 
-`server/sweep.py` 基于 `retention_days` 与 `retention_max_gb` 对终态任务执行过期与容量清理。用户文献收藏存储在 SQLite `kept_refs` 表中并保存条目快照，不受任务工作目录清理影响。任务删除同步清理数据库记录与产物目录；取消、恢复与清理流程均先停止新任务再等待活跃工作退出后释放资源。
+`server/sweep.py` 基于 `retention_days` 与 `retention_max_gb` 对终态任务执行过期与容量清理。用户文献收藏存储在 SQLite `kept_refs` 表中并保存条目快照，不受任务工作目录清理影响。PDF 上的高亮存在 `highlights` 表，也不受工作目录清理影响，随任务一起删除：`GET /api/task/{task_id}/highlights` 返回两侧的全部，`PUT` 同一路径只交 `put` 和 `drop` 里有变化的，每处不超过 256 KB。任务删除同步清理数据库记录与产物目录；取消、恢复与清理流程均先停止新任务再等待活跃工作退出后释放资源。
 
 ## 验证入口
 

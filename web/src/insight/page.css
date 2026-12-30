@@ -18,10 +18,12 @@
     /* 正文 684 宽，居中 */
     .insight-view :is(.insight-page, .insight-composer) {
         --edge: max(56px, 50cqw - 342px);
+    }
+    .insight-view .insight-composer {
         padding-left: var(--edge);
     }
     .insight-view .insight-page:not(.blank) {
-        padding-block: 56px 40px;
+        padding: 56px 56px 40px var(--edge);
     }
     .insight-view .insight-outline {
         top: 24px;

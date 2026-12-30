@@ -60,7 +60,7 @@ export default function TimeStrip(props: {
         strip().bins.flatMap(({ span: [from] }, slot) =>
             from % 12 === 0 &&
             // 紧挨着「更早」和右边缘的放不下
-            slot > (strip().earlier ? 6 : 0) &&
+            !(strip().earlier && slot <= 6) &&
             slot < strip().bins.length * 0.97
                 ? [{ slot, text: s.year(from / 12) }]
                 : [],

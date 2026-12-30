@@ -268,6 +268,7 @@ export default function PeekBody(props: {
                             <For each={figures()}>
                                 {({ figure, image }) => (
                                     <img
+                                        class="paper-figure"
                                         src={image.url}
                                         width={image.width}
                                         height={image.height}

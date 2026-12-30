@@ -39,6 +39,7 @@ from texlate.server.store._common import (
 )
 from texlate.server.store._events import EventRepo
 from texlate.server.store._files import FileRepo
+from texlate.server.store._highlights import HighlightRepo
 from texlate.server.store._kept import KeptRepo
 from texlate.server.store._library import LibraryRepo
 from texlate.server.store._tasks import TaskRepo
@@ -99,6 +100,7 @@ class Store:
         self.events = EventRepo(self)
         self.usage = UsageRepo(self)
         self.kept = KeptRepo(self)
+        self.highlights = HighlightRepo(self)
         self.library = LibraryRepo(self)
 
     # ------------------------------------------------------------ 连接生命周期

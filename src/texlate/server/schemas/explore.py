@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -156,7 +156,11 @@ class TodayState(_Out):
 
 
 class TodayAction(BaseModel):
-    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。"""
+    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。
+
+    ``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。
+    省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -406,6 +410,10 @@ class AskThread(_Out):
     updated_at: float
 
 
+#: 一问最多限定这么多篇论文
+SCOPE_LIMIT: Final = 12
+
+
 class AskRequest(BaseModel):
     """提问；带 ``thread_id`` 即为追问。
 
@@ -416,17 +424,20 @@ class AskRequest(BaseModel):
 
     question: str = Field(min_length=1, max_length=2000)
     thread_id: str = ""
-    scope: list[str] = Field(default_factory=list, max_length=12)
+    scope: list[str] = Field(default_factory=list, max_length=SCOPE_LIMIT)
     web: bool = True
 
 
 class AskSummary(_Out):
-    """对话列表中的一行。"""
+    """对话列表中的一行。
+
+    ``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。
+    """
 
     id: str
     title: str
     turns: int
-    status: Literal["queued", "running", "done", "error", "stopped"]
+    status: Literal["queued", "running", "done", "error", "stopped", "unreadable"]
     updated_at: float
 
 
@@ -437,12 +448,17 @@ class AskSuggestion(_Out):
     papers: list[str]
 
 
-class AskList(_Out):
-    """全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。"""
+class AskIdeas(_Out):
+    """按论文库现状准备的提问建议；``papers`` 是建议里提到的名片，库外的也在。"""
 
-    threads: list[AskSummary]
     suggestions: list[AskSuggestion]
     papers: dict[str, PaperCard]
+
+
+class AskList(AskIdeas):
+    """全部对话，附上就全库问的建议。"""
+
+    threads: list[AskSummary]
 
 
 class FigureImage(_Out):
@@ -477,6 +493,8 @@ class PaperFigures(_Out):
 
 
 __all__ = [
+    "SCOPE_LIMIT",
+    "AskIdeas",
     "AskList",
     "AskQuote",
     "AskRequest",

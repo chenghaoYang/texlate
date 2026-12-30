@@ -22,7 +22,7 @@ from texlate.core.fs import atomic_json, sha256_file
 from texlate.pipeline._revision import source_digest
 from texlate.server._common import confine_task_path
 from texlate.server.explore.blockio import skip_unreadable
-from texlate.server.explore.excerpt import curled
+from texlate.server.explore.typeset import typeset
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Block,
@@ -320,8 +320,8 @@ def _prose(text: str, evidence: Sequence[Evidence] = ()) -> list[Block]:
 
 
 def _literal(text: str) -> str:
-    """早期文字是纯文本，避开会被当成标记、公式或角标的写法，引号换成全站用的。"""
-    marked = _MARKUP.sub(r"\\\1", curled(text))
+    """早期文字是纯文本，避开会被当成标记、公式或角标的写法，标点换成全站用的。"""
+    marked = _MARKUP.sub(r"\\\1", typeset(text))
     return re.sub(r"\[(\d{1,2})\]", r"［\1］", marked)
 
 

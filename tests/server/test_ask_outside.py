@@ -66,13 +66,27 @@ class TestBroughtByTheReader:
         # 只限定了库外论文时，不拿库里的论文来凑。
         (planning,), (writing,) = assistant.heard("plan"), assistant.heard("write")
         assert not any(title in planning for title in keys)
-        assert "库外, 只有摘要" in planning
-        assert "只有摘要, 是读者选的库外论文" in writing
+        assert "库外，只有摘要" in planning
+        assert "只有摘要，是读者选的库外论文" in writing
         assert assistant.heard("read") == []
         # 发出去的只有编号。
         (query,) = arxiv.queries
         assert "id_list=2612.00001" in query
         assert "减半" not in query
+
+    def test_typesetting_commands_are_left_out_of_what_is_quoted(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        about = (
+            r"FastVID \emph{prunes} $\textbf{90.3%}$ of the tokens at $8\times$ speed."
+        )
+        Arxiv(client, MERGE, about=about)
+        assistant.plan = [plan_line()]
+        assistant.blocks = [{"type": "prose", "text": "剪掉90.3%。[E1]"}, ENDING]
+        thread = ask(client, "剪掉多少？", scope=[OUTSIDE])["id"]
+        (cite,) = settle(client, thread)["blocks"][0]["cites"]
+        assert cite["quote"] == "FastVID prunes 90.3% of the tokens at 8× speed."
 
     def test_it_stands_beside_the_papers_of_the_library(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
@@ -84,7 +98,7 @@ class TestBroughtByTheReader:
         assert ("按你选的2篇回答", "done") in _labels(turn)
         assert read(client, thread["id"])["scope"] == [OUTSIDE, keys[DRAFT]]
         (reading,) = assistant.heard("read")
-        assert f"标题: {DRAFT}" in reading
+        assert f"标题：{DRAFT}" in reading
         (writing,) = assistant.heard("write")
         assert ABOUT in writing
         assert "Acceptance rises" in writing

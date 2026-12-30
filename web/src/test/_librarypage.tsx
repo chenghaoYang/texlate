@@ -3,6 +3,7 @@
 import { vi } from "vitest";
 import {
     api,
+    type Health,
     type LibraryPaper,
     type PaperCard,
     type TaskSnapshot,
@@ -14,12 +15,14 @@ import SidebarGroups from "../library/SidebarGroups";
 import { layout, size, sort } from "../library/view";
 import Tasks from "../pages/Tasks";
 import { resetRouterForTest, route } from "../router";
+import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
 import { $$, text } from "./_dom";
 import { mountToBody } from "./helpers";
+import { EMPTY_CHANNELS, HEALTHY } from "./_homekit";
 import { libraryServer, paper, type Group } from "./_librarykit";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
@@ -39,6 +42,8 @@ interface Given {
     gone?: string[];
     /** 打开哪个地址 */
     at?: string;
+    /** 服务说自己是什么情形，缺省是这台 Mac 上的 */
+    health?: Health;
 }
 
 /** 内存里的「稍后读」；keys 是现在存着的，刚存的在前 */
@@ -77,6 +82,7 @@ export async function openLibrary({
     saved = [],
     gone = [],
     at = "#/tasks",
+    health = HEALTHY,
 }: Given) {
     const rows = Object.entries(tasks).map(([id, { paper: _, ...over }]) =>
         snap(id, { published_rev: 1, title: id.toUpperCase(), ...over }),
@@ -110,6 +116,9 @@ export async function openLibrary({
             return Promise.resolve({ task_ids: ids, trashed: gone });
         });
     const later = savedServer(saved);
+    vi.spyOn(api, "health").mockResolvedValue(health);
+    vi.spyOn(api, "getSettings").mockResolvedValue({});
+    vi.spyOn(api, "getChannels").mockResolvedValue(EMPTY_CHANNELS);
     vi.spyOn(api, "slimTasks").mockResolvedValue({
         freed_bytes: 0,
         slimmed: 0,
@@ -126,6 +135,8 @@ export async function openLibrary({
     resetRouterForTest();
     await taskStore.refresh();
     await loadSaved(true);
+    // 页面只在没问过时才问；前面的用例问过了，就替它再问一次
+    if (settingsStore.loaded()) await settingsStore.refresh();
     mountToBody(() => {
         bindCommandKeys();
         return (

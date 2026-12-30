@@ -88,7 +88,7 @@ export const s = pick(
         extracting: "正在取出原文",
         readingPages: (agent: string, n: number) => `${agent} 正在通读 ${n} 页`,
         thought: (n: number) => `已想约 ${n} 个词元`,
-        writing: (part: string) => `正在写「${part}」`,
+        writing: (part: string) => `正在写“${part}”`,
         elapsed: clockZh,
         usual: ({ first, whole }: InsightPace) => {
             const [some, all] = [spanZh(first), spanZh(whole)];

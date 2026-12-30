@@ -51,16 +51,17 @@ export function createFocus(): Focus {
     };
 }
 
-/** 元素宽度，随容器变化；挂载时先量一次，首帧就是对的 */
-export function createWidth(
+/** 元素的一条边，随容器变化；挂载时先量一次，首帧就是对的 */
+function createSide(
     el: () => HTMLElement,
-    initial = 640,
+    side: "clientWidth" | "clientHeight",
+    initial: number,
 ): Accessor<number> {
-    const [width, setWidth] = createSignal(initial);
+    const [size, setSize] = createSignal(initial);
     onMount(() => {
         const read = () => {
-            const next = el().clientWidth;
-            if (next) setWidth(next);
+            const next = el()[side];
+            if (next) setSize(next);
         };
         read();
         if (typeof ResizeObserver === "undefined") return;
@@ -68,8 +69,12 @@ export function createWidth(
         watch.observe(el());
         onCleanup(() => watch.disconnect());
     });
-    return width;
+    return size;
 }
+export const createWidth = (el: () => HTMLElement, initial = 640) =>
+    createSide(el, "clientWidth", initial);
+export const createHeight = (el: () => HTMLElement) =>
+    createSide(el, "clientHeight", 0);
 
 /**
  * 图形第一次进入视野时长出来，只此一次。返回 "wait"、"enter" 或空：

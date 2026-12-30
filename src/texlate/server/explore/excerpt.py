@@ -22,8 +22,6 @@ _WEST = "A-Za-zΑ-Ωα-ω0-9“”"
 _TYPED = re.compile(
     rf"(?<=[{_EAST}]) +(?=[{_EAST}{_WEST}\[])|(?<=[{_WEST}\]]) +(?=[{_EAST}])"
 )
-#: 中文引号全应用只用弯的，助手有时写成直角的
-_CORNERS = str.maketrans("「」『』", "“”‘’")
 #: 截断后不该留在末尾的虚词
 _DANGLING = re.compile(
     r"(?:\s(?:an?|the|in|of|for|to|and|or|with|on|by|from|as|is|are|at|via|not|its)"
@@ -109,11 +107,6 @@ def width(text: str) -> float:
 def tight(text: str) -> str:
     """去掉中文旁边手打的空格。中西文之间的空隙由界面给，留着空格反而宽窄不一。"""
     return _TYPED.sub("", text)
-
-
-def curled(text: str) -> str:
-    """把直角引号换成弯引号；照抄的原文不要换，换了就对不上了。"""
-    return text.translate(_CORNERS)
 
 
 def clip(text: str, limit: float) -> str:
@@ -234,7 +227,6 @@ def _from_english(parts: Sequence[str]) -> Iterator[str]:
 
 __all__ = [
     "clip",
-    "curled",
     "mention",
     "naming",
     "nickname",

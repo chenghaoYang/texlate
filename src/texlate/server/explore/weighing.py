@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from typing import TYPE_CHECKING, Final
 
@@ -73,9 +74,13 @@ def weigh_numbers(
 
     数写在一句话里时，缺了也不说明什么的小数目不记；``every`` 为真时一个不漏。
     """
-    said = [(claim, _compare(claim, cite.quote, page)) for claim in wanted]
-    cite.numbers = bool(said) and not any(each.why for _, each in said)
-    cite.said = [each for claim, each in said if every or _telling(claim, each)]
+    said = _compared(wanted, cite.quote, page)
+    cite.numbers = bool(said) and not any(each.why for each in said)
+    cite.said = [
+        each
+        for claim, each in zip(wanted, said, strict=True)
+        if every or _telling(claim, each)
+    ]
 
 
 def _weigh_text(part: Marked, around: Around) -> None:
@@ -86,9 +91,11 @@ def _weigh_text(part: Marked, around: Around) -> None:
     good: defaultdict[int, list[bool]] = defaultdict(list)
     for clause in clauses(part.text):
         marks = cites.keys() & set(clause.marks)
+        wanted = claimed(clause.text)
+        results = {mark: _compared(wanted, *texts[mark]) for mark in marks}
         checks = [
-            (claim, {mark: _compare(claim, *texts[mark]) for mark in marks})
-            for claim in claimed(clause.text)
+            (claim, {mark: each[at] for mark, each in results.items()})
+            for at, claim in enumerate(wanted)
         ]
         together = all(any(not each.why for each in row.values()) for _, row in checks)
         for mark in marks if checks else ():
@@ -112,16 +119,45 @@ def _telling(claim: Numeral, said: Said) -> bool:
     return claim.telling or said.why not in _MINOR
 
 
-def _compare(claim: Numeral, quote: str, page: str) -> Said:
+def _compared(wanted: Sequence[Numeral], quote: str, page: str) -> list[Said]:
+    """一段话里的各个数，逐个和引文比过。"""
     written = numerals(quote)
+    said = [_compare(claim, written, page) for claim in wanted]
+    for at, each in enumerate(said):
+        # 变化写在终点后面；写在最前面时，终点是最后一个数。
+        if each.why == "sign" and _leads_to(
+            wanted[at - 1], wanted[at], (*wanted, *written)
+        ):
+            each.why = ""
+    return said
+
+
+def _leads_to(end: Numeral, change: Numeral, starts: Sequence[Numeral]) -> bool:
+    """``change`` 是不是从其中某个数变到 ``end`` 的幅度。
+
+    “78.5% → 75.4%（-3.1）”说的是去掉一步掉多少，原文说的是加上它涨多少：正负相反，却没有
+    写错。
+    """
+    signed = -change.value if change.sign == "-" else change.value
+    return any(
+        math.isclose(end.value - start.value, signed, abs_tol=change.step / 2)
+        for start in starts
+        if start is not change
+    )
+
+
+def _compare(claim: Numeral, written: Sequence[Numeral], page: str) -> Said:
+    here = on_page(page)
     if found := twin(claim, written):
         return Said(text=claim.text, written=found.text)
-    if printed(claim, on_page(page)):
+    if printed(claim, here):
         return Said(text=claim.text, why="page")
     if alike := lookalike(claim, written):
         why, near = alike
         return Said(text=claim.text, written=near.text, why=why)
-    return Said(text=claim.text, why="absent")
+    # “32帧”这样的数目，原文里常常只印着 32。
+    counted = claim.kind in {"", "count"} and twin(claim, here)
+    return Said(text=claim.text, why="page" if counted else "absent")
 
 
 __all__ = ["weigh", "weigh_numbers"]

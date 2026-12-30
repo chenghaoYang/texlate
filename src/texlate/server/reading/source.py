@@ -31,6 +31,7 @@ from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import LITERAL
 from texlate.server.reading.limits import check
 from texlate.server.reading.macros import (
+    NUMBER_FORMAT,
     Macro,
     argument_spans,
     definition_spans,
@@ -60,7 +61,7 @@ _STRUCTURE = re.compile(
 _NUMBERING = re.compile(
     r"\\(?:setcounter|addtocounter|numberwithin|counterwith(?:in|out)|@addtoreset"
     r"|@removefromreset|appendix)(?![A-Za-z@])"
-    r"|\\(?:renewcommand\*?|def|gdef)\s*\{?\s*\\the[a-z]"
+    rf"|\\(?:renewcommand\*?|def|gdef)\s*\{{?\s*{NUMBER_FORMAT}"
 )
 #: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
 _LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")

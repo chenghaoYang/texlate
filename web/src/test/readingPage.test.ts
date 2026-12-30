@@ -239,6 +239,22 @@ describe("图表", () => {
         expect(cells.at(-1)!.style.textAlign).toBe("end");
     });
 
+    it("论文自己起了叫法的图按它的叫法写", async () => {
+        const { body } = await page([
+            {
+                type: "float",
+                id: "b1",
+                kind: "listing",
+                name: { en: "Prompt", zh: "Prompt" },
+                number: "1",
+                caption: text("What we sent", "发送的内容"),
+                blocks: [{ type: "code", id: "b2", code: "say hi" }],
+            },
+        ]);
+        const caption = body.querySelector("figcaption")!;
+        expect(caption.textContent).toBe("Prompt 1发送的内容");
+    });
+
     it("带误差、单位、强调的数字都算数字，写在一行里并靠右；名字和说明不算", async () => {
         const math = (tex: string) => [{ type: "math" as const, tex }];
         const numbers = [

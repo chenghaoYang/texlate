@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 import sqlite3
 from collections import OrderedDict
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
+from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.channels.validate import validate_model
 from texlate.core.config import ENV_TRANSLATOR, env_str
 from texlate.server.auth import (
@@ -34,7 +36,12 @@ from texlate.server.paper_insight import Edition
 from texlate.server.runner import Secrets, artifact_urls
 from texlate.server.schemas.common import TARGET_LANGS
 from texlate.server.settings import server_mode
-from texlate.server.store import new_task_id, valid_task_id
+from texlate.server.store import (
+    TransitionError,
+    new_task_id,
+    row_json,
+    valid_task_id,
+)
 from texlate.xlat.client import AuthError
 
 if TYPE_CHECKING:
@@ -50,6 +57,25 @@ if TYPE_CHECKING:
 #: per-IP 配额兜底桶表界（``check_quota``）——distinct peer 数有界防洪泛，
 #: LRU 头出。4096 个 IPv6 字面量键 ≈ 数百 KB，量级无害。
 _IP_QUOTA_MAX_PEERS = 4096
+
+
+def _service(auth: AuthContext, model: str) -> dict[str, Any]:
+    """任务配置里记下的服务；``default_model`` 是当时的缺省模型，见 ``_named``。"""
+    service = {
+        "base_url": auth.base_url,
+        "model": model,
+        "default_model": auth.model,
+    }
+    if auth.pinned is not None:
+        service |= {"channel_id": auth.channel_id, "dialect": auth.dialect}
+    return service
+
+
+def _named(row: Mapping[str, Any]) -> bool:
+    """任务的模型是不是点名要的；不是的话，它只是建任务时的缺省。"""
+    return row["model"] != row_json(row, "config_json").get(
+        "default_model", row["model"]
+    )
 
 
 @dataclass(slots=True)
@@ -141,6 +167,104 @@ class AppDeps:
         if pinned is not None:
             return pinned
         return Secrets.from_auth(self.auth(request), model=str(row["model"]))
+
+    def _ready(self, auth: AuthContext) -> bool:
+        """现在能不能译：有密钥，或者用不着密钥（模拟环境、注入的翻译器）。"""
+        return (
+            auth.source != "none"
+            or env_str(ENV_TRANSLATOR) == "mock"
+            or self.runner.has_translator_factory
+        )
+
+    def renew(self, request: Request, row: dict[str, Any]) -> dict[str, Any]:
+        """停在等密钥的任务接着译之前，换上现在的服务；还是没有密钥时 401。
+
+        没有密钥时建的任务从没跑过，模型和地址只是那时的缺省，新服务多半没有那个模型；
+        点名要的模型不换。用一次性密钥建的要重新带上密钥，指定了渠道的仍用那个渠道。
+        """
+        auth = self.auth(request)
+        if row["auth_source"] == "header":
+            if auth.source != "header":
+                raise _api_error(
+                    401,
+                    "auth_source=header：重试必须重带 X-Texlate-Key",
+                    "auth_required",
+                )
+            return row
+        config = row_json(row, "config_json")
+        if "channel_id" in config:
+            return row
+        if not self._ready(auth):
+            raise _api_error(
+                401, "还没有可用的模型服务，先到设置里填好密钥", "auth_required"
+            )
+        model = str(row["model"]) if _named(row) else auth.model
+        options = row_json(row, "options_json")
+        options["reasoning_effort"] = self.reasoning_effort_for(request, model)
+        fields = {
+            "model": model,
+            "config_json": json.dumps(
+                config | _service(auth, model), ensure_ascii=False
+            ),
+            "options_json": _options_json_checked(options),
+        }
+        if row["cache_key"]:
+            fields["cache_key"] = self.runner.cache_key_of(
+                {**row, **fields},
+                Secrets.from_auth(auth, model=model),
+                *normalize_arxiv_id(row["arxiv_id"]),
+            )
+        self.store.tasks.update_fields(row["id"], **fields)
+        return {**row, **fields}
+
+    def _waiting(
+        self,
+        auth: AuthContext,
+        *,
+        cache_key: str,
+        kind: str,
+        arxiv_id: str | None,
+        target_lang: str,
+    ) -> dict[str, Any] | None:
+        """同一篇停在等密钥的那一条，重新提交时接着用它；共享包自带译文，不用等。"""
+        if kind == "share":
+            return None
+        tasks = self.store.tasks
+        same = tasks.find_needs_auth_by_cache_key(cache_key, tenant=auth.tenant)
+        if same is not None or not self._ready(auth):
+            return same
+        # 缓存键里有模型：那时的缺省模型换过以后键就对不上了，只能按论文找
+        never_run = tasks.never_run(
+            tenant=auth.tenant, kind=kind, arxiv_id=arxiv_id, target_lang=target_lang
+        )
+        return next((row for row in never_run if not _named(row)), None)
+
+    def requeue(self, row: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
+        """把任务放回队列；状态不允许，或同一篇正由另一次翻译处理时 409。
+
+        抢到 queued 之前不做任何破坏清理。正在执行或待重译的任务与双发 retry 都在这里
+        出局；已取消的陈旧排队项由 dispatcher 跳过。
+        """
+        tid = row["id"]
+        if self.runner.has_blocking_job(tid):
+            raise _api_error(
+                409,
+                f"task {tid} has an inflight job: wait or cancel first",
+                "invalid_transition",
+            )
+        try:
+            return self.store.transition(tid, "queued", message="重试入队", force=force)
+        except TransitionError as e:
+            raise _api_error(409, str(e), "invalid_transition") from e
+        except sqlite3.IntegrityError as e:
+            # 没译成之后又提交过一次；查重保证同一篇只有一个在译
+            other = self.store.tasks.find_active_by_cache_key(row["cache_key"]) or {}
+            raise _api_error(
+                409,
+                "这篇论文已经在另一次翻译里进行，等它结束或先停止它",
+                "duplicate_active",
+                task_id=other.get("id"),
+            ) from e
 
     def reasoning_effort_for(self, request: Request, model: str) -> str:
         """渠道 + 模型名 → Responses reasoning effort；无渠道/条目 → 空串。"""
@@ -276,15 +400,14 @@ class AppDeps:
         """
         auth = self.auth(request)
         store = self.store
-        # 缺 API key 拦截判据：显式模拟环境或注入测试工厂时豁免，否则建行即置为 needs_auth。
-        mock_env = env_str(ENV_TRANSLATOR) == "mock"
-        explicit_mock = mock_env or self.runner.has_translator_factory
+        ready = self._ready(auth)
         idem = request.headers.get("idempotency-key") or options.get("idempotency_key")
         if idem:
             hit = store.tasks.find_by_idempotency(auth.tenant, str(idem))
             if hit is not None:
                 return hit, 202, {"cache": "idempotent"}
             options = {**options, "idempotency_key": str(idem)}
+        waiting = None
         if cache_key and prefer == "reuse":
             # oracle 权衡：shared 模式下 dedup 命中可被他租户探测
             # （「这篇论文是否译过」存在性侧信道）——hjfy 对等共享缓存是
@@ -302,21 +425,23 @@ class AppDeps:
             done = store.tasks.find_reusable(cache_key, tenant=auth.tenant)
             if done is not None:
                 return done, 200, {"reused": True}
-            # needs_auth 终态行不占 cache_key 唯一槽——同键再撞不产
-            # IntegrityError，须显式查收编：缺 key 用户重交同论文回
-            # 既有 needs_auth 行（200 + task_id），补 key 走该行 retry
-            # 通道，而非再堆一条新死行（misc-pack §M1 风险 1）。
-            needs = store.tasks.find_needs_auth_by_cache_key(
-                cache_key, tenant=auth.tenant
+            waiting = self._waiting(
+                auth,
+                cache_key=cache_key,
+                kind=kind,
+                arxiv_id=arxiv_id,
+                target_lang=target_lang,
             )
-            if needs is not None:
-                return needs, 200, {"reused": True}
-        self.check_quota(
-            auth,
-            incoming_bytes,
-            request.client.host if request.client is not None else "",
-        )
-        if mock_env and kind != "share":
+            # 已有译本的要带着修订证据续译，留给接着译
+            if waiting is not None and (not ready or waiting["published_rev"]):
+                return waiting, 200, {"reused": True}
+        if waiting is None:
+            self.check_quota(
+                auth,
+                incoming_bytes,
+                request.client.host if request.client is not None else "",
+            )
+        if env_str(ENV_TRANSLATOR) == "mock" and kind != "share":
             # env mock 形态建行即打 mock_run 审计键——queued 未跑的行
             # 也提前进排除集（worker 侧 ``_flag_mock_run`` 在 resolve 时
             # 对 factory/存量行补同一标记，两处幂等会合）。share 豁免：
@@ -325,8 +450,7 @@ class AppDeps:
             options = {**options, "mock_run": 1}
         tid = task_id or new_task_id()
         config = {
-            "base_url": auth.base_url,
-            "model": model,
+            **_service(auth, model),
             "glossary": str(
                 options.get("glossary") or auth.settings.get("glossary") or ""
             ),
@@ -345,9 +469,26 @@ class AppDeps:
             ),
         }
         if auth.pinned is not None:
-            config.update(channel_id=auth.channel_id, dialect=auth.dialect)
             options["reasoning_effort"] = auth.pinned.entry.reasoning_effort
             _options_json_checked(options)
+        secrets = Secrets.from_auth(auth, model=model)
+        if waiting is not None:
+            # 照这次的要求重新开始，论文库里还是那一条
+            tid = str(waiting["id"])
+            store.events.clear_warnings(tid)
+            store.tasks.update_fields(
+                tid,
+                title=title or waiting["title"],
+                model=model,
+                config_json=json.dumps(config, ensure_ascii=False),
+                options_json=json.dumps(options, ensure_ascii=False),
+                auth_source=auth.source,
+                cache_key=cache_key,
+                idempotency_key=options.get("idempotency_key"),
+            )
+            row = self.requeue({**waiting, "cache_key": cache_key})
+            self.runner.enqueue(tid, secrets)
+            return row, 202, {"cache": "retry"}
         kw: dict[str, Any] = {
             "task_id": tid,
             "kind": kind,
@@ -376,14 +517,6 @@ class AppDeps:
                         "duplicate_active",
                         task_id=active["id"],
                     ) from None
-                # 持槽行已迁出 ACTIVE（查 - 写窗内完成/取消）：needs_auth
-                # 撞键行收编 200——缺 key 重交指向可补 key 的既有行，
-                # 不发无 task_id 的 409 死信（misc-pack §M1 风险 1）
-                needs = store.tasks.find_needs_auth_by_cache_key(
-                    cache_key, tenant=auth.tenant
-                )
-                if needs is not None:
-                    return needs, 200, {"reused": True}
                 # 剩余撞键面：持槽行是 mock_run 排除集内行（唯一索引不含
                 # mock 谓词，active mock 行仍占槽）或持槽行在查 - 写窗内
                 # 消失——无可指认对象时放弃 dedup 键建行（fresh 同语义，
@@ -394,15 +527,12 @@ class AppDeps:
                 # fresh：cache_key 撞活跃行——放弃 dedup 键强行新建（§2.1）
                 kw["cache_key"] = None
                 row = store.create_task(**kw)
-        if auth.source == "none" and not explicit_mock and kind != "share":
+        if not ready and kind != "share":
             # 缺少 API key 时直接落 needs_auth 终态而不入队（避免静默回落至 Mock 翻译）。
             # share 任务全程不调用翻译器，免除 key 校验。
             row = store.transition(
                 tid, "needs_auth", force=True, message="未配置 API Key"
             )
             return row, 202, {"cache": "miss"}
-        self.runner.enqueue(
-            tid,
-            Secrets.from_auth(auth, model=model),
-        )
+        self.runner.enqueue(tid, secrets)
         return row, 202, {"cache": "miss"}

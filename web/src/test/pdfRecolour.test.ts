@@ -2,7 +2,7 @@
 
 import { getDocument, RenderingCancelledException } from "pdfjs-dist";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Inks } from "../reader/pdf/inks";
+import { Inks } from "../theme/inks";
 import {
     applyPdfTheme,
     PdfCanvases,

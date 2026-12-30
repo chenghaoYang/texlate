@@ -186,17 +186,54 @@ def test_a_result_nobody_wrote_is_marked_as_not_found(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["要扩到 256 帧就选它。", "推断：204.0 ms 主要花在编码上。"]
+    "text",
+    [
+        "要扩到 256 帧就选它。",
+        "推断：204.0 ms 主要花在编码上。",
+        "由此推算各步的贡献：去掉预热掉 2.85 分，去掉图文掉 1.98 分。",
+    ],
 )
 def test_a_common_number_or_a_guess_gets_no_source(text: str) -> None:
-    """孤零零一个 256 说不出是哪一处；助手自己的推断本来就没有出处。"""
+    """孤零零一个 256 说不出是哪一处；助手自己推算的本来就没有出处。"""
     assert prose(text) == (text, [])
 
 
+def test_only_the_rest_of_the_sentence_counts_as_worked_out() -> None:
+    """“推算”管到这一句完，中间隔着角标也一样；下一句照旧要有出处。"""
+    text, cites = prose(
+        "推算下来多 1.07%[E1]，合 77.7 ms；另加 6.66 天。其余 88.8 分。"
+    )
+    assert text == "推算下来多 1.07%[1]，合 77.7 ms；另加 6.66 天。其余 88.8 分[2]。"
+    assert [cite.found for cite in cites] == [True, False]
+
+
 def test_two_papers_with_the_same_number_leave_the_sentence_without_a_source() -> None:
-    """说不准是哪一篇，就不替助手选。"""
+    """说不准是哪一篇，就不替助手选；紧挨着的一句引了其中一处，说的就是它。"""
     sources = numbered(E1=(DRAFT, 4, SPEED), E2=(VIDEO, 8, SPEED))
     assert prose("编码只要 204.0 ms。", sources) == ("编码只要 204.0 ms。", [])
+    text, [cite] = prose("编码只要 204.0 ms。这样更省[E2]。", sources)
+    assert text == "编码只要 204.0 ms[1]。这样更省[1]。"
+    assert cite.paper == VIDEO
+
+
+FALLS = "Recurring everywhere drops the speedup from 2.05x to 1.90x."
+RISES = "Recurring only where it hesitates lifts the speedup to 2.26x."
+CHANCE = "Drafts of 2.05 tokens are accepted at 1.90 tokens per step."
+
+
+@pytest.mark.parametrize("marks", ["[E2][E3]", "[E3][E2]"])
+def test_a_sentence_without_a_source_first_looks_at_what_its_neighbours_cite(
+    marks: str,
+) -> None:
+    """几句的出处一起写在最后，前一句用的就在里面；更早的摘录里有同样的数，多半是碰巧。"""
+    sources = numbered(
+        E1=(DRAFT, 2, CHANCE), E2=(DRAFT, 9, FALLS), E3=(DRAFT, 9, RISES)
+    )
+    first, second = "处处再算，2.05× 掉到 1.90×", "只在犹豫处再算，升到 2.26×"
+    text, cites = prose(f"{first}。{second}{marks}。", sources)
+    place = 1 if marks == "[E2][E3]" else 2
+    assert text == f"{first}[{place}]。{second}[1][2]。"
+    assert {cite.quote for cite in cites} == {FALLS, RISES}
 
 
 @pytest.mark.parametrize(
