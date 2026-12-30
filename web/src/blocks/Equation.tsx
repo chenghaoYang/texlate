@@ -109,8 +109,14 @@ export default function Equation(props: { block: EquationBlock }) {
                     </For>
                 </ul>
             </Show>
-            <Rich class="bk-equation-text" text={props.block.text} />
-            <Notes cite={props.block.cite} />
+            <Rich
+                class="bk-equation-text"
+                text={props.block.text}
+                cite={props.block.cite}
+            />
+            <Show when={!props.block.text}>
+                <Notes cite={props.block.cite} />
+            </Show>
         </figure>
     );
 }

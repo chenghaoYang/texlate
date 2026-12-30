@@ -287,6 +287,12 @@
     display: inline;
     margin-inline-end: 0;
 }
+@container block (max-width: 479.9px) {
+    .bk-keep:has(.bk-cite-name) {
+        display: inline;
+        margin-inline-end: 0;
+    }
+}
 /* 格子里只有一个数时，宁可探进旁边的空里，也不把页码折下去 */
 .bk-table .bk-keep:not(:has(.bk-cite-name)) {
     max-width: none;
@@ -415,6 +421,10 @@
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
 }
+/* 几行说明挨着写，读起来是一组 */
+.block .bk-note + .bk-note {
+    margin-top: 4px;
+}
 /* 连同「出处」两个字一起换行 */
 .bk-from {
     display: inline-block;
@@ -505,6 +515,10 @@
 }
 .plain > li > .bk-stat {
     font: 600 var(--text-title) var(--font-ui);
+}
+/* 每个数字的对照也是小字，下面的说明离远一点，才不会读成第一个数字的 */
+.block .bk-stats ul + .bk-note {
+    margin-top: 18px;
 }
 .block .bk-stat-label {
     margin-top: 4px;
@@ -723,26 +737,20 @@
     background: var(--accent);
     vertical-align: 0.12em;
 }
-.bk-table-card dl > div + div {
-    margin-top: 10px;
+/* 名字一列、内容一列，各项对齐；名字太长时最多占三分之一多 */
+.bk-table-card dl {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    gap: 4px 14px;
+}
+.bk-table-card dl > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
 }
 .bk-table-card dt {
     color: var(--ink-2);
-    font: 500 var(--text-note) var(--font-ui);
-}
-.bk-table-card dd {
-    margin-top: 1px;
-}
-.bk-table-card.turned dl > div {
-    display: grid;
-    grid-template-columns: minmax(4.5em, 30%) minmax(0, 1fr);
-    gap: 12px;
-}
-.bk-table-card.turned dl > div + div {
-    margin-top: 4px;
-}
-.bk-table-card.turned dt {
-    font: inherit;
 }
 
 /* 图的数据表，样式比对照表更素 */
@@ -863,6 +871,7 @@
 }
 .bk-twig b {
     font: 500 14px/21px var(--font-ui);
+    text-wrap: balance;
 }
 .bk-twig[data-depth="0"] b {
     font: 600 var(--text-lead) var(--font-ui);
@@ -1035,6 +1044,10 @@
 }
 .bk-papers > div {
     max-width: var(--figure);
+}
+/* 为什么选它，这句话要读得完 */
+.bk-papers .paper-lockup-note {
+    display: block;
 }
 
 /* ---------- 摘录 ---------- */
