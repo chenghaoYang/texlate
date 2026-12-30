@@ -137,8 +137,8 @@ export default function Tabletop(props: {
         ),
     );
 
-    const noKey = () =>
-        settingsStore.hasCredential() === false && !choices.key.trim();
+    /** 没有另选模型，也没有填一次性的密钥，用的是设置里的那一套 */
+    const usual = () => !choices.channel && !choices.key.trim();
     return (
         <section
             ref={(el) => (floor = el)}
@@ -182,13 +182,20 @@ export default function Tabletop(props: {
                             onChoose={props.onChoose}
                         />
                     </Show>
-                    <Show when={noKey()}>
+                    <Show
+                        when={
+                            usual() && settingsStore.hasCredential() === false
+                        }
+                    >
                         <p class="home-nokey">
                             {s.noKey}{" "}
                             <Link class="ui-link" to={{ page: "settings" }}>
                                 {s.addKey}
                             </Link>
                         </p>
+                    </Show>
+                    <Show when={usual() && settingsStore.resting()}>
+                        <p class="home-nokey">{s.resting}</p>
                     </Show>
                     <ChoiceRow />
                 </Show>
