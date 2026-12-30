@@ -164,7 +164,7 @@
     background: none;
     line-height: 1.6;
 }
-.block .katex {
+:is(.block, .bk-viewer) .katex {
     font-size: calc(var(--type-math, 1.1) * 1em);
     letter-spacing: 0;
 }
@@ -1288,21 +1288,23 @@
     background: none;
 }
 .bk-viewer-stage {
+    container-type: size;
     display: grid;
     place-items: center;
-    min-height: 0;
     padding: 32px;
     overflow: hidden;
     cursor: zoom-out;
 }
+/* 整张都看得见；小图放大到窗口的六成 */
 .bk-viewer-stage img {
-    max-width: 100%;
-    max-height: 100%;
-    width: auto;
+    --rim: 16px;
+    width: min(
+        100cqw,
+        (100cqh - 2 * var(--rim)) * var(--ratio) + 2 * var(--rim),
+        max(var(--own), 60cqw)
+    );
     height: auto;
-    min-width: min(100%, 60vw);
-    padding: 16px;
-    object-fit: contain;
+    padding: var(--rim);
     border-radius: var(--radius-sm);
     background: #fff;
     box-shadow: var(--lift-2);

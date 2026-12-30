@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 正文的排版：出处标签跟着谁、段末怎样收、英文段落怎样标。
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Cite, ProseBlock } from "../api/client";
 import BlockView from "../blocks/BlockView";
 import { mountToBody } from "./helpers";
@@ -198,5 +198,28 @@ describe("段落", () => {
         const link = draw("见 https://www.example.com/a/b").querySelector("a")!;
         expect(link.textContent).toBe("example.com/a/b");
         expect(link.getAttribute("href")).toBe("https://www.example.com/a/b");
+    });
+});
+
+describe("公式的位置", () => {
+    // 摆上页面排过一次再改，WebKit 会把公式留在改之前的位置，压在后面的字上
+    it("间隙和标点在摆上页面以前就补好", () => {
+        const placed: boolean[] = [];
+        const split = Text.prototype.splitText;
+        vi.spyOn(Text.prototype, "splitText").mockImplementation(function (
+            this: Text,
+            at,
+        ) {
+            placed.push(this.isConnected);
+            return split.call(this, at);
+        });
+        const root = draw("误差（见附录）；聚类$95\\%$置信区间。");
+        vi.restoreAllMocks();
+        expect(root.querySelector(".squeeze")).not.toBeNull();
+        expect(
+            root.querySelector(".gap-s .katex, .gap-s.katex"),
+        ).not.toBeNull();
+        expect(placed.length).toBeGreaterThan(0);
+        expect(placed).not.toContain(true);
     });
 });
