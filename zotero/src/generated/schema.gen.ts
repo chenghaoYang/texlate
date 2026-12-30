@@ -1081,15 +1081,40 @@ export interface components {
       quote: string;
       translation: string;
     };
+    PassageGap: {
+      before: number;
+      rows: number;
+    };
     PassageLine: {
       height: number;
       left: number;
       top: number;
       width: number;
     };
+    PassageNumber: {
+      cell: number;
+      heads: components["schemas"]["PassagePlace"][];
+      number: string;
+      quote: number;
+      row: number;
+    };
+    PassagePlace: {
+      cell: number;
+      row: number;
+    };
     PassageSpot: {
       lines: components["schemas"]["PassageLine"][];
       page: number;
+    };
+    PassageTable: {
+      caption: components["schemas"]["DocText"] | null;
+      cells: components["schemas"]["PassageNumber"][];
+      gaps: components["schemas"]["PassageGap"][];
+      kind: components["schemas"]["FloatKind"];
+      name: components["schemas"]["DocName"] | null;
+      number: string;
+      quoted: number[];
+      table: components["schemas"]["DocTable"];
     };
     Pos: {
       fraction: number;

@@ -1,18 +1,29 @@
-"""引文定位接口：一句话在原文哪一页的什么位置，标好这句话的局部截图，以及它的上下文。"""
+"""引文定位接口：一句话在原文哪一页的什么位置，标好的局部截图，上下文，或它所在的表格。"""
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Annotated
+from contextlib import suppress
+from functools import partial
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Query, Request, Response
+from pydantic import StringConstraints
 
 from texlate.server._common import published_input_root, task_file_path
+from texlate.server.explore.cells import table_of
 from texlate.server.explore.context import context_of
 from texlate.server.explore.passages import Translation
+from texlate.server.explore.tabulated import load_tables
 from texlate.server.http import _api_error
-from texlate.server.passage import Passage, locate, picture
-from texlate.server.schemas.passage import PassageContext, PassageLine, PassageSpot
+from texlate.server.passage import Passage, locate, picture, printed
+from texlate.server.reading.limits import TooComplexError
+from texlate.server.schemas.passage import (
+    PassageContext,
+    PassageLine,
+    PassageSpot,
+    PassageTable,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +36,10 @@ if TYPE_CHECKING:
 _KEPT = "private, max-age=60"
 
 _Page = Annotated[int, Query(ge=1)]
-_Quote = Annotated[str, Query(min_length=1, max_length=2000)]
+_LONGEST = 2000
+_Quote = Annotated[str, Query(min_length=1, max_length=_LONGEST)]
+_Line = Annotated[str, StringConstraints(min_length=1, max_length=_LONGEST)]
+_Quotes = Annotated[list[_Line], Query(min_length=1, max_length=12)]
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:
@@ -80,16 +94,51 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     ) -> PassageContext:
         """引文在译本里的前后文与译文；译本里对不上时 404，这时多半引的是表格或公式。"""
         row = deps.get_task(request, task_id)
-        dual = task_file_path(deps, task_id, "dual_json")
-        found = None
-        if dual is not None:
-            base = published_input_root(deps.task_dir(task_id), row) / "base"
-            translation = Translation(
-                dual, row["published_rev"], base, str(row["main_tex"] or "")
-            )
-            async with slots:
-                found = await asyncio.to_thread(context_of, translation, quote, page)
+        async with slots:
+            found = await _context(deps, row, page, quote)
         if found is None:
             raise _api_error(404, "译稿里没有找到这句话", "not_found")
         request.state.cache_control = _KEPT
         return found
+
+    @app.get("/api/task/{task_id}/passage/table")
+    async def passage_table(
+        request: Request, task_id: str, page: _Page, quote: _Quotes
+    ) -> PassageTable:
+        """引文所在的那张表，只留表头、引文所在的行和前后几行；``quote`` 可以有几句。
+
+        没有 LaTeX 源码、引文不全在同一张表里，或分不清是哪张表哪一行时 404。
+        """
+        row = deps.get_task(request, task_id)
+        async with slots:
+            found = await _table(deps, row, page, quote)
+        if found is None:
+            raise _api_error(404, "引文不在表格里，或分不清是哪一行", "not_found")
+        request.state.cache_control = _KEPT
+        return found
+
+
+async def _context(
+    deps: AppDeps, row: dict[str, Any], page: int, quote: str
+) -> PassageContext | None:
+    task_id = str(row["id"])
+    dual = task_file_path(deps, task_id, "dual_json")
+    if dual is None:
+        return None
+    base = published_input_root(deps.task_dir(task_id), row) / "base"
+    main = str(row["main_tex"] or "")
+    translation = Translation(dual, row["published_rev"], base, main)
+    return await asyncio.to_thread(context_of, translation, quote, page)
+
+
+async def _table(
+    deps: AppDeps, row: dict[str, Any], page: int, quotes: list[str]
+) -> PassageTable | None:
+    pdf = task_file_path(deps, str(row["id"]), "en_pdf")
+    if pdf is None:
+        return None
+    with suppress(TooComplexError):
+        tables = await load_tables(deps, row)
+        seen = partial(printed, pdf, page)
+        return await asyncio.to_thread(table_of, tables, quotes, seen)
+    return None

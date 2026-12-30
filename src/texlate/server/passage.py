@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from texlate.core.sandbox import find_tool, run_process
 from texlate.server.evidence import spell, squash
+from texlate.server.reading.pages import letters
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -149,6 +150,13 @@ def picture(pdf: Path, passage: Passage) -> bytes | None:
         f'<g fill="{_YELLOW}" opacity=".45" style="mix-blend-mode:multiply">'
         f"{marks}</g></svg>"
     ).encode()
+
+
+def printed(pdf: Path, page: int) -> list[str]:
+    """一页上印着的字母和数字，按阅读顺序与逐行各排一遍；读不出来时都为空。"""
+    *_, words = _read(pdf, page)
+    orders = words, [word for row in _rows(words) for word in row]
+    return [letters(" ".join(word.text for word in order)) for order in orders]
 
 
 def _run(tool: str, args: list[str], pdf: Path, page: int, out: str) -> str | None:
@@ -298,4 +306,4 @@ def _tabular(row: list[_Word]) -> bool:
     return sum(gaps) > 1
 
 
-__all__ = ["Area", "Passage", "locate", "picture"]
+__all__ = ["Area", "Passage", "locate", "picture", "printed"]

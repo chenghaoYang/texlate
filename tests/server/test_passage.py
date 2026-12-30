@@ -14,8 +14,10 @@ from conftest import force_status, mk_task_row, reg_artifact, store_call
 from dual_kit import write_dual
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from reading_kit import publish_paper
 
 from texlate.server import passage
+from texlate.server.reading import limits
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -188,6 +190,63 @@ def test_context_comes_from_the_published_translation(
     assert lost.status_code == HTTPStatus.NOT_FOUND
 
 
+TABLE = r"""\begin{table}\caption{Accuracy of both models}
+\begin{tabular}{lc}Model & Accuracy\\\midrule Base & 71.5\\Ours & 82.5\\\end{tabular}
+\end{table}
+"""
+
+
+def test_the_table_of_a_quoted_number_is_given(
+    client: TestClient, layout: Callable[..., None]
+) -> None:
+    layout((90, [(60, "Table"), (90, "1:"), (105, "Accuracy of both models")]))
+    tid = publish_paper(client, TABLE)
+    url = f"/api/task/{tid}/passage/table"
+    asked = {"page": 1, "quote": ["Ours 82.5", "Base 71.5"]}
+    reg_artifact(client, tid, "en_pdf", "builds/rev-1/en.pdf", b"%PDF-1.4 fake")
+    found = client.get(url, params=asked)
+    assert found.status_code == HTTPStatus.OK
+    head = [{"row": 0, "cell": 1}]
+    assert found.json() == {
+        "kind": "table",
+        "name": None,
+        "number": "1",
+        "caption": {
+            "seq": None,
+            "en": ["Accuracy of both models"],
+            "zh": ["译Accuracy of both models"],
+        },
+        "table": found.json()["table"],
+        "gaps": [],
+        "quoted": [1, 2],
+        "cells": [
+            {"quote": 0, "number": "82.5", "row": 2, "cell": 1, "heads": head},
+            {"quote": 1, "number": "71.5", "row": 1, "cell": 1, "heads": head},
+        ],
+    }
+    assert found.json()["table"]["head"] == 1
+    assert found.json()["table"]["rows"][2]["cells"][1] == {"en": ["82.5"]}
+    assert found.headers["cache-control"].startswith("private, max-age=")
+
+    lost = client.get(url, params=asked | {"quote": "Ours reaches 82.5"})
+    assert lost.status_code == HTTPStatus.NOT_FOUND
+    assert client.get(url, params={"page": 1}).status_code in {400, 422}
+
+
+def test_papers_without_a_readable_source_give_no_table(
+    client: TestClient, layout: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout((90, [(60, "Table"), (90, "1:"), (105, "Accuracy of both models")]))
+    asked = {"page": 1, "quote": "Ours 82.5"}
+    scan = client.get(f"/api/task/{_task(client)}/passage/table", params=asked)
+    assert scan.status_code == HTTPStatus.NOT_FOUND
+    tid = publish_paper(client, TABLE)
+    reg_artifact(client, tid, "en_pdf", "builds/rev-1/en.pdf", b"%PDF-1.4 fake")
+    monkeypatch.setattr(limits, "SECONDS", 0)
+    late = client.get(f"/api/task/{tid}/passage/table", params=asked)
+    assert late.status_code == HTTPStatus.NOT_FOUND
+
+
 def test_access_is_checked_before_touching_files() -> None:
     # deps 上没有 store 和 task_dir，鉴权前读取文件会直接报错。
     from texlate.server.routers import passage as router  # noqa: PLC0415
@@ -195,7 +254,7 @@ def test_access_is_checked_before_touching_files() -> None:
     app, deps = FastAPI(), Mock(spec=["get_task"])
     deps.get_task.side_effect = HTTPException(404)
     router.register(app, deps)
-    for kind in ("", "/image", "/context"):
+    for kind in ("", "/image", "/context", "/table"):
         url = f"/api/task/other/passage{kind}"
         reply = TestClient(app).get(url, params={"page": 1, "quote": "x"})
         assert reply.status_code == HTTPStatus.NOT_FOUND

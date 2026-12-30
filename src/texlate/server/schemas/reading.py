@@ -379,4 +379,13 @@ class ReadingDocument(TypedDict):
     references: list[DocReference]
 
 
-__all__ = ["DocBlock", "DocInline", "DocReference", "DocText", "ReadingDocument"]
+__all__ = [
+    "DocBlock",
+    "DocInline",
+    "DocName",
+    "DocReference",
+    "DocTable",
+    "DocText",
+    "FloatKind",
+    "ReadingDocument",
+]
