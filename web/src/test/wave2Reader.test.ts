@@ -521,8 +521,8 @@ describe("Wave 2 Part 2: derived active / readingCache / align_pending", () => {
     });
 });
 
-describe("Wave 2 Part 3: arXiv 选区动作、onNeedAuth toast 与外部链接悬浮卡", () => {
-    it("sel.arxiv 提取与自引用拦截、FloatBar 优先置顶动态文案、onNeedAuth 弹设置页 toast、外链悬浮卡与 EscStack", async () => {
+describe("Wave 2 Part 3: arXiv 选区动作、onNeedAuth 与外部链接悬浮卡", () => {
+    it("sel.arxiv 提取与自引用拦截、FloatBar 优先置顶动态文案、onNeedAuth 打开文献面板、外链悬浮卡与 EscStack", async () => {
         // 1. snapshotHit sel.arxivId 提取与自引用守卫
         const pane = document.createElement("div");
         pane.className = "pane pane-html";
@@ -552,7 +552,7 @@ describe("Wave 2 Part 3: arXiv 选区动作、onNeedAuth toast 与外部链接�
         const selfHit = snapshotHit(p, sel, { currentArxivId: "2401.12345v1" });
         expect(selfHit.sel.arxivId).toBeNull();
 
-        // 2. commandBus: sel.arxiv 优先置顶 + 动态文案 + onNeedAuth toast + 外部链接悬浮卡
+        // 2. commandBus: sel.arxiv 优先置顶 + 动态文案 + onNeedAuth + 外部链接悬浮卡
         vi.spyOn(settingsStore, "hasCredential").mockReturnValue(true);
         vi.spyOn(api, "translate").mockRejectedValue(
             new ApiError(401, "auth required", "auth_required"),
@@ -593,10 +593,10 @@ describe("Wave 2 Part 3: arXiv 选区动作、onNeedAuth toast 与外部链接�
         const barDone = cmd.barItemsFor(r);
         expect(barDone[0]?.label).toBe(`${t.cite.openZh} 2401.12345v2`);
 
-        // 非 RefsPanel 提交遇 401 → 弹带 #/settings 链接的 toast，而不强开 RefsPanel
+        // 非 RefsPanel 提交遇 401 → 打开 RefsPanel，在那里填密钥
         await cmd.ct.submit("2409.99999");
-        expect(cmd.refsOpen()).toBe(false);
-        expect(toast.toasts().at(-1)?.action?.href).toBe("#/settings");
+        expect(cmd.refsOpen()).toBe(true);
+        cmd.setRefsOpen(false);
 
         // 悬停自引用 arXiv 链接 → 不开卡（设定当前任务 arxiv_id）
         taskStore.upsert(

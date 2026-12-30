@@ -48,7 +48,6 @@ import {
 import { menuItemsFor, useContextMenu } from "../chrome/ContextMenu";
 import type { FloatBarApi, FloatBarItem } from "../chrome/FloatBar";
 import type { PdfTools } from "../chrome/pdfTools";
-import { s as words } from "../chrome/strings";
 import { createArxivHover } from "../cards/arxivHover";
 import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { DomPaneHandle } from "../panes/DomPane";
@@ -231,10 +230,8 @@ export function createCommandBus(
                 await settingsStore.refresh();
             }
         },
-        onNeedAuth: () =>
-            toast.err(t.citeTran.toastAuth, {
-                action: { label: words.toSettings, href: "#/settings" },
-            }),
+        // 文献面板里就能填密钥，填好接着提交这一篇
+        onNeedAuth: () => setRefsOpen(true),
     });
 
     const refsCount = (): number => {
