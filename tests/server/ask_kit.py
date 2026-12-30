@@ -58,6 +58,9 @@ DRAFT_ROW = {
 #: 助手写完回答时的最后一行；没有这一行就是半路停了
 ENDING = {"followups": ["训练要多少卡？"]}
 
+#: 等助手停住最多等这么多秒
+_PATIENCE = 10
+
 Line = dict[str, Any] | str | int | Exception | None
 
 
@@ -81,7 +84,8 @@ class Assistant:
         self.trouble: dict[str, Exception | None] = {}
         self.prompts: list[tuple[str, str]] = []
         self.efforts: list[tuple[str, str]] = []
-        self.gate = asyncio.Event()
+        #: 放行的门；有谁停在门前
+        self.gate, self.paused = asyncio.Event(), asyncio.Event()
         for module in (plan, extract, answer):
             monkeypatch.setattr(module, "run_agent", self.run)
 
@@ -104,6 +108,7 @@ class Assistant:
         said = ""
         for line in script:
             if line is None:
+                self.paused.set()
                 await self.gate.wait()
             elif isinstance(line, Exception):
                 raise line
@@ -135,9 +140,11 @@ class Assistant:
         client.portal.call(self.gate.set)
 
     def nudge(self, client: TestClient) -> None:
-        """只放行此刻停住的，后面的照样停。"""
+        """等到有停住的，只放行这一次，后面的照样停。"""
 
-        def pulse() -> None:
+        async def pulse() -> None:
+            await asyncio.wait_for(self.paused.wait(), _PATIENCE)
+            self.paused.clear()
             self.gate.set()
             self.gate.clear()
 

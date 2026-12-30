@@ -31,6 +31,7 @@ from starlette.testclient import TestClient
 
 from texlate.server.explore import steps, study
 from texlate.server.local_agents import AgentError
+from texlate.server.schemas.explore import AskStep
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,6 +58,21 @@ def assistant(monkeypatch: pytest.MonkeyPatch) -> Assistant:
 @pytest.fixture
 def keys(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     return shelve(client, monkeypatch)
+
+
+@pytest.fixture
+def told(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """进展栏先后写过的每一句；换得再快，这里也不漏。"""
+    lines: list[str] = []
+
+    class Noted(AskStep):
+        def __setattr__(self, name: str, value: object) -> None:
+            super().__setattr__(name, value)
+            if name == "detail":
+                lines.append(self.detail)
+
+    monkeypatch.setattr(steps, "AskStep", Noted)
+    return lines
 
 
 def _written(turn: dict[str, Any]) -> bool:
@@ -200,6 +216,7 @@ class TestAnswering:
         client: TestClient,
         keys: dict[str, str],
         assistant: Assistant,
+        told: list[str],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(steps, "_QUIET", 0.01)
@@ -208,15 +225,17 @@ class TestAnswering:
         assistant.plan = [None, plan_line(LITE)]
         assistant.quotes[LITE] = [None, LITE_ROW]
         assistant.blocks = [None, PROSE, ENDING]
-        thread = ask(client, "FrameLite 快多少？")["id"]
-        for line in (
+        lines = [
             "FrameLite：小编码器能看更多帧。",
             f"第3页：{' '.join(TEXTS[LITE][3].split())}",
             "已摘到FrameLite第3页表1：时延532.3毫秒",
-        ):
-            until(client, thread, _says(line))
+        ]
+        thread = ask(client, "FrameLite 快多少？")["id"]
+        for count in range(1, len(lines) + 1):
+            until(client, thread, lambda _, n=count: {*lines[:n]} <= {*told})
             assistant.nudge(client)
         assert settle(client, thread)["status"] == "done"
+        assert [line for line in told if line in lines] == lines
 
     @pytest.mark.parametrize(
         ("agent", "effort"), [("claude", "medium"), ("agy", "low")]
