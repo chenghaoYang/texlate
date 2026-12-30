@@ -108,6 +108,24 @@ def test_added_direction_starts_high_and_searches_with_generic_terms() -> None:
     assert all(query.isascii() for query in added.queries)
 
 
+def test_renamed_direction_stays_when_its_old_name_is_added_again() -> None:
+    corpus = _library()
+    assert _act(corpus, "add", name="蛋白质设计")
+    (first,) = corpus.profile.wanted()
+    assert _act(corpus, "rename", first, name="抗体设计")
+    assert _act(corpus, "pin", first)
+    assert _act(corpus, "add", name="蛋白质设计")
+    added = [theme for theme in themes_of(corpus) if theme.id.startswith("own-")]
+    assert {(theme.name, theme.pinned) for theme in added} == {
+        ("抗体设计", True),
+        ("蛋白质设计", False),
+    }
+    # 改名后又移除的那个也留着，用现在的名字还能找回来
+    assert _act(corpus, "remove", first)
+    assert _act(corpus, "add", name="抗体设计")
+    assert _by_id(corpus)[first].pinned
+
+
 def test_queries_never_carry_titles_group_names_or_the_users_words() -> None:
     corpus = _library()
     _act(corpus, "add", name="Project Falcon 视频")

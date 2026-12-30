@@ -74,8 +74,9 @@ export default function CiteChip(props: ChipProps) {
                 };
                 return (
                     <>
-                        {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截 */}
-                        {props.tight ? "" : " "}
+                        {/* 用空格而不用外边距：标签折到下一行时，行首不会多出一截。
+                            不加空格的也留个能折的地方，一栏放不下时用得上 */}
+                        {props.tight ? "\u200b" : " "}
                         <button
                             ref={(el) => (chip = el)}
                             type="button"

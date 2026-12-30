@@ -13,10 +13,13 @@ import { choices, choose } from "./choices";
 import {
     addMore,
     bringForward,
+    callOff,
+    committed,
     drop,
     dropAll,
     existingOf,
     front,
+    nameOf,
     removable,
     sendingTotal,
     setAgain,
@@ -24,6 +27,7 @@ import {
     show,
     stage,
     start,
+    titleOf,
     wanted,
     type Item,
 } from "./stage";
@@ -38,9 +42,6 @@ const factsOf = ({ arxivId, own, file, face }: Item): string =>
     ]
         .filter(Boolean)
         .join(DOT);
-
-const nameOf = ({ face, arxivId, file }: Item): string =>
-    face.title || (arxivId ? s.arxiv(arxivId) : file!.name);
 
 /** 正在送的这一篇到了哪一步 */
 function stepOf(percent: number | undefined): string {
@@ -61,13 +62,42 @@ function StartButton(props: { children: JSX.Element }) {
             type="button"
             class="ui-pill solid lg"
             data-first
+            // 等文件读完的时候焦点还在它身上，因此不用 disabled
+            aria-disabled={stage.waiting}
             disabled={!!stage.sending || !wanted().length}
-            onClick={() => void start()}
+            onClick={start}
         >
-            <Show when={stage.sending} fallback={props.children}>
-                {sendingText()}
+            <Show when={committed()} fallback={props.children}>
+                {stage.sending ? sendingText() : s.whenReady}
             </Show>
         </button>
+    );
+}
+
+/** 主按钮旁边的几件小事。说过开始以后，还没送走时只能反悔，送的时候都收起来 */
+function Others(props: { clear: string; onClear(): void }) {
+    return (
+        <Show when={!stage.sending}>
+            <Show
+                when={!stage.waiting}
+                fallback={
+                    <button type="button" class="ui-link" onClick={callOff}>
+                        {s.callOff}
+                    </button>
+                }
+            >
+                <button type="button" class="ui-link" onClick={() => addMore()}>
+                    {s.addMore}
+                </button>
+                <button
+                    type="button"
+                    class="ui-link"
+                    onClick={() => props.onClear()}
+                >
+                    {props.clear}
+                </button>
+            </Show>
+        </Show>
     );
 }
 
@@ -78,7 +108,7 @@ function KeyForm() {
             class="home-key"
             onSubmit={(e) => {
                 e.preventDefault();
-                void start();
+                start();
             }}
         >
             <p>{s.keyNote}</p>
@@ -109,7 +139,7 @@ function KeyForm() {
     );
 }
 
-/** 这一篇需要说明的事：没提交成、已经译过，或 PDF 其实是 arXiv 论文 */
+/** 这一篇需要说明的事：没提交成、已经译过、是译文包，或 PDF 其实是 arXiv 论文 */
 function Note(props: { item: Item }) {
     const existing = () => existingOf(props.item);
     /** 要翻译时才说是用源码还是只译文件 */
@@ -126,22 +156,25 @@ function Note(props: { item: Item }) {
                 </p>
             </Show>
             <Show
-                when={!props.item.looking && !props.item.face.title}
+                when={existing()}
                 fallback={
-                    <Show when={existing()}>
-                        {(task) => (
-                            <p>
-                                {props.item.again
-                                    ? s.againNote
-                                    : isTerminal(task().status)
-                                      ? s.already
-                                      : s.alreadyRunning}
-                            </p>
-                        )}
+                    <Show when={!props.item.file && !titleOf(props.item)}>
+                        <p>{s.unknown}</p>
                     </Show>
                 }
             >
-                <p>{s.unknown}</p>
+                {(task) => (
+                    <p>
+                        {props.item.again
+                            ? s.againNote
+                            : isTerminal(task().status)
+                              ? s.already
+                              : s.alreadyRunning}
+                    </p>
+                )}
+            </Show>
+            <Show when={props.item.shared}>
+                <p>{s.sharedNote}</p>
             </Show>
             <Show when={choosing()}>
                 <p>
@@ -177,7 +210,7 @@ function One(props: { item: Item }) {
             <div class="home-note">
                 <Show
                     when={!props.item.looking || existingOf(props.item)}
-                    fallback={props.item.arxivId ? s.looking : s.reading}
+                    fallback={props.item.file ? s.reading : s.looking}
                 >
                     <Note item={props.item} />
                 </Show>
@@ -186,7 +219,11 @@ function One(props: { item: Item }) {
                 <div class="home-actions">
                     <Show
                         when={task()}
-                        fallback={<StartButton>{s.start}</StartButton>}
+                        fallback={
+                            <StartButton>
+                                {props.item.shared ? s.import : s.start}
+                            </StartButton>
+                        }
                     >
                         {(done) => (
                             <button
@@ -219,22 +256,10 @@ function One(props: { item: Item }) {
                             {props.item.again ? s.keepOld : s.again}
                         </button>
                     </Show>
-                    <Show when={!stage.sending}>
-                        <button
-                            type="button"
-                            class="ui-link"
-                            onClick={() => addMore()}
-                        >
-                            {s.addMore}
-                        </button>
-                        <button
-                            type="button"
-                            class="ui-link"
-                            onClick={() => drop(props.item.id)}
-                        >
-                            {s.removeOne}
-                        </button>
-                    </Show>
+                    <Others
+                        clear={s.removeOne}
+                        onClear={() => drop(props.item.id)}
+                    />
                 </div>
             </Show>
         </>
@@ -245,9 +270,10 @@ function One(props: { item: Item }) {
 function lineOf(item: Item): string {
     if (stage.sending?.id === item.id) return stepOf(stage.sending.percent);
     if (item.problem) return item.problem;
+    if (stage.waiting && item.file && item.looking) return s.reading;
     const task = item.again ? undefined : existingOf(item);
     const state = task && (isTerminal(task.status) ? s.skipped : s.running);
-    if (item.face.title)
+    if (item.file || titleOf(item))
         return [state, factsOf(item)].filter(Boolean).join(DOT);
     return state ?? (item.looking ? s.looking : s.unfound);
 }
@@ -300,18 +326,7 @@ function Several() {
                             ? s.startMany(wanted().length)
                             : s.start}
                     </StartButton>
-                    <Show when={!stage.sending}>
-                        <button
-                            type="button"
-                            class="ui-link"
-                            onClick={() => addMore()}
-                        >
-                            {s.addMore}
-                        </button>
-                        <button type="button" class="ui-link" onClick={dropAll}>
-                            {s.removeAll}
-                        </button>
-                    </Show>
+                    <Others clear={s.removeAll} onClear={dropAll} />
                 </div>
             </Show>
         </>
@@ -331,6 +346,11 @@ export default function Ready() {
             <Show when={!stage.adding && stage.notice}>
                 <p class="home-refused" role="alert">
                     {stage.notice}
+                </p>
+            </Show>
+            <Show when={stage.later.length}>
+                <p class="home-later" role="status">
+                    {s.later(stage.later.length)}
                 </p>
             </Show>
         </>

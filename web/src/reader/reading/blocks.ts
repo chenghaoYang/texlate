@@ -14,8 +14,9 @@ import {
     type Piece,
     type Tables,
 } from "./inline";
-import type { Note } from "./notes";
+import { textsIn, type Note } from "./notes";
 import { referenceList } from "./references";
+import { rd } from "./strings";
 import { table } from "./tables";
 
 /** 一整篇文档在排版时共用的东西 */
@@ -30,6 +31,35 @@ export interface Sheet extends Tables {
 type Lead = (lang: Lang) => Node;
 type Of<T extends DocBlock["type"]> = Extract<DocBlock, { type: T }>;
 type Bilingual = Pick<DocText, "en" | "zh"> & { seq?: number | null };
+
+/**
+ * 排一段内容；读不懂就只丢这一段，原处写明，后面的照常排。`from` 是它的数据，其中头一个
+ * 译块留在原处，看原文、跳转才找得到地方。
+ */
+function orLost(
+    from: unknown,
+    sheet: Sheet,
+    make: () => HTMLElement,
+): HTMLElement {
+    const known = sheet.places.size;
+    try {
+        return make();
+    } catch (error) {
+        console.error(error);
+        // 排到一半时登记的几块没有进页面，留着会让目录和引用指到空处
+        for (const id of [...sheet.places.keys()].slice(known))
+            sheet.places.delete(id);
+        const look = el("button", "ui-link", rd.toOriginal);
+        look.type = "button";
+        const box = el("div", "read-lost", el("span", "", rd.lost), look);
+        for (const { seq } of textsIn(from)) {
+            if (seq == null) continue;
+            box.dataset.chunk = String(seq);
+            break;
+        }
+        return box;
+    }
+}
 
 /** 界面语言不影响正文：译文一侧用中文名，原文一侧用英文名 */
 const NAMES = {
@@ -73,7 +103,11 @@ function pair<T extends keyof HTMLElementTagNameMap>(
     }
     box.classList.add("read-pair");
     sheet.originals.set(box, () => {
-        box.append(write("en", text.en, ...head("en")));
+        const original = orLost(text, sheet, () =>
+            write("en", text.en, ...head("en")),
+        );
+        original.lang = "en"; // 没写出来的那句说明也属于原文，只看译文时一起藏着
+        box.append(original);
     });
     return box;
 }
@@ -125,21 +159,14 @@ function flow(
     sheet: Sheet,
     lead?: Lead,
 ): HTMLElement[] {
-    const out: HTMLElement[] = [];
-    const [first] = blocks;
-    if (lead && first?.type !== "para") {
-        const line = el("div", "read-p");
-        line.append(pair(el("div"), "p", { en: [], zh: [] }, sheet, lead));
-        out.push(line);
-    }
-    blocks.forEach((block, at) => {
-        out.push(
-            !at && lead && block.type === "para"
-                ? named(paragraph(block, sheet, lead), block.id, sheet)
-                : draw(block, sheet),
-        );
-    });
-    return out;
+    const inside = blocks[0]?.type === "para";
+    const out = blocks.map((block, at) =>
+        draw(block, sheet, inside && !at ? lead : undefined),
+    );
+    if (!lead || inside) return out;
+    const line = el("div", "read-p");
+    line.append(pair(el("div"), "p", { en: [], zh: [] }, sheet, lead));
+    return [line, ...out];
 }
 
 // ---------------------------------------------------------------- 标题、列表、带名字的段落
@@ -278,9 +305,12 @@ const code = (block: Of<"code">): HTMLElement =>
 
 // ---------------------------------------------------------------- 总表
 
-type Drawers = {
-    [T in DocBlock["type"]]: (block: Of<T>, sheet: Sheet) => HTMLElement;
-};
+type Drawer<T extends DocBlock["type"]> = (
+    block: Of<T>,
+    sheet: Sheet,
+    lead?: Lead,
+) => HTMLElement;
+type Drawers = { [T in DocBlock["type"]]: Drawer<T> };
 
 const DRAWERS: Drawers = {
     heading,
@@ -305,13 +335,11 @@ function named<T extends HTMLElement>(box: T, id: string, sheet: Sheet): T {
     return box;
 }
 
-/** 排好一个内容块 */
-export function draw(block: DocBlock, sheet: Sheet): HTMLElement {
-    const drawer = DRAWERS[block.type] as (
-        block: DocBlock,
-        sheet: Sheet,
-    ) => HTMLElement;
-    return named(drawer(block, sheet), block.id, sheet);
+/** 排好一个内容块；`lead` 只有段落用得上 */
+export function draw(block: DocBlock, sheet: Sheet, lead?: Lead): HTMLElement {
+    const drawer = DRAWERS[block.type] as Drawer<DocBlock["type"]>;
+    const box = orLost(block, sheet, () => drawer(block as never, sheet, lead));
+    return named(box, block.id, sheet);
 }
 
 /** 一章末尾的脚注 */
@@ -320,7 +348,9 @@ export function noteList(notes: readonly Note[], sheet: Sheet): HTMLElement {
     for (const note of notes) {
         const line = el("li", "", el("span", "read-mark", String(note.number)));
         line.dataset.note = String(note.number);
-        line.append(pair(el("div"), "div", note, sheet));
+        line.append(
+            orLost(note, sheet, () => pair(el("div"), "div", note, sheet)),
+        );
         box.append(line);
     }
     return box;

@@ -58,6 +58,20 @@ def test_edits_take_effect_at_once_and_are_remembered(client: TestClient) -> Non
     assert _edit(client, "remove", theme_id=tid)["themes"] == []
 
 
+def test_settings_that_cannot_be_read_right_now_are_not_reset(
+    client: TestClient,
+) -> None:
+    _paper(client, "Faster Speculative Decoding for LLMs", "2412.00001")
+    tid = _profile(client)["themes"][0]["id"]
+    _edit(client, "rename", theme_id=tid, name="解码加速")
+    path = client.app.state.data_dir / "explore" / "profile.json"
+    path.chmod(0)
+    failed = client.get("/api/explore/profile")
+    assert failed.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    path.chmod(0o600)
+    assert [theme["name"] for theme in _profile(client)["themes"]] == ["解码加速"]
+
+
 def test_editing_an_unknown_direction_is_refused(client: TestClient) -> None:
     body = {"action": "pin", "theme_id": "nope"}
     response = client.post("/api/explore/profile", json=body)

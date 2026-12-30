@@ -9,7 +9,8 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import match_brace, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import read_arguments, spec_of
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ _RULES: Final[Mapping[str, str]] = {
 }
 _RULE: Final = re.compile(rf"\s*\\({'|'.join(_RULES)})(?![A-Za-z@])\*?")
 _FULL: Final = frozenset({"midrule", "hline", "Xhline", "specialrule", "hdashline"})
-_SPAN: Final = re.compile(r"(\d+)\s*(?:-+\s*(\d+))?")
+_SPAN: Final = re.compile(r"(\d{1,9})\s*(?:-+\s*(\d{1,9}))?")
 _TRIM: Final = re.compile(r"\s*\([^()]*\)")
 #: 单元格开头只影响外观的命令；底色另外记下。
 _DRESS: Final = re.compile(
@@ -56,7 +57,7 @@ _COLUMN: Final = re.compile(r"[lcrpmbXSJLCRYZ]")
 _ALIGN: Final = {"l": "l", "L": "l", "c": "c", "C": "c", "S": "c", "r": "r", "R": "r"}
 #: ``*{个数}{列}`` 一次重复的上限，防止恶意源码撑大内存。
 _MAX_COLUMNS: Final = 60
-_NESTED: Final = re.compile(r"\*\s*\{(\d+)\}\s*")
+_NESTED: Final = re.compile(r"\*\s*\{(\d{1,9})\}\s*")
 #: 表头最多这么多行；第一条横线来得更晚时，它只是正文里的分隔。
 _MAX_HEAD: Final = 4
 
@@ -258,7 +259,7 @@ class _TableReader:
             count, shape, inner = spans
             if count is None or shape is None:
                 return None
-            cell["span"] = min(self._integer(count), _MAX_COLUMNS)
+            cell["span"] = max(1, min(self._integer(count), _MAX_COLUMNS))
             align = _columns(self.view[slice(*shape)])
             usual = self.align[column] if column < len(self.align) else "l"
             if align and align[0] != usual:
@@ -272,7 +273,7 @@ class _TableReader:
         return None
 
     def _integer(self, span: Span) -> int:
-        found = re.search(r"-?\d+", self.view[slice(*span)])
+        found = re.search(r"-?\d{1,9}", self.view[slice(*span)])
         return int(found[0]) if found else 1
 
     def _undress(self, cell: Cell, start: int, end: int) -> Span:

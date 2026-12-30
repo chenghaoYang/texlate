@@ -32,7 +32,7 @@ import { createProof } from "./proof";
 import Ready from "./Ready";
 import Running from "./Running";
 import Sheets from "./Sheets";
-import { front, phase, stage } from "./stage";
+import { existingOf, front, phase, stage } from "./stage";
 import { s } from "./strings";
 
 const ProofPage = lazy(() => import("./ProofPage"));
@@ -107,8 +107,9 @@ export default function Tabletop(props: {
                 return [
                     phase(),
                     stage.needsKey,
-                    one && one.id,
-                    one && one.again,
+                    stage.waiting,
+                    // 读完文件才知道译过了，主按钮从「开始」换成「打开」
+                    ...(one ? [one.id, one.again, !!existingOf(one)] : []),
                 ].join();
             },
             () => {

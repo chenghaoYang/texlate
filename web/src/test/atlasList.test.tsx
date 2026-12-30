@@ -110,6 +110,22 @@ describe("搜索", () => {
         expect(found()[0]).toBe(chart.isles[1].name);
     });
 
+    it("搜到的方向再多也留着论文的位置；名字里就有这个词的排在前面", async () => {
+        const desk = await openDesk(atlasOf(300));
+        await type("模型");
+        const rows = found();
+        const isles = desk.chart.isles.map(({ name }) => name);
+        const here = rows.filter((name) => isles.includes(name));
+        const papers = rows.filter((name) => !isles.includes(name));
+        expect(here).toHaveLength(3);
+        expect(papers).toHaveLength(5);
+        const said = (names: string[]) =>
+            names.map((it) => it.includes("模型"));
+        for (const list of [here, papers])
+            expect(said(list)).toEqual(said(list).sort().reverse());
+        expect(here[0]).toContain("模型");
+    });
+
     it("上下键走到的那篇在图上点亮，Esc 先清掉要找的，再回到地图", async () => {
         const desk = await openDesk(atlasOf(57));
         const lit = () => all(".atlas-tag.is-paper-on:not([data-gone])");

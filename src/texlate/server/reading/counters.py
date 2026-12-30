@@ -25,6 +25,8 @@ _ROMAN: Final = (
     (4, "iv"),
     (1, "i"),
 )
+#: 罗马数字没有四千以上的写法，照原样写只会是一长串 m。
+_ROMAN_END: Final = 4000
 #: 显示格式互相引用的最大层数。
 _NESTING: Final = 5
 
@@ -93,7 +95,7 @@ def numeral(style: str, value: int) -> str:
     text = str(value)
     if style.lower() == "alph" and 0 < value <= len(ascii_lowercase):
         text = ascii_lowercase[value - 1]
-    elif style.lower() == "roman":
+    elif style.lower() == "roman" and 0 <= value < _ROMAN_END:
         text = ""
         for unit, sign in _ROMAN:
             text += sign * (value // unit)

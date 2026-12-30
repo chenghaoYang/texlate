@@ -282,7 +282,7 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
     );
 }
 
-/** 文末的小字：谁写的、依据多少页、去掉了几处；不满意就从这里重写 */
+/** 文末的小字：谁写的、依据多少页、去掉了几处；不满意就从这里重写，或换成留着的那份 */
 function Colophon(props: {
     reading: Reading;
     shown: InsightReading;
@@ -321,6 +321,25 @@ function Colophon(props: {
             </Show>
             <Show when={props.shown.unread.length}>
                 <p>{s.unread(props.shown.unread)}</p>
+            </Show>
+            <Show when={props.view.previous}>
+                {(kept) => (
+                    <p>
+                        {kept().finished_at
+                            ? s.kept(
+                                  assistantName(kept().agent),
+                                  dayOf(kept().finished_at!),
+                              )
+                            : s.keptEarly}{" "}
+                        <button
+                            type="button"
+                            class="ui-link"
+                            onClick={() => void props.reading.swap()}
+                        >
+                            {s.swap}
+                        </button>
+                    </p>
+                )}
             </Show>
         </footer>
     );
@@ -364,6 +383,11 @@ export default function Article(props: {
     view: View;
     context: BlockContext;
 }) {
+    /** 写过新版、又换回早期文字版的，新版还在，换上就好，不必再写一遍 */
+    const renew = () =>
+        props.view.previous && !props.view.previous.legacy
+            ? props.reading.swap()
+            : props.reading.rewrite();
     return (
         <article
             class="insight-article"
@@ -390,7 +414,7 @@ export default function Article(props: {
                     <button
                         type="button"
                         class="ui-link"
-                        onClick={() => void props.reading.rewrite()}
+                        onClick={() => void renew()}
                     >
                         {s.renew}
                     </button>

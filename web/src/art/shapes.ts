@@ -66,6 +66,26 @@ export const ngon = (
         }),
     );
 
+/** 圆角的五角星，turn 为 0 时一个角朝上 */
+export function star([x, y]: Point, r: number, turn = 0): string {
+    const tips = Array.from({ length: 10 }, (_, i): Point => {
+        const angle = turn - Math.PI / 2 + (i / 10) * Math.PI * 2;
+        const reach = i % 2 ? r * 0.52 : r;
+        return [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach];
+    });
+    // 每个角从两边各让出一截，中间用曲线接上
+    const toward = (a: Point, b: Point): Point => [
+        a[0] + (b[0] - a[0]) * 0.3,
+        a[1] + (b[1] - a[1]) * 0.3,
+    ];
+    const corners = tips.map((tip, i) => {
+        const before = toward(tip, tips[(i + 9) % 10]);
+        const after = toward(tip, tips[(i + 1) % 10]);
+        return `${at(before)}Q${at(tip)} ${at(after)}`;
+    });
+    return `M${corners.join("L")}Z`;
+}
+
 const middle = (a: Point, b: Point): Point => [
     (a[0] + b[0]) / 2,
     (a[1] + b[1]) / 2,

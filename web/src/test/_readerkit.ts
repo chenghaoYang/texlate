@@ -104,6 +104,9 @@ function chunkOf({ en, zh }: Row, seq: number): DualChunk {
     return { seq, en: masked(en), zh: masked(zh), status: "ok", ph };
 }
 
+/** 每次都算新的一版，重排稿不会用上一个用例取过的那份 */
+let editions = 0;
+
 /**
  * 重排和对照都有内容的一篇，窗格可以用真的：左右两栏是逐段的文字，不需要 pdfjs。
  * `blocks` 缺省时每行排成一段。
@@ -123,7 +126,7 @@ export function textPaper(
         pdfInfo(tid, {
             view: "html",
             reflow: true,
-            dual_url: "/dual.json",
+            dual_url: `/dual-${++editions}.json`,
             ...over,
         }),
     );

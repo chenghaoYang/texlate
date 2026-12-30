@@ -84,7 +84,7 @@ EARLY = {
             {"claim": "LVBench 下降", "evidence": cite("to 58.3", 4)},
         ],
         "limitations": ["只计编码与预填充。", "没有误差范围。"],
-        "insight": "价值主要在省时。",
+        "insight": "价值主要在「省时」。",
         "scope": "原文 PDF 共 22 页，基于全文可提取文字",
         "model": "claude-sonnet-5-6",
     },
@@ -179,8 +179,8 @@ class Paper:
     def get(self) -> dict[str, Any]:
         return self.client.get(self.url).raise_for_status().json()
 
-    def post(self, action: str, question: str = "") -> dict[str, Any]:
-        body = {"action": action, "question": question}
+    def post(self, action: str, question: str = "", **more: object) -> dict[str, Any]:
+        body = {"action": action, "question": question, **more}
         return self.client.post(self.url, json=body).raise_for_status().json()
 
     def wait(self, ready: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:

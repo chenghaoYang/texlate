@@ -185,6 +185,22 @@ def test_a_paper_that_cannot_be_read_keeps_its_title_and_spares_the_others(
         assert client.get(url).status_code == HTTPStatus.OK
 
 
+def test_a_paper_whose_source_cannot_be_read_is_still_listed(
+    client: TestClient, paper: str
+) -> None:
+    nested = r"\textbf{" * 400 + "words" + "}" * 400
+    source = _folder(client, paper).parent / "base" / "main.tex"
+    source.write_text(
+        rf"\section{{Method}}\begin{{abstract}}{nested}\end{{abstract}}", "utf-8"
+    )
+    task = {"main_tex": "main.tex"}
+    store_call(
+        client, partial(client.app.state.store.tasks.update_fields, paper, **task)
+    )
+    entry = _load(client, _loader(client))
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+
+
 def test_unpublished_papers_have_no_entry(client: TestClient, paper: str) -> None:
     store = client.app.state.store
     store_call(client, partial(store.tasks.update_fields, paper, published_rev=0))

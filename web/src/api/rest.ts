@@ -4,12 +4,14 @@
 import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
+import { s } from "./strings";
 import {
     ApiError,
     type AgentName,
     type AgentTrial,
     type AgentTrials,
-    type ArxivPaper,
+    type ArxivPapers,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -46,6 +48,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageContext,
     type PassageSpot,
     type ProbeReport,
     type Profile,
@@ -86,6 +89,9 @@ const READER_TIMEOUT_MS = 60_000;
 /** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
 const LIBRARY_TIMEOUT_MS = 60_000;
 
+/** 问 arXiv 的宽限：服务端每三秒才能问它一次，前面有别的事时要排队 */
+const ARXIV_TIMEOUT_MS = 60_000;
+
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -120,8 +126,12 @@ async function fetchResponse(
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
     }).catch((cause: unknown) => {
-        // 取消和超时不是这种错误；只有没连上才去探测
-        if (cause instanceof TypeError) void reportUnreachable();
+        if (cause instanceof TypeError) {
+            void reportUnreachable();
+            throw new TypeError(s.unreachable, { cause });
+        }
+        if (cause instanceof DOMException && cause.name === "TimeoutError")
+            throw new DOMException(s.slow, cause.name);
         throw cause;
     });
     if (!res.ok) {
@@ -204,7 +214,7 @@ function xhrRequest<T>(
         };
         xhr.onerror = () => {
             cleanupAbort();
-            reject(new TypeError("failed to fetch"));
+            reject(new TypeError(s.unreachable));
         };
         xhr.onabort = () => {
             cleanupAbort();
@@ -215,7 +225,7 @@ function xhrRequest<T>(
         xhr.timeout = UPLOAD_TIMEOUT_MS;
         xhr.ontimeout = () => {
             cleanupAbort();
-            reject(new TypeError("upload timeout"));
+            reject(new TypeError(s.slow));
         };
         // init.signal 接 abort——上传路此前丢 signal，取消语义传不进 XHR
         if (sig) {
@@ -296,6 +306,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
@@ -325,6 +340,9 @@ export const api = {
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
+    passageContext: (id: string, page: number, quote: string) =>
+        request<PassageContext>(passagePath(id, page, quote, "/context")),
     /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
     passageUrl: (id: string, page: number, quote: string) =>
         BASE + passagePath(id, page, quote, "/image"),
@@ -387,9 +405,12 @@ export const api = {
         throw new Error("Incomplete task list");
     },
 
-    /** 开始翻译之前认一认是哪篇：题目、作者、页数与摘要 */
-    arxivPaper: (arxivId: string) =>
-        request<ArxivPaper>(`/arxiv/${encodeURIComponent(arxivId)}`),
+    /** 几篇论文的题目、作者、页数与摘要，键是问的编号；没有查到的不在里面 */
+    arxivPapers: (ids: readonly string[]) =>
+        request<ArxivPapers>(
+            `/arxiv?${new URLSearchParams(ids.map((id) => ["ids", id]))}`,
+            { signal: AbortSignal.timeout?.(ARXIV_TIMEOUT_MS) ?? null },
+        ),
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),

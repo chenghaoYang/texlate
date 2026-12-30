@@ -3,6 +3,11 @@
 import type { ReadingSpot } from "../../api/client";
 import { quoted } from "./dom";
 
+/** 文章开头，连题目一起露出来 */
+export const START: ReadingSpot = { block: "", fraction: 0, part: 0 };
+export const atStart = ({ block, seq }: ReadingSpot): boolean =>
+    !block && seq === undefined;
+
 interface Extent {
     top: number;
     bottom: number;

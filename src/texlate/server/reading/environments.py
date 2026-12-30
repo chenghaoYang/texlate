@@ -11,7 +11,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.texscan import VERBATIM_ENVS
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.macros import argument_count
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -197,7 +199,7 @@ def _options(view: str, pos: int, limit: int = _MAX_OPTIONS) -> tuple[list[str],
 
 def _signature(options: list[str]) -> str:
     """``[2][缺省值]`` → ``om``。"""
-    count = int(options[0]) if options and options[0].strip().isdigit() else 0
+    count = argument_count(options)
     optional = len(options) > 1 and count > 0
     return "o" * optional + "m" * (count - optional)
 

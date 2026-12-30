@@ -12,6 +12,7 @@ import {
 } from "../api/client";
 import { lastSeen } from "../insight/reading";
 import { settingsStore } from "../stores/settings";
+import { clearUndo } from "../stores/undo";
 import { card } from "./_papers";
 
 export const ID = "t1";
@@ -103,10 +104,14 @@ export function installAssistants() {
     return vi.spyOn(settingsStore, "save").mockResolvedValue({});
 }
 
-export function serveInsight(given: Partial<InsightState> = {}) {
+type Given = Partial<InsightState> & { previous?: InsightReading | null };
+
+export function serveInsight(given: Given = {}) {
     lastSeen.clear(); // 每个用例从没看过开始
-    const state: InsightState = {
+    clearUndo();
+    const state: InsightState & { previous: InsightReading | null } = {
         reading: null,
+        previous: null,
         draft: null,
         thread: [],
         papers: { [KEY]: card(KEY, { task_id: ID, title: "LiteFrame" }) },
@@ -127,6 +132,11 @@ export function serveInsight(given: Partial<InsightState> = {}) {
                 state.thread.push(
                     turn(question, { status: "running", blocks: [] }),
                 );
+            else if (action === "restore")
+                [state.reading, state.previous] = [
+                    state.previous,
+                    state.reading,
+                ];
             else if (action === "stop_answer") last!.status = "stopped";
             else if (action === "stop")
                 state.draft = state.reading

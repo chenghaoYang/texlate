@@ -38,7 +38,6 @@ export const pt = pick(
         askThese: (q: string, n: number) =>
             n === 1 ? `就这篇论文提问：${q}` : `就这 ${n} 篇提问：${q}`,
         follow: (q: string) => `关注「${q}」这个方向`,
-        followed: (q: string) => `已关注「${q}」`,
         translate: (id: string) => `翻译 arXiv ${id}`,
         papers: (n: number) => `${n} 篇`,
         turns: (n: number) => `${n} 个问题`,
@@ -85,7 +84,6 @@ export const pt = pick(
                 ? `Ask about this paper: ${q}`
                 : `Ask about these ${n} papers: ${q}`,
         follow: (q: string) => `Follow “${q}”`,
-        followed: (q: string) => `Following “${q}”`,
         translate: (id: string) => `Translate arXiv ${id}`,
         papers: (n: number) => (n === 1 ? "1 paper" : `${n} papers`),
         turns: (n: number) => (n === 1 ? "1 question" : `${n} questions`),

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from operator import itemgetter
@@ -24,7 +24,7 @@ from texlate.server._common import task_file_path
 from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
-from texlate.server.http import _api_error
+from texlate.server.http import _api_error, _ApiError
 from texlate.server.insight_prompt import Material, neighbours
 from texlate.server.insight_writer import InsightError, Scribe
 from texlate.server.local_agents import AgentError
@@ -45,6 +45,7 @@ from texlate.server.schemas.explore import AskTurn, PaperCard
 from texlate.server.schemas.insight import (
     InsightBrief,
     InsightIndex,
+    InsightKept,
     InsightPace,
     InsightReading,
     InsightState,
@@ -52,7 +53,7 @@ from texlate.server.schemas.insight import (
 from texlate.server.store import ACTIVE_STATUSES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
 
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.common import AgentName
@@ -68,6 +69,7 @@ _MAX_ANSWERS = 2
 _RECENT = 5
 _LIVE = ("queued", "running")
 _DISK = "写不进磁盘，请先腾出一些空间"
+_UNREAD = "这篇的精读一时没能从磁盘读出来，请稍后再试"
 _LEFT = "写到一半时应用退出了"
 
 _Kind = Literal["reading", "answer"]
@@ -130,6 +132,7 @@ class InsightService:
         waiting = file.reading is None or self._running(row["id"], "reading")
         return InsightState(
             reading=file.reading,
+            previous=_kept(file.previous),
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
@@ -163,6 +166,21 @@ class InsightService:
         file.draft.status, file.draft.error = "queued", ""
         file.draft.started_at = time.time()
         self._start(row, file, "reading", partial(self._read, row, file, fresh=fresh))
+
+    def restore(self, row: dict[str, Any], finished_at: float | None) -> None:
+        """换成 ``finished_at`` 那时写成的一份，现在这份留着；已经是它时什么都不做。"""
+        file = self._open(row)
+        now, kept = file.reading, file.previous
+        if now and now.finished_at == finished_at:
+            return
+        if kept is None or kept.finished_at != finished_at:
+            raise _api_error(404, "那一份精读已经不在了", "not_found")
+        swapped = {"reading": kept, "previous": now}
+        try:
+            self._save(row["id"], file.model_copy(update=swapped))
+        except InsightError as exc:
+            raise _api_error(507, _DISK, "storage_full") from exc
+        file.reading, file.previous = kept, now
 
     def ask(self, row: dict[str, Any], question: str) -> None:
         """追问；重问刚才失败或停下的同一个问题时，写在那一轮里。"""
@@ -220,10 +238,12 @@ class InsightService:
     ) -> None:
         """先存下这一次再开始；存不下就当没有开始过，免得写完才发现放不进去。"""
         task_id = row["id"]
+        if task_id not in self._live:
+            with _readable():
+                set_aside(self._deps.edition(row))
         try:
-            set_aside(self._deps.edition(row))
             self._save(task_id, file)
-        except (OSError, InsightError) as exc:
+        except InsightError as exc:
             _halt(file, kind)
             raise _api_error(507, _DISK, "storage_full") from exc
         paper = self._live.setdefault(task_id, _Paper(file))
@@ -279,7 +299,7 @@ class InsightService:
         material, total = await self._gather(row, file)
         draft.pages, draft.abstract_only = total, material.abstract_only
         draft.unread = [n for n in range(1, total + 1) if n not in material.pages]
-        await Scribe(material, agent, saved).read(draft, fresh=fresh)
+        await Scribe(material, agent, saved).read(draft, old=file.reading, fresh=fresh)
 
     async def _answer(self, row: dict[str, Any], file: InsightFile) -> None:
         turn, saved = file.thread[-1], partial(self._save, row["id"], file)
@@ -329,7 +349,8 @@ class InsightService:
             for job in paper.jobs.values():
                 job.cancel()
             del self._live[task_id]
-        file = load_insight(edition)
+        with _readable():
+            file = load_insight(edition)
         if file is None:
             return InsightFile(rev=edition.rev, original=edition.original)
         if file.version == VERSION and not file.original and edition.original:
@@ -372,19 +393,19 @@ class InsightService:
         return {row["id"]: self._glance(row) for row in rows if row["published_rev"]}
 
     def _glance(self, row: dict[str, Any]) -> _Glance:
-        """没有作业时只在文件变化后重读。"""
+        """没有作业时只在文件变化后重读；读不出来的这次先空着，不连累整个列表。"""
         task_id = row["id"]
         if task_id in self._live:
             return _glance(self._open(row))
         edition = self._deps.edition(row)
         try:
             changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
-        except OSError:
+            cached = self._glances.get(task_id)
+            if cached is None or cached[:2] != (edition, changed):
+                cached = (edition, changed, _glance(self._open(row)))
+                self._glances[task_id] = cached
+        except (OSError, _ApiError):
             return _Glance()
-        cached = self._glances.get(task_id)
-        if cached is None or cached[:2] != (edition, changed):
-            cached = (edition, changed, _glance(self._open(row)))
-            self._glances[task_id] = cached
         return cached[2]
 
     def _pace(self, glances: dict[str, _Glance]) -> InsightPace | None:
@@ -453,6 +474,15 @@ class InsightService:
             raise _api_error(409, "原文 PDF 尚未就绪，暂时无法精读", "conflict")
 
 
+@contextmanager
+def _readable() -> Iterator[None]:
+    """存档一时读不出来时返回 503，不当成没有，否则下次写入就把它盖掉了。"""
+    try:
+        yield
+    except OSError as exc:
+        raise _api_error(503, _UNREAD, "not_ready") from exc
+
+
 def _settle(file: InsightFile, kind: _Kind, error: str = "") -> None:
     """记下一项作业的结局；精读写完后取代上一份，失败时上一份保持原样。"""
     target = file.draft if kind == "reading" else file.thread[-1]
@@ -463,6 +493,7 @@ def _settle(file: InsightFile, kind: _Kind, error: str = "") -> None:
     if kind == "reading" and file.draft:
         file.draft.stage, file.draft.writing = "", None
         if not error:
+            file.previous = file.reading or file.previous
             file.reading, file.draft = file.draft, None
 
 
@@ -479,13 +510,22 @@ def _halt(file: InsightFile, kind: _Kind) -> None:
 
 def _mentioned(file: InsightFile) -> list[str]:
     """精读与回答里推荐到的论文键。"""
-    readings = [reading for reading in (file.reading, file.draft) if reading]
+    versions = (file.reading, file.previous, file.draft)
+    readings = [reading for reading in versions if reading]
     blocks = [
         *(b for reading in readings for s in reading.sections for b in s.blocks),
         *(b for turn in file.thread for b in turn.blocks),
     ]
     picks = [item for b in blocks if isinstance(b, PapersBlock) for item in b.items]
     return list(dict.fromkeys(item.paper for item in picks))
+
+
+def _kept(reading: InsightReading | None) -> InsightKept | None:
+    if reading is None:
+        return None
+    return InsightKept(
+        agent=reading.agent, finished_at=reading.finished_at, legacy=reading.legacy
+    )
 
 
 def _glance(file: InsightFile) -> _Glance:
@@ -500,20 +540,21 @@ def _glance(file: InsightFile) -> _Glance:
 
 
 def _brief(file: InsightFile) -> InsightBrief | None:
-    """重写时显示新的进度，否则显示已写完的那份。"""
+    """重写时显示新的进度，否则显示已写完的那份；没写成的重写另外说明是谁、为什么。"""
     draft = file.draft
     shown = draft if draft and draft.status in _LIVE else file.reading or draft
     if shown is None:
         return None
+    last = draft or shown
     return InsightBrief(
         status=shown.status,
-        agent=shown.agent,
+        agent=last.agent,
         written=len(shown.sections),
         takeaway=takeaway(file.reading or shown),
-        error=draft.error if draft else "",
+        error=last.error,
         questions=len(file.thread),
         legacy=shown.legacy,
-        finished_at=shown.finished_at,
+        finished_at=last.finished_at,
     )
 
 

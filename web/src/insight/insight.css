@@ -6,6 +6,8 @@
     --insight-ground: var(--panel);
     /* 「Aa」里放大正文时，标题跟着放大，否则正文会和标题一样大；缩小时标题不变 */
     --grow: max(1, var(--type-zoom, 1));
+    /* 正文一行有多宽，和 blocks.css 里够宽时算出来的一样。结论与“更多”对着它的右缘 */
+    --line: calc(684px * var(--type-zoom, 1));
     container: insight / inline-size;
     display: flex;
     flex-direction: column;
@@ -81,8 +83,9 @@
     font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
 }
 
-/* 全文的结论，字最大；紧跟着的条件、代价与疑点回到正文大小 */
+/* 全文的结论，字最大，和正文一样宽；紧跟着的条件、代价与疑点回到正文大小 */
 .insight-section > .insight-verdict {
+    max-width: var(--line);
     font: 600 calc(21px * var(--grow)) / 1.52 var(--font-title);
     text-wrap: balance;
 }
@@ -121,7 +124,6 @@
 
 [data-early] .insight-section > .insight-verdict {
     font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
-    text-wrap: pretty;
 }
 .insight-folded {
     position: relative;
@@ -139,7 +141,7 @@
 /* 压在第三行的末尾，把省略号盖住。节比正文宽时，照正文的右缘放 */
 .insight-folded > .insight-unfold {
     position: absolute;
-    right: max(0px, 100% - 684px);
+    right: max(0px, 100% - var(--line));
     bottom: 0;
     padding: 4px 0 4px 4em;
     background: linear-gradient(
@@ -154,7 +156,7 @@
     animation: ui-fade-in 0.4s ease-out;
 }
 
-/* 还没写过：邀请摆在正中，不留目录的位置 */
+/* 还没写过，或者没读到：一段话摆在正中，不留目录的位置 */
 .insight-page.blank {
     display: grid;
     flex: 1;
@@ -276,11 +278,6 @@
     flex: 1 1 14em;
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
-}
-.insight-halted small {
-    display: block;
-    color: var(--ink-3);
-    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* ---------- 追问 ---------- */

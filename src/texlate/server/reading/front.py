@@ -9,7 +9,8 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.environments import read_arguments
 from texlate.server.reading.inline import plain
 from texlate.server.reading.outline import Env

@@ -26,6 +26,12 @@ class ArxivPaper(BaseModel):
     pages: int | None = None
 
 
+class ArxivPapers(BaseModel):
+    """一起问的几篇论文，键是问的写法；不是编号或查不到的不在里面。"""
+
+    papers: dict[str, ArxivPaper]
+
+
 class ProofPart(TypedDict):
     """校样上的一项。``figure`` 与 ``table`` 的文字是题注，``number`` 是标题或图表的编号。"""
 
@@ -56,4 +62,4 @@ class Proof(TypedDict):
     parts: list[ProofPart]
 
 
-__all__ = ["ArxivPaper", "Proof", "ProofPart", "ProofSection"]
+__all__ = ["ArxivPaper", "ArxivPapers", "Proof", "ProofPart", "ProofSection"]

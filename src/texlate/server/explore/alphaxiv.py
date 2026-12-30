@@ -35,6 +35,8 @@ _SUBJECTS = ("Computer Science", "stat.ML")
 _PARALLEL = 4
 _PAUSE = 60.0
 _TOPIC = re.compile(r"^[a-z][a-z0-9-]+$")
+#: 对方给的内容形状不对时，解析会抛出的几种错误
+_ODD = (AttributeError, TypeError, ValueError)
 
 
 def _new_client() -> httpx.AsyncClient:
@@ -102,7 +104,7 @@ class AlphaXiv:
             return None
         return [
             (known_id(entry.get("arxivId")), str(entry.get("text") or ""))
-            for entry in body.get("entries") or []
+            for entry in _list(body.get("entries"))
             if isinstance(entry, dict)
         ]
 
@@ -118,7 +120,7 @@ class AlphaXiv:
                 group | version | {"authors": authors, "organization_info": orgs}
             )
             return (card, str(version["id"])) if card else None
-        except (KeyError, TypeError, AttributeError):
+        except (KeyError, *_ODD):
             return None
 
     async def chinese(self, version_id: str) -> dict[str, str] | None:
@@ -224,8 +226,18 @@ def card_of(record: dict[str, Any]) -> PaperCard | None:
 
 
 def _cards(records: object) -> list[PaperCard]:
-    rows = records if isinstance(records, list) else []
-    return [c for r in rows if isinstance(r, dict) and (c := card_of(r)) is not None]
+    """各条的名片；有一条形状古怪、读不成，只丢它自己。"""
+    cards = []
+    for record in _list(records):
+        try:
+            cards.append(card_of(record))
+        except _ODD as error:
+            log.info("alphaXiv 有一条读不成，跳过（%s）", type(error).__name__)
+    return [card for card in cards if card]
+
+
+def _list(value: object) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _dict(value: object) -> dict[str, Any]:

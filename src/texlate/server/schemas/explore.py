@@ -232,11 +232,15 @@ class ProfileAction(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    """对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。"""
+    """对论文的反馈。``key`` 与 ``keys`` 合并生效，几篇一起时是同一种反馈。
+
+    ``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    key: str
+    key: str = ""
+    keys: list[str] = Field(default_factory=list, max_length=5000)
     signal: Literal["open", "save", "unsave", "more", "less", "undo", "hide", "unhide"]
 
 
