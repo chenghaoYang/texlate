@@ -522,7 +522,7 @@ export const api = {
         request<SlimReport>(`/tasks/slim${opts?.dry ? "?dry=1" : ""}`, {
             method: "POST",
         }),
-    // needs_auth 任务重试必须重带 X-Texlate-Key（BYOK 经 headers 透传）
+    // 用一次性密钥建的任务要重带密钥，其余用设置里的
     retry: (
         taskId: string,
         body?: { main?: string; options?: object },

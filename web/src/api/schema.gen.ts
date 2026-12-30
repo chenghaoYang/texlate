@@ -379,6 +379,7 @@ export interface components {
       caption?: components["schemas"]["DocText"];
       id: string;
       kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
       number: string;
       type: "float";
     };

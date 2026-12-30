@@ -2268,7 +2268,7 @@
       },
       "DocFloat": {
         "additionalProperties": false,
-        "description": "带题注的图、表、算法或代码清单。",
+        "description": "带题注的图、表、算法或代码清单。\n\n``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。",
         "properties": {
           "blocks": {
             "items": {
@@ -2286,6 +2286,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FloatKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
           },
           "number": {
             "title": "Number",

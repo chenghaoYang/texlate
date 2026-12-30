@@ -12,6 +12,8 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 同缓存键的活跃任务通过数据库去重索引避免重复执行；冲突时返回 HTTP 409 与现存 `task_id`，客户端可收养并继续跟踪。任务级缓存键与共享包指纹统一由 `pipeline/share.py` 定义。`task_usage` 聚合真实调用次数、输入/输出/缓存命中 token 与 API 延迟。
 
+提交时没有可用密钥的任务直接停在 `needs_auth`，从没跑过。之后有了密钥，`POST /api/task/{task_id}/retry` 与重新提交同一篇都接着这一条：模型、端点与缓存键换成那时的缺省渠道，点名要的模型和指定的渠道不变；仍没有密钥时，前者返回 401，后者返回 200 与原来那条。用请求头密钥建的任务重试时必须重带密钥。
+
 ### 论文库与发现
 
 `GET /api/tasks` 通过文件登记表判断是否同时存在 `dual_json` 和 `zh_pdf` 或 `zh_html`，结果写入 `readable`。执行状态仍由 `status` 表示。可读行有已保存的阅读位置时，`last_read_at` 返回 `reading.json` 的修改时间，单位为 Unix 秒。取源成功后，任务标题优先使用对应 arXiv 版本的元数据，查询失败时保留已有标题。
