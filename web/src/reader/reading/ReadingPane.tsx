@@ -126,15 +126,12 @@ export default function ReadingPane(props: Props) {
         return box.top + box.height * FOCUS_LINE;
     };
     const lineY = () => focus.line() ?? restY();
-    /** 没往下滚过，线也还没进正文，就是在文章开头 */
+    /** 没往下滚过就是在开头，哪怕题目短、阅读线已经落在正文里 */
     const spot = () => {
         if (!page) return null;
         const line = focus.line();
-        const above =
-            line === undefined || line < body.getBoundingClientRect().top;
-        return above && scroller.scrollTop <= 1
-            ? START
-            : spotAt(page.tops, line ?? restY());
+        if (line === undefined && scroller.scrollTop <= 1) return START;
+        return spotAt(page.tops, line ?? restY());
     };
 
     // ---------- 排版 ----------
@@ -352,7 +349,8 @@ export default function ReadingPane(props: Props) {
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        target ??= seen;
+        // 还停在题目那里，就不用动
+        if (seen && !atStart(seen)) target ??= seen;
         land();
     };
     /** 少见的公式字体用到时才去取，取来后表格会变宽 */
