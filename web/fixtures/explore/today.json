@@ -7,6 +7,8 @@
         "stories": [
             {
                 "id": "think-longer",
+                "values": [],
+                "beside": null,
                 "format": "cover",
                 "kicker": "今日主线",
                 "title": "多想一会儿，值不值",
@@ -123,6 +125,8 @@
             },
             {
                 "id": "gap-verifier",
+                "values": [],
+                "beside": null,
                 "format": "gap",
                 "kicker": "还没人回答",
                 "title": "验证器自己答错了，多想还有用吗",
@@ -144,6 +148,8 @@
             },
             {
                 "id": "number-draft",
+                "values": [],
+                "beside": null,
                 "format": "number",
                 "kicker": "一个数字",
                 "title": "2.8×",
@@ -192,6 +198,8 @@
             },
             {
                 "id": "grpo-bias",
+                "values": [],
+                "beside": null,
                 "format": "versus",
                 "kicker": "两种看法",
                 "title": "GRPO 真的需要那么多技巧吗",
@@ -277,6 +285,8 @@
             },
             {
                 "id": "cache-line",
+                "values": [],
+                "beside": null,
                 "format": "thread",
                 "kicker": "一条脉络",
                 "title": "缓存越用越省的这一路",
@@ -341,6 +351,8 @@
             },
             {
                 "id": "question-sink",
+                "values": [],
+                "beside": null,
                 "format": "question",
                 "kicker": "想一想",
                 "title": "为什么丢掉开头几个词元，模型就崩了",
@@ -368,6 +380,8 @@
             },
             {
                 "id": "primer-instruct",
+                "values": [],
+                "beside": null,
                 "format": "primer",
                 "kicker": "补一课",
                 "title": "用人类反馈训练语言模型遵循指令",
