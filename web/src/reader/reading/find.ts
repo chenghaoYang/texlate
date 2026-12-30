@@ -136,11 +136,12 @@ export function createFinder(place: FindPlace): Finder {
         if (hits.length) elsewhere = other.side;
     };
 
+    const stopped = () => (at < 0 ? undefined : text().range(hits[at]));
     const paint = (around = at) => {
         const spare = Math.max(hits.length - PAINTED, 0);
         painted = Math.min(Math.max(around - PAINTED / 2, 0), spare);
         const { range } = text();
-        now = at < 0 ? undefined : range(hits[at]);
+        now = stopped();
         if (!hits.length) return marks.clear();
         const near =
             last?.highlightAll === false
@@ -211,12 +212,14 @@ export function createFinder(place: FindPlace): Finder {
         const stepping = known && query.type === "again";
         const straight = stepping ? step(!!query.findPrevious) : start(query);
         last = query;
-        paint();
+        now = stopped();
         const state = outcome();
         const wrapped = hits.length > 0 && !straight;
         tell(wrapped ? FIND_STATE.wrapped : state);
         arrived = !!now;
         if (now) place.reveal(now, stepping);
+        // 展开了收着的、横着滑过了宽表，之后的位置才作数
+        paint();
     };
 
     const clear = () => {

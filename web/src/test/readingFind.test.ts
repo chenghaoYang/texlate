@@ -541,6 +541,26 @@ describe("没有系统高亮的浏览器", () => {
         await vi.advanceTimersByTimeAsync(1000);
         expect(heard).toHaveBeenCalledOnce();
     });
+
+    it("宽表横着滑过去之后色块跟到新的位置，手滑也跟着", async () => {
+        vi.useFakeTimers();
+        await open([]);
+        const cell = el("p", "", "loss");
+        const table = article.appendChild(el("div", "read-frame", cell));
+        Range.prototype.getClientRects = () =>
+            [
+                new DOMRect(900 - table.scrollLeft, 0, 60, 20),
+            ] as unknown as DOMRectList;
+        const left = () => bars(".now")[0].style.left;
+        const origin = article.getBoundingClientRect().left;
+        reveal.mockImplementationOnce(() => (table.scrollLeft = 580));
+        find("loss");
+        expect(left()).toBe(`${320 - origin}px`);
+        table.scrollLeft = 700;
+        table.dispatchEvent(new Event("scroll"));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(left()).toBe(`${200 - origin}px`);
+    });
 });
 
 describe("选中一段再去查", () => {
