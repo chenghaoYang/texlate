@@ -4,6 +4,7 @@ import { pick } from "../../i18n/pick";
 
 export const h = pick(
     {
+        remove: "删除这处批注",
         unsaved: (n: number) =>
             n === 1 ? "这处批注还没存下来" : `有 ${n} 处批注还没存下来`,
         saveAgain: "再存一次",
@@ -14,6 +15,7 @@ export const h = pick(
             `译文换了一版，有 ${n} 处批注找不到原来的字，没有显示`,
     },
     {
+        remove: "Delete Highlight",
         unsaved: (n: number) =>
             n === 1
                 ? "This highlight isn\u2019t saved yet"
