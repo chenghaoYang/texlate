@@ -293,15 +293,13 @@ export default function PdfPane(props: PdfPaneProps) {
         });
     });
 
-    // 纸面色板变化 → applyTheme（切回 "none" 时自动 detach Blender；首挂已按当前色板渲染，跳过冗余 2× 重绘）
+    // 纸色变了就重画；刚打开时已经按当时的纸色画好，不必再画一遍
     let prevPaletteKey: string | null = null;
     createEffect(() => {
         const s = session();
         if (!s || !s.loaded()) return;
         const th = currentPdfTheme();
-        const key = th
-            ? `${th.background}|${th.foreground}|${!!th.invertImages}`
-            : "";
+        const key = th ? `${th.background}|${th.foreground}` : "";
         if (prevPaletteKey === null) {
             prevPaletteKey = key;
             return;
