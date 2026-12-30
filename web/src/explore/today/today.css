@@ -785,28 +785,127 @@
 
 /* ---------- 结尾 ---------- */
 
-.today-end {
-    height: 236px;
+.today-close {
     margin-top: var(--gap-8);
 }
-.today-end > div:last-child {
-    display: grid;
-    justify-items: start;
-    gap: 6px;
-    max-width: 62%;
-    padding: 28px 32px;
+/* 下面留出来的是山 */
+.today-end {
+    padding-bottom: 96px;
+}
+/* 右边留给太阳、月亮和星星 */
+.today-end-words {
+    max-width: 64%;
+    padding: 32px 32px 0;
 }
 .today-end h2 {
-    font: 700 var(--text-title-lg) var(--font-title);
+    font: 700 var(--text-large) var(--font-title);
 }
 .today-end p {
+    margin-top: 4px;
     color: var(--print-soft);
-    font: 400 var(--text-body) var(--font-ui);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.today-end .today-actions {
+    margin-top: 12px;
 }
 .today-end .ui-pill {
-    margin-top: 8px;
     background: color-mix(in srgb, var(--print) 9%, transparent);
     color: var(--print);
+}
+.today-wishes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 24px;
+}
+.today-wishes > h3,
+.today-end .today-wishes > p {
+    flex-basis: 100%;
+    margin: 0;
+}
+.today-wishes > h3 {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.today-end .today-wishes > p {
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-wish {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px 0 10px;
+    border: 0;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--print) 11%, transparent);
+    color: var(--print);
+    font: 500 var(--text-body) var(--font-ui);
+    transition:
+        background-color var(--fade),
+        color var(--fade),
+        scale var(--spring-quick);
+}
+.today-wish:hover {
+    background: color-mix(in srgb, var(--print) 18%, transparent);
+}
+.today-wish:active {
+    scale: 0.96;
+}
+.today-wish > svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+}
+.today-wish[aria-pressed="true"] {
+    background: var(--print);
+    color: var(--print-ground);
+}
+.today-wish[aria-pressed="true"] > svg {
+    fill: #f2a227;
+    stroke: #f2a227;
+}
+/* 星星亮起来的那一下 */
+.today-glint {
+    position: absolute;
+    width: 72px;
+    height: 72px;
+    margin: -36px 0 0 -36px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgb(255 226 150 / 0.9),
+        rgb(255 210 120 / 0.35) 32%,
+        transparent 68%
+    );
+    opacity: 0;
+    pointer-events: none;
+    animation: today-glint 0.9s ease-out;
+}
+@keyframes today-glint {
+    from {
+        opacity: 1;
+        scale: 0.2;
+    }
+    40% {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+        scale: 1.5;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .today-glint {
+        display: none;
+    }
+}
+/* 像书末的版权页 */
+.today-colophon {
+    margin: var(--gap-4) 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* 与 arrange.ts 一致：放不下一宽一窄时只排一列 */
