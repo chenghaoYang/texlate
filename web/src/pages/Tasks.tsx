@@ -114,6 +114,10 @@ export default function Tasks() {
             .filter(Boolean)
             .join(s.of);
     });
+    /** 库里还没有论文，正在存过的里面找。平时那块牌子上写着去处，不必再列筛选 */
+    const seekingKept = () =>
+        desk.outside().length > 0 &&
+        (desk.tags().size > 0 || !!desk.query().trim());
     const failed = createMemo(() => papersIn("failed"));
     const studied = createMemo(() => desk.all().filter(canStudy));
 
@@ -336,7 +340,7 @@ export default function Tasks() {
                 when={taskStore.state.loaded || taskStore.state.loadError}
                 fallback={<div class="lib-waiting" aria-hidden="true" />}
             >
-                <Show when={desk.inScope().length || desk.outside().length}>
+                <Show when={desk.inScope().length || seekingKept()}>
                     <FilterBar desk={desk} />
                 </Show>
                 <Show

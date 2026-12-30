@@ -185,6 +185,9 @@ export const s = pick(
         // 没有内容时
         empty: "论文库还是空的",
         emptyText: "翻译过的论文都会收在这里，随时可以接着读。",
+        emptyKept: (n: number) =>
+            `存下的 ${n} 篇在「稍后读」里，翻译之后才会收进来。`,
+        toKept: "看看稍后读",
         toTranslate: "翻译一篇论文",
         toCharts: "看看榜单",
         emptyGroup: (group: string) => `「${group}」里还没有论文`,
@@ -382,6 +385,9 @@ export const s = pick(
         empty: "Your library is empty",
         emptyText:
             "Every paper you translate is kept here, ready to pick up again.",
+        emptyKept: (n: number) =>
+            `Papers join the library once they are translated. You have ${papers(n)} saved for later.`,
+        toKept: "Show Saved Papers",
         toTranslate: "Translate a Paper",
         toCharts: "See the Charts",
         emptyGroup: (group: string) => `No papers in “${group}” yet`,

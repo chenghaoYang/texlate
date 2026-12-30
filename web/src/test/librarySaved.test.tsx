@@ -150,11 +150,16 @@ describe("在清单里", () => {
         expect(listed()).toEqual(["running", "broken", video.key]);
     });
 
-    it("论文库空着，存过的也看得到", async () => {
+    it("论文库空着时指向存过的，点了就列出来，再点标签回到空的样子", async () => {
         await openLibrary({ tasks: {}, saved: [video] });
-        expect(text($$(".today-plaque")[0])).toContain("论文库还是空的");
-        await later();
+        const empty = () => text($$(".today-plaque")[0]);
+        expect(empty()).toContain("存下的1篇在「稍后读」里");
+        expect(chips()).toEqual([]);
+        await choose("看看稍后读");
         expect(listed()).toEqual([video.key]);
+        await later();
+        expect(listed()).toEqual([]);
+        expect(empty()).toContain("论文库还是空的");
     });
 
     it("看某一组时没有它们", async () => {

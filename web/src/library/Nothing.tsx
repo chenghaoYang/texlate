@@ -42,14 +42,31 @@ export default function Nothing(props: { desk: Desk }) {
                     art={{ motif: "strata", hue: 85, seed: 11 }}
                     design={shelves}
                     title={s.empty}
-                    text={s.emptyText}
+                    text={
+                        desk.outside().length
+                            ? s.emptyKept(desk.outside().length)
+                            : s.emptyText
+                    }
                 >
                     <Link class="ui-pill solid lg" to={{ page: "home" }}>
                         {s.toTranslate}
                     </Link>
-                    <Link class="ui-pill lg" to={{ page: "charts" }}>
-                        {s.toCharts}
-                    </Link>
+                    <Show
+                        when={desk.outside().length}
+                        fallback={
+                            <Link class="ui-pill lg" to={{ page: "charts" }}>
+                                {s.toCharts}
+                            </Link>
+                        }
+                    >
+                        <button
+                            type="button"
+                            class="ui-pill lg"
+                            onClick={() => desk.toggleTag("saved")}
+                        >
+                            {s.toKept}
+                        </button>
+                    </Show>
                 </Plaque>
             }
         >
