@@ -189,7 +189,6 @@ def test_the_usual_wait_comes_from_recent_readings_by_the_chosen_assistant(
     client: TestClient, agent: Agent
 ) -> None:
     paper = Paper(client)
-    assert paper.get()["pace"] is None
     reading = paper.read()["reading"]
     # 从轮到这篇时算起，写好第一块、全部写完各记一次。
     assert reading["started_at"] <= reading["first_at"] <= reading["finished_at"]
@@ -213,8 +212,20 @@ def test_the_usual_wait_comes_from_recent_readings_by_the_chosen_assistant(
     assert Paper(client).get()["pace"] == {"first": 40, "whole": 80}
     index = client.get("/api/insights").json()
     assert (index["pace"], index["abreast"]) == ({"first": 40, "whole": 80}, 3)
-    # 写好之后不用再等，也就不必算。
+    # 写好之后不用再等，也就不必算；早期的文字版还可以换成新版，照样算。
     assert paper.get()["pace"] is None
+    paper.save(EARLY)
+    assert paper.get()["pace"] == {"first": 40, "whole": 80}
+    del agent
+
+
+def test_the_first_wait_is_estimated_only_for_assistants_measured_before(
+    client: TestClient, agent: Agent
+) -> None:
+    pace = Paper(client).get()["pace"]
+    assert 0 < pace["first"] < pace["whole"]
+    client.put("/api/settings", json={"explore_agent": "codex"}).raise_for_status()
+    assert Paper(client).get()["pace"] is None
     del agent
 
 

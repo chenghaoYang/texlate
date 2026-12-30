@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from operator import itemgetter
 from statistics import median
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
@@ -67,6 +67,12 @@ _MAX_READINGS = 3
 _MAX_ANSWERS = 2
 #: 按最近几篇的用时估计要等多久
 _RECENT = 5
+#: 在这台电脑上还没用过这个助手时先按这个估：开发时写十到三十页的论文实测的中位数。
+#: 没测过的助手不估
+_USUAL: Final[dict[AgentName, InsightPace]] = {
+    "claude": InsightPace(first=40, whole=60),
+    "agy": InsightPace(first=78, whole=100),
+}
 _LIVE = ("queued", "running")
 _DISK = "写不进磁盘，请先腾出一些空间"
 _UNREAD = "这篇的精读一时没能从磁盘读出来，请稍后再试"
@@ -129,16 +135,17 @@ class InsightService:
     def state(self, row: dict[str, Any]) -> InsightState:
         """当前原文的精读、追问与进度。"""
         file = self._open(row)
-        waiting = file.reading is None or self._running(row["id"], "reading")
+        done = file.reading
+        unwritten = done is None or done.legacy or self._running(row["id"], "reading")
         return InsightState(
-            reading=file.reading,
+            reading=done,
             previous=_kept(file.previous),
             draft=file.draft,
             thread=file.thread,
             papers=self._cards(row, file),
             source=self._source(row, file),
             ahead=self._ahead(row["id"], file),
-            pace=self._pace(self._glance_all(row["tenant"])) if waiting else None,
+            pace=self._pace(self._glance_all(row["tenant"])) if unwritten else None,
         )
 
     def index(self, tenant: str) -> InsightIndex:
@@ -418,7 +425,7 @@ class InsightService:
         ]
         recent = sorted(own, key=itemgetter(0), reverse=True)[:_RECENT]
         if not recent:
-            return None
+            return _USUAL.get(agent)
         return InsightPace(
             first=median(pace.first for _, pace in recent),
             whole=median(pace.whole for _, pace in recent),
