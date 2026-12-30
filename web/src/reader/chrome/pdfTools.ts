@@ -56,9 +56,10 @@ export function createPdfTools(store: ReaderStore) {
         const shelf = store.highlights();
         let current = true;
         onCleanup(() => (current = false));
-        void shelf
-            .read()
-            .then((marks) => current && setStored({ shelf, marks }));
+        void shelf.read().then(
+            (marks) => current && setStored({ shelf, marks }),
+            () => undefined,
+        );
     });
     const hasStored = (side: DocId) => {
         const version = versionOf(side);
