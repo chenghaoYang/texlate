@@ -22,6 +22,7 @@ import {
 
 import "./abortAny";
 import { PDF_ASSETS } from "../../pdfAssets";
+import { tameEditor } from "./editorManager";
 import {
     applyPdfTheme,
     patchPdfDocument,
@@ -144,6 +145,8 @@ export function createPdfSession(opts: {
     /** 静态缩放值或实时缩放 getter（pagesinit 时按当前保存/选中值恢复，避免回退 page-width） */
     scaleValue?: string | (() => string);
     onReady?(doc: PDFDocumentProxy): void;
+    /** 对照时，按键归不归这一份；不给就总归它 */
+    active?(): boolean;
 }): PdfSession {
     const ac = new AbortController();
     const eventBus = new EventBus();
@@ -255,9 +258,16 @@ export function createPdfSession(opts: {
             });
     };
 
+    const onEditorManager = (e: { uiManager: object }) =>
+        tameEditor(e.uiManager, {
+            container: opts.container,
+            active: () => opts.active?.() ?? true,
+        });
+
     eventBus.on("pagesinit", onPagesInit);
     eventBus.on("pagerender", onPageRender);
     eventBus.on("pagechanging", onPageChanging);
+    eventBus.on("annotationeditoruimanager", onEditorManager);
     eventBus.on("annotationeditormodechanged", onEditorModeChanged);
 
     const onLoadError = (err: unknown) => {
@@ -469,6 +479,7 @@ export function createPdfSession(opts: {
             eventBus.off("pagesinit", onPagesInit);
             eventBus.off("pagerender", onPageRender);
             eventBus.off("pagechanging", onPageChanging);
+            eventBus.off("annotationeditoruimanager", onEditorManager);
             eventBus.off("annotationeditormodechanged", onEditorModeChanged);
             if (
                 annotStorageRef &&

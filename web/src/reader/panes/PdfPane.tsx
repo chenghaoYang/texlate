@@ -267,6 +267,7 @@ export default function PdfPane(props: PdfPaneProps) {
             container: containerEl,
             viewerEl,
             scaleValue: () => props.scaleValue ?? "page-width",
+            active: () => props.active ?? true,
             onReady() {
                 invalidateGeom();
                 props.onReady?.(handle);
