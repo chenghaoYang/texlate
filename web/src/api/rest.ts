@@ -51,6 +51,7 @@ import {
     type PaperDetail,
     type PaperFigures,
     type PassageContext,
+    type PassageTable,
     type PassageSpot,
     type ProbeReport,
     type Profile,
@@ -286,8 +287,17 @@ const postJson = <T>(path: string, body: unknown) =>
         body: JSON.stringify(body),
     });
 
-const passagePath = (id: string, page: number, quote: string, kind = "") =>
-    `/task/${encodeURIComponent(id)}/passage${kind}?page=${page}&quote=${encodeURIComponent(quote)}`;
+const passagePath = (
+    id: string,
+    page: number,
+    quotes: string | readonly string[],
+    kind = "",
+) =>
+    `/task/${encodeURIComponent(id)}/passage${kind}?page=${page}` +
+    [quotes]
+        .flat()
+        .map((quote) => `&quote=${encodeURIComponent(quote)}`)
+        .join("");
 
 export const api = {
     today: (date = "") =>
@@ -345,6 +355,9 @@ export const api = {
     /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
     passageContext: (id: string, page: number, quote: string) =>
         request<PassageContext>(passagePath(id, page, quote, "/context")),
+    /** 同一页的几句引文所在的那张表，只留表头和相关的几行；不全在一张表里时 404。 */
+    passageTable: (id: string, page: number, quotes: readonly string[]) =>
+        request<PassageTable>(passagePath(id, page, quotes, "/table")),
     /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
     passageUrl: (id: string, page: number, quote: string) =>
         BASE + passagePath(id, page, quote, "/image"),
