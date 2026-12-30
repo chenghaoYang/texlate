@@ -282,7 +282,7 @@ export function createStage(
         if ("from" in way) {
             const from = endOf(way.from);
             const to = endOf(way.to);
-            const bend = bendOf(from[0], to[0]);
+            const bend = bendOf(to[0] - from[0], to[1] - from[1]);
             lineData.set(
                 [...from, ...to, bend, ...pen, grow, taper ? 0.35 : 1, 0, 0],
                 n * LINE_SIZE,
