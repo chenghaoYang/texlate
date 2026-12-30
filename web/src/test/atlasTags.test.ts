@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 地图上的字进场与退场：放大时一次冒出很多，要分几帧写，才不会停顿。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Paper } from "../explore/atlas/chart";
 import { createTags, type Item } from "../explore/atlas/tags";
 import { card } from "./_papers";
 
@@ -29,7 +30,10 @@ const item = (id: number, over: Partial<Item> = {}): Item => ({
 });
 const tiles = (count: number) =>
     Array.from({ length: count }, (_, i) =>
-        item(i, { look: "tile", tile: { card: card(String(i)) } as never }),
+        item(i, {
+            look: "tile",
+            tile: { paper: { card: card(String(i)) } as Paper, hue: 0 },
+        }),
     );
 
 function open() {

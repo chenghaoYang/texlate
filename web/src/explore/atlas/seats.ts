@@ -41,7 +41,7 @@ const ASHORE = 0.35;
 export const AIR = 8;
 /** 压住或挨着一个点有多不想要；点越大越不想 */
 const PRESSED = 3;
-const BIGGEST = dotSize(1);
+const BIGGEST = dotSize("library", 1);
 /** 每隔这么远试一处，像素 */
 const STRIDE = 8;
 /** 离原来的位置这么远，和离岛心有半座岛那么远一样不想要；世界坐标 */

@@ -303,6 +303,17 @@ it.each([18, 57, 80])(
     },
 );
 
+it("全图上挤得只写得下几个名字时，写的是自己的论文", () => {
+    const { chart, base, shown } = mapOf(atlasOf(300));
+    const named = new Set(shown(base).map(({ id }) => id));
+    const kinds = chart.papers.flatMap(({ index, kind }) =>
+        named.has(`paper:${index}`) ? kind : [],
+    );
+    expect(kinds.length).toBeGreaterThan(chart.isles.length);
+    const own = kinds.filter((kind) => kind === "library");
+    expect(own.length / kinds.length).toBeGreaterThan(0.8);
+});
+
 describe.each([57, 300])("%i 篇从头播放", (count) => {
     const survey = surveyOf(count);
     const months = [

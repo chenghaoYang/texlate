@@ -16,4 +16,4 @@ export const CLOSEST = 300;
 
 /** 点画成最大尺寸的几成：挤在一起时整体缩小，相邻的点不会糊成一片。apart 是像素距离 */
 export const dotScale = (apart: number): number =>
-    clamp(apart * 0.055, 0.42, 1);
+    clamp(apart * 0.032, 0.42, 1);

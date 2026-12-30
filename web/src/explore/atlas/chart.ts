@@ -32,12 +32,16 @@ export interface Paper {
     short: string;
     /** 大家叫惯、题目里却没有写到的名字，如 CLIP；写题目时要一起写，才认得出是同一篇 */
     alias: string;
-    /** 点最大画多大，像素；见 dotSize */
+    /** 点的半径最大画多大，像素；见 dotSize */
     r: number;
 }
 
-/** 点画多大，像素：面积跟着被引篇数走，share 是占全图最多那篇的几成 */
-export const dotSize = (share: number): number => 5 + 6 * Math.sqrt(share);
+/**
+ * 点画多大，像素：自己的论文连白边 17 起，没收进来的 8 到 12，所以先看到的总是自己的。
+ * 两种都随被引篇数变大，share 是占全图最多那篇的几成
+ */
+export const dotSize = (kind: Kind, share: number): number =>
+    (kind === "library" ? 8.5 : 4) + 2 * Math.sqrt(share);
 
 export interface Isle {
     index: number;
@@ -164,7 +168,8 @@ export function readChart(atlas: Atlas, zh: boolean): Chart {
     });
     const papers = [...byKey.values()];
     const most = Math.max(1, ...papers.map((paper) => paper.cited));
-    for (const paper of papers) paper.r = dotSize(paper.cited / most);
+    for (const paper of papers)
+        paper.r = dotSize(paper.kind, paper.cited / most);
     const ties: Tie[][] = papers.map(() => []);
     for (const { source, target, ...edge } of atlas.edges) {
         const from = byKey.get(source);

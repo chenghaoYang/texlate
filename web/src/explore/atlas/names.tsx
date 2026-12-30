@@ -250,8 +250,7 @@ export function createNames(
     const overPaper = (paper: Paper, room: Rect): Item | undefined => {
         if (!view?.present.has(paper)) return undefined;
         const shown = written({ paper })?.item;
-        if (shown?.look === "tile" || shown?.look === "paper-on")
-            return undefined;
+        if (shown?.tile || shown?.look === "paper-on") return undefined;
         const [head, under] = headOf(paper);
         const body = wording.compose("paper-on", head, 220, 3, [
             under,
