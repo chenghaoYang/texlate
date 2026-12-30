@@ -13,9 +13,9 @@ from unittest.mock import Mock
 
 import pytest
 from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
-from library_kit import read_library
+from library_kit import published_pdf, read_library
 
-from texlate.server import library_entry
+from texlate.server import library_entry, library_index
 from texlate.server.library_entry import Entry, EntryLoader
 
 if TYPE_CHECKING:
@@ -199,6 +199,50 @@ def test_a_paper_whose_source_cannot_be_read_is_still_listed(
     )
     entry = _load(client, _loader(client))
     assert [section.title for section in entry.paper.sections] == ["Method"]
+
+
+@pytest.mark.parametrize(
+    "unread", ["build/dual.json", "build/seqpos.json", "src.tar", "base/main.tex"]
+)
+def test_a_paper_with_a_file_that_cannot_be_read_right_now_is_not_settled(
+    client: TestClient, paper: str, unread: str
+) -> None:
+    build = _folder(client, paper)
+    spots = {"seqpos": {"1": {"t": {"page": 6}}}}
+    (build / "seqpos.json").write_text(json.dumps(spots), "utf-8")
+    loader = _loader(client)
+    (build.parent / unread).chmod(0)
+    entry = _load(client, loader)
+    assert entry.title == "Learning to Read"
+    assert not entry.paper.sections
+    assert not (build / library_entry.FILE_NAME).exists()
+
+    (build.parent / unread).chmod(0o600)
+    entry = _load(client, loader)
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+    assert entry.outline.marks == {"translated": [(0.5, "Method")]}
+    assert [(ref.arxiv_id, ref.mentions) for ref in entry.references] == [
+        ("2005.14165", 1)
+    ]
+    assert (build / library_entry.FILE_NAME).is_file()
+
+
+def test_an_upload_that_gave_no_text_is_read_again_after_a_restart(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published_pdf(client)
+    monkeypatch.setattr(library_index, "find_tool", lambda _: None)
+    entry = _load(client, _loader(client))
+    assert (entry.title, entry.paper.sections) == ("LUMEN", [])
+
+    text = "LUMEN: Field Sensors\n1   Introduction\n2   Background\n"
+    monkeypatch.setattr(library_index, "find_tool", lambda _: "pdftotext")
+    monkeypatch.setattr(
+        library_index, "run_process", lambda *_, **__: (0, text, 0.1, False)
+    )
+    entry = _load(client, _loader(client))
+    titles = [section.title for section in entry.paper.sections]
+    assert titles == ["1 Introduction", "2 Background"]
 
 
 def test_unpublished_papers_have_no_entry(client: TestClient, paper: str) -> None:
