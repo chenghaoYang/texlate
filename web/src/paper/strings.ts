@@ -40,6 +40,7 @@ export const s = pick(
         stars: (n: number) => `${compact.format(n)}颗星`,
 
         // 速览
+        broken: "这一篇的速览没能显示出来",
         side: "首页",
         zh: "译文",
         en: "原文",
@@ -57,7 +58,7 @@ export const s = pick(
     },
     {
         open: "Open",
-        peek: "Peek",
+        peek: "Quick Look",
         space: "Space",
         save: "Save for Later",
         saveBrief: "Save",
@@ -82,6 +83,7 @@ export const s = pick(
         likes: (n: number) => plural(n, "like", "likes"),
         stars: (n: number) => plural(n, "star", "stars"),
 
+        broken: "The quick look for this paper couldn’t be shown",
         side: "First page",
         zh: "Translation",
         en: "Original",
