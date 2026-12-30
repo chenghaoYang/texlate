@@ -147,14 +147,17 @@ def _leads_to(end: Numeral, change: Numeral, starts: Sequence[Numeral]) -> bool:
 
 
 def _compare(claim: Numeral, written: Sequence[Numeral], page: str) -> Said:
+    here = on_page(page)
     if found := twin(claim, written):
         return Said(text=claim.text, written=found.text)
-    if printed(claim, on_page(page)):
+    if printed(claim, here):
         return Said(text=claim.text, why="page")
     if alike := lookalike(claim, written):
         why, near = alike
         return Said(text=claim.text, written=near.text, why=why)
-    return Said(text=claim.text, why="absent")
+    # “32帧”这样的数目，原文里常常只印着 32。
+    counted = claim.kind in {"", "count"} and twin(claim, here)
+    return Said(text=claim.text, why="page" if counted else "absent")
 
 
 __all__ = ["weigh", "weigh_numbers"]

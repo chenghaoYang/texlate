@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final
 
+from texlate.server.evidence import squash
 from texlate.server.explore.numerals import (
     claimed,
     numerals,
@@ -39,6 +40,8 @@ _FORMULA: Final = re.compile(r"\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$(?!\d)")
 _COMPUTED: Final = re.compile(
     r"[^。；;]*(?:推算|估算|换算|折算|estimated|extrapolated)[^。；;]*", re.IGNORECASE
 )
+#: 提到一篇论文的题目：中文用书名号，英文用引号
+_TITLED: Final = re.compile(r"《([^》]+)》|“([^”]+)”")
 #: 一位的百分数和倍数也是结果；100% 只是“全部”
 _RATIOS: Final = {"percent", "times"}
 _WHOLE: Final = 100.0
@@ -47,11 +50,20 @@ _WHOLE: Final = 100.0
 class Ledger:
     """一则的账；``quoted`` 是这一则引过的全部原文，``dropped`` 是查不到去掉了几处。"""
 
-    def __init__(self, around: Callable[[Cite], str], facts: Iterable[str]) -> None:
-        """``around`` 给出引文那一页的文字；``facts`` 是程序数的，里面的数不用出处。"""
+    def __init__(
+        self,
+        around: Callable[[Cite], str],
+        facts: Iterable[str],
+        titles: Iterable[str] = (),
+    ) -> None:
+        """``around`` 给出引文那一页的文字；``facts`` 是程序数的，里面的数不用出处。
+
+        ``titles`` 是这几篇论文的题目和称呼，它们里面的数不是助手说的，不查。
+        """
         self.quoted: Sequence[Cite] = ()
         self.dropped = 0
         self._around = around
+        self._titles = [squash(title) for title in titles]
         self._facts = [each for fact in facts for each in numerals(fact)]
 
     def holds(
@@ -67,7 +79,7 @@ class Ledger:
         ``cites`` 是这句自己的出处，没有时看整则引过的。``chart`` 表示写在图表上，说明了
         是推算的不查；``own`` 表示是助手自己的推断或建议，没有出处的只查里面的结果。
         """
-        words = _LABELS.sub(" ", plain(text))
+        words = _LABELS.sub(" ", _TITLED.sub(self._untitled, plain(text)))
         if chart:
             words = _COMPUTED.sub(" ", words)
         formulas = telling(" ".join(_FORMULA.findall(words)))
@@ -91,6 +103,12 @@ class Ledger:
             return text
         self.dropped += len(said) - len(kept)
         return ("" if lang_of(text) == "zh" else " ").join(kept)
+
+    def _untitled(self, name: re.Match[str]) -> str:
+        """去掉一篇论文的题目，可以只写了开头一截；对不上题目的留下来照查。"""
+        said = squash(name[1] or name[2])
+        known = any(title.startswith(said) for title in self._titles)
+        return " " if known else name[0]
 
     def _known(self, claim: Numeral, cites: Sequence[Cite]) -> bool:
         beside = cites or self.quoted

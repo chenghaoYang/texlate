@@ -121,6 +121,12 @@ const TIGHT = /^[%‰×°\p{Script=Han}]/u;
 export const withUnit = (text: string, unit: string): string =>
     unit ? text + (TIGHT.test(unit) ? "" : "\u2009") + unit : text;
 
+/** 坐标轴的名字配单位，如「总延迟 (ms)」。名字里已经写着的，和「个」这样的量词，不再写 */
+export const withAxisUnit = (name: string, unit: string): string =>
+    !unit || unit === "个" || name.includes(unit)
+        ? name
+        : `${name}${name.endsWith("）") ? "" : " "}(${unit})`;
+
 /** 差值：百分比之差写成百分点 */
 export const gap = (
     value: number,

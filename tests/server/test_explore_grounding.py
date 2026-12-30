@@ -90,6 +90,31 @@ class TestNumberedEvidence:
         assert [bar.label for bar in checked.block.items] == ["a", "b"]
         assert checked.dropped == 1
 
+    def test_a_cell_left_without_a_source_is_not_one_whose_source_is_wrong(
+        self,
+    ) -> None:
+        cells = [
+            {"text": "没看到单独对照", "cite": ""},
+            {"text": "两篇都没有说", "cite": "E9"},
+            {"text": "准确率 60.9", "cite": ""},
+        ]
+        checked = check(
+            type="table",
+            columns=[{"label": name} for name in "abc"],
+            rows=[{"label": "代价", "cells": cells}],
+        )
+        assert checked.block is not None
+        [row] = checked.block.rows
+        assert [cell.text for cell in row.cells] == [
+            "没看到单独对照",
+            "两篇都没有说",
+            "",
+        ]
+        assert row.cells[0].cite is None
+        assert row.cells[1].cite is not None
+        assert not row.cells[1].cite.found
+        assert checked.dropped == 1
+
     def test_too_many_citations_do_not_cost_the_whole_paragraph(self) -> None:
         marks = [f"[{number}]" for number in range(1, MAX_CITES + 2)]
         copied = [{"paper": FAST, "page": 4, "quote": SPEED}] * len(marks)
@@ -228,6 +253,9 @@ class TestNumberedEvidence:
         ("0.204 秒", "takes 204.0 ms", True),
         ("快 2.36 倍", "FA2 7.923 ETA 3.351 2.36", True),
         ("降低 34.6%", "532.3 (-34.6%)", True),
+        ("降到 1/728", "a 728x cost saving", True),
+        ("降到 1/728", "728 times cheaper", True),
+        ("降到 1/728", "1/728 of the cost", True),
         ("20", "10–20 runs", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
@@ -254,6 +282,9 @@ def test_numbers_are_compared_by_value_not_by_spelling(
         ("5%", "a 0.05 learning rate"),
         ("1", "on 100 videos"),
         ("+3.2", "changes by -3.2 points"),
+        ("1/728", "a 329x cost saving"),
+        ("1/728", "we label 728 samples"),
+        ("1/728", "a 728-dimensional embedding"),
     ],
 )
 def test_the_same_digits_in_another_unit_or_direction_do_not_count(
@@ -266,3 +297,10 @@ def test_the_same_digits_in_another_unit_or_direction_do_not_count(
 def test_figures_inside_a_name_are_not_claims() -> None:
     names = "INTELLECT-4 接 InternVL3-8B 和 Qwen3，"
     assert [number.value for number in claimed(names + "快 1.5 倍")] == [1.5]
+
+
+def test_a_date_or_a_ratio_is_not_read_as_a_fraction() -> None:
+    values = [number.value for number in claimed("2026/1/30 起，每 11/16 张")]
+    assert values == [2026, 1, 30, 11, 16]
+    (part,) = claimed("成本降到 1/728，")
+    assert (part.value, part.kind, part.text) == (728, "times", "1/728")

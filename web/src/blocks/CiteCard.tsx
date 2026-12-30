@@ -72,7 +72,13 @@ const Quotes = (props: Source) => {
             }
         >
             <Match when={image()}>
-                {(url) => <img src={url()} alt={props.cites[0].quote} />}
+                {(url) => (
+                    <img
+                        class="paper-figure"
+                        src={url()}
+                        alt={props.cites[0].quote}
+                    />
+                )}
             </Match>
             <Match when={passage()}>
                 {(found) => (

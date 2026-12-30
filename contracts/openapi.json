@@ -1653,7 +1653,7 @@
         "type": "object"
       },
       "Chart": {
-        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻，连不上时给的是上一次的那份。",
+        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻；没有取到新的时给上一次的那份，``trouble`` 写明原因。",
         "properties": {
           "at": {
             "title": "At",
@@ -1690,6 +1690,22 @@
             },
             "title": "Themes",
             "type": "array"
+          },
+          "trouble": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "limited",
+                  "upstream"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trouble"
           }
         },
         "required": [
@@ -1698,7 +1714,8 @@
           "library",
           "themes",
           "hues",
-          "at"
+          "at",
+          "trouble"
         ],
         "title": "Chart",
         "type": "object"
@@ -9516,7 +9533,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -9602,6 +9619,11 @@
             ],
             "title": "Trend"
           },
+          "tuned": {
+            "default": false,
+            "title": "Tuned",
+            "type": "boolean"
+          },
           "weight": {
             "title": "Weight",
             "type": "number"
@@ -9616,6 +9638,7 @@
           "queries",
           "questions",
           "weight",
+          "tuned",
           "trend",
           "pinned",
           "muted",
@@ -10342,7 +10365,7 @@
     },
     "/api/discover/feed": {
       "get": {
-        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。",
+        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。没有取到也没有存着的\n返回 502：连不上是 ``discover_unreachable``，被限制访问次数是\n``discover_limited``，对方出错是 ``discover_upstream``。",
         "operationId": "discover_feed_api_discover_feed_get",
         "parameters": [
           {

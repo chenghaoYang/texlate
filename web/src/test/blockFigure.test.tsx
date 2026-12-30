@@ -6,6 +6,7 @@ import { FIGURES } from "../../fixtures/figures";
 import { api, type FigureBlock } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import { panels } from "../blocks/Figure";
+import { s } from "../blocks/strings";
 import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -104,5 +105,47 @@ describe("图注", () => {
                 caption.querySelector("b + .bk-paper-link")?.textContent,
         );
         expect(names).toEqual(["LiteFrame", "SPIN"]);
+    });
+});
+
+describe("放大看图", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+    /** 几幅子图的那张图，点开第一幅 */
+    const open = async () => {
+        const many = FIGURES.find((figure) => figure.images.length > 1)!;
+        vi.spyOn(api, "figures").mockResolvedValue({ figures: [many] });
+        const root = mountToBody(() => (
+            <BlockList
+                blocks={[
+                    { type: "figure", paper: "a", figure: many.id, text: "" },
+                ]}
+                context={{ papers: { a: card("a", { task_id: "a" }) } }}
+            />
+        ));
+        await flush();
+        const small = root.querySelector<HTMLImageElement>(".bk-figure img")!;
+        small.dataset.look = "white";
+        small.closest("button")!.click();
+        return many;
+    };
+    const large = () =>
+        document.querySelector<HTMLImageElement>(".bk-viewer img")!;
+
+    it("一打开就是页面上那张的样子，不从空白开始", async () => {
+        await open();
+        expect(large().dataset.look).toBe("white");
+    });
+
+    it("换到下一张时另起一张，不带着上一张的样子", async () => {
+        const { images } = await open();
+        const first = large();
+        document
+            .querySelector<HTMLElement>(`[title="${s.nextImage}"]`)!
+            .click();
+        expect(large()).not.toBe(first);
+        expect(large().getAttribute("src")).toBe(images[1].url);
+        expect(large().dataset.look).toBeUndefined();
     });
 });

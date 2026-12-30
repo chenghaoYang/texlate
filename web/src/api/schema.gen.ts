@@ -280,6 +280,7 @@ export interface components {
       page: number;
       papers: components["schemas"]["PaperCard"][];
       themes: string[];
+      trouble: "unreachable" | "limited" | "upstream" | null;
     };
     ChunkEventData: {
       cached: number;
@@ -1589,6 +1590,7 @@ export interface components {
       questions: string[];
       summary: string;
       trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
       weight: number;
     };
     TimelineBlock: {

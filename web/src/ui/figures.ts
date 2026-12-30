@@ -45,6 +45,18 @@ export function watchFigures(): void {
 const onDark = (image: Element) =>
     image.closest("[data-theme]")?.getAttribute("data-theme") === "dark";
 
+/** 放大看的就是页面上这一张：现成的样子直接拿来，不再从头等一遍 */
+export function takeAfter(image: HTMLImageElement, shown: Element | null) {
+    if (!(shown instanceof HTMLImageElement) || !shown.dataset.look) return;
+    if (onDark(image) !== onDark(shown)) return;
+    const origin = origins.get(shown);
+    if (origin?.night === shown.src) {
+        origins.set(image, origin);
+        image.src = origin.night;
+    }
+    image.dataset.look = shown.dataset.look;
+}
+
 async function dress(image: HTMLImageElement): Promise<void> {
     const wear = (look: Look) => (image.dataset.look = look);
     const { src } = image;

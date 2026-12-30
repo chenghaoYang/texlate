@@ -180,7 +180,7 @@ class Theme(_Out):
     """一个研究兴趣。
 
     ``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿
-    统计时为空，表示还不知道。
+    统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。
     """
 
     id: str
@@ -191,6 +191,7 @@ class Theme(_Out):
     queries: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     weight: float
+    tuned: bool = False
     trend: Literal["new", "rising", "steady", "fading"] | None = None
     pinned: bool = False
     muted: bool = False

@@ -16,6 +16,7 @@ import type {
     Profile,
     ProfileAction,
     SavedPapers,
+    Theme,
     TodayAction,
     TodayState,
 } from "../src/api/types.ts";
@@ -42,49 +43,71 @@ function job(started: number, stages: string[], ms = 1400): Job {
           };
 }
 
-/** 照接口的含义改画像；新方向从关键词起步，没有论文和走势 */
-function edited(profile: Profile, body: ProfileAction): Profile {
+const HUES = [255, 45, 165, 85, 350, 145, 295, 25];
+
+/** 照接口的含义改画像。移除的方向收进 gone，按名字或编号加回来时设置都还在 */
+function edited(profile: Profile, body: ProfileAction, gone: Theme[]): Profile {
     const { action, theme_id: id, name, weight } = body;
-    if (action === "add")
-        profile = {
-            ...profile,
-            themes: [
-                ...profile.themes,
-                {
-                    ...profile.themes[0],
-                    id: `own-${profile.themes.length}`,
-                    name: name ?? "",
-                    name_en: name ?? "",
-                    summary: "",
-                    keywords: [name ?? ""],
-                    questions: [],
-                    weight: 0.5,
-                    trend: "new",
-                    pinned: false,
-                    hue: 25,
-                    papers: [],
-                    months: [],
-                },
-            ],
-        };
+    const auto = load<Profile>("profile").themes;
+    let themes = profile.themes;
+    if (action === "add" && name) {
+        const back = gone.findIndex(
+            (one) => one.id === id || one.name === name,
+        );
+        const uses = (hue: number) =>
+            themes.filter((theme) => theme.hue === hue).length;
+        const [theme] =
+            back < 0
+                ? [
+                      {
+                          id: `own-${Date.now()}`,
+                          name,
+                          name_en: "",
+                          summary: "",
+                          keywords: [],
+                          queries: [name],
+                          questions: [],
+                          weight: 0.7,
+                          tuned: false,
+                          trend: null,
+                          pinned: false,
+                          muted: false,
+                          hue: HUES.toSorted((a, b) => uses(a) - uses(b))[0],
+                          papers: [],
+                          months: [],
+                      },
+                  ]
+                : gone.splice(back, 1);
+        if (!themes.some((one) => one.name === name))
+            themes = [...themes, theme];
+    }
+    const change: Partial<Record<typeof action, Partial<Theme>>> = {
+        pin: { pinned: true },
+        unpin: { pinned: false },
+        mute: { muted: true },
+        unmute: { muted: false },
+        rename: { name },
+        weight: {
+            weight: weight ?? auto.find((one) => one.id === id)?.weight ?? 0.7,
+            tuned: weight != null,
+        },
+    };
+    if (action === "remove") {
+        gone.push(...themes.filter((theme) => theme.id === id));
+        themes = themes.filter((theme) => theme.id !== id);
+    }
     return {
         ...profile,
-        themes: profile.themes.flatMap((theme) => {
-            if (theme.id !== id) return theme;
-            if (action === "remove") return [];
-            return {
-                ...theme,
-                name: action === "rename" ? (name ?? theme.name) : theme.name,
-                weight:
-                    action === "weight"
-                        ? (weight ?? theme.weight)
-                        : theme.weight,
-                pinned:
-                    action === "pin" || (action !== "unpin" && theme.pinned),
-                muted:
-                    action === "mute" || (action !== "unmute" && theme.muted),
-            };
-        }),
+        themes: themes
+            .map((theme) =>
+                theme.id === id ? { ...theme, ...change[action] } : theme,
+            )
+            .toSorted(
+                (a, b) =>
+                    +a.muted - +b.muted ||
+                    +b.pinned - +a.pinned ||
+                    b.weight - a.weight,
+            ),
     };
 }
 
@@ -134,6 +157,7 @@ export function exploreFixtures(): Plugin {
     let sorting = 0;
     let saved = load<SavedPapers>("saved");
     let profile = load<Profile>("profile");
+    const gone: Theme[] = [];
     const asks = askSamples(load);
 
     const today = (fx: string, date: string): TodayState => {
@@ -202,7 +226,7 @@ export function exploreFixtures(): Plugin {
         [
             /^\/api\/explore\/profile/,
             (_, method, body: ProfileAction, { fx }) => {
-                if (method === "POST") profile = edited(profile, body);
+                if (method === "POST") profile = edited(profile, body, gone);
                 if (body.action === "rebuild") sorting = Date.now();
                 return {
                     ...profile,

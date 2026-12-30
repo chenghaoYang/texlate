@@ -148,19 +148,20 @@ const CHARTED: ReadonlySet<Block["type"]> = new Set([
 
 /**
  * 一块里论文的名字写在哪里。出自几篇时每处都写；都出自同一篇时只写一次：图表写在图下，
- * 免得第一个数后面比别的长出一截，其余的写在第一处；标题说清了是哪篇就不再写。
+ * 免得第一个数后面比别的长出一截，其余的写在第一处；标题说清了是哪篇就只写页码。
  * 正文是连着读的，另按上文提到的是不是同一篇来定，见 Rich。
  */
 export function introduced(
     block: Block,
     papers: BlockContext["papers"],
-): Pick<BlockSurroundings, "named" | "sole"> {
+): Pick<BlockSurroundings, "named" | "sole" | "plain"> {
     const cites = citesIn(block).filter((cite) => cite.found);
     if (!cites.length) return {};
     const [{ paper }] = cites;
     if (cites.some((cite) => cite.paper !== paper))
         return { named: new Set(cites) };
-    if ("title" in block && identifies(block.title, paper, papers)) return {};
+    if ("title" in block && identifies(block.title, paper, papers))
+        return { plain: true };
     return CHARTED.has(block.type)
         ? { sole: paper }
         : { named: new Set(cites.slice(0, 1)) };
