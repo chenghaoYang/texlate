@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 import pytest
+from _locked import lock
 from conftest import force_status, mk_task_row, store_call
 from explore_library import library, paper, reference
 
@@ -169,7 +170,7 @@ def test_only_references_cited_in_the_text_count(tmp_path: Path) -> None:
     unknown = read_references(source, count_mentions(tmp_path / "missing.json"))
     assert [ref.mentions for ref in unknown] == [0, 0, 0]
     # 一时读不出来的不能记成一次也没提到
-    dual.chmod(0)
+    lock(dual)
     with pytest.raises(UnreadableError):
         count_mentions(dual)
 

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from _locked import lock, unlock
 from conftest import (
     force_status,
     make_app,
@@ -158,12 +159,12 @@ def test_feedback_is_refused_while_the_list_cannot_be_read(machine: Machine) -> 
     machine.knows(_DRAFT, _BIRD)
     machine.react(_DRAFT.key, "save")
     kept = machine.client.app.state.data_dir / "explore" / "taste.json"
-    kept.chmod(0)
+    lock(kept)
     body = {"key": _BIRD.key, "signal": "save"}
     refused = machine.client.post("/api/explore/feedback", json=body)
     assert refused.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert refused.json()["detail"] == "存在本机的探索记录一时读不出来，请再试一次"
-    kept.chmod(0o600)
+    unlock(kept)
     assert machine.saved() == [_DRAFT.key]
     assert machine.react(_BIRD.key, "save") == [_BIRD.key, _DRAFT.key]
 

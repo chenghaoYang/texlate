@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from time import tzset
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _zonekit import local_zone
 from explore_library import DAY, NOW, Shelf, library, outside, paper, reference
 
 from texlate.server.explore.shelves import Row, shelves
@@ -110,14 +110,9 @@ def test_weekend_puts_new_papers_last() -> None:
 
 
 @pytest.fixture
-def zone(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[None]:
-    with monkeypatch.context() as patch:
-        patch.setenv("TZ", request.param)
-        tzset()
+def zone(request: pytest.FixtureRequest) -> Iterator[None]:
+    with local_zone(request.param):
         yield
-    tzset()
 
 
 @pytest.mark.parametrize(

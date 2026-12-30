@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from time import tzset
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _zonekit import local_zone
 from explore_library import Shelf, library, paper
 from plot_kit import PAGE, story, table, tables_of, told
 from story_kit import desk_of
@@ -200,12 +200,9 @@ def test_story_without_quotes_needs_no_proof() -> None:
 
 
 @pytest.fixture
-def _beijing(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("TZ", "Asia/Shanghai")
-    tzset()
-    yield
-    monkeypatch.undo()
-    tzset()
+def _beijing() -> Iterator[None]:
+    with local_zone("Asia/Shanghai"):
+        yield
 
 
 @pytest.mark.usefixtures("_beijing")

@@ -11,6 +11,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _locked import lock, unlock
 from ask_kit import (
     ENDING,
     URL,
@@ -198,7 +199,7 @@ def test_a_thread_that_cannot_be_read_affects_only_itself(
     lost, fine = pair
     path = _archive(tmp_path, lost)
     before = path.read_bytes()
-    path.chmod(0)
+    lock(path)
     with TestClient(make_app(tmp_path)) as client:
         assert _listed(client) == {lost: "unreadable", fine: "done"}
         assert read(client, fine)["turns"][0]["status"] == "done"
@@ -212,7 +213,7 @@ def test_a_thread_that_cannot_be_read_affects_only_itself(
             assert refused.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
             assert "没有读取它的权限" in refused.json()["detail"]
             assert path.name in refused.json()["detail"]
-        path.chmod(0o600)
+        unlock(path)
         assert path.read_bytes() == before
         # 读得出来了，再试一次就照常打开
         assert read(client, lost)["turns"][0]["status"] == "done"

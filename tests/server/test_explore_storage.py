@@ -6,6 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock, unlock
 from explore_library import outside
 
 from texlate.core.fs import UnreadableError
@@ -28,11 +29,11 @@ def test_a_document_that_cannot_be_read_right_now_is_not_missing(
 ) -> None:
     store, path = ExploreStore(tmp_path), tmp_path / "explore" / "taste.json"
     store.write("taste", _liked())
-    path.chmod(0)
+    lock(path)
     for read in (store.read, store.kept):
         with pytest.raises(UnreadableError, match="一时读不出来，请再试一次"):
             read(Taste, "taste")
-    path.chmod(0o600)
+    unlock(path)
     assert store.kept(Taste, "taste").saved() == ["arxiv:2612.00001"]
 
 
@@ -69,10 +70,10 @@ def test_a_cache_that_cannot_be_opened_right_now_is_kept(tmp_path: Path) -> None
     cache = Cache(path)
     cache.put("card", "2612.00001", {"title": "x"})
     cache.close()
-    path.chmod(0)
+    lock(path)
     with pytest.raises(sqlite3.OperationalError):
         cache.get("card", "2612.00001")
-    path.chmod(0o600)
+    unlock(path)
     assert cache.get("card", "2612.00001") == {"title": "x"}
 
 

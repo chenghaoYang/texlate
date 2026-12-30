@@ -15,6 +15,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock, unlock
 from conftest import (
     MINI_TEX,
     force_status,
@@ -1030,11 +1031,11 @@ class TestReaderGet:
         spot = {"original": {"page": 9, "fraction": 0.5}}
         client.put(url, json={"positions": spot, "seconds": 60})
         path = client.app.state.data_dir / "tasks" / tid / "reading.json"
-        path.chmod(0)
+        lock(path)
         # 打开时如实报错，否则阅读器会从头打开，再把开头存成读到的位置
         opened = client.get(f"/api/task/{tid}/reader")
         put = client.put(url, json={"zoom": "150%"})
-        path.chmod(0o600)
+        unlock(path)
         for each in (opened, put):
             assert each.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
             assert each.json()["detail"] == "阅读进度一时读不出来，请再试一次"

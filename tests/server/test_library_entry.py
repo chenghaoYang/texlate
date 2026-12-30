@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 import pytest
+from _locked import lock, unlock
 from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
 from library_kit import published_pdf, read_library
 
@@ -211,13 +212,13 @@ def test_a_paper_with_a_file_that_cannot_be_read_right_now_is_not_settled(
     spots = {"seqpos": {"1": {"t": {"page": 6}}}}
     (build / "seqpos.json").write_text(json.dumps(spots), "utf-8")
     loader = _loader(client)
-    (build.parent / unread).chmod(0)
+    lock(build.parent / unread)
     entry = _load(client, loader)
     assert entry.title == "Learning to Read"
     assert not entry.paper.sections
     assert not (build / library_entry.FILE_NAME).exists()
 
-    (build.parent / unread).chmod(0o600)
+    unlock(build.parent / unread)
     entry = _load(client, loader)
     assert [section.title for section in entry.paper.sections] == ["Method"]
     assert entry.outline.marks == {"translated": [(0.5, "Method")]}

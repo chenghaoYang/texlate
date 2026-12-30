@@ -7,6 +7,7 @@ from time import thread_time
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock
 
 from texlate.core.fs import UnreadableError
 from texlate.server.reading import source as source_mod
@@ -90,7 +91,7 @@ def test_a_file_that_cannot_be_read_right_now_is_not_skipped_like_a_missing_one(
 ) -> None:
     source = _source(tmp_path, "one \\input{more} \\input{gone}", more="two")
     assert "two" in source.text
-    (tmp_path / "more.tex").chmod(0)
+    lock(tmp_path / "more.tex")
     with pytest.raises(UnreadableError):
         load_source(tmp_path, "main.tex")
 

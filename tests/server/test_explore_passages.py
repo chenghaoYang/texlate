@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock, unlock
 from dual_kit import write_dual
 
 from texlate.server.explore.passages import (
@@ -118,10 +119,10 @@ def test_missing_or_damaged_translation_reads_as_empty(
 
 def test_translation_that_cannot_be_read_right_now_is_not_empty(tmp_path: Path) -> None:
     dual = write_dual(tmp_path, [{"zh": "正文。"}])
-    dual.chmod(0)
+    lock(dual)
     with pytest.raises(PermissionError):
         read_passages(Translation(dual))
-    dual.chmod(0o600)
+    unlock(dual)
     assert len(read_passages(Translation(dual))) == 1
 
 

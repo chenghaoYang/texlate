@@ -6,6 +6,7 @@ from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
+from _locked import lock, unlock
 from conftest import force_status, mk_task_row, store_call
 
 if TYPE_CHECKING:
@@ -65,10 +66,10 @@ def test_settings_that_cannot_be_read_right_now_are_not_reset(
     tid = _profile(client)["themes"][0]["id"]
     _edit(client, "rename", theme_id=tid, name="解码加速")
     path = client.app.state.data_dir / "explore" / "profile.json"
-    path.chmod(0)
+    lock(path)
     failed = client.get("/api/explore/profile")
     assert failed.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
-    path.chmod(0o600)
+    unlock(path)
     assert [theme["name"] for theme in _profile(client)["themes"]] == ["解码加速"]
 
 

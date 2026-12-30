@@ -18,6 +18,7 @@ import threading
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+from _locked import lock, unlock
 from pydantic import ValidationError
 
 from texlate.core.fs import UnreadableError
@@ -210,11 +211,11 @@ class TestLoadSave:
     ) -> None:
         """一时读不出来不是损坏：不挪走，也不写，恢复以后渠道和密钥都还在。"""
         store.save([_channel("mine", api_key="k-test-1")])
-        store.path.chmod(0)
+        lock(store.path)
         for attempt in (store.load, lambda: store.save([_channel("new")])):
             with pytest.raises(UnreadableError, match="翻译渠道的设置一时读不出来"):
                 attempt()
-        store.path.chmod(0o600)
+        unlock(store.path)
         (kept,) = store.load().channels
         assert (kept.id, kept.api_key) == ("mine", "k-test-1")
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
+from _locked import lock, unlock
 from explore_library import library, outside, paper, reading, reference
 from today_kit import NOW, Net, papers, switched_on
 
@@ -498,10 +499,10 @@ async def test_a_reading_list_that_cannot_be_read_right_now_is_not_replaced(
     for key in ("task:a", "task:b"):
         await desktop.papers.react("local", [key], "save")
     kept = desktop.root / "explore" / "taste.json"
-    kept.chmod(0)
+    lock(kept)
     with pytest.raises(UnreadableError, match="一时读不出来"):
         await desktop.papers.react("local", ["task:c"], "more")
-    kept.chmod(0o600)
+    unlock(kept)
     after = ExploreStore(desktop.root).kept(Taste, "taste")
     assert after.saved() == ["task:b", "task:a"]
 

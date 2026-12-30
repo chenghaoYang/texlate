@@ -11,6 +11,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock, unlock
 from conftest import get_row, mk_api_task
 
 from texlate.core.fs import UnreadableError
@@ -72,16 +73,16 @@ class TestSettingsUnreadable:
         """存过设置、文件锁着的一份；解锁以后照常能读。"""
         SettingsStore(tmp_path).save({"explore_agent": "codex", "explore_daily": True})
         store = SettingsStore(tmp_path)
-        store.path.chmod(0)
+        lock(store.path)
         yield store
-        store.path.chmod(0o600)
+        unlock(store.path)
 
     def test_failed_read_is_reported_and_not_remembered(
         self, saved: SettingsStore
     ) -> None:
         with pytest.raises(UnreadableError, match="设置一时读不出来，请再试一次"):
             saved.load()
-        saved.path.chmod(0o600)
+        unlock(saved.path)
         kept = saved.load()
         assert (kept["explore_agent"], kept["explore_daily"]) == ("codex", True)
 
@@ -90,7 +91,7 @@ class TestSettingsUnreadable:
     ) -> None:
         with pytest.raises(UnreadableError):
             saved.save({"concurrency": 3})
-        saved.path.chmod(0o600)
+        unlock(saved.path)
         merged = saved.save({"concurrency": 3})
         assert (merged["explore_agent"], merged["concurrency"]) == ("codex", 3)
 
@@ -98,10 +99,10 @@ class TestSettingsUnreadable:
         client.put("/api/settings", json={"explore_agent": "codex"})
         path = client.app.state.settings_store.path
         path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
-        path.chmod(0)
+        lock(path)
         answer = client.get("/api/settings")
         change = client.put("/api/settings", json={"explore_daily": True})
-        path.chmod(0o600)
+        unlock(path)
         for each in (answer, change):
             assert each.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
             assert each.json()["detail"] == "设置一时读不出来，请再试一次"
