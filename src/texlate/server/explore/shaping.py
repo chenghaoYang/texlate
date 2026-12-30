@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Final
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import TypeAdapter, ValidationError
 
 from texlate.server.explore.expression import evaluate
+from texlate.server.explore.units import level
 from texlate.server.schemas.blocks import (
     Block,
     EquationBlock,
@@ -28,11 +30,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
 _BLOCK: Final[TypeAdapter[Block]] = TypeAdapter(Block)
-#: 写成文字的一个数，后面可能带着单位
-_WRITTEN: Final = re.compile(
-    r"\s*[~≈]?\s*(?P<sign>[+\-−–]?)(?P<digits>\d[\d,]*(?:\.\d+)?|\.\d+)"
-    r"\s*(?P<unit>[^\d\s]{0,8})\s*"
-)
 #: 位置有意义的几个列表：写坏的一项换成空的，抽掉会让后面的都错位
 _BLANK: Final[dict[str, Callable[[], object]]] = {
     "cells": dict,
@@ -55,6 +52,7 @@ def shape(record: dict[str, Any]) -> tuple[Block | None, int]:
     """整理成块，并返回写坏了、没能留下的有几处；整块作废时没有块，也算一处。"""
     draft = _Draft(record)
     while True:
+        level(record)
         try:
             block = _BLOCK.validate_python(record)
         except ValidationError as error:
@@ -94,7 +92,8 @@ class _Draft:
                 container, key, field = trail[-1]
                 if self._mended(error, container, key, field):
                     continue
-                if isinstance(container, dict):
+                # 气泡大小的缺省值也是一种大小，写坏了不能拿它顶替。
+                if isinstance(container, dict) and key != "size":
                     self._forget(container, key, trifling=error["type"] in _TRIFLES)
                     continue
             items = [each for each in trail if isinstance(each[0], list)]
@@ -107,7 +106,7 @@ class _Draft:
         return all(self._remove(*each) for each in ordered)
 
     def _mended(self, error: Any, container: Any, key: Any, field: str) -> bool:  # noqa: ANN401 -- 任意 JSON 值
-        """看得出本意的就地改好：太长的截短，数和列表写成了别的样子的换过来。"""
+        """看得出本意的就地改好：太长的截短，列表和格子写成了别的样子的换过来。"""
         value, kind = container[key], error["type"]
         if kind == "too_long" and self._record["type"] in _LISTINGS:
             most = error["ctx"]["max_length"]
@@ -119,10 +118,9 @@ class _Draft:
             container[key] = [value]
         elif kind == "model_type" and field in _SHORT and isinstance(value, _PLAIN):
             container[key] = {_SHORT[field]: value}
-        elif kind == "float_parsing" and (found := _WRITTEN.fullmatch(value)):
-            sign = "-" if found["sign"] in {"-", "−", "–"} else ""
-            container[key] = float(sign + found["digits"].replace(",", ""))
-            self._record["unit"] = self._record.get("unit") or found["unit"]
+        elif field == "values" and isinstance(value, str) and not _DIGIT.search(value):
+            # 格子里写着“-”“N/A”，就是空着。
+            container[key] = None
         else:
             return False
         return True
@@ -151,6 +149,7 @@ class _Draft:
 #: 写多了可以只留前面几项的块，它们都有 ``omitted``
 _LISTINGS: Final = {"stats", "bars", "lines", "scatter", "table", "timeline", "papers"}
 _PLAIN: Final = (str, int, float)
+_DIGIT: Final = re.compile(r"\d")
 
 
 def _trail(record: Any, path: Sequence[str | int]) -> Iterator[tuple[Any, Any, str]]:  # noqa: ANN401 -- 任意 JSON 值
@@ -230,13 +229,25 @@ def _sound_heatmap(block: HeatmapBlock) -> bool:
 
 
 def _sound_lines(block: LinesBlock) -> bool:
-    xs = [point.x for line in block.series for point in line.points]
+    points = [point for line in block.series for point in line.points]
+    if block.x_scale != "category" and all(_is_number(point.x) for point in points):
+        # 只是有的加了引号；当成类别会等距排开，曲线就走样了。
+        for point in points:
+            point.x = float(point.x)
+    xs = [point.x for point in points]
     numeric = [x for x in xs if not isinstance(x, str)]
     if len(numeric) < len(xs):
         block.x_scale = "category"
     elif block.x_scale == "log" and min(numeric) <= 0:
         block.x_scale = "linear"
     return True
+
+
+def _is_number(x: float | str) -> bool:
+    try:
+        return math.isfinite(float(x))
+    except ValueError:
+        return False
 
 
 def _sound_scatter(block: ScatterBlock) -> bool:

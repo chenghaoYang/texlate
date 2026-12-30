@@ -81,7 +81,7 @@ export type Blank =
     "waiting" | "composing" | "empty" | "few" | "failed" | "down";
 
 /** 论文库里有没有能读的论文；还不知道时为空 */
-function stocked(): boolean | undefined {
+export function stocked(): boolean | undefined {
     const { tasks, loaded, loadError } = taskStore.state;
     return tasks.some(canRead) || (loaded && !loadError ? false : undefined);
 }

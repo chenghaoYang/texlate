@@ -146,6 +146,7 @@ export default function Stage(props: {
                 single: store.mode() !== "split",
             }}
             on:contextmenu={cmd.ctxm.onContextMenu}
+            on:copy={cmd.onCopy}
         >
             <Show when={pdfUsed()}>
                 <PaneSlot on={on} side="original" />

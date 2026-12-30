@@ -44,6 +44,11 @@ export const s = pick(
         overview: "alphaXiv 导读",
         arxiv: "在 arXiv 打开",
         download: "下载…",
+        bib: {
+            asWritten: "按文件里的写法导出，没有联网补全",
+            complete: "联网补全",
+            completing: "正在联网补全，好了会再下载一份",
+        },
         annotated: {
             original: "下载带批注的原文",
             translated: "下载带批注的译文",
@@ -143,6 +148,13 @@ export const s = pick(
         overview: "alphaXiv Overview",
         arxiv: "Open on arXiv",
         download: "Download…",
+        bib: {
+            asWritten:
+                "Exported as written in the file. Nothing was looked up online",
+            complete: "Complete Online",
+            completing:
+                "Completing the entries online. Another copy will download when ready",
+        },
         annotated: {
             original: "Download Highlighted Original",
             translated: "Download Highlighted Translation",

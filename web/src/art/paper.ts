@@ -6,7 +6,8 @@ export type Scheme = "light" | "dark";
 /** 封面用哪种纸：最前一层近白的、浅彩的、深色的，或外面一种颜色、里面一种颜色。
     缺省是近白的；只有论文封面按种子换着用，同一个主题放在一排才不会一个样 */
 export const TONES = ["white", "tint", "solid", "duet"] as const;
-export type Tone = (typeof TONES)[number];
+/** plain 是还没染色的白纸，只看得出层次，不用在封面上 */
+export type Tone = (typeof TONES)[number] | "plain";
 
 /** 亮度 0–1、彩度、色相角 */
 type Lch = readonly [l: number, c: number, h: number];
@@ -70,6 +71,17 @@ const SOLID_GOLD: readonly Lch[] = [
     [0.6, 0.16, 49],
     [0.5, 0.138, 43],
 ];
+/** 没染色的纸只有明暗 */
+const PLAIN: Record<Scheme, readonly (readonly [number, number])[]> = {
+    light: [
+        [0.8, 0.006],
+        [0.985, 0.002],
+    ],
+    dark: [
+        [0.48, 0.006],
+        [0.285, 0.004],
+    ],
+};
 /** 浅彩的纸用到整叠颜色的哪里为止 */
 const TINT = 0.8;
 /** 夜里的深色纸从整叠颜色的哪里开始 */
@@ -176,6 +188,11 @@ export function paperLch(
     scheme: Scheme,
     tone: Tone = "white",
 ): Lch {
+    if (tone === "plain") {
+        const [inner, front] = PLAIN[scheme];
+        const at = Math.min(1, Math.max(0, depth));
+        return [mix(inner[0], front[0], at), mix(inner[1], front[1], at), 260];
+    }
     // 里面那种颜色总是亮的，像盒子里点着灯；压暗了与外面的颜色叠在一起会发脏
     if (tone === "duet" && depth < 0.5)
         return glow(matchOf(hue).accent, 0.1 + depth * 0.9, scheme);
@@ -238,14 +255,20 @@ export function paperPalette(
     tone: Tone = "white",
 ): PaperPalette {
     const day = scheme === "light";
-    // 里外两色时里面已经是搭档色，点睛就用回自己的颜色
+    // 里外两色时里面已经是搭档色，点睛就用回自己的颜色；白纸上没有点睛色
     const spot: Lch =
         tone === "duet"
             ? glow(hue, 0.35, scheme)
-            : [day ? 0.72 : 0.78, day ? 0.17 : 0.15, matchOf(hue).accent];
+            : tone === "plain"
+              ? paperLch(hue, 0.3, scheme, tone)
+              : [day ? 0.72 : 0.78, day ? 0.17 : 0.15, matchOf(hue).accent];
     const pale = !day || tone === "solid";
-    const dark = (l: number, c: number, alpha: number) =>
-        css(fit(l, c, lean(hue, l)), alpha);
+    /** 影子带一点纸的颜色；白纸上的浅，也不带颜色 */
+    const cast = (alpha: number) => {
+        if (!day) return "rgb(0 0 0 / 0.5)";
+        if (tone === "plain") return `rgb(0 0 0 / ${alpha * 0.45})`;
+        return css(fit(0.16, 0.06, lean(hue, 0.16)), alpha);
+    };
     return {
         tone,
         sheet(depth, shift = 0) {
@@ -255,8 +278,8 @@ export function paperPalette(
         accent: (shift = 0) => css(fit(spot[0] + shift, spot[1], spot[2])),
         rim: 0.16,
         crease: 0.09,
-        contact: day ? dark(0.16, 0.06, 0.4) : "rgb(0 0 0 / 0.5)",
-        shadow: day ? dark(0.16, 0.06, 0.42) : "rgb(0 0 0 / 0.5)",
+        contact: cast(0.4),
+        shadow: cast(0.42),
         ink: pale ? css(fit(0.975, 0.012, hue)) : css(fit(0.25, 0.07, hue)),
         inkSoft: pale
             ? css(fit(tone === "solid" ? 0.9 : 0.8, 0.035, hue))
