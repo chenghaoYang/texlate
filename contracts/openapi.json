@@ -373,8 +373,33 @@
         "title": "ArxivPapers",
         "type": "object"
       },
+      "AskIdeas": {
+        "description": "按论文库现状准备的提问建议；``papers`` 是建议里提到的名片，库外的也在。",
+        "properties": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/AskSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions",
+          "papers"
+        ],
+        "title": "AskIdeas",
+        "type": "object"
+      },
       "AskList": {
-        "description": "全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。",
+        "description": "全部对话，附上就全库问的建议。",
         "properties": {
           "papers": {
             "additionalProperties": {
@@ -399,9 +424,9 @@
           }
         },
         "required": [
-          "threads",
           "suggestions",
-          "papers"
+          "papers",
+          "threads"
         ],
         "title": "AskList",
         "type": "object"
@@ -526,7 +551,7 @@
         "type": "object"
       },
       "AskSummary": {
-        "description": "对话列表中的一行。",
+        "description": "对话列表中的一行。\n\n``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。",
         "properties": {
           "id": {
             "title": "Id",
@@ -538,7 +563,8 @@
               "running",
               "done",
               "error",
-              "stopped"
+              "stopped",
+              "unreadable"
             ],
             "title": "Status",
             "type": "string"
@@ -2242,7 +2268,7 @@
       },
       "DocFloat": {
         "additionalProperties": false,
-        "description": "带题注的图、表、算法或代码清单。",
+        "description": "带题注的图、表、算法或代码清单。\n\n``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。",
         "properties": {
           "blocks": {
             "items": {
@@ -2260,6 +2286,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FloatKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
           },
           "number": {
             "title": "Number",
@@ -4239,6 +4268,160 @@
           "cite"
         ],
         "title": "HeatmapBlock",
+        "type": "object"
+      },
+      "Highlight": {
+        "description": "一处高亮。坐标都是 PDF 的页面坐标，只对 ``version`` 那一份文件成立。",
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "boxes": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "color": {
+            "pattern": "^#[0-9a-f]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "string"
+          },
+          "outline": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Outline",
+            "type": "array"
+          },
+          "page": {
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "rect": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Rect",
+            "type": "array"
+          },
+          "rotation": {
+            "default": 0,
+            "title": "Rotation",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "original",
+              "translated"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "stroke": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Stroke",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "side",
+          "version",
+          "page",
+          "rect",
+          "color",
+          "outline"
+        ],
+        "title": "Highlight",
+        "type": "object"
+      },
+      "HighlightsChange": {
+        "description": "``PUT /api/task/{task_id}/highlights`` 请求体，只带有变化的。",
+        "properties": {
+          "drop": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Drop",
+            "type": "array"
+          },
+          "put": {
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "maxItems": 2000,
+            "title": "Put",
+            "type": "array"
+          }
+        },
+        "title": "HighlightsChange",
+        "type": "object"
+      },
+      "HighlightsResponse": {
+        "description": "``GET /api/task/{task_id}/highlights`` 响应，两侧都在内，先标的在前。",
+        "properties": {
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          }
+        },
+        "required": [
+          "highlights"
+        ],
+        "title": "HighlightsResponse",
         "type": "object"
       },
       "InsightBatchRequest": {
@@ -9516,7 +9699,7 @@
       },
       "TodayAction": {
         "additionalProperties": false,
-        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。",
+        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。\n\n``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。\n省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。",
         "properties": {
           "agent": {
             "anyOf": [
@@ -10458,6 +10641,57 @@
         "summary": "Explore Ask"
       }
     },
+    "/api/explore/asks/suggestions": {
+      "get": {
+        "description": "围着选中的几篇能问什么；``scope`` 的写法同提问时，不给就是全库的建议。",
+        "operationId": "explore_ask_ideas_api_explore_asks_suggestions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 12,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskIdeas"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Ideas"
+      }
+    },
     "/api/explore/asks/{thread_id}": {
       "delete": {
         "description": "删除一段对话，返回剩余列表；一个月内可以恢复。",
@@ -10907,7 +11141,7 @@
         "summary": "Explore Today"
       },
       "post": {
-        "description": "后台编排新一期，立即返回当前状态。",
+        "description": "重新编排今天的一期，或者允许、停止助手每天撰写；立即返回当前状态。",
         "operationId": "explore_build_api_explore_today_post",
         "requestBody": {
           "content": {
@@ -11886,6 +12120,94 @@
           }
         },
         "summary": "Task Figure Image"
+      }
+    },
+    "/api/task/{task_id}/highlights": {
+      "get": {
+        "description": "这篇论文上标过的全部高亮，含旧版译文上的。",
+        "operationId": "highlights_get_api_task__task_id__highlights_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Highlights Get"
+      },
+      "put": {
+        "description": "写入新标的和改过的，删掉不要的。",
+        "operationId": "highlights_put_api_task__task_id__highlights_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HighlightsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Highlights Put"
       }
     },
     "/api/task/{task_id}/insight": {

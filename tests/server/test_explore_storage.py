@@ -36,6 +36,15 @@ def test_a_document_that_cannot_be_read_right_now_is_not_missing(
     assert store.kept(Taste, "taste").saved() == ["arxiv:2612.00001"]
 
 
+def test_files_left_by_other_programs_are_not_listed(tmp_path: Path) -> None:
+    """访达拷贝出的副本、外置盘上多出来的 ``._`` 文件，都不是这里存下的。"""
+    store = ExploreStore(tmp_path)
+    store.write("asks/one", _liked())
+    for name in ("one 2.json", "._one.json", "one.json.bak"):
+        (store.root / "asks" / name).write_text("{}", encoding="utf-8")
+    assert store.names("asks") == ["asks/one"]
+
+
 def test_own_records_start_empty_and_leave_nothing_behind(tmp_path: Path) -> None:
     assert ExploreStore(tmp_path).kept(Taste, "taste") == Taste()
     assert not [*tmp_path.rglob("*.json")]

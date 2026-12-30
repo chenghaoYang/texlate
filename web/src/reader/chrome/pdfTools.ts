@@ -47,7 +47,7 @@ export function createPdfTools(store: ReaderStore) {
         yieldDrawer: () => floating() && closeDrawer(),
         annotating,
         toggleAnnotating: () => setAnnotating((on) => !on),
-        /** 画过批注的几份，批注只留在这个窗口里，要下载才带得走 */
+        /** 标过高亮的几份 */
         annotated: () =>
             SIDES.filter((side) => paneOf(side)?.session?.hasAnnot()),
         saveAnnotated: (side: DocId) =>

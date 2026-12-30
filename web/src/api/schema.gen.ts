@@ -71,6 +71,10 @@ export interface components {
     ArxivPapers: {
       papers: Record<string, components["schemas"]["ArxivPaper"]>;
     };
+    AskIdeas: {
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
+    };
     AskList: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
       suggestions: components["schemas"]["AskSuggestion"][];
@@ -99,7 +103,7 @@ export interface components {
     };
     AskSummary: {
       id: string;
-      status: "queued" | "running" | "done" | "error" | "stopped";
+      status: "queued" | "running" | "done" | "error" | "stopped" | "unreadable";
       title: string;
       turns: number;
       updated_at: number;
@@ -375,6 +379,7 @@ export interface components {
       caption?: components["schemas"]["DocText"];
       id: string;
       kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
       number: string;
       type: "float";
     };
@@ -711,6 +716,30 @@ export interface components {
       values: ((number | null)[])[];
       x_labels: string[];
       y_labels: string[];
+    };
+    Highlight: {
+      after?: string;
+      before?: string;
+      boxes?: number[];
+      color: string;
+      id: string;
+      lost?: string;
+      outline: ((number | null)[])[];
+      page: number;
+      rect: number[];
+      rotation?: number;
+      side: "original" | "translated";
+      stroke?: number[];
+      text?: string;
+      version: string;
+      width?: number;
+    };
+    HighlightsChange: {
+      drop?: string[];
+      put?: components["schemas"]["Highlight"][];
+    };
+    HighlightsResponse: {
+      highlights: components["schemas"]["Highlight"][];
     };
     InsightBatchRequest: {
       action: "analyze" | "refresh" | "stop";

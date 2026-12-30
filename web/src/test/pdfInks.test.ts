@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Inks, type Paper } from "../reader/pdf/inks";
+import { Inks, type Paper } from "../theme/inks";
 import { PAPER_THEMES } from "../theme/catalog";
 
 type Rgb = [number, number, number];

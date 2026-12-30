@@ -220,7 +220,7 @@ class TestUnits:
         assert [at.size for at in got.block.points] == [7, 0.7]
         # 刻度自己会写成 32K、1M；毫秒要写在轴名里才知道。
         assert got.block.x_label == "上下文长度"
-        assert got.block.y_label == "延迟 (越低越好, ms)"
+        assert got.block.y_label == "延迟（越低越好，ms）"
 
     def test_a_point_whose_size_cannot_be_read_is_not_drawn(self) -> None:
         points = [{"label": "a", "x": n, "y": n, "size": n * 10} for n in (1, 2)]
@@ -246,7 +246,7 @@ class TestUnits:
             type="lines", title="t", y_label="延迟", series=series, strict=False
         )
         assert got.block is not None
-        assert got.block.y_label == "延迟 (ms)"
+        assert got.block.y_label == "延迟（ms）"
         heights = [[point.y for point in line.points] for line in got.block.series]
         assert heights == [[12, 9], [1500, 1000]]
 

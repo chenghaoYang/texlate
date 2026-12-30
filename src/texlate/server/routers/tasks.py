@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
-import sqlite3
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any
@@ -104,34 +103,6 @@ def _archive_conflict() -> Response:
         "缺少可验证的译稿修订记录。原文件仍可阅读，请新建翻译任务以保留旧版。",
         "revision_unavailable",
     )
-
-
-def _requeue(deps: AppDeps, row: dict[str, Any], *, force: bool) -> None:
-    """把任务放回队列；状态不允许，或同一篇正由另一次翻译处理时 409。
-
-    抢到 queued 之前不做任何破坏清理。正在执行或待重译的任务与双发 retry 都在这里
-    出局；已取消的陈旧排队项由 dispatcher 跳过。
-    """
-    tid = row["id"]
-    if deps.runner.has_blocking_job(tid):
-        raise _api_error(
-            409,
-            f"task {tid} has an inflight job: wait or cancel first",
-            "invalid_transition",
-        )
-    try:
-        deps.store.transition(tid, "queued", message="重试入队", force=force)
-    except TransitionError as e:
-        raise _api_error(409, str(e), "invalid_transition") from e
-    except sqlite3.IntegrityError as e:
-        # 没译成之后又提交过一次；查重保证同一篇只有一个在译
-        other = deps.store.tasks.find_active_by_cache_key(row["cache_key"]) or {}
-        raise _api_error(
-            409,
-            "这篇论文已经在另一次翻译里进行，等它结束或先停止它",
-            "duplicate_active",
-            task_id=other.get("id"),
-        ) from e
 
 
 async def _wipe_retry_artifacts(deps: AppDeps, task_id: str) -> None:
@@ -531,6 +502,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         静默丢弃比报错糟，故 body 白名单外的键一律 400。
         """
         row = deps.get_task(request, task_id)
+        if row["status"] == "needs_auth":
+            row = deps.renew(request, row)
         opts = row_json(row, "options_json")
         mock_done = row["status"] == "done" and (
             bool(row.get("is_mock")) or bool(opts.get("mock_run"))
@@ -538,13 +511,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         if row["status"] not in RETRYABLE_FROM and not mock_done:
             raise TransitionError(task_id, row["status"], "queued")
         secrets = deps.secrets_for(request, row)
-        header_key = request.headers.get("x-texlate-key", "")
-        if row["status"] == "needs_auth" and not header_key and secrets.pinned is None:
-            return _json_error(
-                401,
-                "auth_source=header：重试必须重带 X-Texlate-Key",
-                "auth_required",
-            )
         switching_main = (
             row["published_rev"] and payload.main and payload.main != row["main_tex"]
         )
@@ -556,9 +522,12 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             mock_done=mock_done,
             row=row,
         )
-        _requeue(deps, row, force=mock_done)
+        deps.requeue(row, force=mock_done)
         try:
-            upd_fields: dict[str, object] = {"options_json": options_json}
+            upd_fields: dict[str, object] = {
+                "options_json": options_json,
+                "auth_source": secrets.source,
+            }
             change_main = main_req and main_req != str(row.get("main_tex") or "")
             if change_main or mock_done or payload.options.model_fields_set:
                 upd_fields["cache_key"] = None
