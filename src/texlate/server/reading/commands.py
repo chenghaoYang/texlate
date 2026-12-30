@@ -57,7 +57,7 @@ SILENT: Final[Mapping[str, str]] = {
         """
         label index vspace captionsetup phantom hphantom vphantom color
         pagestyle thispagestyle bibliographystyle fontseries fontshape
-        fontfamily fontencoding graphicspath input include bibliography
+        fontfamily fontencoding graphicspath input include bibliography nocite
         cellcolor rowcolor columncolor hypersetup needspace Needspace
         includegraphics includesvg addvspace arraystretch setstretch linespread
         titlespacing raisetag stepcounter refstepcounter suppressfloats markright

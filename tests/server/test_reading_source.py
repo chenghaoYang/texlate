@@ -335,6 +335,10 @@ def test_references_read_as_names_and_numbers(tex: str, lang: str, shown: str) -
     assert (ref["type"], ref["text"]) == ("ref", shown)
 
 
+def test_references_only_listed_in_the_bibliography_print_nothing() -> None:
+    assert _read(r"As shown\nocite{a, b} before.\nocite{*}") == ["As shown before."]
+
+
 def test_a_word_that_only_ends_like_a_name_is_left_alone() -> None:
     said, ref, rest = _read(r"不同的提示格式（\cref{s}）。", "zh")
     assert (said, ref["text"], rest) == ("不同的提示格式（", "第2.1节", "）。")
