@@ -1643,7 +1643,7 @@
         "type": "object"
       },
       "Chart": {
-        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻，连不上时给的是上一次的那份。",
+        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻；没有取到新的时给上一次的那份，``trouble`` 写明原因。",
         "properties": {
           "at": {
             "title": "At",
@@ -1680,6 +1680,22 @@
             },
             "title": "Themes",
             "type": "array"
+          },
+          "trouble": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "limited",
+                  "upstream"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trouble"
           }
         },
         "required": [
@@ -1688,7 +1704,8 @@
           "library",
           "themes",
           "hues",
-          "at"
+          "at",
+          "trouble"
         ],
         "title": "Chart",
         "type": "object"
@@ -2268,7 +2285,7 @@
       },
       "DocFloat": {
         "additionalProperties": false,
-        "description": "带题注的图、表、算法或代码清单。",
+        "description": "带题注的图、表、算法或代码清单。\n\n``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。",
         "properties": {
           "blocks": {
             "items": {
@@ -2286,6 +2303,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FloatKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
           },
           "number": {
             "title": "Number",
@@ -4267,6 +4287,160 @@
         "title": "HeatmapBlock",
         "type": "object"
       },
+      "Highlight": {
+        "description": "一处高亮。坐标都是 PDF 的页面坐标，只对 ``version`` 那一份文件成立。",
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "boxes": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Boxes",
+            "type": "array"
+          },
+          "color": {
+            "pattern": "^#[0-9a-f]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "string"
+          },
+          "outline": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Outline",
+            "type": "array"
+          },
+          "page": {
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "rect": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Rect",
+            "type": "array"
+          },
+          "rotation": {
+            "default": 0,
+            "title": "Rotation",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "original",
+              "translated"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "stroke": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Stroke",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "side",
+          "version",
+          "page",
+          "rect",
+          "color",
+          "outline"
+        ],
+        "title": "Highlight",
+        "type": "object"
+      },
+      "HighlightsChange": {
+        "description": "``PUT /api/task/{task_id}/highlights`` 请求体，只带有变化的。",
+        "properties": {
+          "drop": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Drop",
+            "type": "array"
+          },
+          "put": {
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "maxItems": 2000,
+            "title": "Put",
+            "type": "array"
+          }
+        },
+        "title": "HighlightsChange",
+        "type": "object"
+      },
+      "HighlightsResponse": {
+        "description": "``GET /api/task/{task_id}/highlights`` 响应，两侧都在内，先标的在前。",
+        "properties": {
+          "highlights": {
+            "items": {
+              "$ref": "#/components/schemas/Highlight"
+            },
+            "title": "Highlights",
+            "type": "array"
+          }
+        },
+        "required": [
+          "highlights"
+        ],
+        "title": "HighlightsResponse",
+        "type": "object"
+      },
       "InsightBatchRequest": {
         "additionalProperties": false,
         "description": "对多篇论文做同一件事；没有原文 PDF 的跳过。``refresh`` 从头重写。",
@@ -5680,7 +5854,7 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。\n\n``agents`` 是本机已安装、能调用的助手；``finder`` 是能不能在访达里显示文件。",
         "properties": {
           "agents": {
             "items": {
@@ -5706,6 +5880,10 @@
             "title": "Data Dir",
             "type": "string"
           },
+          "finder": {
+            "title": "Finder",
+            "type": "boolean"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
@@ -5726,6 +5904,7 @@
           "started_at",
           "compilers",
           "agents",
+          "finder",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -9344,7 +9523,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -9430,6 +9609,11 @@
             ],
             "title": "Trend"
           },
+          "tuned": {
+            "default": false,
+            "title": "Tuned",
+            "type": "boolean"
+          },
           "weight": {
             "title": "Weight",
             "type": "number"
@@ -9444,6 +9628,7 @@
           "queries",
           "questions",
           "weight",
+          "tuned",
           "trend",
           "pinned",
           "muted",
@@ -9537,7 +9722,7 @@
       },
       "TodayAction": {
         "additionalProperties": false,
-        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。",
+        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。\n\n``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。\n省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。",
         "properties": {
           "agent": {
             "anyOf": [
@@ -10170,7 +10355,7 @@
     },
     "/api/discover/feed": {
       "get": {
-        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。",
+        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。没有取到也没有存着的\n返回 502：连不上是 ``discover_unreachable``，被限制访问次数是\n``discover_limited``，对方出错是 ``discover_upstream``。",
         "operationId": "discover_feed_api_discover_feed_get",
         "parameters": [
           {
@@ -10979,7 +11164,7 @@
         "summary": "Explore Today"
       },
       "post": {
-        "description": "后台编排新一期，立即返回当前状态。",
+        "description": "重新编排今天的一期，或者允许、停止助手每天撰写；立即返回当前状态。",
         "operationId": "explore_build_api_explore_today_post",
         "requestBody": {
           "content": {
@@ -11187,7 +11372,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手、有没有访达与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -11960,6 +12145,94 @@
         "summary": "Task Figure Image"
       }
     },
+    "/api/task/{task_id}/highlights": {
+      "get": {
+        "description": "这篇论文上标过的全部高亮，含旧版译文上的。",
+        "operationId": "highlights_get_api_task__task_id__highlights_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HighlightsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Highlights Get"
+      },
+      "put": {
+        "description": "写入新标的和改过的，删掉不要的。",
+        "operationId": "highlights_put_api_task__task_id__highlights_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HighlightsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Highlights Put"
+      }
+    },
     "/api/task/{task_id}/insight": {
       "get": {
         "description": "查询一篇的精读与追问，只读且不触发模型。",
@@ -12729,6 +13002,49 @@
           }
         },
         "summary": "Task Retry"
+      }
+    },
+    "/api/task/{task_id}/reveal": {
+      "post": {
+        "description": "在访达里选中这篇的译文，没有译成时选中原来的文件；只有 Mac 上能用。",
+        "operationId": "reveal_api_task__task_id__reveal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}/sentmap": {

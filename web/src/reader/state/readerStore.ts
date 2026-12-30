@@ -56,6 +56,7 @@ import type { DomPaneHandle } from "../panes/DomPane";
 import type { ReadingHandle } from "../reading/ReadingPane";
 import type { HitCtx } from "../cmd/hitContext";
 import { createCiteMeta } from "./citeMeta";
+import { openHighlights } from "./highlights";
 import { createReflow } from "./reflow";
 import {
     createSharePack,
@@ -773,6 +774,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         watched: () => mode() === "reading",
     });
 
+    const highlights = createMemo(() => openHighlights(taskId()));
     const citeIndex = createMemo(() => buildCiteIndex(dual()));
 
     const downloads = createMemo<TaskDownload[]>(() => {
@@ -938,6 +940,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         reading,
         setReading,
         reflow,
+        highlights,
         restoredSides,
         consumePendingRestorePos,
         setUsageIndex,

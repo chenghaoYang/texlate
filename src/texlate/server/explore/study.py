@@ -159,7 +159,7 @@ class Study:
 
             def thinking(tokens: int) -> None:
                 if not step.quotes:
-                    step.detail = steps.thinking("skimming", tokens)
+                    step.detail = steps.thinking(steps.say("skimming"), tokens)
 
             try:
                 async with steps.meanwhile(step, lambda: self._glimpses(task)):

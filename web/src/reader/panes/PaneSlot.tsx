@@ -115,6 +115,10 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
                                 {...cites}
                                 active={active()}
                                 url={store.docUrl(side)}
+                                highlights={{
+                                    shelf: store.highlights(),
+                                    version: version()!,
+                                }}
                                 scaleValue={store.zoom()}
                                 citeIndex={store.citeIndex()}
                                 onTranslateRef={(ref) =>

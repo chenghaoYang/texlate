@@ -9,7 +9,7 @@ from functools import partial
 from http import HTTPStatus
 from itertools import pairwise
 from time import thread_time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import mk_task_row, reg_artifact, store_call
@@ -288,7 +288,7 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
         tmp_path,
         "\\definecolor{ink}{rgb}{0,0,1}\\vskip 0.1in\\parskip=3pt plus 1pt "
         "\\crefalias{section}{appendix}\\setlength{\\tabcolsep}{4pt}\n\n"
-        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\n\n"
+        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\\acknowledgments\n\n"
         "\\addcontentsline{toc}{section}{Hidden}\\hspace{-3pt}"
         "The next paragraph follows with nothing in between them.",
     )
@@ -443,6 +443,102 @@ def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> N
     ]
 
 
+@pytest.mark.parametrize(
+    ("signature", "arguments", "title"),
+    [
+        ("[1]{colback=#1}", "{red}", ""),
+        ("[2]{title=#1,colback=#2}", "{Hint}{red}", "Hint"),
+        ("[2]{title=#2,colback=#1}", "{red}{Hint}", "Hint"),
+        ("[2][blue]{title=#2,colback=#1}", "[red]{Hint}\n", "Hint"),
+    ],
+)
+def test_arguments_of_boxes_do_not_leak_into_the_text(
+    tmp_path: Path, signature: str, arguments: str, title: str
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{arguments}{LONG}\\end{{hint}}\n\n"
+        f"\\begin{{spacing}}{{1.2}}{LONG}\\end{{spacing}}",
+        rf"\usepackage{{tcolorbox}}\newtcolorbox{{hint}}{signature}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == [
+        f"box EN {title}" if title else "box",
+        f"  EN {LONG}",
+        f"EN {LONG}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "argument", "opening"),
+    [
+        (
+            r"\newenvironment{hint}[1]{\begin{quote}\small\textbf{#1.} }{\end{quote}}",
+            "{Small models win}",
+            ["quote", f"  EN *Small models win.*: EN {LONG}"],
+        ),
+        (
+            (
+                r"\newcounter{hint}\newenvironment{hint}[1][Note]{\stepcounter{hint}"
+                r"\begin{mdframed}\textbf{#1 \thehint.} \itshape}{\end{mdframed}}"
+            ),
+            "",
+            ["box", f"  EN *Note 1.*: EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}[1]{\begin{proof}[Proof of #1]}{\end{proof}}",
+            "{the claim}",
+            ["proof EN Proof of the claim", f"  EN {LONG}"],
+        ),
+        (
+            r"\newtcolorbox{hint}[1][Note]{title=\faIcon{pen} #1}",
+            "",
+            ["box EN pen Note", f"  EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}{\begin{quote}\unknown{4pt}Hint. }{\end{quote}}",
+            "",
+            ["quote", f"  EN {LONG}"],
+        ),
+    ],
+    ids=["argument", "number and default", "proof", "box title", "unknown command"],
+)
+def test_words_written_by_an_environment_come_before_its_content(
+    tmp_path: Path, definition: str, argument: str, opening: list[str]
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{argument}{LONG}\\end{{hint}}",
+        rf"\usepackage{{tcolorbox}}{definition}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == opening
+
+
+def test_boxed_theorems_carry_names_numbers_titles_and_labels(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\section{Results}"
+        f"\\begin{{finding}}{{A title}}{{one}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{finding}}{{}}{{}}\\label{{two}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{advice}}{{Another title}}{{one}}{LONG}\\end{{advice}}\n\n"
+        f"See \\cref{{fi:one}}, \\ref{{two}} and \\ref{{ad:one}}. {LONG}",
+        r"\usepackage{tcolorbox}"
+        r"\newtcbtheorem[number within=section]{finding}{Finding}"
+        r"{colback=white,fonttitle={\bfseries}}{fi}"
+        r"\newtcbtheorem[use counter from=finding]{advice}{Advice}{}{ad}",
+    )
+    assert lines[1:] == [
+        "发现 1.1 译A title",
+        f"  {LONG}",
+        "发现 1.2",
+        f"  译{LONG}",
+        "Advice 1.3 译Another title",
+        f"  {LONG}",
+        f"译See <发现1.1>, <1.2> and <1.3>. {LONG}",
+    ]
+
+
 def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> None:
     finding = (
         "\\newcounter{finding}\\newcommand{\\finding}[1]{\\refstepcounter{finding}"
@@ -574,6 +670,29 @@ def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -
         "  a.png (a) 译Panel a of the picture. + b.png (b) 译Panel b of the picture.",
         "  c.png (c) 译Panel c of the picture.",
     ]
+
+
+@pytest.mark.parametrize(
+    "pictures",
+    [
+        r"\plotone{a}",
+        r"\plottwo{a}{b.png}",
+        r"\centerline{\epsfxsize=3in\epsfbox{a.png}}",
+        r"\psfig{figure=a.png,width=3in}",
+    ],
+)
+def test_old_picture_commands_leave_no_text(tmp_path: Path, pictures: str) -> None:
+    lines = _lines(
+        tmp_path,
+        rf"\begin{{figure}}{pictures}\caption{{A picture with words.}}\end{{figure}}",
+        a_png="-",
+        b_png="-",
+    )
+    count = 2 if "b.png" in pictures else 1
+    assert (
+        lines
+        == ["figure 1: 译A picture with words.", "  a.png", "  b.png"][: count + 1]
+    )
 
 
 def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
@@ -737,10 +856,77 @@ def test_float_types_added_by_the_paper_do_not_count_as_figures(
     )
     assert lines == [
         f"译{LONG} See <Prompt 1>.",
-        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
-        *("figure : 译The steps of the method.", "  a.png"),
+        *("Prompt 1: 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("Scheme 1: 译The steps of the method.", "  a.png"),
         *("figure 1: 译A picture of it.", "  a.png"),
     ]
+
+
+def _named(folder: Path, naming: str, env: str) -> tuple[str, dict[str, Any]]:
+    r"""（正文里 ``\cref`` 显示的，被引用的那块）；``naming`` 写在导言区。"""
+    body = rf"\caption{{What we sent.}}\label{{x}}{LONG}"
+    if env == "lstlisting":
+        body = "[caption={What we sent.},label=x]\nPlease sort.\n"
+    document = read_paper(
+        folder,
+        rf"{LONG} See \cref{{x}}." + "\n\n" + rf"\begin{{{env}}}{body}\end{{{env}}}",
+        rf"\usepackage{{caption,cleveref,listings,newfloat}}{naming}",
+    )
+    text, block = document["blocks"]
+    return said(text["text"]).partition("See ")[2], block
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "name"),
+    [
+        (r"\renewcommand{\lstlistingname}{Prompt}", "lstlisting", "Prompt"),
+        (r"\floatname{algorithm}{Procedure}", "algorithm", "Procedure"),
+        (r"\SetAlgorithmName{Protocol}{protocol}{}", "algorithm", "Protocol"),
+        (r"\captionsetup[table]{font={small},name={Data Card}}", "table", "Data Card"),
+        (r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Input}", "prompt", "Input"),
+        (r"\DeclareCaptionType[within=none]{prompt}[Input]", "prompt", "Input"),
+        (r"\DeclareFloatingEnvironment[name=Input]{prompt}", "prompt", "Input"),
+    ],
+)
+def test_captions_and_references_use_the_name_given_by_the_paper(
+    tmp_path: Path, naming: str, env: str, name: str
+) -> None:
+    ref, block = _named(tmp_path, naming, env)
+    assert ref == f"<{name} 1>."
+    assert (block["name"], block["number"]) == ({"en": name, "zh": name}, "1")
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "ref"),
+    [
+        (r"\renewcommand{\figurename}{Fig.}", "figure", "<图1>."),
+        (r"\def\tablename{TABLE}\captionsetup{name=Fig.}", "table", "<表1>."),
+        (r"\renewcommand{\figurename}{\small Figure}", "figure", "<图1>."),
+    ],
+)
+def test_other_spellings_of_figure_and_table_are_no_new_names(
+    tmp_path: Path, naming: str, env: str, ref: str
+) -> None:
+    shown, block = _named(tmp_path, naming, env)
+    assert shown == ref
+    assert "name" not in block
+
+
+def test_a_new_name_for_captions_holds_from_there_on(tmp_path: Path) -> None:
+    figure = r"\begin{figure}%s\caption{A picture.}\end{figure}" + "\n"
+    lines = _lines(
+        tmp_path,
+        figure % r"\captionsetup{name=Box}"
+        + figure % ""
+        + r"\extended "
+        + figure % ""
+        + r"\renewcommand\figurename{Figure}"
+        + figure % "",
+        r"\usepackage{caption}\newcommand{\extended}{\setcounter{figure}{0}"
+        r"\renewcommand{\figurename}{Extended Data Figure}}",
+    )
+    names = [line.partition(":")[0] for line in lines]
+    assert names == ["Box 1", "figure 2", "扩展数据图 1", "figure 2"]
 
 
 _OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"

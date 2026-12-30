@@ -264,6 +264,29 @@ describe("router history.state.texlateIdx 与 goBack()", () => {
             "#/reader/retry_2",
         );
     });
+
+    it("点了重试就离开：答复回来时换了新任务，也不把人拉回阅读器", async () => {
+        navigate({ page: "reader", taskId: "failed_1" });
+        let answer = (_: unknown) => {};
+        vi.spyOn(api, "retry").mockReturnValue(
+            new Promise((done) => (answer = done)) as never,
+        );
+        const r = createTaskRetry({
+            taskId: () => "failed_1",
+            onAccepted: () => {},
+        });
+        for (const [away, hash] of [
+            [{ page: "tasks" }, "#/tasks"],
+            [{ page: "reader", taskId: "other" }, "#/reader/other"],
+        ] as const) {
+            navigate({ page: "reader", taskId: "failed_1" });
+            const asked = r.run();
+            navigate(away);
+            answer({ task_id: "retry_2", status: "queued" });
+            await asked;
+            expect(window.location.hash).toBe(hash);
+        }
+    });
 });
 
 describe("统一配对 NavStack（不可变 pre/post + 单栈 + clear）", () => {

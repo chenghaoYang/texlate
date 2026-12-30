@@ -3,6 +3,7 @@
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
+import { composing } from "../../ui/keys";
 import { FIND_STATE, findCountText, type FindCount } from "../logic/paneUtils";
 
 export interface EventBusLike {
@@ -92,6 +93,8 @@ export default function FindBar(props: {
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
+        // 用回车选定拼音候选词时，字还没打完
+        if (composing(e)) return;
         if (e.key === "Enter") {
             e.preventDefault();
             emit("again", e.shiftKey);

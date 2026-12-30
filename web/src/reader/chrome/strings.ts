@@ -28,9 +28,8 @@ export const s = pick(
         thumbs: "缩略图",
         outline: "目录",
         annotate: "批注",
-        annotateTip: "批注：拖选文字就标亮，不会改动 PDF",
+        annotateTip: "批注：拖选文字就标亮，随标随存，不会改动 PDF",
         annotateOff: "结束批注",
-        unsaved: "批注只留在这个窗口里，可以从「…」下载带批注的 PDF",
         bookmarks: "书签",
         attachments: "附件",
         close: "关闭",
@@ -132,10 +131,9 @@ export const s = pick(
         thumbs: "Thumbnails",
         outline: "Contents",
         annotate: "Highlight",
-        annotateTip: "Highlight: drag over text. The PDF itself stays as it is",
+        annotateTip:
+            "Highlight: drag over text. Saved as you go; the PDF itself stays as it is",
         annotateOff: "Stop Highlighting",
-        unsaved:
-            "Highlights live in this window only. “…” can download the highlighted PDF",
         bookmarks: "Bookmarks",
         attachments: "Attachments",
         close: "Close",

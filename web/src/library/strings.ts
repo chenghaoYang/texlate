@@ -185,8 +185,11 @@ export const s = pick(
         // 没有内容时
         empty: "论文库还是空的",
         emptyText: "翻译过的论文都会收在这里，随时可以接着读。",
+        emptyKept: (n: number) =>
+            `存下的 ${n} 篇在「稍后读」里，翻译之后才会收进来。`,
+        toKept: "看看稍后读",
         toTranslate: "翻译一篇论文",
-        toDiscover: "看看今日论文",
+        toCharts: "看看榜单",
         emptyGroup: (group: string) => `「${group}」里还没有论文`,
         emptyGroupText: "把论文拖到侧栏的这个分组上，或选中后按 G。",
         emptyUnfiled: "论文都归好类了",
@@ -382,8 +385,11 @@ export const s = pick(
         empty: "Your library is empty",
         emptyText:
             "Every paper you translate is kept here, ready to pick up again.",
+        emptyKept: (n: number) =>
+            `Papers join the library once they are translated. You have ${papers(n)} saved for later.`,
+        toKept: "Show Saved Papers",
         toTranslate: "Translate a Paper",
-        toDiscover: "See Today’s Papers",
+        toCharts: "See the Charts",
         emptyGroup: (group: string) => `No papers in “${group}” yet`,
         emptyGroupText:
             "Drag papers onto this group in the sidebar, or select them and press G.",
@@ -445,8 +451,11 @@ export const a = pick(
         editions: "切换译本…",
         another: "另译一版…",
         copyLink: (n: number) => (n === 1 ? "复制链接" : `复制 ${n} 个链接`),
+        copyCitation: (n: number) =>
+            n === 1 ? "复制引用" : `复制 ${n} 篇的引用`,
         copyTitle: "复制题目",
         pdf: "打开译文 PDF",
+        reveal: "在访达中显示",
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
         removed: (n: number, name: string) => `${few(n, name)}移到「最近删除」`,
@@ -505,8 +514,11 @@ export const a = pick(
         editions: "Switch Edition…",
         another: "Translate Again Separately…",
         copyLink: (n: number) => (n === 1 ? "Copy Link" : `Copy ${n} Links`),
+        copyCitation: (n: number) =>
+            n === 1 ? "Copy Citation" : `Copy ${n} Citations`,
         copyTitle: "Copy Title",
         pdf: "Open Translated PDF",
+        reveal: "Show in Finder",
         files: "Download…",
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>

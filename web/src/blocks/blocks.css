@@ -353,20 +353,16 @@
     text-align: left;
     white-space: normal;
 }
-/* 原文截图按原大小摆，比文字卡片宽 */
+/* 原文截图按原大小摆，比文字卡片宽。底不透明，截图才和卡片融成一面 */
 .bk-cite-card:has(img) {
     width: fit-content;
     max-width: min(560px, calc(100vw - 24px));
+    background: var(--panel);
 }
 .bk-cite-card img {
     display: block;
     max-width: 100%;
     max-height: 60vh;
-    border-radius: var(--radius-xs);
-    background: #fff;
-}
-[data-theme="dark"] .bk-cite-card img {
-    filter: brightness(0.9);
 }
 .bk-cite-card :is(p, blockquote) {
     margin: 0;
@@ -1233,7 +1229,7 @@
     padding: 10px;
     border: 0;
     border-radius: var(--radius-sm);
-    background: var(--mat, var(--ground));
+    background: var(--ground);
     cursor: zoom-in;
     transition: box-shadow var(--fade);
 }
@@ -1250,8 +1246,6 @@
     max-width: 100%;
     height: min(var(--h), 75vh);
     object-fit: contain;
-    /* 论文图都是给白纸画的，白的地方透出垫在下面的颜色 */
-    mix-blend-mode: multiply;
 }
 .block .bk-figure-none {
     color: var(--ink-3);
@@ -1314,6 +1308,14 @@
     box-shadow: var(--lift-2);
     cursor: zoom-in;
     -webkit-user-drag: none;
+}
+/* 浅色里是一张白纸；深色里没有纸，图直接浮在底上 */
+.bk-viewer-stage img[data-look="white"] {
+    mix-blend-mode: normal;
+}
+.bk-viewer-stage img[data-look="night"] {
+    background: #000;
+    box-shadow: none;
 }
 .bk-viewer-stage.zoomed img {
     cursor: grab;

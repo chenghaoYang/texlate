@@ -156,7 +156,11 @@ class TodayState(_Out):
 
 
 class TodayAction(BaseModel):
-    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。"""
+    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。
+
+    ``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。
+    省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -176,7 +180,7 @@ class Theme(_Out):
     """一个研究兴趣。
 
     ``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿
-    统计时为空，表示还不知道。
+    统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。
     """
 
     id: str
@@ -187,6 +191,7 @@ class Theme(_Out):
     queries: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     weight: float
+    tuned: bool = False
     trend: Literal["new", "rising", "steady", "fading"] | None = None
     pinned: bool = False
     muted: bool = False

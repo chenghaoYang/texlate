@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _sharekit import mk_share_apps, share_parts
-from conftest import RecordingEngine, make_app, wait_terminal
+from conftest import RecordingEngine, make_app, mk_api_task, wait_terminal
 from starlette.testclient import TestClient
 
 from texlate.pipeline.share import MANIFEST_NAME, pack_share
@@ -359,6 +359,16 @@ class TestShareImport:
             assert err["reject_at"] == "share_verify"
             # 译文在库 → md.zip 降级产物照发
             assert "md_zip" in snap["artifacts"]
+
+
+def test_import_is_not_held_up_by_the_same_paper_waiting_for_a_key(
+    client: TestClient, tmp_path: Path
+) -> None:
+    waiting = mk_api_task(client, f"{_ARXIV}v1", model="synth-model")
+    r = _import(client, _synth_bundle(tmp_path, []))
+    assert r.status_code == HTTPStatus.ACCEPTED, r.text
+    assert r.json()["task_id"] != waiting
+    assert r.json()["status"] == "queued"
 
 
 class TestShareImportBadBundle:

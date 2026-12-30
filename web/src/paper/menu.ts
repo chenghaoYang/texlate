@@ -3,6 +3,7 @@
 
 import { createSignal } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { copyText } from "../blocks/capture";
 import { showTopic } from "../explore/charts/chart";
 import { topicsOf } from "../explore/charts/topicLabels";
 import {
@@ -20,20 +21,11 @@ import {
     translatePaper,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { toast } from "../stores/toastStore";
 import { provideCommands, type Command } from "../ui/commands";
 import type { MenuEntry } from "../ui/menu";
+import { copyCitations } from "./cite";
 import { frame, paperAt, stepFrom } from "./roam";
 import { s } from "./strings";
-
-async function copyLink(paper: PaperCard): Promise<void> {
-    try {
-        await navigator.clipboard.writeText(linkOf(paper));
-        toast.ok(s.copied, { key: "copy-link" });
-    } catch {
-        toast.err(s.copyFailed, { key: "copy-link" });
-    }
-}
 
 /** 对一篇论文能做的事，分成三组。entry 是它所在的条目，速览从那里展开 */
 function actions(paper: PaperCard, entry: Element): Command[][] {
@@ -110,7 +102,14 @@ function actions(paper: PaperCard, entry: Element): Command[][] {
                 label: s.copy,
                 icon: "link",
                 disabled: !linkOf(paper),
-                run: () => void copyLink(paper),
+                run: () => void copyText(linkOf(paper)),
+            },
+            {
+                id: "paper-cite",
+                label: s.cite,
+                icon: "quote",
+                disabled: !paper.arxiv_id,
+                run: () => void copyCitations([paper.arxiv_id]),
             },
         ],
     ];

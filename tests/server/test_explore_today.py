@@ -3,122 +3,48 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
 from explore_library import library, outside, paper, reading, reference
+from today_kit import NOW, Net, papers, switched_on
 
 from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
 from texlate.server.explore import edition as edition_mod
+from texlate.server.explore import issues as issues_mod
 from texlate.server.explore import today as today_mod
-from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
 from texlate.server.explore.edition import Moment, Past, opening
 from texlate.server.explore.memory import Taste
 from texlate.server.explore.originals import Originals
-from texlate.server.explore.papers import PaperService
 from texlate.server.explore.profile import edit, themes_of
-from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
-from texlate.server.explore.today import TodayService
 from texlate.server.schemas.blocks import iter_cites
 from texlate.server.schemas.explore import ProfileAction
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from today_kit import Desktop
+
     from texlate.server.explore.candidates import Report
-    from texlate.server.explore.corpus import Corpus, LibraryPaper
+    from texlate.server.explore.corpus import LibraryPaper
     from texlate.server.explore.stories.desk import Draft
-    from texlate.server.schemas.explore import Edition, TodayState
-
-#: 周三上午十点：当天的新论文已经公布
-_NOW = datetime(2026, 12, 30, 10).astimezone()
-_DOUBT = "增益可能主要来自更密的标签，未必来自选择器。"
-
-
-def _papers() -> list[LibraryPaper]:
-    refs = tuple(
-        reference(
-            f"DraftRoot{i}: Speculative Decoding", f"2504.1000{i}", mentions=9 - i
-        )
-        for i in range(5)
-    )
-    return [
-        paper("a", "TreeDraft: Trees", "spec", refs=refs, reading=reading()),
-        paper("b", "LineDraft: Lines", "spec", refs=refs, reading=reading()),
-        paper("c", "NodeDraft: Nodes", "spec", reading=reading(_DOUBT), age=30),
-    ]
-
-
-class Desktop:
-    """一台装着小论文库的电脑：时间、论文库和网络都由测试拨动。"""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.corpus = library(*_papers(), groups={})
-        self.now = _NOW
-        self.saved: dict[str, Any] = {"explore_daily": False, "explore_agent": "claude"}
-        self.sources = Sources()
-        self.loads: Callable[[], Awaitable[None]] | None = None
-        self.start()
-
-    def start(self) -> None:
-        """打开应用；再调用一次就是重新启动。"""
-        deps = SimpleNamespace(
-            root=self.root,
-            corpus=SimpleNamespace(load=self._load),
-            settings_store=SimpleNamespace(load=lambda: self.saved),
-        )
-        self.today = TodayService(deps, self.sources)  # ty: ignore[invalid-argument-type] -- 只用到这几样
-        self.papers = PaperService(deps, self.sources, self.today.shown)  # ty: ignore[invalid-argument-type] -- 同上
-
-    def clock(self) -> float:
-        """服务看到的时间：跟着 ``now`` 走，每看一次过去一毫秒。"""
-        self.now += timedelta(milliseconds=1)
-        return self.now.timestamp()
-
-    async def _load(self, _tenant: str) -> Corpus:
-        if self.loads:
-            await self.loads()
-        self.corpus.now = self.now.timestamp()
-        return self.corpus
-
-    async def read(self, day: str = "") -> TodayState:
-        return await self.today.read("local", day)
-
-    async def edition(self) -> Edition:
-        state = await self.read()
-        assert state.edition is not None
-        return state.edition
-
-    async def settled(self) -> TodayState:
-        """等后台的事都做完再读。"""
-        while (state := await self.read()).job.status == "running":  # noqa: ASYNC110 -- 界面也是这样轮询的
-            await asyncio.sleep(0.01)
-        return state
+    from texlate.server.schemas.explore import Edition
 
 
 @pytest_asyncio.fixture
 async def desktop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[Desktop]:
-    async def pages(*_args: object) -> Pages:
-        return Pages({3: "TreeDraft is 2x faster than plain decoding."})
-
-    async def no_picture(*_args: object) -> None: ...
-
-    monkeypatch.setenv("TEXLATE_OFFLINE", "1")
-    monkeypatch.setattr(Originals, "pages", pages)
-    monkeypatch.setattr(today_mod, "picture_of", no_picture)
-    machine = Desktop(tmp_path)
-    monkeypatch.setattr(today_mod, "time", SimpleNamespace(time=machine.clock))
+    machine = switched_on(tmp_path, monkeypatch)
     yield machine
     await machine.today.close()
 
@@ -126,13 +52,13 @@ async def desktop(
 @pytest.fixture
 def written(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """每动手写一次故事就多一项。"""
-    compose, calls = today_mod.compose, []
+    compose, calls = issues_mod.compose, []
 
     async def counted(*args: Any) -> list[Draft]:  # noqa: ANN401 -- 原样转交
         calls.append(args)
         return await compose(*args)
 
-    monkeypatch.setattr(today_mod, "compose", counted)
+    monkeypatch.setattr(issues_mod, "compose", counted)
     return calls
 
 
@@ -224,7 +150,7 @@ async def test_story_about_a_paper_you_want_less_of_gives_way_and_comes_back(
     desktop: Desktop,
 ) -> None:
     spare = paper("d", "LeafDraft: Leaves", "spec", reading=reading(), age=40)
-    desktop.corpus = library(*_papers(), spare, groups={})
+    desktop.corpus = library(*papers(), spare, groups={})
     before = await desktop.edition()
     lead = before.stories[0].papers[0]
     card = desktop.corpus.papers[lead].card
@@ -280,7 +206,7 @@ async def test_new_paper_only_adds_what_the_issue_was_missing(desktop: Desktop) 
         paper(key, f"{key.upper()}Bot: Agents", "agent", refs=refs, reading=reading())
         for key in ("x", "y")
     ]
-    desktop.corpus = library(*_papers(), *added, groups={})
+    desktop.corpus = library(*papers(), *added, groups={})
     after = await desktop.edition()
     assert _formats(after) == ["cover", "number", "question", "versus"]
     assert set(_ids(before)) < set(_ids(after))
@@ -375,7 +301,7 @@ async def test_switching_the_language_writes_the_stories_anew(
     desktop: Desktop,
 ) -> None:
     before = await desktop.edition()
-    desktop.corpus = library(*_papers(), groups={}, lang="en")
+    desktop.corpus = library(*papers(), groups={}, lang="en")
     after = await desktop.edition()
     assert after.lang == "en"
     assert _formats(after) == ["cover"]
@@ -422,7 +348,7 @@ async def test_a_day_without_an_issue_is_empty(desktop: Desktop, day: str) -> No
 async def test_sixty_issues_are_kept(desktop: Desktop) -> None:
     store = ExploreStore(desktop.root)
     for back in range(1, 65):
-        day = f"{(_NOW - timedelta(days=back)).date()}"
+        day = f"{(NOW - timedelta(days=back)).date()}"
         store.write(f"editions/{day}", Past(date=day, stories=[], shelves=[]))
     dates = (await desktop.read()).dates
     assert (len(dates), dates[0], dates[-1]) == (60, "2026-12-30", "2026-11-01")
@@ -436,56 +362,18 @@ async def test_unreadable_issue_is_laid_out_again(desktop: Desktop) -> None:
     assert _formats(await desktop.edition()) == _formats(before)
 
 
+@pytest.mark.asyncio
+async def test_a_block_in_an_old_format_costs_only_itself(desktop: Desktop) -> None:
+    before = await desktop.edition()
+    path = desktop.root / "explore" / "editions" / "2026-12-30.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    saved["stories"][0]["blocks"].insert(0, {"type": "hologram"})
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    after = await desktop.edition()
+    assert after == before
+
+
 # ---------- 联网 ----------
-
-
-class Net:
-    """假的收集过程：停在 ``gate`` 上，直到测试放行。"""
-
-    def __init__(self, desktop: Desktop, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.gate, self.begun = asyncio.Event(), asyncio.Event()
-        self.rounds = 0
-        self.connected = True
-        self.cards = [
-            outside(f"2612.0000{i}", f"NewDraft{i}: Trees", "spec") for i in range(4)
-        ]
-        self.desktop = desktop
-        monkeypatch.delenv("TEXLATE_OFFLINE")
-        monkeypatch.setattr(today_mod, "gather", self._gather)
-        monkeypatch.setattr(today_mod, "enrich", self._enrich)
-        monkeypatch.setattr(today_mod, "trace", self._trace)
-        monkeypatch.setattr(today_mod, "lacking", self._lacking)
-        reachable = property(lambda _: self.connected)
-        monkeypatch.setattr(AlphaXiv, "reachable", reachable)
-
-    @staticmethod
-    def _lacking(
-        _corpus: Corpus, _groups: object, _sources: object, pool: Pool, since: float
-    ) -> bool:
-        return pool.filled < since
-
-    async def _gather(
-        self,
-        corpus: Corpus,
-        _themes: object,
-        _sources: object,
-        old: Pool,
-        report: Report,
-        **_since: float,
-    ) -> Pool:
-        self.rounds += 1
-        report("arxiv", 0.1)
-        self.begun.set()
-        await self.gate.wait()
-        if not self.connected:
-            return old.model_copy()
-        self.desktop.sources._remember(self.cards)  # noqa: SLF001 -- 假装联网查到
-        return Pool(at=corpus.now, fresh=[card.arxiv_id for card in self.cards])
-
-    async def _enrich(self, *_args: object) -> None: ...
-
-    async def _trace(self, *_args: object) -> bool:
-        return False
 
 
 @pytest.mark.asyncio
@@ -628,7 +516,7 @@ async def test_failure_is_admitted_and_earlier_issues_stay_readable(
         raise RuntimeError
 
     with monkeypatch.context() as patch:
-        patch.setattr(today_mod, "compose", broken)
+        patch.setattr(issues_mod, "compose", broken)
         desktop.now += timedelta(days=1)
         state = await desktop.read()
     assert (state.job.status, state.job.error) == ("error", "编排时出了错。")
@@ -639,7 +527,7 @@ async def test_failure_is_admitted_and_earlier_issues_stay_readable(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("left", [_papers(), []], ids=["unchanged", "emptied"])
+@pytest.mark.parametrize("left", [papers(), []], ids=["unchanged", "emptied"])
 async def test_a_failure_is_forgotten_once_a_later_try_goes_well(
     desktop: Desktop, written: list[object], left: list[LibraryPaper]
 ) -> None:
@@ -676,8 +564,13 @@ async def test_slow_layout_reports_progress_instead_of_blocking(
 # ---------- 开篇 ----------
 
 
-def _story(teaser: str) -> Any:  # noqa: ANN401 -- 开篇只看题目与预告
-    return SimpleNamespace(title="封面题目", teaser=teaser)
+def _issue(**changes: Any) -> Any:  # noqa: ANN401 -- 开篇只看这几样
+    stories = [
+        SimpleNamespace(title="封面题目", dek="说明。", teaser=teaser)
+        for teaser in ("读甲", "想想乙")
+    ]
+    drawn = {"stories": stories, "lang": "zh", "agent": "", "lead": ""}
+    return SimpleNamespace(**drawn | changes)
 
 
 @pytest.mark.parametrize(
@@ -694,8 +587,20 @@ def test_opening_says_what_to_read_and_what_day_it_is(
     moment: dict[str, Any], said: str
 ) -> None:
     when = Moment(day="2026-12-30", at=1, **moment)
-    stories = [_story("读甲"), _story("想想乙")]
-    assert opening(stories, [], when, "zh") == ("封面题目", said)
+    assert opening(_issue(), [], when) == ("封面题目", said)
+
+
+@pytest.mark.parametrize(
+    ("lead", "said"),
+    [("两篇都在省算力。", "两篇都在省算力。"), ("", "说明。")],
+    ids=["with its own words", "without any"],
+)
+def test_an_issue_written_by_an_assistant_opens_with_what_it_said(
+    lead: str, said: str
+) -> None:
+    when = Moment(day="2026-12-30", at=1, quiet=True, due=9)
+    issue = _issue(agent="claude", lead=lead)
+    assert opening(issue, [], when)[1] == f"{said}今天的新论文9点后公布。"
 
 
 def test_material_counts_group_their_digits() -> None:

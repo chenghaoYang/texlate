@@ -32,7 +32,13 @@ export const s = pick(
         siteBrief: "看原页",
         sameTopic: "同一方向的榜单",
         copy: "复制链接",
-        copied: "已复制链接",
+        cite: "复制引用",
+        cited: (n: number, missing: number) =>
+            `已复制${n > 1 ? ` ${n} 篇的` : ""} BibTeX 引用` +
+            (missing ? `，另外 ${missing} 篇没有查到作者` : ""),
+        citing: "正在向 arXiv 查作者和年份…",
+        stopCiting: "不等了",
+        citeMissing: "没有从 arXiv 查到作者和年份，过一会儿再试",
         copyFailed: "没能写入剪贴板，请再试一次",
         support: (n: number) => (n > 1 ? `依据这${n}篇` : "依据这一篇"),
         views: (n: number) => `${compact.format(n)}次浏览`,
@@ -76,7 +82,14 @@ export const s = pick(
         siteBrief: "View",
         sameTopic: "Charts on the Same Topic",
         copy: "Copy Link",
-        copied: "Link copied",
+        cite: "Copy Citation",
+        cited: (n: number, missing: number) =>
+            (n > 1 ? `Copied BibTeX for ${n} papers` : "BibTeX copied") +
+            (missing ? `. No authors found for ${missing} more` : ""),
+        citing: "Asking arXiv for the authors and year…",
+        stopCiting: "Stop Waiting",
+        citeMissing:
+            "arXiv didn’t give the authors and year. Try again in a while.",
         copyFailed: "Couldn’t write to the clipboard. Try again.",
         support: (n: number) => (n > 1 ? `Based on these ${n}` : "Based on"),
         views: (n: number) => plural(n, "view", "views"),

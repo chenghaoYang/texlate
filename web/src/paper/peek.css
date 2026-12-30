@@ -298,7 +298,6 @@
     overscroll-behavior-x: contain;
     scrollbar-width: none;
 }
-/* 论文图都是给白纸画的，深色界面里也垫白底 */
 .peek-figures img {
     flex: none;
     width: auto;
@@ -308,8 +307,9 @@
     background: #fff;
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14);
 }
-[data-theme="dark"] .peek-figures img {
-    filter: brightness(0.9);
+.peek-figures img[data-look="night"] {
+    background: #000;
+    box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.2);
 }
 .peek-text footer {
     display: flex;

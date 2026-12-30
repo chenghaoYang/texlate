@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-    easel,
-    looksDrawn,
-    release,
-    watch,
-    type Cover,
-} from "../reader/pdf/pictures";
+import { easel, release, watch, type Cover } from "../reader/pdf/pictures";
+import { looksDrawn } from "../theme/drawings";
 import { photoOf, pictureOf, useRealCanvases } from "./_canvaskit";
 
 useRealCanvases();

@@ -1,9 +1,11 @@
-"""助手迟迟不出声时：轮流给读者看本机已有的句子，它一开口就让开。"""
+"""助手没有动静时：轮流给读者看本机已有的句子，都说完了就照实说停了多久。"""
 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -50,13 +52,16 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> Steps:
     return Steps(turn, "zh", lambda: None)
 
 
-def _shown(steps: Steps, lines: list[str], *, after: int) -> list[str]:
-    """读者依次看到的话；助手等 ``after`` 句换上来以后才开口。"""
+def _shown(
+    steps: Steps, lines: list[str], *, says: str, after: int, then: int
+) -> list[str]:
+    """读者依次看到的话：换过 ``after`` 句以后助手说了 ``says``，又安静到再换 ``then`` 句。"""
     step = steps.begin("skimming")
     seen = [step.detail]
 
     async def look(*, until: Callable[[], bool]) -> None:
-        while not until():
+        end = time.monotonic() + 100 * _MOMENT
+        while not until() and time.monotonic() < end:
             await asyncio.sleep(_MOMENT / 20)
             if step.detail != seen[-1]:
                 seen.append(step.detail)
@@ -64,22 +69,39 @@ def _shown(steps: Steps, lines: list[str], *, after: int) -> list[str]:
     async def run() -> None:
         async with steps.meanwhile(step, lambda: lines):
             await look(until=lambda: len(seen) > after)
-            step.detail = "摘到一条"
-            end = time.monotonic() + 3 * _MOMENT
-            await look(until=lambda: time.monotonic() > end)
+            step.detail = says
+            await look(until=lambda: len(seen) > after + then + 1)
 
     asyncio.run(run())
     return seen
 
 
 def test_a_quiet_assistant_leaves_room_for_one_line_after_another(steps: Steps) -> None:
-    seen = _shown(steps, ["第一句", "第二句"], after=2)
-    assert seen == ["", "第一句", "第二句", "摘到一条"]
+    """它一开口就换成它说的；再安静下来，接着往下说，不从头来。"""
+    seen = _shown(steps, ["一", "二", "三"], says="摘到一条", after=2, then=1)
+    assert seen == ["", "一", "二", "摘到一条", "三"]
 
 
-def test_an_assistant_that_speaks_is_never_talked_over(steps: Steps) -> None:
-    assert _shown(steps, ["第一句"], after=0) == ["", "摘到一条"]
-    assert _shown(steps, ["一", "二", "三"], after=1) == ["", "一", "摘到一条"]
+def test_with_nothing_left_to_show_it_says_how_long_the_silence_is(
+    steps: Steps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """秒数从助手上一次说话算起，不从换上一句的时候算起。"""
+    fast = SimpleNamespace(monotonic=lambda: time.monotonic() / _MOMENT)
+    monkeypatch.setattr(steps_module, "time", fast)
+    monkeypatch.setattr(steps_module, "_QUIET", 1)
+    monkeypatch.setattr(steps_module, "_LOOKS", 200)
+    seen = _shown(steps, ["一"], says="摘到一条", after=1, then=2)[-2:]
+    told = [re.fullmatch(r"摘到一条，已经(\d+)秒没有新进展", line) for line in seen]
+    first, second = (int(match[1]) for match in told if match)
+    assert 0 < first < second
+
+
+def test_an_answer_being_written_is_not_covered_by_other_lines(steps: Steps) -> None:
+    """已经动笔就不再拿别的话来填，免得像是退了回去。"""
+    says = steps.writing("prose", "", "", "它" * 45)
+    assert says == "正在写正文，已写约40字"
+    *_, last = _shown(steps, ["一", "二"], says=says, after=0, then=1)
+    assert last == f"{says}，已经0秒没有新进展"
 
 
 def test_a_step_that_is_over_is_left_alone(steps: Steps) -> None:
