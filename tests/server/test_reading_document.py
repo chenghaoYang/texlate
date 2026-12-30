@@ -629,6 +629,42 @@ def test_numbered_boxes_show_their_numbers(
     ]
 
 
+@pytest.mark.parametrize(
+    ("definition", "opening", "title"),
+    [
+        (
+            r"\newtcblisting[auto counter]{prompt}[2][]{title=P\thetcbcounter: #2,#1}",
+            r"\begin{prompt}[label=x]{For sorting}",
+            "box P1:译For sorting",
+        ),
+        (
+            r"\lstnewenvironment{prompt}[1][]{\lstset{language=python,#1}}{}",
+            r"\begin{prompt}[caption=For sorting,label=x]",
+            "listing 1: EN For sorting",
+        ),
+        (
+            "",
+            r"\begin{tcblisting}{listing only,title={For sorting}}",
+            "box EN For sorting",
+        ),
+        (r"\newtcblisting{prompt}{listing only}", r"\begin{prompt}", ""),
+    ],
+)
+def test_code_set_by_the_authors_own_environments_shows_once(
+    tmp_path: Path, definition: str, opening: str, title: str
+) -> None:
+    code = "You are a helpful assistant.\n  Sort {items} and explain every step."
+    env = opening.partition("{")[2].partition("}")[0]
+    lines = _lines(
+        tmp_path,
+        f"{opening}\n{code}\n\\end{{{env}}}\n\n{LONG} See \\ref{{x}}.",
+        rf"\usepackage[listings]{{tcolorbox}}{definition}",
+    )
+    ref = "1" if "label=x" in opening else "?"
+    shown = [title, f"  code: {code}"] if title else [f"code: {code}"]
+    assert lines == [*shown, f"译{LONG} See <{ref}>."]
+
+
 # -------------------------------------------------------------- 图、表与算法
 
 

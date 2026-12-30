@@ -17,12 +17,7 @@ from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import TABULARS, read_arguments, spec_of
 from texlate.server.reading.figures import caption_spans, relative_width
 from texlate.server.reading.naming import label_name
-from texlate.server.reading.outline import (
-    LISTING_ENVS,
-    SUBFIGURE_ENVS,
-    Caption,
-    Env,
-)
+from texlate.server.reading.outline import SUBFIGURE_ENVS, Caption, Env
 from texlate.server.reading.tables import read_table
 
 if TYPE_CHECKING:
@@ -207,7 +202,7 @@ class FloatReader:
             if (
                 start <= caption.at < end
                 and caption.kind not in {"figure", "sub"}
-                and caption.env.base not in LISTING_ENVS
+                and not caption.in_options
                 and not self._in_float(caption.at)
             ):
                 emit = partial(self._loose_caption, caption)
