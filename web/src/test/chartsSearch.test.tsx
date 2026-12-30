@@ -100,7 +100,7 @@ describe("搜论文", () => {
             },
         });
         expect(found()).toEqual([["在你的论文库里", "GRPO in Practice"]]);
-        expect(text($$(".charts-note")[0])).toContain("没有连上alphaXiv");
+        expect(text($$(".charts-note")[0])).toContain("alphaXiv没有答复");
         down = false;
         await choose("再试一次");
         await vi.waitFor(() => expect(found()).toHaveLength(2));
