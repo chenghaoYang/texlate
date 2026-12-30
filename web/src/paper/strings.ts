@@ -53,6 +53,7 @@ export const s = pick(
             results: "得到什么",
         },
         guideFrom: "导读来自alphaXiv",
+        guideForeign: "alphaXiv上还没有中文导读，下面是英文的。",
     },
     {
         open: "Open",
@@ -94,6 +95,7 @@ export const s = pick(
             results: "What came of it",
         },
         guideFrom: "Guide from alphaXiv",
+        guideForeign: "alphaXiv has this guide only in Chinese so far.",
     },
 );
 

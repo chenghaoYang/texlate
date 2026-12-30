@@ -54,8 +54,9 @@ function SheetBody(props: SheetProps) {
     );
     onMount(() => {
         const from = props.origin?.()?.getBoundingClientRect();
+        // 有相同的一块时它正叠在来处上，不用慢慢显出来
         play(dialog, [{ opacity: 0 }, { opacity: 1 }], {
-            duration: 140,
+            duration: from && props.match?.() ? 60 : 140,
             easing: "ease-out",
         });
         if (props.size === "panel")
@@ -90,7 +91,11 @@ function SheetBody(props: SheetProps) {
                 dialog,
                 [
                     { ...here },
-                    { opacity: 0, transform: "translateY(12px) scale(0.985)" },
+                    {
+                        ...here,
+                        opacity: 0,
+                        transform: "translateY(12px) scale(0.985)",
+                    },
                 ],
                 { duration: 160, easing: "ease-in" },
                 { fill: "forwards" },

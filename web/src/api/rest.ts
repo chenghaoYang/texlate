@@ -4,12 +4,14 @@
 import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
+import { s } from "./strings";
 import {
     ApiError,
     type AgentName,
     type AgentTrial,
     type AgentTrials,
     type ArxivPapers,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -46,6 +48,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageContext,
     type PassageSpot,
     type ProbeReport,
     type Profile,
@@ -123,8 +126,12 @@ async function fetchResponse(
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
     }).catch((cause: unknown) => {
-        // 取消和超时不是这种错误；只有没连上才去探测
-        if (cause instanceof TypeError) void reportUnreachable();
+        if (cause instanceof TypeError) {
+            void reportUnreachable();
+            throw new TypeError(s.unreachable, { cause });
+        }
+        if (cause instanceof DOMException && cause.name === "TimeoutError")
+            throw new DOMException(s.slow, cause.name);
         throw cause;
     });
     if (!res.ok) {
@@ -207,7 +214,7 @@ function xhrRequest<T>(
         };
         xhr.onerror = () => {
             cleanupAbort();
-            reject(new TypeError("failed to fetch"));
+            reject(new TypeError(s.unreachable));
         };
         xhr.onabort = () => {
             cleanupAbort();
@@ -218,7 +225,7 @@ function xhrRequest<T>(
         xhr.timeout = UPLOAD_TIMEOUT_MS;
         xhr.ontimeout = () => {
             cleanupAbort();
-            reject(new TypeError("upload timeout"));
+            reject(new TypeError(s.slow));
         };
         // init.signal 接 abort——上传路此前丢 signal，取消语义传不进 XHR
         if (sig) {
@@ -299,6 +306,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
@@ -328,6 +340,9 @@ export const api = {
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
+    passageContext: (id: string, page: number, quote: string) =>
+        request<PassageContext>(passagePath(id, page, quote, "/context")),
     /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
     passageUrl: (id: string, page: number, quote: string) =>
         BASE + passagePath(id, page, quote, "/image"),

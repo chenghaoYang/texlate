@@ -1,6 +1,7 @@
 """按论文键办事：记下反馈、列出稍后读、给出速览，库内库外都可以。
 
-手头有的资料立即用上，缺的在后台去取，发出去的只有论文编号。
+手头有的资料立即用上，缺的在后台去取，发出去的只有论文编号。只在用户自己上传的文件里
+见过的论文不去取：界面会顺带预取旁边几篇，要一篇的速览不等于用户要拿它去查。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.server.explore.alphaxiv import known_id, thumbnail
-from texlate.server.explore.candidates import outside, recall_one
+from texlate.server.explore.candidates import outside, private, recall_one
 from texlate.server.explore.cards import dressed
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.memory import Taste
@@ -53,12 +54,14 @@ _NOTES: Final = {
         "offline": "现在连不上网，作者和摘要要等联网以后才能取来。",
         "failed": "这次没能取到作者和摘要，过一会儿再打开试试。",
         "untranslated": "这篇还没有译好，译好以后这里会有摘要。",
+        "private": "只有你上传的文件引用过这篇，所以没有联网查它。想看摘要，点上面的arXiv编号打开原页。",
     },
     "en": {
         "waiting": "Authors and abstract are on their way. Open this again in a moment.",
         "offline": "You’re offline. Authors and abstract will load once you reconnect.",
         "failed": "Couldn’t load the authors and abstract this time. Try again shortly.",
         "untranslated": "The abstract will appear here once this paper is translated.",
+        "private": "Only a file you uploaded cites this paper, so it wasn’t looked up online. For the abstract, open its arXiv page above.",
     },
 }
 
@@ -100,7 +103,7 @@ class PaperService:
         if noted:
             homes = await self._homes(corpus, noted)
             # 前面等待时别的反馈可能已经写过，读出来到写回去之间不能再等。
-            corpus.taste = self._store.read(Taste, "taste") or Taste()
+            corpus.taste = self._store.kept(Taste, "taste")
             corpus.taste.settle(corpus)
             corpus.taste.recollect(self._sources)
             # 后记的排在前面，倒着记，稍后读里就还是给出的先后。
@@ -108,8 +111,7 @@ class PaperService:
                 corpus.taste.react(card, signal, home)
             self._store.write("taste", corpus.taste)
         for card in self._outside(corpus, cards):
-            if card.arxiv_id:
-                self._fill(card.arxiv_id)
+            self._fill(corpus, card.arxiv_id)
         return self._saved(tenant, corpus)
 
     @staticmethod
@@ -137,7 +139,7 @@ class PaperService:
         if card is None:
             raise _api_error(404, "没有找到这篇论文", "not_found")
         aid = card.arxiv_id
-        filling = self._fill(aid) if aid else None
+        filling = self._fill(corpus, aid)
         if filling and not card.abstract and card.key not in corpus.papers:
             await asyncio.wait({filling}, timeout=_PATIENCE)
             card = self._card(tenant, corpus, card.key) or card
@@ -187,6 +189,8 @@ class PaperService:
             return words["untranslated"]
         if card.arxiv_id in self._filling:
             return words["waiting"]
+        if private(corpus, card.arxiv_id, self._sources):
+            return words["private"]
         return words["failed" if self._sources.online else "offline"]
 
     # ---------- 名片 ----------
@@ -254,8 +258,10 @@ class PaperService:
 
     # ---------- 后台取资料 ----------
 
-    def _fill(self, aid: str) -> asyncio.Task[None]:
-        """把这一篇还缺的资料取来；同一篇同时只取一次。"""
+    def _fill(self, corpus: Corpus, aid: str) -> asyncio.Task[None] | None:
+        """把这一篇还缺的资料取来，不能拿去查的不取；同一篇同时只取一次。"""
+        if not aid or private(corpus, aid, self._sources):
+            return None
         if aid not in self._filling:
             task = asyncio.create_task(self._sources.fill(aid))
             self._filling[aid] = task

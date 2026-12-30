@@ -65,6 +65,20 @@ describe("标签上的字", () => {
         expect(chips.map((chip) => chip.textContent)).toEqual(["p.7"]);
     });
 
+    it("念给读屏软件听时，当前这篇只说页码，别的论文说明是哪篇", () => {
+        const chips = draw(
+            prose("甲[1]。乙[2]。", [
+                cite(),
+                cite({ paper: "arxiv:2", page: 3 }),
+            ]),
+            { papers: PAPERS, current: PAPERS["arxiv:1"] },
+        );
+        expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual([
+            s.openCite("", 7),
+            s.openCite("Cost-Aware Pretraining", 3),
+        ]);
+    });
+
     it("谈几篇时，正文里换了论文才写名字", () => {
         const chips = draw(
             prose("甲[1]。乙[2]。丙[3]。", [
@@ -183,6 +197,46 @@ describe("标签上的字", () => {
         expect(bars.map(label)).toEqual(["p.7", "p.8"]);
     });
 
+    const charted = (title: string, ...cites: Cite[]): Block => ({
+        type: "bars",
+        title,
+        unit: "ms",
+        better: "lower",
+        note: "",
+        items: cites.map((cite, i) => ({
+            label: ["甲", "乙"][i],
+            group: "",
+            value: i + 1,
+            highlight: false,
+            cite,
+        })),
+    });
+    const words = (chips: Element[]) => chips.map((chip) => chip.textContent);
+
+    it("图表里的数都出自同一篇时各自只写页码，论文的名字写在图下", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        expect(words(draw(charted("甲更快", ...pages)))).toEqual([
+            "p.7",
+            "p.8",
+        ]);
+        expect(document.querySelector(".bk-from")?.textContent).toBe(
+            `${s.from("")}Agentless`,
+        );
+    });
+
+    it("图的标题说清了是哪篇时，图下也不再写", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        draw(charted("Agentless 里甲更快", ...pages));
+        expect(document.querySelector(".bk-from")).toBeNull();
+    });
+
+    it("图表里的数出自几篇时，每一处都写名字", () => {
+        expect(words(draw(charted("甲更快", cite(), other)))).toEqual([
+            "Agentless p.7",
+            "Cost-Aware Pretraining p.3",
+        ]);
+    });
+
     it("相邻又同页的几处合成一个", () => {
         const chips = draw(
             prose("一句话[1][2]。", [cite(), cite({ quote: "Another." })]),
@@ -211,7 +265,7 @@ describe("标签上的字", () => {
                 unit: "ms",
                 label,
                 note: "原先 212",
-                cite: cite(),
+                cite: cite({ numbers: true }),
             })),
         });
         expect(document.querySelectorAll(".bk-cite")).toHaveLength(1);
@@ -220,7 +274,7 @@ describe("标签上的字", () => {
         );
     });
 
-    it("在摘要里的写摘要，没对上原文的不出标签", () => {
+    it("在摘要里的写摘要，没在原文里找到的写明没找到", () => {
         const chips = draw(
             prose("甲[1]。乙[2]。", [
                 cite({ page: null }),
@@ -229,6 +283,16 @@ describe("标签上的字", () => {
         );
         expect(chips.map((chip) => chip.textContent)).toEqual([
             `Agentless ${s.abstract}`,
+            s.missing,
+        ]);
+    });
+
+    it("并列的几处只要有一处找到，就只写找到的", () => {
+        const lost = cite({ found: false, page: null, quote: "" });
+        const chips = draw(prose("甲[1][2]。乙[2][2]。", [cite(), lost]));
+        expect(chips.map((chip) => chip.textContent)).toEqual([
+            "Agentless p.7",
+            s.missing,
         ]);
     });
 });
@@ -261,6 +325,31 @@ describe("看原句", () => {
         expect(hovering()).toBeNull();
     });
 
+    const inLibrary: BlockContext = {
+        papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
+    };
+
+    it("译稿里有这句时，给它在那一页上的前后文，和这几句的译文", async () => {
+        const quote = "Coverage explains 0.13 points.";
+        const asked = vi.spyOn(api, "passageContext").mockResolvedValue({
+            before: `${"Far away. ".repeat(40)}We fit both. `,
+            quote,
+            after: " The rest is noise.",
+            translation: "覆盖率能解释0.13个点。",
+        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
+        press(chip, " ");
+        await flush();
+        expect(asked).toHaveBeenCalledWith("t1", 7, quote);
+        const said = hovering()!.querySelector("blockquote")!;
+        expect(said.textContent).toMatch(/^…\S.* We fit both\. Coverage/);
+        expect(said.textContent).toMatch(/points\. The rest is noise\.$/);
+        expect(said.querySelector("mark")?.textContent).toBe(quote);
+        expect(hovering()!.querySelector(".bk-cite-zh")?.textContent).toBe(
+            "覆盖率能解释0.13个点。",
+        );
+    });
+
     it("译稿里找不到这句时，给原文那一块的截图", async () => {
         vi.stubGlobal(
             "Image",
@@ -271,14 +360,47 @@ describe("看原句", () => {
                 }
             },
         );
-        const [chip] = draw(prose("一句话[1]。", [cite()]), {
-            papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
-        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
         press(chip, " ");
         await flush();
         expect(hovering()?.querySelector("img")?.getAttribute("src")).toBe(
             api.passageUrl("t1", 7, "Coverage explains 0.13 points."),
         );
+    });
+});
+
+describe("没在原文里找到的出处", () => {
+    const open = async (quote: string) => {
+        const onCite = vi.fn();
+        const onPoint = vi.fn();
+        const lost = cite({ found: false, page: null, paper: "", quote });
+        const [chip] = draw(prose("一句话[1]。", [lost]), {
+            papers: PAPERS,
+            onCite,
+            onPoint,
+            citeAction: "在原文里看",
+        });
+        chip.dispatchEvent(new Event("pointerenter"));
+        chip.click();
+        await flush();
+        expect(onCite).not.toHaveBeenCalled();
+        expect(onPoint).not.toHaveBeenCalled();
+        expect(hovering()?.querySelector("button")).toBeNull();
+        return {
+            said: hovering()?.querySelector("blockquote")?.textContent,
+            foot: hovering()?.querySelector(".bk-cite-foot p")?.textContent,
+        };
+    };
+
+    it("点开给看助手写的那句，说明没找到，也没有地方可去", async () => {
+        expect(await open("A made-up line.")).toEqual({
+            said: "A made-up line.",
+            foot: s.notInPaper,
+        });
+    });
+
+    it("助手没写原话时照实说", async () => {
+        expect(await open("")).toEqual({ said: undefined, foot: s.noQuote });
     });
 });
 
@@ -348,12 +470,89 @@ describe("核对到了哪一步", () => {
         return hovering()?.querySelector(".bk-cite-foot p")?.textContent;
     };
 
-    it("引文里就有这个数", async () => {
-        expect(await footOf(stat({ numbers: true }))).toBe(s.foundNumbers(7));
+    const said = () =>
+        [...hovering()!.querySelectorAll("mark b")].map((b) => b.textContent);
+    const loose = (chip: Element) => chip.classList.contains("bk-mismatch");
+
+    it("引文里就有这个数：照实说，并在引文里标出来", async () => {
+        expect(await footOf(stat({ numbers: true }))).toBe(
+            s.found(7) + s.pause + s.numbersIn(1),
+        );
+        expect(said()).toEqual(["0.13"]);
+        expect(document.querySelector(".bk-key")).toBeNull();
     });
 
-    it("引文里没有、印在同一页别处", async () => {
-        expect(await footOf(stat({ numbers: false }))).toBe(s.numberNearby(7));
+    it("引文里没有这个数：标签画成虚框，图下说明虚框的意思", async () => {
+        const quote = "Coverage explains part of it.";
+        const [chip] = draw(stat({ quote }));
+        expect(loose(chip)).toBe(true);
+        expect(chip.getAttribute("aria-label")).toContain(s.mismatch);
+        expect(document.querySelector(".bk-key")?.textContent).toBe(
+            `${s.marks.mismatch} ${s.mismatch}`,
+        );
+        document.body.replaceChildren();
+        expect(await footOf(stat({ quote }))).toBe(
+            s.found(7) + s.pause + s.numberOut,
+        );
+        expect(said()).toEqual([]);
+    });
+
+    it("数在引文里却没有核对上，是引了别的一行", async () => {
+        expect(await footOf(stat({ quote: "Teacher 0.13 61.2" }))).toBe(
+            s.found(7) + s.pause + s.otherRow,
+        );
+    });
+
+    it("同一页的几个数里有一个对不上，各写各的出处，不合成一处", () => {
+        const items = [true, false].map((numbers) => ({
+            ...stat({ numbers }).items[0],
+            label: String(numbers),
+        }));
+        const chips = draw({ type: "stats", title: "", items });
+        expect(chips.map(loose)).toEqual([false, true]);
+    });
+
+    describe("一句话里的数", () => {
+        const say = async (text: string, ...cites: Partial<Cite>[]) => {
+            const chips = draw(prose(text, cites.map(cite)));
+            press(chips[0], " ");
+            await flush();
+            return {
+                foot: hovering()?.querySelector(".bk-cite-foot p")?.textContent,
+                loose: chips.map(loose),
+            };
+        };
+        const found = s.found(7);
+
+        it("一个也没写在引文里，画虚框并点出是哪几个", async () => {
+            expect(await say("快了 2.15 倍，省 35.5%[1]。", {})).toEqual({
+                foot: found + s.pause + s.lacks(["2.15", "35.5%"]),
+                loose: [true],
+            });
+        });
+
+        it("写着其中一个就不画虚框，缺的那个仍在卡片里说", async () => {
+            expect(
+                await say("系数 0.13，参数 304M[1]。", { numbers: false }),
+            ).toEqual({
+                foot: found + s.pause + s.lacks(["304M"]),
+                loose: [false],
+            });
+        });
+
+        it("没说到实测值时不提数字：前一句的、名字里的和整数都不算", async () => {
+            expect(
+                await say("快了 2.15 倍。GPT-4.15 在 3 组里都更稳[1]。", {}),
+            ).toEqual({ foot: found, loose: [false] });
+        });
+
+        it("并列的几处引文合起来看", async () => {
+            const page = { page: 9, quote: "It takes 128.2 hours." };
+            expect(await say("训练要 128.2 小时[1][2]。", {}, page)).toEqual({
+                foot: found,
+                loose: [false, false],
+            });
+        });
     });
 
     it("整张图的数都印在那一页", async () => {

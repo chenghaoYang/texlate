@@ -6,9 +6,9 @@ import { byStanding, headOf, type Isle, type Paper } from "./chart";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
 import type { Box, Layout } from "./lenses";
-import { CARDS, dotScale, TITLES, WORDS } from "./levels";
+import { CARDS, dotScale, NAMES, TITLES, WORDS } from "./levels";
 import { clamp } from "./motion";
-import { seats, type Seat } from "./seats";
+import { AIR, seats, type Seat } from "./seats";
 import { s } from "./strings";
 import type { Survey } from "./survey";
 import type { Side, Target } from "./tags";
@@ -23,6 +23,8 @@ export interface NamesView {
     named: readonly Paper[];
     /** 有焦点时只标这些论文，值是写在题目下的一句话 */
     only?: ReadonlyMap<Paper, string>;
+    /** 正看着一两篇：先写它们和邻里的题目，岛名让开。别的时候岛名非写不可 */
+    close: boolean;
     /** 与当前焦点有关的岛；缺省为全部 */
     isles?: ReadonlySet<Isle>;
     /** 镜头已经为焦点摆好，名字都写在此刻看得见的地方 */
@@ -56,10 +58,19 @@ export interface Drafts {
     ): Generator<void, Draft[]>;
 }
 
-/** 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找 */
+/** 全图是某个比例、看得见某个范围时，岛名各在哪里 */
+interface Places {
+    base: number;
+    frame: Box;
+    seats: (Seat | undefined)[];
+}
+/**
+ * 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找。best 是
+ * 全图最大时挑的；last 是上一次用的，信息栏开着时全图缩小一点，有几个名字得另找地方。
+ */
 const homes = new WeakMap<
     Survey,
-    { base: number; sizes: string; seats: (Seat | undefined)[] }
+    { sizes: string; best: Places; last: Places }
 >();
 
 /** 线上隔这么远取一点，文字绕开它们；世界坐标 */
@@ -67,6 +78,8 @@ export const BEADS = 0.03;
 const TILE = { w: 214, h: 66, face: 38 };
 /** 题目最多写几行，长题目多半也放得下 */
 const ROWS = 3;
+/** 选中这么多篇就算一批，写不下的只留圈 */
+const MANY = 3;
 /** 全图时最多给大约这么多篇写短题；挤不下的仍会等放大后再出现 */
 const LEADING = 60;
 /**
@@ -87,6 +100,10 @@ export const SIDES: Side[] = [
     "end",
     "end",
 ];
+/** 关键词说的是一片，离题目远一点，不会连着读成一句 */
+const ALONE = [16, 5] as const;
+/** 选中的题目有底衬，比字宽出一圈；离这么远，两块底衬之间才有空 */
+const PLATE = [22, 14] as const;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
 
@@ -95,6 +112,16 @@ export const dotReach = ({ r }: { r: number }, shrink: number): number =>
     r * shrink + 1;
 /** 岛名的字号，从大到小 */
 const PLACES: Look[] = ["place-l", "place-m", "place-s"];
+/** 岛名一行最宽，再长就折行，像素 */
+const WIDEST = 260;
+/** 岛名的一种写法；brief 时不写它属于哪个大方向。handicap 见 seats.ts */
+interface Recipe {
+    look: Look;
+    room: number;
+    rows: number;
+    handicap: number;
+    brief?: boolean;
+}
 
 /** 点越大越先拿到名字，看的人先问的就是它；一样大的按代表性 */
 const bySize = (a: Paper, b: Paper): number =>
@@ -191,28 +218,31 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     // ---------- 论文 ----------
 
     /** 称呼尽量写窄，两行放不下的才放宽 */
-    const shortly = ({ short }: Paper): Body => {
-        const narrow = compose("paper", short, 132, 2);
+    const shortly = ({ short }: Paper, look: Look = "paper"): Body => {
+        const narrow = compose(look, short, 132, 2);
         return narrow.lines.at(-1)!.endsWith("…")
-            ? compose("paper", short, 190, ROWS)
+            ? compose(look, short, 190, ROWS)
             : narrow;
     };
+    /** 选中的。few 时全名非写不可；选得多了先保证都有称呼，写得下再换成全名 */
     const picked = (
         layout: Layout,
         paper: Paper,
         within: Box,
-        must: boolean,
+        few: boolean,
     ): Draft => {
         const [head, under] = headOf(paper);
-        const body = compose("paper-on", head, 190, ROWS, [under]);
+        const full = compose("paper-on", head, 190, ROWS, [under]);
+        const bodies = few ? [full] : [shortly(paper, "paper-on"), full];
         return {
             ...placeAt(layout, paper),
             id: `paper:${paper.index}`,
-            bodies: [body],
-            forms: [formOf(body, around(body, paper.r))],
+            bodies,
+            forms: bodies.map((body) => formOf(body, around(body, paper.r))),
             sides: SIDES,
-            must,
+            must: few,
             solid: true,
+            apart: PLATE,
             within,
             target: { paper },
         };
@@ -260,7 +290,10 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     ): Draft => {
         const { layout } = view;
         const shrink = dotScale(layout.near * base);
-        const first = leading ? 0 : WORDS / layout.near;
+        // 分行排列时行与行之间有空，早一点就写得下
+        const first = leading
+            ? 0
+            : (layout.rows ? 0.6 : 1) * (NAMES / layout.near);
         const [head, under] = headOf(paper);
         const short = shortly(paper);
         const full = compose("paper", head, 176, ROWS, [under]);
@@ -322,42 +355,47 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
 
     // ---------- 岛 ----------
 
-    /** 岛名的几种写法，从最想用的到最将就的；最后一种是截短的一行 */
-    const recipesOf = (isle: Isle) => {
+    /** 岛名的几种写法，从最想用的到最将就的 */
+    const recipesOf = (isle: Isle): Recipe[] => {
         const most = Math.max(
             ...chart.isles.map(({ papers }) => papers.length),
         );
         const big = Math.sqrt(isle.papers.length / most) > 0.7;
-        const whole = PLACES.slice(big ? 0 : 1).flatMap((look, i) => {
-            const one = { look, room: 400, rows: 1, handicap: i * 0.8 };
-            const { w } = compose(look, isle.label, one.room, 1);
-            // 比一行略窄，刚好断成长短相近的两行；断不开的长词只写一行
-            const two = {
+        /** 真能写成这么多行、一个字也不少 */
+        const whole = ({ look, room, rows }: Recipe): boolean => {
+            const { lines } = compose(look, isle.label, room, rows);
+            return lines.length === rows && !lines.at(-1)!.endsWith("…");
+        };
+        const natural = PLACES.slice(big ? 0 : 1).flatMap((look, i) => {
+            const { w } = compose(look, isle.label, Infinity, 1);
+            // 短名不折行，长名不排成一长条
+            const counts = w > WIDEST ? [2, 3] : w < 100 ? [1] : [1, 2];
+            return counts.map((rows) => ({
                 look,
-                room: w - 4,
-                rows: 2,
-                handicap: one.handicap + 0.3,
-            };
-            const { lines } = compose(look, isle.label, two.room, 2);
-            return w < 100 || lines.length < 2 || lines[1].endsWith("…")
-                ? [one]
-                : [one, two];
+                // 比少一行时需要的略窄，刚好断成长短相近的几行
+                room: rows > 1 ? Math.min(w / (rows - 1) - 4, WIDEST) : 400,
+                rows,
+                handicap: i * 0.8 + (rows - 1) * 0.3,
+            }));
         });
+        // 又窄又高的一种。两行还写不全的，和不说属于哪个大方向的，盖住两三个点也比它强
+        const narrow = { look: "place-s" as Look, room: 84, rows: 2 };
+        const { lines } = compose(narrow.look, isle.label, narrow.room, 2);
+        const cut = lines.at(-1)!.endsWith("…");
         return [
-            ...whole,
-            { look: "place-s" as Look, room: 84, rows: 1, handicap: 4 },
+            ...natural.filter(whole),
+            { ...narrow, handicap: cut ? 9 : 4 },
+            ...(isle.twin ? [{ ...narrow, handicap: 9, brief: true }] : []),
         ];
     };
-    const nameOf = (
-        isle: Isle,
-        { look, room, rows }: { look: Look; room: number; rows: number },
-        count: number,
-    ) =>
-        compose(look, isle.label, room, rows, [
-            [isle.twin && isle.field, s.count(count)]
+    const nameOf = (isle: Isle, recipe: Recipe, count: number) => {
+        const { look, room, rows, brief } = recipe;
+        return compose(look, isle.label, room, rows, [
+            [isle.twin && !brief && isle.field, s.count(count)]
                 .filter(Boolean)
                 .join(" · "),
         ]);
+    };
 
     /** 各岛的名字写在哪里、用哪种写法 */
     function* homesOf(
@@ -376,12 +414,20 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             .map(({ w, h }) => `${w} ${h}`)
             .join();
         const known = homes.get(survey);
-        // 信息栏开合只让全图缩放一点，名字留在原处；换了字体才重新找
-        if (
-            known?.sizes === sizes &&
-            Math.abs(Math.log(base / known.base)) < 0.3
-        )
-            return known.seats;
+        const usable = known?.sizes === sizes ? known : undefined;
+        for (const places of usable ? [usable.last, usable.best] : [])
+            if (
+                places.base === base &&
+                places.frame.every((side, i) => side === frame[i])
+            )
+                return places.seats;
+        // 全图大了就有更好的位置，从头找；小得太多，留着也没有几个放得下
+        const best =
+            usable &&
+            base < usable.best.base * 1.05 &&
+            base > usable.best.base * 0.7
+                ? usable.best
+                : undefined;
         const { bridges } = survey;
         const found = yield* seats({
             isles: chart.isles,
@@ -394,17 +440,22 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             frame,
             marks: bridges.map(({ middle }) => middle),
             lines: bridges.flatMap(({ path }) => along(path, BEADS)),
+            settled: best?.seats,
         });
-        homes.set(survey, { base, sizes, seats: found });
+        const last = { base, frame, seats: found };
+        homes.set(survey, { sizes, best: best ?? last, last });
         return found;
     }
     function* namesOf(
-        { layout, isles, only }: NamesView,
+        { layout, isles, only, close, framed }: NamesView,
         here: Paper[][],
         base: number,
         frame: Box,
+        seen: Box,
     ): Generator<void, Draft[]> {
         const places = yield* homesOf(layout, base, frame);
+        /** 镜头停下时的比例：看得见的宽度折成像素总是一样多 */
+        const now = (base * (frame[2] - frame[0])) / (seen[2] - seen[0]);
         return chart.isles.flatMap((isle, i): Draft[] => {
             const seat = places[i];
             const near = !isles || isles.has(isle);
@@ -414,16 +465,13 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                 recipesOf(isle)[seat.form],
                 here[i].length,
             );
-            /** 左或上边离锚点多远；信息栏打开后全图缩小了一点，靠边的往里收，不会被挡住 */
+            /** 左或上边离锚点多远。镜头照着这座岛摆好以后，名字落在画面外的往里收 */
             const edge = (axis: 0 | 1, size: number): number => {
-                const at = seat.at[axis] * base;
-                return (
-                    clamp(
-                        at + seat.lean[axis] - size / 2,
-                        frame[axis] * base,
-                        frame[axis + 2] * base - size,
-                    ) - at
-                );
+                const from = seat.lean[axis] - size / 2;
+                if (!framed || close || !near) return from;
+                const at = seat.at[axis] * now;
+                const [low, high] = [seen[axis] * now, seen[axis + 2] * now];
+                return clamp(at + from, low, high - size) - at;
             };
             return [
                 {
@@ -444,7 +492,8 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                             seat.from,
                         ),
                     ],
-                    must: !only,
+                    must: !close,
+                    apart: [AIR, AIR],
                     yields: true,
                     target: { isle },
                 },
@@ -479,6 +528,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                             WORDS / layout.near,
                         ),
                     ],
+                    apart: ALONE,
                 },
             ];
         });
@@ -536,19 +586,21 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
 
     return {
         *list(view, base, frame, seen) {
-            const { layout, present, named, only, isles } = view;
+            const { layout, present, named, only, close, isles } = view;
             const here = chart.isles.map((isle) =>
                 isle.papers.filter((paper) => present.has(paper)),
             );
             const names =
                 layout.lens === "meaning"
-                    ? yield* namesOf(view, here, base, frame)
+                    ? yield* namesOf(view, here, base, frame, seen)
                     : [];
             const list = [
                 ...view.bridges.map((bridge) => gapOf(bridge, layout)),
+                // 岛名只有一处可写，先占好；论文有十几处可以挑
+                ...(close ? [] : names),
                 // 圈中一大片时，名字也要互相让开
                 ...named.map((paper) =>
-                    picked(layout, paper, seen, named.length < 3),
+                    picked(layout, paper, seen, named.length < MANY),
                 ),
                 ...view.arcs.flatMap((arc) =>
                     arc.text ? [captionOf(arc, arc.text, layout)] : [],
@@ -558,7 +610,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                 for (const [paper, note] of only)
                     if (present.has(paper) && !named.includes(paper))
                         list.push(related(layout, paper, note));
-                return [...list, ...names];
+                return close ? [...list, ...names] : list;
             }
             const wanted = chart.isles.filter(
                 (isle) => !isles || isles.has(isle),
@@ -591,14 +643,13 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                       });
             const later = order.filter((paper) => !leading.includes(paper));
             /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
-            const faint = named.length > 2;
+            const faint = named.length >= MANY;
             function* titles(papers: Paper[], early: boolean) {
                 for (const paper of papers) {
                     list.push({ ...titled(view, paper, early, base), faint });
                     yield;
                 }
             }
-            list.push(...names);
             yield* titles(leading, true);
             if (layout.lens === "meaning")
                 for (const isle of wanted)

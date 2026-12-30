@@ -7,6 +7,8 @@ import re
 import shutil
 from functools import partial
 from http import HTTPStatus
+from itertools import pairwise
+from time import thread_time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,7 +16,11 @@ from conftest import mk_task_row, reg_artifact, store_call
 from reading_kit import read_paper, said, scan_paper, sketch, write_paper
 
 from texlate.pipeline.tex_base import parse_base
+from texlate.server.explore.figures import build_catalog
+from texlate.server.reading import limits
 from texlate.server.reading.document import build_document
+from texlate.server.reading.limits import TooComplexError
+from texlate.server.reading.paper import open_paper
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -80,6 +86,48 @@ def test_equation_numbers_follow_formulas_moved_by_the_translation(
     assert said(block["text"]) == "先看[y = 2#2]，再由[x = 1#1]得到结论。"
 
 
+_PAIR = "\\begin{align}a&=b\\label{b}\\\\%s c&=d\\label{c}\\end{align}"
+_GROUP = "\\begin{subequations}\\label{a}%s\\end{subequations}"
+
+
+@pytest.mark.parametrize(
+    ("formulas", "shown", "last", "told"),
+    [
+        pytest.param(
+            _GROUP % (_PAIR % ""),
+            *("[a&=b#2a | c&=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="one formula in a group",
+        ),
+        pytest.param(
+            _GROUP % "\\begin{equation}a=b\\label{b}\\end{equation} where we have "
+            "\\begin{equation}c=d\\label{c}\\end{equation}",
+            *("[a=b#2a] where we have [c=d#2b]", 3, "<(2)>, <(2a)>, <(2b)>"),
+            id="two formulas in a group",
+        ),
+        pytest.param(
+            _PAIR % "\n% z&=w\\\\\n",
+            *("[a&=b#2 | c&=d#3]", 4, "<?>, <(2)>, <(3)>"),
+            id="row commented out",
+        ),
+    ],
+)
+def test_equation_numbers_stay_in_step_inside_a_paragraph(
+    tmp_path: Path, formulas: str, shown: str, last: int, told: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        "We begin with the first quantity \\begin{equation}x=y\\end{equation} "
+        f"and add the others {formulas} until we reach the last "
+        "\\begin{equation}p=q\\end{equation} as told by \\eqref{a}, \\eqref{b}, "
+        "\\eqref{c}.",
+        "\\usepackage{amsmath}",
+    )
+    assert line == (
+        f"译We begin with the first quantity [x=y#1] and add the others {shown} "
+        f"until we reach the last [p=q#{last}] as told by {told}."
+    )
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:
@@ -111,6 +159,36 @@ def test_nothing_translated_is_ever_dropped(tmp_path: Path) -> None:
     for row in rows.values():
         words = row["en"].partition("[[")[0].strip(" .")
         assert words in text
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            f"{LONG} We write [[EQ_5]] and [[URL_1]].",
+            f"译{LONG} We write [[EQ_5]] and [[URL_1]].",
+            id="in a paragraph",
+        ),
+        pytest.param("[[CHUNK_0]].", "EN [[CHUNK_0]].", id="outside the translation"),
+        pytest.param(
+            r"\begin{tabular}{ll}[[EQ_5]] & [[HEAD_1]]\\\verb|[[CHUNK_9]]| & "
+            r"[[TEXLATE_CHUNK_9]]\end{tabular}",
+            "[[EQ_5]] | [[HEAD_1]] ; [[CHUNK_9]] | [[TEXLATE_CHUNK_9]]",
+            id="in a table",
+        ),
+        pytest.param(
+            r"\begin{figure}\includegraphics{a}\caption{[[CHUNK_0]]}\end{figure}",
+            "figure 1: EN [[CHUNK_0]]",
+            id="in a caption",
+        ),
+        pytest.param(r"\section{[[EQ_0]]}", "# 1 EN [[EQ_0]]", id="in a heading"),
+    ],
+)
+def test_text_that_looks_like_a_placeholder_is_shown_as_written(
+    tmp_path: Path, body: str, shown: str
+) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n{body}")
+    assert " ; ".join(lines[1:]) == shown
 
 
 def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
@@ -444,6 +522,48 @@ def test_float_types_added_by_the_paper_do_not_count_as_figures(
     ]
 
 
+_OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"
+
+
+@pytest.mark.parametrize(
+    ("preamble", "opening"),
+    [
+        pytest.param(
+            f"\\makeatletter\\renewcommand{{\\@maketitle}}{{\\@title {_OPENING}}}",
+            "\\maketitle",
+            id="in the title block",
+        ),
+        pytest.param(
+            f"\\teaser{{{_OPENING.replace('captionof{figure}', 'caption')}}}",
+            "\\maketitle",
+            id="in a command of the template",
+        ),
+        pytest.param(
+            "",
+            f"\\twocolumn[{{\\maketitle\\begin{{center}}{_OPENING}\\end{{center}}}}]",
+            id="above both columns",
+        ),
+    ],
+)
+def test_a_figure_set_with_the_title_opens_the_page(
+    tmp_path: Path, preamble: str, opening: str
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"{opening}\\begin{{abstract}}{LONG}\\end{{abstract}}\\section{{Method}}\n"
+        f"{LONG} See Figure~\\ref{{fig:a}}.\n\n"
+        "\\begin{figure}\\includegraphics{a}\\caption{A later picture.}\\end{figure}",
+        f"\\usepackage{{caption}}\\title{{A Title}}{preamble}",
+        a_png="PNG",
+    )
+    assert lines == [
+        *("figure 1: EN What it does.", "  a.png"),
+        *("abstract", f"  译{LONG}"),
+        *("# 1 译Method", f"译{LONG} See <Figure 1>."),
+        *("figure 2: 译A later picture.", "  a.png"),
+    ]
+
+
 def test_restyled_floats_still_hide_their_placement(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,
@@ -603,6 +723,99 @@ def test_pseudocode_reads_line_by_line(tmp_path: Path, package: str, code: str) 
     assert lines[-1].strip() == "*return* $x$"
 
 
+# -------------------------------------------------------------- 读不完的论文
+
+
+#: 六层命令，每层把下一层写七遍。
+_NESTED = r"\newcommand{\mf}{x\% }" + "".join(
+    rf"\newcommand{{\m{level}}}{{{rf'\m{following} ' * 7}}}"
+    for level, following in pairwise("abcdef")
+)
+#: 三步各 0.2 秒，外加收尾。
+_IN_TIME = 1.5
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        r"\ma" "\n\n" * 300,
+        r"\open{ " * 30_000,
+        r"\title{ " * 30_000,
+        "\\begin{itemize}"
+        + r"\item \begin{center}x\end{center}" * 3000
+        + "\\end{itemize}",
+        r"\includegraphics{a}" "\n\n" * 2000,
+        r"\input{notes}" * 5000,
+    ],
+    ids=["commands", "open arguments", "open titles", "list", "pictures", "files"],
+)
+def test_sources_without_an_end_are_given_up_in_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    preamble = _NESTED + r"\newcommand{\open}[1]{#1}"
+    notes = "% nothing but a comment\n" * 5000
+    row = write_paper(tmp_path, body, preamble, a_png="", notes_tex=notes)
+    monkeypatch.setattr(limits, "SECONDS", 0.2)
+    start = thread_time()
+    with pytest.raises(TooComplexError, match="没能排完"):  # noqa: PT012 -- 三步都算
+        paper = open_paper(tmp_path, row, ())
+        assert paper is not None
+        build_catalog(paper, None)
+        build_document(paper, {}, {})
+    assert thread_time() - start < _IN_TIME
+
+
+# -------------------------------------------------------------- 写错的数字
+
+
+#: 位数多得 Python 不肯转换。
+_HUGE = "9" * 5000
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        rf"\setcounter{{section}}{{{_HUGE}}}\addtocounter{{section}}{{-{_HUGE}}}",
+        rf"\begin{{enumerate}}[start={_HUGE}]\item One.\end{{enumerate}}",
+        (
+            rf"\begin{{tabular}}{{*{{{_HUGE}}}{{c}}}}\multirow{{{_HUGE}}}{{*}}{{a}} & b\\ "
+            rf"\cmidrule{{1-{_HUGE}}} \multicolumn{{{_HUGE}}}{{c}}{{d}}\end{{tabular}}"
+        ),
+        rf"\includegraphics[page={_HUGE},width=1.2.3cm]{{a}}",
+        r"\includegraphics[height=1..2em]{a}",
+        rf"\ding{{{_HUGE}}}\ding{{²}}",
+        rf"\newcommand{{\one}}[{_HUGE}]{{}}\newcommand{{\two}}[²]{{}}",
+        rf"\newenvironment{{one}}[{_HUGE}]{{}}{{}}\newenvironment{{two}}[²]{{}}{{}}",
+    ],
+    ids=[
+        "counter",
+        "list",
+        "table",
+        "picture",
+        "icon",
+        "symbol",
+        "command",
+        "environment",
+    ],
+)
+def test_numbers_that_make_no_sense_do_not_hide_the_paper(
+    tmp_path: Path, odd: str
+) -> None:
+    lines = _lines(tmp_path, f"{odd}\n\n{LONG}", a_png="")
+    assert lines[-1].endswith(LONG)
+
+
+def test_counts_too_large_for_roman_numerals_are_shown_as_digits(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        r"\renewcommand{\thesection}{\Roman{section}}\setcounter{section}{3998}"
+        "\n\\section{Last}\n\\section{Next}",
+    )
+    assert lines == ["# MMMCMXCIX 译Last", "# 4000 译Next"]
+
+
 # -------------------------------------------------------------- 接口
 
 
@@ -630,6 +843,33 @@ def test_the_endpoint_serves_the_published_translation(client: TestClient) -> No
     document = response.json()
     assert document["published"] == "2026-09"
     assert sketch(document["blocks"]) == ["# 1 译One", f"译{LONG}"]
+
+
+@pytest.mark.parametrize(
+    ("body", "seconds", "reason"),
+    [
+        (LONG, 0, "没能排完"),
+        (rf"{LONG} {r'\textbf{' * 400}x{'}' * 400}", 10, "套得太深"),
+        (rf"{r'\begin{quote}' * 400}{LONG}{r'\end{quote}' * 400}", 10, "套得太深"),
+    ],
+    ids=["too long", "nested commands", "nested environments"],
+)
+def test_a_paper_that_cannot_be_read_says_why(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    seconds: float,
+    reason: str,
+) -> None:
+    tid, other = _publish(client, body), _publish(client, LONG)
+    with monkeypatch.context() as patch:
+        patch.setattr(limits, "SECONDS", seconds)
+        first = client.get(f"/api/task/{tid}/reading")
+    assert first.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert reason in first.json()["detail"]
+    again = client.get(f"/api/task/{tid}/reading")
+    assert again.json() == first.json()  # 记得读不完，不再从头试一遍
+    assert client.get(f"/api/task/{other}/reading").status_code == HTTPStatus.OK
 
 
 def test_the_reader_offers_reflowing_only_with_source(client: TestClient) -> None:

@@ -20,6 +20,7 @@ import type { ReaderStore } from "../state/readerStore";
 import TypeButton from "../type/TypeButton";
 import Heading from "./Heading";
 import Look from "./Look";
+import { onPaper } from "./onPaper";
 import PageBox from "./PageBox";
 import { s } from "./strings";
 import "./toolbar.css";
@@ -140,6 +141,8 @@ export default function Toolbar(props: {
     menu(): MenuEntry[];
     /** 点标题看译文信息 */
     onHeading(): void;
+    /** 盖在纸面上 */
+    over: boolean;
     /** 让到窗口外面去了 */
     away: boolean;
     ref(el: HTMLElement): void;
@@ -154,6 +157,7 @@ export default function Toolbar(props: {
         <header
             ref={(el) => props.ref(el)}
             class="rd-bar"
+            {...onPaper(props.over)}
             data-window-drag
             data-away={props.away ? "" : undefined}
         >
@@ -191,8 +195,6 @@ export default function Toolbar(props: {
                         >
                             <Icon name="search" size={17} />
                         </button>
-                    </Show>
-                    <Show when={paged() || reflowed()}>
                         <Look store={props.store} nav={props.nav} />
                     </Show>
                     <Show when={reflowed() || mode() === "insight"}>

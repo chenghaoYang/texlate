@@ -1,7 +1,9 @@
 // 提问的样例应答：步骤和内容陆续到达，能追问、停下、重答、删除与找回；一次只答一个，
-// 别的排队。问题里带「失败」或「找不到」可以看那两种情形，带「全部」会把每种块都答一遍。
+// 别的排队。问题里带「失败」或「找不到」可以看那两种情形，带「全部」会把每种块都答一遍；
+// 选了样例里没有的论文，会照没取到来答。
 
 import type {
+    AskIdeas,
     AskList,
     AskRequest,
     AskThread,
@@ -23,7 +25,12 @@ interface Run {
     script: AskTurn;
     /** 答到一半会不会出错；接着写的那次不会 */
     fails: boolean;
+    /** 重答时换下的那一问，新的写出第一块以前仍显示它的内容 */
+    former?: AskTurn;
 }
+
+const isHalted = (turn: AskTurn | undefined): turn is AskTurn =>
+    turn?.status === "error" || turn?.status === "stopped";
 
 export function askSamples(load: <T>(name: string) => T) {
     const sample = load<AskThread>("ask");
@@ -77,7 +84,10 @@ export function askSamples(load: <T>(name: string) => T) {
                     ? step.state
                     : "running",
         }));
-        now.blocks = blocks.slice(0, fails ? Math.min(shown, 2) : shown);
+        if (shown) {
+            now.blocks = blocks.slice(0, fails ? Math.min(shown, 2) : shown);
+            run.former = undefined;
+        }
         if (ended) {
             runs.delete(id);
             now.finished_at = Date.now() / 1000;
@@ -119,11 +129,10 @@ export function askSamples(load: <T>(name: string) => T) {
         };
         const last = thread.turns.at(-1);
         // 上一问没答成时再问同一句，就地重答
-        if (
-            last?.question === question &&
-            /^(error|stopped)$/.test(last.status)
-        )
-            thread.turns.pop();
+        const former =
+            last?.question === question && isHalted(last)
+                ? thread.turns.pop()
+                : undefined;
         const script = turn(question, thread.turns.length);
         const busy = [...runs.values()].map(
             (run) =>
@@ -136,9 +145,9 @@ export function askSamples(load: <T>(name: string) => T) {
             ...script,
             status: "queued",
             steps: [],
-            blocks: [],
+            blocks: former?.blocks ?? [],
             followups: [],
-            missing: [],
+            missing: (scope ?? []).filter((key) => !sample.papers[key]),
             dropped: 0,
             started_at: Date.now() / 1000,
             finished_at: null,
@@ -146,7 +155,12 @@ export function askSamples(load: <T>(name: string) => T) {
         thread.scope = scope ?? [];
         thread.updated_at = Date.now() / 1000;
         threads.set(id, thread);
-        runs.set(id, { at, script, fails: question.includes("失败") });
+        runs.set(id, {
+            at,
+            script,
+            fails: question.includes("失败"),
+            former: former?.blocks.length ? former : undefined,
+        });
         return advance(id)!;
     };
 
@@ -154,8 +168,7 @@ export function askSamples(load: <T>(name: string) => T) {
     const resume = (id: string): AskThread | undefined => {
         const thread = threads.get(id);
         const last = thread?.turns.at(-1);
-        if (!thread || !last || !/^(error|stopped)$/.test(last.status))
-            return thread;
+        if (!thread || !isHalted(last)) return thread;
         const script = turn(last.question, thread.turns.length - 1);
         const spent = (last.finished_at ?? last.started_at) - last.started_at;
         last.started_at = Date.now() / 1000 - spent;
@@ -171,7 +184,9 @@ export function askSamples(load: <T>(name: string) => T) {
 
     const stop = (id: string): AskThread | undefined => {
         const thread = advance(id);
+        const run = runs.get(id);
         if (runs.delete(id)) {
+            if (run?.former) thread!.turns.splice(-1, 1, run.former);
             const now = thread!.turns.at(-1)!;
             now.status = "stopped";
             now.finished_at = Date.now() / 1000;
@@ -191,8 +206,38 @@ export function askSamples(load: <T>(name: string) => T) {
         return all();
     };
 
+    /** 围着选中的论文：一篇问它自己，几篇问它们之间 */
+    const ideas = (scope: string[]): AskIdeas => {
+        const picked = scope.filter((key) => sample.papers[key]);
+        const name = (key: string) => {
+            const { nick, short_zh } = sample.papers[key];
+            return nick ? short_zh : `《${short_zh}》`;
+        };
+        const [first, second] = picked;
+        const questions = !first
+            ? []
+            : second
+              ? [
+                    `${name(first)}和${name(second)}差在哪，哪种更好？`,
+                    "这几篇的结论互相印证吗，哪里对不上？",
+                ]
+              : [
+                    `${name(first)}的实验支持得了结论吗？`,
+                    `${name(first)}和手头的做法差在哪？`,
+                    `只有十分钟，${name(first)}先看哪里？`,
+                ];
+        return {
+            suggestions: questions.map((question) => ({
+                question,
+                papers: picked,
+            })),
+            papers: sample.papers,
+        };
+    };
+
     return {
         all,
+        ideas,
         ask,
         stop,
         resume,

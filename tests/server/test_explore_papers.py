@@ -9,12 +9,20 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from conftest import force_status, make_app, mk_task_row, store_call
+from conftest import (
+    force_status,
+    make_app,
+    make_targz,
+    mk_task_row,
+    reg_artifact,
+    store_call,
+)
 from explore_library import outside
 from explore_upstream import Upstream, atom
 from starlette.testclient import TestClient
 
 from texlate.server.explore import papers as papers_mod
+from texlate.server.routers import discover as discover_mod
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -26,6 +34,8 @@ if TYPE_CHECKING:
 _LIBRARY = "TreeDraft: Faster Speculative Decoding"
 _DRAFT = outside("2612.00001", "Tree Drafts for Speculative Decoding", "spec", days=9)
 _BIRD = outside("2612.00002", "Where Birds Go in Winter", "bird")
+#: 用户自己上传的文件引用的一篇
+_QUILL = ("2501.00001", "Quill: Drafts on Paper")
 
 
 class Machine:
@@ -68,6 +78,15 @@ class Machine:
             store_call(self.client, publish)
             force_status(self.client, tid, "done")
         return f"task:{tid}"
+
+    def cites(self, key: str, aid: str, title: str) -> None:
+        """这一篇的参考文献里有哪篇 arXiv 论文；要在第一次读论文库以前说。"""
+        item = (
+            rf"\bibitem{{a}} A. Author. \newblock {title}. \newblock arXiv:{aid}, 2025."
+        )
+        source = make_targz({"main.bbl": item})
+        tid = key.removeprefix("task:")
+        reg_artifact(self.client, tid, "src_tar", "src.tar.gz", source)
 
     def trash(self, key: str, *, trashed: bool = True) -> None:
         body = {"task_ids": [key.removeprefix("task:")], "trashed": trashed}
@@ -133,6 +152,20 @@ def test_several_papers_saved_together_keep_their_order(machine: Machine) -> Non
     machine.restart()
     assert machine.saved() == keys
     assert machine.react_all([own, _DRAFT.key], "unsave") == [_BIRD.key]
+
+
+def test_feedback_is_refused_while_the_list_cannot_be_read(machine: Machine) -> None:
+    machine.knows(_DRAFT, _BIRD)
+    machine.react(_DRAFT.key, "save")
+    kept = machine.client.app.state.data_dir / "explore" / "taste.json"
+    kept.chmod(0)
+    body = {"key": _BIRD.key, "signal": "save"}
+    refused = machine.client.post("/api/explore/feedback", json=body)
+    assert refused.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert refused.json()["detail"] == "存在本机的探索记录一时读不出来，请再试一次"
+    kept.chmod(0o600)
+    assert machine.saved() == [_DRAFT.key]
+    assert machine.react(_BIRD.key, "save") == [_BIRD.key, _DRAFT.key]
 
 
 def test_feedback_on_one_paper_answers_with_the_whole_list(machine: Machine) -> None:
@@ -342,3 +375,41 @@ def test_library_paper_gets_its_authors_from_arxiv(machine: Machine) -> None:
         "Tsinghua",
     )
     assert paper["published"] == known.published
+
+
+def test_what_only_an_upload_cites_is_never_asked_about(machine: Machine) -> None:
+    """自己上传的文件引用了谁不往外说：速览和反馈都不拿编号去问，速览说明原因。"""
+    aid, title = _QUILL
+    machine.cites(machine.adds("My Own Draft"), aid, title)
+    for signal in ("open", "save", "more"):
+        machine.react(f"arxiv:{aid}", signal)
+    detail = machine.peek(f"arxiv:{aid}")
+    assert detail["paper"]["title"] == title
+    assert detail["note"].startswith("只有你上传的文件引用过这篇，所以没有联网查它。")
+    assert machine.upstream.asked == []
+
+
+def test_it_is_asked_about_once_a_public_paper_cites_it_too(machine: Machine) -> None:
+    machine.cites(machine.adds("My Own Draft"), *_QUILL)
+    machine.cites(machine.adds(_LIBRARY, "2611.00001"), *_QUILL)
+    detail = machine.peek(f"arxiv:{_QUILL[0]}")
+    assert "只有你上传的文件" not in detail["note"]
+    assert any(_QUILL[0] in str(url) for url in machine.upstream.asked)
+
+
+@pytest.mark.parametrize(("own", "asked"), [("", 0), ("2611.00001", 1)])
+def test_guide_is_not_asked_for_when_only_an_upload_cites_the_paper(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, own: str, asked: int
+) -> None:
+    """界面会顺带去要眼前这篇的导读，这时也不能把编号发出去。"""
+    paths: list[str] = []
+
+    async def guide(path: str, _params: object = None) -> httpx.Response:
+        paths.append(path)
+        return httpx.Response(HTTPStatus.NOT_FOUND)
+
+    monkeypatch.setattr(discover_mod, "_ax_get", guide)
+    machine.cites(machine.adds(_LIBRARY, own), *_QUILL)
+    answer = machine.client.get(f"/api/discover/overview/{_QUILL[0]}v2")
+    assert answer.json() == {"available": False}
+    assert len(paths) == asked

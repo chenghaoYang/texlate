@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.server.reading.blocks import Block, BlockReader
 from texlate.server.reading.front import Front, read_front
 from texlate.server.reading.references import read_references
+from texlate.server.reading.texts import mark
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -36,15 +37,25 @@ def build_document(
     """拼出整篇文档，形状见 ``schemas/reading.py``。
 
     ``rows`` 是译本里的双语译块，``pictures`` 是能显示的原图，``archive`` 是译本的
-    源码包，编译好的参考文献在里面。
+    源码包，编译好的参考文献在里面。源码读不完时抛 ``TooComplexError``。
     """
+    with paper.limit():
+        return _build(paper, rows, pictures, archive)
+
+
+def _build(
+    paper: Paper,
+    rows: Mapping[int, Mapping[str, Any]],
+    pictures: Pictures,
+    archive: Path | None,
+) -> dict[str, Any]:
     reader = BlockReader(paper, rows, pictures)
     front = read_front(paper)
     reader.texts.hidden += front.hidden
     reader.front_end = front.end
     root = paper.outline.root
     title = reader.texts.pair(*front.title) if front.title else None
-    blocks: list[Block] = []
+    blocks = reader.floats.opening()
     if front.abstract:
         blocks += reader.abstract(front.abstract)
     blocks += reader.flow(root, root.inner, root.inner_end)
@@ -71,7 +82,7 @@ def _recover(
             continue
         if any(a <= chunk.start < b for a, b in done):
             continue
-        if text := reader.texts.read(f"[[CHUNK_{chunk.seq}]]"):
+        if text := reader.texts.read(mark("CHUNK", chunk.seq)):
             index = bisect_right(blocks, chunk.start, key=lambda b: b["at"])
             blocks.insert(index, {"type": "para", "at": chunk.start, "text": text})
             log.info("reading: chunk %d placed by its position", chunk.seq)

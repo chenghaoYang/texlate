@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections import Counter, defaultdict
-from contextlib import suppress
 from html import unescape
 from itertools import pairwise
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import UnreadableError, read_saved
 from texlate.core.sandbox import find_tool, run_process
 from texlate.server._common import confine_task_path, published_input_root
 from texlate.server.bibexport import clean_bib_text
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
     from texlate.server.reading.naming import Lang
     from texlate.server.reading.paper import Paper
+
+log = logging.getLogger(__name__)
 
 _HEADING = re.compile(
     rb"\\(chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]*\])?\s*\{\s*$"
@@ -113,7 +116,11 @@ def _letters(text: str) -> str:
 
 
 def _filled_title(en: str, zh: str, title: str) -> str:
-    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。"""
+    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。
+
+    每个空位取能对上的最短一段，取定了不再回头试：几条命令挨在一起时，来回试的次数
+    成倍增加，一篇就能让整个论文库打不开。
+    """
     fixed = [_letters(part) for part in _HOLE.split(en)]
     wanted = _letters(title)
     # 空位能对上任何文字，固定的部分太少时不足以认定是题名
@@ -122,8 +129,11 @@ def _filled_title(en: str, zh: str, title: str) -> str:
     ):
         return ""
     between = r"[\W_]*"
-    pattern = f"{between}(.*?){between}".join(between.join(part) for part in fixed)
-    match = re.fullmatch(f"{between}{pattern}{between}", title, re.IGNORECASE)
+    first, *rest = (between.join(part) for part in fixed)
+    gaps = [f"{between}(.*?){between}{part}" for part in rest]
+    gaps[:-1] = [f"(?>{gap})" for gap in gaps[:-1]]
+    pattern = "".join([between, first, *gaps, between])
+    match = re.fullmatch(pattern, title, re.IGNORECASE)
     if not match:
         return ""
     words = dict(zip(_HOLE.findall(en), match.groups(), strict=True))
@@ -155,11 +165,9 @@ def _headings(
             continue
         name = c["src_file"]
         if name not in sources:
-            # 源文件仅用于辨认层级，读不到时仍可用数据库中的标题。
-            sources[name] = b""
-            with suppress(OSError):
-                if path := confine_task_path(base, name):
-                    sources[name] = path.read_bytes()
+            # 源文件仅用于辨认层级，没有时仍可用数据库中的标题。
+            path = confine_task_path(base, name)
+            sources[name] = (read_saved(path, "论文源文件") if path else None) or b""
         start = c["byte_start"]
         match = _HEADING.search(sources[name][max(0, start - 256) : start])
         original = said(c, "en")
@@ -178,14 +186,15 @@ def _headings(
 
 def _positions(dual: Path) -> dict[str, tuple[int, float]]:
     """定位是可再生成的阅读器缓存，缺失或损坏时仅停用本篇的目录跳转。"""
+    text = read_saved(dual.with_name("seqpos.json"), "章节位置") or b""
     try:
-        cached = json.loads(dual.with_name("seqpos.json").read_text(encoding="utf-8"))
+        cached = json.loads(text)
         return {
             seq: (int(point["page"]), float(point.get("fraction", 0)))
             for seq, entry in cached["seqpos"].items()
             if (point := entry.get("o") or entry.get("t"))
         }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return {}
 
 
@@ -373,10 +382,33 @@ def _pdf_index(pdf: Path) -> tuple[str, list[LibrarySection], list[str]]:
     return _pdf_abstract(front), headings, keywords
 
 
+def _contents(
+    root: Path,
+    row: dict[str, Any],
+    chunks: list[dict[str, Any]],
+    rows: Mapping[int, Mapping[str, Any]],
+) -> tuple[tuple[str, str], list[LibrarySection]]:
+    """双语摘要与目录。源码读不懂时只看译块，一篇出错不影响别的论文。"""
+    base = published_input_root(root, row) / "base"
+    try:
+        if paper := open_paper(root, row, spans_of(chunks)):
+            with paper.limit():
+                summary = _summary(paper, rows, chunks)
+                return summary, _headings(base, chunks, paper, rows)
+    except UnreadableError:
+        raise
+    except Exception:
+        log.warning("library: cannot read the source of %s", row["id"], exc_info=True)
+    return _summary(None, rows, chunks), _headings(base, chunks, None, rows)
+
+
 def build_paper(
     root: Path, row: dict[str, Any], chunks: list[dict[str, Any]]
 ) -> LibraryPaper:
-    """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。"""
+    """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。
+
+    译文或源文件一时读不出来抛 ``UnreadableError``，不拿缺了一半的内容顶替。
+    """
     dual = confine_task_path(root, row["path"]) if row.get("path") else None
     keywords = []
     title = row["title"] or row["source_name"]
@@ -385,11 +417,8 @@ def build_paper(
         abstract = original
         title_zh = _pdf_title_zh(dual.parent, title)
     else:
-        base = published_input_root(root, row) / "base"
-        paper = open_paper(root, row, spans_of(chunks))
         rows = read_translations(dual)
-        original, abstract = _summary(paper, rows, chunks)
-        headings = _headings(base, chunks, paper, rows)
+        (original, abstract), headings = _contents(root, row, chunks, rows)
         title_zh = _title_zh(rows.values(), title)
     if row["kind"] not in {"arxiv_html", "upload_pdf"}:
         _locate(headings, chunks, _positions(dual) if dual else {})

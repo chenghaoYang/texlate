@@ -57,11 +57,19 @@ export const s = pick(
         offline: "现在没有联网，暂时查不到新论文。",
         retry: "再试一次",
 
-        sources: (list: readonly string[]) => `这一期用到${list.join("、")}。`,
+        sources: (list: readonly string[]) =>
+            list.length ? `这一期用到${list.join("、")}。` : "",
         left: (n: number) => `还有${n}则没看`,
-        finished: "今天的都看完了",
+        readOn: "接着看",
+        finished: "今天看完了",
         finishedText: "明天打开时会有新的一期。",
-        finishedPast: "这一期都看完了",
+        finishedPast: "这一期看完了",
+        wish: "明天想多看什么",
+        wishHint: "选中的会记成关注的方向，明天多找这方面的新论文。",
+        wished: (names: readonly string[]) =>
+            names.length > 2
+                ? `明天会多找这${names.length}个方向的新论文。`
+                : `明天会多找${names.map((name) => `「${name}」`).join("和")}的新论文。`,
         alone: "这台Mac上没有装助手，所以每一期都由本机编排。",
         toSettings: "去设置里看看",
 
@@ -135,12 +143,21 @@ export const s = pick(
         offline: "You’re offline, so new papers can’t be looked up for now.",
         retry: "Try again",
 
-        sources: (list: readonly string[]) => `Made from ${list.join(", ")}.`,
+        sources: (list: readonly string[]) =>
+            list.length ? `Made from ${list.join(", ")}. ` : "",
         left: (n: number) =>
             n > 1 ? `${n} stories left to read` : "One story left to read",
+        readOn: "Keep reading",
         finished: "That’s all for today",
         finishedText: "There’ll be a new issue when you open the app tomorrow.",
         finishedPast: "You’ve read this whole issue",
+        wish: "What would you like more of tomorrow?",
+        wishHint:
+            "Your picks become topics you follow, and tomorrow’s issue looks for more papers on them.",
+        wished: (names: readonly string[]) =>
+            names.length > 2
+                ? `Tomorrow’s issue will look for more papers on these ${names.length} topics.`
+                : `Tomorrow’s issue will look for more papers on ${names.join(" and ")}.`,
         alone: "No assistant is installed on this Mac, so every issue is compiled locally. ",
         toSettings: "See Settings",
 

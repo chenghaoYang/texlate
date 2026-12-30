@@ -1,7 +1,8 @@
 """撰写单篇精读与回答追问：运行所选助手，边收边核对，逐块写进结果。
 
 关键数字必须带得出处，图表里的数必须在原文里查得到；不符的当场去掉并计数，
-不因为一处不符就整份作废。写完的标志是收到结尾那一行，没有收到就按没写完处理。
+不因为一处不符就整份作废。写完的标志是收到结尾那一行，没有收到就按没写完处理；
+重写时还要不比原来的那份少哪一节，否则也不算写完。
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ from texlate.server.insight_prompt import answer_prompt, reading_prompt
 from texlate.server.local_agents import run_agent
 from texlate.server.paper_insight import plain
 from texlate.server.schemas.blocks import Block, ProseBlock, StatsBlock
-from texlate.server.schemas.insight import SECTIONS, InsightReading, InsightSection
+from texlate.server.schemas.insight import (
+    SECTIONS,
+    InsightReading,
+    InsightSection,
+    SectionName,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,6 +34,14 @@ if TYPE_CHECKING:
 
 #: 少于这么多节就不成一篇精读
 _MIN_SECTIONS = 3
+#: 每篇都该有的几节，叫法与界面上的小标题一致；只有摘要的论文写不出其中几节
+_EXPECTED: dict[SectionName, str] = {
+    "claim": "结论",
+    "numbers": "关键数字",
+    "method": "怎么做",
+    "evidence": "证据",
+    "trust": "哪里要当心",
+}
 _MAX_FOLLOWUPS = 3
 _KEPT_TURNS = 6
 _PART = re.compile(r'"part"\s*:\s*"(\w+)"')
@@ -48,10 +62,17 @@ class Scribe:
     agent: AgentName
     saved: Callable[[], None]
 
-    async def read(self, reading: InsightReading, *, fresh: bool = False) -> None:
+    async def read(
+        self,
+        reading: InsightReading,
+        *,
+        old: InsightReading | None = None,
+        fresh: bool = False,
+    ) -> None:
         """写一篇精读；已有内容时接着写。
 
         ``fresh`` 时从头写，写成第一块才换掉原来的，中途失败也还有上次的半份。
+        ``old`` 是写完后要换掉的那一份，它有的必写小节一节也不能少。
         """
         sections = [] if fresh else reading.sections
         done = "\n".join(
@@ -76,10 +97,13 @@ class Scribe:
         if not done:
             reading.dropped = 0
         self.saved()
-        prompt = reading_prompt(self.material, done)
+        prompt = reading_prompt(self.material, done, _lost(old, sections))
         ended = await self._write(reading, prompt, place, begin)
         if not ended or len(sections) < _MIN_SECTIONS:
             reason = "助手没有写完整，可以接着写或重新来"
+            raise InsightError(reason)
+        if lost := _lost(old, sections):
+            reason = "助手没有写成" + "".join(f"“{_EXPECTED[name]}”" for name in lost)
             raise InsightError(reason)
 
     async def answer(self, file: InsightFile) -> None:
@@ -166,6 +190,15 @@ def gist(block: Block) -> str:
     if isinstance(block, StatsBlock):
         return "; ".join(f"{i.label} {i.value}{i.unit}" for i in block.items)
     return getattr(block, "title", "") or block.type
+
+
+def _lost(
+    old: InsightReading | None, sections: list[InsightSection]
+) -> list[SectionName]:
+    """原来那份有、现在这份还没有的必写小节。"""
+    had = {section.name for section in old.sections} if old else set()
+    has = {section.name for section in sections}
+    return [name for name in _EXPECTED if name in had - has]
 
 
 def _section(sections: list[InsightSection], part: str) -> InsightSection:

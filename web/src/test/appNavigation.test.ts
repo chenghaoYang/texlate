@@ -52,6 +52,10 @@ vi.mock("../reader/panes/DomPane", async () => ({
 
 import type { TaskEventHandlers } from "../api/client";
 import App from "../App";
+// 用到才加载的页面先在这里编译好：机器忙的时候要好几秒，会算进第一个用例的时限
+import "../explore/today/TodayPage";
+import "../pages/Reader";
+import "../pages/Settings";
 import ErrorFallback from "../components/ErrorFallback";
 import { t } from "../i18n";
 import { s } from "../reader/chrome/strings";

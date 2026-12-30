@@ -55,8 +55,8 @@ _TEXT: Final = {
         "batch": "最近加进来还没读的{n}篇，各解决什么问题，先读哪篇？",
         "look": "只有十分钟，{name}先看哪几张图、哪几段？",
         "proof": "{name}最重要的结论，靠哪个实验撑着？",
-        "agree": "「{theme}」这{n}篇里，哪些结论互相印证，哪些对不上？",
-        "agree_some": "「{theme}」里最近的{n}篇，哪些结论互相印证，哪些对不上？",
+        "agree": "“{theme}”这{n}篇里，哪些结论互相印证，哪些对不上？",
+        "agree_some": "“{theme}”里最近的{n}篇，哪些结论互相印证，哪些对不上？",
     },
     "en": {
         "pair": "{a} and {b}",
@@ -151,11 +151,17 @@ class _Ideas:
             yield self._idea("batch", waiting, n=len(waiting))
 
     def agreement(self) -> Iterator[AskSuggestion]:
-        """一个方向里的论文，说法是否一致。"""
+        """一个方向里的论文，说法是否一致；读者自己的分组只算已经归进去的。"""
         for theme in self._themes:
-            papers = [paper.key for paper in self._recent(theme.papers)][:_SCOPE]
+            grouped = theme.id in self._corpus.groups
+            filed = [
+                paper.key
+                for paper in self._recent(theme.papers)
+                if not grouped or paper.group_id == theme.id
+            ]
+            papers = filed[:_SCOPE]
             if len(papers) >= _CROWD:
-                kind = "agree" if len(papers) == len(theme.papers) else "agree_some"
+                kind = "agree" if len(papers) == len(filed) else "agree_some"
                 yield self._idea(kind, papers, theme=theme.name, n=len(papers))
 
     def bridges(self) -> Iterator[AskSuggestion]:

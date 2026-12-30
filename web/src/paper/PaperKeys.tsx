@@ -1,8 +1,8 @@
 // 论文条目上的动作键：库里的打开，正在译的去看进度，库外的翻译或存进稍后读。
+// 按下之后换了字也一样宽，旁边的东西不挪位置。
 
 import { Match, Show, Switch } from "solid-js";
 import type { PaperCard } from "../api/client";
-import Icon from "../components/Icon";
 import {
     alphaxivOf,
     isSaved,
@@ -37,16 +37,13 @@ export function SaveKey(props: { paper: PaperCard }) {
             aria-pressed={isSaved(props.paper)}
             onClick={() => void toggleSaved(props.paper)}
         >
-            <Show when={isSaved(props.paper)} fallback={s.saveBrief}>
-                <Icon name="bookmark" size={13} />
-                {s.saved}
-            </Show>
+            {isSaved(props.paper) ? s.saved : s.saveBrief}
         </button>
     );
 }
 
 /** 翻译；正在译时写着进度 */
-export function TranslateKey(props: { paper: PaperCard }) {
+function TranslateKey(props: { paper: PaperCard }) {
     return (
         <button
             type="button"
@@ -61,7 +58,7 @@ export function TranslateKey(props: { paper: PaperCard }) {
 }
 
 /** 只在 alphaXiv 发布的，去那里看 */
-export function SiteKey(props: { paper: PaperCard }) {
+function SiteKey(props: { paper: PaperCard }) {
     return (
         <a
             class="ui-pill"
@@ -91,6 +88,9 @@ export default function PaperKeys(props: { paper: PaperCard }) {
             </Match>
             <Match when={onlyOnAlphaxiv(props.paper)}>
                 <SiteKey paper={props.paper} />
+            </Match>
+            <Match when={runningTask(props.paper)}>
+                <TranslateKey paper={props.paper} />
             </Match>
         </Switch>
     );

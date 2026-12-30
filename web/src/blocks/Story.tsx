@@ -3,40 +3,21 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type {
     CalloutBlock,
-    PaperCard,
     PapersBlock,
     QuoteBlock,
     TimelineBlock,
     TreeBlock,
 } from "../api/client";
-import { openPaper, peekPaper } from "../explore/papers";
 import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
 import CiteChip from "./Cite";
-import { paperOf, shortName, useBlocks } from "./context";
+import { paperOf, useBlocks } from "./context";
 import Heading from "./Heading";
 import { yearOf } from "./numbers";
+import PaperName from "./PaperName";
 import { langOf } from "./prose";
 import { Inline, Rich } from "./Rich";
 import { s } from "./strings";
-
-/** 文字里的论文：单击打开，空格速览 */
-export function PaperName(props: { paper: PaperCard; label?: string }) {
-    return (
-        <button
-            type="button"
-            class="bk-paper-link"
-            onClick={(e) => openPaper(props.paper, e.currentTarget)}
-            onKeyDown={(e) => {
-                if (e.key !== " ") return;
-                e.preventDefault();
-                peekPaper(props.paper, e.currentTarget);
-            }}
-        >
-            {props.label ?? shortName(props.paper)}
-        </button>
-    );
-}
 
 // ---------------------------------------------------------------- 时间线
 
@@ -76,10 +57,9 @@ export function Timeline(props: { block: TimelineBlock }) {
                                         fallback={item.title}
                                     >
                                         {(paper) => (
-                                            <PaperName
-                                                paper={paper()}
-                                                label={item.title}
-                                            />
+                                            <PaperName paper={paper()}>
+                                                {item.title}
+                                            </PaperName>
                                         )}
                                     </Show>
                                 </p>
@@ -126,10 +106,9 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                     <b>
                         <Show when={paper()} fallback={props.node.label}>
                             {(card) => (
-                                <PaperName
-                                    paper={card()}
-                                    label={props.node.label}
-                                />
+                                <PaperName paper={card()}>
+                                    {props.node.label}
+                                </PaperName>
                             )}
                         </Show>
                     </b>
@@ -249,16 +228,10 @@ export function Quote(props: { block: QuoteBlock }) {
                 </p>
             </Show>
             <figcaption>
-                <Show
-                    when={props.block.cite.found}
-                    fallback={
-                        <Show when={paper()}>
-                            {(card) => <PaperName paper={card()} />}
-                        </Show>
-                    }
-                >
-                    <CiteChip cite={props.block.cite} />
+                <Show when={!props.block.cite.found && paper()}>
+                    {(card) => <PaperName paper={card()} />}
                 </Show>
+                <CiteChip cite={props.block.cite} />
             </figcaption>
         </figure>
     );

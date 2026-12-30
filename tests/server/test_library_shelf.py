@@ -245,6 +245,19 @@ def test_translated_title_fills_macros_from_the_known_title(
     assert _view(client, task)["title_zh"] == shown
 
 
+def test_a_title_full_of_commands_does_not_hold_up_the_library(
+    client: TestClient,
+) -> None:
+    task = _paper(client, "On the Many Ways of Learning to Read Better", "2412.7")
+    commands = r"\LARGE\bfseries\sffamily\scshape\centering\selectfont\noindent"
+    chunk = {"seq": 0, "en": f"{commands} Learning to Read", "zh": "学会阅读"}
+    blob = json.dumps({"documents": {}, "chunks": [chunk]}).encode()
+    reg_artifact(client, task, "dual_json", "build/dual.json", blob)
+    start = time.process_time()
+    assert _view(client, task)["title_zh"] == ""
+    assert time.process_time() - start < 1
+
+
 def test_a_paper_goes_by_the_same_name_as_on_its_card(client: TestClient) -> None:
     named = _paper(client, "FrameLite: Small Encoders", "2412.8")
     plain = _paper(client, "Learning to Read Tables with Very Small Encoders", "2412.9")

@@ -1,8 +1,8 @@
 """库外论文的来源：arXiv 检索与元数据、alphaXiv 榜单与导读。
 
 发往外部的只有通用检索词、论文编号，和公开论文的参考文献题目（见 ``claims``），不发送
-论文库内容、分组名或用户的问题原文。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛
-异常。
+论文库内容、分组名、用户的问题原文，也不说出用户自己上传的文件引用了谁（见
+``candidates.private``）。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛异常。
 
 ``Sources`` 由接口层按数据目录装配并 ``install``，``search_arxiv`` 与 ``lookup``
 是给其他功能用的入口。未装配时只在内存里缓存。
@@ -127,11 +127,7 @@ class Sources:
         wanted = {
             key: aid for key in keys if (aid := known_id(key.removeprefix("arxiv:")))
         }
-        missing = [
-            aid
-            for aid in dict.fromkeys(wanted.values())
-            if (card := self.known(aid)) is None or not (card.abstract and card.authors)
-        ]
+        missing = [aid for aid in dict.fromkeys(wanted.values()) if self.lacks(aid)]
         if missing:
             await self._ask(missing)
         return {
@@ -146,6 +142,9 @@ class Sources:
         found = found or {}
         self._remember(map(_card, found.values()))
         left = {known_id(name) for name in names} - found.keys()
+        # 一篇也没答上来的多半是请求没成功，不算查过；写明版本的也不算，可能只是没有那一版。
+        for aid in left.intersection(names) if found else ():
+            self.cache.put("unlisted", aid, "")
         if len(left) <= _FALLBACK:
             await asyncio.gather(*(self.describe(aid) for aid in left))
         return found
@@ -157,9 +156,8 @@ class Sources:
         """
 
         async def introduce() -> None:
-            card = await self.describe(arxiv_id)
-            if card is None or not (card.abstract and card.authors):
-                await self.lookup([f"arxiv:{arxiv_id}"])
+            await self.describe(arxiv_id)
+            await self.lookup([f"arxiv:{arxiv_id}"])
 
         await asyncio.gather(introduce(), self.references(arxiv_id))
 
@@ -363,6 +361,13 @@ class Sources:
         card = PaperCard.model_validate(saved)
         card.title_zh = self.digest(arxiv_id).get("title", "")
         return card
+
+    def lacks(self, arxiv_id: str) -> bool:
+        """名片还缺摘要或作者，值得去查；近两天查过、arXiv 上没有的不算。"""
+        card = self.known(arxiv_id)
+        if card is not None and card.abstract and card.authors:
+            return False
+        return self.cache.get("unlisted", arxiv_id, _ABSENT) is None
 
     def digest(self, arxiv_id: str) -> dict[str, str]:
         """中文题目 ``title``、摘要 ``abstract`` 与要点 ``summary``，缺的键不出现。"""

@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import match_brace, match_bracket, ws_skip
+from texlate.latex.chars import ws_skip
 from texlate.latex.tables import strip_fname_quotes
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import DRAWING_ENVS
 from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS, kind_of
+from texlate.server.reading.limits import check
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
     LISTING_ENVS,
@@ -48,7 +50,9 @@ _CONTENT: Final = re.compile(
     rf"|\\begin\s*\{{(?:{'|'.join(sorted(TABULARS | PSEUDOCODE | CODE))})"
 )
 _PATHS: Final = re.compile(r"\\graphicspath\s*(?=\{)")
-_LENGTH: Final = re.compile(r"(-?[\d.]+)\s*(bp|pt|cm|mm|in)?")
+#: 图片选项里的小数。写错的（``1.2.3``）和长得不像话的不算数，照没有写这一项办。
+_DECIMAL: Final = r"(?:\d{1,9}(?:\.\d*)?|\.\d+)"
+_LENGTH: Final = re.compile(rf"(-?{_DECIMAL})\s*(bp|pt|cm|mm|in)?")
 _BP: Final = {
     "bp": 1.0,
     "pt": 72 / 72.27,
@@ -325,6 +329,7 @@ class _Finder:
         return at, self.source.body
 
     def _paragraph(self, at: int) -> tuple[int, int]:
+        check()
         start = self.source.body
         for match in _BREAK.finditer(self.view, self.source.body, at):
             start = match.end()
@@ -346,6 +351,7 @@ class _Finder:
 
     def graphics(self, start: int, end: int) -> list[Graphic]:
         """区间内能找到文件的图片，按出现顺序。"""
+        check()
         out = [
             found
             for match in _GRAPHIC.finditer(self.view, start, end)
@@ -397,7 +403,7 @@ class _Finder:
         path = self.resolve(name)
         if path is None:
             return None
-        page = re.search(r"\bpage\s*=\s*(\d+)", options)
+        page = re.search(r"\bpage\s*=\s*(\d{1,9})", options)
         return Graphic(
             path=path,
             at=at,
@@ -485,15 +491,16 @@ def _trim(options: str) -> tuple[float, float, float, float] | None:
 
 def relative_width(options: str) -> float:
     """图片选项里写的宽度占行宽的比例；没有写时按半行算，按字号定大小的是图标。"""
-    if em := re.search(r"\b(?:width|height)\s*=\s*([\d.]+)\s*(?:em|ex)\b", options):
+    number = rf"\s*=\s*({_DECIMAL})\s*"
+    if em := re.search(rf"\b(?:width|height){number}(?:em|ex)\b", options):
         return float(em[1]) * _EM
     match = re.search(
-        r"\bwidth\s*=\s*([\d.]*)\s*\\(?:linewidth|textwidth|columnwidth|hsize)", options
+        rf"\bwidth\s*=\s*({_DECIMAL}|)\s*\\(?:linewidth|textwidth|columnwidth|hsize)",
+        options,
     )
     if match:
-        return float(match[1]) if match[1].strip(".") else 1.0
-    match = re.search(r"\bwidth\s*=\s*([\d.]+)\s*(cm|in|pt|mm|bp)", options)
-    if match:
+        return float(match[1] or 1)
+    if match := re.search(rf"\bwidth{number}(cm|in|pt|mm|bp)", options):
         return min(1.0, float(match[1]) * _BP[match[2]] / 397)
-    scale = re.search(r"\bscale\s*=\s*([\d.]+)", options)
+    scale = re.search(rf"\bscale{number}(?![\d.])", options)
     return min(1.0, float(scale[1])) if scale else 0.5

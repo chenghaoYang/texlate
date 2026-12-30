@@ -80,6 +80,27 @@ async def test_lookup_answers_by_the_requested_key_and_skips_unknown_ones() -> N
     assert upstream.asked == []
 
 
+@pytest.mark.asyncio
+async def test_a_number_arxiv_does_not_have_is_not_asked_again() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    await sources.lookup(["arxiv:2612.00001", "arxiv:2612.99999"])
+    assert not sources.lacks("2612.99999")
+    upstream.asked.clear()
+    assert await sources.lookup(["arxiv:2612.99999"]) == {}
+    assert upstream.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_that_failed_does_not_count_as_asking() -> None:
+    sources = Upstream(alphaxiv=lambda _: httpx.Response(404)).sources()
+    assert await sources.lookup(["arxiv:2612.00001"]) == {}
+    assert sources.lacks("2612.00001")
+
+
 _DETAIL = {
     "paper": {
         "paper_version": {"id": "uuid", "title": "Reflexion", "abstract": "Agents"},
@@ -235,6 +256,24 @@ def test_nameless_and_withdrawn_entries_are_skipped(changes: dict[str, Any]) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "odd", [_record(authors=3), _record(title="Odd", topics=True), "words", None]
+)
+async def test_one_odd_entry_does_not_cost_the_whole_board(odd: object) -> None:
+    rows = [odd, _record(universal_paper_id="2612.00001"), odd]
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
+    found = await upstream.sources().trending("Hot", "7 Days")
+    assert [card.arxiv_id for card in found] == ["2612.00001"]
+
+
+@pytest.mark.asyncio
+async def test_odd_bibliography_counts_as_an_empty_one() -> None:
+    body = {"status": "ok", "entries": 3}
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json=body))
+    assert await upstream.sources().alphaxiv.references("2612.00001") == []
+
+
+@pytest.mark.asyncio
 async def test_suggestions_draw_only_on_arxiv_papers() -> None:
     rows = [_record(universal_paper_id="2612.looped-weights"), _record()]
     upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
@@ -314,6 +353,19 @@ async def test_about_asks_for_the_version_that_was_named() -> None:
         "2612.00001v1": ("Draft", 1),
         "arXiv:2612.00001v3": ("Draft", 3),
     }
+
+
+@pytest.mark.asyncio
+async def test_a_version_arxiv_does_not_have_does_not_rule_out_the_paper() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    asked = ["2612.00001", "2612.00002v9", "2612.99999"]
+    assert await sources.about(asked) == await sources.about(["2612.00001"])
+    assert sources.lacks("2612.00002")
+    assert not sources.lacks("2612.99999")
 
 
 @pytest.mark.asyncio

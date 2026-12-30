@@ -30,6 +30,7 @@ uniform highp sampler2D uGrain;
 uniform highp sampler2D uCeiling;
 uniform highp sampler2D uTones;  // 每行一座岛，每列一层纸；第一列的透明度是抬起多少
 uniform vec3 uGrid;      // 左、上、格宽
+uniform float uCut;      // 岸线裁歪的幅度
 uniform float uSea;      // 海平面，升高时岛屿沉下去
 uniform float uNight;
 uniform float uDim;      // 有焦点时其余的岛退后多少
@@ -37,8 +38,9 @@ uniform float uLaid;     // 已经放下几层纸，小数是正在落下的那�
 uniform float uLevels[${LAYERS}];
 out vec4 color;
 
-// 三次 B 样条：x 是高度，yz 是坡度。field.ts 的 splineAt 与它算得一样
-vec3 heightAt(vec2 world) {
+// 三次 B 样条：x 是高度，yz 是坡度；cell 是对这里的高度贡献最多的一格，这里归它那座岛。
+// field.ts 的 splineAt 与它算得一样
+vec3 heightAt(vec2 world, out ivec2 cell) {
     vec2 at = (world - uGrid.xy) / uGrid.z - 0.5;
     vec2 f = fract(at);
     vec2 g = 1.0 - f;
@@ -52,6 +54,8 @@ vec3 heightAt(vec2 world) {
     vec4 dy = vec4(-g.y * g.y, 3.0 * f.y * f.y - 4.0 * f.y,
         4.0 * g.y - 3.0 * g.y * g.y, f.y * f.y) * 0.5;
     vec3 sum = vec3(0.0);
+    float most = 0.0;
+    cell = from + 1;
     for (int j = 0; j < 4; j++) {
         vec4 h = vec4(
             texelFetch(uHeight, from + ivec2(0, j), 0).r,
@@ -60,6 +64,12 @@ vec3 heightAt(vec2 world) {
             texelFetch(uHeight, from + ivec2(3, j), 0).r);
         float across = dot(h, wx);
         sum += vec3(across * wy[j], dot(h, dx) * wy[j], across * dy[j]);
+        vec4 share = h * wx * wy[j];
+        float top = max(max(share.x, share.y), max(share.z, share.w));
+        if (top <= most) continue;
+        most = top;
+        cell = from + ivec2(top == share.x ? 0 : top == share.y ? 1
+            : top == share.z ? 2 : 3, j);
     }
     return vec3(sum.x, sum.yz / uGrid.z);
 }
@@ -108,10 +118,11 @@ void main() {
             + level * ${BAY.shift.toFixed(3)}, bayX, bayY);
         vec2 nick = grain(world * ${NICK.pitch.toFixed(3)}
             + level * ${NICK.shift.toFixed(3)}, nickX, nickY);
-        const float far = ${BAY.reach.toFixed(5)};
-        const float near = ${NICK.reach.toFixed(5)};
+        float far = ${BAY.reach.toFixed(5)} * uCut;
+        float near = ${NICK.reach.toFixed(5)} * uCut;
         vec2 at = world + bay * far + nick * near;
-        vec3 h = heightAt(at);
+        ivec2 cell;
+        vec3 h = heightAt(at, cell);
         vec2 slope = vec2(
             h.y + dot(h.yz, bayX * far * ${BAY.pitch.toFixed(3)}
                 + nickX * near * ${NICK.pitch.toFixed(3)}),
@@ -122,7 +133,6 @@ void main() {
         float inside = (h.x - edge) / steep * zoom;
         vec2 uphill = slope / steep;
 
-        ivec2 cell = ivec2((at - uGrid.xy) / uGrid.z);
         int isle = int(texelFetch(uOwner,
             clamp(cell, ivec2(0), textureSize(uOwner, 0) - 1), 0).r);
         float lift = texelFetch(uTones, ivec2(0, isle), 0).a;
@@ -235,6 +245,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         uTones: 4,
     });
     let grid: readonly number[] = [0, 0, 1];
+    let cut = 1;
     /** 每座岛一行，每层纸四个数 */
     let inks: Float32Array = new Float32Array(LAYERS * 4);
     const row = LAYERS * 4;
@@ -272,6 +283,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
         load(field) {
             const { cols, rows } = field;
             grid = [field.left, field.top, field.cell];
+            cut = field.cut;
             const top = ceilingOf(field);
             upload(height, gl.R16F, cols, rows, gl.RED, gl.FLOAT, field.height);
             upload(
@@ -304,6 +316,7 @@ export function createTerrain(gl: WebGL2RenderingContext): Terrain {
             program.set({
                 ...sightUniforms(sight),
                 uGrid: grid,
+                uCut: cut,
                 uSea: sea,
                 uDim: dim,
                 uLaid: laid,

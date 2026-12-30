@@ -24,6 +24,7 @@ export interface components {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
       pairs?: components["schemas"]["AlignmentPair"][];
+      references?: components["schemas"]["AlignmentReference"][];
       regions?: components["schemas"]["AlignmentRegion"][];
     };
     AlignmentHeights: {
@@ -34,6 +35,12 @@ export interface components {
       id?: string;
       original: components["schemas"]["Pos"];
       translated: components["schemas"]["Pos"];
+    };
+    AlignmentReference: {
+      key: string;
+      kind: string;
+      original: components["schemas"]["LabelPlace"];
+      translated: components["schemas"]["LabelPlace"];
     };
     AlignmentRegion: {
       id?: string;
@@ -721,6 +728,11 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
     };
+    InsightKept: {
+      agent: string;
+      finished_at: number | null;
+      legacy: boolean;
+    };
     InsightPace: {
       first: number;
       whole: number;
@@ -745,7 +757,8 @@ export interface components {
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
     InsightRequest: {
-      action: "analyze" | "refresh" | "ask" | "stop" | "stop_answer";
+      action: "analyze" | "refresh" | "restore" | "ask" | "stop" | "stop_answer";
+      finished_at?: number | null;
       question?: string;
     };
     InsightSection: {
@@ -757,6 +770,7 @@ export interface components {
       draft: components["schemas"]["InsightReading"] | null;
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
+      previous: components["schemas"]["InsightKept"] | null;
       reading: components["schemas"]["InsightReading"] | null;
       source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
@@ -784,6 +798,11 @@ export interface components {
     };
     KeptRefsResponse: {
       kept: Record<string, components["schemas"]["KeptRef"]>;
+    };
+    LabelPlace: {
+      dest: string;
+      fraction: number;
+      page: number;
     };
     LatexCutRequest: {
       gaps?: boolean;
@@ -1005,6 +1024,12 @@ export interface components {
       items: components["schemas"]["PaperPick"][];
       title: string;
       type: "papers";
+    };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
     };
     PassageLine: {
       height: number;

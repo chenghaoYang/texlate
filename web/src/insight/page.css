@@ -30,7 +30,7 @@
         top: 0;
     }
     .insight-view .insight-article:not([data-early]) .insight-verdict {
-        font: 700 32px/46px var(--font-title);
+        font: 700 calc(32px * var(--grow)) / 1.44 var(--font-title);
     }
 }
 @container insight (min-width: 840px) {

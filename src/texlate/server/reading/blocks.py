@@ -20,10 +20,11 @@ from texlate.server.reading.environments import (
     spec_of,
 )
 from texlate.server.reading.floats import FloatReader
+from texlate.server.reading.limits import check
 from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
-from texlate.server.reading.texts import Text, TextReader, has_words
+from texlate.server.reading.texts import Text, TextReader, has_marks, has_words
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -118,6 +119,7 @@ class BlockReader:
         out: list[Block] = []
         para = _Paragraph(start)
         for cut in self._cuts(env, start, end):
+            check()
             stop = self._split(para, cut.start, out)
             if cut.heading:
                 self._flush(para, stop, out)
@@ -171,7 +173,7 @@ class BlockReader:
     def _text(self, para: _Paragraph, end: int) -> bool:
         """``para`` 到 ``end`` 为止有没有写过字。"""
         tex = self.texts.compose(para.start, end, para.holes)
-        return "[[CHUNK_" in tex or "[[EQ_" in tex
+        return has_marks(tex)
 
     def _flush(self, para: _Paragraph, end: int, out: list[Block]) -> None:
         """收尾一段：先放文字，再放写在它中间的浮动体。"""
@@ -490,6 +492,7 @@ class BlockReader:
 
     def _owner(self, env: Env, at: int) -> Env | None:
         """列表里 ``at`` 处的条目直接写在哪个环境里；属于内层列表时为 ``None``。"""
+        check()
         while inner := next((c for c in env.children if c.start <= at < c.end), None):
             if kind_of(inner.name, self.paper.environments) == "list":
                 return None

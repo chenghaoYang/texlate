@@ -34,10 +34,14 @@
 
     --read-paper: var(--page-bg-color, var(--paper));
     --read-ink: var(--page-fg, var(--ink));
-    --read-ink-2: color-mix(in srgb, var(--read-ink) 80%, var(--read-paper));
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 82%, var(--read-paper));
     --read-rule: color-mix(in srgb, var(--read-ink) 16%, transparent);
     --read-wash: color-mix(in srgb, var(--read-ink) 4%, transparent);
-    --read-link: color-mix(in srgb, var(--accent-text) 78%, var(--read-ink));
+    --read-link: color-mix(
+        in srgb,
+        var(--page-accent, var(--accent-text)) 78%,
+        var(--read-ink)
+    );
 
     color: var(--read-ink);
     font-family: var(--font-read);
@@ -53,7 +57,7 @@
     /* 深底上的浅色字会显得过粗 */
     font-weight: var(--type-weight-night);
     -webkit-font-smoothing: antialiased;
-    --read-ink-2: color-mix(in srgb, var(--read-ink) 74%, var(--read-paper));
+    --read-ink-2: color-mix(in srgb, var(--read-ink) 78%, var(--read-paper));
 }
 
 /* ---------- 页面 ---------- */
@@ -382,17 +386,8 @@
     text-autospace: no-autospace;
     hanging-punctuation: none;
 }
-/* 一篇论文里八成的节点在公式内部，那里用不到这些变量。到这里断开，改行距时就不必逐个重算 */
+/* 公式内部用不到这几个随字号变的变量，在门口断开，理由见 typography/publish.ts */
 .read-type .katex > * {
-    --type-size: initial;
-    --type-zoom: initial;
-    --type-line: initial;
-    --type-line-en: initial;
-    --type-measure: initial;
-    --type-gap: initial;
-    --type-indent: initial;
-    --type-track: initial;
-    --type-second: initial;
     --read-line: initial;
     --read-lh: initial;
     --read-em: initial;
@@ -509,6 +504,10 @@
     overflow: auto hidden;
     outline-offset: 2px;
 }
+/* 没有表注的表直接排在正文里 */
+.read-body > .read-frame {
+    margin-block: calc(var(--read-em) * 2);
+}
 .read-frame > table {
     --read-line: 1.5;
     margin-inline: auto;
@@ -526,8 +525,59 @@
     font-weight: inherit;
     vertical-align: middle;
 }
-.read-frame .short {
+.read-frame :is(.number, .short) {
     white-space: nowrap;
+}
+.read-frame.tight :is(th, td) {
+    padding-inline: 0.5em;
+}
+.read-frame.tight .short {
+    white-space: normal;
+    word-break: keep-all;
+}
+/* 横着滑的表：右边一直用到窗口边上，第一列留在原处，后面还有内容时右缘淡出 */
+@property --read-more {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 1;
+}
+@keyframes read-more {
+    from,
+    96% {
+        --read-more: 0;
+    }
+}
+.read-frame.slides {
+    margin-inline-end: calc(
+        -1 * max(0px, (100cqw - var(--read-column)) / 2 - var(--read-pad))
+    );
+    animation: read-more linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+    mask: linear-gradient(
+        to right,
+        #000 calc(100% - 48px),
+        rgb(0 0 0 / var(--read-more))
+    );
+}
+.read-frame.slides > table {
+    margin-inline: 0 auto;
+}
+.read-frame.slides .first:not([colspan]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--read-paper);
+    background-clip: padding-box;
+}
+/* 横跨整张表的小标题，文字也留在原处 */
+.read-frame.slides .first[colspan] > * {
+    position: sticky;
+    inset-inline-start: 0.7em;
 }
 .measuring .read-frame > table,
 .measuring.read-frame > table {
@@ -696,6 +746,43 @@
     font-weight: 400;
 }
 
+/* ---------- 焦点模式 ---------- */
+
+/* 淡的几份上面盖一层半透的纸色。用 opacity 做过渡的话，WebKit 要给几百份各建一层，开关时会顿一下 */
+.read-unit {
+    position: relative;
+}
+.read-unit::after {
+    content: "";
+    position: absolute;
+    /* 右边盖到窗口边上，宽表会伸到那里；左边只到伸得最远的图，再过去是目录 */
+    inset: 0 calc(-1 * max(var(--read-pad), (100cqw - var(--read-column)) / 2))
+        0 calc(-1 * var(--read-bleed) - 12px);
+    pointer-events: none;
+    transition: background-color 0.24s ease-out;
+}
+[data-focus] .read-unit:not(.read-now)::after {
+    background-color: color-mix(in srgb, var(--read-paper) 55%, transparent);
+}
+/* 单独的一张表自己会横着滑，盖不住，整张变淡 */
+.read-frame.read-unit::after {
+    content: none;
+}
+[data-focus] .read-frame.read-unit:not(.read-now, :hover) {
+    opacity: 0.45;
+}
+/* 边读边看的图，指上去就清楚；用键盘走到淡的一份里也是 */
+[data-focus] .read-float.read-unit:hover::after,
+[data-focus] .read-unit:has(:focus-visible)::after {
+    background-color: transparent;
+}
+[data-focus] > .read-toc {
+    opacity: 0.55;
+}
+[data-focus] > .read-toc:is(:hover, :focus-within) {
+    opacity: 1;
+}
+
 /* ---------- 目录与进度 ---------- */
 
 .read-toc {
@@ -708,6 +795,7 @@
     pointer-events: none;
     font: 400 12px/1.5 var(--font-ui);
     color: var(--read-ink-2);
+    transition: opacity var(--fade);
 }
 .read-toc-list {
     min-block-size: 0;
@@ -751,8 +839,8 @@
 }
 .read-progress {
     margin: 10px 8px 0;
+    color: var(--page-fg-3);
     font-variant-numeric: tabular-nums;
-    opacity: 0.8;
 }
 .read-toc:not(.roomy) {
     display: none;

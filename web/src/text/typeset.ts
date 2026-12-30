@@ -14,37 +14,53 @@ export function needsGap(before: string, after: string): boolean {
 }
 
 /** 去掉汉字与字母、数字之间手打的空格。留着空格，浏览器就不再加间隙，宽窄也会不一致。
- *  单位符号后面的空格保留：浏览器不在那里加间隙。《Gemma 4》这样的短书名不在空格处断开。 */
+ *  单位符号后面的空格保留：浏览器不在那里加间隙。《Gemma 4》这样的短书名、不长的名字和它
+ *  后面的版本号，不在空格处断开。 */
 export function tidySpaces(text: string): string {
     return text
         .replace(/(\p{Script=Han}) +(?=[\p{Script=Latin}\p{Nd}])/gu, "$1")
         .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1")
-        .replace(/《[^》]{1,20}》/g, (name) => name.replaceAll(" ", "\u00a0"));
+        .replace(/《[^》]{1,20}》/g, (name) => name.replaceAll(" ", "\u00a0"))
+        .replace(/\b([A-Z]\w{0,8}) (?=\d+(?:\.\d+)*(?![\w%.]))/g, "$1\u00a0");
 }
 
 // ---------------------------------------------------------------- 标题断行
 
 const NO_START = /^[\p{Pe}\p{Pf}，。、；：！？…—·,.;:!?%]/u;
 const NO_END = /[\p{Ps}\p{Pi}]$/u;
+/** 全角的停顿后面、左括号前面总可以换行，两边都是外文也一样 */
+const STOPPED = /[，。、；：？！]$/;
+const OPENER = /^[（【《〈「『〔〖]/;
 const PAUSE = /[，。；：？！]$/;
 let words: Intl.Segmenter | undefined;
 
 // 浏览器的分词器不认得论文里的术语，会切成“优|化”“测试|时|算|力”“大|语言|模型”。
-// 边界切错的几个词直接列出，其余零散的单字按下面三条接回去。
+// 边界切错的几个词直接列出，其余零散的单字按下面几条接回去。
 // 引号里的短语和不长的书名也不拆：“试过什么”《自训练与自博弈》。
 const TERMS =
-    /(“[^“”]{1,6}”|《[^《》]{1,12}》|大语言模型|端到端|[预后]训练|对齐|键值|缓存|量化|比特)/;
-/** 跟在后面的字：助词、词尾与方位，接在前一个词上 */
-const TAIL =
-    /^[了着的地得们吗呢吧啊儿化性率度器机型式者体人头集链树律点题值时中上下内里间]$/;
+    /(“[^“”]{1,6}”|《[^《》]{1,12}》|大语言模型|群?组相对|端到端|[预后]训练|对齐|对数(?!据)|(?<!生)成对|配对|[前纵横]向|键值|缓存|量化|比特|基线|芯片|内核|词元|路由|调用|候选|离散|旨在|尤为|至关重要|先(?=生成)|伯克利)/;
+/** 总是跟着前一个词：助词，还有“它”“等”和“于”“到”“至” */
+const PARTICLE = /^[了着的地得们吗呢吧啊儿它等于到至]$/;
+/** 词尾与方位，也接在前一个词上；后面还有一个落单的字时，两个字才是一个词：时延、后验 */
+const SUFFIX =
+    /^[化性率度量级力器机型式者体人头集库箱群类版区域界端族图词项条次帧谱学线链流树核熵律点题值法解时中上下内里间后出]$/;
 /** 打头的字接在后一个词上 */
 const HEAD =
-    /^[\p{Ps}\p{Pi}]?[大小多少高低长短新单双两全每第哪这那更最不无非反自可再预超跨子元流潜]$/u;
+    /(?:^|\P{Script=Han})[一二三四五六七八九十几两大小多少高低长短快慢粗细强弱新旧原源单双主副全半每各第哪这那该本其同另更最较很仅均未不无非反免自可再既并且但有先还则应别即当随所来去带逐近预超跨子元流潜冷热零伪微假纯难易待经]$/u;
 /** 自成一词的单字，不和旁边的单字并在一起 */
-const ALONE = /^[与和及或在从让把将被由对向按比是而为用给也都]$/;
+const ALONE =
+    /^[与和及或在从让把将被由对向按比是以而为用给也都就才又仍却只已能会要]$/;
 const SINGLE = /^\p{Script=Han}$/u;
-/** 3-5、1/100 这样的数，前面带着汉字时也不拆开 */
-const NUMERIC = [/[\d/–-]$/, /^[\d/–-]/] as const;
+/** 3-5、1/100、2.15× 这样的数，前面带着汉字时也不拆开 */
+const NUMERIC = [/[\d/–×±-]$/, /^[\d/–×±°-]/] as const;
+/** 表 7、图 3 */
+const LABEL = [/[表图式]$/, /^\s?\d/] as const;
+/** 词典把“了一场”切成“了一|场” */
+const JOINT = /^([了有出成过])(一)$/;
+
+const stray = (piece = ""): boolean =>
+    SINGLE.test(piece) &&
+    ![PARTICLE, SUFFIX, HEAD, ALONE].some((kind) => kind.test(piece));
 
 /** 把标题切成不该从中间断开的小段；标点跟着前一个词，左括号跟着后一个词 */
 export function titleWords(text: string): string[] {
@@ -58,28 +74,59 @@ export function titleWords(text: string): string[] {
             i % 2
                 ? [piece]
                 : Array.from(cutter.segment(piece), ({ segment }) => segment),
-        );
+        )
+        .flatMap((piece) => JOINT.exec(piece)?.slice(1) ?? [piece]);
     const parts: string[] = [];
     /** 最后一段到目前为止全是零散的单字 */
     let loose = false;
-    for (const piece of pieces) {
+    for (const [i, piece] of pieces.entries()) {
         const last = parts.at(-1);
-        const tail = TAIL.test(piece);
+        const [next, after] = [pieces[i + 1], pieces[i + 2]];
+        const pair = stray(next) && !stray(after) && !SUFFIX.test(after);
+        const tail = PARTICLE.test(piece) || (SUFFIX.test(piece) && !pair);
         const single = SINGLE.test(piece) && !tail && !ALONE.test(piece);
         const joined: boolean =
             last !== undefined &&
             (NO_START.test(piece) ||
                 NO_END.test(last) ||
-                !(HAN.test(last) || HAN.test(piece)) ||
+                !(
+                    HAN.test(last) ||
+                    HAN.test(piece) ||
+                    STOPPED.test(last) ||
+                    OPENER.test(piece)
+                ) ||
                 (NUMERIC[0].test(last) && NUMERIC[1].test(piece)) ||
+                (LABEL[0].test(last) && LABEL[1].test(piece)) ||
                 (HEAD.test(last) && /^[\p{L}\p{N}]/u.test(piece)) ||
-                (tail && !/\s$/.test(last) && !PAUSE.test(last)) ||
+                (tail && !/\s$/.test(last) && !STOPPED.test(last)) ||
                 (single && (loose || /\d$/.test(last))));
         if (joined) parts[parts.length - 1] = last + piece;
         else parts.push(piece);
         loose = single && (loose || !joined);
     }
     return parts;
+}
+
+/** 末行至少有这么宽，再短就显得孤零零。一个汉字算一，外文字母算半个 */
+const LAST_LINE = 4;
+/** 为此连在一起的也不超过这么宽 */
+const LAST_PIECE = 7;
+const breadth = (text = ""): number =>
+    [...text].reduce(
+        (sum, char) => sum + (/[\u2e80-\uffef]/.test(char) ? 1 : 0.5),
+        0,
+    );
+
+/** 末尾几个词该留在一行，说明文字的最后一行就不会只剩一两个字 */
+export function lastFew(words: string[]): number {
+    let count = 1;
+    let width = breadth(words.at(-1));
+    while (count < words.length && width < LAST_LINE) {
+        width += breadth(words[words.length - count - 1]);
+        if (width > LAST_PIECE) break;
+        count++;
+    }
+    return count;
 }
 
 /** 再按逗号、句号等把这些小段归成分句 */

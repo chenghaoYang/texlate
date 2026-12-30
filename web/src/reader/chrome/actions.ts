@@ -100,7 +100,7 @@ export function readerActions(on: Chrome) {
     const around = () => [
         ...only(
             tools.visible(),
-            drawer("bookmarks", "bookmark", "bookmarks"),
+            drawer("bookmarks", "bookmarks", "bookmarks"),
             ...only(
                 tools.pane()?.session?.attachments().length,
                 drawer("attachments", "paperclip", "attachments"),

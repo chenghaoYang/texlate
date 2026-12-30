@@ -67,8 +67,10 @@ export default function BlockView(props: {
     block: Block;
     context: BlockSurroundings;
 }) {
-    const named = createMemo(() => introduced(props.block));
-    const scope = createMemo(() => ({ ...props.context, named: named() }));
+    // 指来指去时上下文常变，论文名片不变，不必每次重算
+    const papers = createMemo(() => props.context.papers);
+    const names = createMemo(() => introduced(props.block, papers()));
+    const scope = createMemo(() => ({ ...props.context, ...names() }));
     return (
         <section class={`block block-${props.block.type}`}>
             <BlockScope value={scope}>

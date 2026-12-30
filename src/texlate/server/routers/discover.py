@@ -22,6 +22,7 @@ from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool, _TtlCache
 from texlate.server.alphaxiv_topics import CATEGORIES
 from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail
+from texlate.server.explore.candidates import private
 from texlate.server.explore.corpus import published_of
 from texlate.server.http import _api_error
 from texlate.server.schemas.discover import (
@@ -197,6 +198,15 @@ async def _fetch_overview(aid: str, want: Lang) -> dict[str, Any] | None:
     }
 
 
+async def _withheld(deps: AppDeps, request: Request, aid: str) -> bool:
+    """这一篇只有用户自己上传的文件引用过，编号不往外发；多租户部署没有论文库可查。"""
+    if server_mode() != "local":
+        return False
+    corpus = await deps.corpus.load(deps.auth(request).tenant)
+    base, _ = normalize_arxiv_id(aid)
+    return private(corpus, base, request.app.state.explore_sources)
+
+
 def _hit_card(hit: dict[str, Any], sources: Sources) -> PaperCard | None:
     """一条搜索结果的名片：见过的论文用存着的那张，没见过的先用搜索给的这点信息。"""
     name, title, snippet = (hit.get(it) for it in ("paperId", "title", "snippet"))
@@ -294,10 +304,13 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
         response_model=DiscoverOverviewResponse,
         response_model_exclude_none=True,
     )
-    async def discover_overview(arxiv_id: str, lang: Lang = "zh") -> Response:
+    async def discover_overview(
+        request: Request, arxiv_id: str, lang: Lang = "zh"
+    ) -> Response:
         """机会型 AI 导读，优先给 ``lang`` 这种语言的，没有就给另一种。
 
-        未收录或未生成 → ``{"available": false}``（非错误，前端静默隐藏）。
+        未收录或未生成 → ``{"available": false}``（非错误，前端静默隐藏）；只有用户上传的
+        文件引用过的论文也这样回，不拿编号去问。
         回包裁掉 ``intermediateReport``（25KB 纯英文中间件，非用户内容）。
         """
         aid = _checked_arxiv_id(arxiv_id)
@@ -305,6 +318,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
         cached = _overview_cache.get(key)
         if cached is not None:
             return JSONResponse(cached)
+        if await _withheld(deps, request, aid):
+            return JSONResponse({"available": False})
         body = await _fetch_overview(aid, lang)
         if body is None:
             body = {"available": False}

@@ -81,8 +81,10 @@ export function createPanes(
         align.syncPanes();
     };
 
+    // 离开阅读器时各栏先撤，控制器最后收尾，那时已经没有窗格可以量。所以撤下之前先存位置
     const gone = (side: DocId, pane: AnyHandle) => {
         if (store.handles()[side] !== pane) return align.syncPanes();
+        nav.flushSave();
         cmd.unwireSelPane(side);
         store.setHandles((now) => {
             const next = { ...now };
@@ -92,7 +94,12 @@ export function createPanes(
         align.syncPanes();
     };
 
-    return { ready, gone };
+    const readingGone = () => {
+        nav.flushSave();
+        store.setReading(null);
+    };
+
+    return { ready, gone, readingGone };
 }
 
 export type Panes = ReturnType<typeof createPanes>;

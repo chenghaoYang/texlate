@@ -24,6 +24,7 @@ import {
     PH_TOKEN_RX,
     type MdLibs,
 } from "../logic/markdown";
+import { bringToTop } from "../logic/sight";
 import {
     bindChunkGeom,
     forEachSliced,
@@ -301,8 +302,7 @@ export default function HtmlPane(props: Props) {
         const pre = handle.capture();
         props.onNavBegin?.();
         usagesCtl?.close();
-        const sr = scrollEl.getBoundingClientRect();
-        scrollEl.scrollTop += el.getBoundingClientRect().top - sr.top - 12;
+        bringToTop(scrollEl, el);
         const post = handle.capture();
         props.onDestJump?.(u.entry.target.id, pre, post);
     };

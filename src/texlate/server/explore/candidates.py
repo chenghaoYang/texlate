@@ -3,6 +3,9 @@
 ``gather`` 联网收集并只记编号，名片都在来源缓存里；``recall`` 把编号还原成排序要用
 的材料，不联网，因此断网时照样能用上一次收集到的结果。按标题认领文献较慢，由
 ``trace`` 单独做，不耽误先看到别的。
+
+用户自己上传的文件引用了谁不外传：只在这些文件里见过的文献，编号和题目都不拿去查，照
+参考文献里写的显示，见 ``private``。
 """
 
 from __future__ import annotations
@@ -10,11 +13,11 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from hashlib import blake2b
+from itertools import batched
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from texlate.server.explore.alphaxiv import thumbnail
 from texlate.server.explore.claims import claim, claimed, titles_of
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.facts import topics_of
@@ -49,8 +52,8 @@ _PAGES = 2
 _NEIGHBOURS = 12
 #: 每次给多少条没有编号的文献按标题认领 arXiv 论文；查过的记着，几天之内轮完
 _CLAIMS = 50
-#: 需要补全摘要的引用文献，一次请求取完
-_LOOKUPS = 90
+#: 引用文献的题目和摘要一次请求取这么多，每轮最多请求几次；还缺的下一轮接着取
+_LOOKUPS, _ROUNDS = 90, 3
 #: 隔了这么久，即使没有新论文也再查一次热度
 _STALE = 20 * 3600.0
 #: 词表的指纹：改过词表后，先前匹配好的主题作废
@@ -92,6 +95,8 @@ class Material:
     cites: dict[str, frozenset[str]] = field(default_factory=dict)
     #: 库内论文的作者
     authors: dict[str, list[str]] = field(default_factory=dict)
+    #: 只在用户自己上传的文件里见过的候选，不拿编号去查
+    private: set[str] = field(default_factory=set)
 
 
 def searches(themes: Iterable[Theme]) -> list[list[str]]:
@@ -148,7 +153,8 @@ async def gather(  # noqa: PLR0913 -- 收集要用到的材料各不相同，都
 
     report("references", 0.55)
     own = [paper.card.arxiv_id for paper in corpus.papers.values()]
-    await _look_up(sources, [*own, *(ref.arxiv_id for ref in _cited(corpus))])
+    cited = [ref.arxiv_id for ref in _cited(corpus, _public(corpus))]
+    await _look_up(sources, [*own, *cited])
     return pool
 
 
@@ -187,31 +193,44 @@ async def trace(corpus: Corpus, sources: Sources, report: Report) -> bool:
     return found.keys() > known
 
 
-def _cited(corpus: Corpus, by: Collection[str] | None = None) -> list[Reference]:
-    """库内论文引用而库里没有的文献，最受倚重的在前；``by`` 限定由哪几篇引用。"""
+def _public(corpus: Corpus) -> set[str]:
+    """已经公开的几篇：它们引用了谁，本来就谁都查得到。"""
+    return {key for key, paper in corpus.papers.items() if paper.card.arxiv_id}
+
+
+def _cited(corpus: Corpus, by: Collection[str]) -> list[Reference]:
+    """``by`` 这几篇引用而库里没有的文献，最受倚重的在前。"""
     rows = corpus.missing()
     rows.sort(key=lambda row: (-leaning_on(corpus, *row), row[0]))
     return [
         corpus.reference(ref)
         for ref, citing in rows
-        if by is None or not citing.keys().isdisjoint(by)
+        if not citing.keys().isdisjoint(by)
     ]
 
 
 def _unnumbered(corpus: Corpus) -> list[Reference]:
-    """没有编号、要拿标题去查的文献。
+    """没有编号、要拿标题去查的文献。"""
+    return [ref for ref in _cited(corpus, _public(corpus)) if not ref.arxiv_id]
 
-    只取已经公开的论文列出的，它们的参考文献本来就谁都查得到；用户自己上传的文件引用了
-    什么不外传。
+
+def private(corpus: Corpus, arxiv_id: str, sources: Sources) -> bool:
+    """库外这一篇只在用户自己上传的文件里见过，不能拿它的编号去问外面。
+
+    榜单、检索里出现过的，缓存里都有名片，不算。
     """
-    public = [key for key, paper in corpus.papers.items() if paper.card.arxiv_id]
-    return [ref for ref in _cited(corpus, public) if not ref.arxiv_id]
+    if f"arxiv:{arxiv_id}" in corpus.owned() or sources.known(arxiv_id):
+        return False
+    ref = _cited_as(corpus, arxiv_id, sources)
+    citing = {key for key in corpus.papers if ref in corpus.references_of(key)}
+    return bool(citing) and citing.isdisjoint(_public(corpus))
 
 
 async def _look_up(sources: Sources, ids: Iterable[str]) -> None:
-    """取来这些论文的题目、作者与摘要；太多就只取前面的。"""
-    named = [aid for aid in dict.fromkeys(ids) if aid][:_LOOKUPS]
-    await sources.lookup(f"arxiv:{aid}" for aid in named)
+    """取来这些论文的题目、作者与摘要，排在前面的先取；已经有的不占名额。"""
+    wanted = [aid for aid in dict.fromkeys(ids) if aid and sources.lacks(aid)]
+    for some in batched(wanted[: _LOOKUPS * _ROUNDS], _LOOKUPS):
+        await sources.lookup(f"arxiv:{aid}" for aid in some)
 
 
 async def enrich(ids: Iterable[str], sources: Sources, report: Report) -> None:
@@ -261,7 +280,8 @@ def recall(
         for key, ids in pool.near.items()
         if key in corpus.papers
     }
-    for key, _ in corpus.missing():
+    public = _public(corpus)
+    for key, citing in corpus.missing():
         ref = corpus.reference(key)
         aid = ref.arxiv_id or claimed(sources.cache, ref.title)
         if not aid or f"arxiv:{aid}" in owned:
@@ -270,6 +290,9 @@ def recall(
             continue
         if not known(aid):
             out.cards[aid] = _from_reference(aid, ref)
+            out.private.add(aid)
+        if not public.isdisjoint(citing):
+            out.private.discard(aid)
         out.cited.setdefault(aid, key)
     out.cites = {
         aid: frozenset(cited) for aid in out.cards if (cited := sources.cited_by(aid))
@@ -324,13 +347,15 @@ def match_topics(pool: Pool, material: Material) -> None:
 
 
 def _from_reference(aid: str, ref: Reference) -> PaperCard:
-    """还没联网查过的文献，先用参考文献里的信息。"""
+    """还没联网查过的文献，先用参考文献里的信息。
+
+    不带首页图：图在 alphaXiv 上，一显示就等于把编号发了过去。
+    """
     return PaperCard(
         key=f"arxiv:{aid}",
         arxiv_id=aid,
         title=ref.title,
         published=published_of(aid) or (str(ref.year) if ref.year else ""),
-        image=thumbnail(aid),
     )
 
 
@@ -342,6 +367,7 @@ __all__ = [
     "lacking",
     "match_topics",
     "outside",
+    "private",
     "recall",
     "recall_one",
     "searches",

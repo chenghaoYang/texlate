@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // 重排阅读的版面：内容块排成的 DOM 里文字、编号和引用都在，读不懂的写法照原样露出来。
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocBlock, DocReference, ReadingDocument } from "../api/client";
 import { contentsOf, layOut, mainPart } from "../reader/reading/page";
+import { rd } from "../reader/reading/strings";
 
 const text = (en: string, zh: string | null = null, seq = 1) => ({
     seq,
@@ -209,6 +210,109 @@ describe("图表", () => {
             "91.2",
         ]);
         expect(cells.at(-1)!.style.textAlign).toBe("end");
+    });
+
+    it("带误差、单位、强调的数字都算数字，写在一行里并靠右；名字和说明不算", async () => {
+        const math = (tex: string) => [{ type: "math" as const, tex }];
+        const numbers = [
+            math("\\underline{17.5} \\pm 0.9"),
+            math("\\mathbf{37.4\\rightarrow39.8\\%}"),
+            ["45.5%"],
+            ["274 / 276 (99.3%)"],
+            ["2961.4 (+2961.4 ms)"],
+            ["18B/320B"],
+        ];
+        const words = [
+            ["GPT-5"],
+            ["36 vCPUs, 512GB of RAM"],
+            ["约 45%"],
+            math("\\alpha = 0.1"),
+        ];
+        const table = (rows: typeof numbers | typeof words): DocBlock => ({
+            type: "table",
+            id: "b1",
+            head: 0,
+            align: ["l"],
+            rows: rows.map((en) => ({ cells: [{ en }] })),
+        });
+        const cells = async (rows: typeof numbers | typeof words) => [
+            ...(await page([table(rows)])).body.querySelectorAll("td"),
+        ];
+        for (const cell of await cells(numbers)) {
+            expect([...cell.classList], cell.textContent!).toContain("number");
+            expect(cell.style.textAlign).toBe("end");
+        }
+        for (const cell of await cells(words)) {
+            expect([...cell.classList]).not.toContain("number");
+            expect(cell.style.textAlign).toBe("start");
+        }
+    });
+});
+
+describe("读不懂的一块", () => {
+    /** 种类没有见过的插图，里面有一段文字，图注是第 `seq` 个译块 */
+    const strange = (id: string, seq: number): DocBlock =>
+        ({
+            type: "float",
+            id,
+            kind: "prompt",
+            number: "1",
+            caption: text("A prompt", "一段提示词", seq),
+            blocks: [{ type: "code", id: `${id}-inner`, code: "say hi" }],
+        }) as unknown as DocBlock;
+    const lost = rd.lost + rd.toOriginal;
+
+    beforeEach(() => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("只有这一块换成说明，前后照常排，记着它是哪一块、哪一段", async () => {
+        const { body, page: laid } = await page([
+            para("b1", text("Before.", "前面。")),
+            strange("b2", 4),
+            para("b3", text("After.", "后面。")),
+        ]);
+        const boxes = [...body.children] as HTMLElement[];
+        expect(boxes.map((box) => box.textContent)).toEqual([
+            "前面。",
+            lost,
+            "后面。",
+        ]);
+        expect(boxes[1].dataset).toMatchObject({ block: "b2", chunk: "4" });
+        expect([...laid.sheet.places.keys()]).toEqual(["b1", "b2", "b3"]);
+    });
+
+    it("夹在证明里时，证明的其余部分还在", async () => {
+        const { body } = await page([
+            {
+                type: "proof",
+                id: "b1",
+                title: null,
+                blocks: [
+                    para("b2", text("Assume so.", "假设如此。")),
+                    strange("b3", 4),
+                    para("b4", text("Done.", "证毕。")),
+                ],
+            } as unknown as DocBlock,
+        ]);
+        expect(body.textContent).toBe(`证明假设如此。${lost}证毕。`);
+    });
+
+    it("只有原文写不出来时译文照看，切到对照才看见说明", async () => {
+        const { body, page: laid } = await page([
+            {
+                type: "para",
+                id: "b1",
+                text: { seq: 1, en: [{ type: "cite" }], zh: ["译文。"] },
+            } as unknown as DocBlock,
+        ]);
+        expect(body.textContent).toBe("译文。");
+        for (const write of laid.sheet.originals.values()) write();
+        const [zh, en] = body.querySelector(".read-pair")!
+            .children as unknown as HTMLElement[];
+        expect([zh.textContent, en.textContent]).toEqual(["译文。", lost]);
+        expect(en.lang).toBe("en");
     });
 });
 

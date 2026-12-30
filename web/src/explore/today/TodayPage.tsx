@@ -15,7 +15,7 @@ import {
     Show,
     Switch,
 } from "solid-js";
-import { errText, type AgentName, type Story } from "../../api/client";
+import type { AgentName, Story } from "../../api/client";
 import Icon from "../../components/Icon";
 import { calmMotion } from "../../motion/spring";
 import { paperFocus } from "../../paper/menu";
@@ -30,7 +30,7 @@ import {
 import { assistantName } from "../../stores/assistants";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
-import { did } from "../../stores/undo";
+import { perform } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
@@ -138,28 +138,21 @@ export default function TodayPage() {
             // 存不下时只在这次会话里不再问
         }
     };
-    /** 存上了才算数；没存上时说明原因 */
-    const allow = async (on: boolean, agent?: AgentName): Promise<boolean> => {
-        try {
-            await issue.allow(on, agent);
-            return true;
-        } catch (cause) {
-            toast.err(errText(cause), { key: "today-daily" });
-            return false;
-        }
-    };
-    const accept = async (agent: AgentName) => {
-        if (!(await allow(true, agent))) return;
-        did({
+    const accept = (agent: AgentName) =>
+        perform({
             label: s.inviteDone(assistantName(agent)),
             key: "today-daily",
             undo: () => issue.allow(false),
             redo: () => issue.allow(true, agent),
         });
-    };
-    const stop = async () => {
-        if (await allow(false)) toast.ok(s.dailyOff, { key: "today-daily" });
-    };
+    const stop = () =>
+        perform({
+            label: s.dailyOff,
+            key: "today-daily",
+            // 只恢复约定，不马上再写一期
+            undo: () => issue.allow(true),
+            redo: () => issue.allow(false),
+        });
     /** 从菜单里来找说明卡；它只在今天这一期里，出现了再滚过去 */
     const [seeking, setSeeking] = createSignal(false);
     const askAgain = () => {
@@ -182,6 +175,12 @@ export default function TodayPage() {
         return list;
     });
     const layout = createMemo(() => arrange(cards(), columns()));
+    /** 版面会调换先后；翻页和接着看都照眼前的顺序走 */
+    const order = createMemo(() =>
+        layout()
+            .flat()
+            .flatMap(({ item }) => (item.format === "invite" ? [] : item)),
+    );
 
     // ---------------------------------------------------------- 打开故事
 
@@ -243,6 +242,7 @@ export default function TodayPage() {
         }
         return card;
     };
+    const unread = () => order().filter(({ id }) => !issue.opened.has(id));
     const open = (id: string) => {
         direct = false;
         navigate(here(id));
@@ -490,13 +490,10 @@ export default function TodayPage() {
                             </div>
                             <End
                                 edition={edition()}
-                                left={
-                                    stories().filter(
-                                        ({ id }) => !issue.opened.has(id),
-                                    ).length
-                                }
+                                left={unread().length}
                                 past={issue.past()}
                                 alone={alone()}
+                                onNext={() => open(unread()[0].id)}
                             />
                         </>
                     )}
@@ -507,6 +504,7 @@ export default function TodayPage() {
                     <ErrorBoundary fallback={(error) => lose(now, error)}>
                         <StoryPage
                             story={now}
+                            order={order()}
                             edition={issue.shown()!}
                             past={issue.past()}
                             open={story()?.id === now.id}

@@ -109,6 +109,8 @@ export function breakLines(
             }
         }
     }
+    // 断在间隔号那里的，不留下它
+    lines = lines.map((line) => line.replace(/^· | ·$/g, ""));
     const block = {
         lines,
         width: Math.ceil(Math.max(...lines.map((l) => widthOf(l, font)))),

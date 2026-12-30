@@ -12,13 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.nets import PH_RX
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    read_cmd_name,
-    ws_skip,
-    ws_skip_arg,
-)
+from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import (
     ACCENTS,
     AMOUNTS,
@@ -34,7 +29,8 @@ from texlate.server.reading.commands import (
     SYMBOLS,
 )
 from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
-from texlate.server.reading.mathrows import MATH_ENVS, clean, display
+from texlate.server.reading.limits import check
+from texlate.server.reading.mathrows import MATH_ENVS, NUMBERED, clean, display
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -76,6 +72,11 @@ _SETTING: Final = re.compile(
     r"|-?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|\\[A-Za-z@]+))\s*"
 )
 _SPECIAL: Final = re.compile(r"[\\{}$%~\n\t`'\[-]")
+_FORMULA: Final = re.compile(
+    rf"\\begin\s*\{{(?P<env>(?:{'|'.join(sorted(MATH_ENVS))})\*?)\}}(?P<body>.*?)"
+    r"\\end\s*\{(?P=env)\}",
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +121,7 @@ def parse(cur: Cursor, stop: str | None = None) -> list[Inline]:
     out: list[Inline] = []
     text = cur.text
     while match := _SPECIAL.search(text, cur.pos):
+        check()
         if match.start() > cur.pos:
             out.append(text[cur.pos : match.start()])
         cur.pos = match.start()
@@ -222,10 +224,15 @@ def _math(cur: Cursor, tex: str, *, block: bool) -> Iterable[Inline]:
 
 
 def _placeholder(cur: Cursor, key: str) -> Iterable[Inline]:
-    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。"""
-    raw = cur.known.ph.get(key, "")
+    """仍以占位符形式留在文字里的内容：公式块、网址与逐字内容。
+
+    查不到的照样写出：或者论文里本来就这样写，或者是译文多出来的。
+    """
     if chunk := cur.known.chunks.get(key):
         return ({"type": "chunk", "seq": chunk.seq, "children": chunk.children},)
+    raw = cur.known.ph.get(key)
+    if raw is None:
+        return (key,)
     if key in cur.known.equations:
         return _equation(cur, raw.strip(), cur.known.equations[key])
     if key.startswith("[[URL"):
@@ -241,7 +248,22 @@ def _equation(cur: Cursor, raw: str, numbers: Sequence[str]) -> Iterable[Inline]
     if begin is None:  # \[…\] 与 $$…$$，两端各两个字符
         return (display("", raw[2:-2], cur.known.labels),)
     body = raw[begin.end() : raw.rfind("\\end")]
+    if begin[1] == "subequations":
+        return _grouped(cur, body, list(numbers))
     return (display(begin[1], body, cur.known.labels, numbers),)
+
+
+def _grouped(cur: Cursor, body: str, numbers: list[str]) -> Iterable[Inline]:
+    """``subequations`` 只管编号：里面的公式各排各的，公式之间的文字照常显示。"""
+    out: list[Inline] = []
+    pos = 0
+    for match in _FORMULA.finditer(body):
+        own = numbers if match["env"] in NUMBERED else []
+        block = display(match["env"], match["body"], cur.known.labels, own)
+        del own[: len(block["rows"])]
+        out += (*_inside(cur, body[pos : match.start()]), block)
+        pos = match.end()
+    return [*out, *_inside(cur, body[pos:])]
 
 
 def read_literal(text: str, at: int) -> tuple[tuple[Inline, ...], int]:
@@ -464,7 +486,8 @@ def _ensure_math(cur: Cursor, _name: str) -> Iterable[Inline]:
 
 def _ding(cur: Cursor, _name: str) -> Iterable[Inline]:
     code = "".join(_arguments(cur, 1))
-    return (DINGS.get(int(code), "•") if code.isdigit() else "•",)
+    known = re.fullmatch(r"\d{1,3}", code)
+    return (DINGS.get(int(code), "•") if known else "•",)
 
 
 def _environment(cur: Cursor, name: str) -> Iterable[Inline]:

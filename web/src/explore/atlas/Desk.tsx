@@ -41,7 +41,7 @@ const PANEL = 340;
 /** 图例那一行，连同上面留的一点空；全图时岛屿不被它压住 */
 const LEGEND = 50;
 /** 分行的两种排列：行首多宽（窄窗口时窄一些），刻度字多高 */
-const GUTTER = [136, 100] as const;
+const GUTTER = [136, 116] as const;
 const TICKS = 22;
 
 /** 图重画时记下看到哪里：选中的几篇、正在找的词，以及焦点所在 */

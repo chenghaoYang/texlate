@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
+from texlate.latex.chars import strip_brace_comments
 from texlate.server.reading.fragments import (
     LITERAL,
     Chunk,
@@ -88,8 +90,8 @@ class InlineReader:
         这里的取值，用来写出 ``\thefinding``。
         """
         table, numbered = dict(ph or {}), equations or {}
-        for key in numbered:
-            table[key] = expand(table[key], self.macros)
+        for key in numbered:  # 注释里的换行会让公式多出一行，编号跟着错位
+            table[key] = expand(strip_brace_comments(table[key]), self.macros)
         text = expand(unmask(tex, table, numbered), self.macros)
         for name, value in (counts or {}).items():
             text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
@@ -228,19 +230,25 @@ def _leaves(parts: list[Inline]) -> Iterator[tuple[list[Inline], int]]:
 def _merge(parts: list[Inline]) -> list[Inline]:
     """合并相邻文字并折叠空白，去掉没有内容的片段。"""
     out: list[Inline] = []
-    for part in parts:
-        if isinstance(part, dict):
-            for side in part.keys() & {"before", "after"}:
-                part[side] = trim(_merge(part[side]))
-            if "children" in part:
-                part["children"] = _merge(part["children"])
-                if not part["children"] and part["type"] != "ref":
-                    continue
-            out.append(part)
-        elif part:
-            before = out.pop() if out and isinstance(out[-1], str) else ""
-            out.append(re.sub(r"[ \n\t]+", " ", f"{before}{part}"))
+    kept = [part for part in parts if _merged(part)]
+    for words, run in groupby(kept, key=lambda part: isinstance(part, str)):
+        if words:  # 接好再折叠：每接一小段折一次，几万个小段的长文字要几分钟
+            out.append(re.sub(r"[ \n\t]+", " ", "".join(map(str, run))))
+        else:
+            out.extend(run)
     return out
+
+
+def _merged(part: Inline) -> bool:
+    """合并片段里面的文字，返回它还有没有内容。"""
+    if isinstance(part, str):
+        return bool(part)
+    for side in part.keys() & {"before", "after"}:
+        part[side] = trim(_merge(part[side]))
+    if "children" in part:
+        part["children"] = _merge(part["children"])
+        return bool(part["children"]) or part["type"] == "ref"
+    return True
 
 
 def plain(parts: Iterable[Inline]) -> str:

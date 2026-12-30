@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { holdPlace } from "../reader/reading/hold";
+import { holdPlace } from "../typography/hold";
 import { faceRules, stacks } from "../typography/faces";
 import { PAIRING_IDS } from "../typography/table";
 
@@ -86,6 +86,33 @@ describe("预设与改动", () => {
         expect(type.preset()).toBe("clear");
         await vi.waitFor(() => expect(type.swapping()).toBe(false));
         expect(shown).toEqual(["clear"]);
+    });
+});
+
+describe("接过旧版单独存的纸色", () => {
+    const OLD = "texlate-paper-theme";
+
+    it("选过的纸色记到当前预设的两种外观上，旧的那份删掉，之后照新设置来", async () => {
+        await choose("letter");
+        localStorage.setItem(OLD, "jade");
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["jade", "jade"]);
+        expect(type.lookOf("paper").light).toBe("ivory");
+        expect(localStorage.getItem(OLD)).toBeNull();
+        type.tune({ light: "snow" });
+        await reopen();
+        expect([type.look().light, type.look().dark]).toEqual(["snow", "jade"]);
+    });
+
+    it("没选过、停在旧默认值、或认不出的，都用预设自己的纸", async () => {
+        for (const old of ["auto", "parchment", null]) {
+            localStorage.clear();
+            if (old) localStorage.setItem(OLD, old);
+            await reopen();
+            expect(type.look().light).toBe("ivory");
+            expect(type.changed()).toBe(false);
+            expect(localStorage.getItem(OLD)).toBeNull();
+        }
     });
 });
 
@@ -171,6 +198,40 @@ describe("字体", () => {
         }
     });
 
+    it("选的字体这台电脑没装，正文照宋体排，选择仍记着", async () => {
+        /** 打开应用，按需下载的系统字体装着或没装 */
+        const start = async (installed: boolean) => {
+            const load = () =>
+                installed ? Promise.resolve() : Promise.reject(new Error());
+            vi.stubGlobal(
+                "FontFace",
+                class {
+                    load = load;
+                },
+            );
+            await reopen();
+            const { publishType } = await import("../typography/publish");
+            const root = document.createElement("div");
+            publishType(root);
+            return (name: string) => root.style.getPropertyValue(name);
+        };
+        type.tune({ fonts: "fang" });
+
+        const plain = await start(false);
+        await vi.waitFor(() =>
+            expect(plain("--font-read")).toBe(stacks("paper").mixed),
+        );
+        expect(plain("--type-line")).toBe("1.8");
+        expect(type.fonts()).toBe("fang");
+
+        const full = await start(true);
+        await vi.waitFor(() =>
+            expect(full("--font-read")).toBe(stacks("fang").mixed),
+        );
+        expect(full("--type-line")).toBe("1.7");
+        vi.unstubAllGlobals();
+    });
+
     it("思源宋体的引号从带有它们的分片里取", () => {
         const sheet = readFileSync(
             createRequire(import.meta.url).resolve(
@@ -187,23 +248,24 @@ describe("字体", () => {
 
 describe("改排版时留在原处", () => {
     /** 一页长文：盯住的那一行在正文 3000 处，`zoom` 倍字号下随之变化；滚动条只能停在整数 */
-    function page() {
+    function page(from = 2700) {
         const scroller = document.createElement("div");
-        let at = 2700;
+        let at = from;
         Object.defineProperty(scroller, "scrollTop", {
             get: () => at,
-            set: (value: number) => (at = Math.round(value)),
+            set: (value: number) => (at = Math.max(Math.round(value), 0)),
         });
         let zoom = 1;
         const line = () => 3000.4 * zoom - at;
         return {
             scroller,
             line,
-            resize: (next: number) =>
+            resize: (next: number, reading?: number) =>
                 holdPlace(
                     scroller,
                     () => (zoom = next),
                     () => line,
+                    reading,
                 ),
         };
     }
@@ -229,5 +291,26 @@ describe("改排版时留在原处", () => {
         const before = line();
         resize(1);
         expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("停在最顶上时一直停在最顶上，题目不会被切掉", () => {
+        const { scroller, resize } = page(0);
+        for (const zoom of [1.06, 1.17, 0.94, 1.3]) {
+            resize(zoom);
+            expect(scroller.scrollTop).toBe(0);
+        }
+    });
+
+    it("停在最顶上、却指明了读着下面哪一行时，还是留住那一行", () => {
+        const { line, resize } = page(0);
+        const before = line();
+        resize(1.17, 400);
+        expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("离顶上不远，缩小时顶到了头，改回来仍在原处", () => {
+        const { scroller, resize } = page(30);
+        for (const zoom of [0.94, 0.9, 1]) resize(zoom);
+        expect(scroller.scrollTop).toBe(30);
     });
 });

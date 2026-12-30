@@ -11,33 +11,33 @@ import {
     untrack,
 } from "solid-js";
 
-import {
-    ApiError,
-    type DocReference,
-    type ReadingDocument,
-    type ReadingSpot,
-} from "../../api/client";
+import type { ReadingDocument, ReadingSpot } from "../../api/client";
 import { prepare } from "../../typography/faces";
+import { holdPlace } from "../../typography/hold";
 import {
+    focusMode,
     fonts,
     look as typeLook,
     provideLongText,
     view,
 } from "../../typography/settings";
-import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
+import type { DocId } from "../logic/alignment";
+import { bringToTop, INSET, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
+import type { Reflow } from "../state/reflow";
 import Contents from "./Contents";
-import { readingDocument } from "./document";
 import { el } from "./dom";
-import { fitWide } from "./fit";
-import { holdPlace } from "./hold";
+import { fitWide, outgrown } from "./fit";
+import { createFocus } from "./focus";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
-import { heightOf, spotAt } from "./spot";
+import { atStart, heightOf, spotAt, START } from "./spot";
+import Stop from "./Stop";
 import { rd } from "./strings";
 import "./reading.css";
+import "./lost.css";
 
 /** 阅读器其余部分用来问「读到哪里」和「去那里」 */
 export interface ReadingHandle {
@@ -49,31 +49,30 @@ export interface ReadingHandle {
 }
 
 interface Props {
-    taskId: string;
-    /** 译文换了一版（单段重译之后）时随之变化 */
-    version: string;
+    reflow: Reflow;
     arxivId?: string;
     /** 源码里没写题目时用它 */
     title: string;
     /** 切到 PDF 时这一页留着，只是藏起来 */
     shown: boolean;
-    /** 由排版设置接管了，等 ReaderShell 不再传就删掉 */
-    view?: string;
     /** 打开时回到哪里 */
     start: ReadingSpot | null;
     onReady(handle: ReadingHandle): void;
     onDispose(handle: ReadingHandle): void;
     onScroll(): void;
-    onReferences(references: readonly DocReference[]): void;
-    /** 没有源码，回去看 PDF */
-    onPdf(): void;
+    /** 这里看不了，去左右两栏看；放不下两栏时看 `side` 那一栏，`at` 指定看哪一处 */
+    onPanes(side: DocId, at?: ReadingSpot): void;
 }
 
 const FORMULAS = [
     "18px KaTeX_Main",
+    "bold 18px KaTeX_Main",
     "italic 18px KaTeX_Math",
+    "italic bold 18px KaTeX_Math",
     "18px KaTeX_Size1",
+    "18px KaTeX_Size2",
     "18px KaTeX_AMS",
+    "18px KaTeX_Caligraphic",
 ];
 /** 正文与公式用到的字体先到齐再排，免得排好之后又挪动 */
 const fontsReady = (doc: ReadingDocument) =>
@@ -95,9 +94,14 @@ export default function ReadingPane(props: Props) {
     let body!: HTMLDivElement;
 
     const [doc, setDoc] = createSignal<ReadingDocument>();
-    const [phase, setPhase] = createSignal<
-        "loading" | "ready" | "none" | "failed"
-    >("loading");
+    /** 要去的那一段排好了，页面可以露面 */
+    const [ready, setReady] = createSignal(false);
+    const [broken, setBroken] = createSignal(false);
+    /** 为什么没有东西可看；译文换版之后新的一份没取到，就接着看旧的 */
+    const stopped = () => {
+        if (ready()) return undefined;
+        return broken() ? "failed" : props.reflow.trouble();
+    };
     const [slow, setSlow] = createSignal(false);
     const [current, setCurrent] = createSignal("");
     const [progress, setProgress] = createSignal(0);
@@ -115,23 +119,40 @@ export default function ReadingPane(props: Props) {
     /** 最近一次看到的位置，改窗口大小时用来留在原处 */
     let seen: ReadingSpot | null = null;
 
-    const lineY = () => {
+    const focus = createFocus(() => ({ pane, scroller, body }));
+    /** 阅读线平时在这里，跳到一处时也停在这里 */
+    const restY = () => {
         const box = scroller.getBoundingClientRect();
         return box.top + box.height * FOCUS_LINE;
     };
-    const spot = () => page && spotAt(page.tops, lineY());
+    const lineY = () => focus.line() ?? restY();
+    /** 没往下滚过就是在开头，哪怕题目短、阅读线已经落在正文里 */
+    const spot = () => {
+        if (!page) return null;
+        const line = focus.line();
+        if (line === undefined && scroller.scrollTop <= 1) return START;
+        return spotAt(page.tops, line ?? restY());
+    };
 
     // ---------- 排版 ----------
 
     /** 目标那一段下面排够一屏，才停得到阅读线上 */
-    const land = () => {
+    const land = (line = lineY()) => {
         if (!target) return true;
+        if (atStart(target)) {
+            scroller.scrollTop = 0;
+            target = null;
+            focus.aim(sightOf(scroller).top);
+            return true;
+        }
         const y = heightOf(body, target);
         const below = body.getBoundingClientRect().bottom - (y ?? 0);
         if (!complete && (y === null || below < scroller.clientHeight))
             return false;
-        if (y !== null) scroller.scrollTop += y - lineY();
         target = null;
+        if (y === null) return true;
+        scroller.scrollTop += y - line;
+        focus.aim(line);
         return true;
     };
 
@@ -141,8 +162,8 @@ export default function ReadingPane(props: Props) {
         tending = 0;
         fitWide(fresh);
         fresh = [];
-        if (land() && phase() === "loading") {
-            setPhase("ready");
+        if (land() && !ready()) {
+            setReady(true);
             if (document.activeElement === document.body)
                 scroller.focus({ preventScroll: true });
         }
@@ -156,22 +177,11 @@ export default function ReadingPane(props: Props) {
         if (!tending) tending = requestAnimationFrame(tend);
     };
 
-    const open = async (gone: () => boolean) => {
-        let next: ReadingDocument;
-        try {
-            next = await readingDocument(props.taskId, props.version);
-        } catch (error) {
-            if (gone()) return;
-            const missing =
-                error instanceof ApiError && error.code === "no_latex_source";
-            setPhase(missing ? "none" : "failed");
-            return;
-        }
+    const typeset = async (next: ReadingDocument, gone: () => boolean) => {
         await fontsReady(next);
         if (gone()) return;
         const again = !!page;
         setDoc(next);
-        props.onReferences(next.references);
         if (!again) {
             complete = false;
             page = await layOut(next, body, gone, grown);
@@ -184,26 +194,29 @@ export default function ReadingPane(props: Props) {
         const spare = el("div");
         const fresher = await layOut(next, spare, gone, () => {});
         if (!fresher || gone()) return;
-        holdPlace(
-            scroller,
-            () => {
-                body.replaceChildren(...spare.childNodes);
-                page = fresher;
-                writeOriginals();
-                fitWide([body]);
-            },
-            spotProbe,
-        );
+        keep(() => {
+            body.replaceChildren(...spare.childNodes);
+            page = fresher;
+            focus.renew();
+            writeOriginals();
+            fitWide([body]);
+        });
+        look();
     };
 
     createEffect(
         on(
-            () => [props.taskId, props.version],
-            () => {
+            () => props.reflow.doc(),
+            (next) => {
+                if (!next) return;
                 let gone = false;
                 onCleanup(() => (gone = true));
-                if (!page) setPhase("loading");
-                void open(() => gone);
+                setBroken(false);
+                typeset(next, () => gone).catch((error: unknown) => {
+                    if (gone) return;
+                    console.error(error);
+                    setBroken(true);
+                });
             },
         ),
     );
@@ -229,24 +242,28 @@ export default function ReadingPane(props: Props) {
             pane.dataset.view = view;
         }),
     );
-    const spotProbe = () => {
-        const here = spot();
-        return here ? () => heightOf(body, here) ?? undefined : undefined;
+    /** 做一次会重排的改动，读到的那一行留在原位 */
+    const keep = (change: () => void) => {
+        const probe = () => {
+            const here = spot();
+            return here ? () => heightOf(body, here) ?? undefined : undefined;
+        };
+        holdPlace(scroller, change, probe, focus.line());
     };
     provideLongText({
         text: () => body.textContent ?? "",
         bilingual: () => props.shown,
+        layout: () => props.shown,
         hold(change) {
             if (!props.shown) {
                 change();
                 width = 0; // 露出来的时候重新量
                 return;
             }
-            const refit = () => {
+            keep(() => {
                 change();
                 measure();
-            };
-            holdPlace(scroller, refit, spotProbe);
+            });
         },
     });
 
@@ -255,8 +272,10 @@ export default function ReadingPane(props: Props) {
     let looking = 0;
     const look = () => {
         looking = 0;
-        if (!props.shown || !page) return;
-        const box = scroller.getBoundingClientRect();
+        // 要去的地方还没排出来，眼前的不算
+        if (!props.shown || !page || target) return;
+        focus.look();
+        const sight = sightOf(scroller);
         seen = spot();
         const heads = entries();
         let passed = "";
@@ -274,8 +293,8 @@ export default function ReadingPane(props: Props) {
                 ? 0
                 : Math.min(
                       Math.max(
-                          (box.top - from) /
-                              Math.max(to - from - box.height, 1),
+                          (sight.top - from) /
+                              Math.max(to - from - sight.height, 1),
                           0,
                       ),
                       1,
@@ -286,7 +305,20 @@ export default function ReadingPane(props: Props) {
         looking ||= requestAnimationFrame(look);
         props.onScroll();
     };
+    createEffect(
+        on(createMemo(focusMode), (on) => {
+            focus.set(on);
+            look();
+        }),
+    );
+    /** 焦点模式里点一段，就从那一段读起 */
+    const pointed = (e: PointerEvent) => {
+        if (e.button || !(e.target instanceof Element)) return;
+        if (e.target.closest(".read-unit")) focus.aim(e.clientY);
+    };
 
+    /** 上一次量到的版心宽 */
+    let column = 0;
     /** 上一次按什么条件安排的宽表宽式 */
     let fitted = "";
     /**
@@ -298,7 +330,7 @@ export default function ReadingPane(props: Props) {
         const px = (name: string) => parseFloat(style.getPropertyValue(name));
         const em = px("font-size") || 1;
         const bleed = px("--read-bleed") || 0;
-        const column = article.offsetWidth;
+        column = article.offsetWidth;
         setRoom((scroller.clientWidth - column) / 2 - bleed);
         const { align } = typeLook();
         const letters = column / (view() === "side" ? 2 : 1) / em;
@@ -315,17 +347,31 @@ export default function ReadingPane(props: Props) {
 
     let width = 0;
     const resized = () => {
-        if (!scroller.clientWidth || scroller.clientWidth === width) return;
+        if (!scroller.clientWidth) return;
+        // 样式表晚到时，版心比窗口晚一步才变窄
+        const same =
+            scroller.clientWidth === width && article.offsetWidth === column;
+        if (same) return;
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        target ??= seen;
+        // 还停在题目那里，就不用动
+        if (seen && !atStart(seen)) target ??= seen;
         land();
+    };
+    /** 少见的公式字体用到时才去取，取来后表格会变宽 */
+    const inked = () => {
+        if (page && props.shown && outgrown(body)) keep(() => fitWide([body]));
     };
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
+        watch.observe(article);
         onCleanup(() => watch.disconnect());
+        document.fonts?.addEventListener("loadingdone", inked);
+        onCleanup(() =>
+            document.fonts?.removeEventListener("loadingdone", inked),
+        );
 
         const handle: ReadingHandle = {
             get el() {
@@ -336,7 +382,7 @@ export default function ReadingPane(props: Props) {
             goTo(next) {
                 target = next;
                 // 藏着的时候量不出高度，露出来再过去
-                if (page && props.shown) land();
+                if (page && props.shown) land(restY());
             },
         };
         props.onReady(handle);
@@ -376,20 +422,30 @@ export default function ReadingPane(props: Props) {
                   : 0;
         if (!direction) return;
         e.preventDefault();
-        turn(scroller, direction, lineHeight());
+        if (space && focusMode()) focus.step(direction, lineHeight());
+        else focus.aim(turn(scroller, direction, lineHeight()) + 1);
     };
     onMount(() => {
         document.addEventListener("keydown", onKey);
         onCleanup(() => document.removeEventListener("keydown", onKey));
     });
 
-    /** 目录里点一节：标题停在顶上，留一点空 */
+    /** 目录里点一节：标题停在顶上 */
     const pick = (id: string) => {
         const head = page?.sheet.places.get(id);
         if (!head) return;
-        const box = scroller.getBoundingClientRect();
-        scroller.scrollTop += head.getBoundingClientRect().top - box.top - 28;
+        bringToTop(scroller, head);
+        focus.aim(sightOf(scroller).top + INSET + 1);
         scroller.focus({ preventScroll: true });
+    };
+
+    /** 没排出来的一段：去看它的原文 */
+    const onBodyClick = ({ target }: MouseEvent) => {
+        if (!page || !(target instanceof Element)) return;
+        const lost = target.closest("button")?.closest(".read-lost");
+        if (!lost) return;
+        const { top } = lost.getBoundingClientRect();
+        props.onPanes("original", spotAt(page.tops, top) ?? undefined);
     };
 
     return (
@@ -404,13 +460,14 @@ export default function ReadingPane(props: Props) {
                 tabindex="0"
                 role="region"
                 aria-label={props.title}
-                aria-busy={phase() === "loading"}
+                aria-busy={!ready() && !stopped()}
                 on:scroll={{ handleEvent: scrolled, passive: true }}
+                on:pointerdown={pointed}
             >
                 <article
                     ref={(node) => (article = node)}
                     class="read-page"
-                    classList={{ ready: phase() === "ready" }}
+                    classList={{ ready: ready() }}
                 >
                     <Show when={doc()}>
                         {(shown) => (
@@ -422,10 +479,14 @@ export default function ReadingPane(props: Props) {
                             />
                         )}
                     </Show>
-                    <div ref={(node) => (body = node)} class="read-body" />
+                    <div
+                        ref={(node) => (body = node)}
+                        class="read-body"
+                        on:click={onBodyClick}
+                    />
                 </article>
             </div>
-            <Show when={phase() === "ready" && entries().length > 1}>
+            <Show when={ready() && entries().length > 1}>
                 <Contents
                     entries={entries()}
                     lang={view() === "en" ? "en" : "zh"}
@@ -435,7 +496,7 @@ export default function ReadingPane(props: Props) {
                     onPick={pick}
                 />
             </Show>
-            <Show when={phase() === "loading" && slow()}>
+            <Show when={!ready() && !stopped() && slow()}>
                 <div class="read-wait" role="status" aria-label={rd.loading}>
                     <i />
                     <i />
@@ -445,21 +506,15 @@ export default function ReadingPane(props: Props) {
                     <i />
                 </div>
             </Show>
-            <Show when={phase() === "none" || phase() === "failed"}>
-                <div class="read-stop">
-                    <Empty
-                        title={phase() === "none" ? rd.noSource : rd.failed}
-                        text={phase() === "none" ? rd.noSourceHint : undefined}
-                    >
-                        <button
-                            type="button"
-                            class="btn-primary"
-                            onClick={() => props.onPdf()}
-                        >
-                            {rd.toPdf}
-                        </button>
-                    </Empty>
-                </div>
+            <Show when={stopped()}>
+                {(why) => (
+                    <Stop
+                        why={why()}
+                        busy={props.reflow.busy()}
+                        onRetry={() => props.reflow.retry()}
+                        onPanes={() => props.onPanes("translated")}
+                    />
+                )}
             </Show>
         </section>
     );

@@ -37,8 +37,11 @@ from texlate.server.explore.edition import (
     file,
     lay_out,
     presented,
+    repage,
+    reset,
     stands,
 )
+from texlate.server.explore.originals import Originals
 from texlate.server.explore.profile import themes_of
 from texlate.server.explore.rank import Judge
 from texlate.server.explore.reasons import Explainer
@@ -46,6 +49,7 @@ from texlate.server.explore.shelves import shelves, shortlist
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.stories.desk import Desk
 from texlate.server.explore.stories.picture import picture_of
+from texlate.server.explore.stories.proof import read_originals
 from texlate.server.schemas.explore import Job, TodayState
 
 if TYPE_CHECKING:
@@ -82,6 +86,7 @@ _TEXT: Final = {
         "alphaxiv": "正在看同行在读什么",
         "references": "正在核对你的论文引用了谁",
         "details": "正在补全入围论文的资料",
+        "shelves": "正在换上新的书架",
         "failed": "编排时出了错。",
     },
     "en": {
@@ -90,6 +95,7 @@ _TEXT: Final = {
         "alphaxiv": "Seeing what others are reading",
         "references": "Matching what your papers cite",
         "details": "Filling in details for the shortlist",
+        "shelves": "Putting the new papers on the shelves",
         "failed": "Something went wrong while putting it together.",
     },
 }
@@ -99,9 +105,13 @@ _TEXT: Final = {
 class _Work:
     """一件后台做的事，和它做到了哪一步。"""
 
-    stage: Stage | Literal["compose"]
+    stage: Stage | Literal["compose", "shelves"]
     progress: float = 0
     task: asyncio.Task[None] | None = None
+
+    def reach(self, stage: Stage | Literal["compose", "shelves"], to: float) -> None:
+        """做到了哪一步；补过一轮资料再补一轮时，进度也只进不退。"""
+        self.stage, self.progress = stage, max(self.progress, to)
 
 
 class TodayService:
@@ -128,6 +138,7 @@ class TodayService:
         if self._composing.task is None:
             self._start(self._composing, self._compose(tenant, self._composing))
         await self._settled()
+        await self._follow(day or next(iter(self._dates()), ""))
         return self._state(day)
 
     async def rebuild(self, tenant: str) -> TodayState:
@@ -155,6 +166,20 @@ class TodayService:
         if self._composing.task:
             await asyncio.wait({self._composing.task}, timeout=_PATIENCE)
 
+    async def _follow(self, day: str) -> None:
+        """这一期引到的论文重新排过版时，先把引文的页码改对。"""
+        corpus, issue = self._corpus, self._issue(day)
+        late = reset(issue, corpus) if issue and corpus else set[str]()
+        if corpus is None or not late:
+            return
+        found = await read_originals(Originals(self._deps), corpus, late)
+        # 这会儿读不出来的留着，下次打开再改。
+        pages = {key: each for key, each in found.items() if each.pages}
+        # 读原文的工夫里这一期可能又补了几则，以现在存着的为准。
+        if pages and (issue := self._issue(day)):
+            repage(issue, corpus, pages)
+            self._store.write(f"{_FOLDER}/{day}", issue)
+
     def _dates(self) -> list[str]:
         """出过的各期，新的在前。"""
         names = self._store.names(_FOLDER)
@@ -177,11 +202,16 @@ class TodayService:
         )
 
     def _job(self) -> Job:
+        """正在做的事；两件都在做时说进展多的那件。
+
+        每次读取都会顺带看看有没有变化，不能让它盖过已经收集到一半的进度。
+        """
         words = _TEXT[self._corpus.lang if self._corpus else "zh"]
-        for work in (self._composing, self._collecting):
-            if work.task:
-                stage, progress = words[work.stage], round(work.progress, 2)
-                return Job(status="running", stage=stage, progress=progress)
+        works = [work for work in (self._composing, self._collecting) if work.task]
+        if works:
+            work = max(works, key=lambda each: each.progress)
+            stage, progress = words[work.stage], round(work.progress, 2)
+            return Job(status="running", stage=stage, progress=progress)
         if self._error:
             return Job(status="error", error=words[self._error])
         return Job()
@@ -199,6 +229,10 @@ class TodayService:
                     self._error = "failed"
                 else:
                     self._missed = time.time()
+            else:
+                # 材料没变、这次什么也没写，也算排成了。
+                if work is self._composing:
+                    self._error = ""
             finally:
                 work.task, work.progress = None, 0
 
@@ -227,7 +261,8 @@ class TodayService:
         old = self._issue(str(today))
         if old and old.basis == basis and not renew:
             return old
-        self._error, work.stage, work.progress = "", "compose", 0.2
+        stage = "compose" if work is self._composing else "shelves"
+        work.reach(stage, 0.2)
         past = self._past(today)
         desk = await self._desk(corpus, pool, _seen(corpus, past))
         order = running_order(quiet=soon is None)
@@ -236,7 +271,7 @@ class TodayService:
         else:
             told = _told(today, past)
             stories = await self._stories(desk, old, told, order, renew=renew)
-        work.progress = 0.8
+        work.reach(stage, 0.8)
         moment = Moment(
             day=str(today),
             at=time.time(),
@@ -278,7 +313,8 @@ class TodayService:
             have = presented(left, desk.corpus).stories
         missing = [kind for kind in order if kind not in {s.format for s in have}]
         leads = {key for story in have for key in story.leads}
-        drafts = await compose(self._deps, desk, missing, told, leads)
+        originals = Originals(self._deps)
+        drafts = await compose(originals, desk, missing, told, leads)
         fresh = await asyncio.gather(*(self._file(desk, draft) for draft in drafts))
         if renew:
             made = {story.format for story in fresh}
@@ -342,9 +378,7 @@ class TodayService:
         """联网收集新论文，收好后换上新的书架；一样也没连上就照旧用上次的。"""
         corpus, old = await self._deps.corpus.load(tenant), self._pool()
 
-        def report(stage: Stage, progress: float) -> None:
-            self._collecting.stage, self._collecting.progress = stage, progress
-
+        report = self._collecting.reach
         themes = await asyncio.to_thread(themes_of, corpus)
         since = _announced(corpus.now)
         pool = await gather(corpus, themes, self._sources, old, report, since=since)

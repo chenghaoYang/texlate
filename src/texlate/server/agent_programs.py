@@ -65,6 +65,7 @@ class Job:
 
 
 _OUTDATED = "版本太旧，请先更新"
+_REACHED = "想动用工具，已经停下。请重试，或换一个助手"
 #: 给用户看的一句话 → 怎么从程序的报错里认出来。原文可能带账号或论文内容，不给界面看
 _REASONS = {
     _OUTDATED: (
@@ -216,9 +217,10 @@ def _again(message: str) -> str:
     return f"，{when}{int(hour) % 12 + 12 * (half == 'P'):02}:{minute}恢复"
 
 
+_WRITER = "texlate-writer"
 #: 不写 ``excludeDefaultComponents``，用户装的 MCP 工具仍会列给模型看
 _AGY_WRITER = f"""---
-name: texlate-writer
+name: {_WRITER}
 description: Writes text from the material in the prompt.
 excludeDefaultComponents: true
 tools: []
@@ -246,7 +248,7 @@ _AGY_DENIED = {
 }
 _AGY = [
     *shlex.split(
-        "agy --agent texlate-writer --no-server --disable-slash-commands"
+        f"agy --agent {_WRITER} --no-server --disable-slash-commands"
         " --input-format stream-json --output-format stream-json"
     ),
     "--settings",
@@ -255,24 +257,31 @@ _AGY = [
 
 
 async def agy(job: Job) -> AgentReply:
-    """Antigravity：在空目录里放一份没有工具的助手定义，让它以这个身份作答。"""
-    writer = job.folder / ".agents/agents/texlate-writer.md"
+    """Antigravity：在空目录里放一份没有工具的助手定义，它认了这个身份才送提示词。"""
+    writer = job.folder / f".agents/agents/{_WRITER}.md"
     writer.parent.mkdir(parents=True)
     writer.write_text(_AGY_WRITER, encoding="utf-8")
+    asked = json.dumps({"event": "user", "message": {"content": job.prompt}}) + "\n"
     final: dict[str, Any] = {}
 
     def heard(line: bytes) -> bytes | None:
         item = _parse(line)
+        if item.get("event") == "init":
+            # 这里列的工具总是它认识的全部，看不出给了哪些；报出的身份才说明定义生效了。
+            if _dig(item, "init", "agent") != _WRITER:
+                raise DeclinedError(_OUTDATED)
+            return asked.encode()
         if item.get("event") == "result":
             final.update(item)
             return b""
+        if _dig(item, "step_update", "step_type") == "tool":
+            raise DeclinedError(_REACHED)
         if text := _dig(item, "step_update", "text_delta"):
             job.on_text(str(text))
         return None
 
-    asked = json.dumps({"event": "user", "message": {"content": job.prompt}}) + "\n"
     command = [*_AGY, "--effort", job.effort]
-    noise = await _converse(command, asked.encode(), heard, job.folder)
+    noise = await _converse(command, b"", heard, job.folder, dialog=True)
     text = _dig(final, "result", "response")
     if not text or _dig(final, "result", "status") != "SUCCESS":
         raise DeclinedError(_reason(json.dumps(final), noise))
@@ -305,6 +314,7 @@ _ZCODE_TOOLS = (
 async def zcode(job: Job) -> AgentReply:
     """ZCode：提示词只能放在参数里，写完才一次给出正文。
 
+    系统给参数和环境变量总共留 1 MB，约合三十五万个汉字；再长就启动不了，按读不下报错。
     ``build`` 模式下没有被移除的工具要先问过才能用，没人在场就等于拒绝；``guarded``
     则会直接放行用户装的 MCP 工具。
     """

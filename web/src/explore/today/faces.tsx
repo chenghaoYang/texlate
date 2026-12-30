@@ -23,6 +23,7 @@ import {
     numeral,
     peel,
     seam,
+    seamReach,
     washline,
     type Numeral,
 } from "./cuts";
@@ -249,6 +250,7 @@ export function VersusFace(props: FaceProps) {
                     stacked: !upright() && !props.bare,
                     bare: props.bare,
                 }}
+                style={{ "--seam": `${seamReach(upright())}cqmin` }}
             >
                 <div>
                     <Show when={!props.bare}>
