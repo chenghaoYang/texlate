@@ -392,13 +392,24 @@
 
 /* ---------- 热图 ---------- */
 
+/* 数字压在格子上，所以两头都限住：浅底上格子不深过这个亮度、字再深一点，深底上反过来。
+   强调色和墨色随纸与色板变，不限住的话最深的几格会和字混在一起 */
+:root,
+[data-theme="light"] {
+    --cell: max(l, 0.6);
+    --cell-ink: min(l, 0.25);
+}
+[data-theme="dark"] {
+    --cell: min(l, 0.55);
+    --cell-ink: max(l, 0.95);
+}
 .bk-heatmap {
-    --pole: oklch(var(--hue-mark) 45);
-    /* 两种颜色都从这个不偏色的浅灰起，最深也只到七成，格里的字始终用文字色就读得清 */
-    --even: color-mix(in oklab, var(--ink) 5%, var(--ground));
+    /* 两种颜色都从不偏色的浅灰起，最多加到七成 */
+    --plus: oklch(from var(--accent) var(--cell) c h);
+    --minus: oklch(from oklch(var(--hue-mark) var(--pole, 45)) var(--cell) c h);
 }
 :root:not([data-palette="studio"]) .bk-heatmap {
-    --pole: oklch(var(--hue-mark) 240);
+    --pole: 240;
 }
 /* 图例：左右两端是最小与最大的数 */
 .bk-ramp i {
@@ -409,16 +420,16 @@
     border-radius: 4px;
     background: linear-gradient(
         90deg in oklab,
-        var(--even),
-        color-mix(in oklab, var(--accent) 70%, var(--even))
+        var(--wash),
+        color-mix(in oklab, var(--plus) 70%, var(--wash))
     );
 }
 .bk-ramp.signed i {
     background: linear-gradient(
         90deg in oklab,
-        color-mix(in oklab, var(--pole) calc(var(--from) * 70%), var(--even)),
-        var(--even) var(--zero),
-        color-mix(in oklab, var(--accent) calc(var(--to) * 70%), var(--even))
+        color-mix(in oklab, var(--minus) calc(var(--from) * 70%), var(--wash)),
+        var(--wash) var(--zero),
+        color-mix(in oklab, var(--plus) calc(var(--to) * 70%), var(--wash))
     );
 }
 .bk-heat {
@@ -468,13 +479,13 @@
     border-radius: 4px;
     background: color-mix(
         in oklab,
-        var(--tone, var(--accent)) calc(var(--depth) * 70%),
-        var(--even)
+        var(--tone, var(--plus)) calc(var(--depth) * 70%),
+        var(--wash)
     );
-    color: var(--ink);
+    color: oklch(from var(--ink) var(--cell-ink) c h);
 }
 .bk-cell.minus {
-    --tone: var(--pole);
+    --tone: var(--minus);
 }
 .bk-cell.none {
     background: repeating-linear-gradient(
@@ -519,7 +530,7 @@
     width: 18px;
     height: 11px;
     border-radius: 3.5px;
-    background: color-mix(in oklab, var(--ink) 9%, var(--ground));
+    background: var(--wash);
     box-sizing: border-box;
 }
 .bk-flow-holder,
@@ -589,7 +600,7 @@
     place-items: center;
     padding: 0 12px;
     border-radius: 9px;
-    background: color-mix(in oklab, var(--ink) 6%, var(--ground));
+    background: var(--wash);
     color: var(--ink);
     font: 500 13px/18px var(--font-ui);
     text-align: center;
@@ -613,7 +624,6 @@
     box-shadow: inset 0 0 0 1.5px var(--mark-strong);
 }
 :is(.bk-node, .bk-legend i)[data-kind="data"] {
-    background: color-mix(in oklab, var(--ink) 6%, var(--ground));
     box-shadow:
         inset 0 0 0 1px var(--line-strong),
         3px 3px 0 -1px var(--ground),

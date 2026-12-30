@@ -1,6 +1,6 @@
 // 一篇还没有翻译的论文，目前知道些什么。编号从 arXiv 查，文件在浏览器里读。
 
-import { api, type ArxivPaper } from "../api/client";
+import { api, type ArxivPaper, type PaperCard } from "../api/client";
 
 export interface Face {
     title: string;
@@ -13,6 +13,12 @@ export interface Face {
     version?: number;
     /** 首页图，本机的 PDF 和 EPUB 才有 */
     cover: string;
+}
+
+/** 一篇的编号，和来的地方已经写着的题目、作者 */
+export interface Known {
+    arxivId: string;
+    face?: Pick<Face, "title" | "authors" | "published">;
 }
 
 /** 从一个文件里读到的 */
@@ -78,4 +84,14 @@ export const faceOfArxiv = (paper: ArxivPaper): Omit<Face, "cover"> => ({
     abstract: paper.abstract ?? "",
     category: paper.category ?? "",
     version: paper.version ?? undefined,
+});
+
+/** 名片上的摘要可能是译文，首页上印的是原文，因此不带过来 */
+export const knownOf = (card: PaperCard): Known => ({
+    arxivId: card.arxiv_id,
+    face: {
+        title: card.title,
+        authors: card.authors,
+        published: card.published.slice(0, 10),
+    },
 });

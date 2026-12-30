@@ -13,7 +13,7 @@ import {
 } from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
 import { buildSeqIndex, type SeqPosMap } from "../reader/pdf/pdfSeq";
-import { spotAt, START } from "../reader/reading/spot";
+import { heightOf, spotAt, START } from "../reader/reading/spot";
 import { createCrossing } from "../reader/state/crossing";
 import { createNavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
@@ -461,6 +461,33 @@ describe("有哪几个视图", () => {
     it("还在翻译时能看进度，也能先精读；助手读不了的来源没得换", () => {
         expect(viewsBefore("arxiv", false)).toEqual(["translated", "insight"]);
         expect(viewsBefore("epub", false)).toEqual([]);
+    });
+});
+
+describe("回到上次读到的地方", () => {
+    /** 从 `top` 开始、高 100 的一块；jsdom 不排版，量出来的位置由这里给 */
+    const box = (data: Record<string, string>, top: number) => {
+        const node = document.createElement("div");
+        const rect = { top, bottom: top + 100 } as DOMRect;
+        Object.assign(node.dataset, data);
+        node.getBoundingClientRect = () => rect;
+        node.getClientRects = () => [rect] as unknown as DOMRectList;
+        return node;
+    };
+    const root = document.createElement("div");
+    root.append(
+        box({ block: "main.tex:40" }, 0),
+        box({ block: 'a "b".tex:0+1', chunk: "7" }, 100),
+    );
+    const place = { fraction: 0.5, seq: 7, part: 0 };
+
+    it("内容块还在就回到那一块，文件名里有引号也找得到", () => {
+        expect(heightOf(root, { ...place, block: "main.tex:40" })).toBe(50);
+        expect(heightOf(root, { ...place, block: 'a "b".tex:0+1' })).toBe(150);
+    });
+
+    it("内容块认不出来时回到最近的译块", () => {
+        expect(heightOf(root, { ...place, block: "b12" })).toBe(100);
     });
 });
 

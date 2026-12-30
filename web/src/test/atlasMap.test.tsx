@@ -13,6 +13,7 @@ import {
     written,
     type DeskKit,
 } from "./_atlasDesk";
+import { unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
@@ -368,6 +369,20 @@ describe("选中以后", () => {
     });
 });
 
+it("只有一两篇时，打开就是全貌：不能再缩小，顶栏写着有几篇，岛名写在图上", async () => {
+    for (const count of [1, 2]) {
+        const { chart } = await openDesk(atlasOf(count));
+        const [smaller] =
+            document.querySelectorAll<HTMLButtonElement>(".atlas-zoom button");
+        expect(smaller.disabled).toBe(true);
+        expect(document.querySelector(".atlas-title p")!.textContent).toBe(
+            `${count} 篇论文，1 个方向`,
+        );
+        expect(written()).toContain(chart.isles[0].label);
+        unmountLast();
+    }
+});
+
 it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", async () => {
     const desk = await openDesk(atlasOf(57));
     /** 写着整个题目的：选中的那篇，和指着的那篇 */
@@ -402,6 +417,24 @@ it("窗口拖到像素更密的屏幕上，画面跟着变密", async () => {
     expect([canvas.width, canvas.height]).toEqual([width, height]);
 });
 
+it("浏览器连着给出两帧同样的时间，地图也不会消失", async () => {
+    lively();
+    const { chart, at, zoom } = await openDesk(atlasOf(57));
+    // 从隐藏的标签页回来时会这样：好几帧用的是同一个时刻
+    const now = performance.now();
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+        setTimeout(() => draw(now), 16),
+    );
+    await press("+");
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+        setTimeout(() => draw(performance.now()), 16),
+    );
+    await pass(3000);
+    expect(zoom()).toBeGreaterThan(1.5);
+    expect(chart.papers.flatMap(at).filter(Number.isNaN)).toEqual([]);
+    expect(written().length).toBeGreaterThan(5);
+});
+
 it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
     const { chart } = await openDesk(atlasOf(80));
     const before = written();
@@ -428,6 +461,24 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     expect(
         written().filter((name) => !before.includes(name)).length,
     ).toBeGreaterThan(0);
+});
+
+it("系统要求减少动态时，论文直接就位，年份刻度照样写出来", async () => {
+    await openDesk(atlasOf(57));
+    const years = () =>
+        [...document.querySelectorAll(".atlas-ticks span[data-on='1']")]
+            .map((el) => el.textContent)
+            .filter((name) => /^\d{4}$/.test(name));
+    const [meaning, time, citation] =
+        document.querySelectorAll<HTMLElement>(".atlas-lens button");
+    for (const lens of [time, citation]) {
+        lens.click();
+        await pass();
+        expect(years().length, lens.textContent).toBeGreaterThan(1);
+    }
+    meaning.click();
+    await pass();
+    expect(years()).toEqual([]);
 });
 
 it("换排列的途中一个字也不写，名字在路上就排好，到了马上写出来", async () => {

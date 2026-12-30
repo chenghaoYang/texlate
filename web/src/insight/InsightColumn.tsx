@@ -5,6 +5,7 @@ import { createEffect, onCleanup, Show } from "solid-js";
 import type { CiteTarget } from "../blocks/BlockView";
 import Icon from "../components/Icon";
 import { settingsStore } from "../stores/settings";
+import { onPaper } from "../theme/onPaper";
 import { provideCommands } from "../ui/commands";
 import {
     columnOpen,
@@ -83,6 +84,7 @@ function Column(props: { id: string; title: string; spot?: Spot }) {
     return (
         <aside
             class="insight-column"
+            {...onPaper()}
             aria-label={s.nameOf(props.title)}
             style={{ "--insight-width": `${width()}px` }}
         >

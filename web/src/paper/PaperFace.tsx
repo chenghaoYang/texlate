@@ -1,8 +1,9 @@
 // PaperFace —— 论文的「脸」。收进论文库的用真实首页，一眼认得出是哪篇；还没收进来的
 // 用剪纸封面，题目印在上半张。同一个书架里，哪些是自己的因此看得出来。
 
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import type { PaperCard } from "../api/client";
+import { reachable } from "../api/reach";
 import { toneOf } from "../art/look";
 import PaperArt from "../art/PaperArt";
 import { paperPalette } from "../art/paper";
@@ -32,6 +33,8 @@ const seen = new Set<string>();
 export default function PaperFace(props: { paper: PaperCard; class?: string }) {
     const [loaded, setLoaded] = createSignal("");
     const [broken, setBroken] = createSignal("");
+    // 断开时没取到的，恢复后再取
+    createEffect(on(reachable, (up) => up && setBroken("")));
     const page = () => {
         const { task_id, image } = props.paper;
         return task_id && image !== broken() ? image : "";
