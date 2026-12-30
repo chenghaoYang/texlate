@@ -152,7 +152,7 @@ describe("在清单里", () => {
 
     it("论文库空着，存过的也看得到", async () => {
         await openLibrary({ tasks: {}, saved: [video] });
-        expect(text($$(".ui-empty")[0])).toContain("论文库还是空的");
+        expect(text($$(".today-plaque")[0])).toContain("论文库还是空的");
         await later();
         expect(listed()).toEqual([video.key]);
     });

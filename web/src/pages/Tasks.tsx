@@ -71,6 +71,8 @@ export default function Tasks() {
     keepPlace(() => page, desk);
     onMount(() => {
         void taskStore.ensureFresh();
+        // 服务是不是在这台电脑上、有没有访达，问过才知道
+        if (!settingsStore.loaded()) void settingsStore.refresh();
         if (!settingsStore.serverMode()) {
             void loadSaved();
             // 删掉的论文不算在「稍后读」里，要知道是哪些

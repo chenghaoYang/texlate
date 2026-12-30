@@ -179,7 +179,7 @@ describe("清单", () => {
         const usual = [
             ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
-            ["移到分组…", "复制链接", "复制引用"],
+            ["移到分组…", "复制链接", "复制引用", "在访达中显示"],
             ["删除"],
         ];
         rightClick("a");
@@ -201,7 +201,7 @@ describe("清单", () => {
             },
         });
         rightClick("mine");
-        expect(menuGroups()[2]).toEqual(["移到分组…"]);
+        expect(menuGroups()[2]).toEqual(["移到分组…", "在访达中显示"]);
         for (const id of ["a", "b"]) click(id, { metaKey: true });
         rightClick("a");
         expect(menuGroups()[2]).toEqual([

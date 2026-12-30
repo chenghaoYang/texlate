@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// 「在访达中显示」：程序在 Mac 上运行、这一篇又有文件时才列出来。
+// 「在访达中显示」：程序在这台 Mac 上运行、这一篇又有文件时才列出来。
 import { afterEach, expect, it, vi } from "vitest";
-import { api, type Health } from "../api/client";
-import { askHealth } from "../stores/health";
+import { api } from "../api/client";
+import { HEALTHY } from "./_homekit";
 import {
     choose,
     click,
@@ -17,22 +17,14 @@ import { flush } from "./_taskkit";
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 afterEach(() => vi.restoreAllMocks());
 
-/** 本机服务所在的电脑有没有访达 */
-async function onMac(finder: boolean): Promise<void> {
-    vi.spyOn(api, "health").mockResolvedValue({
-        compilers: {},
-        finder,
-    } as unknown as Health);
-    await askHealth();
-}
 const SHOW = "在访达中显示";
 const offered = (id: string) => {
     rightClick(id);
     return menu().includes(SHOW);
 };
 
+// 这一条要排在最前面：别的页面都没打开过，得由论文库自己去问服务
 it("在电脑上找得到文件的才有这一项：译好的、没译成的都算", async () => {
-    await onMac(true);
     await openLibrary({
         tasks: {
             done: {},
@@ -49,20 +41,23 @@ it("在电脑上找得到文件的才有这一项：译好的、没译成的都�
 });
 
 it("一次只显示一篇，选中几篇时不列", async () => {
-    await onMac(true);
     await openLibrary({ tasks: { a: {}, b: {} } });
     for (const id of ["a", "b"]) click(id, { metaKey: true });
     expect(offered("a")).toBe(false);
 });
 
-it("不在 Mac 上运行时没有访达，也就没有这一项", async () => {
-    await onMac(false);
-    await openLibrary({ tasks: { a: {} } });
-    expect(offered("a")).toBe(false);
+it("服务不在这台 Mac 上时没有访达，也就没有这一项", async () => {
+    const away = [
+        { ...HEALTHY, finder: false },
+        { ok: true, db: true, queue_depth: 0 },
+    ];
+    for (const health of away) {
+        await openLibrary({ tasks: { a: {} }, health });
+        expect(offered("a")).toBe(false);
+    }
 });
 
 it("选了就请本机服务去打开，打不开时说明原因", async () => {
-    await onMac(true);
     const reveal = vi.spyOn(api, "reveal").mockResolvedValue(undefined);
     await openLibrary({ tasks: { a: {} } });
     rightClick("a");
