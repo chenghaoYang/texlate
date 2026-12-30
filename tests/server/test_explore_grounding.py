@@ -228,6 +228,9 @@ class TestNumberedEvidence:
         ("0.204 秒", "takes 204.0 ms", True),
         ("快 2.36 倍", "FA2 7.923 ETA 3.351 2.36", True),
         ("降低 34.6%", "532.3 (-34.6%)", True),
+        ("降到 1/728", "a 728x cost saving", True),
+        ("1/3 的成本", "1/3 of the cost", True),
+        ("1/728", "a 329x cost saving", False),
         ("20", "10–20 runs", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
@@ -266,3 +269,10 @@ def test_the_same_digits_in_another_unit_or_direction_do_not_count(
 def test_figures_inside_a_name_are_not_claims() -> None:
     names = "INTELLECT-4 接 InternVL3-8B 和 Qwen3，"
     assert [number.value for number in claimed(names + "快 1.5 倍")] == [1.5]
+
+
+def test_a_date_or_a_ratio_is_not_read_as_a_fraction() -> None:
+    values = [number.value for number in claimed("2026/1/30 起，每 11/16 张")]
+    assert values == [2026, 1, 30, 11, 16]
+    (part,) = claimed("成本降到 1/728，")
+    assert (part.value, part.kind, part.text) == (728, "times", "1/728")
