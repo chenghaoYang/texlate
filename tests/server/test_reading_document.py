@@ -90,6 +90,37 @@ def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
     assert lines[1].startswith("译Roots: 译Every sentence")
 
 
+@pytest.mark.parametrize(
+    ("following", "shown"),
+    [
+        (
+            f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}",
+            ["译Setup.: ", "-", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            f"\\begin{{quote}}{LONG}\\end{{quote}}",
+            ["译Setup.: ", "quote", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}",
+            ["figure 1: 译A picture.", f"译Setup.: 译After. {LONG}"],
+        ),
+        ("\\section{Next}", ["译Setup.: ", "# 1 译Next", f"译After. {LONG}"]),
+    ],
+    ids=["list", "quote", "figure", "heading"],
+)
+def test_low_level_headings_come_before_what_follows_them(
+    tmp_path: Path, following: str, shown: list[str]
+) -> None:
+    body = f"\\paragraph{{Setup.}}\\label{{s}}\n{following}\nAfter. {LONG}"
+    assert _lines(tmp_path, body) == shown
+
+
+def test_a_low_level_heading_without_text_is_kept(tmp_path: Path) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n\\paragraph{{To be continued.}}")
+    assert lines == [f"译{LONG}", "译To be continued.: "]
+
+
 def test_sections_move_down_a_level_only_inside_a_part(tmp_path: Path) -> None:
     lines = _lines(tmp_path / "book", r"\part{First}\section{Why}\subsection{Goal}")
     assert lines == ["# I 译First", "## 1 译Why", "### 1.1 译Goal"]

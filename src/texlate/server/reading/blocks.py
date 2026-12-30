@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Final
 
@@ -67,7 +67,9 @@ class _Paragraph:
     """正在收集的一段文字。"""
 
     start: int
+    #: 并进段首的标题，以及它在哪里。
     lead: Text | None = None
+    lead_at: int = 0
     #: 紧接在列表或引文之后、没有另起一段。
     continued: bool = False
     holes: list[Span] = field(default_factory=list)
@@ -130,9 +132,12 @@ class BlockReader:
             else:
                 self._flush(para, stop, out)
                 blocks = cut.emit()
+                if blocks and not cut.floating:
+                    self._stranded(para, out)
                 out.extend(blocks)
-                para = _Paragraph(cut.end, para.lead, continued=bool(blocks))
+                para = replace(para, start=cut.end, continued=bool(blocks))
         self._flush(para, self._split(para, end, out), out)
+        self._stranded(para, out)
         return out
 
     # ---------------------------------------------------------- 分段
@@ -184,11 +189,10 @@ class BlockReader:
         if text and (text["seq"] is not None or worded):
             block: Block = {"type": "para", "at": para.start, "text": text}
             if para.lead:
-                block["lead"] = para.lead
+                block["lead"], para.lead = para.lead, None
             if para.continued:
                 block["continued"] = True
             out.append(block)
-            para.lead = None
         for cut in para.waiting:
             out.extend(cut.emit())
         para.holes, para.waiting = [], []
@@ -199,10 +203,10 @@ class BlockReader:
         heading = cut.heading
         text = self.texts.pair(heading.start, heading.end) if heading else None
         if heading is None or text is None:
-            return _Paragraph(cut.end, para.lead)
-        self._stranded(para.lead, cut.start, out)
+            return replace(para, start=cut.end)
+        self._stranded(para, out)
         if heading.level >= _RUN_IN_LEVEL:
-            return _Paragraph(cut.end, text)
+            return _Paragraph(cut.end, text, heading.at)
         appendix = self.paper.outline.appendix
         out.append(
             {
@@ -216,10 +220,11 @@ class BlockReader:
         )
         return _Paragraph(cut.end)
 
-    def _stranded(self, lead: Text | None, at: int, out: list[Block]) -> None:
-        """段首标题后面没有文字时，它自己成一段。"""
-        if lead:
-            out.append({"type": "para", "at": at, "lead": lead})
+    def _stranded(self, para: _Paragraph, out: list[Block]) -> None:
+        """段首标题后面没有接着文字，而是列表、定理或别的标题时，它自己成一段。"""
+        if para.lead:
+            out.append({"type": "para", "at": para.lead_at, "lead": para.lead})
+            para.lead = None
 
     # ---------------------------------------------------------- 打断文字的地方
 
