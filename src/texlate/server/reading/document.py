@@ -63,7 +63,7 @@ def _build(
     _recover(paper, reader, front, blocks)
     references = read_references(paper, archive)
     _place_references(blocks, end=paper.source.end, wanted=bool(references))
-    _level(blocks)
+    _level(blocks, paper.outline.top_level)
     return {
         "title": title,
         "authors": front.authors,
@@ -106,12 +106,11 @@ def walk(blocks: list[Block]) -> Iterator[Block]:
             yield from walk(block.get(name, []))
 
 
-def _level(blocks: list[Block]) -> None:
+def _level(blocks: list[Block], top: int) -> None:
     r"""标题级别从 1 数起，不论论文用的是 ``\chapter`` 还是 ``\section``。"""
-    headings = [block for block in walk(blocks) if block["type"] == "heading"]
-    top = min((block["level"] for block in headings), default=1)
-    for block in headings:
-        block["level"] -= top - 1
+    for block in walk(blocks):
+        if block["type"] == "heading":
+            block["level"] = max(block["level"] - top, 0) + 1
 
 
 def _finish(paper: Paper, blocks: list[Block]) -> dict[str, str]:

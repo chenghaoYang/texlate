@@ -42,6 +42,7 @@ class Counters:
         """章节、图表与子图之间预设清零关系。"""
         self.values: dict[str, int] = {"secnumdepth": 3}
         self.formats: dict[str, str] = {
+            "part": r"\Roman{part}",
             "subsection": r"\thesection.\arabic{subsection}",
             "subsubsection": r"\thesubsection.\arabic{subsubsection}",
             "subfigure": r"\alph{subfigure}",

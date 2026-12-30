@@ -17,8 +17,8 @@ class Label:
 
     ``kind`` 为 section、equation、figure、table、algorithm、listing、item 或 theorem，
     子图随它所在的图或表；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、
-    Prompt……）记在 ``name``，附录里的章节也在那里写明。``panel`` 是子图自己的字母，
-    编号「3a」里的「a」。
+    Prompt……）记在 ``name``，部分、章和附录里的章节也在那里写明。``panel`` 是子图
+    自己的字母，编号「3a」里的「a」。
     """
 
     kind: str
@@ -36,6 +36,8 @@ _NAMES: Final = {
     "equation": ("Eq.", "式"),
     "section": ("Section", "第…节"),
     "item": ("Item", "第…项"),
+    "part": ("Part", "第…部分"),
+    "chapter": ("Chapter", "第…章"),
     "appendix": ("Appendix", "附录"),
 }
 _THEOREMS_ZH: Final = {
@@ -81,7 +83,7 @@ def kind_name(kind: str, lang: Lang) -> str:
 def _name(label: Label, lang: Lang) -> str:
     if label.kind == "theorem":
         return theorem_name(label.name, lang)
-    return kind_name("appendix" if label.name else label.kind, lang)
+    return kind_name(label.name.lower() or label.kind, lang)
 
 
 def ref_text(

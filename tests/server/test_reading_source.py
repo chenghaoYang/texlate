@@ -213,6 +213,30 @@ def test_sections_and_tables_are_numbered_like_the_document_class(
 @pytest.mark.parametrize(
     ("cls", "numbers"),
     [
+        ("{book}", "1 1.1 1.1.1 1.1.1 1.1 1.1 2 2.1 2.1 A A.1 A.1"),
+        ("[12pt]{scrreprt}", "1 1.1 1.1.1 1.1.1 1.1 1.1 2 2.1 2.1 A A.1 A.1"),
+        ("{memoir}", "1 1.1 1.1 1.1 1.1 1.1 2 2.1 2.1 A A.1 A.1"),
+        ("{amsbook}", "1 1 1.1 1.1.1 1 1 2 1 2 A 1 3"),
+    ],
+)
+def test_books_are_numbered_by_chapter(tmp_path: Path, cls: str, numbers: str) -> None:
+    formula = r"\begin{{equation}}x\label{{{}}}\end{{equation}}".format
+    outline = _outline(
+        tmp_path,
+        r"\chapter{A}\label{a}\section{B}\label{b}\subsection{C}\label{c}"
+        r"\subsubsection{D}\label{d}\begin{figure}\caption{E}\label{e}\end{figure}"
+        rf"{formula('f')}\chapter{{G}}\label{{g}}\section{{H}}\label{{h}}{formula('i')}"
+        rf"\appendix\chapter{{J}}\label{{j}}\section{{K}}\label{{k}}{formula('l')}",
+        cls=cls,
+    )
+    assert [_number(outline, key) for key in "abcdefghijkl"] == numbers.split()
+    names = [outline.labels[key].name for key in "agj"]
+    assert names == ["Chapter", "Chapter", "Appendix"]
+
+
+@pytest.mark.parametrize(
+    ("cls", "numbers"),
+    [
         ("{acmart}", ["1.1", "1.2", "1.3"]),
         ("{llncs}", ["1", "1", "1"]),
         ("[envcountsame]{llncs}", ["1", "2", "3"]),
@@ -541,6 +565,8 @@ def _read(tex: str, lang: str = "en", **ph: str) -> list:
         "p": Label("figure", "3a", 0, panel="a"),
         "s": Label("section", "2.1", 0),
         "app": Label("section", "B", 0, "Appendix"),
+        "c": Label("section", "2", 0, "Chapter"),
+        "r": Label("section", "I", 0, "Part"),
         "e": Label("equation", "7", 0),
         "l": Label("theorem", "4", 0, "Lemma"),
         "i": Label("item", "(b)", 0),
@@ -578,6 +604,10 @@ def test_citations_keep_keys_and_notes() -> None:
         (r"第 \ref{s} 节", "zh", "第2.1节"),
         (r"\cref{s}", "zh", "第2.1节"),
         (r"\cref{app}", "zh", "附录B"),
+        (r"\cref{c}", "en", "Chapter 2"),
+        (r"\cref{c,s}", "zh", "第2章、第2.1节"),
+        (r"第 \ref{c} 章", "zh", "第2章"),
+        (r"\autoref{r}", "zh", "第I部分"),
         (r"\eqref{e}", "en", "(7)"),
         (r"\cref{e}", "zh", "式(7)"),
         (r"\Cref{l}", "zh", "引理4"),

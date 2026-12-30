@@ -75,6 +75,16 @@ def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
     assert lines[1].startswith("译Roots: 译Every sentence")
 
 
+def test_sections_move_down_a_level_only_inside_a_part(tmp_path: Path) -> None:
+    lines = _lines(tmp_path / "book", r"\part{First}\section{Why}\subsection{Goal}")
+    assert lines == ["# I 译First", "## 1 译Why", "### 1.1 译Goal"]
+    lines = _lines(
+        tmp_path / "paper",
+        r"\section{Why}\subsection{Goal}\appendix\part{Appendix}\section{Proofs}",
+    )
+    assert lines == ["# 1 译Why", "## 1.1 译Goal", "# I 译Appendix", "# A 译Proofs"]
+
+
 def test_footnotes_stay_inside_their_paragraph(tmp_path: Path) -> None:
     (line,) = _lines(
         tmp_path, f"{LONG}\\footnote{{A note that says something more.}} And then on."

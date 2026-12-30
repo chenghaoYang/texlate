@@ -215,6 +215,16 @@ class Outline:
     #: 附录从这里开始；没有附录时为 ``None``。
     appendix: int | None = None
 
+    @property
+    def top_level(self) -> int:
+        r"""最高一级标题的 ``level``。
+
+        只给附录套一层 ``\part`` 的论文很多，正文的各节不在它下面，不能因此都降一级；
+        为了排目录写的 ``\part{}`` 没有标题，也不算。
+        """
+        levels = [each.level for each in self.headings if each.start < each.end]
+        return min((level for level in levels if level or not levels[0]), default=1)
+
 
 def read_outline(
     source: PaperSource, custom: Mapping[str, EnvSpec] | None = None
@@ -319,14 +329,20 @@ class _Walker:
             body = match.string[match.end() + 1 : end - 1]
             self.counters.formats[match["which"]] = body
 
+    @property
+    def top(self) -> str:
+        """最高一级带编号的标题，附录里改用字母：带章的类是章，其余是节。"""
+        chapters = "section" in self.counters.children.get("chapter", ())
+        return "chapter" if chapters else "section"
+
     def _on_appendix(self, match: re.Match[str]) -> None:
         self._appendix(match.start())
 
     def _appendix(self, at: int) -> None:
         if self.out.appendix is None:
             self.out.appendix = at
-        self.counters.values["section"] = 0
-        self.counters.formats["section"] = r"\Alph{section}"
+        self.counters.values |= {"chapter": 0, "section": 0}
+        self.counters.formats[self.top] = rf"\Alph{{{self.top}}}"
 
     def _theorems(self, rules: str) -> None:
         text = f"{rules}\n{self.source.packages}\n{self.view}"
@@ -373,7 +389,7 @@ class _Walker:
             self._titled(env, "listing")
         elif name == "appendices":
             values = self.counters.values
-            values["section before"] = values.get("section", 0)
+            values["before appendices"] = values.get(self.top, 0)
             self._appendix(env.start)
         elif list_style(name, self.custom) == "ordered":
             self._ordered(env)
@@ -444,7 +460,7 @@ class _Walker:
         if env.name == "subequations":
             values["equation"] = values.get("parentequation", 0)
         elif env.name == "appendices":
-            values["section"] = values["section before"]
+            values[self.top] = values["before appendices"]
         elif env.base in _LONG_TABLES:
             self._continued(env)
         elif env.name in NUMBERED:
@@ -551,10 +567,12 @@ class _Walker:
         if numbered or level > deepest:
             shown = number if numbered else self.current.number
             # 编号以字母开头的是附录，罗马数字除外
-            roman = r"\Roman" in self.counters.formats.get("section", "")
-            appendix = shown[:1].isalpha() and not roman
-            name = "Appendix" if appendix else ""
-            self.current = Label("section", shown, match.start(), name)
+            roman = r"\Roman" in self.counters.formats.get(self.top, "")
+            if shown[:1].isalpha() and not roman and name != "part":
+                called = "Appendix"
+            else:
+                called = "" if level else name.capitalize()
+            self.current = Label("section", shown, match.start(), called)
         self.out.headings.append(Heading(level, number, match.start(), *span))
 
     def _on_caption(self, match: re.Match[str]) -> None:

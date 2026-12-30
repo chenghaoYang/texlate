@@ -40,6 +40,12 @@ _APS: Final = r"""
 \renewcommand{\thesubsubsection}{\thesubsection~\arabic{subsubsection}}
 \renewcommand{\thetable}{\Roman{table}}
 """
+#: 带章的类：各种编号都以章开头，每章从头数起。
+_BOOK: Final = r"""
+\counterwithin{section}{chapter}\counterwithin{figure}{chapter}
+\counterwithin{table}{chapter}\counterwithin{equation}{chapter}
+\setcounter{secnumdepth}{2}
+"""
 _LNCS_NAMES: Final = (
     "theorem case conjecture corollary definition example exercise lemma note problem"
     " property proposition question solution remark"
@@ -50,6 +56,17 @@ _RULES: Final[dict[str, tuple[str, dict[str, str]]]] = {
     **dict.fromkeys(
         ("revtex4", "revtex4-1", "revtex4-2"),
         (_APS, {"prl": r"\setcounter{secnumdepth}{0}"}),
+    ),
+    **dict.fromkeys(
+        ("book", "report", "extbook", "extreport", "scrbook", "scrreprt"), (_BOOK, {})
+    ),
+    "memoir": (rf"{_BOOK}\setcounter{{secnumdepth}}{{1}}", {}),
+    "amsbook": (
+        (
+            r"\counterwithin*{section}{chapter}\counterwithin*{figure}{chapter}"
+            r"\counterwithin*{table}{chapter}"
+        ),
+        {},
     ),
     "acmart": (
         _theorems("theorem", within="[section]")

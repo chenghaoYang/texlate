@@ -129,6 +129,16 @@ def test_a_heading_moves_to_the_page_its_text_is_on(tmp_path: Path) -> None:
     assert following["sections"] == [{"page": 1, "title": "Next"}]
 
 
+def test_a_part_opening_the_appendix_does_not_hide_the_sections(tmp_path: Path) -> None:
+    write_paper(
+        tmp_path,
+        f"\\section{{Setup}}\\subsection{{Data}}\n{PARAGRAPH}\n"
+        f"\\appendix\\part{{Appendix}}\\section{{Proofs}}\n{PARAGRAPH}",
+    )
+    sections = _read(tmp_path, _rows(tmp_path))["sections"]
+    assert [each["title"] for each in sections] == ["Setup", "Appendix", "Proofs"]
+
+
 def test_formulas_without_a_source_leave_a_mark(tmp_path: Path) -> None:
     row = mk_chunk_row(
         0,
