@@ -74,6 +74,23 @@ describe("发问", () => {
         ]);
     });
 
+    it("问题里已经写出论文的名字，下面就不再写一遍", async () => {
+        const { suggestions, ...rest } = await serve().asks();
+        vi.mocked(api.asks).mockResolvedValue({
+            ...rest,
+            suggestions: [
+                { ...suggestions[1], question: "GRPO和《PPO》差在哪？" },
+                { ...suggestions[1], question: "GRPO比它好在哪？" },
+            ],
+        });
+        await open();
+        expect(
+            [...document.querySelectorAll(".ask-questions li")].map(
+                (li) => li.querySelector("small")?.textContent,
+            ),
+        ).toEqual([undefined, "GRPO、PPO"]);
+    });
+
     it("点一条建议就只问它说的那几篇，写了一半的字还在", async () => {
         const server = serve();
         await open();
