@@ -21,6 +21,13 @@ export function tidySpaces(text: string): string {
         .replace(/([\p{Script=Latin}\p{Nd}]) +(?=\p{Script=Han})/gu, "$1");
 }
 
+/** 反过来补上空格。系统菜单、通知和窗口标题没有样式可用，间隙只能写在字里 */
+export function spaced(text: string): string {
+    return text
+        .replace(/(\p{Script=Han})(?=[\p{Script=Latin}\p{Nd}])/gu, "$1 ")
+        .replace(/([\p{Script=Latin}\p{Nd}%‰°℃])(?=\p{Script=Han})/gu, "$1 ");
+}
+
 // ---------------------------------------------------------------- 标题断行
 
 const NO_START = /^[\p{Pe}\p{Pf}，。、；：！？…—·,.;:!?%]/u;

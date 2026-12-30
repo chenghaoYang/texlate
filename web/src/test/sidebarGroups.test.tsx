@@ -247,7 +247,7 @@ describe("整理分组", () => {
         drag($$(".side-add")[0], "drop", holding("task:c"));
         await flush();
         const form = $$<HTMLFormElement>(".side-editor form")[0];
-        expect(text(form)).toContain("收入 1 篇");
+        expect(text(form)).toContain("收入1篇");
         const input = form.querySelector<HTMLInputElement>("input")!;
         input.value = "综述";
         input.dispatchEvent(new Event("input", { bubbles: true }));

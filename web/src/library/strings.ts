@@ -8,15 +8,13 @@ const some = (n: number, name: string) =>
     n === 1 ? `“${name}”` : `${n} papers`;
 const papers = (n: number) => (n === 1 ? "1 paper" : `${n} papers`);
 
-/** 2026-12 写成「2026 年 12 月」 */
+/** 2026-12 写成「2026年12月」 */
 export function month(ym: string): string {
     const [year, at] = ym.split("-").map(Number);
-    return currentLang() === "zh"
-        ? `${year} 年 ${at} 月`
-        : new Date(year, at - 1).toLocaleDateString("en", {
-              year: "numeric",
-              month: "long",
-          });
+    return new Date(year, at - 1).toLocaleDateString(
+        currentLang() === "zh" ? "zh-CN" : "en",
+        { year: "numeric", month: "long" },
+    );
 }
 
 export const s = pick(
