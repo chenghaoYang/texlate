@@ -2,22 +2,18 @@
 // 真实分量的图上写哪些字、写在哪里：岛名归自己的岛、离点远一点，放大到哪一步都不乱。
 // 避让的规则本身见 atlasLabels.test.ts。
 import { readFileSync } from "node:fs";
+import { createRoot } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import type { Atlas } from "../api/client";
 import { createCamera } from "../explore/atlas/camera";
 import { overlaps, type Rect } from "../explore/atlas/cells";
 import type { Paper } from "../explore/atlas/chart";
-import {
-    BEADS,
-    createDrafts,
-    dotReach,
-    wiresOf,
-    type NamesView,
-} from "../explore/atlas/drafts";
-import { plan } from "../explore/atlas/labels";
+import { createDrafts, dotReach } from "../explore/atlas/drafts";
+import { letter } from "../explore/atlas/lettering";
 import { CLOSEST, dotScale } from "../explore/atlas/levels";
+import { createModel, type Choice } from "../explore/atlas/model";
+import { compose } from "../explore/atlas/scene";
 import type { Survey } from "../explore/atlas/survey";
-import { veil } from "../explore/atlas/veil";
 import { createWording } from "../explore/atlas/wording";
 import { atlasOf, finish, sketch, surveyOf } from "./_atlas";
 
@@ -45,15 +41,21 @@ vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
     return { font, lineHeight: line } as CSSStyleDeclaration;
 });
 
-/**
- * 窗口高 900，缺省宽 1440，看的是全图；panel 是右侧信息栏占去多宽。shown 是放大到某个比例
- * 时写着的字，像素坐标
- */
+interface Setting {
+    /** 窗口宽，缺省 1440；高总是 900 */
+    width?: number;
+    /** 右侧信息栏占去多宽 */
+    panel?: number;
+    /** 选中了什么；选中岛或空白时镜头照着岛摆，别的时候看的是全图 */
+    choice?: Choice;
+    /** 在搜什么 */
+    query?: string;
+}
+
+/** shown 是放大到某个比例时写着的字，像素坐标 */
 function mapOf(
     it: Atlas | Survey,
-    over: Partial<NamesView> = {},
-    width = 1440,
-    panel = 0,
+    { width = 1440, panel = 0, choice, query = "" }: Setting = {},
 ) {
     const survey = "chart" in it ? it : surveyOf(it);
     const { chart, home, coast, bridges } = survey;
@@ -64,34 +66,42 @@ function mapOf(
         home.box,
         closest,
     );
+    const isles =
+        choice?.kind === "isle"
+            ? [choice.isle]
+            : choice?.kind === "gap"
+              ? choice.gap.isles
+              : undefined;
+    if (isles) {
+        const [xs, ys] = [home.x, home.y].map((at) =>
+            isles.flatMap(({ papers }) => papers.map(({ index }) => at[index])),
+        );
+        const more = home.reach * 0.9;
+        const area = [
+            Math.min(...xs) - more,
+            Math.min(...ys) - more,
+            Math.max(...xs) + more,
+            Math.max(...ys) + more,
+        ] as const;
+        camera.fly(camera.framing(area), true);
+    } else camera.fly(camera.framing(home.box), true);
     const host = document.createElement("div");
     document.body.append(host);
-    const view: NamesView = {
+    const model = createRoot(() => createModel(() => chart));
+    model.setChoice(choice);
+    model.setQuery(query);
+    const { scene, ...picture } = compose(chart, model, bridges);
+    const view = {
+        ...picture,
         layout: home,
-        present: new Set(chart.papers),
-        alpha: new Float32Array(chart.papers.length).fill(1),
-        named: [],
-        framed: false,
-        bridges,
-        arcs: [],
-        ...over,
+        present: model.present(),
+        alpha: scene.alpha,
     };
     const base = camera.base();
     const drafts = createDrafts(survey, createWording(host));
-    const list = finish(drafts.list(view, base, camera.frame(), camera.seen()));
-    const shrink = dotScale(home.near * base);
-    const dots = [
-        ...chart.papers.map((paper) => ({
-            x: home.x[paper.index],
-            y: home.y[paper.index],
-            r: dotReach(paper, shrink),
-            own: paper.index,
-        })),
-        ...wiresOf(view, BEADS).map(([x, y]) => ({ x, y, r: 1, soft: true })),
-    ];
-    const slots = finish(plan(list, dots, base, closest, camera.frame()));
-    const veiled = new Set(
-        veil(list, slots, dots).flatMap(({ paper, from, to }) =>
+    const { list, slots, veiled } = finish(letter(drafts, view, camera));
+    const hidden = new Set(
+        veiled.flatMap(({ paper, from, to }) =>
             from <= base && to > base ? paper : [],
         ),
     );
@@ -100,18 +110,23 @@ function mapOf(
         coast,
         list,
         base,
+        matches: model.matches() ?? [],
+        /** 镜头停在哪个比例，看得见哪里 */
+        scale: camera.scale(),
+        seen: camera.seen(),
         /** 全图上露着的论文，没有被岛名藏起来 */
-        bare: chart.papers.filter(({ index }) => !veiled.has(index)),
+        bare: chart.papers.filter(({ index }) => !hidden.has(index)),
         /** 这篇的点离一块字的边有多远，左右与上下，像素；压着时都小于零 */
         apart(
-            { index }: Paper,
+            paper: Paper,
             { x, y, w, h }: Rect,
             scale: number,
         ): [number, number] {
-            const dot = dots[index];
+            const r = dotReach(paper, dotScale(home.near * base));
+            const { index: i } = paper;
             return [
-                Math.abs(dot.x * scale - x - w / 2) - w / 2 - dot.r,
-                Math.abs(dot.y * scale - y - h / 2) - h / 2 - dot.r,
+                Math.abs(home.x[i] * scale - x - w / 2) - w / 2 - r,
+                Math.abs(home.y[i] * scale - y - h / 2) - h / 2 - r,
             ];
         },
         /** 从全图到最近，隔几档看一次 */
@@ -249,7 +264,7 @@ it("信息栏打开后全图缩小，岛名也不互相压着；摆得下的留�
         renamed(1500, (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`),
     );
     const opened = (panel: number) => {
-        const { list, base, shown } = mapOf(survey, {}, 1440, panel);
+        const { list, base, shown } = mapOf(survey, { panel });
         const names = list.filter(({ id }) => id.startsWith("isle:"));
         return {
             places: names.map(
@@ -270,18 +285,92 @@ it("信息栏打开后全图缩小，岛名也不互相压着；摆得下的留�
     expect(opened(0).places).toEqual(places);
 });
 
+it("选中一处空白，两边的岛名都写在看得见的地方，原来写在岸外的也收进来", () => {
+    const survey = surveyOf(
+        renamed(300, (_, i) => `后训练、蒸馏与强化学习之${i} · 机器学习工程`),
+    );
+    expect(survey.bridges.length).toBeGreaterThan(0);
+    for (const { gap } of survey.bridges) {
+        const { shown, scale, seen } = mapOf(survey, {
+            choice: { kind: "gap", gap },
+            panel: 340,
+        });
+        const [left, top, right, bottom] = seen.map((side) => side * scale);
+        for (const { index } of gap.isles) {
+            const id = `isle:${index}`;
+            const box = shown(scale).find((one) => one.id === id)!;
+            expect(box, id).toBeDefined();
+            expect(Math.min(box.x - left, box.y - top), id).toBeGreaterThan(-1);
+            expect(
+                Math.min(right - box.x - box.w, bottom - box.y - box.h),
+                id,
+            ).toBeGreaterThan(-1);
+        }
+    }
+});
+
+it("选中挨着的几篇，多半写得出称呼，底衬也不叠在一起", () => {
+    const survey = surveyOf(80);
+    const { x, y } = survey.home;
+    const { papers } = survey.chart;
+    let [asked, told] = [0, 0];
+    for (const { index: i, short } of papers.filter((_, i) => i % 8 === 0)) {
+        const far = ({ index }: Paper) =>
+            Math.hypot(x[index] - x[i], y[index] - y[i]);
+        const named = [...papers].sort((a, b) => far(a) - far(b)).slice(0, 4);
+        const ids = named.map(({ index }) => `paper:${index}`);
+        const { shown, base } = mapOf(survey, {
+            choice: { kind: "papers", papers: named },
+            panel: 340,
+        });
+        // 底衬左右各宽出 9 像素，上下各 5 像素，见 atlas.css
+        const plates = shown(base)
+            .filter(({ id }) => ids.includes(id))
+            .map(({ x, y, w, h }) => ({
+                x: x - 9,
+                y: y - 5,
+                w: w + 18,
+                h: h + 10,
+            }));
+        for (const [i, one] of plates.entries())
+            for (const other of plates.slice(i + 1))
+                expect(overlaps(one, other), short).toBe(false);
+        asked += named.length;
+        told += plates.length;
+    }
+    expect(told / asked).toBeGreaterThan(0.6);
+});
 it("打开时选中着论文、没有画航线，岛名也给它们留出地方，取消选中以后不用挪", () => {
-    const places = (over: Partial<NamesView>) =>
-        mapOf(atlasOf(57), over)
+    const places = (choice?: Choice) =>
+        mapOf(atlasOf(57), { choice })
             .list.filter(({ id }) => id.startsWith("isle:"))
-            .map(({ x, y, forms }) => [x, y, forms[0].spots]);
-    expect(places({ bridges: [] })).toEqual(places({}));
+            .map(({ id, x, y, forms }) => `${id} ${x} ${y} ${forms[0].spots}`);
+    const { papers } = surveyOf(57).chart;
+    const beside = places({ kind: "papers", papers: [papers[0]] });
+    expect(beside.length).toBeGreaterThan(0);
+    expect(places()).toEqual(expect.arrayContaining(beside));
+});
+
+it("搜索时，命中的方向都写着岛名，命中的论文写在剩下的地方", () => {
+    const { chart, base, shown, matches } = mapOf(atlasOf(300), {
+        query: "模型",
+    });
+    const ids = shown(base).map(({ id }) => id);
+    const isles = new Set(matches.map(({ isle }) => `isle:${isle}`));
+    expect(isles.size).toBeGreaterThan(3);
+    expect(isles.size).toBeLessThan(chart.isles.length);
+    expect(ids.filter((id) => id.startsWith("isle:")).sort()).toEqual(
+        [...isles].sort(),
+    );
+    expect(ids.filter((id) => id.startsWith("paper:")).length).toBeGreaterThan(
+        5,
+    );
 });
 
 describe.each([720, 1440])("窗口宽 %i 时", (width) => {
     /** 各岛在全图上写着的字：名字一行一行连起来，下面是小字 */
     const written = (atlas: Atlas) => {
-        const { chart, list, base, shown } = mapOf(atlas, {}, width);
+        const { chart, list, base, shown } = mapOf(atlas, { width });
         const here = new Set(shown(base).map(({ id }) => id));
         return chart.isles.map(({ index, label }) => {
             const id = `isle:${index}`;

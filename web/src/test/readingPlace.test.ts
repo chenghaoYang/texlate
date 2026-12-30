@@ -3,10 +3,18 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, createSignal } from "solid-js";
-import { api, type ReaderInfo, type ReadingSpot } from "../api/client";
+import {
+    api,
+    type Alignment,
+    type DocBlock,
+    type DocText,
+    type ReaderInfo,
+    type ReadingSpot,
+} from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
-import { buildSeqIndex } from "../reader/pdf/pdfSeq";
-import { pdfToSpot, spotToPdf } from "../reader/pdf/pdfSpot";
+import { buildSeqIndex, type SeqPosMap } from "../reader/pdf/pdfSeq";
+import { spotAt, START } from "../reader/reading/spot";
+import { createCrossing } from "../reader/state/crossing";
 import { createNavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
 import {
@@ -25,59 +33,214 @@ const spot = (seq: number, part = 0): ReadingSpot => ({
     seq,
     part,
 });
+/** 阅读线停在第几块上；那一块不是正文时，译块是前面最近的一段 */
+const on = (block: string, seq?: number, part = 0): ReadingSpot => ({
+    block,
+    fraction: 0,
+    seq,
+    part,
+});
 
-describe("段落与页面位置互换", () => {
-    const single = buildSeqIndex(
-        {
-            1: { t: { page: 1, fraction: 0.4, x: 0.1 } },
-            2: { t: { page: 1, fraction: 0.6, x: 0.1 } },
-            3: { t: { page: 2, fraction: 0.5, x: 0.1 } },
-        },
-        "zh",
-    );
-    const double = buildSeqIndex(
-        {
-            1: { t: { page: 1, fraction: 0.2, x: 0.1 } },
-            2: { t: { page: 1, fraction: 0.7, x: 0.1 } },
-            3: { t: { page: 1, fraction: 0.3, x: 0.55 } },
-        },
-        "zh",
-    );
+describe("重排稿与 PDF 之间找同一处", () => {
+    const text = (seq: number | null): DocText => ({
+        en: ["words"],
+        zh: ["文字"],
+        seq,
+    });
+    const heading = (id: string, seq: number | null = null): DocBlock => ({
+        type: "heading",
+        id,
+        level: 1,
+        number: "1",
+        appendix: false,
+        text: text(seq),
+    });
+    const para = (id: string, seq: number): DocBlock => ({
+        type: "para",
+        id,
+        text: text(seq),
+    });
+    const figure = (id: string, seq: number): DocBlock => ({
+        type: "float",
+        id,
+        kind: "figure",
+        number: "1",
+        caption: text(seq),
+        blocks: [{ type: "images", id: `${id}i`, rows: [] }],
+    });
+    const label = (key: string, page: number, fraction: number) => {
+        const place = { dest: `${key}.dest`, page, fraction };
+        return { key, kind: "x", original: place, translated: place };
+    };
+    const at = (page: number, fraction: number, x = 0.1) => ({
+        t: { page, fraction, x },
+    });
+
+    /** 一篇论文：各块、标签贴在哪一块、标签和译块在 PDF 里的位置 */
+    function paper(from: {
+        seqpos: SeqPosMap;
+        blocks?: DocBlock[];
+        labels?: Record<string, string>;
+        references?: NonNullable<Alignment["references"]>;
+        regions?: Alignment["regions"];
+    }) {
+        const { seqpos, blocks, labels = {}, references, regions } = from;
+        const crossing = createCrossing({
+            view: () => "pdf",
+            dual: () => null,
+            info: () => ({ alignment: { references, regions } }),
+            reflow: {
+                doc: () => blocks && { blocks, labels, references: [] },
+            },
+            seqIndexEn: () => buildSeqIndex(seqpos, "en"),
+            seqIndexZh: () => buildSeqIndex(seqpos, "zh"),
+            mapper: () => (pos: Pos) => pos,
+        } as unknown as ReaderStore);
+        const side = "translated";
+        return {
+            toPdf: (spot: ReadingSpot) => {
+                const { page, fraction } = crossing.toPane({ spot }, side)!;
+                return page + fraction;
+            },
+            toReading: (pos: Pos, last?: ReadingSpot) =>
+                crossing.toReading({ side, pos }, last),
+        };
+    }
+    const pos = (line: number): Pos => ({
+        page: Math.floor(line),
+        fraction: line - Math.floor(line),
+    });
+
+    const single = paper({
+        seqpos: { 1: at(1, 0.4), 2: at(1, 0.6), 3: at(2, 0.5) },
+    });
 
     it("段内的位置按到下一段的距离换算，换回来还是原处", () => {
-        const pos = spotToPdf(single, spot(1, 0.5))!;
-        expect(pos.page).toBe(1);
-        expect(pos.fraction).toBeCloseTo(0.5);
-        expect(pdfToSpot(single, pos)).toEqual({
+        expect(single.toPdf(spot(1, 0.5))).toBeCloseTo(1.5);
+        expect(single.toReading(pos(1.5))).toEqual({
             ...spot(1),
             part: expect.closeTo(0.5),
         });
     });
 
+    it("停在一段的开头时，存取的误差不会让它落到前一段", () => {
+        expect(single.toReading(pos(1.5999))).toEqual(spot(2));
+    });
+
     it("一段后面隔着大图时，仍停在能看见这一段开头的地方", () => {
-        const pos = spotToPdf(single, spot(2, 1))!;
-        expect(pos.page).toBe(1);
-        expect(pos.fraction).toBeLessThan(0.75);
+        expect(single.toPdf(spot(2, 1))).toBeLessThan(1.75);
+    });
+
+    const double = paper({
+        seqpos: {
+            1: at(1, 0.2),
+            2: at(1, 0.7),
+            3: at(1, 0.3, 0.55),
+            4: at(2, 0.1),
+            5: at(2, 0.3, 0.55),
+        },
     });
 
     it("双栏的页先左栏后右栏", () => {
-        expect(spotToPdf(double, spot(3))).toEqual({
-            page: 1,
-            fraction: expect.closeTo(0.3),
+        expect(double.toPdf(spot(3))).toBeCloseTo(1.3);
+        // 第 2 段从左栏底部开始，读完就到右栏
+        expect(double.toReading({ page: 1, fraction: 0.75, x: 0.1 }).seq).toBe(
+            2,
+        );
+    });
+
+    it("双栏的页滚动时不知道看的是哪一栏，选离上次读到的地方近的", () => {
+        expect(double.toReading(pos(1.4)).seq).toBe(1);
+        expect(double.toReading(pos(1.4), spot(3)).seq).toBe(3);
+        expect(double.toReading(pos(1.4), spot(4)).seq).toBe(3);
+        expect(double.toReading(pos(1.4), spot(1)).seq).toBe(1);
+    });
+
+    it("单栏里跟在行内标题后面的段落从右半边开始，不当成双栏", () => {
+        const runIn = paper({
+            seqpos: {
+                1: at(1, 0.2),
+                2: at(1, 0.4, 0.7),
+                3: at(1, 0.6),
+                4: at(2, 0.2),
+            },
         });
-        // 第 2 段从左栏底部开始，读到一半时已经接近右栏
-        expect(pdfToSpot(double, { page: 1, fraction: 0.75, x: 0.1 })).toEqual({
-            ...spot(2),
-            part: expect.any(Number),
+        expect(runIn.toPdf(spot(1, 1))).toBeLessThanOrEqual(1.4);
+        expect(runIn.toReading(pos(1.5)).seq).toBe(2);
+        expect(runIn.toReading(pos(1.7)).seq).toBe(3);
+    });
+
+    // 编号随源文件走，和阅读的先后无关；小标题和插图没有译块落点
+    const whole = paper({
+        blocks: [
+            { type: "abstract", id: "b0", blocks: [para("b0a", 30)] },
+            heading("b1", 31),
+            para("b2", 8),
+            figure("b3", 32),
+            para("b4", 5),
+            heading("b5"),
+            para("b6", 7),
+            { type: "quote", id: "b7", blocks: [para("b7a", 33)] },
+        ],
+        labels: { "sec:intro": "b1", "fig:one": "b3i" },
+        references: [label("sec:intro", 1, 0.5), label("fig:one", 3, 0.1)],
+        regions: [
+            {
+                id: "fig:one.dest",
+                original: { page: 3, start: 0.1, end: 0.3 },
+                translated: { page: 3, start: 0.1, end: 0.3 },
+            },
+        ],
+        seqpos: { 8: at(1, 0.54), 5: at(2, 0.6), 7: at(3, 0.5) },
+    });
+
+    it("小标题、插图换过去停在它们自己那里，换回来还是它们", () => {
+        expect(whole.toPdf(on("b1", 31))).toBeCloseTo(1.5);
+        expect(whole.toReading(pos(1.5)).block).toBe("b1");
+        // 图没有译块，最近的是前一段
+        expect(whole.toPdf(on("b3", 8, 1))).toBeCloseTo(3.1);
+        expect(whole.toPdf(on("b3", 32))).toBeCloseTo(3.1);
+        expect(whole.toReading(pos(3.2))).toMatchObject({
+            block: "b3",
+            fraction: expect.closeTo(0.5),
         });
     });
 
-    it("第一段之前的题头没有对应的段落", () => {
-        const late = buildSeqIndex(
-            { 1: { t: { page: 3, fraction: 0.5, x: 0.1 } } },
-            "zh",
-        );
-        expect(pdfToSpot(late, { page: 1, fraction: 0 })).toBeNull();
+    it("图的下面又是正文，算在图之前那一段里", () => {
+        expect(whole.toReading(pos(3.4)).seq).toBe(5);
+    });
+
+    it("没有标签的小标题挨着后面那一段，别的接在前面那一段的末尾", () => {
+        expect(whole.toPdf(on("b5", 5, 1))).toBeCloseTo(3.5);
+        const quoted = whole.toPdf(on("b7", 33));
+        expect(quoted).toBeGreaterThanOrEqual(3.5);
+        expect(quoted).toBeLessThan(3.7);
+    });
+
+    it("第一段正文之前是题目、作者和摘要，换过去停在文章开头", () => {
+        expect(whole.toReading(pos(1.3))).toEqual(START);
+        expect(whole.toPdf(START)).toBe(1);
+        expect(whole.toPdf(on("b0", 30, 0.5))).toBe(1);
+    });
+});
+
+describe("重排视图里读到哪里", () => {
+    const block = (id: string, top: number) => {
+        const box = document.createElement("p");
+        box.dataset.block = id;
+        box.getBoundingClientRect = () =>
+            ({ top, bottom: top + 100 }) as DOMRect;
+        return box;
+    };
+    const tops = [block("a", 300), block("b", 420)];
+
+    it("阅读线还在题目那里时是文章开头", () => {
+        expect(spotAt(tops, 180)).toEqual(START);
+    });
+
+    it("进了正文就是那一块，和它的几分之几处", () => {
+        expect(spotAt(tops, 350)).toMatchObject({ block: "a", fraction: 0.5 });
+        expect(spotAt(tops, 445)).toMatchObject({ block: "b", fraction: 0.25 });
     });
 });
 
@@ -168,6 +331,7 @@ describe("换视图", () => {
             pageCounts: () => ({ original: 5, translated: 5 }),
             handles: () => panes,
             reading: () => reading,
+            reflow: { doc: () => undefined },
             mapper: () => (pos: Pos) => pos,
             paneVisible: (side: DocId) => mode() === "split" || mode() === side,
         } as unknown as ReaderStore;
@@ -205,6 +369,13 @@ describe("换视图", () => {
         panes.original.el.scrollTop = 3 * PAGE + 100;
         nav.planModeChange("reading");
         expect(reading.goTo.mock.lastCall![0].seq).toBe(3);
+        dispose();
+    });
+
+    it("停在 PDF 最上面时换过去，停在文章开头，题目露在外面", () => {
+        const { nav, reading, dispose } = open("translated");
+        nav.planModeChange("reading");
+        expect(reading.goTo).toHaveBeenLastCalledWith(START);
         dispose();
     });
 

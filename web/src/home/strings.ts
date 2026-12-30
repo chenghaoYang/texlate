@@ -34,7 +34,7 @@ export const s = pick(
         notArxiv:
             "只认得 arXiv 的链接。别处的论文，下载 PDF 后拖进来就能翻译。",
         badId: "没有这样的 arXiv 编号，检查一下数字。",
-        busy: "正在提交，等几秒再放进来",
+        later: (n: number) => `又收到 ${n} 篇，提交完就放上来`,
 
         // 认出来的论文
         arxiv: (id: string) => `arXiv:${id}`,
@@ -42,6 +42,9 @@ export const s = pick(
             n > 1 ? `${first} 等 ${n} 人` : first,
         many: (n: number) => `${n} 篇论文`,
         start: "开始翻译",
+        import: "导入",
+        whenReady: "准备好就开始",
+        callOff: "先不开始",
         startMany: (n: number) => `翻译这 ${n} 篇`,
         addMore: "再加一篇",
         remove: (name: string) => `不译《${name}》`,
@@ -49,6 +52,7 @@ export const s = pick(
         removeAll: "清空",
         unknown: "没有查到这篇的题目，仍然可以开始翻译。",
         reading: "正在读取文件…",
+        sharedNote: "这是一份分享的译文，导入后不用再译一遍。",
         fromSource: "这是一篇 arXiv 论文，会用作者的源码翻译，版式更准。",
         fileOnly: "只译这个文件",
         fromFile: "只译这个文件。",
@@ -181,13 +185,19 @@ export const s = pick(
         notArxiv:
             "Only arXiv links are recognised. Download the PDF and drop it here instead.",
         badId: "There is no such arXiv ID. Check the digits.",
-        busy: "Still submitting. Try again in a few seconds",
+        later: (n: number) =>
+            n === 1
+                ? "1 more paper will come up once these are submitted"
+                : `${n} more papers will come up once these are submitted`,
 
         arxiv: (id: string) => `arXiv:${id}`,
         authors: (first: string, n: number) =>
             n > 1 ? `${first} and ${n - 1} more` : first,
         many: papers,
         start: "Translate",
+        import: "Import",
+        whenReady: "Starts when ready",
+        callOff: "Don’t Start Yet",
         startMany: (n: number) => `Translate ${papers(n)}`,
         addMore: "Add Another",
         remove: (name: string) => `Leave out “${name}”`,
@@ -196,6 +206,8 @@ export const s = pick(
         unknown:
             "The title couldn’t be looked up. You can still translate this paper.",
         reading: "Reading the file…",
+        sharedNote:
+            "This is a shared translation. It is imported as it is, not translated again.",
         fromSource:
             "This is an arXiv paper. Its LaTeX source will be used for a more faithful layout.",
         fileOnly: "Use this file instead",

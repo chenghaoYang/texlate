@@ -504,6 +504,10 @@
     overflow: auto hidden;
     outline-offset: 2px;
 }
+/* 没有表注的表直接排在正文里 */
+.read-body > .read-frame {
+    margin-block: calc(var(--read-em) * 2);
+}
 .read-frame > table {
     --read-line: 1.5;
     margin-inline: auto;
@@ -742,6 +746,43 @@
     font-weight: 400;
 }
 
+/* ---------- 焦点模式 ---------- */
+
+/* 淡的几份上面盖一层半透的纸色。用 opacity 做过渡的话，WebKit 要给几百份各建一层，开关时会顿一下 */
+.read-unit {
+    position: relative;
+}
+.read-unit::after {
+    content: "";
+    position: absolute;
+    /* 右边盖到窗口边上，宽表会伸到那里；左边只到伸得最远的图，再过去是目录 */
+    inset: 0 calc(-1 * max(var(--read-pad), (100cqw - var(--read-column)) / 2))
+        0 calc(-1 * var(--read-bleed) - 12px);
+    pointer-events: none;
+    transition: background-color 0.24s ease-out;
+}
+[data-focus] .read-unit:not(.read-now)::after {
+    background-color: color-mix(in srgb, var(--read-paper) 55%, transparent);
+}
+/* 单独的一张表自己会横着滑，盖不住，整张变淡 */
+.read-frame.read-unit::after {
+    content: none;
+}
+[data-focus] .read-frame.read-unit:not(.read-now, :hover) {
+    opacity: 0.45;
+}
+/* 边读边看的图，指上去就清楚；用键盘走到淡的一份里也是 */
+[data-focus] .read-float.read-unit:hover::after,
+[data-focus] .read-unit:has(:focus-visible)::after {
+    background-color: transparent;
+}
+[data-focus] > .read-toc {
+    opacity: 0.55;
+}
+[data-focus] > .read-toc:is(:hover, :focus-within) {
+    opacity: 1;
+}
+
 /* ---------- 目录与进度 ---------- */
 
 .read-toc {
@@ -754,6 +795,7 @@
     pointer-events: none;
     font: 400 12px/1.5 var(--font-ui);
     color: var(--read-ink-2);
+    transition: opacity var(--fade);
 }
 .read-toc-list {
     min-block-size: 0;

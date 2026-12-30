@@ -68,6 +68,9 @@ export interface components {
       title: string;
       version?: number | null;
     };
+    ArxivPapers: {
+      papers: Record<string, components["schemas"]["ArxivPaper"]>;
+    };
     AskList: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
       suggestions: components["schemas"]["AskSuggestion"][];

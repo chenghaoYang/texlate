@@ -11,6 +11,8 @@ import Rows from "../home/Rows";
 import ServiceNotice from "../home/ServiceNotice";
 import {
     addMore,
+    callOff,
+    committed,
     leave,
     phase,
     stage,
@@ -135,10 +137,20 @@ export default function Home(props: {
                     icon: "translate",
                     keys: "⌘↩",
                     menu: "file",
-                    disabled:
-                        !!stage.task || !!stage.sending || !wanted().length,
-                    run: () => void start(),
+                    disabled: !!stage.task || committed() || !wanted().length,
+                    run: start,
                 },
+                ...(stage.waiting
+                    ? [
+                          {
+                              id: "home.callOff",
+                              label: s.callOff,
+                              keys: "⎋",
+                              menu: false as const,
+                              run: callOff,
+                          },
+                      ]
+                    : []),
                 ...(task
                     ? [
                           {

@@ -12,7 +12,9 @@ import pytest
 import pytest_asyncio
 from explore_library import library, outside, paper, reading, reference
 
+from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
+from texlate.server.explore import edition as edition_mod
 from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
@@ -24,7 +26,6 @@ from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.today import TodayService
-from texlate.server.http import _ApiError
 from texlate.server.schemas.blocks import iter_cites
 from texlate.server.schemas.explore import ProfileAction
 
@@ -591,7 +592,7 @@ async def test_a_reading_list_that_cannot_be_read_right_now_is_not_replaced(
         await desktop.papers.react("local", [key], "save")
     kept = desktop.root / "explore" / "taste.json"
     kept.chmod(0)
-    with pytest.raises(_ApiError, match="一时读不出来"):
+    with pytest.raises(UnreadableError, match="一时读不出来"):
         await desktop.papers.react("local", ["task:c"], "more")
     kept.chmod(0o600)
     after = ExploreStore(desktop.root).kept(Taste, "taste")
@@ -676,3 +677,15 @@ def test_opening_says_what_to_read_and_what_day_it_is(
     when = Moment(day="2026-12-30", at=1, **moment)
     stories = [_story("读甲"), _story("想想乙")]
     assert opening(stories, [], when, "zh") == ("封面题目", said)
+
+
+def test_material_counts_group_their_digits() -> None:
+    desk: Any = SimpleNamespace(
+        lang="zh",
+        corpus=SimpleNamespace(papers=range(20)),
+        material=SimpleNamespace(
+            fresh=range(1053), heat={"hot": ["a", "b"], "likes": ["b"]}
+        ),
+    )
+    said = ["本机论文库20篇", "arXiv新论文1,053篇", "alphaXiv榜单2篇"]
+    assert edition_mod._sources(desk) == said  # noqa: SLF001 -- 只看这一行怎么写
