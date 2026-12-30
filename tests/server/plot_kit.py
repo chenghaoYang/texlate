@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from explore_library import paper, reading
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 _PACKAGES = r"\usepackage{booktabs,multirow,natbib,xcolor}"
 _COLUMNS = (60, 150, 205)
 NAME = "TreeDraft"
+#: 多数表格配的论点：``Acc. (%)`` 一列的 81.2，和 ``Latency (ms)`` 一列的 95
+CLAIM = "准确率达到 81.2%，时延只有 95 ms。"
 #: 表格印在第几页
 PAGE = 4
 
@@ -75,6 +78,33 @@ def plot(
     sources = (source,) if isinstance(source, str) else source
     draft = story(claim, quote)
     return plotted(draft, tables_of(folder, *sources), Pages({PAGE: page}), NAME)
+
+
+def printed(tables: list[Table]) -> str:
+    """几张表印在一页上的样子：合并的格子只印一次，上下标的记号不印。"""
+    lines: list[str] = []
+    for one in tables:
+        lines.append(f"Table {one.number}: {one.caption}")
+        seen: set[int] = set()
+        for row in (*one.heads, *one.rows):
+            fresh = {id(entry): entry.text for entry in row if id(entry) not in seen}
+            seen |= fresh.keys()
+            texts = [re.sub(r"[_^](?=\S)", "", text) for text in fresh.values()]
+            lines.append("  " + "    ".join(filter(None, texts)))
+    return "\n".join(lines)
+
+
+def drawn(
+    folder: Path,
+    source: str,
+    claim: str | Stat = CLAIM,
+    quote: str = f"{NAME} 81.2 95",
+    name: str = NAME,
+) -> Draft | None:
+    """同 :func:`plot`，页面照源码印出来，一个数也不差：画不出来只会是因为不该画。"""
+    tables = tables_of(folder, source)
+    pages = Pages({PAGE: printed(tables)})
+    return plotted(story(claim, quote), tables, pages, name)
 
 
 def two_columns(

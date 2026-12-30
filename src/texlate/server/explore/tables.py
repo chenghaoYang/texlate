@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 _TEX: Final = re.compile(r"[\\{}~]|\$[^$]+\$")
 #: 上标的星号、剑号印出来没有那个尖角
 _RAISED: Final = re.compile(r"[\^_](?=[*∗†‡§])")
+#: 写在正文里的上下标照公式的写法标出来；不标，``61.2`` 右上角的脚注 1 就成了 61.21
+_SCRIPTS: Final = {"sup": "^", "sub": "_"}
+#: 约等于和一个数不是一回事，不能当成排版记号丢掉
+_ABOUT: Final = re.compile(r"\\(?:sim|approx|simeq|thicksim)(?![A-Za-z])")
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +105,17 @@ def _spread(table: Mapping[str, Any], number: str, caption: str) -> Table:
 
 
 def _said(parts: Sequence[Any] | None) -> str:
-    text = plain(parts) if parts else ""
-    return _RAISED.sub("", readable(text, {})) if _TEX.search(text) else text
+    text = _ABOUT.sub("≈", plain([*map(_raised, parts)])) if parts else ""
+    return _RAISED.sub("", readable(text, {}) if _TEX.search(text) else text)
+
+
+def _raised(part: Any) -> Any:  # noqa: ANN401 -- 片段树是 JSON，文字和各种节点都有
+    """上下标前面补上 ``^`` 或 ``_``。"""
+    if not isinstance(part, dict) or "children" not in part:
+        return part
+    inner = [*map(_raised, part["children"])]
+    mark = _SCRIPTS.get(part.get("type", ""), "")
+    return part | {"children": [mark, *inner] if mark else inner}
 
 
 __all__ = ["Entry", "Line", "Table", "read_tables"]

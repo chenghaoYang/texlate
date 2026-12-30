@@ -6,18 +6,32 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from plot_kit import NAME, PAGE, plot, story, table, tables_of, told, two_columns
+from plot_kit import (
+    CLAIM,
+    NAME,
+    PAGE,
+    drawn,
+    plot,
+    printed,
+    story,
+    table,
+    tables_of,
+    told,
+    two_columns,
+)
 from story_kit import block_of, desk_of, text_of
 
 from texlate.server.evidence import Pages, read_pages
 from texlate.server.explore.edition import file, repage
-from texlate.server.explore.numerals import numerals
+from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.originals import Originals
+from texlate.server.explore.stories import levels
 from texlate.server.explore.stories.measures import better, called
 from texlate.server.explore.stories.plot import charted, plotted
 from texlate.server.schemas.blocks import BarsBlock, ProseBlock, Stat, iter_cites
@@ -34,7 +48,6 @@ PRINTED = """Table 1: Results.
  Beta                70.4        388
  TreeDraft (Ours)    81.2        95
 """
-CLAIM = "准确率达到 81.2%，时延只有 95 ms。"
 QUOTE = "TreeDraft (Ours) 81.2 95"
 
 
@@ -292,7 +305,9 @@ def test_a_column_in_another_unit_is_not_drawn(
     assert _timed(tmp_path, head, times) is None
 
 
-def _many(tmp_path: Path, head: str, values: list[float], claim: str) -> Draft | None:
+def _many(
+    tmp_path: Path, head: str, values: list[float], claim: str | Stat
+) -> Draft | None:
     names = [f"Method{chr(65 + n)}" for n in range(len(values) - 1)] + [NAME]
     rows = [*zip(names, values, range(200, 200 + len(values)), strict=True)]
     body = " ".join(rf"{name} & {value} & {size}\\" for name, value, size in rows)
@@ -357,6 +372,186 @@ def test_the_before_and_after_chart_gives_way_to_the_whole_column(
     draft = plot(tmp_path, source, PRINTED, claim, quote)
     assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
     assert charts(draft) == []
+
+
+# ---------- 常见的排法 ----------
+
+
+@dataclass(frozen=True)
+class Ordinary:
+    """一张常见的表、说到它的论点和引文，和该画出来的样子。
+
+    ``bars`` 是各项的名字和值，``lead`` 是突出的那一项，``line`` 是印着它的那一行。
+    """
+
+    source: str
+    claim: str | Stat
+    quote: str
+    bars: dict[str, float]
+    lead: str
+    line: str
+    title: str
+    unit: str = ""
+    better: str = ""
+    where: str = ""
+
+
+ORDINARY: dict[str, Ordinary] = {
+    "acl translation": Ordinary(
+        table(
+            "lccc",
+            r"\textbf{System} & \textbf{BLEU}$\uparrow$ & \textbf{chrF}$\uparrow$"
+            r" & \textbf{COMET}$\uparrow$\\",
+            r"""Transformer \citep{vaswani} & 27.3 & 51.2 & 80.1\\
+            NLLB-54B & 31.4 & 55.0 & 83.9\\ \midrule
+            TreeDraft & \textbf{34.8} & \textbf{58.1} & \textbf{86.2}\\""",
+        ),
+        Stat(value="34.8", label="BLEU", note="COMET 为 86.2"),
+        "TreeDraft 34.8 58.1 86.2",
+        {"Transformer": 27.3, "NLLB-54B": 31.4, NAME: 34.8},
+        NAME,
+        "TreeDraft  34.8  58.1  86.2",
+        "BLEU",
+        better="higher",
+    ),
+    "acl tagging": Ordinary(
+        table(
+            "lccc",
+            r"Model & P & R & F1\\",
+            r"BERT-CRF & 71.1 & 70.0 & 70.5\\ FLERT & 80.3 & 79.0 & 79.6\\"
+            r" \textsc{Ours} & \textbf{94.2} & \textbf{93.3} & \textbf{93.7}\\",
+        ),
+        "F1 达到 93.7%，精确率为 94.2%。",
+        "Ours 94.2 93.3 93.7",
+        {"BERT-CRF": 70.5, "FLERT": 79.6, NAME: 93.7},
+        NAME,
+        "Ours  94.2  93.3  93.7",
+        "F1",
+        "%",
+        "higher",
+    ),
+    "neurips ablation": Ordinary(
+        table(
+            "lcc",
+            r"Variant & Acc. (\%) & Latency (ms)\\",
+            r"Full model (ours) & \textbf{81.2} & 95\\ \quad w/o tree & 62.0 & 101\\"
+            r" \quad w/o cache & 74.5 & 180\\",
+        ),
+        CLAIM,
+        "Full model (ours) 81.2 95",
+        {"Full model": 81.2, "w/o tree": 62.0, "w/o cache": 74.5},
+        "Full model",
+        "Full model (ours)  81.2  95",
+        "准确率",
+        "%",
+        "higher",
+    ),
+    "neurips mean and deviation": Ordinary(
+        table(
+            "lcc",
+            HEAD,
+            r"Alpha & 61.2 $\pm$ 0.3 & 412 $\pm$ 5\\ Beta & 70.4$_{\pm 0.4}$ & 388\\"
+            r" Ours & \textbf{81.2} (0.2) & \textbf{95} $\pm$ 2\\",
+        ),
+        CLAIM,
+        "81.2 (0.2) 95 ± 2",
+        {"Alpha": 61.2, "Beta": 70.4, NAME: 81.2},
+        NAME,
+        "Ours  81.2 (0.2)  95 ± 2",
+        "准确率",
+        "%",
+        "higher",
+    ),
+    "cvpr detection with venues": Ordinary(
+        table(
+            "llcccc",
+            r"Method & Venue & Backbone & AP & AP$_{50}$ & AP$_{75}$\\",
+            r"""Faster R-CNN \cite{ren} & NeurIPS'15 & R50 & 37.4 & 58.1 & 40.4\\
+            DETR \cite{carion} & ECCV'20 & R50 & 42.0 & 62.4 & 44.2\\
+            \rowcolor{gray!20} TreeDraft & -- & R50 & \textbf{53.1} & 70.7 & 57.9\\""",
+            "Object detection on COCO.",
+        ),
+        Stat(value="53.1", label="AP", note="AP50 为 70.7"),
+        "TreeDraft R50 53.1 70.7 57.9",
+        {"Faster R-CNN": 37.4, "DETR": 42.0, NAME: 53.1},
+        NAME,
+        "TreeDraft  –  R50  53.1  70.7  57.9",
+        "AP",
+    ),
+    "iclr generation": Ordinary(
+        table(
+            "lccc",
+            r"Model & FID$\downarrow$ & IS$\uparrow$ & NFE\\",
+            r"ADM & 10.94 & 101.0 & 250\\ DiT-XL/2 & 9.62 & 121.5 & 250\\"
+            r" TreeDraft & 4.31 & 180.2 & 50\\",
+        ),
+        Stat(value="4.31", label="FID", note="IS 达到 180.2"),
+        "TreeDraft 4.31 180.2 50",
+        {"ADM": 10.94, "DiT-XL/2": 9.62, NAME: 4.31},
+        NAME,
+        "TreeDraft  4.31  180.2  50",
+        "FID",
+        better="lower",
+    ),
+    "mlsys speedups": Ordinary(
+        table(
+            "lcc",
+            r"Method & Speedup & Accepted tokens\\",
+            r"Autoregressive & 1.00$\times$ & 1.00\\ Medusa & 1.92$\times$ & 1.80\\"
+            r" \textbf{Ours} & \textbf{3.42}$\times$ & \textbf{4.25}\\",
+        ),
+        "加速比达到 3.42×，平均接受长度为 4.25。",
+        "3.42× 4.25",
+        {"Autoregressive": 1.0, "Medusa": 1.92, NAME: 3.42},
+        NAME,
+        "Ours  3.42×  4.25",
+        "加速比",
+        "×",
+        "higher",
+    ),
+    "sizes of one method": Ordinary(
+        table(
+            "lcc",
+            r"Model & Acc. (\%) & Latency (ms)\\",
+            r"TreeDraft-1B & 55.5 & 21\\ TreeDraft-7B & 70.4 & 48\\"
+            r" TreeDraft-70B & 81.2 & 95\\",
+        ),
+        "TreeDraft-70B 的准确率达到 81.2%，时延为 95 ms。",
+        "TreeDraft-70B 81.2 95",
+        {"TreeDraft-1B": 55.5, "TreeDraft-7B": 70.4, "TreeDraft-70B": 81.2},
+        "TreeDraft-70B",
+        "TreeDraft-70B  81.2  95",
+        "准确率",
+        "%",
+        "higher",
+    ),
+}
+
+
+@pytest.mark.parametrize("wanted", ORDINARY.values(), ids=ORDINARY.keys())
+def test_an_ordinary_table_is_drawn_exactly_as_it_is_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wanted: Ordinary
+) -> None:
+    source, claim, quote = wanted.source, wanted.claim, wanted.quote
+    cover = drawn(tmp_path / "cover", source, claim, quote)
+    assert cover is not None
+    assert {value.label: value.value for value in cover.values} == wanted.bars
+    (lead,) = [value for value in cover.values if value.lead]
+    assert (lead.label, lead.shown) == (wanted.lead, cover.title)
+    assert (lead.cite.page, lead.cite.quote) == (PAGE, wanted.line)
+    # 在哪个数据集、哪一栏，封面和正文都说。
+    assert ("都属于" in text_of(cover)) == bool(wanted.where)
+    if wanted.where:
+        assert wanted.where in cover.dek
+        assert f"这几个数在表里都属于“{wanted.where}”。" in text_of(cover)
+    # 画成柱时另外写着单位和越高还是越低好。
+    monkeypatch.setattr(levels.Group, "steep", property(lambda _: False))
+    chart = charts(drawn(tmp_path / "bars", source, claim, quote))[0]
+    assert (chart.title, chart.unit) == (wanted.title, wanted.unit)
+    assert chart.better == wanted.better
+    assert dict(bars(chart)) == wanted.bars
+    assert [bar.label for bar in chart.items if bar.highlight] == [wanted.lead]
+    assert all(bar.cite and bar.cite.page == PAGE for bar in chart.items)
 
 
 # ---------- 不该画的 ----------
@@ -511,6 +706,114 @@ def test_a_claim_without_a_table_behind_it_keeps_its_words(tmp_path: Path) -> No
     source = table("lcc", HEAD, BODY)
     claim = "加速比达到 3.3 倍。"
     assert plot(tmp_path, source, PRINTED, claim, "3.3x faster decoding") is None
+
+
+# ---------- 每个数都印着，放在一起却没有意思的 ----------
+
+ROWS = r"Alpha & 61.2 & 412\\ Beta & 70.4 & 388\\ TreeDraft & 81.2 & 95\\"
+MORE = r"Gamma & 51.2 & 512\\ Zeta & 60.4 & 488\\ Eta & 71.2 & 195\\"
+SCORES = "准确率达到 81.2%，另一处是 95.9%。"
+PERCENT = r"Accuracy (\%)."
+MS = Stat(value="95.5", unit="ms", label="端到端时延", note="准确率 81.2%")
+
+
+def rows(*lines: str) -> str:
+    return "".join(rf"{line}\\ " for line in lines)
+
+
+HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
+    # 写的是变了多少
+    "drops in parentheses": (
+        table(
+            "lcc",
+            HEAD,
+            rows(
+                "TreeDraft & 81.2 & 95",
+                r"w/o tree & ($-$3.2) & 101",
+                r"w/o cache & ($-$5.1) & 99",
+            ),
+        ),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    # 可能是方法，也可能是算出来的
+    # 各行不是一类东西
+    "percentiles of one method": (
+        table(
+            "lcc",
+            r"Percentile & Latency (ms) & Load\\",
+            rows("p50 & 40.5 & 11", "p90 & 70.4 & 12", "p99 & 95.5 & 13"),
+        ),
+        Stat(value="95.5", unit="ms", label="p99 时延", note="p50 是 40.5 ms"),
+        "p99 95.5",
+    ),
+    "one class at a time": (
+        table(
+            "lccc",
+            r"Class & P & R & F1\\",
+            rows(
+                "Cat & 91.1 & 90.0 & 90.5",
+                "Dog & 85.0 & 88.0 & 86.5",
+                "Macro avg. & 88.1 & 89.0 & 88.5",
+            ),
+        ),
+        "F1 达到 90.5%，精确率为 91.1%。",
+        "Cat 91.1 90.0 90.5",
+    ),
+    # 评测集论文
+    # 说的不是这一格
+    # 量的是另一回事
+    "the F1 of a method told as accuracy": (
+        table(
+            "lcccccc",
+            r"& \multicolumn{2}{c}{Alpha} & \multicolumn{2}{c}{Beta}"
+            r" & \multicolumn{2}{c}{TreeDraft}\\"
+            r" Dataset & F1 & Acc. & F1 & Acc. & F1 & Acc.\\",
+            rows(
+                "MMLU & 61.2 & 60.1 & 70.4 & 69.9 & 81.2 & 80.2",
+                "ARC & 51.2 & 50.1 & 60.4 & 59.9 & 71.2 & 95.9",
+            ),
+            r"Results (\%).",
+        ),
+        SCORES,
+        "81.2 95.9",
+    ),
+    # 单位和写法
+    "a footnote number set as text": (
+        table("lcc", HEAD, ROWS.replace("61.2", r"61.2\textsuperscript{1}")),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a rival known only roughly": (
+        table("lcc", HEAD, ROWS.replace("61.2", r"$\sim$61.2")),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    # 半路换了表头
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "claim", "quote"), HOSTILE.values(), ids=HOSTILE.keys()
+)
+def test_what_cannot_be_compared_is_not_drawn(
+    tmp_path: Path, source: str, claim: str | Stat, quote: str
+) -> None:
+    # 每个数都印在页上，论点也说得到：不画只会是因为看出了不该画。
+    page = numerals(printed(tables_of(tmp_path / "page", source)))
+    assert stated(numerals(story(claim, quote).title), page)
+    assert drawn(tmp_path, source, claim, quote) is None
+
+
+def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -> None:
+    source = table(
+        "lcc",
+        HEAD,
+        r"Alpha & 61.2 & 412\\ Beta & 70.4 ($\uparrow$9.2) & 388\\"
+        r" TreeDraft & 81.2 (+20.0) & 95\\",
+    )
+    draft = drawn(tmp_path, source, CLAIM, "TreeDraft 81.2 (+20.0) 95")
+    assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
 
 
 # ---------- 读表 ----------
