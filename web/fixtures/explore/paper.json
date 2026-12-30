@@ -8,19 +8,12 @@
         "nick": "s1",
         "short": "s1",
         "short_zh": "s1",
-        "authors": [
-            "Niklas Muennighoff",
-            "Coauthor One"
-        ],
+        "authors": ["Niklas Muennighoff", "Coauthor One"],
         "org": "",
         "published": "2025-01-04",
         "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
         "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
-        "topics": [
-            "chain-of-thought",
-            "test-time compute",
-            "verifier"
-        ],
+        "topics": ["chain-of-thought", "test-time compute", "verifier"],
         "views": 1120,
         "likes": 1566,
         "stars": null,
@@ -30,9 +23,7 @@
             {
                 "kind": "similar",
                 "text": "与你读过的 Snell 等人一文方法相近",
-                "papers": [
-                    "task:t_fx240803314"
-                ]
+                "papers": ["task:t_fx240803314"]
             }
         ],
         "match": 0.91,
@@ -55,20 +46,12 @@
                 "nick": "",
                 "short": "Scaling LLM Test-Time Compute Optimally",
                 "short_zh": "优化测试时算力可以比扩大参数更有效",
-                "authors": [
-                    "Charlie Snell",
-                    "Coauthor One",
-                    "Coauthor Two"
-                ],
+                "authors": ["Charlie Snell", "Coauthor One", "Coauthor Two"],
                 "org": "",
                 "published": "2024-08-24",
                 "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
                 "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
-                "topics": [
-                    "chain-of-thought",
-                    "test-time compute",
-                    "verifier"
-                ],
+                "topics": ["chain-of-thought", "test-time compute", "verifier"],
                 "views": 75320,
                 "likes": 885,
                 "stars": null,
@@ -87,9 +70,7 @@
             "reason": {
                 "kind": "similar",
                 "text": "共同关键词：test-time、budget",
-                "papers": [
-                    "task:t_fx240803314"
-                ]
+                "papers": ["task:t_fx240803314"]
             }
         },
         {
@@ -102,19 +83,12 @@
                 "nick": "DeepSeekMath",
                 "short": "DeepSeekMath",
                 "short_zh": "DeepSeekMath",
-                "authors": [
-                    "Zhihong Shao",
-                    "Coauthor One"
-                ],
+                "authors": ["Zhihong Shao", "Coauthor One"],
                 "org": "",
                 "published": "2024-02-02",
                 "summary": "提出 GRPO，用组内相对优势代替价值网络。",
                 "abstract": "示例摘要。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。提出 GRPO，用组内相对优势代替价值网络。",
-                "topics": [
-                    "RLHF",
-                    "DPO",
-                    "GRPO"
-                ],
+                "topics": ["RLHF", "DPO", "GRPO"],
                 "views": 32686,
                 "likes": 870,
                 "stars": null,
@@ -133,9 +107,7 @@
             "reason": {
                 "kind": "cocited",
                 "text": "两篇共同引用了 31 篇文献",
-                "papers": [
-                    "task:t_fx240203300"
-                ]
+                "papers": ["task:t_fx240203300"]
             }
         },
         {
@@ -148,19 +120,12 @@
                 "nick": "Dr. GRPO",
                 "short": "Dr. GRPO",
                 "short_zh": "Dr. GRPO",
-                "authors": [
-                    "Zichen Liu",
-                    "Coauthor One"
-                ],
+                "authors": ["Zichen Liu", "Coauthor One"],
                 "org": "",
                 "published": "2025-03-21",
                 "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
                 "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
-                "topics": [
-                    "RLHF",
-                    "DPO",
-                    "GRPO"
-                ],
+                "topics": ["RLHF", "DPO", "GRPO"],
                 "views": 86609,
                 "likes": 1788,
                 "stars": 23728,
@@ -179,9 +144,7 @@
             "reason": {
                 "kind": "contrast",
                 "text": "对同一类训练提出不同看法",
-                "papers": [
-                    "task:t_fx240203300"
-                ]
+                "papers": ["task:t_fx240203300"]
             }
         }
     ],

@@ -488,8 +488,9 @@ describe("早期的文字版", () => {
 
     // jsdom 不排版。模拟全文 760px，收起方法省 240px，收起短节只省 20px。
     const measure = () =>
-        vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
-            function (this: HTMLElement) {
+        vi
+            .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+            .mockImplementation(function (this: HTMLElement) {
                 if (!this.matches(".insight-article")) return 0;
                 const closed = folded();
                 return (
@@ -497,8 +498,7 @@ describe("早期的文字版", () => {
                     (closed.includes("method") ? 240 : 0) -
                     (closed.includes("trust") ? 20 : 0)
                 );
-            },
-        );
+            });
 
     it("全文不到一屏半时长节也不折叠", async () => {
         measure();

@@ -9,19 +9,12 @@
             "nick": "Dr. GRPO",
             "short": "Dr. GRPO",
             "short_zh": "Dr. GRPO",
-            "authors": [
-                "Zichen Liu",
-                "Coauthor One"
-            ],
+            "authors": ["Zichen Liu", "Coauthor One"],
             "org": "",
             "published": "2025-03-21",
             "summary": "指出 GRPO 的长度偏差，并给出更简单的修正。",
             "abstract": "示例摘要。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。指出 GRPO 的长度偏差，并给出更简单的修正。",
-            "topics": [
-                "RLHF",
-                "DPO",
-                "GRPO"
-            ],
+            "topics": ["RLHF", "DPO", "GRPO"],
             "views": 86609,
             "likes": 1788,
             "stars": 23728,
@@ -31,9 +24,7 @@
                 {
                     "kind": "contrast",
                     "text": "对你读过的 DeepSeekMath 提出了不同看法",
-                    "papers": [
-                        "task:t_fx240203300"
-                    ]
+                    "papers": ["task:t_fx240203300"]
                 }
             ],
             "match": 0.89,
@@ -54,18 +45,12 @@
             "nick": "",
             "short": "Let's Verify Step by Step",
             "short_zh": "让我们逐步验证",
-            "authors": [
-                "Hunter Lightman"
-            ],
+            "authors": ["Hunter Lightman"],
             "org": "",
             "published": "2023-05-11",
             "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
             "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
-            "topics": [
-                "chain-of-thought",
-                "test-time compute",
-                "verifier"
-            ],
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
             "views": 24957,
             "likes": 204,
             "stars": null,
@@ -75,9 +60,7 @@
                 {
                     "kind": "cocited",
                     "text": "4 篇引用",
-                    "papers": [
-                        "task:t_fx240803314"
-                    ]
+                    "papers": ["task:t_fx240803314"]
                 }
             ],
             "match": 0.88,
