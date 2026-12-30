@@ -47,6 +47,16 @@ export const rc = pick(
             copy: "复制这一句",
             stop: "结束",
         },
+        // 逐句阅读时读屏软件念出来的
+        said: {
+            at: (n: number, total: number) => `第 ${n} 句，共 ${total} 句`,
+            selected: (text: string) => `选中：${text}`,
+            deselected: "取消选中",
+            other: (text: string) => `对应的一句：${text}`,
+            alone: "另一种语言里没有对应的句子",
+            copied: (text: string) => `已复制：${text}`,
+            stopped: "结束逐句阅读",
+        },
     },
     {
         views: {
@@ -93,6 +103,15 @@ export const rc = pick(
             select: "Select this sentence",
             copy: "Copy this sentence",
             stop: "Stop",
+        },
+        said: {
+            at: (n, total) => `S${n}/${total}`,
+            selected: (text) => `selected: ${text}`,
+            deselected: "deselected",
+            other: (text) => `translation: ${text}`,
+            alone: "no aligned sentence",
+            copied: (text) => `copied: ${text}`,
+            stopped: "cursor off",
         },
     },
 );
