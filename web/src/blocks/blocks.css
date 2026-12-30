@@ -261,11 +261,22 @@
 .bk-keep {
     display: inline-block;
     max-width: 100%;
+    margin-inline-end: -0.5em;
+    text-align: start;
     text-wrap: wrap;
+}
+/* WebKit 算这一小块要多宽时漏了中西文之间自动留的空，“16条。”后面的标签差一两个像素放不下，
+   折到下面，前一个词反而排到它后头。末尾添一截只在算宽度时占地方的空，用负边距收回来 */
+.bk-keep::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    max-width: 0%;
 }
 /* 窄栏里带着论文名的标签自己就要占一行，不把前面的词一起带下去 */
 :is(.bk-stats, .bk-flow-row, .bk-table) .bk-keep:has(.bk-cite-name) {
     display: inline;
+    margin-inline-end: 0;
 }
 /* 格子里只有一个数时，宁可探进旁边的空里，也不把页码折下去 */
 .bk-table .bk-keep:not(:has(.bk-cite-name)) {
