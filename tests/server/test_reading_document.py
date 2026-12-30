@@ -288,7 +288,7 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
         tmp_path,
         "\\definecolor{ink}{rgb}{0,0,1}\\vskip 0.1in\\parskip=3pt plus 1pt "
         "\\crefalias{section}{appendix}\\setlength{\\tabcolsep}{4pt}\n\n"
-        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\n\n"
+        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\\acknowledgments\n\n"
         "\\addcontentsline{toc}{section}{Hidden}\\hspace{-3pt}"
         "The next paragraph follows with nothing in between them.",
     )
@@ -670,6 +670,29 @@ def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -
         "  a.png (a) 译Panel a of the picture. + b.png (b) 译Panel b of the picture.",
         "  c.png (c) 译Panel c of the picture.",
     ]
+
+
+@pytest.mark.parametrize(
+    "pictures",
+    [
+        r"\plotone{a}",
+        r"\plottwo{a}{b.png}",
+        r"\centerline{\epsfxsize=3in\epsfbox{a.png}}",
+        r"\psfig{figure=a.png,width=3in}",
+    ],
+)
+def test_old_picture_commands_leave_no_text(tmp_path: Path, pictures: str) -> None:
+    lines = _lines(
+        tmp_path,
+        rf"\begin{{figure}}{pictures}\caption{{A picture with words.}}\end{{figure}}",
+        a_png="-",
+        b_png="-",
+    )
+    count = 2 if "b.png" in pictures else 1
+    assert (
+        lines
+        == ["figure 1: 译A picture with words.", "  a.png", "  b.png"][: count + 1]
+    )
 
 
 def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
