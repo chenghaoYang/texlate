@@ -132,3 +132,11 @@ it("标上就存好了，关窗口时不用问", async () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(false);
 });
+
+it("纸上的字不跟着界面的语言排，选中的范围才和字一样宽", async () => {
+    document.documentElement.lang = "zh-CN";
+    await firstPage();
+    const paper = $$('.pane-pdf[data-side="translated"] .pdfViewer')[0];
+    expect(paper.closest("[lang]")!.getAttribute("lang")).toBe("");
+    document.documentElement.removeAttribute("lang");
+});
