@@ -37,6 +37,7 @@ const SANS: Weights = {
 };
 
 export interface Pairing {
+    /** 汉字字体的名字；同一款字配了两种西文时，第二套加上用途 */
     name: { zh: string; en: string };
     han: HanId;
     /** 西文字体和它的缩放（%），缩放后小写字母与汉字看起来一样大 */
@@ -79,7 +80,7 @@ export const PAIRINGS = {
         weight: SANS,
     },
     journal: {
-        name: { zh: "宋体", en: "Songti" },
+        name: { zh: "宋体·学刊", en: "Songti, Journal" },
         han: "songti",
         latin: ["STIX Two", 107],
         scale: 1,
@@ -137,7 +138,7 @@ export const PAIRINGS = {
         head: "songti",
     },
     legible: {
-        name: { zh: "苹方", en: "PingFang" },
+        name: { zh: "苹方·易辨识", en: "PingFang, Legible" },
         han: "pingfang",
         latin: ["Atkinson", 104],
         scale: 0.96,

@@ -20,6 +20,7 @@ from texlate.server.reading.environments import (
     spec_of,
 )
 from texlate.server.reading.floats import FloatReader
+from texlate.server.reading.limits import check
 from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
@@ -118,6 +119,7 @@ class BlockReader:
         out: list[Block] = []
         para = _Paragraph(start)
         for cut in self._cuts(env, start, end):
+            check()
             stop = self._split(para, cut.start, out)
             if cut.heading:
                 self._flush(para, stop, out)
@@ -490,6 +492,7 @@ class BlockReader:
 
     def _owner(self, env: Env, at: int) -> Env | None:
         """列表里 ``at`` 处的条目直接写在哪个环境里；属于内层列表时为 ``None``。"""
+        check()
         while inner := next((c for c in env.children if c.start <= at < c.end), None):
             if kind_of(inner.name, self.paper.environments) == "list":
                 return None

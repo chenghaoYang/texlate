@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ValidationError
 
-from texlate.core.fs import atomic_write
+from texlate.core.fs import UnreadableError, atomic_write
 from texlate.server._common import confine_task_path, src_tar_path
 from texlate.server.explore.references import (
     Reference,
@@ -143,22 +143,32 @@ class EntryLoader:
     ) -> Entry:
         """解析一篇并存到译稿旁边，写不进去只是下次再解析。
 
-        出错的那篇只给题名，也不存盘：别的论文照常，它等下次启动或重新发布后再试。
+        出错的那篇只给题名，也不存盘：别的论文照常，它等下次启动或重新发布后再试。文件
+        一时读不出来的不用等，下一次 ``load`` 就重新解析。
         """
         dual = self._dual(row)
         rules, rev, title = _made_from(row)
-        made = partial(Entry, rules=rules, rev=rev, title=title, located=_located(dual))
+        made = partial(Entry, rev=rev, title=title, located=_located(dual))
+        blank = partial(
+            made, paper=LibraryPaper(), outline=Outline({}, {}), references=()
+        )
         try:
             paper = build_paper(self._deps.task_dir(row["id"]), row, chunks)
             entry = made(
+                rules=rules,
                 paper=paper,
                 outline=read_outline(dual, paper.sections),
                 references=read_references(source, count_mentions(dual)),
             )
+        except UnreadableError as error:
+            log.warning("%s task=%s", error, row["id"])
+            return blank(rules="")
         except Exception:
             log.exception("论文读不出来，论文库里先只有题名 task=%s", row["id"])
-            return made(paper=LibraryPaper(), outline=Outline({}, {}), references=())
-        if dual is not None:
+            return blank(rules=rules)
+        # 上传的 PDF 什么也没读到，多半是工具还没装或一时太慢，等下次启动再试
+        unread = row["kind"] == "upload_pdf" and not (paper.abstract or paper.sections)
+        if dual is not None and not unread:
             with contextlib.suppress(OSError):
                 atomic_write(dual.with_name(FILE_NAME), entry.model_dump_json())
         return entry

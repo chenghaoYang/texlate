@@ -81,7 +81,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
     const edge = createMemo(() => frontier(points(), across(), up()));
 
     const ticksY = createMemo(() => {
-        const labels = tickLabels(y().ticks, true);
+        const labels = tickLabels(y().ticks);
         return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
@@ -132,10 +132,14 @@ export default function Scatter(props: { block: ScatterBlock }) {
             top: 0,
             bottom: height() - BOTTOM,
         };
-        return placeLabels(all, order, bounds, [
-            ...along(best.map((i) => all[i])),
-            ...(corner() ? [corner()!] : []),
-        ]);
+        const lines = along(best.map((i) => all[i]));
+        return placeLabels(
+            all,
+            order,
+            bounds,
+            corner() ? [...lines, corner()!] : lines,
+            (i) => ranks[i] < 2,
+        );
     });
 
     const sources = createMemo(() =>
@@ -157,7 +161,6 @@ export default function Scatter(props: { block: ScatterBlock }) {
             name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
-            says: `${point.x} ${point.y}`,
         };
     };
     const order = createMemo(() => {
@@ -196,6 +199,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 .join(" · ")}
             readout={readout()}
             data={scatterTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={sources().common}
             about="number"

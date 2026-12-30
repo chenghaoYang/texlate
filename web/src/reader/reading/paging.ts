@@ -23,12 +23,12 @@ function lineTop(scroller: HTMLElement, y: number): number | undefined {
     }
 }
 
-/** 翻一屏。`line` 是正文一行的高度 */
+/** 翻一屏，返回接着读的那一行现在多高。`line` 是正文一行的高度 */
 export function turn(
     scroller: HTMLElement,
     direction: 1 | -1,
     line: number,
-): void {
+): number {
     const sight = sightOf(scroller);
     const kept = KEPT_LINES * line;
     const edge =
@@ -36,6 +36,11 @@ export function turn(
             ? sight.bottom - kept - line / 2
             : sight.top + INSET + kept;
     const top = lineTop(scroller, edge) ?? edge;
+    const before = scroller.scrollTop;
     scroller.scrollTop +=
         direction > 0 ? top - sight.top - INSET : top + line - sight.bottom;
+    // 翻到头时滚不满一屏
+    return direction > 0
+        ? top + kept - (scroller.scrollTop - before)
+        : sight.top + INSET;
 }

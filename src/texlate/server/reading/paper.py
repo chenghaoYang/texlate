@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.core.fs import read_saved
 from texlate.server._common import published_input_root
 from texlate.server.reading.environments import EnvSpec, read_environments
 from texlate.server.reading.figures import (
@@ -18,6 +19,7 @@ from texlate.server.reading.figures import (
 )
 from texlate.server.reading.fragments import is_citation, understands
 from texlate.server.reading.inline import InlineReader
+from texlate.server.reading.limits import time_limit
 from texlate.server.reading.macros import Macro, read_macros
 from texlate.server.reading.outline import Outline, read_outline
 from texlate.server.reading.references import cites_in_text
@@ -25,6 +27,7 @@ from texlate.server.reading.source import PaperSource, load_source
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
 #: 这些译块组成正文；图注与表格文字随浮动体走，不参与定位。
@@ -65,6 +68,10 @@ class Paper:
             self.environments,
             cites_in_text(self.source),
         )
+
+    def limit(self) -> AbstractContextManager[None]:
+        """接着读这篇论文时的时限，见 ``limits``。"""
+        return time_limit((self.source.root, self.source.main))
 
     @property
     def figures(self) -> list[SourceFigure]:
@@ -161,7 +168,8 @@ def reading_order(
     base: Path, main: str, rows: Iterable[dict[str, Any]]
 ) -> dict[int, int]:
     """译块序号 → 它在正文里的位置；没有 LaTeX 源码时为空，未被主文件引用的译块不在其中。"""
-    source = load_source(base, main)
+    with time_limit((base.resolve(), main)):
+        source = load_source(base, main)
     if source is None:
         return {}
     return {
@@ -181,21 +189,27 @@ def _source_dir(folder: Path, row: dict[str, Any]) -> Path:
 
 
 def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None:
-    """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``。
+    """解析任务目录里的源码；没有 LaTeX 源码的论文返回 ``None``，读不完时抛 ``TooComplexError``。
 
     ``base/`` 随重新取译整体换目录，译块位置也随之改变，两者一起作缓存键即可。
     """
     if not has_source(folder, row):
         return None
-    return _parse(_source_dir(folder, row), str(row["main_tex"]), spans)
+    base, main = _source_dir(folder, row).resolve(), str(row["main_tex"])
+    with time_limit((base, main)):
+        return _parse(base, main, spans)
 
 
 def read_translations(path: Path | None) -> dict[int, dict[str, Any]]:
-    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。"""
-    if path is None:
+    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。
+
+    一时读不出来抛 ``UnreadableError``，免得把没有译文的样子当真存下来。
+    """
+    text = read_saved(path, "译文") if path else None
+    if text is None:
         return {}
     try:
-        chunks = json.loads(path.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
+        chunks = json.loads(text).get("chunks", [])
+    except (ValueError, AttributeError):
         return {}
     return {c["seq"]: c for c in chunks if isinstance(c, dict) and "seq" in c}

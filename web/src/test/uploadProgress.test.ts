@@ -93,6 +93,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 import { api, ApiError } from "../api/client";
+import { s } from "../api/strings";
 
 describe("api.upload/shareImport 上传进度（XHR 路）", () => {
     it("onProgress → xhr.upload.onprogress 触发回调（loaded/total），202 解析 JSON", async () => {
@@ -192,7 +193,7 @@ describe("api.upload/shareImport 上传进度（XHR 路）", () => {
 
         xhr.ontimeout?.();
         await expect(p1).rejects.toThrow(TypeError);
-        await expect(p1).rejects.toThrow("upload timeout");
+        await expect(p1).rejects.toThrow(s.slow);
 
         // TypeError 属「未决」——同文件重发复用同 key
         const p2 = api.upload(file, undefined, undefined, vi.fn());

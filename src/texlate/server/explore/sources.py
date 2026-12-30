@@ -1,8 +1,8 @@
 """库外论文的来源：arXiv 检索与元数据、alphaXiv 榜单与导读。
 
 发往外部的只有通用检索词、论文编号，和公开论文的参考文献题目（见 ``claims``），不发送
-论文库内容、分组名或用户的问题原文。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛
-异常。
+论文库内容、分组名、用户的问题原文，也不说出用户自己上传的文件引用了谁（见
+``candidates.private``）。结果存进本机缓存；上游失败时用旧缓存或空结果，不抛异常。
 
 ``Sources`` 由接口层按数据目录装配并 ``install``，``search_arxiv`` 与 ``lookup``
 是给其他功能用的入口。未装配时只在内存里缓存。
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import httpx
 
-from texlate.arxiv.fetch import Fetcher
+from texlate.arxiv.fetch import Fetcher, req_base_ver
 from texlate.arxiv.meta import fetch_metadata_batch, search_metadata
 from texlate.arxiv.ratelimit import RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
@@ -129,21 +129,25 @@ class Sources:
         }
         missing = [aid for aid in dict.fromkeys(wanted.values()) if self.lacks(aid)]
         if missing:
-            found = await self._arxiv(
-                lambda f: fetch_metadata_batch(missing, fetcher=f)
-            )
-            self._remember(map(_card, (found or {}).values()))
-            left = [aid for aid in missing if aid not in (found or {})]
-            # 一篇也没答上来的多半是请求没成功，不算查过。
-            for aid in left if found else []:
-                self.cache.put("unlisted", aid, "")
-            if len(left) <= _FALLBACK:
-                await asyncio.gather(*(self.describe(aid) for aid in left))
+            await self._ask(missing)
         return {
             key: card
             for key, aid in wanted.items()
             if (card := self.known(aid)) is not None
         }
+
+    async def _ask(self, names: Sequence[str]) -> dict[str, PaperMeta]:
+        """合成一次请求问 arXiv，把名片记下来；它没有回答的不多时，改问 alphaXiv。"""
+        found = await self._arxiv(lambda f: fetch_metadata_batch(names, fetcher=f))
+        found = found or {}
+        self._remember(map(_card, found.values()))
+        left = {known_id(name) for name in names} - found.keys()
+        # 一篇也没答上来的多半是请求没成功，不算查过；写明版本的也不算，可能只是没有那一版。
+        for aid in left.intersection(names) if found else ():
+            self.cache.put("unlisted", aid, "")
+        if len(left) <= _FALLBACK:
+            await asyncio.gather(*(self.describe(aid) for aid in left))
+        return found
 
     async def fill(self, arxiv_id: str) -> None:
         """把一篇的资料取全：题目、作者、摘要、中文介绍与参考文献。
@@ -157,24 +161,34 @@ class Sources:
 
         await asyncio.gather(introduce(), self.references(arxiv_id))
 
-    async def about(
-        self, arxiv_id: str, version: int | None = None
-    ) -> ArxivPaper | None:
-        """某一版的首页信息；arXiv 没有回应时用旧记录或名片里已有的部分。"""
-        name = f"{arxiv_id}v{version}" if version else arxiv_id
-        saved = self.cache.get("record", name, DAY)
-        if saved is None:
-            found = await self._arxiv(lambda f: fetch_metadata_batch([name], fetcher=f))
-            if paper := (found or {}).get(arxiv_id):
-                self._remember([_card(paper)])
-                saved = _record(paper).model_dump()
-                self.cache.put("record", name, saved)
-            else:
-                saved = self.cache.get("record", name)
-        if saved is not None:
+    async def about(self, names: Iterable[str]) -> dict[str, ArxivPaper]:
+        """论文的首页信息，键是问的写法，可以写明版本；不是编号或查不到的不出现。
+
+        没有记录的合成一次请求去问；arXiv 没有回应时用旧记录，或名片里已有的部分。
+        """
+        asked = {name: pin for name in names if (pin := _pinned(name))}
+        missing = [
+            pin
+            for pin in dict.fromkeys(asked.values())
+            if self.cache.get("record", pin, DAY) is None
+        ]
+        found = await self._ask(missing) if missing else {}
+        for pin in missing:
+            base, version = req_base_ver(pin)
+            answer = found.get(base)
+            if answer and version in {None, answer.resolved_version}:
+                self.cache.put("record", pin, _record(answer).model_dump())
+        return {
+            name: paper
+            for name, pin in asked.items()
+            if (paper := self._recorded(pin)) is not None
+        }
+
+    def _recorded(self, pin: str) -> ArxivPaper | None:
+        if (saved := self.cache.get("record", pin)) is not None:
             return ArxivPaper.model_validate(saved)
-        card = self.known(arxiv_id) or await self.describe(arxiv_id)
-        if card is None:
+        base, version = req_base_ver(pin)
+        if (card := self.known(base)) is None:
             return None
         return ArxivPaper(**card.model_dump(include=_SHARED), version=version)
 
@@ -403,6 +417,15 @@ def _card(paper: PaperMeta) -> PaperCard:
         abstract=paper.abstract,
         image=thumbnail(paper.arxiv_id),
     )
+
+
+def _pinned(name: str) -> str:
+    """规范编号，写明了版本的带上 ``vN``；不是编号时返回空串。"""
+    try:
+        base, version = req_base_ver(name)
+    except ValueError:
+        return ""
+    return f"{base}v{version}" if version else base
 
 
 def _record(paper: PaperMeta) -> ArxivPaper:

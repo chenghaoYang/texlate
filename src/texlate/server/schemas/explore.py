@@ -232,11 +232,15 @@ class ProfileAction(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    """对一篇论文的反馈；``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。"""
+    """对论文的反馈。``key`` 与 ``keys`` 合并生效，几篇一起时是同一种反馈。
+
+    ``open`` 只记打开，不改变显示，``undo`` 收回上一次多推或少推。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    key: str
+    key: str = ""
+    keys: list[str] = Field(default_factory=list, max_length=5000)
     signal: Literal["open", "save", "unsave", "more", "less", "undo", "hide", "unhide"]
 
 
@@ -370,8 +374,9 @@ class AskTurn(_Out):
     """一轮问答；``blocks`` 随模型输出逐块增加。
 
     ``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有
-    取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，写坏了读不出来的块也算；正文里
-    没找到出处的不算，那些留在原处，``found`` 为假。
+    取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，正文里没找到出处的不算，那些
+    留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的处数，与依据
+    无关；已经在原处说明了的图不再计。
     """
 
     question: str
@@ -381,6 +386,7 @@ class AskTurn(_Out):
     followups: list[str]
     missing: list[str] = Field(default_factory=list)
     dropped: int = 0
+    garbled: int = 0
     error: str = ""
     agent: str = ""
     model: str = ""

@@ -13,6 +13,7 @@ import {
     api,
     errText,
     type AskTurn,
+    type InsightKept,
     type InsightPace,
     type InsightReading,
     type InsightRequest,
@@ -24,6 +25,7 @@ import { createPolled, keepTrying } from "../explore/polled";
 import { assistantName } from "../stores/assistants";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
+import { did, perform, type Step } from "../stores/undo";
 import { s } from "./strings";
 
 export const isLive = (item?: { status: string } | null): boolean =>
@@ -34,6 +36,8 @@ export interface View {
     shown: InsightReading | null;
     /** 重写没成功、退回旧版时，没写成的那一次 */
     failed?: InsightReading;
+    /** 重写时换下来、还留着的那一份 */
+    previous: InsightKept | null;
     thread: AskTurn[];
     papers: Record<string, PaperCard>;
     /** 有没有原文可读；没有就不能写，也不能追问 */
@@ -60,6 +64,7 @@ const asking = (question: string): AskTurn => ({
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "",
     model: "",
@@ -118,6 +123,51 @@ export function createReading(id: string) {
             return false;
         }
     };
+    /** 换成 `at` 那时写成的一份；换下来的照样留着，所以撤销就是再换一次 */
+    const bring = async (at: number | null) =>
+        polled.accept(
+            viewOf(
+                await api.requestInsight(id, {
+                    action: "restore",
+                    finished_at: at,
+                }),
+            ),
+        );
+    const exchange = (
+        label: string,
+        from: number | null,
+        to: number | null,
+    ): Step => ({
+        label,
+        undo: () => bring(from),
+        redo: () => bring(to),
+        key: `insight:${id}`,
+        about: [id],
+    });
+    // 重写完，旧的一份就换下来了：说一声，可以换回去
+    createEffect(
+        on(
+            () => {
+                const now = polled.data();
+                const kept = now?.previous;
+                return {
+                    live: isLive(now?.shown),
+                    kept: kept ? `${kept.finished_at}` : "",
+                };
+            },
+            ({ live, kept }, before) => {
+                if (live || !before?.live || kept === before.kept) return;
+                const { shown, previous } = polled.data()!;
+                did(
+                    exchange(
+                        s.replaced,
+                        previous!.finished_at,
+                        shown!.finished_at,
+                    ),
+                );
+            },
+        ),
+    );
     void polled.refresh();
     keepTrying(polled);
     // 译完、没译成或译文换了一版，能不能精读和精读本身都跟着变
@@ -139,6 +189,13 @@ export function createReading(id: string) {
         /** 开始，或接着上次停下的地方写 */
         write: () => send({ action: "analyze", question: "" }),
         rewrite: () => send({ action: "refresh", question: "" }),
+        /** 换成留着的那一份 */
+        swap: () => {
+            const { shown, previous } = polled.data()!;
+            return perform(
+                exchange(s.swapped, shown!.finished_at, previous!.finished_at),
+            );
+        },
         /** 停下；重写的停下，或者没写成又不想要了，都退回之前那版 */
         stop: () => send({ action: "stop", question: "" }),
         ask: (question: string) => {

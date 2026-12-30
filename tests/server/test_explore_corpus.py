@@ -15,6 +15,7 @@ import pytest
 from conftest import force_status, mk_task_row, store_call
 from explore_library import library, paper, reference
 
+from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
 from texlate.server.explore.corpus import (
     Corpus,
@@ -167,6 +168,10 @@ def test_only_references_cited_in_the_text_count(tmp_path: Path) -> None:
     # 键名读不出来时宁可全部保留，但不声称提到过几次
     unknown = read_references(source, count_mentions(tmp_path / "missing.json"))
     assert [ref.mentions for ref in unknown] == [0, 0, 0]
+    # 一时读不出来的不能记成一次也没提到
+    dual.chmod(0)
+    with pytest.raises(UnreadableError):
+        count_mentions(dual)
 
 
 def test_cocited_papers_merge_editions_and_skip_owned_ones(tmp_path: Path) -> None:

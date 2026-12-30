@@ -3,10 +3,13 @@ r"""论文源码还原：线性视图、编号与行内片段。"""
 from __future__ import annotations
 
 import re
+from time import thread_time
 from typing import TYPE_CHECKING
 
 import pytest
 
+from texlate.core.fs import UnreadableError
+from texlate.server.reading import source as source_mod
 from texlate.server.reading.inline import InlineReader, plain
 from texlate.server.reading.macros import expand, read_macros
 from texlate.server.reading.naming import Label
@@ -78,6 +81,16 @@ def test_symlinked_input_cannot_leave_the_source(tmp_path: Path) -> None:
     assert "SECRET" not in _source(root, "\\input{link}").text
 
 
+def test_a_file_that_cannot_be_read_right_now_is_not_skipped_like_a_missing_one(
+    tmp_path: Path,
+) -> None:
+    source = _source(tmp_path, "one \\input{more} \\input{gone}", more="two")
+    assert "two" in source.text
+    (tmp_path / "more.tex").chmod(0)
+    with pytest.raises(UnreadableError):
+        load_source(tmp_path, "main.tex")
+
+
 def test_only_branches_known_to_be_off_are_hidden(tmp_path: Path) -> None:
     source = _source(
         tmp_path,
@@ -112,6 +125,18 @@ def test_commands_hiding_structure_are_expanded_in_place(tmp_path: Path) -> None
     span = source.span("main.tex", call, text.index(" Done."))
     assert span is not None
     assert source.text[slice(*span)] == r"\begin{quote}\emph{We use \sys.}\end{quote}"
+
+
+def test_structure_is_expanded_only_until_the_source_gets_too_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(source_mod, "MAX_CHARS", limit := 3000)
+    quote = r"\begin{quote}" + "Words. " * 20 + r"\end{quote}"
+    source = _source(tmp_path, r"\said " * 40, rf"\newcommand{{\said}}{{{quote}}}")
+    body = source.view[source.body : source.end]
+    assert len(source.view) <= limit
+    expanded = body.count(r"\begin{quote}")
+    assert (expanded > 0, expanded + body.count(r"\said")) == (True, 40)
 
 
 def test_inline_literals_are_shown_but_not_searched(tmp_path: Path) -> None:
@@ -247,10 +272,25 @@ def test_macros_expand_with_optional_and_nested_arguments() -> None:
     )
 
 
-def test_runaway_macros_stop_expanding() -> None:
-    macros = read_macros(r"\newcommand{\a}{\a\a\b}\newcommand{\b}{\a}")
-    limit = 200_000
-    assert len(expand(r"\a", macros)) <= limit
+def test_runaway_macros_stop_without_dropping_text() -> None:
+    macros = read_macros(
+        r"\newcommand{\a}{\a\a\b}\newcommand{\b}{\a}\newcommand{\sys}{Omni}"
+        r"\newcommand{\copies}[1]{" + "#1" * 1000 + "}"
+    )
+    limit = 210_000
+    for runaway in (r"\a", rf"\copies{{{'x' * 5000}}}"):
+        text = expand(rf"First {runaway} and \sys{{}} last", macros)
+        assert len(text) < limit
+        assert (text[:6], text[-5:]) == ("First ", " last")
+    long = "word " * 60_000
+    assert expand(long + r"\sys", macros) == f"{long}Omni"
+
+
+def test_long_runs_of_small_pieces_are_read_quickly() -> None:
+    start = thread_time()
+    (text,) = _read(r"a\% " * 10_000)
+    assert text == ("a% " * 10_000).rstrip()
+    assert thread_time() - start < 1
 
 
 def _read(tex: str, lang: str = "en", **ph: str) -> list:

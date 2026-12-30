@@ -354,12 +354,14 @@ class TestWriting:
         self, assistant: Assistant
     ) -> None:
         turn = _turn()
-        chart = {"type": "bars", "title": "更快", "items": "都快"}
-        _write(assistant, _brief(), turn, chart)
+        chart = {"type": "bars", "title": "「更快」只说了一半", "items": "都快"}
+        _write(assistant, _brief(), turn, chart, {"followups": ["「快」指什么？"]})
         (note,) = turn.blocks
-        assert note.title == "没有画出「更快」"
+        assert note.title == "没有画出：“更快”只说了一半"
         assert "格式" in note.text
-        assert turn.dropped == 1
+        # 已经在原处说明，不再计进去。
+        assert (turn.dropped, turn.garbled) == (0, 0)
+        assert turn.followups == ["“快”指什么？"]
 
     def test_one_oddly_shaped_block_does_not_cost_the_rest(
         self, assistant: Assistant
@@ -369,7 +371,7 @@ class TestWriting:
         odd = {"type": ["bars"], "title": "更快", "items": []}
         _write(assistant, _brief(), turn, text, odd, text)
         assert [block.type for block in turn.blocks] == ["prose", "prose"]
-        assert turn.dropped == 1
+        assert (turn.dropped, turn.garbled) == (0, 1)
 
     def test_an_english_question_gets_english_notes(self, assistant: Assistant) -> None:
         turn = _turn()

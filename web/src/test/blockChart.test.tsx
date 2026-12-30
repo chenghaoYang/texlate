@@ -25,6 +25,7 @@ const bar = (label: string, value: number, highlight = false) => ({
 });
 const bars: BarsBlock = {
     type: "bars",
+    omitted: 0,
     title: "通过率",
     unit: "%",
     better: "higher",
@@ -113,6 +114,7 @@ it("滚得很快时，一次报来几条里只要有一条看得见，图就显�
 
 const scatter: ScatterBlock = {
     type: "scatter",
+    omitted: 0,
     title: "代价与效果",
     x_label: "延迟",
     y_label: "准确率",
@@ -196,6 +198,7 @@ const line = (name: string, ys: number[], highlight = false) => ({
 });
 const lines: LinesBlock = {
     type: "lines",
+    omitted: 0,
     title: "准确率",
     x_label: "样本数",
     y_label: "准确率 %",
@@ -205,12 +208,14 @@ const lines: LinesBlock = {
     series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
 };
 
-/** 切到数据表，读出各行 */
+/** 切到数据表，读出各行；标签前面只管折行的零宽空格不算 */
 const table = async () => {
     document.querySelector<HTMLButtonElement>(".bk-swap")!.click();
     await flush();
     return [...document.querySelectorAll(".bk-data tr")].map((row) =>
-        Array.from(row.children, (cell) => cell.textContent),
+        Array.from(row.children, (cell) =>
+            cell.textContent.replaceAll("\u200b", ""),
+        ),
     );
 };
 
@@ -226,6 +231,7 @@ const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
             quote: "",
             found: true,
             numbers: true,
+            said: [],
             ...over,
         },
     })),
@@ -250,12 +256,13 @@ it("窄处名字和出处会把条挤没时写到条的上面，够宽时仍在�
     expect(beside()).toBe(2);
 });
 
-it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
-    await draw(backed({}, { page: 9, numbers: false }, LOST));
+it("各行出处不同时，数据表里另有一列写着出自哪里，对不上的写明怎样对不上", async () => {
+    const unit = { text: "41 倍", written: "41%", why: "unit" as const };
+    await draw(backed({}, { page: 9, numbers: false, said: [unit] }, LOST));
     expect((await table()).map((row) => row.at(-1))).toEqual([
         s.source,
         "p.3",
-        `p.9 ${s.mismatch}`,
+        `p.9 ${s.why.unit("41%", "")}`,
         s.missing,
     ]);
 });

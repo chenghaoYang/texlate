@@ -24,6 +24,7 @@ export interface components {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
       pairs?: components["schemas"]["AlignmentPair"][];
+      references?: components["schemas"]["AlignmentReference"][];
       regions?: components["schemas"]["AlignmentRegion"][];
     };
     AlignmentHeights: {
@@ -34,6 +35,12 @@ export interface components {
       id?: string;
       original: components["schemas"]["Pos"];
       translated: components["schemas"]["Pos"];
+    };
+    AlignmentReference: {
+      key: string;
+      kind: string;
+      original: components["schemas"]["LabelPlace"];
+      translated: components["schemas"]["LabelPlace"];
     };
     AlignmentRegion: {
       id?: string;
@@ -60,6 +67,9 @@ export interface components {
       published?: string;
       title: string;
       version?: number | null;
+    };
+    ArxivPapers: {
+      papers: Record<string, components["schemas"]["ArxivPaper"]>;
     };
     AskList: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
@@ -109,6 +119,7 @@ export interface components {
       error: string;
       finished_at: number | null;
       followups: string[];
+      garbled: number;
       missing: string[];
       model: string;
       question: string;
@@ -193,6 +204,7 @@ export interface components {
       better: "" | "higher" | "lower";
       items: components["schemas"]["Bar"][];
       note: string;
+      omitted: number;
       title: string;
       type: "bars";
       unit: string;
@@ -286,6 +298,7 @@ export interface components {
       page: number | null;
       paper: string;
       quote: string;
+      said: components["schemas"]["Said"][];
     };
     CompilerAvailability: {
       babeldoc: boolean;
@@ -601,7 +614,8 @@ export interface components {
       unit: string;
     };
     FeedbackRequest: {
-      key: string;
+      key?: string;
+      keys?: string[];
       signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
     };
     FigureBlock: {
@@ -717,6 +731,11 @@ export interface components {
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["InsightBrief"]>;
     };
+    InsightKept: {
+      agent: string;
+      finished_at: number | null;
+      legacy: boolean;
+    };
     InsightPace: {
       first: number;
       whole: number;
@@ -729,6 +748,7 @@ export interface components {
       finished_at: number | null;
       first_at: number | null;
       followups: string[];
+      garbled: number;
       legacy: boolean;
       model: string;
       pages: number;
@@ -741,7 +761,8 @@ export interface components {
       writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
     };
     InsightRequest: {
-      action: "analyze" | "refresh" | "ask" | "stop" | "stop_answer";
+      action: "analyze" | "refresh" | "restore" | "ask" | "stop" | "stop_answer";
+      finished_at?: number | null;
       question?: string;
     };
     InsightSection: {
@@ -753,6 +774,7 @@ export interface components {
       draft: components["schemas"]["InsightReading"] | null;
       pace: components["schemas"]["InsightPace"] | null;
       papers: Record<string, components["schemas"]["PaperCard"]>;
+      previous: components["schemas"]["InsightKept"] | null;
       reading: components["schemas"]["InsightReading"] | null;
       source: "ready" | "pending" | "failed" | "missing" | "newer";
       thread: components["schemas"]["AskTurn"][];
@@ -780,6 +802,11 @@ export interface components {
     };
     KeptRefsResponse: {
       kept: Record<string, components["schemas"]["KeptRef"]>;
+    };
+    LabelPlace: {
+      dest: string;
+      fraction: number;
+      page: number;
     };
     LatexCutRequest: {
       gaps?: boolean;
@@ -875,6 +902,7 @@ export interface components {
     LinesBlock: {
       cite: components["schemas"]["Cite"] | null;
       note: string;
+      omitted: number;
       series: components["schemas"]["LineSeries"][];
       title: string;
       type: "lines";
@@ -999,8 +1027,15 @@ export interface components {
     };
     PapersBlock: {
       items: components["schemas"]["PaperPick"][];
+      omitted: number;
       title: string;
       type: "papers";
+    };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
     };
     PassageLine: {
       height: number;
@@ -1192,11 +1227,17 @@ export interface components {
       channel_id?: string;
       model?: string;
     };
+    Said: {
+      text: string;
+      why: "" | "page" | "absent" | "unit" | "sign" | "row";
+      written: string;
+    };
     SavedPapers: {
       papers: components["schemas"]["PaperCard"][];
     };
     ScatterBlock: {
       note: string;
+      omitted: number;
       points: components["schemas"]["ScatterPoint"][];
       title: string;
       type: "scatter";
@@ -1318,6 +1359,7 @@ export interface components {
     };
     StatsBlock: {
       items: components["schemas"]["Stat"][];
+      omitted: number;
       title: string;
       type: "stats";
     };
@@ -1342,6 +1384,7 @@ export interface components {
     TableBlock: {
       columns: components["schemas"]["TableColumn"][];
       note: string;
+      omitted: number;
       rows: components["schemas"]["TableRow"][];
       title: string;
       type: "table";
@@ -1517,6 +1560,7 @@ export interface components {
     };
     TimelineBlock: {
       items: components["schemas"]["TimelineItem"][];
+      omitted: number;
       title: string;
       type: "timeline";
     };

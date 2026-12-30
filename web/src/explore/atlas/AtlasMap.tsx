@@ -559,8 +559,8 @@ export default function AtlasMap(props: {
             >
                 <div ref={(el) => (under = el)} class="atlas-lines" />
                 <canvas ref={(el) => (canvas = el)} />
-                <div ref={(el) => (over = el)} class="atlas-ticks" />
                 <div ref={(el) => (tags = el)} class="atlas-tags" />
+                <div ref={(el) => (over = el)} class="atlas-ticks" />
                 <Show when={loop()}>
                     {(path) => (
                         <svg class="atlas-lasso" aria-hidden="true">

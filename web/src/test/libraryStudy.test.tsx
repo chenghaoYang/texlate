@@ -18,6 +18,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const nothing: InsightState = {
     reading: null,
+    previous: null,
     draft: null,
     thread: [],
     papers: {},

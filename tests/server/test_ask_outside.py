@@ -197,7 +197,7 @@ class TestSearching:
         )
         arxiv = Arxiv(client, *PAPERS, about=ABOUT)
         assistant.plan = [plan_line(LITE)]
-        question = "Does FrameLite help our Falcon product ship long videos sooner?"
+        question = "Does FrameLite help our falcon product ship long videos sooner?"
         thread = ask(client, question)["id"]
         settle(client, thread)
         leaks = [
@@ -217,6 +217,18 @@ class TestSearching:
             "framelite kestrel orion falcon product ship sooner second drafts 项目"
         )
         assert [word for word in private.split() if word in query] == []
+
+    def test_ordinary_words_of_records_fetched_before_may_go_out(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        arxiv = Arxiv(client, *PAPERS, about=ABOUT)
+        assistant.plan = [plan_line(LITE, search=("encoder latency",))]
+        settle(client, ask(client, "它为什么快？")["id"])
+        assert arxiv.queries == []
+        settle(client, ask(client, "这篇呢？", scope=[OUTSIDE], web=False)["id"])
+        settle(client, ask(client, "它为什么快？")["id"])
+        assert "encoder latency" in arxiv.queries[-1]
 
     def test_no_connection_still_gives_an_answer_from_the_library(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant

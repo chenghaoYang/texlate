@@ -153,7 +153,9 @@ def test_citations_follow_their_sentences_when_the_pages_shift(
     client: TestClient, agent: Agent
 ) -> None:
     paper = Paper(client)
-    paper.read()
+    old = paper.read()["reading"]
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"] is None)
     agent.script = (CLAIM, NEXT)
     paper.post("ask", "多快?")
     before = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
@@ -163,9 +165,10 @@ def test_citations_follow_their_sentences_when_the_pages_shift(
     paper.publish(2)
     after = paper.get()
     assert _pages(after) == [4, 4, 4, 4]
-    # 改好就存下，以后不必再读原文。
+    # 改好就存下，以后不必再读原文；留着的上一份也一起改了。
     agent.sheets = {}
     assert paper.get() == after
+    assert _pages(paper.post("restore", finished_at=old["finished_at"])) == [4, 4, 4, 4]
 
 
 def test_a_reading_in_progress_gets_its_pages_right_once_written(

@@ -174,9 +174,11 @@ class TodayService:
         late = reset(issue, corpus) if issue and corpus else set[str]()
         if corpus is None or not late:
             return
-        pages = await read_originals(Originals(self._deps), corpus, late)
+        found = await read_originals(Originals(self._deps), corpus, late)
+        # 这会儿读不出来的留着，下次打开再改。
+        pages = {key: each for key, each in found.items() if each.pages}
         # 读原文的工夫里这一期可能又补了几则，以现在存着的为准。
-        if issue := self._issue(day):
+        if pages and (issue := self._issue(day)):
             repage(issue, corpus, pages)
             self._store.write(f"{_FOLDER}/{day}", issue)
 
@@ -202,11 +204,16 @@ class TodayService:
         )
 
     def _job(self) -> Job:
+        """正在做的事；两件都在做时说进展多的那件。
+
+        每次读取都会顺带看看有没有变化，不能让它盖过已经收集到一半的进度。
+        """
         words = _TEXT[self._corpus.lang if self._corpus else "zh"]
-        for work in (self._composing, self._collecting):
-            if work.task:
-                stage, progress = words[work.stage], round(work.progress, 2)
-                return Job(status="running", stage=stage, progress=progress)
+        works = [work for work in (self._composing, self._collecting) if work.task]
+        if works:
+            work = max(works, key=lambda each: each.progress)
+            stage, progress = words[work.stage], round(work.progress, 2)
+            return Job(status="running", stage=stage, progress=progress)
         if self._error:
             return Job(status="error", error=words[self._error])
         return Job()
@@ -224,6 +231,10 @@ class TodayService:
                     self._error = "failed"
                 else:
                     self._missed = time.time()
+            else:
+                # 材料没变、这次什么也没写，也算排成了。
+                if work is self._composing:
+                    self._error = ""
             finally:
                 work.task, work.progress = None, 0
 
@@ -252,7 +263,6 @@ class TodayService:
         old = self._issue(str(today))
         if old and old.basis == basis and not renew:
             return old
-        self._error = ""
         stage = "compose" if work is self._composing else "shelves"
         work.reach(stage, 0.2)
         past = self._past(today)

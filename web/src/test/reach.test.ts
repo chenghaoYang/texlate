@@ -2,6 +2,7 @@
 // 本机服务断开和恢复时，请求层与页面各自该看到什么。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { s } from "../api/strings";
 
 const HEALTH = "/api/health";
 
@@ -99,5 +100,18 @@ describe("本机服务是否连得上", () => {
         await expect(api.library()).rejects.toThrow();
         expect(seen).toContain(HEALTH);
         expect(reach.reachable()).toBe(true);
+    });
+
+    it("没连上和等太久都说清发生了什么，不把浏览器的英文报错摆出来", async () => {
+        await fresh();
+        const { api } = await import("../api/client");
+        let cause: Error = new TypeError("Load failed");
+        vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+            if (String(input) === HEALTH) return new Response("{}");
+            throw cause;
+        });
+        await expect(api.library()).rejects.toThrow(s.unreachable);
+        cause = new DOMException("The operation timed out.", "TimeoutError");
+        await expect(api.library()).rejects.toThrow(s.slow);
     });
 });

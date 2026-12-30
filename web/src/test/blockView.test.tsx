@@ -3,8 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ask from "../../fixtures/explore/ask.json";
 import { FIGURES } from "../../fixtures/figures";
-import { api, type AskThread, type Block } from "../api/client";
+import { api, type AskThread, type Block, type TreeBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
+import { s } from "../blocks/strings";
 import { SAMPLES } from "../dev/blockSamples";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -49,11 +50,52 @@ describe.each(Object.keys(SAMPLES) as Block["type"][])("%s 块", (type) => {
     });
 });
 
+it.each(["stats", "bars", "lines", "scatter", "table", "timeline", "papers"])(
+    "%s 太长时只留前面几项，照实写明还有几项",
+    async (type) => {
+        const [{ block }] = SAMPLES[type as Block["type"]];
+        const said = (root: Element) =>
+            [...root.querySelectorAll("p")].filter(
+                (p) => p.textContent === s.omitted(5),
+            ).length;
+        expect(said(await draw({ ...block, omitted: 5 } as Block, 680))).toBe(
+            1,
+        );
+    },
+);
+
 it.each(["timeline", "tree", "papers", "callout"] as const)(
     "%s 里的话能点回原文",
     async (type) => {
         const root = await draw(SAMPLES[type][0].block, 680);
         expect(root.querySelectorAll(".bk-cite")).toHaveLength(1);
         expect(root.textContent).not.toContain("[1]");
+    },
+);
+
+// 每层至少要有一栏名字的宽度，才画得成一张谱系图
+it.each([
+    { levels: 3, width: 680, spread: true },
+    { levels: 3, width: 340, spread: false },
+    { levels: 6, width: 680, spread: false },
+    { levels: 6, width: 1000, spread: true },
+])(
+    "$levels 层的谱系树宽 $width：摆得下就按层分栏，摆不下改成缩进的大纲",
+    async ({ levels, width, spread }) => {
+        const down = (left: number): TreeBlock["root"] => ({
+            label: `还有 ${left} 层`,
+            detail: "",
+            paper: "",
+            cite: null,
+            children: left ? [down(left - 1)] : [],
+        });
+        const block: TreeBlock = {
+            type: "tree",
+            title: "一层接一层",
+            root: down(levels - 1),
+        };
+        const tree = (await draw(block, width)).querySelector(".bk-tree")!;
+        expect(tree.classList.contains("spread")).toBe(spread);
+        expect(tree.querySelectorAll('[role="treeitem"]')).toHaveLength(levels);
     },
 );

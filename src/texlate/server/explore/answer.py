@@ -38,7 +38,7 @@ _VISUAL: Final = (
 #: 图没有画成时的标题和原因：查不到依据，或格式不对
 _LOST: Final = {
     "zh": (
-        "没有画出「{title}」",
+        "没有画出：{title}",
         "图里的数在所引的原文里查不到，所以没有画出来。",
         "助手给的内容不合画图的格式，所以没有画出来。",
     ),
@@ -90,6 +90,9 @@ async def write(
             turn.dropped += checked.dropped
             if block := checked.block or _instead(named, checked, _LOST[brief.lang]):
                 progress.wrote(block)
+            if block is checked.block:
+                # 画不成的图已经在原处说明，不再计。
+                turn.garbled += checked.garbled
 
     def hear(text: str) -> None:
         nonlocal heard
@@ -109,7 +112,7 @@ async def write(
         hear(reply.text)
     take(stream.close())
     turn.model = reply.model
-    turn.dropped += stream.broken
+    turn.garbled += stream.broken
     return stream.ended
 
 
@@ -125,7 +128,7 @@ def _instead(
         type="callout",
         tone="warning",
         title=headline.format(title=title),
-        text=unfounded if checked.unfounded else malformed,
+        text=unfounded if checked.dropped else malformed,
     )
 
 

@@ -39,7 +39,7 @@ export const ty = pick(
         fonts: "字体",
         notInstalled: "未安装",
         fontsMissing: (name: string) =>
-            `${name}没有安装，暂用宋体。可在「字体册」里下载。`,
+            `${name}没有安装，暂用宋体。可在“字体册”里下载。`,
         line: "行距",
         measure: "行宽",
         letters: (n: number) => `${n} 字`,
@@ -56,7 +56,7 @@ export const ty = pick(
         seconds: { 0.85: "小", 0.9: "适中", 1: "同译文" },
         hyphens: "英文长词在行末断开",
         focus: "焦点模式",
-        focusNote: "正在读的一段清晰，其余略淡",
+        focusNote: "只有正在读的一段清晰，按空格到下一段",
     },
     {
         title: "Fonts and Layout",
@@ -98,6 +98,7 @@ export const ty = pick(
         seconds: { 0.85: "Small", 0.9: "Medium", 1: "Same Size" },
         hyphens: "Hyphenate long English words",
         focus: "Focus mode",
-        focusNote: "Keeps the paragraph you’re reading clear and dims the rest",
+        focusNote:
+            "Dims all but the paragraph you’re reading. Space moves to the next",
     },
 );

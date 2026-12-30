@@ -34,14 +34,16 @@ interface Sent {
 
 const seconds = () => Date.now() / 1000;
 
-const asking = (question: string): AskTurn => ({
+/** 重答时先留着上一次写好的半份 */
+const asking = (question: string, blocks: AskTurn["blocks"]): AskTurn => ({
     question,
     status: "running",
     steps: [],
-    blocks: [],
+    blocks,
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "",
     model: "",
@@ -62,6 +64,14 @@ const resuming = (turn: AskTurn): AskTurn => ({
 /** 停下了，或者没答完 */
 export const isHalted = ({ status }: AskTurn): boolean =>
     status === "stopped" || status === "error";
+
+/**
+ * 重答的那一问，新的写出第一块以前，眼前仍是上一次的半份。服务不单独说，这里记下
+ * 每段提问里它长什么样；放在模块里，离开这一页再回来也认得出。
+ */
+const former = new Map<string, string>();
+const looks = ({ blocks }: AskTurn): string =>
+    JSON.stringify([blocks.length, blocks[0]]);
 
 const askRoute = () => {
     const now = route();
@@ -125,6 +135,17 @@ export function createSession() {
             : known;
     });
     const live = createMemo(() => turns().some(isLive));
+    const shown = () => thread.data()?.id ?? "";
+    /** 眼前的内容是上一次的半份，新的还没写出来 */
+    const isFormer = (turn: AskTurn): boolean =>
+        isLive(turn) &&
+        !!turn.blocks.length &&
+        former.get(shown()) === looks(turn);
+    // 新的写出来了，或者没写成又放了回来，就不用再记着
+    createEffect(() => {
+        const last = turns().at(-1);
+        if (last && !isFormer(last)) former.delete(shown());
+    });
 
     const attempt = async (work: Promise<void>): Promise<boolean> => {
         try {
@@ -175,14 +196,13 @@ export function createSession() {
     const ask = (body: Omit<AskRequest, "thread_id">): Promise<boolean> => {
         if (live()) return Promise.resolve(false);
         const { question } = body;
+        const instead = turns().findLastIndex(
+            (turn) => turn.question === question && isHalted(turn),
+        );
+        const last = turns()[instead];
+        if (last) former.set(shown(), looks(last));
         return send(
-            {
-                of: id(),
-                turn: asking(question),
-                instead: turns().findLastIndex(
-                    (turn) => turn.question === question && isHalted(turn),
-                ),
-            },
+            { of: id(), turn: asking(question, last?.blocks ?? []), instead },
             api.ask({ ...body, thread_id: id() }),
         );
     };
@@ -235,6 +255,7 @@ export function createSession() {
         pending,
         turns,
         live,
+        isFormer,
         ask,
         resume,
         stop,

@@ -11,12 +11,14 @@ import hashlib
 import re
 from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server._common import published_input_root, task_file_path
 from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.pages import letters
 from texlate.server.reading.paper import (
     Paper,
@@ -73,7 +75,8 @@ def build_catalog(paper: Paper, original: Path | None) -> list[CatalogFigure]:
 
     ``original`` 是原文 PDF；没有它时，只列出有图片文件的图。
     """
-    every = [*paper.figures, *paper.drawn]
+    with paper.limit():
+        every = [*paper.figures, *paper.drawn]
     panels = list(_measuring.map(_panels, every))
     short = [
         figure
@@ -131,7 +134,7 @@ def _panel(graphic: Graphic) -> Panel | None:
 async def load_catalog(
     deps: AppDeps, row: dict[str, Any]
 ) -> tuple[Paper | None, list[CatalogFigure]]:
-    """读取一篇论文的源码与原图目录，按发布修订复用。"""
+    """读取一篇论文的源码与原图目录，按发布修订复用；源码读不完时抛 ``TooComplexError``。"""
     task_id, rev = str(row["id"]), int(row.get("published_rev") or 0)
     if not rev:
         return None, []
@@ -150,21 +153,30 @@ async def load_catalog(
 
 
 async def paper_figures(deps: AppDeps, task_id: str) -> list[PaperFigure]:
-    """按正文顺序列出一篇论文的原图；没有源码或无法转换的图不列出。"""
+    """按正文顺序列出一篇论文的原图；没有源码、源码读不完或无法转换的图不列出。"""
     row = deps.store.get(task_id)
     if row is None:
         return []
-    paper, catalog = await load_catalog(deps, row)
-    if paper is None or not catalog:
-        return []
-    dual = task_file_path(deps, task_id, "dual_json")
-    translated = await asyncio.to_thread(read_translations, dual)
-    rev = int(row["published_rev"])
-    return [
-        _describe(entry, paper, translated, task_id, rev)
-        for entry in catalog
-        if entry.figure.kind == "figure"
-    ]
+    with suppress(TooComplexError):
+        paper, catalog = await load_catalog(deps, row)
+        if paper is not None and catalog:
+            dual = task_file_path(deps, task_id, "dual_json")
+            return await asyncio.to_thread(_described, paper, catalog, row, dual)
+    return []
+
+
+def _described(
+    paper: Paper, catalog: list[CatalogFigure], row: dict[str, Any], dual: Path | None
+) -> list[PaperFigure]:
+    """目录里的插图，配上双语图注。"""
+    translated = read_translations(dual)
+    task_id, rev = str(row["id"]), int(row["published_rev"])
+    with paper.limit():
+        return [
+            _describe(entry, paper, translated, task_id, rev)
+            for entry in catalog
+            if entry.figure.kind == "figure"
+        ]
 
 
 def _describe(

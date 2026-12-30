@@ -55,6 +55,9 @@ def number_marks(
     record: dict[str, Any], cited: Callable[[str], Cite]
 ) -> dict[str, Any]:
     """角标一律写在句号前；``[E3]`` 改成 ``[1]``，并按先后列出 ``cited`` 给出的原文。"""
+    text = record.get("text")
+    if not isinstance(text, str):
+        return record
     order: dict[str, int] = {}
 
     def renumber(mark: re.Match[str]) -> str:
@@ -65,7 +68,7 @@ def number_marks(
         numbers = dict.fromkeys(order.get(name) for name in names)
         return "".join(f"[{number}]" for number in numbers if number)
 
-    text = IDS.sub(renumber, _LATE.sub(r"\2\1", str(record.get("text", ""))))
+    text = IDS.sub(renumber, _LATE.sub(r"\2\1", text))
     cites = {"cites": [cited(name) for name in order]} if order else {}
     return record | {"text": text} | cites
 
