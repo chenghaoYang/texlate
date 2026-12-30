@@ -1,8 +1,10 @@
 """回答里的实测值都点得回原文：所配的引文没写着它时，就近补上写着它的那一处。
 
 只在读过的原文里找，不再问模型：先把引文放宽，再看别的摘录里有没有。都没有就维持原样，
-界面也就只说引文见于哪一页，不说数字也在；一处出处都没给的，标成没找到出处。引的是表格里
-的一行、这些数却一个也不在里面时，是行引错了还是数写错了分不清，也维持原样。
+界面也就只说引文见于哪一页，不说数字也在。引的是表格里的一行、这些数却一个也不在里面时，
+是行引错了还是数写错了分不清，也维持原样。
+
+一处出处都没写的半句，先看前后几句引过的，再看全部摘录；哪里都没有的标成没找到出处。
 """
 
 from __future__ import annotations
@@ -115,36 +117,59 @@ def inferred(text: str) -> bool:
 
 def _back_text(part: Marked, sources: Sources) -> None:
     """正文：放宽已有的引文，或在写着数的那半句后面添上角标。"""
-    text, at = "", 0
-    for clause in clauses(part.text):
+    text, at, every = "", 0, [*clauses(part.text)]
+    for place, clause in enumerate(every):
         so_far = _SENTENCE.split(part.text[: clause.end])[-1]
-        more = _more(clause, part.cites, sources, guessed=inferred(so_far))
+        if clause.marks:
+            more = _more(clause, part.cites, sources)
+        elif inferred(so_far):
+            more = []
+        else:
+            more = _missed(clause, _beside(place, every, part.cites), sources)
         numbers = _listed(more, part.cites)
         text += part.text[at : clause.end] + "".join(f"[{n}]" for n in numbers)
         at = clause.end
     part.text = text + part.text[at:]
 
 
-def _more(
-    clause: Clause, cites: Sequence[Cite], sources: Sources, *, guessed: bool
-) -> list[Cite]:
-    """这半句还要添的出处。
-
-    哪篇的摘录里都没有的，添一处查无原文的，好让读者知道；自己说明是推算的 ``guessed`` 不必。
-    """
+def _more(clause: Clause, cites: Sequence[Cite], sources: Sources) -> list[Cite]:
+    """有出处的半句还要添的：放宽就够的不添，同几篇的别的摘录里写着才添。"""
     listed = enumerate(cites, 1)
     own = [cite for number, cite in listed if number in clause.marks and cite.found]
     wanted = measured(clause.text)
     absent = _unstated(wanted, own)
-    if not absent or any(_widen(cite, absent, sources) for cite in own):
+    if (
+        not (own and absent)
+        or any(_widen(cite, absent, sources) for cite in own)
+        or _wrong_row(wanted, absent, own)
+    ):
         return []
-    found: list[list[Cite]] = []
-    if own:
-        if not _wrong_row(wanted, absent, own):
-            found = _passages(absent, {cite.paper for cite in own}, sources)
-    elif sources.evidence and not (clause.marks or guessed) and _telling(clause):
-        found = _passages(claimed(clause.text), (), sources) or [[Cite()]]
+    found = _passages(absent, {cite.paper for cite in own}, sources)
     return found[0] if len(found) == 1 else []
+
+
+def _missed(clause: Clause, beside: Sequence[Cite], sources: Sources) -> list[Cite]:
+    """没写出处的半句该配的；哪里都没有的配一处查无原文的，好让读者知道。
+
+    ``beside`` 是前后几句引过的，近的在前。助手常把几句的出处一起写在最后，先看它们；全部
+    摘录里另有一处印着同样的数，多半是碰巧。
+    """
+    if not (sources.evidence and measured(clause.text) and _telling(clause)):
+        return []
+    wanted = claimed(clause.text)
+    if near := _whole(wanted, beside) or _together(wanted, beside):
+        return near
+    found = _passages(wanted, (), sources) or [[Cite()]]
+    return found[0] if len(found) == 1 else []
+
+
+def _beside(place: int, every: Sequence[Clause], cites: Sequence[Cite]) -> list[Cite]:
+    """同一段引过的，离第 ``place`` 个半句近的在前，一样近的先看后面的，没标角标的最后。"""
+    order = sorted(range(len(every)), key=lambda at: (abs(at - place), at < place))
+    listed = dict(enumerate(cites, 1))
+    marks = (mark for at in order for mark in every[at].marks if mark in listed)
+    near = (listed[mark] for mark in dict.fromkeys([*marks, *listed]))
+    return [cite for cite in near if cite.found]
 
 
 def _listed(found: Sequence[Cite], cites: list[Cite]) -> list[int]:
@@ -213,7 +238,7 @@ def _together(wanted: Sequence[Numeral], cites: Iterable[Cite]) -> list[Cite]:
         values = [number for number in wanted if number.precise or number.step < 1]
     written = [(cite, numerals(cite.quote)) for cite in cites]
     chosen: list[Cite] = []
-    while values and len(chosen) < _MOST:
+    while written and values and len(chosen) < _MOST:
         cite, numbers = min(written, key=lambda each: len(missing(values, each[1])))
         rest = missing(values, numbers)
         if len(rest) == len(values):
