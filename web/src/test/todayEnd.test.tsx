@@ -150,12 +150,22 @@ describe("明天想多看什么", () => {
         expect(lit()).toEqual(["自博弈"]);
         expect(data.themes.map(({ name }) => name)).toContain("自博弈");
         expect(toasts()).toEqual(["已关注「自博弈」"]);
-        expect(texts(".today-wishes > p")).toEqual([
+        expect(texts(".today-wished > p")).toEqual([
             "明天会多找「自博弈」的新论文。",
         ]);
         await press("自博弈");
         expect(lit()).toEqual([]);
         expect(data.themes.map(({ name }) => name)).not.toContain("自博弈");
+    });
+
+    it("选过以后能去「我的兴趣」里看，打开就是刚选的那一个", async () => {
+        await open();
+        await show();
+        expect(button("在我的兴趣里调整")).toBeUndefined();
+        await press("投机解码");
+        await press("自博弈");
+        await press("在我的兴趣里调整");
+        expect(texts(".interests h3.interest-name")).toEqual(["自博弈"]);
     });
 
     it("⌘Z 撤得掉，还能重做", async () => {

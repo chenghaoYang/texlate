@@ -99,9 +99,9 @@ export const s = pick(
         },
         counts: "每月的新论文",
         shares: (late: string, early: string) =>
-            `近三个月平均占同类投稿的${late}，再往前三个月是${early}。`,
-        ofMonth: (when: string, count: string, share: string) =>
-            share ? `${when}，${count}篇，占${share}` : `${when}，${count}篇`,
+            `近三个月占同类投稿的${late}，再往前三个月${early}。`,
+        papers: (count: string) => `${count}篇`,
+        share: (share: string) => `占同类投稿的${share}`,
         monthHead: "月份",
         countHead: "篇数",
         shareHead: "占同类投稿",
@@ -205,10 +205,8 @@ export const s = pick(
         counts: "New papers per month",
         shares: (late: string, early: string) =>
             `${late} of submissions in the field over the last three months, ${early} in the three before.`,
-        ofMonth: (when: string, count: string, share: string) =>
-            share
-                ? `${when}: ${count} papers, ${share}`
-                : `${when}: ${count} papers`,
+        papers: (count: string) => `${count} papers`,
+        share: (share: string) => `${share} of the field`,
         monthHead: "Month",
         countHead: "Papers",
         shareHead: "Share of the field",

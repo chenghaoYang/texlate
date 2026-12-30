@@ -268,21 +268,10 @@
     rotate: var(--turn);
     transform-origin: 50% 0;
 }
-/* 夹子 */
-.story-hung::before {
-    content: "";
-    position: absolute;
+.story-hung > .paper-clip {
     top: -9px;
     left: 50%;
-    z-index: 1;
-    width: 9px;
-    height: 24px;
     translate: -50%;
-    border-radius: 2.5px;
-    background: linear-gradient(90deg, #e9b46f, #cf914a);
-    box-shadow:
-        inset 0 0 0 0.5px rgb(0 0 0 / 0.18),
-        0 1px 3px rgb(0 0 0 / 0.3);
 }
 .story-hung .paper-face {
     margin-top: 6px;
@@ -747,16 +736,31 @@
     gap: 8px;
     margin-top: 24px;
 }
-.today-wishes > h3,
-.today-end .today-wishes > p {
+.today-wishes > :is(h3, .today-wished) {
     flex-basis: 100%;
     margin: 0;
 }
 .today-wishes > h3 {
     font: 600 var(--text-lead) var(--font-ui);
 }
-.today-end .today-wishes > p {
+.today-wished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+.today-end .today-wished > p {
+    margin: 0;
+    /* 换字的一瞬间是空的。滚到底时少了这一行，整页会往下跳一下 */
+    min-height: 1lh;
     font: 400 var(--text-body) var(--font-ui);
+}
+.today-wished > .ui-link {
+    padding: 0;
+    color: var(--print);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 3px;
 }
 .today-wish {
     display: inline-flex;
