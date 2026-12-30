@@ -58,7 +58,7 @@ const Quotes = (props: Source) => {
                 {(found) => (
                     <>
                         <blockquote lang={langOf(found().quote)}>
-                            {found().before}{" "}
+                            {found().before}
                             <Quote text={found().quote} says={props.says} />
                             {found().after}
                         </blockquote>

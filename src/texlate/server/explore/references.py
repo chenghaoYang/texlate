@@ -122,11 +122,14 @@ def _bibitem_title(text: str) -> str:
 
 
 def count_mentions(dual: Path | None) -> Counter[str]:
-    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。"""
+    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。
+
+    一时读不出来照常报错：结果会长期存下，不能把它当成一次也没提到。
+    """
     count: Counter[str] = Counter()
     try:
         chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
-    except (OSError, ValueError, KeyError, TypeError):
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
         return count
     for chunk in chunks:
         for command in (chunk.get("ph") or {}).values():

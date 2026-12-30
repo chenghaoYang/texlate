@@ -394,6 +394,11 @@ describe("换视图", () => {
         nav.planModeChange("original");
         expect(mode()).toBe("original");
         expect(panes.original.jump.mock.lastCall![0].page).toBe(3);
+        // 换回来的那一刻就记下，不等一秒后量好位置
+        expect(vi.mocked(api.putPosition).mock.lastCall![1]).toMatchObject({
+            mode: "original",
+            positions: {},
+        });
         dispose();
     });
 });

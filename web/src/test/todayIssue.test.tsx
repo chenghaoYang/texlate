@@ -11,7 +11,7 @@ import {
 import { api } from "../api/client";
 import { hrefOf, navigate, parseHash } from "../router";
 import { settingsStore } from "../stores/settings";
-import { undo } from "../stores/undo";
+import { canUndo, undo } from "../stores/undo";
 import {
     $,
     button,
@@ -271,6 +271,38 @@ describe("每天撰写没存上时", () => {
         await click("重新编排");
         await click("每天由Claude撰写");
         expect(toasts()).toEqual(["设置没存上"]);
+    });
+
+    it("停下以后撤销，只恢复约定，不当场再写一期", async () => {
+        press.consent = true;
+        const save = vi.spyOn(settingsStore, "save").mockResolvedValue({});
+        await open();
+        await click("重新编排");
+        await click("每天由Claude撰写");
+        expect(toasts()).toEqual(["已停止每天撰写"]);
+        undo();
+        await tick();
+        expect(save.mock.calls).toEqual([
+            [{ explore_daily: false }],
+            [{ explore_daily: true }],
+        ]);
+        expect(api.buildToday).not.toHaveBeenCalled();
+    });
+
+    it("还没存完就按撤销，撤的就是它", async () => {
+        const save = vi.spyOn(settingsStore, "save").mockResolvedValue({});
+        let stored!: () => void;
+        vi.mocked(api.buildToday).mockReturnValue(
+            new Promise((done) => (stored = () => done(press.state()))),
+        );
+        await open();
+        await click("每天写一期");
+        undo();
+        expect(save).not.toHaveBeenCalled();
+        stored();
+        await tick();
+        expect(save).toHaveBeenCalledWith({ explore_daily: false });
+        expect(canUndo()).toBe(false);
     });
 
     it("没答应下来就不说会每天写", async () => {

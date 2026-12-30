@@ -24,8 +24,7 @@ export async function keep(
     const changing = entries.filter((entry) => isKept(entry) !== saved);
     if (!changing.length) return;
     const cards = changing.map(
-        (entry) =>
-            namesOf(entry).map(savedCard).find(Boolean) ?? cardOf(entry),
+        (entry) => namesOf(entry).map(savedCard).find(Boolean) ?? cardOf(entry),
     );
     const write = (next: boolean) => send(cards, next ? "save" : "unsave");
     await perform({

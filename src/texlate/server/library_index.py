@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections import Counter, defaultdict
 from contextlib import suppress
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
     from texlate.server.reading.naming import Lang
     from texlate.server.reading.paper import Paper
+
+log = logging.getLogger(__name__)
 
 _HEADING = re.compile(
     rb"\\(chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]*\])?\s*\{\s*$"
@@ -113,7 +116,11 @@ def _letters(text: str) -> str:
 
 
 def _filled_title(en: str, zh: str, title: str) -> str:
-    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。"""
+    """原文与题名一致时取它的译文。自定义命令和公式留下的空位用题名里对应的文字填上。
+
+    每个空位取能对上的最短一段，取定了不再回头试：几条命令挨在一起时，来回试的次数
+    成倍增加，一篇就能让整个论文库打不开。
+    """
     fixed = [_letters(part) for part in _HOLE.split(en)]
     wanted = _letters(title)
     # 空位能对上任何文字，固定的部分太少时不足以认定是题名
@@ -122,8 +129,11 @@ def _filled_title(en: str, zh: str, title: str) -> str:
     ):
         return ""
     between = r"[\W_]*"
-    pattern = f"{between}(.*?){between}".join(between.join(part) for part in fixed)
-    match = re.fullmatch(f"{between}{pattern}{between}", title, re.IGNORECASE)
+    first, *rest = (between.join(part) for part in fixed)
+    gaps = [f"{between}(.*?){between}{part}" for part in rest]
+    gaps[:-1] = [f"(?>{gap})" for gap in gaps[:-1]]
+    pattern = "".join([between, first, *gaps, between])
+    match = re.fullmatch(pattern, title, re.IGNORECASE)
     if not match:
         return ""
     words = dict(zip(_HOLE.findall(en), match.groups(), strict=True))
@@ -373,6 +383,24 @@ def _pdf_index(pdf: Path) -> tuple[str, list[LibrarySection], list[str]]:
     return _pdf_abstract(front), headings, keywords
 
 
+def _contents(
+    root: Path,
+    row: dict[str, Any],
+    chunks: list[dict[str, Any]],
+    rows: Mapping[int, Mapping[str, Any]],
+) -> tuple[tuple[str, str], list[LibrarySection]]:
+    """双语摘要与目录。源码读不懂时只看译块，一篇出错不影响别的论文。"""
+    base = published_input_root(root, row) / "base"
+    try:
+        if paper := open_paper(root, row, spans_of(chunks)):
+            with paper.limit():
+                summary = _summary(paper, rows, chunks)
+                return summary, _headings(base, chunks, paper, rows)
+    except Exception:
+        log.warning("library: cannot read the source of %s", row["id"], exc_info=True)
+    return _summary(None, rows, chunks), _headings(base, chunks, None, rows)
+
+
 def build_paper(
     root: Path, row: dict[str, Any], chunks: list[dict[str, Any]]
 ) -> LibraryPaper:
@@ -385,11 +413,8 @@ def build_paper(
         abstract = original
         title_zh = _pdf_title_zh(dual.parent, title)
     else:
-        base = published_input_root(root, row) / "base"
-        paper = open_paper(root, row, spans_of(chunks))
         rows = read_translations(dual)
-        original, abstract = _summary(paper, rows, chunks)
-        headings = _headings(base, chunks, paper, rows)
+        (original, abstract), headings = _contents(root, row, chunks, rows)
         title_zh = _title_zh(rows.values(), title)
     if row["kind"] not in {"arxiv_html", "upload_pdf"}:
         _locate(headings, chunks, _positions(dual) if dual else {})

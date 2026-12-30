@@ -44,7 +44,7 @@ const phaseOf = (brief?: InsightBrief): Phase => {
 const startable = (brief?: InsightBrief) =>
     phaseOf(brief) === "todo" || phaseOf(brief) === "failed";
 
-/** 题目下面那一行：写好的给结论，没写好的说停在哪里 */
+/** 题目下面那一行：写好的给结论，没写好或没换成的说原因 */
 function noteOf(brief?: InsightBrief): string {
     const phase = phaseOf(brief);
     if (!brief || phase === "todo") return "";
@@ -53,7 +53,7 @@ function noteOf(brief?: InsightBrief): string {
             ? s.rowWaiting
             : s.rowRunning(brief.written);
     if (phase === "failed") return brief.error || s.rowStopped(brief.written);
-    return brief.takeaway;
+    return brief.error ? s.rowKept(brief.error) : brief.takeaway;
 }
 
 function Row(props: {
@@ -207,7 +207,7 @@ function Batch(props: { papers: Entry[] }) {
             return { papers: old, text: s.renewAll(old.length), renew: true };
         return undefined;
     });
-    /** 最近一次没写成的：怪助手的话，可以换一个接着写 */
+    /** 最近一次没写成的：怪助手的话，可以换一个来写 */
     const trouble = createMemo(() =>
         job()
             ?.papers.flatMap((entry) => briefOf(entry) ?? [])
@@ -253,6 +253,11 @@ function Batch(props: { papers: Entry[] }) {
         } catch (cause) {
             toast.err(errText(cause), { key: "insight:batch" });
         }
+    };
+    /** 主按钮和换个助手来写，做的是同一件事 */
+    const begin = async () => {
+        const now = job();
+        if (now) await send(now.renew ? "refresh" : "analyze", now.papers);
     };
     const pick = (id: string, on: boolean) =>
         setPicked((old) => {
@@ -352,12 +357,7 @@ function Batch(props: { papers: Entry[] }) {
                                             <SwitchAssistant
                                                 reason={brief().error}
                                                 agent={brief().agent}
-                                                onRetry={() =>
-                                                    send(
-                                                        "analyze",
-                                                        job().papers,
-                                                    )
-                                                }
+                                                onRetry={begin}
                                                 large
                                             />
                                         )}
@@ -370,14 +370,7 @@ function Batch(props: { papers: Entry[] }) {
                                         class="ui-pill lg"
                                         classList={{ solid: !job().renew }}
                                         aria-describedby="insight-time"
-                                        onClick={() =>
-                                            void send(
-                                                job().renew
-                                                    ? "refresh"
-                                                    : "analyze",
-                                                job().papers,
-                                            )
-                                        }
+                                        onClick={() => void begin()}
                                     >
                                         {job().text}
                                     </button>

@@ -75,11 +75,20 @@ class InsightPace(_Out):
     whole: float
 
 
+class InsightKept(_Out):
+    """重写时换下来、还留着的那一份：谁写的、什么时候写成的。早期的文字版没有记时间。"""
+
+    agent: str
+    finished_at: float | None
+    legacy: bool
+
+
 class InsightState(_Out):
     """一篇论文当前原文的精读，供前端轮询；译文重译过不影响它。
 
     ``reading`` 是最近一次写完的；``draft`` 是进行中、被停止或失败的这一次，写完后
-    取代前者。``ahead`` 是排队时前面还有几篇。``papers`` 含当前论文与正文提到的论文。
+    取代前者，换下来的那份见 ``previous``，可以换回去。``ahead`` 是排队时前面还有几篇。
+    ``papers`` 含当前论文与正文提到的论文。
     ``pace`` 只在还没写过或正在写时给出，没有用所选助手写过时为空。
     ``source`` 是有没有原文 PDF 可读：``pending`` 还在翻译，译完就有；``failed`` 翻译
     没成；``missing`` 是这一类来源本来就没有；``newer`` 是存档由更新版本的程序写成，
@@ -87,6 +96,7 @@ class InsightState(_Out):
     """
 
     reading: InsightReading | None
+    previous: InsightKept | None
     draft: InsightReading | None
     thread: list[AskTurn]
     papers: dict[str, PaperCard]
@@ -99,18 +109,25 @@ class InsightRequest(BaseModel):
     """对一篇论文的操作。
 
     ``analyze`` 接着写没写完的，重写到一半的也算；已经写完的不动。``refresh`` 从头
-    重写，写完前保留旧的。``ask`` 追问，不要求先有精读。``stop`` 与 ``stop_answer``
-    分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，都退回旧的。
+    重写，写完前保留旧的。``restore`` 换成 ``finished_at`` 那时写成的一份，换下来的照样
+    留着，可以再换回来；已经是它时不变。``ask`` 追问，不要求先有精读。``stop`` 与
+    ``stop_answer`` 分别停止精读和回答，已收到的内容保留；重写停下，或没写成又不想要了，
+    都退回旧的。
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    action: Literal["analyze", "refresh", "ask", "stop", "stop_answer"]
+    action: Literal["analyze", "refresh", "restore", "ask", "stop", "stop_answer"]
     question: str = Field("", max_length=2000)
+    finished_at: float | None = None
 
 
 class InsightBrief(_Out):
-    """精读列表中的一行；``written`` 是这一次已写好的小节数，``agent`` 是由谁写的。"""
+    """精读列表中的一行；``written`` 是这一次已写好的小节数。
+
+    ``agent``、``error`` 与 ``finished_at`` 说的是最近一次，哪怕是没写成的重写，这时
+    其余各项仍是写完的那一份。
+    """
 
     status: InsightStatus
     agent: str
@@ -144,6 +161,7 @@ __all__ = [
     "InsightBatchRequest",
     "InsightBrief",
     "InsightIndex",
+    "InsightKept",
     "InsightPace",
     "InsightReading",
     "InsightRequest",

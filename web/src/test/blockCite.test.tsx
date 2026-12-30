@@ -325,6 +325,31 @@ describe("看原句", () => {
         expect(hovering()).toBeNull();
     });
 
+    const inLibrary: BlockContext = {
+        papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
+    };
+
+    it("译稿里有这句时，给它在那一页上的前后文，和这几句的译文", async () => {
+        const quote = "Coverage explains 0.13 points.";
+        const asked = vi.spyOn(api, "passageContext").mockResolvedValue({
+            before: `${"Far away. ".repeat(40)}We fit both. `,
+            quote,
+            after: " The rest is noise.",
+            translation: "覆盖率能解释0.13个点。",
+        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
+        press(chip, " ");
+        await flush();
+        expect(asked).toHaveBeenCalledWith("t1", 7, quote);
+        const said = hovering()!.querySelector("blockquote")!;
+        expect(said.textContent).toMatch(/^…\S.* We fit both\. Coverage/);
+        expect(said.textContent).toMatch(/points\. The rest is noise\.$/);
+        expect(said.querySelector("mark")?.textContent).toBe(quote);
+        expect(hovering()!.querySelector(".bk-cite-zh")?.textContent).toBe(
+            "覆盖率能解释0.13个点。",
+        );
+    });
+
     it("译稿里找不到这句时，给原文那一块的截图", async () => {
         vi.stubGlobal(
             "Image",
@@ -335,9 +360,7 @@ describe("看原句", () => {
                 }
             },
         );
-        const [chip] = draw(prose("一句话[1]。", [cite()]), {
-            papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
-        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
         press(chip, " ");
         await flush();
         expect(hovering()?.querySelector("img")?.getAttribute("src")).toBe(

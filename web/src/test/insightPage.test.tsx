@@ -187,6 +187,31 @@ describe("停在哪里", () => {
         expect(view().scrollTop).toBe(0);
     });
 
+    it("接着写半份时停在原处，写完也不动；换成另一份才从头看起", async () => {
+        const half = reading({ status: "stopped", sections: parts });
+        const server = serveInsight({ draft: half });
+        layout(300);
+        await open();
+        await scrollTo(450);
+        const press = async (name: string) => {
+            [...document.querySelectorAll("button")]
+                .find((el) => el.textContent === name)!
+                .click();
+            await pass(20);
+        };
+        await press(s.resume);
+        Object.assign(server.state, {
+            reading: { ...server.state.draft, status: "done" },
+            previous: reading({ sections: parts }),
+            draft: null,
+        });
+        await pass(1000);
+        expect(document.querySelector(".insight-progress")).toBeNull();
+        expect(view().scrollTop).toBe(450);
+        await press(s.swap);
+        expect(view().scrollTop).toBe(0);
+    });
+
     it("回来时先摆出上次看到的，不等服务答复", async () => {
         const server = serveInsight({ reading: reading() });
         await open();

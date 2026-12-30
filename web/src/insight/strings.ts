@@ -114,6 +114,12 @@ export const s = pick(
             `第 ${pages.join("、")} 页没有可读的文字，多半是扫描图。`,
         legacy: "这是早期的文字版。",
         renew: "换成新版精读",
+        replaced: "精读换成了新写的一份",
+        swapped: "换成了另一份精读",
+        kept: (agent: string, date: string) =>
+            `另一份是 ${agent} ${date}写的，还留着。`,
+        keptEarly: "早期的文字版还留着。",
+        swap: "换成那份",
         unfold: "更多",
         unfoldPart: (part: string) => `更多：${part}`,
         written: (agent: string, pages: number, date: string) =>
@@ -159,6 +165,7 @@ export const s = pick(
             n ? `正在写，已写好 ${n} 节` : "正在通读原文",
         rowWaiting: "排队中",
         rowStopped: (n: number) => `停在第 ${n} 节之后`,
+        rowKept: (why: string) => `重写没有完成：${why}`,
         open: "打开",
         startOne: "精读",
         startAll: (n: number) => `精读全部 ${n} 篇`,
@@ -258,6 +265,12 @@ export const s = pick(
             `No readable text on page ${pages.join(", ")}, probably scanned images.`,
         legacy: "This is an early, text-only version.",
         renew: "Replace with a New Close Reading",
+        replaced: "Replaced with the new close reading",
+        swapped: "Switched to the other version",
+        kept: (agent: string, date: string) =>
+            `Another version, written by ${agent} on ${date}, is still here.`,
+        keptEarly: "The early, text-only version is still here.",
+        swap: "Switch to It",
         unfold: "more",
         unfoldPart: (part: string) => `more: ${part}`,
         written: (agent: string, pages: number, date: string) =>
@@ -313,6 +326,7 @@ export const s = pick(
         rowWaiting: "Waiting",
         rowStopped: (n: number) =>
             `Stopped after ${n} part${n === 1 ? "" : "s"}`,
+        rowKept: (why: string) => `The rewrite didn’t finish: ${why}`,
         open: "Open",
         startOne: "Read",
         startAll: (n: number) => `Read All ${n}`,

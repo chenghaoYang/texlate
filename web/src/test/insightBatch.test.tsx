@@ -169,6 +169,21 @@ describe("批量精读", () => {
         expect(server.send).toHaveBeenCalledWith(asked("refresh", "b"));
     });
 
+    it("换新版时额度用完，说清没换成的原因，换个助手接着换新版", async () => {
+        installAssistants();
+        const why = "Codex 额度用完了，1 月 5 日 07:43 恢复";
+        const kept = { legacy: true, error: why, agent: "codex" } as const;
+        const server = serve({ a: brief(kept), b: brief({ legacy: true }) });
+        await open("a", "b");
+        expect(words(".insight-row small")).toEqual([
+            s.rowKept(why),
+            "又快又准。",
+        ]);
+        button("换 Antigravity 写")!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledWith(asked("refresh", "a", "b"));
+    });
+
     it("写到一半断开，说明情况，自己重新连上", async () => {
         const server = serve({ a: brief({ status: "running" }) });
         await open("a");

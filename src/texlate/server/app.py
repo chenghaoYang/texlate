@@ -31,6 +31,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from texlate import __version__
 from texlate.channels import ChannelStore
 from texlate.core.config import ENV_COMPILE_TIMEOUT
+from texlate.core.fs import UnreadableError
 from texlate.server.auth import BYOK_FIELDS, server_salt
 from texlate.server.events import EventBus
 from texlate.server.http import (
@@ -293,6 +294,10 @@ def create_app(  # noqa: C901, PLR0913, PLR0915 -- 装配阶梯 + 闭包面平�
     @app.exception_handler(TransitionError)
     async def _transition_409(_req: Request, exc: TransitionError) -> JSONResponse:
         return _json_error(409, str(exc), "invalid_transition")
+
+    @app.exception_handler(UnreadableError)
+    async def _unreadable_500(_req: Request, exc: UnreadableError) -> JSONResponse:
+        return _json_error(500, str(exc), "internal")
 
     @app.exception_handler(StoreError)
     async def _store_500(_req: Request, exc: StoreError) -> JSONResponse:

@@ -134,14 +134,22 @@ _BAD_ESCAPE = re.compile(r'\\(?!["\\/bfnrtu])')
 _QUOTE = re.compile(
     r'(\\.|[{\[,:]\s*"|"(?=\s*(?:[}\]:]|,\s*(?:["{\[\d-]|true|false|null))))|"'
 )
+_OBJECT = re.compile(r'\{\s*"')
+#: 一行开头的对象，正写到第一个字段名的前引号
+_LINE = re.compile(r'(?<=\n)\{\s*"$')
+#: 这几个字段只会是一块或结尾那一行的第一个，正写到后引号；里层的对象从不这样开头
+_RECORD = re.compile(r'\{\s*"(?:type|part|followups|questions)"$')
+#: 认对象的开头时往回看这么多个字
+_NEAR = 40
 _JSON = json.JSONDecoder(strict=False)
 
 
 class ObjectStream:
     """从任意切分的文本里依次取出顶层 JSON 对象，围栏、说明与数组括号一律跳过。
 
-    约定每个对象独占一行。字符串里漏了转义的双引号会让程序找不到对象的结尾；遇到下一行
-    开头的 ``{`` 就重新认起，写坏的那一个补得好就补，补不好才丢掉。
+    约定每个对象独占一行。漏了转义的双引号、少写的右花括号都会让程序找不到对象的结尾；
+    看到下一个对象的开头就重新认起，写坏的那一个补得好就补，补不好才丢掉。整份回答又
+    包在一个对象里的，照样逐个取出。
     """
 
     def __init__(self, last: str = "") -> None:
@@ -156,6 +164,8 @@ class ObjectStream:
         self._depth = 0
         self._quoted = False
         self._escaped = False
+        #: 正在读外面包着的那个对象
+        self._wrapped = False
 
     def feed(self, text: str) -> list[dict[str, Any]]:
         """追加一段输出，返回其中刚刚完整的对象。"""
@@ -164,16 +174,16 @@ class ObjectStream:
         while self._at < len(self._text):
             char = self._text[self._at]
             self._at += 1
-            if line := self._next_line(char):
-                found.extend(self._decode(self._text[:line]))
-                self._begin(line)
-            elif self._depth:
+            if self._depth == 0:
+                self._seek(char)
+            elif start := self._next(char):
+                found.extend(self._give_up(self._text[:start].rstrip()))
+                self._begin(start)
+            else:
                 self._scan(char)
                 if self._depth == 0:
                     found.extend(self._decode(self._text[: self._at]))
                     self._text, self._at = self._text[self._at :], 0
-            elif char == "{":
-                self._begin(self._at - 1)
         if self._depth == 0:
             self._text, self._at = "", 0
         return found
@@ -181,6 +191,9 @@ class ObjectStream:
     def close(self) -> list[dict[str, Any]]:
         """输出到此为止。写到一半的对象补得好就返回，补不好的计入 ``broken``。"""
         rest = self._text if self._depth else ""
+        if self._last and f'"{self._last}"' in rest:
+            # 结尾那一行只差右花括号，也算写完了；写到一半的块则宁可重写。
+            rest += "}" * self._depth
         self._text, self._at, self._depth = "", 0, 0
         return self._decode(rest) if rest else []
 
@@ -190,13 +203,38 @@ class ObjectStream:
         self._at = self._depth = 1
         self._quoted = self._escaped = False
 
-    def _next_line(self, char: str) -> int:
-        """以为还在字符串里、其实已经另起一行写下一个对象时，那一行的起点；否则为 0。"""
-        if char == '"' and self._quoted and not self._escaped:
-            line = self._text.rfind("\n{", 0, self._at) + 1
-            if not self._text[line + 1 : self._at - 1].strip():
-                return line
+    def _seek(self, char: str) -> None:
+        """在对象之外，找下一个对象的开头。"""
+        if char == "{":
+            self._begin(self._at - 1)
+        elif self._wrapped and char in '"}':
+            self._wrapped = False
+            if char == '"':
+                # 外面那个对象剩下的字段自成一个，由它自己的右花括号收尾。
+                self._text = "{" + self._text[self._at - 1 :]
+                self._begin(0)
+
+    def _next(self, char: str) -> int:
+        """这一个还没收尾，却已经写起下一个时，下一个的起点；否则为 0。"""
+        if char != '"':
+            return 0
+        near = max(self._at - _NEAR, 1), self._at
+        if record := _RECORD.search(self._text, *near):
+            return record.start()
+        line = _LINE.search(self._text, *near)
+        # 引号配错了对，或者前面不是该接着写一个值的地方，才说明上一个没有收尾。
+        if line and (
+            self._quoted or self._text[: line.start()].rstrip()[-1] not in "[,:"
+        ):
+            return line.start()
         return 0
+
+    def _give_up(self, chunk: str) -> list[dict[str, Any]]:
+        """不再等 ``chunk`` 收尾：可能少写了右花括号，也可能是包在外面的那一层。"""
+        if chunk.endswith("[") and '"type"' not in chunk:
+            self._wrapped = True
+            return []
+        return self._decode(chunk.rstrip(",") + "}" * self._depth)
 
     def _scan(self, char: str) -> None:
         """对象内部逐字推进，只跟踪字符串边界与括号层数。"""
@@ -220,7 +258,8 @@ class ObjectStream:
                 continue
             self.ended = self.ended or self._last in value
             return [value]
-        self.broken += 1
+        # 说明文字里也会有花括号，后面跟着字段名的才是对象。
+        self.broken += bool(_OBJECT.match(chunk))
         return []
 
 

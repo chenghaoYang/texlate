@@ -156,8 +156,9 @@ export function createNavController(store: ReaderStore) {
             }
         }
         const placed = !!spot || Object.keys(positions).length > 0;
-        // 精读自己记着停在哪里，这里只记这一篇上次看的是精读
-        if (!placed && !(mode === "insight" && store.info())) return;
+        // 精读没有窗格，自己记着停在哪里；进出精读时，这里只记换成了哪种视图
+        const around = [mode, store.mode()].includes("insight");
+        if (!placed && !(around && store.info())) return;
         const state: ReadingState = {
             positions,
             spot: spot ?? undefined,
@@ -836,6 +837,8 @@ export function createNavController(store: ReaderStore) {
                 goPanes(next, place);
             }
         }
+        // 从精读换回来，不等窗格排好就先记下，这之前离开也算数
+        if (store.mode() === "insight") saveNow({ mode: next });
         onNavBegin();
         store.setMode(next);
         // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
