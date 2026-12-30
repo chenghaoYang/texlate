@@ -59,6 +59,7 @@ export default function Trend(props: { direction: Direction }) {
                     }
                     rest={compared()}
                     readout={readout()}
+                    focus={focus}
                     data={{
                         columns: [
                             s.monthHead,
@@ -72,8 +73,6 @@ export default function Trend(props: { direction: Direction }) {
                         ]),
                     }}
                     onKey={(e) => focus.key(e, stepping(months().length))}
-                    onLeave={() => focus.hover(-1)}
-                    onBlur={focus.clear}
                 >
                     <div class="months">
                         <For each={sizes()}>
