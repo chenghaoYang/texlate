@@ -33,6 +33,9 @@ const R1 = {
     pages: 22,
 };
 
+/** 左边那页纸上印着的字 */
+const sheet = () => text($$(".home-leaf")[0]);
+
 describe("把一篇论文交给翻译页", () => {
     it("焦点不在输入框时粘贴链接也直接收下，写明是哪篇，等人按开始", async () => {
         const server = await openTranslate({ arxiv: { "2501.12948": R1 } });
@@ -71,6 +74,7 @@ describe("把一篇论文交给翻译页", () => {
             at: "#/arxiv/2501.12949",
         });
         expect(title()).toBe("Linked Paper");
+        expect(sheet()).toContain("Linked Paper");
         expect(server.translate).not.toHaveBeenCalled();
         // 地址换回翻译页，返回时不会又认一遍
         expect(route()).toEqual({ page: "home" });
