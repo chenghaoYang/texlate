@@ -25,7 +25,7 @@ import FrontPage, { GreyLines } from "./FrontPage";
 import Leaf from "./Leaf";
 import PageStrip from "./PageStrip";
 import type { ProofView } from "./proof";
-import { faceOf, front, phase, stage } from "./stage";
+import { faceOf, front, phase, stage, titleOf } from "./stage";
 import { s } from "./strings";
 
 /** 公式的排版体积大，真有译文可看时才取 */
@@ -95,7 +95,10 @@ function Page(props: { side: Side; kind: string; view: ProofView }) {
                 >
                     {(item) => (
                         <FrontPage
-                            face={item().face}
+                            face={{
+                                ...item().face,
+                                title: titleOf(item()),
+                            }}
                             arxivId={item().arxivId}
                             looking={item().looking}
                         />

@@ -13,6 +13,7 @@ from reading_kit import mark, said, write_paper
 from texlate.pipeline.tex_base import parse_base
 from texlate.server.reading.inline import plain
 from texlate.server.reading.proof import read_proof
+from texlate.server.schemas.explore import PaperCard
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -180,12 +181,14 @@ def test_translating_again_has_no_proof_until_it_is_accepted(
     assert client.get(f"/api/task/{running}/proof").json()["pages"] == []
 
 
-def test_an_arxiv_number_is_checked_before_it_is_looked_up(
+def test_papers_that_cannot_be_found_are_left_out(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    card = PaperCard(key="arxiv:2612.00001", arxiv_id="2612.00001", title="Draft")
+    client.app.state.explore_sources.cache.put("card", "2612.00001", card.model_dump())
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
-    refused = client.get("/api/arxiv/not-a-paper")
-    assert refused.status_code == HTTPStatus.BAD_REQUEST
-    assert refused.json()["code"] == "invalid_arxiv_id"
-    unknown = client.get("/api/arxiv/2612.00001v2")
-    assert unknown.status_code == HTTPStatus.NOT_FOUND
+    asked = {"ids": ["not-a-paper", "2612.00001v2", "2612.00002"]}
+    found = client.get("/api/arxiv", params=asked)
+    assert found.status_code == HTTPStatus.OK
+    assert [*found.json()["papers"]] == ["2612.00001v2"]
+    assert found.json()["papers"]["2612.00001v2"]["title"] == "Draft"

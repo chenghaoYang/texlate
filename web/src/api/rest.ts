@@ -9,7 +9,7 @@ import {
     type AgentName,
     type AgentTrial,
     type AgentTrials,
-    type ArxivPaper,
+    type ArxivPapers,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -85,6 +85,9 @@ const READER_TIMEOUT_MS = 60_000;
 
 /** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
 const LIBRARY_TIMEOUT_MS = 60_000;
+
+/** 问 arXiv 的宽限：服务端每三秒才能问它一次，前面有别的事时要排队 */
+const ARXIV_TIMEOUT_MS = 60_000;
 
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -387,9 +390,12 @@ export const api = {
         throw new Error("Incomplete task list");
     },
 
-    /** 开始翻译之前认一认是哪篇：题目、作者、页数与摘要 */
-    arxivPaper: (arxivId: string) =>
-        request<ArxivPaper>(`/arxiv/${encodeURIComponent(arxivId)}`),
+    /** 几篇论文的题目、作者、页数与摘要，键是问的编号；没有查到的不在里面 */
+    arxivPapers: (ids: readonly string[]) =>
+        request<ArxivPapers>(
+            `/arxiv?${new URLSearchParams(ids.map((id) => ["ids", id]))}`,
+            { signal: AbortSignal.timeout?.(ARXIV_TIMEOUT_MS) ?? null },
+        ),
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),
