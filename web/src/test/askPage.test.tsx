@@ -410,10 +410,10 @@ describe("停下与没答完", () => {
         expect(button(s.stop)).toBeUndefined();
     });
 
-    it("说明有几处没通过核对", async () => {
-        serve(thread("a", [turn("问题", { dropped: 2 })]));
+    it("没通过核对的和格式不对的分开说，不混成一个数", async () => {
+        serve(thread("a", [turn("问题", { dropped: 2, garbled: 1 })]));
         await open("#/ask/a");
-        expect($(".ask-aside").textContent).toBe(s.dropped(2));
+        expect(words(".ask-aside")).toEqual([s.dropped(2), s.garbled(1)]);
     });
 });
 
