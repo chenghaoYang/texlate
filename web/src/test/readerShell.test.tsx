@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     openTaskEvents: vi.fn(),
     retry: vi.fn(),
     sharePack: vi.fn(),
+    deleteTask: vi.fn(),
 }));
 vi.mock("../api/client", async (original) =>
     (await import("./_taskkit")).clientModuleMock(original, mocks),
@@ -56,12 +57,14 @@ const menu = async () => {
     return $$("[role^=menuitem]").map(text);
 };
 
-beforeEach(() => {
+beforeEach(async () => {
     clearReadingCacheForTest();
     localStorage.clear();
     window.location.hash = `#/reader/${TID}`;
     resetRouterForTest();
     resetReaderMocks(mocks, TID);
+    // 问过的信息会一直留着用，不清掉，每个用例看到的都是第一个用例的论文
+    await taskStore.remove(TID);
 });
 afterEach(() => {
     lastView.set("split");
@@ -127,10 +130,11 @@ describe("还没有论文可读", () => {
     });
 
     it("打不开时说原因，能再试一次", async () => {
-        mocks.reader.mockRejectedValueOnce(new ApiError(500, "磁盘读不出来"));
+        mocks.reader.mockRejectedValue(new ApiError(500, "磁盘读不出来"));
         await open();
         expect(text($$(".rd-blank")[0])).toContain("磁盘读不出来");
         expect(immersive()).toBe(false);
+        mocks.reader.mockResolvedValue(pdfInfo(TID));
         await choose(s.reload);
         for (let i = 0; i < 6; i++) await flush();
         expect(panes()).toBe(2);

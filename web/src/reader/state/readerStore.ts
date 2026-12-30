@@ -1072,11 +1072,10 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const citeIndex = createMemo(() => buildCiteIndex(dual()));
 
     const downloads = createMemo<TaskDownload[]>(() => {
-        const m = manifest();
-        const arts: Record<string, string> = m
-            ? Object.fromEntries(
-                  Object.entries(m.artifacts).map(([k, e]) => [k, e.url]),
-              )
+        // 清单还没取到，或者是空的，就看任务自己带着哪些文件
+        const listed = Object.entries(manifest()?.artifacts ?? {});
+        const arts: Record<string, string> = listed.length
+            ? Object.fromEntries(listed.map(([kind, { url }]) => [kind, url]))
             : (live()?.done?.artifacts ?? task()?.artifacts ?? {});
         const items: TaskDownload[] = downloadItems(arts);
         if (citeIndex().size > 0 || keptRefs.count() > 0) {
