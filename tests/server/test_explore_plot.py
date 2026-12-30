@@ -1330,6 +1330,21 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         "Top-1 准确率达到 81.2%，时延为 95 ms。",
         "TreeDraft 81.2 95",
     ),
+    "the accuracy of the caption told as an error rate": (
+        table("lcc", r"Method & MMLU & ARC\\", ROWS.replace("95", "95.9"), PERCENT),
+        SCORES.replace("准确率", "错误率"),
+        "TreeDraft 81.2 95.9",
+    ),
+    "the accuracy of the caption told as a setting": (
+        table("lcc", r"Method & MMLU & ARC\\", ROWS.replace("95", "95.9"), PERCENT),
+        Stat(value="81.2", unit="%", label="稀疏度", note="另一处是 95.9%"),
+        "TreeDraft 81.2 95.9",
+    ),
+    "tokens a second told as milliseconds": (
+        table("lcc", r"Method & Acc. (\%) & Tok/s\\", ROWS.replace("95", "95.5")),
+        MS,
+        "TreeDraft 81.2 95.5",
+    ),
     # 单位和写法
     "seconds in the caption": (
         table(
