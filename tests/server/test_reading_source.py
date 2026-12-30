@@ -339,6 +339,17 @@ def test_numbering_set_inside_an_environment_ends_with_it(tmp_path: Path) -> Non
     assert {key: _number(outline, key) for key in wanted} == wanted
 
 
+def test_of_two_labels_with_one_name_the_last_counts(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"\begin{figure}\caption{Old}\label{f}\end{figure}"
+        r"\begin{figure}\caption{New}\label{f}\end{figure}"
+        r"\begin{lstlisting}[caption={Old},label=c]x\end{lstlisting}"
+        r"\begin{lstlisting}[caption={New},label=c]x\end{lstlisting}",
+    )
+    assert [_number(outline, key) for key in "fc"] == ["2", "2"]
+
+
 def test_wrapped_algorithms_do_not_use_up_figure_numbers(tmp_path: Path) -> None:
     outline = _outline(
         tmp_path,

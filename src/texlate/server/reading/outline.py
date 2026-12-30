@@ -410,7 +410,7 @@ class _Walker:
         span = env.inner + title.end() + 1, env.inner + close - 1
         self.out.captions.append(Caption(kind, number, env.start, *span, env))
         if label := re.search(r"\blabel\s*=\s*\{?([^,{}\]]+)", options):
-            self.out.labels.setdefault(label[1].strip(), self.current)
+            self.out.labels[label[1].strip()] = self.current
 
     def _end(self, match: re.Match[str]) -> None:
         name = match["env"].strip()
@@ -521,8 +521,8 @@ class _Walker:
         return (pos + 1, end - 1) if end else None
 
     def _on_label(self, match: re.Match[str]) -> None:
-        if key := match["key"].strip():
-            self.out.labels.setdefault(key, self.current)
+        if key := match["key"].strip():  # 重名的标签，LaTeX 认最后一个
+            self.out.labels[key] = self.current
 
     def _on_section(self, match: re.Match[str]) -> None:
         span = self._argument(match.end())
