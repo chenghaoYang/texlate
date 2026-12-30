@@ -27,8 +27,8 @@ export const paper = (over: Partial<LibraryPaper> = {}): LibraryPaper => ({
     enriched: false,
     takeaway: "",
     pages: 0,
+    reading: "unopened",
     place: null,
-    finished: false,
     marked: false,
     group_id: null,
     decided: false,
@@ -91,9 +91,11 @@ function apply(
         for (const id of ids) {
             const marked = action.action !== "unmark";
             papers[id].marked = marked;
-            papers[id].finished = marked
-                ? action.action === "read"
-                : before[id].finished;
+            papers[id].reading = !marked
+                ? before[id].reading
+                : action.action === "read"
+                  ? "finished"
+                  : "unopened";
             papers[id].place =
                 action.action === "unread" ? null : before[id].place;
         }
@@ -127,9 +129,9 @@ export function libraryServer(
     const edit = vi.spyOn(api, "editLibrary").mockImplementation((action) => {
         edits.push(action);
         const papers = apply(data, before, action).map((id) => {
-            const { group_id, decided, place, finished, marked } =
+            const { group_id, decided, reading, place, marked } =
                 data.papers[id];
-            return [id, { group_id, decided, place, finished, marked }];
+            return [id, { group_id, decided, reading, place, marked }];
         });
         return Promise.resolve(
             structuredClone({

@@ -22,7 +22,15 @@ import {
 } from "./entries";
 import { showDownloads } from "./files";
 import { ASK_LIMIT, askAbout, paperCommands, type At } from "./paperCommands";
-import { canRerun, engineMenu, remedyOf, rerun, stop } from "./runs";
+import { troubleOf } from "./progress";
+import {
+    canRerun,
+    engineMenu,
+    remedyOf,
+    rerun,
+    stop,
+    worthRerun,
+} from "./runs";
 import { keep } from "./saved";
 import { a } from "./strings";
 import { canStudy, study } from "./study";
@@ -39,9 +47,10 @@ const USUAL = [
         "library.ask",
         "library.stop",
         "library.rerun",
+        "library.key",
     ],
     ["library.keep", "library.read"],
-    ["library.group", "library.link"],
+    ["library.group", "library.link", "library.cite", "library.reveal"],
     ["library.remove"],
 ];
 
@@ -108,6 +117,12 @@ export function createActions(desk: Desk) {
         const explore = !settingsStore.serverMode();
         const studied = entries.filter(canStudy);
         const doomed = removable(entries).length;
+        const tasks = entries.map(({ task }) => task);
+        const active = tasks.filter(({ status }) => !isTerminal(status));
+        /** 单独一篇时，原样再来多半没用的也给，由人决定；几篇里只算有可能译成的 */
+        const again = tasks.filter(one ? canRerun : worthRerun);
+        const locked = tasks.find((task) => troubleOf(task)?.remedy === "key");
+        const unlock = locked && (one || explore) && remedyOf(locked);
         const common = paperCommands(items, at);
         const only = (test: unknown, ...commands: Command[]): Command[] =>
             test ? commands : [];
@@ -168,12 +183,30 @@ export function createActions(desk: Desk) {
                     run: () => askAbout(items, a.compareQuestion),
                 }),
                 ...common.ask,
-                ...only(state === "active", {
+                ...only(active.length, {
                     id: "library.stop",
-                    label: a.stop,
+                    label: a.stop(active.length, n),
                     icon: "stop",
-                    run: () => void stop(task!),
+                    run: () => void stop(active),
                 }),
+                ...only(again.length, {
+                    id: "library.rerun",
+                    label: a.rerun(again.length, n),
+                    icon: "retry",
+                    // 都能读了，只是有几段没译成，很少需要
+                    rare: canRead,
+                    run: () => void rerun(again),
+                }),
+                ...(unlock
+                    ? [
+                          {
+                              id: "library.key",
+                              label: unlock.label,
+                              icon: "settings" as const,
+                              run: () => unlock.run(document.body),
+                          },
+                      ]
+                    : []),
             ],
             [...common.keep, ...common.read, ...common.group],
             [
@@ -190,8 +223,10 @@ export function createActions(desk: Desk) {
             ],
             [
                 ...common.link,
+                ...common.cite,
                 ...common.title,
                 ...common.pdf,
+                ...common.reveal,
                 ...only(task && isTerminal(task.status) && state !== "failed", {
                     id: "library.files",
                     label: a.files,
@@ -220,14 +255,12 @@ export function createActions(desk: Desk) {
                     run: () =>
                         navigate({ page: "home", arxivId: task!.arxiv_id! }),
                 }),
-                ...only(task && canRerun(task), {
-                    id: "library.rerun",
-                    label: a.rerun,
-                    icon: "retry",
-                    run: () => void rerun(task!),
-                }),
+                // 没有译过的谈不上换引擎
                 ...only(
-                    task && canRerun(task) && !!task.arxiv_id,
+                    one &&
+                        again.length &&
+                        task!.status !== "needs_auth" &&
+                        task!.arxiv_id,
                     nested(
                         {
                             id: "library.engine",

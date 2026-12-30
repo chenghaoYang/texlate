@@ -24,6 +24,7 @@ import "./abortAny";
 import { PDF_ASSETS } from "../../pdfAssets";
 import type { DocId } from "../logic/alignment";
 import { tameEditor } from "./editorManager";
+import { createMarkBar } from "./MarkBar";
 import {
     keepHighlights,
     type HighlightShelf,
@@ -270,10 +271,17 @@ export function createPdfSession(opts: {
             });
     };
 
-    const onEditorManager = (e: { uiManager: object }) =>
+    const onEditorManager = (e: { uiManager: { delete(): void } }) =>
         tameEditor(e.uiManager, {
             container: opts.container,
             active: () => opts.active?.() ?? true,
+            bar: (mark) =>
+                createMarkBar({
+                    mark,
+                    container: opts.container,
+                    sheet: () => viewer.getPageView(mark.pageIndex),
+                    onDelete: () => e.uiManager.delete(),
+                }),
         });
 
     eventBus.on("pagesinit", onPagesInit);

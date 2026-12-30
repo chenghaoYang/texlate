@@ -1,4 +1,4 @@
-r"""论文源码的线性视图：``\input`` 的文件就地展开，每个字符都能回到原文件。
+r"""论文源码的线性视图：``\input`` 与代码文件就地展开，每个字符都能回到原文件。
 
 译块在库里只有「文件 + 偏移」，并按文件名排列；正文顺序、插图位置和公式都要回到
 源码才能还原。``PaperSource`` 把整篇源码接成一段文本，提供两种坐标的互换，
@@ -44,10 +44,19 @@ if TYPE_CHECKING:
 #: 全文字符上限。正常论文不到 1 MB，超过即停止展开，避免自我膨胀的源码耗尽内存。
 MAX_CHARS: Final = 12 << 20
 
+#: 把一个文件原样印出来的命令 → 放它的代码环境；最后一个参数是文件名。
+_PRINTS: Final = {
+    "lstinputlisting": "lstlisting",
+    "inputminted": "minted",
+    "verbatiminput": "verbatim",
+    "VerbatimInput": "Verbatim",
+}
 _INPUT = re.compile(
     r"\\(input|include|@input|subfile|includestandalone|import|subimport"
-    r"|InputIfFileExists)(?![A-Za-z@])"
+    rf"|InputIfFileExists|{'|'.join(_PRINTS)})(?![A-Za-z@])"
 )
+#: 只印其中几行时的设置。
+_LINE_RANGE = re.compile(r"\b(first|last)line\s*=\s*\{?(\d{1,9})")
 _BARE_NAME = re.compile(r"[A-Za-z0-9._/+-]+")
 _VERBATIM_BEGIN = re.compile(
     rf"\\begin\s*\{{({'|'.join(map(re.escape, sorted(VERBATIM_ENVS)))})\}}"
@@ -86,7 +95,7 @@ _IF_PRIMITIVES: Final = (
 
 @dataclass(frozen=True, slots=True)
 class _Run:
-    """线性文本里连续取自同一文件的一段；``inserted`` 是命令展开后补进来的文字。"""
+    """线性文本里连续取自同一文件的一段；``inserted`` 是补进来的，见 ``inserted``。"""
 
     start: int
     file: str
@@ -153,6 +162,12 @@ class PaperSource:
         run = self._runs[max(0, bisect_right(self._runs, pos, key=_start) - 1)]
         return run.file, run.offset + (0 if run.inserted else pos - run.start)
 
+    def inserted(self, pos: int) -> bool:
+        """``pos`` 处的文字是不是补进来的：命令展开的内容，或者从别的文件读来的代码。"""
+        return self._runs[
+            max(0, bisect_right(self._runs, pos, key=_start) - 1)
+        ].inserted
+
     def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
         """从这一段里开始的定义；它们没有可见内容。"""
         first, last = (
@@ -194,12 +209,9 @@ class _Loader:
     def add(self, path: Path, stack: tuple[Path, ...], *, shell: bool) -> None:
         """追加一个文件；``shell`` 表示它自带文档外壳，只取正文部分。"""
         check()
-        try:
-            text = decode_tex(read_input_blob(str(path)))
-        except OSError as error:
-            if error.errno in _ABSENT:
-                return
-            raise UnreadableError(_SHOWN) from error
+        text = _read(path)
+        if text is None:
+            return
         shown = _show_inline_literals(text, mask_tex(text, keep_verbatim=True))
         view = _show_verbatim_edges(text, mask_tex(text), shown)
         ends = _comment_ends(text, shown)
@@ -213,13 +225,51 @@ class _Loader:
             stop = end.start()
         file = path.relative_to(self.root).as_posix()
         pos = start
-        for at, after, target, own_shell in self._inputs(text, view, start, stop, path):
-            if target in stack or target == path or len(stack) >= MAX_INPUTS:
+        for command, after, target in self._inputs(text, view, start, stop, path):
+            printed = command[1] in _PRINTS
+            looped = target in stack or target == path or len(stack) >= MAX_INPUTS
+            if looped and not printed:
                 continue
-            self._push(file, layers, pos, at)
-            self.add(target, (*stack, path), shell=own_shell)
+            self._push(file, layers, pos, command.start())
+            if printed:
+                self._print(file, layers, command, after, target)
+            else:
+                shell = command[1] in {"subfile", "includestandalone"}
+                self.add(target, (*stack, path), shell=shell)
             pos = after
         self._push(file, layers, pos, stop)
+
+    def _print(
+        self,
+        file: str,
+        layers: tuple[str, str, str],
+        command: re.Match[str],
+        after: int,
+        target: Path,
+    ) -> None:
+        r"""把 ``\lstinputlisting[选项]{文件}`` 换成装着那个文件的代码环境，选项留在原处。"""
+        check()
+        if self.size >= MAX_CHARS:
+            return
+        name = layers[0].rfind("{", command.end(), after)
+        chosen = dict(_LINE_RANGE.findall(layers[0], command.end(), name))
+        first, last = (int(chosen.get(key, 0)) for key in ("first", "last"))
+        lines = (_read(target) or "").splitlines()[max(first - 1, 0) : last or None]
+        env, at = _PRINTS[command[1]], command.start()
+        self._insert(file, at, f"\\begin{{{env}}}")
+        self._push(file, layers, command.end(), name)
+        hidden = "\n".join(" " * len(line) for line in lines)
+        self._insert(file, at, "\n".join(lines), hidden)
+        self._insert(file, at, f"\n\\end{{{env}}}")
+
+    def _insert(self, file: str, at: int, text: str, view: str | None = None) -> None:
+        """补进一段文字，算在 ``at`` 处；``view`` 是遮掉内容以后的样子。"""
+        text = text[: MAX_CHARS - self.size]
+        self.runs.append(_Run(self.size, file, at, len(text), inserted=True))
+        self.texts.append(text)
+        self.shown.append(text)
+        self.views.append(text if view is None else view[: len(text)])
+        self.size += len(text)
 
     def _push(
         self, file: str, layers: tuple[str, str, str], start: int, stop: int
@@ -236,8 +286,8 @@ class _Loader:
 
     def _inputs(
         self, text: str, view: str, start: int, stop: int, path: Path
-    ) -> Iterator[tuple[int, int, Path, bool]]:
-        """依次给出可展开的引用：命令起点、终点、目标文件、是否自带文档外壳。"""
+    ) -> Iterator[tuple[re.Match[str], int, Path]]:
+        """依次给出可展开的引用：命令、它的终点、目标文件。"""
         pos = start
         while match := _INPUT.search(view, pos, stop):
             pos = match.end()
@@ -254,20 +304,26 @@ class _Loader:
             if not target.is_relative_to(self.root):
                 continue
             pos = after
-            yield (
-                match.start(),
-                after,
-                target,
-                match[1] in {"subfile", "includestandalone"},
-            )
+            yield match, after, target
+
+
+def _read(path: Path) -> str | None:
+    """文件里的文字；没有这个文件时为 ``None``，一时读不出来时抛 ``UnreadableError``。"""
+    try:
+        return decode_tex(read_input_blob(str(path)))
+    except OSError as error:
+        if error.errno in _ABSENT:
+            return None
+        raise UnreadableError(_SHOWN) from error
 
 
 def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
     """读取文件名实参，返回（文件名，实参之后的位置）；计算得到的文件名不展开。"""
     pos = ws_skip(text, pos)
-    if command == "includestandalone" and text[pos : pos + 1] == "[":
-        close = text.find("]", pos)
-        pos = ws_skip(text, close + 1) if close > 0 else pos
+    if command == "includestandalone" or command in _PRINTS:
+        pos = ws_skip(text, match_bracket(text, pos) or pos)
+    if command == "inputminted":  # 文件名前面是语言
+        pos = ws_skip(text, match_brace(text, pos) or pos)
     if text[pos : pos + 1] != "{":
         bare = _BARE_NAME.match(text, pos)
         if bare is None or command not in {"input", "@input"}:
@@ -326,9 +382,9 @@ def _show_verbatim_edges(text: str, view: str, shown: str) -> str:
         close = text.find(f"\\end{{{match[1]}}}", match.end())
         if close < 0:
             break
-        inner = match.end()
-        if text[inner : inner + 1] == "[":
-            inner = match_bracket(text, inner) or inner
+        inner = match_bracket(text, match.end()) or match.end()
+        if match[1].startswith("minted"):  # 选项后面还有语言
+            inner = match_brace(text, inner) or inner
         end = close + len(match[1]) + 6
         parts += (view[pos : match.start()], text[match.start() : inner])
         parts += (view[inner:close], text[close:end])

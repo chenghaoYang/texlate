@@ -69,12 +69,6 @@
     color: var(--ink);
     font-weight: 600;
 }
-.today-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--gap-3);
-}
 
 /* ---------- 大卡的行 ---------- */
 
@@ -274,21 +268,10 @@
     rotate: var(--turn);
     transform-origin: 50% 0;
 }
-/* 夹子 */
-.story-hung::before {
-    content: "";
-    position: absolute;
+.story-hung > .paper-clip {
     top: -9px;
     left: 50%;
-    z-index: 1;
-    width: 9px;
-    height: 24px;
     translate: -50%;
-    border-radius: 2.5px;
-    background: linear-gradient(90deg, #e9b46f, #cf914a);
-    box-shadow:
-        inset 0 0 0 0.5px rgb(0 0 0 / 0.18),
-        0 1px 3px rgb(0 0 0 / 0.3);
 }
 .story-hung .paper-face {
     margin-top: 6px;
@@ -688,77 +671,8 @@
     font: 400 var(--text-body) var(--font-ui);
 }
 
-/* ---------- 大牌子：空、编排中、连不上 ---------- */
+/* ---------- 还在等 ---------- */
 
-.today-plaque,
-.today-end {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    border-radius: var(--radius-card);
-    color: var(--print);
-    box-shadow: var(--lift-1);
-}
-:is(.today-plaque, .today-end) > .paper-art {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-}
-.today-plaque {
-    display: flex;
-    height: clamp(420px, 100svh - 240px, 560px);
-}
-.today-plaque > div:last-child {
-    display: flex;
-    flex-direction: column;
-    justify-content: end;
-    width: 46%;
-    padding: 36px 28px 40px 40px;
-}
-:is(.today-plaque, .today-end) :is(h2, p) {
-    margin: 0;
-}
-.today-plaque h2 {
-    font: 700 var(--text-large) var(--font-title);
-    text-wrap: balance;
-}
-.today-plaque p {
-    margin-top: 10px;
-    color: var(--print-soft);
-    font: 400 var(--text-lead) var(--font-ui);
-}
-.today-plaque .today-actions {
-    margin-top: 24px;
-}
-.today-plaque .ui-pill:not(.solid) {
-    background: color-mix(in srgb, var(--print) 9%, transparent);
-    color: var(--print);
-}
-.today-progress {
-    display: grid;
-    gap: 8px;
-    margin-top: 28px;
-    color: var(--print-soft);
-    font: 400 var(--text-body) var(--font-ui);
-}
-.today-progress progress {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 5px;
-    border: 0;
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--print) 14%, transparent);
-    overflow: hidden;
-}
-.today-progress ::-webkit-progress-bar {
-    background: none;
-}
-.today-progress ::-webkit-progress-value {
-    border-radius: 3px;
-    background: var(--print);
-    transition: width 0.8s ease-out;
-}
 /* 还没有内容时先摆出版面的样子，字等确实慢了再出来 */
 .today-waiting {
     position: relative;
@@ -822,16 +736,31 @@
     gap: 8px;
     margin-top: 24px;
 }
-.today-wishes > h3,
-.today-end .today-wishes > p {
+.today-wishes > :is(h3, .today-wished) {
     flex-basis: 100%;
     margin: 0;
 }
 .today-wishes > h3 {
     font: 600 var(--text-lead) var(--font-ui);
 }
-.today-end .today-wishes > p {
+.today-wished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+.today-end .today-wished > p {
+    margin: 0;
+    /* 换字的一瞬间是空的。滚到底时少了这一行，整页会往下跳一下 */
+    min-height: 1lh;
     font: 400 var(--text-body) var(--font-ui);
+}
+.today-wished > .ui-link {
+    padding: 0;
+    color: var(--print);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 3px;
 }
 .today-wish {
     display: inline-flex;

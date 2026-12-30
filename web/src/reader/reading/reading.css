@@ -68,6 +68,11 @@
 .read-scroll {
     position: absolute;
     inset: 0;
+    /* 普通的块里，WebKit 会把选中的几段之间和两边直到窗口边上都涂上底色；网格里只涂文字。
+       列宽写死，不然窄窗口里一张放不下的表会把整列撑宽 */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
     overflow: hidden auto;
     container-type: inline-size;
     outline: none;
@@ -319,6 +324,10 @@
     letter-spacing: 0;
     text-autospace: no-autospace;
     hanging-punctuation: none;
+}
+/* 代码和网址里多一个连字符就是另一个名字 */
+.read-type :is(code, .read-link) {
+    hyphens: manual;
 }
 .read-raw {
     color: var(--read-ink-2);

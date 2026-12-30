@@ -1,4 +1,4 @@
-// 继续阅读：最近在读的几篇。最近的一篇占大位置，按钮旁写明从哪里接着读。
+// 继续阅读：最近打开过、还没读完的几篇。最近的一篇占大位置，按钮旁写明从哪里接着读。
 
 import { createMemo, For, Show } from "solid-js";
 import PaperFace from "../paper/PaperFace";
@@ -24,9 +24,13 @@ export default function ContinueReading(props: {
 }) {
     const reading = createMemo(() => {
         const now = states();
-        const open = props.desk
-            .all()
-            .filter(({ id }) => now.get(id) === "reading");
+        const open = props.desk.all().filter(({ id, paper }) => {
+            const state = now.get(id);
+            return (
+                state === "reading" ||
+                (state === "unread" && paper?.reading === "glanced")
+            );
+        });
         return arrange(open, "read").slice(0, MOST);
     });
     /** 论文库重新读取时每一项都是新的，按编号认才不会整排重画 */

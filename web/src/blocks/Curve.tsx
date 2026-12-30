@@ -3,8 +3,15 @@
 
 import { createMemo, For, Show } from "solid-js";
 import { thin } from "./axis";
-import { createWidth } from "./focus";
-import { linear, log, num, tickLabels, withUnit } from "./numbers";
+import { createHeight, createWidth } from "./focus";
+import {
+    linear,
+    log,
+    num,
+    tickLabels,
+    withAxisUnit,
+    withUnit,
+} from "./numbers";
 import {
     logarithmic,
     nudged,
@@ -35,8 +42,10 @@ export default function Curve(props: {
 }) {
     let plot!: HTMLDivElement;
     const width = createWidth(() => plot, 480);
-    const height = () =>
-        Math.round(Math.max(180, Math.min(280, width() * 0.5)));
+    /** 至少这么高；旁边的结果和滑杆更高时，由样式拉到一样高 */
+    const least = () => Math.round(Math.max(180, Math.min(280, width() * 0.5)));
+    const stretched = createHeight(() => plot);
+    const height = () => Math.max(least(), stretched());
     const sweep = (values: Values): (number | undefined)[] => {
         const { input, result } = props;
         return Array.from({ length: SAMPLES + 1 }, (_, i) =>
@@ -124,7 +133,10 @@ export default function Curve(props: {
             <div
                 ref={(el) => (plot = el)}
                 class="bk-canvas grab"
-                style={{ height: `${height()}px` }}
+                style={{
+                    "min-height": `${least()}px`,
+                    "max-height": `${Math.max(least(), width())}px`,
+                }}
                 role="slider"
                 tabindex="0"
                 aria-label={props.input.label}
@@ -219,7 +231,7 @@ export default function Curve(props: {
                 </For>
             </div>
             <p class="bk-axis" style={{ "padding-left": `${left()}px` }}>
-                {props.input.label}
+                {withAxisUnit(props.input.label, props.input.unit)}
                 {logarithmic(props.input) ? ` · ${s.logAxis}` : ""}
             </p>
         </div>

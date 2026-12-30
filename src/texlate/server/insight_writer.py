@@ -117,7 +117,7 @@ class Scribe:
         sections = reading.sections if reading else []
         known = "\n".join(gist(block) for part in sections for block in part.blocks)
         asked = "\n\n".join(
-            f"问: {old.question}\n答: " + "\n".join(map(gist, old.blocks))
+            f"问：{old.question}\n答：" + "\n".join(map(gist, old.blocks))
             for old in [old for old in history if old.blocks][-_KEPT_TURNS:]
         )
         blocks: list[Block] = []
@@ -190,7 +190,7 @@ def gist(block: Block) -> str:
     if isinstance(block, ProseBlock):
         return plain(block.text)
     if isinstance(block, StatsBlock):
-        return "; ".join(f"{i.label} {i.value}{i.unit}" for i in block.items)
+        return "；".join(f"{i.label} {i.value}{i.unit}" for i in block.items)
     return getattr(block, "title", "") or block.type
 
 

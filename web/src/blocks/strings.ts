@@ -106,7 +106,7 @@ export const s = pick(
         aside: (text: string) => `（${text}）`,
         source: "出处",
         from: (where: string) => `出处：${where}`,
-        figureIn: (name: string) => `原图见 ${name}`,
+        figureIn: (name: string) => `原图见《${name}》`,
         by: (who: string) => who && `——${who}`,
         range: (low: string, high: string) => `${low} 到 ${high}`,
         onFrontier: "在边界上",

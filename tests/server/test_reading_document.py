@@ -629,6 +629,95 @@ def test_numbered_boxes_show_their_numbers(
     ]
 
 
+@pytest.mark.parametrize(
+    ("definition", "opening", "title"),
+    [
+        (
+            r"\newtcblisting[auto counter]{prompt}[2][]{title=P\thetcbcounter: #2,#1}",
+            r"\begin{prompt}[label=x]{For sorting}",
+            "box P1:译For sorting",
+        ),
+        (
+            r"\lstnewenvironment{prompt}[1][]{\lstset{language=python,#1}}{}",
+            r"\begin{prompt}[caption=For sorting,label=x]",
+            "listing 1: EN For sorting",
+        ),
+        (
+            "",
+            r"\begin{tcblisting}{listing only,title={For sorting}}",
+            "box EN For sorting",
+        ),
+        (r"\newtcblisting{prompt}{listing only}", r"\begin{prompt}", ""),
+    ],
+)
+def test_code_set_by_the_authors_own_environments_shows_once(
+    tmp_path: Path, definition: str, opening: str, title: str
+) -> None:
+    code = "You are a helpful assistant.\n  Sort {items} and explain every step."
+    env = opening.partition("{")[2].partition("}")[0]
+    lines = _lines(
+        tmp_path,
+        f"{opening}\n{code}\n\\end{{{env}}}\n\n{LONG} See \\ref{{x}}.",
+        rf"\usepackage[listings]{{tcolorbox}}{definition}",
+    )
+    ref = "1" if "label=x" in opening else "?"
+    shown = [title, f"  code: {code}"] if title else [f"code: {code}"]
+    assert lines == [*shown, f"译{LONG} See <{ref}>."]
+
+
+_CODE = "def f(x):\n    return 5 % x\n\n\\end{document}\n"
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        (
+            r"\lstinputlisting[language=Python,caption={Rest [of x]},label=x]{f.py}",
+            ("listing 1: EN Rest [of x]", "  code: "),
+        ),
+        (r"\inputminted[fontsize=\small]{python}{f.py}", ("code: ",)),
+        (r"\verbatiminput{f.py}", ("code: ",)),
+        (r"\VerbatimInput{./f.py}", ("code: ",)),
+    ],
+)
+def test_code_kept_in_a_file_is_read_in(
+    tmp_path: Path, command: str, shown: tuple[str, ...]
+) -> None:
+    document = read_paper(
+        tmp_path,
+        f"{LONG}\n\n{command}\n\nSee \\ref{{x}}. {LONG}\n\n"
+        f"{command.replace(',label=x', '')} This is how it looks. {LONG}",
+        r"\usepackage{listings,minted,verbatim,fancyvrb}",
+        f_py=_CODE,
+    )
+    code = [line + _CODE.rstrip() if "code" in line else line for line in shown]
+    ref = "1" if "label" in command else "?"
+    again = [line.replace("1", "2") if "Rest" in line else line for line in code]
+    assert sketch(document["blocks"]) == [
+        *(f"译{LONG}", *code, f"译See <{ref}>. {LONG}"),
+        *(f"译This is how it looks. {LONG}", *again),
+    ]
+
+
+def test_only_the_lines_asked_for_are_read_in(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\lstinputlisting[firstline=2, lastline=3]{steps.txt}\n\n"
+        f"\\lstinputlisting{{gone.txt}}\n\n{LONG}",
+        steps_txt="one\ntwo\nthree\nfour\n",
+    )
+    assert lines == ["code: two\nthree", f"译{LONG}"]
+
+
+@pytest.mark.parametrize("options", ["", "[linenos, frame=single]"])
+def test_the_language_of_a_code_block_is_not_part_of_the_code(
+    tmp_path: Path, options: str
+) -> None:
+    body = f"\\begin{{minted}}{options}{{Python}}\nx = {{1}}\n\\end{{minted}}"
+    [code] = read_paper(tmp_path, body, r"\usepackage{minted}")["blocks"]
+    assert (code["code"], code["language"]) == ("x = {1}", "python")
+
+
 # -------------------------------------------------------------- 图、表与算法
 
 

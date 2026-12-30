@@ -1,7 +1,9 @@
 // 对论文能做、又不必有论文库页面在场的事。论文库的菜单和快捷键、读论文时的
 // 命令面板都从这里取，名字、按键与可用条件因此处处一致。
 
+import { isTerminal } from "../api/client";
 import { copyText } from "../blocks/capture";
+import { copyCitations } from "../paper/cite";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
 import type { Command } from "../ui/commands";
@@ -15,7 +17,7 @@ import {
     type Entry,
     type Item,
 } from "./entries";
-import { openTranslatedPdf } from "./files";
+import { hasFinder, openTranslatedPdf, showInFinder } from "./files";
 import { createGroup, groupMenu, markRead } from "./filing";
 import { isKept, keep } from "./saved";
 import { a } from "./strings";
@@ -60,11 +62,9 @@ export function paperCommands(items: readonly Item[], at: () => At) {
     const canRead = entries.every(readable);
     const explore = !settingsStore.serverMode();
     const kept = items.every(isKept);
-    const mark = !entries.every((entry) => entry.paper?.finished);
-    const links = items.flatMap((item) => {
-        const id = arxivOf(item);
-        return id ? [`https://arxiv.org/abs/${id}`] : [];
-    });
+    const mark = !entries.every(({ paper }) => paper?.reading === "finished");
+    /** 上传的文件没有编号，不算在内 */
+    const papers = items.map(arxivOf).filter(Boolean);
     return {
         keep: only(explore && canRead, () => ({
             id: "library.keep",
@@ -119,12 +119,31 @@ export function paperCommands(items: readonly Item[], at: () => At) {
             icon: "atlas",
             run: () => navigate({ page: "atlas", focus: keyOf(one!) }),
         })),
-        link: only(links.length, () => ({
+        link: only(papers.length, () => ({
             id: "library.link",
-            label: a.copyLink(n),
+            label: a.copyLink(papers.length),
             icon: "link",
             keys: "⇧⌘C",
-            run: () => void copyText(links.join("\n")),
+            run: () =>
+                void copyText(
+                    papers
+                        .map((id) => `https://arxiv.org/abs/${id}`)
+                        .join("\n"),
+                ),
+        })),
+        cite: only(papers.length, () => ({
+            id: "library.cite",
+            label: a.copyCitation(papers.length),
+            icon: "quote",
+            aliases: ["cite", "bibtex", "参考文献"],
+            run: () => void copyCitations(papers),
+        })),
+        reveal: only(task && isTerminal(task.status) && hasFinder(), () => ({
+            id: "library.reveal",
+            label: a.reveal,
+            icon: "folderOpen",
+            aliases: ["finder", "folder", "文件夹", "位置"],
+            run: () => void showInFinder(task!),
         })),
         title: only(one, () => ({
             id: "library.title",

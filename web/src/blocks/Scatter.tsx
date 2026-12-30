@@ -11,10 +11,9 @@ import { createFocus, createWidth } from "./focus";
 import {
     areYears,
     betterOf,
-    decimals,
+    formatterFor,
     linear,
     log,
-    num,
     tickLabels,
     type Better,
 } from "./numbers";
@@ -138,27 +137,25 @@ export default function Scatter(props: { block: ScatterBlock }) {
             order,
             bounds,
             corner() ? [...lines, corner()!] : lines,
-            (i) => ranks[i] < 2,
+            (i) => !ranks[i],
         );
     });
 
     const sources = createMemo(() =>
         sourcing(points().map((point) => point.cite)),
     );
-    const xDigits = createMemo(() =>
-        decimals(points().map((point) => point.x)),
+    const xText = createMemo(() =>
+        calendar() ? String : formatterFor(points().map((point) => point.x)),
     );
-    const xText = (value: number) =>
-        calendar() ? String(value) : num(value, xDigits());
-    const yDigits = createMemo(() =>
-        decimals(points().map((point) => point.y)),
+    const yText = createMemo(() =>
+        formatterFor(points().map((point) => point.y)),
     );
     const readout = (): Readout | undefined => {
         const point = points()[focus.at()];
         if (!point) return undefined;
         return {
             value: point.label,
-            name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
+            name: `${props.block.y_label} ${yText()(point.y)} · ${props.block.x_label} ${xText()(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
         };

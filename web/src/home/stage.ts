@@ -13,6 +13,7 @@ import {
 import { canonArxivKey } from "../arxivId";
 import { colonJoin, listJoin } from "../i18n";
 import { canRead } from "../library";
+import { lookUp } from "../paper/record";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { isDocKind } from "../taskFiles";
@@ -20,7 +21,6 @@ import { forgetKey, langOf, modelMissing, plan, type Plan } from "./choices";
 import {
     blankFace,
     faceOfArxiv,
-    lookUp,
     type Face,
     type Found,
     type Known,

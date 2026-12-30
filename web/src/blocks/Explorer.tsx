@@ -8,9 +8,10 @@ import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
 import Curve from "./Curve";
 import Heading from "./Heading";
-import { withUnit } from "./numbers";
+import { withAxisUnit, withUnit } from "./numbers";
 import {
     acrossOf,
+    explained,
     givenOf,
     modelOf,
     nudged,
@@ -70,7 +71,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
             onContextMenu={(e) => contextMenu(actions)(e)}
         >
             <Heading text={props.block.title} />
-            <Rich class="bk-explorer-text" text={props.block.text} />
+            <Rich class="bk-explorer-text" text={explained(props.block)} />
             <div class="bk-lab" classList={{ curved: !!across() }}>
                 <dl class="bk-results" aria-live="polite">
                     <For each={outputs()}>
@@ -122,7 +123,7 @@ export default function Explorer(props: { block: ExplorerBlock }) {
                     {(input) => (
                         <Curve
                             input={input()}
-                            label={up().label}
+                            label={withAxisUnit(up().label, up().unit)}
                             result={(env) => result(up().id, env)}
                             given={given()}
                             now={values()}

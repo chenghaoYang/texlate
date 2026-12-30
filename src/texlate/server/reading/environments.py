@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.texscan import VERBATIM_ENVS
@@ -285,8 +286,8 @@ def _document(view: str, pos: int) -> _Found:
     return name[0].strip(), _around(re.sub(r"[^om]", "", signature), begin)
 
 
-def _colored_box(view: str, pos: int) -> _Found:
-    r"""``\newtcolorbox[计数器设置]{名字}[个数][缺省值]{选项}``。"""
+def _colored_box(view: str, pos: int, base: str = "tcolorbox") -> _Found:
+    r"""``\newtcolorbox[计数器设置]{名字}[个数][缺省值]{选项}``，装代码的也是这种写法。"""
     counting, pos = _options(view, pos, 1)
     name = _group(view, pos)
     if name is None:
@@ -295,13 +296,12 @@ def _colored_box(view: str, pos: int) -> _Found:
     settings, _ = _group(view, pos) or ("", pos)
     used = _USED.search("".join(counting))
     counter = (used[1] or name[0]).strip() if used else _stepped(settings)
-    spec = EnvSpec(_signature(options), "tcolorbox", _title(settings), counter)
+    spec = EnvSpec(_signature(options), base, _title(settings), counter)
     return name[0].strip(), replace(spec, default="".join(options[1:]))
 
 
 def _listing(view: str, pos: int) -> _Found:
-    """自定义的代码环境。"""
-    _, pos = _options(view, pos, 1)
+    r"""``\lstnewenvironment{名字}[个数][缺省值]{开头}{结尾}``。"""
     name = _group(view, pos)
     if name is None:
         return None
@@ -343,7 +343,7 @@ def _list(view: str, pos: int) -> _Found:
 _READERS: Final = {
     "newenvironment": _classic,
     "newtcolorbox": _colored_box,
-    "newtcblisting": _listing,
+    "newtcblisting": partial(_colored_box, base="tcblisting"),
     "lstnewenvironment": _listing,
     "newmdenv": _framed,
     "newtcbtheorem": _numbered_box,
@@ -370,10 +370,10 @@ _KINDS: Final[Mapping[str, str]] = {
 
 def kind_of(name: str, custom: Mapping[str, EnvSpec] | None = None) -> str:
     """环境的用途；浮动体与定理由骨架另行识别，其余只管版面的环境为空串。"""
-    return _KINDS.get(_standard(name, custom), "")
+    return _KINDS.get(standard_name(name, custom), "")
 
 
-def _standard(name: str, custom: Mapping[str, EnvSpec] | None) -> str:
+def standard_name(name: str, custom: Mapping[str, EnvSpec] | None = None) -> str:
     """去掉星号的标准环境名；论文改写过的标准环境仍按原来的名字算。"""
     if name.rstrip("*") in _KINDS or not custom or name not in custom:
         return name.rstrip("*")
@@ -382,4 +382,4 @@ def _standard(name: str, custom: Mapping[str, EnvSpec] | None) -> str:
 
 def list_style(name: str, custom: Mapping[str, EnvSpec] | None = None) -> str:
     """列表的样式：bullet、ordered 或 described。"""
-    return LISTS.get(_standard(name, custom), "bullet")
+    return LISTS.get(standard_name(name, custom), "bullet")

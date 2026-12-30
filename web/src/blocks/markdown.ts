@@ -19,7 +19,7 @@ import {
     type Naming,
 } from "./context";
 import { splitValue, withUnit } from "./numbers";
-import { givenOf } from "./params";
+import { explained, givenOf } from "./params";
 import { listed, parse, withMarks } from "./prose";
 import { resolve } from "./Rich";
 import { aboutOf, gridTable, sourcesIn } from "./sheet";
@@ -245,12 +245,11 @@ function writer(context: BlockSurroundings) {
                     ({ symbol, meaning }) => `$${symbol}$${s.colon}${meaning}`,
                 ),
             ),
-            text,
-            foot([], cite),
+            text ? text + after(cite) : foot([], cite),
         ],
         explorer: (block) => [
             heading(block.title),
-            block.text,
+            explained(block),
             grid(explorerTable(block, givenOf(block))),
             foot([s.derived], block.cite),
         ],

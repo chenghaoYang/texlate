@@ -12,7 +12,15 @@ import {
 } from "./backing";
 import { chipWidth } from "./Cite";
 import { useBlocks, type Naming } from "./context";
-import { gridOf, ICON, numeric, winners, type Grid } from "./grid";
+import {
+    figures,
+    gridOf,
+    ICON,
+    isBlank,
+    numeric,
+    winners,
+    type Grid,
+} from "./grid";
 import { bare } from "./naming";
 import { textWidth } from "./plot";
 import { s } from "./strings";
@@ -117,11 +125,15 @@ export function createSheet(
     const labelled = () => rows().some((row) => row.label);
     const best = createMemo(() => winners(block()));
     const numbers = createMemo(() =>
-        columns().map(
-            (_, x) =>
-                down((y) => isNumber(x, y)).filter(Boolean).length >
-                rows().length / 2,
-        ),
+        columns().map((_, x) => {
+            // 空着的和画了横线的说明不了这一列写的是什么
+            const written = down((y) => y).filter((y) => {
+                const { mark = "", text = "" } = cell(x, y) ?? {};
+                return mark || !isBlank(text);
+            });
+            const hits = written.filter((y) => figures(cell(x, y)!.text));
+            return hits.length > written.length / 2;
+        }),
     );
     const sources = createMemo(() => sourcesIn(block()));
     const common = () => sources().common;
@@ -164,6 +176,7 @@ export function createSheet(
             columns().map(({ label }, x) => ({
                 name: label,
                 numeric: numbers()[x],
+                slot: slot(x),
                 cells: down((y) => ({
                     text: cell(x, y)?.text ?? "",
                     extra: extra(x, y),

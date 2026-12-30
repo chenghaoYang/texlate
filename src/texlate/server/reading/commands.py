@@ -48,7 +48,7 @@ SILENT: Final[Mapping[str, str]] = {
     **dict.fromkeys(
         """
         fontsize setlength addtolength rule pdfbookmark setcounter addtocounter
-        settowidth settoheight colorlet crefalias markboth counterwithin
+        settowidth settoheight colorlet crefalias markboth counterwithin inputminted
         counterwithout numberwithin addtocontents @addtoreset @removefromreset plottwo
         """.split(),  # noqa: SIM905 -- 词表字面量
         "mm",
@@ -58,6 +58,7 @@ SILENT: Final[Mapping[str, str]] = {
         label index vspace captionsetup phantom hphantom vphantom color
         pagestyle thispagestyle bibliographystyle fontseries fontshape
         fontfamily fontencoding graphicspath input include bibliography nocite
+        lstinputlisting verbatiminput VerbatimInput
         cellcolor rowcolor columncolor hypersetup needspace Needspace
         includegraphics includesvg includepdf epsfig psfig epsfbox epsffile plotone
         addvspace arraystretch setstretch linespread

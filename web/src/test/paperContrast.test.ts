@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HUES } from "../blocks/Lines";
 import { PALETTE_IDS, PAPER_THEME_IDS, PAPER_THEMES } from "../theme/catalog";
 import { readerPalette } from "../theme/palette";
-import { colorOf, contrast, over } from "./_color";
+import { apart, colorOf, contrast, over } from "./_color";
 import { fill, inherit, sheet, type Declared } from "./_sheet";
 
 const base = sheet("styles/base.css");
@@ -180,6 +180,33 @@ describe("印在纸上的精读", () => {
             return own.some((v, i) => Math.abs(v - paper[i]) > 0.06);
         });
         expect(strayed.map(({ name }) => name)).toEqual([]);
+    });
+
+    it("折线的颜色两两分得开，红绿色弱的人看也分得开", () => {
+        const close = EVERY.flatMap(({ name, scope }) => {
+            const lines = HUES.map((hue) =>
+                colorOf(
+                    fill(
+                        "var(--theme)",
+                        inherit(
+                            { ...tokens(".hued"), "--hue": `${hue}` },
+                            scope,
+                        ),
+                    )!,
+                ),
+            );
+            return lines.flatMap((a, i) =>
+                lines.slice(i + 1).flatMap((b, j) => {
+                    const { normal, weak } = apart(a, b);
+                    return normal < 15 || weak < 8
+                        ? [
+                              `${name}：${HUES[i]} 与 ${HUES[i + 1 + j]} ${normal.toFixed(1)} / ${weak.toFixed(1)}`,
+                          ]
+                        : [];
+                }),
+            );
+        });
+        expect(close).toEqual([]);
     });
 
     it("图形在每种纸上都看得清", () => {

@@ -23,7 +23,7 @@ vi.mock("../api/client", async (load) => {
                 agents: mocks.agents,
             }),
             getSettings: async () => ({ ...settings }),
-            getChannels: async () => ({ channels: [], active_id: "" }),
+            getChannels: async () => ({ channels: [], service: "missing" }),
             putSettings: mocks.put,
             agentTrials: async () => ({ trials: mocks.trials }),
             tryAgent: mocks.ask,
@@ -123,10 +123,22 @@ it("不是助手的问题，或没有别的可换，就什么都不画", async (
     expect(buttons()).toEqual([]);
 });
 
-it("已经改由别的助手来写时不再画：再试一次就是它来写", async () => {
+it("已经改由别的助手来写时不再给按钮，说明这次由它来写", async () => {
     await open();
     await settingsStore.save({ explore_agent: "claude" });
     expect(buttons()).toEqual([]);
+    expect(document.body.textContent).toBe("这次由 Claude 来写");
+});
+
+it("换过了也不乱说：不是助手的问题，或不知道是谁没写成", async () => {
+    await settingsStore.save({ explore_agent: "claude" });
+    await open("找不到原文 PDF，重新翻译这篇后再试");
+    expect(document.body.textContent).toBe("");
+    mountToBody(() => (
+        <SwitchAssistant reason="写到一半停了" agent="" onRetry={vi.fn()} />
+    ));
+    await flush();
+    expect(document.body.textContent).toBe("");
 });
 
 it("只看上次的结果，从不自己去试", async () => {

@@ -54,10 +54,12 @@ _KINDS: Final = {
 _NAMES: Final = "|".join(sorted(map(re.escape, _KINDS), key=len, reverse=True))
 #: 前面可以有带连字符的名字（INTELLECT-4、top-38%）或正负号，“10–20”中间的不是负号；
 #: 单位前也可以有连字符（10-million），后面还跟着字母、数字或另一个乘数的不是单位。
-#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数
+#: 紧跟在字母后面的数字是名字的一部分（Qwen3），不算数；1/728 是一个数，和 728x 说的是
+#: 同一回事，日期 2026/1/30 里的不算
 _NUMERAL: Final = re.compile(
     r"(?:(?<![A-Za-z0-9.])(?P<name>[A-Za-z][A-Za-z0-9.]*)-"
     r"|(?<![A-Za-z0-9)%％])(?P<sign>[+\-−–]))?(?<![A-Za-z0-9_.])"
+    r"(?P<part>(?<!/)1/(?=[\d,.]+(?![\d/])))?"
     r"(?P<digits>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     rf"(?:[\s-]?(?P<unit>{_NAMES})(?![A-Za-z0-9]|(?<=[×xX])\s?\d))?"
 )
@@ -102,7 +104,7 @@ class Numeral:
     ``kind`` 是单位的种类，没写单位时为空；``sign`` 只记写明的正负；``step`` 是写到了
     哪一位，``1.53`` 是 0.01，``60`` 当作约数，是 10。``precise`` 指写到三位有效数字，
     多半是实测值，年份和整百整千不算；``telling`` 再加上两位以上的百分数和倍数。
-    ``text`` 是原样的写法，连同单位和正负号。
+    ``part`` 表示写成 1/728，``value`` 是分母。``text`` 是原样的写法，连同单位和正负号。
     """
 
     value: float
@@ -112,6 +114,7 @@ class Numeral:
     step: float = 1.0
     precise: bool = False
     telling: bool = False
+    part: bool = False
     text: str = field(default="", compare=False)
 
     @property
@@ -187,9 +190,10 @@ def telling(text: str) -> list[Numeral]:
 
 
 def _read(match: re.Match[str]) -> Numeral:
-    first = match.start("sign" if match["sign"] else "digits")
+    lead = next((name for name in ("sign", "part") if match[name]), "digits")
     digits, sign = match["digits"].replace(",", ""), match["sign"] or ""
-    kind, size = _KINDS.get(match["unit"] or "", ("", 1.0))
+    bare = "times" if match["part"] else ""
+    kind, size = _KINDS.get(match["unit"] or "", (bare, 1.0))
     whole, _, tail = digits.partition(".")
     told = f"{whole}{tail}".lstrip("0") if tail else whole.rstrip("0")
     precise = len(told) >= _PRECISE and not _YEAR.fullmatch(digits)
@@ -202,14 +206,16 @@ def _read(match: re.Match[str]) -> Numeral:
         step=10.0 if re.fullmatch(r"\d+0", digits) else 10.0 ** -len(tail),
         precise=precise,
         telling=precise or ratio,
-        text=match.string[first : match.end()],
+        part=bool(match["part"]),
+        text=match.string[match.start(lead) : match.end()],
     )
 
 
 def stated(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> bool:
     """每个数是否都写着；一个也没有时为假。
 
-    两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。
+    两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。写成 1/728 的，原文要写
+    着 728 倍，只有 728 个样本不算。
     """
     claims = [*wanted]
     return bool(claims) and all(
@@ -260,7 +266,7 @@ def rounded(claim: Numeral, exact: Iterable[Numeral]) -> bool:
     return any(
         abs(claim.full - each.full) <= claim.step * claim.size / 2
         if claim.kind == each.kind
-        else not (claim.kind and each.kind)
+        else not (claim.part or (claim.kind and each.kind))
         and abs(claim.value - each.value) <= claim.step / 2
         for each in exact
     )
@@ -268,6 +274,8 @@ def rounded(claim: Numeral, exact: Iterable[Numeral]) -> bool:
 
 def _same(claim: Numeral, written: Numeral) -> bool:
     if {claim.sign, written.sign} == {"+", "-"}:
+        return False
+    if claim.part and written.kind != "times":
         return False
     if claim.kind and written.kind:
         return claim.kind == written.kind and _equal(claim, written)

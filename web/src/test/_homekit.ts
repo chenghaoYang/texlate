@@ -15,13 +15,26 @@ export const RESP = {
 
 export { flush } from "./_taskkit";
 
-/** channels 空视图桩——settingsStore.refresh 同帧拉渠道的默认回包
- * （active_id 空 = 无可路由渠道，hasCredential() → false） */
+/** 一个渠道也没有时的回答 */
 export const EMPTY_CHANNELS = {
     channels: [],
     route: { channel_id: "auto", model: "" },
     active_id: "",
     active_model: "",
+    cooling: [],
+    service: "missing" as const,
+};
+
+/** 本机服务一切正常时的回答 */
+export const HEALTHY = {
+    ok: true,
+    version: "1.0",
+    commit: "abc",
+    started_at: "2026-01-01T00:00:00Z",
+    data_dir: "/tmp",
+    compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: [],
+    finder: true,
 };
 
 /** 没有声明的成员各自的回答 */

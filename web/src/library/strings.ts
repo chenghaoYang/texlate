@@ -7,6 +7,15 @@ const few = (n: number, name: string) => (n === 1 ? `《${name}》` : `${n} 篇`
 const some = (n: number, name: string) =>
     n === 1 ? `“${name}”` : `${n} papers`;
 const papers = (n: number) => (n === 1 ? "1 paper" : `${n} papers`);
+/** 对选中的几篇做一件事；只有其中几篇能做时说清楚是几篇 */
+const part = (act: string, n: number, all: number) =>
+    n < all ? `${act}其中 ${n} 篇` : n > 1 ? `${act} ${n} 篇` : act;
+const partly = (act: string, what: string, n: number, all: number) =>
+    n < all
+        ? `${act} ${n} of These ${all}`
+        : n > 1
+          ? `${act} ${n} Translations`
+          : `${act} ${what}`;
 
 /** 2026-12 写成「2026 年 12 月」 */
 export function month(ym: string): string {
@@ -185,8 +194,11 @@ export const s = pick(
         // 没有内容时
         empty: "论文库还是空的",
         emptyText: "翻译过的论文都会收在这里，随时可以接着读。",
+        emptyKept: (n: number) =>
+            `存下的 ${n} 篇在「稍后读」里，翻译之后才会收进来。`,
+        toKept: "看看稍后读",
         toTranslate: "翻译一篇论文",
-        toDiscover: "看看今日论文",
+        toCharts: "看看榜单",
         emptyGroup: (group: string) => `「${group}」里还没有论文`,
         emptyGroupText: "把论文拖到侧栏的这个分组上，或选中后按 G。",
         emptyUnfiled: "论文都归好类了",
@@ -382,8 +394,11 @@ export const s = pick(
         empty: "Your library is empty",
         emptyText:
             "Every paper you translate is kept here, ready to pick up again.",
+        emptyKept: (n: number) =>
+            `Papers join the library once they are translated. You have ${papers(n)} saved for later.`,
+        toKept: "Show Saved Papers",
         toTranslate: "Translate a Paper",
-        toDiscover: "See Today’s Papers",
+        toCharts: "See the Charts",
         emptyGroup: (group: string) => `No papers in “${group}” yet`,
         emptyGroupText:
             "Drag papers onto this group in the sidebar, or select them and press G.",
@@ -420,8 +435,8 @@ export const a = pick(
         /** 选中的里面只有几篇还没收进来时，说清楚翻译的是哪几篇 */
         translate: (n: number, all: number) =>
             n < all ? `翻译未收入的 ${n} 篇` : n > 1 ? `翻译 ${n} 篇` : "翻译",
-        stop: "停止翻译",
-        rerun: "再翻译一次",
+        stop: (n: number, all: number) => part("停止翻译", n, all),
+        rerun: (n: number, all: number) => part("接着翻译", n, all),
         rerunWith: "换个排版引擎…",
         keep: "稍后读",
         unkeep: "移出稍后读",
@@ -440,13 +455,17 @@ export const a = pick(
         askShort: "提问",
         compareShort: "对比",
         translateShort: "翻译",
+        rerunShort: "接着翻译",
         atlas: "在星图中查看",
         info: "显示简介",
         editions: "切换译本…",
         another: "另译一版…",
         copyLink: (n: number) => (n === 1 ? "复制链接" : `复制 ${n} 个链接`),
+        copyCitation: (n: number) =>
+            n === 1 ? "复制引用" : `复制 ${n} 篇的引用`,
         copyTitle: "复制题目",
         pdf: "打开译文 PDF",
+        reveal: "在访达中显示",
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
         removed: (n: number, name: string) => `${few(n, name)}移到「最近删除」`,
@@ -477,8 +496,9 @@ export const a = pick(
                 : n > 1
                   ? `Translate ${n} Papers`
                   : "Translate",
-        stop: "Stop Translating",
-        rerun: "Translate Again",
+        stop: (n: number, all: number) => partly("Stop", "Translating", n, all),
+        rerun: (n: number, all: number) =>
+            partly("Resume", "Translation", n, all),
         rerunWith: "Try Another Engine…",
         keep: "Save for Later",
         unkeep: "Remove from Saved",
@@ -500,13 +520,17 @@ export const a = pick(
         askShort: "Ask",
         compareShort: "Compare",
         translateShort: "Translate",
+        rerunShort: "Resume",
         atlas: "Show in Atlas",
         info: "Get Info",
         editions: "Switch Edition…",
         another: "Translate Again Separately…",
         copyLink: (n: number) => (n === 1 ? "Copy Link" : `Copy ${n} Links`),
+        copyCitation: (n: number) =>
+            n === 1 ? "Copy Citation" : `Copy ${n} Citations`,
         copyTitle: "Copy Title",
         pdf: "Open Translated PDF",
+        reveal: "Show in Finder",
         files: "Download…",
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>

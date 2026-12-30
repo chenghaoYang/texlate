@@ -214,6 +214,11 @@ export interface components {
       type: "bars";
       unit: string;
     };
+    Beside: {
+      label: string;
+      shown: string;
+      values: number[];
+    };
     CalloutBlock: {
       cites: components["schemas"]["Cite"][];
       text: string;
@@ -272,6 +277,7 @@ export interface components {
       channels: components["schemas"]["PublicChannel"][];
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
+      service: "ready" | "resting" | "missing";
     };
     Chart: {
       at: number;
@@ -280,6 +286,7 @@ export interface components {
       page: number;
       papers: components["schemas"]["PaperCard"][];
       themes: string[];
+      trouble: "unreachable" | "limited" | "upstream" | null;
     };
     ChunkEventData: {
       cached: number;
@@ -309,6 +316,13 @@ export interface components {
       babeldoc: boolean;
       "hjfy-pdflatex": boolean;
       xelatex: boolean;
+    };
+    CoverValue: {
+      cite: components["schemas"]["Cite"];
+      label: string;
+      lead: boolean;
+      shown: string;
+      value: number;
     };
     DiscoverCategory: {
       custom_categories: components["schemas"]["DiscoverTopic"][];
@@ -877,13 +891,13 @@ export interface components {
       abstract_original: string;
       decided: boolean;
       enriched: boolean;
-      finished: boolean;
       group_id: string | null;
       keywords: string[];
       marked: boolean;
       nick: string;
       pages: number;
       place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
       sections: components["schemas"]["LibrarySection"][];
       short: string;
       short_zh: string;
@@ -910,10 +924,10 @@ export interface components {
     };
     LibraryStanding: {
       decided: boolean;
-      finished: boolean;
       group_id: string | null;
       marked: boolean;
       place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
     };
     LibrarySuggestion: {
       group_id: string | null;
@@ -945,6 +959,7 @@ export interface components {
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
+      finder: boolean;
       ok: boolean;
       started_at: string;
       version: string;
@@ -1190,6 +1205,7 @@ export interface components {
       document_version?: string;
       mode?: "original" | "translated" | "split" | "reading" | "insight";
       positions?: components["schemas"]["ReadingPositions"];
+      seconds?: number;
       spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;
       sync?: boolean;
@@ -1403,6 +1419,7 @@ export interface components {
     };
     Story: {
       art: components["schemas"]["Art"];
+      beside: components["schemas"]["Beside"] | null;
       blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
       by: "local" | "agent";
       dek: string;
@@ -1412,6 +1429,7 @@ export interface components {
       minutes: number;
       papers: string[];
       title: string;
+      values: components["schemas"]["CoverValue"][];
     };
     TableBlock: {
       columns: components["schemas"]["TableColumn"][];
@@ -1588,6 +1606,7 @@ export interface components {
       questions: string[];
       summary: string;
       trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
       weight: number;
     };
     TimelineBlock: {

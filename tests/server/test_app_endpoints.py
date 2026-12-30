@@ -1084,6 +1084,25 @@ class TestReaderPut:
         assert "document_version" not in saved
         assert saved["zoom"] == "150%"
 
+    def test_time_spent_adds_up_and_leaves_the_place_alone(
+        self, client: TestClient
+    ) -> None:
+        tid = mk_api_task(client, ARXIV)
+        url = f"/api/task/{tid}/reader/position"
+        place = {"original": {"page": 2, "fraction": 0.1}}
+        path = client.app.state.data_dir / "tasks" / tid / "reading.json"
+        client.put(url, json={"seconds": 30})
+        client.put(url, json={"positions": place})
+        client.put(url, json={"seconds": 12.5})
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved == {"positions": place, "seconds": 42.5}
+        # 以前写坏的记录从头算起；倒扣的不收
+        path.write_text('{"seconds": "long"}', encoding="utf-8")
+        client.put(url, json={"seconds": 5})
+        assert json.loads(path.read_text(encoding="utf-8")) == {"seconds": 5}
+        refused = client.put(url, json={"seconds": -5})
+        assert refused.status_code == HTTPStatus.BAD_REQUEST
+
     def test_put_404(self, client: TestClient) -> None:
         r = client.put(
             "/api/task/t_0000000000000000/reader/position", json={"positions": {}}

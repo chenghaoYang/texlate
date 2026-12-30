@@ -115,6 +115,20 @@ describe("图写成它背后的数据", () => {
         ]);
     });
 
+    it("公式的出处写在说明后面，没有说明时自成一行", () => {
+        const equation = (text: string): Block => ({
+            type: "equation",
+            title: "",
+            latex: "a+b",
+            terms: [],
+            text,
+            cite: cite("a", 3),
+        });
+        const last = (text: string) => write(equation(text)).split("\n").at(-1);
+        expect(last("只看这一项。")).toBe("只看这一项。（GRPO p.3）");
+        expect(last("")).toBe("出处：GRPO p.3");
+    });
+
     it("只留了前面几项的，表下说明还有几项", () => {
         const text = write({ ...bars(null, null), omitted: 3 });
         expect(text.split("\n").at(-1)).toBe(

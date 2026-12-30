@@ -33,6 +33,7 @@ const localHealth: Health = {
     data_dir: "/tmp",
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
     agents: ["claude"],
+    finder: true,
 };
 
 function deferred<T>() {
@@ -751,6 +752,7 @@ describe("5. /api/health 并发去重", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
         const pSettings = settingsStore.refresh();

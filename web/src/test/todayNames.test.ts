@@ -33,6 +33,8 @@ const thread = (...steps: [key: string, title: string][]): Story => ({
             })),
         } as Block,
     ],
+    values: [],
+    beside: null,
     by: "local",
 });
 

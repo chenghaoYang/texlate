@@ -105,6 +105,7 @@ export function placeSubmenu(
 }
 
 const ENABLED = ":scope > li[role='menuitem']:not([aria-disabled='true'])";
+const MODIFIER = /^(Meta|Control|Alt|Shift)$/;
 
 interface LevelProps {
     items: CtxItem[];
@@ -135,10 +136,9 @@ function MenuLevel(props: LevelProps) {
 
     onMount(() => {
         setPos(props.place(ul.offsetWidth, ul.offsetHeight));
+        // 焦点落在菜单上，按键才归它；第一下 ↓ 正好到第一项
         if (props.autofocus)
-            queueMicrotask(() =>
-                ul.querySelector<HTMLElement>(ENABLED)?.focus(),
-            );
+            queueMicrotask(() => ul.focus({ preventScroll: true }));
     });
 
     onMount(() => {
@@ -195,41 +195,41 @@ function MenuLevel(props: LevelProps) {
         props.onClose();
     };
 
+    /** 菜单开着时按键只归菜单，后面的页面不跟着动 */
     const onKey = (e: KeyboardEvent) => {
+        // Esc 由收浮层的那一处统一处理，一次只退一层
+        if (e.key === "Escape") return;
+        // 带 ⌘、⌃ 的仍是整个应用的快捷键，和命令面板一样先收起再执行
+        if (e.metaKey || e.ctrlKey) {
+            if (!MODIFIER.test(e.key)) props.onClose();
+            return;
+        }
+        e.stopPropagation();
         const rows = [...ul.querySelectorAll<HTMLElement>(ENABLED)];
         const idx = rows.indexOf(document.activeElement as HTMLElement);
         const li = idx >= 0 ? rows[idx] : undefined;
         const it = li ? props.items[Number(li.dataset.i)] : undefined;
-        const focusRow = (n: number) => rows[n]?.focus();
+        const focusRow = (n: number) => {
+            e.preventDefault();
+            setSubIdx(-1);
+            rows[n]?.focus();
+        };
         switch (e.key) {
             case "ArrowDown":
-                e.preventDefault();
-                e.stopPropagation();
-                setSubIdx(-1);
                 focusRow(idx < 0 ? 0 : (idx + 1) % rows.length);
                 return;
             case "ArrowUp":
-                e.preventDefault();
-                e.stopPropagation();
-                setSubIdx(-1);
                 focusRow(idx <= 0 ? rows.length - 1 : idx - 1);
                 return;
             case "Home":
-                e.preventDefault();
-                e.stopPropagation();
-                setSubIdx(-1);
                 focusRow(0);
                 return;
             case "End":
-                e.preventDefault();
-                e.stopPropagation();
-                setSubIdx(-1);
                 focusRow(rows.length - 1);
                 return;
             case "ArrowRight":
                 if (li && it?.children) {
                     e.preventDefault();
-                    e.stopPropagation();
                     openSub(Number(li.dataset.i), li, true);
                     queueMicrotask(() =>
                         li
@@ -243,21 +243,16 @@ function MenuLevel(props: LevelProps) {
             case "ArrowLeft":
                 if (props.sub && props.onArrowLeft) {
                     e.preventDefault();
-                    e.stopPropagation();
                     props.onArrowLeft();
                 }
                 return;
             case "Enter":
             case " ":
-                if (li) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    li.click();
-                }
+                e.preventDefault();
+                li?.click();
                 return;
             case "Tab":
                 props.onClose();
-                return;
         }
     };
 
@@ -266,8 +261,9 @@ function MenuLevel(props: LevelProps) {
             ref={(n) => (ul = n)}
             class={props.sub ? "ctx-menu ctx-sub" : "ctx-menu"}
             role="menu"
+            tabIndex={-1}
             style={{ left: `${pos().left}px`, top: `${pos().top}px` }}
-            onKeyDown={onKey}
+            on:keydown={onKey}
             onPointerEnter={() => props.onSubEnter?.()}
             on:contextmenu={(e) => e.preventDefault()}
         >

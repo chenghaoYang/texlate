@@ -19,7 +19,6 @@ from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS, kind
 from texlate.server.reading.limits import check
 from texlate.server.reading.macros import Macro, expand, read_arguments
 from texlate.server.reading.outline import (
-    LISTING_ENVS,
     SUBFIGURE_ENVS,
     TABLE_ENVS,
     Caption,
@@ -114,7 +113,7 @@ def adopt_boxes(view: str, outline: Outline, custom: Mapping[str, EnvSpec]) -> N
     """
     for caption in outline.captions:
         outer = list(caption.env.ancestors())[:-1]
-        own = caption.kind == "sub" or caption.env.base in LISTING_ENVS
+        own = caption.kind == "sub" or caption.in_options
         if own or any(env.is_float for env in outer):
             continue
         for env in outer:

@@ -6,13 +6,13 @@ import Title from "../ui/Title";
 import { horizontal, thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth } from "./focus";
-import { betterOf, decimals, gap, linear, num, tickLabels } from "./numbers";
+import { betterOf, formatterFor, gap, linear, tickLabels } from "./numbers";
 import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
 import { linesTable } from "./tables";
 
-/** 几条线各用一种色相 */
-export const HUES = [255, 45, 165, 85];
+/** 几条线各用一种色相。线会交叉，所以任意两种都要分得开，红绿色弱的人看也一样 */
+export const HUES = [255, 45, 165, 335];
 const TOP = 14;
 const BOTTOM = 26;
 /** 线尾的名字可以比图高出这么多 */
@@ -69,7 +69,7 @@ export default function Lines(props: { block: LinesBlock }) {
     const values = createMemo(() =>
         series().flatMap((line) => line.points.map((point) => point.y)),
     );
-    const digits = createMemo(() => decimals(values()));
+    const write = createMemo(() => formatterFor(values()));
     const y = createMemo(() => linear(values()));
     const tickText = createMemo(() => tickLabels(y().ticks));
     const py = (value: number) =>
@@ -240,10 +240,10 @@ export default function Lines(props: { block: LinesBlock }) {
             others.find(({ line }) => line === lead()) ??
             others.at(better() === "lower" ? -1 : 0);
         const diff = rival ? here.y - rival.y : 0;
-        const by = gap(diff, unit(), s.points, digits());
+        const by = gap(diff, unit(), s.points, write());
         const name = rival ? series()[rival.line].name : "";
         return {
-            value: num(here.y, digits()) + unit(),
+            value: write()(here.y) + unit(),
             name: [
                 series()[here.line].name,
                 [stops()[here.stop].label, props.block.x_label]

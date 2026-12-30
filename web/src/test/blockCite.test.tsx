@@ -241,6 +241,23 @@ describe("标签上的字", () => {
         expect(document.querySelector(".bk-from")).toBeNull();
     });
 
+    it("公式的出处跟在说明的最后一句后面，标题说清了是哪篇就只写页码", () => {
+        const chipOf = (title: string, text: string) =>
+            draw({
+                type: "equation",
+                title,
+                latex: "a+b",
+                terms: [],
+                text,
+                cite: cite(),
+            }).at(-1)!;
+        const chip = chipOf("甲的目标", "先说一句。再说一句。");
+        expect(chip.textContent).toBe("Agentless p.7");
+        expect(chip.closest("p")?.textContent).toMatch(/^先说.*再说.*p\.7$/);
+        expect(chipOf("Agentless 的目标", "一句。").textContent).toBe("p.7");
+        expect(chipOf("甲的目标", "").textContent).toBe("Agentless p.7");
+    });
+
     it("图表里的数出自几篇时，每一处都写名字", () => {
         expect(words(draw(charted("甲更快", cite(), other)))).toEqual([
             "Agentless p.7",

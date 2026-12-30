@@ -104,8 +104,37 @@ class PaperCard(_Out):
         return short_title(self, "zh")
 
 
+class CoverValue(_Out):
+    """封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。
+
+    ``cite`` 是表里写着它的那一行，几级可以是同一处；都核对过，``found`` 与 ``numbers``
+    总为真，``page`` 总有。
+    """
+
+    label: str
+    value: float = Field(ge=0)
+    shown: str
+    lead: bool = False
+    cite: Cite
+
+
+class Beside(_Out):
+    """和台阶对照的另一组数，单位、个数、次序都与 ``Story.values`` 一致。
+
+    ``shown`` 是标题那一级对应的写法。每个数的出处就是同一级 ``CoverValue`` 的那一处。
+    """
+
+    label: str
+    values: list[float]
+    shown: str
+
+
 class Story(_Out):
-    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。"""
+    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。
+
+    ``values`` 是标题里那个数所在的一组，取自论文的同一张表，单位相同，从零起线性画；
+    恰有一个 ``lead``，就是标题说的那个。没有这样一组数时为空，封面照常画。
+    """
 
     id: str
     format: Literal["cover", "thread", "versus", "gap", "number", "question", "primer"]
@@ -116,6 +145,8 @@ class Story(_Out):
     art: Art
     papers: list[str]
     blocks: list[Block] = Field(default_factory=list)
+    values: list[CoverValue] = Field(default_factory=list, max_length=6)
+    beside: Beside | None = None
     by: Literal["local", "agent"] = "local"
 
 
@@ -180,7 +211,7 @@ class Theme(_Out):
     """一个研究兴趣。
 
     ``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿
-    统计时为空，表示还不知道。
+    统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。
     """
 
     id: str
@@ -191,6 +222,7 @@ class Theme(_Out):
     queries: list[str] = Field(default_factory=list)
     questions: list[str] = Field(default_factory=list)
     weight: float
+    tuned: bool = False
     trend: Literal["new", "rising", "steady", "fading"] | None = None
     pinned: bool = False
     muted: bool = False

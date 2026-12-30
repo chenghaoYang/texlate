@@ -95,8 +95,32 @@ def _read_sentmap_sha(path: Path) -> str | None:
         return None
 
 
+#: 原样存下来的几项
+_PLACE = ("positions", "spot", "active", "mode", "zoom", "sync", "swapped")
+
+
+def _save_reading(folder: Path, given: dict[str, Any]) -> None:
+    """并进 ``reading.json``：没有提到的保持原样，两栏的位置分开记，停留的秒数累加。"""
+    path = folder / "reading.json"
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = None
+    kept: dict[str, Any] = saved if isinstance(saved, dict) else {}
+    merged = kept | {name: given[name] for name in _PLACE if name in given}
+    before = kept.get("positions")
+    if isinstance(before, dict) and "positions" in given:
+        merged["positions"] = before | given["positions"]
+    if stayed := given.get("seconds"):
+        so_far = kept.get("seconds")
+        merged["seconds"] = stayed + (so_far if isinstance(so_far, int | float) else 0)
+    atomic_json(path, merged)
+
+
 def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
     """挂载 reader 端点（所有产物路径均由 store.files + published_rev 解析）。"""
+    saving = asyncio.Lock()
 
     @app.get(
         "/api/task/{task_id}/reader",
@@ -289,31 +313,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
             cur = str((rec or {}).get("sha256") or "")
             if cur and want != cur:
                 return _json_error(409, "document_version mismatch", "version_mismatch")
-        keep = {
-            k: v
-            for k, v in payload.model_dump(
-                exclude_unset=True, exclude_none=True
-            ).items()
-            if k in ("positions", "spot", "active", "mode", "zoom", "sync", "swapped")
-        }
-
-        def _persist() -> None:
-            tdir = deps.task_dir(task_id)
-            tdir.mkdir(parents=True, exist_ok=True)
-            path = tdir / "reading.json"
-            existing: dict[str, Any] = {}
-            try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                raw = None
-            if isinstance(raw, dict):
-                existing = raw
-            merged = {**existing, **keep}
-            old_pos = existing.get("positions")
-            new_pos = keep.get("positions")
-            if isinstance(old_pos, dict) and isinstance(new_pos, dict):
-                merged["positions"] = {**old_pos, **new_pos}
-            atomic_json(path, merged)
-
-        await asyncio.to_thread(_persist)
+        given = payload.model_dump(exclude_unset=True, exclude_none=True)
+        # 位置与停留时长各自送来，一个写完再写下一个，不会盖掉对方刚写的
+        async with saving:
+            await asyncio.to_thread(_save_reading, deps.task_dir(task_id), given)
         return JSONResponse({"ok": True})

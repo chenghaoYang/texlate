@@ -79,6 +79,10 @@ class TextReader:
         parts.append(self._between(pos, end, holes))
         return "".join(parts)
 
+    def option(self, span: Span) -> Text | None:
+        """写在环境选项里的文字；从更早处开始的译块把它包在里面时，只有原文。"""
+        return self.pair(*span) or self.read(self.paper.source.shown[slice(*span)])
+
     def argument(self, span: Span) -> str:
         """参数里的文字，写法同 ``compose``；``span`` 不含两端的括号。
 

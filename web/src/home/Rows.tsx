@@ -103,7 +103,7 @@ export default function Rows() {
                         task={task()}
                         icon="stop"
                         act={s.stop}
-                        onAct={() => void stop(task())}
+                        onAct={() => void stop([task()])}
                     >
                         <RunProgress task={task()} label={s.running} />
                     </Row>
