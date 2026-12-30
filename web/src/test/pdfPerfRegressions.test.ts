@@ -43,6 +43,9 @@ vi.mock("pdfjs-dist", () => ({
     GlobalWorkerOptions: { workerSrc: "" },
     PDFDateString: { toDateObject: () => null },
     RenderingCancelledException: Error,
+    PDFWorker: class {
+        destroy() {}
+    },
     getDocument: () => ({
         promise: Promise.resolve(mockEventBusState.fakeDoc),
         destroy: () => Promise.resolve(),
@@ -139,11 +142,11 @@ describe("Track 2A: pdfSession 懒加载 downloadInfo", () => {
             container,
             viewerEl,
             onReady: ready,
-            scaleValue: "125%",
         });
         await Promise.resolve();
         expect(ready).not.toHaveBeenCalled();
         await vi.waitFor(() => expect(session.loaded()).toBe(true));
+        session.applyScale("125%");
         expect(session.viewer.currentScale).toBe(1.25);
         session.eventBus.dispatch("pagesinit", {});
         expect(ready).toHaveBeenCalledTimes(1);
@@ -227,12 +230,12 @@ describe("Track 2A: pdfCards 使用 annotationlayerrendered 替代全局 Mutatio
                     hasTlxsOnPage: () => false,
                     tlxsIdsOnPage: () => [],
                     ensureTlxsPage: async () => {},
+                    extractSiteContexts: async () => [],
                     abort: () => {},
                 },
                 pageDiv: () => undefined,
                 citeIndex: () => undefined,
                 citeMeta: () => undefined,
-                destAtPoint: () => null,
             });
         });
 
@@ -269,16 +272,36 @@ describe("Track 2A: pdfCards 使用 annotationlayerrendered 替代全局 Mutatio
     });
 });
 
-describe("Track 2A: pdfDestIndex LRU(12) 与 needSeq 懒扫", () => {
-    it("pageObjCache 上限 12 且按 LRU 淘汰（命中页保活，最久未用页淘汰）", async () => {
+describe("Track 2A: pdfDestIndex 无冗余 pageObjCache、skipTlxs 与 needSeq 懒扫", () => {
+    it("直接调用 doc.getPage（无冗余 pageObjCache），且 skipTlxs 跳过 tlxs.* 同时保留 cite.*", async () => {
         const getPageCalls: number[] = [];
         const doc = {
             getPage: async (n: number) => {
                 getPageCalls.push(n);
                 return {
                     view: [0, 0, 600, 800],
-                    getViewport: () => ({ width: 600, height: 800 }),
-                    getAnnotations: async () => [],
+                    getViewport: () => ({
+                        width: 600,
+                        height: 800,
+                        convertToViewportPoint: (x: number, y: number) => [
+                            x,
+                            800 - y,
+                        ],
+                    }),
+                    getAnnotations: async () => [
+                        {
+                            subtype: "Link",
+                            annotationFlags: 2,
+                            dest: "tlxs.1001",
+                            rect: [10, 10, 50, 30],
+                        },
+                        {
+                            subtype: "Link",
+                            annotationFlags: 0,
+                            dest: "cite.a",
+                            rect: [10, 100, 40, 120],
+                        },
+                    ],
                     getTextContent: async () => ({ items: [] }),
                 };
             },
@@ -294,27 +317,15 @@ describe("Track 2A: pdfDestIndex LRU(12) 与 needSeq 懒扫", () => {
             pdfDoc: () => doc,
             numPages: () => 20,
             currentPage: () => 1,
+            skipTlxs: () => true,
         });
 
-        // 填满 1..12
-        for (let p = 1; p <= 12; p++) await idx.resolveDest(String(p));
-        expect(getPageCalls).toHaveLength(12);
-
-        // 命中第 1 页（经由 scanPage 走 getCachedPage）将其提升为 MRU
         await idx.scanPage(1, { needSeq: false });
-        expect(getPageCalls).toHaveLength(12);
-
-        // 载入第 13 页 → 淘汰最久未用的第 2 页（第 1 页保留）
-        await idx.resolveDest("13");
-        expect(getPageCalls).toHaveLength(13);
-
-        // 访问第 1 页仍命中缓存；访问第 2 页重新调用 doc.getPage(2)
+        expect(getPageCalls).toEqual([1]);
+        expect(idx.hasTlxsOnPage(1)).toBe(false);
+        expect(idx.destNames.has("cite.a")).toBe(true);
         await idx.scanPage(1, { needSeq: true });
-        expect(getPageCalls).toHaveLength(13);
-
-        await idx.scanPage(2, { needSeq: false });
-        expect(getPageCalls).toHaveLength(14);
-        expect(getPageCalls.at(-1)).toBe(2);
+        expect(getPageCalls).toEqual([1, 1]);
     });
 
     it("ensureAllPages({ needSeq: false }) 跳过 getTextContent，后续 needSeq: true 补扫 seq 且不重复写 destSites", async () => {
@@ -414,14 +425,25 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
             HTMLElement.prototype,
             "clientWidth",
         );
+        const origClientHeight = Object.getOwnPropertyDescriptor(
+            HTMLElement.prototype,
+            "clientHeight",
+        );
         Object.defineProperty(HTMLElement.prototype, "clientWidth", {
             configurable: true,
             get() {
                 return width;
             },
         });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get() {
+                return width > 0 ? 600 : 0;
+            },
+        });
 
         const [scaleVal, setScaleVal] = createSignal<string>("page-width");
+        const [visible, setVisible] = createSignal(true);
         let dispose: (() => void) | undefined;
         try {
             let readyHandle:
@@ -434,6 +456,9 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                         url: "/api/resize.pdf",
                         get scaleValue() {
                             return scaleVal();
+                        },
+                        get visible() {
+                            return visible();
                         },
                         onReady: (h) => {
                             readyHandle = h;
@@ -464,38 +489,51 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                 for (const cb of [...roCallbacks]) cb();
             };
 
-            // 1. 宽度变化 800 → 640：防抖 80ms 后重算 page-width
+            // 1. 宽度变化 800 → 640：防抖 80ms 后经 syncLayout 重算 page-width
             fireResize(640);
             expect(scaleWrites).toEqual([]);
             vi.advanceTimersByTime(80);
             expect(scaleWrites).toEqual(["page-width"]);
 
-            // 2. 隐藏 width===0：忽略，不触发重算
+            // 2. 隐藏 width===0：忽略；RO 的 0→720 由 props.visible effect 接管，RO 不重复触发
+            setVisible(false);
             fireResize(0);
             vi.advanceTimersByTime(100);
             expect(scaleWrites).toEqual(["page-width"]);
-
-            // 3. 0 → 720 从隐藏切可见：立即重算，无需等 80ms
             fireResize(720);
+            vi.advanceTimersByTime(100);
+            expect(scaleWrites).toEqual(["page-width"]);
+
+            // 3. props.visible false → true：0ms 立即同步调用 syncLayout，无需等 80ms
+            setVisible(true);
             expect(scaleWrites).toEqual(["page-width", "page-width"]);
 
-            // 4. 固定数值缩放 "1.25"：宽度变化不覆盖
+            // 4. 固定数值缩放 "1.25"：props.scaleValue 变化触发一次 syncLayout，后续宽度变化不覆盖
             setScaleVal("1.25");
+            expect(scaleWrites).toEqual(["page-width", "page-width", "1.25"]);
             fireResize(900);
             vi.advanceTimersByTime(100);
-            expect(scaleWrites).toEqual(["page-width", "page-width"]);
+            expect(scaleWrites).toEqual(["page-width", "page-width", "1.25"]);
 
             // 5. 切回 "page-fit"：恢复自适应重算
             setScaleVal("page-fit");
+            expect(scaleWrites).toEqual([
+                "page-width",
+                "page-width",
+                "1.25",
+                "page-fit",
+            ]);
             fireResize(1024);
             vi.advanceTimersByTime(80);
             expect(scaleWrites).toEqual([
                 "page-width",
                 "page-width",
+                "1.25",
+                "page-fit",
                 "page-fit",
             ]);
 
-            // 6. wasHidden 切可见时立即失效几何缓存，后续读取不拿旧 offsetTop
+            // 6. clientWidth <= 0 时 pages() 返回 [] 且不缓存；恢复可见后读取最新 offsetTop
             const handle = readyHandle as unknown as {
                 pages(): { page: number; top: number; height: number }[];
             };
@@ -514,8 +552,10 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                     _pages: { div: HTMLElement }[];
                 }
             )._pages = [{ div: p1Div }];
+            readyHandle!.session!.eventBus.dispatch("pagesloaded", {});
             expect(handle.pages()[0]?.top).toBe(10);
-            fireResize(0);
+            width = 0;
+            expect(handle.pages()).toEqual([]);
             p1Top = 42;
             fireResize(720);
             expect(handle.pages()[0]?.top).toBe(42);
@@ -529,13 +569,20 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                     origClientWidth,
                 );
             }
+            if (origClientHeight) {
+                Object.defineProperty(
+                    HTMLElement.prototype,
+                    "clientHeight",
+                    origClientHeight,
+                );
+            }
             globalThis.ResizeObserver = origRO;
         }
     });
 });
 
-describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
-    it("容器 clientWidth <= 0 时跳过相对适配缩放，但不拦截数值缩放", async () => {
+describe("Track 1: pdfSession.applyScale 原始缩放设置", () => {
+    it("applyScale 将百分比写入 currentScale，其余值写入 currentScaleValue", async () => {
         mockEventBusState.fakeDoc = {
             numPages: 2,
             annotationStorage: null,
@@ -553,11 +600,6 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
 
         const container = document.createElement("div");
         const viewerEl = document.createElement("div");
-        let w = 0;
-        Object.defineProperty(container, "clientWidth", {
-            configurable: true,
-            get: () => w,
-        });
         document.body.appendChild(container);
         container.appendChild(viewerEl);
 
@@ -565,7 +607,6 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
             url: "/api/hidden.pdf",
             container,
             viewerEl,
-            scaleValue: "page-width",
         });
         await vi.waitFor(() => expect(session.loaded()).toBe(true));
 
@@ -584,24 +625,66 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
             },
         });
 
-        // 隐藏态：pagesinit 与相对缩放均被守卫跳过
-        session.eventBus.dispatch("pagesinit", {});
-        session.setScaleValue("page-width");
-        session.setScaleValue("page-fit");
-        session.setScaleValue("auto");
-        expect(writes).toEqual([]);
-
-        // 数值缩放不受隐藏态拦截
-        session.setScaleValue("1.25");
-        session.setScale(1.5);
-        expect(writes).toEqual(["1.25"]);
+        session.applyScale("150%");
         expect(viewer.currentScale).toBe(1.5);
-
-        // 容器可见后相对缩放恢复生效
-        w = 720;
-        session.setScaleValue("page-width");
-        expect(writes).toEqual(["1.25", "page-width"]);
+        session.applyScale("page-width");
+        session.applyScale("page-fit");
+        session.applyScale("bad%");
+        expect(writes).toEqual(["page-width", "page-fit", "page-width"]);
 
         session.dispose();
+    });
+});
+
+describe("PDF fast-scroll 根因修复回归", () => {
+    it("pdfDestIndex.scanWindow 防抖 180ms 合并快速滚动，abort() 清理待执行定时器，scanPage 保持即时", async () => {
+        vi.useFakeTimers();
+        try {
+            const scanned: number[] = [];
+            const fakeDoc = {
+                getPage: vi.fn(async (n: number) => {
+                    scanned.push(n);
+                    return {
+                        getViewport: () => ({ width: 600, height: 800 }),
+                        getAnnotations: async () => [],
+                        getTextContent: async () => ({ items: [] }),
+                    };
+                }),
+            } as unknown as PdfDocLike;
+
+            const idx = createPdfDestIndex({
+                pdfDoc: () => fakeDoc,
+                numPages: () => 50,
+                currentPage: () => 1,
+            });
+
+            // 连续快滚 1 → 5 → 10 → 20：期间零 Worker RPC
+            idx.scanWindow(1);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(5);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(10);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(20);
+            expect(scanned).toEqual([]);
+
+            // 180ms 后仅扫描最终页 20 ± 2
+            await vi.advanceTimersByTimeAsync(180);
+            expect(scanned.sort((a, b) => a - b)).toEqual([18, 19, 20, 21, 22]);
+
+            // 直接调用 scanPage 保持即时（不走防抖）
+            scanned.length = 0;
+            await idx.scanPage(3);
+            expect(scanned).toEqual([3]);
+
+            // abort() 取消待执行的 scanWindow 定时器
+            scanned.length = 0;
+            idx.scanWindow(40);
+            idx.abort();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(scanned).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

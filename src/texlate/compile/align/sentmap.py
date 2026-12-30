@@ -1,7 +1,4 @@
-"""Stage 3 块级区间精修、浮动体/脚注空洞扣除与 ``build_sentmap`` 总装配。
-
-Stage 1/2 位于 ``sent_split.py``，几何吸附与密铺位于 ``bead_snap.py``。
-"""
+"""块级区间精修、浮动空洞扣除与 ``sentmap.json`` 装配。"""
 
 from __future__ import annotations
 
@@ -20,7 +17,7 @@ from texlate.compile.align.sent_split import (
     split_zh_source,
 )
 from texlate.compile.align.stream import _norm_chars, _tex_strip
-from texlate.core.nets import PH_RX
+from texlate.core.models import PH_RX
 
 if TYPE_CHECKING:
     from texlate.compile.align.stream import CharStreamGeom

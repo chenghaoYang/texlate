@@ -25,10 +25,12 @@ from conftest import (
     store_call,
 )
 
+from texlate.core.fs import UnreadableError
 from texlate.server.routers import refs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from starlette.testclient import TestClient
 
@@ -335,6 +337,64 @@ class TestRefsBib:
         assert r.headers["X-Refs-Degraded"] == "1"
         assert "Quantum Zebra" not in r.text  # 门控拒收
         assert "@misc{Delta2022," in r.text
+
+    def test_src_index_cache_hit_and_invalidation(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/refs.bib`` 缓存 ``SrcIndex``，源包替换或删除后自动失效。"""
+        tid = _mk_src_task(client)
+        monkeypatch.setattr(refs, "_client", lambda: _mock_client(_fail_all))
+        real_loader = refs.bibexport.load_src_index
+        calls = 0
+
+        def counting_loader(path: Path | None) -> refs.bibexport.SrcIndex:
+            nonlocal calls
+            calls += 1
+            return real_loader(path)
+
+        monkeypatch.setattr(refs.bibexport, "load_src_index", counting_loader)
+
+        r1 = client.get(f"/api/task/{tid}/refs.bib?keys=Alpha2024")
+        r2 = client.get(f"/api/task/{tid}/refs.bib?keys=Alpha2024")
+        assert r1.status_code == HTTPStatus.OK
+        assert r2.status_code == HTTPStatus.OK
+        assert "@article{Alpha2024," in r1.text
+        assert "@article{Alpha2024," in r2.text
+        assert calls == 1
+
+        # 替换 src.tar 内容后缓存键变化，须重新加载。
+        before_update = calls
+        updated_bib = "@article{Updated2025, title = {Updated Paper}, year = {2025}}\n"
+        blob = make_targz({"refs.bib": updated_bib})
+        reg_artifact(client, tid, "src_tar", "src.tar", blob)
+        r3 = client.get(f"/api/task/{tid}/refs.bib?keys=Updated2025")
+        assert r3.status_code == HTTPStatus.OK
+        assert "@article{Updated2025," in r3.text
+        assert calls == before_update + 1
+
+        # 源文件删除后不得命中旧缓存。
+        before_delete = calls
+        src_path = client.app.state.data_dir / "tasks" / tid / "src.tar"
+        src_path.unlink()
+        r4 = client.get(f"/api/task/{tid}/refs.bib?keys=Updated2025")
+        assert r4.status_code == HTTPStatus.OK
+        assert "@misc{Updated2025}" in r4.text
+        assert calls == before_delete
+
+    def test_unreadable_source_package_is_not_taken_for_an_empty_one(
+        self, tmp_path: Path
+    ) -> None:
+        """没有源码包和包坏了都是没有条目；一时读不出来要说出来，不能当成论文没有文献。"""
+        load = refs.bibexport.load_src_index
+        assert not load(None).bib
+        assert not load(tmp_path / "gone.tar").bib
+        whole = make_targz({"refs.bib": _BIB})
+        damaged = tmp_path / "damaged.tar"
+        damaged.write_bytes(whole[: len(whole) // 2])
+        assert not load(damaged).bib
+        # 目录打不开，和没有权限、网络盘断开一样带着系统错误号
+        with pytest.raises(UnreadableError):
+            load(tmp_path)
 
 
 # ------------------------------------------------------------ 上传的文件不外传

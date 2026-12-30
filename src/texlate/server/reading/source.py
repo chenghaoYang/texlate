@@ -25,7 +25,7 @@ from texlate.core.texscan import (
     mask_tex,
 )
 from texlate.latex.chars import strip_brace_comments, ws_skip
-from texlate.latex.flatten import read_input_blob, resolve_input
+from texlate.latex.inputs import read_input_blob, resolve_input
 from texlate.latex.tables import MAX_INPUTS, strip_fname_quotes
 from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import LITERAL

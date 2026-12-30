@@ -57,7 +57,7 @@ function open(views = ALL) {
         views: shown,
         hasPaper,
         active: () => "original",
-        handles: () => ({ original: { openFind } }),
+        shouldLoadSecondary: () => false,
         downloads: () => [{ label: "译文 PDF", url: "/api/files/t1/zh.pdf" }],
         canShare: () => true,
         resultStatus: () => null,
@@ -89,7 +89,7 @@ function open(views = ALL) {
             open: openPanel,
             anchor: () => document.body,
         } satisfies Chrome);
-        providePageCommands(store, nav, actions.commands);
+        providePageCommands(store, nav, actions.commands, openFind);
         return dispose;
     });
     return {
@@ -181,15 +181,20 @@ describe("阅读页的命令", () => {
         expect(page.applyZoom).toHaveBeenCalledWith("page-width");
     });
 
-    it("⌘F 打开当前这一栏的查找条；看不见 PDF 时不去动它，交还给浏览器", () => {
+    it("⌘F 和 / 打开查找条，重排页也有；精读页没有，交还给浏览器", () => {
         const page = open();
+        expect(press({ key: "/" })).toBe(false);
+        expect(page.openFind).toHaveBeenCalledOnce();
+        page.openFind.mockClear();
         expect(press({ key: "f", metaKey: true })).toBe(false);
         expect(page.openFind).toHaveBeenCalledOnce();
-        for (const view of ["4", "5"]) {
-            press({ key: view });
-            expect(press({ key: "f", metaKey: true })).toBe(true);
-            press({ key: "]" });
-        }
+        page.openFind.mockClear();
+        press({ key: "4" });
+        expect(press({ key: "f", metaKey: true })).toBe(false);
+        press({ key: "]" });
+        press({ key: "5" });
+        expect(press({ key: "f", metaKey: true })).toBe(true);
+        press({ key: "]" });
         expect(page.openFind).toHaveBeenCalledOnce();
         expect(page.stepPage).not.toHaveBeenCalled();
     });

@@ -2,6 +2,7 @@
 
 import { createMemo, For, Show } from "solid-js";
 import PaperFace from "../paper/PaperFace";
+import { warmUp } from "../prefetch";
 import MathText from "../text/MathText";
 import { contextMenu } from "../ui/menu";
 import Shelf from "../ui/Shelf";
@@ -63,6 +64,9 @@ export default function ContinueReading(props: {
                             style={{
                                 "--hue": hueOf(entry().paper?.group_id) ?? 255,
                             }}
+                            onPointerDown={(e) =>
+                                warmUp(e, entry().task.task_id)
+                            }
                             onClick={() => props.actions.open(entry())}
                             onContextMenu={(e) => menu(entry())(e)}
                         >
@@ -91,6 +95,9 @@ export default function ContinueReading(props: {
                                 <button
                                     type="button"
                                     class="lib-again"
+                                    onPointerDown={(e) =>
+                                        warmUp(e, entry().task.task_id)
+                                    }
                                     onClick={() => props.actions.open(entry())}
                                     onContextMenu={(e) => menu(entry())(e)}
                                 >

@@ -64,9 +64,9 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from _fuzzkit import fuzz_rng, soup_join, soup_pick
+from _fuzzkit import fuzz_iters, fuzz_rng, soup_join, soup_pick
 
-from texlate.compile.mask import (
+from texlate.compile.contracts import (
     TEX_SOURCE_SUFFIXES,
     apply_edits,
     group_end,
@@ -170,6 +170,10 @@ def _oracle_span(
         em = re.compile(
             r"(?<=[\r\n])\\end\{" + re.escape(m[1]) + r"\} *(?=[\r\n]|\Z)"
         ).search(text, m.end())
+    elif m[1].startswith("filecontents"):
+        em = re.compile(rf"(?m)^[ \t]*\\end\{{{re.escape(m[1])}\}}").search(
+            text, m.end()
+        )
     else:
         em = re.compile(r"\\end\{" + re.escape(m[1]) + r"\}").search(text, m.end())
     end = len(text) if em is None else em.end()
@@ -335,7 +339,7 @@ _SOUP_TOKENS = [
 _P_ENV_WRAP = 0.08
 _P_ENV_UNCLOSED = 0.03
 _P_LONE_END = 0.04
-_MASK_ITERS = 2500
+_MASK_ITERS = fuzz_iters(2500)
 _FLAG_COMBOS = (
     {},
     {"mask_dead": False},
@@ -474,7 +478,7 @@ _GE_TOKENS = [
     "%noeol",
     "\\%inside",
 ]
-_GE_ITERS = 2500
+_GE_ITERS = fuzz_iters(2500)
 _GE_DEPTH = 80  # 远低于递归上限——深嵌套 RecursionError 已由 test_fuzz_normalize 钉
 
 

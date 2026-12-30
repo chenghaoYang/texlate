@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import read_saved
-from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.library_index import title_key
+from texlate.server.reader.bibexport import clean_bib_text, extract_ids, load_src_index
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

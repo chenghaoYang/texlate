@@ -1,7 +1,8 @@
 // 认出来的论文，等着说开始。一篇时写明是哪篇；几篇时列成清单，点一行左边就换成那一篇。
 
 import { For, Show, type JSX } from "solid-js";
-import { isTerminal } from "../api/client";
+import { isTerminal, type TaskSnapshot } from "../api/client";
+import { arxivVersion } from "../arxivId";
 import Icon from "../components/Icon";
 import Link from "../components/Link";
 import { DOT } from "../library/note";
@@ -32,6 +33,7 @@ import {
     type Item,
 } from "./stage";
 import { s } from "./strings";
+import VersionPick from "./VersionPick";
 
 /** 编号或文件名、发表年月和页数，知道多少写多少 */
 const factsOf = ({ arxivId, own, file, face }: Item): string =>
@@ -139,6 +141,14 @@ function KeyForm() {
     );
 }
 
+/** 库里那份译的是别的版本时说清楚是哪一版 */
+function alreadyText({ arxivId }: Item, task: TaskSnapshot): string {
+    const [mine, theirs] = [arxivId, task.arxiv_id].map(arxivVersion);
+    return mine && theirs && mine !== theirs
+        ? s.alreadyVersion(theirs)
+        : s.already;
+}
+
 /** 这一篇需要说明的事：没提交成、已经译过、是译文包，或 PDF 其实是 arXiv 论文 */
 function Note(props: { item: Item }) {
     const existing = () => existingOf(props.item);
@@ -168,7 +178,7 @@ function Note(props: { item: Item }) {
                         {props.item.again
                             ? s.againNote
                             : isTerminal(task().status)
-                              ? s.already
+                              ? alreadyText(props.item, task())
                               : s.alreadyRunning}
                     </p>
                 )}
@@ -196,7 +206,10 @@ function One(props: { item: Item }) {
     const task = () => (props.item.again ? undefined : existingOf(props.item));
     return (
         <>
-            <p class="home-facts">{factsOf(props.item) || " "}</p>
+            <p class="home-facts">
+                {factsOf(props.item) || " "}
+                <VersionPick item={props.item} />
+            </p>
             <h2 class="home-paper" lang="en">
                 <MathText text={nameOf(props.item)} />
             </h2>

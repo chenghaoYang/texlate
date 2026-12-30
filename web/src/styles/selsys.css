@@ -1,9 +1,8 @@
-/* selsys.css —— sel-system UI 层：划词浮条 FloatBar + 右键菜单 ContextMenu
-   + 句游标哨兵（sentseg/cursor 皮肤）。
+/* selsys.css —— sel-system UI 层：划词浮条 FloatBar + 句游标哨兵（sentseg/cursor 皮肤）。
    全量颜色/阴影走 base.css token（--panel/--ink/--ink-2/--ink-3/--paper-2/
    --line/--line-strong/--cinnabar/--pine/--shadow-pop/--font-ui）——
    [data-theme="dark"] 下零额外规则自动换肤。
-   z 层级约定：cite-card=30 < .floatbar=35 < .ctx-menu=40。 */
+   z 层级约定：cite-card=30 < .floatbar=35。 */
 
 /* ---------------------------------------------------------------- FloatBar
    划词浮条：fixed + translate 落位（控制器写 style.transform），
@@ -25,7 +24,18 @@
     font-size: 13px;
     line-height: 1.4;
     user-select: none;
-    animation: ctx-in 0.1s ease-out;
+    animation: floatbar-in 0.1s ease-out;
+}
+
+@keyframes floatbar-in {
+    from {
+        opacity: 0;
+        transform: scale(0.98) translateY(-2px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
 }
 
 .floatbar > button {
@@ -45,6 +55,11 @@
     background: var(--paper-2);
     color: var(--ink);
     outline: none;
+}
+
+.floatbar > button[data-cmd="sel.arxiv"] {
+    font-weight: 500;
+    color: var(--cinnabar-deep);
 }
 
 .floatbar > button .fb-hint {
@@ -164,12 +179,12 @@
 }
 
 .pane.cursor-on .sb.cur {
-    outline: 2px solid var(--cinnabar);
+    outline: 2px solid var(--page-accent);
     outline-offset: 0;
     border-radius: 1px;
 }
 
 .pane.cursor-on .sb.sel {
-    outline-color: var(--pine);
+    outline-color: var(--page-warn);
     outline-style: dashed;
 }

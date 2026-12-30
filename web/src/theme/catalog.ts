@@ -9,6 +9,7 @@ export const UI_PALETTES = {
     flexoki: "Flexoki",
     cat: "Catppuccin",
     rose: "Rosé Pine",
+    onedark: "One Dark Pro",
 };
 
 export interface PdfPageTheme {

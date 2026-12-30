@@ -20,7 +20,6 @@ from fastapi import Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
-from texlate.server._ttlcache import LoopClientPool, _TtlCache
 from texlate.server.alphaxiv_topics import CATEGORIES
 from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail, trouble_of
 from texlate.server.explore.candidates import private
@@ -37,6 +36,7 @@ from texlate.server.schemas.discover import (
 )
 from texlate.server.schemas.explore import PaperCard
 from texlate.server.settings import server_mode
+from texlate.server.ttlcache import LoopClientPool, _TtlCache
 
 if TYPE_CHECKING:
     import httpx
@@ -61,7 +61,6 @@ _SNIPPET_DATE = re.compile(r"^\s*[A-Z][a-z]{2} \d{1,2}, \d{4}\s*•\s*")
 
 #: 进程内 TTL 缓存——搜索 2min、导读 30min、OG 字节 24h；榜单另由 ``Sources`` 存在本机。
 #: 都是只读公共数据的弱新鲜度面；容量上界防内存账失控。
-#: （``_TtlCache``/loop 分桶池单源在 ``texlate.server._ttlcache``）
 _search_cache = _TtlCache[list[dict[str, Any]]](ttl=120, max_entries=256)
 _overview_cache = _TtlCache[dict[str, Any]](ttl=1800, max_entries=256)
 _og_cache = _TtlCache[bytes](ttl=86400, max_entries=64)
@@ -79,9 +78,6 @@ def _new_client() -> httpx.AsyncClient:
     )
 
 
-#: 按事件环分桶的 AsyncClient——httpx 连接池绑创建时的 running loop，
-#: 跨环复用炸 "attached to a different loop"（worker ``_PerCallTranslator``
-#: 同款坑，桶管理/死环摘除/尽力收尾单源在 ``LoopClientPool``）。
 _clients = LoopClientPool(_new_client, label="discover")
 
 
@@ -91,11 +87,7 @@ def _client() -> httpx.AsyncClient:
 
 
 async def aclose_clients() -> None:
-    """尽力关闭全部事件循环桶内的上游 HTTP 客户端，供应用 lifespan 收尾调用。
-
-    异环或已关闭事件循环绑定的 client 在关闭时可能抛出 ``RuntimeError``，
-    已由 ``aclose_all`` 逐条隔离处理。
-    """
+    """尽力关闭全部事件循环桶内的上游 HTTP 客户端。"""
     await _clients.aclose_all()
 
 
@@ -121,12 +113,7 @@ def _check_2xx(resp: httpx.Response, what: str) -> None:
 
 
 def _ax_json[T](resp: httpx.Response, what: str, expect: type[T]) -> T:
-    """解析上游 ``.json()`` 并校验顶层类型：非法 JSON 或非 ``expect`` 类型返回 502 ``discover_upstream``。
-
-    裸 ``resp.json()`` 的 ``JSONDecodeError``、以及下游 ``.get``/下标撞上
-    非标量形状的 ``AttributeError``/``TypeError`` 都会漏成无码 500——
-    上游数据病归一到本口径（端点 ``-> dict`` 注解同理救不了运行时形状）。
-    """
+    """解析上游 JSON 并校验顶层类型；异常体统一返回 502 ``discover_upstream``。"""
     try:
         data = resp.json()
     except (TypeError, ValueError) as e:
@@ -138,12 +125,7 @@ def _ax_json[T](resp: httpx.Response, what: str, expect: type[T]) -> T:
 
 
 def _checked_arxiv_id(raw: str) -> str:
-    """校验 arXiv id 形态。
-
-    ``normalize_arxiv_id``+``valid_id`` 单源口径（compat/tasks 同套，
-    容忍 ``arXiv:``/URL/``.pdf`` 等装饰形）；``vN`` 钉版形原样拼回
-    转发上游。
-    """
+    """归一化并校验 arXiv id（保留 ``vN`` 版本后缀）。"""
     base, ver = normalize_arxiv_id(raw)
     if not valid_id(base):
         raise _api_error(400, f"bad arxiv id {raw!r}", "invalid_request")
@@ -325,7 +307,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
         body = await _fetch_overview(aid, lang)
         if body is None:
             body = {"available": False}
-        # 负结果同进 30min 缓存——否则未收录论文每次首页加载都打穿三步上游链
+        # 缓存负结果，防止未收录论文每次打穿三步上游链
         _overview_cache.put(key, body)
         return JSONResponse(body)
 
@@ -341,6 +323,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
             _check_2xx(resp, "open-graph")
             cached = resp.content
             _og_cache.put(aid, cached)
-        # 渲染图按 id 稳定——私有缓存一天（no_store_mw 认 request.state 标记）
+        # 渲染图按 id 稳定，允许私有缓存 1 天
         request.state.cache_control = "private, max-age=86400"
         return Response(content=cached, media_type="image/png")

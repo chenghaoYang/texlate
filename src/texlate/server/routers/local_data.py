@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Final
 import yaml
 from fastapi import APIRouter, Depends, Request
 
-from texlate.server._common import task_file_path
+from texlate.llm.terms.glossary import USER_GLOSSARY_NAME, load_yaml, save_yaml
+from texlate.server.common import task_file_path
 from texlate.server.finder import show_in_finder
 from texlate.server.http import _api_error
 from texlate.server.schemas.common import OkResponse
@@ -20,7 +21,6 @@ from texlate.server.schemas.local_data import (
 )
 from texlate.server.settings import server_mode
 from texlate.server.storage import measure
-from texlate.xlat.glossary import USER_GLOSSARY_NAME, load_yaml, save_yaml
 
 if TYPE_CHECKING:
     from pathlib import Path

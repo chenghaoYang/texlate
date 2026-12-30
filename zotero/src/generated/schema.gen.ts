@@ -20,6 +20,10 @@ export interface components {
       trials: Record<string, components["schemas"]["AgentTrial"]>;
     };
     Align: "l" | "c" | "r";
+    AlignResponse: {
+      sentmap_url?: string;
+      seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
+    };
     Alignment: {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
@@ -70,6 +74,11 @@ export interface components {
     };
     ArxivPapers: {
       papers: Record<string, components["schemas"]["ArxivPaper"]>;
+    };
+    ArxivVersionsResponse: {
+      arxiv_id: string;
+      latest: number | null;
+      versions: string[];
     };
     AskIdeas: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
@@ -290,9 +299,13 @@ export interface components {
     };
     ChunkEventData: {
       cached: number;
+      cached_tokens?: number;
+      completion_tokens?: number;
       done: number;
       failed: number;
       items: components["schemas"]["ChunkEventItem"][];
+      prompt_tokens?: number;
+      tokens?: number;
       total: number;
     };
     ChunkEventFrame: {
@@ -1199,6 +1212,7 @@ export interface components {
       translated?: components["schemas"]["ReaderDoc"];
     };
     ReaderInfoResponse: {
+      align_pending?: boolean;
       alignment: components["schemas"]["Alignment"];
       documents: components["schemas"]["ReaderDocuments"];
       dual_url?: string;

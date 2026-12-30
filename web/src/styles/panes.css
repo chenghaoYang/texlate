@@ -1,3 +1,13 @@
+/* 两栏的比例放在变量里，不直接写 flex-grow：窄窗口里两栏上下排，各占一半 */
+.panes:not(.single) .pane-slot {
+    flex-grow: var(--split-grow, 1);
+}
+@media (max-width: 640px) {
+    .panes:not(.single) .pane-slot {
+        flex-grow: 1;
+    }
+}
+
 .pane.pane-pdf {
     display: flex;
 }
@@ -117,6 +127,10 @@
     scrollbar-gutter: stable;
 }
 
+.pane-html ::selection {
+    background: var(--page-sel-bg);
+}
+
 /* tabindex=0 的滚动容器：内描边焦点环，外 outline 会被自身 overflow 裁掉 */
 .pane-html:focus-visible,
 .pdf-container:focus-visible {
@@ -188,6 +202,11 @@
     border: 1px solid var(--prose-line);
     border-radius: 6px;
     background: var(--prose-media-bg);
+}
+
+/* 深色的纸上，给透明底的图垫一层浅色，黑线条才看得见 */
+[data-page-theme="dark"] :where(.pane-html .pane-html-body) img {
+    background: color-mix(in srgb, var(--page-fg) 88%, var(--page-bg-color));
 }
 
 :where(.pane-html-body, .rd-overview-body) ul,
@@ -292,11 +311,6 @@
     border-radius: 3px;
 }
 
-.pane-html .pane-html-body .katex-error {
-    color: var(--page-danger);
-    background: color-mix(in srgb, var(--page-danger) 8%, transparent);
-}
-
 .chunk-empty {
     /* 纸面上的弱化文本走纸面墨色阶梯——pane-html 语境专属类 */
     color: var(--page-fg-2);
@@ -309,8 +323,8 @@
     display: inline-block;
     font-size: 10px;
     line-height: 1;
-    color: var(--ochre-deep);
-    border: 1px solid var(--ochre);
+    color: var(--page-warn);
+    border: 1px solid var(--page-warn);
     border-radius: 4px;
     padding: 2px 5px;
     margin-inline-end: 6px;
@@ -382,4 +396,171 @@
 .chunk-retx:disabled {
     cursor: default;
     color: var(--ochre-deep);
+}
+
+.pane-html .chunk-retx:disabled {
+    color: var(--page-warn);
+}
+
+/* ---------- 抽屉的边，平时看不见，指针移上去才亮 ---------- */
+
+/* 不加权重，窄窗口里抽屉盖在页面上时的定位照旧，见 chrome/rail.css */
+:where(.rd-drawer) {
+    position: relative;
+}
+.rd-drawer-body {
+    /* 抽屉滚到头，不接着带动后面的论文 */
+    overscroll-behavior: contain;
+}
+.rd-drawer-edge {
+    position: absolute;
+    inset: 0 -4px 0 auto;
+    z-index: 3;
+    width: 9px;
+    cursor: col-resize;
+    touch-action: none;
+}
+.rd-drawer-edge::after {
+    content: "";
+    position: absolute;
+    inset: 0 4px 0 auto;
+    width: 1px;
+    background: transparent;
+    transition: background-color var(--fade);
+}
+.rd-drawer-edge:is(:hover, .held, :focus-visible)::after {
+    width: 2px;
+    background: var(--accent);
+}
+.rd-drawer-edge:focus-visible {
+    outline: none;
+}
+
+/* ---------- 放大看图 ---------- */
+
+/* 指针移到图上才出现，贴着图的右上角 */
+.fig-zoom-btn {
+    position: absolute;
+    z-index: 6;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: color-mix(in oklab, var(--panel) 90%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    box-shadow: var(--lift-1);
+    color: var(--ink-2);
+    cursor: default;
+    transition: color var(--fade);
+}
+.fig-zoom-btn:hover {
+    background: var(--panel);
+    color: var(--ink);
+}
+.fig-zoom-btn:focus-visible {
+    outline: var(--ring);
+}
+
+/* 盖住整个窗口，和正文里放大图片的那一层一样 */
+.fig-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    background: color-mix(in oklab, var(--paper) 94%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    color: var(--ink);
+    overscroll-behavior: contain;
+    user-select: none;
+}
+.fig-lightbox:not([open]) {
+    display: none;
+}
+.fig-lightbox::backdrop {
+    background: none;
+}
+.fig-lb-viewport {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: zoom-out;
+    /* 捏合和拖动由灯箱自己算 */
+    touch-action: none;
+}
+/* 底色是这张图画在哪种纸上，由组件给 */
+.fig-lb-stage {
+    position: relative;
+    flex: none;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    box-shadow: var(--lift-2);
+    transform-origin: center;
+    will-change: transform;
+    cursor: default;
+}
+.fig-lb-stage.can-pan {
+    cursor: grab;
+}
+.fig-lb-stage.is-panning {
+    cursor: grabbing;
+}
+.fig-lb-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.fig-lb-bar {
+    position: absolute;
+    inset-block-end: 20px;
+    inset-inline: 0;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    margin-inline: auto;
+}
+/* 放到最大最小时只标 aria-disabled，不停用，键盘的焦点才不会丢 */
+.fig-lb-bar .ui-icon[aria-disabled="true"] {
+    opacity: 0.35;
+}
+.fig-lb-label {
+    padding-inline: var(--gap-3) var(--gap-2);
+    overflow: hidden;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.fig-lb-zoom {
+    min-width: 46px;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+}
+.fig-lb-zoom:hover {
+    background: var(--fill-4);
+    color: var(--ink);
+}
+.fig-lb-zoom:focus-visible {
+    outline: var(--ring);
 }

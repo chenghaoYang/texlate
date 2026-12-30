@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from itertools import groupby
 from typing import TYPE_CHECKING, Final
 
-from texlate.core.nets import PH_RX
+from texlate.core.models import PH_RX
 from texlate.latex.chars import strip_brace_comments
 from texlate.server.reading.counters import Count, fill
 from texlate.server.reading.fragments import (

@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.fs import read_saved
-from texlate.server._common import published_input_root
+from texlate.server.common import published_input_root
 from texlate.server.reading.environments import EnvSpec, read_environments
 from texlate.server.reading.figures import (
     SourceFigure,

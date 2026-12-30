@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    annotFileName,
     FIND_STATE,
     findCountText,
     fmtDate,
@@ -48,6 +47,14 @@ describe("outlineColor", () => {
         expect(outlineColor(undefined)).toBeUndefined();
         expect(outlineColor([1, 2])).toBeUndefined();
     });
+
+    it("暗色 UI 下过滤过暗书签色，保留高对比亮色", () => {
+        expect(outlineColor([0, 0, 0], { dark: true })).toBeUndefined();
+        expect(outlineColor([0, 0, 128], { dark: true })).toBeUndefined();
+        expect(outlineColor([255, 220, 140], { dark: true })).toBe(
+            "rgb(255, 220, 140)",
+        );
+    });
 });
 
 describe("pageSizeText", () => {
@@ -85,17 +92,6 @@ describe("fmtDate", () => {
         expect(fmtDate(null)).toBe("—");
         expect(fmtDate(undefined)).toBe("—");
         expect(fmtDate(new Date("2026-09-16T12:00:00Z"))).not.toBe("—");
-    });
-});
-
-describe("annotFileName（带批注副本文件名）", () => {
-    it("{task}-{en|zh}-annotated.pdf", () => {
-        expect(annotFileName("t_abc", "original")).toBe(
-            "t_abc-en-annotated.pdf",
-        );
-        expect(annotFileName("t_abc", "translated")).toBe(
-            "t_abc-zh-annotated.pdf",
-        );
     });
 });
 

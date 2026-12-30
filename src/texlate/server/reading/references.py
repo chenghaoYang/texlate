@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.core.archive import read_stream_bounded
 from texlate.core.encoding import decode_tex
 from texlate.latex.chars import ws_skip_arg
-from texlate.latex.flatten import read_input_blob
-from texlate.server._common import read_stream_bounded
-from texlate.server.bibexport import parse_bib
+from texlate.latex.inputs import read_input_blob
+from texlate.server.reader.bibexport import parse_bib
 from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.inline import InlineReader, plain
 from texlate.server.reading.macros import read_macros

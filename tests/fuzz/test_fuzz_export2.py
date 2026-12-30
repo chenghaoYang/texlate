@@ -95,36 +95,42 @@ from _fuzzkit import (
 )
 from _zipkit import ed, encdoc, wzip
 
-from texlate.export import sniff_format
-from texlate.export.common import (
+from texlate.core.models import ChunkIn
+from texlate.formats import sniff_format
+from texlate.formats.common import (
     ApplyCounts,
     ExportError,
+    ExportOptions,
     adrive_pipeline,
     coerce_glossary,
 )
-from texlate.export.docx import insert_after
-from texlate.export.epub import EpubBook, load_epub, save_epub
-from texlate.export.markers import marker_report
-from texlate.export.rights import FONT_OBFUSCATION, PROTECTION_FILES, check_epub
-from texlate.xlat.pipeline import (
-    ChunkIn,
-    MockTranslator,
-    PipelineConfig,
-    XlatPipeline,
-)
-from texlate.xlat.state import StateStore
+from texlate.formats.docx import insert_after
+from texlate.formats.epub import EpubBook, load_epub, save_epub
+from texlate.formats.markers import marker_report
+from texlate.formats.rights import FONT_OBFUSCATION, PROTECTION_FILES, check_epub
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.engine.state import StateStore
+from texlate.llm.mock import MockTranslator
+from texlate.llm.types import PipelineConfig
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from texlate.xlat.pipeline import ChunkResult
+    from texlate.llm.types import ChunkResult
 
 
 def drive_pipeline(
     *args: Any,  # noqa: ANN401
     **kwargs: Any,  # noqa: ANN401
 ) -> tuple[dict[str, ChunkResult], ApplyCounts]:
-    return asyncio.run(adrive_pipeline(*args, close_translator=True, **kwargs))
+    if "options" not in kwargs:
+        opt_fields = {
+            k: kwargs.pop(k)
+            for k in ("glossary", "on_result", "concurrency", "cache")
+            if k in kwargs
+        }
+        kwargs["options"] = ExportOptions(**opt_fields)
+    return asyncio.run(adrive_pipeline(*args, **kwargs))
 
 
 # ---------------------------------------------------------------- 常量
@@ -817,7 +823,7 @@ class _BoomTranslator:
     ``RuntimeError`` 爆出，钉的是契约违反而非调用内失败臂。
     """
 
-    async def translate(
+    async def translate(  # noqa: PLR0913 -- 对齐 Translator 协议参数面
         self,
         *,
         system: str,
@@ -825,8 +831,18 @@ class _BoomTranslator:
         temperature: float,
         max_tokens: int,
         response_format: dict[str, str] | None = None,
+        prompt_cache_key: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
-        del system, user, temperature, max_tokens, response_format
+        del (
+            system,
+            user,
+            temperature,
+            max_tokens,
+            response_format,
+            prompt_cache_key,
+            reasoning_effort,
+        )
         msg = "translator boom"
         raise RuntimeError(msg)
 
@@ -842,7 +858,7 @@ class _TripTranslator:
         self._exc = exc
         self._mock = MockTranslator()
 
-    async def translate(
+    async def translate(  # noqa: PLR0913 -- 对齐 Translator 协议参数面
         self,
         *,
         system: str,
@@ -850,6 +866,8 @@ class _TripTranslator:
         temperature: float,
         max_tokens: int,
         response_format: dict[str, str] | None = None,
+        prompt_cache_key: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> str:
         if "TRIPBASE" in user:
             raise self._exc
@@ -859,6 +877,8 @@ class _TripTranslator:
             temperature=temperature,
             max_tokens=max_tokens,
             response_format=response_format,
+            prompt_cache_key=prompt_cache_key,
+            reasoning_effort=reasoning_effort,
         )
 
 

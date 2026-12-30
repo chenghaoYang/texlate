@@ -1,14 +1,14 @@
 # 服务端与渠道契约
 
-FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydantic DTO（`server/schemas/`）、SQLite 持久化层（`server/store/`）与任务运行器（`server/runner/`）职责分层；渠道配置与路由数据层位于 L1 `channels/`，供服务端、CLI 与翻译装配共享。HTTP 接口字段以运行服务的 `/openapi.json` 及自动生成的 TypeScript 契约为准，本文说明跨模块语义与不变量。用户配置见 [BYOK](../guide/byok.md)，阅读器契约见 [reader.md](reader.md)。
+FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydantic DTO（`server/schemas/`）、SQLite 持久化层（`server/store/`）与任务运行器（`server/runner/`）职责分层；渠道配置与路由数据层位于 L1 `llm/channels/`，供服务端、CLI 与翻译装配共享。HTTP 接口字段以运行服务的 `/openapi.json` 及自动生成的 TypeScript 契约为准，本文说明跨模块语义与不变量。用户配置见 [BYOK](../guide/byok.md)，阅读器契约见 [reader.md](reader.md)。
 
 ## 任务与事件
 
-任务输入涵盖 arXiv LaTeX 源码、arXiv HTML、上传 LaTeX 工程、上传 PDF、DOCX/EPUB 文档与 `.share.zip` 共享包；`server/runner/` 按任务 `kind` 分发至 L2 `pipeline/`（`pipeline/tex.py`、`html.py`、`pdf.py`、`doc.py`、`share.py`），避免 API、CLI 与评测各自维护分叉的翻译与修复策略。
+任务输入涵盖 arXiv LaTeX 源码、arXiv HTML、上传 LaTeX 工程、上传 PDF、DOCX/EPUB 文档与 `.share.zip` 共享包；`server/runner/` 按任务 `kind` 分发至 L2 `pipeline/`（`pipeline/tex/run.py`、`html.py`、`pdf.py`、`doc.py`、`share.py`），避免 API、CLI 与评测各自维护分叉的翻译与修复策略。
 
 任务生命周期状态分为活跃态（`queued`、`fetching`、`parsing`、`translating`、`compiling`）与终态（`done`、`partial`、`fault`、`cancelled`、`interrupted`、`needs_auth`）。`partial` 表示带降级交付，不能当作完整译文或无缺陷 PDF 的证明；重试可将可重试终态（除 `done` 外的所有终态）重新迁回执行态，客户端不得假定首次终态即永久结束。
 
-任务快照与 SSE 事件（`server/events.py`）共享 `task_id` 与递增事件序号用于断线重放；终态重试保留原 `task_id`。进度展示须结合阶段与轮次解读计数，不得把单阶段 `done/total` 当作全流程单调百分比。单块重译（`pipeline/retranslate.py`）保留原块跨度，更新译文并重编对齐后刷新产物登记。
+任务快照与 SSE 事件（`server/events.py`）共享 `task_id` 与递增事件序号用于断线重放；终态重试保留原 `task_id`。进度展示须结合阶段与轮次解读计数，不得把单阶段 `done/total` 当作全流程单调百分比。单块重译（`pipeline/tex/retranslate.py`）保留原块跨度，更新译文并重编对齐后刷新产物登记。
 
 同缓存键的活跃任务通过数据库去重索引避免重复执行；冲突时返回 HTTP 409 与现存 `task_id`，客户端可收养并继续跟踪。任务级缓存键与共享包指纹统一由 `pipeline/share.py` 定义。`task_usage` 聚合真实调用次数、输入/输出/缓存命中 token 与 API 延迟。
 
@@ -50,7 +50,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 ### 修订发布和重试
 
-SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构建先写专用候选目录，再原子改名。发布事务核对执行号、前一修订号和任务状态，同时更新文件清单、译块、输入目录和选项快照。服务端从 `files` 记录定位文件，调用方不能拼接目录名。切主文件会准备独立输入。失败、取消和过期提交保留已发布的内容。清理任务和运行器互斥，保留当前输入、修订清单与修复补丁。
+数据库用 `execution_no` 区分同一任务的多次执行。TeX 构建先写专用候选目录，再原子改名。发布事务核对执行号、前一修订号和任务状态，同时更新文件清单、译块、输入目录和选项快照。服务端从 `files` 记录定位文件，调用方不能拼接目录名。切主文件会准备独立输入。失败、取消和过期提交保留已发布的内容。清理任务和运行器互斥，保留当前输入、修订清单与修复补丁。
 
 已有发布稿的 TeX 任务在可重试状态下仅传 `options.engine`，且没有另选入口时，使用已发布选项与译稿离线重建。重放校验失败会报告错误并保留旧稿。普通 `done` 任务仍拒绝重试，模拟任务重跑走取译流程。
 
@@ -69,9 +69,9 @@ SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构�
 
 请求头传入的一次性 BYOK 凭据仅用于当前请求或任务，不以明文落盘至事件、日志或产物。上传接口（`server/upload.py`）按流式体积上限落盘并按文件魔数分类；源码解包与产物下载分别执行路径安全检查与白名单 `urlKind` 映射，禁止任意路径拼接。
 
-## 渠道持久化与凭据（L1 `channels/`）
+## 渠道持久化与凭据（L1 `llm/channels/`）
 
-渠道数据层位于 L1 `src/texlate/channels/`（`schema.py`、`store.py`、`routing.py`、`probe.py`），打破原先 L3 `cli` 反向依赖 `server` 的跨层耦合，由 HTTP 路由、CLI `texlate channels` 与任务运行器统一消费。
+渠道数据层位于 L1 `src/texlate/llm/channels/`（`schema.py`、`store.py`、`routing.py`、`probe.py`、`validate.py`），由 HTTP 路由、CLI `texlate channels` 与任务运行器统一消费。
 
 - `channels.json` 采用版本 2 schema，原子写入且权限为 0600，包含渠道列表、模型条目与单一 `route` 选择；`settings.json` 仅保存任务策略键，不再承载 BYOK 端点/密钥字段。
 - 渠道 `id` 创建后保持稳定。模型条目区分本地展示名 `model` 与上游请求名 `redirect_model`（空串时直发 `model`），`wire_model` 为实际发往上游的模型名；可选 `reasoning_effort`（`none|minimal|low|medium|high|max`）按协议和服务商的写法传给支持推理档的端点。对方不收低档时逐级往上换（`none`、`minimal`、`low`），换完仍不收，或者不认识这个参数，就不带它重发。
@@ -110,6 +110,24 @@ SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构�
 `GET /api/glossary` 读取数据目录的 `glossary.yaml`，`PUT` 整表替换，`target` 留空表示保留原文，新开始的翻译按它来译。这个文件可能是手写的，读不懂时两个方法都返回 409 并指出哪一行，不当作空表，以免保存时把它盖掉。它与其他词表的先后见[翻译](translate.md)。
 
 `GET /api/storage` 按论文库、最近删除、下载的 arXiv 源文件和其他四类返回字节数。硬链接共用的内容只算一次，归论文库，所以后面几类的数字就是清理后真正腾出的空间。`DELETE /api/storage/downloads` 清掉能重新下载的源文件，有论文正在翻译时返回 409。
+
+## 数据库版本与升级
+
+任务、译块、段缓存、用量、收藏、高亮、分组、阅读标记、最近删除和精读索引都在数据目录的 `texlate.db` 里，删掉就找不回来，所以旧库一律就地升级，不要求重建。`Store.open` 先用 `IF NOT EXISTS` 建齐缺的表和索引，再按 `PRAGMA user_version` 从低到高补列，每一步单独成一个事务，中途断了下次打开接着做：
+
+| 升到 | 补上的内容                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------ |
+| 2    | 模拟运行标记，用量的缓存、推理和截断明细                                                         |
+| 6    | 执行号、已发布稿的输入目录与选项快照                                                             |
+| 7    | 任务的删除时间，分组的颜色与顺序；高亮、分组、归组选择、阅读标记和精读索引这几张表由建表语句补上 |
+
+版本 6 与 7 是两条线上各自写过的库：6 没有分组和高亮，7 有。两种都能直接打开，结果与新建的库同构。译块的句组和精读索引的原文指纹没有占用版本号，不论版本高低，缺了就补。
+
+以后加表或加列，在这条路上接着加一步，步骤里写死版本号，不写 `SCHEMA_VERSION`，否则再加一步时会漏掉前一步。
+
+版本号比程序认识的更高时，`open` 在写入任何内容之前抛出 `NewerDatabaseError`，服务不启动，文件原样不动。拿更早的程序打开版本 7 的库，有的拒绝打开，有的照开但看不到分组和高亮；两种情况下数据都还在，换回来照旧。
+
+阅读位置存在任务目录的 `reading.json`，译稿快照存在 `revision.json`，都不在这个库里，也不随它升级。
 
 ## 产物与清理
 

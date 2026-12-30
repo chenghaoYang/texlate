@@ -13,6 +13,7 @@ const base = sheet("styles/base.css");
 const collections = sheet("styles/collections.css");
 const tokens = sheet("styles/tokens.css");
 const reader = sheet("styles/reader.css");
+const sentences = sheet("styles/sentalign.css");
 const toolbar = sheet("reader/chrome/toolbar.css");
 const ui = sheet("styles/ui.css");
 const blocks = sheet("blocks/blocks.css");
@@ -50,20 +51,23 @@ function interfaceOf(palette: Palette, scheme: Scheme): Declared {
     });
 }
 
-/** 纸上的内容块能取到的变量，`root` 是界面的 */
-function onPaper(
-    palette: Palette,
-    root: Declared,
-    scheme: Scheme,
-    choice: (typeof PAPER_THEME_IDS)[number],
-): Declared {
-    const paper = readerPalette(
+/** 选了这种纸时用的颜色 */
+const paperOf = (root: Declared, choice: (typeof PAPER_THEME_IDS)[number]) =>
+    readerPalette(
         choice === "none"
             ? null
             : choice === "auto"
               ? { background: root["--paper"], foreground: root["--ink"] }
               : PAPER_THEMES[choice],
     );
+
+/** 纸上的内容块能取到的变量，`root` 是界面的 */
+function onPaper(
+    palette: Palette,
+    root: Declared,
+    scheme: Scheme,
+    paper: ReturnType<typeof paperOf>,
+): Declared {
     const page = inherit(
         {
             ...tokens(".on-paper"),
@@ -87,11 +91,16 @@ function onPaper(
 const EVERY = PALETTE_IDS.flatMap((palette) =>
     SCHEMES.flatMap((scheme) => {
         const root = interfaceOf(palette, scheme);
-        return PAPER_THEME_IDS.map((choice) => ({
-            name: `${palette} ${scheme} 配 ${choice}`,
-            root,
-            scope: onPaper(palette, root, scheme, choice),
-        }));
+        return PAPER_THEME_IDS.map((choice) => {
+            const paper = paperOf(root, choice);
+            return {
+                name: `${palette} ${scheme} 配 ${choice}`,
+                root,
+                /** 纸是深是浅，与界面不一定相同 */
+                paper: paper.scheme,
+                scope: onPaper(palette, root, scheme, paper),
+            };
+        });
     }),
 );
 
@@ -105,8 +114,12 @@ function seen(rule: Declared, scope: Declared): number {
 }
 
 /** 每一种组合里最看不清的几处；都看得清就是空的 */
-function faint(rules: Record<string, Declared>, least: number): string[] {
-    return EVERY.flatMap(({ name, scope }) =>
+function faint(
+    rules: Record<string, Declared>,
+    least: number,
+    papers = EVERY,
+): string[] {
+    return papers.flatMap(({ name, scope }) =>
         Object.entries(rules).flatMap(([what, rule]) => {
             const ratio = seen(rule, scope);
             return ratio < least
@@ -137,6 +150,7 @@ describe("印在纸上的精读", () => {
                     次要的字: color("var(--ink-2)"),
                     注解: color("var(--ink-3)"),
                     链接: color("var(--accent-text)"),
+                    段落旁的提醒: color("var(--page-warn)"),
                     警示: color("var(--danger)"),
                     出处标签: blocks(".bk-cite"),
                     正在看的出处: blocks(
@@ -165,6 +179,45 @@ describe("印在纸上的精读", () => {
                 4.5,
             ),
         ).toEqual([]);
+    });
+
+    it("选中的字和亮起来的句子加了底色，字还读得清", () => {
+        const page = { color: "var(--ink)" };
+        const selected = { ...page, background: "var(--page-sel-bg)" };
+        expect(faint({ 选中的字: selected }, 4.5)).toEqual([]);
+        for (const scheme of SCHEMES) {
+            const own = {
+                ...sentences(":root"),
+                ...sentences(`[data-page-theme="${scheme}"]`),
+            };
+            const lit = (color: string, amount: string): Declared => ({
+                ...page,
+                background: `color-mix(in srgb, ${own[color]} ${own[amount]}, transparent)`,
+            });
+            expect(
+                faint(
+                    {
+                        指着的一句: lit("--sa-accent", "--sa-hot-a"),
+                        另一侧对应的: lit("--sa-peer", "--sa-peer-a"),
+                        跳到的一句: lit("--sa-accent", "--sa-active-a"),
+                        刚跳到时: lit("--sa-accent", "--sa-flash-a"),
+                    },
+                    4.5,
+                    EVERY.filter(({ paper }) => paper === scheme),
+                ),
+            ).toEqual([]);
+        }
+    });
+
+    it("另一侧对应的句子换一种颜色，不与强调色或正文混成一种", () => {
+        const alike = EVERY.flatMap(({ name, scope }) => {
+            const [peer, accent, ink] = ["warn", "accent", "fg"].map((key) =>
+                colorOf(fill(`var(--page-${key})`, scope)!),
+            );
+            const near = [accent, ink].map((one) => apart(peer, one).normal);
+            return Math.min(...near) < 4.5 ? [name] : [];
+        });
+        expect(alike).toEqual([]);
     });
 
     it("安静的条、线和浅底不求醒目，可也不会和纸混在一起", () => {

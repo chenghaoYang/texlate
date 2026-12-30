@@ -286,8 +286,17 @@ class SlimReport(BaseModel):
     freed_bytes: int
 
 
+class ArxivVersionsResponse(BaseModel):
+    """``GET /api/arxiv/{arxiv_id}/versions`` 版本发现响应。"""
+
+    arxiv_id: str
+    latest: int | None
+    versions: list[str]
+
+
 __all__ = [
     "AcceptedResponse",
+    "ArxivVersionsResponse",
     "FrontMatterOptions",
     "RetranslateChunkResponse",
     "RetryRequest",

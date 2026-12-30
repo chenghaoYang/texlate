@@ -61,10 +61,10 @@ from specs._sabotage import (
     SabotageTranslator,
 )
 from texlate.compile.engine import route_project
-from texlate.compile.mainfile import classify_no_main, find_main_tex
-from texlate.pipeline import logfix as logfix_mod
+from texlate.compile.project.mainfile import classify_no_main, find_main_tex
 from texlate.pipeline.config import RunConfig
 from texlate.pipeline.tex import base_condition, run_tex_pipeline
+from texlate.pipeline.tex import logfix as logfix_mod
 
 ROOT = Path(__file__).resolve().parents[3]
 CORPUS = Path(os.environ.get("TEXLATE_CORPUS", str(ROOT / "bench/corpus")))
@@ -430,7 +430,7 @@ spec = Spec(
     code_deps=[
         "src/texlate/pipeline",
         "src/texlate/compile",
-        "src/texlate/xlat",
+        "src/texlate/llm",
         "src/texlate/latex",
         "src/texlate/core",
         "bench/py/specs/_sabotage.py",

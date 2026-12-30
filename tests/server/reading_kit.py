@@ -14,9 +14,9 @@ import pymupdf
 from conftest import mk_task_row, reg_artifact, store_call
 from pydantic import TypeAdapter
 
-from texlate.pipeline._artifacts import ph_frag_map_for_scans
 from texlate.pipeline.config import dual_chunk_row
-from texlate.pipeline.tex_base import parse_base
+from texlate.pipeline.tex.artifacts import ph_frag_map_for_scans
+from texlate.pipeline.tex.base import parse_base
 from texlate.server.reading.document import build_document
 from texlate.server.reading.floats import FigurePictures, Picture
 from texlate.server.reading.paper import Paper, open_paper, spans_of

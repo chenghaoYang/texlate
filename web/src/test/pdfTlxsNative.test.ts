@@ -167,6 +167,7 @@ function makeFakeHandle(opts: {
         gotoPage: () => {},
         setScaleValue: () => {},
         setScale: () => {},
+        syncLayout: () => true,
         capture: () => ({ ...cur }),
         jump(pos, vf) {
             cur = { page: pos.page, fraction: pos.fraction, x: pos.x };
@@ -175,7 +176,6 @@ function makeFakeHandle(opts: {
             opts.onJump?.(pos, vf);
         },
         scrollTopFor: () => 0,
-        openFind: () => {},
         goToDest: () => {},
         annotate: () => {},
         posAtPoint: () => ({ page: 1, fraction: 0.42 }),
@@ -365,12 +365,12 @@ describe("pdfDestIndex: 原生 tlxs.* 懒加载索引与隔离", () => {
                     hasTlxsOnPage: () => false,
                     tlxsIdsOnPage: () => [],
                     ensureTlxsPage: async () => {},
+                    extractSiteContexts: async () => [],
                     abort: () => {},
                 },
                 pageDiv: () => undefined,
                 citeIndex: () => undefined,
                 citeMeta: () => undefined,
-                destAtPoint: () => null,
             });
         });
 

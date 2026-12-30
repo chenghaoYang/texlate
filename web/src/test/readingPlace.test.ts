@@ -311,10 +311,19 @@ describe("换视图", () => {
                 here = to;
             }),
         };
+        const pending: Partial<Record<DocId, Pos>> = {};
         const store = {
             taskId: () => "t1",
             task: () => null,
             info: () => ({ documents: {} }),
+            setPendingPos: (side: DocId, pos: Pos | undefined) => {
+                pending[side] = pos;
+            },
+            takePendingPos: (side: DocId) => {
+                const pos = pending[side];
+                delete pending[side];
+                return pos;
+            },
             views: () => ALL,
             dual: () => null,
             mode,

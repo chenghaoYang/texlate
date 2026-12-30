@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import UnreadableError, read_saved
 from texlate.core.sandbox import find_tool, run_process
-from texlate.server._common import confine_task_path, published_input_root
-from texlate.server.bibexport import clean_bib_text
+from texlate.server.common import confine_task_path, published_input_root
+from texlate.server.reader.bibexport import clean_bib_text
 from texlate.server.reading.abstract import read_abstract, read_heading
 from texlate.server.reading.paper import open_paper, read_translations, spans_of
 from texlate.server.schemas.library import (

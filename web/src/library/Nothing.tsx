@@ -1,6 +1,7 @@
 // 没有论文可以显示时：从来没有、这一组是空的、被条件筛光了，或者没读出来，各说各的。
 
 import { Match, Show, Switch } from "solid-js";
+import { parseArxivId } from "../arxivId";
 import Link from "../components/Link";
 import Plaque from "../explore/today/Plaque";
 import { listJoin } from "../i18n";
@@ -14,6 +15,11 @@ import { s } from "./strings";
 
 export default function Nothing(props: { desk: Desk }) {
     const { desk } = props;
+    /** 搜的是一个编号，而整个论文库里都没有它：可以现在就译 */
+    const wanted = () => {
+        const id = parseArxivId(desk.query());
+        return id && !taskStore.taskByArxiv(id) ? id : undefined;
+    };
     const conditions = () =>
         listJoin([
             ...(desk.query().trim()
@@ -48,8 +54,11 @@ export default function Nothing(props: { desk: Desk }) {
                             : s.emptyText
                     }
                 >
-                    <Link class="ui-pill solid lg" to={{ page: "home" }}>
-                        {s.toTranslate}
+                    <Link
+                        class="ui-pill solid lg"
+                        to={{ page: "home", arxivId: wanted() }}
+                    >
+                        {wanted() ? s.translateId(wanted()!) : s.toTranslate}
                     </Link>
                     <Show
                         when={desk.outside().length}
@@ -85,8 +94,25 @@ export default function Nothing(props: { desk: Desk }) {
                 </Empty>
             </Match>
             <Match when={desk.inScope().length > 0}>
-                <Empty title={s.noMatch} text={s.noMatchText(conditions())}>
-                    <button type="button" class="btn-primary" onClick={clear}>
+                <Empty
+                    title={wanted() ? s.notInHere : s.noMatch}
+                    text={s.noMatchText(conditions())}
+                >
+                    <Show when={wanted()}>
+                        {(id) => (
+                            <Link
+                                class="btn-primary"
+                                to={{ page: "home", arxivId: id() }}
+                            >
+                                {s.translateId(id())}
+                            </Link>
+                        )}
+                    </Show>
+                    <button
+                        type="button"
+                        class={wanted() ? "btn-ghost" : "btn-primary"}
+                        onClick={clear}
+                    >
                         {s.clearFilters}
                     </button>
                     <Show when={desk.scope() && desk.query().trim()}>

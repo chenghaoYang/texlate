@@ -75,7 +75,7 @@ class ExploreStore:
 
     def _path(self, name: str) -> Path:
         parts = name.split("/")
-        if len(parts) > 2 or not all(_NAME.match(part) for part in parts):  # noqa: PLR2004
+        if len(parts) > 2 or not all(_NAME.match(part) for part in parts):  # noqa: PLR2004 -- 最多一层目录加文件名
             msg = f"非法文档名: {name!r}"
             raise ValueError(msg)
         return self.root.joinpath(*parts).with_suffix(".json")

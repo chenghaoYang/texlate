@@ -373,6 +373,19 @@ describe("搜索与筛选", () => {
         expect($$<HTMLInputElement>(search)[0].value).toBe("投机");
     });
 
+    it("搜的是一个编号而库里没有，就给出翻译它的入口", async () => {
+        await openLibrary({
+            tasks: { ...tasks, one: { arxiv_id: "2612.00001v2" } },
+        });
+        await type(search, "https://arxiv.org/abs/2612.00001v1");
+        expect(listed()).toEqual(["one"]);
+        await type(search, "arXiv:2612.00009v3");
+        expect(listed()).toEqual([]);
+        expect(text($$(".ui-empty h2")[0])).toBe("论文库里还没有这篇");
+        await choose("翻译arXiv:2612.00009v3");
+        expect(here()).toEqual({ page: "home", arxivId: "2612.00009v3" });
+    });
+
     it("读完回来筛选还在；从别处带着新的搜索词过来就从头开始", async () => {
         await openLibrary({ tasks });
         await chip("在读1");

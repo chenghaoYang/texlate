@@ -9,13 +9,21 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 from fastapi import Body, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 
-from texlate.compile.align import align_for_build, sentmap_absent_in_fresh_cache
+from texlate.compile.align import (
+    align_for_build,
+    read_align_cache_fast,
+    sentmap_absent_in_fresh_cache,
+)
 from texlate.core.fs import atomic_json, sha256_file
-from texlate.server._common import confine_task_path
+from texlate.server.common import confine_task_path
 from texlate.server.http import _json_error
 from texlate.server.reading.paper import has_source
 from texlate.server.schemas.common import URL_KIND, OkResponse
-from texlate.server.schemas.reader import ReaderInfoResponse, ReadingState
+from texlate.server.schemas.reader import (
+    AlignResponse,
+    ReaderInfoResponse,
+    ReadingState,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -87,6 +95,66 @@ def _run_align_for_build(  # noqa: PLR0913 -- 显式传入 task_dir 与已解析
     )
 
 
+def _align_key(
+    task_id: str, known_shas: tuple[str | None, str | None, str | None]
+) -> str:
+    """构造同任务同已发布产物版本的对位并发合并键。"""
+    return (
+        f"{task_id}:{known_shas[0] or ''}:{known_shas[1] or ''}:{known_shas[2] or ''}"
+    )
+
+
+def _probe_align_cache(
+    en_pdf: Path,
+    zh_pdf: Path,
+    dual_path: Path,
+    *,
+    dual: dict[str, Any],
+    known_shas: tuple[str | None, str | None, str | None],
+) -> tuple[bool, BuildAlignResult | None]:
+    """在工作线程快速探测对位缓存，返回 ``(can_align, cache_hit)``。"""
+    if not (en_pdf.is_file() and zh_pdf.is_file()):
+        return False, None
+    hit = read_align_cache_fast(
+        en_pdf,
+        zh_pdf,
+        dual_path,
+        dual_path.with_name("seqpos.json"),
+        dual=dual,
+        known_shas=known_shas,
+    )
+    return True, hit
+
+
+def _resolve_dual_path(
+    task_root: Path, files: dict[str, dict[str, Any]]
+) -> Path | None:
+    dual_rec = files.get("dual_json")
+    dual_rel = str(dual_rec.get("path") or "") if dual_rec is not None else ""
+    if not dual_rel:
+        return None
+    return confine_task_path(task_root, dual_rel, must_exist=False)
+
+
+def _load_dual_and_reading(
+    dual_path: Path, rpath: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not dual_path.is_file():
+        raise FileNotFoundError(dual_path)
+    data: Any = json.loads(dual_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise TypeError
+    reading_data: dict[str, Any] = {}
+    try:
+        if rpath.is_file():
+            raw_reading = json.loads(rpath.read_text(encoding="utf-8"))
+            if isinstance(raw_reading, dict):
+                reading_data = raw_reading
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        reading_data = {}
+    return cast("dict[str, Any]", data), reading_data
+
+
 def _read_sentmap_sha(path: Path) -> str | None:
     """读取 ``sentmap.json`` 摘要；文件缺失或并发删除等 ``OSError`` 返回 ``None``。"""
     try:
@@ -118,51 +186,62 @@ def _save_reading(folder: Path, given: dict[str, Any]) -> None:
     atomic_json(path, merged)
 
 
-def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
+def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 挂载 reader 端点与路径校验
     """挂载 reader 端点（所有产物路径均由 store.files + published_rev 解析）。"""
     saving = asyncio.Lock()
+    inflight_align: dict[str, asyncio.Task[BuildAlignResult | None]] = {}
+
+    async def _coalesced_align(  # noqa: PLR0913 -- 与 _run_align_for_build 参数对齐
+        key: str,
+        en_pdf: Path,
+        zh_pdf: Path,
+        dual_path: Path,
+        task_root: Path,
+        *,
+        dual: dict[str, Any] | None = None,
+        known_shas: tuple[str | None, str | None, str | None] | None = None,
+    ) -> BuildAlignResult | None:
+        existing = inflight_align.get(key)
+        if existing is None or existing.done():
+
+            async def _run() -> BuildAlignResult | None:
+                try:
+                    return await asyncio.to_thread(
+                        _run_align_for_build,
+                        en_pdf,
+                        zh_pdf,
+                        dual_path,
+                        task_root,
+                        dual=dual,
+                        known_shas=known_shas,
+                    )
+                finally:
+                    inflight_align.pop(key, None)
+
+            existing = asyncio.create_task(_run())
+            inflight_align[key] = existing
+        # 屏蔽单个请求断连对共享任务的取消，避免同任务其余等待方被连带中断
+        return await asyncio.shield(existing)
 
     @app.get(
         "/api/task/{task_id}/reader",
         response_model=ReaderInfoResponse,
         response_model_exclude_none=True,
     )
-    async def reader_get(request: Request, task_id: str) -> Response:  # noqa: C901 -- 元数据装配与惰性对位单路由内聚
-        """返回阅读器元数据 ``{documents, alignment, seqpos, reading, view, dual_url, sentmap_url?}``。"""
+    async def reader_get(request: Request, task_id: str) -> Response:  # noqa: C901 -- 元数据装配与仅缓存对位探测单路由内聚
+        """返回阅读器元数据（仅查缓存不触发同步对位；缓存未命中时标记 ``align_pending``）。"""
         row = deps.get_task(request, task_id)
         files = deps.store.files.list_files(task_id)
         task_root = deps.task_dir(task_id)
-        dual_rec = files.get("dual_json")
-        dual_path = (
-            confine_task_path(
-                task_root, str(dual_rec.get("path") or ""), must_exist=False
-            )
-            if dual_rec is not None
-            else None
-        )
+        dual_path = _resolve_dual_path(task_root, files)
         if dual_path is None:
             return _json_error(404, "dual.json 未产出", "not_found")
 
         rpath = task_root / "reading.json"
-
-        def _load() -> tuple[dict[str, Any], dict[str, Any]]:
-            if not dual_path.is_file():
-                raise FileNotFoundError(dual_path)
-            data: Any = json.loads(dual_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise TypeError
-            reading_data: dict[str, Any] = {}
-            try:
-                if rpath.is_file():
-                    raw_reading = json.loads(rpath.read_text(encoding="utf-8"))
-                    if isinstance(raw_reading, dict):
-                        reading_data = raw_reading
-            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-                reading_data = {}
-            return cast("dict[str, Any]", data), reading_data
-
         try:
-            dual, reading = await asyncio.to_thread(_load)
+            dual, reading = await asyncio.to_thread(
+                _load_dual_and_reading, dual_path, rpath
+            )
         except FileNotFoundError:
             return _json_error(404, "dual.json 未产出", "not_found")
         except (json.JSONDecodeError, TypeError):
@@ -178,7 +257,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
         )
         for side, kind in doc_kinds:
             if isinstance(docs.get(side), dict):
-                # 仅取 SQLite files 表中的 sha256，避免与 dual.json 内部 version 不一致触发 409
+                # 仅用 SQLite files 表 sha256，防与 dual.json 内部 version 不一致触发 409
                 sha = _sha_of(files, URL_KIND[kind])
                 docs[side]["url"] = (
                     f"/api/files/{task_id}/{kind}?version={sha}"
@@ -193,19 +272,20 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
             else f"/api/files/{task_id}/dual.json"
         )
 
-        # 严格从已发布修订路径解析 en_pdf / zh_pdf / seqpos.json
         en_pdf, zh_pdf, _sentmap_path, known_shas = _resolve_align_paths(
             task_root, files, dual_path
         )
+        chunks = dual.get("chunks")
+        has_chunks = isinstance(chunks, list) and bool(chunks)
         seqpos: dict[str, Any] | None = None
         sentmap_url: str | None = None
-        if en_pdf is not None and zh_pdf is not None:
-            align_res = await asyncio.to_thread(
-                _run_align_for_build,
+        align_pending = False
+        if en_pdf is not None and zh_pdf is not None and has_chunks:
+            can_align, align_res = await asyncio.to_thread(
+                _probe_align_cache,
                 en_pdf,
                 zh_pdf,
                 dual_path,
-                task_root,
                 dual=dual,
                 known_shas=known_shas,
             )
@@ -213,6 +293,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
                 seqpos = align_res.seqpos
                 if align_res.sentmap_sha256:
                     sentmap_url = f"/api/task/{task_id}/sentmap?version={align_res.sentmap_sha256}"
+            elif can_align:
+                align_pending = True
 
         payload: dict[str, Any] = {
             "documents": docs,
@@ -231,6 +313,43 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
         }
         if sentmap_url:
             payload["sentmap_url"] = sentmap_url
+        if align_pending:
+            payload["align_pending"] = True
+        return JSONResponse(payload)
+
+    @app.get(
+        "/api/task/{task_id}/align",
+        response_model=AlignResponse,
+        response_model_exclude_none=True,
+    )
+    async def align_get(request: Request, task_id: str) -> Response:
+        """合并同任务并发对位请求并懒算返回 ``{seqpos, sentmap_url?}``。"""
+        deps.get_task(request, task_id)
+        files = deps.store.files.list_files(task_id)
+        task_root = deps.task_dir(task_id)
+        dual_path = _resolve_dual_path(task_root, files)
+        if dual_path is None:
+            return JSONResponse({"seqpos": {}})
+        en_pdf, zh_pdf, _sentmap_path, known_shas = _resolve_align_paths(
+            task_root, files, dual_path
+        )
+        if en_pdf is None or zh_pdf is None:
+            return JSONResponse({"seqpos": {}})
+        align_res = await _coalesced_align(
+            _align_key(task_id, known_shas),
+            en_pdf,
+            zh_pdf,
+            dual_path,
+            task_root,
+            known_shas=known_shas,
+        )
+        payload: dict[str, Any] = {
+            "seqpos": align_res.seqpos if align_res is not None else {},
+        }
+        if align_res is not None and align_res.sentmap_sha256:
+            payload["sentmap_url"] = (
+                f"/api/task/{task_id}/sentmap?version={align_res.sentmap_sha256}"
+            )
         return JSONResponse(payload)
 
     @app.get("/api/task/{task_id}/sentmap")
@@ -241,13 +360,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
         deps.get_task(request, task_id)
         files = deps.store.files.list_files(task_id)
         task_root = deps.task_dir(task_id)
-        dual_rec = files.get("dual_json")
-        dual_rel = str(dual_rec.get("path") or "") if dual_rec is not None else ""
-        dual_path = (
-            confine_task_path(task_root, dual_rel, must_exist=False)
-            if dual_rel
-            else None
-        )
+        dual_path = _resolve_dual_path(task_root, files)
         if dual_path is None:
             return _json_error(404, "sentmap.json 未产出", "not_found")
         en_pdf, zh_pdf, sentmap_path, known_shas = _resolve_align_paths(
@@ -269,8 +382,8 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
                 )
             ):
                 return _json_error(404, "sentmap.json 未产出", "not_found")
-            align_res = await asyncio.to_thread(
-                _run_align_for_build,
+            align_res = await _coalesced_align(
+                _align_key(task_id, known_shas),
                 en_pdf,
                 zh_pdf,
                 dual_path,
@@ -292,7 +405,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915
                 "version_mismatch",
             )
         if version and version == cur_sha:
-            request.state.cache_control = "private, immutable"
+            request.state.cache_control = "private, max-age=31536000, immutable"
         return FileResponse(sentmap_path, media_type="application/json")
 
     @app.put(

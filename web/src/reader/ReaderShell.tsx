@@ -41,7 +41,7 @@ import { isPaged } from "./state/views";
 
 export default function ReaderShell(props: { taskId: string }) {
     let root!: HTMLDivElement;
-    let panesEl: HTMLDivElement | undefined;
+    const [panesEl, setPanesEl] = createSignal<HTMLDivElement>();
     let liveEl: HTMLDivElement | undefined;
     let more: HTMLElement | undefined;
     const [bar, setBar] = createSignal<HTMLElement>();
@@ -55,7 +55,7 @@ export default function ReaderShell(props: { taskId: string }) {
     const cmd = createCommandBus(
         store,
         nav,
-        { panesEl: () => panesEl, liveEl: () => liveEl },
+        { panesEl, liveEl: () => liveEl },
         tools,
     );
     const align = createAlignController(store, nav, cmd);
@@ -72,7 +72,8 @@ export default function ReaderShell(props: { taskId: string }) {
         open: setPanel,
         anchor: () => more ?? document.body,
     });
-    providePageCommands(store, nav, actions.commands);
+    const find = () => cmd.openFind();
+    providePageCommands(store, nav, actions.commands, find);
 
     // 译好的论文一打开就把侧栏的宽度让出来，不等它取到；还在翻译和打不开的留着侧栏
     const immersed = createMemo(
@@ -122,6 +123,7 @@ export default function ReaderShell(props: { taskId: string }) {
                 nav={nav}
                 menu={() => actions.menu(railHidden())}
                 onHeading={() => setPanel("facts")}
+                onFind={find}
                 paper={sheet()}
                 away={away()}
                 ref={setBar}
@@ -154,7 +156,7 @@ export default function ReaderShell(props: { taskId: string }) {
                         </Show>
                         <Stage
                             on={{ store, nav, cmd, panes }}
-                            ref={(el) => (panesEl = el)}
+                            ref={setPanesEl}
                         />
                         <Show when={store.mode() !== "insight"}>
                             <InsightColumn
@@ -163,7 +165,7 @@ export default function ReaderShell(props: { taskId: string }) {
                             />
                         </Show>
                     </div>
-                    <Overlays store={store} cmd={cmd} />
+                    <Overlays store={store} nav={nav} cmd={cmd} />
                 </Match>
             </Switch>
 

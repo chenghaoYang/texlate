@@ -1,6 +1,14 @@
 // 原文或译文的那一栏。内容按产物的种类来画：分页的 PDF、arXiv 的网页，或者逐段的文字。
 
-import { createSignal, lazy, Match, Show, Suspense, Switch } from "solid-js";
+import {
+    createMemo,
+    createSignal,
+    lazy,
+    Match,
+    Show,
+    Suspense,
+    Switch,
+} from "solid-js";
 import type { KeptRef } from "../../api/client";
 import { t } from "../../i18n";
 import { keptRefs } from "../../stores/keptRefs";
@@ -10,10 +18,11 @@ import type { CommandBus } from "../state/commandBus";
 import type { NavController } from "../state/navController";
 import type { Panes } from "../state/panes";
 import type { AnyHandle, ReaderStore } from "../state/readerStore";
-import DomPane from "./DomPane";
-import HtmlPane from "./HtmlPane";
+import PdfPane from "./PdfPane";
 
-export const PdfPane = lazy(() => import("./PdfPane"));
+// 多数论文是 PDF，和阅读器一起加载，不多等一趟；另外两种用到时再取
+const DomPane = lazy(() => import("./DomPane"));
+const HtmlPane = lazy(() => import("./HtmlPane"));
 
 export interface Workspace {
     store: ReaderStore;
@@ -41,8 +50,12 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
     /** 没打开成功时点「重试」，换个号就重新挂一遍 */
     const [tries, setTries] = createSignal(0);
 
+    const shown = () => store.paneVisible(side);
+    /** PDF 露出来过才加载，之后藏起来也留着；网页和文字两侧都要，复制对照时从另一侧取 */
+    const used = createMemo<boolean>((was) => was || shown(), false);
     const active = () => store.active() === side;
     const version = () => store.info()?.documents[side]?.version || undefined;
+    const arxivId = () => store.task()?.arxiv_id ?? null;
     const common = {
         side,
         onReady: (pane: AnyHandle) => panes.ready(side, pane),
@@ -71,45 +84,49 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
         <div
             class="pane-slot"
             style={{
-                display: store.paneVisible(side) ? "" : "none",
-                "flex-grow": store.mode() === "split" ? share() : "",
+                display: shown() ? "" : "none",
+                "--split-grow": store.mode() === "split" ? share() : undefined,
             }}
         >
-            <Switch>
-                <Match when={store.view() === "html"}>
-                    <HtmlPane
-                        {...common}
-                        active={active()}
-                        chunks={store.dual()?.chunks ?? []}
-                        canRetranslate={store.canRetranslate()}
-                        onRetranslate={(seq) => store.retranslateChunk(seq)}
-                        isRetxPending={store.isRetxPending}
-                    />
-                </Match>
-                <Match when={store.view() === "dom"}>
-                    <Show when={version()} keyed fallback={<Missing />}>
-                        <DomPane
+            <Suspense fallback={<Waiting />}>
+                <Switch>
+                    <Match when={store.view() === "html"}>
+                        <HtmlPane
                             {...common}
-                            {...cites}
                             active={active()}
-                            url={store.docUrl(side)}
+                            zoom={store.zoom()}
+                            currentArxivId={arxivId()}
                             chunks={store.dual()?.chunks ?? []}
-                            onUsageIndex={(index) =>
-                                store.setUsageIndex(side, index)
-                            }
-                            pairUsageIndex={() =>
-                                store.usageIndexOf(other(side))
-                            }
+                            canRetranslate={store.canRetranslate()}
+                            onRetranslate={(seq) => store.retranslateChunk(seq)}
+                            isRetxPending={store.isRetxPending}
                         />
-                    </Show>
-                </Match>
-                <Match when={store.isPdf()}>
-                    <Show
-                        when={version() && `${version()}#${tries()}`}
-                        keyed
-                        fallback={<Missing />}
-                    >
-                        <Suspense fallback={<Waiting />}>
+                    </Match>
+                    <Match when={store.view() === "dom"}>
+                        <Show when={version()} keyed fallback={<Missing />}>
+                            <DomPane
+                                {...common}
+                                {...cites}
+                                active={active()}
+                                zoom={store.zoom()}
+                                currentArxivId={arxivId()}
+                                url={store.docUrl(side)}
+                                chunks={store.dual()?.chunks ?? []}
+                                onUsageIndex={(index) =>
+                                    store.setUsageIndex(side, index)
+                                }
+                                pairUsageIndex={() =>
+                                    store.usageIndexOf(other(side))
+                                }
+                            />
+                        </Show>
+                    </Match>
+                    <Match when={store.isPdf() && used()}>
+                        <Show
+                            when={version() && `${version()}#${tries()}`}
+                            keyed
+                            fallback={<Missing />}
+                        >
                             <PdfPane
                                 {...common}
                                 {...cites}
@@ -119,13 +136,20 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
                                     shelf: store.highlights(),
                                     version: version()!,
                                 }}
+                                visible={shown()}
+                                dividerDragging={nav.dividerDragging()}
+                                hasSentmap={store.sentmap() !== null}
+                                takeTargetPos={() => panes.takeTarget(side)}
                                 scaleValue={store.zoom()}
+                                onZoom={(zoom) => nav.applyZoom(zoom, side)}
+                                currentArxivId={arxivId()}
                                 citeIndex={store.citeIndex()}
                                 onTranslateRef={(ref) =>
                                     cmd.translateEntry(ref)
                                 }
                                 refStatusOf={(id) => taskStore.taskByArxiv(id)}
                                 onPageChange={() => nav.track(side)}
+                                onSettled={() => store.setPdfSettled(true)}
                                 onDocTitle={(title) =>
                                     store.setDocTitles((now) => ({
                                         ...now,
@@ -134,10 +158,10 @@ export default function PaneSlot(props: { on: Workspace; side: DocId }) {
                                 }
                                 onReload={() => setTries((n) => n + 1)}
                             />
-                        </Suspense>
-                    </Show>
-                </Match>
-            </Switch>
+                        </Show>
+                    </Match>
+                </Switch>
+            </Suspense>
             <Show when={nav.drift()[side]}>
                 <button
                     type="button"

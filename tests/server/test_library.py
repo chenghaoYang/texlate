@@ -21,7 +21,7 @@ from conftest import (
 from library_kit import edit_library, published_pdf
 from reading_kit import scan_paper, write_paper
 
-from texlate.pipeline.tex_base import parse_base
+from texlate.pipeline.tex.base import parse_base
 from texlate.server import library_index
 from texlate.server.routers import library
 

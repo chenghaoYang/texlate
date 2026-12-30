@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Request, Response
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import task_file_path
+from texlate.server.common import task_file_path
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import CatalogFigure, image_url, load_catalog
 from texlate.server.http import _json_error

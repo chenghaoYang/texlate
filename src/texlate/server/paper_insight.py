@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from texlate.core.fs import atomic_json, sha256_file
-from texlate.pipeline._revision import source_digest
-from texlate.server._common import confine_task_path
+from texlate.pipeline.tex.revision import source_digest
+from texlate.server.common import confine_task_path
 from texlate.server.explore.blockio import skip_unreadable
 from texlate.server.explore.typeset import typeset
 from texlate.server.schemas.blocks import (

@@ -29,10 +29,10 @@ from conftest import (
 )
 from starlette.testclient import TestClient
 
-from texlate.server import _common
+from texlate.llm.mock import MockTranslator
+from texlate.server import common
 from texlate.server.runner import tex as runner_tex
 from texlate.server.store import RevisionInput, Store, StoreError, new_task_id
-from texlate.xlat.pipeline import MockTranslator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -358,7 +358,7 @@ def test_slim_excludes_only_the_task_being_cleaned(
         first, other = c.portal.call(seed)
         entered = threading.Event()
         release = threading.Event()
-        walk = _common.slim_task_dir
+        walk = common.slim_task_dir
 
         def paused(
             path: Path, keep: set[str], dirs: tuple[str, ...], *, dry: bool
@@ -367,7 +367,7 @@ def test_slim_excludes_only_the_task_being_cleaned(
             assert release.wait(5)
             return walk(path, keep, dirs, dry=dry)
 
-        clean_env.setattr(_common, "slim_task_dir", paused)
+        clean_env.setattr(common, "slim_task_dir", paused)
         slim = pool.submit(c.post, "/api/tasks/slim")
         try:
             assert entered.wait(5)
@@ -666,16 +666,28 @@ class TestRunnerEndToEndRevisions:
                     time.sleep(0.05)
                 pytest.fail("timed out waiting for retranslate chunk SSE event")
 
+            def _update_chunk(chunk_id: str, fields: dict[str, object]) -> None:
+                with store._tx():  # noqa: SLF001 -- test fixture direct update
+                    store.chunks.update_chunk(tid, chunk_id, fields)
+                    counts = store.chunks.chunk_counts(tid)
+                    store.tasks._set_fields(  # noqa: SLF001 -- test fixture direct update
+                        tid,
+                        {
+                            "total_chunks": counts["total"],
+                            "done_chunks": counts["done"],
+                            "cached_chunks": 0,
+                            "failed_chunks": counts["failed"],
+                            "progress": 100,
+                            "tokens": 0,
+                        },
+                    )
+
             # Case 1: mark chunk 0 as failed -> tasks.failed_chunks = 1; retranslate -> failed_chunks = 0
             c.portal.call(
                 partial(
-                    store.update_chunk_and_recount,
-                    tid,
+                    _update_chunk,
                     c0_id,
                     {"status": "failed", "error_code": "provider_error"},
-                    cached=0,
-                    tokens=0,
-                    progress=100,
                 )
             )
             before_fail = c.get(f"/api/task/{tid}").json()
@@ -694,13 +706,9 @@ class TestRunnerEndToEndRevisions:
             # Case 2: mark chunk 0 as pending -> tasks.done_chunks = total - 1; retranslate -> done_chunks = total
             c.portal.call(
                 partial(
-                    store.update_chunk_and_recount,
-                    tid,
+                    _update_chunk,
                     c0_id,
                     {"status": "pending", "translation": None},
-                    cached=0,
-                    tokens=0,
-                    progress=100,
                 )
             )
             before_pend = c.get(f"/api/task/{tid}").json()
@@ -727,6 +735,9 @@ class TestUnifiedAutoGlossaryWiring:
     ) -> None:
         import asyncio  # noqa: PLC0415
 
+        from texlate.llm.engine.runner import XlatPipeline  # noqa: PLC0415
+        from texlate.llm.gateway.client import ChatClient  # noqa: PLC0415
+        from texlate.llm.terms import autogloss as ag_mod  # noqa: PLC0415
         from texlate.pipeline.doc import _CancellableTranslator  # noqa: PLC0415
         from texlate.server.runner import (  # noqa: PLC0415
             FallbackTranslator,
@@ -735,9 +746,6 @@ class TestUnifiedAutoGlossaryWiring:
             new_usage_meter,
             resolve_translator,
         )
-        from texlate.xlat import autogloss as ag_mod  # noqa: PLC0415
-        from texlate.xlat.client import ChatClient  # noqa: PLC0415
-        from texlate.xlat.pipeline import XlatPipeline  # noqa: PLC0415
 
         data_dir = tmp_path / "data"
         data_dir.mkdir()

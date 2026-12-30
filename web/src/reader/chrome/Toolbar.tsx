@@ -10,12 +10,11 @@ import { entryOf, titleOf, type Entry } from "../../library/entries";
 import { paperOf } from "../../library/shelf";
 import { a } from "../../library/strings";
 import { ago } from "../../library/when";
-import { goBack, navigate, route } from "../../router";
+import { goBack, navigate } from "../../router";
 import { taskStore } from "../../stores/tasks";
 import { onPaper } from "../../theme/onPaper";
 import TypeButton from "../../typography/TypeButton";
 import { showMenu, type MenuEntry } from "../../ui/menu";
-import { openFind } from "../cmd/pageCommands";
 import { rc } from "../cmd/strings";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
@@ -93,8 +92,6 @@ function EditionKey(props: { entry: Entry; taskId: string }) {
     const menu = (): MenuEntry[] => {
         const { editions } = props.entry;
         const arxivId = props.entry.task.arxiv_id;
-        const now = route();
-        const from = now.page === "reader" ? now.from : undefined;
         return [
             ...[...editions]
                 .sort((a, b) => b.created_at - a.created_at)
@@ -103,9 +100,10 @@ function EditionKey(props: { entry: Entry; taskId: string }) {
                         .filter(Boolean)
                         .join(" · "),
                     checked: task.task_id === props.taskId,
+                    // 从哪一篇跳过来的记在浏览历史里，换译本不会丢
                     run: () =>
                         navigate(
-                            { page: "reader", taskId: task.task_id, from },
+                            { page: "reader", taskId: task.task_id },
                             { replace: true },
                         ),
                 })),
@@ -142,6 +140,7 @@ export default function Toolbar(props: {
     menu(): MenuEntry[];
     /** 点标题看译文信息 */
     onHeading(): void;
+    onFind(): void;
     /** 和正文是同一张纸 */
     paper: boolean;
     /** 让到窗口外面去了 */
@@ -185,16 +184,18 @@ export default function Toolbar(props: {
                     <PageBox store={props.store} nav={props.nav} />
                 </Show>
                 <div class="ui-tools">
-                    <Show when={paged()}>
+                    <Show when={paged() || reflowed()}>
                         <button
                             type="button"
                             class="ui-icon rd-find-key"
                             title={rc.find}
                             aria-label={rc.find}
-                            onClick={() => openFind(props.store)}
+                            onClick={() => props.onFind()}
                         >
                             <Icon name="search" size={17} />
                         </button>
+                    </Show>
+                    <Show when={paged()}>
                         <Look store={props.store} nav={props.nav} />
                     </Show>
                     <Show when={reflowed() || mode() === "insight"}>

@@ -15,49 +15,55 @@ import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
 import { onPaper } from "../../theme/onPaper";
+import { keysText } from "../../ui/keys";
 import { other, type DocId } from "../logic/alignment";
 import type { NavController } from "../state/navController";
 import { isPaged, narrowWindow, type Mode } from "../state/views";
-import Divider, { keepSplit } from "./Divider";
-import PaneSlot, { PdfPane, type Workspace } from "./PaneSlot";
+import Divider, { recallSplit } from "./Divider";
+import PaneSlot, { type Workspace } from "./PaneSlot";
 
 const ReadingPane = lazy(() => import("../reading/ReadingPane"));
 
 /** 从链接跳走之后的「返回」与「前进」 */
 function Jumps(props: { nav: NavController }) {
     const stack = () => props.nav.navStack;
-    const label = (source: string | undefined, link: string, other: string) =>
-        !source || source === "link" ? link : other;
+    const button = (
+        source: () => string | undefined,
+        names: { link: string; other: string },
+        look: { arrow: string; keys: string },
+        go: () => void,
+    ) => {
+        const name = () =>
+            (source() ?? "link") === "link" ? names.link : names.other;
+        return (
+            <button
+                type="button"
+                class="nav-chip-btn"
+                title={`${name()} ${keysText(look.keys)}`}
+                onClick={() => go()}
+            >
+                {look.arrow} {name()}
+            </button>
+        );
+    };
     return (
         <Show when={stack().canBack() || stack().canFwd()}>
             <div class="nav-chip" role="region" aria-label={t.cite.navBackJump}>
                 <Show when={stack().canBack()}>
-                    <button
-                        type="button"
-                        class="nav-chip-btn"
-                        onClick={() => props.nav.navBack()}
-                    >
-                        ↩{" "}
-                        {label(
-                            stack().topSource(),
-                            t.cite.navBack,
-                            t.cite.navBackJump,
-                        )}
-                    </button>
+                    {button(
+                        () => stack().topSource(),
+                        { link: t.cite.navBack, other: t.cite.navBackJump },
+                        { arrow: "↩", keys: "⌥←" },
+                        () => props.nav.navBack(),
+                    )}
                 </Show>
                 <Show when={stack().canFwd()}>
-                    <button
-                        type="button"
-                        class="nav-chip-btn"
-                        onClick={() => props.nav.navFwd()}
-                    >
-                        ↪{" "}
-                        {label(
-                            stack().nextSource(),
-                            t.cite.navFwd,
-                            t.cite.navFwdJump,
-                        )}
-                    </button>
+                    {button(
+                        () => stack().nextSource(),
+                        { link: t.cite.navFwd, other: t.cite.navFwdJump },
+                        { arrow: "↪", keys: "⌥→" },
+                        () => props.nav.navFwd(),
+                    )}
                 </Show>
                 <button
                     type="button"
@@ -80,7 +86,8 @@ function forwardWheel(
 ) {
     const onWheel = (e: WheelEvent) => {
         if (e.ctrlKey || e.metaKey || !(e.target instanceof Element)) return;
-        if (e.target.closest(".pane, .insight-view")) return;
+        if (e.target.closest(".pane, .insight-view, .findbar, .nav-chip"))
+            return;
         const step = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
         scroller()?.scrollBy(e.deltaX * step, e.deltaY * step);
     };
@@ -97,7 +104,7 @@ export default function Stage(props: {
     const { store, nav, cmd, panes } = on;
     let row!: HTMLDivElement;
 
-    keepSplit(nav);
+    recallSplit(nav);
     const paged = () => isPaged(store.mode());
     const surface = createMemo(() => onPaper());
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
@@ -118,7 +125,6 @@ export default function Stage(props: {
     };
 
     onMount(() => {
-        if (store.isPdf()) void PdfPane.preload().catch(() => {});
         forwardWheel(row, () => {
             try {
                 if (paged()) return store.handles()[store.active()]?.el;
@@ -165,6 +171,7 @@ export default function Stage(props: {
                         title={store.title()}
                         shown={store.mode() === "reading"}
                         start={nav.readingStart()}
+                        chunks={store.dual()?.chunks}
                         onReady={store.setReading}
                         onDispose={panes.readingGone}
                         onScroll={nav.persistPosition}

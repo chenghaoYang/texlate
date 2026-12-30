@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.server.schemas.library import LibrarySection
-    from texlate.server.store._library import ReadMark
+    from texlate.server.store.library import ReadMark
 
 #: 停留满这么多秒，或往下读过全文的这一比例，才算在读；都不到的只是打开过
 _STAYED: Final = 60

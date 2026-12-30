@@ -38,6 +38,8 @@ export const s = pick(
 
         // 认出来的论文
         arxiv: (id: string) => `arXiv:${id}`,
+        whichVersion: "论文版本",
+        latest: "最新版",
         authors: (first: string, n: number) =>
             n > 1 ? `${first} 等 ${n} 人` : first,
         many: (n: number) => `${n} 篇论文`,
@@ -58,6 +60,7 @@ export const s = pick(
         fromFile: "只译这个文件。",
         useSource: "改用 arXiv 源码",
         already: "已经译好。",
+        alreadyVersion: (n: number) => `已经译好的是第 ${n} 版。`,
         alreadyRunning: "正在翻译。",
         againNote: "会另译一版，已有的译本留着。",
         read: "打开",
@@ -133,7 +136,7 @@ export const s = pick(
         author: "作者与单位",
         how: "怎么译",
         terms: "自动统一术语",
-        termsNote: "先定好术语再译正文，最多等 20 秒",
+        termsNote: "先定好术语再译正文，最多等 45 秒",
         reuse: "译过的段落",
         reuses: { "": "自动", reuse: "沿用", fresh: "重译" },
         source: "原文来源",
@@ -192,6 +195,8 @@ export const s = pick(
                 : `${n} more papers will come up once these are submitted`,
 
         arxiv: (id: string) => `arXiv:${id}`,
+        whichVersion: "Paper version",
+        latest: "Latest version",
         authors: (first: string, n: number) =>
             n > 1 ? `${first} and ${n - 1} more` : first,
         many: papers,
@@ -215,6 +220,7 @@ export const s = pick(
         fromFile: "Only this file will be translated.",
         useSource: "Use the arXiv source",
         already: "Already translated.",
+        alreadyVersion: (n: number) => `Version ${n} is already translated.`,
         alreadyRunning: "Being translated.",
         againNote: "This makes a new edition. The one you have is kept.",
         read: "Open",
@@ -288,7 +294,7 @@ export const s = pick(
         author: "Authors and affiliations",
         how: "How to translate it",
         terms: "Keep terms consistent",
-        termsNote: "Settles the terms before the text, for up to 20 seconds",
+        termsNote: "Settles the terms before the text, for up to 45 seconds",
         reuse: "Known passages",
         reuses: { "": "Automatic", reuse: "Reuse", fresh: "Redo" },
         source: "Take the text from",

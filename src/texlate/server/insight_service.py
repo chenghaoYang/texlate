@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.fs import atomic_json
-from texlate.server._common import task_file_path
+from texlate.server.common import task_file_path
 from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.figures import paper_figures
@@ -275,7 +275,7 @@ class InsightService:
             self._finish(task_id, paper.file, kind, str(exc))
         except _Gone:
             logger.info("精读结果已无处可写 task=%s", task_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 -- 一篇出错不该带停其他篇
             # 异常文本可能夹带原文或凭据，日志只记录类型。
             logger.warning("精读失败 task=%s: %s", task_id, type(exc).__name__)
             self._finish(task_id, paper.file, kind, "没有完成，请稍后重试")

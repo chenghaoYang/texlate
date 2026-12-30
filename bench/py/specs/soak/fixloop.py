@@ -21,11 +21,11 @@ from specs._shared import (
 )
 from specs.soak.compile import _ensure_translated, _main_rel, _rebuild
 from texlate.compile.engine import InjectRejectError, XelatexEngine, prepare_build
-from texlate.compile.fixloop import run_fixloop
-from texlate.compile.mainfile import classify_no_main
+from texlate.compile.fix.fixloop import run_fixloop
+from texlate.compile.project.mainfile import classify_no_main
 
 prepare_chinese = prepare_build
-from texlate.pipeline.logfix import make_llm_hook
+from texlate.pipeline.tex.logfix import make_llm_hook
 
 _ON_PRED: dict[str, object] = {
     "fail": lambda c: c.get("status") == "fail",

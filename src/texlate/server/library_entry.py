@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import BaseModel, ValidationError
 
 from texlate.core.fs import UnreadableError, atomic_write
-from texlate.server._common import confine_task_path, src_tar_path
+from texlate.server.common import confine_task_path, src_tar_path
 from texlate.server.explore.references import (
     Reference,
     count_mentions,
@@ -44,7 +44,7 @@ def _fingerprint() -> str:
     """解析代码的指纹。代码改过，照旧代码存下的条目就不再使用，不必记得手动升版本。"""
     here = Path(__file__).parent
     files = [
-        here / "bibexport.py",
+        here / "reader" / "bibexport.py",
         here / "library_index.py",
         here / "library_place.py",
         here / "explore" / "references.py",

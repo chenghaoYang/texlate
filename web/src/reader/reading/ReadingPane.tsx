@@ -11,7 +11,7 @@ import {
     untrack,
 } from "solid-js";
 
-import type { ReadingDocument, ReadingSpot } from "../../api/client";
+import type { DualChunk, ReadingDocument, ReadingSpot } from "../../api/client";
 import { prepare } from "../../typography/faces";
 import { holdPlace } from "../../typography/hold";
 import { paintSelection } from "../../typography/selection";
@@ -24,11 +24,15 @@ import {
 } from "../../typography/settings";
 import { composing, overlayOpen, typing } from "../../ui/keys";
 import type { DocId } from "../logic/alignment";
+import { searchBilingualChunks } from "../logic/bilingualSearch";
 import { bringToTop, INSET, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
+import FindBar, { type FindQuerySeed } from "../panes/FindBar";
 import type { Reflow } from "../state/reflow";
+import { bring } from "./bring";
 import Contents from "./Contents";
 import { el } from "./dom";
+import { createFinder } from "./find";
 import { fitWide, outgrown } from "./fit";
 import { createFocus } from "./focus";
 import Masthead from "./Masthead";
@@ -47,6 +51,10 @@ export interface ReadingHandle {
     spot(): ReadingSpot | null;
     /** 让那一处落在阅读线上；还没排到时先记着，排到了再过去 */
     goTo(spot: ReadingSpot): void;
+    /** 打开查找条；带着词就马上查。下面三样的写法与 PDF 那一栏相同 */
+    openFind(query?: string): void;
+    escOpen(layer: string): boolean;
+    escClose(layer: string): void;
 }
 
 interface Props {
@@ -58,6 +66,8 @@ interface Props {
     shown: boolean;
     /** 打开时回到哪里 */
     start: ReadingSpot | null;
+    /** 两种语言的译块。只看一种语言时，查的词只在另一种里有，靠它找到对应的那几段 */
+    chunks?: readonly DualChunk[];
     onReady(handle: ReadingHandle): void;
     onDispose(handle: ReadingHandle): void;
     onScroll(): void;
@@ -231,6 +241,53 @@ export default function ReadingPane(props: Props) {
         cancelAnimationFrame(looking);
     });
 
+    // ---------- 查找 ----------
+
+    const [finding, setFinding] = createSignal(false);
+    const [seed, setSeed] = createSignal<FindQuerySeed>();
+    let findInput: HTMLInputElement | undefined;
+    const finder = createFinder({
+        root: () => article,
+        sight: () => sightOf(scroller),
+        reveal(range, smooth) {
+            // 焦点模式里一滑过去，路过的每一份都会亮一下
+            focus.aim(bring(scroller, range, smooth && !focusMode()) + 1);
+        },
+        elsewhere(query, rules) {
+            const now = view();
+            if (now !== "zh" && now !== "en") return;
+            const side = now === "zh" ? "original" : "translated";
+            const found = searchBilingualChunks(props.chunks, query, {
+                ...rules,
+                activeSide: side,
+            }).filter((match) => match.side !== now);
+            return { side, seqs: found.map((match) => match.seq) };
+        },
+    });
+    onCleanup(finder.dispose);
+    // 译块常常比查找条晚到，来了再问一遍另一种语言
+    createEffect(on(() => props.chunks, finder.changed, { defer: true }));
+
+    const openFind = (query?: string) => {
+        if (query != null) {
+            // 选中的一段里有公式时，交过来的是源码，照页面上的字才查得到
+            const text = finder.picked() || query;
+            setSeed((last) => ({ text, seq: (last?.seq ?? 0) + 1 }));
+        }
+        setFinding(true);
+        queueMicrotask(() => {
+            findInput?.focus();
+            findInput?.select();
+        });
+    };
+    /** 焦点回到页面上，方向键和空格接着就能翻 */
+    const closeFind = () => {
+        if (!finding()) return;
+        finder.dispatch("findbarclose", {});
+        setFinding(false);
+        if (props.shown) scroller.focus({ preventScroll: true });
+    };
+
     // ---------- 语言与排版 ----------
 
     /** 原文在第一次要看时才写，只看译文的人不必等它 */
@@ -243,6 +300,7 @@ export default function ReadingPane(props: Props) {
         on(view, (view) => {
             writeOriginals();
             pane.dataset.view = view;
+            finder.changed();
         }),
     );
     /** 做一次会重排的改动，读到的那一行留在原位 */
@@ -283,6 +341,7 @@ export default function ReadingPane(props: Props) {
         // 要去的地方还没排出来，眼前的不算
         if (!props.shown || !page || target) return;
         focus.look();
+        finder.look();
         const sight = sightOf(scroller);
         seen = spot();
         const heads = entries();
@@ -393,6 +452,11 @@ export default function ReadingPane(props: Props) {
                 // 藏着的时候量不出高度，露出来再过去
                 if (page && props.shown) land(restY());
             },
+            openFind,
+            escOpen: (layer) => layer === "find" && finding(),
+            escClose(layer) {
+                if (layer === "find") closeFind();
+            },
         };
         props.onReady(handle);
         onCleanup(() => props.onDispose(handle));
@@ -402,7 +466,7 @@ export default function ReadingPane(props: Props) {
         on(
             () => props.shown,
             (shown) => {
-                if (!shown) return;
+                if (!shown) return closeFind();
                 resized();
                 if (page) land();
                 look();
@@ -496,6 +560,13 @@ export default function ReadingPane(props: Props) {
                     />
                 </article>
             </div>
+            <FindBar
+                eventBus={() => finder}
+                open={finding()}
+                querySeed={seed()}
+                inputRef={(node) => (findInput = node)}
+                onClose={closeFind}
+            />
             <Show when={ready() && entries().length > 1}>
                 <Contents
                     entries={entries()}

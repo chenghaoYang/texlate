@@ -23,10 +23,9 @@ from texlate.core.config import (
     env_float,
     filtered_env,
 )
-from texlate.core.text import is_cjk_cp
-from texlate.pipeline.config import TARGET_LANGS
-from texlate.xlat._errors import redact
-from texlate.xlat.client import normalize_base_url
+from texlate.core.contracts import TARGET_LANGS
+from texlate.core.text import is_cjk_cp, scrub
+from texlate.llm.gateway.client import normalize_base_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -299,7 +298,7 @@ def assess_tracking(workdir: Path, stem: str) -> dict[str, Any]:
 def cjk_ratio(pdf_path: Path, *, max_pages: int = 8) -> float | None:
     """计算 PDF 前 ``max_pages`` 页中 CJK/(CJK+Latin) 字符占比。"""
     try:
-        from pypdf import PdfReader  # noqa: PLC0415
+        from pypdf import PdfReader  # noqa: PLC0415 -- 可选路径延迟导入 pypdf
 
         cjk = alpha = 0
         for page in PdfReader(str(pdf_path)).pages[:max_pages]:
@@ -308,7 +307,7 @@ def cjk_ratio(pdf_path: Path, *, max_pages: int = 8) -> float | None:
                     cjk += 1
                 elif ch.isalpha():
                     alpha += 1
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 -- PDF 解析失败仅作降级返回 None
         return None
     total = cjk + alpha
     return cjk / total if total else 0.0
@@ -411,7 +410,7 @@ def _pump_fd(fd: int, buf: bytearray, lock: threading.Lock) -> None:
 
 
 def _err_tail(feed: _Feed, api_key: str) -> str:
-    tail = redact(feed.tail, api_key).strip()
+    tail = scrub(feed.tail, api_key, strict=True).strip()
     if len(tail) > _ERR_TAIL_CHARS:
         tail = f"…{tail[-_ERR_TAIL_CHARS:]}"
     return re.sub(r"\s*\n\s*", " | ", tail)
@@ -423,7 +422,7 @@ def _classify_rc(
     tail = feed.tail
     msg = feed.errors[-1] if feed.errors else tail.strip().splitlines()[-1:]
     text = msg if isinstance(msg, str) else (msg[0] if msg else "")
-    text = redact(text, api_key)
+    text = scrub(text, api_key, strict=True)
     if _AUTH_RE.search(tail):
         return "provider_auth", text or "LLM 凭证被拒", False
     if _RATE_RE.search(tail):
@@ -473,7 +472,7 @@ def _tracking_warning(track: dict[str, Any]) -> str:
     return f"{message}。请核对译文。"
 
 
-def _judge_run(  # noqa: C901, PLR0911, PLR0913
+def _judge_run(  # noqa: C901, PLR0911, PLR0913 -- babeldoc 终态裁决表
     job: BabeldocJob,
     *,
     rc: int,
@@ -551,9 +550,9 @@ async def _spawn(argv: list[str]) -> tuple[asyncio.subprocess.Process, int]:
     if pty is not None:
         try:
             read_fd, write_fd = pty.openpty()
-            import fcntl  # noqa: PLC0415
-            import struct  # noqa: PLC0415
-            import termios  # noqa: PLC0415
+            import fcntl  # noqa: PLC0415 -- 仅 POSIX PTY 可用时导入
+            import struct  # noqa: PLC0415 -- 仅 POSIX PTY 可用时导入
+            import termios  # noqa: PLC0415 -- 仅 POSIX PTY 可用时导入
 
             fcntl.ioctl(
                 write_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 120, 0, 0)
@@ -681,7 +680,7 @@ async def run_babeldoc(
         retryable=retryable,
         outputs=outputs,
         stats=stats,
-        stderr_tail=redact(feed.tail, job.api_key)[-2048:],
+        stderr_tail=scrub(feed.tail, job.api_key, strict=True)[-2048:],
     )
 
 

@@ -104,6 +104,7 @@ export function attachUsages(
             const entry = deps.source()?.forEl(target as Element | null);
             const host = entry?.target.el ?? null;
             if (!entry || !host) return null;
+            // 章节、公式、定理悬停不开卡，右键直开
             if (via === "contextmenu") return { key: host, payload: entry };
             if (via === "tap" && isTouch) {
                 return TAPABLE.has(entry.target.kind)
@@ -115,12 +116,9 @@ export function attachUsages(
                 : null;
         },
         onOpen(entry, trigger, via) {
-            fire(
-                entry,
-                trigger as HTMLElement,
-                anchorRect(entry.target.el),
-                via,
-            );
+            const host = entry.target.el;
+            if (!host) return;
+            fire(entry, trigger as HTMLElement, anchorRect(host), via);
         },
         onClose() {
             if (!cardOpen) return;
@@ -132,16 +130,12 @@ export function attachUsages(
                 if (cardOpen) hoverCtl?.close(false);
                 return true;
             }
-            if (!hit) {
+            const host = hit?.payload.target.el;
+            if (!hit || !host) {
                 if (cardOpen) hoverCtl?.close(false);
                 return true;
             }
-            fire(
-                hit.payload,
-                hit.key as HTMLElement,
-                anchorRect(hit.payload.target.el),
-                "tap",
-            );
+            fire(hit.payload, hit.key as HTMLElement, anchorRect(host), "tap");
             return true;
         },
     });

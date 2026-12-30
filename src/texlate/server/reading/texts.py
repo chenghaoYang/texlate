@@ -10,7 +10,7 @@ import re
 from string import ascii_uppercase
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.core.nets import PH_RX
+from texlate.core.models import PH_RX
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.counters import fill

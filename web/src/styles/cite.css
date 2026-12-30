@@ -4,11 +4,11 @@
 .cite-card {
     position: fixed;
     z-index: var(--z-card);
-    background: var(--paper);
+    background: var(--panel);
     color: var(--ink);
     border: 1px solid var(--line-strong);
     border-radius: 10px;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-pop);
     font-size: 13px;
     line-height: 1.55;
     max-height: min(420px, 60vh);
@@ -123,6 +123,23 @@
     text-decoration: underline;
 }
 
+.cite-card-copy {
+    background: none;
+    border: 0;
+    color: var(--ink-2);
+    cursor: pointer;
+    padding: 0;
+    font: inherit;
+    font-size: 12px;
+}
+
+.cite-card-copy:hover,
+.cite-card-copy:focus-visible {
+    color: var(--ink);
+    text-decoration: underline;
+    outline: none;
+}
+
 /* kept_refs 收藏钮（M4）——jump 同族 pill，空心态区分主动作；
    .on（已收）填朱砂底与 jump 同级显眼 */
 .cite-card-keep {
@@ -158,10 +175,10 @@
     gap: 6px;
     max-width: calc(100% - 32px);
     padding: 4px;
-    background: var(--paper);
+    background: var(--panel);
     border: 1px solid var(--line-strong);
     border-radius: 999px;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-pop);
 }
 
 .nav-chip-btn {
@@ -203,11 +220,9 @@
     color: var(--ink);
 }
 
-/* 窄/中宽视口（含双栏半宽）下统一胶囊与 drift 钮同挂底部时会撞车——两物同存时抬高 drift 钮 */
-@media (max-width: 1200px) {
-    .panes:has(.nav-chip) .pane-slot .jump-back {
-        bottom: 66px;
-    }
+/* 统一跳回胶囊与底部居中 drift 钮同存时抬高 drift 钮，避免中宽双栏、换边或任意分栏比例下撞车 */
+.panes:has(.nav-chip) .pane-slot .jump-back {
+    bottom: 66px;
 }
 
 /* ---- dom 链锚跳目标闪记 ---- */
@@ -375,12 +390,4 @@
     color: var(--ink-3);
     border-color: var(--line);
     background: transparent;
-}
-
-/* ---- 跨任务返回条钮（流式置于 .tb-host 下方，避免遮挡双栏内容） ---- */
-
-.from-task-btn {
-    flex: none;
-    align-self: flex-start;
-    margin: 6px 12px 0;
 }

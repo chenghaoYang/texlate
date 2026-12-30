@@ -1,10 +1,4 @@
-"""``AppDeps``：``create_app`` 装配产物 → 路由叶的依赖注入面。
-
-原 ``create_app`` 内的请求级共享闭包（auth 三级决议 / tenant 隔离取行 /
-配额闸 / dedup-建行 - 入队阶梯）收为方法——叶子 ``register(app, deps)``
-拿到的同一个实例即当时的装配快照（store/runner/settings_store/salt 皆
-同一对象，行为与原闭包捕获逐字等价）。
-"""
+"""路由共享依赖 ``AppDeps``（auth 决议、租户取行、配额闸与建行入队）。"""
 
 from __future__ import annotations
 
@@ -18,10 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
-from texlate import channels as channels_pkg
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.channels.validate import validate_model
 from texlate.core.config import ENV_TRANSLATOR, env_str
+from texlate.llm import channels as channels_pkg
+from texlate.llm.channels.validate import validate_model
+from texlate.llm.gateway.client import AuthError
 from texlate.server.auth import (
     AuthContext,
     env_base_url,
@@ -43,20 +38,18 @@ from texlate.server.store import (
     row_json,
     valid_task_id,
 )
-from texlate.xlat.client import AuthError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from texlate.channels import ChannelStore, Service
+    from texlate.llm.channels import ChannelStore, Service
     from texlate.server.events import EventBus
     from texlate.server.runner import TaskRunner
     from texlate.server.settings import SettingsStore
     from texlate.server.store import Store
 
-#: per-IP 配额兜底桶表界（``check_quota``）——distinct peer 数有界防洪泛，
-#: LRU 头出。4096 个 IPv6 字面量键 ≈ 数百 KB，量级无害。
+#: per-IP 配额兜底桶上限，防换 key 轮转洪泛
 _IP_QUOTA_MAX_PEERS = 4096
 
 
@@ -81,11 +74,7 @@ def _named(row: Mapping[str, Any]) -> bool:
 
 @dataclass(slots=True)
 class AppDeps:
-    """路由叶共享的装配依赖。
-
-    ``ip_quota``：per-IP 配额兜底桶（进程内累计，peer → ``[tasks, bytes]``）
-    ——tenant=sha256(key) 换 key 即新桶，本桶按网络对端记账封轮转。
-    """
+    """路由共享装配依赖（``ip_quota`` 按对端地址兜底限制 key 轮转）。"""
 
     root: Path
     store: Store
@@ -108,18 +97,7 @@ class AppDeps:
         self.corpus = CorpusLoader(self)
 
     def auth(self, request: Request) -> AuthContext:
-        """BYOK 逐项决议（§4.1）：key 走 header > 渠道 key_env > provider env，其余 header > env > 缺省；非法 header 值 → 400。
-
-        头面直传 ``request.headers``——查名按 ``BYOK_FIELDS`` 单源，本层
-        不再枚举 ``X-Texlate-*`` 字面量。每请求缓存到 ``request.state``：
-        一次请求内 header 与 settings 快照都不变，而 ``load()`` 每次都
-        读盘解析——translate 单链决议 3+ 次（model 回落/cache_key/
-        create_and_enqueue），缓存只读一次。失败不缓存（重试同路径重炸 400）。
-
-        渠道路由介入条件：local 形态 + 非 header 源 + env 未显式指
-        端点/模型（env 是逃生舱，显式给了就压过渠道路由）——命中时整体
-        替换决议结果（渠道 base_url/protocol/线名 + 渠道凭据阶梯）。
-        """
+        """解析并按请求缓存 ``AuthContext``（失败不缓存）；local 非 header 且无 env 覆盖时走渠道路由。"""
         cached = getattr(request.state, "auth_ctx", None)
         if isinstance(cached, AuthContext):
             return cached
@@ -295,13 +273,7 @@ class AppDeps:
     def resolve_model_lang(
         self, request: Request, model_raw: str, lang_raw: str, options: dict[str, Any]
     ) -> tuple[str, str]:
-        """``model``/``target_lang`` 入参决议 + 校验 → ``(model, target_lang)``。
-
-        空值回落 ``auth(request)`` 快照（``.model`` /
-        ``settings["target_lang"]``）——一次 auth 决议同时供两侧回落；
-        违例 → ``_ApiError(400, invalid_request)``。tasks/upload 两域
-        共用此解析与校验逻辑。
-        """
+        """解析并校验 ``(model, target_lang)``；空值回落 ``auth(request)`` 快照，非法抛 400。"""
         try:
             if "channel_id" in options:
                 auth = pinned_auth(
@@ -342,7 +314,7 @@ class AppDeps:
         )
 
     def snapshot(self, task_id: str) -> dict[str, Any]:
-        """§2.2 快照 + 产物 URL 映射——``store.snapshot`` 与 ``artifact_urls`` 的固定组合。"""
+        """快照 + 产物 URL 映射——``store.snapshot`` 与 ``artifact_urls`` 的固定组合。"""
         return self.store.snapshot(
             task_id, artifacts=artifact_urls(self.store, task_id)
         )
@@ -350,20 +322,8 @@ class AppDeps:
     def check_quota(
         self, auth: AuthContext, incoming_bytes: int, peer: str = ""
     ) -> None:
-        """租户配额校验（``settings.quota_max_*``，0 表示不限），超限时返回 429。
-
-        任务数按 ``tasks`` 行全量计（含终态行）；字节按已登记产物
-        ``files.bytes`` 合计 + 本次入队载荷。reuse/idempotent 命中不建行，
-        在调用方此处之前就返回，不占配额。
-
-        ``peer`` 非空时再叠加进程内 per-IP 兜底桶（同字节口径累计）：
-        tenant=sha256(key) 的锅——换 key 即新桶，轮转 key 刷 upload 把
-        tenant 配额打成筛子。IP 桶按对端地址记进程内累计，key 轮转不改
-        对端事实。局限（记注释不瞒）：进程重启清零、NAT 后多用户共 IP
-        会互占额度、local 形态全量请求共享回环桶（同机用户配额同桶，
-        语义上可接受——local 本就是单机面）。
-        """
-        st = auth.settings  # 与 auth() 同一份请求快照——不再读一次盘
+        """校验租户配额（叠加进程内 per-IP 兜底桶防 key 轮转），超限抛 429。"""
+        st = auth.settings
         q_tasks = int(st.get("quota_max_tasks") or 0)
         q_bytes = int(st.get("quota_max_bytes") or 0)
         if not (q_tasks or q_bytes):
@@ -382,7 +342,7 @@ class AppDeps:
         bucket = self.ip_quota.get(peer)
         if bucket is None:
             if len(self.ip_quota) >= _IP_QUOTA_MAX_PEERS:
-                self.ip_quota.popitem(last=False)  # LRU 头出——有界表防 IP 洪泛
+                self.ip_quota.popitem(last=False)  # LRU 逐出
             bucket = [0, 0]
             self.ip_quota[peer] = bucket
         else:
@@ -393,11 +353,11 @@ class AppDeps:
             )
         if q_bytes and bucket[1] + incoming_bytes > q_bytes:
             raise _api_error(429, f"同 IP 字节配额超限（{q_bytes}B）", "quota_exceeded")
-        # 校验通过后再累加计数，确保被拒请求不占用配额桶。
+        # 校验通过后再累加，避免被拒请求占桶
         bucket[0] += 1
         bucket[1] += incoming_bytes
 
-    def create_and_enqueue(  # noqa: C901, PLR0912, PLR0913 -- dedup/reuse/建行阶梯 + 参数面平铺
+    def create_and_enqueue(  # noqa: C901, PLR0912, PLR0913, PLR0915 -- dedup/reuse/建行阶梯 + 参数面平铺
         self,
         request: Request,
         *,
@@ -413,11 +373,7 @@ class AppDeps:
         task_id: str | None = None,
         incoming_bytes: int = 0,
     ) -> tuple[dict[str, Any], int, dict[str, Any]]:
-        """dedup/reuse/idempotency 判别 + 建行 + 入队。
-
-        返回 ``(row, http_status, extra_body)``——reuse/idempotent 命中时
-        status 200/202 且不新建。
-        """
+        """幂等/去重/复用判别后建行入队，返回 ``(row, http_status, extra_body)``。"""
         auth = self.auth(request)
         store = self.store
         ready = self._ready(auth)
@@ -429,10 +385,7 @@ class AppDeps:
             options = {**options, "idempotency_key": str(idem)}
         waiting = None
         if cache_key and prefer == "reuse":
-            # oracle 权衡：shared 模式下 dedup 命中可被他租户探测
-            # （「这篇论文是否译过」存在性侧信道）——hjfy 对等共享缓存是
-            # 既定产品特性，须消除时 TEXLATE_CACHE_SCOPE=per_key 按
-            # 凭证指纹分桶（见 settings.cache_scope）。
+            # shared 模式跨租户 dedup 会暴露论文存在性；需要隔离时设 TEXLATE_CACHE_SCOPE=per_key
             active = store.tasks.find_active_by_cache_key(cache_key)
             if active is not None:
                 raise _api_error(
@@ -462,11 +415,7 @@ class AppDeps:
                 request.client.host if request.client is not None else "",
             )
         if env_str(ENV_TRANSLATOR) == "mock" and kind != "share":
-            # env mock 形态建行即打 mock_run 审计键——queued 未跑的行
-            # 也提前进排除集（worker 侧 ``_flag_mock_run`` 在 resolve 时
-            # 对 factory/存量行补同一标记，两处幂等会合）。share 豁免：
-            # 共享包译文是真实产物非 mock 占位，误标会把真译文踢出
-            # reuse 命中集。
+            # share 包是真实译文，不可标 mock_run 否则会被踢出 reuse
             options = {**options, "mock_run": 1}
         tid = task_id or new_task_id()
         config = {
@@ -474,16 +423,12 @@ class AppDeps:
             "glossary": str(
                 options.get("glossary") or auth.settings.get("glossary") or ""
             ),
-            # settings 侧受信术语表根（worker 的 glossary 相对路径解析根之一；
-            # 不透传请求面，防调用方自选根绕 confine）
+            # 取自受信 settings，防调用方伪造术语表根目录
             "glossary_dir": str(auth.settings.get("glossary_dir") or ""),
             "engine": str(
                 options.get("engine") or auth.settings.get("engine") or "auto"
             ),
             "context_guidance": auth.settings.get("context_guidance", True),
-            # 任务并发缺省 = settings.concurrency（服务级并发单源）——
-            # 原 ``or 3`` 硬编码把 settings 旋钮写成死键（读侧在
-            # ``_stage_translate`` 的 options→config 回落链上）
             "concurrency": int(
                 options.get("concurrency") or auth.settings.get("concurrency") or 3
             ),
@@ -496,6 +441,7 @@ class AppDeps:
             # 照这次的要求重新开始，论文库里还是那一条
             tid = str(waiting["id"])
             store.events.clear_warnings(tid)
+            store.events.append_event(tid, "round", {})
             store.tasks.update_fields(
                 tid,
                 title=title or waiting["title"],
@@ -527,8 +473,7 @@ class AppDeps:
             row = store.create_task(**kw)
         except sqlite3.IntegrityError:
             if prefer != "fresh" and cache_key is not None:
-                # 检查 - 建行之间并发插入撞 ACTIVE 唯一索引——归 duplicate_active
-                # （原来裸 re-raise 出 FastAPI 成无码 500）
+                # 并发撞 ACTIVE 唯一索引归一为 duplicate_active
                 active = store.tasks.find_active_by_cache_key(cache_key)
                 if active is not None:
                     raise _api_error(
@@ -537,19 +482,14 @@ class AppDeps:
                         "duplicate_active",
                         task_id=active["id"],
                     ) from None
-                # 剩余撞键面：持槽行是 mock_run 排除集内行（唯一索引不含
-                # mock 谓词，active mock 行仍占槽）或持槽行在查 - 写窗内
-                # 消失——无可指认对象时放弃 dedup 键建行（fresh 同语义，
-                # 优于死信 409）
+                # 查-写窗内持槽行已迁出 ACTIVE，或撞上活跃 mock 行：放弃 dedup 键新建
                 kw["cache_key"] = None
                 row = store.create_task(**kw)
             else:
-                # fresh：cache_key 撞活跃行——放弃 dedup 键强行新建（§2.1）
                 kw["cache_key"] = None
                 row = store.create_task(**kw)
         if not ready and kind != "share":
-            # 缺少 API key 时直接落 needs_auth 终态而不入队（避免静默回落至 Mock 翻译）。
-            # share 任务全程不调用翻译器，免除 key 校验。
+            # 缺 key 且非 mock/share 时直接落 needs_auth，防静默回落 mock
             row = store.transition(
                 tid, "needs_auth", force=True, message="未配置 API Key"
             )

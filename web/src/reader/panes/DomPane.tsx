@@ -17,7 +17,8 @@ import {
 
 import type { DocId, Pos } from "../logic/alignment";
 import { sanitizeDomHtml } from "../logic/markdown";
-import { externalLinksBlank } from "../logic/paneUtils";
+import { linkifyArxivText, unlinkSelfArxiv } from "../logic/arxivLinkify";
+import { externalLinksBlank, zoomToFontPx } from "../logic/paneUtils";
 import { bringToTop } from "../logic/sight";
 import {
     bindChunkGeom,
@@ -58,9 +59,11 @@ export interface DomPaneHandle extends ChunkPaneHandle {
     inspectDestAt?(x: number, y: number): { dest: unknown } | null;
 }
 
-interface Props {
+export interface DomPaneProps {
     side: DocId;
     url: string;
+    zoom?: string;
+    currentArxivId?: string | null;
     active?: boolean;
     onReady?(h: DomPaneHandle): void;
     onDispose?(h: DomPaneHandle): void;
@@ -91,7 +94,7 @@ function fixupRelativeUrls(root: HTMLElement): void {
     }
 }
 
-export default function DomPane(props: Props) {
+export default function DomPane(props: DomPaneProps) {
     let scrollEl!: HTMLDivElement;
     let bodyEl!: HTMLDivElement;
     const [phase, setPhase] = createSignal<"loading" | "ready" | "error">(
@@ -348,6 +351,7 @@ export default function DomPane(props: Props) {
             tmp.innerHTML = sanitizeDomHtml(page.innerHTML);
             fixupRelativeUrls(tmp);
             externalLinksBlank(tmp);
+            linkifyArxivText(tmp, props.currentArxivId);
             const nodes = [...tmp.childNodes];
             bodyEl.replaceChildren();
             await forEachSliced(
@@ -380,6 +384,13 @@ export default function DomPane(props: Props) {
             return false;
         }
     };
+
+    // currentArxivId 晚到时原地解包自引用 arXiv 链接
+    createEffect(() => {
+        const id = props.currentArxivId;
+        if (phase() !== "ready" || !id) return;
+        unlinkSelfArxiv(bodyEl, id);
+    });
 
     // dual.chunks 晚到时刷新 usageIndex 中的 seq 映射
     createEffect(() => {
@@ -418,8 +429,8 @@ export default function DomPane(props: Props) {
             surfaceEl: bodyEl,
             hostEl: scrollEl,
             scrollEl,
-            cardSel: ".cite-card",
-            focusableInCardSel: ".cite-card button, .cite-card a[href]",
+            cardSel: ".reader-pop",
+            focusableInCardSel: ".reader-pop button, .reader-pop a[href]",
             isOpen: () => card() != null,
             resolve(target) {
                 const a = anchorOf(target);
@@ -474,6 +485,13 @@ export default function DomPane(props: Props) {
         flashEl = null;
         geom.dispose();
         if (readyReported) props.onDispose?.(handle);
+    });
+
+    createEffect(() => {
+        if (props.zoom) {
+            bodyEl.style.fontSize = `${zoomToFontPx(props.zoom)}px`;
+            geom.invalidate();
+        }
     });
 
     createEffect(() => {

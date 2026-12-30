@@ -9,13 +9,15 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from fastapi import Request  # noqa: TC002
+from fastapi import Request  # noqa: TC002 -- FastAPI 注册端点时需要
 
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.local_agents import AgentError, run_agent
 from texlate.server.routers.explore import require_local
 from texlate.server.schemas.agents import AgentTrial, AgentTrials
-from texlate.server.schemas.common import AgentName  # noqa: TC001
+from texlate.server.schemas.common import (  # noqa: TC001 -- FastAPI 注册端点时需要
+    AgentName,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

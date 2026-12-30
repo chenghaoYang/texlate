@@ -178,7 +178,7 @@ button {
 }
 
 /* 常用交互控件统一微过渡（遵循 prefers-reduced-motion） */
-:where(.btn-primary, .btn-ghost, .segmented-item, .rail-btn, .fb-btn) {
+:where(.btn-primary, .btn-ghost, .segmented-item, .fb-btn, .fb-hit-row) {
     transition:
         color 0.14s ease,
         background-color 0.14s ease,
@@ -188,7 +188,7 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    :where(.btn-primary, .btn-ghost, .segmented-item, .rail-btn, .fb-btn) {
+    :where(.btn-primary, .btn-ghost, .segmented-item, .fb-btn, .fb-hit-row) {
         transition: none;
     }
 }

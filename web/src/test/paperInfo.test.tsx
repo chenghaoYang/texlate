@@ -8,6 +8,7 @@ import {
     choose,
     click,
     here,
+    lastToast,
     listed,
     openLibrary,
     press,
@@ -43,6 +44,43 @@ it("摘要先给译文，点一下看英文原文", async () => {
     expect(text(info())).not.toContain("We propose…");
     await choose("英文原文", info());
     expect(text(info())).toContain("We propose…");
+});
+
+it("几个译本写明各是哪一版、用什么译的；可以只删一个，这篇还在", async () => {
+    const server = await openLibrary({
+        tasks: {
+            old: {
+                arxiv_id: "2612.00001v1",
+                created_at: 1_700_000_000,
+            },
+            web: {
+                arxiv_id: "2612.00001v2",
+                kind: "arxiv_html",
+                published_engine: "html",
+                created_at: 1_700_000_100,
+            },
+            xe: {
+                arxiv_id: "2612.00001",
+                published_engine: "xelatex",
+                created_at: 1_700_000_200,
+            },
+        },
+    });
+    click("old");
+    press("i", { metaKey: true });
+    await flush();
+    const rows = () => $$(".lib-editions a").map(text);
+    const remove = () => $$(".lib-editions li button");
+    const [xe, web, old] = rows();
+    expect(xe).toContain("XeLaTeX");
+    expect(web).toContain("第2版 · HTML");
+    expect(old).toContain("第1版");
+    remove()[1].click();
+    await flush();
+    expect(server.trash).toHaveBeenCalledWith(["web"], true);
+    expect(rows()).toEqual([xe, old]);
+    expect(listed()).toEqual(["old"]);
+    expect(lastToast()).toBe("《XE》的一个译本移到「最近删除」");
 });
 
 it("章节可以查找，有正文的点了就跳过去，没有的只列出名字", async () => {

@@ -68,33 +68,36 @@ OBSERVED 钉（现行行为留档，定性待裁）：
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 from _fuzzkit import (
-    Finding,
     RecordingTranslator,
+    fuzz_iters,
     fuzz_rng,
     soup_join,
     soup_pick,
-    write_findings,
     zh_lines_reply,
     zh_prefix_reply,
 )
 
-from texlate.xlat import pipeline as xp
-from texlate.xlat import placeholders as ph
-from texlate.xlat.batch import split_long_chunk
-from texlate.xlat.client import AuthError, ChatError, LengthTruncatedError
-from texlate.xlat.retry import RetryPolicy
-from texlate.xlat.state import ChunkRecord, StateStore
+from texlate.core.models import ChunkIn
+from texlate.llm.engine.authgate import AuthGate
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.engine.state import StateStore
+from texlate.llm.gateway.client import AuthError, ChatError, LengthTruncatedError
+from texlate.llm.protocol import placeholders as ph
+from texlate.llm.protocol.batch import split_long_chunk
+from texlate.llm.protocol.retry import RetryPolicy, bare_token_audit
+from texlate.llm.translator import GatewayTranslator
+from texlate.llm.types import ChunkResult, PipelineConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
-    from texlate.xlat.client import ChatOptions
+    from texlate.llm.gateway.client import ChatOptions
 
 # ---------------------------------------------------------------- 标记与底料
 
@@ -116,7 +119,7 @@ _FORGE_TOKENS: list[tuple[str, str]] = [
     ("[[NEGSP]]", "\\!"),
 ]
 
-_FUZZ_ITERS = 400
+_FUZZ_ITERS = fuzz_iters(400)
 _SENT_BLOCK = "sentence body number nine. "  # 铺 split/长度控制的底料
 _HARD = 120  # 与 _cfg 的 hard_limit 同源——oracle 复算切点用
 
@@ -147,7 +150,7 @@ class _T(RecordingTranslator):
         )
 
 
-def _cfg(**kw: object) -> xp.PipelineConfig:
+def _cfg(**kw: object) -> PipelineConfig:
     """串行小预算：batch 2000 / hard 120——split 臂伸手可及。"""
     args: dict[str, object] = {
         "concurrency": 1,
@@ -155,7 +158,7 @@ def _cfg(**kw: object) -> xp.PipelineConfig:
         "hard_limit": _HARD,
     }
     args.update(kw)
-    return xp.PipelineConfig(**args)  # type: ignore[arg-type]
+    return PipelineConfig(**args)  # type: ignore[arg-type]
 
 
 def _bad_validator(src: str, zh: str) -> str:
@@ -166,13 +169,13 @@ def _bad_validator(src: str, zh: str) -> str:
 
 
 def _run(
-    chunks: list[xp.ChunkIn],
+    chunks: list[ChunkIn],
     t: _T,
     *,
     validator: Callable[[str, str], str] | None = None,
-    cfg: xp.PipelineConfig | None = None,
-) -> list[xp.ChunkResult]:
-    p = xp.XlatPipeline(t, config=cfg or _cfg(), validator=validator or _bad_validator)
+    cfg: PipelineConfig | None = None,
+) -> list[ChunkResult]:
+    p = XlatPipeline(t, config=cfg or _cfg(), validator=validator or _bad_validator)
     return asyncio.run(p.run(chunks))
 
 
@@ -191,7 +194,7 @@ class TestSplitAttemptsAccounting:
         """契约：split 父块 ``attempts`` = 各 piece 阶梯尝试之和。"""
         t = _T()
         res = _run(
-            [xp.ChunkIn("big", _split_doc(), "para")],
+            [ChunkIn("big", _split_doc(), "para")],
             t,
             validator=lambda _s, _z: "",
         )
@@ -202,12 +205,12 @@ class TestSplitAttemptsAccounting:
 
     def test_split_success_counts_as_non_auth_evidence(self) -> None:
         """契约：发过请求且成功的 split 父块应计 ``non_auth``（清 consecutive）。"""
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             _T(), config=_cfg(auth_fail_threshold=0), validator=_bad_validator
         )
         chunks = [
-            xp.ChunkIn("a1", f"auth fail {_M_AUTH}", "para"),
-            xp.ChunkIn("big", _split_doc(), "para"),
+            ChunkIn("a1", f"auth fail {_M_AUTH}", "para"),
+            ChunkIn("big", _split_doc(), "para"),
         ]
         res = asyncio.run(p.run(chunks))
         assert res[0].error_kind == "auth"
@@ -219,12 +222,12 @@ class TestSplitAttemptsAccounting:
     def test_gate_evidence_matrix_observed(self) -> None:
         """observed 对照：single ok 计 non_auth、cache-hit 不计——split 独盲。"""
         # single 成功块 → non_auth=1（对照组，证明闸本身工作）
-        p = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
-        asyncio.run(p.run([xp.ChunkIn("s", "x" * 100, "para")]))
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
+        asyncio.run(p.run([ChunkIn("s", "x" * 100, "para")]))
         assert p.auth_gate.non_auth == 1
         # cache-hit → attempts=0 不计（符合「没发请求不置证」本意）
-        p2 = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator, cache={})
-        c = xp.ChunkIn("c", "y" * 100, "para")
+        p2 = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator, cache={})
+        c = ChunkIn("c", "y" * 100, "para")
         assert p2.cache is not None
         p2.cache[p2.seg_key(c)] = "缓存译文"
         asyncio.run(p2.run([c]))
@@ -244,7 +247,7 @@ class TestSplitFaultShape:
         assert any(
             _M_AUTH in piece for piece in split_long_chunk(content, max_chars=_HARD)
         )
-        res = _run([xp.ChunkIn("big", content, "para")], _T())
+        res = _run([ChunkIn("big", content, "para")], _T())
         r = res[0]
         assert r.status == "fault"
         assert r.fell_back
@@ -256,7 +259,7 @@ class TestSplitFaultShape:
         assert any(
             _M_AUTH in piece for piece in split_long_chunk(content, max_chars=_HARD)
         )
-        res = _run([xp.ChunkIn("big", content, "para")], _T())
+        res = _run([ChunkIn("big", content, "para")], _T())
         r = res[0]
         assert r.status == "fault"
         assert r.fell_back
@@ -288,7 +291,7 @@ class TestSplitFaultShape:
                 piece if inject and inject in piece else f"zh:{piece}"
                 for piece in pieces
             )
-            res = _run([xp.ChunkIn(f"b{i}", content, "para")], _T())
+            res = _run([ChunkIn(f"b{i}", content, "para")], _T())
             r = res[0]
             if not hit:
                 assert r.translation == expected_merged, (i, inject)
@@ -310,7 +313,7 @@ class TestSplitFaultShape:
         pieces = split_long_chunk(content, max_chars=_HARD)
         has_auth = any(_M_AUTH in piece for piece in pieces)
         has_e5 = any(_M_E5XX in piece for piece in pieces)
-        res = _run([xp.ChunkIn("big", content, "para")], _T())
+        res = _run([ChunkIn("big", content, "para")], _T())
         r = res[0]
         if has_auth:
             assert r.error_kind == "auth"
@@ -337,7 +340,7 @@ class TestDecodeForgeHole:
         """
         t = _T(single_fn=lambda _u, _t=tok: f"译文 {_t} 尾部")
         # 100B 单块 → 独员组退化成 single 路径（>120 会走 split 臂）
-        res = _run([xp.ChunkIn("c", "x" * 100, "para")], t)
+        res = _run([ChunkIn("c", "x" * 100, "para")], t)
         r = res[0]
         assert lit not in r.translation
 
@@ -346,8 +349,8 @@ class TestDecodeForgeHole:
         t = _T(batch_fn=lambda _u: "[1] 译文 [[NEGSP]] 尾\n[2] 二号译文")
         res = _run(
             [
-                xp.ChunkIn("m1", "member one", "para"),
-                xp.ChunkIn("m2", "member two", "para"),
+                ChunkIn("m1", "member one", "para"),
+                ChunkIn("m2", "member two", "para"),
             ],
             t,
         )
@@ -360,7 +363,7 @@ class TestDecodeForgeHole:
         t = _T(single_fn=lambda _u: "译文 [[MATH_9]] 尾")
         # 100B 单块 → 独员组退化成 single 路径钉 leftover 网本体
         res = _run(
-            [xp.ChunkIn("c", "x" * 100, "para")],
+            [ChunkIn("c", "x" * 100, "para")],
             t,
             validator=lambda _s, _z: "",
         )
@@ -373,7 +376,7 @@ class TestDecodeForgeHole:
 
     def test_bare_token_audit_unit(self) -> None:
         """对账本体语义：八族逐族多重集等式——铸/丢/跨族替换同拦。"""
-        audit = xp.bare_token_audit
+        audit = bare_token_audit
         assert audit("a[[SL]]b", "译[[SL]]文") == ""  # 等式成立
         assert "[[SL]]" in audit("a[[SL]]b", "译文")  # 丢 token
         assert "[[NEGSP]]" in audit("a", "译[[NEGSP]]文")  # 铸 token
@@ -384,7 +387,7 @@ class TestDecodeForgeHole:
     def test_dropped_sl_token_audit_fires(self) -> None:
         """回归守卫：encoded 输入路径里 ``[[SL]]`` 被模型丢 → decode 前对账拦下，绝不 1 发蒙混过关。"""
         t = _T(single_fn=lambda _u: "译文无换行标记")
-        res = _run([xp.ChunkIn("c", "line1\nline2 " + "x" * 200, "para")], t)
+        res = _run([ChunkIn("c", "line1\nline2 " + "x" * 200, "para")], t)
         r = res[0]
         # 丢 [[SL]] 被 bare_token_audit 拦截并进入热前缀修复/slots 兜底，不会 1 发交付
         assert r.attempts > 1
@@ -399,7 +402,7 @@ class TestDecodeForgeHole:
             n_forge = rng.randint(1, 4)
             t = _T(single_fn=lambda _u, _t=tok, _k=n_forge: "译文" + _t * _k + "尾")
             res = _run(
-                [xp.ChunkIn("c", "prose " + "x" * rng.randint(100, 400), "para")],
+                [ChunkIn("c", "prose " + "x" * rng.randint(100, 400), "para")],
                 t,
             )
             r = res[0]
@@ -415,13 +418,11 @@ class TestBatchCacheBypass:
     def test_cached_short_member_not_sent_in_batch(self) -> None:
         """契约：段级缓存命中的成员不进批载荷、直接回缓存译文零请求。"""
         t = _T()
-        p = xp.XlatPipeline(t, config=_cfg(), validator=_bad_validator, cache={})
-        c_cached = xp.ChunkIn("cached", "already translated text", "para")
+        p = XlatPipeline(t, config=_cfg(), validator=_bad_validator, cache={})
+        c_cached = ChunkIn("cached", "already translated text", "para")
         assert p.cache is not None
         p.cache[p.seg_key(c_cached)] = "缓存译文"
-        res = asyncio.run(
-            p.run([c_cached, xp.ChunkIn("fresh", "brand new text", "para")])
-        )
+        res = asyncio.run(p.run([c_cached, ChunkIn("fresh", "brand new text", "para")]))
         assert res[0].translation == "缓存译文"
         assert res[0].attempts == 0  # 零请求
         assert res[1].status == "ok"
@@ -433,11 +434,11 @@ class TestBatchCacheBypass:
     def test_single_path_cache_hit_control(self) -> None:
         """对照组：single 路径缓存命中零请求直回（异 kind 防同批合流；
         ≤120B 防走 split——split 块按 piece 粒度查缓存，父键永不命中）。"""
-        p = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator, cache={})
-        c = xp.ChunkIn("c", "y" * 100, "para")
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator, cache={})
+        c = ChunkIn("c", "y" * 100, "para")
         assert p.cache is not None
         p.cache[p.seg_key(c)] = "缓存译文"
-        res = asyncio.run(p.run([c, xp.ChunkIn("f", "z" * 100, "caption")]))
+        res = asyncio.run(p.run([c, ChunkIn("f", "z" * 100, "caption")]))
         assert res[0].translation == "缓存译文"
         assert res[0].attempts == 0
 
@@ -449,18 +450,16 @@ class TestBatchCacheBypass:
             msg = "denied"
             raise AuthError(msg, status=401)
 
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             type("DeadT", (), {"translate": staticmethod(die)})(),
             config=_cfg(auth_fail_threshold=0),
             validator=_bad_validator,
             cache={},
         )
-        c_cached = xp.ChunkIn("cached", "already translated text", "para")
+        c_cached = ChunkIn("cached", "already translated text", "para")
         assert p.cache is not None
         p.cache[p.seg_key(c_cached)] = "缓存译文"
-        res = asyncio.run(
-            p.run([c_cached, xp.ChunkIn("fresh", "brand new text", "para")])
-        )
+        res = asyncio.run(p.run([c_cached, ChunkIn("fresh", "brand new text", "para")]))
         assert [r.status for r in res] == ["ok", "skipped"]
         assert res[0].translation == "缓存译文"
         assert res[1].error_kind == "auth"
@@ -476,8 +475,8 @@ class TestDupChunkId:
         """observed：两块同 id → 同位返回同一 ChunkResult 对象（后者盖前者）。"""
         res = _run(
             [
-                xp.ChunkIn("dup", "first body here", "para"),
-                xp.ChunkIn("dup", "second body here", "para"),
+                ChunkIn("dup", "first body here", "para"),
+                ChunkIn("dup", "second body here", "para"),
             ],
             _T(),
         )
@@ -489,8 +488,8 @@ class TestDupChunkId:
         """observed：ph-only 先落 done_map、prose 后处理盖掉——位置序无关。"""
         res = _run(
             [
-                xp.ChunkIn("dup", "[[MATH_1]]", "para"),
-                xp.ChunkIn("dup", "real prose body", "para"),
+                ChunkIn("dup", "[[MATH_1]]", "para"),
+                ChunkIn("dup", "real prose body", "para"),
             ],
             _T(),
         )
@@ -505,8 +504,8 @@ class TestEmptyChunk:
         t = _T(batch_fn=lambda _u: "garbage unparseable")
         res = _run(
             [
-                xp.ChunkIn("e", "", "para"),
-                xp.ChunkIn("ok", "real body", "para"),
+                ChunkIn("e", "", "para"),
+                ChunkIn("ok", "real body", "para"),
             ],
             t,
         )
@@ -523,7 +522,7 @@ class TestEmptyChunk:
         st = StateStore(d)
         st.start(1)
         st.record(
-            ChunkRecord(
+            ChunkResult(
                 chunk_id="c0",
                 source="plain text body here",
                 translation="译文 [[MATH_9]]",
@@ -532,13 +531,13 @@ class TestEmptyChunk:
             )
         )
         st.finish()
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             _T(),
             config=_cfg(),
             validator=_bad_validator,
             state=StateStore(d),
         )
-        res = asyncio.run(p.run([xp.ChunkIn("c0", "plain text body here", "para")]))
+        res = asyncio.run(p.run([ChunkIn("c0", "plain text body here", "para")]))
         r = res[0]
         assert r.status == "ok"
         assert r.translation == "zh:plain text body here"
@@ -558,27 +557,25 @@ class TestRetranslateShape:
             msg = "dead"
             raise ConnectionError(msg)
 
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             type("DeadT", (), {"translate": staticmethod(boom)})(),
             config=_cfg(),
         )
-        out = asyncio.run(
-            p.retranslate_chunk(xp.ChunkIn("c", "src text", "para"), "err")
-        )
+        out = asyncio.run(p.retranslate_chunk(ChunkIn("c", "src text", "para"), "err"))
         assert out is None
 
     def test_still_invalid_fault_shape(self) -> None:
         """observed：rules 仍败 → fault + translation=source + error_kind=validate，
         但 ``skipped=False``（与 ladder fallback_orig 的 ``skipped=True`` 异形——
         下游 ``chunk_error_code`` 殊途同归 ``validate``，簿记形不一致留档）。"""
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             _T(single_fn=lambda _u: "译文丢了占位符"),
             config=_cfg(),
             validator=_bad_validator,
         )
         r = asyncio.run(
             p.retranslate_chunk(
-                xp.ChunkIn("c", "src [[MATH_1]] text", "para"), "compile err"
+                ChunkIn("c", "src [[MATH_1]] text", "para"), "compile err"
             )
         )
         assert r is not None
@@ -590,13 +587,13 @@ class TestRetranslateShape:
 
     def test_intercepts_apply_on_ok(self) -> None:
         """observed：回灌 ok 结果同受 leftover 网——铸 ``[[MATH_9]]`` 降 fault。"""
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             _T(single_fn=lambda _u: "译文 [[MATH_9]] 尾"),
             config=_cfg(),
             validator=lambda _s, _z: "",
         )
         r = asyncio.run(
-            p.retranslate_chunk(xp.ChunkIn("c", "plain src text", "para"), "err")
+            p.retranslate_chunk(ChunkIn("c", "plain src text", "para"), "err")
         )
         assert r is not None
         assert r.status == "fault"
@@ -606,13 +603,13 @@ class TestRetranslateShape:
     def test_decode_hole_shared(self) -> None:
         """回归守卫（D3 同洞）：回灌路径生应答同受 decode 前对账——锻
         ``[[NEGSP]]`` → fault + 回退原文（``skipped=False`` 异形沿用 O1 留档）。"""
-        p = xp.XlatPipeline(
+        p = XlatPipeline(
             _T(single_fn=lambda _u: "译文 [[NEGSP]] 尾"),
             config=_cfg(),
             validator=lambda _s, _z: "",
         )
         r = asyncio.run(
-            p.retranslate_chunk(xp.ChunkIn("c", "plain src text", "para"), "err")
+            p.retranslate_chunk(ChunkIn("c", "plain src text", "para"), "err")
         )
         assert r is not None
         assert r.status == "fault"
@@ -629,10 +626,10 @@ class TestOrchestraResidual:
 
     def test_worker_keyboardinterrupt_reraises_no_hang(self) -> None:
         """observed(E3)：item 内 BaseException → fatal 收账排空 → run 重抛。"""
-        p = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
         chunks = [
-            xp.ChunkIn("k", f"body {_M_KI} text", "para"),
-            xp.ChunkIn("n", "normal body text", "para"),
+            ChunkIn("k", f"body {_M_KI} text", "para"),
+            ChunkIn("n", "normal body text", "para"),
         ]
         with pytest.raises(KeyboardInterrupt):
             asyncio.run(p.run(chunks))
@@ -653,7 +650,7 @@ class TestOrchestraResidual:
 
         async def go() -> list[int]:
             c = _Cli()
-            gt = xp.GatewayTranslator(
+            gt = GatewayTranslator(
                 c,  # type: ignore[arg-type]
                 "m",
                 policy=RetryPolicy(max_tries=3, base_delay=0),
@@ -682,7 +679,7 @@ class TestOrchestraResidual:
 
         async def go() -> list[str | None]:
             c = _Cli()
-            gt = xp.GatewayTranslator(c, "m")  # type: ignore[arg-type]
+            gt = GatewayTranslator(c, "m")  # type: ignore[arg-type]
             await gt.translate(
                 system="s",
                 user="u",
@@ -711,7 +708,7 @@ class TestOrchestraResidual:
                 return SimpleNamespace(content="a\x0bb\x01c\nd\te\x7ff")
 
         async def go() -> str:
-            gt = xp.GatewayTranslator(
+            gt = GatewayTranslator(
                 _Cli(),  # type: ignore[arg-type]
                 "m",
                 policy=RetryPolicy(max_tries=1, base_delay=0),
@@ -727,7 +724,7 @@ class TestOrchestraResidual:
         rng = fuzz_rng(20261213)
         soup = ["alpha ", "beta ", "[[MATH_1]]", "gamma ", "delta"]
         chunks = [
-            xp.ChunkIn(
+            ChunkIn(
                 f"c{i}",
                 soup_join(rng, soup, 1, 10) + f" tag{i}",
                 rng.choice(["para", "caption"]),
@@ -743,16 +740,16 @@ class TestOrchestraResidual:
 # ---------------------------------------------------------------- A1: _collect 收账面
 
 
-def _collect_doc() -> list[xp.ChunkIn]:
+def _collect_doc() -> list[ChunkIn]:
     """异 kind 两块各成 ``("single", c)`` item——``c0`` 走 warmup、``c1`` 走
     worker，``_collect`` 的两个调用点都罩到。"""
     return [
-        xp.ChunkIn("c0", "warmup-side collect body. " * 4, "para"),
-        xp.ChunkIn("c1", "worker-side collect body. " * 4, "caption"),
+        ChunkIn("c0", "warmup-side collect body. " * 4, "para"),
+        ChunkIn("c1", "worker-side collect body. " * 4, "caption"),
     ]
 
 
-async def _timed(p: xp.XlatPipeline) -> None:
+async def _timed(p: XlatPipeline) -> None:
     """挂钟收敛——回归时宁要 TimeoutError 红灯，不要 ``join()`` 静默挂死。"""
     async with asyncio.timeout(15):
         await p.run(_collect_doc())
@@ -767,18 +764,18 @@ class TestCollectFatalLedger:
     def test_veto_ki_ledgered(
         self, monkeypatch: pytest.MonkeyPatch, target: str
     ) -> None:
-        from texlate.xlat.pipeline import ledger as ledger_mod  # noqa: PLC0415
+        from texlate.llm.engine import ledger as ledger_mod  # noqa: PLC0415
 
         orig = ledger_mod.apply_veto
 
-        def boom(r: xp.ChunkResult) -> bool:
+        def boom(r: ChunkResult) -> bool:
             if r.chunk_id == target:
                 msg = "simulated collect KI"
                 raise KeyboardInterrupt(msg)
             return orig(r)
 
         monkeypatch.setattr(ledger_mod, "apply_veto", boom)
-        p = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
         with pytest.raises(KeyboardInterrupt):
             asyncio.run(_timed(p))
 
@@ -786,146 +783,26 @@ class TestCollectFatalLedger:
     def test_auth_gate_ki_ledgered(
         self, monkeypatch: pytest.MonkeyPatch, target: str
     ) -> None:
-        orig = xp.AuthGate.record  # run() 入口重建 auth_gate——须补丁打类
+        orig = AuthGate.record  # run() 入口重建 auth_gate——须补丁打类
 
-        def boom(self: xp.AuthGate, r: xp.ChunkResult) -> None:
+        def boom(self: AuthGate, r: ChunkResult) -> None:
             if r.chunk_id == target:
                 msg = "simulated collect KI"
                 raise KeyboardInterrupt(msg)
             orig(self, r)
 
-        monkeypatch.setattr(xp.AuthGate, "record", boom)
-        p = xp.XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
+        monkeypatch.setattr(AuthGate, "record", boom)
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator)
         with pytest.raises(KeyboardInterrupt):
             asyncio.run(_timed(p))
 
     @pytest.mark.parametrize("target", ["c0", "c1"])
     def test_on_result_ki_ledgered(self, target: str) -> None:
-        def boom(r: xp.ChunkResult) -> None:
+        def boom(r: ChunkResult) -> None:
             if r.chunk_id == target:
                 msg = "simulated collect KI"
                 raise KeyboardInterrupt(msg)
 
-        p = xp.XlatPipeline(
-            _T(), config=_cfg(), validator=_bad_validator, on_result=boom
-        )
+        p = XlatPipeline(_T(), config=_cfg(), validator=_bad_validator, on_result=boom)
         with pytest.raises(KeyboardInterrupt):
             asyncio.run(_timed(p))
-
-
-# ---------------------------------------------------------------- findings 台账落盘
-
-
-def test_write_findings_ledger() -> None:
-    """台账写出——``tmp/fuzz-xlat-batch/findings.txt``（jsonl/md 由报告侧产出）。"""
-    write_findings(
-        Path(__file__).resolve().parents[2]
-        / "tmp"
-        / "fuzz-xlat-batch"
-        / "findings.txt",
-        title="xlat-residual-fuzz — B11 残余面台账",
-        scope=(
-            "pipeline split 臂簿记 / decode_newlines 先于校验的裸 token 锻造面 / "
-            "批成员段级缓存旁路 / dup chunk_id / retranslate_chunk 结果形 / "
-            "GatewayTranslator 放大臂 / worker BaseException"
-        ),
-        test_file="tests/fuzz/test_fuzz_xlat_residual.py",
-        status="4 FIXED (assertion-pinned) / 2 PLAUSIBLE / 观察钉一簇",
-        confirmed=[
-            Finding(
-                "D1",
-                "split 父块 attempts 不聚合 → AuthGate 盲（consecutive 不清/"
-                "non_auth 不计/all_failed 假阳）",
-                (
-                    "site: src/texlate/xlat/pipeline.py `_process` split 臂 "
-                    "(merged ChunkResult 无 attempts 字段)\n"
-                    "repro: test_split_parent_attempts_aggregated + "
-                    "test_split_success_counts_as_non_auth_evidence\n"
-                    "probe: tmp/fuzz-xlat-batch/probe.py P1——2×auth + 1×全成功 "
-                    "split(≥2 piece 真请求) → non_auth=0, all_failed=True\n"
-                    "修法: split 臂聚合 attempts=sum(piece.attempts)；或 "
-                    "AuthGate.record 增认 split 完成证据"
-                ),
-                status=" [FIXED]",
-            ),
-            Finding(
-                "D2",
-                "split fault → skipped=True 但 translation=merged≠source",
-                (
-                    "site: src/texlate/xlat/pipeline.py `_process` split 臂 "
-                    "(skipped=(status=='fault') + translation=' '.join)\n"
-                    "破 `skipped ⇒ translation==source` 不变量（test_fuzz_xlat "
-                    "oracle 明列 + _skip/fallback_orig 一路同构）\n"
-                    "blast radius: splice 按 status 闸不吃 merged；state.json/"
-                    "DB chunks 行以 fallback 语义持久化半译文\n"
-                    "修法: fault 父块 translation 回填 parent.source（或 "
-                    "skipped 不置——两头都须保不变量）"
-                ),
-                status=" [FIXED]",
-            ),
-            Finding(
-                "D3",
-                "裸 token 锻造洞——decode_newlines 先于 diff/三拦截网，"
-                "src 外 [[SL]]/[[PL]]/空间族 token 静默解码成交付字符",
-                (
-                    "sites: xlat/retry.py `_stage_whole`/`_stage_lines`/"
-                    "`_assemble_slots`（decode→repair→validate 序）+ "
-                    "xlat/pipeline.py `_one_batch`/`retranslate_chunk` 同款\n"
-                    "八族 token 解码字面: SL→\\n PL→\\n\\n SP→`\\ ` NBSP→~ "
-                    "THINSP→\\, MEDSP→\\: THICKSP→\\; NEGSP→\\!\n"
-                    "\\:/\\;/\\! 是数学模式专属——文本域出现即编译炸弹；"
-                    "bare_cs_net 不收控制符号、diff 只数 [[..]] 多重集、"
-                    "leftover 网查 post-decode 文本\n"
-                    "反向同洞：模型丢 [[SL]] 也无信号（source_sl/pl 计数无消费方）\n"
-                    "对照: [[MATH_9]] 型被 leftover 网拦降 fault（对照钉在案）\n"
-                    "修法: 校验前置到 decode 前按 token 多重集对账；或对 "
-                    "decode 产物增字符级网（\\!\\:\\; 文本域检出）"
-                ),
-                status=" [FIXED]",
-            ),
-            Finding(
-                "D4",
-                "批成员不查段级缓存——缓存命中 short 块仍入批烧 token 且被覆盖",
-                (
-                    "site: src/texlate/xlat/pipeline.py `_one_batch`——直发 "
-                    "encode_batch 全员，_cache_hit 只在 _one_chunk 内\n"
-                    "repro: test_cached_short_member_still_sent_in_batch——"
-                    "payload '[1] already translated text\\n[2] brand new text' "
-                    "含已缓存成员；成功应答 _cache_store 覆盖原条目\n"
-                    "旁证: 批 401 连坐 skip 也跳过逐成员缓存命中\n"
-                    "修法: _build_work_items/_one_batch 前置逐成员 _cache_hit "
-                    "短路（命中成员直接 _collect ok，不进批）"
-                ),
-                status=" [FIXED]",
-            ),
-        ],
-        observed=[
-            (
-                "P1 dup chunk_id 塌缩：run() 不查唯一——同位返回同一 ChunkResult "
-                "对象（source+translation 皆是后者），静默错配；e2e {fidx}:{cid} "
-                "命名保证唯一，pipeline 不拒（PLAUSIBLE）"
-            ),
-            (
-                "P2 空/纯空白块非 ph-only → 批毒退单翻 → 空 user 直发 → 任意应答 "
-                "ok 交付（_delivered 只看译文非空）（PLAUSIBLE）"
-            ),
-            (
-                "retranslate_chunk fault 形 skipped=False（fallback_orig 置 True "
-                "异形）——chunk_error_code 殊途同归 validate"
-            ),
-            "worker BaseException→fatal 收账→排空→run 重抛不挂死（E3 钉）",
-            (
-                "GatewayTranslator length 放大：<32768 内联放大一次；顶格直穿；"
-                "max_tries 轮各带一次放大（钉 seq [100,32768]*k）"
-            ),
-            "auth 熔断连坐 skip 不记 batch_id（_skip 默认 ''）",
-        ],
-        notes=[
-            (
-                "D3 修复方向若走「decode 前 token 多重集对账」：src_encoded 与 "
-                "zh_raw 的八族 token 多重集须相等——哨兵族（[[__TEXLATE_*_LIT*__]]）"
-                "已在 BARE_PH_RX 盲区外对称不可见，不计。"
-            )
-        ],
-        scratch="tmp/fuzz-xlat-batch/probe*.py",
-    )

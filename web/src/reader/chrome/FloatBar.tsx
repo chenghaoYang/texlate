@@ -44,14 +44,21 @@ export function placeBar(
     h: number,
     vw: number,
     vh: number,
-    opts: { gap?: number; margin?: number; prefer?: "above" | "below" } = {},
+    opts: {
+        gap?: number;
+        margin?: number;
+        minTop?: number;
+        prefer?: "above" | "below";
+    } = {},
 ): BarPlaced {
     const gap = opts.gap ?? BAR_GAP;
     const m = opts.margin ?? BAR_MARGIN;
+    const minTop = Math.max(m, opts.minTop ?? m);
+    const maxTop = Math.max(minTop, vh - h - m);
     const prefer = opts.prefer ?? "above";
     const cx = anchor.left + (anchor.right - anchor.left) / 2;
     let left = cx - w / 2;
-    const roomAbove = anchor.top - m;
+    const roomAbove = anchor.top - minTop;
     const roomBelow = vh - anchor.bottom - m;
     const fitsAbove = roomAbove >= h + gap;
     const fitsBelow = roomBelow >= h + gap;
@@ -68,7 +75,7 @@ export function placeBar(
             top = belowTop();
         } else if (roomAbove >= roomBelow) {
             placement = "above";
-            top = m;
+            top = minTop;
         } else {
             placement = "below";
             top = vh - h - m;
@@ -85,11 +92,11 @@ export function placeBar(
             top = vh - h - m;
         } else {
             placement = "above";
-            top = m;
+            top = minTop;
         }
     }
     left = Math.min(Math.max(m, left), Math.max(m, vw - w - m));
-    top = Math.min(Math.max(m, top), Math.max(m, vh - h - m));
+    top = Math.min(Math.max(minTop, top), maxTop);
     return { left, top, placement, flipped: placement !== prefer };
 }
 
@@ -254,10 +261,22 @@ export function createFloatBar(opts: CreateFloatBarOpts = {}): FloatBarApi {
         return r;
     }
 
+    /** 不盖住工具栏；它让到窗口外面去时照常贴着窗口上沿 */
+    const toolbarMinTop = (): number => {
+        const tb = doc.querySelector(".rd-bar");
+        const bottom = tb ? tb.getBoundingClientRect().bottom : 0;
+        return bottom > 0 ? Math.max(margin, bottom + margin) : margin;
+    };
+
     function place(rect: RectLike) {
         const w = el.offsetWidth || 96; // 首帧估宽兜底
         const h = el.offsetHeight || 32;
-        const p = placeBar(rect, w, h, vw(), vh(), { gap, margin, prefer });
+        const p = placeBar(rect, w, h, vw(), vh(), {
+            gap,
+            margin,
+            minTop: toolbarMinTop(),
+            prefer,
+        });
         el.style.transform = `translate(${p.left}px, ${p.top}px)`;
         el.dataset.placement = p.placement;
         el.dataset.flipped = String(p.flipped);
@@ -438,6 +457,7 @@ export interface FloatBarItem {
     id: string;
     label: string;
     hint?: string;
+    title?: string;
 }
 
 /**
@@ -448,7 +468,7 @@ export interface FloatBarItem {
  * @param itemsFor   选区 range → 条钮集（宿主：cmdreg enabled+bar 前 N 项；
  *                   空集 = 不示条）
  * @param onAction   钮击出口（id + 当前锚 range）；执行后收条
- * @param suppressed 互斥闸（右键菜单开单期 true）
+ * @param suppressed 互斥闸（右键菜单和弹层开单期 true）
  * @param observeEls ResizeObserver 目标（pane 容器/滚动宿主——非滚动漂移
  *                   经 refresh 全量重估）；信号式取值，createEffect 跟踪
  * @param apiRef     控制器出口（宿主存 api 调 refresh/hide）
@@ -512,7 +532,12 @@ export function FloatBar(props: {
             <div ref={(n) => (barEl = n)} class="floatbar" role="toolbar">
                 <For each={items()}>
                     {(it) => (
-                        <button type="button" onClick={() => click(it.id)}>
+                        <button
+                            type="button"
+                            data-cmd={it.id}
+                            title={it.title}
+                            onClick={() => click(it.id)}
+                        >
                             {it.label}
                             <Show when={it.hint}>
                                 <span class="fb-hint">{it.hint}</span>

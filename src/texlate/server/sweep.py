@@ -1,20 +1,19 @@
-"""产物清扫与保留策略后台维护模块。
-
-包含启动阶段孤儿目录清理（``_sweep_orphan_task_dirs``）与周期性保留策略
-（``sweep_once`` / ``retention_loop``），不依赖 FastAPI。
-"""
+"""产物清扫与保留策略后台维护（启动孤儿清理与周期淘汰）。"""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import stat as stat_mod
 import time
+import uuid
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from texlate.server._common import slim_terminal_tasks
+from texlate.core.fs import sha256_file
+from texlate.server.common import confine_task_path, slim_terminal_tasks
 from texlate.server.store import (
     ACTIVE_STATUSES,
     Store,
@@ -51,11 +50,7 @@ def dir_size(d: Path) -> int:
 def retention_drop_order(
     candidates: Iterable[str], *, total_bytes: int, cap_bytes: int
 ) -> Generator[str, int, None]:
-    """按容量上限驱动淘汰顺序的协程生成器。
-
-    每轮产出下一个候选 ``task_id``，调用方执行删除后通过 ``send(freed)``
-    反馈释放字节数，直至总占用降至 ``cap_bytes`` 以下或候选耗尽。
-    """
+    """按容量上限逐个产出待淘汰 ``task_id``，调用方经 ``send(freed)`` 回传释放字节。"""
     for tid in candidates:
         if total_bytes <= cap_bytes:
             break
@@ -149,14 +144,114 @@ async def _sweep_delete(  # noqa: C901 -- 两阶段保留策略淘汰顺序清�
         )
 
 
+def _collect_src_tar_refs(
+    store: Store, *, skip: set[str] | frozenset[str] = frozenset()
+) -> list[tuple[str, str, int, str]]:
+    """收集非跳过任务的 ``src_tar`` 登记项 ``(task_id, rel, bytes, sha256)``。"""
+    refs: list[tuple[str, str, int, str]] = []
+    for tid in store.tasks.task_ids():
+        if tid in skip or not valid_task_id(tid):
+            continue
+        rec = store.files.file_record(tid, "src_tar")
+        if rec is None:
+            continue
+        rel = str(rec.get("path") or "")
+        size = int(rec.get("bytes") or 0)
+        sha = str(rec.get("sha256") or "")
+        if rel and size > 0 and sha:
+            refs.append((tid, rel, size, sha))
+    return refs
+
+
+def _dedup_src_tar_entries(  # noqa: C901, PLR0912 -- 安全校验、分组与原子换链平铺可读
+    refs: Iterable[tuple[str, str, int, str]], tasks_dir: Path
+) -> tuple[int, int]:
+    """按 ``(dev, sha256, size)`` 硬链接去重重复 ``src.tar``，返回 ``(deduped, freed_bytes)``。"""
+    groups: dict[tuple[int, str, int], list[tuple[Path, os.stat_result]]] = {}
+    for tid, rel, expected_bytes, sha in refs:
+        task_root = tasks_dir / tid
+        confined = confine_task_path(task_root, rel, must_exist=False)
+        if confined is None:
+            continue
+        raw_path = task_root / rel
+        try:
+            lst = raw_path.lstat()
+        except OSError:
+            continue
+        if not stat_mod.S_ISREG(lst.st_mode) or lst.st_size != expected_bytes:
+            continue
+        groups.setdefault((lst.st_dev, sha, lst.st_size), []).append((confined, lst))
+
+    deduped = 0
+    freed = 0
+    remaining_links: dict[tuple[int, int], int] = {}
+    for (_dev, sha, size), items in groups.items():
+        if len(items) < 2 or len({st.st_ino for _p, st in items}) < 2:  # noqa: PLR2004 -- 至少两个不同 inode 才需去重
+            continue
+        canon_path, canon_st = min(
+            items, key=lambda x: (-x[1].st_nlink, x[0].as_posix())
+        )
+        try:
+            if sha256_file(canon_path) != sha:
+                continue
+        except OSError:
+            continue
+        for cand_path, cand_st in items:
+            if cand_st.st_ino == canon_st.st_ino:
+                continue
+            try:
+                cur_st = cand_path.lstat()
+                if (
+                    not stat_mod.S_ISREG(cur_st.st_mode)
+                    or cur_st.st_dev != cand_st.st_dev
+                    or cur_st.st_ino != cand_st.st_ino
+                    or cur_st.st_size != size
+                    or sha256_file(cand_path) != sha
+                ):
+                    continue
+            except OSError:
+                continue
+            tmp = cand_path.parent / f".{cand_path.name}.dedup-{uuid.uuid4().hex[:8]}"
+            try:
+                os.link(canon_path, tmp)
+                tmp.replace(cand_path)
+            except OSError:
+                with suppress(OSError):
+                    tmp.unlink()
+                continue
+            deduped += 1
+            old_key = (cand_st.st_dev, cand_st.st_ino)
+            rem = remaining_links.get(old_key, cur_st.st_nlink) - 1
+            remaining_links[old_key] = rem
+            if rem == 0:
+                freed += size
+    return deduped, freed
+
+
+def dedup_live_src_tars(
+    store: Store,
+    tasks_dir: Path,
+    *,
+    skip: set[str] | frozenset[str] = frozenset(),
+) -> tuple[int, int]:
+    """对存活任务目录内内容相同的 ``src.tar`` 执行硬链接去重，返回 ``(deduped, freed_bytes)``。"""
+    return _dedup_src_tar_entries(_collect_src_tar_refs(store, skip=skip), tasks_dir)
+
+
 async def sweep_once(
     store: Store,
     settings_store: SettingsStore,
     runner: TaskRunner,
     tasks_dir: Path,
 ) -> None:
-    """执行一次保留策略清扫：终态瘦身、超期/超容淘汰、段缓存裁剪与 WAL 检查点。"""
+    """执行一次保留策略清扫：终态瘦身、源包去重、超期/超容淘汰、段缓存裁剪与 WAL 检查点。"""
     await _slim_terminal(store, runner, tasks_dir)
+    refs = _collect_src_tar_refs(store, skip=runner.inflight_task_ids())
+    deduped, dedup_freed = await asyncio.to_thread(
+        _dedup_src_tar_entries, refs, tasks_dir
+    )
+    if deduped:
+        log.info("src.tar dedup: %d file(s), freed %d B", deduped, dedup_freed)
     await _sweep_delete(
         store,
         settings_store,

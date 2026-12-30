@@ -1,6 +1,7 @@
 // 阅读器里不常用的那些事，只在这里写一遍：「…」菜单、命令面板和菜单栏都从这里取，
 // 名字、按键和什么时候能用因此处处一致。
 
+import { createEffect } from "solid-js";
 import type { AxOverview } from "../../api/client";
 import { follow } from "../../library/files";
 import { paperCommands } from "../../library/paperCommands";
@@ -39,8 +40,15 @@ const lined = (groups: MenuItem[][]): MenuEntry[] =>
         .filter((group) => group.length)
         .flatMap((group, at): MenuEntry[] => (at ? ["-", ...group] : group));
 
+/** 须在组件内调用 */
 export function readerActions(on: Chrome) {
     const { store, nav, cmd, tools } = on;
+
+    // 有哪些文件可以下载，等第一页显示出来再问，不和 PDF 抢网络
+    createEffect(() => {
+        if (store.hasPaper() && store.shouldLoadSecondary())
+            store.ensureManifest();
+    });
 
     const drawer = (
         name: Drawer,

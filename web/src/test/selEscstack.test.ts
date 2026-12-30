@@ -123,6 +123,7 @@ describe("EscStack single-collapse", () => {
     });
     it("ESC_ORDER exposes the canonical priority", () => {
         expect([...ESC_ORDER]).toEqual([
+            "lightbox",
             "editor",
             "cite",
             "find",

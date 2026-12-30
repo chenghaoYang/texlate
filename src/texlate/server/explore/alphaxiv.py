@@ -15,9 +15,9 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
-from texlate.server._ttlcache import LoopClientPool
 from texlate.server.explore.corpus import published_of
 from texlate.server.schemas.explore import PaperCard
+from texlate.server.ttlcache import LoopClientPool
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

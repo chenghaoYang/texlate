@@ -1,0 +1,395 @@
+"""``channels.json``（v2）0600 原子持久化存储与路由解析。"""
+
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+import threading
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Final
+
+from pydantic import ValidationError
+
+from texlate.core.fs import UnreadableError, atomic_json, read_saved, set_aside
+from texlate.llm.channels.routing import (
+    Cooldowns,
+    RoutedChannel,
+    credential_for,
+    select_route,
+)
+from texlate.llm.channels.schema import (
+    CHANNELS_FILE,
+    MAX_CHANNELS,
+    SCHEMA_VERSION,
+    ChannelInput,
+    ChannelRecord,
+    ChannelsFile,
+    ModelEntry,
+    ProbeReport,
+    RouteConfig,
+    check_key_env,
+    default_channel,
+    key_fingerprint,
+    local_model_name,
+    wire_model,
+)
+from texlate.llm.channels.validate import validate_model
+from texlate.llm.gateway.client import normalize_base_url
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+_SHOWN: Final = "翻译渠道的设置"
+
+#: 随探测记录存下的模型名上限。
+_KEPT_MODELS: Final = 50
+
+#: 测试期间改了这些，结果照样有效。
+_UNTESTED: Final = {
+    "name",
+    "preset",
+    "priority",
+    "max_concurrency",
+    "enabled",
+    "last_probe",
+}
+
+
+def _load_channel_tolerant(raw: object) -> ChannelRecord | None:
+    """容错解析单条渠道记录；同时存在 ``api_key`` 与 ``key_env`` 时优先保留后者。"""
+    if not isinstance(raw, Mapping):
+        return None
+    cleaned = dict(raw)
+    api_key = cleaned.get("api_key")
+    cleaned["api_key"] = api_key if isinstance(api_key, str) else ""
+    try:
+        cleaned["key_env"] = check_key_env(cleaned.get("key_env"))
+    except ValueError:
+        cleaned["key_env"] = ""
+    if cleaned["api_key"] and cleaned["key_env"]:
+        cleaned["api_key"] = ""
+    cleaned["enabled"] = bool(cleaned.get("enabled", True))
+    raw_probe = cleaned.get("last_probe")
+    if isinstance(raw_probe, Mapping):
+        try:
+            ProbeReport.model_validate(raw_probe)
+        except ValidationError:
+            cleaned["last_probe"] = None
+    else:
+        cleaned["last_probe"] = None
+    try:
+        return ChannelRecord.model_validate(cleaned)
+    except ValidationError:
+        return None
+
+
+def _load_route_tolerant(raw: object, channels: Sequence[ChannelRecord]) -> RouteConfig:
+    """容错解析路由配置：不存在的渠道回退为 ``auto``，非法模型名清空。"""
+    if isinstance(raw, RouteConfig):
+        cid = raw.channel_id
+        raw_model = raw.model
+    elif isinstance(raw, Mapping):
+        cid = str(raw.get("channel_id") or "auto")
+        raw_model = str(raw.get("model") or "")
+    else:
+        return RouteConfig()
+    if cid != "auto" and all(c.id != cid for c in channels):
+        cid = "auto"
+    try:
+        model = validate_model(raw_model) if raw_model.strip() else ""
+    except ValueError:
+        model = ""
+    return RouteConfig(channel_id=cid, model=model)
+
+
+def _dedupe_ids(channels: list[ChannelRecord]) -> list[ChannelRecord]:
+    """按渠道 id 去重（保留先出现的条目）并截断至最大数量。"""
+    seen: set[str] = set()
+    out: list[ChannelRecord] = []
+    for ch in channels:
+        if ch.id in seen:
+            continue
+        seen.add(ch.id)
+        out.append(ch)
+    return out[:MAX_CHANNELS]
+
+
+def _kept_probe(old: ChannelRecord, inp: ChannelInput, key: str) -> ProbeReport | None:
+    """地址或凭据变了，之前的测试全部作废；否则只丢掉改过的模型那几条。"""
+    if (
+        old.last_probe is None
+        or inp.base_url != old.base_url
+        or inp.protocol != old.protocol
+        or old.last_probe.key_fp != key_fingerprint(key)
+    ):
+        return None
+
+    def asked(entry: ModelEntry) -> tuple[str, str]:
+        return wire_model(entry), entry.reasoning_effort
+
+    report = old.last_probe.model_copy(deep=True)
+    known = {
+        asked(entry): report.models[local_model_name(entry)]
+        for entry in old.models
+        if local_model_name(entry) in report.models
+    }
+    report.models = {
+        local_model_name(entry): known[asked(entry)]
+        for entry in inp.models
+        if asked(entry) in known
+    }
+    return report
+
+
+def _normalize_for_save(
+    raw: object, existing_by_id: dict[str, ChannelRecord]
+) -> ChannelRecord:
+    """写入路径严格归一化：校验字段、生成 id、合并凭据并继承有效 ``last_probe``。"""
+    if isinstance(raw, ChannelInput):
+        inp = raw
+    elif isinstance(raw, Mapping):
+        inp = ChannelInput.model_validate(raw)
+    else:
+        msg = "channel 须为 object"
+        raise TypeError(msg)
+
+    pid = inp.id
+    existing = existing_by_id.get(pid) if pid else None
+    if not pid:
+        while True:
+            pid = f"ch-{secrets.token_hex(4)}"
+            if pid not in existing_by_id:
+                break
+
+    old_key = existing.api_key if existing else ""
+    old_env = existing.key_env if existing else ""
+    if inp.clear_credentials:
+        api_key = ""
+        key_env = ""
+    else:
+        api_key = inp.api_key or old_key
+        key_env = inp.key_env or old_env
+        if inp.key_env:
+            api_key = ""
+        if inp.api_key:
+            key_env = ""
+
+    record = ChannelRecord(
+        id=pid,
+        name=inp.name,
+        preset=inp.preset,
+        base_url=inp.base_url,
+        protocol=inp.protocol,
+        models=[m.model_copy() for m in inp.models],
+        priority=inp.priority,
+        max_concurrency=inp.max_concurrency,
+        enabled=inp.enabled,
+        api_key=api_key,
+        key_env=key_env,
+    )
+    if existing:
+        record.last_probe = _kept_probe(existing, inp, credential_for(record)[0])
+    return record
+
+
+class ChannelStore:
+    """``channels.json``（v2，0600 原子写入）持久化与路由查询存储。"""
+
+    def __init__(self, root: Path) -> None:
+        """``root`` 为应用数据目录。"""
+        self.root = root
+        self.path = root / CHANNELS_FILE
+        self._save_lock = threading.Lock()
+        self._load_cache: tuple[tuple[int, int] | None, ChannelsFile] | None = None
+        self._load_lock = threading.Lock()
+
+    def load(self) -> ChannelsFile:
+        """读取 ``channels.json`` 并返回深拷贝；缺失、损坏或版本不匹配时返回空配置。
+
+        一时读不出来抛 ``UnreadableError``，文件不动：当成空表的话，下次保存就把密钥盖掉了。
+        """
+        try:
+            st = self.path.stat()
+            sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            sig = None
+        except OSError as e:
+            raise UnreadableError(_SHOWN) from e
+        with self._load_lock:
+            if self._load_cache is not None and self._load_cache[0] == sig:
+                return self._load_cache[1].model_copy(deep=True)
+            data, trouble = self._load_v2()
+            self._load_cache = (sig, data)
+        # 先放开锁、记住结果再写日志：日志脱敏要用渠道里的密钥，会再来读一遍。
+        if trouble:
+            log.warning("channels.json %s", trouble)
+        return data.model_copy(deep=True)
+
+    def _load_v2(self) -> tuple[ChannelsFile, str]:
+        """读取并容错解析 v2 ``channels.json``；第二项是要记进日志的问题。"""
+        text = read_saved(self.path, _SHOWN)
+        if text is None:
+            return ChannelsFile(), ""
+        try:
+            raw = json.loads(text.decode("utf-8"))
+        except (ValueError, RecursionError) as e:
+            kept = set_aside(self.path).name
+            return ChannelsFile(), f"损坏（{e}）→ quarantined as {kept}"
+        if not isinstance(raw, dict) or raw.get("version") != SCHEMA_VERSION:
+            found = raw.get("version") if isinstance(raw, dict) else type(raw).__name__
+            return ChannelsFile(), f"version 非法（{found}）→ 按空表处理"
+        items = raw.get("channels")
+        items = items if isinstance(items, list) else []
+        channels = _dedupe_ids(
+            [c for c in (_load_channel_tolerant(i) for i in items) if c is not None]
+        )
+        route = _load_route_tolerant(raw.get("route"), channels)
+        return ChannelsFile(version=SCHEMA_VERSION, channels=channels, route=route), ""
+
+    def save(
+        self,
+        channels: Sequence[object],
+        route: RouteConfig | Mapping[str, Any] | None = None,
+    ) -> ChannelsFile:
+        """整表替换写入：严格校验 → 0600 原子写盘 → 返回归一化后的 ``ChannelsFile``。"""
+        with self._save_lock:
+            return self._save(channels, route)
+
+    def update_route(self, route: RouteConfig | Mapping[str, Any]) -> ChannelsFile:
+        """加锁原子更新路由选择，保持渠道列表与凭据不变。"""
+        with self._save_lock:
+            cur = self.load()
+            return self._save(cur.channels, route)
+
+    def _save(
+        self,
+        channels: object,
+        route: RouteConfig | Mapping[str, Any] | None = None,
+    ) -> ChannelsFile:
+        """``save`` 临界区实现（调用方须持有 ``_save_lock``）。"""
+        if not isinstance(channels, Sequence) or isinstance(channels, (str, bytes)):
+            msg = "channels 须为 list"
+            raise TypeError(msg)
+        if len(channels) > MAX_CHANNELS:
+            msg = f"channels 至多 {MAX_CHANNELS} 条"
+            raise ValueError(msg)
+        cur = self.load()
+        existing = {p.id: p for p in cur.channels}
+        out: list[ChannelRecord] = []
+        seen: set[str] = set()
+        for raw in channels:
+            c = _normalize_for_save(raw, existing)
+            if c.id in seen:
+                msg = f"channel id 重复：{c.id}"
+                raise ValueError(msg)
+            seen.add(c.id)
+            out.append(c)
+        if route is None:
+            route_out = _load_route_tolerant(cur.route, out)
+        else:
+            route_out = self._check_route(route, out)
+        model = ChannelsFile(version=SCHEMA_VERSION, channels=out, route=route_out)
+        payload = model.model_dump()
+        try:
+            json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError as e:
+            msg = "channels 含不可编码字符"
+            raise ValueError(msg) from e
+        atomic_json(self.path, payload)
+        with self._load_lock:
+            self._load_cache = None
+        return model.model_copy(deep=True)
+
+    @staticmethod
+    def _check_route(raw: object, channels: Sequence[ChannelRecord]) -> RouteConfig:
+        """写入路径严格校验路由配置。"""
+        if isinstance(raw, RouteConfig):
+            cfg = raw
+        elif isinstance(raw, Mapping):
+            cfg = RouteConfig.model_validate(raw)
+        else:
+            msg = "route 须为 object"
+            raise TypeError(msg)
+        if cfg.channel_id != "auto" and all(c.id != cfg.channel_id for c in channels):
+            msg = f"route.channel_id 指向不存在的渠道：{cfg.channel_id}"
+            raise ValueError(msg)
+        return cfg
+
+    def record_probe(
+        self,
+        channel_id: str,
+        report: ProbeReport | Mapping[str, Any],
+        *,
+        expected: ChannelRecord | None = None,
+    ) -> bool:
+        """把结果合并进去；测试期间改了地址、凭据或模型时不算数，返回 ``False``。
+
+        只问模型清单时，不更新各个模型上次测试的时间。
+        """
+        rep = (
+            report.model_copy(deep=True)
+            if isinstance(report, ProbeReport)
+            else ProbeReport.model_validate(report)
+        )
+        with self._save_lock:
+            data = self.load()
+            hit = next((c for c in data.channels if c.id == channel_id), None)
+            if hit is None or (
+                expected is not None
+                and hit.model_dump(exclude=_UNTESTED)
+                != expected.model_dump(exclude=_UNTESTED)
+            ):
+                return False
+            # 完整的目录只给正在挑选的人看，存下的够说明服务里有什么就行。
+            del rep.stage1.models[_KEPT_MODELS:]
+            for result in rep.models.values():
+                # 试译文本只给发起测试的用户看，历史记录只保存判定与延迟。
+                result.sample = ""
+                if not result.at:
+                    result.at = rep.at
+            old = hit.last_probe
+            if old is not None and old.key_fp == rep.key_fp:
+                merged = dict(old.models)
+                merged.update(rep.models)
+                rep = rep.model_copy(update={"models": merged})
+            hit.last_probe = rep
+            atomic_json(self.path, data.model_dump())
+            with self._load_lock:
+                self._load_cache = None
+            return True
+
+    def bootstrap(self) -> bool:
+        """确保 ``channels.json`` 存在：缺失时写入默认网关渠道，已存在则不修改。"""
+        if self.path.exists():
+            return False
+        with self._save_lock:
+            if self.path.exists():
+                return False
+            try:
+                self._save([default_channel()], route=RouteConfig())
+            except (OSError, TypeError, ValueError):
+                log.exception("channels.json 初始化播种失败——按空表继续")
+                return False
+            return True
+
+    def key_env_for(self, base_url: str) -> str:
+        """按归一化 ``base_url`` 查找渠道登记的 ``key_env`` 变量名。"""
+        target = normalize_base_url(base_url)
+        for c in self.load().channels:
+            if normalize_base_url(c.base_url) == target:
+                return c.key_env
+        return ""
+
+    def resolve_route(
+        self, *, active_cooldowns: Cooldowns | None = None
+    ) -> RoutedChannel | None:
+        """按当前落盘配置与冷却状态选择生效渠道与模型；无可用候选时返回 ``None``。"""
+        if not self.path.exists():
+            return None
+        data = self.load()
+        return select_route(
+            data.channels, data.route, active_cooldowns=active_cooldowns
+        )

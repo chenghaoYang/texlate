@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 
 from texlate.core.config import ENV_LOG, ENV_LOG_FILE, env_opt, env_str
-from texlate.core.text import SECRET_LOG_PATTERNS
+from texlate.core.text import SECRET_LOG_PATTERNS, SECRET_PATTERNS, scrub
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -21,9 +21,11 @@ __all__ = [
     "ENV_LOG",
     "ENV_LOG_FILE",
     "SECRET_LOG_PATTERNS",
+    "SECRET_PATTERNS",
     "RedactFilter",
     "configure_logging",
     "configure_server_logging",
+    "install_log_scrub",
     "level_from_flags",
     "scrub",
 ]
@@ -42,18 +44,11 @@ _LOG_FILE_MAX_BYTES = 4 * 1024 * 1024
 _LOG_FILE_BACKUPS = 3
 
 
-def scrub(text: str, api_key: str = "") -> str:
-    """显式 key 值 + 已知 secret 形态抹除（§4.2 第一道防线）。"""
-    out = text
-    if api_key:
-        out = out.replace(api_key, "***")
-    for rx in SECRET_LOG_PATTERNS:
-        out = rx.sub("***", out)
-    return out
+_LOG_NAMES = ("texlate", "uvicorn", "uvicorn.error", "uvicorn.access")
 
 
 class RedactFilter(logging.Filter):
-    """日志脱敏（§4.2 第二道防线，防三方库把请求体打进 traceback）。"""
+    """日志脱敏（第二道防线，防三方库把请求体打进 traceback）。"""
 
     def __init__(self, key_provider: Callable[[], Iterable[str]] | None = None) -> None:
         """key_provider: ``() -> Iterable[str]``，None 时只抹正则形态。"""
@@ -109,12 +104,12 @@ def _resolve_level(level: str | int | None, default: int) -> int:
 
 
 def level_from_flags(verbose: int, quiet: int) -> int:
-    """CLI ``-v/-q`` count 旗标 → 级别：-v INFO、-vv+ DEBUG、-q ERROR、-qq CRITICAL。"""
-    if quiet >= 2:  # noqa: PLR2004
+    """将 ``-v/-q`` 计数旗标映射为日志级别。"""
+    if quiet >= 2:  # noqa: PLR2004 -- -qq 对应 CRITICAL
         return logging.CRITICAL
     if quiet:
         return logging.ERROR
-    if verbose >= 2:  # noqa: PLR2004
+    if verbose >= 2:  # noqa: PLR2004 -- -vv 对应 DEBUG
         return logging.DEBUG
     if verbose:
         return logging.INFO
@@ -190,3 +185,21 @@ def configure_server_logging(data_dir: Path) -> Path | None:
     file = _file_from_env(data_dir / "logs" / "texlate.log")
     configure_logging(default=logging.INFO, file=file)
     return file
+
+
+def install_log_scrub(
+    key_provider: Callable[[], Iterable[str]] | None = None,
+) -> RedactFilter:
+    """将 :class:`RedactFilter` 幂等挂到 root、texlate 与 uvicorn logger 及各自 handler（须在 uvicorn log config 就绪后调用）。"""
+    filt = RedactFilter(key_provider)
+    loggers = [logging.getLogger(), *(logging.getLogger(n) for n in _LOG_NAMES)]
+    for lg in loggers:
+        # 快照后再卸：removeFilter 原地改列表会跳过相邻项。
+        for old in [f for f in lg.filters if isinstance(f, RedactFilter)]:
+            lg.removeFilter(old)
+        lg.addFilter(filt)
+        for h in lg.handlers:
+            for old in [f for f in h.filters if isinstance(f, RedactFilter)]:
+                h.removeFilter(old)
+            h.addFilter(filt)
+    return filt

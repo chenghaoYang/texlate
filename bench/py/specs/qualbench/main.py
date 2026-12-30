@@ -1,7 +1,7 @@
 """specs.qualbench.main — qualbench items/select/格函数/spec 装配叶。
 
 frame jsonl → 格枚举（丢 frame 即炸）；_judge 格函数编排 mock/paid 双臂；
-spec 单例 + judge 道 paid factory（devin-2api + stream_fallback）。
+spec 单例 + judge 道 paid factory（devin-2api）。
 """
 
 from __future__ import annotations
@@ -220,15 +220,13 @@ def _judge(ctx):
 
 # ---------------------------------------------------------------- spec
 def _factory():
-    """judge 道 paid factory：devin-2api + stream_fallback + 300s 超时。
+    """judge 道 paid factory：devin-2api + 300s 超时。
 
-    ``stream_fallback=True``：2026-09-19 网关非流式全模型 502、stream 独活
-    的事故形态——judge 道必须能吃到流式臂（xlat 道同样理由）。模型参数
-    给的是 client 默认模；每发请求显式传 judge 模型，默认值形同虚设。
+    模型参数给的是 client 默认模；每发请求显式传 judge 模型，默认值形同虚设。
     nslots=2 对齐旧 --concurrency 默认（网关 decode ~550 tok/s 自限）。"""
     from kernel import paid as paidmod
 
-    from texlate.xlat.client import env_key_for_url
+    from texlate.llm.gateway.client import env_key_for_url
 
     key = env_key_for_url(DEFAULT_BASE_URL)
 
@@ -237,7 +235,6 @@ def _factory():
             DEFAULT_BASE_URL,
             key,
             "swe-2-max",
-            stream_fallback=True,
             timeout=JUDGE_TIMEOUT,
         )
 
@@ -284,10 +281,10 @@ spec = Spec(
     same_id_serial=False,  # 格间零共享态（无 workspace/无 mutates）
     lake=False,  # frame 内联 src/zh——格函数不触湖
     code_deps=[
-        "src/texlate/xlat/client.py",
-        "src/texlate/xlat/_errors.py",
-        "src/texlate/xlat/_dialects.py",
-        "src/texlate/xlat/_discovery.py",
+        "src/texlate/llm/gateway/client.py",
+        "src/texlate/llm/gateway/errors.py",
+        "src/texlate/llm/gateway/dialects.py",
+        "src/texlate/llm/gateway/discovery.py",
         "bench/py/specs/_shared.py",
         "bench/py/specs/qualbench/const.py",
         "bench/py/specs/qualbench/judge.py",

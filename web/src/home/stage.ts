@@ -10,7 +10,7 @@ import {
     isTerminal,
     type TaskSnapshot,
 } from "../api/client";
-import { canonArxivKey } from "../arxivId";
+import { arxivVersion, canonStrip, isSameArxiv } from "../arxivId";
 import { colonJoin, listJoin } from "../i18n";
 import { canRead } from "../library";
 import { lookUp } from "../paper/record";
@@ -111,9 +111,6 @@ const frontItem = (): Item | undefined =>
 export { frontItem as front };
 export const bringForward = (id: number): void => setStage({ front: id });
 
-const samePaper = (a?: string | null, b?: string | null): boolean =>
-    !!a && !!b && canonArxivKey(a) === canonArxivKey(b);
-
 /** 说过开始了：正在提交，或等文件读完就提交 */
 export const committed = (): boolean => stage.waiting || !!stage.sending;
 
@@ -137,19 +134,21 @@ function admit(): void {
     place(later);
 }
 
-/** 同一篇、同一种语言里正在译的那次，其次是最近译好的 */
+/** 同一篇、同一种语言里正在译的那次，其次是要的那一版，再其次是最近译好的 */
 function editionOf(arxivId: string): TaskSnapshot | undefined {
     const editions = taskStore.state.tasks.filter(
         (task) =>
-            samePaper(task.arxiv_id, arxivId) &&
+            isSameArxiv(task.arxiv_id, arxivId) &&
             (!task.target_lang || task.target_lang === langOf()),
     );
+    const done = editions
+        .filter(canRead)
+        .sort((a, b) => b.created_at - a.created_at);
+    const version = arxivVersion(arxivId);
+    const asked =
+        version && done.find((task) => arxivVersion(task.arxiv_id) === version);
     return (
-        editions.find((task) => !isTerminal(task.status)) ??
-        editions
-            .filter(canRead)
-            .sort((a, b) => b.created_at - a.created_at)
-            .at(0)
+        editions.find((task) => !isTerminal(task.status)) || asked || done.at(0)
     );
 }
 
@@ -161,7 +160,7 @@ export function take(papers: readonly Known[]): void {
         return show(running.task_id);
     const fresh: Item[] = [];
     for (const { arxivId, face } of papers) {
-        const same = (item: Item) => samePaper(item.arxivId, arxivId);
+        const same = (item: Item) => isSameArxiv(item.arxivId, arxivId);
         const known = stage.items.find(same);
         if (known) setStage({ front: known.id, adding: false, notice: "" });
         else if (!stage.later.some(same))
@@ -258,6 +257,17 @@ export function dropAll(): void {
 export const setAgain = (id: number, again: boolean): void =>
     change(id, { again });
 export const setOwn = (id: number, own: boolean): void => change(id, { own });
+/** 选译哪一版，0 是译最新的。库里译的是别的版本时，选了就是要另译一份 */
+export function setVersion(id: number, version: number): void {
+    const item = stage.items.find((one) => one.id === id);
+    if (!item?.arxivId) return;
+    const { base } = canonStrip(item.arxivId);
+    const arxivId = version ? `${base}v${version}` : base;
+    const done = editionOf(arxivId);
+    const other =
+        !!done && !!version && arxivVersion(done.arxiv_id) !== version;
+    change(id, { arxivId, again: item.again || other });
+}
 export const addMore = (adding = true): void => setStage({ adding });
 
 // ---------------------------------------------------------------- 已经有的译本

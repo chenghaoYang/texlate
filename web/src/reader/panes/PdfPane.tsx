@@ -15,6 +15,7 @@ import {
 } from "solid-js";
 import { AnnotationEditorType } from "pdfjs-dist";
 
+import type { Pos } from "../logic/alignment";
 import {
     capturePos,
     jumpTo,
@@ -23,6 +24,7 @@ import {
     type PageGeom,
 } from "../logic/sync";
 import type { PdfDocLike } from "../cite/citations";
+import Icon from "../../components/Icon";
 import CiteCard, { CiteCardBody } from "../cards/CiteCard";
 import UsagesCard from "../cards/UsagesCard";
 import { currentPdfTheme } from "../pdf/pdfTheme";
@@ -31,6 +33,7 @@ import {
     createPdfSentOverlay,
     type PdfSentOverlay,
 } from "../pdf/pdfSentOverlay";
+import { createPdfArxivOverlay } from "../pdf/pdfArxivOverlay";
 import { createPdfDestIndex } from "../pdf/pdfDestIndex";
 import {
     attachWheelForward,
@@ -42,8 +45,11 @@ import {
     type PdfPaneProps,
 } from "../pdf/pdfAnchors";
 import { usePdfCards } from "../pdf/pdfCards";
+import { cleanCopies } from "../pdf/cleanCopy";
+import { createFigureZoom } from "../pdf/figureZoom";
+import { attachPdfPinch } from "../pdf/pdfPinch";
 import { h } from "../pdf/strings";
-import FindBar from "./FindBar";
+import FigureLightbox from "./FigureLightbox";
 import { t } from "../../i18n";
 import { toast } from "../../stores/toastStore";
 
@@ -52,12 +58,11 @@ const clampViewportFrac = (v?: number): number =>
 
 export default function PdfPane(props: PdfPaneProps) {
     let paneEl!: HTMLDivElement;
+    let stageEl!: HTMLDivElement;
     let containerEl!: HTMLDivElement;
     let viewerEl!: HTMLDivElement;
-    let findInput: HTMLInputElement | undefined;
 
     const [session, setSession] = createSignal<PdfSession | null>(null);
-    const [findOpen, setFindOpen] = createSignal(false);
 
     const pdfDoc = (): PdfDocLike | null =>
         (session()?.document() ?? null) as unknown as PdfDocLike | null;
@@ -68,6 +73,7 @@ export default function PdfPane(props: PdfPaneProps) {
         pdfDoc,
         numPages: () => session()?.numPages() ?? 0,
         currentPage: () => session()?.pageNumber() ?? 1,
+        skipTlxs: () => !!props.hasSentmap,
     });
 
     const flash = createDestFlash({
@@ -76,6 +82,7 @@ export default function PdfPane(props: PdfPaneProps) {
         pdfDoc,
     });
     let sentOverlay: PdfSentOverlay | undefined;
+    let arxivOverlay: { dispose(): void } | undefined;
 
     const inspect = createPdfInspect({
         container: () => session()?.viewer.container,
@@ -108,28 +115,85 @@ export default function PdfPane(props: PdfPaneProps) {
         flashDest: flash.flashDest,
     });
 
+    const figures = createFigureZoom({
+        busy: () => cards.card() != null || cards.ucard() != null,
+    });
+
     let geomCache: PageGeom[] | null = null;
+    let hasLayout = false;
     const invalidateGeom = () => {
         geomCache = null;
     };
 
-    const openFind = (query?: string) => {
-        setFindOpen(true);
-        props.onActivate?.();
-        queueMicrotask(() => {
-            if (query != null && findInput) {
-                findInput.value = query;
-                findInput.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-            findInput?.focus();
-            if (query != null) findInput?.select();
-        });
+    /** 看得见、量得出大小，才排得了 */
+    const canSync = (): boolean => {
+        const s = session();
+        const c = s?.viewer.container;
+        return (
+            !!s &&
+            !!c &&
+            s.loaded() &&
+            s.numPages() > 0 &&
+            untrack(() => props.visible !== false) &&
+            c.clientWidth > 0 &&
+            c.clientHeight > 0
+        );
     };
 
-    /** 焦点回到页面上，方向键和空格接着就能翻 */
-    const closeFind = () => {
-        setFindOpen(false);
-        containerEl.focus({ preventScroll: true });
+    let abortPinch = () => {};
+    let prevScaleValue = untrack(() => props.scaleValue);
+
+    /** 换大小、停到该停的地方，两样做完才让 PDF.js 画，中间那一屏不画出来 */
+    const applyScaleWith = (
+        nextZoom: string,
+        afterScale: () => boolean | void,
+    ): boolean => {
+        const s = session()!;
+        const viewer = s.viewer as unknown as {
+            defaultRenderingQueue?: boolean;
+            update(): void;
+        };
+        const prevQueue = viewer.defaultRenderingQueue;
+        viewer.defaultRenderingQueue = false;
+        let shouldUpdate = true;
+        try {
+            s.applyScale(nextZoom);
+            shouldUpdate = afterScale() !== false;
+        } finally {
+            if (prevQueue !== undefined)
+                viewer.defaultRenderingQueue = prevQueue;
+        }
+        if (shouldUpdate) viewer.update();
+        return shouldUpdate;
+    };
+
+    /** 缩放、换宽度、从藏着到露出来，都走这一处：重排一次，停在原来读到的地方 */
+    const syncLayout = (targetPos?: Pos, scaleOverride?: string): boolean => {
+        abortPinch();
+        if (!canSync()) return false;
+        const s = session()!;
+        const sv =
+            scaleOverride ?? untrack(() => props.scaleValue) ?? "page-width";
+        if (scaleOverride !== undefined) prevScaleValue = scaleOverride;
+        const force = !hasLayout || targetPos !== undefined;
+        const prevScale = Number(s.viewer.currentScale) || 0;
+        const anchor =
+            targetPos ?? (hasLayout ? capturePos(handle) : undefined);
+        applyScaleWith(sv, () => {
+            const nextScale = Number(s.viewer.currentScale) || 0;
+            if (
+                !force &&
+                prevScale > 0 &&
+                Math.abs(nextScale - prevScale) <= 1e-3
+            ) {
+                return false;
+            }
+            invalidateGeom();
+            if (anchor) jumpTo(handle, anchor);
+            hasLayout = true;
+            return true;
+        });
+        return true;
     };
 
     let edSelected = false;
@@ -151,8 +215,11 @@ export default function PdfPane(props: PdfPaneProps) {
             return destIndex;
         },
         pages(): PageGeom[] {
+            const s = session();
+            const c = s?.viewer.container;
+            if (!c || c.clientWidth <= 0) return [];
             if (geomCache) return geomCache;
-            const views = session()?.pageViews() ?? [];
+            const views = s?.pageViews() ?? [];
             const out: PageGeom[] = [];
             views.forEach((v, i) => {
                 if (v?.div)
@@ -170,6 +237,7 @@ export default function PdfPane(props: PdfPaneProps) {
         gotoPage: (n) => session()?.gotoPage(n),
         setScaleValue: (v) => session()?.setScaleValue(v),
         setScale: (v) => session()?.setScale(v),
+        syncLayout,
         capture() {
             return capturePos(this);
         },
@@ -186,24 +254,20 @@ export default function PdfPane(props: PdfPaneProps) {
         scrollTopFor(pos) {
             return scrollTopFor(this, pos);
         },
-        openFind,
-        goToDest: (dest) => void nav.goToDest(dest, "outline"),
+        goToDest: (dest, source = "outline") => void nav.goToDest(dest, source),
         annotate(on) {
             session()?.setAnnotationEditorMode(
                 on ? AnnotationEditorType.HIGHLIGHT : AnnotationEditorType.NONE,
             );
         },
         escOpen: (l) =>
-            l === "cite"
-                ? cards.card() != null || cards.ucard() != null
-                : l === "find" && findOpen(),
+            l === "lightbox"
+                ? figures.opened() !== null
+                : l === "cite" &&
+                  (cards.card() != null || cards.ucard() != null),
         escClose: (l) => {
-            if (l === "cite") {
-                cards.closeAll();
-            } else if (l === "find") {
-                session()?.eventBus.dispatch("findbarclose", {});
-                closeFind();
-            }
+            if (l === "lightbox") figures.close();
+            else if (l === "cite") cards.closeAll();
         },
         pdfjsState: () => ({
             armed: (session()?.annotationEditorMode() ?? 0) !== 0,
@@ -263,19 +327,41 @@ export default function PdfPane(props: PdfPaneProps) {
         dests: () => destIndex.destNames,
     };
 
+    const paletteKeyOf = () => {
+        const th = currentPdfTheme();
+        return th ? `${th.background}|${th.foreground}` : "";
+    };
+    let prevPaletteKey = "";
+
     onMount(() => {
         const kept = untrack(() => props.highlights);
+        prevPaletteKey = paletteKeyOf();
         const s = createPdfSession({
             url: untrack(() => props.url),
+            side: untrack(() => props.side),
             container: containerEl,
             viewerEl,
-            scaleValue: () => props.scaleValue ?? "page-width",
             active: () => props.active ?? true,
             onReady() {
                 invalidateGeom();
+                if (canSync()) {
+                    syncLayout(props.takeTargetPos?.());
+                }
                 props.onReady?.(handle);
-                // Tier 1：仅扫当前视口页 ±2（打开 100 页仅扫 ≤5 页）
-                destIndex.scanWindow(s.pageNumber());
+                // Tier 1：首屏第 1 页出图后再扫当前视口页 ±2，避免抢占首屏 render()
+                void s.whenFirstPageRendered().then(
+                    () => {
+                        if (session() === s) {
+                            destIndex.scanWindow(s.pageNumber());
+                            if (props.visible !== false) props.onSettled?.();
+                        }
+                    },
+                    () => {
+                        if (session() === s && props.visible !== false) {
+                            props.onSettled?.();
+                        }
+                    },
+                );
             },
             highlights: kept && {
                 ...kept,
@@ -285,6 +371,7 @@ export default function PdfPane(props: PdfPaneProps) {
             },
         });
         sentOverlay = createPdfSentOverlay(s);
+        arxivOverlay = createPdfArxivOverlay(s, () => props.currentArxivId);
         setSession(s);
 
         const detachWheel = attachWheelForward(
@@ -292,10 +379,41 @@ export default function PdfPane(props: PdfPaneProps) {
             () => s.viewer.container,
         );
 
+        const leaveCopies = cleanCopies(containerEl, s.normalizeSelectionText);
+        const leaveFigures = figures.attach(stageEl, containerEl, s);
+        const pinch = attachPdfPinch({
+            session: s,
+            stage: stageEl,
+            container: containerEl,
+            viewer: viewerEl,
+            ready: canSync,
+            onStart() {
+                figures.clear();
+                cards.closeAll();
+                props.onActivate?.();
+            },
+            commit(zoom, settle) {
+                applyScaleWith(zoom, () => {
+                    invalidateGeom();
+                    settle();
+                    hasLayout = true;
+                });
+                prevScaleValue = zoom;
+                props.onZoom?.(zoom);
+            },
+        });
+        abortPinch = pinch.cancel;
+
         onCleanup(() => {
+            abortPinch = () => {};
+            pinch.dispose();
+            leaveFigures();
+            leaveCopies();
             detachWheel();
             destIndex.abort();
             props.onDispose?.(handle);
+            arxivOverlay?.dispose();
+            arxivOverlay = undefined;
             sentOverlay?.dispose();
             sentOverlay = undefined;
             s.dispose();
@@ -304,19 +422,35 @@ export default function PdfPane(props: PdfPaneProps) {
     });
 
     // 纸色变了就重画；刚打开时已经按当时的纸色画好，不必再画一遍
-    let prevPaletteKey: string | null = null;
     createEffect(() => {
         const s = session();
         if (!s || !s.loaded()) return;
-        const th = currentPdfTheme();
-        const key = th ? `${th.background}|${th.foreground}` : "";
-        if (prevPaletteKey === null) {
-            prevPaletteKey = key;
-            return;
-        }
+        const key = paletteKeyOf();
         if (key === prevPaletteKey) return;
         prevPaletteKey = key;
         s.applyTheme();
+    });
+
+    // 可见性 false → true：0ms 同步重算布局并消费待恢复位置
+    let prevVisible = untrack(() => props.visible !== false);
+    createEffect(() => {
+        const vis = props.visible !== false;
+        const turnedVisible = vis && !prevVisible;
+        prevVisible = vis;
+        if (!vis) abortPinch();
+        if (turnedVisible && canSync()) {
+            syncLayout(props.takeTargetPos?.());
+        }
+    });
+
+    // 缩放值变化：可见且完成首排后统一经 syncLayout 原子更新（untrack visible，避免与 visible effect 双触）
+    createEffect(() => {
+        const next = props.scaleValue;
+        if (next === prevScaleValue) return;
+        prevScaleValue = next;
+        if (untrack(() => props.visible !== false) && hasLayout) {
+            syncLayout();
+        }
     });
 
     // 几何缓存失效 + editingstateschanged + 翻页滑窗扫
@@ -328,6 +462,7 @@ export default function PdfPane(props: PdfPaneProps) {
             "scalechanging",
             "rotationchanging",
             "pagesinit",
+            "pagesloaded",
             "pagesdestroy",
         ]) {
             bus.on(ev, invalidateGeom);
@@ -349,27 +484,18 @@ export default function PdfPane(props: PdfPaneProps) {
         bus.on("editingstateschanged", onEdState);
         bus.on("pagechanging", onPageChange);
 
-        // 容器宽度变化（分栏切换 / 拖分割条 / 侧栏展开 / 从隐藏切可见）时，对相对适配缩放模式重算适配宽度
+        // 容器宽度变化（分栏拖条 / 侧栏展开）：仅在已可见且宽度变化 ≥2px 时防抖 80ms 重算相对缩放；
+        // 隐藏态与 false → true 切换分别由 canSync 与 visible effect 接管。
         const isRelativeScale = (sv: string) =>
             sv === "page-width" || sv === "page-fit" || sv === "auto";
         const container = s.viewer.container;
         let lastWidth = container.clientWidth;
         let fitTimer: number | undefined;
-        const reapplyFit = () => {
-            const cur = session();
-            if (!cur || cur.viewer.container !== container) return;
-            if (!cur.loaded() || cur.numPages() <= 0) return;
-            if ((cur.viewer as { pagesCount?: number }).pagesCount === 0)
-                return;
-            const sv = untrack(() => props.scaleValue) ?? "page-width";
-            if (!isRelativeScale(sv)) return;
-            cur.setScaleValue(sv);
-        };
 
         const ro =
             typeof ResizeObserver === "function"
                 ? new ResizeObserver(() => {
-                      invalidateGeom();
+                      if (untrack(() => props.dividerDragging)) return;
                       const nextW = container.clientWidth;
                       if (nextW <= 0) {
                           lastWidth = 0;
@@ -380,21 +506,31 @@ export default function PdfPane(props: PdfPaneProps) {
                           return;
                       }
                       const wasHidden = lastWidth <= 0;
-                      if (!wasHidden && Math.abs(nextW - lastWidth) < 2) return;
+                      if (wasHidden) {
+                          lastWidth = nextW;
+                          invalidateGeom();
+                          if (
+                              !hasLayout &&
+                              untrack(() => props.visible !== false)
+                          ) {
+                              syncLayout(props.takeTargetPos?.());
+                          }
+                          return;
+                      }
+                      if (Math.abs(nextW - lastWidth) < 2) return;
+                      invalidateGeom();
                       lastWidth = nextW;
                       if (fitTimer !== undefined) {
                           window.clearTimeout(fitTimer);
                           fitTimer = undefined;
                       }
-                      if (wasHidden) {
-                          reapplyFit();
-                          invalidateGeom();
-                      } else {
-                          fitTimer = window.setTimeout(() => {
-                              fitTimer = undefined;
-                              reapplyFit();
-                          }, 80);
-                      }
+                      fitTimer = window.setTimeout(() => {
+                          fitTimer = undefined;
+                          if (untrack(() => props.dividerDragging)) return;
+                          const sv =
+                              untrack(() => props.scaleValue) ?? "page-width";
+                          if (isRelativeScale(sv)) syncLayout();
+                      }, 80);
                   })
                 : null;
         ro?.observe(container);
@@ -406,6 +542,7 @@ export default function PdfPane(props: PdfPaneProps) {
                 "scalechanging",
                 "rotationchanging",
                 "pagesinit",
+                "pagesloaded",
                 "pagesdestroy",
             ]) {
                 bus.off(ev, invalidateGeom);
@@ -433,6 +570,13 @@ export default function PdfPane(props: PdfPaneProps) {
         props.onPageChange?.(s.pageNumber(), s.numPages());
     });
 
+    // 首屏加载失败时同样释放次级资源门控
+    createEffect(() => {
+        if (session()?.error() && props.visible !== false) {
+            props.onSettled?.();
+        }
+    });
+
     return (
         <div
             ref={(el) => (paneEl = el)}
@@ -443,7 +587,7 @@ export default function PdfPane(props: PdfPaneProps) {
         >
             <div class="pane-body">
                 {/* pdfjs-dist@6.3 硬约束 DOM 壳：pdf-stage(relative) → pdf-container(absolute;inset:0;overflow:auto) → .pdfViewer */}
-                <div class="pdf-stage">
+                <div ref={(el) => (stageEl = el)} class="pdf-stage">
                     {/* 不继承界面的语言：PDF.js 不按语言量每行字有多宽，跟着中文界面排会宽出 5–8%，
                         选中的字和指针底下的对不上。文件写明了语言时，PDF.js 标在 .pdfViewer 上 */}
                     <div
@@ -454,7 +598,36 @@ export default function PdfPane(props: PdfPaneProps) {
                     >
                         <div ref={(el) => (viewerEl = el)} class="pdfViewer" />
                     </div>
+                    <Show when={figures.hover()}>
+                        {(figure) => (
+                            <button
+                                type="button"
+                                class="fig-zoom-btn"
+                                style={{
+                                    top: `${Math.round(figure().top)}px`,
+                                    left: `${Math.round(figure().left)}px`,
+                                }}
+                                title={t.pane.figZoom}
+                                aria-label={t.pane.figZoom}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    figures.open(figure());
+                                }}
+                            >
+                                <Icon name="expand" size={14} />
+                            </button>
+                        )}
+                    </Show>
                 </div>
+                <Show when={figures.opened()} keyed>
+                    {(figure) => (
+                        <FigureLightbox
+                            {...figure}
+                            fallbackFocus={() => containerEl}
+                            onClose={figures.close}
+                        />
+                    )}
+                </Show>
                 <Show when={cards.card()}>
                     {(c) => (
                         <CiteCard
@@ -553,12 +726,6 @@ export default function PdfPane(props: PdfPaneProps) {
                         />
                     )}
                 </Show>
-                <FindBar
-                    eventBus={() => session()?.eventBus}
-                    open={findOpen()}
-                    inputRef={(el) => (findInput = el)}
-                    onClose={closeFind}
-                />
                 <Show when={!session()?.loaded() && !session()?.error()}>
                     <div class="pane-veil">
                         <div

@@ -9,17 +9,27 @@ import {
 } from "../cite/citations";
 import { seqOfTextItem } from "./pdfSeq";
 import {
+    buildTextAtoms,
+    extractContextFromAtoms,
+    toNormPoint,
+    type SiteContext,
+    type TextAtom,
+} from "./pdfTextContext";
+import {
     hitBoxesAt,
     type HitBox,
     type HitResult,
     type SentRect,
 } from "./pdfSentOverlay";
 
+export type { SiteContext };
+
 const TLXS_DEST_RE = /^tlxs\.(\d+)$/;
 export const TLXS_SEQ_STRIDE = 1000;
 const ANNOT_FLAG_HIDDEN = 2;
 const ANNOT_FLAG_NOVIEW = 32;
 const TLXS_MIN_SIDE_PT = 2.01;
+const CONTEXT_CONCURRENCY = 6;
 
 export function isTlxsDest(dest: unknown): boolean {
     return typeof dest === "string" && TLXS_DEST_RE.test(dest);
@@ -47,6 +57,8 @@ export interface DestSite {
     y: number;
     frac?: number;
     fx?: number;
+    /** 归一化视口框 [x0, y0, x1, y1]（[0..1]，左上原点） */
+    rect?: [number, number, number, number];
 }
 
 export interface DestPosRow {
@@ -81,7 +93,7 @@ export interface PdfDestIndex {
     resolveDest(name: string): Promise<DestPointRow | null>;
     /** Tier 3a：按需触发全文档剩余页扫描（默认 needSeq=false 仅扫引用站点） */
     ensureAllPages(opts?: { needSeq?: boolean }): Promise<void>;
-    /** Tier 3b：按需触发 getDestinations() 全词表落点解析（⌘-Inspect / 右键本体） */
+    /** Tier 3b：按需触发 getDestinations() 全词表落点解析（⌘-Inspect 本体） */
     ensureAllDestPoints(): Promise<void>;
     /** 命中指定页的原生 tlxs.<id> 行框（[0, 10000] 左上归一化坐标） */
     hitTlxsAt(page: number, nx: number, ny: number): HitResult | null;
@@ -93,6 +105,10 @@ export interface PdfDestIndex {
     tlxsIdsOnPage(page: number): readonly number[];
     /** 按需扫描单页注释（跳过 getTextContent）以提取 tlxs.* 行框 */
     ensureTlxsPage(page: number): Promise<void>;
+    /** 按需从命中页的 PDF 文本流提取单句语境与命中区间（单页缓存，随 abort 清理） */
+    extractSiteContexts(
+        sites: readonly DestSite[],
+    ): Promise<(SiteContext | null)[]>;
     /** 卸载置旗即止 */
     abort(): void;
 }
@@ -101,6 +117,7 @@ export function createPdfDestIndex(deps: {
     pdfDoc(): PdfDocLike | null;
     numPages(): number;
     currentPage(): number;
+    skipTlxs?(): boolean;
 }): PdfDestIndex {
     const destNames = new Set<string>();
     const destSites = new Map<string, DestSite[]>();
@@ -110,7 +127,6 @@ export function createPdfDestIndex(deps: {
     const tlxsBoxesByPage = new Map<number, HitBox[]>();
     const tlxsRectsById = new Map<number, SentRect[]>();
 
-    const PAGE_OBJ_CACHE_LIMIT = 12;
     const annotScannedPages = new Set<number>();
     const seqScannedPages = new Set<number>();
     const inflightPages = new Map<
@@ -118,29 +134,12 @@ export function createPdfDestIndex(deps: {
         { needSeq: boolean; promise: Promise<void> }
     >();
     const resolvedSingle = new Map<string, Promise<DestPointRow | null>>();
-    const pageObjCache = new Map<number, Promise<PdfPageLike>>();
+    const pageTextCache = new Map<number, Promise<TextAtom[] | null>>();
 
     let aborted = false;
     let allAnnotPromise: Promise<void> | null = null;
     let allSeqPromise: Promise<void> | null = null;
     let allDestPointsPromise: Promise<void> | null = null;
-
-    const getCachedPage = (doc: PdfDocLike, n: number) => {
-        const hit = pageObjCache.get(n);
-        if (hit) {
-            pageObjCache.delete(n);
-            pageObjCache.set(n, hit);
-            return hit;
-        }
-        const p = doc.getPage(n);
-        pageObjCache.set(n, p);
-        while (pageObjCache.size > PAGE_OBJ_CACHE_LIMIT) {
-            const oldest = pageObjCache.keys().next().value;
-            if (oldest === undefined) break;
-            pageObjCache.delete(oldest);
-        }
-        return p;
-    };
 
     const recordDestPoint = async (
         doc: PdfDocLike,
@@ -155,23 +154,15 @@ export function createPdfDestIndex(deps: {
         if (!pt) return null;
         try {
             const pnum = (await doc.getPageIndex(pt.ref)) + 1;
-            const pg = await getCachedPage(doc, pnum);
+            const pg = await doc.getPage(pnum);
             const view = (pg as unknown as { view?: number[] }).view;
             const vp = pg.getViewport({ scale: 1 });
-            const h =
-                view && view.length >= 4 ? view[3]! - view[1]! : vp.height;
-            const w = view && view.length >= 4 ? view[2]! - view[0]! : vp.width;
-            if (!(h > 0)) return null;
-            const x0 = view?.[0] ?? 0;
-            const y0 = view?.[1] ?? 0;
-            const frac =
-                pt.y == null
-                    ? 0.5
-                    : Math.min(Math.max(1 - (pt.y - y0) / h, 0), 1);
-            const fx =
-                pt.x == null || !(w > 0)
-                    ? null
-                    : Math.min(Math.max((pt.x - x0) / w, 0), 1);
+            const rx = pt.x ?? view?.[0] ?? 0;
+            const ry = pt.y ?? view?.[3] ?? vp.height;
+            const np = toNormPoint(vp, view, rx, ry);
+            if (!np) return null;
+            const frac = pt.y == null ? 0.5 : np[1];
+            const fx = pt.x == null ? null : np[0];
             const row: DestPointRow = { page: pnum, frac, fx };
             if (!isTlxsDest(name) && !destPoint.has(name)) {
                 destPoint.set(name, row);
@@ -189,6 +180,7 @@ export function createPdfDestIndex(deps: {
         page: number,
         annot: RawAnnot,
         getVp: () => ReturnType<PdfPageLike["getViewport"]>,
+        dirtyIds: Set<number>,
     ) => {
         const id = parseTlxsId(annot.dest);
         if (id === null || !Array.isArray(annot.rect) || annot.rect.length < 4)
@@ -232,7 +224,7 @@ export function createPdfDestIndex(deps: {
         const rects =
             tlxsRectsById.get(id) ?? tlxsRectsById.set(id, []).get(id)!;
         rects.push(rect);
-        rects.sort((r1, r2) => r1[0] - r2[0] || r1[2] - r2[2] || r1[1] - r2[1]);
+        dirtyIds.add(id);
     };
 
     const commitAnnots = (
@@ -241,15 +233,15 @@ export function createPdfDestIndex(deps: {
         annots: RawAnnot[] | undefined,
     ) => {
         const pview = (pg as unknown as { view?: number[] }).view;
-        const vw = pview && pview.length >= 4 ? pview[2]! - pview[0]! : 0;
-        const vh = pview && pview.length >= 4 ? pview[3]! - pview[1]! : 0;
+        const skipTlxs = !!deps.skipTlxs?.();
         let vp: ReturnType<PdfPageLike["getViewport"]> | null = null;
         const getVp = () => (vp ??= pg.getViewport({ scale: 1 }));
+        const dirtyTlxsIds = new Set<number>();
         for (const a of annots ?? []) {
             const flags =
                 typeof a?.annotationFlags === "number" ? a.annotationFlags : 0;
             if (a?.subtype === "Link" && (flags & ANNOT_FLAG_HIDDEN) !== 0) {
-                tryRecordTlxsAnnot(page, a, getVp);
+                if (!skipTlxs) tryRecordTlxsAnnot(page, a, getVp, dirtyTlxsIds);
                 continue;
             }
             if ((flags & (ANNOT_FLAG_HIDDEN | ANNOT_FLAG_NOVIEW)) !== 0) {
@@ -259,24 +251,38 @@ export function createPdfDestIndex(deps: {
             destNames.add(a.dest);
             const arr =
                 destSites.get(a.dest) ?? destSites.set(a.dest, []).get(a.dest)!;
+            let frac: number | undefined;
+            let fx: number | undefined;
+            let rect: [number, number, number, number] | undefined;
+            if (Array.isArray(a.rect) && a.rect.length >= 4) {
+                const pvp = getVp();
+                const p1 = toNormPoint(pvp, pview, a.rect[0]!, a.rect[1]!);
+                const p2 = toNormPoint(pvp, pview, a.rect[2]!, a.rect[3]!);
+                if (p1 && p2) {
+                    const x0 = Math.min(p1[0], p2[0]);
+                    const y0 = Math.min(p1[1], p2[1]);
+                    const x1 = Math.max(p1[0], p2[0]);
+                    const y1 = Math.max(p1[1], p2[1]);
+                    rect = [x0, y0, x1, y1];
+                    frac = (y0 + y1) / 2;
+                    fx = (x0 + x1) / 2;
+                }
+            }
             arr.push({
                 page,
                 y: Array.isArray(a.rect) ? (a.rect[3] ?? 0) : 0,
-                frac:
-                    vh > 0 && Array.isArray(a.rect)
-                        ? Math.min(
-                              Math.max(1 - (a.rect[3]! - pview![1]!) / vh, 0),
-                              1,
-                          )
-                        : undefined,
-                fx:
-                    vw > 0 && Array.isArray(a.rect)
-                        ? Math.min(
-                              Math.max((a.rect[0]! - pview![0]!) / vw, 0),
-                              1,
-                          )
-                        : undefined,
+                frac,
+                fx,
+                rect,
             });
+        }
+        for (const id of dirtyTlxsIds) {
+            const rects = tlxsRectsById.get(id);
+            if (rects && rects.length > 1) {
+                rects.sort(
+                    (r1, r2) => r1[0] - r2[0] || r1[2] - r2[2] || r1[1] - r2[1],
+                );
+            }
         }
     };
 
@@ -347,7 +353,7 @@ export function createPdfDestIndex(deps: {
 
         const run = (async () => {
             try {
-                const pg = await getCachedPage(doc, page);
+                const pg = await doc.getPage(page);
                 if (aborted) return;
 
                 let annots: RawAnnot[] | undefined;
@@ -394,7 +400,28 @@ export function createPdfDestIndex(deps: {
         return run;
     };
 
-    const scanWindow = (centerPage: number) => {
+    const SCAN_WINDOW_DEBOUNCE_MS = 180;
+    let scanWindowTimer: ReturnType<typeof setTimeout> | null = null;
+    let scanWindowIdleId: number | null = null;
+    let pendingWindowPage: number | null = null;
+
+    const clearScanWindowTimer = () => {
+        if (scanWindowTimer !== null) {
+            clearTimeout(scanWindowTimer);
+            scanWindowTimer = null;
+        }
+        if (
+            scanWindowIdleId !== null &&
+            typeof window !== "undefined" &&
+            typeof window.cancelIdleCallback === "function"
+        ) {
+            window.cancelIdleCallback(scanWindowIdleId);
+            scanWindowIdleId = null;
+        }
+        pendingWindowPage = null;
+    };
+
+    const flushScanWindow = (centerPage: number) => {
         if (aborted) return;
         const total = deps.numPages();
         if (!total) return;
@@ -403,6 +430,39 @@ export function createPdfDestIndex(deps: {
         for (let p = lo; p <= hi; p++) {
             void scanPage(p);
         }
+    };
+
+    const scanWindow = (centerPage: number) => {
+        if (aborted) return;
+        const total = deps.numPages();
+        if (!total) return;
+        pendingWindowPage = centerPage;
+        if (scanWindowTimer !== null) clearTimeout(scanWindowTimer);
+        if (
+            scanWindowIdleId !== null &&
+            typeof window !== "undefined" &&
+            typeof window.cancelIdleCallback === "function"
+        ) {
+            window.cancelIdleCallback(scanWindowIdleId);
+            scanWindowIdleId = null;
+        }
+        scanWindowTimer = setTimeout(() => {
+            scanWindowTimer = null;
+            const run = () => {
+                scanWindowIdleId = null;
+                const target = pendingWindowPage;
+                pendingWindowPage = null;
+                if (target !== null) flushScanWindow(target);
+            };
+            if (
+                typeof window !== "undefined" &&
+                typeof window.requestIdleCallback === "function"
+            ) {
+                scanWindowIdleId = window.requestIdleCallback(run);
+            } else {
+                run();
+            }
+        }, SCAN_WINDOW_DEBOUNCE_MS);
     };
 
     const resolveDest = (name: string): Promise<DestPointRow | null> => {
@@ -544,10 +604,67 @@ export function createPdfDestIndex(deps: {
     const ensureTlxsPage = (page: number): Promise<void> =>
         scanPage(page, { needSeq: false });
 
+    const loadPageAtoms = (page: number): Promise<TextAtom[] | null> => {
+        const hit = pageTextCache.get(page);
+        if (hit) return hit;
+        const doc = deps.pdfDoc();
+        if (!doc || aborted) return Promise.resolve(null);
+        const p = (async () => {
+            try {
+                const pg = await doc.getPage(page);
+                if (aborted || typeof pg.getTextContent !== "function")
+                    return null;
+                const tc = await pg.getTextContent();
+                if (aborted) return null;
+                const pview = (pg as unknown as { view?: number[] }).view;
+                return buildTextAtoms(
+                    tc?.items,
+                    pg.getViewport({ scale: 1 }),
+                    pview,
+                );
+            } catch {
+                pageTextCache.delete(page);
+                return null;
+            }
+        })();
+        pageTextCache.set(page, p);
+        return p;
+    };
+
+    const extractSiteContexts = async (
+        sites: readonly DestSite[],
+    ): Promise<(SiteContext | null)[]> => {
+        if (aborted || !sites.length) return sites.map(() => null);
+        const uniquePages = [
+            ...new Set(sites.filter((s) => s.rect).map((s) => s.page)),
+        ];
+        const loaded = new Map<number, TextAtom[] | null>();
+        let cursor = 0;
+        const worker = async () => {
+            while (!aborted && cursor < uniquePages.length) {
+                const page = uniquePages[cursor++]!;
+                loaded.set(page, await loadPageAtoms(page));
+            }
+        };
+        await Promise.all(
+            Array.from(
+                { length: Math.min(CONTEXT_CONCURRENCY, uniquePages.length) },
+                worker,
+            ),
+        );
+        if (aborted) return sites.map(() => null);
+        return sites.map((s) => {
+            if (!s.rect) return null;
+            const atoms = loaded.get(s.page);
+            return atoms ? extractContextFromAtoms(atoms, s.rect) : null;
+        });
+    };
+
     const abort = () => {
         aborted = true;
-        pageObjCache.clear();
+        clearScanWindowTimer();
         resolvedSingle.clear();
+        pageTextCache.clear();
     };
 
     return {
@@ -566,6 +683,7 @@ export function createPdfDestIndex(deps: {
         hasTlxsOnPage,
         tlxsIdsOnPage,
         ensureTlxsPage,
+        extractSiteContexts,
         abort,
     };
 }

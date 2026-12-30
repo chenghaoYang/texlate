@@ -265,4 +265,34 @@ describe("Wave 3A: CSS 与静态资源卫生契约", () => {
         expect(html).toContain("%23b23a1f");
         expect(html).not.toContain("%23a63d2f");
     });
+
+    it("论文上的标记、选区和查找结果都取纸面的颜色，不取界面的", () => {
+        const usages = read("src/styles/usages.css");
+        const panes = read("src/styles/panes.css");
+        const inspect = read("src/styles/inspect.css");
+        const selsys = read("src/styles/selsys.css");
+        const pdfjs = read("src/styles/pdfjs.css");
+        const sa = read("src/styles/sentalign.css");
+
+        expect(usages).toMatch(
+            /\.usage-card\s*\{[^}]*background:\s*var\(--panel\)/,
+        );
+        expect(usages).toMatch(
+            /\.cite-ref\s*\{[^}]*color:\s*var\(--page-accent\)/,
+        );
+        expect(panes).toMatch(
+            /\.chunk-badge\s*\{[^}]*color:\s*var\(--page-warn\)/,
+        );
+        expect(panes.match(/\.katex-error\s*\{/g)).toHaveLength(1);
+        expect(panes).toContain("var(--page-sel-bg)");
+        expect(inspect).not.toContain("var(--cinnabar");
+        expect(inspect).toContain("var(--page-accent)");
+        expect(selsys).toMatch(/\.sb\.cur\s*\{[^}]*var\(--page-accent\)/);
+        expect(selsys).toMatch(/\.sb\.sel\s*\{[^}]*var\(--page-warn\)/);
+        expect(pdfjs).toContain("var(--page-sel-bg)");
+        expect(pdfjs).toContain("--highlight-bg-color:");
+        expect(pdfjs).toContain("--highlight-selected-bg-color:");
+        expect(sa).toContain("--sa-accent: var(--page-accent);");
+        expect(sa).toContain("--sa-peer: var(--page-warn);");
+    });
 });

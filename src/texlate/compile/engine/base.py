@@ -1,9 +1,4 @@
-r"""唯一 ``Engine`` Protocol + ``CompRes`` + ``_TeXLiveBase``（``compile/engine/base.py``）。
-
-彻底废除旧 ``_xelatex/`` 四 Mixin、``_eng.`` monkeypatch 缝与 ``_tectonic.py``：
-``HjfyPdflatexEngine`` 与 ``XelatexEngine`` 共用唯一基座 ``_TeXLiveBase``，
-编译末一次性运行 ``core.texlog.parse_log_text`` 落 ``CompRes.parsed_log``。
-"""
+r"""``Engine`` 协议、``CompRes`` 结果结构与 ``_TeXLiveBase`` 执行底座。"""
 
 from __future__ import annotations
 
@@ -11,12 +6,23 @@ import contextlib
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
-from texlate.compile.deps import compiled_dependencies
-from texlate.compile.engine._pkg import _TeXLivePkgMixin
+import texlate.compile.engine.pkg as pkg  # noqa: PLR0402 -- 直引子模块避开 compile.engine 包级静态 SCC
+from texlate.compile.contracts import (
+    DRIVER_FATAL_RE,
+    CompRes,
+    driver_fatal_of,
+    reference_stamp,
+)
+from texlate.compile.engine.cache import load_search_cache
+from texlate.compile.engine.deps import compiled_dependencies
+from texlate.compile.log.texlog import (
+    ParsedLog,
+    parse_log_text,
+)
 from texlate.core.config import ENV_TLNET, env_raw
 from texlate.core.fs import safe_resolve
 from texlate.core.sandbox import (
@@ -25,12 +31,6 @@ from texlate.core.sandbox import (
     child_env,
     find_tool,
     run_process,
-)
-from texlate.core.texlog import (
-    DRIVER_FATAL_RE,
-    ParsedLog,
-    driver_fatal_line,
-    parse_log_text,
 )
 
 if TYPE_CHECKING:
@@ -82,65 +82,8 @@ __all__ = [
     "EngineFamily",
     "_TeXLiveBase",
     "driver_fatal_of",
+    "run_biber",
 ]
-
-
-@dataclass(slots=True)
-class CompRes:
-    """单次编译结果（唯一事实载体，内嵌单遍 ``ParsedLog``）。"""
-
-    engine: str
-    ok: bool = False
-    workdir: Path | None = None
-    pdf: Path | None = None
-    pdf_bytes: int = 0
-    log_path: Path | None = None
-    log_text: str = ""
-    parsed_log: ParsedLog | None = None
-    log_truncated: bool = False
-    input_truncated: bool = False
-    timed_out: bool = False
-    sentry_reason: str | None = None
-    seconds: float = 0.0
-    passes: int = 0
-    rc: int | None = None
-    killed_signal: int | None = None
-    bib_ran: list[str] = field(default_factory=list)
-    stdout_tail: str = ""
-    deps: list[str] | None = None
-    sandbox_mode: str = "off"
-    flags_applied: list[str] = field(default_factory=list)
-    flags_dropped: list[str] = field(default_factory=list)
-    # 最后一趟同时改写这两个文件才记录。复用旧 aux 的单趟构建不能证明对象身份。
-    reference_stamp: tuple[int, int] | None = None
-
-    def reference_aux(self) -> Path | None:
-        """若最终 PDF 或主辅助文件已被覆盖，放弃本次引用证据。"""
-        if (
-            self.pdf
-            and self.reference_stamp
-            and self.reference_stamp == _reference_stamp(self.pdf)
-        ):
-            return self.pdf.with_suffix(".aux")
-        return None
-
-    @property
-    def has_pdf(self) -> bool:
-        """是否产出非空 PDF。"""
-        return self.pdf is not None and self.pdf_bytes > 0
-
-
-def _output_time(path: Path) -> int:
-    try:
-        if path.is_file() and not path.is_symlink():
-            return path.stat().st_mtime_ns
-    except OSError:
-        return 0
-    return 0
-
-
-def _reference_stamp(pdf: Path) -> tuple[int, int]:
-    return _output_time(pdf), _output_time(pdf.with_suffix(".aux"))
 
 
 @runtime_checkable
@@ -200,20 +143,6 @@ class Engine(Protocol):
 
 
 # ================================================================ 编译辅助纯函数
-def driver_fatal_of(res: CompRes) -> str | None:
-    """从 ``CompRes.stdout_tail`` 检测下游驱动致命中止行（失败相才计）。"""
-    line = driver_fatal_line(res.stdout_tail or "")
-    if line is None:
-        return None
-    if res.killed_signal is not None:
-        return line
-    if res.rc is not None and res.rc != 0:
-        return line
-    if not res.has_pdf:
-        return line
-    return None
-
-
 def _salvage_driver_fatal(pl: ParsedLog, res: CompRes) -> None:
     if driver_fatal_of(res) is None:
         return
@@ -308,7 +237,8 @@ def _bbl_complete(bbl: Path) -> bool:
 
 def _bbl_decl_version(bbl: Path) -> str | None:
     try:
-        head = bbl.read_bytes()[:_BBL_HEAD_BYTES]
+        with bbl.open("rb") as fh:
+            head = fh.read(_BBL_HEAD_BYTES)
     except OSError:
         return None
     m = _BBL_VER_RX.search(head)
@@ -335,12 +265,15 @@ def _bbl_version_skewed(bbl: Path, probe: Callable[[str], str | None]) -> bool:
 
 def _bcf_intact(bcf: Path) -> bool:
     try:
-        data = bcf.read_bytes()
+        size = bcf.stat().st_size
+        if size < _BCF_MIN_BYTES:
+            return False
+        with bcf.open("rb") as fh:
+            fh.seek(max(0, size - _BCF_TAIL_BYTES))
+            tail = fh.read(_BCF_TAIL_BYTES)
     except OSError:
         return False
-    if len(data) < _BCF_MIN_BYTES:
-        return False
-    return _BCF_TAIL_RX.search(data[-_BCF_TAIL_BYTES:]) is not None
+    return _BCF_TAIL_RX.search(tail) is not None
 
 
 def _aux_cite_keys(text: str) -> set[str]:
@@ -422,8 +355,46 @@ def _bibdata_resolvable(aux_text: str, wdir: Path, out: Path) -> bool:
     return False
 
 
+def run_biber(  # noqa: PLR0913 -- 跨 engine/base 与 fix/ops_bib 共用的 biber 执行入口
+    stem: str,
+    *,
+    wdir: Path,
+    cwd: Path,
+    env: dict[str, str] | None = None,
+    timeout: float = _BIB_TOOL_TIMEOUT_MAX,
+    sandbox: bool = True,
+    extra_rw: Iterable[Path] = (),
+    extra_read: Iterable[Path] = (),
+    should_cancel: Callable[[], bool] | None = None,
+) -> tuple[int | None, str, float, bool | str]:
+    """在工作目录下增补 ``BIBINPUTS``/``BSTINPUTS`` 并安全运行 ``biber``。"""
+    tool = find_tool("biber")
+    if tool is None:
+        return None, "", 0.0, False
+    bib_env = dict(child_env() if env is None else env)
+    for key in ("BIBINPUTS", "BSTINPUTS"):
+        bib_env[key] = os.pathsep.join((str(wdir), str(cwd), bib_env.get(key, "")))
+    wrapped, _mode = _apply_sandbox(
+        [tool, stem],
+        root=wdir,
+        out=cwd,
+        env=bib_env,
+        enabled=sandbox,
+        allow_net=False,
+        extra_rw=list(extra_rw),
+        extra_read=list(extra_read),
+    )
+    return run_process(
+        wrapped,
+        cwd=cwd,
+        env=bib_env,
+        timeout=timeout,
+        should_cancel=should_cancel,
+    )
+
+
 # ================================================================ _TeXLiveBase
-class _TeXLiveBase(_TeXLivePkgMixin):
+class _TeXLiveBase:
     """TeX Live 系引擎统一底座（``HjfyPdflatexEngine`` 与 ``XelatexEngine`` 共享）。"""
 
     name: str
@@ -500,6 +471,54 @@ class _TeXLiveBase(_TeXLivePkgMixin):
         if home and os.pathsep in home:
             env["TEXMFHOME"] = home.split(os.pathsep, 1)[0]
         return env
+
+    def _search_cache_map(self) -> dict[str, list[str]]:
+        if self._search_cache is None:
+            self._search_cache = load_search_cache()
+        return self._search_cache
+
+    def probe_file(self, fname: str, *, cwd: Path | None = None) -> str | None:
+        """经本地目录与 ``kpsewhich`` 探测文件可解析路径（带进程内 memo）。"""
+        return pkg.probe_file(
+            fname,
+            cwd=cwd,
+            texmfhome=self.texmfhome,
+            probe_cache=self._probe_cache,
+            env_fn=lambda: self._env(None),
+        )
+
+    def filemap(self, fname: str) -> list[str]:
+        """``FILEMAP_OVERRIDES`` 优先 → ``TlpdbIndex`` → ``tlmgr`` 反查宏包名。"""
+        return pkg.filemap(
+            fname,
+            repository=self.repository,
+            search_cache=self._search_cache_map(),
+            usertree_env_fn=self._usertree_env,
+        )
+
+    def install_file(self, fname: str, *, font_related: bool = False) -> bool:
+        """``tlmgr --usermode install`` + CTAN overlay + doc-only 搬迁兜底。"""
+        ok, inited = pkg.install_file(
+            fname,
+            font_related=font_related,
+            texmfhome=self.texmfhome,
+            repository=self.repository,
+            usertree_inited=self._usertree_inited,
+            probe_cache=self._probe_cache,
+            probe_fn=self.probe_file,
+            filemap_fn=self.filemap,
+            usertree_env_fn=self._usertree_env,
+            rebuild_fontmaps_fn=self.rebuild_fontmaps,
+        )
+        self._usertree_inited = inited
+        return ok
+
+    def rebuild_fontmaps(self) -> bool:
+        """``updmap-user`` 重建用户级字体映射。"""
+        return pkg.rebuild_fontmaps(
+            usertree_env_fn=self._usertree_env,
+            probe_cache=self._probe_cache,
+        )
 
     @staticmethod
     def _split_flags(flags: Iterable[str] | None) -> tuple[list[str], list[str]]:
@@ -611,11 +630,11 @@ class _TeXLiveBase(_TeXLivePkgMixin):
         p = 0
         while p < eff_passes:
             p += 1
-            prior = _reference_stamp(pdf)
+            prior = reference_stamp(pdf)
             rc, out_s, sec, to = run_process(
                 cmd, cwd=cwd, env=env, timeout=per_pass, should_cancel=should_cancel
             )
-            stamp = _reference_stamp(pdf)
+            stamp = reference_stamp(pdf)
             res.reference_stamp = (
                 stamp
                 if rc == 0
@@ -636,7 +655,7 @@ class _TeXLiveBase(_TeXLivePkgMixin):
                 res.timed_out = True
             res.passes = p
             outputs.append(out_s)
-            # halt-on-error 在文末重读 aux 时可能尚未写出 PDF。仅借用已有第二趟。
+            # halt-on-error 在文末重读 aux 尚未出 PDF 时，借用已有第二趟
             if (
                 p == 1
                 and fresh_aux
@@ -750,7 +769,7 @@ class _TeXLiveBase(_TeXLivePkgMixin):
         def _backup(bbl: Path) -> Path | None:
             try:
                 bak = bbl.with_name(bbl.name + ".fixloop-bak")
-                bak.write_bytes(bbl.read_bytes())
+                shutil.copyfile(bbl, bak)
             except OSError:
                 return None
             return bak
@@ -789,9 +808,19 @@ class _TeXLiveBase(_TeXLivePkgMixin):
                 bak = _backup(bbl_main)
             if not need:
                 return ran
-            if (tool := find_tool("biber")) is None:
+            rc, _out_s, _sec, to = run_biber(
+                stem,
+                wdir=wdir,
+                cwd=out,
+                env=env,
+                timeout=budget,
+                sandbox=sandbox,
+                extra_rw=extra_rw,
+                extra_read=extra_ro,
+                should_cancel=should_cancel,
+            )
+            if rc is None and not to:
                 return ran
-            rc, _out_s, _sec, to = _run([tool, stem])
             if rc == 0 and not to and _bbl_complete(bbl_main):
                 ran.append(f"biber:{stem}")
                 if bak is not None:
@@ -802,6 +831,7 @@ class _TeXLiveBase(_TeXLivePkgMixin):
 
         if (tool := find_tool("bibtex")) is None:
             return ran
+        all_bbls: list[Path] | None = None
         for aux in sorted(out.rglob("*.aux"), key=lambda p: p.as_posix())[
             :_BIB_AUX_SCAN_MAX
         ]:
@@ -832,19 +862,22 @@ class _TeXLiveBase(_TeXLivePkgMixin):
                     _rollback(bak, bbl)
                 continue
             if not _bibdata_resolvable(text, wdir, out):
-                strays = [
-                    p
-                    for p in sorted(
+                if all_bbls is None:
+                    all_bbls = sorted(
                         set(wdir.rglob("*.bbl")) | set(out.rglob("*.bbl")),
                         key=lambda p: p.as_posix(),
                     )
+                strays = [
+                    p
+                    for p in all_bbls
                     if p.resolve() != bbl.resolve()
                     and p.suffix == ".bbl"
                     and _bbl_stray_candidate(p)
                 ]
                 if len(strays) == 1:
                     with contextlib.suppress(OSError):
-                        bbl.write_bytes(strays[0].read_bytes())
+                        shutil.copyfile(strays[0], bbl)
+                        all_bbls.append(bbl)
                         ran.append(f"adopt:{strays[0].name}->{bbl.name}")
                 continue
             rel = aux.relative_to(out).with_suffix("").as_posix()

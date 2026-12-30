@@ -13,6 +13,7 @@ import {
     toggleSaved,
     translatePaper,
 } from "../explore/papers";
+import { warmUp } from "../prefetch";
 import { s } from "./strings";
 
 export function OpenKey(props: { paper: PaperCard }) {
@@ -20,6 +21,7 @@ export function OpenKey(props: { paper: PaperCard }) {
         <button
             type="button"
             class="ui-pill"
+            onPointerDown={(e) => warmUp(e, readableTask(props.paper))}
             onClick={() => openPaper(props.paper)}
         >
             {s.open}

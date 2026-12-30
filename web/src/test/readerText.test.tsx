@@ -26,6 +26,7 @@ import { resetRouterForTest } from "../router";
 import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
 import { rd } from "../reader/reading/strings";
+import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { lastView } from "../reader/state/views";
 import { taskStore } from "../stores/tasks";
 import { paperTheme, uiTheme } from "../theme/preferences";
@@ -68,6 +69,7 @@ async function open(mode: "split" | "reading", blocks?: DocBlock[]) {
 }
 
 beforeEach(() => {
+    clearReadingCacheForTest();
     localStorage.clear();
     window.location.hash = `#/reader/${TID}`;
     resetRouterForTest();

@@ -4,21 +4,32 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gzip
 import logging
+import os
 import shutil
+import stat
+import tarfile
+import tempfile
+import zlib
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.arxiv.acquire import acquire_source
 from texlate.arxiv.fetch import AcquireStatus, Fetcher
 from texlate.arxiv.meta import fetch_metadata
 from texlate.arxiv.ratelimit import RateLimiter
-from texlate.arxiv.unpack import unpack_sniffed
+from texlate.arxiv.sniff import GZIP_MAGIC, MAX_INFLATED, PDF_MAGIC
+from texlate.arxiv.unpack import (
+    UnpackError,
+    unpack_single,
+    unpack_tar_fileobj,
+)
 from texlate.core.fs import copytree_asset_links
-from texlate.pipeline.config import StageError, row_json
+from texlate.pipeline.config import StageError
 from texlate.pipeline.share import (
     OPTION_FALSE_WORDS,
     ShareError,
-    index_lookup,
+    resolve_share_bundle,
     share_key,
     share_pack_publish,
     unpack_share,
@@ -31,7 +42,13 @@ from texlate.server.runner.state import (
     share_pack_manifest_for_row,
 )
 from texlate.server.settings import share_dir
-from texlate.server.upload import _classify_upload, _safe_name, unpack_zip
+from texlate.server.store import row_json
+from texlate.server.upload import (
+    _is_tar_path,
+    _looks_text,
+    _safe_name,
+    unpack_zip_path,
+)
 
 if TYPE_CHECKING:
     import threading
@@ -49,6 +66,27 @@ _FETCH_NO_RETRY: Final = frozenset(
         AcquireStatus.NOT_FOUND,
     }
 )
+
+
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """优先硬链接 ``src`` 至 ``dst``，跨文件系统或受限时回退复制。"""
+    src_st = src.stat()
+    try:
+        dst_st = os.lstat(dst)
+    except FileNotFoundError:
+        dst_st = None
+    if (
+        dst_st is not None
+        and stat.S_ISREG(dst_st.st_mode)
+        and (src_st.st_dev, src_st.st_ino) == (dst_st.st_dev, dst_st.st_ino)
+    ):
+        return
+    if dst_st is not None:
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
 
 
 async def fetch_tex_source(  # noqa: C901, PLR0913, PLR0915, PLR0917 -- arXiv 与上传双路取源
@@ -114,7 +152,7 @@ async def fetch_tex_source(  # noqa: C901, PLR0913, PLR0915, PLR0917 -- arXiv �
                 stage="fetching",
             )
         entry = res.entry
-        assert entry is not None  # noqa: S101
+        assert entry is not None  # noqa: S101 -- OK/HIT 分支保证 entry 非空
         extra: dict[str, object] = {
             "arxiv_id": f"{entry.arxiv_id}v{entry.resolved_version}",
             "title": title or row.get("title") or str(entry.meta.get("title") or ""),
@@ -135,7 +173,7 @@ async def fetch_tex_source(  # noqa: C901, PLR0913, PLR0915, PLR0917 -- arXiv �
         await asyncio.to_thread(copytree_asset_links, entry.extracted_dir, src_dir)
         if entry.raw_path is not None and entry.raw_path.is_file():
             dst_tar = task_root / "src.tar"
-            await asyncio.to_thread(shutil.copyfile, entry.raw_path, dst_tar)
+            await asyncio.to_thread(_link_or_copy, entry.raw_path, dst_tar)
             size, sha = await asyncio.to_thread(file_meta, dst_tar)
             runner.store.files.put_file(
                 task_id, "src_tar", "src.tar", size=size, sha256=sha
@@ -148,19 +186,31 @@ async def fetch_tex_source(  # noqa: C901, PLR0913, PLR0915, PLR0917 -- arXiv �
         blob_path = uploads[0]
 
         def _do_upload() -> None:
-            data = blob_path.read_bytes()
             src_dir.mkdir(parents=True, exist_ok=True)
-            kind, s = _classify_upload(data, blob_path.name)
-            if kind == "zip":
-                unpack_zip(data, src_dir)
-            elif kind in ("tar", "single_gz") and s is not None:
-                unpack_sniffed(s, src_dir, stem_hint=blob_path.name)
-            elif kind == "text":
-                (src_dir / _safe_name(blob_path.name)).write_bytes(data)
-            else:
+            with blob_path.open("rb") as fh:
+                head = fh.read(65536)
+            if head[:4] == PDF_MAGIC:
                 code = "unsupported_format"
                 msg = f"unrecognized upload format: {blob_path.name}"
                 raise StageError(code, msg, stage="fetching")
+            if head[:4] == b"PK\x03\x04":
+                unpack_zip_path(blob_path, src_dir)
+                return
+            if head[:2] == GZIP_MAGIC:
+                _unpack_gzip_path(blob_path, src_dir)
+                return
+            if _is_tar_path(blob_path):
+                with blob_path.open("rb") as fh:
+                    unpack_tar_fileobj(fh, src_dir)
+                return
+            if blob_path.name.lower().endswith(
+                (".tex", ".ltx", ".latex", ".txt")
+            ) or _looks_text(head):
+                shutil.copyfile(blob_path, src_dir / _safe_name(blob_path.name))
+                return
+            code = "unsupported_format"
+            msg = f"unrecognized upload format: {blob_path.name}"
+            raise StageError(code, msg, stage="fetching")
 
         await asyncio.to_thread(_do_upload)
         size, sha = await asyncio.to_thread(file_meta, blob_path)
@@ -172,7 +222,57 @@ async def fetch_tex_source(  # noqa: C901, PLR0913, PLR0915, PLR0917 -- arXiv �
     runner.emit_stage(task_id, "fetching", "取源完成", PROGRESS["fetching"][1])
 
 
-def try_implicit_share_lookup(  # noqa: PLR0911 -- 逐级校验早退
+def _unpack_gzip_path(blob_path: Path, src_dir: Path) -> None:
+    """流式解压 gzip 上传包至临时文件后分派 tar 或单文件解包，避免 80MB 整读。"""
+    with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024) as tmp:
+        total = 0
+        try:
+            with gzip.GzipFile(filename=blob_path, mode="rb") as gz:
+                while True:
+                    chunk = gz.read(1 << 20)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_INFLATED:
+                        msg = f"inflated_too_large:{total}"
+                        raise UnpackError(msg)
+                    tmp.write(chunk)
+        except (OSError, EOFError, zlib.error) as e:
+            code = "unsupported_format"
+            msg = f"unrecognized upload format: {blob_path.name}"
+            raise StageError(code, msg, stage="fetching") from e
+        tmp.seek(0)
+        if _is_tar_tmpfile(tmp, total):
+            tmp.seek(0)
+            unpack_tar_fileobj(tmp, src_dir)
+        else:
+            tmp.seek(0)
+            unpack_single(tmp.read(), src_dir, stem_hint=blob_path.name)
+
+
+def _is_tar_tmpfile(fh: Any, size: int) -> bool:  # noqa: ANN401 -- SpooledTemporaryFile
+    """判定已解压临时流是否为 tar（包含非空全零空包）。"""
+    if size > 0:
+        fh.seek(0)
+        all_zero = True
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            if chunk.count(0) != len(chunk):
+                all_zero = False
+                break
+        if all_zero:
+            return True
+    fh.seek(0)
+    try:
+        with tarfile.open(fileobj=fh, mode="r:"):
+            return True
+    except (tarfile.TarError, OSError, EOFError, ValueError):
+        return False
+
+
+def try_implicit_share_lookup(
     runner: TaskRunner, task_id: str, task_root: Path, row: dict[str, Any]
 ) -> bool:
     """在本地共享包目录中查找匹配且校验通过的 ``.share.zip`` 缓存包。"""
@@ -194,17 +294,12 @@ def try_implicit_share_lookup(  # noqa: PLR0911 -- 逐级校验早退
         return False
     out_dir = share_dir(runner.data_dir)
     try:
-        hit = index_lookup(out_dir / "index.jsonl", key)
+        resolved = resolve_share_bundle(out_dir, key)
     except (OSError, UnicodeDecodeError):
         return False
-    if hit is None:
+    if resolved is None:
         return False
-    name = str(hit.get("url") or "")
-    if "/" in name or "\\" in name or "\x00" in name or name in ("", ".", ".."):
-        return False
-    bundle = out_dir / name
-    if not bundle.is_file():
-        return False
+    _name, bundle = resolved
     dest = task_root / "share"
     try:
         mf = unpack_share(bundle, dest)
@@ -270,7 +365,7 @@ async def maybe_share_pack(  # noqa: PLR0911 -- 前置条件早退检查
             secrets.api_key,
             force=True,
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001 -- 共享打包失败仅告警不影响主任务
         runner.emit_warning(
             task_id,
             "share_pack",

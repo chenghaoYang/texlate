@@ -12,9 +12,9 @@ import asyncio
 
 import pytest
 
-from texlate.xlat import retry as rt
-from texlate.xlat.client import ChatError, RetryableHTTPError
-from texlate.xlat.pipeline import repair as rp
+from texlate.llm.engine import repair as rp
+from texlate.llm.gateway.client import ChatError, RetryableHTTPError
+from texlate.llm.protocol import retry as rt
 
 # ---------------------------------------------------------------- 私有面薄封装（供 test_fuzz_xlat_slots 共用）
 

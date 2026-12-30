@@ -130,21 +130,19 @@ from texlate.compile.engine import (
     prepare_build,
     route_project,
 )
-from texlate.compile.fixloop import run_fixloop
-from texlate.compile.mainfile import classify_no_main, find_main_tex
-from texlate.compile.prepare import prepare_common
+from texlate.compile.fix.fixloop import run_fixloop
+from texlate.compile.project.mainfile import classify_no_main, find_main_tex
+from texlate.compile.project.prepare import prepare_common
 
 prepare_chinese = prepare_build
 normalize_project = prepare_common
+from texlate.llm.engine.authgate import AuthTrippedError
+from texlate.llm.protocol.retry import RetryPolicy
+from texlate.llm.translator import GatewayTranslator
+from texlate.llm.types import PipelineConfig
+from texlate.llm.validate import validate_pair
 from texlate.pipeline.config import scan_tree as _scan_tree
 from texlate.pipeline.tex import base_condition
-from texlate.xlat.pipeline import (
-    AuthTrippedError,
-    GatewayTranslator,
-    PipelineConfig,
-    RetryPolicy,
-)
-from texlate.xlat.validate import validate_pair
 
 if TYPE_CHECKING:
     from specs.e2e_real._spec import spec

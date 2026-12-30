@@ -24,14 +24,14 @@ from conftest import (
 from starlette.testclient import TestClient
 
 from texlate.compile.engine import CompRes
-from texlate.core.texlog import parse_log_text
+from texlate.compile.log.texlog import parse_log_text
+from texlate.core.logging import RedactFilter, install_log_scrub, scrub
+from texlate.llm.mock import MockTranslator
+from texlate.llm.terms.glossary import Glossary
 from texlate.pipeline.share import cache_key_for, cache_scope
-from texlate.server.logredact import RedactFilter, install_log_scrub
 from texlate.server.runner import RunContext, Secrets, make_segment_cache
 from texlate.server.store import Store
 from texlate.server.upload import unpack_zip
-from texlate.xlat.glossary import Glossary
-from texlate.xlat.pipeline import MockTranslator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -432,6 +432,14 @@ class TestRedactMounted:
         assert "sk-repr-leak" not in repr(s)
         ctx = RunContext(task_id="t_repr", row={}, secrets=s, root=tmp_path)
         assert "sk-repr-leak" not in repr(ctx)
+
+    def test_scrub_strict_vs_log_patterns(self) -> None:
+        """``strict=True`` 走严档表，默认 ``strict=False`` 走宽档日志表。"""
+        sample = "k1=key-1234 k2=sk-abcd1234"
+        assert "key-1234" not in scrub(sample)
+        assert "key-1234" in scrub(sample, strict=True)
+        assert "sk-abcd1234" not in scrub(sample, strict=True)
+        assert "my-raw-key" not in scrub("v=my-raw-key", "my-raw-key", strict=True)
 
 
 class TestCacheScope:

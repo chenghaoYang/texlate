@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 from conftest import force_status, mk_task_row, reg_artifact, store_call
 
+from texlate.llm.terms.glossary import load_yaml
 from texlate.server import finder
-from texlate.xlat.glossary import load_yaml
 
 if TYPE_CHECKING:
     from pathlib import Path

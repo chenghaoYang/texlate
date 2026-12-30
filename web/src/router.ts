@@ -1,6 +1,6 @@
 // router —— 全站单一事实源 hash 路由状态与导航动作（零 App.tsx / solid-js/web 依赖，
 // 纯 Node 测试环境导入安全）。对外提供 route/navSeq/immersive/lastNonReaderHref
-// 信号与 parseHash/readerTaskIdOfHash/hrefOf/readerHrefWithFrom/navigate/goBack 动作。
+// 信号与 parseHash/readerTaskIdOfHash/hrefOf/navigate/goBack 动作。
 
 import { batch, createSignal } from "solid-js";
 
@@ -243,15 +243,6 @@ function syncFromLocation(): void {
     applyRoute(parseHash(h), h);
 }
 
-/** 若当前停留在另一篇阅读页，则附带 ?from=<curTaskId> 回程票 */
-export function readerHrefWithFrom(taskId: string): string {
-    const cur = route();
-    if (cur.page === "reader" && cur.taskId !== taskId) {
-        return hrefOf({ page: "reader", taskId, from: cur.taskId });
-    }
-    return hrefOf({ page: "reader", taskId });
-}
-
 /** 统一导航入口：维护 history.state.texlateIdx，归一重复路由，同步更新 route 与 navSeq */
 export function navigate(
     to: Route | string,
@@ -271,9 +262,11 @@ export function navigate(
                         texlateIdx: idx,
                     };
                     if (
+                        curRoute.page === "reader" &&
                         nextRoute.page === "reader" &&
-                        nextRoute.from &&
-                        nextRoute.from === prev.texlateFrom
+                        typeof prev.texlateFrom === "string" &&
+                        prev.texlateFrom &&
+                        nextRoute.taskId !== prev.texlateFrom
                     ) {
                         nextState.texlateFrom = prev.texlateFrom;
                     }
@@ -287,7 +280,11 @@ export function navigate(
                 const nextState: TexlateHistoryState = {
                     texlateIdx: idx + 1,
                 };
-                if (curRoute.page === "reader") {
+                if (
+                    curRoute.page === "reader" &&
+                    nextRoute.page === "reader" &&
+                    curRoute.taskId !== nextRoute.taskId
+                ) {
                     nextState.texlateFrom = curRoute.taskId;
                 }
                 window.history.pushState(nextState, "", href);

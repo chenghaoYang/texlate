@@ -95,6 +95,29 @@
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
+/* 跟在编号后面，和它一样安静，能点的地方大一些 */
+.home-version {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: -3px -7px -3px 1px;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.home-version:hover {
+    background: color-mix(in srgb, var(--print) 8%, transparent);
+    color: var(--print);
+}
+.home-version > svg {
+    flex: none;
+    opacity: 0.7;
+}
 .home-note {
     display: grid;
     gap: 6px;

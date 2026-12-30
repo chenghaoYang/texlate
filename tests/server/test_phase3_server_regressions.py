@@ -4,7 +4,7 @@
 - P0 #13：``TaskRunner.stop()`` 排空在跑任务后再返回，避免 ``store.close()`` 竞态；
 - P0 #14：``DELETE /api/task/{id}`` 与 ``_sweep_delete`` 保护在途重译任务；
 - P0 #15：``unpack_zip`` 真流式拦截伪造 ``file_size=1`` 与超限 zip-bomb，及 ``srccut``/``bibexport`` 有界读；
-- Store ``isolation_level=None`` + 可重入 ``_tx()`` + ``user_version 2 → 3`` + ``CacheRepo.prune``
+- Store ``isolation_level=None`` + 可重入 ``_tx()`` + 旧库就地升级 + ``CacheRepo.prune``
   + ``wal_checkpoint`` + ``queue_position`` + ``KeptRepo`` 字节文案；
 - 删 ``json_body_guard`` 后 413/415 仍由 ``JsonBodyCapMiddleware`` 完整执守；
 - ``routers/refs.py`` 统一返回 ``invalid_request``。
@@ -24,9 +24,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from texlate.arxiv.unpack import UnpackError
-from texlate.server import bibexport, srccut, upload
+from texlate.server import upload
 from texlate.server.app import create_app
 from texlate.server.events import EventBus
+from texlate.server.reader import bibexport, srccut
 from texlate.server.runner.core import TaskRunner
 from texlate.server.settings import SettingsStore
 from texlate.server.store import Store, StoreError, new_task_id
@@ -267,13 +268,13 @@ def test_srccut_and_bibexport_bounded_archive_reads(
         )
     )
 
-    monkeypatch.setattr(srccut, "_MEMBER_MAX_BYTES", 512)
+    monkeypatch.setattr("texlate.core.archive.ARCHIVE_MEMBER_CAP", 512)
     with srccut._BlobSrc(big_zip) as blob_src:  # noqa: SLF001
         assert blob_src.member("huge.tex") is None
         assert blob_src.member("small.bib") == b"@article{k1, title={Ok}}\n"
 
     monkeypatch.setattr(bibexport, "_ARCHIVE_MEMBER_CAP", 512)
-    members = dict(bibexport._iter_member_texts(big_zip.read_bytes(), "big.zip"))  # noqa: SLF001
+    members = dict(bibexport._iter_member_texts_path(big_zip, "big.zip"))  # noqa: SLF001
     assert "huge.tex" not in members
     assert "small.bib" in members
 
@@ -399,13 +400,21 @@ def test_store_prune_wal_checkpoint_queue_position_and_kept_msg(
                 }
             ],
         )
-        store.update_chunk_and_recount(
-            tid_q1,
-            "c0",
-            {"status": "ok", "translation": "你好"},
-            cached=0,
-            progress=100,
-        )
+        with store._tx():  # noqa: SLF001 -- test fixture verifying tokens preserved
+            store.chunks.update_chunk(
+                tid_q1, "c0", {"status": "ok", "translation": "你好"}
+            )
+            counts = store.chunks.chunk_counts(tid_q1)
+            store.tasks._set_fields(  # noqa: SLF001 -- test fixture verifying tokens preserved
+                tid_q1,
+                {
+                    "total_chunks": counts["total"],
+                    "done_chunks": counts["done"],
+                    "cached_chunks": 0,
+                    "failed_chunks": counts["failed"],
+                    "progress": 100,
+                },
+            )
         assert (store.get(tid_q1) or {}).get("tokens") == 777  # noqa: PLR2004
 
         with pytest.raises(StoreError, match="bytes"):

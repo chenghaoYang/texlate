@@ -42,6 +42,7 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", async () => {
 });
 
 import ReaderShell from "../reader/ReaderShell";
+import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { navigate, resetRouterForTest, route } from "../router";
 import { taskStore } from "../stores/tasks";
 import { MenuHost } from "../ui/menu";
@@ -68,6 +69,7 @@ const firstPage = async (id = TID) => {
 const kept = new Map<string, Highlight[]>();
 
 beforeEach(async () => {
+    clearReadingCacheForTest();
     localStorage.clear();
     opened.length = 0;
     kept.clear();

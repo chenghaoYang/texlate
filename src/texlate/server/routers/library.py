@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from texlate.llm.gateway.client import ChatClient, ChatError, ChatOptions
 from texlate.server.auth import env_base_url, env_model
 from texlate.server.http import _api_error
 from texlate.server.library_advice import advice, advise, indexed
@@ -33,14 +34,13 @@ from texlate.server.schemas.library import (
     LibrarySuggestion,
 )
 from texlate.server.settings import server_mode
-from texlate.xlat.client import ChatClient, ChatError, ChatOptions
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from texlate.server.library_entry import Entry
     from texlate.server.routers.deps import AppDeps
-    from texlate.server.store._library import LibraryRepo
+    from texlate.server.store.library import LibraryRepo
 
 
 _SUBSUBSECTION = 3

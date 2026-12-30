@@ -15,7 +15,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server._common import published_input_root, task_file_path
+from texlate.server.common import published_input_root, task_file_path
 from texlate.server.reading.crop import Cropper
 from texlate.server.reading.inline import plain
 from texlate.server.reading.limits import TooComplexError

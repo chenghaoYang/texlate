@@ -3,6 +3,7 @@
 import { For, Show } from "solid-js";
 import type { StageUsage } from "../../api/client";
 import {
+    fmtCachePct,
     fmtInt,
     fmtThroughput,
     orderedStageUsage,
@@ -37,7 +38,7 @@ const calls = (n: number | undefined) =>
     n !== undefined && u.ofCalls(fmtInt(n));
 const share = (part: number | undefined, rate: number | undefined) =>
     part !== undefined &&
-    (rate ? `${fmtInt(part)} · ${(rate * 100).toFixed(1)}%` : fmtInt(part));
+    (rate ? `${fmtInt(part)} · ${fmtCachePct(rate, 1)}` : fmtInt(part));
 
 function totals(stats: ResultStats): Row[] {
     return [

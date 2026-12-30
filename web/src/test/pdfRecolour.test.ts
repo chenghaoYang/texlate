@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Inks } from "../theme/inks";
 import {
     applyPdfTheme,
+    keepColours,
     PdfCanvases,
     patchPdfDocument,
     type PdfDocPatchLike,
@@ -82,7 +83,12 @@ async function open(data = pdfOf(), scale = 1) {
     const canvas = canvasOf(SIZE * scale, SIZE * scale);
     const ctx = canvas.getContext("2d")!;
     const viewport = page.getViewport({ scale });
-    return { ctx, page, start: () => page.render({ canvas, viewport }) };
+    return {
+        ctx,
+        canvas,
+        page,
+        start: () => page.render({ canvas, viewport }),
+    };
 }
 
 async function drawn(data?: Uint8Array) {
@@ -149,6 +155,19 @@ describe("PDF 换纸色", () => {
         near(await border(), (await drawn()).red, 1);
         paperTheme.set("none");
         expect(await border()).toEqual([255, 0, 0]);
+    });
+
+    it("放大一张图时可以照它原来的颜色画，关掉又跟着纸色", async () => {
+        const { ctx, canvas, start } = await open();
+        const red = async () => {
+            await start().promise;
+            return pixelAt(ctx, 50, 15).slice(0, 3);
+        };
+        keepColours(canvas, true);
+        expect(await red()).toEqual([255, 0, 0]);
+        keepColours(canvas, false);
+        expect(await red()).not.toEqual([255, 0, 0]);
+        expect(pixelAt(ctx, 2, 2).slice(0, 3)).toEqual(rgbOf(background));
     });
 
     it("还没换完色时，露出来的是一张空白的纸", async () => {

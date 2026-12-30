@@ -64,8 +64,10 @@ export interface PopoverCardProps {
     class: string;
     ariaLabel: string;
     width?: number;
-    /** 若提供，则在卡外 pointerdown 与外部滚动时自动关闭（用于右键/命令触发的弹层卡） */
+    /** 若提供，则在卡外 pointerdown 与外部滚动时自动关闭（用于右键/命令/点击触发的弹层卡） */
     onClose?(): void;
+    /** 外侧 pointerdown 关闭时排除的选择器（避免点触发链接时先关再开闪烁） */
+    ignoreCloseSel?: string;
     onCardEnter?(): void;
     onCardLeave?(): void;
     ref?(el: HTMLDivElement): void;
@@ -128,7 +130,16 @@ export function PopoverCard(props: PopoverCardProps) {
         const close = props.onClose;
         if (!close) return;
         const onDown = (e: Event) => {
-            if (el && !el.contains(e.target as Node)) close();
+            const t = e.target;
+            if (!el || (t instanceof Node && el.contains(t))) return;
+            if (
+                props.ignoreCloseSel &&
+                t instanceof Element &&
+                t.closest(props.ignoreCloseSel)
+            ) {
+                return;
+            }
+            close();
         };
         const onScroll = (e: Event) => {
             if (el && e.target instanceof Node && el.contains(e.target)) return;
@@ -153,7 +164,7 @@ export function PopoverCard(props: PopoverCardProps) {
                     el = n;
                     props.ref?.(n);
                 }}
-                class={props.class}
+                class={`reader-pop ${props.class}`}
                 role="dialog"
                 aria-label={props.ariaLabel}
                 style={{
@@ -211,10 +222,8 @@ export interface HoverCardSpec<T> {
     ): boolean;
     /** 是否捕获期监听 click（PdfPane 需 capture 抢在 pdf.js onclick 之前） */
     captureClick?: boolean;
-    /** 是否处理 contextmenu（命中时 preventDefault+stopPropagation 并直开卡） */
+    /** 右键命中目标时直接开卡，不再弹右键菜单；按住 Shift 时让给系统菜单 */
     handleContextMenu?: boolean;
-    /** 自定义 contextmenu 开卡回调（缺省走 onOpen） */
-    onContextMenuOpen?(e: MouseEvent, payload: T, trigger: Element): void;
 }
 
 export interface HoverCardCtl {
@@ -354,18 +363,14 @@ export function attachHoverCard<T>(spec: HoverCardSpec<T>): HoverCardCtl {
     };
 
     const onContextMenu = (e: MouseEvent) => {
-        if (!spec.handleContextMenu || e.shiftKey) return;
+        if (e.shiftKey) return;
         const hit = spec.resolve(e.target, "contextmenu", false);
         if (!hit) return;
         e.preventDefault();
         e.stopPropagation();
         clearTimers();
         markOpened(hit.key);
-        if (spec.onContextMenuOpen) {
-            spec.onContextMenuOpen(e, hit.payload, hit.key);
-        } else {
-            spec.onOpen(hit.payload, hit.key, "contextmenu");
-        }
+        spec.onOpen(hit.payload, hit.key, "contextmenu");
     };
 
     const onFocusIn = (e: FocusEvent) => {
@@ -419,7 +424,10 @@ export function attachHoverCard<T>(spec: HoverCardSpec<T>): HoverCardCtl {
     spec.hostEl.addEventListener("focusin", onFocusIn);
     spec.hostEl.addEventListener("focusout", onFocusOut);
     spec.hostEl.addEventListener("keydown", onKeyDown);
-    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
+    scrollTarget.addEventListener("scroll", onScroll, {
+        passive: true,
+        capture: true,
+    });
 
     return {
         cardEnter() {
@@ -443,15 +451,11 @@ export function attachHoverCard<T>(spec: HoverCardSpec<T>): HoverCardCtl {
             spec.surfaceEl.removeEventListener("pointerover", onOver);
             spec.surfaceEl.removeEventListener("pointerout", onOut);
             spec.surfaceEl.removeEventListener("click", onClick, clickCap);
-            if (spec.handleContextMenu)
-                spec.surfaceEl.removeEventListener(
-                    "contextmenu",
-                    onContextMenu,
-                );
+            spec.surfaceEl.removeEventListener("contextmenu", onContextMenu);
             spec.hostEl.removeEventListener("focusin", onFocusIn);
             spec.hostEl.removeEventListener("focusout", onFocusOut);
             spec.hostEl.removeEventListener("keydown", onKeyDown);
-            scrollTarget.removeEventListener("scroll", onScroll);
+            scrollTarget.removeEventListener("scroll", onScroll, true);
         },
     };
 }

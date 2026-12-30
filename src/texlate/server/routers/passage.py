@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Query, Request, Response
 from pydantic import StringConstraints
 
-from texlate.server._common import published_input_root, task_file_path
+from texlate.server.common import published_input_root, task_file_path
 from texlate.server.explore.cells import table_of
 from texlate.server.explore.context import context_of
 from texlate.server.explore.passages import Translation

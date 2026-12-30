@@ -7,7 +7,7 @@ from collections import OrderedDict
 from contextlib import suppress
 from typing import TYPE_CHECKING, Final
 
-from texlate.server._common import task_file_path
+from texlate.server.common import task_file_path
 from texlate.server.evidence import ExtractError, Pages, read_pages
 from texlate.server.explore.tables import read_tables
 from texlate.server.reading.limits import TooComplexError

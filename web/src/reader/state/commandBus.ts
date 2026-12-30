@@ -1,33 +1,32 @@
-// state/commandBus —— 命令总线、单一 EscStack、右键菜单、FloatBar、cite-translate
-// 编排（Strict DAG 第 3 层，仅依赖 readerStore + navController）。
-//
-// 拆分后职责：
-//   - ⌘-Inspect → cmd/inspect.ts (attachInspect)
-//   - copy-latex + 公式卡委托 → state/copyLatexHost.ts (createCopyLatexHost)
-//   - 句游标宿主 → cmd/cursor.ts (createCursorHost)
-//   - 本模块聚焦命令注册、命中快照（O(1) dualBySeq 索引）、EscStack 与键盘分发。
+// state/commandBus —— 命令总线：命中快照、命令的依赖、浮层互斥、单一 EscStack 与键盘分发。
+// 只依赖 readerStore 与 navController；⌘-Inspect、copy-latex、句游标各在自己的模块里。
 
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { KeptRef } from "../../api/client";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { hrefOf } from "../../router";
-import { overlayOpen, typing } from "../../ui/keys";
+import { liveKeys, overlayOpen, typing } from "../../ui/keys";
 import { fmt, t } from "../../i18n";
 import { other, type DocId, type Pos } from "../logic/alignment";
+import { cleanPdfCopyText } from "../logic/cleanCopyText";
 import { chunkUntranslated } from "../logic/markdown";
 import { capturePos } from "../logic/sync";
+import { resolveGeomapMath } from "../cite/copyLatex";
+import type { PagePoint } from "../pdf/pdfSentOverlay";
 import type { BibEntry } from "../cite/citations";
 import {
     createCiteTranslate,
     type CiteSubmitOutcome,
 } from "../cite/citeTranslate";
 import {
+    cmdLabel,
     makeCmdCtx,
     registerCommands,
     Registry,
     type CmdCtx,
     type CmdDeps,
+    type Command,
 } from "../cmd/commands";
 import {
     collapseSelection,
@@ -37,12 +36,20 @@ import {
 } from "../cmd/hitContext";
 import { attachReaderKeys, EscStack } from "../cmd/keymap";
 import { textIn } from "../cmd/plainText";
-import { openFind } from "../cmd/pageCommands";
+import { rc } from "../cmd/strings";
 import { createCursorHost } from "../cmd/cursor";
+import { createFinding } from "../cmd/finding";
 import { attachInspect, type InspectHandle } from "../cmd/inspect";
-import { cmdLabel, menuItemsFor, useContextMenu } from "../chrome/ContextMenu";
+import {
+    registerSelectedArxiv,
+    SELECTED_ARXIV,
+    selectedArxivLabel,
+} from "../cmd/selectedArxiv";
+import { menuItemsFor, useContextMenu } from "../chrome/ContextMenu";
 import type { FloatBarApi, FloatBarItem } from "../chrome/FloatBar";
 import type { PdfTools } from "../chrome/pdfTools";
+import { s as words } from "../chrome/strings";
+import { createArxivHover } from "../cards/arxivHover";
 import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { DomPaneHandle } from "../panes/DomPane";
 import { createCopyLatexHost, type LatexCardState } from "./copyLatexHost";
@@ -56,18 +63,51 @@ export function createCommandBus(
     store: ReaderStore,
     nav: NavController,
     refs: {
+        /** 左右两栏所在的那一行。要用信号存，论文后来才显示出来时，监听才跟得上 */
         panesEl(): HTMLDivElement | undefined;
         liveEl(): HTMLDivElement | undefined;
     },
     tools: Pick<PdfTools, "canLeave" | "leave">,
 ) {
     // ---------- 浮层状态（全部接入下方单一 EscStack） ----------
-    const [refsOpen, setRefsOpen] = createSignal(false);
-    const [menuCard, setMenuCard] = createSignal<{
+    const [refsOpen, setRawRefsOpen] = createSignal(false);
+    const setRefsOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+        const next = typeof v === "function" ? v(refsOpen()) : v;
+        if (next) store.setWantSecondary(true);
+        setRawRefsOpen(next);
+    };
+    const finding = createFinding(store);
+    const [menuCard, setRawMenuCard] = createSignal<{
         rect: DOMRect;
         hit: HitCtx;
     } | null>(null);
-    const [latexCard, setLatexCard] = createSignal<LatexCardState | null>(null);
+    const [latexCard, setRawLatexCard] = createSignal<LatexCardState | null>(
+        null,
+    );
+    // 文献、公式和 arXiv 编号的三种卡片，一次只开一张
+    const arxiv = createArxivHover({
+        panesEl: refs.panesEl,
+        current: () => store.task()?.arxiv_id,
+        busy: () => menuCard() != null || latexCard() != null,
+        onOpen: () => {
+            setRawMenuCard(null);
+            setRawLatexCard(null);
+        },
+    });
+    const setMenuCard = (v: { rect: DOMRect; hit: HitCtx } | null) => {
+        if (v != null) {
+            setRawLatexCard(null);
+            arxiv.close();
+        }
+        setRawMenuCard(v);
+    };
+    const setLatexCard = (v: LatexCardState | null) => {
+        if (v != null) {
+            setRawMenuCard(null);
+            arxiv.close();
+        }
+        setRawLatexCard(v);
+    };
     let refsDismiss: (() => void) | null = null;
     const setRefsDismiss = (fn: (() => void) | null) => {
         refsDismiss = fn;
@@ -154,7 +194,8 @@ export function createCommandBus(
         id: "cite.usages",
         title: "menu.cite.usages",
         sec: "cite",
-        when: "cite.targetExists && cite.targetKind != 'other'",
+        when: ({ hit }) =>
+            hit.cite.targetExists && hit.cite.targetKind !== "other",
         run: (c) => {
             const h = paneOf(c.hit);
             if (h && "openUsagesFor" in h) {
@@ -182,7 +223,18 @@ export function createCommandBus(
             };
         },
         hasCredential: () => settingsStore.hasCredential(),
-        onNeedAuth: () => setRefsOpen(true),
+        ensureCredential: async () => {
+            if (
+                !settingsStore.loaded() &&
+                settingsStore.hasCredential() === undefined
+            ) {
+                await settingsStore.refresh();
+            }
+        },
+        onNeedAuth: () =>
+            toast.err(t.citeTran.toastAuth, {
+                action: { label: words.toSettings, href: "#/settings" },
+            }),
     });
 
     const refsCount = (): number => {
@@ -202,29 +254,20 @@ export function createCommandBus(
         return ct.submit(id);
     };
 
-    reg.register({
-        id: "cite.translate",
-        title: "menu.cite.translate",
-        sec: "cite",
-        when: "cite.targetKind == 'bib' && cite.arxivId",
-        run: (c) => {
-            const id = c.hit.cite.arxivId;
-            if (id) return ct.submit(id).then(() => undefined);
-            return undefined;
-        },
-    });
-    reg.register({
-        id: "cite.refsAll",
-        title: "menu.cite.refsAll",
-        sec: "cite",
-        when: "cite.targetKind == 'bib'",
-        run: () => {
-            setRefsOpen(true);
-        },
-    });
+    registerSelectedArxiv(reg, (id) => ct.submit(id));
 
     // ---------- copy-latex 宿主 ----------
-    const copyLatex = createCopyLatexHost({ store, reg, setLatexCard });
+    const copyLatex = createCopyLatexHost({
+        store,
+        reg,
+        setLatexCard,
+        chunkOf: (key) => store.dualByKey().get(key),
+        hasOpenCard: () =>
+            menuCard() != null ||
+            latexCard() != null ||
+            arxiv.card() != null ||
+            forEachEsc("escOpen", "cite"),
+    });
 
     // ---------- 命中快照与命令的依赖 ----------
     let barApi: FloatBarApi | null = null;
@@ -237,7 +280,31 @@ export function createCommandBus(
         return row ? chunkUntranslated(row) : false;
     };
 
-    const snap = (target: Element | null, pdfPos?: Pos | null): HitCtx => {
+    /** 占位符和公式框比页面上的字准：指着的公式先按它们查源码 */
+    const texAt = (hit: HitCtx, point?: PagePoint | null) => {
+        if (hit.view === "pdf")
+            return (
+                point &&
+                resolveGeomapMath(
+                    store.sentmapIndex(),
+                    (seq) => passages.rowOf(String(seq)),
+                    hit.paneSide === "zh" ? "zh" : "en",
+                    point,
+                )?.tex.tex
+            );
+        const box = hit.math.el?.closest("[data-ph]");
+        const token = box?.getAttribute("data-ph")?.trim();
+        const key = box?.closest("[data-chunk]")?.getAttribute("data-chunk");
+        return token && key
+            ? passages.rowOf(key)?.ph?.[token]?.trim()
+            : undefined;
+    };
+
+    const snap = (
+        target: Element | null,
+        pdfPos?: Pos | null,
+        pdfPoint?: PagePoint | null,
+    ): HitCtx => {
         // 选区可能从左栏拖到右栏；重排只有一栏，另外两栏这时藏着
         const bodies: Element[] = [];
         const reading = target?.closest(".pane-reading");
@@ -265,31 +332,33 @@ export function createCommandBus(
                   : undefined;
         const hit = snapshotHit(target, undefined, {
             bodies: bodies.length ? bodies : undefined,
-            seqOf: store.seqOf(),
+            seqOf: (key) => store.dualByKey().get(key)?.seq ?? null,
             seqIndex,
             pdfPos,
             pending: store.retxPending,
             hasText: passages.has,
             zhUntranslated,
             citeIndex: store.citeIndex(),
+            currentArxivId: store.task()?.arxiv_id ?? null,
             dests: pdf?.dests?.(),
-            normalizePdfText: pdf?.session?.normalizeSelectionText,
+            normalizePdfText: pdf?.session
+                ? (raw) =>
+                      cleanPdfCopyText(pdf.session!.normalizeSelectionText(raw))
+                : cleanPdfCopyText,
             caps: { discover: true, linkScheme: true },
         });
-        const h = paneOf(hit);
+        const tex = texAt(hit, pdfPoint);
+        if (tex) hit.math.tex = tex;
         hit.caps.navBack = nav.navStack.canBack();
         hit.caps.navFwd = nav.navStack.canFwd();
-        hit.caps.findInPane = !!h && "openFind" in h;
+        hit.caps.findInPane = finding.can();
         hit.caps.retx = store.canRetranslate() && hit.view !== "unknown";
         return hit;
     };
 
     const depsFor = (hit: HitCtx): CmdDeps => {
         return {
-            openFind: (q) => {
-                const h = paneOf(hit);
-                if (h && "openFind" in h) h.openFind(q);
-            },
+            openFind: finding.show,
             navBack: () => nav.navBack(),
             navFwd: () => nav.navFwd(),
             citeCard: () => openMenuCard(hit),
@@ -313,6 +382,26 @@ export function createCommandBus(
         return n.nodeType === 3 ? n.parentElement : (n as Element);
     };
 
+    /** 浮条上的先后；放不下的不出现 */
+    const BAR_ORDER = [
+        SELECTED_ARXIV,
+        "sel.copy",
+        "sel.copyPair",
+        "sel.copyTex",
+        "sel.find",
+        "chunk.retx",
+    ];
+    const BAR_MOST = 5;
+    /** 选中的是一个 arXiv 编号时，只留用得上的 */
+    const BAR_ARXIV = new Set([SELECTED_ARXIV, "sel.copy", "sel.find"]);
+    const barTips: Record<string, string | undefined> = rc.tips;
+
+    const labelOf = (c: Command<CmdCtx>, { hit }: CmdCtx): string => {
+        if (c.id === SELECTED_ARXIV && hit.sel.arxivId)
+            return selectedArxivLabel(hit.sel.arxivId);
+        return c.id === "cite.jump" ? citeJumpLabel(hit) : cmdLabel(c);
+    };
+
     const barItemsFor = (_range: Range): FloatBarItem[] => {
         const aEl = selAnchorEl();
         if (!aEl?.closest?.(".pane")) {
@@ -322,14 +411,20 @@ export function createCommandBus(
         const hit = snap(aEl);
         const cmd = makeCmdCtx(hit, depsFor(hit));
         barCtx = cmd;
+        const place = (c: Command<CmdCtx>) => {
+            const at = BAR_ORDER.indexOf(c.id);
+            return at < 0 ? BAR_ORDER.length : at;
+        };
         return reg
             .enabled(cmd)
-            .filter((c) => c.bar)
-            .slice(0, 5)
+            .filter((c) => c.bar && (!hit.sel.arxivId || BAR_ARXIV.has(c.id)))
+            .sort((a, b) => place(a) - place(b))
+            .slice(0, BAR_MOST)
             .map((c) => ({
                 id: c.id,
-                label: cmdLabel(c),
-                hint: c.keys?.[0],
+                label: labelOf(c, cmd),
+                hint: liveKeys(c.keys?.[0]),
+                title: barTips[c.id],
             }));
     };
 
@@ -375,10 +470,7 @@ export function createCommandBus(
         (o) =>
             o.cmd
                 ? menuItemsFor(reg, o.cmd, {
-                      label: (c, cctx) =>
-                          c.id === "cite.jump"
-                              ? citeJumpLabel(cctx.hit)
-                              : undefined,
+                      label: labelOf,
                       onError: () => toast.err(t.menu.actionFailed),
                   })
                 : [],
@@ -403,22 +495,30 @@ export function createCommandBus(
                         ) ?? null;
                 if (!inScope(target)) target = altAnchor();
                 if (!inScope(target) || store.mode() === "insight") return null;
-                const pdfPosFor = (el: Element | null): Pos | null => {
-                    const pane = el?.closest(".pane-pdf");
-                    if (!pane) return null;
+                const look = (el: Element): HitCtx => {
+                    const pane = el.closest(".pane-pdf");
+                    if (!pane) return snap(el);
                     const side: DocId =
                         pane.getAttribute("data-side") === "translated"
                             ? "translated"
                             : "original";
                     const h = store.handles()[side] as PaneHandle | undefined;
-                    return h?.posAtPoint?.(e.clientX, e.clientY) ?? null;
+                    return snap(
+                        el,
+                        h?.posAtPoint?.(e.clientX, e.clientY),
+                        h?.sentOverlay?.pointFromClient(
+                            e.clientX,
+                            e.clientY,
+                            el,
+                        ),
+                    );
                 };
-                let hit = snap(target, pdfPosFor(target));
+                let hit = look(target);
                 if (target.closest(".pane-pdf") && !hit.cite.anchorEl) {
                     const alt = altAnchor();
                     if (alt && alt !== target) {
                         target = alt;
-                        hit = snap(alt, pdfPosFor(alt));
+                        hit = look(alt);
                     }
                 }
                 const cmd = makeCmdCtx(hit, depsFor(hit));
@@ -457,7 +557,7 @@ export function createCommandBus(
         else void reg.run("cite.jump", cmd);
     };
 
-    // ---------- 统一 EscStack（editor > cite > find > menu > tools > sel） ----------
+    // ---------- 统一 EscStack（lightbox > editor > cite > find > menu > tools > sel） ----------
     const forEachEsc = (m: "escOpen" | "escClose", layer: string): boolean => {
         let any = false;
         for (const s of ["original", "translated"] as const) {
@@ -489,6 +589,14 @@ export function createCommandBus(
     };
 
     const escStack = new EscStack();
+    escStack.bind("lightbox", {
+        isOpen: () =>
+            forEachEsc("escOpen", "lightbox") ||
+            document.querySelector(".fig-lightbox") != null,
+        close: () => {
+            forEachEsc("escClose", "lightbox");
+        },
+    });
     escStack.bind("editor", {
         isOpen: () => pdfjsAgg().selected,
         passive: true,
@@ -497,6 +605,7 @@ export function createCommandBus(
         isOpen: () =>
             menuCard() != null ||
             latexCard() != null ||
+            arxiv.card() != null ||
             refsOpen() ||
             forEachEsc("escOpen", "cite"),
         close: () => {
@@ -508,6 +617,10 @@ export function createCommandBus(
                 setLatexCard(null);
                 return;
             }
+            if (arxiv.card() != null) {
+                arxiv.close(true);
+                return;
+            }
             if (refsOpen()) {
                 if (refsDismiss) refsDismiss();
                 else setRefsOpen(false);
@@ -517,8 +630,11 @@ export function createCommandBus(
         },
     });
     escStack.bind("find", {
-        isOpen: () => forEachEsc("escOpen", "find"),
-        close: () => forEachEsc("escClose", "find"),
+        isOpen: () => finding.showing() || forEachEsc("escOpen", "find"),
+        close: () => {
+            if (finding.showing()) finding.close();
+            else forEachEsc("escClose", "find");
+        },
     });
     escStack.bind("menu", {
         isOpen: ctxm.isOpen,
@@ -531,10 +647,13 @@ export function createCommandBus(
     });
 
     const barSuppressed = () =>
-        escStack.isOpen("menu") || escStack.isOpen("cite");
+        escStack.isOpen("lightbox") ||
+        escStack.isOpen("menu") ||
+        escStack.isOpen("cite");
 
     const cursorSuppressed = () =>
         overlayOpen() ||
+        escStack.isOpen("lightbox") ||
         escStack.isOpen("menu") ||
         escStack.isOpen("cite") ||
         escStack.isOpen("find");
@@ -574,10 +693,10 @@ export function createCommandBus(
         suppressed: cursorSuppressed,
     });
 
-    // sentmap.json 异步到达或 preserveReading 重载时自动同步 PDF 句游标
+    // 仅在游标已激活/挂载时响应 sentmapIndex 变更（未按 v 前绝不急切建索引）
     createEffect(() => {
         store.sentmapIndex();
-        cursorHost.syncSentmap();
+        if (cursorHost.isActive()) cursorHost.syncSentmap();
     });
 
     // 句游标在捕获阶段收键，藏起来的那一栏不收掉，方向键和回车就到不了眼前这一页
@@ -590,7 +709,7 @@ export function createCommandBus(
     const dispatchAction = (action: string) => {
         switch (action) {
             case "ui:find":
-                openFind(store);
+                finding.show();
                 return;
             case "nav:back":
                 nav.navBack();
@@ -622,6 +741,7 @@ export function createCommandBus(
                     if (a) dispatchAction(a);
                 },
                 hasSelection: () => hasLiveSelection(document),
+                canFind: finding.can,
                 onCite: (tgt) =>
                     !!(tgt as Element | null)?.closest?.(
                         "a[href^='#bib.'], a[href^='#cite.'], a.cite-ref, .ltx_cite",
@@ -646,6 +766,11 @@ export function createCommandBus(
                     srcSide: other(dst),
                     source: "link",
                 }),
+            openMathAt: (el, side, x, y) =>
+                copyLatex.openMathAt(el, side, x, y),
+            hoverMathAt: (el, side, x, y) =>
+                copyLatex.hoverMathAt(el, side, x, y),
+            clearMathHover: () => copyLatex.clearMathHover(),
         });
 
         onCleanup(() => {
@@ -660,13 +785,23 @@ export function createCommandBus(
     return {
         reg,
         escStack,
+        panesEl: refs.panesEl,
         refsOpen,
         setRefsOpen,
         setRefsDismiss,
+        findOpen: finding.open,
+        findSeed: finding.seed,
+        setFindInputRef: finding.inputRef,
+        openFind: finding.show,
+        closeFind: finding.close,
         menuCard,
         setMenuCard,
         latexCard,
         setLatexCard,
+        arxivCard: arxiv.card,
+        closeArxivCard: () => arxiv.close(),
+        arxivCardEnter: arxiv.enter,
+        arxivCardLeave: arxiv.leave,
         copiedCharsMsg: copyLatex.copiedCharsMsg,
         citeEntryOf,
         citeKeyOf,
@@ -688,8 +823,8 @@ export function createCommandBus(
         barAction,
         barObserveEls,
         barSuppressed,
-        barApiRef: (a: FloatBarApi | null) => {
-            barApi = a;
+        barApiRef: (api: FloatBarApi | null) => {
+            barApi = api;
         },
         wireSelPane: cursorHost.wire,
         unwireSelPane: cursorHost.unwire,

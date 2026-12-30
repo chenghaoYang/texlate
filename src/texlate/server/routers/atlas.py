@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import Request  # noqa: TC002
+from fastapi import Request  # noqa: TC002 -- FastAPI 注册端点时需要
 
 from texlate.server.explore.atlas_service import AtlasService
 from texlate.server.routers.explore import require_local

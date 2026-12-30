@@ -10,10 +10,10 @@ TeXlate 的 LaTeX 层做的是**半解析**（semi-parsing）：单遍正向扫�
 
 - **输入**：单文件文本（`parse_tex`）或磁盘文件树（`parse_file`/`scan_tex_tree`）。
 - **输出**：`ScanResult`（`model.py`）——`protected_tex`（占位符化文本）、`chunks`（可译段）、`ph_map`（占位符→原文段）、`pieces`（平铺段列）、`inputs`（`\input` 事件）、`warnings`、`vtex`（坐标系文本）、`ph_reserved`（源文自带占位符形字面）、`macros`（scope 宏表终态）。
-- **下游**：译文侧按 `chunks` 逐段翻译，`reconstruct/core.py::reconstruct` 按 pieces + 占位符 DAG splice 回完整文档；`validate/` 层做 src↔zh 相对校验（rules 契约见 §9）。
+- **下游**：译文侧按 `chunks` 逐段翻译，`reconstruct/core.py::reconstruct` 按 pieces + 占位符 DAG splice 回完整文档；`llm/validate/` 层做 src↔zh 相对校验（rules 契约见 §9）。
 - **明确不做**：排版、数学求值、完整 TeX 语义（`\the`/计数器寄存器/`kpathsea` 库查找等）。一切未覆盖构造退化到保守保护路径，首要不变式是 splice-safe——字节全保、identity 重建逐字节等于原文。
 
-唯一解析路径是 **token 流**（`gullet/` + `segmenter/` 包），`api.py` 顶部即声明；旧字节扫描器已删除，`flatten.py::flatten_inputs` 仅存为独立字节级展平 API（bench/外部调用），不在解析主链上。
+唯一解析路径是 **token 流**（`gullet/` + `segmenter/` 包），`api.py` 顶部即声明。
 
 ## 2. 总览
 
@@ -32,7 +32,7 @@ TeXlate 的 LaTeX 层做的是**半解析**（semi-parsing）：单遍正向扫�
 旧规格的五条公理全部成立，且全部落到具体机制上：
 
 1. **单遍正向、绝不抛异常**：参数不匹配是 `ArgMismatch` 控制流信号（`entries.py::ArgMismatch`），调用方 `unread(trace)` 回吐后把触发 token 本体交下游——任何解析失败都退化成字面/保护段，字节不丢。
-2. **分支序即语义**：分派表行序是规范本身——主流 `_DISPATCH_FAMS`（`mainloop.py`）、组内 `_GRP_SURFACE_FAMS`、跨界 `_PEND_SPEC_FAMS`（`pending.py`）三面共享名→判据绑定 `_common._FAM_BIND`，行序各面自排，`tests/latex/test_dispatch_mirror.py` 逐名裁决三面族序。
+2. **分支序即语义**：分派表行序是规范本身——主流 `_DISPATCH_FAMS`（`mainloop.py`）、组内 `_GRP_SURFACE_FAMS`、跨界 `_PEND_SPEC_FAMS`（`pending.py`）三面共享名→判据绑定 `common._FAM_BIND`，行序各面自排，`tests/latex/test_dispatch_mirror.py` 逐名裁决三面族序。
 3. **含 `%` 的构造先于 `%` 分支消费**：注释在 Mouth 层吞掉（永不成为 token），下游所有「`%` 分支」只处理渲染串里的字面 `%`（`_arg_comment_ph`）。
 4. **splice 只用调用点/原始字节 span**：`Tok.origin` 记最外层调用点坐标；展开组 identity 面收拢为 `[[EXPAND_n]]`，其体 = 调用点 vtex 切片——译文侧展开时落回原字节，绝不落展开产物。
 5. **一切降级 splice-safe**：所有 bail 路径（参不匹配、组未闭、跨界、超代数）都以「回吐 + 字面/保护」收尾，identity 不破是硬验收。
@@ -41,7 +41,7 @@ TeXlate 的 LaTeX 层做的是**半解析**（semi-parsing）：单遍正向扫�
 
 `pieces` 无缝平铺 `[0, len(vtex))`（`Piece.span` 首尾相接）是头号不变式，`validate_result` 的 `pieces_gap` 规则专门校验。
 
-`vtex` = 叙事序虚拟文本（`segmenter/_common/rec.py::_Vtex`）：一切 span/piece/chunk 坐标都在 vtex 系。`Segmenter._cover_to(fid, end)` 把 `file_texts[fid][cons:end]` 追加映射进 vtex——token 之间的间隙字节（注释残骸、折叠空白）随覆盖自动进 vtex，这是 Mouth 吞注释后 identity 不破的机制。多文件 `\input` 内联后 vtex 即展平文本的同构面。
+`vtex` = 叙事序虚拟文本（`segmenter/common/rec.py::_Vtex`）：一切 span/piece/chunk 坐标都在 vtex 系。`Segmenter._cover_to(fid, end)` 把 `file_texts[fid][cons:end]` 追加映射进 vtex——token 之间的间隙字节（注释残骸、折叠空白）随覆盖自动进 vtex，这是 Mouth 吞注释后 identity 不破的机制。多文件 `\input` 内联后 vtex 即展平文本的同构面。
 
 ### 2.4 run 双轨与展开组
 
@@ -123,15 +123,15 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 
 - **解析序** `_resolve_input`：当前文件目录 → `root_dir` → `top_dir`（e-print 顶层兜底）→ basename 补 `.tex`/`.TEX` → 裸名。`openin_any` 等价闸：候选 real path 必须落在已解析根集内——`..`/绝对路径逃逸、根内 symlink 指出界一律按 miss，永不 `read_bytes`。
 - **防环**：`_seen` 祖先栈（进栈压、弹栈撤）——只断真环，兄弟位合法重包含照常内联；主文件路径由 `parse_file` 预种，`\input{self}` 直接断。`MAX_INPUTS=8` 深度上限。
-- **壳剥离**：`\subfile`/`\includestandalone` 展开时 `flatten.py::strip_doc_shell` 剥 document 壳；`\CatchFileBetweenTags` 按 `%<*tag>…%</tag>` 提区。`\includeonly` 忽略。
+- **壳剥离**：`\subfile`/`\includestandalone` 展开时 `inputs.py::strip_doc_shell` 剥 document 壳；`\CatchFileBetweenTags` 按 `%<*tag>…%</tag>` 提区。`\includeonly` 忽略。
 - **`\endinput`**：弹当前输入源 + `consumed("endinput")` marker；`\end{document}` 只在顶层截停。
 - **漏网**：解析失败/`flatten=False` 内存源 → 命令本体交分段器（`missing_input` 告警 + `inputs[]` 记原始名；含 cs 的动态文件名不算输入尝试）。
 
-`gullet/file` 侧 `_read_input_blob` 同走 `_tar_disguised` 闸（tar 伪装 `.tex` 拒绝读入）。字节级独立版 `flatten.py::flatten_inputs` 是同判据的单遍实现（库外/bench 用），`gullet/input.py` 复用其 `_resolve`/`strip_doc_shell`/`_extract_tag_region`。
+`gullet/input.py` 的找文件、读文件与提区都走 `latex/inputs.py`（`resolve_input`/`read_input_blob`/`strip_doc_shell`/`extract_tag_region`），读入时同走 `is_tar_disguised` 闸（tar 伪装 `.tex` 拒绝读入）。
 
 ### 4.9 TokenSource 契约
 
-`segmenter/_common/tok.py::TokenSource` Protocol 是分段器对源的全部要求：`macros`/`pop_seq`/`push_seq`/`unmatched_open`/`eof_pops`/`read`/`unread`/`skip_past`/`scope_push`/`scope_pop`/`live_inputs`/`env_sig`/`input_expand`/`text_run_end`。`Gullet` 是生产实现；`_ListSource`（deque 回放源，`eof_pops=False`、`unmatched_open` 持真集）供参数/组内子扫描重放 token 列。
+`segmenter/common/tok.py::TokenSource` Protocol 是分段器对源的全部要求：`macros`/`pop_seq`/`push_seq`/`unmatched_open`/`eof_pops`/`read`/`unread`/`skip_past`/`scope_push`/`scope_pop`/`live_inputs`/`env_sig`/`input_expand`/`text_run_end`。`Gullet` 是生产实现；`_ListSource`（deque 回放源，`eof_pops=False`、`unmatched_open` 持真集）供参数/组内子扫描重放 token 列。
 
 ## 5. Segmenter：展开流 → pieces/chunks
 
@@ -171,7 +171,7 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 
 ### 5.3 preamble 档
 
-`\begin{document}` 检出前为 preamble 态：`_doc_begin_of`（`_common.py`）双重闸——`mask_tex` 视图 + `BEGIN_DOC_RX` 命中 + `DOCCLASS_RX` 见过 `\documentclass`。态内 token 一律 `_cover_to` 字面盖过，不发 piece（EOF flush 一次性 LITERAL）；例外是 `front_matter` 白名单（`ScanState.front_matter`，`{"abstract","title","author"}` 子集）——命中项走 `_preamble_chunk_arg`/`_preamble_doc_end` 照常 emit chunk（`abstract` env 前置发射、`title`/`author` 经 `_preamble_chunk_arg`）。`\usepackage`/`\RequirePackage`/`\documentclass` 在此态由 `_note_pkgs` 登记 `state.pkgs`（argspec 门控语料，§5.9）；无 `\begin{document}` 的文档在 boundary 行 `_PKG_CMDS` 同点补登记。
+`\begin{document}` 检出前为 preamble 态：`_doc_begin_of`（`common/`）双重闸——`mask_tex` 视图 + `BEGIN_DOC_RX` 命中 + `DOCCLASS_RX` 见过 `\documentclass`。态内 token 一律 `_cover_to` 字面盖过，不发 piece（EOF flush 一次性 LITERAL）；例外是 `front_matter` 白名单（`ScanState.front_matter`，`{"abstract","title","author"}` 子集）——命中项走 `_preamble_chunk_arg`/`_preamble_doc_end` 照常 emit chunk（`abstract` env 前置发射、`title`/`author` 经 `_preamble_chunk_arg`）。
 
 ### 5.4 覆盖账本与 piece 发射
 
@@ -214,7 +214,7 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 
 1. **尾参扫**：`DIMEN_TAIL_KIND`/通用 `=ATOM` 赋值扫（`_tail_scan_end`）命中 → `[[CMD]]` 整调用（裸 `3pt`/`to\hsize` 操作数不落译文面）。
 2. **keyarg**：宏表命中未展开（xprotect/gen-cap/bail）时 `_keyarg_tail` 解宏体尾 cs（`\def\r{\ref}` 形，别名链深 ≤4）→ 命中 cite/ref/PROTECT 族按该族 protect 调用；参缺席 → cs-only 保护 + `keyarg_unbound`。
-3. **argspec**：`m is None` 才查 `tables.argspec_lookup(name, state.pkgs)`[^experiment]——`data/argspec.json` 的 `ArgspecEntry`（signature + `arg_roles` text/opt-text/key/verbatim/skip + `policy`）驱动 `_handle_argspec_cs`：`verbatim` → 逐字读参整调用；`literal`/`transparent` → 名进 run；`boundary` → flush+LITERAL；`protect`/`key` → 整调用 `[[CMD]]`；`chunk-arg` → §5.5 推广。transparent/boundary 条目实际被同名族表先截获（到即记 `argspec_shadowed`）。
+3. **argspec**：`m is None` 才查 `tables.argspec_lookup(name)`[^experiment]——`tables/argspec_data.py` 的 `ArgspecEntry`（signature + `arg_roles` text/opt-text/key/verbatim/skip + `policy`）驱动 `_handle_argspec_cs`：`verbatim` → 逐字读参整调用；`literal`/`transparent` → 名进 run；`boundary` → flush+LITERAL；`protect`/`key` → 整调用 `[[CMD]]`；`chunk-arg` → §5.5 推广。transparent/boundary 条目实际被同名族表先截获。
 4. **探针**：`[o]`? + `{m}`×6 投机读参（`allow_single_token=False`——禁单 token 参，`\foo x` 的 `x` 是正文）；命中 → `[[CMD]]` + 散文参挖掘（`_prose_args_of`/`_opaque_arg_prose`：keyval 形状门 `_kv_list_shaped`/`_KEYVAL_GROUP_RX`、逗号名单 `_COMMA_LIST_RX`、零宽 `\index`/`\label` 剥除后 ≥4 连词判据；`_SWALLOW/_DEAD/_DEAD_TAIL` 名闸先滤），散文参抠出子扫渲 surface，结构段仍 `[[CMD]]`。
 5. **逐字**：全不命中 → `_rappend_tok`。
 
@@ -222,7 +222,7 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 
 ### 5.10 in_arg 子扫
 
-`spawn(in_arg=True)` 子扫共享 `ScanState` 单引用（issuer/ph_map/chunks/macros/inputs/warnings/ph_reserved/pkgs/front_matter）：参内容 token 经 `_ListSource` 重放走同一主循环，产出 piece 渲染串回填父 run/chunk。in_arg 下 env 整段/`[[COND]]`/`[[ENVTAG]]`/`[[COMMENT]]`（`_arg_comment_ph` 把渲染串裸 `%` 段折 COMMENT ph）等只在参内出现的 ph 类在此产出；边界命令/pair-block 等在参内折 `[[CMD]]` 进 run。子扫消费位经共享覆盖账本直落父区间。
+`spawn(in_arg=True)` 子扫共享 `ScanState` 单引用（issuer/ph_map/chunks/macros/inputs/warnings/ph_reserved/front_matter）：参内容 token 经 `_ListSource` 重放走同一主循环，产出 piece 渲染串回填父 run/chunk。in_arg 下 env 整段/`[[COND]]`/`[[ENVTAG]]`/`[[COMMENT]]`（`_arg_comment_ph` 把渲染串裸 `%` 段折 COMMENT ph）等只在参内出现的 ph 类在此产出；边界命令/pair-block 等在参内折 `[[CMD]]` 进 run。子扫消费位经共享覆盖账本直落父区间。
 
 ### 5.11 scope 回报与告警汇流
 
@@ -260,7 +260,7 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 - **`\end{document}`/`\endinput`**：前者只顶层截停（preamble `_preamble_doc_end`/主流 `_tail_scan_end` 后整盖 LITERAL + `_stop`）；后者弹当前文件 + consumed marker，漏网档整盖本文件余下。
 - **active 字符**：`~` 等作 `active` token 进 run（nbxp 语义保留），`\ifcat` 等比对按 kind+text。
 - **跨 fid 字节**：组内/`in_arg` 的异 fid token 不做字节切片判形（判据失效），回放/保守路径兜底。
-- **告警面**：`unclosed_env|unpaired_dollar|stray_end|def_parse_fail|letters_cut|expansion_overflow|if_unterminated|missing_input|gen_overflow|ph_collision|env_mismatch|argspec_shadowed|expand_tail_dropped|keyarg_unbound|bibitem_paren|cite_range_key|verb_resync_failed|pieces_gap|dangling_ph|dangling_chunk_ref|orphan_chunk|dead_ph`（`ScanWarning.kind` 实际产出集；`debt_repair` 名存无产）。
+- **告警面**：`unclosed_env|unpaired_dollar|stray_end|def_parse_fail|letters_cut|expansion_overflow|if_unterminated|missing_input|gen_overflow|ph_collision|env_mismatch|expand_tail_dropped|keyarg_unbound|bibitem_paren|cite_range_key|verb_resync_failed|pieces_gap|dangling_ph|dangling_chunk_ref|orphan_chunk|dead_ph`（`ScanWarning.kind` 实际产出集；`debt_repair` 名存无产）。
 
 ## 8. splice 重建与译文修正
 
@@ -270,7 +270,7 @@ gullet 静默消费的字节段（`\def` 串、`\if` 条件区、`\input` 调用
 
 层内两件（`reconstruct/validate.py`）：`validate_result(res)` 结构校验——pieces 平铺（`pieces_gap`）、protected_tex→ph/chunk 递归可达性（`dangling_ph`/`dangling_chunk_ref`/`orphan_chunk`/`dead_ph`，`ph_reserved` 字面豁免）；`validate_translation(chunk, text)` 译文契约——`chunk.placeholders` 多重集逐枚在译文出现（`missing`/`extra` 差集）。
 
-层外契约：rules 规则校验 `validate/rules/main.py::validate_pair`——14 项 src↔zh **相对**判定（「译文不得比原文更坏」，src 自带不平衡不追责）：placeholder multiset + 序守恒 warn + 结构占位符脱位、brace/env/key/math 配对、length 代理比带、same_source 回显、residual_en 残英、macro/item_glue/bare_cs 新增 cs 防线、protocol_echo 协议回显、comment_eof 注释终结。stdlib 零依赖 always-on，独立于本层解析器（异构校验原则）[^experiment]；完整规则表见 `spec/validate.md`。
+层外契约：规则校验 `llm/validate/__init__.py::validate_pair`——14 项 src↔zh **相对**判定（「译文不得比原文更坏」，src 自带不平衡不追责）：placeholder multiset + 序守恒 warn + 结构占位符脱位、brace/env/key/math 配对、length 代理比带、same_source 回显、residual_en 残英、macro/item_glue/bare_cs 新增 cs 防线、protocol_echo 协议回显、comment_eof 注释终结。stdlib 零依赖 always-on，独立于本层解析器（异构校验原则）[^experiment]；完整规则表见 `spec/validate.md`。
 
 ## 10. 限制清单
 

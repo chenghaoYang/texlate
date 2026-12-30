@@ -16,8 +16,8 @@
   任何 acquire 之后缓存根不留 ``.staging-*``/``.old-*`` 残渣。
 - ``Fetcher.head_src``/``acquire_source``：任意线缆响应只归约为
   HeadInfo/AcquireResult——ValueError 逃逸即崩溃路径（服务器可控字段）。
-- ``fetch_metadata``/``resolve_version``/``degrade``：任意 XML/HTTP 响应
-  不抛（除坏入参的 ValueError）；返回 None 或满足字段契约的对象。
+- ``fetch_metadata``/``resolve_version``：任意 XML/HTTP 响应
+  不抛；返回 None 或满足字段契约的对象。
 - ``locate``：任意文件树不抛；main ∈ candidates、order 无重复且以 main
   开头、dead_files == nodes ∖ order、edges ⊆ fileset、warning 前缀已登记；
   同树两次调用结果全等（进程内确定性）。
@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from _fuzzkit import fuzz_rng
+from _fuzzkit import fuzz_iters, fuzz_rng
 
 if TYPE_CHECKING:
     import random
@@ -56,7 +56,6 @@ if TYPE_CHECKING:
 
 from conftest import FakeClock, make_targz, mk_fetcher
 
-from texlate.arxiv._texutil import strip_comments
 from texlate.arxiv.acquire import acquire_source
 from texlate.arxiv.cache import CacheError, SourceCache
 from texlate.arxiv.fetch import (
@@ -85,11 +84,8 @@ from texlate.arxiv.html import (
 )
 from texlate.arxiv.locate import DocKind, LocateResult, _norm_arg, locate
 from texlate.arxiv.meta import (
-    DegradeReason,
-    DegradeTier,
     PaperMeta,
     _rfc822_to_iso,
-    degrade,
     fetch_metadata,
     resolve_version,
 )
@@ -108,19 +104,20 @@ from texlate.arxiv.sniff import (
     check_pdf_wrapper,
     sniff,
 )
+from texlate.core.texscan import mask_tex
 from texlate.latex.placeholder import PH_RX
-from texlate.xlat.prompts import normalize_kind
+from texlate.llm.protocol.prompts import normalize_kind
 
 _SEED = 0xA217
-_NORM_ITERS = 2000
-_SNIFF_ITERS = 800
-_WRAP_ITERS = 500
-_STRIP_ITERS = 400
+_NORM_ITERS = fuzz_iters(2000)
+_SNIFF_ITERS = fuzz_iters(800)
+_WRAP_ITERS = fuzz_iters(500)
+_STRIP_ITERS = fuzz_iters(400)
 _RL_OPS = 400
-_CACHE_ITERS = 300
-_HEAD_ITERS = 400
-_ACQ_ITERS = 150
-_META_ITERS = 400
+_CACHE_ITERS = fuzz_iters(300)
+_HEAD_ITERS = fuzz_iters(400)
+_ACQ_ITERS = fuzz_iters(150)
+_META_ITERS = fuzz_iters(400)
 _LOCATE_TREES = 120
 _GZIP_CAP = 4096
 _INT_DIGIT_CAP = 4300  # sys.get_int_max_str_digits() 默认上限
@@ -489,21 +486,20 @@ def test_wrapper_directed() -> None:
     assert not v2.is_wrapper
 
 
-# ---------------------------------------------------------------- strip_comments
+# ---------------------------------------------------------------- mask_tex
 
 
-def test_fuzz_strip_comments() -> None:
-    """任意文本：不抛、行数守恒、幂等、行尾无空白。"""
+def test_fuzz_mask_tex() -> None:
+    """任意文本：不抛、等长、行数守恒、幂等。"""
     rng = fuzz_rng(_SEED + 6)
     pieces = [*_TEXT_POOL, "%", "\\%", "%%", "\r\n", "\t", "verb|x|"]
     for _ in range(_STRIP_ITERS):
         src = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 30)))
         for kv in (True, False):
-            out = strip_comments(src, keep_verbatim=kv)
+            out = mask_tex(src, keep_verbatim=kv)
+            assert len(out) == len(src)
             assert out.count("\n") == src.count("\n")
-            assert strip_comments(out, keep_verbatim=kv) == out
-            for line in out.split("\n"):
-                assert line == line.rstrip()
+            assert mask_tex(out, keep_verbatim=kv) == out
 
 
 # ---------------------------------------------------------------- ratelimit
@@ -1177,68 +1173,6 @@ def test_fuzz_resolve_version_contract() -> None:
             assert got is None or got >= 1
         else:
             assert got in {want, None}
-
-
-def _degrade_fetcher(statuses: dict[str, int], clk: FakeClock) -> Fetcher:
-    def handler(req: httpx.Request) -> httpx.Response:
-        for prefix, st in statuses.items():
-            if req.url.path.startswith(prefix):
-                if st == HTTPStatus.MOVED_PERMANENTLY:
-                    return httpx.Response(
-                        HTTPStatus.MOVED_PERMANENTLY,
-                        headers={"location": str(req.url) + "v2"},
-                    )
-                return httpx.Response(st)
-        if "/api/query" in req.url.path or req.url.path == "/oai":
-            return httpx.Response(HTTPStatus.OK, content=_ATOM_OK.encode())
-        return httpx.Response(HTTPStatus.NOT_FOUND)
-
-    return mk_fetcher(handler, clk, hosts=("arxiv.org",), follow_redirects=True)
-
-
-def test_fuzz_degrade_contract() -> None:
-    """degrade：任意原因串 + 随机 HEAD 结局 → 契约一致或 ValueError（坏入参）。"""
-    rng = fuzz_rng(_SEED + 18)
-    valid = {r.value for r in DegradeReason}
-    reasons = [*sorted(valid), "bogus", "", "PDF_ONLY ", "stub!"]
-    for _ in range(200):
-        reason = rng.choice(reasons)
-        statuses = {
-            "/html/": rng.choice(
-                [
-                    HTTPStatus.OK,
-                    HTTPStatus.NOT_FOUND,
-                    HTTPStatus.NOT_FOUND,
-                    HTTPStatus.INTERNAL_SERVER_ERROR,
-                ]
-            ),
-            "/pdf/": rng.choice(
-                [
-                    HTTPStatus.OK,
-                    HTTPStatus.NOT_FOUND,
-                    HTTPStatus.NOT_FOUND,
-                    HTTPStatus.MOVED_PERMANENTLY,
-                ]
-            ),
-        }
-        clk = FakeClock()
-        f = _degrade_fetcher(statuses, clk)
-        version = rng.choice([None, 1, 3])
-        if reason not in valid:
-            with pytest.raises(ValueError, match="is not a valid DegradeReason"):
-                degrade("2001.00001", fetcher=f, reason=reason, version=version)
-            continue
-        res = degrade("2001.00001", fetcher=f, reason=reason, version=version)
-        assert res.arxiv_id == "2001.00001"
-        if res.tier is DegradeTier.NONE:
-            assert res.url == ""
-        else:
-            assert res.url.startswith("http")
-            assert ("/html/" in res.url) == (res.tier is DegradeTier.HTML)
-        if res.version is not None:
-            assert res.version >= 1
-        for p in res.probed:
-            assert isinstance(p, str)
 
 
 def test_fuzz_rfc822_to_iso() -> None:
@@ -1978,51 +1912,6 @@ def test_locate_arxiv_id_filename_prior(tmp_path: Path) -> None:
     assert res.multi_doc
 
 
-# ---------------------------------------------------------------- meta/degrade 补面
-
-_BURN_BOUND = 30  # 版本回退探测的合理上界（真版本史 rarely >30）
-
-
-def test_degrade_version_fallback_unbounded() -> None:
-    """D3 回归：feed 宣告 latest=300 + /html 全 404 → 回退探测有界不烧预算。"""
-    atom = (
-        b'<?xml version="1.0"?>'
-        b'<feed xmlns="http://www.w3.org/2005/Atom">'
-        b"<entry><id>http://arxiv.org/abs/2001.00001v300</id><title>T</title>"
-        b"</entry></feed>"
-    )
-    calls: list[str] = []
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        calls.append(req.url.path)
-        if "/api/query" in req.url.path:
-            return httpx.Response(HTTPStatus.OK, content=atom)
-        return httpx.Response(HTTPStatus.NOT_FOUND)
-
-    clk = FakeClock()
-    f = mk_fetcher(handler, clk, hosts=("arxiv.org",))
-    res = degrade("2001.00001", fetcher=f, reason=DegradeReason.PARSE_FAILED, version=2)
-    assert res.tier is DegradeTier.NONE
-    assert len(calls) <= _BURN_BOUND
-
-
-def test_degrade_fallback_park_aborts() -> None:
-    """版本回退中途 park → abort 归 NONE/兜底层，不继续空烧。"""
-    clk = FakeClock()
-    rl = RateLimiter(clock=clk.now, sleep=clk.sleep)
-    # 预 park content 桶（/html 与 /pdf 同属 content path-class）
-    _park_bucket(rl, "https://arxiv.org/src/x")
-    assert rl.parked_until("https://arxiv.org/html/x") > clk.t
-
-    def handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(HTTPStatus.OK, content=b"<feed/>")
-
-    f = mk_fetcher(handler, clk, hosts=("arxiv.org",), rl=rl)
-    res = degrade("2001.00001", fetcher=f, reason=DegradeReason.PARSE_FAILED, version=2)
-    assert res.tier is DegradeTier.NONE
-    assert any("abort" in p for p in res.probed)
-
-
 def test_oai_version_zero_padded_collapses() -> None:
     """OAI ``version="v007"`` → int 折叠为 7——与 v7 重复记录并存不炸。"""
     oai = b"""<?xml version="1.0"?>
@@ -2093,7 +1982,7 @@ _HTML_FRAGS = (
     "☃é",
 )
 
-_HTML_ITERS = 300
+_HTML_ITERS = fuzz_iters(300)
 
 
 def test_fuzz_parse_html_random_soup() -> None:

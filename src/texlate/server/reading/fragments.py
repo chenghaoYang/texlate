@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.core.nets import PH_RX
+from texlate.core.models import PH_RX
 from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
 from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import (

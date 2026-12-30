@@ -1,6 +1,6 @@
 # 校验与日志归因契约
 
-范围：`src/texlate/xlat/validate/`（纯 Python 规则校验与缓存拦截网）、`src/texlate/core/texlog.py`（编译日志解析与红线告警单源）、`src/texlate/pipeline/logfix.py`（编译日志归因与点名重译）、`src/texlate/latex/reconstruct/validate.py`（解析与回写结构校验）。翻译编排归 [translate.md](translate.md)；编译引擎与修复循环归 [compile.md](compile.md)；解析与占位符语义归 [latex-pipeline.md](latex-pipeline.md)。
+范围：`src/texlate/llm/validate/`（纯 Python 规则校验与缓存拦截网）、`src/texlate/compile/log/texlog.py`（编译日志解析与红线告警单源）、`src/texlate/pipeline/tex/logfix.py`（编译日志归因与点名重译）、`src/texlate/latex/reconstruct/validate.py`（解析与回写结构校验）。翻译编排归 [translate.md](translate.md)；编译引擎与修复循环归 [compile.md](compile.md)；解析与占位符语义归 [latex-pipeline.md](latex-pipeline.md)。
 
 ## 0. 总则
 
@@ -19,9 +19,9 @@
 - `validate_result(res)`：验证切片无缝覆盖原始文档（无 `pieces_gap`），检查保护模板到占位符与子块的引用完整性（无悬空占位符、孤儿块或死引用）。
 - `validate_translation(chunk, text)`：验证 `chunk.placeholders` 多重集在译文中完整保留，输出缺失与多余集合。
 
-## 2. 块级规则校验（`xlat/validate/`）
+## 2. 块级规则校验（`llm/validate/`）
 
-`xlat/validate/main.py::validate_pair(src, zh) -> RulesReport` 整合以下子模块：`ph.py`（占位符与行锚）、`struct.py`（花括号、环境与数学定界符）、`cs.py`（控制序列、危险宏与粘连）、`prose.py`（回声、长度比例、残余英文与标点）、`guard.py`（协议回显与注释/EOF 边界）、`lex.py`（词法扫描原语）与 `report.py`（`RulesReport` 与结构化反馈）。
+`llm/validate/__init__.py::validate_pair(src, zh) -> RulesReport` 按 `RULES` 的次序执行，规则分在两个子模块：`tex.py`（占位符与行锚、花括号、环境、键集合、数学定界符、控制序列、危险宏、粘连与字面内容）与 `prose.py`（回声、长度比例、残余英文、注释与 EOF 边界、协议回显）。`base.py` 放词法扫描原语、`RulesReport` 与结构化反馈，`tables.py` 放词表与阈值。
 
 `report.ok` 为 `True` 时译文进入回写；为 `False` 时经 `pair_feedback(src, zh)` 生成结构化纠错提示，注入重试阶梯的 `previous_validation_error` 字段。
 
@@ -44,29 +44,29 @@
 | 协议回显         | 拦截纠错提示模板段标（`[Original]`/`[Translation]`/`[Error]`）及内部校验报错词回显到译文  | error                                |
 | 注释与 EOF 边界  | 行尾 `%` 注释截断或 EOF 异常吞并                                                          | error                                |
 
-`CACHE_VETO_RULES`（`xlat/validate/main.py`）定义缓存写入与读取的六类硬否决规则：`placeholder`、`ph_in_cs`、`bare_cs`、`residual_en`、`dangerous_cs`、`unsafe_literal`。实测验证见 [解析与校验实验](../research/2026-10-16-解析与校验实验.md)[^rules-lab]。
+`CACHE_VETO_RULES`（`llm/validate/__init__.py`）定义缓存写入与读取的六类硬否决规则：`placeholder`、`ph_in_cs`、`bare_cs`、`residual_en`、`dangerous_cs`、`unsafe_literal`。实测验证见 [解析与校验实验](../research/2026-10-16-解析与校验实验.md)[^rules-lab]。
 
 新译、段缓存与断点共用占位符错误检查。缺失、额外重复、拼错和结构锚点损坏都拒绝复用。仅涉及合法语序调整的警告不阻止交付。结构合格仍需独立检查数学变量和引用归属。
 
-## 3. 拦截网（`xlat/validate/veto.py`）
+## 3. 拦截网（`VETO_NETS`）
 
-`veto.py` 定义统一拦截注册表（`VetoNet`），与 `CACHE_VETO_RULES` 保持六项镜像：`leftover_ph`、`ph_in_cs`、`bare_cs`、`residual_en`、`dangerous_cs`、`unsafe_literal`。公开入口：
+`llm/validate/__init__.py` 的 `VETO_NETS` 登记全部拦截网（`VetoNet`），`CACHE_VETO_RULES` 由它推出，六项一一对应：`leftover_ph`、`ph_in_cs`、`bare_cs`、`residual_en`、`dangerous_cs`、`unsafe_literal`。公开入口：
 
 - `has_veto(src, zh) -> bool`：用于段级缓存命中/写入过滤，阻止异常译文进入或污染缓存。
 - `check_veto(src, zh) -> tuple[str, str, str] | None`：返回命中的网名、告警代码与诊断摘要，供重译与日志归因调用。
 - `apply_veto(r: ChunkResult) -> bool`：在翻译编排收尾与断点续跑恢复时对 `ChunkResult` 执行兜底拦截，命中则标记失败并回退原文。
 
-## 4. 编译日志解析与告警（`core/texlog.py`）
+## 4. 编译日志解析与告警（`compile/log/texlog.py`）
 
-`core/texlog.py` 统一承担 `.log` 文本解析与告警抽取，供 `compile/judge.py`、`compile/taxonomy.py`、`compile/fixloop.py` 与 `pipeline/logfix.py` 共享：
+`compile/log/texlog.py` 统一承担 `.log` 文本解析与告警抽取，供 `compile/log/judge.py`、`compile/log/taxonomy.py`、`compile/fix/fixloop.py` 与 `pipeline/tex/logfix.py` 共享：
 
 - **双格式错误识别**：同时识别传统 `^!` 行与 `-file-line-error` 输出的 `file:line:` 行，并排除各类 `Warning` 与汇总尾行。
 - **文件栈与 EOF 归因**：按括号栈跟踪出错时的活动文件；面对 `File ended while scanning` 等弹栈错误，从错误行前邻近弹出的文件恢复肇事文件（`eof_file`）。
 - **关键警告扫描**：识别非法 UTF-8、U+FFFD 替换符、缺失字形（排除 `nullfont` 试排，区分 CJK 码位）、缺失图片、overfull hbox 与超大浮动体，并将来自系统 texmf 或 DOS-EPS 的噪声降级为系统观察项（`warnings_sys`），不误罚论文工程。
 
-## 5. 日志归因与点名重译（`pipeline/logfix.py`）
+## 5. 日志归因与点名重译（`pipeline/tex/logfix.py`）
 
-当首次编译报错时，`pipeline/logfix.py` 在确定性 `fixloop` 之前先尝试把编译错误定位回具体译文块并点名重译（避免 `fixloop` 的源码改写被重回写覆盖）：
+当首次编译报错时，`pipeline/tex/logfix.py` 在确定性 `fixloop` 之前先尝试把编译错误定位回具体译文块并点名重译（避免 `fixloop` 的源码改写被重回写覆盖）：
 
 1. **跨度映射（`chunk_spans`）**：重建各源文件与译文块的字符/行偏移索引。
 2. **错误归因（`LogAttr` / `attr_localize`）**：将日志错误定位到目标文件与行号窗口，并应用豁免规则：
@@ -78,14 +78,14 @@
 
 ## 6. 修复链顺序与状态词表
 
-L2 编排层（`pipeline/tex.py`）的编译修复顺序固定为：**`precheck` → `logfix` 日志归因重译 → `fixloop`（含可选 `llmfix` 升级）→ 跨引擎回退（`hjfy-pdflatex` → `xelatex`）**。跨阶段比较使用单调等级防退化，确保最终交付不劣于已获得的更优编译结果。
+L2 编排层（`pipeline/tex/run.py`）的编译修复顺序固定为：**`precheck` → `logfix` 日志归因重译 → `fixloop`（含可选 `llmfix` 升级）→ 跨引擎回退（`hjfy-pdflatex` → `xelatex`）**。跨阶段比较使用单调等级防退化，确保最终交付不劣于已获得的更优编译结果。
 
-| 域       | 字段                      | 取值                                             | 定义位置                  |
-| -------- | ------------------------- | ------------------------------------------------ | ------------------------- |
-| 规则校验 | `RulesReport.ok` / 严重级 | `error` / `warn`                                 | `xlat/validate/report.py` |
-| 拦截网   | `check_veto`              | 5 类硬否决网（命中即拒绝缓存/回退原文）          | `xlat/validate/veto.py`   |
-| 日志解析 | `ParsedLog`               | `n_errors`、`errors`、`warnings`、`warnings_sys` | `core/texlog.py`          |
-| 编译判决 | `Verdict.status`          | `clean` / `partial` / `fail`                     | `compile/judge.py`        |
+| 域       | 字段                      | 取值                                             | 定义位置                   |
+| -------- | ------------------------- | ------------------------------------------------ | -------------------------- |
+| 规则校验 | `RulesReport.ok` / 严重级 | `error` / `warn`                                 | `llm/validate/base.py`     |
+| 拦截网   | `check_veto`              | 6 类硬否决网（命中即拒绝缓存/回退原文）          | `llm/validate/__init__.py` |
+| 日志解析 | `ParsedLog`               | `n_errors`、`errors`、`warnings`、`warnings_sys` | `compile/log/texlog.py`    |
+| 编译判决 | `Verdict.status`          | `clean` / `partial` / `fail`                     | `compile/log/judge.py`     |
 
 ### 参考文献
 

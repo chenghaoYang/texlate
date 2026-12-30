@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from fastapi import Request  # noqa: TC002
+from fastapi import Request  # noqa: TC002 -- FastAPI 注册端点时需要
 
 from texlate.server.explore.cache import Cache
 from texlate.server.explore.charts import Charts

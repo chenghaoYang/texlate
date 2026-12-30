@@ -1,32 +1,7 @@
-r"""``compile.latex209.shim`` — LaTeX 2.09 兼容垫片字符串定义。
-
-转换产物注入的 TeX 垫块文本：``COMPAT_SHIM`` 通用 209 残留补位、
-``_PRE_CLASS_SHIM`` 内核浮体寄存器（``\documentclass`` 之前执行）、
-``_MULTICOLS_SHIM`` 剥包环境透传、``REVTEX209_CORE``/``_REVTEX209_SHIM``
-revtex4-2 删除面 polyfill（与 fixloop ``_REVTEX209_POLYFILL`` 同义，
-共享负载核 ``REVTEX209_CORE`` 单源在本叶）。
-"""
+r"""LaTeX 2.09 兼容垫片常量。"""
 
 from __future__ import annotations
 
-#: 209 内建残留的 compat 块——随转换产物注入，全部幂等/守护式定义。
-#: 后半块是 209 时代序言面残留：``\ifnfssone``/``\ifnfsstwo``/
-#: ``\ifCUPmtlplainloaded``（mn→mnras 稿序言的 CUP 三闸模板：oldfss 已置
-#: false 跳 ``{\rm}`` 支；nfssone/nfsstwo 皆置 false——mnras.cls:214-343
-#: 已原生吸收 ``\rmn``/``\mathbfss``/``\upi``/``\leqslant`` 全套模板宏，
-#: 任一支进真都会 ``\newcommand`` 撞类定义硬错；CUPmtlplainloaded 由
-#: mnras.cls:1707 自携，守护只为无类补给的文稿——astro-ph/9901066 实证）；
-#: 旧字体开关 ``\rm``..``\sc``（article.cls:490-496
-#: 逐字面——elsarticle/瘦 .cls 壳一条不声明，随源 .sty 体在装载期就消费
-#: ``\bf``/``\it``：aipproc.sty:74-84,331-334,1189+,1409+，astro-ph/0104245
-#: 实证）；``\cal`` 取 latex209.def:290 本家形（amsart.cls:452 系注释掉的
-#: compat-only 残留，math-ph/0408053 实证）；plain/lfonts 字体系
-#: ``\tenrm``/``\*mi``（hep-th/9901066 ``\tenrm``、hep-th/9703214
-#: ``\skewchar\fivmi`` 全族实证）；``\theorembodyfont``→amsthm
-#: ``\thm@bodyfont`` 转寄（math/9901046 ``\theorembodyfont{\sl}`` 实证）；
-#: ``\address``/``\collab``/``\abstracts`` 渲染型透传（sprocl/elsart 时代
-#: 命令，gr-qc/9901019、hep-ex/9703017、hep-ph/0104302 实证——全在正文位
-#: 调用，序言位调用形态无实证不收吞参形）。
 COMPAT_SHIM = r"""% texlate: LaTeX 2.09 compatibility shim
 \usepackage{latexsym}
 \providecommand{\vruleheight}{\vrule height}
@@ -114,11 +89,7 @@ COMPAT_SHIM = r"""% texlate: LaTeX 2.09 compatibility shim
 \makeatother"""
 
 
-#: 2.09 内核浮体间距寄存器——latex209.def:167-168 在 compat 入口（类/样式
-#: 装载之前）分配；2e 内核不分配，209 时代类体在装载期就裸赋值消费
-#: （aipproc.sty:207/213 ``\@maxsep 20pt``/``\@dblmaxsep 20pt``,
-#: astro-ph/0104245）。必须在 ``\documentclass`` 之前执行——COMPAT_SHIM 落
-#: 在 docclass 行后，类装载缝已过，寄存器来不及定义。
+# 须在 \documentclass 之前执行
 _PRE_CLASS_SHIM = r"""% texlate: LaTeX 2.09 kernel registers (pre-class)
 \makeatletter
 \@ifundefined{@maxsep}{\newdimen\@maxsep}{}
@@ -126,13 +97,6 @@ _PRE_CLASS_SHIM = r"""% texlate: LaTeX 2.09 kernel registers (pre-class)
 \makeatother"""
 
 
-#: ``multicols``/``multicols*`` 透传环境——multicol 被剥后正文 ``\begin{multicols}{n}``
-#: 仍需可解析（209 revtex 单栏时代作者常用它裹整个正文凑双栏；revtex4-2 的
-#: ltxgrid 已接管分页，列数参弃之）。``\newcount\col@number`` 置 0 中和
-#: ltxgrid longtable 分支 ``\ifnum\col@number>\@ne`` 的缺数软错。
-#: 分配件（``\col@number``/``\multicolsep``）已上移到 COMPAT_SHIM 通用
-#: 块——自携 ``multicols`` 定义的文稿不经剥包路也消费寄存器
-#: （cond-mat/9910148 实证），本块只剩环境透传。
 _MULTICOLS_SHIM = r"""% texlate: multicol incompatible with target class — env passthrough
 \makeatletter
 \ifx\multicols\@undefined
@@ -142,8 +106,6 @@ _MULTICOLS_SHIM = r"""% texlate: multicol incompatible with target class — env
 \makeatother"""
 
 
-#: revtex 2.09 兼容核心宏定义（``\twocolumn`` / ``\@makecol`` / ``\pacs``）。
-#: ``\pacs`` 使用 ``\long\def`` 以兼容含空行的实参；``\AtBeginDocument`` 内部使用单 ``#1``。
 REVTEX209_CORE = (
     "\\providecommand{\\twocolumn}[1][]{#1}\n"
     "\\@ifundefined{@makecol}"
@@ -152,9 +114,6 @@ REVTEX209_CORE = (
 )
 
 
-#: revtex 2.09 兼容补丁：补回 revtex4-2 移除的 2.09 接口。
-#: 涵盖 ``\frontmatter@init``（初始化后自封防重入）、``REVTEX209_CORE``、
-#: ``\wideabs``，以及 ``\maketitle`` 前后均可调用的 ``\abstract`` 复活钩子。
 _REVTEX209_SHIM = (
     "% texlate: revtex 2.09 surface polyfill (revtex4-2 deletes the 209 surface)\n"
     "\\makeatletter\n"

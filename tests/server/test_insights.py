@@ -570,7 +570,8 @@ def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(
     def ask(*script: Line) -> dict[str, Any]:
         agent.script = script
         paper.post("ask", "多快?")
-        (turn,) = paper.wait(lambda s: s["thread"][0]["finished_at"])["thread"]
+        # 重问时上次的半份连同它的完成时间都还在，得等状态变了才算这次答完
+        (turn,) = paper.wait(lambda s: s["thread"][0]["status"] != "running")["thread"]
         return turn
 
     paper = Paper(client)

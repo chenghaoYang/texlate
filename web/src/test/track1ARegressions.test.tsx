@@ -35,7 +35,9 @@ const baseHit = (): HitCtx => ({
     sel: {
         text: "hello",
         trimmed: "hello",
+        arxivId: null,
         inChunk: true,
+        singleChunk: true,
         chunks: ["0"],
         range: null,
     },
@@ -68,7 +70,6 @@ const baseHit = (): HitCtx => ({
         hasZh: true,
         zhUntranslated: false,
         hasNontext: false,
-        hasPh: false,
     },
     paneSide: "en",
     view: "html",
@@ -85,32 +86,21 @@ const baseHit = (): HitCtx => ({
 });
 
 describe("Track 1A: commands.ts alphaxiv 与复制 toast", () => {
-    it("cite.alphaxiv 直接 openUrl 跳转且不调 discoverOverview", async () => {
+    it("cite.alphaxiv 直接打开 alphaXiv 那一页", async () => {
         const reg = registerCommands(new Registry<CmdCtx>());
         const openUrl = vi.fn();
-        const discoverOverview = vi.fn();
-        const deps: CmdDeps = { openUrl, discoverOverview };
+        const deps: CmdDeps = { openUrl };
 
         const ok = await reg.run("cite.alphaxiv", makeCmdCtx(baseHit(), deps));
         expect(ok).toBe(true);
         expect(openUrl).toHaveBeenCalledWith(
             "https://www.alphaxiv.org/abs/2401.00001",
         );
-        expect(discoverOverview).not.toHaveBeenCalled();
     });
 
     it("全部剪贴板命令成功弹 toastOk，失败弹 toastErr", async () => {
         const reg = registerCommands(new Registry<CmdCtx>());
-        const copyIds = [
-            "sel.copy",
-            "sel.copyPair",
-            "cite.copy",
-            "math.copyMathml",
-            "chunk.copySrc",
-            "chunk.copyZh",
-            "chunk.copyPair",
-            "chunk.copyLink",
-        ];
+        const copyIds = ["sel.copy", "sel.copyPair"];
 
         for (const id of copyIds) {
             const toastOk = vi.fn();

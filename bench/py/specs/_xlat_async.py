@@ -18,17 +18,19 @@ _bootstrap.ensure()
 
 from texlate.latex.placeholder import PH_RX
 from texlate.latex.reconstruct import reconstruct
+from texlate.llm.engine.resid import SweepOpts
+from texlate.llm.engine.resid import sweep_tree as _resid_sweep_tree
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.engine.state import StateStore
+from texlate.llm.validate import pair_feedback
 from texlate.pipeline.config import delivered
 from texlate.pipeline.config import scan_tree as _scan_tree
-from texlate.xlat.pipeline import PipelineConfig, XlatPipeline
-from texlate.xlat.resid import SweepOpts
-from texlate.xlat.resid import sweep_tree as _resid_sweep_tree
-from texlate.xlat.state import StateStore
-from texlate.xlat.validate import pair_feedback
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from texlate.llm.types import PipelineConfig
 
 
 async def translate_tree_async(
@@ -69,7 +71,7 @@ async def translate_tree_async(
       续跑腐记录/translator 违约向量下比对拍裸解更稳（e2e_real 裸解形
       是已漂移副本，勿回抄）。
     - ``resid_sweep``：splice 写回后对 ``root`` 全部 ``.tex`` 跑保护区体
-      残英清扫（``xlat.resid.sweep_tree``）——保护区体文不进 chunk 表
+      残英清扫（``llm.engine.resid.sweep_tree``）——保护区体文不进 chunk 表
       （segmenter ``MINED_ONLY`` 口径），胞格散文/浮体说明永远留英，
       rexlat 结构性救不回；清扫在 root 全 ``.tex`` 面扫而非仅触块文件，
       覆盖零 chunk 的纯表 appendix。metrics 落 ``stats_d["resid_sweep"]``。

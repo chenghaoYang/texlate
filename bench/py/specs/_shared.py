@@ -8,7 +8,7 @@ first session.request() builds it, and construction IS the paid
 assertion.
 
 The wire client is ``GatewayChat``: a SYNC facade over the async
-``texlate.xlat.client.ChatClient``, because ``PaidSession.request()`` is
+``texlate.llm.gateway.client.ChatClient``, because ``PaidSession.request()`` is
 a synchronous call path. The facade owns one daemon event loop and runs
 every coroutine through it — safe from both bare worker threads and
 async-owned cells (which should call ``session.request`` via
@@ -101,13 +101,11 @@ class GatewayChat:
         api_key: str = "",
         model: str = DEFAULT_MODEL,
         *,
-        stream_fallback=None,
         timeout=None,
     ) -> None:
         self.base_url = base_url
         self.api_key = api_key
         self.model = model
-        self._stream_fallback = stream_fallback
         self._timeout = timeout
         self._pump = _Pump()
         self._client = None
@@ -116,13 +114,12 @@ class GatewayChat:
         if self._client is None:
 
             async def _make():
-                from texlate.xlat.client import ChatClient
+                from texlate.llm.gateway.client import ChatClient
 
                 return ChatClient(
                     self.base_url,
                     self.api_key,
                     timeout=self._timeout,
-                    stream_fallback=self._stream_fallback,
                 )
 
             self._client = self._pump.run(_make())
@@ -134,7 +131,7 @@ class GatewayChat:
         into one when options is absent."""
         cli = self._cli()
         if options is None and kw:
-            from texlate.xlat._dialects import ChatOptions
+            from texlate.llm.gateway.dialects import ChatOptions
 
             options = ChatOptions(**kw)
 
@@ -169,7 +166,7 @@ def devin_factory(
     (TEXLATE_API_KEY -> TEXLATE_GATEWAY_KEY -> ""; TEXLATE_BASE_URL ->
     loopback gateway). ``prices`` overrides the nominal table.
     """
-    from texlate.xlat.client import env_key_for_url
+    from texlate.llm.gateway.client import env_key_for_url
 
     url = base_url or DEFAULT_BASE_URL
     key = api_key if api_key is not None else env_key_for_url(url)
@@ -226,7 +223,7 @@ def _respot_paid(exc: BaseException, *, feed_gate: bool) -> BaseException:
     """Re-pot a kernel paid exception for its journey through texlate.
 
     ``feed_gate=True`` (the XlatPipeline lane): ``paid.AuthError``
-    converts to texlate ``xlat._errors.AuthError`` — a ChatError, so
+    converts to texlate ``llm.gateway.errors.AuthError`` — a ChatError, so
     ``_kind_of`` files it "auth" and the designed AuthGate threshold →
     AuthTrippedError lane survives the bridge (unconverted it would
     classify "crash" and the circuit never trips on bridged 401s).
@@ -235,7 +232,7 @@ def _respot_paid(exc: BaseException, *, feed_gate: bool) -> BaseException:
     cell (kernel error+auth_dead) instead of degrading rounds silently.
     """
     if feed_gate and isinstance(exc, paidmod.AuthError):
-        from texlate.xlat._errors import AuthError as XlatAuth
+        from texlate.llm.gateway.errors import AuthError as XlatAuth
 
         return XlatAuth(str(exc), status=int(getattr(exc, "status", 0) or 401))
     if isinstance(exc, (*_PAID_ESCAPE, paidmod.AuthError)):
@@ -316,9 +313,17 @@ class SessionTranslator:
         self.model = model
 
     async def translate(
-        self, *, system, user, temperature, max_tokens, response_format=None
+        self,
+        *,
+        system,
+        user,
+        temperature,
+        max_tokens,
+        response_format=None,
+        prompt_cache_key=None,
+        reasoning_effort=None,
     ) -> str:
-        from texlate.xlat._dialects import ChatOptions
+        from texlate.llm.gateway.dialects import ChatOptions
 
         msgs = [
             {"role": "system", "content": system},
@@ -334,6 +339,8 @@ class SessionTranslator:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     response_format=response_format,
+                    prompt_cache_key=prompt_cache_key,
+                    reasoning_effort=reasoning_effort or "",
                 ),
             )
         except Exception as e:
@@ -511,7 +518,7 @@ def case_bridge(ctx):
     由账道末行胜天然覆盖）。fixloop_bench 的具名 kwargs
     (corpus_id/cond/engine) 由 ``**kw`` 直通承载。惰性 CaseSink 载入：
     本模块顶层不依赖 texlate。"""
-    from texlate.compile.fixloop import CaseSink
+    from texlate.compile.fix.fixloop import CaseSink
 
     class _CaseBridge(CaseSink):
         def __init__(self, ctx) -> None:

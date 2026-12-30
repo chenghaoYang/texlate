@@ -1,49 +1,48 @@
-"""SQLite 任务库：连接生命周期、跨表原子编排与强类型子仓库访问。
-
-单写者连接运行于事件循环线程，启用 WAL、外键与 ``busy_timeout=5000``。
-``Store`` 持有连接与子仓库（``tasks`` / ``chunks`` / ``files`` /
-``cache`` / ``events`` / ``usage`` / ``kept`` / ``library``），并提供跨表原子事务
-（``flush_chunk_batch`` / ``update_chunk_and_recount`` / ``publish_revision`` /
-``snapshot``）。
-"""
+"""SQLite 单写者任务库（WAL + 外键）与各子仓储的跨表原子编排。"""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from texlate.pipeline.config import row_json
+from texlate.core.fs import sha256_file
 from texlate.server.schemas.art import task_art
-from texlate.server.store._cache import CacheRepo
-from texlate.server.store._chunks import ChunkRepo
-from texlate.server.store._common import (
+from texlate.server.store.cache import CacheRepo
+from texlate.server.store.chunks import ChunkRepo
+from texlate.server.store.common import (
     _SNAPSHOT_OPTS_DROP,
     _UNSET,
     ACTIVE_STATUSES,
     CHUNKS_PAGE_MAX,
+    DB_TO_PIPE,
     DDL,
     ERROR_CODES,
     EVENT_CAP,
+    FAILED_DB,
+    PIPE_TO_DB,
     RETRYABLE_FROM,
+    SCHEMA_VERSION,
     STAGES,
     TERMINAL_STATUSES,
+    NewerDatabaseError,
     StoreError,
     TransitionError,
     new_task_id,
+    row_json,
     slim_task_dir,
+    usage_cache_hit_rate,
     valid_task_id,
 )
-from texlate.server.store._events import EventRepo
-from texlate.server.store._files import FileRepo
-from texlate.server.store._highlights import HighlightRepo
-from texlate.server.store._kept import KeptRepo
-from texlate.server.store._library import LibraryRepo
-from texlate.server.store._tasks import TaskRepo
-from texlate.server.store._usage import UsageRepo
+from texlate.server.store.events import EventRepo
+from texlate.server.store.files import FileRepo
+from texlate.server.store.highlights import HighlightRepo
+from texlate.server.store.kept import KeptRepo
+from texlate.server.store.library import LibraryRepo
+from texlate.server.store.tasks import TaskRepo
+from texlate.server.store.usage import UsageRepo
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -52,12 +51,16 @@ if TYPE_CHECKING:
 __all__ = [
     "ACTIVE_STATUSES",
     "CHUNKS_PAGE_MAX",
+    "DB_TO_PIPE",
     "DDL",
     "ERROR_CODES",
     "EVENT_CAP",
+    "FAILED_DB",
+    "PIPE_TO_DB",
     "RETRYABLE_FROM",
     "STAGES",
     "TERMINAL_STATUSES",
+    "NewerDatabaseError",
     "RevisionInput",
     "StalePublicationError",
     "Store",
@@ -66,6 +69,7 @@ __all__ = [
     "new_task_id",
     "row_json",
     "slim_task_dir",
+    "usage_cache_hit_rate",
     "valid_task_id",
 ]
 
@@ -103,48 +107,46 @@ class Store:
         self.highlights = HighlightRepo(self)
         self.library = LibraryRepo(self)
 
-    # ------------------------------------------------------------ 连接生命周期
-
     def open(self) -> None:
-        """建立连接并幂等执行主 DDL 与版本迁移；重复调用安全。"""
+        """建立连接：新库建表，旧库补齐后来加的表、列与索引；重复调用安全。
+
+        用户的论文、分组和高亮都在这个库里，旧版本的库一律就地升级，不要求重建。版本号比
+        这一版新的库不认识，原样留着并抛 ``NewerDatabaseError``：照旧写进去会弄坏新版的数据。
+        """
         if self._conn is not None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA busy_timeout = 5000")
-        conn.execute("PRAGMA synchronous = NORMAL")
-        conn.execute("PRAGMA foreign_keys = ON")
-        conn.executescript(DDL)
-        self._conn = conn
         try:
-            ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
-            if ver < 2:  # noqa: PLR2004 -- 模拟运行标记与用量明细
-                self._ensure_usage_fields()
-            if ver < 3:  # noqa: PLR2004 -- schema 版本 3（段缓存淘汰索引）
-                with self._tx():
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_cache_last_hit"
-                        " ON translation_cache(last_hit_at)"
-                    )
-                    conn.execute("PRAGMA user_version = 3")
-            if ver < 4:  # noqa: PLR2004 -- schema 版本 4（事件按类型回放复合索引）
-                with self._tx():
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_events_task_type_seq"
-                        " ON task_events (task_id, type, seq)"
-                    )
-                    conn.execute("PRAGMA user_version = 4")
-            if ver < 6:  # noqa: PLR2004 -- 执行号和已发布稿输入目录
-                self._ensure_revision_fields()
-            if ver < 7:  # noqa: PLR2004 -- 分组颜色与顺序、最近删除
-                self._ensure_library_fields()
-            self._ensure_added_columns()
+            conn.row_factory = sqlite3.Row
+            self._refuse_newer(conn)
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.executescript(DDL)
+            self._conn = conn
+            self._upgrade()
         except BaseException:
             self._conn = None
             conn.close()
             raise
+
+    def _refuse_newer(self, conn: sqlite3.Connection) -> None:
+        found = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if found > SCHEMA_VERSION:
+            raise NewerDatabaseError(self.path, found)
+
+    def _upgrade(self) -> None:
+        """把旧库补到当前的表结构；每一步单独提交，中途断了下次打开接着做。"""
+        ver = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+        if ver < 2:  # noqa: PLR2004 -- 模拟运行标记与用量明细
+            self._ensure_usage_fields()
+        if ver < 6:  # noqa: PLR2004 -- 执行号和已发布稿输入目录
+            self._ensure_revision_fields()
+        if ver < 7:  # noqa: PLR2004 -- 分组颜色与顺序、最近删除
+            self._ensure_library_fields()
+        self._ensure_added_columns()
 
     def _ensure_usage_fields(self) -> None:
         with self._tx() as conn:
@@ -260,8 +262,6 @@ class Store:
         assert self._conn is not None  # noqa: S101 -- open() 前置是类内契约
         return self._conn
 
-    # ------------------------------------------------------------ 跨聚合原子编排
-
     def flush_chunk_batch(
         self,
         task_id: str,
@@ -289,35 +289,6 @@ class Store:
                 task_fields,
             )
 
-    def update_chunk_and_recount(  # noqa: PLR0913 -- 单块原子更新与重算计数器
-        self,
-        task_id: str,
-        chunk_id: str,
-        fields: dict[str, Any],
-        *,
-        cached: int,
-        progress: int,
-        tokens: int | None = None,
-    ) -> dict[str, int]:
-        """在同一事务内更新单条 chunk、重算完成/失败数并写回 ``tasks`` 计数器。"""
-        with self._tx():
-            self.chunks.update_chunk(task_id, chunk_id, fields)
-            counts = self.chunks.chunk_counts(task_id)
-            task_fields: dict[str, Any] = {
-                "total_chunks": counts["total"],
-                "done_chunks": counts["done"],
-                "cached_chunks": cached,
-                "failed_chunks": counts["failed"],
-                "progress": progress,
-            }
-            if tokens is not None:
-                task_fields["tokens"] = tokens
-            self.tasks._set_fields(  # noqa: SLF001 -- 同包事务内合批更新
-                task_id,
-                task_fields,
-            )
-        return counts
-
     @staticmethod
     def _prepare_revision_files(
         files: Mapping[str, Mapping[str, Any] | str],
@@ -336,9 +307,8 @@ class Store:
             if size is None and sha is None and data_dir is not None:
                 full = data_dir / path
                 if full.is_file():
-                    blob = full.read_bytes()
-                    size = len(blob)
-                    sha = hashlib.sha256(blob).hexdigest()
+                    size = full.stat().st_size
+                    sha = sha256_file(full)
             prepared.append((str(kind), path, size, sha))
         return prepared
 
@@ -421,8 +391,6 @@ class Store:
             for kind, path, size, sha in prepared
         }
 
-    # ------------------------------------------------------------ 快照组装
-
     def snapshot(self, task_id: str, *, artifacts: dict[str, str]) -> dict[str, Any]:
         """组装单任务完整快照（供 ``GET /api/task/{id}`` 与 SSE ``snapshot`` 帧使用）。"""
         row = self.tasks.get(task_id)
@@ -489,8 +457,6 @@ class Store:
         cfg = row_json(row, "config_json")
         if cfg.get("glossary"):
             snap["glossary"] = cfg["glossary"]
-
-    # ------------------------------------------------------------ 核心高频快捷方法
 
     def create_task(  # noqa: PLR0913 -- 与 TaskRepo.create_task 参数一致
         self,

@@ -27,6 +27,10 @@ export interface PdfPageRenderLike {
         canvasContext?: CanvasRenderingContext2D;
         canvas?: HTMLCanvasElement;
         viewport?: { width: number; height: number };
+        transform?: number[] | null;
+        annotationMode?: number;
+        background?: string;
+        optionalContentConfigPromise?: Promise<unknown> | null;
     }): unknown;
     getAnnotations?(params?: { intent?: string }): Promise<Annotation[]>;
     [PATCHED]?: boolean;
@@ -38,11 +42,23 @@ const BAND = 256;
 /** 连着算这么多毫秒就让一让，滚动不能卡 */
 const TURN = 10;
 
-/** pdf.js 画半透明的组和蒙版时，另开的画布从这里拿；不换纸色时不必记照片画在哪里 */
+/** 照原样画的画布：放大一张图时可以看它原来的颜色 */
+const printed = new WeakSet<HTMLCanvasElement>();
+
+export function keepColours(canvas: HTMLCanvasElement, on: boolean): void {
+    if (on) printed.add(canvas);
+    else printed.delete(canvas);
+}
+
+/**
+ * pdf.js 画半透明的组和蒙版时，另开的画布从这里拿。换纸色时要逐点读回来，画布放在内存里；
+ * 不换时没有人读，留给显卡画，也不必记照片画在哪里。
+ */
 export class PdfCanvases {
     create(width: number, height: number) {
-        const context = easel(width, height);
-        if (untrack(currentPdfTheme)) watch(context);
+        const themed = !!untrack(currentPdfTheme);
+        const context = easel(width, height, true, themed);
+        if (themed) watch(context);
         return { canvas: context.canvas, context };
     }
 
@@ -77,7 +93,8 @@ export function patchPdfPage(page: PdfPageRenderLike) {
     page.render = (params) => {
         const paper = untrack(currentPdfTheme);
         const target = params.canvas ?? params.canvasContext?.canvas;
-        const shown = paper && target?.getContext("2d", { alpha: false });
+        if (!paper || !target || printed.has(target)) return render(params);
+        const shown = target.getContext("2d", { alpha: false });
         if (!shown) return render(params);
         const { width, height } = shown.canvas;
         // 画得久的页会先露出来，那时该是一张白纸的样子，不是一块黑。

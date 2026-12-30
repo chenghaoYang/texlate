@@ -39,7 +39,7 @@ spec = Spec(
         # \pdfsavepos 版面真值注入（compile/marks.py）——bench 默认开，
         # 开销 <1%；zh 臂走 prepare_chinese kwarg，en 臂走 _base 直注
         "marks": Param(bool, default=True, fp=True),
-        # 保护区体残英清扫（xlat.resid）——真臂无 seg-cache，span 不缓存
+        # 保护区体残英清扫（llm.engine.resid）——真臂无 seg-cache，span 不缓存
         "resid_sweep": Param(bool, default=False, fp=True),
     },
     items=_items,
@@ -59,7 +59,7 @@ spec = Spec(
         "src/texlate/compile",
         "src/texlate/latex",
         "src/texlate/core",
-        "src/texlate/xlat",
+        "src/texlate/llm",
         "src/texlate/pipeline",
     ],
     lake=True,

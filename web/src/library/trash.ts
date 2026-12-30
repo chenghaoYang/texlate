@@ -109,20 +109,31 @@ async function move(
 
 const KEY = "library:trash";
 
-/** 移到最近删除，三十天内都能放回；文件此时一个不动。papers 是几篇，name 是第一篇 */
-export const discard = (
+const throwAway = (
     rows: readonly TaskSnapshot[],
-    papers: number,
-    name: string,
+    label: string,
 ): Promise<boolean> =>
     perform({
         key: KEY,
-        label: a.removed(papers, name),
+        label,
         about: rows.map(idOf),
         queued: true,
         undo: () => move(rows, false),
         redo: () => move(rows, true),
     });
+
+/** 移到最近删除，三十天内都能放回；文件此时一个不动。papers 是几篇，name 是第一篇 */
+export const discard = (
+    rows: readonly TaskSnapshot[],
+    papers: number,
+    name: string,
+): Promise<boolean> => throwAway(rows, a.removed(papers, name));
+
+/** 只删一篇的几个译本里的一个 */
+export const discardEdition = (
+    task: TaskSnapshot,
+    name: string,
+): Promise<boolean> => throwAway([task], a.removedEdition(name));
 
 /** 放回论文库；已经放回的不再算一次 */
 export async function restore(rows: readonly TaskSnapshot[]): Promise<void> {

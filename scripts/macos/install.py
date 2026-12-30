@@ -12,9 +12,9 @@ from pathlib import Path
 import httpx
 from codex_translate import CODEX, HELIUM, RUNNERS, installed
 
-from texlate.channels.schema import CHANNEL_PRESETS
-from texlate.channels.store import ChannelStore
 from texlate.core.fs import data_root
+from texlate.llm.channels.schema import CHANNEL_PRESETS
+from texlate.llm.channels.store import ChannelStore
 from texlate.server.store import ACTIVE_STATUSES
 
 HERE = Path(__file__).resolve().parent

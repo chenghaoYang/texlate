@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from fastapi import Query, Request, Response
 
 from texlate.core.sandbox import find_tool, run_process
-from texlate.server._common import confine_task_path
+from texlate.server.common import confine_task_path
 from texlate.server.http import _json_error
 
 if TYPE_CHECKING:

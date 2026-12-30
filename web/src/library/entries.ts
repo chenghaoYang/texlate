@@ -3,6 +3,7 @@
 
 import type { LibraryPaper, PaperCard, TaskSnapshot } from "../api/client";
 import { isTerminal } from "../api/client";
+import { arxivVersion } from "../arxivId";
 import { titleOf as cardTitle } from "../explore/papers";
 import { currentLang } from "../i18n";
 import { canRead, groupPapers, paperLabel } from "../library";
@@ -11,7 +12,7 @@ import { isDocKind } from "../taskFiles";
 export interface Entry {
     /** 最早那个译本的任务 ID。译完、另译之后都不变 */
     id: string;
-    /** 代表这篇的译本：最近读过的，没读过取最新的 */
+    /** 代表这篇的译本，见 leading */
     task: TaskSnapshot;
     editions: TaskSnapshot[];
     paper?: LibraryPaper;
@@ -44,6 +45,27 @@ export const entryOf = (task: TaskSnapshot, paper?: LibraryPaper): Entry => ({
     paper,
 });
 
+const newest = (tasks: readonly TaskSnapshot[]): TaskSnapshot =>
+    tasks.reduce((a, b) => (b.created_at > a.created_at ? b : a));
+
+const versionOf = (task: TaskSnapshot): number => arxivVersion(task.arxiv_id);
+
+/**
+ * 打开这一篇时用哪个译本：最近读过的；都没读过时先要译全了的，再取译得最晚的。
+ * 几个译本都写明了 arXiv 版本时，取版本最高的，免得后来补译的旧版盖过新版。
+ */
+export function leading(editions: readonly TaskSnapshot[]): TaskSnapshot {
+    const read = Math.max(...editions.map((task) => task.last_read_at ?? 0));
+    if (read) return editions.find((task) => task.last_read_at === read)!;
+    const whole = editions.filter((task) => task.status === "done");
+    const from = whole.length ? whole : editions;
+    const latest = newest(from);
+    // 没写版本的译的是当时的最新版，比不出高低，只看时间
+    if (!versionOf(latest)) return latest;
+    const top = Math.max(...from.map(versionOf));
+    return newest(from.filter((task) => versionOf(task) === top));
+}
+
 export function entriesOf(
     tasks: readonly TaskSnapshot[],
     paperOf: (taskId: string) => LibraryPaper | undefined,
@@ -52,11 +74,7 @@ export function entriesOf(
         const first = editions.reduce((a, b) =>
             b.created_at < a.created_at ? b : a,
         );
-        const [task] = [...editions].sort(
-            (a, b) =>
-                (b.last_read_at ?? 0) - (a.last_read_at ?? 0) ||
-                b.created_at - a.created_at,
-        );
+        const task = leading(editions);
         return {
             id: first.task_id,
             task,

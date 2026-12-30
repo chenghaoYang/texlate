@@ -64,14 +64,12 @@ from specs._shared import devin_factory
 from texlate.arxiv.locate import locate
 from texlate.latex import parse_file
 from texlate.latex.placeholder import PH_RX
-from texlate.xlat._dialects import ChatOptions, ChatResult, Usage
-from texlate.xlat._errors import (
+from texlate.llm.gateway.dialects import ChatOptions, ChatResult, Usage
+from texlate.llm.gateway.errors import (
     ChatError,
     LengthTruncatedError,
-    _stream_rescuable,
 )
-from texlate.xlat.stream import _chat_via_stream
-from texlate.xlat.validate import (
+from texlate.llm.validate import (
     FRAGILE_BS,
     FRAGILE_CHARS,
     Severity,
@@ -407,15 +405,9 @@ def _wire_call(cli, model, messages, *, options=None, timeout_s=None):
     via_stream = False
     unmetered = False
     try:
-        try:
-            res = cli._pump.run(
-                client._chat_once(model, messages, opts, req_timeout=timeout)
-            )
-        except ChatError as e:
-            if not _stream_rescuable(e):
-                raise
-            via_stream = True
-            res = cli._pump.run(_chat_via_stream(client, model, messages, opts))
+        res = cli._pump.run(
+            client._chat_once(model, messages, opts, req_timeout=timeout)
+        )
     except LengthTruncatedError as e:
         # PaidSession 只对返回值记账；空截断也须先入账再由格内策略重试。
         unmetered = e.usage is None
@@ -604,10 +596,10 @@ spec = Spec(
     same_id_serial=True,
     env_probes=["python"],
     code_deps=[
-        "src/texlate/xlat/validate",
+        "src/texlate/llm/validate",
         "src/texlate/latex",
         "src/texlate/arxiv/locate.py",
-        "src/texlate/xlat",
+        "src/texlate/llm",
         "bench/py/specs/_shared.py",
     ],
 )

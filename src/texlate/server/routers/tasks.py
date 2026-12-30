@@ -1,17 +1,14 @@
-"""任务生命周期路由：arxiv 建任务 + 快照/SSE + chunks 分页 + 列表 + cancel/retry/delete。
-
-原 ``create_app`` §2.1/§2.2/§2.5 任务域端点（+ 单块重译）。共享闭包经
-``AppDeps`` 方法化：``deps.auth``/``deps.get_task``/``deps.secrets_for``/
-``deps.create_and_enqueue``。
-"""
+"""任务生命周期路由：建任务、快照/SSE、分块分页、列表、cancel/retry/delete 与单块重译。"""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import shutil
 import time
 from contextlib import suppress
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Body, FastAPI, Header, Query, Request, Response
@@ -19,10 +16,10 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter
 from sse_starlette.sse import EventSourceResponse
 
-from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
-from texlate.pipeline.config import front_matter_of
-from texlate.pipeline.share import cache_key_for
-from texlate.server._common import confine_task_path, slim_terminal_tasks
+from texlate.arxiv.fetch import ARXIV_HOST, DEFAULT_UA, _parse_head, _src_url
+from texlate.arxiv.id import normalize_arxiv_id, valid_id
+from texlate.pipeline.share import task_cache_key
+from texlate.server.common import confine_task_path, slim_terminal_tasks
 from texlate.server.events import sse_frame
 from texlate.server.http import (
     _accepted,
@@ -35,6 +32,7 @@ from texlate.server.runner import artifact_urls
 from texlate.server.schemas.art import task_art
 from texlate.server.schemas.tasks import (
     AcceptedResponse,
+    ArxivVersionsResponse,
     RetranslateChunkResponse,
     RetryRequest,
     SlimReport,
@@ -56,19 +54,67 @@ from texlate.server.store import (
     TransitionError,
     row_json,
 )
+from texlate.server.ttlcache import LoopClientPool, _TtlCache
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+    import httpx
+
+    from texlate.arxiv.fetch import HeadInfo
     from texlate.server.routers.deps import AppDeps
 
-#: ``/api/tasks?status=`` 过滤的合法值域——11 态机全集（ACTIVE+TERMINAL）。
 _ALL_STATUSES = ACTIVE_STATUSES | TERMINAL_STATUSES
-#: ``GET /api/tasks`` 列表项 ``error.message`` 截断上限（字符数），
-#: 避免轮询重复传输完整编译日志；完整内容仍经 ``GET /api/task/{id}`` 获取。
+#: 列表页截断错误消息，避免轮询重复拉取完整编译日志
 _LIST_ERROR_MESSAGE_MAX = 300
+_ARXIV_VERSION_MAX = 999
+log = logging.getLogger(__name__)
 _TRANSLATE_BODY_DEFAULT = Body(default_factory=TranslateRequest)
 _RETRY_BODY_DEFAULT = Body(default_factory=RetryRequest)
+_versions_cache = _TtlCache[dict[str, Any]](ttl=1800, max_entries=256)
+
+
+def _new_arxiv_client() -> httpx.AsyncClient:
+    """本环懒建 arXiv 只读 HEAD 客户端。"""
+    import httpx  # noqa: PLC0415 -- 重依赖惰性加载
+
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(10.0),
+        follow_redirects=True,
+        headers={"User-Agent": DEFAULT_UA, "Accept": "*/*"},
+    )
+
+
+_arxiv_clients = LoopClientPool(_new_arxiv_client, label="arxiv_versions")
+
+
+def _arxiv_client() -> httpx.AsyncClient:
+    """取当前事件循环的共享 arXiv 客户端。"""
+    return _arxiv_clients.get()
+
+
+async def aclose_clients() -> None:
+    """尽力关闭全部事件循环桶内的 arXiv HEAD 客户端。"""
+    await _arxiv_clients.aclose_all()
+
+
+async def _head_arxiv_src(base: str) -> HeadInfo:
+    """轻量 ``HEAD /src/{base}``（解析最新版本号；404/上游异常转标准 API 错误）。"""
+    import httpx  # noqa: PLC0415 -- 重依赖惰性加载
+
+    url = _src_url(ARXIV_HOST, base, None)
+    try:
+        resp = await _arxiv_client().head(url)
+    except httpx.HTTPError as e:
+        log.warning("arxiv HEAD %s failed: %s", base, e)
+        raise _api_error(502, "arxiv upstream error", "arxiv_upstream") from e
+    if resp.status_code == HTTPStatus.NOT_FOUND:
+        raise _api_error(404, f"arxiv paper not found: {base}", "arxiv_not_found")
+    if resp.status_code != HTTPStatus.OK:
+        raise _api_error(502, f"arxiv upstream: {resp.status_code}", "arxiv_upstream")
+    return _parse_head(resp, str(resp.url), None)
+
+
 _RETRANSLATE_CURSOR = "X-Texlate-Retranslate-Cursor"
 _RetranslateCursor = Annotated[
     str, Field(pattern=r"^[0-9]{1,19}:[0-9]{1,19}:[0-9]{1,18}$")
@@ -169,8 +215,37 @@ def _merge_retry_options(
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端点面平铺
-    """挂载任务域端点（§2.1/§2.2/§2.5 + retranslate）。"""
-    # ------------------------------------------------------------ §2.1 arxiv
+    """挂载任务域端点（含 retranslate）。"""
+
+    @app.get(
+        "/api/arxiv/{arxiv_id:path}/versions",
+        response_model=ArxivVersionsResponse,
+    )
+    async def arxiv_versions(arxiv_id: str) -> Response:
+        """轻量只读探测 arXiv 论文版本列表（``v1..vN`` 升序，按 base ID 缓存 30 分钟）。"""
+        base, _ver = normalize_arxiv_id(arxiv_id)
+        if not valid_id(base):
+            return _json_error(
+                400, f"invalid arxiv id: {arxiv_id!r}", "invalid_arxiv_id"
+            )
+        cached = _versions_cache.get(base)
+        if cached is not None:
+            return JSONResponse(cached)
+        head = await _head_arxiv_src(base)
+        latest = (
+            head.resolved_version
+            if head.resolved_version is not None
+            and 1 <= head.resolved_version <= _ARXIV_VERSION_MAX
+            else None
+        )
+        body: dict[str, Any] = {
+            "arxiv_id": base,
+            "latest": latest,
+            "versions": [f"v{i}" for i in range(1, latest + 1)] if latest else [],
+        }
+        if latest is not None:
+            _versions_cache.put(base, body)
+        return JSONResponse(body)
 
     @app.post(
         "/api/arxiv/{arxiv_id:path}/translate",
@@ -182,7 +257,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         arxiv_id: str,
         payload: Annotated[TranslateRequest, _TRANSLATE_BODY_DEFAULT],
     ) -> Response:
-        """建 arxiv 任务：202 + cache_key dedup/reuse（§2.1）。"""
+        """建 arxiv 任务：202 + cache_key dedup/reuse。"""
         base, ver = normalize_arxiv_id(arxiv_id)
         if not valid_id(base):
             return _json_error(
@@ -190,7 +265,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             )
         options = payload.options.model_dump(exclude_unset=True)
         if payload.glossary:
-            # 顶层 glossary 覆盖 options 同键，须在序列化上限校验前注入
+            # 需在序列化上限校验前写入顶层 glossary
             options["glossary"] = payload.glossary
         options = _clean_task_options(options)
         model, target_lang = deps.resolve_model_lang(
@@ -206,18 +281,16 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         kind = "arxiv_html" if source == "html" else "arxiv"
         effort = deps.reasoning_effort_for(request, model)
         if effort:
-            # options_json 是任务实际运行参数的持久化面——share cache_key
-            # 重算与 retry 同源，不靠当前渠道表回放历史产物。
+            # 持久化到 options_json，供 cache_key 重算与 retry 同源复用
             options["reasoning_effort"] = effort
         auth = deps.auth(request)
-        cache_key = cache_key_for(
+        cache_key = task_cache_key(
             arxiv_id=base,
             version=ver,
             model=model,
             target_lang=target_lang,
             api_key=auth.api_key,
             source=source,
-            front_matter=front_matter_of(options),
             reasoning_effort=effort,
             options=options,
             config={
@@ -242,8 +315,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         )
         return _accepted(row, status, extra)
 
-    # ------------------------------------------------------------ §2.2 task/SSE
-
     @app.get(
         "/api/task/{task_id}",
         response_model=TaskSnapshot,
@@ -256,13 +327,16 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         # RFC 9110：媒体类型大小写不敏感——TEXT/EVENT-STREAM 也应进 SSE
         if "text/event-stream" not in accept.lower():
             return JSONResponse(deps.snapshot(task_id))
+        raw_after = (
+            request.headers.get("last-event-id")
+            or request.query_params.get("after")
+            or "0"
+        )
         try:
-            last_id = int(request.headers.get("last-event-id", "0") or 0)
+            last_id = int(raw_after)
         except ValueError:
             last_id = 0
-        # SQLite 绑参 int64 界——超界声明夹到界值（语义=客户端已见至该 seq，
-        # 大值→无重放，负值→全量重放）；不夹则 events_since OverflowError
-        # 在 snapshot 帧发出后炸断流。
+        # 钳位至 SQLite int64 范围，防 events_since 抛 OverflowError 断流
         last_id = max(-(2**63), min(last_id, 2**63 - 1))
 
         async def gen() -> AsyncIterator[dict[str, Any]]:
@@ -282,8 +356,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         request: Request,
         task_id: str,
         offset: Annotated[int, Query(ge=0)] = 0,
-        # 声明上限必须与 store 钳位同值——高于 CHUNKS_PAGE_MAX 的 limit
-        # 会拿 200 却静默丢尾页（clamp 不回告）
+        # 与 store 钳位同值，避免传参超限却静默丢尾页
         limit: Annotated[int, Query(ge=1, le=CHUNKS_PAGE_MAX)] = 200,
         seqs: str = "",
         cursor: Annotated[
@@ -349,8 +422,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             headers=headers,
         )
 
-    # ------------------------------------------------------------ §2.5 helpers
-
     @app.get("/api/tasks", response_model=TaskListResponse)
     async def tasks_list(
         request: Request,
@@ -395,10 +466,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
 
         read_at = await asyncio.to_thread(reading_times)
 
-        # error_json 列可经直写腐化——坏 JSON/非 dict 按「无错」None 收，
-        # 不许单格坏值 500 掉列表端点（store.snapshot/row_json 同款容错口径）。
-        # 列表仅保留标量错误摘要（并截断超长 message），剔除 fixloop/precheck 等
-        # 嵌套诊断大包，完整日志经 /api/task/{id} 查看。
+        # 容错解析并剥离嵌套诊断字段，仅保留截断后的标量摘要
         def _err_obj(raw: str | None) -> dict[str, Any] | None:
             try:
                 obj = json.loads(raw) if raw else None
@@ -448,7 +516,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                         "error": _err_obj(r["error_json"]),
                         "published_rev": int(r["published_rev"] or 0),
                         "published_engine": r["published_engine"],
-                        # 行快照水位——前端 refresh reconcile 据以拒旧读回退
                         "last_seq": r["last_seq"],
                         "art": task_art(r),
                     }
@@ -533,13 +600,16 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
                 upd_fields["cache_key"] = None
             if (change_main or mock_done) and not row["published_rev"]:
                 await _wipe_retry_artifacts(deps, task_id)
-                if mock_done:
+            if mock_done:
+                upd_fields["tokens"] = 0
+                # 已发布的还是那份模拟译文，等新稿发布时再改；重跑失败不能让它冒充真译文
+                if not row["published_rev"]:
                     upd_fields["is_mock"] = 0
             deps.store.events.clear_warnings(task_id)
+            deps.store.events.append_event(task_id, "round", {})
             deps.store.tasks.update_fields(task_id, **upd_fields)
         except Exception:
-            # 已抢 queued 但清理/写 options 折了——不留 queued 半成品给
-            # dispatcher 捡，转 fault 把责任落回行状态
+            # 清理失败时不留 queued 半成品给调度器拾取
             with suppress(StoreError):
                 deps.store.transition(
                     task_id, "fault", force=True, message="retry 清理失败"
@@ -631,8 +701,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
             return _json_error(
                 409, "这篇还在论文库里，先移到「最近删除」", "invalid_transition"
             )
-        # 先发终帧再删行——task_events FK 挂 tasks(id)，删后 publish 即
-        # 约束违例；publish→delete 间无 await，对并发 retry/cancel 原子
+        # 删前发 done（外键约束）；publish→delete 间无 await
         deps.bus.publish(
             task_id,
             "done",
@@ -641,14 +710,12 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         if not deps.store.tasks.delete_task_guard(
             task_id, blocked=ACTIVE_STATUSES, trashed=True
         ):
-            # 读时终态、删前被并发 retry 激活（跨进程/极端时序）——条件写兜底
             return _json_error(
                 409,
                 f"task {task_id} is active: cancel first",
                 "invalid_transition",
             )
         deps.runner.secrets.pop(task_id, None)
-        # 任务目录可能是 GB 级产物树——rmtree 重 I/O 卸出 loop
         await deps.drop_task_dir(task_id)
         return JSONResponse({"task_id": task_id, "status": "deleted"})
 

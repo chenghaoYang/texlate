@@ -4,6 +4,7 @@ import { pick } from "../../i18n/pick";
 
 export const c = pick(
     {
+        copy: "复制",
         lookUp: {
             idle: "联网查这一条",
             busy: "正在查…",
@@ -13,6 +14,7 @@ export const c = pick(
         keyRefused: "这个密钥没有通过，检查一下再试",
     },
     {
+        copy: "Copy",
         lookUp: {
             idle: "Look This One Up Online",
             busy: "Looking It Up…",

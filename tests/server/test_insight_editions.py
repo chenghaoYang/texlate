@@ -21,10 +21,10 @@ from conftest import (
 from insight_kit import CLAIM, EARLY, METHOD, NEXT, PAGES, TRUST, Agent, Paper, block
 from starlette.testclient import TestClient
 
+from texlate.llm.mock import MockTranslator
 from texlate.server.evidence import Pages
 from texlate.server.explore import compose, issues
 from texlate.server.explore.originals import Originals
-from texlate.xlat.mock import MockTranslator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

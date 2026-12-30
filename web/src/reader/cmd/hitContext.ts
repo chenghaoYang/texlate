@@ -1,7 +1,7 @@
 // hitctx —— 命中语境快照 + 选区工具 + O(命中锚数) coveredChunks 解析器。
 // 合并原 cmd/hitctx.ts + sel/coveredChunks.ts + sel/selection.ts。
 
-import type { Ctx } from "./commands";
+import { extractArxivId, isSameArxiv } from "../../arxivId";
 import { textIn } from "./plainText";
 import { extractRefIds } from "../cite/citations";
 import { mathTexSync } from "../cite/copyLatex";
@@ -190,7 +190,11 @@ export type PaneSide = "en" | "zh";
 export interface HitSel {
     text: string;
     trimmed: string;
+    /** 选中的字里有别的论文的 arXiv 编号 */
+    arxivId: string | null;
     inChunk: boolean;
+    /** 选区没有跨出一段 */
+    singleChunk: boolean;
     chunks: string[];
     range: Range | null;
 }
@@ -230,7 +234,6 @@ export interface HitChunk {
     hasZh: boolean;
     zhUntranslated: boolean;
     hasNontext: boolean;
-    hasPh: boolean;
 }
 
 export interface Caps {
@@ -272,6 +275,7 @@ export interface HitDeps {
     hasText?(key: string, lang: PaneSide): boolean;
     zhUntranslated?(key: string): boolean;
     citeIndex?: CiteLookup;
+    currentArxivId?: string | null;
     dests?: ReadonlySet<string>;
     normalizePdfText?(text: string): string;
     caps?: Partial<Caps>;
@@ -285,9 +289,9 @@ const normSide = (raw: string | null): PaneSide | null =>
           : null;
 
 export const MATH_SEL = "math, .katex, mjx-container";
+const NONTEXT_SEL = "table, math, img, svg, figure, video, canvas, iframe";
 const CITE_SEL =
     "a.cite-ref, .ltx_cite, a.ltx_ref[href^='#'], a[href^='#bib.'], a[href^='#cite.'], section.linkAnnotation a[href^='#']";
-const NONTEXT_SEL = "table, math, img, svg, figure, video, canvas, iframe";
 
 function mathmlOf(mathEl: Element): string | null {
     const m =
@@ -539,17 +543,33 @@ export function snapshotHit(
               // 独占一行的公式属于它所在的那一段
               target?.closest(".read-p")?.querySelector("[data-chunk]") ??
               null);
-    const pdfPosOfTarget = (): Pos | null => {
-        if (deps.pdfPos) return deps.pdfPos;
-        const pg = target?.closest<HTMLElement>("[data-page-number]");
+    const pdfPosAt = (
+        node: Node | null | undefined,
+        x?: number,
+        y?: number,
+    ): Pos | null => {
+        const el = node
+            ? node.nodeType === 1
+                ? (node as Element)
+                : node.parentElement
+            : null;
+        const pg = el?.closest<HTMLElement>("[data-page-number]");
         if (!pg) return null;
         const page = Number(pg.getAttribute("data-page-number"));
         if (!Number.isFinite(page) || page < 1) return null;
         const pr = pg.getBoundingClientRect();
-        const tr = target?.getBoundingClientRect();
-        if (!(pr.height > 0) || !tr) return { page, fraction: 0 };
-        const cx = tr.left + tr.width / 2;
-        const cy = tr.top + tr.height / 2;
+        if (!(pr.height > 0)) return { page, fraction: 0 };
+        let cx: number;
+        let cy: number;
+        if (x != null && y != null) {
+            cx = x;
+            cy = y;
+        } else {
+            const tr = el?.getBoundingClientRect();
+            if (!tr) return { page, fraction: 0 };
+            cx = tr.left + tr.width / 2;
+            cy = tr.top + tr.height / 2;
+        }
         return {
             page,
             fraction: Math.min(Math.max((cy - pr.top) / pr.height, 0), 1),
@@ -559,6 +579,7 @@ export function snapshotHit(
                     : 0,
         };
     };
+    const pdfPosOfTarget = (): Pos | null => deps.pdfPos ?? pdfPosAt(target);
     const pdfSeq = (() => {
         if (view !== "pdf") return null;
         const marked = chunkEl ? seqOfMarkedSpan(chunkEl) : null;
@@ -604,7 +625,6 @@ export function snapshotHit(
             (paneSide === "zh" && !!chunkEl?.querySelector(".chunk-badge")) ||
             (chunkKey != null && (deps.zhUntranslated?.(chunkKey) ?? false)),
         hasNontext: !!chunkEl?.querySelector(NONTEXT_SEL),
-        hasPh: !!chunkEl?.querySelector("[data-ph]"),
     };
 
     const caps: Caps = {
@@ -618,11 +638,56 @@ export function snapshotHit(
         ...deps.caps,
     };
 
+    const selTrimmed = selText.trim();
+    const rawSelArxiv = selTrimmed ? extractArxivId(selTrimmed) : null;
+    const selArxivId =
+        rawSelArxiv && !isSameArxiv(rawSelArxiv, deps.currentArxivId)
+            ? rawSelArxiv
+            : null;
+
+    const isPdfSingleChunk = (): boolean => {
+        if (view !== "pdf" || chunks.length !== 0 || intSeq == null) {
+            return false;
+        }
+        if (
+            !range ||
+            !deps.seqIndex ||
+            typeof range.getClientRects !== "function"
+        ) {
+            return true;
+        }
+        const rects = [...range.getClientRects()].filter(
+            (r) => r.width > 0 && r.height > 0,
+        );
+        if (!rects.length) return true;
+        const first = rects[0]!;
+        const last = rects[rects.length - 1]!;
+        const sPos = pdfPosAt(
+            range.startContainer,
+            first.left,
+            first.top + first.height / 2,
+        );
+        const ePos = pdfPosAt(
+            range.endContainer,
+            last.right,
+            last.top + last.height / 2,
+        );
+        const sSeq = sPos ? containingSeqIn(deps.seqIndex, sPos) : null;
+        const eSeq = ePos ? containingSeqIn(deps.seqIndex, ePos) : null;
+        if (sSeq != null && eSeq != null) return sSeq === eSeq;
+        return (
+            (sSeq == null || sSeq === intSeq) &&
+            (eSeq == null || eSeq === intSeq)
+        );
+    };
+
     return {
         sel: {
             text: selText,
-            trimmed: selText.trim(),
+            trimmed: selTrimmed,
+            arxivId: selArxivId,
             inChunk,
+            singleChunk: chunks.length === 1 || isPdfSingleChunk(),
             chunks,
             range,
         },
@@ -636,77 +701,3 @@ export function snapshotHit(
         target,
     };
 }
-
-export function flattenCtx(hit: HitCtx): Ctx {
-    return {
-        "sel.text": hit.sel.trimmed,
-        "sel.inChunk": hit.sel.inChunk,
-        "sel.chunks": hit.sel.chunks.length > 0,
-        "cite.targetKind": hit.cite.targetKind,
-        "cite.targetExists": hit.cite.targetExists,
-        "cite.bibkey": hit.cite.bibkey,
-        "cite.entryText": hit.cite.entryText,
-        "cite.cardFillable": hit.cite.cardFillable,
-        "cite.arxivId": hit.cite.arxivId,
-        "cite.doi": hit.cite.doi,
-        "math.tex": hit.math.tex,
-        "math.mathml": hit.math.mathml,
-        "sent.sid": hit.sent?.sid ?? null,
-        "sent.bead": hit.sent?.bead ?? null,
-        "chunk.seq": hit.chunk.key,
-        "chunk.intSeq": hit.chunk.intSeq !== null,
-        "chunk.kind": hit.chunk.kind,
-        "chunk.counterpartAvail": hit.chunk.counterpartAvail,
-        "chunk.pending": hit.chunk.pending,
-        "chunk.hasEn": hit.chunk.hasEn,
-        "chunk.hasZh": hit.chunk.hasZh,
-        "chunk.zhUntranslated": hit.chunk.zhUntranslated,
-        "chunk.hasNontext": hit.chunk.hasNontext,
-        "chunk.hasPh": hit.chunk.hasPh,
-        view: hit.view,
-        paneSide: hit.paneSide,
-        "caps.findInPane": hit.caps.findInPane,
-        "caps.assist": hit.caps.assist,
-        "caps.retx": hit.caps.retx,
-        "caps.discover": hit.caps.discover,
-        "caps.navBack": hit.caps.navBack,
-        "caps.navFwd": hit.caps.navFwd,
-        "caps.linkScheme": hit.caps.linkScheme,
-    };
-}
-
-export const CTX_KEYS: readonly string[] = [
-    "sel.text",
-    "sel.inChunk",
-    "sel.chunks",
-    "cite.targetKind",
-    "cite.targetExists",
-    "cite.bibkey",
-    "cite.entryText",
-    "cite.cardFillable",
-    "cite.arxivId",
-    "cite.doi",
-    "math.tex",
-    "math.mathml",
-    "sent.sid",
-    "sent.bead",
-    "chunk.seq",
-    "chunk.intSeq",
-    "chunk.kind",
-    "chunk.counterpartAvail",
-    "chunk.pending",
-    "chunk.hasEn",
-    "chunk.hasZh",
-    "chunk.zhUntranslated",
-    "chunk.hasNontext",
-    "chunk.hasPh",
-    "view",
-    "paneSide",
-    "caps.findInPane",
-    "caps.assist",
-    "caps.retx",
-    "caps.discover",
-    "caps.navBack",
-    "caps.navFwd",
-    "caps.linkScheme",
-];

@@ -894,6 +894,29 @@ main.page.headed.lib {
     padding: 0;
     list-style: none;
 }
+.lib-editions li {
+    position: relative;
+}
+/* 删除键平时不在，指到这一行或键盘走到时才出现，文字给它让位 */
+.lib-editions .ui-icon {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    opacity: 0;
+    translate: 0 -50%;
+    transition: opacity var(--fade);
+}
+.lib-editions li:is(:hover, :focus-within) .ui-icon {
+    opacity: 1;
+}
+.lib-editions li:has(.ui-icon) a {
+    padding-right: 40px;
+}
+@media (hover: none) {
+    .lib-editions .ui-icon {
+        opacity: 1;
+    }
+}
 .lib-editions a {
     display: flex;
     gap: 8px;

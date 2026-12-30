@@ -107,12 +107,17 @@ export class Cover {
 
 const covers = new WeakMap<object, Cover>();
 
-/** 新开一块要逐点读的画布 */
-export function easel(width: number, height: number, alpha = true): Draw {
+/** 新开一块画布。多数要逐点读回来，不读的可以交给显卡 */
+export function easel(
+    width: number,
+    height: number,
+    alpha = true,
+    willReadFrequently = true,
+): Draw {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext("2d", { alpha, willReadFrequently: true });
+    const ctx = canvas.getContext("2d", { alpha, willReadFrequently });
     if (!ctx) throw new Error("no 2d context");
     return ctx;
 }

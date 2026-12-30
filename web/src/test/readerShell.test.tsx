@@ -23,6 +23,7 @@ import { ApiError, type TaskSnapshot } from "../api/client";
 import { immersive, resetRouterForTest, route } from "../router";
 import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
+import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { lastView } from "../reader/state/views";
 import { taskStore } from "../stores/tasks";
 import { MenuHost } from "../ui/menu";
@@ -56,6 +57,7 @@ const menu = async () => {
 };
 
 beforeEach(() => {
+    clearReadingCacheForTest();
     localStorage.clear();
     window.location.hash = `#/reader/${TID}`;
     resetRouterForTest();

@@ -1,6 +1,6 @@
 // keymap + EscStack —— 阅读器里要看场合的键：C 与 L 看选中了什么，退格与 ⌥← 看有没有跳转过，
 // Esc 看开着哪一层。换视图、翻页、缩放这些随时可用的键登记在命令表里，见 pageCommands.ts。
-// 所有浮层（editor > cite > find > menu > tools > sel > sent）都经这一个 EscStack 逐层收起。
+// 所有浮层（lightbox > editor > cite > find > menu > tools > sel > sent）都经这一个 EscStack 逐层收起。
 
 import { composing, isSingle, overlayOpen, singleKeys } from "../../ui/keys";
 import { collapseSelection, hasLiveSelection } from "./hitContext";
@@ -8,6 +8,7 @@ import { collapseSelection, hasLiveSelection } from "./hitContext";
 // ---------------------------------------------------------------- EscStack
 
 export const ESC_ORDER = [
+    "lightbox",
     "editor",
     "cite",
     "find",
@@ -102,6 +103,8 @@ export interface KeymapHooks {
     close?(layer: string): void;
     inFindbar?(target: EventTarget | null): boolean;
     hasSelection?(): boolean;
+    /** 眼前这一页有自己的查找条；没有时 Ctrl+F 留给浏览器 */
+    canFind?(): boolean;
     onCite?(target: EventTarget | null): boolean;
     pdfjs?(): { armed?: boolean; selected?: boolean };
     timing?(ms: number): void;
@@ -130,7 +133,7 @@ export function ctxName(t: EventTarget | null): string {
             : he.tagName === "INPUT"
               ? "fbInput"
               : "fbBtn";
-    if (he.closest?.(".cite-card")) return "cardBtn";
+    if (he.closest?.(".reader-pop")) return "cardBtn";
     if (he.isContentEditable) return "ce";
     if (he.tagName === "TEXTAREA") return "ta";
     if (he.tagName === "SELECT") return "sel";
@@ -140,6 +143,24 @@ export function ctxName(t: EventTarget | null): string {
     if (he.tagName === "BUTTON") return "btn";
     if (he.closest?.(".pane")) return "viewer";
     return he.className ? String(he.className).split(" ")[0]! : he.tagName;
+}
+
+/** 放大的图里 Tab 停得住的地方 */
+const LIGHTBOX_STOPS =
+    ".fig-lightbox button:not(:disabled), .fig-lightbox [tabindex]:not([tabindex='-1'])";
+
+/** 放大的图开着时，Tab 在它的按钮之间转圈，查找不起作用；后面的页面收不到按键 */
+function holdInLightbox(e: KeyboardEvent, doc: Document): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")
+        e.preventDefault();
+    else if (e.key === "Tab") {
+        e.preventDefault();
+        const stops = [...doc.querySelectorAll<HTMLElement>(LIGHTBOX_STOPS)];
+        const at = stops.indexOf(doc.activeElement as HTMLElement);
+        const next = e.shiftKey ? (at <= 0 ? stops.length : at) - 1 : at + 1;
+        stops[next % stops.length]?.focus();
+    }
+    e.stopImmediatePropagation();
 }
 
 export function attachReaderKeys(
@@ -198,23 +219,33 @@ export function attachReaderKeys(
                 ms: performance.now() - t0,
             });
 
-        // 1. 输入法组字，或者有面板、菜单盖在上面
+        // 1. 放大的图盖住了整页：Tab 只在它里面走，⌘F 也不去翻后面的论文，只有 Esc 照常收
+        if (stack.isOpen("lightbox") && e.key !== "Escape") {
+            if (!composing(e)) holdInLightbox(e, doc);
+            pass();
+            return;
+        }
+        // 2. 输入法组字，或者有面板、菜单盖在上面
         if (composing(e) || overlayOpen()) {
             pass();
             return;
         }
-        // 2. 没有 ⌘ 键的系统上用 Ctrl+F 查找；⌘F 在命令表里
+        // 3. 没有 ⌘ 键的系统上用 Ctrl+F 查找；⌘F 在命令表里
         if (e.ctrlKey && e.key.toLowerCase() === "f") {
+            if (hooks.canFind?.() === false) {
+                pass();
+                return;
+            }
             e.preventDefault();
             done("ui:find");
             return;
         }
-        // 3. 输入控件（.findbar 内 Esc 放行入统一 EscStack，按 editor > cite > find 塌层）
+        // 4. 输入控件（.findbar 内 Esc 放行入统一 EscStack，按 editor > cite > find 塌层）
         if (inInput(e.target) && !(e.key === "Escape" && inFindbar(e.target))) {
             pass();
             return;
         }
-        // 4. Esc 层栈：一次恰好塌一层
+        // 5. Esc 层栈：一次恰好塌一层
         if (e.key === "Escape") {
             const col = stack.collapseTop();
             if (!col) {
@@ -230,7 +261,7 @@ export function attachReaderKeys(
             done(`esc:${col.layer}`);
             return;
         }
-        // 5. Alt+←→
+        // 6. Alt+←→
         if (e.altKey && !e.ctrlKey && !e.metaKey) {
             if (e.key === "ArrowLeft") {
                 e.preventDefault();
@@ -245,17 +276,17 @@ export function attachReaderKeys(
             pass();
             return;
         }
-        // 6. 带其他修饰键的，以及按住不放的，都不归这里
+        // 7. 带其他修饰键的，以及按住不放的，都不归这里
         if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
             pass();
             return;
         }
-        // 7. pdf.js 编辑器选中态占有 Backspace/Delete
+        // 8. pdf.js 编辑器选中态占有 Backspace/Delete
         if (pdfjs().selected && (e.key === "Backspace" || e.key === "Delete")) {
             done("pdfjs:own");
             return;
         }
-        // 8. 设置里关掉了单字母快捷键
+        // 9. 设置里关掉了单字母快捷键
         if (singleKeys.get() === "off" && isSingle(e.key)) {
             pass();
             return;

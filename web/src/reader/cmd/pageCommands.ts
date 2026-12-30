@@ -18,17 +18,12 @@ const VIEWS: Record<Mode, { icon: IconName; aliases: string[] }> = {
     insight: { icon: "sparkle", aliases: ["insight", "summary", "解读"] },
 };
 
-/** 打开当前这一栏的查找条 */
-export function openFind(store: ReaderStore): void {
-    const pane = store.handles()[store.active()];
-    if (pane && "openFind" in pane) pane.openFind();
-}
-
 /** 须在阅读页组件内调用；more 是「…」里的那些，没有译稿可读时也可能有几样 */
 export function providePageCommands(
     store: ReaderStore,
     nav: NavController,
     more: () => Command[],
+    find: () => void,
 ): void {
     // 还在翻译时也能换着看进度和精读；只剩一个视图就没得换
     const views = (): Command[] =>
@@ -52,10 +47,12 @@ export function providePageCommands(
                 label: rc.find,
                 icon: "search",
                 keys: "⌘F",
+                also: ["/"],
                 aliases: ["find", "search"],
                 menu: "edit",
-                disabled,
-                run: () => openFind(store),
+                // 精读页是普通网页，留给浏览器自己找
+                disabled: store.mode() === "insight",
+                run: find,
             },
             {
                 id: "reader-previous",

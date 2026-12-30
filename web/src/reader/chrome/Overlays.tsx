@@ -1,4 +1,4 @@
-// 盖在页面上的几样：右键菜单、选中文字后的浮条、参考文献与公式的卡片、参考文献清单。
+// 盖在页面上的几样：查找条、右键菜单、选中文字后的浮条、参考文献、公式与 arXiv 编号的卡片、参考文献清单。
 
 import { Show } from "solid-js";
 import { t } from "../../i18n";
@@ -6,11 +6,14 @@ import { keptRefs } from "../../stores/keptRefs";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
+import ArxivCard from "../cards/ArxivCard";
 import CiteCard, { CiteCardBody } from "../cards/CiteCard";
 import LatexCard from "../cards/LatexCard";
 import RefsPanel from "../cards/RefsPanel";
 import type { CommandBus } from "../state/commandBus";
+import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+import Finder from "./Finder";
 import { FloatBar } from "./FloatBar";
 
 type Shown = NonNullable<ReturnType<CommandBus["menuCard"]>>;
@@ -62,10 +65,21 @@ function PinnedCite(props: {
 
 export default function Overlays(props: {
     store: ReaderStore;
+    nav: NavController;
     cmd: CommandBus;
 }) {
     return (
         <>
+            <Show when={props.cmd.panesEl()}>
+                {(row) => (
+                    <Finder
+                        store={props.store}
+                        nav={props.nav}
+                        cmd={props.cmd}
+                        row={row()}
+                    />
+                )}
+            </Show>
             {props.cmd.ctxm.menu()}
             <Show when={settingsStore.floatbar()}>
                 <FloatBar
@@ -103,6 +117,17 @@ export default function Overlays(props: {
                             toast.ok(props.cmd.copiedCharsMsg(n, approx))
                         }
                         onCopyFail={() => toast.err(t.reader.copyLatex.failed)}
+                    />
+                )}
+            </Show>
+            <Show when={props.cmd.arxivCard()} keyed>
+                {(shown) => (
+                    <ArxivCard
+                        shown={shown}
+                        onClose={() => props.cmd.closeArxivCard()}
+                        onEnter={() => props.cmd.arxivCardEnter()}
+                        onLeave={() => props.cmd.arxivCardLeave()}
+                        onTranslate={() => props.cmd.ct.submit(shown.id)}
                     />
                 )}
             </Show>

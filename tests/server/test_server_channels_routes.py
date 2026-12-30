@@ -12,7 +12,8 @@ from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from texlate import channels
+from texlate.llm import channels
+from texlate.llm.channels import routing
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,9 +142,10 @@ class TestGetPut:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """渠道级冷却中 → cooling 出 id；pin 冷却渠道 → active_id 空（无路由）。"""
-        from texlate import channels as ch  # noqa: PLC0415
+        from texlate.llm import channels as ch  # noqa: PLC0415
 
         cd = ch.Cooldowns()
+        monkeypatch.setattr(routing, "cooldowns", cd)
         monkeypatch.setattr(ch, "cooldowns", cd)
         _put_channels(client, [_channel("ch-a")])
         r = client.post("/api/channels/route", json={"channel_id": "ch-a", "model": ""})
@@ -160,7 +162,7 @@ class TestGetPut:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """换了密钥就立刻能用；只改名字或先后的渠道照旧冷却。"""
-        from texlate import channels as ch  # noqa: PLC0415
+        from texlate.llm import channels as ch  # noqa: PLC0415
 
         cd = ch.Cooldowns()
         monkeypatch.setattr(ch, "cooldowns", cd)
@@ -194,7 +196,8 @@ class TestGetPut:
     ) -> None:
         """只有模型歇着时，渠道不在 cooling 里，也仍然不是缺密钥。"""
         cd = channels.Cooldowns()
-        monkeypatch.setattr(channels, "cooldowns", cd)
+        for owner in (channels, routing):
+            monkeypatch.setattr(owner, "cooldowns", cd)
         _put_channels(client, [_channel("ch-a")])
         cd.mark("ch-a", "m1", 300.0)
         body = client.get("/api/channels").json()
@@ -283,7 +286,7 @@ class TestPresets:
 class TestProbe:
     def _stub(self, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         """打桩路由面 probe_channel；返回调用记录表。"""
-        from texlate.channels import ProbeReport  # noqa: PLC0415
+        from texlate.llm.channels import ProbeReport  # noqa: PLC0415
 
         calls: list[dict[str, Any]] = []
 
@@ -338,7 +341,7 @@ class TestProbe:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """测通的模型立刻恢复使用，没测的模型照旧冷却。"""
-        from texlate import channels as ch  # noqa: PLC0415
+        from texlate.llm import channels as ch  # noqa: PLC0415
 
         cd = ch.Cooldowns()
         monkeypatch.setattr(ch, "cooldowns", cd)

@@ -58,6 +58,8 @@ interface Given {
     loading?: Promise<void>;
     /** arXiv 上的论文，键为编号；没有写到的查不到 */
     arxiv?: Record<string, Partial<ArxivPaper>>;
+    /** arXiv 上最新是第几版，键为不带版本号的编号；没有写到的问不到 */
+    versions?: Record<string, number>;
     /** 按题目能查到的 */
     hits?: DiscoverHit[];
     /** 正在翻译的论文分成的页，每个数是这一页译好了多少 */
@@ -76,6 +78,7 @@ export async function openTranslate({
     tasks = [],
     loading,
     arxiv = {},
+    versions = {},
     hits = [],
     proof = [],
     health = HEALTHY,
@@ -142,6 +145,18 @@ export async function openTranslate({
                         ]),
                 ),
             }),
+        ),
+        versions: vi.spyOn(api, "arxivVersions").mockImplementation((id) =>
+            versions[id]
+                ? Promise.resolve({
+                      arxiv_id: id,
+                      latest: versions[id],
+                      versions: Array.from(
+                          { length: versions[id] },
+                          (_, at) => `v${at + 1}`,
+                      ),
+                  })
+                : Promise.reject(new Error("offline")),
         ),
         translate: vi
             .spyOn(api, "translate")

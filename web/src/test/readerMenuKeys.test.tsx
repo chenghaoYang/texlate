@@ -22,6 +22,7 @@ vi.mock("../reader/panes/PdfPane", () => ({ default: () => null }));
 
 import { render } from "solid-js/web";
 import Reader from "../pages/Reader";
+import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { bindCommandKeys } from "../ui/commands";
 import { $$, text } from "./_dom";
 import { row, textPaper } from "./_readerkit";
@@ -46,6 +47,7 @@ const menu = () => $$(".ctx-menu").length;
 const line = () => $$('.pane-html[data-side="translated"] [data-chunk]')[0];
 
 beforeEach(async () => {
+    clearReadingCacheForTest();
     written.length = 0;
     mocks.snapshot.mockReset().mockResolvedValue({
         task_id: TID,

@@ -6,7 +6,7 @@
 
 1. L0 纯净性：``core`` 零导入任何其他 ``texlate.*`` 包；
 2. 零包级循环依赖：全顶层包/模块 Tarjan SCC 均无大小 >1 的强连通分量；
-3. L1 严格隔离：``compile`` / ``latex`` / ``arxiv`` / ``export`` / ``xlat``
+3. L1 严格隔离：``compile`` / ``latex`` / ``arxiv`` / ``formats`` / ``llm``
    各禁止跨向非法同层/上层包；
 4. 常青模块零 PEP 562 ``def __getattr__`` 门面；
 5. 废弃历史模块/目录（``patchseams.py`` / ``textutil/`` / ``chunk.py`` /
@@ -27,19 +27,29 @@ SRC_ROOT: Final = Path(__file__).resolve().parent.parent / "src" / "texlate"
 
 #: L1 隔离禁令表：包名 → 禁止依赖的顶层包名集合（含上层 L2 ``pipeline`` 与 L3 ``server``/``cli``）。
 L1_FORBIDDEN: Final[dict[str, frozenset[str]]] = {
-    "channels": frozenset(
-        {"arxiv", "latex", "compile", "export", "pipeline", "server", "cli"}
+    "llm": frozenset(
+        {"arxiv", "latex", "compile", "formats", "pipeline", "server", "cli"}
     ),
     "compile": frozenset(
-        {"arxiv", "xlat", "pipeline", "repair", "pipecore", "server", "cli", "e2e"}
+        {
+            "arxiv",
+            "llm",
+            "formats",
+            "pipeline",
+            "repair",
+            "pipecore",
+            "server",
+            "cli",
+            "e2e",
+        }
     ),
     "latex": frozenset(
-        {"arxiv", "xlat", "compile", "export", "pipeline", "server", "cli"}
+        {"arxiv", "llm", "compile", "formats", "pipeline", "server", "cli"}
     ),
     "arxiv": frozenset(
-        {"latex", "xlat", "compile", "export", "pipeline", "server", "cli"}
+        {"latex", "llm", "compile", "formats", "pipeline", "server", "cli"}
     ),
-    "export": frozenset(
+    "formats": frozenset(
         {
             "arxiv",
             "latex",
@@ -53,7 +63,6 @@ L1_FORBIDDEN: Final[dict[str, frozenset[str]]] = {
             "cli",
         }
     ),
-    "xlat": frozenset({"arxiv", "compile", "export", "pipeline", "server", "cli"}),
 }
 
 #: L2 隔离禁令表：唯一编排层 ``pipeline`` 严禁依赖 L3（``server`` / ``cli``）。
@@ -64,6 +73,7 @@ L2_FORBIDDEN: Final[dict[str, frozenset[str]]] = {
 #: 必须永久不存在的历史文件/目录（相对 ``src/texlate/``）。
 FORBIDDEN_PATHS: Final = (
     "compile/patchseams.py",
+    "core/nets.py",
     "compile/fixloop",
     "compile/normalize",
     "compile/inject.py",
@@ -74,6 +84,10 @@ FORBIDDEN_PATHS: Final = (
     "compile/engine/_tectonic.py",
     "compile/engine/_xelatex",
     "validate",
+    "channels",
+    "xlat",
+    "export",
+    "llm/pipeline",
     "xlat/intercept.py",
     "align.py",
     "server/seqpos",
@@ -89,6 +103,9 @@ FORBIDDEN_PATHS: Final = (
     "server/worker",
     "server/babeldoc.py",
     "server/channels",
+    "server/http.py",
+    "server/bibexport.py",
+    "server/srccut.py",
     "server/routers/compat.py",
     "server/validate.py",
 )
@@ -228,6 +245,128 @@ def _tarjan_cycles(edges: dict[str, set[str]]) -> list[list[str]]:
     return st.cycles
 
 
+def _subpkg_node(pkg_root: Path, name: str) -> str:
+    if (pkg_root / name).is_dir() or (pkg_root / f"{name}.py").is_file():
+        return name if (pkg_root / name).is_dir() else f"@{name}"
+    return "@__init__"
+
+
+def _collect_subpkg_import_from(
+    node: ast.ImportFrom,
+    pkg_name: str,
+    pkg_root: Path,
+    cur_pkg_parts: list[str],
+    deps: list[tuple[str, int, str]],
+) -> None:
+    prefix = f"texlate.{pkg_name}."
+    if node.level == 0 and node.module:
+        if node.module == f"texlate.{pkg_name}":
+            deps.extend(
+                (_subpkg_node(pkg_root, alias.name), node.lineno, alias.name)
+                for alias in node.names
+            )
+        elif node.module.startswith(prefix):
+            head = node.module[len(prefix) :].split(".")[0]
+            deps.append((_subpkg_node(pkg_root, head), node.lineno, node.module))
+    elif node.level > 0:
+        up = node.level - 1
+        if up > len(cur_pkg_parts):
+            return
+        base = cur_pkg_parts[: len(cur_pkg_parts) - up]
+        if base:
+            deps.append((_subpkg_node(pkg_root, base[0]), node.lineno, f".{base[0]}"))
+        elif node.module:
+            head = node.module.split(".")[0]
+            deps.append((_subpkg_node(pkg_root, head), node.lineno, f".{node.module}"))
+        else:
+            deps.extend(
+                (_subpkg_node(pkg_root, alias.name), node.lineno, f".{alias.name}")
+                for alias in node.names
+            )
+
+
+def _extract_import_module_target(
+    node: ast.Call, pkg_name: str, pkg_root: Path
+) -> tuple[str, int, str] | None:
+    if not (_is_import_module_call(node) and node.args):
+        return None
+    arg0 = node.args[0]
+    if not (isinstance(arg0, ast.Constant) and isinstance(arg0.value, str)):
+        return None
+    prefix = f"texlate.{pkg_name}."
+    target = arg0.value
+    if target.startswith(prefix):
+        head = target[len(prefix) :].split(".")[0]
+        return (_subpkg_node(pkg_root, head), node.lineno, f"import_module({target!r})")
+    if target.startswith(".") and len(node.args) >= 2:  # noqa: PLR2004 -- importlib.import_module(name, package)
+        pkg_arg = node.args[1]
+        if isinstance(pkg_arg, ast.Constant) and isinstance(pkg_arg.value, str):
+            base = pkg_arg.value
+            if base == f"texlate.{pkg_name}" or base.startswith(prefix):
+                rel_base = (
+                    base[len(prefix) :].split(".") if base.startswith(prefix) else []
+                )
+                dots = len(target) - len(target.lstrip("."))
+                mod = target[dots:]
+                up = dots - 1
+                if up <= len(rel_base):
+                    rem = rel_base[: len(rel_base) - up]
+                    head = rem[0] if rem else (mod.split(".")[0] if mod else "__init__")
+                    return (
+                        _subpkg_node(pkg_root, head),
+                        node.lineno,
+                        f"import_module({target!r}, {base!r})",
+                    )
+    return None
+
+
+def _extract_subpkg_deps(
+    py_file: Path, rel: Path, pkg_name: str, pkg_root: Path
+) -> list[tuple[str, int, str]]:
+    """AST 提取单文件对同包内子包/根模块的全部静态与动态依赖。"""
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    cur_pkg_parts = list(rel.with_suffix("").parts[:-1])
+    prefix = f"texlate.{pkg_name}."
+    deps: list[tuple[str, int, str]] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith(prefix):
+                    head = alias.name[len(prefix) :].split(".")[0]
+                    deps.append((_subpkg_node(pkg_root, head), node.lineno, alias.name))
+        elif isinstance(node, ast.ImportFrom):
+            _collect_subpkg_import_from(node, pkg_name, pkg_root, cur_pkg_parts, deps)
+        elif isinstance(node, ast.Call):
+            hit = _extract_import_module_target(node, pkg_name, pkg_root)
+            if hit is not None:
+                deps.append(hit)
+    return deps
+
+
+def _build_subpackage_graph(
+    pkg_name: str,
+) -> tuple[dict[str, set[str]], dict[tuple[str, str], list[str]]]:
+    """扫描 ``src/texlate/<pkg_name>/**/*.py`` 构造子包/根模块有向依赖图。"""
+    pkg_root = SRC_ROOT / pkg_name
+    edges: dict[str, set[str]] = defaultdict(set)
+    locs: dict[tuple[str, str], list[str]] = defaultdict(list)
+
+    for py_file in sorted(pkg_root.rglob("*.py")):
+        rel = py_file.relative_to(pkg_root)
+        src_node = (
+            rel.with_suffix("").parts[0] if len(rel.parts) > 1 else f"@{rel.stem}"
+        )
+        edges.setdefault(src_node, set())
+        for tgt_node, lineno, raw in _extract_subpkg_deps(
+            py_file, rel, pkg_name, pkg_root
+        ):
+            if tgt_node != src_node:
+                edges[src_node].add(tgt_node)
+                locs[(src_node, tgt_node)].append(f"{rel.as_posix()}:{lineno} ({raw})")
+    return edges, locs
+
+
 # ---------------------------------------------------------------- 门禁用例
 def test_l0_core_has_zero_non_core_texlate_imports() -> None:
     """L0 铁律：``core/`` 不得导入任何其他 ``texlate.*`` 包（静态与动态均零）。"""
@@ -253,6 +392,27 @@ def test_zero_package_level_cycles_tarjan_scc() -> None:
                 if b in s
             )
         pytest.fail("Package-level import cycles detected:\n" + "\n".join(lines))
+
+
+@pytest.mark.parametrize("pkg", ["compile", "llm"])
+def test_zero_subpackage_cycles_tarjan_scc(pkg: str) -> None:
+    """``compile/`` 与 ``llm/`` 内部子包与根模块构成严格 DAG（Tarjan SCC 零环）。"""
+    edges, locs = _build_subpackage_graph(pkg)
+    cycles = _tarjan_cycles(edges)
+    if cycles:
+        lines: list[str] = []
+        for scc in cycles:
+            s = set(scc)
+            lines.append(f"Cycle SCC in {pkg}/ {scc}:")
+            lines.extend(
+                f"  {a} -> {b}: {locs[(a, b)][:5]}"
+                for a in scc
+                for b in sorted(edges.get(a, ()))
+                if b in s
+            )
+        pytest.fail(
+            f"Subpackage-level import cycles detected in {pkg}/:\n" + "\n".join(lines)
+        )
 
 
 @pytest.mark.parametrize("pkg", sorted(L1_FORBIDDEN))
@@ -348,6 +508,27 @@ def test_cli_to_server_import_allowlist() -> None:
                     )
     assert not violations, "Forbidden cli -> server import(s):\n" + "\n".join(
         violations
+    )
+
+
+def test_no_private_module_filenames() -> None:
+    """全仓 ``src/texlate/`` 永久零非 dunder 私有模块文件名（``_*.py``）与私有目录名（``_*``）。"""
+    offenders = sorted(
+        p.relative_to(SRC_ROOT).as_posix()
+        for p in SRC_ROOT.rglob("_*.py")
+        if p.name not in {"__init__.py", "__main__.py"}
+    )
+    private_dirs = sorted(
+        p.relative_to(SRC_ROOT).as_posix()
+        for p in SRC_ROOT.rglob("_*")
+        if p.is_dir()
+        and p.name != "__pycache__"
+        and not (p.name.startswith("__") and p.name.endswith("__"))
+    )
+    problems = offenders + [f"{d}/" for d in private_dirs]
+    assert not problems, (
+        "Private `_*.py` modules or `_*` directories forbidden in src/texlate/:\n"
+        + "\n".join(problems)
     )
 
 

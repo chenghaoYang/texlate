@@ -20,15 +20,17 @@ import { s } from "../chrome/strings";
 import type { DocId } from "../logic/alignment";
 import { outlineColor } from "../logic/paneUtils";
 import type { PdfOutlineNode, PdfSession } from "../pdf/pdfSession";
+import { interfaceScheme } from "../../theme/preferences";
+import DrawerEdge, { createDrawerSize } from "./DrawerEdge";
 import PdfBookmarks from "./PdfBookmarks";
 
-const THUMB = 132;
 /** 还不知道页面大小时按 A4 留位置 */
 const A4 = 297 / 210;
 
 /** 一页的小样，滚到跟前才画 */
 function Thumb(props: {
     page: number;
+    width: number;
     ratio: number;
     current: boolean;
     session: PdfSession;
@@ -65,7 +67,8 @@ function Thumb(props: {
 
     createEffect(() => {
         const doc = near() && props.session.document();
-        const key = `${props.page}|${props.session.themeEpoch()}`;
+        const wide = props.width;
+        const key = `${props.page}|${wide}|${props.session.themeEpoch()}`;
         if (!doc || drawn === key) return;
         let gone = false;
         let task: { cancel(): void; promise: Promise<void> } | undefined;
@@ -76,7 +79,7 @@ function Thumb(props: {
             const sharp = Math.min(window.devicePixelRatio || 1, 2);
             const { width } = page.getViewport({ scale: 1 });
             const viewport = page.getViewport({
-                scale: (THUMB / width) * sharp,
+                scale: (wide / width) * sharp,
             });
             canvas.width = Math.floor(viewport.width);
             canvas.height = Math.floor(viewport.height);
@@ -109,8 +112,8 @@ function Thumb(props: {
             <canvas
                 ref={(el) => (canvas = el)}
                 style={{
-                    width: `${THUMB}px`,
-                    height: `${Math.round(THUMB * props.ratio)}px`,
+                    width: `${props.width}px`,
+                    height: `${Math.round(props.width * props.ratio)}px`,
                 }}
             />
             <span>{props.page}</span>
@@ -150,7 +153,9 @@ function OutlineItem(props: {
                     style={{
                         "font-weight": props.item.bold ? "700" : undefined,
                         "font-style": props.item.italic ? "italic" : undefined,
-                        color: outlineColor(props.item.color),
+                        color: outlineColor(props.item.color, {
+                            dark: interfaceScheme() === "dark",
+                        }),
                     }}
                     onClick={go}
                 >
@@ -185,6 +190,7 @@ export default function PdfDrawer(props: {
     ref(el: HTMLElement): void;
 }) {
     let panel!: HTMLElement;
+    const size = createDrawerSize();
     const pages = () =>
         Array.from({ length: props.session.numPages() }, (_, i) => i + 1);
     const ratio = () => {
@@ -214,6 +220,7 @@ export default function PdfDrawer(props: {
                 props.ref(el);
             }}
             class="rd-drawer"
+            style={{ width: `${size.now()}px` }}
             aria-label={s[props.drawer]}
         >
             <header>
@@ -251,6 +258,7 @@ export default function PdfDrawer(props: {
                             {(page) => (
                                 <Thumb
                                     page={page}
+                                    width={size.thumb()}
                                     ratio={ratio()}
                                     current={props.page === page}
                                     session={props.session}
@@ -318,6 +326,7 @@ export default function PdfDrawer(props: {
                     </Match>
                 </Switch>
             </div>
+            <DrawerEdge size={size} />
         </aside>
     );
 }

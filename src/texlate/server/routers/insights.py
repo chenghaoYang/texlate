@@ -9,11 +9,11 @@ from fastapi import HTTPException, Request
 
 from texlate.server.http import _api_error, _ApiError
 from texlate.server.insight_service import InsightService
-from texlate.server.schemas.insight import (  # FastAPI 运行时解析注解
-    InsightBatchRequest,  # noqa: TC001
-    InsightIndex,  # noqa: TC001
-    InsightRequest,  # noqa: TC001
-    InsightState,  # noqa: TC001
+from texlate.server.schemas.insight import (
+    InsightBatchRequest,  # noqa: TC001 -- FastAPI 注册端点时需要
+    InsightIndex,  # noqa: TC001 -- FastAPI 注册端点时需要
+    InsightRequest,  # noqa: TC001 -- FastAPI 注册端点时需要
+    InsightState,  # noqa: TC001 -- FastAPI 注册端点时需要
 )
 from texlate.server.settings import server_mode
 

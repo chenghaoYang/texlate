@@ -12,7 +12,7 @@ from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from texlate.server._common import task_file_path
+from texlate.server.common import task_file_path
 from texlate.server.explore.numerals import is_value, numerals
 from texlate.server.explore.passages import readable
 from texlate.server.reading.document import build_document, walk

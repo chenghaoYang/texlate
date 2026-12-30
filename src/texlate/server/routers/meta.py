@@ -30,8 +30,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     async def health() -> dict[str, Any]:
         """``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手、有没有访达与数据目录。"""
         if server_mode() == "server":
-            # 深度探活：db=真实 SELECT 探测（queued_rows 顺带产出队列深度），
-            # 探挂只降 db=False 不 503——健康面只报不掩
+            # 探库失败仅降级 db=False，不返 503
             db_ok = True
             queue_depth: int | None = None
             try:

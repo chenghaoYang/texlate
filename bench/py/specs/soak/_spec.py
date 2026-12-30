@@ -64,7 +64,7 @@ spec = Spec(
         "src/texlate/compile",
         "src/texlate/latex",
         "src/texlate/core",
-        "src/texlate/xlat",
+        "src/texlate/llm",
         "src/texlate/pipeline",
     ],
     lake=True,

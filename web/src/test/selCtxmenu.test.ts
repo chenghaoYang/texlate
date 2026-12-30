@@ -13,7 +13,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 import {
-    cmdLabel,
     menuItemsFor,
     placeMenu,
     placeSubmenu,
@@ -22,7 +21,12 @@ import {
     type CtxMenuOpts,
     type CtxOpen,
 } from "../reader/chrome/ContextMenu";
-import { Registry, type CmdCtx, type Command } from "../reader/cmd/commands";
+import {
+    cmdLabel,
+    Registry,
+    type CmdCtx,
+    type Command,
+} from "../reader/cmd/commands";
 import { t } from "../i18n";
 
 // ------------------------------------------------------------ 纯函数
@@ -419,7 +423,7 @@ describe("menuItemsFor", () => {
             id: "chunk.retx",
             title: "menu.chunk.retx",
             sec: "chunk",
-            enableWhen: "chunk.intSeq", // ctx 缺该键 → disabled
+            enableWhen: () => false,
             run,
         });
         const items = menuItemsFor(r, ctxOf());

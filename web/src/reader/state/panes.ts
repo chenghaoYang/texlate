@@ -1,74 +1,59 @@
-// 一栏挂上来时把它带到该在的地方：先看有没有等着的跳转，再看上次读到哪里，都没有就和
-// 另一栏对齐。换了版本重新挂的那一栏，靠这里回到原来的位置。
+// 一栏挂上来、露出来时把它带到该在的地方：先看有没有等着的跳转，再看上次读到哪里，都没有
+// 就和另一栏对齐。换了版本重新挂的那一栏，靠这里回到原来的位置。
 
-import { onCleanup } from "solid-js";
+import { untrack } from "solid-js";
 import { other, type DocId, type Pos } from "../logic/alignment";
 import type { AlignController } from "./alignController";
 import type { CommandBus } from "./commandBus";
 import type { NavController } from "./navController";
 import type { AnyHandle, ReaderStore } from "./readerStore";
 
-/** 须在组件内调用 */
 export function createPanes(
     store: ReaderStore,
     nav: NavController,
     cmd: CommandBus,
     align: AlignController,
 ) {
-    let alive = true;
-    const frames = new Set<number>();
-    onCleanup(() => {
-        alive = false;
-        for (const id of frames) cancelAnimationFrame(id);
-    });
-    const nextFrame = (run: () => void) => {
-        const id = requestAnimationFrame(() => {
-            frames.delete(id);
-            run();
-        });
-        frames.add(id);
+    /** 刚取走了去处、还没报到的那一栏，和要不要压住同步 */
+    const placed = new Map<DocId, boolean>();
+
+    const targetOf = (side: DocId): { to?: Pos; hold?: boolean } => {
+        const first = !store.restoredSides.has(side);
+        store.restoredSides.add(side);
+        const asked =
+            nav.consumeOriginalPage(side) ?? store.takePendingPos(side);
+        // 去指定的一处，压住同步，免得被另一栏拉回去
+        if (asked) return { to: asked, hold: true };
+        if (!first) return {};
+        const linked = nav.deepSeqTarget(side);
+        if (linked) return { to: linked };
+        const places = store.info()?.reading?.positions;
+        // 两栏都记着位置时，恢复这一栏产生的滚动不能去推另一栏
+        return { to: places?.[side], hold: !!places?.[other(side)] };
+    };
+
+    /** 这一栏该停在哪里，每个去处只给一次；没有要去的地方时留在原处。
+        PDF 那一栏量得出大小时自己来取，连着大小一次排好，不先画开头再跳走 */
+    const takeTarget = (side: DocId): Pos | undefined => {
+        const { to, hold } = untrack(() => targetOf(side));
+        if (!to) return undefined;
+        placed.set(side, !!hold);
+        if (hold) nav.holdAfterJump();
+        return to;
     };
 
     const ready = (side: DocId, pane: AnyHandle) => {
         store.setHandles((now) => ({ ...now, [side]: pane }));
-        const jump = (to: Pos) => {
-            if (!alive || store.handles()[side] !== pane) return;
-            try {
-                pane.jump(to);
-            } catch {
-                /* 这一栏刚被撤下，迟到的跳转不用再做 */
-            }
-        };
-        const asked = nav.consumePendingJump(side);
-        const kept = store.consumePendingRestorePos(side);
-        const page = nav.consumeOriginalPage(side);
-        if (page) {
-            // 指名要看原文某一页的，压住同步，免得被另一栏拉回去
-            queueMicrotask(() => {
-                nav.holdAfterJump();
-                jump(page);
-            });
-        } else if (asked) {
-            nextFrame(() => {
-                nav.holdAfterJump();
-                jump(asked);
-            });
-        } else if (kept) {
-            nextFrame(() => jump(kept));
-        } else if (!store.restoredSides.has(side)) {
-            const linked = nav.deepSeqTarget(side);
-            const places = store.info()?.reading?.positions;
-            const target = linked ?? places?.[side];
-            if (target)
-                queueMicrotask(() => {
-                    // 两栏都记着位置时，恢复这一栏产生的滚动不能去推另一栏
-                    if (!linked && places?.[other(side)]) nav.holdAfterJump();
-                    jump(target);
-                });
-        } else if (nav.engine()?.syncing && side !== store.active()) {
-            nav.engine()?.alignNow(store.handles()[store.active()] ?? pane);
+        // 同步引擎等两栏都在了才有，前面取去处时压不住它，这里补上
+        if ("syncLayout" in pane) {
+            if (placed.get(side)) nav.holdAfterJump();
+        } else {
+            const to = takeTarget(side);
+            if (to) pane.jump(to);
         }
-        store.restoredSides.add(side);
+        const engine = nav.engine();
+        if (!placed.delete(side) && engine?.syncing && side !== store.active())
+            engine.alignNow(store.handles()[store.active()] ?? pane);
         const mirror = nav.consumePendingMirror(side);
         if (mirror)
             nav.mirrorTo(side, mirror.dest, 2, {
@@ -99,7 +84,7 @@ export function createPanes(
         store.setReading(null);
     };
 
-    return { ready, gone, readingGone };
+    return { takeTarget, ready, gone, readingGone };
 }
 
 export type Panes = ReturnType<typeof createPanes>;

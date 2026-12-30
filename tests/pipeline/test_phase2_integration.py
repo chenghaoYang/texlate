@@ -11,30 +11,15 @@ import httpx
 import pytest
 from conftest import RecordingEngine
 
-from texlate.channels import probe as ch_probe
-from texlate.channels import schema as ch_schema
 from texlate.compile.engine import prepare_build
-from texlate.compile.fixops.types import FixContext
-from texlate.core.texlog import parse_log_text
+from texlate.compile.fix.types import FixContext
+from texlate.compile.log.texlog import parse_log_text
 from texlate.latex.api import parse_tex
 from texlate.latex.model import Chunk, ScanResult, Span
 from texlate.latex.reconstruct import reconstruct, seq_mark_issues, strip_seq_marks
-from texlate.pipeline._artifacts import compile_en_pdf, zip_zh_sources
-from texlate.pipeline.config import PipelineCallbacks, RunConfig, RunResult, chunk_db_id
-from texlate.pipeline.llmfix import LlmFixer
-from texlate.pipeline.logfix import judge_unknown_envs
-from texlate.pipeline.share import PIPELINE_SCHEMA, PIPELINE_VERSION, share_manifest
-from texlate.pipeline.tex import run_tex_pipeline
-from texlate.server.events import EventBus
-from texlate.server.runner import (
-    FallbackTranslator,
-    Secrets,
-    TaskRunner,
-    make_segment_cache,
-)
-from texlate.server.runner.translate import run_translate_stage
-from texlate.server.store import Store, new_task_id
-from texlate.xlat.client import (
+from texlate.llm.channels import probe as ch_probe
+from texlate.llm.channels import schema as ch_schema
+from texlate.llm.gateway.client import (
     CURRENT_USAGE_STAGE,
     REASONING_EFFORTS,
     ChatClient,
@@ -45,8 +30,23 @@ from texlate.xlat.client import (
     LengthTruncatedError,
     Usage,
 )
-from texlate.xlat.pipeline import GatewayTranslator
-from texlate.xlat.prompts import PROMPT_VERSION
+from texlate.llm.protocol.prompts import PROMPT_VERSION
+from texlate.llm.translator import GatewayTranslator
+from texlate.pipeline.config import PipelineCallbacks, RunConfig, RunResult, chunk_db_id
+from texlate.pipeline.share import PIPELINE_SCHEMA, PIPELINE_VERSION, share_manifest
+from texlate.pipeline.tex import run_tex_pipeline
+from texlate.pipeline.tex.artifacts import compile_en_pdf, zip_zh_sources
+from texlate.pipeline.tex.llmfix import LlmFixer
+from texlate.pipeline.tex.logfix import judge_unknown_envs
+from texlate.server.events import EventBus
+from texlate.server.runner import (
+    FallbackTranslator,
+    Secrets,
+    TaskRunner,
+    make_segment_cache,
+)
+from texlate.server.runner.translate import run_translate_stage
+from texlate.server.store import Store, new_task_id
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -240,6 +240,80 @@ class TestStoreUpgradeAndSingleSourceUsage:
             assert u["cached_tokens"] == 50  # noqa: PLR2004
         finally:
             store.close()
+
+    def test_fresh_db_has_is_mock_and_usage_cols(self, tmp_path: Path) -> None:
+        """新库 DDL 直接包含 ``tasks.is_mock`` 与全部 ``task_usage`` 列，且二次打开幂等。"""
+        db_path = tmp_path / "fresh.db"
+        store = Store(db_path)
+        store.open()
+        try:
+            assert store.conn.execute("PRAGMA user_version").fetchone()[0] == 7  # noqa: PLR2004
+            task_cols = {r[1] for r in store.conn.execute("PRAGMA table_info(tasks)")}
+            assert {"is_mock", "published_input"} <= task_cols
+            usage_cols = {
+                r[1] for r in store.conn.execute("PRAGMA table_info(task_usage)")
+            }
+            assert {
+                "cached_tokens",
+                "cache_write_tokens",
+                "reasoning_tokens",
+                "truncated_calls",
+                "by_stage_json",
+            } <= usage_cols
+
+            mock_tid = new_task_id()
+            real_tid = new_task_id()
+            store.create_task(
+                task_id=mock_tid,
+                kind="arxiv",
+                target_lang="zh-CN",
+                model="m1",
+                cache_key="ck_mock",
+                is_mock=True,
+            )
+            store.create_task(
+                task_id=real_tid,
+                kind="arxiv",
+                target_lang="zh-CN",
+                model="m1",
+                cache_key="ck_real",
+                is_mock=False,
+            )
+            store.transition(mock_tid, "done", force=True)
+            store.transition(real_tid, "done", force=True)
+            assert store.tasks.find_reusable("ck_mock") is None
+            reused = store.tasks.find_reusable("ck_real")
+            assert reused is not None
+            assert reused["id"] == real_tid
+
+            new_tid = new_task_id()
+            store.create_task(
+                task_id=new_tid,
+                kind="upload_tex",
+                target_lang="zh-CN",
+                model="deepseek-chat",
+            )
+            store.usage.record_usage(
+                new_tid,
+                model="deepseek-chat",
+                calls=1,
+                prompt_tokens=100,
+                completion_tokens=40,
+                cached_tokens=50,
+                latency_s=0.3,
+            )
+            u = store.usage.usage_for(new_tid)
+            assert u is not None
+            assert u["cached_tokens"] == 50  # noqa: PLR2004
+            assert u["cache_hit_rate"] == pytest.approx(0.5)
+        finally:
+            store.close()
+
+        # 二次打开幂等无异常
+        store2 = Store(db_path)
+        store2.open()
+        assert store2.conn.execute("PRAGMA user_version").fetchone()[0] == 7  # noqa: PLR2004
+        store2.close()
 
     def test_record_usage_merges_stages_and_syncs_tasks_tokens_atomically(
         self, tmp_path: Path
@@ -714,7 +788,8 @@ class TestPreTranslationEnvJudgeAndUnifiedFixer:
                 options={},
                 reasoning_effort="",
             )
-            from texlate.xlat.pipeline import ChunkIn, XlatPipeline  # noqa: PLC0415
+            from texlate.core.models import ChunkIn  # noqa: PLC0415
+            from texlate.llm.engine.runner import XlatPipeline  # noqa: PLC0415
 
             class _NeverCalledTr:
                 model = "deepseek-chat"
@@ -772,8 +847,16 @@ class TestPreTranslationEnvJudgeAndUnifiedFixer:
                 max_tokens: int,
                 response_format: dict[str, str] | None = None,
                 prompt_cache_key: str | None = None,
+                reasoning_effort: str | None = None,
             ) -> str:
-                _ = (system, user, temperature, max_tokens, response_format)
+                _ = (
+                    system,
+                    user,
+                    temperature,
+                    max_tokens,
+                    response_format,
+                    reasoning_effort,
+                )
                 seen_keys.append((self.model, prompt_cache_key))
                 if self.fail:
                     msg = "retryable boom"
@@ -851,12 +934,13 @@ class TestAnchorsAndCliUsageReport:
         self, tmp_path: Path
     ) -> None:
         """R1-M3/M4 回归：主文件剥锚后仍注入导言区供子文件使用，且 ``prepare_build`` 后失效主文件旧区间。"""
-        from texlate.pipeline.logfix import (  # noqa: PLC0415
+        from texlate.llm.engine.runner import XlatPipeline  # noqa: PLC0415
+        from texlate.llm.mock import MockTranslator  # noqa: PLC0415
+        from texlate.pipeline.tex.logfix import (  # noqa: PLC0415
             LogAttr,
             TreeRun,
             resplice_files,
         )
-        from texlate.xlat.pipeline import MockTranslator, XlatPipeline  # noqa: PLC0415
 
         main_src = (
             "\\documentclass{article}\n"

@@ -45,6 +45,7 @@ const DEFAULTS: Record<string, () => unknown> = {
     putSettings: () => ({}),
     getChannels: () => EMPTY_CHANNELS,
     getChannelPresets: () => ({ presets: [] }),
+    arxivVersions: () => ({ arxiv_id: "", latest: null, versions: [] }),
     translate: () => RESP,
     upload: () => RESP,
     shareImport: () => RESP,
@@ -81,6 +82,11 @@ export function resetHomeMocks(mocks: Record<string, Mock>) {
     mocks.putSettings?.mockResolvedValue({});
     mocks.getChannels?.mockResolvedValue(EMPTY_CHANNELS);
     mocks.getChannelPresets?.mockResolvedValue({ presets: [] });
+    mocks.arxivVersions?.mockResolvedValue({
+        arxiv_id: "",
+        latest: null,
+        versions: [],
+    });
     mocks.translate?.mockResolvedValue(RESP);
     mocks.upload?.mockResolvedValue(RESP);
     mocks.shareImport?.mockResolvedValue(RESP);

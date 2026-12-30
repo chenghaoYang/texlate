@@ -1,7 +1,4 @@
-"""L2 共享缓存寻址、打包、校验与引擎无关分块对账（``pipeline/share.py``）。
-
-严格位于 L2 层（零 ``server`` 依赖），兼容扁平产物目录与 ``builds/rev-N-<eng>/`` 路径映射。
-"""
+"""L2 共享缓存寻址、打包、校验与引擎无关分块对账（``pipeline/share.py``）。"""
 
 from __future__ import annotations
 
@@ -14,6 +11,7 @@ import os
 import secrets
 import shutil
 import tempfile
+import threading
 import zipfile
 import zlib
 from collections import defaultdict, deque
@@ -21,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.core.archive import ZipCapError, bounded_zip_read
 from texlate.core.config import (
     ENV_CACHE_SCOPE,
     ENV_ENV_JUDGE,
@@ -31,16 +30,16 @@ from texlate.core.config import (
     opt_switch,
     utc_now,
 )
-from texlate.core.fs import safe_is_file
+from texlate.core.fs import safe_is_file, safe_resolve, sha256_file
 from texlate.core.text import CJK_RX, append_jsonl
+from texlate.llm.protocol.prompts import PROMPT_VERSION
+from texlate.llm.validate import validate_pair
 from texlate.pipeline.config import (
     RepairPolicy,
     ShareRejectError,
     context_guidance_of,
     front_matter_of,
 )
-from texlate.xlat.prompts import PROMPT_VERSION
-from texlate.xlat.validate import validate_pair
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -61,9 +60,8 @@ KEY_PART_FIELDS: Final = (
     "pipeline_ver",
 )
 _EMPTY_OK: Final = frozenset({"version", "glossary_hash"})
-#: 管线产物与共享包语义纪元——与包版本号 ``__version__`` 解耦，仅在产物协议演进时升级
+#: 与包版本号 ``__version__`` 解耦，仅在产物协议演进时升级。
 PIPELINE_SCHEMA: Final = "texlate-p2"
-#: 共享清单 ``pipeline_ver`` 字段值（不再重复嵌套 ``PROMPT_VERSION``，由 ``prompt_ver`` 独立承载）
 PIPELINE_VERSION: Final = PIPELINE_SCHEMA
 _MANIFEST_MAX: Final = 1 << 20
 _MEMBER_MAX: Final = 256 << 20
@@ -116,7 +114,7 @@ def _norm_version(version: object) -> str:
     return v if v.startswith("v") else f"v{v}"
 
 
-def share_key(  # noqa: PLR0913, PLR0917
+def share_key(  # noqa: PLR0913, PLR0917 -- 公开内容寻址 7 段签名
     arxiv_id: str,
     version: int | str | None,
     model: str,
@@ -191,7 +189,7 @@ def _artifact_options(
     }
 
 
-def cache_key_for(  # noqa: PLR0913
+def cache_key_for(  # noqa: PLR0913 -- 产物级去重缓存键入参面
     *,
     arxiv_id: str,
     version: int | None,
@@ -251,7 +249,7 @@ def glossary_content_hash(
     hashed = 0
     for f in files:
         try:
-            h.update(hashlib.sha256(f.read_bytes()).digest())
+            h.update(bytes.fromhex(sha256_file(f)))
         except OSError as e:
             if f in strict:
                 msg = f"glossary layer {f} unreadable: {e}"
@@ -306,7 +304,7 @@ def _derive_key(parts: Mapping[str, str]) -> str:
     )
 
 
-def share_manifest(  # noqa: PLR0913
+def share_manifest(  # noqa: PLR0913 -- 规范 7 段共享清单构造入参
     *,
     arxiv_base: str,
     version: int | None,
@@ -421,10 +419,7 @@ def _pack_share_with_manifest(
                 msg = f"manifest too large: {len(manifest_blob)}B > {_MANIFEST_MAX}B"
                 raise ShareError(msg)
             zf.writestr(MANIFEST_NAME, manifest_blob)
-        with tempfile.TemporaryDirectory(
-            prefix=f".{out.name}.verify.", dir=out.parent, ignore_cleanup_errors=True
-        ) as scratch:
-            verified_mf = unpack_share(tmp, Path(scratch))
+        verified_mf = _verify_packed_share(tmp)
         # 公共文件名按共享键复用，先为本次请求留存已校验的独立副本。
         if mirror_path is not None:
             shutil.copyfile(tmp, mirror_path)
@@ -441,11 +436,7 @@ def pack_share(
     out_dir: Path | None = None,
     artifact_paths: Mapping[str, Path] | None = None,
 ) -> Path:
-    """打包现有产物与自校验 ``manifest.json``，产出 ``{share_key}.share.zip``。
-
-    ``artifact_paths`` 可显式指定 ``"zh-src.zip"`` / ``"zh.pdf"`` / ``"dual.json"``
-    的路径（例如 ``builds/rev-N-<eng>/`` 下的产物）；未指定时默认从 ``work_dir`` 读取。
-    """
+    """打包现有产物与自校验 ``manifest.json``，产出 ``{share_key}.share.zip``。"""
     bundle, _mf = _pack_share_with_manifest(
         work_dir, manifest, out_dir=out_dir, artifact_paths=artifact_paths
     )
@@ -464,30 +455,20 @@ def _name_ok(name: object) -> bool:
     )
 
 
-def _read_member_capped(
-    zf: zipfile.ZipFile, info: zipfile.ZipInfo, cap: int, what: str
-) -> bytes:
-    try:
-        with zf.open(info) as fp:
-            return fp.read(cap + 1)
-    except _ZIP_ERRORS as e:
-        msg = f"{what}: {e}"
-        raise ShareError(msg) from e
-
-
 def _read_manifest(zf: zipfile.ZipFile) -> dict[str, Any]:
     try:
         info = zf.getinfo(MANIFEST_NAME)
     except KeyError as e:
         msg = f"{MANIFEST_NAME} missing from bundle"
         raise ShareError(msg) from e
-    if info.file_size > _MANIFEST_MAX:
-        msg = f"{MANIFEST_NAME} too large: {info.file_size}B"
-        raise ShareError(msg)
-    blob = _read_member_capped(zf, info, _MANIFEST_MAX, f"{MANIFEST_NAME} unreadable")
-    if len(blob) > _MANIFEST_MAX:
-        msg = f"{MANIFEST_NAME} too large: {len(blob)}B"
-        raise ShareError(msg)
+    try:
+        blob = bounded_zip_read(zf, info, _MANIFEST_MAX)
+    except ZipCapError as e:
+        msg = f"{MANIFEST_NAME} too large: {e}"
+        raise ShareError(msg) from e
+    except _ZIP_ERRORS as e:
+        msg = f"{MANIFEST_NAME} unreadable: {e}"
+        raise ShareError(msg) from e
     try:
         doc = json.loads(blob)
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as e:
@@ -578,7 +559,14 @@ def _extract_verified(
             f"manifest {art.size}B != member {info.file_size}B"
         )
         raise ShareError(msg)
-    blob = _read_member_capped(zf, info, art.size, f"corrupt member: {name}")
+    try:
+        blob = bounded_zip_read(zf, info, art.size)
+    except ZipCapError as e:
+        msg = f"sha256 mismatch for artifact: {name}"
+        raise ShareError(msg) from e
+    except _ZIP_ERRORS as e:
+        msg = f"corrupt member: {name}: {e}"
+        raise ShareError(msg) from e
     if len(blob) != art.size or hashlib.sha256(blob).hexdigest() != art.sha256:
         msg = f"sha256 mismatch for artifact: {name}"
         raise ShareError(msg)
@@ -614,6 +602,33 @@ def _publish_artifacts(
         raise
     finally:
         shutil.rmtree(backup, ignore_errors=True)
+
+
+def _verify_packed_share(path: Path) -> ShareManifest:
+    """流式校验打包产物（CRC + manifest + 成员大小），免除全量自解压落盘。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                msg = f"corrupt member in packed bundle: {bad}"
+                raise ShareError(msg)
+            mf = _manifest_checked(_read_manifest(zf))
+            for name, art in mf.artifacts.items():
+                try:
+                    info = zf.getinfo(name)
+                except KeyError as e:
+                    msg = f"artifact member missing from bundle: {name}"
+                    raise ShareError(msg) from e
+                if info.file_size != art.size:
+                    msg = (
+                        f"size mismatch for {name}: "
+                        f"manifest {art.size}B != member {info.file_size}B"
+                    )
+                    raise ShareError(msg)
+            return mf
+    except (*_ZIP_ERRORS, UnicodeDecodeError) as e:
+        msg = f"not a readable share bundle: {path}"
+        raise ShareError(msg) from e
 
 
 def unpack_share(path: Path, dest: Path) -> ShareManifest:
@@ -663,6 +678,7 @@ def index_append(
 
 
 _INDEX_CACHE_MAX: Final = 8
+_INDEX_CACHE_LOCK = threading.Lock()
 _INDEX_CACHE: dict[Path, tuple[int, int, dict[str, dict[str, Any]]]] = {}
 
 
@@ -687,25 +703,85 @@ def _index_rows(text: str) -> tuple[dict[str, dict[str, Any]], list[int]]:
 
 
 def index_lookup(index_path: Path, share_key: str) -> dict[str, Any] | None:
-    """在 ``index.jsonl`` 中按 ``share_key`` 查表（后写覆盖，按文件 stat 缓存）。"""
+    """在 ``index.jsonl`` 中按 ``share_key`` 查表（后写覆盖，按文件 fstat 缓存）。"""
+    key_path = index_path.resolve()
     try:
-        st = index_path.stat()
-    except FileNotFoundError:
-        return None
-    hit = _INDEX_CACHE.get(index_path)
-    if hit is not None and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-        return hit[2].get(share_key)
-    try:
-        text = index_path.read_text(encoding="utf-8")
+        with key_path.open("r", encoding="utf-8") as fh:
+            st = os.fstat(fh.fileno())
+            with _INDEX_CACHE_LOCK:
+                hit = _INDEX_CACHE.get(key_path)
+                if (
+                    hit is not None
+                    and hit[0] == st.st_mtime_ns
+                    and hit[1] == st.st_size
+                ):
+                    return hit[2].get(share_key)
+            text = fh.read()
     except FileNotFoundError:
         return None
     rows, bad_lines = _index_rows(text)
     if bad_lines:
-        log.warning("share index %s: skipped malformed lines %s", index_path, bad_lines)
-    if len(_INDEX_CACHE) >= _INDEX_CACHE_MAX:
-        _INDEX_CACHE.clear()
-    _INDEX_CACHE[index_path] = (st.st_mtime_ns, st.st_size, rows)
+        log.warning("share index %s: skipped malformed lines %s", key_path, bad_lines)
+    with _INDEX_CACHE_LOCK:
+        if len(_INDEX_CACHE) >= _INDEX_CACHE_MAX:
+            _INDEX_CACHE.clear()
+        _INDEX_CACHE[key_path] = (st.st_mtime_ns, st.st_size, rows)
     return rows.get(share_key)
+
+
+def task_cache_key(  # noqa: PLR0913 -- 与 cache_key_for 参数面对齐
+    *,
+    arxiv_id: str,
+    version: int | None,
+    model: str,
+    target_lang: str,
+    options: Mapping[str, Any],
+    config: Mapping[str, Any],
+    api_key: str = "",
+    source: str | None = None,
+    front_matter: frozenset[str] | None = None,
+    reasoning_effort: str | None = None,
+    glossary_hash: str = "",
+) -> str:
+    """从任务参数与配置快照统一派生去重 ``cache_key``，消除多端组装漂移。"""
+    return cache_key_for(
+        arxiv_id=arxiv_id,
+        version=version,
+        model=model,
+        target_lang=target_lang,
+        api_key=api_key,
+        source=str(options.get("source") or "eprint") if source is None else source,
+        front_matter=front_matter_of(options) if front_matter is None else front_matter,
+        reasoning_effort=(
+            str(options.get("reasoning_effort") or "")
+            if reasoning_effort is None
+            else reasoning_effort
+        ),
+        options=options,
+        config=config,
+        glossary_hash=glossary_hash,
+    )
+
+
+def resolve_share_bundle(out_dir: Path, key: str) -> tuple[str, Path] | None:
+    """按 ``share_key`` 查询 ``index.jsonl`` 并校验包文件名与目录边界，返回 ``(name, path)``。"""
+    hit = index_lookup(out_dir / "index.jsonl", key)
+    if hit is None:
+        return None
+    name = hit.get("url")
+    if not _name_ok(name):
+        return None
+    assert isinstance(name, str)  # noqa: S101 -- _name_ok 已校验 str
+    root_r = safe_resolve(out_dir)
+    bundle = safe_resolve(out_dir / name)
+    if (
+        root_r is None
+        or bundle is None
+        or not bundle.is_relative_to(root_r)
+        or not bundle.is_file()
+    ):
+        return None
+    return name, bundle
 
 
 def share_pack_publish(
@@ -784,12 +860,7 @@ def reconcile_share_chunks(  # noqa: C901 -- 对账决策矩阵
     *,
     should_cancel: Callable[[], bool] | None = None,
 ) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, int]]:
-    """将共享包中的 ``dual.json`` 与本地 ``base/`` 分块执行引擎无关对账。
-
-    返回 ``(chunk_updates, stats)``，其中 ``chunk_updates`` 为 ``[(chunk_id, fields)]``，
-    ``stats`` 为 ``{total, matched, dropped, missed, extra}``。若 JSON 损坏或零命中，
-    抛出 :class:`ShareRejectError`。
-    """
+    """将 ``dual.json`` 与本地 ``base/`` 分块执行对账，返回 ``(chunk_updates, stats)``；损坏或零命中抛 ``ShareRejectError``。"""
     try:
         if dual_path.stat().st_size > _DUAL_JSON_MAX:
             msg = f"dual.json too large: >{_DUAL_JSON_MAX}B"
@@ -852,8 +923,10 @@ __all__ = [
     "index_lookup",
     "pack_share",
     "reconcile_share_chunks",
+    "resolve_share_bundle",
     "share_key",
     "share_manifest",
     "share_pack_publish",
+    "task_cache_key",
     "unpack_share",
 ]

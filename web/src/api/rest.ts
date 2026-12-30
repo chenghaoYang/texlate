@@ -10,7 +10,9 @@ import {
     type AgentName,
     type AgentTrial,
     type AgentTrials,
+    type AlignResponse,
     type ArxivPapers,
+    type ArxivVersionsResponse,
     type AskIdeas,
     type AskList,
     type AskRequest,
@@ -85,7 +87,7 @@ const BASE = "/api";
 /** 默认请求超时（15s）；request() 支持通过 init.signal 覆盖（上传请求单独走 UPLOAD_TIMEOUT_MS）。 */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-/** /reader 首开的宽限——seqpos 缓存未命中时服务端懒算要重解析整本
+/** /align 懒算宽限——seqpos 缓存未命中时服务端要重解析整本
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
 
@@ -299,6 +301,10 @@ const passagePath = (
         .map((quote) => `&quote=${encodeURIComponent(quote)}`)
         .join("");
 
+/** 旧式编号自带一个斜杠（hep-th/9901001），它是路径的一部分，不能转义 */
+const encodeArxivPath = (id: string) =>
+    id.split("/").map(encodeURIComponent).join("/");
+
 export const api = {
     today: (date = "") =>
         request<TodayState>(
@@ -426,10 +432,17 @@ export const api = {
             `/arxiv?${new URLSearchParams(ids.map((id) => ["ids", id]))}`,
             { signal: AbortSignal.timeout?.(ARXIV_TIMEOUT_MS) ?? null },
         ),
+    /** 一篇论文在 arXiv 上的各个版本，从旧到新 */
+    arxivVersions: (arxivId: string, signal?: AbortSignal) =>
+        request<ArxivVersionsResponse>(
+            `/arxiv/${encodeArxivPath(arxivId)}/versions`,
+            signal ? { signal } : undefined,
+        ),
+
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),
-            `/arxiv/${encodeURIComponent(arxivId)}/translate`,
+            `/arxiv/${encodeArxivPath(arxivId)}/translate`,
             {
                 method: "POST",
                 headers: {
@@ -598,7 +611,9 @@ export const api = {
     },
 
     reader: (taskId: string) =>
-        request<ReaderInfo>(`/task/${encodeURIComponent(taskId)}/reader`, {
+        request<ReaderInfo>(`/task/${encodeURIComponent(taskId)}/reader`),
+    align: (taskId: string) =>
+        request<AlignResponse>(`/task/${encodeURIComponent(taskId)}/align`, {
             signal: AbortSignal.timeout?.(READER_TIMEOUT_MS) ?? null,
         }),
     /**
@@ -662,11 +677,11 @@ export const api = {
     /** alphaXiv 的导读，优先给界面语言的 */
     discoverOverview: (arxivId: string) =>
         request<AxOverview>(
-            `/discover/overview/${encodeURIComponent(arxivId)}?lang=${currentLang()}`,
+            `/discover/overview/${encodeArxivPath(arxivId)}?lang=${currentLang()}`,
         ),
     /** OG 卡 PNG 直链（img src 用，不经 request——二进制非 JSON） */
     discoverOgUrl: (arxivId: string) =>
-        `${BASE}/discover/og/${encodeURIComponent(arxivId)}`,
+        `${BASE}/discover/og/${encodeArxivPath(arxivId)}`,
 
     // ---------- refs：引用悬浮卡远端增强（机会型；失败静默降级） ----------
     /**

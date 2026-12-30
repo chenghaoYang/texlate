@@ -3,6 +3,7 @@
 // 单一统一配对 NavStack + 跨 PDF 目标坐标/引用安全映射 + 历史感知的 returnToSrc。
 
 import {
+    batch,
     createEffect,
     createMemo,
     createSignal,
@@ -14,7 +15,7 @@ import {
 import { api, type ReadingSpot, type ReadingState } from "../../api/client";
 import {
     currentHistoryFrom,
-    currentHistoryIdx,
+    goBack,
     hrefOf,
     navigate,
     navSeq,
@@ -22,7 +23,8 @@ import {
 } from "../../router";
 import { taskStore } from "../../stores/tasks";
 import { other, type DocId, type Pos } from "../logic/alignment";
-import { clamp, zoomStep, zoomToFontPx } from "../logic/paneUtils";
+import { dragBar } from "../logic/dragBar";
+import { clamp, zoomStep } from "../logic/paneUtils";
 import {
     capturePos,
     jumpTo,
@@ -32,13 +34,15 @@ import {
     type NavEntry,
     type NavJumpSource,
 } from "../logic/sync";
-import type { PaneHandle } from "../pdf/pdfAnchors";
 import { seqPos } from "../pdf/pdfSeq";
-import type { HtmlPaneHandle } from "../panes/HtmlPane";
-import type { DomPaneHandle } from "../panes/DomPane";
 import { START } from "../reading/spot";
 import { createCrossing, spotOfSeq, type Place } from "./crossing";
-import type { AnyHandle, ReaderStore } from "./readerStore";
+import {
+    readReadingCache,
+    writeReadingCache,
+    type AnyHandle,
+    type ReaderStore,
+} from "./readerStore";
 import { isPaged, lastView, narrowWindow, type Mode } from "./views";
 
 const BOTH = ["original", "translated"] as const;
@@ -55,6 +59,7 @@ export function createNavController(store: ReaderStore) {
     });
     const [drift, setDrift] = createSignal<Partial<Record<DocId, boolean>>>({});
     const [splitPct, setSplitPct] = createSignal(0.5);
+    const [dividerDragging, setDividerDragging] = createSignal(false);
     const crossing = createCrossing(store);
 
     let engine: SyncEngine | null = null;
@@ -63,9 +68,10 @@ export function createNavController(store: ReaderStore) {
     let navEpoch = 0;
     let saveTimer = 0;
     let driftRaf = 0;
-    let modeJumpRaf = 0;
-    /** 换模式时还没挂上的窗格要去哪里 */
-    const pendingJump = new Map<DocId, Pos>();
+    let modeSyncRaf = 0;
+    let pageRaf = 0;
+    /** 换到左右对照时同步引擎还没建好，建好后先压住，不让两栏互相拉 */
+    let holdNextEngine = false;
     let pendingSpot: ReadingSpot | null = null;
     /** 从重排换到 PDF 时读到哪里、各栏因此停在哪里 */
     let crossed: { spot: ReadingSpot; at: Map<DocId, Pos> } | null = null;
@@ -97,6 +103,13 @@ export function createNavController(store: ReaderStore) {
         pendingMirror.clear();
     };
     const navStack = new NavStack();
+    /** 刚离开又回来的这一篇，跳转的来回接着用 */
+    const recallJumps = (id: string) => {
+        const kept = readReadingCache(id);
+        if (kept?.navEntries?.length)
+            navStack.restore(kept.navEntries, kept.navIdx ?? -1);
+    };
+    recallJumps(untrack(store.taskId));
     const scrolledSides = new Set<DocId>();
 
     const bumpMute = (ms: number) => {
@@ -105,11 +118,6 @@ export function createNavController(store: ReaderStore) {
     };
 
     const navMuteUntil = () => muteUntilAt;
-    const consumePendingJump = (side: DocId): Pos | null => {
-        const pos = pendingJump.get(side) ?? null;
-        pendingJump.delete(side);
-        return pos;
-    };
     const consumePendingMirror = (side: DocId) => {
         clearMirrorTimer(side);
         const pd = pendingMirror.get(side);
@@ -136,10 +144,8 @@ export function createNavController(store: ReaderStore) {
         Math.abs((a.viewport ?? 0) - (b.viewport ?? 0)) < 0.01;
 
     // ---------- 位置持久化 ----------
-    const saveNow = ({
-        mode = store.mode(),
-        keepalive,
-    }: { mode?: Mode; keepalive?: boolean } = {}) => {
+    /** 现在看着的是什么、读到哪里；还没有排好的窗格可量时为 null */
+    const readingNow = (mode: Mode): ReadingState | null => {
         const positions: Partial<Record<DocId, Pos>> = {};
         const spot =
             store.mode() === "reading" ? store.reading()?.spot() : undefined;
@@ -158,8 +164,8 @@ export function createNavController(store: ReaderStore) {
         const placed = !!spot || Object.keys(positions).length > 0;
         // 精读没有窗格，自己记着停在哪里；进出精读时，这里只记换成了哪种视图
         const around = [mode, store.mode()].includes("insight");
-        if (!placed && !(around && store.info())) return;
-        const state: ReadingState = {
+        if (!placed && !(around && store.info())) return null;
+        return {
             positions,
             spot: spot ?? undefined,
             active: store.active(),
@@ -169,14 +175,37 @@ export function createNavController(store: ReaderStore) {
             swapped: store.swapped(),
             document_version: store.info()?.documents.translated?.version,
         };
-        void api
-            .putPosition(store.taskId(), state, { keepalive })
-            .catch(() => undefined);
     };
 
-    const persistPosition = () => {
-        window.clearTimeout(saveTimer);
-        saveTimer = window.setTimeout(() => saveNow(), SAVE_DEBOUNCE_MS);
+    /** 在内存里也留一份：再打开这一篇时不等服务答复就停在离开的地方，跳转的来回也还在。
+        这次没看的那一栏，沿用它上次的位置 */
+    const remember = (now: ReadingState) => {
+        const id = store.taskId();
+        const last = readReadingCache(id)?.reading ?? store.info()?.reading;
+        const kept =
+            last?.document_version === now.document_version ? last : undefined;
+        const { entries, idx } = navStack.snapshot();
+        writeReadingCache(id, {
+            reading: {
+                ...now,
+                spot: now.spot ?? kept?.spot,
+                positions: { ...kept?.positions, ...now.positions },
+            },
+            navEntries: entries,
+            navIdx: idx,
+        });
+    };
+
+    const saveNow = ({
+        mode = store.mode(),
+        keepalive,
+    }: { mode?: Mode; keepalive?: boolean } = {}) => {
+        const now = readingNow(mode);
+        if (!now) return;
+        remember(now);
+        void api
+            .putPosition(store.taskId(), now, { keepalive })
+            .catch(() => undefined);
     };
 
     const clearSaveTimer = () => {
@@ -184,39 +213,53 @@ export function createNavController(store: ReaderStore) {
         saveTimer = 0;
     };
 
-    const flushSave = () => {
-        if (saveTimer) {
-            window.clearTimeout(saveTimer);
+    const persistPosition = () => {
+        window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
             saveTimer = 0;
             saveNow();
+        }, SAVE_DEBOUNCE_MS);
+    };
+
+    /** 离开之前。动过的还没存就现在存，页面关了请求也照发；没动过的只记在内存里 */
+    const flushSave = () => {
+        if (saveTimer) {
+            clearSaveTimer();
+            saveNow({ keepalive: true });
+            return;
         }
+        const now = readingNow(store.mode());
+        if (now) remember(now);
     };
 
     // ---------- 漂移与跳回 ----------
     const updateDrift = () => {
-        if (store.mode() !== "split" || store.syncing()) {
-            setDrift({});
-            return;
-        }
         const next: Partial<Record<DocId, boolean>> = {};
-        for (const side of ["original", "translated"] as const) {
-            const me = store.handles()[side];
-            const otherSide = other(side);
-            const src = store.handles()[otherSide];
-            if (!me || !src) continue;
-            try {
-                const expected = scrollTopFor(
-                    me,
-                    store.mapper()(capturePos(src), otherSide),
-                );
-                next[side] =
-                    expected !== null &&
-                    Math.abs(me.el.scrollTop - expected) > JUMPBACK_PX;
-            } catch {
-                /* 窗格拆解期跳过 */
+        if (store.mode() === "split" && !store.syncing()) {
+            for (const side of ["original", "translated"] as const) {
+                const me = store.handles()[side];
+                const otherSide = other(side);
+                const src = store.handles()[otherSide];
+                if (!me || !src) continue;
+                try {
+                    const expected = scrollTopFor(
+                        me,
+                        store.mapper()(capturePos(src), otherSide),
+                    );
+                    next[side] =
+                        expected !== null &&
+                        Math.abs(me.el.scrollTop - expected) > JUMPBACK_PX;
+                } catch {
+                    /* 窗格拆解期跳过 */
+                }
             }
         }
-        setDrift(next);
+        setDrift((prev) =>
+            Boolean(prev.original) === Boolean(next.original) &&
+            Boolean(prev.translated) === Boolean(next.translated)
+                ? prev
+                : next,
+        );
     };
 
     const jumpBack = (side: DocId) => {
@@ -449,10 +492,13 @@ export function createNavController(store: ReaderStore) {
         navStack.clear();
     };
 
+    /** 从哪一篇跳过来的。站内跳转记在这一条历史里；别处发来的链接带着 ?from= */
     const fromTask = createMemo<string | null>(() => {
         const r = route();
-        if (r.page !== "reader" || r.taskId !== store.taskId()) return null;
-        return r.from && r.from !== store.taskId() ? r.from : null;
+        navSeq();
+        const linked = r.page === "reader" ? r.from : undefined;
+        const from = currentHistoryFrom() ?? linked;
+        return from && from !== store.taskId() ? from : null;
     });
     // ?originalPage=N：每次导航生成新请求，每侧窗格至多消费一次
     const pageRequest = createMemo(() => {
@@ -486,15 +532,11 @@ export function createNavController(store: ReaderStore) {
         return r.seq ?? null;
     });
 
+    /** 站内跳来的用浏览器的后退，一路经过的几篇都还在；从链接打开的没有上一条可退 */
     const returnToSrc = () => {
-        const f = fromTask();
-        if (!f) return;
-        // 站内从来源任务跳转而来时优先走浏览器后退，完整保留 A → B → C 回程链
-        if (currentHistoryIdx() > 0 && currentHistoryFrom() === f) {
-            window.history.back();
-            return;
-        }
-        navigate(hrefOf({ page: "reader", taskId: f }), { replace: true });
+        const from = fromTask();
+        if (!from || currentHistoryFrom()) return goBack();
+        navigate(hrefOf({ page: "reader", taskId: from }), { replace: true });
     };
 
     /** 去 `place`，看着的是哪种视图就在哪种视图里去 */
@@ -612,6 +654,10 @@ export function createNavController(store: ReaderStore) {
         if (!a || !b) return;
         const e = new SyncEngine(a, b, store.mapper(), navMuteUntil);
         e.syncing = untrack(store.syncing);
+        if (holdNextEngine) {
+            holdNextEngine = false;
+            e.holdAfterJump();
+        }
         engine = e;
         onCleanup(() => e.dispose());
     });
@@ -634,26 +680,29 @@ export function createNavController(store: ReaderStore) {
         persistPosition();
     };
 
-    const applyZoomTo = (h: AnyHandle | undefined, z: string) => {
-        if (!h || !z) return;
-        const ph = h as PaneHandle;
-        if (ph.setScaleValue) {
-            if (z.endsWith("%")) ph.setScale(Number(z.slice(0, -1)) / 100);
-            else ph.setScaleValue(z);
-            return;
-        }
-        (h as HtmlPaneHandle | DomPaneHandle).setFontSize?.(zoomToFontPx(z));
-    };
-
-    createEffect(() => {
-        const z = store.zoom();
-        for (const side of ["original", "translated"] as const) {
-            applyZoomTo(store.handles()[side], z);
-        }
-    });
-
-    const applyZoom = (z: string) => {
-        store.setZoom(z);
+    /** `srcSide` 是在上面捏合的那一栏，它自己已经放大好，另一栏跟着放大并对齐 */
+    const applyZoom = (z: string, srcSide?: DocId) => {
+        batch(() => {
+            store.setZoom(z);
+            if (srcSide && store.mode() === "split" && store.syncing()) {
+                const peerSide = other(srcSide);
+                const src = store.handles()[srcSide];
+                const peer = store.handles()[peerSide];
+                if (src && peer && store.paneVisible(peerSide)) {
+                    try {
+                        const mapped = store.mapper()(capturePos(src), srcSide);
+                        if ("syncLayout" in peer && peer.syncLayout) {
+                            peer.syncLayout(mapped, z);
+                        } else {
+                            peer.jump(mapped);
+                        }
+                    } catch {
+                        /* 窗格拆解期跳过 */
+                    }
+                }
+            }
+        });
+        bumpMute(250);
         persistPosition();
     };
     /** 正在看的这一栏实际放大到百分之几 */
@@ -680,42 +729,114 @@ export function createNavController(store: ReaderStore) {
 
     const gotoPage = (n: number) => gotoPageInternal(n, false);
 
+    /** 去某一个译块，看着的是哪种视图就在哪种视图里去；认不出这一块时翻到 `page` */
+    const jumpToSeq = (seq: number, page?: number): void => {
+        clearAllMirrorTimers();
+        navEpoch++;
+        onNavBegin();
+        if (store.mode() === "reading") {
+            store.reading()?.goTo(spotOfSeq(seq));
+            persistPosition();
+            return;
+        }
+        let jumpedAny = false;
+        for (const side of ["original", "translated"] as const) {
+            if (!store.paneVisible(side)) continue;
+            const h = store.handles()[side];
+            if (!h) continue;
+            const pos = deepSeqTarget(side, seq);
+            if (!pos) continue;
+            try {
+                h.jump(pos);
+                if ("flashAtPos" in h) h.flashAtPos?.(pos);
+                jumpedAny = true;
+            } catch {
+                /* 窗格拆解期跳过 */
+            }
+        }
+        if (!jumpedAny && page != null && page >= 1) {
+            gotoPageInternal(page, true);
+        }
+        persistPosition();
+    };
+
     const stepPage = (d: number) => {
         const cur = pageNums()[store.active()] ?? 1;
         const total = store.pageCounts()[store.active()] || 1;
         gotoPageInternal(Math.min(total, Math.max(1, cur + d)), true);
     };
 
-    const onDividerDown = (e: PointerEvent, panesEl: HTMLDivElement) => {
-        e.preventDefault();
-        const bar = e.currentTarget as HTMLElement;
-        bar.setPointerCapture(e.pointerId);
+    /** 看得见的各栏按现在的宽度重排一次 */
+    const syncVisibleLayouts = () => {
+        for (const side of ["original", "translated"] as const) {
+            if (!store.paneVisible(side)) continue;
+            const h = store.handles()[side];
+            if (h && "syncLayout" in h && h.syncLayout) {
+                h.syncLayout();
+            }
+        }
+    };
+
+    /** 换视图时要去哪里先交给 store；窗格挂着又量得出大小就现在停过去，
+        别的等它挂上、露出来时自己来取 */
+    const settle = (side: DocId) => {
+        const pane = store.handles()[side];
+        if (!pane || !store.paneVisible(side)) return;
+        const to = store.takePendingPos(side);
+        if (!to) return;
+        try {
+            if (!("syncLayout" in pane)) pane.jump(to);
+            else if (!pane.syncLayout(to)) store.setPendingPos(side, to);
+        } catch {
+            /* 窗格拆解期跳过 */
+        }
+    };
+    const dropPending = () => {
+        for (const side of BOTH) store.setPendingPos(side, undefined);
+    };
+
+    /** 换视图后各栏的宽度到下一帧才定下来 */
+    const scheduleModeSync = () => {
+        if (modeSyncRaf) window.cancelAnimationFrame(modeSyncRaf);
+        modeSyncRaf = window.requestAnimationFrame(() => {
+            modeSyncRaf = 0;
+            for (const side of BOTH) settle(side);
+            syncVisibleLayouts();
+        });
+    };
+
+    /** `onCommit` 在松手时调用一次；拖着的时候 PDF 不重排，松手才按新宽度排 */
+    const onDividerDown = (
+        e: PointerEvent,
+        panesEl: HTMLDivElement,
+        onCommit?: (pct: number) => void,
+    ) => {
         const r = panesEl.getBoundingClientRect();
-        const move = (ev: PointerEvent) => {
-            if (r.width <= 0) return;
-            const frac = (ev.clientX - r.left) / r.width;
-            const logical = store.swapped() ? 1 - frac : frac;
-            setSplitPct(clamp(logical, SPLIT_PCT_MIN, SPLIT_PCT_MAX));
-        };
-        const up = () => {
-            bar.removeEventListener("pointermove", move);
-            bar.removeEventListener("pointerup", up);
-            bar.removeEventListener("pointercancel", up);
-        };
-        bar.addEventListener("pointermove", move);
-        bar.addEventListener("pointerup", up);
-        bar.addEventListener("pointercancel", up);
+        setDividerDragging(true);
+        dragBar(e, {
+            move(x) {
+                if (r.width <= 0) return;
+                const frac = (x - r.left) / r.width;
+                const logical = store.swapped() ? 1 - frac : frac;
+                setSplitPct(clamp(logical, SPLIT_PCT_MIN, SPLIT_PCT_MAX));
+            },
+            end() {
+                setDividerDragging(false);
+                onCommit?.(splitPct());
+                syncVisibleLayouts();
+            },
+        });
     };
 
     // ---------- 模式切换保位置 ----------
     const closeHiddenOverlays = (next: Mode) => {
         for (const s of ["original", "translated"] as const) {
             if (next === "split" || next === s) continue;
-            const h = store.handles()[s] as
-                PaneHandle | DomPaneHandle | undefined;
-            for (const layer of ["cite", "find"] as const) {
+            const h = store.handles()[s];
+            if (!h || !("escOpen" in h) || !("escClose" in h)) continue;
+            for (const layer of ["lightbox", "cite", "find"] as const) {
                 try {
-                    if (h?.escOpen?.(layer)) h.escClose?.(layer);
+                    if (h.escOpen?.(layer)) h.escClose?.(layer);
                 } catch {
                     /* 拆解期跳过 */
                 }
@@ -741,46 +862,21 @@ export function createNavController(store: ReaderStore) {
         return { side, pos: capturePos(pane) };
     };
 
-    /** 各栏停到 `place`。没挂上的窗格先记着，挂上时来取 */
-    const goPanes = (next: Mode, place: Place) => {
+    /** 算好各栏换到 `next` 之后停在哪里 */
+    const aimPanes = (next: Mode, place: Place) => {
         // 左右对照时，原来就看着的那一栏留在原处
         const sides =
             next === "split"
                 ? BOTH.filter((id) => !("side" in place) || id !== place.side)
                 : [next as DocId];
-        const moves: { side: DocId; pane: AnyHandle; to: Pos }[] = [];
         const at = new Map<DocId, Pos>();
         crossed = "spot" in place ? { spot: place.spot, at } : null;
         for (const side of sides) {
             const to = crossing.toPane(place, side);
-            if (to) at.set(side, to);
-            const pane = store.handles()[side];
-            if (to && pane) moves.push({ side, pane, to });
-            else if (to) pendingJump.set(side, to);
+            if (!to) continue;
+            at.set(side, to);
+            store.setPendingPos(side, to);
         }
-        if (!moves.length) return;
-        const jump = () => {
-            modeJumpRaf = 0;
-            onNavBegin();
-            for (const { side, pane, to } of moves) {
-                if (store.handles()[side] !== pane) continue;
-                try {
-                    pane.jump(to);
-                } catch {
-                    /* 窗格已卸载，跳过迟到跳转 */
-                }
-            }
-            engine?.holdAfterJump();
-        };
-        const hidden = moves.some(({ side }) => !store.paneVisible(side));
-        modeJumpRaf = requestAnimationFrame(
-            hidden
-                ? () => {
-                      // 多等一帧：让 PdfPane 的 ResizeObserver 先完成 wasHidden -> reapplyFit + invalidateGeom
-                      modeJumpRaf = requestAnimationFrame(jump);
-                  }
-                : jump,
-        );
     };
 
     /** 换过来之后没有滚动过，就回到原来那一处；每次都重新换算，来回切会越走越偏 */
@@ -813,12 +909,12 @@ export function createNavController(store: ReaderStore) {
     ) => {
         if (next === store.mode() || !store.views().includes(next)) return;
         closeHiddenOverlays(next);
-        if (modeJumpRaf) {
-            window.cancelAnimationFrame(modeJumpRaf);
-            modeJumpRaf = 0;
-        }
+        const from = store.mode();
+        // 从单栏换到左右对照，刚才看着的那一栏仍是正在看的
+        if (from === "original" || from === "translated") store.setActive(from);
         const place = opts.at ?? here();
-        pendingJump.clear();
+        // 要去的是链接指明的那一页，先前等着的位置都不算了
+        if (opts.skipAutoJump) dropPending();
         aside = null;
         if (next === "insight") {
             aside = place;
@@ -834,25 +930,30 @@ export function createNavController(store: ReaderStore) {
                     crossing.toReading(place, lately);
                 store.reading()?.goTo(pendingSpot);
             } else {
-                goPanes(next, place);
+                aimPanes(next, place);
             }
         }
         // 从精读换回来，不等窗格排好就先记下，这之前离开也算数
-        if (store.mode() === "insight") saveNow({ mode: next });
+        if (from === "insight") saveNow({ mode: next });
         onNavBegin();
+        holdNextEngine = next === "split";
         store.setMode(next);
         // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
         if (!opts.skipAutoJump && store.info()) lastView.set(next);
-        if (next === "split") engine?.holdAfterJump();
-        else if (next !== "reading") store.setActive(next);
+        for (const side of BOTH) settle(side);
+        engine?.holdAfterJump();
+        scheduleModeSync();
         persistPosition();
     };
 
-    // 切换任务时清空上一篇的跳转返回栈与待发镜像
+    // 换了一篇：上一篇的跳转和待发的镜像都不要了
     createEffect(
         on(
             () => store.taskId(),
-            () => clearNav(),
+            (id) => {
+                clearNav();
+                recallJumps(id);
+            },
             { defer: true },
         ),
     );
@@ -865,8 +966,7 @@ export function createNavController(store: ReaderStore) {
             clearAllMirrorTimers();
             navEpoch++;
             if (store.mode() === "split" || store.mode() === "original") {
-                if (modeJumpRaf) window.cancelAnimationFrame(modeJumpRaf);
-                pendingJump.clear();
+                dropPending();
                 onNavBegin();
             } else {
                 // 从重排、精读过来的人多半要对着译文看这一页
@@ -876,9 +976,10 @@ export function createNavController(store: ReaderStore) {
                 });
             }
             store.setActive("original");
-            modeJumpRaf = window.requestAnimationFrame(() => {
-                modeJumpRaf = window.requestAnimationFrame(() => {
-                    modeJumpRaf = 0;
+            if (pageRaf) window.cancelAnimationFrame(pageRaf);
+            pageRaf = window.requestAnimationFrame(() => {
+                pageRaf = window.requestAnimationFrame(() => {
+                    pageRaf = 0;
                     if (pageRequest() !== req) return;
                     engine?.holdAfterJump();
                     for (const side of ["original", "translated"] as const) {
@@ -949,7 +1050,8 @@ export function createNavController(store: ReaderStore) {
         engine?.dispose();
         engine = null;
         if (driftRaf) window.cancelAnimationFrame(driftRaf);
-        if (modeJumpRaf) window.cancelAnimationFrame(modeJumpRaf);
+        if (modeSyncRaf) window.cancelAnimationFrame(modeSyncRaf);
+        if (pageRaf) window.cancelAnimationFrame(pageRaf);
         clearAllMirrorTimers();
         flushSave();
     });
@@ -961,9 +1063,9 @@ export function createNavController(store: ReaderStore) {
         drift,
         splitPct,
         setSplitPct,
+        dividerDragging,
         navStack,
         navMuteUntil,
-        consumePendingJump,
         readingStart,
         consumePendingMirror,
         holdAfterJump,
@@ -991,6 +1093,7 @@ export function createNavController(store: ReaderStore) {
         stepZoom,
         scaleNow,
         gotoPage,
+        jumpToSeq,
         stepPage,
         onDividerDown,
         planModeChange,

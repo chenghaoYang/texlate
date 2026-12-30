@@ -112,6 +112,8 @@ export function readerPalette(theme: PaperSlot | null) {
     const scheme: keyof typeof LEAST = dark ? "dark" : "light";
     const least = LEAST[scheme];
     const accent = accentOn(bg, dark);
+    // 亮而艳的字显示不出来，会偏色，深纸上收一点彩度
+    const chroma = dark ? "min(c, 0.16)" : "c";
     return {
         scheme,
         style: {
@@ -121,13 +123,12 @@ export function readerPalette(theme: PaperSlot | null) {
             "--page-fg-3": mixForContrast(fg, bg, dark ? 57 : 56, least.third),
             "--page-line": mixHex(bg, fg, dark ? 82 : 88),
             "--page-chip": mixHex(bg, fg, dark ? 90 : 94),
-            // 亮而艳的字显示不出来，会偏色，深纸上收一点彩度
-            "--page-accent": accent(
-                "--accent-text",
-                least.link,
-                dark ? "min(c, 0.16)" : "c",
-            ),
+            "--page-accent": accent("--accent-text", least.link, chroma),
             "--page-accent-fill": accent("--accent", least.fill),
+            // 与强调色并排出现的第二种颜色：另一侧对应的句子、需要留意的段落
+            "--page-warn": accent("--ochre", least.link, chroma),
+            // 再浓一些，墨色偏灰的深纸上，选中的字就不清楚了
+            "--page-sel-bg": `color-mix(in srgb, var(--page-accent) ${dark ? 16 : 22}%, transparent)`,
             "--page-danger": dark ? "#f08c73" : "#9e2a16",
             "--gutter": theme
                 ? (theme.gutter ?? mixHex(bg, "#000000", 92))

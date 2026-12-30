@@ -371,7 +371,7 @@ spec = Spec(
     freeze_plan=True,
     code_deps=[
         "src/texlate/compile/align",
-        "src/texlate/xlat/glossary.py",
+        "src/texlate/llm/terms/glossary.py",
         "src/texlate/core",
     ],
     stages=[

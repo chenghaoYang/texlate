@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 from pydantic import ValidationError
 
-from texlate import channels as ch
-from texlate.channels import probe as probe_mod
 from texlate.core.fs import UnreadableError
 from texlate.core.logging import RedactFilter
-from texlate.server.auth import routed_auth
-from texlate.xlat._dialects import ChatResult, Usage
-from texlate.xlat._errors import (
+from texlate.llm import channels as ch
+from texlate.llm.channels import probe as probe_mod
+from texlate.llm.gateway.client import DEFAULT_BASE_URL, DEFAULT_MODEL, PROVIDER_KEY_ENV
+from texlate.llm.gateway.dialects import ChatResult, Usage
+from texlate.llm.gateway.errors import (
     AuthError,
     BillingError,
     ChatError,
@@ -34,7 +34,7 @@ from texlate.xlat._errors import (
     EndpointNotFoundError,
     RetryableHTTPError,
 )
-from texlate.xlat.client import DEFAULT_BASE_URL, DEFAULT_MODEL, PROVIDER_KEY_ENV
+from texlate.server.auth import routed_auth
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -109,7 +109,10 @@ def store(tmp_path: Path) -> ch.ChannelStore:
 @pytest.fixture
 def fresh_cooldowns(monkeypatch: pytest.MonkeyPatch) -> ch.Cooldowns:
     """模块级 ``cooldowns`` 换成空表——冷却断言不被跨用例落戳污染。"""
+    from texlate.llm.channels import routing  # noqa: PLC0415
+
     cd = ch.Cooldowns()
+    monkeypatch.setattr(routing, "cooldowns", cd)
     monkeypatch.setattr(ch, "cooldowns", cd)
     return cd
 
@@ -224,7 +227,7 @@ class TestLoadSave:
         handler.addFilter(
             RedactFilter(lambda: [c.api_key for c in store.load().channels])
         )
-        logger = logging.getLogger("texlate.channels.store")
+        logger = logging.getLogger("texlate.llm.channels.store")
         logger.addHandler(handler)
         store.path.write_text(content, encoding="utf-8")
         reading = threading.Thread(target=store.load, daemon=True)

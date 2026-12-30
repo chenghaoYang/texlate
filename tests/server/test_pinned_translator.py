@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from texlate.channels.routing import Cooldowns, select_route
-from texlate.channels.schema import ChannelRecord, ModelEntry, RouteConfig
-from texlate.channels.store import ChannelStore
+from texlate.llm.channels.routing import Cooldowns, select_route
+from texlate.llm.channels.schema import ChannelRecord, ModelEntry, RouteConfig
+from texlate.llm.channels.store import ChannelStore
+from texlate.llm.gateway.client import AuthError, ChatClient
 from texlate.server.runner import RunContext, Secrets, resolve_translator, translators
-from texlate.xlat.client import AuthError, ChatClient
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.server._common import confine_task_path, published_input_root
+from texlate.server.common import confine_task_path, published_input_root
 from texlate.server.explore.grouping import weigh
 from texlate.server.explore.memory import ProfileState, Taste
 from texlate.server.explore.passages import Translation
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from texlate.server.library_entry import Entry
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.insight import InsightReading
-    from texlate.server.store._library import ReadMark
+    from texlate.server.store.library import ReadMark
 
     type _Insight = tuple[InsightReading | None, Insight | None]
 

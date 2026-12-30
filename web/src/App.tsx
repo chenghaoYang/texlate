@@ -1,5 +1,5 @@
 // App —— 路由分发与全局件的挂载处。骨架在 shell/Frame；路由的唯一来源是 router.ts。
-// 阅读器带着 pdf.js 与公式排版，体积大，按路由懒加载，并在有任务进行时提前取好。
+// 阅读器带着 pdf.js 与公式排版，体积大，按路由懒加载，库里有论文时趁空提前取好。
 
 import {
     createEffect,
@@ -37,6 +37,8 @@ import { watchPictures } from "./ui/pictures";
 import { route } from "./router";
 import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
+import { whenIdle } from "./idle";
+import { isReaderPrefetched, prefetchReader } from "./prefetch";
 import { t } from "./i18n";
 
 const Reader = lazy(() => import("./pages/Reader"));
@@ -46,17 +48,6 @@ const Ask = lazy(() => import("./explore/ask/AskPage"));
 const Charts = lazy(() => import("./explore/charts/ChartsPage"));
 const Settings = lazy(() => import("./pages/Settings"));
 const News = lazy(() => import("./shell/news/News"));
-
-let readerPrefetched = false;
-
-/** 提前取阅读器代码；重复调用只取一次，失败后可以再取 */
-export function prefetchReader(): void {
-    if (readerPrefetched) return;
-    readerPrefetched = true;
-    void import("./pages/Reader").catch(() => {
-        readerPrefetched = false;
-    });
-}
 
 export default function App() {
     const root = document.documentElement;
@@ -72,8 +63,12 @@ export default function App() {
     watchTitle();
     onMount(() => onCleanup(introduceNews()));
 
-    // 侧栏进度、论文库与翻译页共用一份任务列表
-    onMount(() => void taskStore.ensureFresh());
+    // 侧栏进度、论文库与翻译页共用一份任务列表。直接打开一篇论文时，正文先取，列表等闲下来
+    onMount(() => {
+        const refresh = () => void taskStore.ensureFresh();
+        if (route().page === "reader") onCleanup(whenIdle(refresh));
+        else refresh();
+    });
     // 论文分组常驻侧栏，内容由论文库提供。直接画在那里而不用 Portal：
     // Portal 里的按键不会经过侧栏，上下键就走不到分组
     onMount(() => {
@@ -81,15 +76,10 @@ export default function App() {
         if (host) onCleanup(render(() => <SidebarGroups />, host));
     });
 
+    // 有论文就多半要读：趁空把阅读器的代码取好
     createEffect(() => {
-        if (readerPrefetched || taskStore.activeCount() <= 0) return;
-        if (typeof window.requestIdleCallback === "function") {
-            const id = window.requestIdleCallback(prefetchReader);
-            onCleanup(() => window.cancelIdleCallback?.(id));
-        } else {
-            const id = window.setTimeout(prefetchReader, 1500);
-            onCleanup(() => window.clearTimeout(id));
-        }
+        if (isReaderPrefetched() || !taskStore.state.tasks.length) return;
+        onCleanup(whenIdle(prefetchReader));
     });
 
     const homeArxivId = () => {

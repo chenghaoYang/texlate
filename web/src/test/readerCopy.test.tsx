@@ -22,6 +22,7 @@ vi.mock("../api/client", async (original) =>
 
 import type { DocBlock, DocInline } from "../api/client";
 import ReaderShell from "../reader/ReaderShell";
+import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { resetRouterForTest } from "../router";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -102,6 +103,7 @@ const copied = (count: number) =>
     vi.waitFor(() => expect(written).toHaveLength(count));
 
 beforeEach(() => {
+    clearReadingCacheForTest();
     written = [];
     window.location.hash = `#/reader/${TID}`;
     resetRouterForTest();

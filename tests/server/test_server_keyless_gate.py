@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING
 import pytest
 from conftest import force_status, get_row, mk_api_task, mk_task_row
 
-from texlate import channels
+from texlate.llm import channels
+from texlate.llm.channels import routing
 
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
@@ -167,18 +168,25 @@ class TestKeyFilledInLater:
         assert json.loads(get_row(client, tid)["options_json"])["engine"] == "xelatex"
         assert client.get("/api/tasks").json()["total"] == 1
 
+        # 事件从这里另起一轮：翻开时不再回放上一次停在等密钥的记录
+        store = client.app.state.store
+        events = client.portal.call(partial(store.events.events_since, tid, 0))
+        assert "round" in [event["type"] for event in events]
+
     def test_a_resting_service_asks_to_wait_not_for_a_key(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """渠道刚出过错正在歇着时，密钥是好的，不能叫人去填密钥。"""
-        monkeypatch.setattr(channels, "cooldowns", channels.Cooldowns())
+        resting = channels.Cooldowns()
+        for owner in (channels, routing):
+            monkeypatch.setattr(owner, "cooldowns", resting)
         _services(client, SERVICE)
-        channels.cooldowns.mark(SERVICE["id"], "", 300)
+        resting.mark(SERVICE["id"], "", 300)
         tid = mk_api_task(client, ARXIV)
         refused = client.post(f"/api/task/{tid}/retry")
         assert refused.status_code == HTTPStatus.UNAUTHORIZED
         assert refused.json()["detail"] == "渠道刚才出过错，暂时停用，过几分钟再试"
-        channels.cooldowns.clear()
+        resting.clear()
         assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
 
     def test_default_model_changed_since(self, client: TestClient) -> None:

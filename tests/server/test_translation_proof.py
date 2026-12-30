@@ -10,7 +10,7 @@ import pytest
 from conftest import force_status, mk_chunk_row, mk_task_row, store_call
 from reading_kit import mark, said, write_paper
 
-from texlate.pipeline.tex_base import parse_base
+from texlate.pipeline.tex.base import parse_base
 from texlate.server.reading import limits
 from texlate.server.reading.inline import plain
 from texlate.server.reading.proof import read_proof

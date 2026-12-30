@@ -7,7 +7,7 @@
 // dispatcher 在 document bubble；mimic 在 window——sIP 拦截面如实验证。
 // jsdom 无默认打字/链接导航默认动作——input/clicks 断言只取动作面。
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachReaderKeys, ctxName } from "../reader/cmd/keymap";
 
 // ------------------------------------------------------------- fixture
@@ -27,7 +27,7 @@ const FIXTURE = `
 <textarea id="ta"></textarea>
 <select id="selEl"><option>1</option></select>
 <div id="ce" contenteditable="true" tabindex="-1">editable</div>
-<div class="cite-card"><button id="cardClose" type="button">x</button></div>`;
+<div class="reader-pop cite-card"><button id="cardClose" type="button">x</button></div>`;
 
 type LayerName = "cite" | "find" | "menu" | "tools";
 interface St {
@@ -39,6 +39,7 @@ let layers: Record<LayerName, boolean>;
 let st: St;
 let log: { kind: string; [k: string]: unknown }[] = [];
 let keys!: ReturnType<typeof attachReaderKeys>;
+let canFind = true;
 
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 
@@ -72,7 +73,9 @@ beforeEach(() => {
     };
     st = { armed: false, selected: false, editorExists: false };
     log = [];
+    canFind = true;
     keys = attachReaderKeys({
+        canFind: () => canFind,
         act: (kind, d) => log.push({ kind, ...(d as object) }),
         isOpen: (l) => layers[l as LayerName] === true,
         close: (l) => {
@@ -314,6 +317,8 @@ const CELLS: Cell[] = [
     },
     { ctx: "setInputEd", key: "Escape", P: "pass", pdfjs: "unselect" },
     { ctx: "setInputEd", key: "t", P: "pass", pdfjs: null },
+    { ctx: "body", key: "/", P: "pass" }, // 在命令表里
+    { ctx: "setInputEd", key: "/", P: "pass", prevented: false },
 ];
 
 describe("CELLS matrix (proposed column)", () => {
@@ -444,5 +449,77 @@ describe("ctxName", () => {
         expect(ctxName(q("#scEn"))).toBe("viewer");
         expect(ctxName(q("#citeA"))).toBe("citeA");
         expect(ctxName(q("#tbBtn"))).toBe("btn");
+    });
+});
+
+// ------------------------------------------------------------- 没有查找条的页面
+
+it("这一页没有查找条时，Ctrl+F 留给浏览器", () => {
+    canFind = false;
+    const e = new KeyboardEvent("keydown", {
+        key: "f",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+    });
+    document.body.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(log.map((x) => x.action)).toEqual(["pass"]);
+});
+
+// ------------------------------------------------------------- 放大的图
+
+describe("放大的图开着", () => {
+    const press = (key: string, init: KeyboardEventInit = {}) => {
+        const e = new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        });
+        (document.activeElement ?? document.body).dispatchEvent(e);
+        return e;
+    };
+    let shown: boolean;
+    beforeEach(() => {
+        shown = true;
+        keys.stack.bind("lightbox", {
+            isOpen: () => shown,
+            close: () => (shown = false),
+        });
+        const box = document.createElement("div");
+        box.className = "fig-lightbox";
+        box.innerHTML = `<button id="zoom"></button><button disabled></button><button id="shut"></button>`;
+        document.body.append(box);
+        q("#zoom").focus();
+    });
+
+    it("Tab 在它的按钮之间转圈", () => {
+        const seen = ["Tab", "Tab", "Tab"].map((key, at) => {
+            press(key, { shiftKey: at === 2 });
+            return document.activeElement!.id;
+        });
+        expect(seen).toEqual(["shut", "zoom", "shut"]);
+    });
+
+    it("别的键到不了后面的页面，也不打开查找", () => {
+        const behind = vi.fn();
+        window.addEventListener("keydown", behind);
+        expect(press("f", { metaKey: true }).defaultPrevented).toBe(true);
+        press("2");
+        press("Backspace");
+        window.removeEventListener("keydown", behind);
+        expect(behind).not.toHaveBeenCalled();
+        const acted = log.filter((x) => x.action !== "pass");
+        expect(acted).toEqual([]);
+    });
+
+    it("Esc 先收它，再轮到别的浮层", () => {
+        layers.find = true;
+        press("Escape");
+        expect(shown).toBe(false);
+        expect(layers.find).toBe(true);
+        press("Escape");
+        expect(layers.find).toBe(false);
     });
 });

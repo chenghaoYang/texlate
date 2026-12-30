@@ -780,6 +780,47 @@
     opacity: 1;
 }
 
+/* ---------- 查找 ---------- */
+
+/* 重排时工具栏盖在正文上，查找条排在它下面 */
+.reader[data-over] .pane-reading > .findbar {
+    top: calc(var(--bar-height) + 10px);
+}
+/* 底色和字色一起写死：高亮里的变量各家浏览器取值不一样，而且十几种纸色和链接、次要文字的深浅
+   都要看得清。停着的那一处换个颜色，再加一道线 */
+.read-page ::highlight(read-find) {
+    background-color: #ffd84a;
+    color: #1a1205;
+}
+[data-page-theme="dark"] .read-page ::highlight(read-find) {
+    background-color: #665000;
+    color: #fff4cf;
+}
+.read-page ::highlight(read-find-now),
+[data-page-theme="dark"] .read-page ::highlight(read-find-now) {
+    background-color: #fb8c00;
+    color: #1a1205;
+    text-decoration: underline 2px;
+}
+/* 没有高亮接口时垫在文字下面的色块，见 hitMarks.ts。字色没有跟着换，颜色就要淡一些 */
+.read-hits {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+.read-hits > i {
+    position: absolute;
+    border-radius: 2px;
+    background: rgb(255 206 0 / 0.4);
+}
+[data-page-theme="dark"] .read-hits > i {
+    background: rgb(255 206 0 / 0.18);
+}
+.read-hits > .now {
+    box-shadow: 0 0 0 2px #e07b00;
+}
+
 /* ---------- 目录与进度 ---------- */
 
 .read-toc {

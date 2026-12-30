@@ -155,6 +155,7 @@ export type LogfixEvent = S["LogfixEventData"];
 
 export type TranslateOptions = S["TranslateRequest"];
 export type TranslateResponse = S["AcceptedResponse"];
+export type ArxivVersionsResponse = S["ArxivVersionsResponse"];
 export type SharePackResponse = S["SharePackResponse"];
 export type SlimReport = S["SlimReport"];
 export type StorageUsage = S["StorageResponse"];
@@ -185,6 +186,7 @@ export type Alignment = S["Alignment"];
 export type ReadingState = S["ReadingState"];
 export type ReadingSpot = S["ReadingSpot"];
 export type ReaderInfo = S["ReaderInfoResponse"];
+export type AlignResponse = S["AlignResponse"];
 export type DualChunk = S["DualChunk"];
 export type DualJson = S["DualJson"];
 export type TaskChunkRow = S["TaskChunkRow"];

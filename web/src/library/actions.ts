@@ -3,6 +3,7 @@
 
 import { batch, createSignal } from "solid-js";
 import { isTerminal } from "../api/client";
+import { canonStrip } from "../arxivId";
 import { openPaper, translatePaper } from "../explore/papers";
 import { navigate } from "../router";
 import { handPapers } from "../shell/inbox";
@@ -253,7 +254,11 @@ export function createActions(desk: Desk) {
                     icon: "translate",
                     rare: true,
                     run: () =>
-                        navigate({ page: "home", arxivId: task!.arxiv_id! }),
+                        navigate({
+                            page: "home",
+                            // 不带版本号：译最新的，想译别的版本到那里再选
+                            arxivId: canonStrip(task!.arxiv_id!).base,
+                        }),
                 }),
                 // 没有译过的谈不上换引擎
                 ...only(

@@ -345,6 +345,9 @@ class TestUsage:
             task_cols = {
                 str(r["name"]) for r in s.conn.execute("PRAGMA table_info(tasks)")
             }
+            chunk_cols = {
+                str(r["name"]) for r in s.conn.execute("PRAGMA table_info(chunks)")
+            }
             indexes = {
                 str(r["name"])
                 for r in s.conn.execute(
@@ -352,6 +355,7 @@ class TestUsage:
                 )
             }
             assert "cached_tokens" in usage_cols
+            assert "sent_groups" in chunk_cols
             assert {"idempotency_key", "published_rev", "published_engine"} <= task_cols
             assert "idx_tasks_idem" in indexes
             assert "idx_events_task_type_seq" in indexes

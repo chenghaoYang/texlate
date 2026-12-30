@@ -3,8 +3,9 @@
 
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { tPath } from "../../i18n";
+import { liveKeys } from "../../ui/keys";
 import {
+    cmdLabel,
     SECTION_ORDER,
     type CmdCtx,
     type Command,
@@ -428,11 +429,6 @@ export function useContextMenu(
     return { onContextMenu, menu, close, isOpen: () => o() !== null };
 }
 
-/** 命令显示名：title 经 i18n t-path 解析，未命中时回退 id。 */
-export function cmdLabel(c: { id: string; title: string }): string {
-    return tPath(c.title) ?? c.id;
-}
-
 export interface MenuBuildOpts {
     label?(cmd: Command<CmdCtx>, ctx: CmdCtx): string | undefined;
     hint?(cmd: Command<CmdCtx>, ctx: CmdCtx): string | undefined;
@@ -467,7 +463,7 @@ export function menuItemsFor(
             items.push({
                 id: c.id,
                 label: opts.label?.(c, ctx) ?? cmdLabel(c),
-                hint: opts.hint?.(c, ctx) ?? c.keys?.[0],
+                hint: opts.hint?.(c, ctx) ?? liveKeys(c.keys?.[0]),
                 disabled: !reg.isEnabled(c, ctx),
                 action: () => {
                     void reg

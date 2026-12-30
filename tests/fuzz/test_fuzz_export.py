@@ -75,7 +75,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 from _exportkit import _zip_only
-from _fuzzkit import fuzz_rng
+from _fuzzkit import fuzz_iters, fuzz_rng
 from bs4 import BeautifulSoup
 from bs4.element import NavigableString
 from docx import Document
@@ -84,17 +84,17 @@ from docx.oxml.ns import nsdecls, qn
 from docx.text.paragraph import Paragraph
 from lxml import etree
 
-from texlate.export import aexport_document, sniff_format
-from texlate.export.common import (
+from texlate.formats import aexport_document, sniff_format
+from texlate.formats.common import (
     ExportError,
     ExportReport,
     UnsupportedFormatError,
     coerce_glossary,
     safe_language,
 )
-from texlate.export.docx import atranslate_docx, insert_after
-from texlate.export.docx import iter_units as iter_docx_units
-from texlate.export.epub import (
+from texlate.formats.docx import atranslate_docx, insert_after
+from texlate.formats.docx import iter_units as iter_docx_units
+from texlate.formats.epub import (
     EpubBook,
     Unit,
     atranslate_epub,
@@ -103,13 +103,13 @@ from texlate.export.epub import (
     iter_units,
     load_epub,
 )
-from texlate.export.filters import (
+from texlate.formats.filters import (
     is_apparatus_text,
     is_special_text,
     normalize_text,
     sanitize_xml_text,
 )
-from texlate.export.markers import (
+from texlate.formats.markers import (
     MARKER_RE,
     Ordinals,
     find_markers,
@@ -119,9 +119,10 @@ from texlate.export.markers import (
     reconcile_markers,
     split_on_markers,
 )
-from texlate.xlat.client import AuthError
-from texlate.xlat.pipeline import AuthTrippedError, ChunkResult, MockTranslator
-from texlate.xlat.placeholders import ANY_PH_RX, is_placeholder_only
+from texlate.llm.engine.authgate import AuthTrippedError
+from texlate.llm.gateway.client import AuthError
+from texlate.llm.mock import MockTranslator
+from texlate.llm.protocol.placeholders import ANY_PH_RX, is_placeholder_only
 
 if TYPE_CHECKING:
     import random
@@ -129,6 +130,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from lxml.etree import _Element
+
+    from texlate.llm.types import ChunkResult
 
 
 def export_document(*args: Any, **kwargs: Any) -> ExportReport:  # noqa: ANN401
@@ -146,12 +149,12 @@ def translate_epub(*args: Any, **kwargs: Any) -> ExportReport:  # noqa: ANN401
 # ------------------------------------------------------------------ 常量
 
 _ZH_LANG = "zh-CN"
-_ITERS_EPUB = 60
-_ITERS_DOCX = 40
-_ITERS_INSERT = 50
-_ITERS_UNITS = 80
-_ITERS_PURE = 400
-_ITERS_SNIFF = 100
+_ITERS_EPUB = fuzz_iters(60)
+_ITERS_DOCX = fuzz_iters(40)
+_ITERS_INSERT = fuzz_iters(50)
+_ITERS_UNITS = fuzz_iters(80)
+_ITERS_PURE = fuzz_iters(400)
+_ITERS_SNIFF = fuzz_iters(100)
 _DEEP_NEST = 2000
 _PARAID_EVERY = 5  # 每隔几段打 w14:paraId 锚（克隆必须剥）
 _P_SNIFF_MIME = 0.5  # sniff fuzz 里 mimetype 成员内容为规范值的概率
@@ -870,7 +873,7 @@ class _ChaosTranslator:
         tokens = ANY_PH_RX.findall(content)
         return _CHAOS_VARIANTS[h % len(_CHAOS_VARIANTS)](content, tokens)
 
-    async def translate(
+    async def translate(  # noqa: PLR0913 -- Translator 协议面
         self,
         *,
         system: str,  # noqa: ARG002 -- Translator 协议面
@@ -878,6 +881,8 @@ class _ChaosTranslator:
         temperature: float,  # noqa: ARG002 -- 同上
         max_tokens: int,  # noqa: ARG002 -- 同上
         response_format: dict[str, str] | None = None,
+        prompt_cache_key: str | None = None,  # noqa: ARG002 -- 同上
+        reasoning_effort: str | None = None,  # noqa: ARG002 -- 同上
     ) -> str:
         """MockTranslator 同协议：批行回显编号 / JSON slots 同构。"""
         self.calls.append(user)
@@ -896,7 +901,7 @@ class _EmptyTranslator:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def translate(
+    async def translate(  # noqa: PLR0913 -- Translator 协议面
         self,
         *,
         system: str,  # noqa: ARG002
@@ -904,6 +909,8 @@ class _EmptyTranslator:
         temperature: float,  # noqa: ARG002
         max_tokens: int,  # noqa: ARG002
         response_format: dict[str, str] | None = None,
+        prompt_cache_key: str | None = None,  # noqa: ARG002
+        reasoning_effort: str | None = None,  # noqa: ARG002
     ) -> str:
         self.calls.append(user)
         return _protocol_reply(
@@ -921,7 +928,7 @@ class _AuthFailTranslator:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def translate(
+    async def translate(  # noqa: PLR0913 -- Translator 协议面
         self,
         *,
         system: str,  # noqa: ARG002
@@ -929,6 +936,8 @@ class _AuthFailTranslator:
         temperature: float,  # noqa: ARG002
         max_tokens: int,  # noqa: ARG002
         response_format: dict[str, str] | None = None,  # noqa: ARG002
+        prompt_cache_key: str | None = None,  # noqa: ARG002
+        reasoning_effort: str | None = None,  # noqa: ARG002
     ) -> str:
         self.calls.append(user)
         msg = "401 bad key"
@@ -1836,15 +1845,22 @@ def test_dotdot_href(tmp_path: Path) -> None:
 
 
 def test_pua_sentinel_collision(tmp_path: Path) -> None:
-    """源文逐字印着 ``0`` → 不得抢占哨兵位/漏进 sent 文本。"""
+    """结构化 ``parts: list[str | Tag]`` 消除 PUA 哨兵：字面 ``0`` 不抢占图片 marker。"""
     body = '<p>Before 0 literal then <img src="i.png"/> after.</p>'
     src = _pin_book(body, tmp_path, "pua")
     book = load_epub(src)
     units = list(iter_units(book, _book_soups(book)))
     assert units
-    for u in units:
-        assert "" not in u.text, u.text
-        assert "" not in u.text, u.text
+    img_units = [u for u in units if u.markers]
+    assert len(img_units) == 1
+    u = img_units[0]
+    assert len(u.markers) == 1
+    token, el = next(iter(u.markers.items()))
+    assert el.name == "img"
+    assert el.get("src") == "i.png"
+    assert token in u.text
+    assert u.text.count(token) == 1
+    assert "0" in u.text
 
 
 def test_fragment_single_root(tmp_path: Path) -> None:

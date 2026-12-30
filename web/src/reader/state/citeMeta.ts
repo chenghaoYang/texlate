@@ -1,8 +1,15 @@
 // 参考文献的题目、作者和引用数。公开论文打开时整张表查一遍；用户自己上传的文件引用了什么
 // 不外传，只在点了「联网查这一条」之后查那一条。服务端按同一条规矩再判断一次。
 
-import { createEffect, createMemo, createSignal, untrack } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    onCleanup,
+    untrack,
+} from "solid-js";
 import { api, type RefLookupItem } from "../../api/client";
+import { whenIdle } from "../../idle";
 import type { BibEntry, RefMeta } from "../cite/citations";
 
 /** 「联网查这一条」这个按钮现在的样子 */
@@ -55,13 +62,16 @@ export function createCiteMeta(from: {
             .filter(numbered)
             .map(({ key, arxivId, doi }) => ({ key, arxivId, doi }));
         const current = () => sig() === wanted && from.taskId() === taskId;
-        void api
-            .refsLookup(taskId, refs)
-            // eslint-disable-next-line solid/reactivity -- 回来得晚，要按那时的文献表判断还算不算数
-            .then(({ meta }) => current() && setFound(meta))
-            .catch(() => undefined)
-            // eslint-disable-next-line solid/reactivity -- 同上
-            .finally(() => current() && setSweeping(false));
+        const sweep = () =>
+            void api
+                .refsLookup(taskId, refs)
+                // eslint-disable-next-line solid/reactivity -- 回来得晚，要按那时的文献表判断还算不算数
+                .then(({ meta }) => current() && setFound(meta))
+                .catch(() => undefined)
+                // eslint-disable-next-line solid/reactivity -- 同上
+                .finally(() => current() && setSweeping(false));
+        // 让正文先出来；这时打开卡片只是晚一点看到题目
+        onCleanup(whenIdle(sweep, { within: 1000, later: 0 }));
     });
 
     const ask = async ({ key, text, arxivId, doi }: Printed) => {

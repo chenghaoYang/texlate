@@ -12,6 +12,7 @@ import {
     forgetTaskEvents,
     isTerminal,
     liveSeqWatermark,
+    type ChunkEvent,
     type ChunkItem,
     type TaskChannel,
     type TaskRow,
@@ -50,6 +51,22 @@ const [state, setState] = createStore<TasksState>({
     live: {},
 });
 
+const richTasks = new Map<string, string>();
+const richKeyOf = (row: Pick<TaskSnapshot, "published_rev" | "status">) =>
+    `${row.published_rev}:${row.status}`;
+
+const [idIndex, setIdIndex] = createStore<Record<string, number>>({});
+
+function syncIdIndex() {
+    const next: Record<string, number> = {};
+    const list = state.tasks;
+    for (let i = 0; i < list.length; i++) {
+        const id = list[i]?.task_id;
+        if (id !== undefined) next[id] = i;
+    }
+    setIdIndex(reconcile(next));
+}
+
 const freshLive = (): TaskLive => ({
     stages: [],
     chunkItems: [],
@@ -83,13 +100,15 @@ interface TaskIntent {
  */
 const intents = new Map<string, TaskIntent>();
 
-/** task_id 行定位一处口径（upsert/stage/done/patch/task 共用） */
+/** task_id 细粒度 O(1) 定位，仅在数组增删重排时更新 idIndex，避免订阅整表 1000 槽。 */
 function rowIndex(id: string): number {
-    return state.tasks.findIndex((t) => t.task_id === id);
+    const i = idIndex[id];
+    return i !== undefined ? i : -1;
 }
 
 function rowOf(id: string): TaskSnapshot | undefined {
-    return state.tasks.find((t) => t.task_id === id);
+    const i = idIndex[id];
+    return i !== undefined ? state.tasks[i] : undefined;
 }
 
 /**
@@ -124,9 +143,15 @@ const arxivIndex = createRoot(() =>
  * （快照语义——服务端不发即无此值）、等值叶不触写。
  */
 function upsertTask(snap: TaskSnapshot) {
+    if (Object.hasOwn(snap, "warnings")) {
+        richTasks.set(snap.task_id, richKeyOf(snap));
+    }
     const i = rowIndex(snap.task_id);
     if (i < 0) {
-        setState("tasks", (list) => [snap, ...list]);
+        batch(() => {
+            setState("tasks", (list) => [snap, ...list]);
+            syncIdIndex();
+        });
         return;
     }
     setState(
@@ -183,6 +208,7 @@ function hasHoleOrNull(list: readonly unknown[]): boolean {
 /** 列表行的 null 在详情中对应缺省值。同一轮保留已取得的诊断和产物。 */
 function inheritRich(s: TaskRow, cur: TaskSnapshot | undefined): TaskSnapshot {
     const isRerun = !!cur && isTerminal(cur.status) && !isTerminal(s.status);
+    if (isRerun) richTasks.delete(s.task_id);
     const prior = isRerun ? undefined : cur;
     return {
         ...s,
@@ -281,6 +307,7 @@ function convergeTerminal(taskId: string, s: TaskSnapshot) {
 /** 清理已删任务的观测、水位线、intents 竞态桥与 live 状态（不含 tasks 数组移行）。 */
 function cleanDroppedTaskMeta(taskId: string) {
     ignoreListThrough.set(taskId, listReqSeq);
+    richTasks.delete(taskId);
     tp.drop(taskId);
     forgetTaskEvents(taskId);
     // 竞态桥里指向已删任务的登记一并清——否则 taskByArxiv 在 TTL 内
@@ -296,14 +323,33 @@ function cleanDroppedTaskMeta(taskId: string) {
 
 /** 任务行已删（本地 remove / 服务端 deleted 帧 / 轮询 404 / SSE 探活 404）——观测+状态+水位线全清 */
 function dropTask(taskId: string) {
-    cleanDroppedTaskMeta(taskId);
-    setState("tasks", (list) => list.filter((t) => t.task_id !== taskId));
+    batch(() => {
+        cleanDroppedTaskMeta(taskId);
+        setState("tasks", (list) => list.filter((t) => t.task_id !== taskId));
+        syncIdIndex();
+    });
 }
 
 // SSE 先送快照再回放历史帧。回放仍需补齐时间线和逐块状态，但不能改写快照中的阶段和进度。
 function replayed(row: TaskSnapshot): boolean {
     const seq = liveSeqWatermark(row.task_id);
     return seq > 0 && seq <= row.last_seq;
+}
+
+/** 一帧里带的计数。只给了输入与输出的 token 时合起来算总量，总量只增不减 */
+function countersOf(e: ChunkEvent, { counters }: TaskSnapshot) {
+    const before = counters?.tokens ?? 0;
+    const used =
+        e.prompt_tokens != null && e.completion_tokens != null
+            ? Math.max(before, e.prompt_tokens + e.completion_tokens)
+            : before;
+    return {
+        done: e.done,
+        total: e.total,
+        cached: e.cached,
+        failed: e.failed,
+        tokens: e.tokens ?? used,
+    };
 }
 
 // 帧→状态归约 handlers（transport/resync 两键是传输自留地，不在此表）。
@@ -347,21 +393,15 @@ const tp = createTransport({
                 setState("live", taskId, "chunk", e);
                 const i = rowIndex(taskId);
                 const row = state.tasks[i];
-                if (
-                    row?.status === "translating" &&
-                    e.total > 0 &&
-                    !replayed(row)
-                ) {
-                    setState(
-                        "tasks",
-                        i,
-                        "progress",
-                        translateBandPct(e.done, e.total),
-                    );
-                    setState("tasks", i, "counters", {
-                        done: e.done,
-                        total: e.total,
-                    });
+                if (row && !replayed(row)) {
+                    if (row.status === "translating" && e.total > 0)
+                        setState(
+                            "tasks",
+                            i,
+                            "progress",
+                            translateBandPct(e.done, e.total),
+                        );
+                    setState("tasks", i, "counters", countersOf(e, row));
                 }
                 // 一帧一次 produce：空洞补齐+落位先在 draft 上算完再统一
                 // 落盘——跳到 seq=N 时逐格 setState 是 N 笔写（seq 上限
@@ -497,6 +537,7 @@ async function refreshList(background: boolean) {
             if (hasHoleOrNull(state.tasks)) {
                 setState("tasks", (l) => l.filter((x) => x != null));
             }
+            syncIdIndex();
             for (const id of removed) cleanDroppedTaskMeta(id);
             for (const m of toConverge) convergeTerminal(m.task_id, m);
         });
@@ -576,6 +617,7 @@ export const taskStore = {
      *  pin 默认 true（Reader 聚焦）；列表行内重试传 { pin: false } 防 SSE pin 槽泄漏。 */
     resetLive(taskId: string, opts?: { pin?: boolean }) {
         ignoreListThrough.set(taskId, listReqSeq);
+        richTasks.delete(taskId);
         const pin = opts?.pin ?? true;
         tp.revive(taskId); // 新轮给 SSE 一次复活机会
         tp.unwant(taskId);
@@ -608,6 +650,16 @@ export const taskStore = {
 
     task(taskId: string): TaskSnapshot | undefined {
         return rowOf(taskId);
+    },
+
+    /** 内存中是否已持有该任务当前 rev+status 的完整富快照（非 /api/tasks 稀疏行） */
+    isRich(taskId: string): boolean {
+        const row = rowOf(taskId);
+        return (
+            !!row &&
+            Object.hasOwn(row, "warnings") &&
+            richTasks.get(taskId) === richKeyOf(row)
+        );
     },
 
     /**
