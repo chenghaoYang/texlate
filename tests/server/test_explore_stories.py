@@ -25,7 +25,7 @@ from texlate.server.explore.stories.labels import labels_of
 from texlate.server.explore.stories.number import numbers
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.question import questions
-from texlate.server.explore.stories.series import series_with
+from texlate.server.explore.stories.series import main_number, series_with
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
 from texlate.server.explore.tables import read_tables
@@ -285,6 +285,32 @@ def test_number_comparisons_use_a_single_table_column(tmp_path: Path) -> None:
     assert series
     assert labels_of(series, claim, "MethodX") == ["Baseline", "Solver", "MethodX"]
     assert [c.number.value for c in series.cells() if c.number] == [65.2, 73.1, 81.2]
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("81.2", 81.2),
+        ("81.2_±0.3", 81.2),
+        ("81.2 ± 0.3", 81.2),
+        ("81.2 +/- 0.3", 81.2),
+        ("81.2 (0.3)", 81.2),
+        ("81.2†", 81.2),
+        ("81.2**", 81.2),
+        ("81.2^a", 81.2),
+        ("81.2% ↑", 81.2),
+        ("1,204", 1204),
+        ("–", None),
+        ("82–84", None),
+        ("> 24 h", None),
+        ("81.2 / 79.3", None),
+    ],
+)
+def test_a_cell_says_one_number_whatever_is_written_around_it(
+    text: str, value: float | None
+) -> None:
+    found = main_number(text)
+    assert (found.value if found else None) == value
 
 
 @pytest.mark.parametrize(

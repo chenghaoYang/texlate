@@ -40,11 +40,15 @@ type Line = tuple[Entry, ...]
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """一张表。``heads`` 是表头各行，``rows`` 是其余各行，每行都一样宽。"""
+    """一张表。``heads`` 是表头各行，``rows`` 是其余各行，每行都一样宽。
+
+    ``caption`` 是原文的题注，没有时为空；单位有时只写在那里。
+    """
 
     number: str
     heads: tuple[Line, ...]
     rows: tuple[Line, ...]
+    caption: str = ""
 
 
 def read_tables(
@@ -64,7 +68,7 @@ def read_tables(
 def _tables(paper: Paper, translated: Mapping[int, Mapping[str, Any]]) -> list[Table]:
     document = build_document(paper, translated, {})
     return [
-        _spread(table, outer["number"])
+        _spread(table, outer["number"], _said((outer.get("caption") or {}).get("en")))
         for outer in walk(document["blocks"])
         if outer["type"] == "float" and outer["number"]
         for table in walk(outer["blocks"])
@@ -72,7 +76,7 @@ def _tables(paper: Paper, translated: Mapping[int, Mapping[str, Any]]) -> list[T
     ]
 
 
-def _spread(table: Mapping[str, Any], number: str) -> Table:
+def _spread(table: Mapping[str, Any], number: str, caption: str) -> Table:
     """摊开合并的格子：被它盖住的每一格都写着同样的字。"""
     lines: list[Line] = []
     #: 列号 → 上面合并下来的格子还要占几行，和格子里的字
@@ -93,7 +97,7 @@ def _spread(table: Mapping[str, Any], number: str) -> Table:
                 line.append(Entry(""))
         lines.append(tuple(line[: len(table["align"])]))
     head = table["head"]
-    return Table(number, tuple(lines[:head]), tuple(lines[head:]))
+    return Table(number, tuple(lines[:head]), tuple(lines[head:]), caption)
 
 
 def _said(parts: Sequence[Any] | None) -> str:

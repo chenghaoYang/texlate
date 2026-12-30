@@ -21,8 +21,12 @@ if TYPE_CHECKING:
 
 #: 至少这么多个数才成一组
 _LEAST: Final = 3
-#: 误差、区间和括号里的补充不是这一格要说的数；``100.0_0.0%`` 的下标是标准差
-_EXTRA = re.compile(r"\s*±\s*[\d.,]+\s*%?|\s*[(\[][^()\[\]]*[)\]]|(?<=\d)_[\d.]+")
+#: 误差、区间和括号里的补充不是这一格要说的数；``100.0_0.0%`` 的下标是标准差，``79.5^a``
+#: 的上标是表下的注
+_EXTRA = re.compile(
+    r"\s*[_^]?\s*(?:±|\+/[-−–])\s*[\d.,]+\s*%?|\s*[(\[][^()\[\]]*[)\]]"
+    r"|(?<=\d)_[\d.]+|(?<=[\d%])\^[a-z](?![A-Za-z\d])"
+)
 #: 数的前后还可以有这些：货币、脚注的记号、升降的箭头
 _AROUND: Final = " $€£¥+*∗†‡§↑↓"
 _BLANK: Final = frozenset({"", "-", "–", "—", "/", "N/A", "n/a"})
@@ -40,9 +44,18 @@ _THINGS = re.compile(
     r"|statistics?|(?:hyper)?parameters?|dimensions?|groups?|competitions?)\b",
     re.IGNORECASE,
 )
-#: 这样的一行是算出来的差，不是又一种做法
+#: 这样的一行是算出来的差或平均，不是又一种做法；DiffusionDet、Improved DDPM 是做法
 _DERIVED = re.compile(
-    r"^\W*(?:Δ|delta\b|diff|gap\b|gain|improve|reduction)", re.IGNORECASE
+    r"^\W*(?:Δ|(?:delta|diff(?:erence)?|gap|gains?|improv(?:ements?|\.)|reduction)\W*"
+    r"(?:$|[(%]|\b(?:over|vs|versus|w\.?r\.?t|from|to|in|of|against|between)\b)"
+    r"|(?:average|avg|mean|overall|total|std)\W*$)",
+    re.IGNORECASE,
+)
+#: 行名自己就是一个指标，或写着单位：几行量的不是同一件事
+_MEASURED = re.compile(
+    r"[(\[]\s*(?:%|ms|s|sec|min|h|GB|MB|[×x$]|tok(?:ens)?/s|fps)\s*[)\]]"
+    r"|\b(?:latency|costs?|price|time|accuracy|acc|f1|recall|precision|throughput)\W*$",
+    re.IGNORECASE,
 )
 _OURS = re.compile(r"\bours?\b", re.IGNORECASE)
 #: 写着这些的表头说的是量了什么，不是在什么条件下量的
@@ -50,7 +63,8 @@ METRIC = re.compile(
     r"[↑↓Δ%]|\b(?:costs?|price|latency|time|ttft|e2e|speed-?up|throughput|memory|gpu|ram"
     r"|acc(?:uracy)?|f1|recall|precision|scores?|rates?|avg|average|mean|overall|loss"
     r"|perplexity|ppl|params?|parameters?|tokens?|flops|size|ratio|share|sparsity"
-    r"|density|p\d+|ms|sec|gb|mb)\b",
+    r"|density|p\d+|ms|sec|gb|mb|em|bleu|rouge|meteor|cider|chrf|comet|wer|cer|mae|r?mse"
+    r"|auc|auroc|mrr|ndcg|map|m?iou|psnr|ssim|lpips|fid|fvd|hits?|top-?\d+)\b",
     re.IGNORECASE,
 )
 _WORD = re.compile(r"[^\W\d_]{2}")
@@ -95,13 +109,17 @@ class Sheet:
         names = tuple(item.names for item in self.items)
         return Sheet(self.table, items, names, ("",) * len(self.heads[0]))
 
+    def text(self, cell: Cell) -> str:
+        """一格里原来写着什么。"""
+        return self.table.rows[cell.row][cell.col].text
+
 
 @dataclass(frozen=True, slots=True)
 class Series:
     """放在一起看的一组数：``picked`` 是 ``sheet`` 里的哪几项，都取第 ``at`` 格。
 
     ``lead`` 是其中标题说的那一项；``scale`` 为真时各项是同一个量从小到大；``over`` 是
-    ``labels`` 上方的表头。
+    ``labels`` 上方的表头。``peers`` 是和它们并列的全部几项，连同这一格空着的。
     """
 
     sheet: Sheet
@@ -111,6 +129,17 @@ class Series:
     at: int
     lead: int
     scale: bool
+    peers: tuple[int, ...] = ()
+
+    def left_out(self, at: int) -> int:
+        """第 ``at`` 格也有数、却不在 ``picked`` 里的还有几项。"""
+        rest = (n for n in self.peers if n not in self.picked)
+        return sum(self.sheet.items[n].cells[at].number is not None for n in rest)
+
+    def head(self, at: int) -> str:
+        """第 ``at`` 格量的是什么：表头各层合起来写，重复的和空着的不写。"""
+        texts = (entry.text for entry in self.sheet.heads[at])
+        return " ".join(dict.fromkeys(filter(None, texts)))
 
     def cells(self, at: int | None = None) -> list[Cell]:
         """各项的这一格；``at`` 换成量别的东西的一格。"""
@@ -123,7 +152,10 @@ class Series:
         return all(_comparable(number, first) for number in (first, *rest))
 
     def sibling(self, at: int) -> int | None:
-        """换一种条件量的同一个量在第几格：表头只差一层，差的不是指标。恰有一处时才算。"""
+        """换一种条件量的同一个量在第几格，恰有一处时才算。
+
+        表头只差一层，差的不是指标，相同的那几层里写着指标，才看得出量的是同一件事。
+        """
         found = [
             n
             for n in range(len(self.sheet.heads))
@@ -140,9 +172,12 @@ class Series:
 
     def _differs(self, at: int, other: int) -> bool:
         pairs = zip(self.sheet.heads[at], self.sheet.heads[other], strict=True)
-        apart = [(own.text, its.text) for own, its in pairs if own.text != its.text]
-        return len(apart) == 1 and all(
-            text and not METRIC.search(text) for text in apart[0]
+        layers = [(own.text, its.text) for own, its in pairs]
+        apart = [pair for pair in layers if pair[0] != pair[1]]
+        return (
+            len(apart) == 1
+            and all(text and not METRIC.search(text) for text in apart[0])
+            and any(METRIC.search(own) for own, its in layers if own == its)
         )
 
 
@@ -171,7 +206,13 @@ def series_with(
     found = [
         _best(sheet, i, at, told) for backing, sheet, i, at in places if backing == most
     ]
-    return found[0] if len({_figures(series) for series in found}) == 1 else None
+    if len({_figures(series) for series in found}) != 1:
+        return None
+    # 两项的数一样大时，标题说的是论文自己的那一项；看不出是哪一项就不取。
+    leads = {series.lead: series for series in found if series}
+    mine = [each for each in leads.values() if told.owns(each.labels[each.lead].text)]
+    chosen = [*leads.values()] if len(leads) == 1 else mine
+    return chosen[0] if len(chosen) == 1 else None
 
 
 def _figures(series: Series | None) -> tuple[float, ...]:
@@ -303,6 +344,11 @@ class _Told:
             for each in (*self.claim, *self.quote)
         )
 
+    def owns(self, label: str) -> bool:
+        """这个名字说的是论文自己的方法。"""
+        own = self.name.casefold()
+        return bool(_OURS.search(label)) or (own != "" and own in label.casefold())
+
     def backing(self, sheet: Sheet, i: int, at: int) -> int:
         """同一行、同一列里还有几个数也写着。"""
         item = sheet.items[i]
@@ -346,6 +392,8 @@ def _best(sheet: Sheet, i: int, at: int, told: _Told) -> Series | None:
 def _series(sheet: Sheet, row: _Row, i: int, at: int, told: _Told) -> Series | None:
     """这几项的第 ``at`` 格能不能成一组。"""
     lead = sheet.items[i].cells[at].number
+    if any(_misfit(sheet, sheet.items[n].cells[at], lead) for n in row.picked):
+        return None
     kept = [
         (n, label)
         for n, label in zip(row.picked, row.labels, strict=True)
@@ -358,10 +406,19 @@ def _series(sheet: Sheet, row: _Row, i: int, at: int, told: _Told) -> Series | N
     if sizes and stated(numerals(labels[picked.index(i)].text)[-1:], told.claim):
         if sizes[0] > sizes[-1]:
             picked, labels = picked[::-1], labels[::-1]
-    elif sizes or not _rivals([label.text for label in labels], row.over, told.name):
+    elif sizes or not _rivals([label.text for label in labels], row.over, told):
         return None
     lead_at = picked.index(i)
-    return Series(sheet, picked, labels, row.over, at, lead_at, scale=bool(sizes))
+    return Series(
+        sheet,
+        picked,
+        labels,
+        row.over,
+        at,
+        lead_at,
+        scale=bool(sizes),
+        peers=tuple(row.picked),
+    )
 
 
 def _comparable(number: Numeral | None, lead: Numeral | None) -> bool:
@@ -372,6 +429,18 @@ def _comparable(number: Numeral | None, lead: Numeral | None) -> bool:
         and number.sign == lead.sign != "-"
         and (number.kind, number.size) == (lead.kind, lead.size)
     )
+
+
+def _misfit(sheet: Sheet, cell: Cell, lead: Numeral | None) -> bool:
+    """这一格写着数，却和标题那个数单位不同，或者读不准。
+
+    悄悄少画一项，读者会以为没有它，最强的对手可能就这样不见了；所以整组都不取。空着的和
+    带加号的差不算。
+    """
+    if cell.number is None:
+        return any(map(str.isdigit, sheet.text(cell)))
+    signs = {cell.number.sign, lead.sign if lead else ""}
+    return signs != {"", "+"} and not _comparable(cell.number, lead)
 
 
 def _names_beside(sheet: Sheet, i: int) -> dict[int, Line]:
@@ -441,15 +510,15 @@ def _sizes(labels: Collection[str]) -> list[float]:
     return sizes if len(frames) == 1 and steps in ({1}, {-1}) else []
 
 
-def _rivals(labels: Collection[str], over: str, name: str) -> bool:
+def _rivals(labels: Collection[str], over: str, told: _Told) -> bool:
     """各项是可以相比的做法：表头这么说，或其中有这篇论文自己的方法。"""
     if not all(_WORD.search(label) and not _BROKEN.match(label) for label in labels):
         return False
+    if any(map(_MEASURED.search, labels)):
+        return False
     if _THINGS.search(over) and not _METHODS.search(over):
         return False
-    own = name.casefold()
-    ours = (_OURS.search(x) or (own != "" and own in x.casefold()) for x in labels)
-    return bool(_METHODS.search(over)) or any(ours)
+    return bool(_METHODS.search(over)) or any(map(told.owns, labels))
 
 
 __all__ = [
