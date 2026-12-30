@@ -28,7 +28,9 @@ const INVISIBLE = /[\ufe0e\ufe0f\u00ad\u200b-\u200d\u2060\ufeff]/;
 const HYPHEN = /[-\u2010\u2011]/;
 const SPACE = /\s/;
 /** 跟在字母后面的附加符号。假名的浊点、印度系文字的元音不算，去掉就成了别的字 */
+// eslint-disable-next-line no-misleading-character-class -- 要找的就是附加符号本身
 const ACCENTS = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20f0]/g;
+// eslint-disable-next-line no-misleading-character-class -- 同上
 const ACCENT = new RegExp(`^${ACCENTS.source}`);
 /** 附加符号，连同单独占一格的半角浊点，和前面的字合起来看 */
 const JOINED = /^[\p{M}\uff9e\uff9f]/u;

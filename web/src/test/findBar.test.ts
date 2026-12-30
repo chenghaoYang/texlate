@@ -322,9 +322,11 @@ describe("FindBar (bilingual mode)", () => {
     });
 
     const check = (at: number) =>
-        document.body
-            .querySelectorAll<HTMLInputElement>(".fb-opts input[type=checkbox]")
-            [at].click();
+        [
+            ...document.body.querySelectorAll<HTMLInputElement>(
+                ".fb-opts input[type=checkbox]",
+            ),
+        ][at].click();
     const enter = () =>
         input().dispatchEvent(
             new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),

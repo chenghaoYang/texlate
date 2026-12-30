@@ -401,6 +401,7 @@ describe("1. readerStore 并发装载与懒拉 manifest", () => {
             stage: null,
             target_lang: "zh-CN" as const,
             title: "Sparse",
+            art: { hue: 0, motif: "field" as const, seed: 0 },
         };
         vi.spyOn(api, "tasks").mockResolvedValueOnce([sparseRow]);
         await taskStore.refresh();

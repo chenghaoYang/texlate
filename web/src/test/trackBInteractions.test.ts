@@ -128,7 +128,7 @@ describe("Track B: arxivHoverCtl 左键弹卡 + 空白关 + 修饰键放行", ()
                 store,
                 nav,
                 { panesEl, liveEl: () => undefined },
-                { canLeave: () => false, leave: () => {} },
+                { canLeave: () => false, leave: () => undefined },
             );
         });
 
@@ -217,7 +217,7 @@ describe("Track B: arxivHoverCtl 左键弹卡 + 空白关 + 修饰键放行", ()
                 store,
                 nav,
                 { panesEl, liveEl: () => undefined },
-                { canLeave: () => false, leave: () => {} },
+                { canLeave: () => false, leave: () => undefined },
             );
         });
 
@@ -374,7 +374,7 @@ describe("Track B: FloatBar 顺序、chunk.retx 与 sel.arxiv 互斥", () => {
                 store,
                 nav,
                 { panesEl: () => pane, liveEl: () => undefined },
-                { canLeave: () => false, leave: () => {} },
+                { canLeave: () => false, leave: () => undefined },
             );
         });
 

@@ -640,11 +640,10 @@ export function createPdfDestIndex(deps: {
         ];
         const loaded = new Map<number, TextAtom[] | null>();
         let cursor = 0;
+        const next = () => (aborted ? undefined : uniquePages[cursor++]);
         const worker = async () => {
-            while (!aborted && cursor < uniquePages.length) {
-                const page = uniquePages[cursor++]!;
+            for (let page = next(); page !== undefined; page = next())
                 loaded.set(page, await loadPageAtoms(page));
-            }
         };
         await Promise.all(
             Array.from(

@@ -23,7 +23,7 @@ beforeEach(() => {
             store,
             createNavController(store),
             { panesEl: () => undefined, liveEl: () => undefined },
-            { canLeave: () => false, leave: () => {} },
+            { canLeave: () => false, leave: () => undefined },
         );
     });
     vi.spyOn(settingsStore, "hasCredential").mockReturnValue(true);

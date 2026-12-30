@@ -66,10 +66,9 @@ describe("选译哪一版", () => {
         await choose("第2版");
         expect(words()).toContain("会另译一版，已有的译本留着。");
         await choose("开始翻译");
-        expect(server.translate.mock.calls[0]).toMatchObject([
-            `${ID}v2`,
-            { options: { prefer: "fresh" } },
-        ]);
+        const [id, body] = server.translate.mock.calls[0];
+        expect(id).toBe(`${ID}v2`);
+        expect(body?.options).toMatchObject({ prefer: "fresh" });
     });
 
     it("粘贴的版本和译好的不是同一版时，说清楚译好的是哪一版", async () => {

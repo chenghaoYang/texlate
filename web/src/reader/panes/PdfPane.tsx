@@ -154,7 +154,7 @@ export default function PdfPane(props: PdfPaneProps) {
         };
         const prevQueue = viewer.defaultRenderingQueue;
         viewer.defaultRenderingQueue = false;
-        let shouldUpdate = true;
+        let shouldUpdate: boolean;
         try {
             s.applyScale(nextZoom);
             shouldUpdate = afterScale() !== false;

@@ -235,7 +235,7 @@ describe("已经有译本的论文", () => {
         const server = await openTranslate({ tasks: [DONE] });
         await paste("https://arxiv.org/pdf/2501.12948v2");
         expect(title()).toBe(R1.title);
-        expect(words()).toContain("已经译好。");
+        expect(words()).toContain("已经译好的是第1版。");
         expect(text(document.activeElement)).toBe("打开");
         press("Enter", { metaKey: true });
         await settle();

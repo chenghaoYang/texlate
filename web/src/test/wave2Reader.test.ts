@@ -573,7 +573,7 @@ describe("Wave 2 Part 3: arXiv 选区动作、onNeedAuth 与外部链接悬浮�
                 store,
                 nav,
                 { panesEl, liveEl: () => undefined },
-                { canLeave: () => false, leave: () => {} },
+                { canLeave: () => false, leave: () => undefined },
             );
         });
 
