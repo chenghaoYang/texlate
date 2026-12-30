@@ -210,7 +210,7 @@ def test_a_list_loses_only_the_items_that_fail() -> None:
 
 def test_codes_and_hand_typed_spaces_are_cleaned_up() -> None:
     text = "「论文1」 用 tree 猜, 论文2 用 line 猜 [E4]。"
-    assert _prose(text) == "“TreeDraft”用tree猜, LineDraft用line猜[1]。"
+    assert _prose(text) == "“TreeDraft”用tree猜，LineDraft用line猜[1]。"
 
 
 def test_nothing_left_means_no_block() -> None:
