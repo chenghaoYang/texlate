@@ -21,7 +21,7 @@ import httpx
 
 from texlate.arxiv.fetch import Fetcher, req_base_ver
 from texlate.arxiv.meta import fetch_metadata_batch, search_metadata
-from texlate.arxiv.ratelimit import RateLimiter
+from texlate.arxiv.ratelimit import BudgetExhaustedError, ParkedError, RateLimiter
 from texlate.core.config import ENV_OFFLINE, env_flag
 from texlate.server.explore.alphaxiv import AlphaXiv, id_of, known_id, thumbnail
 from texlate.server.explore.cache import DAY, HOUR, Cache
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
+    from texlate.arxiv.fetch import HeadInfo
     from texlate.arxiv.meta import PaperMeta
     from texlate.server.schemas.discover import FeedInterval, FeedSort, Trouble
 
@@ -231,6 +232,17 @@ class Sources:
                 self.cache.put("month", query, count)
             out.append(Month(month=month, count=count))
         return out
+
+    async def latest(self, arxiv_id: str) -> HeadInfo | None:
+        """问 arXiv 这一篇最新是第几版；离线、被限流或份额用完时为 ``None``，连不上时抛错。"""
+
+        def ask(fetcher: Fetcher) -> HeadInfo | None:
+            try:
+                return fetcher.head_src(arxiv_id)
+            except (ParkedError, BudgetExhaustedError):
+                return None
+
+        return await self._arxiv(ask)
 
     async def _arxiv[T](self, call: Callable[[Fetcher], T | None]) -> T | None:
         """串行发出一次请求；离线、被限流或当天份额用完时返回 ``None``。"""
