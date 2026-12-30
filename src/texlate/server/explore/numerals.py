@@ -161,6 +161,15 @@ def is_value(text: str) -> bool:
     return bool(digits) and len(digits) >= len(letters)
 
 
+def unit_of(text: str) -> tuple[str, float, str]:
+    """一个单位是哪一种、折合多少，和它后面的字；不认识的当作数量，整个是后面的字。"""
+    whole = f"1 {text.strip()}"
+    found = _NUMERAL.match(whole)
+    name, end = (found["unit"] or "", found.end()) if found else ("", 1)
+    kind, size = _KINDS.get(name, ("count", 1.0))
+    return kind, size, whole[end:].strip()
+
+
 def drawn(value: float, unit: str = "") -> Numeral:
     """图里画的一个数。"""
     digits = str(int(value)) if value % 1 == 0 else f"{Decimal(repr(value)):f}"
@@ -290,4 +299,5 @@ __all__ = [
     "stated",
     "telling",
     "twin",
+    "unit_of",
 ]
