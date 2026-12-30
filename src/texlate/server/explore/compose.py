@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from itertools import islice
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.stories.cover import covers
@@ -20,7 +21,14 @@ from texlate.server.explore.stories.versus import versus
 from texlate.server.schemas.blocks import iter_cites
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+    from collections.abc import (
+        Callable,
+        Collection,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
     from texlate.server.evidence import Pages
     from texlate.server.explore.originals import Originals
@@ -80,6 +88,14 @@ async def compose(
     return [chosen[kind] for kind in kinds if kind in chosen]
 
 
+def clues(
+    desk: Desk, most: Mapping[Format, int], told: Collection[str]
+) -> Iterator[Draft]:
+    """这几种版式各自最值得讲的几则草稿，给助手选题时参考；引文还没有核对过。"""
+    for kind, count in most.items():
+        yield from islice(_wanted(desk, _SOURCES[kind](desk), told), count)
+
+
 def _wanted(
     desk: Desk, drafts: Iterator[Draft], told: Collection[str]
 ) -> Iterator[Draft]:
@@ -110,4 +126,4 @@ def _next(
     return out
 
 
-__all__ = ["compose", "running_order"]
+__all__ = ["clues", "compose", "running_order"]

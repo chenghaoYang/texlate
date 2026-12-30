@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from fastapi import Request  # noqa: TC002
@@ -64,11 +65,18 @@ def _today(app: FastAPI, deps: AppDeps, service: TodayService) -> None:
 
     @app.post("/api/explore/today")
     async def explore_build(request: Request, body: TodayAction) -> TodayState:
-        """后台编排新一期，立即返回当前状态。"""
+        """重新编排今天的一期，或者允许、停止助手每天撰写；立即返回当前状态。"""
         tenant = require_local(deps, request)
-        if body.mode == "agent":
-            raise _api_error(503, "助手撰写尚未就绪", "not_ready")
-        return await service.rebuild(tenant)
+        chosen = {"explore_daily": body.consent, "explore_agent": body.agent}
+        if updates := {name: x for name, x in chosen.items() if x is not None}:
+            await asyncio.to_thread(deps.settings_store.save, updates)
+        if body.consent is False:
+            return await service.read(tenant)
+        if body.mode == "local":
+            return await service.rebuild(tenant)
+        if not deps.settings_store.load()["explore_daily"]:
+            raise _api_error(409, "还没有允许助手撰写今日刊", "conflict")
+        return await service.write(tenant, again=body.consent is None)
 
 
 def _profile(app: FastAPI, deps: AppDeps) -> None:
