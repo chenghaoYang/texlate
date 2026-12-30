@@ -445,6 +445,8 @@ export const a = pick(
         editions: "切换译本…",
         another: "另译一版…",
         copyLink: (n: number) => (n === 1 ? "复制链接" : `复制 ${n} 个链接`),
+        copyCitation: (n: number) =>
+            n === 1 ? "复制引用" : `复制 ${n} 篇的引用`,
         copyTitle: "复制题目",
         pdf: "打开译文 PDF",
         files: "下载…",
@@ -505,6 +507,8 @@ export const a = pick(
         editions: "Switch Edition…",
         another: "Translate Again Separately…",
         copyLink: (n: number) => (n === 1 ? "Copy Link" : `Copy ${n} Links`),
+        copyCitation: (n: number) =>
+            n === 1 ? "Copy Citation" : `Copy ${n} Citations`,
         copyTitle: "Copy Title",
         pdf: "Open Translated PDF",
         files: "Download…",

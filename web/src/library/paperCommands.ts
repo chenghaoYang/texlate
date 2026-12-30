@@ -2,6 +2,7 @@
 // 命令面板都从这里取，名字、按键与可用条件因此处处一致。
 
 import { copyText } from "../blocks/capture";
+import { copyCitations } from "../paper/cite";
 import { navigate } from "../router";
 import { settingsStore } from "../stores/settings";
 import type { Command } from "../ui/commands";
@@ -61,10 +62,8 @@ export function paperCommands(items: readonly Item[], at: () => At) {
     const explore = !settingsStore.serverMode();
     const kept = items.every(isKept);
     const mark = !entries.every((entry) => entry.paper?.finished);
-    const links = items.flatMap((item) => {
-        const id = arxivOf(item);
-        return id ? [`https://arxiv.org/abs/${id}`] : [];
-    });
+    /** 上传的文件没有编号，不算在内 */
+    const papers = items.map(arxivOf).filter(Boolean);
     return {
         keep: only(explore && canRead, () => ({
             id: "library.keep",
@@ -119,12 +118,24 @@ export function paperCommands(items: readonly Item[], at: () => At) {
             icon: "atlas",
             run: () => navigate({ page: "atlas", focus: keyOf(one!) }),
         })),
-        link: only(links.length, () => ({
+        link: only(papers.length, () => ({
             id: "library.link",
-            label: a.copyLink(n),
+            label: a.copyLink(papers.length),
             icon: "link",
             keys: "⇧⌘C",
-            run: () => void copyText(links.join("\n")),
+            run: () =>
+                void copyText(
+                    papers
+                        .map((id) => `https://arxiv.org/abs/${id}`)
+                        .join("\n"),
+                ),
+        })),
+        cite: only(papers.length, () => ({
+            id: "library.cite",
+            label: a.copyCitation(papers.length),
+            icon: "quote",
+            aliases: ["cite", "bibtex", "参考文献"],
+            run: () => void copyCitations(papers),
         })),
         title: only(one, () => ({
             id: "library.title",

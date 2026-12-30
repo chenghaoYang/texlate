@@ -197,7 +197,7 @@ function Info(props: {
             .parts([props.entry], () => pressed)
             .flat()
             .filter((command) =>
-                /^library\.(pdf|files|link|another)$/.test(command.id),
+                /^library\.(pdf|files|link|cite|another)$/.test(command.id),
             );
     return (
         <article

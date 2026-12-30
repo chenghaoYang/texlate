@@ -41,7 +41,7 @@ const USUAL = [
         "library.rerun",
     ],
     ["library.keep", "library.read"],
-    ["library.group", "library.link"],
+    ["library.group", "library.link", "library.cite"],
     ["library.remove"],
 ];
 
@@ -190,6 +190,7 @@ export function createActions(desk: Desk) {
             ],
             [
                 ...common.link,
+                ...common.cite,
                 ...common.title,
                 ...common.pdf,
                 ...only(task && isTerminal(task.status) && state !== "failed", {

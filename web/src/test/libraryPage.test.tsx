@@ -179,7 +179,7 @@ describe("清单", () => {
         const usual = [
             ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
-            ["移到分组…", "复制链接"],
+            ["移到分组…", "复制链接", "复制引用"],
             ["删除"],
         ];
         rightClick("a");
@@ -190,6 +190,25 @@ describe("清单", () => {
         expect(menu()).toEqual(
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
+    });
+
+    it("上传的文件没有链接也没有引用，一起选中时不算在内", async () => {
+        await openLibrary({
+            tasks: {
+                a: { arxiv_id: "2612.00001" },
+                b: { arxiv_id: "2612.00002" },
+                mine: { kind: "upload_pdf" },
+            },
+        });
+        rightClick("mine");
+        expect(menuGroups()[2]).toEqual(["移到分组…"]);
+        for (const id of ["a", "b"]) click(id, { metaKey: true });
+        rightClick("a");
+        expect(menuGroups()[2]).toEqual([
+            "移到分组…",
+            "复制 2 个链接",
+            "复制 2 篇的引用",
+        ]);
     });
 });
 

@@ -33,6 +33,7 @@ export function subjectFor(entry: Entry): CommandSet {
             ...on.ask,
             ...on.atlas,
             ...on.link,
+            ...on.cite,
             ...on.title,
             ...on.pdf,
         ],
