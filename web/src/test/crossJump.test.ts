@@ -440,7 +440,7 @@ describe("持久化 .sa-active 生命周期、拖拽/修饰键守卫与暗色纸
         expect(css).not.toContain(".sa-wipe");
         expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
         expect(css).not.toContain("0 0 0 1px");
-        expect(css).toContain("--sa-accent: var(--cinnabar);");
+        expect(css).toContain("--sa-accent: var(--accent);");
         expect(css).toContain("--sa-peer: var(--ochre);");
         expect(css).toContain('[data-page-theme="light"]');
         expect(css).toContain('[data-page-theme="dark"]');

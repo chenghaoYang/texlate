@@ -259,17 +259,17 @@ describe("翻译完成时通知", () => {
     });
 });
 
-it("外观三选一、配色七选一，选了立即换，配色小样跟着深浅走；阅读器的纸色不受影响", async () => {
+it("外观三选一、配色八选一，选了立即换，配色小样跟着深浅走；阅读器的纸色不受影响", async () => {
     const before = [uiTheme.get(), uiPalette.get(), paperTheme.get()] as const;
     await open("general");
     expect(all(".tiles-scheme .tile")).toHaveLength(3);
-    expect(all(".tiles-palette .tile")).toHaveLength(7);
+    expect(all(".tiles-palette .tile")).toHaveLength(8);
     for (const scheme of ["dark", "light"] as const) {
         q<HTMLInputElement>(`.tiles-scheme [value="${scheme}"]`)!.click();
         expect(uiTheme.get()).toBe(scheme);
         expect(
             all(".set-palette").map((sample) => sample.dataset.theme),
-        ).toEqual(Array(7).fill(scheme));
+        ).toEqual(Array(8).fill(scheme));
     }
     q<HTMLInputElement>('.tiles-palette [value="flexoki"]')!.click();
     expect(uiPalette.get()).toBe("flexoki");

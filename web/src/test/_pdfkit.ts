@@ -167,6 +167,9 @@ export const pdfjsModule = (open: (url: string) => unknown) => ({
     AnnotationEditorParamsType: {},
     GlobalWorkerOptions: { workerSrc: "" },
     PDFDateString: { toDateObject: () => null },
+    PDFWorker: class {
+        destroy() {}
+    },
     getDocument: ({ url }: { url: string }) => ({
         promise: Promise.resolve(open(url)),
         destroy: async () => undefined,
