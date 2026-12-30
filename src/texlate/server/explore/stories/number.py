@@ -17,6 +17,7 @@ from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.questions import doubts_of
 from texlate.server.explore.stories.desk import (
     Draft,
+    Grounds,
     caveat,
     cite_finding,
     lately,
@@ -26,6 +27,7 @@ from texlate.server.explore.stories.desk import (
 from texlate.server.explore.stories.finding import NUMBER, changes, tell
 from texlate.server.explore.stories.sentences import split
 from texlate.server.explore.stories.strands import alone, strands
+from texlate.server.paper_insight import Evidence, Finding
 from texlate.server.schemas.blocks import Bar, BarsBlock, Stat, StatsBlock
 
 if TYPE_CHECKING:
@@ -36,7 +38,6 @@ if TYPE_CHECKING:
     from texlate.server.explore.stories.desk import Desk
     from texlate.server.explore.stories.finding import Change, Told
     from texlate.server.explore.stories.strands import Strand
-    from texlate.server.paper_insight import Finding
     from texlate.server.schemas.blocks import Block, Cite
 
 _TEXT: Final = {
@@ -82,15 +83,14 @@ _FACT = re.compile(r"\d+\.\d+|\d{2,}|(?!(?:LLM|GPU|API)s?\b)[A-Za-z][\w-]{2,}")
 class _Number:
     """一篇论文里挑出的一个数。
 
-    ``shown`` 是标题里的写法，``said`` 接在论文名字后面就是一句话；``claim`` 是说出它的
-    原话，用来找最该一起说的保留意见；``strand`` 是它在成对着说的几个量里排第几。
+    ``shown`` 是标题里的写法，``said`` 接在论文名字后面就是一句话；``grounds`` 里有说出它的
+    原话，用来找最该一起说的保留意见，和表格里可以与它比的数。
     """
 
     shown: str
     said: str
-    claim: str
+    grounds: Grounds
     blocks: list[Block]
-    strand: Strand | None = None
 
 
 def numbers(desk: Desk) -> Iterator[Draft]:
@@ -106,7 +106,7 @@ def numbers(desk: Desk) -> Iterator[Draft]:
         found = _from_stats(paper, stats) if stats else _from_claims(paper)
         if found is None:
             continue
-        doubt, about_it = _doubt(paper, found.claim)
+        doubt, about_it = _doubt(paper, found.grounds.finding.claim)
         if doubt is not None or stats:
             name = desk.name(paper.key)
             draft = _draft(paper, name, found, doubt, about_it=about_it)
@@ -135,7 +135,7 @@ def _draft(
 ) -> Draft:
     blocks = number.blocks
     if doubt:
-        doubt = replace(doubt, text=alone(doubt.text, number.strand))
+        doubt = replace(doubt, text=alone(doubt.text, number.grounds.strand))
         blocks.append(caveat(_TEXT["doubt" if about_it else "aside"], doubt))
     return Draft(
         format="number",
@@ -146,6 +146,7 @@ def _draft(
         about=f"{paper.key} {number.shown}",
         teaser=_TEXT["teaser" if about_it else "measured"].format(number.shown),
         leads=[paper.key],
+        grounds=number.grounds,
     )
 
 
@@ -156,10 +157,15 @@ def _from_stats(paper: LibraryPaper, stats: StatsBlock) -> _Number:
     """头一个数当标题，它量的是什么、和谁比写在下面；几个数和一张图留在正文里。"""
     lead = stats.items[0]
     value = _TIMES_SIGN.sub("×", _RANGE.sub("~", lead.value))
+    cite = lead.cite
+    evidence = Evidence(
+        page=cite.page if cite and cite.page else 0, quote=cite.quote if cite else ""
+    )
+    finding = Finding(claim=f"{lead.value} {lead.label} {lead.note}", evidence=evidence)
     return _Number(
         shown=f"{value}{'' if lead.unit in _TIGHT else ' '}{lead.unit}",
         said=f"的{lead.label}" + (f"：{lead.note}" if lead.note else ""),
-        claim=f"{lead.value} {lead.label} {lead.note}",
+        grounds=Grounds(finding, lead.label),
         blocks=[stats, *charts_of(paper)[:1]],
     )
 
@@ -183,7 +189,8 @@ def _from_claims(paper: LibraryPaper) -> _Number | None:
         text = _TEXT["where"]
     blocks: list[Block] = [prose(text, [cite])] if text else []
     blocks += [chart] if chart else []
-    return _Number(pick.shown, told.said, pick.finding.claim, blocks, pick.strand)
+    grounds = Grounds(pick.finding, strand=pick.strand)
+    return _Number(pick.shown, told.said, grounds, blocks)
 
 
 @dataclass(frozen=True, slots=True)

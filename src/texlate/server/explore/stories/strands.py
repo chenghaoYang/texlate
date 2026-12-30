@@ -12,13 +12,13 @@ from dataclasses import dataclass
 from typing import Final
 
 #: 常见的量。中文没有词界，认得它们才知道「成本/时延增益」里成对的是哪两个词
-_NAME: Final = (
+MEASURE: Final = (
     "(?:准确率|精确率|召回率|通过率|成功率|命中率|胜率|精度|加速比|速度|吞吐量|吞吐|成本|花费"
     "|费用|开销|价格|时延|延迟|耗时|时间|显存|内存|能耗|参数量|计算量)"
 )
 _UNIT: Final = r"(?:×|[xX](?![A-Za-z])|%|倍|个百分点|毫秒|秒|ms|GB|美元)"
 _NUMBER: Final = r"[+−-]?\d[\d,]*(?:\.\d+)?"
-_NAMES = re.compile(rf"{_NAME}(?:/{_NAME})+")
+_NAMES = re.compile(rf"{MEASURE}(?:/{MEASURE})+")
 #: 最后一个数后面要有单位，别的可以省；「B=24/48」「温度0/1」是设置，不是结果
 _NUMBERS = re.compile(rf"(?:{_NUMBER}\s?{_UNIT}?\s?/\s?)+{_NUMBER}\s?{_UNIT}")
 _ENDING = re.compile(rf"{_UNIT}$")
@@ -112,4 +112,4 @@ def _named(figures: list[str], known: list[Strand]) -> str:
     )
 
 
-__all__ = ["Strand", "alone", "apart", "strands"]
+__all__ = ["MEASURE", "Strand", "alone", "apart", "strands"]

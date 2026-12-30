@@ -180,6 +180,8 @@ def file(desk: Desk, draft: Draft) -> Filed:
         art=art_of(draft.about, " ".join((lead.title, *lead.topics)), hue),
         papers=list(dict.fromkeys(draft.papers)),
         blocks=draft.blocks,
+        values=draft.values,
+        beside=draft.beside,
         by=draft.by,
         about=draft.about,
         leads=draft.leads,

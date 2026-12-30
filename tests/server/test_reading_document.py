@@ -834,6 +834,52 @@ def test_a_blank_row_under_merged_cells_does_not_shift_the_next_one(
     assert [row.get("under") for row in table["rows"]] == [None, [[0, 1]], [[0, 1]]]
 
 
+_TITLE = "\\multicolumn{3}{l}{Panel A: all the tasks}\\\\\\midrule\n"
+_NAMES = "Model & A & B\\\\"
+
+
+@pytest.mark.parametrize(
+    ("rows", "head"),
+    [
+        pytest.param(
+            f"\\toprule {_TITLE}{_NAMES}\\midrule Ours & 1 & 2\\\\", 2, id="panel title"
+        ),
+        pytest.param(
+            f"\\toprule {_TITLE}Ours & 1 & 2\\\\\\midrule Theirs & 3 & 4\\\\",
+            1,
+            id="title above data",
+        ),
+        pytest.param(
+            f"\\thickline {_NAMES}\\spot{{a}}\\thickline\\spot{{b}} Ours & 1 & 2\\\\"
+            "\\thickline",
+            1,
+            id="rules of the paper itself",
+        ),
+        pytest.param(
+            f"\\cmidrule{{1-3}} {_NAMES}\\cmidrule{{1-3}} Ours & 1 & 2\\\\",
+            1,
+            id="partial rule across all columns",
+        ),
+    ],
+)
+def test_column_names_are_found_however_the_line_below_them_is_drawn(
+    tmp_path: Path, rows: str, head: int
+) -> None:
+    document = read_paper(
+        tmp_path,
+        f"\\begin{{tabular}}{{lcc}}{rows}\\end{{tabular}}",
+        "\\usepackage{booktabs,tikz}\n"
+        "\\newcommand{\\thickline}{\\noalign{\\hrule height 1pt}}\n"
+        "\\newcommand{\\spot}[1]{\\noalign{\\vskip-\\dimexpr\\ht\\strutbox\\relax"
+        "\\tikz[overlay]\\coordinate (#1);}}",
+    )
+    (table,) = document["blocks"]
+    assert table["head"] == head
+    lines = sketch([table])
+    assert lines[-1] in {"Ours | 1 | 2", "Theirs | 3 | 4"}
+    assert head == 1 or lines[head - 1] == "Model | A | B"
+
+
 _HEAD = "\\toprule Name & Value\\\\\\midrule\\end"
 _FIRST_PAGE = f"\\caption{{The settings.}}\\label{{tab:a}}\\\\{_HEAD}firsthead\n"
 _LATER_PAGES = f"\\caption[]{{The settings (continued).}}\\\\{_HEAD}head\n"

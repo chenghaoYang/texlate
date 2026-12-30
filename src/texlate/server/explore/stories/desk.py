@@ -40,7 +40,7 @@ from texlate.server.schemas.blocks import (
     ProseBlock,
     iter_cites,
 )
-from texlate.server.schemas.explore import PaperCard
+from texlate.server.schemas.explore import Beside, CoverValue, PaperCard
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.rank import Judge
     from texlate.server.explore.reasons import Explainer
     from texlate.server.explore.references import Reference
+    from texlate.server.explore.stories.strands import Strand
     from texlate.server.paper_insight import Finding
     from texlate.server.schemas.blocks import Block
     from texlate.server.schemas.explore import Theme
@@ -67,13 +68,22 @@ _CITES: Final = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class Grounds:
+    """标题里那个数的依据：哪条论点说的，量的是什么，是成对着说的几个量里的哪一个。"""
+
+    finding: Finding
+    what: str = ""
+    strand: Strand | None = None
+
+
 @dataclass(slots=True)
 class Draft:
     """一则等着入选的故事。
 
     ``leads`` 是它讲的论文，一期里每篇只当一次主角；``about`` 是它的身份，讲过的隔些天
     才再讲。``papers`` 是用到的全部论文，卡片上先画前面的；``teaser`` 是开篇预告它的
-    半句话，动词开头，助手写的不用它。
+    半句话，动词开头，助手写的不用它。``values`` 与 ``beside`` 画在封面上，见 ``Story``。
     """
 
     format: Format
@@ -86,6 +96,10 @@ class Draft:
     leads: list[str] = field(default_factory=list)
     #: 配它的一张原图；图目录要读源码，选中这则故事以后才去找
     figure_of: str = ""
+    #: 标题是一个数时才有，据此到论文的表格里找可以和它比的几个
+    grounds: Grounds | None = None
+    values: list[CoverValue] = field(default_factory=list)
+    beside: Beside | None = None
     by: Literal["local", "agent"] = "local"
 
     def __post_init__(self) -> None:
@@ -295,6 +309,7 @@ __all__ = [
     "Desk",
     "Draft",
     "Format",
+    "Grounds",
     "callout",
     "caveat",
     "cite_finding",
