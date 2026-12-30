@@ -1126,6 +1126,38 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "数后面带着差值，有几格没做，页码长短不一",
+            block: table({
+                title: "去掉第一阶段掉分最多",
+                columns: ["8B 教师", "14B 教师", "8B 教师，写代码"].map(
+                    (name) => column(name, { align: "right" }),
+                ),
+                rows: [
+                    row(
+                        "完整流程（不含第三阶段）",
+                        [
+                            cell("79.3%", { cite: cite(14, "[79.3%]") }),
+                            cell("78.6%", { cite: cite(5, "[78.6%]") }),
+                            cell("91.2%", { cite: cite(6, "[91.2%]") }),
+                        ],
+                        true,
+                    ),
+                    row("去掉第一阶段（用原始教师）", [
+                        cell("71.5% (-7.8)", { cite: cite(5, "[71.5%]") }),
+                        cell("72.8% (-5.8)", { cite: cite(5, "[72.8%]") }),
+                        cell("87.5% (-3.7)", { cite: cite(6, "[87.5%]") }),
+                    ]),
+                    row("只留前半数据", [
+                        cell("78.5% → 75.4% (-3.1)", {
+                            cite: cite(13, "[78.5%] drops to [75.4%]"),
+                        }),
+                        "—",
+                        "—",
+                    ]),
+                ],
+            }),
+        },
+        {
             what: "极端：八列、长句",
             block: table({
                 title: "八个数据集各自在考什么",
