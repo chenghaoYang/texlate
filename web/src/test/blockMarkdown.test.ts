@@ -14,6 +14,7 @@ const cite = (paper: string, page: number | null, found = true): Cite => ({
     quote: "",
     found,
     numbers: true,
+    said: [],
 });
 const papers = {
     a: card("a", {

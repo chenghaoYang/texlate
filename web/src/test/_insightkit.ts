@@ -24,6 +24,7 @@ export const cite = (page: number, quote = `第 ${page} 页的话`): Cite => ({
     quote,
     found: true,
     numbers: false,
+    said: [],
 });
 export const prose = (text: string, ...cites: Cite[]): ProseBlock => ({
     type: "prose",

@@ -24,6 +24,7 @@ const cite = (over: Partial<Cite> = {}): Cite => ({
     quote: "Coverage explains 0.13 points.",
     found: true,
     numbers: false,
+    said: [],
     ...over,
 });
 const PAPERS: BlockContext["papers"] = {
