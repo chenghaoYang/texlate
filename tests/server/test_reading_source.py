@@ -713,3 +713,14 @@ def test_placeholders_verbatim_and_unknown_commands_never_lose_text() -> None:
 def test_drawings_inside_captions_are_skipped() -> None:
     tex = r"Dashed (\tikz[baseline]{\draw (0,0) -- (1,0);}) lines \draw[red] (0,0); end"
     assert plain(_read(tex)) == "Dashed lines end"
+
+
+@pytest.mark.parametrize(
+    "drawing",
+    [
+        r"\tikz[baseline=(x.base)]\node[fill=blue!15, inner sep=2pt] (x) {\textbf{8; 9}};",
+        r"\tikz{\node[draw, label={[red]above:n}] (x) at (0,0) {8; 9}; \draw (x);}",
+    ],
+)
+def test_words_decorated_by_a_drawing_are_shown(drawing: str) -> None:
+    assert plain(_read(f"up to {drawing} percent")) == "up to 8; 9 percent"
