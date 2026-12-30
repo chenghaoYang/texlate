@@ -78,8 +78,8 @@ async def slim_terminal_tasks(
         files = store.files.list_files(tid)
         keep = {str(rec["path"]) for rec in files.values()} | _TASK_LOCAL_KEEP
         root = tasks_dir / tid
-        # 换过原文的论文，旧精读改名留着。
-        keep |= {path.name for path in root.glob("insight.rev-*.json")}
+        # 换过原文的、读不懂的旧精读改名留着。
+        keep |= {path.name for path in root.glob("insight.*.json")}
         keep_dirs_list: list[str] = []
         if row["published_rev"] or str(row["status"]) in ("done", "partial"):
             inputs = published_input_root(root, row).relative_to(root)

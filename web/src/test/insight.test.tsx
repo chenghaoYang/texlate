@@ -12,6 +12,7 @@ import { createReading } from "../insight/reading";
 import { s } from "../insight/strings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
+import { canUndo, redo, undo } from "../stores/undo";
 import { tidySpaces } from "../text/typeset";
 import { snap } from "./fakes";
 import { mountToBody, unmountLast } from "./helpers";
@@ -295,6 +296,72 @@ describe("停下、没写成与重写", () => {
         expect(words("[role=status]")).toEqual([]);
     });
 
+    const told = (at: number, conclusion: string) =>
+        reading({
+            sections: [section("claim", prose(conclusion))],
+            started_at: at - 60,
+            finished_at: at,
+        });
+    const swapped = (to: { finished_at: number | null }) => [
+        ID,
+        { action: "restore", finished_at: to.finished_at },
+    ];
+
+    it("重写完说一声换了新的，能撤销，也能重做", async () => {
+        const [old, fresh] = [told(100, "旧的"), told(900, "新的")];
+        const server = serveInsight({ reading: old });
+        await open();
+        button(s.rewrite)!.click();
+        await pass();
+        expect(toast.toasts()).toEqual([]);
+        Object.assign(server.state, {
+            reading: fresh,
+            previous: old,
+            draft: null,
+        });
+        await pass(1000);
+        expect(toast.toasts().at(-1)?.text).toBe(s.replaced);
+        undo();
+        await pass();
+        expect(server.send.mock.lastCall).toEqual(swapped(old));
+        expect(words(".insight-verdict")).toEqual(["旧的"]);
+        redo();
+        await pass();
+        expect(server.send.mock.lastCall).toEqual(swapped(fresh));
+        expect(words(".insight-verdict")).toEqual(["新的"]);
+    });
+
+    it("重写停下了，旧的没有换掉，就不提", async () => {
+        const kept = told(100, "更早的");
+        serveInsight({ reading: reading(), previous: kept });
+        await open();
+        button(s.rewrite)!.click();
+        await pass(1000);
+        button(s.stop)!.click();
+        await pass();
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect([toast.toasts(), canUndo()]).toEqual([[], false]);
+    });
+
+    it("文末说明还留着哪一份，换过去以后还能换回来", async () => {
+        const [now, kept] = [told(900, "新的"), told(100, "旧的")];
+        const server = serveInsight({ reading: now, previous: kept });
+        await open();
+        expect(words("footer").join()).toContain("另一份是 Claude");
+        for (const [to, shown] of [
+            [kept, "旧的"],
+            [now, "新的"],
+        ] as const) {
+            button(s.swap)!.click();
+            await pass();
+            expect(server.send.mock.lastCall).toEqual(swapped(to));
+            expect(words(".insight-verdict")).toEqual([shown]);
+        }
+        undo();
+        await pass();
+        expect(words(".insight-verdict")).toEqual(["旧的"]);
+    });
+
     const broke = {
         status: "error",
         error: "Codex 额度用完了，1 月 5 日 07:43 恢复",
@@ -383,6 +450,22 @@ describe("早期的文字版", () => {
             action: "refresh",
             question: "",
         });
+    });
+
+    it("换回文字版以后新版还留着，再换成新版不必重写", async () => {
+        const server = serveInsight({
+            reading: { ...early(), finished_at: null },
+            previous: reading(),
+        });
+        await open();
+        button(s.renew)!.click();
+        await pass();
+        expect(server.send).toHaveBeenCalledExactlyOnceWith(ID, {
+            action: "restore",
+            finished_at: 160,
+        });
+        expect(words(".insight-verdict")).toEqual(["又快又准 p.8"]);
+        expect(words("footer").join()).toContain(s.keptEarly);
     });
 });
 

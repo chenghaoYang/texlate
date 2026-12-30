@@ -1,7 +1,7 @@
 // 停在哪里：记的是眼前最上面那一处是全文第几处、滚过了它几成。这和栏宽无关，
 // 整页与右栏来回换都接得上，重新打开应用也还在。
 
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { holdPlace } from "../typography/hold";
 import { provideLongText } from "../typography/settings";
 import type { Reading } from "./reading";
@@ -135,6 +135,19 @@ export function keepPlace(reading: Reading, scroller: () => HTMLElement): void {
         requestAnimationFrame(arrive);
         return true;
     }, false);
+    // 眼前写完的这份换成了另一份：重写没成退了回来，或换回上一份。从头看起
+    createEffect(
+        on(
+            () => ({
+                of: version(),
+                whole: reading.view()?.shown?.status === "done",
+            }),
+            ({ of, whole }, before) => {
+                if (arrived && whole && of !== before?.of)
+                    scroller().scrollTop = 0;
+            },
+        ),
+    );
     provideLongText({
         text: () => scroller().textContent ?? "",
         hold(change) {

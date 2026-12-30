@@ -80,7 +80,7 @@ main.page.atlas {
 .atlas-tag > span {
     display: grid;
 }
-.atlas-tag :is(b, small) {
+.atlas-tag > span > :is(b, small) {
     display: block;
     font-weight: inherit;
 }
@@ -176,8 +176,9 @@ main.page.atlas {
         linear-gradient(#000 0 0);
     mask-composite: exclude;
 }
-/* 行首 */
+/* 行首，在刻度那一层的衬底上面 */
 .atlas-tag.is-row {
+    z-index: 1;
     font: 600 var(--text-body) var(--font-title);
 }
 .atlas-tag.is-card {
@@ -222,17 +223,17 @@ main.page.atlas {
     opacity: 0;
     transition-duration: 0.1s;
 }
-/* 岛滑到行首下面时，行名仍然读得清 */
+/* 论文滑到刻度和行首下面时，字仍然读得清 */
 .atlas-ticks.has-rows::before {
+    --clear: color-mix(in srgb, var(--paper) 0%, transparent);
     content: "";
     position: absolute;
-    inset: 0 auto 0 0;
-    width: calc(var(--atlas-gutter) + 8px);
-    background: linear-gradient(
-        to right,
-        var(--paper) 82%,
-        color-mix(in srgb, var(--paper) 0%, transparent)
-    );
+    inset: 0;
+    background:
+        linear-gradient(to right, var(--paper) 82%, var(--clear)) 0 0 /
+            calc(var(--atlas-gutter) + 8px) 100% no-repeat,
+        linear-gradient(var(--paper) 86%, var(--clear)) 0 0 / 100%
+            calc(var(--bar-height) + 44px) no-repeat;
 }
 .atlas-tick,
 .atlas-undated {

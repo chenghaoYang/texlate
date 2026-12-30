@@ -256,6 +256,24 @@ def test_nameless_and_withdrawn_entries_are_skipped(changes: dict[str, Any]) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "odd", [_record(authors=3), _record(title="Odd", topics=True), "words", None]
+)
+async def test_one_odd_entry_does_not_cost_the_whole_board(odd: object) -> None:
+    rows = [odd, _record(universal_paper_id="2612.00001"), odd]
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))
+    found = await upstream.sources().trending("Hot", "7 Days")
+    assert [card.arxiv_id for card in found] == ["2612.00001"]
+
+
+@pytest.mark.asyncio
+async def test_odd_bibliography_counts_as_an_empty_one() -> None:
+    body = {"status": "ok", "entries": 3}
+    upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json=body))
+    assert await upstream.sources().alphaxiv.references("2612.00001") == []
+
+
+@pytest.mark.asyncio
 async def test_suggestions_draw_only_on_arxiv_papers() -> None:
     rows = [_record(universal_paper_id="2612.looped-weights"), _record()]
     upstream = Upstream(alphaxiv=lambda _: httpx.Response(200, json={"papers": rows}))

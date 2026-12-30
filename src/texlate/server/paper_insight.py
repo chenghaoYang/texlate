@@ -22,6 +22,7 @@ from texlate.core.fs import atomic_json, sha256_file
 from texlate.pipeline._revision import source_digest
 from texlate.server._common import confine_task_path
 from texlate.server.explore.blockio import skip_unreadable
+from texlate.server.explore.excerpt import curled
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Block,
@@ -45,8 +46,12 @@ VERSION = 2
 _MARKUP = re.compile(r"([\\`*_$<~])")
 _MARK = re.compile(r"\s?\[(\d{1,2})(?:\s*[,，、]\s*\d{1,2})*\]")
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
-#: 早期的结论常把条件也写在同一句里，从这里断开，前半句才当得了标题
-_BREAK = re.compile(r"(?<=.{12})(?:[：；。](?=.)|，(?=但))")
+#: 早期的结论常把条件也写在一起，从句界断开，前半当得了标题。剩下的只有几个字，或以连词
+#: 开头、离开前半就读不通时，不从那里断
+_BREAK = re.compile(
+    r"(?<=.{12})[：；。](?=.{12})"
+    r"(?!但|而|并|且|却|也|又|还|或|则|不过|然而|所以|因此|同时)"
+)
 
 
 class Evidence(BaseModel):
@@ -76,6 +81,7 @@ class InsightFile(BaseModel):
     """``insight.json`` 的内容。
 
     ``rev`` 是页码所对应的发布修订，``original`` 是所依据原文的指纹；早先的存档只有前者。
+    ``previous`` 是重写时换下来的那一份，只留最近的，供换回去。
     ``version`` 比这里的新时，其余各项都读不懂，留空。
     """
 
@@ -83,6 +89,7 @@ class InsightFile(BaseModel):
     rev: int
     original: str = ""
     reading: InsightReading | None = None
+    previous: InsightReading | None = None
     draft: InsightReading | None = None
     thread: list[AskTurn] = Field(default_factory=list)
     papers: dict[str, PaperCard] = Field(default_factory=dict)
@@ -141,18 +148,21 @@ def model_index(row: Mapping[str, Any], edition: Edition) -> tuple[str, list[str
 
 
 def load_insight(edition: Edition) -> InsightFile | None:
-    """读取存档；缺失、损坏或依据的原文已经换掉时返回 ``None``。"""
+    """读取存档；缺失、损坏或依据的原文已经换掉时返回 ``None``。
+
+    文件还在、只是一时读不出来时抛出 ``OSError``：当成没有的话，下次写入就把它盖掉了。
+    """
     file = _load(edition)
     return file if file and holds(file, edition) else None
 
 
 def load_points(edition: Edition) -> Insight | None:
-    """读取精读要点；没有写完的精读时返回 ``None``。"""
+    """读取精读要点；没有写完的精读，或一时读不出来时返回 ``None``。"""
     try:
         changed = (edition.folder / FILE_NAME).stat().st_mtime_ns
+        return _points_at(edition, changed)
     except OSError:
         return None
-    return _points_at(edition, changed)
 
 
 @lru_cache(maxsize=1024)
@@ -178,17 +188,22 @@ def repage(file: InsightFile, pages: Pages, rev: int) -> None:
 
 
 def set_aside(edition: Edition) -> None:
-    """依据的原文已经换掉的存档改名留下，不让新写的盖掉它。"""
-    file = _load(edition)
+    """依据的原文已经换掉的、已经损坏的存档改名留下，不让新写的盖掉它。"""
+    path, file = edition.folder / FILE_NAME, _load(edition)
     if file and not holds(file, edition):
-        path = edition.folder / FILE_NAME
         path.replace(path.with_name(f"insight.rev-{file.rev}.json"))
+    elif file is None and path.exists():
+        path.replace(path.with_name("insight.damaged.json"))
 
 
 def _load(edition: Edition) -> InsightFile | None:
     try:
-        return _parse(json.loads((edition.folder / FILE_NAME).read_bytes()))
-    except (OSError, ValueError, TypeError):
+        raw = (edition.folder / FILE_NAME).read_bytes()
+    except FileNotFoundError:
+        return None
+    try:
+        return _parse(json.loads(raw))
+    except (ValueError, TypeError):
         return None
 
 
@@ -305,8 +320,9 @@ def _prose(text: str, evidence: Sequence[Evidence] = ()) -> list[Block]:
 
 
 def _literal(text: str) -> str:
-    """早期文字是纯文本，避开会被当成标记、公式或角标的写法。"""
-    return re.sub(r"\[(\d{1,2})\]", r"［\1］", _MARKUP.sub(r"\\\1", text))
+    """早期文字是纯文本，避开会被当成标记、公式或角标的写法，引号换成全站用的。"""
+    marked = _MARKUP.sub(r"\\\1", curled(text))
+    return re.sub(r"\[(\d{1,2})\]", r"［\1］", marked)
 
 
 # ---------- 要点 ----------

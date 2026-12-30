@@ -40,7 +40,7 @@ import {
 import { createDrop } from "./drop";
 import History from "./History";
 import Home from "./Home";
-import { cardsOf, libraryPapers, withSaved } from "./library";
+import { cardsOf, libraryPapers, offered } from "./library";
 import { tooLong } from "./Room";
 import { createSession } from "./session";
 import { rehearse } from "./stage";
@@ -54,7 +54,7 @@ function Unread(props: { missing: boolean; reason: string; onRetry(): void }) {
         <Show
             when={props.missing}
             fallback={
-                <Empty title={s.unread} text={props.reason}>
+                <Empty title={s.unopened} text={props.reason}>
                     <button
                         type="button"
                         class="ui-pill solid lg"
@@ -88,8 +88,10 @@ export default function AskPage() {
     let parts: ComposerHandle | undefined;
     const session = createSession();
     const library = createMemo(libraryPapers);
-    const choices = createMemo(() => withSaved(library()));
     const cited = () => session.thread.data()?.papers ?? {};
+    const choices = createMemo(() =>
+        offered(Object.values(cited()), library()),
+    );
     const drop = createDrop(
         () => [...choices(), ...Object.values(cited())],
         (more) => {
@@ -328,6 +330,7 @@ export default function AskPage() {
                                 context={context()}
                                 untitled={i === 0}
                                 fresh={i > 0 && i === asked()}
+                                former={session.isFormer(turn())}
                                 unfolded={
                                     isLive(turn()) &&
                                     (session.threads()?.length ?? NOVICE) <

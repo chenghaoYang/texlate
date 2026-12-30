@@ -90,6 +90,27 @@ describe("一张榜", () => {
         expect(choice().sort).toBe("GitHub");
     });
 
+    it("库里的打开，正在译的看进度，其余的翻译或存下", async () => {
+        const papers = ["2501.00001", "2501.00002", "2501.00003"].map((id) =>
+            card(`arxiv:${id}`, { arxiv_id: id }),
+        );
+        await openCharts({
+            chart: ({ page }) => ({ papers: page > 1 ? [] : papers }),
+            tasks: {
+                own: { arxiv_id: "2501.00001" },
+                running: {
+                    arxiv_id: "2501.00002",
+                    status: "translating",
+                    progress: 41.6,
+                },
+            },
+        });
+        const keys = $$(".charts-keys").map((row) =>
+            [...row.children].map(text),
+        );
+        expect(keys).toEqual([["打开"], ["翻译中42%"], ["翻译", "稍后读"]]);
+    });
+
     it("只在 alphaXiv 发布的给去原页的链接，不能翻译和保存", async () => {
         const paper = card("alphaxiv:some-post", { title: "一篇博客" });
         await openCharts({ chart: () => ({ papers: [paper] }) });

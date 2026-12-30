@@ -8,8 +8,10 @@ import { provideGlobalCommands } from "../shell/globals";
 import { resetHabits } from "../shell/palette/frecency";
 import Palette from "../shell/palette/Palette";
 import { provideReadingPaper } from "../shell/reading";
+import { undo } from "../stores/undo";
 import { closePalette, palette, provideCommands } from "../ui/commands";
 import { mountToBody } from "./helpers";
+import { directionServer } from "./_directionkit";
 import { filed, group } from "./_librarykit";
 import {
     $$,
@@ -373,10 +375,7 @@ describe("搜索", () => {
     });
 
     it("什么都没找到时说清楚，给出提问、去网站搜和关注三条路", async () => {
-        const added = vi
-            .spyOn(api, "editProfile")
-            .mockResolvedValue({ themes: [{ id: "q" }] } as never);
-        vi.spyOn(api, "profile").mockResolvedValue({ themes: [] } as never);
+        const { data, actions } = directionServer();
         await open();
         await summon();
         await write("量子引力");
@@ -389,7 +388,10 @@ describe("搜索", () => {
         await go("ArrowUp");
         await go("Enter");
         await flush();
-        expect(added).toHaveBeenCalledWith({ action: "add", name: "量子引力" });
+        expect(actions).toEqual([{ action: "add", name: "量子引力" }]);
+        undo();
+        await flush();
+        expect(data.themes).toEqual([]);
     });
 
     it("贴进 arXiv 编号：库里有就打开它，没有就去翻译", async () => {

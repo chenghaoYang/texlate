@@ -37,8 +37,18 @@ def build_document(
     """拼出整篇文档，形状见 ``schemas/reading.py``。
 
     ``rows`` 是译本里的双语译块，``pictures`` 是能显示的原图，``archive`` 是译本的
-    源码包，编译好的参考文献在里面。
+    源码包，编译好的参考文献在里面。源码读不完时抛 ``TooComplexError``。
     """
+    with paper.limit():
+        return _build(paper, rows, pictures, archive)
+
+
+def _build(
+    paper: Paper,
+    rows: Mapping[int, Mapping[str, Any]],
+    pictures: Pictures,
+    archive: Path | None,
+) -> dict[str, Any]:
     reader = BlockReader(paper, rows, pictures)
     front = read_front(paper)
     reader.texts.hidden += front.hidden

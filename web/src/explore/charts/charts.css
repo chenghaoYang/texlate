@@ -148,11 +148,13 @@
 .charts-entry:is(:hover, :focus-within) .charts-keys {
     opacity: 1;
 }
+/* 宽度由动作键定，两种语言各不相同；机构名再长也不撑开 */
 .charts-rows .charts-tail {
-    width: 134px;
+    min-width: 134px;
 }
 .charts-rows .charts-facts {
     align-content: center;
+    contain: inline-size;
     text-align: right;
 }
 .charts-rows .charts-facts > span {

@@ -8,29 +8,57 @@
             "status": "done",
             "steps": [
                 {
-                    "label": "从 15 篇里挑出 5 篇",
-                    "detail": "",
-                    "state": "done"
+                    "label": "从15篇里挑出4篇",
+                    "detail": "《优化测试时算力》、s1、Tree of Thoughts、Self-Consistency",
+                    "state": "done",
+                    "quotes": []
                 },
                 {
-                    "label": "读《Scaling LLM Test-Time Compute》第 1–12、18 页",
-                    "detail": "",
-                    "state": "done"
+                    "label": "1篇库外论文只看了摘要",
+                    "detail": "s1",
+                    "state": "done",
+                    "quotes": []
                 },
                 {
-                    "label": "读《s1》第 1–9 页",
-                    "detail": "",
-                    "state": "done"
+                    "label": "读《优化测试时算力》第1–12、18页",
+                    "detail": "摘出2处原文",
+                    "state": "done",
+                    "quotes": [
+                        {
+                            "says": "把测试时的算力分配好，可以比扩大模型参数更有效。",
+                            "at": "摘要",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 1,
+                                "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+                                "found": true,
+                                "numbers": false
+                            }
+                        },
+                        {
+                            "says": "按题目难度分配，达到同样的准确率只要四分之一以下的算力。",
+                            "at": "第 1 节",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 2,
+                                "quote": "more than 4x less compute",
+                                "found": true,
+                                "numbers": true
+                            }
+                        }
+                    ]
                 },
                 {
-                    "label": "读《Tree of Thoughts》第 1–8 页",
+                    "label": "读Tree of Thoughts第1–8页",
                     "detail": "原文没有下载成功，回答里没有用到它",
-                    "state": "error"
+                    "state": "error",
+                    "quotes": []
                 },
                 {
                     "label": "写回答",
-                    "detail": "",
-                    "state": "done"
+                    "detail": "7块，引用3处原文",
+                    "state": "done",
+                    "quotes": []
                 }
             ],
             "blocks": [
@@ -61,7 +89,7 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": false
+                                "numbers": true
                             }
                         },
                         {
@@ -76,7 +104,13 @@
                             "label": "s1 使用的训练样本",
                             "unit": "条",
                             "note": "",
-                            "cite": null
+                            "cite": {
+                                "paper": "arxiv:2501.19393",
+                                "page": null,
+                                "quote": "we curate a small dataset s1K of 1,000 questions paired with reasoning traces",
+                                "found": true,
+                                "numbers": true
+                            }
                         }
                     ]
                 },

@@ -20,6 +20,7 @@ from texlate.server._common import published_input_root
 from texlate.server.reading.environments import CODE, PSEUDOCODE, TABULARS
 from texlate.server.reading.front import read_front
 from texlate.server.reading.inline import InlineReader, plain
+from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import open_paper, spans_of
 
 if TYPE_CHECKING:
@@ -91,7 +92,10 @@ def read_proof(
 
     ``chunks`` 是库里的译块行。没有译块的论文没有校样，``pages`` 为空。
     """
-    paper = open_paper(folder, row, spans_of(chunks))
+    try:
+        paper = open_paper(folder, row, spans_of(chunks))
+    except TooComplexError:  # 照没有源码的论文办，译块按库里的先后显示
+        paper = None
     marks = _marks(folder, row) if paper else {}
     reader = paper.reader if paper else InlineReader()
     pages = _paginate(_in_order(paper, chunks))

@@ -11,6 +11,7 @@ import {
     type AgentTrial,
     type AgentTrials,
     type ArxivPaper,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -47,6 +48,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageContext,
     type PassageSpot,
     type ProbeReport,
     type Profile,
@@ -301,6 +303,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
@@ -330,6 +337,9 @@ export const api = {
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
+    passageContext: (id: string, page: number, quote: string) =>
+        request<PassageContext>(passagePath(id, page, quote, "/context")),
     /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
     passageUrl: (id: string, page: number, quote: string) =>
         BASE + passagePath(id, page, quote, "/image"),

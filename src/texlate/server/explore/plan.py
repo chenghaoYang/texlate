@@ -18,7 +18,7 @@ from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.common import AgentName
@@ -119,7 +119,8 @@ class Inquiry:
 
     ``ranked`` 是全库按相关程度的次序，``outside`` 是读者带来的库外论文，``scope`` 是
     读者限定的几篇，库内库外都算；追问时 ``asked`` 是此前的问题，``earlier`` 是此前问答
-    的要点，``recent`` 是上一轮读过的论文。
+    的要点，``recent`` 是上一轮读过的论文。``published`` 取来本机存着的公开题录，核对
+    检索词时用。
     """
 
     question: str
@@ -130,6 +131,7 @@ class Inquiry:
     asked: Sequence[str] = ()
     earlier: str = ""
     recent: Sequence[str] = ()
+    published: Callable[[], Iterable[str]] = tuple
 
     def shown(self) -> dict[str, str]:
         """给助手挑选的论文，键是提示词里的代号。"""
@@ -261,6 +263,7 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
             _texts(record.get("search")),
             [*inquiry.asked, inquiry.question],
             inquiry.corpus,
+            inquiry.published(),
         ),
     )
 

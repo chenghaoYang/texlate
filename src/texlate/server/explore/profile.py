@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from itertools import zip_longest
+from itertools import count, zip_longest
 from typing import TYPE_CHECKING, Literal
 
 from texlate.server.explore.cards import library_cards
@@ -20,6 +20,8 @@ from texlate.server.schemas.art import HUES
 from texlate.server.schemas.explore import Job, Profile, Signals, Theme
 
 if TYPE_CHECKING:
+    from collections.abc import Container
+
     from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.explore import Month, ProfileAction
 
@@ -243,10 +245,18 @@ def _add(corpus: Corpus, action: ProfileAction) -> bool:
             return True
     if any(title_key(theme.name) == wanted for theme in themes_of(corpus)):
         return True
-    tid = "own-" + hashlib.sha256(wanted.encode()).hexdigest()[:10]
-    directions[tid] = Direction(name=action.name, custom=True, weight=action.weight)
+    directions[_own_id(wanted, directions)] = Direction(
+        name=action.name, custom=True, weight=action.weight
+    )
     settle_hues(corpus)
     return True
+
+
+def _own_id(name: str, taken: Container[str]) -> str:
+    """自建方向的编号，由名字算出；已经给了别的方向（它后来改了名）就换一个。"""
+    names = (f"{name} {n}" if n > 1 else name for n in count(1))
+    ids = (f"own-{hashlib.sha256(it.encode()).hexdigest()[:10]}" for it in names)
+    return next(tid for tid in ids if tid not in taken)
 
 
 __all__ = ["edit", "profile_of", "settle_hues", "themes_of", "trend_of"]

@@ -5,8 +5,11 @@ from __future__ import annotations
 import errno
 import json
 import time
+from contextlib import contextmanager
 from functools import partial
 from http import HTTPStatus
+from itertools import count
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -31,8 +34,11 @@ from insight_kit import (
 
 from texlate.server import insight_service
 from texlate.server.local_agents import AgentError
+from texlate.server.paper_insight import FILE_NAME
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastapi.testclient import TestClient
 
 
@@ -43,6 +49,22 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> Agent:
 
 def _full(*_: object) -> None:
     raise OSError(errno.ENOSPC, "No space left on device")
+
+
+@contextmanager
+def _unreadable(paper: Paper, *times: int) -> Iterator[None]:
+    """这篇的存档读不出来，例如打开的文件一时太多；``times`` 限定只有第几次。"""
+    real, turn = Path.read_bytes, count(1)
+
+    def read_bytes(path: Path) -> bytes:
+        ours = (path.parent.name, path.name) == (paper.id, FILE_NAME)
+        if ours and (next(turn) in times or not times):
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(path)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(Path, "read_bytes", read_bytes)
+        yield
 
 
 def test_early_files_are_shown_as_blocks_without_losing_a_word(
@@ -74,7 +96,31 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert "$0.067" in points.method
     # 作者说的与助手推断的用小标题分开。
     trust = block(reading, "trust")["text"]
-    assert trust.endswith("\n\n### 推断\n\n价值主要在省时。")
+    assert trust.endswith("\n\n### 推断\n\n价值主要在“省时”。")
+
+
+_CHEAPER = "InternVL3-8B 换用 LiteFrame 看 256 帧，比看 32 帧省约三成时延"
+
+
+@pytest.mark.parametrize(
+    ("title", "rest"),
+    [
+        ("省约三成时延。", ""),
+        ("均分略升：蒸馏要用 8 张卡训练 21 天才行。", ""),
+        (f"{_CHEAPER}，均分仅略升，但蒸馏昂贵。", ""),
+        (f"{_CHEAPER}；但蒸馏要用 8 张卡训练 21 天。", ""),
+        (f"{_CHEAPER}。均分仅略升。", ""),
+        (f"{_CHEAPER}；", "均分仅略升，且主要来自两个基准。"),
+        (f"{_CHEAPER}；而且更准。", "蒸馏要用 8 张卡训练 21 天。"),
+    ],
+)
+def test_an_early_conclusion_is_divided_only_where_both_halves_can_stand_alone(
+    client: TestClient, title: str, rest: str
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY | {"result": EARLY["result"] | {"takeaway": title + rest}})
+    text = block(paper.get()["reading"], "claim")["text"]
+    assert text == (f"{title[:-1]}\n\n{rest}" if rest else title)
 
 
 def test_other_features_read_the_headline_and_the_doubts_without_markup(
@@ -239,10 +285,102 @@ def test_a_refresh_replaces_the_reading_only_when_it_is_complete(
     assert failed["reading"] == first
     assert failed["draft"]["error"] == "Claude Code 没有登录"
 
-    agent.script = (changed, METHOD, TRUST, NEXT)
+    agent.script = (changed, *FULL[1:])
     paper.post("refresh")
     done = paper.wait(lambda s: s["draft"] is None)
     assert block(done["reading"], "claim")["text"] == "新的结论。"
+
+
+def test_a_refresh_that_lost_whole_sections_does_not_replace_the_reading(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    whole = paper.read()["reading"]
+    # 引文是转述的，对不上原文，“关键数字”整节被去掉；“证据”干脆没写。
+    loose = cite("LiteFrame reaches 65.7 points within 532.3 ms")
+    unproven = {"value": "532.3 ms", "label": "时延", "cite": loose}
+    changed = {**CLAIM, "text": "新的结论。"}
+    agent.script = (changed, NUMBERS | {"items": [unproven]}, METHOD, TRUST, NEXT)
+    paper.post("refresh")
+    short = paper.wait(lambda s: s["draft"] and s["draft"]["status"] == "error")
+    assert short["reading"] == whole
+    assert short["draft"]["error"] == "助手没有写成“关键数字”“证据”"
+
+    # 接着写时告诉助手缺哪几节，补齐了才换上。
+    agent.script = (NUMBERS, EVIDENCE, NEXT)
+    paper.post("analyze")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert "numbers、evidence" in agent.prompts[-1]
+    assert names(done) == names(whole)
+    assert block(done, "claim")["text"] == "新的结论。"
+
+
+def test_a_section_the_old_reading_never_had_is_not_asked_of_the_new_one(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY)
+    agent.script = (CLAIM, METHOD, EVIDENCE, TRUST, NEXT)
+    paper.post("refresh")
+    done = paper.wait(lambda s: s["draft"] is None)["reading"]
+    assert names(done) == ["claim", "method", "evidence", "trust"]
+    assert not done["legacy"]
+
+
+def test_a_replaced_reading_can_be_swapped_back_and_forth(
+    client: TestClient, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rewrite(conclusion: str) -> dict[str, Any]:
+        agent.script = ({**CLAIM, "text": conclusion}, *FULL[1:])
+        paper.post("refresh")
+        return paper.wait(lambda s: s["draft"] is None)
+
+    def swap(to: dict[str, Any]) -> dict[str, Any]:
+        return paper.post("restore", finished_at=to["finished_at"])
+
+    paper = Paper(client)
+    first = paper.read()["reading"]
+    assert paper.get()["previous"] is None
+    state = rewrite("第二份。")
+    second, kept = state["reading"], state["previous"]
+    assert kept == {
+        "agent": "claude",
+        "finished_at": first["finished_at"],
+        "legacy": False,
+    }
+    # 说的是换成哪一份，不是对调：重复一次还是它。
+    for _ in range(2):
+        state = swap(first)
+        assert (state["reading"], paper.saved()["previous"]) == (first, second)
+    assert paper.points().takeaway == "看八倍的帧反而更快。"
+    with monkeypatch.context() as disk:
+        disk.setattr(insight_service, "atomic_json", _full)
+        body = {"action": "restore", "finished_at": second["finished_at"]}
+        refused = client.post(paper.url, json=body)
+    assert refused.status_code == HTTPStatus.INSUFFICIENT_STORAGE
+    assert paper.get()["reading"] == first
+    assert swap(second)["reading"] == second
+
+    # 只留最近换下来的一份。
+    third = rewrite("第三份。")
+    assert third["previous"]["finished_at"] == second["finished_at"]
+    gone = client.post(
+        paper.url, json={"action": "restore", "finished_at": first["finished_at"]}
+    )
+    assert gone.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_an_early_reading_is_kept_when_it_is_replaced(
+    client: TestClient, agent: Agent
+) -> None:
+    del agent
+    paper = Paper(client)
+    paper.save(EARLY)
+    early = paper.get()["reading"]
+    paper.post("refresh")
+    state = paper.wait(lambda s: s["draft"] is None)
+    assert state["previous"] == {"agent": "claude", "finished_at": None, "legacy": True}
+    assert paper.post("restore")["reading"] == early
 
 
 def test_a_refresh_that_failed_halfway_can_be_finished_or_given_up(
@@ -461,6 +599,58 @@ def test_nothing_starts_on_a_full_disk_and_the_reason_is_given(
     assert (state["draft"], state["thread"][0]["status"]) == (None, "running")
 
 
+@pytest.mark.parametrize("nth", [1, 2, 3])
+def test_a_reading_that_cannot_be_read_just_now_is_not_written_over(
+    client: TestClient, agent: Agent, nth: int
+) -> None:
+    del agent
+    paper = Paper(client)
+    paper.read()
+    kept = paper.saved()
+    with _unreadable(paper, nth):
+        question = {"action": "ask", "question": "多快?"}
+        refused = client.post(paper.url, json=question)
+    assert refused.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert "没能从磁盘读出来" in refused.json()["detail"]
+    assert paper.saved() == kept
+    paper.post("ask", "多快?")
+    state = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
+    assert state["reading"] == kept["reading"]
+
+
+def test_one_unreadable_file_does_not_hold_up_the_other_papers(
+    client: TestClient, agent: Agent
+) -> None:
+    paper, other = Paper(client), Paper(client, "Other")
+    paper.read()
+    both = {"action": "refresh", "tasks": [paper.id, other.id]}
+    with _unreadable(paper):
+        assert client.get(paper.url).status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        index = client.post("/api/insights", json=both).raise_for_status().json()
+        assert set(index["papers"]) == {other.id}
+        other.wait(lambda s: s["reading"])
+        assert "看八倍的帧反而更快。" not in agent.prompts[-1]
+    # 没有记成「没有」：读得出来以后，列表和别的论文的提示词里都照常有它。
+    assert set(client.get("/api/insights").json()["papers"]) == {paper.id, other.id}
+    other.post("refresh")
+    other.wait(lambda s: s["draft"] is None)
+    assert "看八倍的帧反而更快。" in agent.prompts[-1]
+
+
+def test_a_damaged_file_is_put_aside_before_a_new_one_is_written(
+    client: TestClient, agent: Agent
+) -> None:
+    del agent
+    paper = Paper(client)
+    torn = '{"version": 2, "rev": 1, "reading": {"status": "do'
+    paper.path.write_text(torn, encoding="utf-8")
+    assert paper.get()["reading"] is None
+    paper.read()
+    client.post("/api/tasks/slim").raise_for_status()
+    kept = paper.path.with_name("insight.damaged.json")
+    assert kept.read_text(encoding="utf-8") == torn
+
+
 def test_a_second_question_waits_for_the_first(
     client: TestClient, agent: Agent
 ) -> None:
@@ -503,13 +693,29 @@ def test_early_readings_are_renewed_together_and_stay_readable_until_then(
     papers = [Paper(client, f"Paper {i}") for i in range(2)]
     for paper in papers:
         paper.save(EARLY)
-    agent.script = (CLAIM, None, METHOD, TRUST, NEXT)
+    agent.script = (CLAIM, None, *FULL[1:])
     body = {"action": "refresh", "tasks": [paper.id for paper in papers]}
     index = client.post("/api/insights", json=body).raise_for_status().json()["papers"]
     assert {brief["takeaway"] for brief in index.values()} == {"省约三成时延。"}
     client.portal.call(agent.gate.set)
     for paper in papers:
         paper.wait(lambda s: s["draft"] is None and not s["reading"]["legacy"])
+
+
+def test_the_list_tells_who_failed_to_replace_a_reading_and_why(
+    client: TestClient, agent: Agent
+) -> None:
+    paper = Paper(client)
+    paper.save(EARLY)
+    client.put("/api/settings", json={"explore_agent": "codex"}).raise_for_status()
+    agent.script = (CLAIM, AgentError("Codex 额度用完了"))
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"]["status"] == "error")
+    brief = client.get("/api/insights").json()["papers"][paper.id]
+    assert (brief["agent"], brief["error"]) == ("codex", "Codex 额度用完了")
+    # 其余说的还是留着的那一份。
+    assert (brief["status"], brief["legacy"]) == ("done", True)
+    assert brief["takeaway"] == "省约三成时延。"
 
 
 def test_a_block_that_can_no_longer_be_read_does_not_take_the_rest_with_it(

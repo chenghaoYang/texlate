@@ -298,33 +298,6 @@ function hills(scene: Scene, dice: Dice, levels: number): Sheet[] {
     });
 }
 
-/** 落日：这一期看了几成，太阳就落下几成，都看完时只剩山后一点余光 */
-export const dusk =
-    (sunk: number): Design =>
-    (scene) => {
-        const { w, h, dice } = scene;
-        const sun: Point = [w * 0.76, h * (0.26 + sunk * 0.44)];
-        const ridge = (base: number, size: number, depth: number): Sheet => {
-            const curve = ripple(dice, size);
-            return {
-                solid: [below((x) => h * base + curve(x), scene)],
-                depth,
-                rise: 0.8,
-            };
-        };
-        return {
-            sheets: [
-                { solid: [wholeSheet(scene)], depth: 0.94 },
-                { solid: [circle(...sun, 27)], depth: 0.82, rise: 0.4 },
-                { solid: [circle(...sun, 15)], depth: 0.5, accent: true },
-                ridge(0.66, 6, 0.74),
-                ridge(0.78, 5, 0.54),
-                ridge(0.9, 4, 0.34),
-            ],
-            focus: sun,
-        };
-    };
-
 /** 几页稿子插在纸袋里：一行行字是剪出来的缝，露出底下的颜色；文字印在纸袋前片上 */
 export const manuscript: Design = (scene) => {
     const { w, h, open, dice } = scene;

@@ -153,8 +153,9 @@ export function createNavController(store: ReaderStore) {
             }
         }
         const placed = !!spot || Object.keys(positions).length > 0;
-        // 精读自己记着停在哪里，这里只记这一篇上次看的是精读
-        if (!placed && !(mode === "insight" && store.info())) return;
+        // 精读没有窗格，自己记着停在哪里；进出精读时，这里只记换成了哪种视图
+        const around = [mode, store.mode()].includes("insight");
+        if (!placed && !(around && store.info())) return;
         const state: ReadingState = {
             positions,
             spot: spot ?? undefined,
@@ -798,14 +799,18 @@ export function createNavController(store: ReaderStore) {
         return pos ? crossing.toReading({ side, pos }) : null;
     };
 
-    const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
+    /** 换视图。默认停在现在读到的地方；`at` 指定要去看哪一处 */
+    const planModeChange = (
+        next: Mode,
+        opts: { skipAutoJump?: boolean; at?: Place } = {},
+    ) => {
         if (next === store.mode() || !store.views().includes(next)) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
             modeJumpRaf = 0;
         }
-        const place = here();
+        const place = opts.at ?? here();
         pendingJump.clear();
         aside = null;
         if (next === "insight") {
@@ -815,7 +820,7 @@ export function createNavController(store: ReaderStore) {
             store.setMode(next);
             return;
         }
-        if (place && !opts?.skipAutoJump) {
+        if (place && !opts.skipAutoJump) {
             if (next === "reading") {
                 pendingSpot =
                     ("side" in place && back(place.side)) ||
@@ -825,10 +830,12 @@ export function createNavController(store: ReaderStore) {
                 goPanes(next, place);
             }
         }
+        // 从精读换回来，不等窗格排好就先记下，这之前离开也算数
+        if (store.mode() === "insight") saveNow({ mode: next });
         onNavBegin();
         store.setMode(next);
         // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
-        if (!opts?.skipAutoJump && store.info()) lastView.set(next);
+        if (!opts.skipAutoJump && store.info()) lastView.set(next);
         if (next === "split") engine?.holdAfterJump();
         else if (next !== "reading") store.setActive(next);
         persistPosition();
