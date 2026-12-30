@@ -53,6 +53,9 @@ MAX_CONCURRENCY_CAP: Final = 64
 #: 模型条目可选推理强度（与 ``xlat.client.REASONING_EFFORTS`` 同源；空串表示不携带该参数）。
 REASONING_EFFORTS: Final[tuple[str, ...]] = _XLAT_REASONING_EFFORTS
 
+#: 不看密钥的服务也得带一个值：空着会被当成还没有配置，任务停在等密钥。
+KEYLESS: Final = "not-needed"
+
 _ID_RX: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _KEY_ENV_RX: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 
@@ -238,7 +241,9 @@ def check_model_names(value: object) -> list[str]:
 
 def key_fingerprint(api_key: str) -> str:
     """计算 API key 的 sha256 前 8 位十六进制指纹（空 key 返回空串）。"""
-    return hashlib.sha256(api_key.encode()).hexdigest()[:8] if api_key else ""
+    if api_key in ("", KEYLESS):
+        return ""
+    return hashlib.sha256(api_key.encode()).hexdigest()[:8]
 
 
 def default_channel_name(base_url: str) -> str:
@@ -526,10 +531,12 @@ class PublicChannel(BaseModel):
     has_api_key: bool
     key_env: str
     has_env_key: bool
+    #: 哪里都找不到密钥，而它又要密钥：用它翻译会停在等密钥。
+    needs_key: bool = False
     last_probe: ProbeReport | None = None
 
     @classmethod
-    def from_record(cls, c: ChannelRecord) -> PublicChannel:
+    def from_record(cls, c: ChannelRecord, *, needs_key: bool = False) -> PublicChannel:
         """将内部渠道记录转换为脱敏公开视图。"""
         return cls(
             id=c.id,
@@ -544,6 +551,7 @@ class PublicChannel(BaseModel):
             has_api_key=bool(c.api_key),
             key_env=c.key_env,
             has_env_key=bool(c.key_env and env_raw(c.key_env)),
+            needs_key=needs_key,
             last_probe=c.last_probe.model_copy(deep=True) if c.last_probe else None,
         )
 

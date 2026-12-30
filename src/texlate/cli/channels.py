@@ -39,14 +39,16 @@ def _find(channels: list[ChannelRecord], cid: str) -> ChannelRecord | None:
 
 
 def _cred_text(c: ChannelRecord) -> str:
-    """格式化渠道凭据状态：内联 key、环境变量或无凭据。"""
+    """格式化渠道凭据状态：内联 key、环境变量、不需要密钥或无凭据。"""
+    from texlate.channels import credential_for  # noqa: PLC0415
     from texlate.core.config import env_raw  # noqa: PLC0415
 
     if c.api_key:
         return "Key 已存"
     if c.key_env:
         return f"env:{c.key_env}（{'已设置' if env_raw(c.key_env) else '未设置'}）"
-    return "无凭据"
+    named = {"keyless": "不需要密钥", "provider_env": "服务商的环境变量已设置"}
+    return named.get(credential_for(c)[1], "无凭据")
 
 
 def _model_chip(entry: ModelEntry) -> str:
@@ -115,7 +117,7 @@ def channels_test(cid: str) -> None:
     if not key:
         typer.echo(f"凭据：无（{src}）——无 key 渠道按裸探跑", err=True)
     else:
-        typer.echo(f"凭据：{src}", err=True)
+        typer.echo(f"凭据：{'不需要' if src == 'keyless' else src}", err=True)
     report = asyncio.run(
         probe_channel(
             c.base_url,

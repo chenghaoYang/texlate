@@ -321,6 +321,7 @@ def routed_auth(
     source = {
         "channel": "channel",
         "provider_env": "env",
+        "keyless": "channel",
         "none": "none",
     }.get(src, "env" if src.startswith("env:") else src)
     return AuthContext(

@@ -6366,6 +6366,11 @@
             "title": "Name",
             "type": "string"
           },
+          "needs_key": {
+            "default": false,
+            "title": "Needs Key",
+            "type": "boolean"
+          },
           "preset": {
             "title": "Preset",
             "type": "string"

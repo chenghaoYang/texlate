@@ -60,8 +60,8 @@ PROBE_TIMEOUT: Final = httpx.Timeout(MODEL_TIMEOUT_S, connect=8.0)
 PROBE_MAX_TOKENS: Final = REASONING_MIN_MAX_TOKENS
 _PROBE_CONCURRENCY: Final = 4
 _PROBE_TOKENS: Final = ("[[MATH_1]]", "[[MATH_2]]", "[[CITE_1]]")
-#: 第一阶段模型目录截断上限。
-_STAGE1_MODELS_MAX: Final = 50
+#: 模型目录截断上限：聚合服务有几百个模型，要够在里面查找。
+_STAGE1_MODELS_MAX: Final = 1000
 #: 第一阶段命中以下状态时跳过第二阶段（模型全部记为 ``skipped``）。
 _STAGE2_SKIP: Final = frozenset({"auth_failed", "unreachable", "timeout"})
 _DETAIL_MAX_LEN: Final = 300
