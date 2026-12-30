@@ -150,6 +150,8 @@ function Stage(props: ViewerProps & { at: number }) {
                             alt={props.label}
                             draggable={false}
                             style={{
+                                "--ratio": width / height || 1,
+                                "--own": `${width}px`,
                                 translate: `${view().x}px ${view().y}px`,
                                 scale: view().scale,
                             }}

@@ -6,7 +6,6 @@ import {
     createMemo,
     For,
     Match,
-    onMount,
     Show,
     Switch,
     useContext,
@@ -287,15 +286,13 @@ function Marks(props: {
     );
 }
 
-/** 渲染后补一次中西间隙与标点挤压；文字变了就整段重建 */
-function Settled(props: { class?: string; children: JSX.Element }) {
-    let root!: HTMLDivElement;
-    onMount(() => typeset(root));
-    return (
-        <div ref={(el) => (root = el)} class={props.class}>
-            {props.children}
-        </div>
-    );
+/**
+ * 补上中西间隙、收掉挤在一起的标点；文字变了就整段重建。
+ * 要在摆上页面以前做：先排过一次再改，WebKit 会把公式留在改之前的位置，压在后面的字上。
+ */
+function settled(line: JSX.Element): JSX.Element {
+    typeset(line as HTMLElement);
+    return line;
 }
 
 /** 成段的正文 */
@@ -317,9 +314,11 @@ export function Rich(props: {
                 );
                 return (
                     <Sources.Provider value={resolve(tokens, cites)}>
-                        <Settled class={props.class}>
-                            <Runs tokens={tokens} />
-                        </Settled>
+                        {settled(
+                            <div class={props.class}>
+                                <Runs tokens={tokens} />
+                            </div>,
+                        )}
                     </Sources.Provider>
                 );
             }}
@@ -348,14 +347,9 @@ export function Inline(props: InlineProps) {
     });
     return (
         <Show when={props.text || cites().length ? parts() : undefined} keyed>
-            {([rest, word]) => {
-                let root!: HTMLSpanElement;
-                onMount(() => typeset(root));
-                return (
-                    <span
-                        ref={(el) => (root = el)}
-                        classList={{ "bk-words": short() }}
-                    >
+            {([rest, word]) =>
+                settled(
+                    <span classList={{ "bk-words": short() }}>
                         <Runs tokens={rest} words={short()} />
                         <Show when={word}>
                             {(word) => (
@@ -377,9 +371,9 @@ export function Inline(props: InlineProps) {
                                 </span>
                             )}
                         </Show>
-                    </span>
-                );
-            }}
+                    </span>,
+                )
+            }
         </Show>
     );
 }
