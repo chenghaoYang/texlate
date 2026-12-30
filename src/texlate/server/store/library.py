@@ -82,17 +82,6 @@ class LibraryRepo(_Repo):
             )
         )
 
-    def number_groups(self) -> None:
-        """给还没有颜色和顺序的旧分组按建立先后补上。"""
-        rows = self.conn.execute("SELECT id, tenant FROM paper_groups ORDER BY rowid")
-        placed: dict[str, int] = {}
-        for gid, tenant in rows.fetchall():
-            at = placed[tenant] = placed.get(tenant, -1) + 1
-            self.conn.execute(
-                "UPDATE paper_groups SET hue=?, position=? WHERE id=?",
-                (HUES[at % len(HUES)], at, gid),
-            )
-
     def create(
         self,
         tenant: str,

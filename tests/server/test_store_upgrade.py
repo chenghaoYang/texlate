@@ -1,6 +1,6 @@
 """旧库升级：用当时真实的建表语句造库，打开后数据一件不少，结构与新库相同。
 
-版本 6 是分组与高亮出现之前的库，上游至今仍写这一版；版本 7 是探索版写的库。
+v0.1.1 不写版本号；版本 6 是分组与高亮出现之前的库，上游至今仍写这一版；版本 7 是探索版写的库。
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 import pytest
+from first_release_kit import TASKS, V011
 
 from texlate.server.store import NewerDatabaseError, Store
 from texlate.server.store.common import SCHEMA_VERSION
@@ -261,8 +262,8 @@ def _indexes(conn: sqlite3.Connection) -> set[str]:
 
 @pytest.mark.parametrize(
     "scripts",
-    [(_V6, _V6_ROWS), (_V6, _V7, _V6_ROWS, _V7_ROWS)],
-    ids=["v6", "v7"],
+    [(V011, TASKS), (_V6, _V6_ROWS), (_V6, _V7, _V6_ROWS, _V7_ROWS)],
+    ids=["v0.1.1", "v6", "v7"],
 )
 def test_an_old_database_opens_with_everything_in_it(
     tmp_path: Path, scripts: tuple[str, ...]

@@ -24,12 +24,13 @@ from texlate.server.store.common import (
     FAILED_DB,
     PIPE_TO_DB,
     RETRYABLE_FROM,
-    SCHEMA_VERSION,
     STAGES,
     TERMINAL_STATUSES,
     NewerDatabaseError,
+    OlderDatabaseError,
     StoreError,
     TransitionError,
+    UnsupportedDatabaseError,
     new_task_id,
     row_json,
     slim_task_dir,
@@ -42,6 +43,7 @@ from texlate.server.store.highlights import HighlightRepo
 from texlate.server.store.kept import KeptRepo
 from texlate.server.store.library import LibraryRepo
 from texlate.server.store.tasks import TaskRepo
+from texlate.server.store.upgrade import bring_up_to_date, refuse_unsupported
 from texlate.server.store.usage import UsageRepo
 
 if TYPE_CHECKING:
@@ -61,11 +63,13 @@ __all__ = [
     "STAGES",
     "TERMINAL_STATUSES",
     "NewerDatabaseError",
+    "OlderDatabaseError",
     "RevisionInput",
     "StalePublicationError",
     "Store",
     "StoreError",
     "TransitionError",
+    "UnsupportedDatabaseError",
     "new_task_id",
     "row_json",
     "slim_task_dir",
@@ -110,8 +114,8 @@ class Store:
     def open(self) -> None:
         """建立连接：新库建表，旧库补齐后来加的表、列与索引；重复调用安全。
 
-        用户的论文、分组和高亮都在这个库里，旧版本的库一律就地升级，不要求重建。版本号比
-        这一版新的库不认识，原样留着并抛 ``NewerDatabaseError``：照旧写进去会弄坏新版的数据。
+        用户的论文、分组和高亮都在这个库里，v0.1.0 起每一版写的库都就地升级，不要求重建。
+        更新或更早的库这一版不认识，原样留着并抛 ``UnsupportedDatabaseError``。
         """
         if self._conn is not None:
             return
@@ -119,98 +123,18 @@ class Store:
         conn = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None)
         try:
             conn.row_factory = sqlite3.Row
-            self._refuse_newer(conn)
+            refuse_unsupported(conn, self.path)
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA busy_timeout = 5000")
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.executescript(DDL)
             self._conn = conn
-            self._upgrade()
+            with self._tx():
+                bring_up_to_date(conn)
         except BaseException:
             self._conn = None
             conn.close()
             raise
-
-    def _refuse_newer(self, conn: sqlite3.Connection) -> None:
-        found = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if found > SCHEMA_VERSION:
-            raise NewerDatabaseError(self.path, found)
-
-    def _upgrade(self) -> None:
-        """把旧库补到当前的表结构；每一步单独提交，中途断了下次打开接着做。"""
-        ver = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
-        if ver < 2:  # noqa: PLR2004 -- 模拟运行标记与用量明细
-            self._ensure_usage_fields()
-        if ver < 6:  # noqa: PLR2004 -- 执行号和已发布稿输入目录
-            self._ensure_revision_fields()
-        if ver < 7:  # noqa: PLR2004 -- 分组颜色与顺序、最近删除
-            self._ensure_library_fields()
-        self._ensure_added_columns()
-
-    def _ensure_usage_fields(self) -> None:
-        with self._tx() as conn:
-            task_cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
-            if "is_mock" not in task_cols:
-                conn.execute(
-                    "ALTER TABLE tasks ADD COLUMN is_mock INTEGER NOT NULL DEFAULT 0"
-                )
-                conn.execute(
-                    "UPDATE tasks SET is_mock = 1 WHERE json_valid(options_json)"
-                    " AND json_extract(options_json, '$.mock_run') = 1"
-                )
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(task_usage)")}
-            for col, col_def in (
-                ("cached_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                ("cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                ("reasoning_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                ("truncated_calls", "INTEGER NOT NULL DEFAULT 0"),
-                ("by_stage_json", "TEXT NOT NULL DEFAULT '{}'"),
-            ):
-                if col not in cols:
-                    conn.execute(f"ALTER TABLE task_usage ADD COLUMN {col} {col_def}")
-            conn.execute("PRAGMA user_version = 2")
-
-    def _ensure_revision_fields(self) -> None:
-        with self._tx() as conn:
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
-            if "execution_no" not in cols:
-                conn.execute(
-                    "ALTER TABLE tasks ADD COLUMN execution_no INTEGER NOT NULL DEFAULT 1"
-                )
-            if "published_input" not in cols:
-                conn.execute("ALTER TABLE tasks ADD COLUMN published_input TEXT")
-            if "published_options_json" not in cols:
-                conn.execute("ALTER TABLE tasks ADD COLUMN published_options_json TEXT")
-            conn.execute("PRAGMA user_version = 6")
-
-    def _ensure_library_fields(self) -> None:
-        with self._tx() as conn:
-            if "trashed_at" not in {
-                r[1] for r in conn.execute("PRAGMA table_info(tasks)")
-            }:
-                conn.execute("ALTER TABLE tasks ADD COLUMN trashed_at REAL")
-            if "hue" not in {
-                r[1] for r in conn.execute("PRAGMA table_info(paper_groups)")
-            }:
-                for name in (
-                    "hue INTEGER NOT NULL DEFAULT 255",
-                    "position INTEGER NOT NULL DEFAULT 0",
-                ):
-                    conn.execute(f"ALTER TABLE paper_groups ADD COLUMN {name}")
-                self.library.number_groups()
-            conn.execute("PRAGMA user_version = 7")
-
-    def _ensure_added_columns(self) -> None:
-        """幂等补齐存量表后来加的列（兼容所有历史 ``user_version``）。"""
-        for table, column, declared in (
-            ("chunks", "sent_groups", "TEXT"),
-            ("paper_insights", "original", "TEXT NOT NULL DEFAULT ''"),
-        ):
-            cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
-            if column not in cols:
-                with self._tx() as conn:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declared}")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:

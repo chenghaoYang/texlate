@@ -168,6 +168,15 @@ def recover(  # noqa: C901, PLR0911 -- 任一证据不符即跳过，保留归�
         return "verified"
 
 
+def upgraded(db: sqlite3.Connection) -> bool:
+    """旧版的库没有修订号，由新版服务第一次启动时补上，这里只读不补。"""
+    return bool(
+        db.execute(
+            "SELECT 1 FROM pragma_table_info('files') WHERE name='rev'"
+        ).fetchone()
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_dir", type=Path)
@@ -178,6 +187,10 @@ def main() -> None:
         sqlite3.connect((root / "texlate.db").as_uri() + "?mode=ro", uri=True)
     ) as db:
         db.row_factory = sqlite3.Row
+        if not upgraded(db):
+            parser.exit(
+                1, "论文库还没有升级：先启动一次新版服务，正常停止后再运行本工具\n"
+            )
         for row in db.execute(
             "SELECT * FROM tasks WHERE published_rev>0 AND kind IN ('arxiv','upload_tex','share') AND status IN ('done','partial')"
         ):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from functools import partial
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
@@ -26,6 +27,18 @@ _TASK_LOCAL_KEEP = frozenset(
         "sentmap.json",
         "export-state/prefix.json",
     }
+)
+#: 与双语稿放在一起、同样不登记的。重译时原文 PDF 会被复用，清理编译目录后仍需核对同版源键
+_BESIDE_DUAL = (
+    "revision.json",
+    "seqpos.json",
+    "sentmap.json",
+    "library.json",
+    "en.refs.json",
+    "zh.refs.json",
+    "en.pos",
+    "zh.pos",
+    "geomap.meta.json",
 )
 
 
@@ -62,20 +75,10 @@ async def slim_terminal_tasks(
             keep.add((inputs / "export-state/prefix.json").as_posix())
             dual_rec = files.get("dual_json")
             if dual_rec is not None:
-                dual_rel = str(dual_rec["path"])
-                if "/" in dual_rel:
-                    build_rel = dual_rel.rsplit("/", 1)[0]
-                    keep.add(f"{build_rel}/revision.json")
-                    keep.add(f"{build_rel}/seqpos.json")
-                    keep.add(f"{build_rel}/sentmap.json")
-                    keep.add(f"{build_rel}/library.json")
-                    # 重译时原文 PDF 会被复用，清理编译目录后仍需核对同版源键。
-                    keep.add(f"{build_rel}/en.refs.json")
-                    keep.add(f"{build_rel}/zh.refs.json")
-                    keep.add(f"{build_rel}/en.pos")
-                    keep.add(f"{build_rel}/zh.pos")
-                    keep.add(f"{build_rel}/geomap.meta.json")
-                    keep_dirs_list.append(f"{build_rel}/fix-overlay")
+                # v0.1.1 及更早的双语稿就在任务根下，这几件也在那里
+                build = PurePosixPath(str(dual_rec["path"])).parent
+                keep |= {(build / name).as_posix() for name in _BESIDE_DUAL}
+                keep_dirs_list.append((build / "fix-overlay").as_posix())
         walk = partial(slim_task_dir, root, keep, tuple(keep_dirs_list), dry=dry)
         n = await runner.slim_if_idle(tid, walk, dry=dry)
         if n:
