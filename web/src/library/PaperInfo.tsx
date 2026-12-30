@@ -185,7 +185,8 @@ function Info(props: {
                 [s.added, ago(task().created_at)],
                 [s.kind, t.kind[task().kind] ?? task().kind],
                 [s.language, languageOf(task())],
-                [s.model, task().model],
+                // 还没有译过的，记着的只是当时的默认，接着译时会换成现在用的
+                [s.model, task().status === "needs_auth" ? "" : task().model],
                 [s.engine, engineOf(task())],
             ] as [string, string | undefined][]
         ).filter((row): row is [string, string] => !!row[1]);
@@ -259,8 +260,12 @@ function Info(props: {
             </Show>
             <Show when={trouble()}>
                 {(at) => (
-                    <div class="lib-info-trouble" role="status">
-                        <Icon name="warning" size={16} />
+                    <div
+                        class="lib-info-trouble"
+                        classList={{ calm: at().calm }}
+                        role="status"
+                    >
+                        <Icon name={at().calm ? "info" : "warning"} size={16} />
                         <p>{at().text}</p>
                         <Show when={remedy()}>
                             {(fix) => (

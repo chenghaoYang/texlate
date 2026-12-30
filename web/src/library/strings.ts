@@ -7,6 +7,15 @@ const few = (n: number, name: string) => (n === 1 ? `《${name}》` : `${n} 篇`
 const some = (n: number, name: string) =>
     n === 1 ? `“${name}”` : `${n} papers`;
 const papers = (n: number) => (n === 1 ? "1 paper" : `${n} papers`);
+/** 对选中的几篇做一件事；只有其中几篇能做时说清楚是几篇 */
+const part = (act: string, n: number, all: number) =>
+    n < all ? `${act}其中 ${n} 篇` : n > 1 ? `${act} ${n} 篇` : act;
+const partly = (act: string, what: string, n: number, all: number) =>
+    n < all
+        ? `${act} ${n} of These ${all}`
+        : n > 1
+          ? `${act} ${n} Translations`
+          : `${act} ${what}`;
 
 /** 2026-12 写成「2026 年 12 月」 */
 export function month(ym: string): string {
@@ -426,8 +435,8 @@ export const a = pick(
         /** 选中的里面只有几篇还没收进来时，说清楚翻译的是哪几篇 */
         translate: (n: number, all: number) =>
             n < all ? `翻译未收入的 ${n} 篇` : n > 1 ? `翻译 ${n} 篇` : "翻译",
-        stop: "停止翻译",
-        rerun: "再翻译一次",
+        stop: (n: number, all: number) => part("停止翻译", n, all),
+        rerun: (n: number, all: number) => part("接着翻译", n, all),
         rerunWith: "换个排版引擎…",
         keep: "稍后读",
         unkeep: "移出稍后读",
@@ -446,6 +455,7 @@ export const a = pick(
         askShort: "提问",
         compareShort: "对比",
         translateShort: "翻译",
+        rerunShort: "接着翻译",
         atlas: "在星图中查看",
         info: "显示简介",
         editions: "切换译本…",
@@ -486,8 +496,9 @@ export const a = pick(
                 : n > 1
                   ? `Translate ${n} Papers`
                   : "Translate",
-        stop: "Stop Translating",
-        rerun: "Translate Again",
+        stop: (n: number, all: number) => partly("Stop", "Translating", n, all),
+        rerun: (n: number, all: number) =>
+            partly("Resume", "Translation", n, all),
         rerunWith: "Try Another Engine…",
         keep: "Save for Later",
         unkeep: "Remove from Saved",
@@ -509,6 +520,7 @@ export const a = pick(
         askShort: "Ask",
         compareShort: "Compare",
         translateShort: "Translate",
+        rerunShort: "Resume",
         atlas: "Show in Atlas",
         info: "Get Info",
         editions: "Switch Edition…",

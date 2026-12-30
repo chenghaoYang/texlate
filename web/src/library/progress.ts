@@ -5,6 +5,7 @@ import type { TaskSnapshot } from "../api/client";
 import { isTerminal } from "../api/client";
 import { pick } from "../i18n/pick";
 import { canRead } from "../library";
+import { settingsStore } from "../stores/settings";
 import { isDocKind } from "../taskFiles";
 
 /** 接下来最该做的一件事：填密钥、换排版引擎、改用网页版，或直接再试 */
@@ -27,11 +28,15 @@ const s = pick(
         interrupted: "翻译中途断开了，可以接着翻译。",
         partial: "有些段落没有译成，保留了原文。",
         partialPdf: "译文已经译好，但没能排成 PDF。",
+        ready: "当时没有可用的模型，停在了这里。现在可以接着翻译。",
+        resting: "渠道刚才出过错，暂时停用。过几分钟再接着翻译。",
+        keyHere: "这篇还缺密钥，填上之后就能接着翻译。",
         unknown: "翻译没有完成。",
         short: {
             cancelled: "已停止",
             interrupted: "中途断开",
             key: "需要密钥",
+            ready: "可以接着译",
             engine: "没能排成 PDF",
             partial: "部分译文",
             other: "翻译失败",
@@ -53,11 +58,16 @@ const s = pick(
         interrupted: "The translation was cut off. You can resume it.",
         partial: "Some passages were not translated and stay in the original.",
         partialPdf: "The text is translated but could not be typeset as a PDF.",
+        ready: "No model was available, so it stopped. You can resume it now.",
+        resting:
+            "The provider just failed and is paused. Resume in a few minutes.",
+        keyHere: "This paper still needs a key. Add one to resume it.",
         unknown: "The translation did not finish.",
         short: {
             cancelled: "Stopped",
             interrupted: "Cut off",
             key: "Needs a key",
+            ready: "Ready to resume",
             engine: "No PDF",
             partial: "Partly translated",
             other: "Not translated",
@@ -191,8 +201,19 @@ export interface Trouble {
     /** 原因与办法，完整的一句 */
     text: string;
     remedy: Remedy;
-    /** 自己停下的，不是出了错 */
+    /** 不是出了错：自己停下的，或模型已经配好、只等接着译 */
     calm?: true;
+}
+
+/**
+ * 是不是还得先填密钥。本机上有能用的渠道就不用；多人部署时服务不替人保存密钥，每次都要填。
+ * 被渠道拒绝过的看不出好坏，之后在设置里改过渠道才算换好。
+ */
+function keyMissing(task: TaskSnapshot): boolean {
+    if (settingsStore.serverMode()) return true;
+    if (task.error?.code === "provider_auth")
+        return settingsStore.channelsEditedAt() < task.updated_at;
+    return settingsStore.hasCredential() === false;
 }
 
 /** 没译成或只译了一部分的原因；一切正常或还在进行时没有 */
@@ -211,20 +232,26 @@ export function troubleOf(task: TaskSnapshot): Trouble | undefined {
             text: s.interrupted,
             remedy: "retry",
         };
-    if (task.status === "needs_auth")
-        return {
-            short: s.short.key,
-            text: WHY.auth_required,
-            remedy: "key",
-        };
     const code = task.error?.code ?? "";
+    if (task.status === "needs_auth" || code === "auth_required")
+        return keyMissing(task)
+            ? {
+                  short: s.short.key,
+                  text: settingsStore.serverMode()
+                      ? s.keyHere
+                      : WHY.auth_required,
+                  remedy: "key",
+              }
+            : {
+                  short: s.short.ready,
+                  text: settingsStore.resting() ? s.resting : s.ready,
+                  remedy: "retry",
+                  calm: true,
+              };
+    const known = REMEDY[code] ?? "retry";
+    const remedy = known === "key" && !keyMissing(task) ? "retry" : known;
     if (canRead(task))
-        return {
-            short: s.short.partial,
-            text: s.partial,
-            remedy: REMEDY[code] ?? "retry",
-        };
-    const remedy = REMEDY[code] ?? "retry";
+        return { short: s.short.partial, text: s.partial, remedy };
     return {
         short:
             remedy === "key"
