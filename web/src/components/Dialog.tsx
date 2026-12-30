@@ -1,77 +1,110 @@
-// Dialog —— 全站统一原生 <dialog> 弹窗与确认框（<Portal> 挂载为 document.body
-// 兄弟节点，避免嵌套弹窗点击穿透；showModal 守卫兼容 jsdom；busy 期屏蔽 Esc/遮罩关闭）。
+// Dialog —— 对话框与确认框：居中的一张纸，底下的页面变暗。Esc 等于取消；正在做不能中断的
+// 事时不关，正在填的表单点外面也不关，免得手一滑丢了刚写的。
 
-import { createEffect, onCleanup, onMount, Show, type JSX } from "solid-js";
+import {
+    createEffect,
+    createMemo,
+    createSignal,
+    on,
+    onMount,
+    Show,
+    type JSX,
+} from "solid-js";
 import { Portal } from "solid-js/web";
 import { t } from "../i18n";
+import { halt, play, SNAPPY } from "../motion/spring";
+import "../styles/dialog.css";
+import { holdModal } from "../ui/modal";
 
 export interface DialogProps {
     open: boolean;
     onClose(): void;
+    /** 正在做不能中断的事 */
     busy?: boolean;
-    variant?: "modal" | "drawer";
+    /** 里面是正在填的表单，只能用按钮或 Esc 关 */
+    form?: boolean;
     role?: "dialog" | "alertdialog";
     ariaLabel: string;
     class?: string;
+    /** 打开后焦点放在哪里；不给就由浏览器定 */
+    first?(): HTMLElement | undefined;
     children: JSX.Element;
 }
 
-function openNative(el: HTMLDialogElement) {
-    if (el.open) return;
-    if (typeof el.showModal === "function") el.showModal();
-    else el.setAttribute("open", "");
-}
+/** 关上的那一刻内容往往已经清空，退场时仍画最后的样子 */
+export const lingering = <T,>(value: () => T | undefined) =>
+    createMemo<T | undefined>((last) => value() ?? last);
 
-function closeNative(el: HTMLDialogElement) {
-    if (!el.open && !el.hasAttribute("open")) return;
-    if (typeof el.close === "function") el.close();
-    else el.removeAttribute("open");
-}
+function Body(props: DialogProps & { gone(): void }) {
+    let dialog!: HTMLDialogElement;
+    let pressedOutside = false;
 
-function DialogBody(props: Omit<DialogProps, "open">) {
-    let dialogEl!: HTMLDialogElement;
-    let backdropDown = false;
-    const prevFocus =
-        typeof document !== "undefined"
-            ? (document.activeElement as HTMLElement | null)
-            : null;
-
+    holdModal(
+        () => dialog,
+        () => props.first?.(),
+    );
     onMount(() => {
-        openNative(dialogEl);
+        play(
+            dialog,
+            [
+                { opacity: 0, transform: "translateY(12px) scale(0.97)" },
+                { opacity: 1, transform: "none" },
+            ],
+            SNAPPY,
+        );
     });
 
-    onCleanup(() => {
-        closeNative(dialogEl);
-        if (prevFocus && typeof prevFocus.focus === "function") {
-            try {
-                prevFocus.focus();
-            } catch {
-                /* 原焦点节点已卸载 */
-            }
-        }
-    });
+    const leave = async () => {
+        dialog.dataset.leaving = "";
+        const fade = play(
+            dialog,
+            [
+                { opacity: 1, transform: "none" },
+                { opacity: 0, transform: "scale(0.985)" },
+            ],
+            { duration: 130, easing: "ease-in" },
+            { fill: "forwards" },
+        );
+        await fade?.finished.catch(() => {});
+        if (!props.open) props.gone();
+    };
+    createEffect(
+        on(
+            () => props.open,
+            (open) => {
+                if (!open) void leave();
+                else if (dialog.dataset.leaving !== undefined) {
+                    // 退场到一半又打开了
+                    delete dialog.dataset.leaving;
+                    halt(dialog);
+                }
+            },
+        ),
+    );
+    const close = () => {
+        if (!props.busy && props.open) props.onClose();
+    };
 
     return (
         <Portal>
             <dialog
-                ref={(el) => (dialogEl = el)}
-                class={`tx-dialog tx-dialog-${props.variant ?? "modal"}${props.class ? ` ${props.class}` : ""}`}
+                ref={(el) => (dialog = el)}
+                class={`tx-dialog ${props.class ?? ""}`}
                 role={props.role}
                 aria-modal="true"
                 aria-label={props.ariaLabel}
                 onCancel={(e) => {
                     e.preventDefault();
-                    if (!props.busy) props.onClose();
+                    close();
                 }}
                 onPointerDown={(e) => {
-                    backdropDown = e.target === e.currentTarget;
+                    pressedOutside = e.target === dialog;
                 }}
                 onClick={(e) => {
-                    const allow = backdropDown && e.target === e.currentTarget;
-                    backdropDown = false;
-                    if (allow && !props.busy) {
-                        props.onClose();
-                    }
+                    // 在里面选字、拖到外面才松手的不算
+                    const outside = pressedOutside && e.target === dialog;
+                    pressedOutside = false;
+                    if (outside && !props.form) close();
                 }}
             >
                 {props.children}
@@ -81,18 +114,13 @@ function DialogBody(props: Omit<DialogProps, "open">) {
 }
 
 export default function Dialog(props: DialogProps) {
+    const [shown, setShown] = createSignal(false);
+    createEffect(() => {
+        if (props.open) setShown(true);
+    });
     return (
-        <Show when={props.open}>
-            <DialogBody
-                onClose={props.onClose}
-                busy={props.busy}
-                variant={props.variant}
-                role={props.role}
-                ariaLabel={props.ariaLabel}
-                class={props.class}
-            >
-                {props.children}
-            </DialogBody>
+        <Show when={props.open || shown()}>
+            <Body {...props} gone={() => setShown(false)} />
         </Show>
     );
 }
@@ -105,47 +133,55 @@ export interface ConfirmDialogProps {
     cancelLabel?: string;
     danger?: boolean;
     busy?: boolean;
+    /** 没有做成的原因，写在按钮上面 */
+    error?: string;
     onConfirm(): void;
     onCancel(): void;
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps) {
-    let cancelBtn: HTMLButtonElement | undefined;
-    createEffect(() => {
-        if (props.open) queueMicrotask(() => cancelBtn?.focus());
-    });
+    let cancel: HTMLButtonElement | undefined;
+    const text = lingering(() =>
+        props.open
+            ? { title: props.title, description: props.description }
+            : undefined,
+    );
     return (
         <Dialog
             open={props.open}
             onClose={props.onCancel}
             busy={props.busy}
             role="alertdialog"
-            ariaLabel={props.title}
+            ariaLabel={text()?.title ?? ""}
+            class="tx-confirm"
+            first={() => cancel}
         >
-            <div class="tx-confirm-box">
-                <h3 class="tx-confirm-title">{props.title}</h3>
-                <p class="tx-confirm-desc">{props.description}</p>
-                <div class="tx-confirm-foot">
-                    <button
-                        type="button"
-                        class="btn-ghost"
-                        autofocus
-                        ref={(el) => (cancelBtn = el)}
-                        disabled={props.busy}
-                        onClick={() => props.onCancel()}
-                    >
-                        {props.cancelLabel ?? t.home.cancel}
-                    </button>
-                    <button
-                        type="button"
-                        class="btn-primary"
-                        classList={{ "btn-danger": !!props.danger }}
-                        disabled={props.busy}
-                        onClick={() => props.onConfirm()}
-                    >
-                        {props.confirmLabel}
-                    </button>
-                </div>
+            <h3 class="tx-confirm-title">{text()?.title}</h3>
+            <p class="tx-confirm-desc">{text()?.description}</p>
+            <Show when={props.error}>
+                <p class="tx-confirm-error" role="alert">
+                    {props.error}
+                </p>
+            </Show>
+            <div class="tx-dialog-foot">
+                <button
+                    type="button"
+                    class="btn-ghost"
+                    ref={(el) => (cancel = el)}
+                    aria-disabled={props.busy}
+                    onClick={() => props.busy || props.onCancel()}
+                >
+                    {props.cancelLabel ?? t.home.cancel}
+                </button>
+                <button
+                    type="button"
+                    class="btn-primary"
+                    classList={{ "btn-danger": props.danger }}
+                    aria-disabled={props.busy}
+                    onClick={() => props.busy || props.onConfirm()}
+                >
+                    {props.confirmLabel}
+                </button>
             </div>
         </Dialog>
     );

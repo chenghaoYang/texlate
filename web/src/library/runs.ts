@@ -13,6 +13,7 @@ import { currentLang } from "../i18n";
 import { pick } from "../i18n/pick";
 import { paperLabel } from "../library";
 import { navigate } from "../router";
+import { settingRoute } from "../settings/items";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -161,7 +162,7 @@ export function remedyOf(
                         // 多人部署时没有设置页可进，密钥在阅读器里临时填写
                         settingsStore.serverMode()
                             ? { page: "reader", taskId: task.task_id }
-                            : { page: "settings" },
+                            : settingRoute("services"),
                     ),
             };
         case "engine":

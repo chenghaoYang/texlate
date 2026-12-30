@@ -1,7 +1,10 @@
-import { For, type JSX } from "solid-js";
-import "../styles/appearance.css";
+// Tiles —— 一排小样里选一个，如外观、配色与纸色。小样画什么由调用方决定，这里管大小、
+// 名字和选中的一圈。底下是原生单选框，方向键与读屏不自造。
 
-export default function PaletteGrid<T extends string>(props: {
+import { For, type JSX } from "solid-js";
+import "../styles/tiles.css";
+
+export default function Tiles<T extends string>(props: {
     name: string;
     label: string;
     choices: readonly T[];
@@ -11,22 +14,24 @@ export default function PaletteGrid<T extends string>(props: {
 }) {
     return (
         <div
-            class={`palette-options ${props.name}-options`}
+            class={`tiles tiles-${props.name}`}
             role="radiogroup"
             aria-label={props.label}
         >
             <For each={props.choices}>
                 {(id) => (
-                    <label class="palette-option">
+                    <label class="tile">
                         <input
                             type="radio"
-                            name={`${props.name}-palette`}
+                            name={`tiles-${props.name}`}
                             value={id}
                             checked={props.preference.get() === id}
                             onChange={() => props.preference.set(id)}
                         />
-                        {props.children(id)}
-                        <span class="palette-caption">{props.caption(id)}</span>
+                        <span class="tile-face" aria-hidden="true">
+                            {props.children(id)}
+                        </span>
+                        <span class="tile-name">{props.caption(id)}</span>
                     </label>
                 )}
             </For>

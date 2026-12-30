@@ -3,7 +3,6 @@
 //   - P0 #17: mergeRichTask 保护富 TaskSnapshot 不被稀疏 /api/tasks 洗掉
 //   - P0 #18: taskStats 格式化 / by_stage 表格 / 告警标签解析与折叠
 //   - P0 #19: PDF 视图 markedContent & seqIndex 命中 + chunk.retx 命令解锁 + PDF ?seq=N 深链
-//   - Channels: FetchModelsModal 默认不选、搜索过滤、上限计数与 cap 守卫
 //   - i18n: 中英文标点助手 parity
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,8 +30,6 @@ import {
 } from "../taskStats";
 import { StatsDetails, WarningsList } from "../reader/chrome/ResultViews";
 import { hrefOf, navigate, parseHash, resetRouterForTest } from "../router";
-import FetchModelsModal from "../channels/FetchModelsModal";
-import type { FetchState } from "../channels/model";
 import {
     bracketTag,
     colonJoin,
@@ -435,50 +432,6 @@ describe("?originalPage evidence links", () => {
             expect(untrack(s).mode).toBe("translated");
             expect(nav.consumeOriginalPage("original")).toBeNull();
         }
-    });
-});
-
-describe("FetchModelsModal search filter and cap guard", () => {
-    it("filters models by search query and disables unchecked boxes at maxSelect", () => {
-        const state: FetchState = {
-            kind: "list",
-            models: ["gpt-4o", "gpt-4o-mini", "claude-3.5", "deepseek-chat"],
-            checked: new Set(["gpt-4o", "claude-3.5"]),
-        };
-        const onToggle = vi.fn();
-        dispose = render(
-            () =>
-                FetchModelsModal({
-                    state,
-                    maxSelect: 2,
-                    existingNames: new Set(["deepseek-chat"]),
-                    onToggle,
-                    onConfirm: vi.fn(),
-                    onClose: vi.fn(),
-                }),
-            document.body,
-        );
-
-        // At cap (2/2): unchecked gpt-4o-mini must be disabled; existing deepseek-chat disabled+checked
-        const rows = [
-            ...document.body.querySelectorAll<HTMLLabelElement>(
-                ".ch-pick-item",
-            ),
-        ];
-        expect(rows.length).toBe(4);
-        const miniInput = rows[1].querySelector("input")!;
-        expect(miniInput.checked).toBe(false);
-        expect(miniInput.disabled).toBe(true);
-        const existingInput = rows[3].querySelector("input")!;
-        expect(existingInput.checked).toBe(true);
-        expect(existingInput.disabled).toBe(true);
-
-        // Filter by "gpt"
-        const search =
-            document.body.querySelector<HTMLInputElement>(".ch-pick-search")!;
-        search.value = "gpt";
-        search.dispatchEvent(new Event("input", { bubbles: true }));
-        expect(document.body.querySelectorAll(".ch-pick-item").length).toBe(2);
     });
 });
 

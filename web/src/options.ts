@@ -15,9 +15,10 @@ export const ENGINES: string[] = [...ENGINE_NAMES];
 /** LLM 网关方言（与 server API_DIALECTS 同源）——auto=按端点 host 推导 */
 export const API_DIALECTS: string[] = [...GENERATED_API_DIALECTS];
 
-/** 并发夹取 1..16 整数——Home 任务选项与 Settings 共用同一口径 */
+/** 同时翻译的段落数，与服务端的上下限一致 */
+export const CONCURRENCY = { min: 1, max: 16 };
 export const clampConcurrency = (v: number): number =>
-    Math.max(1, Math.min(16, Math.floor(v)));
+    Math.max(CONCURRENCY.min, Math.min(CONCURRENCY.max, Math.floor(v)));
 
 /** Segmented 白名单选项：现值越表（旧配置/服务端扩列）prepend 保留可选，防静默改值 */
 export const segOptsWithCurrent = (

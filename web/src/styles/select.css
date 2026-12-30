@@ -1,7 +1,7 @@
 /* ---------- select 弹层皮肤（appearance: base-select 渐进增强） ----------
  * Chrome/Edge 135+、Safari 27+ 生效：弹层进 top-layer 变可样式化 DOM。
  * 不支持引擎（Firefox 转正前）整个 @supports 块被跳过，原生弹层原样渲染——
- * 闭合控件外观由 settings.css/taskopts.css/reader.css 的盒模型规则提供，两路一致。 */
+ * 闭合控件外观由 taskopts.css/reader.css 的盒模型规则提供，两路一致。 */
 
 @supports (appearance: base-select) {
     select.tx-select,

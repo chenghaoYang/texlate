@@ -1,0 +1,73 @@
+/* 对话框：居中的一张纸，底下的页面变暗。内容自己决定宽度，太高时里面滚动 */
+
+.tx-dialog {
+    width: fit-content;
+    max-width: calc(100vw - 40px);
+    height: fit-content;
+    max-height: calc(100dvh - 40px);
+    margin: auto;
+    padding: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: var(--radius-sheet);
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: var(--lift-3);
+}
+.tx-dialog:focus {
+    outline: none;
+}
+.tx-dialog::backdrop {
+    background: var(--scrim);
+    animation: tx-dim 0.2s ease-out;
+    transition: opacity 0.13s ease-in;
+}
+.tx-dialog[data-leaving] {
+    pointer-events: none;
+}
+.tx-dialog[data-leaving]::backdrop {
+    opacity: 0;
+}
+@keyframes tx-dim {
+    from {
+        opacity: 0;
+    }
+}
+
+.tx-dialog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--gap-2);
+}
+.tx-dialog-foot :is(.btn-primary, .btn-ghost) {
+    min-width: 76px;
+    min-height: var(--control);
+    padding: 0 16px;
+}
+
+/* ---------- 确认 ---------- */
+
+.tx-confirm {
+    width: 400px;
+    padding: 20px 20px 16px;
+}
+.tx-confirm-title {
+    margin: 0;
+    font: 600 var(--text-headline) var(--font-title);
+    text-wrap: pretty;
+}
+.tx-confirm-desc,
+.tx-confirm-error {
+    margin: 6px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    text-wrap: pretty;
+}
+.tx-confirm-error {
+    color: var(--danger);
+}
+.tx-confirm .tx-dialog-foot {
+    margin-top: 20px;
+}
