@@ -2,7 +2,7 @@
 // 高度从零起、和数值成正比。卡片和点开后的图用同一套算法，展开时台阶才对得上。
 // 单位都是画幅坐标，短边 100，和样式里的 cqmin 一样大。
 
-import type { Story } from "../../api/client";
+import type { Cite, Story } from "../../api/client";
 import type { Scene } from "../../art/scene";
 
 export interface Stair {
@@ -11,6 +11,7 @@ export interface Stair {
     value: number;
     /** 标题说的就是这一级 */
     lead: boolean;
+    cite: Cite;
     /** 有最高那级的几成高，0 到 1 */
     share: number;
 }
@@ -70,6 +71,8 @@ export type Place = "over" | "beside" | "page" | "small";
 export const MARGIN = 5.5;
 /** 一级连同旁边的空最多这么宽，画面再宽也不撑成一堵墙 */
 const PITCH = 24;
+/** 故事页的封面上，图离边多远：上面写数值，下面写名字、对照和出处 */
+const PAGE = { side: 8, top: 20, foot: 28 };
 
 export function groundOf(
     { w, h, open }: Pick<Scene, "w" | "h" | "open">,
@@ -89,9 +92,20 @@ export function groundOf(
             base: h - 9,
         };
     }
-    const spare = Math.max(8, (w - count * PITCH) / 2);
-    return { left: spare, right: w - spare, top: 20, base: h - 28 };
+    const spare = Math.max(PAGE.side, (w - count * PITCH) / 2);
+    return {
+        left: spare,
+        right: w - spare,
+        top: PAGE.top,
+        base: h - PAGE.foot,
+    };
 }
+
+/** 故事页封面上那块地方写成样式。不必等画好，首帧就在位 */
+export const pageInset = (count: number): string =>
+    `${PAGE.top}cqmin ` +
+    `max(${PAGE.side}cqmin, (100cqw - ${count * PITCH}cqmin) / 2) ` +
+    `${PAGE.foot}cqmin`;
 
 /** 大写字高占字号的比例 */
 export const RISE = 0.72;

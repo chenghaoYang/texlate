@@ -28,6 +28,8 @@ import Title from "../../ui/Title";
 import { FACES } from "./faces";
 import Headline from "./Headline";
 import { askLabel } from "./names";
+import StairChart from "./StairChart";
+import { flightOf } from "./stairs";
 import { printed } from "./StoryCard";
 import { s } from "./strings";
 import { createUnfold } from "./unfold";
@@ -204,13 +206,26 @@ export default function StoryPage(props: StoryPageProps) {
                             data-stage
                             ref={(el) => (cover = el)}
                         >
-                            <Dynamic
-                                component={FACES[props.story.format]}
-                                story={props.story}
-                                papers={papers()}
-                                span="narrow"
-                                bare
-                            />
+                            <Show
+                                when={flightOf(props.story)}
+                                fallback={
+                                    <Dynamic
+                                        component={FACES[props.story.format]}
+                                        story={props.story}
+                                        papers={papers()}
+                                        span="narrow"
+                                        bare
+                                    />
+                                }
+                            >
+                                {(flight) => (
+                                    <StairChart
+                                        story={props.story}
+                                        flight={flight()}
+                                        papers={props.edition.papers}
+                                    />
+                                )}
+                            </Show>
                         </div>
                         <article class="story-text" ref={(el) => (words = el)}>
                             <header>

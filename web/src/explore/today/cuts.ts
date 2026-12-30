@@ -1,7 +1,7 @@
 // 今日大卡的剪法。封面故事用论文主题的八种图案，其余几种版式各有自己的一叠纸：
 // 两色对开、一道空隙、镂空的数字、掀起一角的色纸、摆书的拱窗、挂论文的线。
 
-import { matchOf, type Scheme } from "../../art/paper";
+import { matchOf, paperPalette, type Scheme } from "../../art/paper";
 import type { Dice } from "../../art/random";
 import {
     BLEED,
@@ -245,7 +245,7 @@ export const staircase =
                         RAIL,
                     ),
                 ),
-                depth: night ? 0.1 : 0.32,
+                depth: RAIL_DEPTH[scheme],
                 hue: matchOf(hue).third,
                 rise: 0.25,
                 rests: true,
@@ -257,8 +257,13 @@ export const staircase =
             focus: [x + wide / 2, ground.base - tall / 2],
         };
     };
-/** 对照线的粗细 */
+/** 对照线的粗细，和它在整叠纸里的深浅 */
 const RAIL = 0.75;
+const RAIL_DEPTH: Record<Scheme, number> = { light: 0.32, dark: 0.1 };
+
+/** 对照线的颜色，图例里用 */
+export const railInk = (hue: number, scheme: Scheme): string =>
+    paperPalette(matchOf(hue).third, scheme).sheet(RAIL_DEPTH[scheme]);
 
 /** 整面色纸掀起右下角，露出下面几张 */
 export const peel =
