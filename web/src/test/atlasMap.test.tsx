@@ -463,22 +463,50 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     ).toBeGreaterThan(0);
 });
 
-it("系统要求减少动态时，论文直接就位，年份刻度照样写出来", async () => {
-    await openDesk(atlasOf(57));
-    const years = () =>
-        [...document.querySelectorAll(".atlas-ticks span[data-on='1']")]
-            .map((el) => el.textContent)
-            .filter((name) => /^\d{4}$/.test(name));
-    const [meaning, time, citation] =
-        document.querySelectorAll<HTMLElement>(".atlas-lens button");
-    for (const lens of [time, citation]) {
-        lens.click();
+describe("时间刻度", () => {
+    /** 写着的刻度，从左到右 */
+    const ticks = () =>
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                ".atlas-ticks span[data-on='1']:not(.is-undated)",
+            ),
+        ]
+            .map((el) => ({
+                name: el.textContent,
+                x: Number(/\((.+?)px/.exec(el.style.transform)![1]),
+            }))
+            .sort((a, b) => a.x - b.x)
+            .map(({ name }) => name);
+    const year = /\d{4}/;
+
+    it("系统要求减少动态时，论文直接就位，年份照样写出来", async () => {
+        await openDesk(atlasOf(57));
+        const [meaning, time, citation] =
+            document.querySelectorAll<HTMLElement>(".atlas-lens button");
+        for (const lens of [time, citation]) {
+            lens.click();
+            await pass();
+            const years = ticks().filter((name) => year.test(name));
+            expect(years.length, lens.textContent).toBeGreaterThan(1);
+        }
+        meaning.click();
         await pass();
-        expect(years().length, lens.textContent).toBeGreaterThan(1);
-    }
-    meaning.click();
-    await pass();
-    expect(years()).toEqual([]);
+        expect(ticks()).toEqual([]);
+    });
+
+    it("不论放大到哪里，最左边那个都写着是哪一年", async () => {
+        await openDesk(atlasOf(300));
+        await press("2");
+        let alone = 0;
+        for (let i = 0; i < 8; i++) {
+            const [lead, ...rest] = ticks();
+            expect(lead).toMatch(year);
+            if (!rest.some((name) => year.test(name))) alone++;
+            await press("+");
+        }
+        // 放得够大时一个一月也看不见，全靠它
+        expect(alone).toBeGreaterThan(0);
+    });
 });
 
 describe("按时间排列时，几行照看得见的地方排", () => {

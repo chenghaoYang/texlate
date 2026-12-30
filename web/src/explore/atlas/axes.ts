@@ -20,8 +20,9 @@ interface Tick {
     month: number;
 }
 
-/** 相邻刻度至少隔这么宽才写得下 */
+/** 相邻刻度至少隔这么宽才写得下；写明年月的更宽 */
 const APART = 58;
+const WIDE = 88;
 /** 刻度字离地图上沿多远 */
 const RISE = 20;
 
@@ -46,9 +47,19 @@ export function createAxes(
         const m = month % 12;
         const rank = m === 0 ? 0 : m === 6 ? 1 : m % 3 === 0 ? 2 : 3;
         const line = make(under, "i", "atlas-tick is-x");
-        const text = make(over, "span", "atlas-tick");
-        text.textContent = rank ? s.month(m) : s.year(month / 12);
-        return { rank, line, text, month };
+        line.dataset.rank = String(Math.min(rank, 1));
+        return { rank, line, text: make(over, "span", "atlas-tick"), month };
+    };
+    /** lead 是最左边那个：总写明年份，放大到看不见一月时也读得出是哪一年 */
+    const name = ({ rank, text, month }: Tick, lead: boolean) => {
+        const [year, m] = [Math.floor(month / 12), month % 12];
+        const words = !rank
+            ? s.year(year)
+            : lead
+              ? s.when(year, m)
+              : s.month(m);
+        if (text.textContent !== words) text.textContent = words;
+        text.dataset.rank = rank && !lead ? "1" : "0";
     };
     /** 只有状态变了才碰页面 */
     const flag = (el: HTMLElement, on: boolean) => {
@@ -76,17 +87,7 @@ export function createAxes(
             if (scale)
                 for (let month = scale.first; month < scale.last; month++)
                     ticks.push(tickOf(month));
-            // 不满一年时没有一月，至少让第一个月写出年份
-            if (ticks[0] && !ticks.some(({ rank }) => !rank)) {
-                const [{ month, text }] = ticks;
-                ticks[0].rank = 0;
-                text.textContent = s.when(Math.floor(month / 12), month % 12);
-            }
             ticks.sort((a, b) => a.rank - b.rank);
-            for (const { line, text, rank } of ticks)
-                line.dataset.rank = text.dataset.rank = String(
-                    Math.min(rank, 1),
-                );
             rules = (next?.rules ?? []).map((y) => ({
                 line: make(under, "i", "atlas-tick is-y"),
                 y,
@@ -95,17 +96,30 @@ export function createAxes(
         follow(room) {
             const { time, undated } = layout ?? {};
             const right = room.x + room.w;
-            const used: number[] = [];
-            for (const { line, text, month } of ticks) {
-                const x = Math.round(stage.project(time!.x(month), 0)[0]);
-                const on =
+            /** 写得下的刻度，各在哪里 */
+            const shown: { tick: Tick; x: number }[] = [];
+            for (const tick of ticks) {
+                const x = Math.round(stage.project(time!.x(tick.month), 0)[0]);
+                if (
                     x > room.x - 1 &&
                     x < right - 24 &&
-                    used.every((other) => Math.abs(other - x) >= APART);
-                flag(line, on);
-                flag(text, on);
-                if (!on) continue;
-                used.push(x);
+                    shown.every((other) => Math.abs(other.x - x) >= APART)
+                )
+                    shown.push({ tick, x });
+            }
+            shown.sort((a, b) => a.x - b.x);
+            // 最左边的要写年份，比别的宽：右边挨着的让开，右边正好是年份就不必写它
+            const [lead, next] = shown;
+            if (lead?.tick.rank && next && next.x - lead.x < WIDE)
+                shown.splice(next.tick.rank ? 1 : 0, 1);
+            const places = new Map(shown.map(({ tick, x }) => [tick, x]));
+            for (const tick of ticks) {
+                const x = places.get(tick);
+                const { line, text } = tick;
+                flag(line, x !== undefined);
+                flag(text, x !== undefined);
+                if (x === undefined) continue;
+                name(tick, tick === shown[0].tick);
                 line.style.transform = `translateX(${x}px)`;
                 text.style.transform = `translate(${x + 6}px, ${room.y - RISE}px)`;
             }

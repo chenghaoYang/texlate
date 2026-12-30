@@ -145,6 +145,14 @@ describe("时间条", () => {
         expect(reading()).toEqual(["全部时间", 12]);
     });
 
+    it("从一月开始的一年，也写着是哪一年", async () => {
+        const card = { published: "2026-12-10" };
+        await openDesk(sketch({ papers: { 只有这篇: { card } } }));
+        expect(
+            all(".atlas-strip-years span").map((el) => el.textContent),
+        ).toEqual(["2026"]);
+    });
+
     it("指着一个月，读数换成那个月的；移开就还原", async () => {
         await openDesk(halfYear());
         await point("pointermove", at(5), 0);
