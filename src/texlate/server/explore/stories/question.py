@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.excerpt import tight
-from texlate.server.explore.notes import cited, method_of
+from texlate.server.explore.notes import method_of
 from texlate.server.explore.questions import puzzles
 from texlate.server.explore.stories.desk import (
     Draft,
     callout,
-    cite_finding,
+    finding_of,
     lately,
     owned_by,
     paragraph,
@@ -60,8 +60,7 @@ def _draft(desk: Desk, paper: LibraryPaper, puzzle: Puzzle) -> Draft:
     findings = {f.claim: f for f in paper.insight.findings} if paper.insight else {}
     if findings:
         claim = closest(about, list(findings)) or next(iter(findings))
-        cite = cite_finding(paper, findings[claim])
-        blocks.append(paragraph(_TEXT["found"], cited(claim, [cite])))
+        blocks.append(paragraph(_TEXT["found"], finding_of(paper, findings[claim])))
     if puzzle.doubt.cites:
         blocks.append(paragraph(_TEXT["doubt"], puzzle.doubt))
     else:
