@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from explore_library import NOW, outside, paper, reading, reference
+from reading_kit import write_paper
 from story_kit import (
     AGAINST,
     STEPS,
@@ -20,11 +21,14 @@ from story_kit import (
 from texlate.server.explore.excerpt import tight
 from texlate.server.explore.stories.cover import covers
 from texlate.server.explore.stories.gap import gaps_between
+from texlate.server.explore.stories.labels import labels_of
 from texlate.server.explore.stories.number import numbers
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.question import questions
+from texlate.server.explore.stories.series import series_with
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
+from texlate.server.explore.tables import read_tables
 from texlate.server.schemas.blocks import (
     BarsBlock,
     CalloutBlock,
@@ -239,6 +243,9 @@ def test_number_comes_with_what_it_measures_and_its_discount() -> None:
     assert (draft.title, draft.dek) == ("3.3×", "TreeDraft的平均加速：比自回归解码。")
     owned = cite.model_copy(update={"paper": "task:a"})
     assert block_of(draft, StatsBlock).items[0].cite == owned
+    assert draft.grounds is not None
+    assert draft.grounds.what == stat.label
+    assert draft.grounds.finding.evidence.quote == cite.quote
     assert "长文本只有1.4倍" in str(draft.blocks[-1])
 
 
@@ -249,11 +256,35 @@ def test_older_readings_give_the_number_in_their_claims() -> None:
     read = reading(findings=findings)
     (draft,) = numbers(desk_of(paper("a", "TreeDraft", "spec", reading=read)))
     assert (draft.title, draft.dek) == ("67%", "TreeDraft把延迟从90 ms降到30 ms。")
+    assert draft.grounds is not None
+    assert draft.grounds.finding.claim == findings[0][0]
     bars = block_of(draft, BarsBlock)
     assert [(bar.label, bar.value) for bar in bars.items] == [
         ("之前", 90),
         ("之后", 30),
     ]
+
+
+def test_number_comparisons_use_a_single_table_column(tmp_path: Path) -> None:
+    row = write_paper(
+        tmp_path,
+        r"""\begin{table}\caption{Validation results.}
+        \begin{tabular}{lcc}\toprule
+        Method & \multicolumn{2}{c}{Validation}\\
+         & Cost & Accuracy\\ \midrule
+        Baseline & 11.5 & 65.2\\
+        Solver & 10.8 & 73.1\\
+        Ours & 9.2 & $81.2\pm 1.2$\\ \bottomrule
+        \end{tabular}\end{table}""",
+        r"\usepackage{booktabs}",
+    )
+    tables = read_tables(tmp_path, row, [], None)
+    assert series_with(tables, "81.2", "", "", "MethodX") is None
+    claim = "准确率为81.2，成本为9.2。"
+    series = series_with(tables, "81.2", claim, "Ours 9.2 81.2 ± 1.2", "MethodX")
+    assert series
+    assert labels_of(series, claim, "MethodX") == ["Baseline", "Solver", "MethodX"]
+    assert [c.number.value for c in series.cells() if c.number] == [65.2, 73.1, 81.2]
 
 
 @pytest.mark.parametrize(
