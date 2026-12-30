@@ -2268,7 +2268,7 @@
       },
       "DocFloat": {
         "additionalProperties": false,
-        "description": "带题注的图、表、算法或代码清单。",
+        "description": "带题注的图、表、算法或代码清单。\n\n``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。",
         "properties": {
           "blocks": {
             "items": {
@@ -2286,6 +2286,9 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FloatKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DocName"
           },
           "number": {
             "title": "Number",
@@ -9691,7 +9694,7 @@
       },
       "TodayAction": {
         "additionalProperties": false,
-        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。",
+        "description": "重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。\n\n``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。\n省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。",
         "properties": {
           "agent": {
             "anyOf": [
@@ -11133,7 +11136,7 @@
         "summary": "Explore Today"
       },
       "post": {
-        "description": "后台编排新一期，立即返回当前状态。",
+        "description": "重新编排今天的一期，或者允许、停止助手每天撰写；立即返回当前状态。",
         "operationId": "explore_build_api_explore_today_post",
         "requestBody": {
           "content": {

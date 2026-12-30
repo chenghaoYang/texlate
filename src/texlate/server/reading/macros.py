@@ -76,11 +76,13 @@ _MAX_DEPTH: Final = 12
 _MAX_GROWTH: Final = 200_000
 #: ``\newcommand`` 的方括号最多两个：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
-#: 函数体里出现这些命令就不能靠替换得到正确结果；改写编号格式 ``\\the…`` 的可以。
+#: 编号的格式与图表的叫法，例如 ``\thefigure`` 与 ``\figurename``。
+NUMBER_FORMAT: Final = r"\\(?:the[a-z]|(?:figure|table|lstlisting)name(?![A-Za-z@]))"
+#: 函数体里出现这些命令就不能靠替换得到正确结果；改写 ``NUMBER_FORMAT`` 的可以。
 _PROGRAM = re.compile(
     r"\\(?:if[a-zA-Z@]*|else|fi|loop|repeat|foreach|expandafter|csname|futurelet"
     r"|@ifnextchar|@ifstar|@ifundefined|let|edef|newcommand"
-    r"|(?:def|gdef|renewcommand)(?!\*?\s*\{?\s*\\the[a-z]))(?![A-Za-z@])"
+    rf"|(?:def|gdef|renewcommand)(?!\*?\s*\{{?\s*{NUMBER_FORMAT}))(?![A-Za-z@])"
 )
 
 
