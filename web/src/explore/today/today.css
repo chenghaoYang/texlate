@@ -811,16 +811,31 @@
     gap: 8px;
     margin-top: 24px;
 }
-.today-wishes > h3,
-.today-end .today-wishes > p {
+.today-wishes > :is(h3, .today-wished) {
     flex-basis: 100%;
     margin: 0;
 }
 .today-wishes > h3 {
     font: 600 var(--text-lead) var(--font-ui);
 }
-.today-end .today-wishes > p {
+.today-wished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+}
+.today-end .today-wished > p {
+    margin: 0;
+    /* 换字的一瞬间是空的。滚到底时少了这一行，整页会往下跳一下 */
+    min-height: 1lh;
     font: 400 var(--text-body) var(--font-ui);
+}
+.today-wished > .ui-link {
+    padding: 0;
+    color: var(--print);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 3px;
 }
 .today-wish {
     display: inline-flex;

@@ -34,10 +34,14 @@ import { perform } from "../../stores/undo";
 import { provideCommands, type Command } from "../../ui/commands";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import PageHeader from "../../ui/PageHeader";
+import { edited } from "../interests/directions";
+import Interests from "../interests/Interests";
+import { s as interests } from "../interests/strings";
 import { isHidden } from "../papers";
 import { arrange, columnsFor, type Span } from "./arrange";
 import Blank from "./Blank";
 import End, { toSettings } from "./End";
+import { holdBelow } from "./hold";
 import Invite from "./Invite";
 import { createIssue } from "./issue";
 import LeadCard from "./LeadCard";
@@ -71,6 +75,7 @@ export default function TodayPage() {
     let main!: HTMLElement;
     let rows: HTMLDivElement | undefined;
     let shelves: HTMLDivElement | undefined;
+    let tuner: HTMLButtonElement | undefined;
     /** 网址里的日期与故事；去了别的页面，收起之前还照原来的画 */
     const at = createMemo<Extract<Route, { page: "discover" }>>(
         (before) => {
@@ -139,6 +144,26 @@ export default function TodayPage() {
         main.addEventListener("scroll", settle, { passive: true });
         onCleanup(() => main.removeEventListener("scroll", settle));
     });
+
+    const has = createMemo(() => !!issue.shown());
+    createEffect(() => {
+        const close = has() && shelves?.nextElementSibling;
+        if (close) onCleanup(holdBelow(main, shelves!, close));
+    });
+
+    // ---------------------------------------------------------- 我的兴趣
+
+    const [tuning, setTuning] = createSignal<{
+        from: Element | undefined;
+        /** 先看哪个方向 */
+        name?: string;
+        still: boolean;
+    }>();
+    /** 从哪里打开就从哪里展开 */
+    const tune = (from: Element | undefined = tuner, name?: string) =>
+        setTuning({ from, name, still: typed() });
+    // 关注的方向改了，不论在哪里改的、是不是撤销，书架都马上跟着变
+    createEffect(on(edited, () => void issue.reread(), { defer: true }));
 
     // ---------------------------------------------------------- 请助手撰写
 
@@ -234,6 +259,8 @@ export default function TodayPage() {
     const [reading, setReading] = createSignal<Story>();
     let direct = true;
     let typedAt = -Infinity;
+    /** 刚按过键，这一下是键盘触发的 */
+    const typed = () => performance.now() - typedAt < TYPED_MS;
     let opened = -1;
     onMount(() => {
         const note = () => (typedAt = performance.now());
@@ -383,6 +410,12 @@ export default function TodayPage() {
         commands: story()
             ? []
             : [
+                  {
+                      id: "today-interests",
+                      label: interests.title,
+                      icon: "tune",
+                      run: () => tune(),
+                  },
                   ...buildItems(),
                   ...dailyItems(),
                   {
@@ -481,6 +514,17 @@ export default function TodayPage() {
                             </Switch>
                             <span class="ui-tools">
                                 <button
+                                    ref={(el) => (tuner = el)}
+                                    type="button"
+                                    class="ui-icon"
+                                    aria-label={interests.title}
+                                    aria-haspopup="dialog"
+                                    title={interests.title}
+                                    onClick={() => tune()}
+                                >
+                                    <Icon name="tune" size={17} />
+                                </button>
+                                <button
                                     type="button"
                                     class="ui-icon"
                                     aria-label={s.past}
@@ -540,6 +584,7 @@ export default function TodayPage() {
                                 past={issue.past()}
                                 alone={alone()}
                                 onNext={() => open(unread()[0].id)}
+                                onTune={tune}
                             />
                         </>
                     )}
@@ -555,9 +600,7 @@ export default function TodayPage() {
                             past={issue.past()}
                             open={story()?.id === now.id}
                             card={(reveal) => cardOf(now.id, reveal)}
-                            still={() =>
-                                direct || performance.now() - typedAt < TYPED_MS
-                            }
+                            still={() => direct || typed()}
                             onLeave={leave}
                             onGone={() => {
                                 batch(() => setReading(undefined));
@@ -573,6 +616,14 @@ export default function TodayPage() {
                     </ErrorBoundary>
                 )}
             </Show>
+            <Interests
+                open={!!tuning()}
+                first={tuning()?.name}
+                still={!!tuning()?.still}
+                origin={() => tuning()?.from}
+                edition={issue.past() ? undefined : issue.shown()}
+                onClose={() => setTuning(undefined)}
+            />
         </div>
     );
 }
