@@ -21,6 +21,7 @@ from texlate.server.routers import (
     explore,
     figures,
     files,
+    highlights,
     insights,
     library,
     local_data,
@@ -58,6 +59,7 @@ def register_routers(app: FastAPI, deps: AppDeps) -> None:
     share.register(app, deps)
     meta.register(app, deps)
     reader.register(app, deps)
+    highlights.register(app, deps)
     cover.register(app, deps)
     passage.register(app, deps)
     settings.register(app, deps)
