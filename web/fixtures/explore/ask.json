@@ -32,7 +32,8 @@
                                 "page": 1,
                                 "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                                 "found": true,
-                                "numbers": false
+                                "numbers": false,
+                                "said": []
                             }
                         },
                         {
@@ -43,7 +44,8 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": []
                             }
                         }
                     ]
@@ -71,7 +73,8 @@
                             "page": 1,
                             "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                             "found": true,
-                            "numbers": false
+                            "numbers": false,
+                            "said": []
                         }
                     ]
                 },
@@ -90,7 +93,10 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": [
+                                    { "text": "4×", "written": "4x", "why": "" }
+                                ]
                             }
                         },
                         {
@@ -110,7 +116,14 @@
                                 "page": null,
                                 "quote": "we curate a small dataset s1K of 1,000 questions paired with reasoning traces",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": [
+                                    {
+                                        "text": "1000 条",
+                                        "written": "1,000",
+                                        "why": ""
+                                    }
+                                ]
                             }
                         }
                     ]
@@ -673,7 +686,8 @@
                         "page": 1,
                         "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                         "found": true,
-                        "numbers": false
+                        "numbers": false,
+                        "said": []
                     }
                 },
                 {
