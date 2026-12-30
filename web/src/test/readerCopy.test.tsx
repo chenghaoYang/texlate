@@ -109,6 +109,9 @@ beforeEach(() => {
     mocks.taskLatex.mockResolvedValue({ latex: "\\section{A}", chunks: 2 });
     // 浮动条要量选区在哪里，jsdom 不做布局
     const rect = { left: 9, top: 99, right: 60, bottom: 120, width: 51 };
+    Element.prototype.checkVisibility = function () {
+        return !this.matches("[hidden]");
+    };
     Object.assign(Range.prototype, {
         getClientRects: () => [rect],
         getBoundingClientRect: () => rect,

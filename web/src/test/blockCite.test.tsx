@@ -619,7 +619,7 @@ describe("核对到了哪一步", () => {
             expect(loose(chip)).toBe(true);
             expect(await foot(chip)).toBe(
                 found +
-                    "，但“8.0 倍”单位不同，引文里写的是 8.0%；3.5G 不在引文里，印在同一页别处",
+                    "，但“8.0倍”单位不同，引文里写的是8.0%；3.5G不在引文里，印在同一页别处",
             );
         });
 

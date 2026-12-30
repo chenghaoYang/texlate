@@ -178,8 +178,8 @@ describe("一个按钮写明再来一次由谁来写", () => {
         await settingsStore.save({ explore_agent: "claude" });
         mocks.put.mockClear();
         const retry = await offer();
-        expect(buttons()).toEqual(["用 Claude 重写"]);
-        await press("用 Claude 重写");
+        expect(buttons()).toEqual(["用 Claude Code 重写"]);
+        await press("用 Claude Code 重写");
         expect(mocks.put).not.toHaveBeenCalled();
         expect(retry).toHaveBeenCalledOnce();
     });
