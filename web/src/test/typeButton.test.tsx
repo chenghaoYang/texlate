@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "solid-js/web";
-import TypeButton from "../reader/type/TypeButton";
+import TypeButton from "../typography/TypeButton";
 
 let dispose = () => {};
 afterEach(() => {

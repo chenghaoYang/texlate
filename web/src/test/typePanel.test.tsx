@@ -3,7 +3,6 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import TypeButton from "../reader/type/TypeButton";
 import { menuSummary } from "../shell/menubar";
 import { registerFaces } from "../typography/faces";
 import {
@@ -19,6 +18,7 @@ import {
     type LongText,
 } from "../typography/settings";
 import { ty } from "../typography/strings";
+import TypeButton from "../typography/TypeButton";
 import TypeSettings from "../typography/TypeSettings";
 import { bindCommandKeys, commandSets, type Command } from "../ui/commands";
 import { $$, choose, press, text } from "./_dom";
