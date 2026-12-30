@@ -379,6 +379,7 @@ export interface components {
       caption?: components["schemas"]["DocText"];
       id: string;
       kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
       number: string;
       type: "float";
     };
@@ -715,6 +716,30 @@ export interface components {
       values: ((number | null)[])[];
       x_labels: string[];
       y_labels: string[];
+    };
+    Highlight: {
+      after?: string;
+      before?: string;
+      boxes?: number[];
+      color: string;
+      id: string;
+      lost?: string;
+      outline: ((number | null)[])[];
+      page: number;
+      rect: number[];
+      rotation?: number;
+      side: "original" | "translated";
+      stroke?: number[];
+      text?: string;
+      version: string;
+      width?: number;
+    };
+    HighlightsChange: {
+      drop?: string[];
+      put?: components["schemas"]["Highlight"][];
+    };
+    HighlightsResponse: {
+      highlights: components["schemas"]["Highlight"][];
     };
     InsightBatchRequest: {
       action: "analyze" | "refresh" | "stop";

@@ -99,6 +99,31 @@
     margin-inline-end: -0.5em;
 }
 
+/* ---------- 论文图，见 ui/figures.ts ---------- */
+
+.paper-figure {
+    opacity: 0;
+    transition: opacity var(--fade);
+    /* 一直没等到结果，也不能总空着 */
+    animation: ui-fade-in 0.2s 3s forwards;
+}
+.paper-figure[data-look] {
+    opacity: 1;
+    animation: none;
+}
+/* 白的地方透出纸色；深色里反过来，黑的地方透出纸色 */
+.paper-figure[data-look="white"] {
+    mix-blend-mode: multiply;
+}
+.paper-figure[data-look="night"] {
+    mix-blend-mode: screen;
+}
+.paper-figure[data-look="dimmed"] {
+    border-radius: 4px;
+    background: #fff;
+    filter: brightness(0.88);
+}
+
 /* ---------- 页面与页头 ---------- */
 
 /* 登记成长度，main 上算出像素值再往下传：工具栏、书架这些子元素用负边距通到窗口

@@ -222,11 +222,15 @@ class DocSection(TypedDict):
 
 @_closed
 class DocFloat(TypedDict):
-    """带题注的图、表、算法或代码清单。"""
+    """带题注的图、表、算法或代码清单。
+
+    ``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。
+    """
 
     type: Literal["float"]
     id: str
     kind: FloatKind
+    name: NotRequired[DocName]
     number: str
     caption: NotRequired[DocText]
     blocks: list[DocBlock]

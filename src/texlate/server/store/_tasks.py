@@ -201,11 +201,10 @@ class TaskRepo(_Repo):
     def find_needs_auth_by_cache_key(
         self, cache_key: str, *, tenant: str | None = None
     ) -> dict[str, Any] | None:
-        """查找同 ``cache_key`` 的 ``needs_auth`` 终态任务，供缺 key 重交复用。
+        """查找同 ``cache_key`` 的 ``needs_auth`` 终态任务，重新提交时接着用它。
 
         ``needs_auth`` 不在 ``uq_tasks_cachekey_active`` 谓词内（不占唯一
-        槽），同键重复提交不产生 IntegrityError——建行侧必须显式查本函数
-        才能 200 收编到既有缺 key 行（用户补 key 走该行的 retry 通道）。
+        槽），同键重复提交不产生 IntegrityError——建行侧必须显式查本函数。
         """
         row = self.conn.execute(
             "SELECT * FROM tasks WHERE cache_key = ? AND status = 'needs_auth'"
@@ -214,6 +213,18 @@ class TaskRepo(_Repo):
             (cache_key, tenant, tenant),
         ).fetchone()
         return dict(row) if row else None
+
+    def never_run(
+        self, *, tenant: str, kind: str, arxiv_id: str | None, target_lang: str
+    ) -> list[dict[str, Any]]:
+        """同一篇、同一种语言里，因为没有密钥而从没跑过的任务，新的在前。"""
+        rows = self.conn.execute(
+            "SELECT * FROM tasks WHERE status = 'needs_auth' AND auth_source = 'none'"
+            " AND trashed_at IS NULL AND tenant = ? AND kind = ? AND arxiv_id = ?"
+            " AND target_lang = ? ORDER BY created_at DESC",
+            (tenant, kind, arxiv_id, target_lang),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def find_reusable(
         self, cache_key: str, *, tenant: str | None = None
