@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
@@ -91,6 +91,12 @@ class Paper:
         first = bisect_left(self.chunks, start, key=_chunk_start)
         last = bisect_left(self.chunks, end, key=_chunk_start)
         return self.chunks[first:last]
+
+    def chunk_at(self, pos: int) -> PlacedChunk | None:
+        """盖住 ``pos`` 的译块。"""
+        index = bisect_right(self.chunks, pos, key=_chunk_start) - 1
+        found = self.chunks[index] if index >= 0 else None
+        return found if found and pos < found.end else None
 
     def body_before(self, pos: int) -> int | None:
         """``pos`` 之前最近一个正文译块的序号。"""

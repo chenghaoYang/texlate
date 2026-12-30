@@ -443,6 +443,78 @@ def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> N
     ]
 
 
+@pytest.mark.parametrize(
+    ("signature", "arguments", "title"),
+    [
+        ("[1]{colback=#1}", "{red}", ""),
+        ("[2]{title=#1,colback=#2}", "{Hint}{red}", "Hint"),
+        ("[2]{title=#2,colback=#1}", "{red}{Hint}", "Hint"),
+        ("[2][blue]{title=#2,colback=#1}", "[red]{Hint}\n", "Hint"),
+    ],
+)
+def test_arguments_of_boxes_do_not_leak_into_the_text(
+    tmp_path: Path, signature: str, arguments: str, title: str
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{arguments}{LONG}\\end{{hint}}\n\n"
+        f"\\begin{{spacing}}{{1.2}}{LONG}\\end{{spacing}}",
+        rf"\usepackage{{tcolorbox}}\newtcolorbox{{hint}}{signature}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == [
+        f"box EN {title}" if title else "box",
+        f"  EN {LONG}",
+        f"EN {LONG}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "argument", "opening"),
+    [
+        (
+            r"\newenvironment{hint}[1]{\begin{quote}\small\textbf{#1.} }{\end{quote}}",
+            "{Small models win}",
+            ["quote", f"  EN *Small models win.*: EN {LONG}"],
+        ),
+        (
+            (
+                r"\newcounter{hint}\newenvironment{hint}[1][Note]{\stepcounter{hint}"
+                r"\begin{mdframed}\textbf{#1 \thehint.} \itshape}{\end{mdframed}}"
+            ),
+            "",
+            ["box", f"  EN *Note 1.*: EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}[1]{\begin{proof}[Proof of #1]}{\end{proof}}",
+            "{the claim}",
+            ["proof EN Proof of the claim", f"  EN {LONG}"],
+        ),
+        (
+            r"\newtcolorbox{hint}[1][Note]{title=\faIcon{pen} #1}",
+            "",
+            ["box EN pen Note", f"  EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}{\begin{quote}\unknown{4pt}Hint. }{\end{quote}}",
+            "",
+            ["quote", f"  EN {LONG}"],
+        ),
+    ],
+    ids=["argument", "number and default", "proof", "box title", "unknown command"],
+)
+def test_words_written_by_an_environment_come_before_its_content(
+    tmp_path: Path, definition: str, argument: str, opening: list[str]
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{argument}{LONG}\\end{{hint}}",
+        rf"\usepackage{{tcolorbox}}{definition}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == opening
+
+
 def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> None:
     finding = (
         "\\newcounter{finding}\\newcommand{\\finding}[1]{\\refstepcounter{finding}"
