@@ -222,6 +222,10 @@
     word-break: keep-all;
     overflow-wrap: break-word;
 }
+/* 后面有 wbr 时由它来换行。在间隙前面就断开的话，间隙会落到下一行的行首 */
+.bk-words .gap-e:has(+ wbr)::after {
+    content: "\2060";
+}
 
 /* ---------- 出处 ---------- */
 
