@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 import pytest
-from explore_library import library, outside, paper
+from explore_library import NOW, library, outside, paper
 
 from texlate.server.explore import memory
 from texlate.server.explore.memory import Taste
@@ -125,7 +126,13 @@ def test_one_damaged_record_does_not_take_the_others_with_it() -> None:
     assert Taste.model_validate(broken).saved() == [_CARD.key]
 
 
-def test_only_the_most_recent_glances_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("stuck", [False, True])
+def test_only_the_most_recent_glances_are_kept(
+    monkeypatch: pytest.MonkeyPatch, *, stuck: bool
+) -> None:
+    """钟走得再粗，先后也不乱。"""
+    if stuck:
+        monkeypatch.setattr(time, "time", lambda: NOW)
     monkeypatch.setattr(memory, "_OPENED", 2)
     taste = _after("save")
     cards = [outside(f"2612.0001{i}", f"Paper {i}") for i in range(4)]

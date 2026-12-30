@@ -143,12 +143,12 @@ class Taste(BaseModel):
         self._forget()
 
     def _tick(self) -> float:
-        """此刻。Windows 的钟十几毫秒才走一格，同一格里先后记下的也要分得出先后。"""
+        """此刻，总比刚记下的晚一点：Windows 的钟十几毫秒才走一格，同一格里也要分得出先后。"""
         now = time.time()
-        taken = {at for mark in self.papers.values() for at in (mark.at, mark.saved_at)}
-        while now in taken:
-            now = math.nextafter(now, math.inf)
-        return now
+        marks = self.papers.values()
+        # 比此刻晚一秒以上的，是钟以前走错了，不跟着它走
+        just = [mark.at for mark in marks if now <= mark.at < now + 1]
+        return math.nextafter(max(just), math.inf) if just else now
 
     def _forget(self) -> None:
         """只点开过的留下最近的一批，免得这份记录越用越大。"""
