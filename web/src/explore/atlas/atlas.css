@@ -245,14 +245,17 @@ main.page.atlas {
 :is(.atlas-tick, .atlas-undated)[data-on="0"] {
     opacity: 0;
 }
+/* 竖线到图例上面为止，不从玻璃条的缝里和底下露出来 */
+.atlas-undated,
+i.atlas-tick.is-x {
+    height: calc(100% - var(--atlas-low) - 50px);
+}
 /* 没有日期的论文单独占一列 */
 .atlas-undated {
-    height: 100%;
     background: var(--fill-4);
 }
 i.atlas-tick.is-x {
     width: 1px;
-    height: 100%;
     background: var(--hairline);
 }
 i.atlas-tick.is-y {
