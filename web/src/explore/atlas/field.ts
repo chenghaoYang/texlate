@@ -18,6 +18,8 @@ export const LEVELS = [0.26, 0.82, 1.7, 2.9, 4.4, 6.2] as const;
 const APART = 1.12;
 /** 离交界不到这么远的一定是水，格；挤得再紧，两岸也不会挨上 */
 const CHANNEL = 0.8;
+/** 比站在最高处的论文还高的地方，高出的部分压到几分之一 */
+const PRESS = 10;
 
 export interface Points {
     count: number;
@@ -57,7 +59,10 @@ const rival = new Float32Array(COLS * ROWS);
 /** 比邻岛高出多少，交界处为 0 */
 const lead = new Float32Array(COLS * ROWS);
 
-/** 重算整张高度场。reach 是一篇论文撑起的陆地半径，单位为世界坐标 */
+/**
+ * 重算整张高度场。reach 是一篇论文撑起的陆地半径，单位为世界坐标。
+ * 每座岛最上面一层纸上总有论文，所以颜色越深的地方论文越密
+ */
 export function raise(
     field: Field,
     points: Points,
@@ -109,8 +114,11 @@ export function raise(
                 } else if (mine > rival[at]) rival[at] = mine;
             }
     }
-    for (let at = 0; at < height.length; at++)
+    const peak = new Float32Array(islands);
+    for (let at = 0; at < height.length; at++) {
         lead[at] = height[at] - rival[at];
+        if (height[at] > peak[owner[at]]) peak[owner[at]] = height[at];
+    }
     /** 邻格高出多少；归别的岛时算负的，跨过交界正好变号 */
     const over = (at: number, isle: number) =>
         owner[at] === isle ? lead[at] : -lead[at];
@@ -132,6 +140,40 @@ export function raise(
                 ),
             );
         }
+    level(field, points, peak);
+}
+
+/**
+ * 密度最高的地方常在几篇论文中间，那里会单独多出一层空的纸；压下去，露出有论文的一层。
+ * peak 是每座岛最高有多高
+ */
+function level(field: Field, points: Points, peak: Float32Array): void {
+    const { height, owner, cut } = field;
+    /** 这座岛上，论文踩着第 k 层纸时最高踩到多高 */
+    const footing = (isle: number, k: number): number => {
+        let best = 0;
+        for (let i = 0; i < points.count; i++) {
+            if (points.island[i] !== isle || points.mass[i] <= 0.001) continue;
+            const { x, y } = points;
+            const [h] = splineAt(field, ...cutAt(x[i], y[i], k, cut));
+            if (h > best) best = h;
+        }
+        return best;
+    };
+    const roof = Float32Array.from(peak, (top, isle) => {
+        let limit = Infinity;
+        for (let k = LEVELS.findLastIndex((it) => it < top); k > 0; k--) {
+            const best = footing(isle, k);
+            if (best >= LEVELS[k]) break;
+            limit = Math.max(best, LEVELS[k - 1]);
+        }
+        return limit;
+    });
+    if (!roof.some(Number.isFinite)) return;
+    for (let at = 0; at < height.length; at++) {
+        const most = roof[owner[at]];
+        if (height[at] > most) height[at] = most + (height[at] - most) / PRESS;
+    }
 }
 
 /**
