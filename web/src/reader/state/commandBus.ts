@@ -7,18 +7,12 @@
 //   - 句游标宿主 → cmd/cursor.ts (createCursorHost)
 //   - 本模块聚焦命令注册、命中快照（O(1) dualBySeq 索引）、EscStack 与键盘分发。
 
-import {
-    createEffect,
-    createMemo,
-    createSignal,
-    onCleanup,
-    onMount,
-} from "solid-js";
-import { type DualChunk, type KeptRef } from "../../api/client";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import type { KeptRef } from "../../api/client";
 import { settingsStore } from "../../stores/settings";
 import { toast } from "../../stores/toastStore";
 import { hrefOf } from "../../router";
-import { overlayOpen } from "../../ui/keys";
+import { overlayOpen, typing } from "../../ui/keys";
 import { fmt, t } from "../../i18n";
 import { other, type DocId, type Pos } from "../logic/alignment";
 import { chunkUntranslated } from "../logic/markdown";
@@ -40,9 +34,9 @@ import {
     hasLiveSelection,
     snapshotHit,
     type HitCtx,
-    type PaneSide,
 } from "../cmd/hitContext";
 import { attachReaderKeys, EscStack } from "../cmd/keymap";
+import { textIn } from "../cmd/plainText";
 import { openFind } from "../cmd/pageCommands";
 import { createCursorHost } from "../cmd/cursor";
 import { attachInspect, type InspectHandle } from "../cmd/inspect";
@@ -52,6 +46,7 @@ import type { PdfTools } from "../chrome/pdfTools";
 import type { PaneHandle } from "../pdf/pdfAnchors";
 import type { DomPaneHandle } from "../panes/DomPane";
 import { createCopyLatexHost, type LatexCardState } from "./copyLatexHost";
+import { createPassages } from "./passages";
 import type { ReaderStore } from "./readerStore";
 import type { NavController } from "./navController";
 
@@ -118,9 +113,15 @@ export function createCommandBus(
         };
     };
 
+    /** 命中的是哪一栏；重排不在这两栏里，藏着的那一栏不能替它回答 */
+    const paneOf = (hit: HitCtx) =>
+        hit.view === "reading"
+            ? undefined
+            : store.handles()[store.sideOfHit(hit)];
+
     const jumpToCite = (hit: HitCtx) => {
         const side = store.sideOfHit(hit);
-        const h = store.handles()[side];
+        const h = paneOf(hit);
         const id = hit.cite.targetId;
         if (!h || !id) return;
         if ("jumpAnchor" in h && typeof h.jumpAnchor === "function") {
@@ -155,7 +156,7 @@ export function createCommandBus(
         sec: "cite",
         when: "cite.targetExists && cite.targetKind != 'other'",
         run: (c) => {
-            const h = store.handles()[store.sideOfHit(c.hit)];
+            const h = paneOf(c.hit);
             if (h && "openUsagesFor" in h) {
                 h.openUsagesFor?.(
                     c.hit.cite.targetEl ?? c.hit.cite.targetId,
@@ -225,41 +226,27 @@ export function createCommandBus(
     // ---------- copy-latex 宿主 ----------
     const copyLatex = createCopyLatexHost({ store, reg, setLatexCard });
 
-    // ---------- 命中快照 + O(1) dualBySeq 索引 + 依赖面 ----------
+    // ---------- 命中快照与命令的依赖 ----------
     let barApi: FloatBarApi | null = null;
     let barCtx: CmdCtx | null = null;
 
-    const dualBySeq = createMemo(() => {
-        const m = new Map<string, DualChunk>();
-        for (const c of store.dual()?.chunks ?? []) {
-            m.set(String(c.seq), c);
-            if (c.chunk_id) m.set(c.chunk_id, c);
-        }
-        return m;
-    });
-
-    const chunkText = (key: string, lang: PaneSide): string | null => {
-        const row = dualBySeq().get(key);
-        if (row) {
-            const raw = lang === "en" ? row.en : row.zh;
-            return raw?.trim() || null;
-        }
-        const body = store.bodyOf(lang === "en" ? "original" : "translated");
-        const sel = `[data-chunk="${key.replace(/(["\\])/g, "\\$1")}"]`;
-        return body?.querySelector(sel)?.textContent?.trim() || null;
-    };
+    const passages = createPassages(store);
 
     const zhUntranslated = (key: string): boolean => {
-        const row = dualBySeq().get(key);
+        const row = passages.rowOf(key);
         return row ? chunkUntranslated(row) : false;
     };
 
     const snap = (target: Element | null, pdfPos?: Pos | null): HitCtx => {
+        // 选区可能从左栏拖到右栏；重排只有一栏，另外两栏这时藏着
         const bodies: Element[] = [];
-        for (const s of ["original", "translated"] as const) {
-            const b = store.bodyOf(s);
-            if (b) bodies.push(b);
-        }
+        const reading = target?.closest(".pane-reading");
+        if (reading) bodies.push(reading);
+        else
+            for (const s of ["original", "translated"] as const) {
+                const b = store.bodyOf(s);
+                if (b) bodies.push(b);
+            }
         const extra = target?.closest?.(
             ".pane-html-body, .textLayer, .pane-body",
         );
@@ -282,29 +269,25 @@ export function createCommandBus(
             seqIndex,
             pdfPos,
             pending: store.retxPending,
-            chunkText,
+            hasText: passages.has,
             zhUntranslated,
             citeIndex: store.citeIndex(),
             dests: pdf?.dests?.(),
             normalizePdfText: pdf?.session?.normalizeSelectionText,
             caps: { discover: true, linkScheme: true },
         });
-        const side = store.sideOfHit(hit);
-        const h = store.handles()[side];
+        const h = paneOf(hit);
         hit.caps.navBack = nav.navStack.canBack();
         hit.caps.navFwd = nav.navStack.canFwd();
         hit.caps.findInPane = !!h && "openFind" in h;
-        hit.caps.retx =
-            store.canRetranslate() &&
-            (hit.view === "html" || hit.view === "pdf" || hit.view === "dom");
+        hit.caps.retx = store.canRetranslate() && hit.view !== "unknown";
         return hit;
     };
 
     const depsFor = (hit: HitCtx): CmdDeps => {
-        const staticSide = store.sideOfHit(hit);
         return {
             openFind: (q) => {
-                const h = store.handles()[staticSide];
+                const h = paneOf(hit);
                 if (h && "openFind" in h) h.openFind(q);
             },
             navBack: () => nav.navBack(),
@@ -314,7 +297,7 @@ export function createCommandBus(
             retranslate: (seq) => {
                 void store.retranslateChunk(seq);
             },
-            chunkText,
+            passages: passages.read,
             chunkLink: (chunk) =>
                 chunk.intSeq != null
                     ? `${window.location.origin}${window.location.pathname}${hrefOf({ page: "reader", taskId: store.taskId(), seq: chunk.intSeq })}`
@@ -455,6 +438,18 @@ export function createCommandBus(
             .catch(() => toast.err(t.menu.actionFailed));
     };
 
+    /** ⌘C 和 C 得到同一份文字。PDF 的选区由 pdf.js 整理，输入框里照旧 */
+    const onCopy = (e: ClipboardEvent) => {
+        const from = selAnchorEl();
+        const sel = document.getSelection();
+        if (e.defaultPrevented || typing(e.target) || !sel?.rangeCount) return;
+        if (!from || from.closest(".pane-pdf")) return;
+        const text = textIn(sel.getRangeAt(0));
+        if (!text) return;
+        e.clipboardData?.setData("text/plain", text);
+        e.preventDefault();
+    };
+
     const openCiteAtFocus = () => {
         const hit = snap(document.activeElement);
         const cmd = makeCmdCtx(hit, depsFor(hit));
@@ -545,9 +540,6 @@ export function createCommandBus(
         escStack.isOpen("find");
 
     // ---------- 句游标宿主（DOM 走哨兵分句，PDF 直读 SentMapIndex） ----------
-    const dualChunkOf = (seq: number): DualChunk | undefined =>
-        dualBySeq().get(String(seq));
-
     const cursorHost = createCursorHost({
         bodyOf: store.bodyOf,
         paneOf: (side) => {
@@ -577,7 +569,7 @@ export function createCommandBus(
             }
         },
         sentmapIndex: () => store.sentmapIndex(),
-        dualChunkOf,
+        dualChunkOf: (seq) => passages.rowOf(String(seq)),
         liveEl: () => refs.liveEl() ?? null,
         suppressed: cursorSuppressed,
     });
@@ -691,6 +683,7 @@ export function createCommandBus(
             dismissRef: setRefsDismiss,
         }),
         ctxm,
+        onCopy,
         barItemsFor,
         barAction,
         barObserveEls,
