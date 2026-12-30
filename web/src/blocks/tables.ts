@@ -12,7 +12,7 @@ import type {
 import { horizontal } from "./axis";
 import { sourcing } from "./backing";
 import { bare } from "./naming";
-import { areYears, decimals, num, withUnit } from "./numbers";
+import { areYears, formatterFor, withUnit } from "./numbers";
 import {
     acrossOf,
     modelOf,
@@ -41,7 +41,7 @@ const apart = (cites: (Cite | null)[]): (Cite | null)[] | undefined => {
 const NONE = "—";
 
 export function barsTable({ items, unit }: BarsBlock): DataTable {
-    const digits = decimals(items.map(({ value }) => value));
+    const write = formatterFor(items.map(({ value }) => value));
     const groups = distinct(items.map(({ group }) => bare(group)));
     const named = groups.length > 1;
     const bars = groups.flatMap((name) =>
@@ -52,7 +52,7 @@ export function barsTable({ items, unit }: BarsBlock): DataTable {
         rows: bars.map(({ group, label, value }) => [
             ...(named ? [bare(group)] : []),
             bare(label),
-            num(value, digits),
+            write(value),
         ]),
         sources: apart(bars.map(({ cite }) => cite)),
     };
@@ -61,7 +61,7 @@ export function barsTable({ items, unit }: BarsBlock): DataTable {
 /** 每个横坐标一行。同一处给了几个值就占几行 */
 export function linesTable(block: LinesBlock): DataTable {
     const { series, x_label } = block;
-    const digits = decimals(
+    const write = formatterFor(
         series.flatMap(({ points }) => points.map(({ y }) => y)),
     );
     return {
@@ -69,7 +69,7 @@ export function linesTable(block: LinesBlock): DataTable {
         rows: horizontal(block).stops.flatMap(({ key, label }) => {
             const values = series.map(({ points }) =>
                 points.flatMap(({ x, y }) =>
-                    String(x) === key ? [num(y, digits)] : [],
+                    String(x) === key ? [write(y)] : [],
                 ),
             );
             const rows = Math.max(...values.map((list) => list.length));
@@ -84,15 +84,11 @@ export function linesTable(block: LinesBlock): DataTable {
 export function scatterTable(block: ScatterBlock): DataTable {
     const { points, x_label, y_label } = block;
     const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
-    const [across, up] = [decimals(xs), decimals(ys)];
-    const calendar = areYears(xs);
+    const across = areYears(xs) ? String : formatterFor(xs);
+    const up = formatterFor(ys);
     return {
         columns: [s.name, x_label, y_label],
-        rows: points.map(({ label, x, y }) => [
-            label,
-            calendar ? String(x) : num(x, across),
-            num(y, up),
-        ]),
+        rows: points.map(({ label, x, y }) => [label, across(x), up(y)]),
         sources: apart(points.map(({ cite }) => cite)),
     };
 }
@@ -102,13 +98,13 @@ export function heatmapTable(block: HeatmapBlock): DataTable {
     const cells = y_labels.map((_, y) =>
         x_labels.map((_, x) => values[y]?.[x] ?? null),
     );
-    const digits = decimals(cells.flat().filter((value) => value !== null));
+    const write = formatterFor(cells.flat().filter((value) => value !== null));
     return {
         columns: ["", ...x_labels],
         rows: y_labels.map((label, y) => [
             label,
             ...cells[y].map((value) =>
-                value === null ? NONE : withUnit(num(value, digits), unit),
+                value === null ? NONE : withUnit(write(value), unit),
             ),
         ]),
     };

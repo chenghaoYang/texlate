@@ -4,7 +4,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { HeatmapBlock } from "../api/client";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth, stepping } from "./focus";
-import { decimals, num, withUnit } from "./numbers";
+import { formatterFor, withUnit } from "./numbers";
 import { textWidth } from "./plot";
 import { langOf } from "./prose";
 import { s } from "./strings";
@@ -25,7 +25,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
     const numbers = createMemo(() =>
         cells().filter((value): value is number => value !== null),
     );
-    const digits = createMemo(() => decimals(numbers()));
+    const write = createMemo(() => formatterFor(numbers()));
     const low = createMemo(() => Math.min(...numbers()));
     const high = createMemo(() => Math.max(...numbers()));
     const signed = () => low() < 0 && high() > 0;
@@ -51,9 +51,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
             cell() >=
             Math.max(
                 0,
-                ...numbers().map((value) =>
-                    textWidth(num(value, digits()), 12),
-                ),
+                ...numbers().map((value) => textWidth(write()(value), 12)),
             ) +
                 6,
     );
@@ -70,7 +68,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
         ),
     );
     const text = (value: number | null) =>
-        value === null ? "—" : withUnit(num(value, digits()), props.block.unit);
+        value === null ? "—" : withUnit(write()(value), props.block.unit);
 
     const readout = (): Readout | undefined => {
         const at = focus.at();
@@ -188,7 +186,7 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
                                                     value() !== null
                                                 }
                                             >
-                                                {num(value()!, digits())}
+                                                {write()(value()!)}
                                             </Show>
                                         </span>
                                     );
