@@ -415,6 +415,7 @@ def _read(tex: str, lang: str = "en", **ph: str) -> list:
     labels = {
         "f": Label("figure", "3", 0),
         "g": Label("figure", "5", 0),
+        "p": Label("figure", "3a", 0, panel="a"),
         "s": Label("section", "2.1", 0),
         "app": Label("section", "B", 0),
         "e": Label("equation", "7", 0),
@@ -460,6 +461,9 @@ def test_citations_keep_keys_and_notes() -> None:
         (r"\ref{i}", "en", "(b)"),
         (r"\cref{i}", "en", "Item (b)"),
         (r"\cref{i}", "zh", "第(b)项"),
+        (r"\cref{p}", "en", "Figure 3a"),
+        (r"\subref{p}", "en", "a"),
+        (r"\subref*{p}", "zh", "a"),
         (r"\cref{f,g}", "en", "Figure 3, 5"),
         (r"\cref{f,s,g,app}", "en", "Figure 3, 5, Section 2.1, Appendix B"),
         (r"见图~\cref{f,s,g}", "zh", "图3、5、第2.1节"),

@@ -17,13 +17,14 @@ class Label:
 
     ``kind`` 为 section、equation、figure、table、algorithm、listing、item 或 theorem，
     子图随它所在的图或表；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、
-    Prompt……）记在 ``name``。
+    Prompt……）记在 ``name``。``panel`` 是子图自己的字母，编号「3a」里的「a」。
     """
 
     kind: str
     number: str
     at: int
     name: str = ""
+    panel: str = ""
 
 
 _NAMES: Final = {
@@ -95,6 +96,8 @@ def ref_text(
     # 几个标签里只有个别找不到时略去它们，全找不到才写问号
     for label in [label for label in labels if label] or labels:
         number = label.number if label else ""
+        if label and style == "subref":
+            number = label.panel or number
         bare = label is None or style in _BARE or style == "eqref"
         equation = label is not None and label.kind == "equation"
         bracket = number and (style == "eqref" or (equation and style not in _BARE))

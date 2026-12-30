@@ -593,7 +593,7 @@ class _Walker:
                 number = self.above.get(env.start, number)
                 break
         self.panel = at
-        self.current = Label(main, f"{number}{letter}", at)
+        self.current = Label(main, f"{number}{letter}", at, panel=letter)
         return letter
 
 
