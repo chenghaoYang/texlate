@@ -41,7 +41,7 @@ const USUAL = [
         "library.rerun",
     ],
     ["library.keep", "library.read"],
-    ["library.group", "library.link"],
+    ["library.group", "library.link", "library.cite", "library.reveal"],
     ["library.remove"],
 ];
 
@@ -190,8 +190,10 @@ export function createActions(desk: Desk) {
             ],
             [
                 ...common.link,
+                ...common.cite,
                 ...common.title,
                 ...common.pdf,
+                ...common.reveal,
                 ...only(task && isTerminal(task.status) && state !== "failed", {
                     id: "library.files",
                     label: a.files,

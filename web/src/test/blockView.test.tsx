@@ -7,6 +7,7 @@ import { api, type AskThread, type Block, type TreeBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { s } from "../blocks/strings";
 import { SAMPLES } from "../dev/blockSamples";
+import * as papers from "../explore/papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
@@ -64,6 +65,19 @@ it.each(["stats", "bars", "lines", "scatter", "table", "timeline", "papers"])(
     },
 );
 
+it.each([
+    ["去掉任何一步都掉分。", "去掉任何一步都掉分"],
+    ["Every stage counts.", "Every stage counts"],
+    ["数据来自 Li et al.", "数据来自 Li et al."],
+])("标题写成了一句话时不留末尾的句号：%s", async (title, shown) => {
+    const [{ block }] = SAMPLES.bars;
+    const root = await draw({ ...block, title } as Block, 680);
+    const words = root.querySelector("h3")!.textContent!;
+    expect(words.replace(/[\s\u200b\u2060]/g, "")).toBe(
+        shown.replaceAll(" ", ""),
+    );
+});
+
 it.each(["timeline", "tree", "papers", "callout"] as const)(
     "%s 里的话能点回原文",
     async (type) => {
@@ -99,3 +113,51 @@ it.each([
         expect(tree.querySelectorAll('[role="treeitem"]')).toHaveLength(levels);
     },
 );
+
+describe("文字里的论文", () => {
+    const [paper] = Object.values(context.papers);
+    const named = async (label: string) => {
+        const node = { detail: "", cite: null, children: [] };
+        const block: TreeBlock = {
+            type: "tree",
+            title: "名字",
+            root: {
+                ...node,
+                label: "起点",
+                paper: "",
+                children: [{ ...node, label, paper: paper.key }],
+            },
+        };
+        const root = await draw(block, 680);
+        return root.querySelector<HTMLElement>("[role=link]")!;
+    };
+
+    it.each([
+        ["《自训练与自博弈》", "自训练与自博弈"],
+        ["《甲》与《乙》", "《甲》与《乙》"],
+    ])("%s 写成 %s：下划线已经说明是论文", async (label, shown) => {
+        const link = await named(label);
+        expect(link.textContent!.replace(/[\s\u2060]/g, "")).toBe(shown);
+    });
+
+    it("用键盘也能打开：回车打开论文，空格先看一眼", async () => {
+        const open = vi.spyOn(papers, "openPaper").mockReturnValue();
+        const peek = vi.spyOn(papers, "peekPaper").mockReturnValue();
+        const link = await named("自训练");
+        expect(link.tabIndex).toBe(0);
+        const press = (key: string) => {
+            const event = new KeyboardEvent("keydown", {
+                key,
+                bubbles: true,
+                cancelable: true,
+            });
+            link.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+        expect(press("Enter")).toBe(true);
+        expect(open).toHaveBeenCalledWith(paper, link);
+        expect(press(" ")).toBe(true);
+        expect(peek).toHaveBeenCalledWith(paper, link);
+        expect(press("Tab")).toBe(false);
+    });
+});

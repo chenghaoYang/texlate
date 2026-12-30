@@ -69,10 +69,6 @@ function Desk(props: { papers: readonly PaperCard[] }) {
     );
 }
 
-/** 说到的就是选中的这几篇时，不必在每条下面再写一遍 */
-const othersIn = ({ papers }: Idea): PaperCard[] =>
-    papers.every(isPicked) ? [] : papers;
-
 /** 点了就只问它说到的那几篇 */
 function Ideas(props: {
     ideas: Idea[];
@@ -86,7 +82,7 @@ function Ideas(props: {
                 {(idea) => (
                     <Question
                         text={idea.question}
-                        papers={othersIn(idea)}
+                        papers={idea.papers}
                         onAsk={() => {
                             setPapers(idea.papers);
                             props.onAsk(idea.question);

@@ -9,13 +9,20 @@ import {
     interests,
     loadDirections,
     mute,
+    nameOf,
+    pin,
+    rename,
     resetDirections,
     settle,
     unfollow,
+    unweigh,
+    weigh,
 } from "../explore/interests/directions";
+import { loadShelf, resetShelf } from "../library/shelf";
 import { toast } from "../stores/toastStore";
 import { canUndo, clearUndo, redo, undo } from "../stores/undo";
 import { directionServer, theme } from "./_directionkit";
+import { group, libraryServer } from "./_librarykit";
 import { flush } from "./_taskkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -27,6 +34,7 @@ const toasts = () => toast.toasts().map(({ text }) => text);
 beforeEach(async () => {
     vi.restoreAllMocks();
     resetDirections();
+    resetShelf();
     clearUndo();
     toast.clear();
     server = directionServer([
@@ -197,5 +205,108 @@ it("每写成一次就说一声，没写成的不算", async () => {
     await follow("自博弈");
     server.edit.mockRejectedValueOnce(new Error("断了"));
     await follow("智能体");
+    expect(edited()).toBe(before + 1);
+});
+
+/** 当前的权重，以及是不是自己定的 */
+const weightOf = (name: string) => {
+    const { weight, tuned } = directionCalled(name)!;
+    return [weight, tuned];
+};
+
+it("自己定了权重，撤销后交还给论文库自动算", async () => {
+    await weigh(directionCalled("强化学习")!, 0.95);
+    expect(names()).toEqual(["强化学习", "视频理解"]);
+    expect(weightOf("强化学习")).toEqual([0.95, true]);
+    expect(toasts()).toEqual(["今日里多看「强化学习」"]);
+    undo();
+    expect(weightOf("强化学习")).toEqual([0.4, false]);
+    await flush();
+    expect(server.actions).toEqual([
+        { action: "weight", weight: 0.95, theme_id: "g2" },
+        { action: "weight", weight: null, theme_id: "g2" },
+    ]);
+});
+
+it("连着调几下合成一步，撤销回到最初", async () => {
+    const row = directionCalled("强化学习")!;
+    await weigh(row, 0.45);
+    await weigh(row, 0.5);
+    await weigh(row, 0.55);
+    undo();
+    await flush();
+    expect(weightOf("强化学习")).toEqual([0.4, false]);
+    expect(canUndo()).toBe(false);
+});
+
+it("改回自动时，答复来之前先留在原处", async () => {
+    await weigh(directionCalled("强化学习")!, 0.95);
+    const done = unweigh(directionCalled("强化学习")!);
+    expect(weightOf("强化学习")).toEqual([0.95, false]);
+    await done;
+    expect(weightOf("强化学习")).toEqual([0.4, false]);
+});
+
+it("静音着的抽出来就是恢复，撤销又回到静音", async () => {
+    await mute(directionCalled("强化学习")!);
+    await weigh(directionCalled("强化学习")!, 0.6);
+    expect(directionCalled("强化学习")).toMatchObject({
+        muted: false,
+        weight: 0.6,
+    });
+    expect(toasts()).toEqual(["已恢复「强化学习」"]);
+    undo();
+    await flush();
+    expect(directionCalled("强化学习")).toMatchObject({
+        muted: true,
+        weight: 0.4,
+        tuned: false,
+    });
+});
+
+it("固定的排到最前面，没有变化就不写", async () => {
+    await pin(directionCalled("强化学习")!);
+    expect(names()).toEqual(["强化学习", "视频理解"]);
+    server.actions.length = 0;
+    expect(await pin(directionCalled("强化学习")!)).toBe(true);
+    expect(server.actions).toEqual([]);
+    await pin(directionCalled("强化学习")!, false);
+    expect(names()).toEqual(["视频理解", "强化学习"]);
+});
+
+it("改名时去掉两头的空格，空的和没变的不算", async () => {
+    const row = directionCalled("强化学习")!;
+    await rename(row, "  ");
+    await rename(row, " 强化学习 ");
+    expect(server.actions).toEqual([]);
+    await rename(row, " 后训练 ");
+    expect(names()).toEqual(["视频理解", "后训练"]);
+    expect(toasts()).toEqual(["已改名为「后训练」"]);
+    undo();
+    await flush();
+    expect(names()).toEqual(["视频理解", "强化学习"]);
+});
+
+it("不能和别的方向重名，只改大小写可以", async () => {
+    expect(await rename(directionCalled("强化学习")!, "视频 理解")).toBe(false);
+    expect(toasts()).toEqual(["已经有一个方向叫「视频理解」"]);
+    await follow("kv cache");
+    expect(await rename(directionCalled("kv cache")!, "KV Cache")).toBe(true);
+    expect(names()).toContain("KV Cache");
+});
+
+it("由分组得来的方向改名，改的是那个分组，今日也跟着重读", async () => {
+    const library = libraryServer({
+        groups: [group("g2", "强化学习", 45)],
+        papers: {},
+    });
+    await loadShelf();
+    const before = edited();
+    expect(await rename(directionCalled("强化学习")!, "后训练")).toBe(true);
+    expect(library.edits).toEqual([
+        expect.objectContaining({ action: "rename", name: "后训练" }),
+    ]);
+    expect(server.actions).toEqual([]);
+    expect(nameOf(interests.list[1])).toBe("后训练");
     expect(edited()).toBe(before + 1);
 });

@@ -13,24 +13,12 @@
     z-index: var(--z-sticky);
 }
 .rd-rail .ui-icon {
-    position: relative;
     width: 30px;
     height: 30px;
 }
 .rd-rail .ui-icon[aria-pressed="true"] {
     background: var(--accent-soft);
 }
-/* 有批注还没带走 */
-.rd-rail .marked::after {
-    content: "";
-    position: absolute;
-    inset: 4px 4px auto auto;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-}
-
 .rd-drawer {
     flex: none;
     display: flex;

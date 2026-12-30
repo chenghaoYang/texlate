@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server.explore.excerpt import clip, tight
+from texlate.server.explore.excerpt import clip, tight, width
 from texlate.server.schemas.explore import AskStep
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterable
+    from collections.abc import AsyncIterator, Callable, Iterable, Iterator
     from typing import Literal
 
     from texlate.server.explore.extract import Evidence
@@ -52,7 +53,11 @@ _TEXT: Final = {
         "resume": "接着写回答",
         "sorting": "从{n}处原文里挑用得上的",
         "thought": "{doing}，已想约{tokens}个词元",
+        "thinking": "已想约{tokens}个词元",
         "reached": "{doing}，写到{item}",
+        "amount": "{doing}，已写约{n}字",
+        "still": "{doing}，已经{n}秒没有新进展",
+        "silent": "已经{n}秒没有新进展",
         "wrote": "{n}块，引用{k}处原文",
         "listed": "、",
         "no_library": "论文库还是空的。打开“也找新论文”再问一次，或先添加几篇论文",
@@ -96,7 +101,11 @@ _TEXT: Final = {
         "resume": "Continuing the answer",
         "sorting": "Choosing among {n} passages",
         "thought": "{doing}, about {tokens} tokens of thinking so far",
+        "thinking": "About {tokens} tokens of thinking so far",
         "reached": "{doing}, now at {item}",
+        "amount": "{doing}, about {n} words so far",
+        "still": "{doing}. Nothing new for {n} s",
+        "silent": "Nothing new for {n} s",
         "wrote": "{n} blocks citing {k} passages",
         "listed": ", ",
         "no_library": "Your library is empty. Turn on “Find new papers” and ask again,"
@@ -110,11 +119,13 @@ _TEXT: Final = {
     },
 }
 
-_ROUGH: Final = 100
+#: 词元数和字数只说到整百、整二十，免得一直跳
+_ROUGH, _WORDS = 100, 20
 _SAYS: Final = 44
 #: 助手这么多秒没有动静，就先给读者看点别的；页面隔一会儿才取一次进展，留出这一截，
-#: 读者看到的间隔才不超过五秒
+#: 读者看到的间隔才不超过五秒。每隔它的几分之一看一次有没有动静
 _QUIET: Final = 4
+_LOOKS: Final = 8
 #: 正在写的块怎么说；键是块的类型
 _WRITING: Final = {
     "zh": {
@@ -164,6 +175,7 @@ class Steps:
     ) -> None:
         """``lang`` 是界面语言。"""
         self._turn = turn
+        self._lang = lang
         self._words = _TEXT[lang]
         self._writing = _WRITING[lang]
         self.saved = saved
@@ -179,18 +191,24 @@ class Steps:
         says = clip(found.says, _SAYS)
         return tight(self.say("colon").join(filter(None, (where, says))))
 
-    def thinking(self, name: str, tokens: int, /, **facts: Any) -> str:  # noqa: ANN401 -- 填进文字的事实
-        """还没写出字时的进展：在做什么、想了多少；词元数只说个大概，免得一直跳。"""
-        doing, rough = self.say(name, **facts), tokens // _ROUGH * _ROUGH
-        return self.say("thought", doing=doing, tokens=f"{rough:,}") if rough else doing
+    def thinking(self, doing: str, tokens: int) -> str:
+        """还没写出字时的进展：在做什么、想了多少；``doing`` 可以没有。"""
+        if not (rough := tokens // _ROUGH * _ROUGH):
+            return doing
+        name = "thought" if doing else "thinking"
+        return self.say(name, doing=doing, tokens=f"{rough:,}")
 
-    def writing(self, kind: str, title: str, item: str) -> str:
-        """正在写哪一种块；标题和写到的那一项已经有了就一并说。不认识的块为空。"""
+    def writing(self, kind: str, title: str, item: str, text: str) -> str:
+        """正在写哪一种块，标题是什么，写到了哪一项或写了多长；不认识的块为空。"""
         doing = self._writing.get(kind, "")
         if not doing:
             return ""
         doing = self.say("colon").join(filter(None, (doing, title)))
-        return self.say("reached", doing=doing, item=item) if item else doing
+        if item:
+            return self.say("reached", doing=doing, item=item)
+        length = width(text) if self._lang == "zh" else len(text.split())
+        rough = int(length // _WORDS * _WORDS)
+        return self.say("amount", doing=doing, n=rough) if rough else doing
 
     def begin(self, name: str, /, **facts: Any) -> AskStep:  # noqa: ANN401 -- 填进文字的事实
         """开始一步；之后直接改 ``detail`` 就能更新进展。"""
@@ -203,24 +221,39 @@ class Steps:
     async def meanwhile(
         self, step: AskStep, lines: Callable[[], Iterable[str]]
     ) -> AsyncIterator[None]:
-        """助手迟迟没有动静时，每隔几秒换上 ``lines`` 里的下一句；它一出声就让开。
+        """助手每停几秒没有新进展，就给读者换一句话；它一出声就让开。
 
-        ``lines`` 要用时才在工作线程里取。
+        动笔以前换上 ``lines`` 里的下一句，要用时才在工作线程里取；动笔以后，或者这些都
+        说完了，就照实说停了多久。
         """
-
-        async def tell(shown: str) -> None:
-            await asyncio.sleep(_QUIET)
-            for line in await asyncio.to_thread(lambda: list(lines())):
-                if step.detail != shown:
-                    return
-                step.detail = shown = line
-                await asyncio.sleep(_QUIET)
-
-        telling = asyncio.create_task(tell(step.detail))
+        telling = asyncio.create_task(self._fill(step, lines))
         try:
             yield
         finally:
             telling.cancel()
+
+    async def _fill(self, step: AskStep, lines: Callable[[], Iterable[str]]) -> None:
+        """``said`` 是助手最后一次说的，``shown`` 是读者正看着的。"""
+        said = shown = step.detail
+        heard = changed = time.monotonic()
+        spare: Iterator[str] | None = None
+        while True:
+            await asyncio.sleep(_QUIET / _LOOKS)
+            now = time.monotonic()
+            if step.detail != shown:
+                said = shown = step.detail
+                heard = changed = now
+            elif spare is None and now - changed >= _QUIET / 2:
+                spare = iter(await asyncio.to_thread(lambda: list(lines())))
+            elif spare and now - changed >= _QUIET:
+                writing = said.startswith((*self._writing.values(),))
+                line = "" if writing else next(spare, "")
+                step.detail = shown = line or self._still(said, round(now - heard))
+                changed = now
+
+    def _still(self, doing: str, seconds: int) -> str:
+        """停了多久；``doing`` 是助手最后一次说自己在做什么，可以没有。"""
+        return self.say("still" if doing else "silent", doing=doing, n=seconds)
 
     def end(self, step: AskStep, detail: str = "", label: str = "") -> None:
         """这一步做完了；``label`` 换成结果的说法。"""

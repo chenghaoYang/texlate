@@ -393,10 +393,10 @@ class TestWriting:
         )
         title = "《LiteFrame》更快"
         assert heard == [
-            ("bars", "", ""),
-            ("bars", title, ""),
-            ("bars", title, "准确率"),
-            ("bars", title, "时延"),
+            ("bars", "", "", ""),
+            ("bars", title, "", ""),
+            ("bars", title, "准确率", ""),
+            ("bars", title, "时延", ""),
         ]
 
     @pytest.mark.parametrize(
@@ -411,7 +411,7 @@ class TestWriting:
     ) -> None:
         line = spelled({"type": kind, "title": "先后", "items": [item]})
         heard = _write(assistant, _brief(), _turn(), line)
-        assert heard == [(kind, "先后", said)]
+        assert heard == [(kind, "先后", said, "")]
 
     def test_a_value_the_quote_does_not_state_is_pointed_out_to_the_writer(
         self,

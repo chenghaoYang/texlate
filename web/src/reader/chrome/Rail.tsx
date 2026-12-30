@@ -27,7 +27,6 @@ export default function Rail(props: {
         </button>
     );
     const session = () => props.tools.pane()?.session;
-    const marked = () => props.tools.annotated().length > 0;
 
     return (
         <>
@@ -37,13 +36,8 @@ export default function Rail(props: {
                 <button
                     type="button"
                     class="ui-icon"
-                    classList={{ marked: marked() }}
                     title={
-                        props.tools.annotating()
-                            ? s.annotateOff
-                            : marked()
-                              ? s.unsaved
-                              : s.annotateTip
+                        props.tools.annotating() ? s.annotateOff : s.annotateTip
                     }
                     aria-label={s.annotate}
                     aria-pressed={props.tools.annotating()}

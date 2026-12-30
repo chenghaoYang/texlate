@@ -154,3 +154,33 @@ export function contrast(a: Color, b: Color): number {
     const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
     return (light + 0.05) / (dark + 0.05);
 }
+
+/** 红色弱与绿色弱的人看到的颜色，按最重的算（Machado 等，2009） */
+const WEAK: Triple[][] = [
+    [
+        [0.152286, 1.052583, -0.204868],
+        [0.114503, 0.786281, 0.099216],
+        [-0.003882, -0.048116, 1.051998],
+    ],
+    [
+        [0.367322, 0.860646, -0.227968],
+        [0.280085, 0.672501, 0.047413],
+        [-0.01182, 0.04294, 0.968881],
+    ],
+];
+
+/** 两种颜色看上去差多远：一般人看，和红绿色弱的人看。在 OKLab 里量，黑白相差 100 */
+export function apart(a: Color, b: Color): { normal: number; weak: number } {
+    const far = (view: (rgb: Triple) => Triple) => {
+        const [x, y] = [a, b].map(([r, g, bl]) => toOklab(view([r, g, bl])));
+        return 100 * Math.hypot(...x.map((v, i) => v - y[i]));
+    };
+    return {
+        normal: far((rgb) => rgb),
+        weak: Math.min(
+            ...WEAK.map((rows) =>
+                far((rgb) => times(rows, rgb).map(clamp) as Triple),
+            ),
+        ),
+    };
+}

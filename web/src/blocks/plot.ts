@@ -238,7 +238,7 @@ export const along = (
 
 /**
  * 依次给每个点的名字找一侧空位，上下两侧还可以左右错开半个名字。都会压到别的点或名字时留空。
- * soft 是线和角落里的小字：must 说一定要写的点避不开也写，其余的留空，免得像是在线上的一点。
+ * soft 是线和角落里的小字：must 认定要写的避不开也写，其余的留空，免得把线截断。
  */
 export function placeLabels(
     spots: readonly Spot[],

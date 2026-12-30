@@ -1,4 +1,4 @@
-// 点了就问的一个问题。首页的建议离开论文就看不懂，下面写明问的是哪几篇。
+// 点了就问的一个问题。首页的建议离开论文就看不懂，问题里没写出名字的，下面写明是哪几篇。
 
 import { Show } from "solid-js";
 import type { PaperCard } from "../../api/client";
@@ -6,6 +6,7 @@ import Icon from "../../components/Icon";
 import { currentLang } from "../../i18n";
 import Title from "../../ui/Title";
 import { shortOf, titleOf } from "../papers";
+import { isPicked } from "./draft";
 import { s } from "./strings";
 
 export default function Question(props: {
@@ -15,6 +16,9 @@ export default function Question(props: {
 }) {
     const zh = currentLang() === "zh";
     const papers = () => props.papers ?? [];
+    /** 写在问题里的，和已经选中的，看得出是哪篇 */
+    const isPlain = (paper: PaperCard) =>
+        isPicked(paper) || props.text.includes(shortOf(paper, zh));
     return (
         <li>
             <button
@@ -26,7 +30,7 @@ export default function Question(props: {
             >
                 <span>
                     <Title text={props.text} />
-                    <Show when={papers().length}>
+                    <Show when={!papers().every(isPlain)}>
                         <small>
                             {s.among(
                                 papers().map((paper) => shortOf(paper, zh)),

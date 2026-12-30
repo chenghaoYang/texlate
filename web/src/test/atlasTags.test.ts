@@ -13,6 +13,7 @@ afterEach(() => {
 const ROOM = { x: 0, y: 0, w: 1000, h: 1000 };
 const item = (id: number, over: Partial<Item> = {}): Item => ({
     id: String(id),
+    key: String(id),
     look: "paper",
     lines: [`第 ${id} 篇`],
     note: [],
@@ -38,6 +39,8 @@ function open() {
         tags: createTags(host, again),
         again,
         shown: () => host.querySelectorAll(":scope > :not([data-gone])").length,
+        text: () =>
+            host.querySelector(":scope > :not([data-gone])")?.textContent,
     };
 }
 
@@ -76,6 +79,20 @@ it("到了退场的比例就收起；还没收完又要用时留下", () => {
     tags.follow(items, 1, ROOM);
     vi.advanceTimersByTime(500);
     expect(shown()).toBe(2);
+});
+
+it("同一样东西换一种写法时，旧的收起新的才写；停在临界处也只写着一种，来回一点点不会闪", () => {
+    const { tags, shown, text } = open();
+    const items = [
+        item(1, { key: "甲", lines: ["短"], to: 2 }),
+        item(2, { key: "甲", lines: ["长"], from: 2 }),
+    ];
+    const seen = [1.9, 2.01, 1.99, 2.01, 2.1, 2.01, 1.9].map((scale) => {
+        tags.follow(items, scale, ROOM);
+        expect(shown(), String(scale)).toBe(1);
+        return text();
+    });
+    expect(seen.join("")).toBe("短短短短长长短");
 });
 
 it("画面外的不写；写在行首的左右移出去也留着", () => {

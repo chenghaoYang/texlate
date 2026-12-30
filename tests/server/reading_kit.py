@@ -162,7 +162,8 @@ def _box(block: Mapping[str, Any]) -> list[str]:
 
 
 def _float(block: Mapping[str, Any]) -> list[str]:
-    head = f"{block['kind']} {block['number']}: {said(block.get('caption'))}"
+    name = block["name"]["zh"] if "name" in block else block["kind"]
+    head = f"{name} {block['number']}: {said(block.get('caption'))}"
     return [head, *sketch(block["blocks"], "  ")]
 
 
