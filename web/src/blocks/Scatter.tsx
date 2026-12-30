@@ -132,10 +132,14 @@ export default function Scatter(props: { block: ScatterBlock }) {
             top: 0,
             bottom: height() - BOTTOM,
         };
-        return placeLabels(all, order, bounds, [
-            ...along(best.map((i) => all[i])),
-            ...(corner() ? [corner()!] : []),
-        ]);
+        const lines = along(best.map((i) => all[i]));
+        return placeLabels(
+            all,
+            order,
+            bounds,
+            corner() ? [...lines, corner()!] : lines,
+            (i) => ranks[i] < 2,
+        );
     });
 
     const sources = createMemo(() =>
