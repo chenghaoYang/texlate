@@ -486,7 +486,8 @@ def _ensure_math(cur: Cursor, _name: str) -> Iterable[Inline]:
 
 def _ding(cur: Cursor, _name: str) -> Iterable[Inline]:
     code = "".join(_arguments(cur, 1))
-    return (DINGS.get(int(code), "•") if code.isdigit() else "•",)
+    known = re.fullmatch(r"\d{1,3}", code)
+    return (DINGS.get(int(code), "•") if known else "•",)
 
 
 def _environment(cur: Cursor, name: str) -> Iterable[Inline]:

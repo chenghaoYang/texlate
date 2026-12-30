@@ -156,6 +156,12 @@ def test_damaged_pictures_do_not_hide_the_others(
     assert _ids(images, _numbered(name) + _numbered("a")) == {"a": "2"}
 
 
+def test_a_trim_that_makes_no_sense_leaves_the_picture_whole(images: Path) -> None:
+    crop = f"\\includegraphics[trim=-{'9' * 400} 0 0 0,clip]{{img/a}}"
+    (entry,) = _catalog(images, f"\\begin{{figure}}{crop}\\caption{{x}}\\end{{figure}}")
+    assert [panel.size for panel in entry.panels] == [(40, 20)]
+
+
 def test_small_inline_icons_are_not_figures(images: Path) -> None:
     body = (
         "\\includegraphics[height=1em]{img/a} The paper starts here with some words.\n\n"

@@ -765,6 +765,57 @@ def test_sources_without_an_end_are_given_up_in_time(
     assert thread_time() - start < _IN_TIME
 
 
+# -------------------------------------------------------------- 写错的数字
+
+
+#: 位数多得 Python 不肯转换。
+_HUGE = "9" * 5000
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        rf"\setcounter{{section}}{{{_HUGE}}}\addtocounter{{section}}{{-{_HUGE}}}",
+        rf"\begin{{enumerate}}[start={_HUGE}]\item One.\end{{enumerate}}",
+        (
+            rf"\begin{{tabular}}{{*{{{_HUGE}}}{{c}}}}\multirow{{{_HUGE}}}{{*}}{{a}} & b\\ "
+            rf"\cmidrule{{1-{_HUGE}}} \multicolumn{{{_HUGE}}}{{c}}{{d}}\end{{tabular}}"
+        ),
+        rf"\includegraphics[page={_HUGE},width=1.2.3cm]{{a}}",
+        r"\includegraphics[height=1..2em]{a}",
+        rf"\ding{{{_HUGE}}}\ding{{²}}",
+        rf"\newcommand{{\one}}[{_HUGE}]{{}}\newcommand{{\two}}[²]{{}}",
+        rf"\newenvironment{{one}}[{_HUGE}]{{}}{{}}\newenvironment{{two}}[²]{{}}{{}}",
+    ],
+    ids=[
+        "counter",
+        "list",
+        "table",
+        "picture",
+        "icon",
+        "symbol",
+        "command",
+        "environment",
+    ],
+)
+def test_numbers_that_make_no_sense_do_not_hide_the_paper(
+    tmp_path: Path, odd: str
+) -> None:
+    lines = _lines(tmp_path, f"{odd}\n\n{LONG}", a_png="")
+    assert lines[-1].endswith(LONG)
+
+
+def test_counts_too_large_for_roman_numerals_are_shown_as_digits(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        r"\renewcommand{\thesection}{\Roman{section}}\setcounter{section}{3998}"
+        "\n\\section{Last}\n\\section{Next}",
+    )
+    assert lines == ["# MMMCMXCIX 译Last", "# 4000 译Next"]
+
+
 # -------------------------------------------------------------- 接口
 
 

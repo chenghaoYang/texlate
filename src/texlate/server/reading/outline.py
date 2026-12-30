@@ -266,7 +266,7 @@ class _Walker:
 
     def _on_count(self, match: re.Match[str]) -> None:
         amount = re.sub(r"\\value\s*\{([^{}]*)\}?", "0", match["amount"]).strip()
-        if not re.fullmatch(r"[-+]?\d+", amount):
+        if not re.fullmatch(r"[-+]?\d{1,9}", amount):
             return
         name = match["counter"].strip()
         base = self.counters.values.get(name, 0) if match["count"][0] == "a" else 0

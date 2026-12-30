@@ -124,9 +124,14 @@ def _latex_definition(view: str, pos: int) -> _Found | None:
     body = _group(view, pos)
     if body is None:
         return None
-    count = int(options[0]) if options and options[0].strip().isdigit() else 0
     default = options[1] if len(options) > 1 else None
-    return name, Macro(count, body[0], default), body[1]
+    return name, Macro(argument_count(options), body[0], default), body[1]
+
+
+def argument_count(options: Sequence[str]) -> int:
+    """``[2][缺省值]`` 里写的参数个数；TeX 最多九个，写成别的当作没有参数。"""
+    found = re.fullmatch(r"\s*([1-9])\s*", options[0]) if options else None
+    return int(found[1]) if found else 0
 
 
 def _plain_definition(view: str, pos: int) -> _Found | None:
