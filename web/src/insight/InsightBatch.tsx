@@ -25,7 +25,7 @@ import Sheet from "../ui/Sheet";
 import SwitchAssistant from "../ui/SwitchAssistant";
 import "./batch.css";
 import InsightPanel from "./InsightPanel";
-import { isLive } from "./reading";
+import { isLive, timeFor } from "./reading";
 import { s } from "./strings";
 import Unloaded from "./Unloaded";
 
@@ -223,13 +223,8 @@ function Batch(props: { papers: Entry[] }) {
             .sort((a, b) => (b.finished_at ?? 0) - (a.finished_at ?? 0))
             .at(0),
     );
-    /** 写完这么多篇大约要多久；没有用所选助手写过就不猜 */
-    const timeFor = (n: number): string => {
-        const index = polled.data();
-        return index?.pace
-            ? s.batchTime(Math.ceil(n / index.abreast) * index.pace.whole)
-            : "";
-    };
+    const time = (papers: number) =>
+        timeFor(polled.data()?.pace, papers, polled.data()?.abreast);
     const summary = () => {
         const n = props.papers.length;
         if (polled.error()) return s.offline;
@@ -237,7 +232,7 @@ function Batch(props: { papers: Entry[] }) {
             return s.batchBusy(
                 live("running"),
                 live("queued"),
-                timeFor(count("active")),
+                time(count("active")),
             );
         if (count("done") < n)
             return s.batchPitch(n, assistantName(currentAssistant()));
@@ -371,7 +366,7 @@ function Batch(props: { papers: Entry[] }) {
                                         )}
                                     </Show>
                                     <small id="insight-time">
-                                        {timeFor(job().papers.length)}
+                                        {time(job().papers.length)}
                                     </small>
                                     <button
                                         type="button"

@@ -16,7 +16,7 @@ import { titleWords, typeset } from "../text/typeset";
 import { Words } from "../ui/Title";
 import { foundIn, pagesOf, type Backed } from "./backing";
 import CiteChip from "./Cite";
-import type { Naming } from "./context";
+import { useBlocks, type Naming } from "./context";
 import { keepEven } from "./even";
 import { fitFormula } from "./fit";
 import {
@@ -121,11 +121,7 @@ function Runs(props: {
                         <code>{decode((token as Tokens.Codespan).text)}</code>
                     </Match>
                     <Match when={token.type === "code"}>
-                        <pre>
-                            <code class="bk-slide">
-                                {(token as Tokens.Code).text}
-                            </code>
-                        </pre>
+                        <Fenced code={token as Tokens.Code} />
                     </Match>
                     {/* 对照表另有一种块。写在正文里的照原样列出，字不能丢 */}
                     <Match when={token.type === "table"}>
@@ -192,6 +188,23 @@ function Runs(props: {
                 </Switch>
             )}
         </For>
+    );
+}
+
+function Fenced(props: { code: Tokens.Code }) {
+    const blocks = useBlocks();
+    return (
+        <Show
+            when={blocks().fenced?.[props.code.lang ?? ""]}
+            keyed
+            fallback={
+                <pre>
+                    <code class="bk-slide">{props.code.text}</code>
+                </pre>
+            }
+        >
+            {(Drawn) => <Drawn text={props.code.text} />}
+        </Show>
     );
 }
 

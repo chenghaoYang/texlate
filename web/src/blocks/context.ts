@@ -1,6 +1,6 @@
 // 块的共用上下文：论文名片、短名，以及点开出处之后去哪里。
 
-import { createContext, useContext } from "solid-js";
+import { createContext, useContext, type JSX } from "solid-js";
 import type { Block, Cite, PaperCard } from "../api/client";
 import { peekPaper, shortOf } from "../explore/papers";
 import { currentLang } from "../i18n";
@@ -49,6 +49,8 @@ export interface BlockContext {
     lit?: string;
     /** 指着哪一处出处；移开时为空 */
     onPoint?: (cite?: CiteTarget) => void;
+    /** 正文里围起来、标着名字的一段由页面自己来画；没有画法的照代码列出 */
+    fenced?: Record<string, (props: { text: string }) => JSX.Element>;
 }
 
 /** 一块之内看到的上下文 */

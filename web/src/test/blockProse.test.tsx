@@ -2,7 +2,7 @@
 // 正文的排版：出处标签跟着谁、段末怎样收、英文段落怎样标。
 import { describe, expect, it, vi } from "vitest";
 import type { Cite, ProseBlock } from "../api/client";
-import BlockView from "../blocks/BlockView";
+import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { mountToBody } from "./helpers";
 
 const cite = (page: number): Cite => ({
@@ -13,9 +13,15 @@ const cite = (page: number): Cite => ({
     numbers: false,
     said: [],
 });
-const draw = (text: string, pages: number[] = []) => {
+const draw = (
+    text: string,
+    pages: number[] = [],
+    fenced?: BlockContext["fenced"],
+) => {
     const block: ProseBlock = { type: "prose", text, cites: pages.map(cite) };
-    mountToBody(() => <BlockView block={block} context={{ papers: {} }} />);
+    mountToBody(() => (
+        <BlockView block={block} context={{ papers: {}, fenced }} />
+    ));
     return document.querySelector<HTMLElement>(".bk-prose")!;
 };
 const texts = (root: Element, selector: string) =>
@@ -221,5 +227,23 @@ describe("公式的位置", () => {
         ).not.toBeNull();
         expect(placed.length).toBeGreaterThan(0);
         expect(placed).not.toContain(true);
+    });
+});
+
+describe("围起来的一段", () => {
+    const source = "- 前半句。\n\n  ```tally\n  3 4\n  ```\n\n  后半句。[1]";
+
+    it("页面有画法时由它来画，留在那一条之内", () => {
+        const root = draw(source, [2], {
+            tally: (props) => <mark>{props.text.split(" ").length}</mark>,
+        });
+        expect(words(root)).toBe("前半句。2后半句。p.2");
+        expect(root.querySelector("li > mark")).not.toBeNull();
+        expect(root.querySelector("pre")).toBeNull();
+    });
+
+    it("没有画法的照代码列出", () => {
+        const root = draw(source, [2], { other: () => <mark /> });
+        expect(texts(root, "pre code")).toEqual(["3 4"]);
     });
 });

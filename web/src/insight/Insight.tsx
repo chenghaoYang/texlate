@@ -8,11 +8,16 @@ import Article, { Invitation } from "./Article";
 import Composer from "./Composer";
 import { draftOf } from "./draft";
 import "./insight.css";
+import { laidOut } from "./order";
 import Outline, { type Stop } from "./Outline";
+import PairBars from "./PairBars";
+import { PAIRS } from "./pairs";
 import { isLive, nameOf, type Reading } from "./reading";
 import { s } from "./strings";
 import Thread from "./Thread";
 import Unloaded from "./Unloaded";
+
+const FENCED = { [PAIRS]: PairBars };
 
 export default function Insight(props: {
     reading: Reading;
@@ -39,6 +44,17 @@ export default function Insight(props: {
         const empty = !isLive(shown) && !shown?.sections.length;
         return empty && !thread.length;
     };
+    const shown = createMemo(() => view()?.shown);
+    /** 看着写出来的那几份，写完也照写的先后摆着，已经在眼前的不再挪动 */
+    const watched = new Set<number>();
+    const sections = createMemo(() => {
+        const now = shown();
+        if (!now) return [];
+        if (isLive(now)) watched.add(now.started_at);
+        return now.status === "done" && !watched.has(now.started_at)
+            ? laidOut(now)
+            : now.sections;
+    });
     const context = createMemo<BlockContext>(() => ({
         papers: view()?.papers ?? {},
         current: view()?.papers[`task:${props.reading.id}`],
@@ -50,17 +66,17 @@ export default function Insight(props: {
             draft.setItem(item);
             field?.focus({ preventScroll: true });
         },
+        fenced: FENCED,
     }));
     const stops = createMemo<Stop[]>(() => {
-        const { shown, thread = [] } = view() ?? {};
-        const sections = shown?.sections ?? [];
-        const writing = isLive(shown) ? shown?.writing : null;
+        const thread = view()?.thread ?? [];
+        const writing = isLive(shown()) ? shown()!.writing : null;
         return [
-            ...sections.map((section) => ({
+            ...sections().map((section) => ({
                 part: section.name,
                 label: nameOf(section),
             })),
-            ...(writing && !sections.some(({ name }) => name === writing)
+            ...(writing && !sections().some(({ name }) => name === writing)
                 ? [{ part: writing, label: s[writing], pending: true }]
                 : []),
             ...(thread.length ? [{ part: "thread", label: s.thread }] : []),
@@ -110,7 +126,7 @@ export default function Insight(props: {
                         {(view) => (
                             <>
                                 <Show
-                                    when={view().shown}
+                                    when={shown()}
                                     fallback={
                                         <Invitation
                                             reading={props.reading}
@@ -122,6 +138,7 @@ export default function Insight(props: {
                                         <Article
                                             reading={props.reading}
                                             shown={shown()}
+                                            sections={sections()}
                                             view={view()}
                                             context={context()}
                                         />

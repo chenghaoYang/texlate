@@ -120,16 +120,96 @@
     }
 }
 
-/* ---------- 早期的文字版：结论长，字小一档；每节先露三行 ---------- */
+/* ---------- 早期的文字版：顶上的卡片说明能换成什么；结论长，字小一档；每节先露三行 ---------- */
+
+/* 样图占左边一整格。窄处按钮和第二行字并排，宽处自己站到右边 */
+.insight-upgrade {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    gap: 6px 14px;
+    align-content: center;
+    padding: 12px 14px 12px 12px;
+}
+.insight-sample {
+    grid-row: span 2;
+    width: 72px;
+    border-radius: 6px;
+    background: var(--insight-ground);
+    box-shadow: var(--lift-paper);
+}
+.insight-sample rect {
+    fill: color-mix(in srgb, var(--ink) 30%, var(--insight-ground));
+}
+.insight-sample rect.ours {
+    fill: var(--accent);
+}
+.insight-sample path {
+    fill: none;
+    stroke: var(--ink-3);
+}
+.insight-upgrade > p {
+    grid-column: 2 / -1;
+    align-self: end;
+    font: 600 var(--text-body) var(--font-ui);
+    text-wrap: balance;
+}
+.insight-upgrade > small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
 
 [data-early] .insight-section > .insight-verdict {
     font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
+}
+/* 成对的数：两根细横条，数写在条末。一句里有两对时并排，放不下就上下排 */
+.insight-pairs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 32px;
+    max-width: var(--line);
+    margin-block: 8px 12px;
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.insight-pairs > div {
+    flex: 1 1 200px;
+    max-width: 320px;
+}
+.insight-pairs p {
+    margin-bottom: 1px;
+    color: var(--ink-2);
+}
+.insight-pairs div > div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 18px;
+}
+.insight-pairs i {
+    flex: none;
+    width: max(2px, var(--share) * (100% - 6.5em));
+    height: 8px;
+    border-radius: 0 3px 3px 0;
+    background: var(--mark);
+}
+.insight-pairs span {
+    color: var(--ink-2);
+    white-space: nowrap;
+}
+.insight-pairs .lead i {
+    background: var(--accent);
+}
+.insight-pairs .lead span {
+    color: var(--ink);
+    font-weight: 600;
 }
 .insight-folded {
     position: relative;
 }
 .insight-folded :is(.block + .block, .bk-prose > :nth-child(n + 3)),
-.insight-folded .bk-prose > :first-child:not(h3) ~ * {
+.insight-folded .bk-prose > :first-child:not(h3) ~ *,
+.insight-folded .insight-pairs {
     display: none;
 }
 .insight-folded .bk-prose > :not(h3) {
@@ -261,13 +341,6 @@
 .insight-article > .insight-aside {
     margin-bottom: 20px;
 }
-.insight-trouble {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 12px;
-    max-width: 684px;
-}
 .insight-article > footer.insight-aside {
     display: grid;
     gap: 2px;
@@ -276,6 +349,32 @@
 .insight-progress > .insight-aside,
 .insight-turn > .insight-aside {
     margin-top: 8px;
+}
+/* 有话要说、也有事可做时，放在一张卡片里 */
+.insight-notice {
+    display: grid;
+    align-items: center;
+    max-width: var(--line);
+    margin-bottom: 28px;
+    border-radius: var(--radius-card);
+    background: var(--fill-4);
+}
+.insight-turn > .insight-notice {
+    margin: 12px 0 0;
+}
+.insight-trouble {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    column-gap: 10px;
+    padding: 10px 10px 10px 16px;
+}
+.insight-trouble > p {
+    font: 400 var(--text-body) var(--font-ui);
+    text-wrap: pretty;
+}
+.insight-trouble > .ui-icon {
+    color: var(--ink-3);
 }
 .insight-halted {
     display: flex;
@@ -597,6 +696,18 @@
     }
     [data-early] .insight-section > .insight-verdict {
         font: 700 calc(21px * var(--grow)) / 1.57 var(--font-title);
+    }
+    .insight-upgrade {
+        padding-right: 18px;
+    }
+    .insight-upgrade > p {
+        grid-column: 2;
+    }
+    .insight-upgrade > small {
+        align-self: start;
+    }
+    .insight-upgrade > button {
+        grid-area: 1 / 3 / span 2;
     }
     .insight-claim + .insight-numbers {
         margin-top: 32px;

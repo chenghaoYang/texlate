@@ -215,6 +215,13 @@ export function createReading(id: string) {
     };
 }
 
+/** 写完 `papers` 篇大约要多久，同时最多写 `abreast` 篇；没有可参考的用时就不猜，返回空 */
+export const timeFor = (
+    pace: InsightPace | null | undefined,
+    papers = 1,
+    abreast = 1,
+): string => (pace ? s.about(Math.ceil(papers / abreast) * pace.whole) : "");
+
 /** 从某个时刻起过了几秒，每秒更新 */
 export function createElapsed(since: () => number): () => number {
     const [now, setNow] = createSignal(Date.now());

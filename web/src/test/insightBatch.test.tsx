@@ -233,7 +233,7 @@ describe("批量精读", () => {
         [6000, "约 1 个半小时"],
         [10_900, "约 3 小时"],
     ])("%i 秒说成%s", (seconds, told) => {
-        expect(s.batchTime(seconds)).toBe(told);
+        expect(s.about(seconds)).toBe(told);
     });
 
     it("点一篇写好的，打开它的精读", async () => {

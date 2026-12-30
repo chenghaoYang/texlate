@@ -44,6 +44,7 @@ function Turn(props: {
                         again={
                             props.onAgain && {
                                 label: s.askAgain,
+                                by: s.askBy,
                                 run: props.onAgain,
                             }
                         }

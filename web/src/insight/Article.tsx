@@ -12,7 +12,7 @@ import { resolve } from "../blocks/Rich";
 import { currentLang } from "../i18n";
 import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
-import SwitchAssistant from "../ui/SwitchAssistant";
+import Retry from "../ui/Retry";
 import Title from "../ui/Title";
 import {
     createElapsed,
@@ -26,6 +26,7 @@ import {
 import Step from "./Step";
 import { s } from "./strings";
 import Trouble from "./Trouble";
+import Upgrade from "./Upgrade";
 
 /** 想了多少词元只说个大概，免得数字一直跳 */
 const ROUGH = 100;
@@ -241,35 +242,25 @@ function Halted(props: { reading: Reading; shown: InsightReading }) {
             when={props.shown.sections.length}
             fallback={
                 <Empty title={s.failedTitle} text={props.shown.error}>
-                    <button
-                        type="button"
-                        class="ui-pill solid lg"
-                        onClick={() => void props.reading.write()}
-                    >
-                        {s.retry}
-                    </button>
-                    <SwitchAssistant
+                    <Retry
                         reason={props.shown.error}
                         agent={props.shown.agent}
-                        onRetry={() => props.reading.write()}
-                        large
+                        label={s.retry}
+                        by={s.writeBy}
+                        onRetry={props.reading.write}
+                        class="solid lg"
                     />
                 </Empty>
             }
         >
             <div class="insight-halted">
                 <p role="status">{props.shown.error || s.stopped}</p>
-                <button
-                    type="button"
-                    class="ui-pill"
-                    onClick={() => void props.reading.write()}
-                >
-                    {s.resume}
-                </button>
-                <SwitchAssistant
+                <Retry
                     reason={props.shown.error}
                     agent={props.shown.agent}
-                    onRetry={() => props.reading.write()}
+                    label={s.resume}
+                    by={s.resumeBy}
+                    onRetry={props.reading.write}
                 />
                 <button
                     type="button"
@@ -321,7 +312,7 @@ function Colophon(props: {
             <Show when={props.shown.unread.length}>
                 <p>{s.unread(props.shown.unread)}</p>
             </Show>
-            <Show when={props.view.previous}>
+            <Show when={!props.shown.legacy && props.view.previous}>
                 {(kept) => (
                     <p>
                         {kept().finished_at
@@ -379,14 +370,16 @@ export function Invitation(props: { reading: Reading; view: View }) {
 export default function Article(props: {
     reading: Reading;
     shown: InsightReading;
+    /** 各节按摆出来的次序排好 */
+    sections: InsightSection[];
     view: View;
     context: BlockContext;
 }) {
-    /** 写过新版、又换回早期文字版的，新版还在，换上就好，不必再写一遍 */
-    const renew = () =>
-        props.view.previous && !props.view.previous.legacy
-            ? props.reading.swap()
-            : props.reading.rewrite();
+    /** 早期的文字版能换成新版：要有原文可读，或者新版早就写好了 */
+    const upgradable = () =>
+        props.shown.legacy &&
+        !props.view.failed &&
+        (props.view.source === "ready" || !!props.view.previous);
     return (
         <article
             class="insight-article"
@@ -400,29 +393,28 @@ export default function Article(props: {
                         of={failed()}
                         again={
                             failed().sections.length
-                                ? { label: s.resume, run: props.reading.write }
-                                : { label: s.retry, run: props.reading.rewrite }
+                                ? {
+                                      label: s.resume,
+                                      by: s.resumeBy,
+                                      run: props.reading.write,
+                                  }
+                                : {
+                                      label: s.retry,
+                                      by: s.rewriteBy,
+                                      run: props.reading.rewrite,
+                                  }
                         }
                         onDismiss={() => void props.reading.stop()}
                     />
                 )}
             </Show>
-            <Show when={props.shown.legacy && !props.view.failed}>
-                <p class="insight-aside">
-                    {s.legacy}{" "}
-                    <button
-                        type="button"
-                        class="ui-link"
-                        onClick={() => void renew()}
-                    >
-                        {s.renew}
-                    </button>
-                </p>
+            <Show when={upgradable()}>
+                <Upgrade reading={props.reading} view={props.view} />
             </Show>
             <Show when={props.shown.abstract_only}>
                 <p class="insight-aside">{s.abstractOnly}</p>
             </Show>
-            <For each={props.shown.sections}>
+            <For each={props.sections}>
                 {(section) => (
                     <Section
                         section={section}
