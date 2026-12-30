@@ -94,7 +94,7 @@ async def run_html_task(
         runner.store.tasks.update_fields(task_id, **upd)
         row.update(upd)
         runner.bind_resolved_cache_key(
-            task_id, row, secrets, fetched.base_id, fetched.version, source="html"
+            task_id, row, secrets, fetched.base_id, fetched.version
         )
         src_html = src_dir / "index.html"
         src_html.write_text(fetched.html, encoding="utf-8", newline="")
