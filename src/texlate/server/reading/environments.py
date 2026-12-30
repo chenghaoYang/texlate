@@ -21,11 +21,17 @@ if TYPE_CHECKING:
 type Span = tuple[int, int]
 
 LISTS: Final = {
-    **dict.fromkeys(("itemize", "compactitem", "asparaitem", "inparaitem"), "bullet"),
     **dict.fromkeys(
-        ("enumerate", "compactenum", "asparaenum", "inparaenum"), "ordered"
+        ("itemize", "compactitem", "asparaitem", "inparaitem", "IEEEitemize"), "bullet"
     ),
-    **dict.fromkeys(("description", "compactdesc", "basedescript"), "described"),
+    **dict.fromkeys(
+        ("enumerate", "compactenum", "asparaenum", "inparaenum", "IEEEenumerate"),
+        "ordered",
+    ),
+    **dict.fromkeys(
+        ("description", "compactdesc", "basedescript", "tablenotes", "IEEEdescription"),
+        "described",
+    ),
 }
 QUOTES: Final = frozenset({"quote", "quotation", "displayquote", "verse"})
 BOXES: Final = frozenset(
@@ -56,7 +62,7 @@ _SIGNATURES: Final[Mapping[str, str]] = {
         """
         figure table algorithm algorithm2e algorithmic proof tikzpicture axis
         sidewaysfigure sidewaystable teaserfigure SCfigure SCtable threeparttable
-        tablenotes displayquote floatrow
+        displayquote floatrow
         """.split(),  # noqa: SIM905 -- 词表字面量
         "o",
     ),

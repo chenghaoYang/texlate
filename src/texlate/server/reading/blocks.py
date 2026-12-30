@@ -307,9 +307,16 @@ class BlockReader:
         if env.is_float:
             return self.floats.read(env)
         handler = self._handlers.get(kind_of(env.name, self.paper.environments))
+        if handler is None and self._has_items(env):
+            handler = self._list
         if handler:
             return handler(env)
         return self.flow(env, self._content(env), env.inner_end)
+
+    def _has_items(self, env: Env) -> bool:
+        r"""里面直接写着 ``\item``：没见过的环境也当作列表，否则命令会照原样印出来。"""
+        items = _ITEM.finditer(self.view, env.inner, env.inner_end)
+        return any(self._owner(env, match.start()) is env for match in items)
 
     def _whole(self, env: Env) -> PlacedChunk | None:
         """恰好装着整个环境的译块，两端没有可见内容的命令与空白不算。"""

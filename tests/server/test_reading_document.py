@@ -53,6 +53,23 @@ def test_floats_follow_the_paragraph_they_interrupt(tmp_path: Path) -> None:
     assert lines[2:] == ["figure 1: 译The first picture."]
 
 
+def test_table_notes_keep_their_marks(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{table}\\begin{threeparttable}\\caption{A caption with words.}\n"
+        "\\begin{tabular}{ll}a & b\\tnote{1}\\\\ c & d\\end{tabular}\n"
+        "\\begin{tablenotes}\\small\\item[1] A note about the table.\\end{tablenotes}"
+        "\\end{threeparttable}\\end{table}",
+    )
+    assert lines == [
+        "table 1: 译A caption with words.",
+        "  a | b1",
+        "  c | d",
+        "  EN 1",
+        "    EN A note about the table.",
+    ]
+
+
 def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
     lines = _lines(tmp_path, f"\\section{{A}}\n\\paragraph{{Roots}} {LONG}")
     assert lines[1].startswith("译Roots: 译Every sentence")
@@ -289,6 +306,12 @@ def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
             "\\begin{itemize}\n% \\item gone\n\\end{itemize}",
             [],
             id="items commented out",
+        ),
+        pytest.param(
+            f"\\begin{{sloppypar}}{LONG}\\begin{{stuff}}\\item {LONG}"
+            f"\\item[Two] {LONG}\\end{{stuff}}{LONG}\\end{{sloppypar}}",
+            [f"译{LONG}", "-", f"  译{LONG}", "译Two", f"  {LONG}", f"译{LONG}"],
+            id="environment nobody defined",
         ),
     ],
 )
