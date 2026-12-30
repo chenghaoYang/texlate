@@ -619,7 +619,7 @@ export const SAMPLES: Samples = {
         {
             what: "二十四根，全部相等的一组",
             block: bars({
-                title: "二十四个子任务里，十六个超过了八成",
+                title: "只有五个子任务超过了八成",
                 unit: "%",
                 better: "higher",
                 omitted: 6,
@@ -818,7 +818,7 @@ export const SAMPLES: Samples = {
             block: {
                 type: "scatter",
                 omitted: 12,
-                title: "六十个检查点里，只有七个值得留",
+                title: "六十个检查点里，十个没有被别的全面超过",
                 x_label: "推理延迟 (ms)",
                 y_label: "得分",
                 x_scale: "linear",
@@ -1557,7 +1557,7 @@ export const SAMPLES: Samples = {
 
     equation: [
         {
-            what: "平常：四个符号",
+            what: "平常：三个符号",
             block: {
                 type: "equation",
                 title: "缩放律：有一部分损失怎么加算力都降不下去",
