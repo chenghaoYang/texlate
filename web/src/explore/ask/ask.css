@@ -472,6 +472,10 @@ main.page.headed.ask {
 
 /* ---------- 一问一答 ---------- */
 
+/* “Aa”里放大正文时，标题跟着放大，否则正文会和标题一样大；缩小时标题不变 */
+.ask:not(.home) {
+    --grow: max(1, var(--type-zoom, 1));
+}
 .ask-turn {
     display: grid;
     align-content: start;
@@ -487,21 +491,24 @@ main.page.headed.ask {
 }
 .ask-turn > h2 {
     margin: 0 0 8px;
-    font: 700 var(--text-title-lg) var(--font-title);
+    font: 700 calc(26px * var(--grow)) / 1.31 var(--font-title);
     text-wrap: balance;
 }
 .ask-turn > h2.long {
-    font: 700 var(--text-title) var(--font-title);
+    font-size: calc(22px * var(--grow));
 }
 .ask:not(.home) .ui-page-title {
     margin-bottom: 8px;
 }
+.ask:not(.home) .ui-page-title h1 {
+    font: 700 calc(34px * var(--grow)) / 1.24 var(--font-title);
+}
 /* 问得长的不必那么大 */
 .ask.long .ui-page-title h1 {
-    font: 700 var(--text-title-lg) var(--font-title);
+    font-size: calc(26px * var(--grow));
 }
 :is(.ask.wordy .ui-page-title h1, .ask-turn > h2.wordy) {
-    font: 600 var(--text-headline) var(--font-title);
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
     text-wrap: pretty;
 }
 /* 长到成了一段话，就照一段话来排，不再一句一行 */
@@ -556,6 +563,14 @@ main.page.headed.ask {
 }
 .ask-next {
     margin-top: var(--gap-7);
+}
+.ask-next > h2 {
+    font-size: calc(17px * var(--grow));
+    line-height: 1.41;
+}
+.ask-next button {
+    font-size: calc(15px * var(--grow));
+    line-height: 1.47;
 }
 
 /* 过程。给读屏听的那句是绝对定位的，得有个落脚处，不然会把外壳撑得能滚动 */

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createRoot } from "solid-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { holdPlace } from "../typography/hold";
 import { faceRules, stacks } from "../typography/faces";
@@ -257,13 +257,15 @@ describe("改排版时留在原处", () => {
         });
         let zoom = 1;
         const line = () => 3000.4 * zoom - at;
+        const enlarge = (next: number) => void (zoom = next);
         return {
             scroller,
             line,
+            enlarge,
             resize: (next: number, reading?: number) =>
                 holdPlace(
                     scroller,
-                    () => (zoom = next),
+                    () => enlarge(next),
                     () => line,
                     reading,
                 ),
@@ -305,6 +307,21 @@ describe("改排版时留在原处", () => {
         const { line, resize } = page(0);
         const before = line();
         resize(1.17, 400);
+        expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("眼前是一张没有字的大图时，留住那张图", () => {
+        const { scroller, line, enlarge } = page();
+        document.body.append(scroller);
+        const figure = scroller.appendChild(document.createElement("figure"));
+        figure.getBoundingClientRect = () => ({ top: line() }) as DOMRect;
+        document.elementFromPoint = () => figure;
+        onTestFinished(() => {
+            delete (document as Partial<Document>).elementFromPoint;
+            scroller.remove();
+        });
+        const before = line();
+        holdPlace(scroller, () => enlarge(1.17));
         expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
     });
 

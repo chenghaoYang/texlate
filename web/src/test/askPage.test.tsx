@@ -9,6 +9,7 @@ import { navigate, resetRouterForTest } from "../router";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { undo } from "../stores/undo";
+import { ty } from "../typography/strings";
 import { commandSets } from "../ui/commands";
 import {
     $,
@@ -189,6 +190,19 @@ describe("几段提问之间不串", () => {
         await flush();
         expect(server.stop.mock.calls).toEqual([["new"]]);
         expect(words("h1")).toEqual(["乙的问题"]);
+    });
+});
+
+describe("看回答", () => {
+    it("看着一段回答时才有调字体的“Aa”，首页没有", async () => {
+        serve(thread("a", [turn("先看哪篇？", { blocks: [bars()] })]));
+        await open();
+        expect(button(ty.title)).toBeUndefined();
+        navigate({ page: "ask", thread: "a" });
+        await flush();
+        await flush();
+        expect(words("h1")).toEqual(["先看哪篇？"]);
+        expect(button(ty.title)).toBeTruthy();
     });
 });
 
