@@ -795,15 +795,19 @@ class TestUsageSinkFuzz:
                 assert rec["completion_tokens"] == r.usage.completion_tokens
                 assert rec["cached_tokens"] == r.usage.cached_tokens
 
-    def test_sink_records_payload_model_observed(self) -> None:
-        """P3 观测：sink 记响应自报 ``model``——缺字段记 ``""``，非请求模型。"""
+    @pytest.mark.parametrize(
+        ("reported", "recorded"),
+        [({}, "requested-model"), ({"model": "served-model"}, "served-model")],
+    )
+    def test_sink_records_the_model_that_answered(
+        self, reported: dict[str, str], recorded: str
+    ) -> None:
+        """记响应自报的 ``model``；没有自报时记请求的那个，用量才归得到模型名下。"""
         recs: list[cl.UsageRecord] = []
-        c = _mock(
-            lambda _r: json_resp({"choices": [{"message": {"content": "OK"}}]}),
-            usage_sink=recs.append,
-        )
+        reply = {"choices": [{"message": {"content": "OK"}}], **reported}
+        c = _mock(lambda _r: json_resp(reply), usage_sink=recs.append)
         asyncio.run(c.chat("requested-model", _MSGS))
-        assert recs[0]["model"] == ""
+        assert recs[0]["model"] == recorded
 
 
 # ---------------------------------------------------------------- 合同违约错误字段语义
