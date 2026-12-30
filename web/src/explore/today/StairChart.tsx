@@ -1,5 +1,6 @@
 // StairChart —— 故事页左侧的封面。卡片上的台阶在这里就是一张图：每级上面写数值，下面写名字，
-// 底下一行说对照是什么；指到一级，这一行改说它和对照各是多少。数据表、复制和键盘由图表外框管。
+// 底下一行说对照是什么；指到一级，这一行改说它和对照各是多少。点一级、或者用键盘走到一级按回车，
+// 就打开原文里印着它的那一页。数据表、复制和键盘由图表外框管。
 
 import { createMemo, For, Show } from "solid-js";
 import type { Cite, PaperCard, Story } from "../../api/client";
@@ -7,10 +8,15 @@ import PaperArt from "../../art/PaperArt";
 import { backing, sourcing } from "../../blocks/backing";
 import Chart from "../../blocks/Chart";
 import CiteChip from "../../blocks/Cite";
-import { BlockScope } from "../../blocks/context";
+import {
+    BlockScope,
+    openCite,
+    type BlockSurroundings,
+} from "../../blocks/context";
 import { createFocus, createHeight, stepping } from "../../blocks/focus";
 import { num, splitValue, withUnit } from "../../blocks/numbers";
 import { textWidth } from "../../blocks/plot";
+import { s as bk } from "../../blocks/strings";
 import { interfaceScheme } from "../../theme/preferences";
 import Title from "../../ui/Title";
 import { railInk, staircase } from "./cuts";
@@ -52,6 +58,27 @@ export default function StairChart(props: {
     const focus = createFocus();
     const height = createHeight(() => marks);
     const stairs = () => props.flight.stairs;
+    const scope = (): BlockSurroundings => ({
+        papers: props.papers,
+        // 一组数总是出自同一篇，右边的正文已经写着是哪篇
+        plain: true,
+    });
+    const visit = ({ cite }: Stair) => openCite(scope(), [cite]);
+    /** 手指没有悬停：先点一下看读数，再点同一级才离开故事 */
+    const press = (e: MouseEvent, i: number) => {
+        const touch = (e as PointerEvent).pointerType === "touch";
+        if (touch && focus.at() !== i) focus.pin(i);
+        else visit(stairs()[i]);
+    };
+    const key = (e: KeyboardEvent) => {
+        const stair = stairs()[focus.at()];
+        // 焦点在台阶下面的页码标签上时，回车归标签管
+        const inside = e.target instanceof Element && marks.contains(e.target);
+        if (e.key === "Enter" && stair && !inside) {
+            e.preventDefault();
+            visit(stair);
+        } else focus.key(e, stepping(stairs().length));
+    };
     const design = createMemo(() => {
         const { flight } = props;
         return staircase(
@@ -93,13 +120,7 @@ export default function StairChart(props: {
     };
 
     return (
-        <BlockScope
-            value={() => ({
-                papers: props.papers,
-                // 一组数总是出自同一篇，右边的正文已经写着是哪篇
-                plain: true,
-            })}
-        >
+        <BlockScope value={scope}>
             <Chart
                 kind="stairs"
                 title={props.story.dek || props.story.title}
@@ -147,7 +168,7 @@ export default function StairChart(props: {
                 about="number"
                 focus={focus}
                 sources={backings()}
-                onKey={(e) => focus.key(e, stepping(stairs().length))}
+                onKey={key}
             >
                 <PaperArt art={props.story.art} design={design()} />
                 <ol
@@ -176,8 +197,11 @@ export default function StairChart(props: {
                                     "--foot": foot(stair, i()),
                                     "--i": i(),
                                 }}
-                                onPointerEnter={() => focus.hover(i())}
-                                onClick={() => focus.pin(i())}
+                                onPointerEnter={(e) => {
+                                    if (e.pointerType !== "touch")
+                                        focus.hover(i());
+                                }}
+                                onClick={(e) => press(e, i())}
                             >
                                 <i aria-hidden="true" />
                                 <b
@@ -194,7 +218,9 @@ export default function StairChart(props: {
                                     {stair.shown}
                                 </b>
                                 <div>
-                                    <Title text={stair.label} />
+                                    <span class="stair-name">
+                                        <Title text={stair.label} />
+                                    </span>
                                     <Show when={compared(i())}>
                                         {(text) => (
                                             <span class="sr-only">
@@ -202,7 +228,17 @@ export default function StairChart(props: {
                                             </span>
                                         )}
                                     </Show>
-                                    <Show when={own(stair)}>
+                                    <Show
+                                        when={own(stair)}
+                                        fallback={
+                                            <span class="sr-only">
+                                                {bk.openCite(
+                                                    "",
+                                                    stair.cite.page,
+                                                )}
+                                            </span>
+                                        }
+                                    >
                                         {(cite) => (
                                             <p>
                                                 <CiteChip
