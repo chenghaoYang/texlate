@@ -19,8 +19,16 @@ from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import AtlasEdge, PaperCard
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import (
+        Callable,
+        Container,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
+    from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.references import Reference
     from texlate.server.explore.stars import Sky, Star
 
@@ -98,6 +106,18 @@ def relations(sky: Sky, sentences: Sentences) -> list[AtlasEdge]:
     return _strongest(edges.values())
 
 
+def citations(
+    corpus: Corpus, shown: Container[str]
+) -> Iterator[tuple[str, str, str, Reference]]:
+    """库内论文引用 ``shown`` 里的哪些：引用者、被引者、它在参考文献里的键，和那条文献。"""
+    owned = corpus.owned()
+    for key in sorted(corpus.papers):
+        for name, ref in sorted(corpus.references_of(key).items()):
+            target = owned.get(name) or owned.get(title_key(ref.title)) or name
+            if target != key and target in shown:
+                yield key, target, name, ref
+
+
 def _strongest(edges: Iterable[AtlasEdge]) -> list[AtlasEdge]:
     """任一端排得进前十二就留下，从强到弱。"""
     ranked = sorted(edges, key=lambda e: (-e.weight, e.source, e.target))
@@ -124,14 +144,11 @@ class _Writer:
 
     def cites(self) -> list[AtlasEdge]:
         """库内论文引用库内论文，或引用图上的文献；方向由引用者指向被引者。"""
-        owned = self.corpus.owned()
-        out: dict[tuple[str, str], AtlasEdge] = {}
-        for key in sorted(self.corpus.papers):
-            for name, ref in sorted(self.corpus.references_of(key).items()):
-                target = owned.get(name) or owned.get(title_key(ref.title)) or name
-                if target != key and target in self.sky.stars:
-                    out[key, target] = self._citation(key, target, name, ref)
-        return list(out.values())
+        found = {
+            (key, target): self._citation(key, target, name, ref)
+            for key, target, name, ref in citations(self.corpus, self.sky.stars)
+        }
+        return list(found.values())
 
     def _citation(self, key: str, target: str, name: str, ref: Reference) -> AtlasEdge:
         said = self._sentences(key)
@@ -232,4 +249,4 @@ class _Writer:
         return naming(cards, self.corpus.lang)
 
 
-__all__ = ["relations"]
+__all__ = ["citations", "relations"]

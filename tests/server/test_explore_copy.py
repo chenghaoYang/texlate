@@ -20,7 +20,7 @@ _SERVER = Path(texlate.server.__file__).parent
 _PROMPTS = {
     _SERVER / "explore" / name
     for name in (
-        *("blockio.py", "brief.py", "extract.py", "plan.py"),
+        *("atlas_brief.py", "blockio.py", "brief.py", "extract.py", "plan.py"),
         *("editor/lineup.py", "editor/menu.py", "editor/prompt.py"),
     )
 }

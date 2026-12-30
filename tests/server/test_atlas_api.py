@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
+import time
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from conftest import force_status, mk_task_row, store_call
 
 from texlate.server.explore import atlas as atlas_module
+from texlate.server.explore import atlas_service as service
+from texlate.server.explore.atlas import Notes
 from texlate.server.explore.storage import ExploreStore
-from texlate.server.routers import atlas as router
-from texlate.server.schemas.explore import Edition, PaperCard
+from texlate.server.local_agents import AgentError
+from texlate.server.schemas.explore import AtlasEdge, Edition, PaperCard
 
 if TYPE_CHECKING:
-    import pytest
     from starlette.testclient import TestClient
+
+    from texlate.server.explore.annotating import Progress
+    from texlate.server.explore.atlas_brief import AtlasBrief
 
 _URL = "/api/explore/atlas"
 
@@ -93,15 +100,15 @@ def test_slow_drawing_shows_the_old_map_first(
         ready.wait(10)
         return atlas_module.draw(*args, **more)
 
-    monkeypatch.setattr(router, "draw", slowly)
-    monkeypatch.setattr(router, "_PATIENCE", 0.05)
+    monkeypatch.setattr(service, "draw", slowly)
+    monkeypatch.setattr(service, "_PATIENCE", 0.05)
     new = _add(client, "Video Token Compression", "2604.00004")
     waiting = _read(client)
     assert waiting["atlas"] == first["atlas"]
     assert waiting["job"]["status"] == "running"
     assert waiting["job"]["stage"]
     ready.set()
-    monkeypatch.setattr(router, "_PATIENCE", 5)
+    monkeypatch.setattr(service, "_PATIENCE", 5)
     done = _read(client)
     assert (done["job"]["status"], new in _spots(done)) == ("idle", True)
 
@@ -117,7 +124,7 @@ def test_failed_drawing_keeps_the_old_map_and_can_be_retried(
         raise RuntimeError
 
     with monkeypatch.context() as patch:
-        patch.setattr(router, "draw", broken)
+        patch.setattr(service, "draw", broken)
         _add(client, "Video Token Compression", "2604.00004")
         failed = _read(client)
     assert failed["atlas"] == first["atlas"]
@@ -174,3 +181,149 @@ def test_papers_from_the_latest_edition_appear_as_candidates(
 def test_map_is_for_local_use_only(server_client: TestClient) -> None:
     """多人部署不开放。"""
     assert server_client.get(_URL).status_code == 403  # noqa: PLR2004 -- HTTP 状态码
+
+
+# ---------- 助手的标注 ----------
+
+
+class _Author:
+    """写标注的助手：说两句进展，等放行以后交出标注，或照 ``trouble`` 失败。"""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.runs = 0
+        self.ready = asyncio.Event()
+        self.trouble: Exception | None = None
+        monkeypatch.setattr(service, "annotate", self._annotate)
+
+    async def _annotate(
+        self, chart: AtlasBrief, agent: str, progress: Progress
+    ) -> Notes:
+        self.runs += 1
+        progress.say("标好1条关系")
+        await self.ready.wait()
+        if self.trouble:
+            raise self.trouble
+        one, other = sorted(key for i in chart.islands.values() for key in i.papers)
+        edge = AtlasEdge(
+            source=one, target=other, kind="contrasts", weight=1, note="一快一省。"
+        )
+        return Notes(edges=[edge], lang=chart.lang, agent=agent, model="m", built_at=1)
+
+    def finish(self, client: TestClient) -> dict[str, Any]:
+        """放行，等到作业结束。"""
+        client.portal.call(self.ready.set)
+        for _ in range(500):
+            state = _read(client)
+            if state["job"]["status"] != "running":
+                return state
+            time.sleep(0.01)
+        raise AssertionError(state["job"])
+
+
+@pytest.fixture
+def author(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> _Author:
+    """一座两篇论文的库，和一个听安排的助手。"""
+    _add(client, "Speculative Decoding with Draft Models", "2601.00001")
+    _add(client, "Sparse Attention for Long Context", "2602.00002")
+    return _Author(monkeypatch)
+
+
+def _annotate(client: TestClient) -> dict[str, Any]:
+    return client.post(_URL, json={"action": "annotate"}).json()
+
+
+def _contrasts(state: dict[str, Any]) -> list[str]:
+    edges = state["atlas"]["edges"]
+    return [edge["note"] for edge in edges if edge["kind"] == "contrasts"]
+
+
+def test_the_old_map_stays_on_show_while_notes_are_written(
+    client: TestClient, author: _Author
+) -> None:
+    before = _read(client)
+    _annotate(client)
+    waiting = _annotate(client)
+    assert waiting["atlas"] == before["atlas"]
+    assert waiting["job"]["status"] == "running"
+    done = author.finish(client)
+    assert (done["job"]["status"], author.runs) == ("idle", 1)
+    assert _contrasts(done) == ["一快一省。"]
+    assert (done["atlas"]["agent"], done["atlas"]["model"]) == ("claude", "m")
+    assert _spots(done) == _spots(before)
+
+
+def test_progress_says_what_was_just_written(
+    client: TestClient, author: _Author
+) -> None:
+    assert "正在找出各篇的要点和原文" in _annotate(client)["job"]["stage"]
+    for _ in range(500):
+        stage = _read(client)["job"]["stage"]
+        if "标好1条关系" in stage:
+            break
+        time.sleep(0.01)
+    else:
+        raise AssertionError(stage)
+    author.finish(client)
+
+
+def test_notes_survive_a_restart_and_a_growing_library(
+    client: TestClient, author: _Author
+) -> None:
+    _annotate(client)
+    author.finish(client)
+    atlas = client.app.state.atlas_service
+    atlas._saved = atlas._notes = None  # noqa: SLF001 -- 模拟新进程
+    _add(client, "Reward Models for Reasoning", "2603.00003")
+    assert _contrasts(_read(client)) == ["一快一省。"]
+
+
+@pytest.mark.parametrize(
+    ("trouble", "reason"),
+    [
+        (AgentError("Claude Code没有登录"), "Claude Code没有登录"),
+        (ValueError("夹带的原文"), "标注没有写成，星图还是原来的样子。可以再试一次"),
+    ],
+    ids=["助手自己说了原因", "意外"],
+)
+def test_failed_notes_leave_the_map_as_it_was(
+    client: TestClient, author: _Author, trouble: Exception, reason: str
+) -> None:
+    before = _read(client)
+    author.trouble = trouble
+    _annotate(client)
+    failed = author.finish(client)
+    assert (failed["job"]["status"], failed["job"]["error"]) == ("error", reason)
+    assert failed["atlas"] == before["atlas"]
+    author.trouble = None
+    _annotate(client)
+    assert _contrasts(author.finish(client)) == ["一快一省。"]
+
+
+def test_notes_in_the_other_language_wait_until_it_is_back(
+    client: TestClient, author: _Author
+) -> None:
+    """换成英文界面时不摆中文的标注，换回来还在。"""
+    _annotate(client)
+    author.finish(client)
+    seen = []
+    for lang in ("en", "zh-CN"):
+        client.put("/api/settings", json={"target_lang": lang})
+        seen.append(_contrasts(_read(client)))
+    assert seen == [[], ["一快一省。"]]
+
+
+def test_closing_the_app_does_not_wait_for_the_assistant(
+    client: TestClient, author: _Author
+) -> None:
+    _annotate(client)
+    client.portal.call(client.app.state.atlas_service.close)
+    assert _read(client)["job"]["status"] == "idle"
+    assert not author.ready.is_set()
+
+
+def test_an_empty_library_has_nothing_to_write_about(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    author = _Author(monkeypatch)
+    assert _annotate(client)["job"]["status"] == "idle"
+    assert author.runs == 0

@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.evidence import Pages
 from texlate.server.explore.extract import Evidence, enough
 from texlate.server.explore.numerals import numerals, stated
+from texlate.server.explore.passages import readable
 from texlate.server.explore.threads import Reading
 
 if TYPE_CHECKING:
     from texlate.server.explore.corpus import LibraryPaper
     from texlate.server.explore.numerals import Numeral
+    from texlate.server.schemas.explore import PaperCard
 
 #: 一篇只取几条
 _QUOTES: Final = 4
@@ -36,19 +38,32 @@ def summary(paper: LibraryPaper, pages: Pages | None) -> Reading:
             says, rest = backed(finding.claim, quote)
             quotes.append(Evidence(paper=paper.key, page=page, quote=quote, says=says))
             note.append(rest)
-    if not quotes:
-        source = pages or Pages({0: paper.abstract_original})
-        quotes = [
-            Evidence(paper=paper.key, page=page or None, quote=text)
-            for text in sentences(paper.abstract_original)[:_QUOTES]
-            if (page := source.locate(text, 1)) is not None
-        ]
+    quotes = quotes or abstract(paper, pages, _QUOTES)
     return Reading(paper=paper.key, quotes=quotes, note="\n".join(filter(None, note)))
 
 
-def sentences(abstract: str) -> list[str]:
+def abstract(paper: LibraryPaper, pages: Pages | None, most: int) -> list[Evidence]:
+    """摘要的头几句，找得到的那几句带上页码；没有原文时以摘要自己为准。"""
+    source = pages or Pages({0: paper.abstract_original})
+    return [
+        Evidence(paper=paper.key, page=page or None, quote=text)
+        for text in sentences(paper.abstract_original)[:most]
+        if (page := source.locate(text, 1)) is not None
+    ]
+
+
+def from_abstract(card: PaperCard, most: int | None = None) -> list[Evidence]:
+    r"""只读得到摘要的论文，摘要逐句当作依据。
+
+    arXiv 的摘要里常有 ``\textbf``、``\emph`` 一类排版命令，读者不该看到。
+    """
+    said = sentences(readable(card.abstract, {}))[:most]
+    return [Evidence(paper=card.key, quote=text) for text in said]
+
+
+def sentences(text: str) -> list[str]:
     """摘要逐句拆开，太短的碎句不要。"""
-    parts = _SENTENCE.split(" ".join(abstract.split()))
+    parts = _SENTENCE.split(" ".join(text.split()))
     return [part for part in parts if len(part) >= _SHORT]
 
 
@@ -81,4 +96,4 @@ def _numbers(text: str) -> list[Numeral]:
     return [n for n, size in sizes if size >= _TELLING or size % 1]
 
 
-__all__ = ["backed", "sentences", "summary"]
+__all__ = ["abstract", "backed", "from_abstract", "sentences", "summary"]

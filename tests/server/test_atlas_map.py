@@ -344,3 +344,9 @@ def test_assistant_gap_replaces_the_local_one_for_the_same_pair() -> None:
 
     notes = _annotated(gaps=[gap("好", ["g2", "g1"]), gap("旧", ["g1", "gone"])])
     assert [g.title for g in _map(_small(), notes=notes).atlas.gaps] == ["好"]
+
+
+def test_a_gap_the_assistant_turned_down_is_not_shown() -> None:
+    """程序凑出来、助手看过说不通的，不再摆出来。"""
+    (gap,) = _map(_small()).atlas.gaps
+    assert _map(_small(), notes=_annotated(judged=[gap.id])).atlas.gaps == []

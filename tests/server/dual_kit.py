@@ -27,9 +27,12 @@ def write_dual(
     return dual
 
 
-def marked(text: str, *, side: str = "zh", **marks: str) -> dict[str, Any]:
-    """一段带占位符的话，``marks`` 是各占位符代表的 TeX 命令。"""
-    return {side: text, "ph": {f"[[{name}]]": value for name, value in marks.items()}}
+def marked(
+    text: str, *, side: str = "zh", en: str = "", **marks: str
+) -> dict[str, Any]:
+    """一段带占位符的话，``marks`` 是各占位符代表的 TeX 命令，``en`` 是它的原文。"""
+    said = {"en": en, side: text} if en else {side: text}
+    return said | {"ph": {f"[[{name}]]": value for name, value in marks.items()}}
 
 
 __all__ = ["marked", "write_dual"]

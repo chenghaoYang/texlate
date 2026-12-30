@@ -10912,7 +10912,7 @@
         "summary": "Explore Atlas"
       },
       "post": {
-        "description": "重算布局，或让本机助手命名星群。",
+        "description": "重算布局，或让本机助手写标注；标注在后台进行，写好以后读取时就有。",
         "operationId": "explore_atlas_edit_api_explore_atlas_post",
         "requestBody": {
           "content": {
