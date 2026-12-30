@@ -18,7 +18,8 @@ export type Route =
           originalPage?: number;
           from?: string;
       }
-    | { page: "settings"; section?: string };
+    // item 是要指给人看的那一项，由 settingRoute 给出
+    | { page: "settings"; section?: string; item?: string };
 
 const READER_HASH_RE = /^#\/reader\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
 
@@ -95,10 +96,11 @@ export function parseHash(hash: string): Route {
         return out;
     }
     if (/^#\/settings(?:[/?#]|$)/.test(hash)) {
-        const section = /^#\/settings\/([a-z]+)$/.exec(path);
-        return section
-            ? { page: "settings", section: section[1] }
-            : { page: "settings" };
+        const where = /^#\/settings\/([a-z]+)(?:\/([a-zA-Z]+))?$/.exec(path);
+        const out: Route = { page: "settings" };
+        if (where) out.section = where[1];
+        if (where?.[2]) out.item = where[2];
+        return out;
     }
     return { page: "home" };
 }
@@ -130,7 +132,9 @@ export function hrefOf(to: Route): string {
             return sp.size ? `${base}?${sp}` : base;
         }
         case "settings":
-            return to.section ? `#/settings/${to.section}` : "#/settings";
+            return ["#/settings", to.section, to.section && to.item]
+                .filter(Boolean)
+                .join("/");
         case "reader": {
             const sp = new URLSearchParams();
             if (to.seq !== undefined) sp.set("seq", String(to.seq));

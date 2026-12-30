@@ -1,5 +1,6 @@
 // sources —— 面板能搜到的一切：命令、论文、分组、章节、对话、稍后读与设置项。
-// 都是响应式的，数据到了列表随之更新。
+// 都是响应式的，数据到了列表随之更新。论文和分组的名字里手打的空格先去掉：与别的页面
+// 写得一样，照着屏幕上看到的打也搜得到。
 
 import { unwrap } from "solid-js/store";
 import { api, errText, type AskList, type PaperCard } from "../../api/client";
@@ -26,12 +27,15 @@ import {
     SECTION_ICONS,
     SETTING_ITEMS,
     settingName,
+    settingRoute,
 } from "../../settings/items";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { did } from "../../stores/undo";
 import { toast } from "../../stores/toastStore";
+import { tidySpaces } from "../../text/typeset";
 import type { Command, CommandSet } from "../../ui/commands";
+import { liveKeys } from "../../ui/keys";
 import { EXPLORE, SHELVES } from "../places";
 import { subjectFor } from "../reading";
 import type { Kind, Result } from "./results";
@@ -46,13 +50,13 @@ export function fromCommand(
     return {
         id: `command:${command.id}`,
         kind,
-        label: command.label,
+        label: tidySpaces(command.label),
         path,
         names: command.aliases,
         rare: command.rare,
         icon: command.icon,
         hue: command.hue,
-        keys: command.keys,
+        keys: liveKeys(command.keys),
         checked: command.checked,
         danger: command.danger,
         within: command.children ? command : undefined,
@@ -85,7 +89,7 @@ export function plainCommands(sets: readonly CommandSet[]): {
     return { places, others };
 }
 
-/** 现成的短名单连同里面的每一项都能直接搜到，如「界面配色 › GitHub Primer」 */
+/** 现成的短名单连同里面的每一项都能直接搜到，如「配色 › GitHub Primer」 */
 export const nested = (sets: readonly CommandSet[], kind: Kind): Result[] =>
     sets.flatMap((set) =>
         set.commands.filter(usable).flatMap((command) => {
@@ -116,13 +120,16 @@ export const entries = (): Entry[] =>
 export function fromEntry(entry: Entry): Result {
     const { task, paper, editions } = entry;
     const group = groupOf(paper?.group_id);
+    const title = tidySpaces(titleOf(entry));
     return {
         id: `paper:${entry.id}`,
         kind: "paper",
-        label: titleOf(entry),
+        label: title,
         alt: originalOf(entry) || undefined,
-        note: paper?.takeaway || paper?.keywords.join(" · "),
-        side: group?.name,
+        note: tidySpaces(
+            paper?.takeaway || (paper?.keywords ?? []).join(" · "),
+        ),
+        side: group && tidySpaces(group.name),
         hue: group?.hue,
         words: [
             ...editions.map((edition) => edition.arxiv_id ?? ""),
@@ -134,7 +141,7 @@ export function fromEntry(entry: Entry): Result {
         // 回车是打开它，按 → 才进到能对它做的事
         within: {
             id: `paper:${entry.id}`,
-            label: titleOf(entry),
+            label: title,
             children: () => subjectFor(entry).commands,
             run: () => {},
         },
@@ -143,38 +150,42 @@ export function fromEntry(entry: Entry): Result {
 }
 
 /** 写在段首的小标题常带着句号 */
-const heading = (title: string): string => title.replace(/[.。:：]\s*$/, "");
+const heading = (title: string): string =>
+    tidySpaces(title.replace(/[.。:：]\s*$/, ""));
 
 /** 能直接跳过去的章节；没有对照正文的论文没有。open 是正在读的那篇 */
 export const chapters = (list: Entry[], open?: string): Result[] => {
     const zh = currentLang() === "zh";
     // 章节动辄上万条，拆掉响应式的外壳再读；整组换掉时照常更新
-    return list.flatMap((entry) =>
-        unwrap(entry.paper?.sections ?? []).flatMap((section): Result[] => {
-            const { seq } = section;
-            if (seq === null || seq === undefined) return [];
-            const [label, name] = zh
-                ? [section.title, section.original]
-                : [section.original, section.title];
-            return [
-                {
-                    id: `chapter:${entry.task.task_id}:${seq}`,
-                    kind: "chapter",
-                    label: heading(label || name),
-                    names: [heading(name)],
-                    note: titleOf(entry),
-                    near: entry.id === open,
-                    icon: "bookOpen",
-                    run: () =>
-                        navigate({
-                            page: "reader",
-                            taskId: entry.task.task_id,
-                            seq,
-                        }),
-                },
-            ];
-        }),
-    );
+    return list.flatMap((entry) => {
+        const note = tidySpaces(titleOf(entry));
+        return unwrap(entry.paper?.sections ?? []).flatMap(
+            (section): Result[] => {
+                const { seq } = section;
+                if (seq === null || seq === undefined) return [];
+                const [label, name] = zh
+                    ? [section.title, section.original]
+                    : [section.original, section.title];
+                return [
+                    {
+                        id: `chapter:${entry.task.task_id}:${seq}`,
+                        kind: "chapter",
+                        label: heading(label || name),
+                        names: [heading(name)],
+                        note,
+                        near: entry.id === open,
+                        icon: "bookOpen",
+                        run: () =>
+                            navigate({
+                                page: "reader",
+                                taskId: entry.task.task_id,
+                                seq,
+                            }),
+                    },
+                ];
+            },
+        );
+    });
 };
 
 export const groups = (): Result[] =>
@@ -185,7 +196,7 @@ export const groups = (): Result[] =>
         return {
             id: `group:${group.id}`,
             kind: "group",
-            label: group.name,
+            label: tidySpaces(group.name),
             icon: "folder",
             hue: group.hue,
             side: pt.papers(count),
@@ -199,7 +210,7 @@ export const threads = (list: AskList | undefined): Result[] =>
     (list?.threads ?? []).map((thread) => ({
         id: `thread:${thread.id}`,
         kind: "thread",
-        label: thread.title,
+        label: tidySpaces(thread.title),
         icon: "ask",
         side: pt.turns(thread.turns),
         run: () => navigate({ page: "ask", thread: thread.id }),
@@ -214,7 +225,7 @@ export const saved = (): Result[] =>
             return {
                 id: `saved:${paper.key}`,
                 kind: "saved",
-                label: cardTitle(paper, zh),
+                label: tidySpaces(cardTitle(paper, zh)),
                 alt: zh && paper.title_zh ? paper.title : undefined,
                 note: byline(paper),
                 words: [paper.arxiv_id, ...paper.topics],
@@ -234,7 +245,7 @@ export const settings = (): Result[] =>
         path: settingName(item.section),
         names: item.aliases,
         icon: SECTION_ICONS[item.section],
-        run: () => navigate({ page: "settings", section: item.section }),
+        run: () => navigate(settingRoute(item.id)),
     }));
 
 // ---------------------------------------------------------------- 库外

@@ -225,8 +225,10 @@
     font-style: normal;
 }
 .palette-name em > svg {
+    display: inline-block;
     margin: 0 5px;
     color: var(--ink-3);
+    vertical-align: -1.5px;
 }
 .palette-name small {
     margin-left: 7px;
