@@ -258,6 +258,20 @@ describe("找得到、找得准", () => {
         finder.look();
         expect([shows(0), shows(2000)]).toEqual([false, true]);
         expect(said.matchesCount.current).toBe(1);
+
+        // 停着的还是第一处；开关「全部高亮」、正文又变了，画的都是眼前这一批
+        const toggle = { type: "highlightallchange" };
+        find("word", { ...toggle, highlightAll: false });
+        find("word", toggle);
+        expect([shows(0), shows(2000)]).toEqual([false, true]);
+        vi.useFakeTimers();
+        finder.changed();
+        await vi.advanceTimersByTimeAsync(500);
+        expect([shows(0), shows(2000)]).toEqual([false, true]);
+        expect(said.matchesCount.current).toBe(1);
+        // 下一处从停着的那一处接着走，画的也回到那里
+        expect(again("word")).toBe("2/2999");
+        expect([shows(1), shows(2000)]).toEqual([true, false]);
     });
 });
 
