@@ -298,6 +298,7 @@ export interface components {
       page: number | null;
       paper: string;
       quote: string;
+      said: components["schemas"]["Said"][];
     };
     CompilerAvailability: {
       babeldoc: boolean;
@@ -1225,6 +1226,11 @@ export interface components {
     RouteUpdateRequest: {
       channel_id?: string;
       model?: string;
+    };
+    Said: {
+      text: string;
+      why: "" | "page" | "absent" | "unit" | "sign" | "row";
+      written: string;
     };
     SavedPapers: {
       papers: components["schemas"]["PaperCard"][];

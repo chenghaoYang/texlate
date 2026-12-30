@@ -7,14 +7,15 @@
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.explore.backing import claims, placed
 from texlate.server.explore.numerals import (
     claimed,
     drawn,
+    is_value,
     numerals,
+    on_page,
     printed,
     rounded,
     stated,
@@ -49,8 +50,6 @@ _ROWS: Final = {
 #: 名称；去掉一句后什么也不剩的，整项去掉
 _NAMES: Final = ("label", "name", "group")
 _WORDS: Final = ("unit", "note")
-_LETTER: Final = re.compile(r"[^\W\d_]")
-_DIGIT: Final = re.compile(r"\d")
 #: 一个分句连同后面的标点，括号里的自成一句；1,536 和 0.5 不断开
 _CLAUSE: Final = re.compile(
     r"[（(][^（()）]*[）)]"
@@ -73,12 +72,6 @@ def vet(block: Block, sources: Sources) -> int:
     chart.check_numbers()
     chart.check_words()
     return chart.lost
-
-
-@lru_cache(maxsize=128)
-def _on_page(page: str) -> tuple[Numeral, ...]:
-    """一页上的数；同一页常要查好几遍。"""
-    return tuple(numerals(page))
 
 
 class _Chart:
@@ -118,10 +111,8 @@ class _Chart:
 
     def _check_cell(self, cell: TableCell) -> None:
         """数值格的每个数、文字格里的实测值，查不到就清空。"""
-        said = claimed(cell.text)
-        digits, letters = _DIGIT.findall(cell.text), _LETTER.findall(cell.text)
-        numeric = len(digits) >= len(letters)
-        wanted = telling(cell.text) or (said if numeric else [])
+        numeric = is_value(cell.text)
+        wanted = telling(cell.text) or (claimed(cell.text) if numeric else [])
         if wanted and not self._backed(cell.cite, wanted, anywhere=not numeric):
             cell.text, cell.cite = "", None
             self.lost += 1
@@ -150,7 +141,7 @@ class _Chart:
 
     def _beside(self, cite: Cite | None) -> tuple[Numeral, ...]:
         """引文那一页上的数；出处没找到时没有。"""
-        return _on_page(self._sources.around(cite)) if cite and cite.found else ()
+        return on_page(self._sources.around(cite)) if cite and cite.found else ()
 
     def _backed(
         self, cite: Cite | None, wanted: list[Numeral], *, anywhere: bool = False
@@ -178,7 +169,7 @@ class _Chart:
         yield from map(self._beside, cites)
         for key in {cite.paper for cite in cites} if anywhere else ():
             if pages := self._sources.papers.get(key):
-                yield from map(_on_page, pages.pages.values())
+                yield from map(on_page, pages.pages.values())
 
     # ---- 图上写的话 ----
 

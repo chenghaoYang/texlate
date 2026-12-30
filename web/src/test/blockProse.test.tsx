@@ -11,6 +11,7 @@ const cite = (page: number): Cite => ({
     quote: "A sentence from the paper.",
     found: true,
     numbers: false,
+    said: [],
 });
 const draw = (text: string, pages: number[] = []) => {
     const block: ProseBlock = { type: "prose", text, cites: pages.map(cite) };

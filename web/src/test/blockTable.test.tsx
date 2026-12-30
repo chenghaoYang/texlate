@@ -249,6 +249,7 @@ describe("格子里的数和它的出处", () => {
             quote: "Student 87M 65.7",
             found: true,
             numbers: false,
+            said: [],
             ...over,
         },
     });

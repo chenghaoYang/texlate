@@ -18,19 +18,37 @@ const S1 = "arxiv:2501.19393";
 const STEP = "arxiv:2305.20050";
 const TREE = "arxiv:2305.10601";
 
-const cite = (page: number, quote: string, more: Partial<Cite> = {}): Cite => ({
+/** 一句引文，方括号圈出它替谁作证的那几个数 */
+const cite = (
+    page: number,
+    marked: string,
+    more: Partial<Cite> = {},
+): Cite => ({
     paper: SNELL,
     page,
-    quote,
+    quote: marked.replace(/[[\]]/g, ""),
     found: true,
     numbers: true,
+    said: [...marked.matchAll(/\[(.+?)\]/g)].map(([, text]) => ({
+        text,
+        written: text,
+        why: "",
+    })),
     ...more,
 });
 const LONG =
     "Scaling LLM test-time compute optimally can be more effective than scaling model parameters";
-/** 引文在，数却和它对不上 */
-const loose = (page: number, quote: string) =>
-    cite(page, quote, { numbers: false });
+type Said = Cite["said"][number];
+/** 引文在，数却和它对不上：哪个数，怎样对不上，引文里写的是什么 */
+const loose = (
+    page: number,
+    quote: string,
+    ...said: [text: string, why: Said["why"], written?: string][]
+) =>
+    cite(page, quote, {
+        numbers: false,
+        said: said.map(([text, why, written = ""]) => ({ text, written, why })),
+    });
 /** 没在原文里找到；quote 是助手自己写的那句，也可能没写 */
 const lost = (quote = ""): Cite => ({
     paper: quote && SNELL,
@@ -38,6 +56,7 @@ const lost = (quote = ""): Cite => ({
     quote,
     found: false,
     numbers: false,
+    said: [],
 });
 
 type Bar = Of<"bars">["items"][number];

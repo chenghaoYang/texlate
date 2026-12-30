@@ -231,6 +231,7 @@ const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
             quote: "",
             found: true,
             numbers: true,
+            said: [],
             ...over,
         },
     })),
