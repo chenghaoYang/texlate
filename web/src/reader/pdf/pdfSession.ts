@@ -20,6 +20,7 @@ import {
     PDFViewer,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 
+import "./abortAny";
 import { PDF_ASSETS } from "../../pdfAssets";
 import {
     applyPdfTheme,
