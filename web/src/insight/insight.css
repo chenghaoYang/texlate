@@ -186,12 +186,22 @@
 .insight-progress:first-child {
     margin-top: 0;
 }
+/* 圆点单独占左边一小条，折行后字仍对齐 */
 .insight-step {
+    position: relative;
     display: flex;
+    flex-wrap: wrap;
+    align-content: start;
     align-items: baseline;
-    gap: 10px;
+    gap: 0 10px;
+    padding-left: 18px;
     color: var(--ink-2);
     font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-step > .insight-pulse {
+    position: absolute;
+    top: calc(0.5lh - 4px);
+    left: 0;
 }
 .insight-turn > .insight-step {
     margin-top: 12px;
@@ -201,8 +211,6 @@
     font-variant-numeric: tabular-nums;
 }
 .insight-pulse {
-    flex: none;
-    align-self: center;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -546,6 +554,14 @@
     }
     .insight-verdict :is(.ui-clause, .ui-clause > span) {
         display: contents;
+    }
+    /* 等第一段时一行写不下：用时另起一行，先留出位置，停止键和下面的字都不会挪 */
+    .insight-ghost + .insight-step {
+        min-height: 2lh;
+    }
+    .insight-ghost + .insight-step > .insight-elapsed {
+        order: 1;
+        flex-basis: 100%;
     }
 }
 
