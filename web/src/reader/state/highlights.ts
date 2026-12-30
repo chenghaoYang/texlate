@@ -45,6 +45,10 @@ function report(): void {
     }
 }
 
+/** 换了一版译文之后，有几处找不到原来的字 */
+export const sayLost = (count: number) =>
+    toast.err(h.lost(count), { key: `${KEY}:lost` });
+
 const reached = () =>
     new Promise<void>((resolve) =>
         createRoot((dispose) =>

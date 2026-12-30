@@ -45,8 +45,10 @@ import ReaderShell from "../reader/ReaderShell";
 import { clearReadingCacheForTest } from "../reader/state/readerStore";
 import { navigate, resetRouterForTest, route } from "../router";
 import { taskStore } from "../stores/tasks";
+import { commandSets } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
 import { $$ } from "./_dom";
+import { downloads } from "./_pdfkit";
 import { arxivSnap, pdfInfo, resetReaderMocks } from "./_readerkit";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -72,6 +74,7 @@ beforeEach(async () => {
     clearReadingCacheForTest();
     localStorage.clear();
     opened.length = 0;
+    downloads.length = 0;
     kept.clear();
     window.location.hash = `#/reader/${TID}`;
     resetRouterForTest();
@@ -133,6 +136,46 @@ it("标上就存好了，关窗口时不用问", async () => {
     const closing = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(false);
+});
+
+it("只看过译文时，标在原文上的也能下载，下载的那份带着高亮", async () => {
+    const mark = {
+        id: "m1",
+        side: "original",
+        version: "v-en",
+        text: "模型",
+        page: 2,
+        rect: [112, 698, 132, 709],
+        color: "#fff066",
+        outline: [[112, 698, 112, 709, 132, 709, 132, 698]],
+    } as Highlight;
+    kept.set("t_other", [
+        mark,
+        // 译文换了一版，已经知道找不到原来的字：没有可下载的
+        { ...mark, id: "m2", side: "translated", version: "v0", lost: "v-zh" },
+    ]);
+    mocks.reader.mockImplementation(async (id: string) =>
+        pdfInfo(id, { reading: { mode: "translated" } }),
+    );
+    navigate({ page: "reader", taskId: "t_other" });
+    await firstPage("t_other");
+    const original = () =>
+        opened.find((each) => each.url.startsWith("/api/files/t_other/en"));
+    const offered = () =>
+        commandSets()
+            .flatMap((set) => set.commands)
+            .filter(({ id }) => id.startsWith("reader-annotated-"));
+    await vi.waitFor(() => expect(offered()).toHaveLength(1));
+    expect(offered()[0].id).toBe("reader-annotated-original");
+    expect(original()).toBeUndefined();
+
+    void offered()[0].run?.();
+    await vi.waitFor(() =>
+        expect(downloads).toEqual(["t_other-en-annotated.pdf"]),
+    );
+    expect([...original()!.pdf.stored.values()]).toMatchObject([
+        { pageIndex: 1, rect: [112, 698, 132, 709] },
+    ]);
 });
 
 it("纸上的字不跟着界面的语言排，选中的范围才和字一样宽", async () => {

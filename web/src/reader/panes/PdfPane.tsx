@@ -48,10 +48,9 @@ import { usePdfCards } from "../pdf/pdfCards";
 import { cleanCopies } from "../pdf/cleanCopy";
 import { createFigureZoom } from "../pdf/figureZoom";
 import { attachPdfPinch } from "../pdf/pdfPinch";
-import { h } from "../pdf/strings";
+import { sayLost } from "../state/highlights";
 import FigureLightbox from "./FigureLightbox";
 import { t } from "../../i18n";
-import { toast } from "../../stores/toastStore";
 
 const clampViewportFrac = (v?: number): number =>
     v != null && Number.isFinite(v) ? Math.min(Math.max(v, 0.12), 0.78) : 0.18;
@@ -366,8 +365,7 @@ export default function PdfPane(props: PdfPaneProps) {
             highlights: kept && {
                 ...kept,
                 side: untrack(() => props.side),
-                onLost: (count) =>
-                    toast.err(h.lost(count), { key: "highlights:lost" }),
+                onLost: sayLost,
             },
         });
         sentOverlay = createPdfSentOverlay(s);
