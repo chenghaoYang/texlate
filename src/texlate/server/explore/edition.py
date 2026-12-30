@@ -321,7 +321,7 @@ def _sources(desk: Desk) -> list[str]:
         "arxiv": len(material.fresh),
         "alphaxiv": len(listed),
     }
-    return [words[name].format(n=n) for name, n in counts.items() if n]
+    return [words[name].format(n=f"{n:,}") for name, n in counts.items() if n]
 
 
 # ---------- 用到了哪些论文 ----------
