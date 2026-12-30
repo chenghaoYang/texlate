@@ -15,9 +15,9 @@ type Lang = Literal["en", "zh"]
 class Label:
     """可被引用的位置。
 
-    ``kind`` 为 section、equation、figure、table、algorithm、listing、sub、item 或
-    theorem；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、Prompt……）记在
-    ``name``。
+    ``kind`` 为 section、equation、figure、table、algorithm、listing、item 或 theorem，
+    子图随它所在的图或表；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、
+    Prompt……）记在 ``name``。
     """
 
     kind: str
@@ -28,7 +28,6 @@ class Label:
 
 _NAMES: Final = {
     "figure": ("Figure", "图"),
-    "sub": ("Figure", "图"),
     "table": ("Table", "表"),
     "algorithm": ("Algorithm", "算法"),
     "listing": ("Listing", "代码"),

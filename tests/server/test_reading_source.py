@@ -222,6 +222,19 @@ def test_panels_are_lettered_within_their_figure(tmp_path: Path, panels: str) ->
     assert [_number(outline, key) for key in "pfq"] == ["1b", "1", "2a"]
 
 
+def test_panels_below_the_caption_take_its_number(tmp_path: Path) -> None:
+    panel = r"\begin{{subtable}}{{1in}}\caption{{x}}\label{{{}}}\end{{subtable}}"
+    side = r"\begin{{minipage}}{{2in}}\caption{{x}}{}\end{{minipage}}"
+    a, b, c, d = map(panel.format, "abcd")
+    outline = _outline(
+        tmp_path,
+        rf"\begin{{table}}\caption{{One}}{a}{b}\end{{table}}"
+        rf"\begin{{table}}{side.format(c)}{side.format(d)}\end{{table}}",
+    )
+    assert [_number(outline, key) for key in "abcd"] == ["1a", "1b", "2a", "3a"]
+    assert {label.kind for label in outline.labels.values()} == {"table"}
+
+
 @pytest.mark.parametrize(
     ("body", "marks"),
     [

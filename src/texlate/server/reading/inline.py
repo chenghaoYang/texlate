@@ -155,7 +155,7 @@ def _fits(word: str, labels: Sequence[Label | None]) -> bool:
     kinds = {label.kind for label in labels if label}
     start = word.lower()
     said = next((kind for kind, w in _KIND_OF.items() if start.startswith(w)), None)
-    return not kinds or said is None or bool(kinds & {said, "sub"})
+    return not kinds or said is None or said in kinds
 
 
 def _closes(opening: str, closing: str) -> bool:

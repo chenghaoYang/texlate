@@ -241,6 +241,10 @@ class _Walker:
         #: 各层最近一个有序列表在选项里写的样式。
         self.styles: dict[str, dict[str, str]] = {}
         self.shared: dict[str, str] = {}
+        #: 上一张子图在哪里。
+        self.panel = -1
+        #: 题注写在子图上面的环境（按起点）→ 它的编号。
+        self.above: dict[int, str] = {}
         self.types = _caption_types(self.view, source.packages)
         self.teasers = [
             (match.end(), match_brace(self.view, match.end()) or match.end())
@@ -558,6 +562,8 @@ class _Walker:
             long = self.env.base in _LONG_TABLES and match["caption"] == "caption"
             number = self.env.number if long else self.counters.step(counter)
             self.current = Label(kind, number, match.start())
+            if self.panel < self.env.start or self.env.start in self.above:
+                self.above[self.env.start] = number
             if counter != kind:  # 叫法是论文自己起的，写上编号会被当成第几张图
                 self.current = Label("theorem", number, match.start(), counter.title())
                 number = ""
@@ -574,11 +580,19 @@ class _Walker:
             )
 
     def _next_panel(self, at: int) -> str:
-        """给下一张子图编号。引用写作「3a」；主图编号要到题注才增加，这里先取将得到的值。"""
+        """给下一张子图编号，引用写作「3a」。
+
+        图或表的编号到题注那里才增加：题注写在子图上面的已经有了，写在下面的先取将得到的值。
+        """
         kinds = (e.caption for e in self.env.ancestors() if e.caption != "sub")
         main = "table" if next(filter(None, kinds), "") == "table" else "figure"
-        letter = self.counters.step(f"sub{main}")
-        self.current = Label("sub", f"{self.counters.peek(main)}{letter}", at)
+        letter, number = self.counters.step(f"sub{main}"), self.counters.peek(main)
+        for env in self.env.ancestors():
+            if env.start in self.above or env.is_float:
+                number = self.above.get(env.start, number)
+                break
+        self.panel = at
+        self.current = Label(main, f"{number}{letter}", at)
         return letter
 
 
