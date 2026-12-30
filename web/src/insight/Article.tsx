@@ -370,6 +370,8 @@ export function Invitation(props: { reading: Reading; view: View }) {
 export default function Article(props: {
     reading: Reading;
     shown: InsightReading;
+    /** 各节按摆出来的次序排好 */
+    sections: InsightSection[];
     view: View;
     context: BlockContext;
 }) {
@@ -412,7 +414,7 @@ export default function Article(props: {
             <Show when={props.shown.abstract_only}>
                 <p class="insight-aside">{s.abstractOnly}</p>
             </Show>
-            <For each={props.shown.sections}>
+            <For each={props.sections}>
                 {(section) => (
                     <Section
                         section={section}

@@ -486,6 +486,38 @@ describe("早期的文字版", () => {
         expect(folded()).toEqual([]);
     });
 
+    describe("成对的数", () => {
+        const told = section(
+            "evidence",
+            prose("- 甲为 60.0% 对 30.0%。[1]\n- 乙也一样。", cite(4)),
+        );
+
+        it("画在说到它们的那句话下面，读屏不念第二遍", async () => {
+            serveInsight({
+                reading: reading({ legacy: true, sections: [told] }),
+            });
+            await open();
+            const figure = document.querySelector("li > .insight-pairs")!;
+            expect(figure.previousElementSibling!.textContent).toContain(
+                "30.0%",
+            );
+            expect(figure.getAttribute("aria-hidden")).toBe("true");
+            expect(words(".insight-pairs .lead")).toEqual(["60.0%"]);
+            expect(
+                [...figure.querySelectorAll("i")].map((bar) =>
+                    bar.style.getPropertyValue("--share"),
+                ),
+            ).toEqual(["1", "0.5"]);
+        });
+
+        it("新版自己有图，正文里的不再画", async () => {
+            serveInsight({ reading: reading({ sections: [told] }) });
+            await open();
+            expect(words("li")).toHaveLength(2);
+            expect(document.querySelector(".insight-pairs")).toBeNull();
+        });
+    });
+
     it("不会自己重写，点了换成新版才写", async () => {
         const server = serveInsight({ reading: early() });
         await open();

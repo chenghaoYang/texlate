@@ -160,11 +160,56 @@
 [data-early] .insight-section > .insight-verdict {
     font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
 }
+/* 成对的数：两根细横条，数写在条末。一句里有两对时并排，放不下就上下排 */
+.insight-pairs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 32px;
+    max-width: var(--line);
+    margin-block: 8px 12px;
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.insight-pairs > div {
+    flex: 1 1 200px;
+    max-width: 320px;
+}
+.insight-pairs p {
+    margin-bottom: 1px;
+    color: var(--ink-2);
+}
+.insight-pairs div > div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 18px;
+}
+.insight-pairs i {
+    flex: none;
+    width: max(2px, var(--share) * (100% - 6.5em));
+    height: 8px;
+    border-radius: 0 3px 3px 0;
+    background: var(--mark);
+}
+.insight-pairs span {
+    color: var(--ink-2);
+    white-space: nowrap;
+}
+.insight-pairs .lead i {
+    background: var(--accent);
+}
+.insight-pairs .lead span {
+    color: var(--ink);
+    font-weight: 600;
+}
 .insight-folded {
     position: relative;
 }
 .insight-folded :is(.block + .block, .bk-prose > :nth-child(n + 3)),
-.insight-folded .bk-prose > :first-child:not(h3) ~ * {
+.insight-folded .bk-prose > :first-child:not(h3) ~ *,
+.insight-folded .insight-pairs {
     display: none;
 }
 .insight-folded .bk-prose > :not(h3) {
