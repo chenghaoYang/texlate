@@ -99,3 +99,20 @@ it("没译成的在这里写明原因，并给出下一步", async () => {
     await choose("改用网页版翻译", trouble);
     expect(translate.mock.calls[0][1]?.options).toEqual({ source: "html" });
 });
+
+it("从简介里弹出的菜单贴着点的那个按钮，不管焦点在哪里", async () => {
+    await open();
+    vi.spyOn(api, "files").mockResolvedValue({
+        artifacts: { zh_pdf: { url: "/api/files/a/zh.pdf" } },
+    } as never);
+    const button = $$(".lib-info-files button").find(
+        (el) => text(el) === "下载…",
+    )!;
+    button.getBoundingClientRect = () =>
+        ({ left: 300, top: 500, bottom: 520 }) as DOMRect;
+    // 与 WebKit 一样，点了按钮焦点也不在它身上
+    expect(document.activeElement).not.toBe(button);
+    await choose("下载…", info());
+    const { left, top } = $$(".ui-menu")[0].style;
+    expect([left, top]).toEqual(["300px", "524px"]);
+});
