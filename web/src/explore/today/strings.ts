@@ -46,6 +46,24 @@ export const s = pick(
             "放进几篇论文，这里每天会有一期：今天值得读哪篇，几篇之间怎么接上，还有什么没人回答。",
         addPaper: "翻译一篇论文",
         toCharts: "看看榜单",
+        choose: "先选几个方向",
+        chooseText:
+            "选好马上排出今天这一期，论文来自arXiv和alphaXiv。以后你收进论文库的论文，也会算进来。",
+        chooseFew: "论文还少，先选几个方向",
+        chooseFewText:
+            "论文库里的论文还排不出一期。选几个方向，马上从arXiv和alphaXiv上找论文来排。",
+        topics: (names: readonly string[]) => names.join("、"),
+        chooseHint: "可以选好几个",
+        chosen: (n: number) => `已选${n}个`,
+        start: "排出今天这一期",
+        skip: "先跳过",
+        toChoose: "选几个方向",
+        rechoose: "改选方向",
+        searchingText:
+            "正在arXiv和alphaXiv上找这几个方向近来的论文，大约要半分钟。",
+        nothingTitle: "没有查到新论文",
+        nothingText:
+            "arXiv和alphaXiv都没有答复，多半是没有联网。连上以后再试一次。",
         fewTitle: "论文还少，排不出一期",
         fewText: "论文库里的论文还少，能说的不多。再放几篇进来，故事会多起来。",
         downTitle: "没有连上本机服务",
@@ -64,6 +82,7 @@ export const s = pick(
         finished: "今天看完了",
         finishedText: "明天打开时会有新的一期。",
         finishedPast: "这一期看完了",
+        finishedShort: "今天先到这里",
         wish: "明天想多看什么",
         wishHint: "选中的会记成关注的方向，明天多找这方面的新论文。",
         wished: (names: readonly string[]) =>
@@ -131,6 +150,24 @@ export const s = pick(
             "Add a few papers and an issue appears here each day: what is worth reading, how papers connect, and what nobody has answered yet.",
         addPaper: "Translate a paper",
         toCharts: "See the charts",
+        choose: "Pick a few topics to start with",
+        chooseText:
+            "Today’s issue is put together right away from papers on arXiv and alphaXiv. Papers you add to your library later will count too.",
+        chooseFew: "Not many papers yet, so pick a few topics",
+        chooseFewText:
+            "Your library is too small for an issue of its own. Pick a few topics and one is put together right away from arXiv and alphaXiv.",
+        topics: (names: readonly string[]) => names.join(", "),
+        chooseHint: "Pick as many as you like",
+        chosen: (n: number) => `${n} selected`,
+        start: "Make today’s issue",
+        skip: "Skip for now",
+        toChoose: "Pick topics",
+        rechoose: "Change topics",
+        searchingText:
+            "Looking for recent papers on these topics on arXiv and alphaXiv. This takes about half a minute.",
+        nothingTitle: "No new papers found",
+        nothingText:
+            "Neither arXiv nor alphaXiv answered, most likely because you’re offline. Try again once you’re connected.",
         fewTitle: "Not enough papers for an issue yet",
         fewText:
             "Your library is still small, so there isn’t much to say yet. Add a few more papers and more stories will appear.",
@@ -151,6 +188,7 @@ export const s = pick(
         finished: "That’s all for today",
         finishedText: "There’ll be a new issue when you open the app tomorrow.",
         finishedPast: "You’ve read this whole issue",
+        finishedShort: "That’s it for today",
         wish: "What would you like more of tomorrow?",
         wishHint:
             "Your picks become topics you follow, and tomorrow’s issue looks for more papers on them.",

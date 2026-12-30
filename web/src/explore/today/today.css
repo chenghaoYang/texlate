@@ -82,6 +82,11 @@
     display: grid;
     gap: var(--gap-4);
 }
+/* 在眼前等出来的一期淡入，打开时就有的直接画出来 */
+.today-rows.awaited,
+.today-rows.awaited ~ * {
+    animation: ui-fade-in 0.4s ease-out;
+}
 .today-row {
     display: flex;
     gap: var(--gap-4);
@@ -754,7 +759,6 @@
     background: var(--print);
     transition: width 0.8s ease-out;
 }
-/* 还没有应答：过一会儿才显出占位，通常看不到 */
 /* 还没有内容时先摆出版面的样子，字等确实慢了再出来 */
 .today-waiting {
     position: relative;
