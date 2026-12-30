@@ -507,6 +507,15 @@ describe("时间刻度", () => {
         // 放得够大时一个一月也看不见，全靠它
         expect(alone).toBeGreaterThan(0);
     });
+
+    it("论文只有一个月的，往前补出半年，不画还没到的月份", async () => {
+        const { chart } = await openDesk(atlasOf(1));
+        await press("2");
+        const { month } = chart.papers[0];
+        const names = ticks();
+        expect(names.at(-1)).toBe(`${(month! % 12) + 1} 月`);
+        expect(names.length).toBeGreaterThan(3);
+    });
 });
 
 describe("按时间排列时，几行照看得见的地方排", () => {

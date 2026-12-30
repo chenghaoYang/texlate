@@ -45,14 +45,15 @@ const boxOf = ({ width, height }: Page) =>
 /**
  * 时间轴。论文多集中在最近几个月，均匀的刻度会让它们挤成一条线，
  * 所以六成宽度按论文多少分配，四成按时间均分；年份线因此有疏有密。
+ * 至少画半年，不够的往前补，不画还没到的月份。
  */
 export function timeScale(
     months: readonly number[],
     left: number,
     right: number,
 ): TimeScale {
-    const first = Math.min(...months);
-    const last = Math.max(...months, first + 5) + 1;
+    const last = Math.max(...months) + 1;
+    const first = Math.min(...months, last - 6);
     const span = last - first;
     const heap = new Float64Array(span + 1);
     for (const month of months)
