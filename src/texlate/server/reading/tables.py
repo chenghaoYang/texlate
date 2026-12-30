@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import read_arguments, spec_of
+from texlate.server.reading.inline import plain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -45,7 +46,7 @@ _RULES: Final[Mapping[str, str]] = {
 }
 #: 只跨几列的横线 → 列数之后还有哪些参数。
 _PARTIAL: Final[Mapping[str, str]] = {"cmidrule": "", "cline": "", "Xcline": "m"}
-_RULE: Final = re.compile(rf"\s*\\({'|'.join((*_RULES, *_PARTIAL))})(?![A-Za-z@])\*?")
+_RULE: Final = re.compile(r"\s*\\([A-Za-z@]+)\*?")
 _FULL: Final = frozenset({"midrule", "hline", "Xhline", "specialrule", "hdashline"})
 _SPAN: Final = re.compile(r"(\d{1,9})\s*(?:-+\s*(\d{1,9}))?")
 _TRIM: Final = re.compile(r"\s*\([^()]*\)")
@@ -154,7 +155,7 @@ class _TableReader:
         for spans in self._split(start, end):
             row = _Row()
             first = self._prefix(row, *spans[0])
-            if row.rule and self.rows and self.head is None:
+            if row.rule and self.rows and (self.head is None or self._panel_header()):
                 self.head = len(self.rows)
                 row.rule = False
             row.cells = self._cells([(first, spans[0][1]), *spans[1:]])
@@ -168,6 +169,20 @@ class _TableReader:
         for index in range(len(self.rows)):
             self._join_rows(index, head)
         return self._close_up(head)
+
+    def _panel_header(self) -> bool:
+        """通栏标题与列名之间也可能画线。标题后直接跟数据时，第一行数据仍属正文。"""
+        if self.head != 1 or len(self.rows) != self.head + 1:
+            return False
+        title, names = self.rows
+        return (
+            title.cells[0].get("span") == len(self.align)
+            and len(names.cells) > 1
+            and not any(
+                re.match(r"^\$?[+−-]?\d", plain(cell.get("en", [])))
+                for cell in names.cells[1:]
+            )
+        )
 
     def _split(self, start: int, end: int) -> Iterator[list[Span]]:
         """按最外层的换行与 ``&`` 切成行和单元格。"""
@@ -193,19 +208,29 @@ class _TableReader:
         """读完行首的横线与底色命令，返回第一格内容的起点。"""
         pos = start
         while (match := _RULE.match(self.view, pos)) and match.end() <= end:
-            name, pos = match[1], match.end()
+            name = match[1]
             if name in _PARTIAL:
-                pos = self._partial(pos)
+                pos = self._partial(row, match.end())
                 _, pos = read_arguments(self.view, pos, _PARTIAL[name])
                 continue
-            _, pos = read_arguments(self.view, pos, _RULES[name])
+            if name not in _RULES:
+                # 自定义横线和定位记号都可能包在 \noalign 里；仅横线分隔表头。
+                macro = self.texts.paper.macros.get(name)
+                if not macro or not re.fullmatch(
+                    r"\\noalign\s*\{.*\}", macro.body.strip(), re.DOTALL
+                ):
+                    break
+                _, pos = read_arguments(self.view, match.end(), "m" * macro.args)
+                row.rule = row.rule or r"\hrule" in macro.body
+                continue
+            _, pos = read_arguments(self.view, match.end(), _RULES[name])
             row.rule = row.rule or name in _FULL
             row.tint = row.tint or name == "rowcolor"
             if name.startswith("end"):
                 self._page_part(name)
         return pos
 
-    def _partial(self, pos: int) -> int:
+    def _partial(self, row: _Row, pos: int) -> int:
         r"""``\cmidrule(lr){2-4}`` 画在上一行的下面。"""
         _, pos = read_arguments(self.view, pos, "o")
         if trim := _TRIM.match(self.view, pos):
@@ -214,7 +239,10 @@ class _TableReader:
         found = _SPAN.search(self.view, *spans[0]) if spans[0] else None
         if found and self.rows:
             last = int(found[2] or found[1])
-            self.rows[-1].under.append([int(found[1]) - 1, last - 1])
+            first = int(found[1])
+            self.rows[-1].under.append([first - 1, last - 1])
+            if first == 1 and last == len(self.align) and self.head is None:
+                row.rule = True
         return pos
 
     def _page_part(self, name: str) -> None:
