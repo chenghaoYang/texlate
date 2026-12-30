@@ -22,7 +22,7 @@ PDF.js 的批注管理者照「整个窗口就是一份 PDF」写成，`editorMa
 
 ## 重排视图（`web/src/reader/reading/`）
 
-重排视图不用 PDF，把整篇论文排成一栏网页。内容来自 `GET /api/task/{task_id}/reading`：服务端解析 LaTeX 源码，与 `dual.json` 的译文对齐，给出按阅读顺序排列的双语内容块。`reader` 响应的 `reflow` 表示有没有源码，没有时阅读器不提供这种视图，接口返回 `no_latex_source`。解析不了的命令和还原不出的占位符按源码原样写出，不丢内容。
+重排视图不用 PDF，把整篇论文排成一栏网页。内容来自 `GET /api/task/{task_id}/reading`：服务端解析 LaTeX 源码，与 `dual.json` 的译文对齐，给出按阅读顺序排列的双语内容块。`reader` 响应的 `reflow` 表示有没有源码，没有时阅读器不提供这种视图，接口返回 `no_latex_source`。解析不了的命令和还原不出的占位符按源码原样写出，不丢内容。代码照原样排，`\lstinputlisting` 这类命令指到的文件也读进来。
 
 章节、图表、公式、定理和列表的编号按 LaTeX 的规矩数出来，与 PDF 上印的一致。文档类自带的编号写法和定理环境在论文源码里看不到，写在 `src/texlate/server/reading/classes.py`；没有列出的类按 `article` 编号。论文自己给图表起了叫法的，图题和引用都照它写，例如「Prompt 1」。
 

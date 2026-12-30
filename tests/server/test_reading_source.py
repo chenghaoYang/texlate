@@ -524,16 +524,42 @@ def test_wrapped_algorithms_do_not_use_up_figure_numbers(tmp_path: Path) -> None
     assert [c.kind for c in outline.captions] == ["algorithm", "figure"]
 
 
-def test_listing_options_carry_its_caption_and_label(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [
+        (r"style=x,caption={A \emph{prompt}.}, label={lst}", r"A \emph{prompt}."),
+        ("label=lst, caption=Sums $a_{1,2}$ in C , style=x", "Sums $a_{1,2}$ in C"),
+        ("caption={[Short]Long one.},label = lst", "Long one."),
+    ],
+)
+def test_listing_options_carry_its_caption_and_label(
+    tmp_path: Path, options: str, words: str
+) -> None:
     source = _source(
         tmp_path,
-        "\\begin{lstlisting}[style=x,caption={A \\emph{prompt}.}, label={lst}]\n"
-        "\\caption{no}\n\\end{lstlisting}",
+        f"\\begin{{lstlisting}}[{options}]\n\\caption{{no}}\n\\end{{lstlisting}}",
     )
     outline = read_outline(source)
     assert outline.labels["lst"].kind == "listing"
     (caption,) = outline.captions
-    assert source.text[caption.start : caption.end] == "A \\emph{prompt}."
+    assert source.text[caption.start : caption.end] == words
+
+
+def test_only_listings_with_a_caption_are_numbered(tmp_path: Path) -> None:
+    listing = "\\begin{lstlisting}[%s]\nx\n\\end{lstlisting}\n"
+    outline = _outline(
+        tmp_path,
+        "\\section{A}\\section{B}"
+        + listing % "title={hello.c},label=titled"
+        + listing % "caption=First,label=first",
+    )
+    assert {key: _number(outline, key) for key in outline.labels} == {
+        "titled": "2",
+        "first": "1",
+    }
+    kinds = [outline.labels[key].kind for key in ("titled", "first")]
+    assert kinds == ["section", "listing"]
+    assert [caption.number for caption in outline.captions] == ["", "1"]
 
 
 # -------------------------------------------------------------- 命令与行内片段
@@ -687,3 +713,14 @@ def test_placeholders_verbatim_and_unknown_commands_never_lose_text() -> None:
 def test_drawings_inside_captions_are_skipped() -> None:
     tex = r"Dashed (\tikz[baseline]{\draw (0,0) -- (1,0);}) lines \draw[red] (0,0); end"
     assert plain(_read(tex)) == "Dashed lines end"
+
+
+@pytest.mark.parametrize(
+    "drawing",
+    [
+        r"\tikz[baseline=(x.base)]\node[fill=blue!15, inner sep=2pt] (x) {\textbf{8; 9}};",
+        r"\tikz{\node[draw, label={[red]above:n}] (x) at (0,0) {8; 9}; \draw (x);}",
+    ],
+)
+def test_words_decorated_by_a_drawing_are_shown(drawing: str) -> None:
+    assert plain(_read(f"up to {drawing} percent")) == "up to 8; 9 percent"
