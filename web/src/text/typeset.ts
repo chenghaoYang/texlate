@@ -117,13 +117,15 @@ const breadth = (text = ""): number =>
         0,
     );
 
-/** 末尾几个词该留在一行，说明文字的最后一行就不会只剩一两个字 */
+/** 末尾几个词该留在一行，说明文字的最后一行就不会只剩一两个字。很短的字不能连到只在开头剩下
+ *  一两个字，那样轮到第一行孤零零 */
 export function lastFew(words: string[]): number {
+    const whole = breadth(words.join(""));
     let count = 1;
     let width = breadth(words.at(-1));
     while (count < words.length && width < LAST_LINE) {
         width += breadth(words[words.length - count - 1]);
-        if (width > LAST_PIECE) break;
+        if (width > LAST_PIECE || whole - width < LAST_LINE) break;
         count++;
     }
     return count;
