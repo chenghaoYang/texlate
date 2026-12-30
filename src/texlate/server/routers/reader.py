@@ -14,7 +14,7 @@ from texlate.compile.align import (
     read_align_cache_fast,
     sentmap_absent_in_fresh_cache,
 )
-from texlate.core.fs import atomic_json, sha256_file
+from texlate.core.fs import atomic_json, read_saved, sha256_file
 from texlate.server.common import confine_task_path
 from texlate.server.http import _json_error
 from texlate.server.reading.paper import has_source
@@ -136,23 +136,28 @@ def _resolve_dual_path(
     return confine_task_path(task_root, dual_rel, must_exist=False)
 
 
+def _saved_reading(folder: Path) -> dict[str, Any]:
+    """上次读到哪里，没有或内容坏了时为空。
+
+    一时读不出来抛 ``UnreadableError``，不当成从头读起：接着存的新位置会把原来的盖掉。
+    """
+    raw = read_saved(folder / "reading.json", "阅读进度")
+    try:
+        saved = json.loads(raw) if raw else None
+    except ValueError:
+        saved = None
+    return saved if isinstance(saved, dict) else {}
+
+
 def _load_dual_and_reading(
-    dual_path: Path, rpath: Path
+    dual_path: Path, folder: Path
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not dual_path.is_file():
         raise FileNotFoundError(dual_path)
     data: Any = json.loads(dual_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise TypeError
-    reading_data: dict[str, Any] = {}
-    try:
-        if rpath.is_file():
-            raw_reading = json.loads(rpath.read_text(encoding="utf-8"))
-            if isinstance(raw_reading, dict):
-                reading_data = raw_reading
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        reading_data = {}
-    return cast("dict[str, Any]", data), reading_data
+    return cast("dict[str, Any]", data), _saved_reading(folder)
 
 
 def _read_sentmap_sha(path: Path) -> str | None:
@@ -169,13 +174,8 @@ _PLACE = ("positions", "spot", "active", "mode", "zoom", "sync", "swapped")
 
 def _save_reading(folder: Path, given: dict[str, Any]) -> None:
     """并进 ``reading.json``：没有提到的保持原样，两栏的位置分开记，停留的秒数累加。"""
-    path = folder / "reading.json"
     folder.mkdir(parents=True, exist_ok=True)
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = None
-    kept: dict[str, Any] = saved if isinstance(saved, dict) else {}
+    kept = _saved_reading(folder)
     merged = kept | {name: given[name] for name in _PLACE if name in given}
     before = kept.get("positions")
     if isinstance(before, dict) and "positions" in given:
@@ -183,7 +183,7 @@ def _save_reading(folder: Path, given: dict[str, Any]) -> None:
     if stayed := given.get("seconds"):
         so_far = kept.get("seconds")
         merged["seconds"] = stayed + (so_far if isinstance(so_far, int | float) else 0)
-    atomic_json(path, merged)
+    atomic_json(folder / "reading.json", merged)
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 挂载 reader 端点与路径校验
@@ -237,10 +237,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 挂
         if dual_path is None:
             return _json_error(404, "dual.json 未产出", "not_found")
 
-        rpath = task_root / "reading.json"
         try:
             dual, reading = await asyncio.to_thread(
-                _load_dual_and_reading, dual_path, rpath
+                _load_dual_and_reading, dual_path, task_root
             )
         except FileNotFoundError:
             return _json_error(404, "dual.json 未产出", "not_found")

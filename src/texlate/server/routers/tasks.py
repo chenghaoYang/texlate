@@ -16,7 +16,6 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter
 from sse_starlette.sse import EventSourceResponse
 
-from texlate.arxiv.fetch import ARXIV_HOST, DEFAULT_UA, _parse_head, _src_url
 from texlate.arxiv.id import normalize_arxiv_id, valid_id
 from texlate.pipeline.share import task_cache_key
 from texlate.server.common import confine_task_path, slim_terminal_tasks
@@ -54,14 +53,12 @@ from texlate.server.store import (
     TransitionError,
     row_json,
 )
-from texlate.server.ttlcache import LoopClientPool, _TtlCache
+from texlate.server.ttlcache import _TtlCache
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    import httpx
-
-    from texlate.arxiv.fetch import HeadInfo
+    from texlate.server.explore.sources import Sources
     from texlate.server.routers.deps import AppDeps
 
 _ALL_STATUSES = ACTIVE_STATUSES | TERMINAL_STATUSES
@@ -74,45 +71,26 @@ _RETRY_BODY_DEFAULT = Body(default_factory=RetryRequest)
 _versions_cache = _TtlCache[dict[str, Any]](ttl=1800, max_entries=256)
 
 
-def _new_arxiv_client() -> httpx.AsyncClient:
-    """本环懒建 arXiv 只读 HEAD 客户端。"""
+async def _latest_version(sources: Sources, base: str) -> int | None:
+    """这一篇在 arXiv 上最新是第几版，说不出时为 ``None``；没有问成的转成标准错误。
+
+    与探索共用每天的 arXiv 请求份额，离线或份额用完时不发出请求。
+    """
     import httpx  # noqa: PLC0415 -- 重依赖惰性加载
 
-    return httpx.AsyncClient(
-        timeout=httpx.Timeout(10.0),
-        follow_redirects=True,
-        headers={"User-Agent": DEFAULT_UA, "Accept": "*/*"},
-    )
-
-
-_arxiv_clients = LoopClientPool(_new_arxiv_client, label="arxiv_versions")
-
-
-def _arxiv_client() -> httpx.AsyncClient:
-    """取当前事件循环的共享 arXiv 客户端。"""
-    return _arxiv_clients.get()
-
-
-async def aclose_clients() -> None:
-    """尽力关闭全部事件循环桶内的 arXiv HEAD 客户端。"""
-    await _arxiv_clients.aclose_all()
-
-
-async def _head_arxiv_src(base: str) -> HeadInfo:
-    """轻量 ``HEAD /src/{base}``（解析最新版本号；404/上游异常转标准 API 错误）。"""
-    import httpx  # noqa: PLC0415 -- 重依赖惰性加载
-
-    url = _src_url(ARXIV_HOST, base, None)
     try:
-        resp = await _arxiv_client().head(url)
-    except httpx.HTTPError as e:
+        head = await sources.latest(base)
+    except (httpx.RequestError, OSError) as e:
         log.warning("arxiv HEAD %s failed: %s", base, e)
         raise _api_error(502, "arxiv upstream error", "arxiv_upstream") from e
-    if resp.status_code == HTTPStatus.NOT_FOUND:
+    if head is None:
+        raise _api_error(503, "离线，或今天的 arXiv 查询已用完", "arxiv_unavailable")
+    if head.http_status == HTTPStatus.NOT_FOUND:
         raise _api_error(404, f"arxiv paper not found: {base}", "arxiv_not_found")
-    if resp.status_code != HTTPStatus.OK:
-        raise _api_error(502, f"arxiv upstream: {resp.status_code}", "arxiv_upstream")
-    return _parse_head(resp, str(resp.url), None)
+    if head.http_status != HTTPStatus.OK:
+        raise _api_error(502, f"arxiv upstream: {head.http_status}", "arxiv_upstream")
+    latest = head.resolved_version or 0
+    return latest if 1 <= latest <= _ARXIV_VERSION_MAX else None
 
 
 _RETRANSLATE_CURSOR = "X-Texlate-Retranslate-Cursor"
@@ -231,13 +209,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901, PLR0915 -- 端
         cached = _versions_cache.get(base)
         if cached is not None:
             return JSONResponse(cached)
-        head = await _head_arxiv_src(base)
-        latest = (
-            head.resolved_version
-            if head.resolved_version is not None
-            and 1 <= head.resolved_version <= _ARXIV_VERSION_MAX
-            else None
-        )
+        latest = await _latest_version(app.state.explore_sources, base)
         body: dict[str, Any] = {
             "arxiv_id": base,
             "latest": latest,

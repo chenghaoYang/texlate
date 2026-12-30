@@ -42,7 +42,6 @@ from texlate.server.routers import (
     insights,
     refs,
     register_routers,
-    tasks,
 )
 from texlate.server.runner import (
     RunContext,
@@ -167,7 +166,6 @@ def create_app(  # noqa: C901, PLR0913, PLR0915 -- 装配阶梯 + 闭包面平�
             bus.close_all()
             await discover.aclose_clients()
             await refs.aclose_clients()
-            await tasks.aclose_clients()
             store.close()
 
     app = FastAPI(title="texlate-server", version=__version__, lifespan=lifespan)

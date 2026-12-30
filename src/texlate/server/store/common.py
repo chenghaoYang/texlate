@@ -67,13 +67,10 @@ def row_json(row: Mapping[str, Any], key: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-#: 库的版本：7 起有分组、高亮、最近删除与阅读标记，6 是只有任务与译块的旧库
+#: 库的版本，只用来认出更新的库。补表补列看实际缺什么，见 ``store.upgrade``
 SCHEMA_VERSION: Final = 7
 
 DDL = f"""
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS tasks (
   id            TEXT PRIMARY KEY,
   kind          TEXT NOT NULL,
@@ -340,14 +337,29 @@ class StoreError(Exception):
     """store 层异常基类。"""
 
 
-class NewerDatabaseError(StoreError):
-    """库是更新的版本写的，这一版不认识；文件没有动过，文本可直接展示。"""
+class UnsupportedDatabaseError(StoreError):
+    """这一版打不开的库；文件没有动过，文本可直接展示。"""
+
+
+class NewerDatabaseError(UnsupportedDatabaseError):
+    """库是更新的版本写的。"""
 
     def __init__(self, path: Path, found: int) -> None:
         """``found`` 是库里记的版本号。"""
         super().__init__(
             f"{path} 是较新的 texlate 写的（数据库版本 {found}，这一版只认到"
             f" {SCHEMA_VERSION}）。请用新版打开，文件没有动过"
+        )
+
+
+class OlderDatabaseError(UnsupportedDatabaseError):
+    """库早于第一个发布版，或者不是 texlate 的。"""
+
+    def __init__(self, path: Path, table: str, lost: list[str]) -> None:
+        """``lost`` 是 ``table`` 缺的、补不出内容的列。"""
+        super().__init__(
+            f"{path} 早于 texlate v0.1.0，或者不是 texlate 的库（{table} 表没有"
+            f" {'、'.join(lost)}）。请先用 v0.1.1 打开一次再换回来，文件没有动过"
         )
 
 

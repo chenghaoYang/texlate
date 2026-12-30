@@ -144,7 +144,7 @@ async def translate_tree_async(
             stats[r.status] += 1
         else:
             stats["fault"] += 1
-        if delivered(r):
+        if delivered(r.status, r.translation):
             by_file.setdefault(fidx, {})[cid] = r.translation
         for w in r.warnings:
             key = w.split(":", 1)[0][:60]

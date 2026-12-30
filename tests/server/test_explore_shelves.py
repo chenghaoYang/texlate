@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from time import tzset
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from explore_library import DAY, NOW, Shelf, library, outside, paper, reference
 
 from texlate.server.explore.shelves import Row, shelves
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from texlate.server.explore.corpus import Corpus
 
 _CITED = [f"2504.1000{i}" for i in range(5)]
@@ -105,8 +109,26 @@ def test_weekend_puts_new_papers_last() -> None:
     assert list(_rows(quiet=True)) == ["cocited", "similar", "fresh"]
 
 
-def test_shelf_says_when_the_last_check_was_long_ago() -> None:
+@pytest.fixture
+def zone(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", request.param)
+        tzset()
+        yield
+    tzset()
+
+
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    [("UTC", 23), ("America/New_York", 23), ("Asia/Shanghai", 24)],
+    indirect=["zone"],
+)
+@pytest.mark.usefixtures("zone")
+def test_shelf_says_when_the_last_check_was_long_ago(day: int) -> None:
+    """日期按这台电脑的时区写，上海已经是第二天时别处还是前一天。"""
     assert _rows(checked=NOW - DAY)["fresh"].shelf.note.startswith("arXiv近14天")
     assert _rows(checked=NOW - 6 * DAY)["fresh"].shelf.note == (
-        "上次联网查到12月24日为止"
+        f"上次联网查到12月{day}日为止"
     )

@@ -1021,6 +1021,27 @@ class TestReaderGet:
         saved = client.get(f"/api/task/{tid}/reader").json()["reading"]
         assert (saved["mode"], saved["spot"]) == ("reading", spot)
 
+    def test_a_place_that_cannot_be_read_right_now_is_not_overwritten(
+        self, client: TestClient
+    ) -> None:
+        tid = mk_api_task(client, ARXIV)
+        _write_dual(client, tid, {"documents": {}, "chunks": []})
+        url = f"/api/task/{tid}/reader/position"
+        spot = {"original": {"page": 9, "fraction": 0.5}}
+        client.put(url, json={"positions": spot, "seconds": 60})
+        path = client.app.state.data_dir / "tasks" / tid / "reading.json"
+        path.chmod(0)
+        # 打开时如实报错，否则阅读器会从头打开，再把开头存成读到的位置
+        opened = client.get(f"/api/task/{tid}/reader")
+        put = client.put(url, json={"zoom": "150%"})
+        path.chmod(0o600)
+        for each in (opened, put):
+            assert each.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+            assert each.json()["detail"] == "阅读进度一时读不出来，请再试一次"
+        client.put(url, json={"zoom": "150%", "seconds": 5})
+        saved = client.get(f"/api/task/{tid}/reader").json()["reading"]
+        assert saved == {"positions": spot, "seconds": 65, "zoom": "150%"}
+
 
 class TestReaderPut:
     def test_document_version_mismatch_409(self, client: TestClient) -> None:
