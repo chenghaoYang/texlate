@@ -74,6 +74,7 @@ export const s = pick(
         uploading: (percent: number) => `正在上传 ${percent}%`,
         handling: "已上传，正在处理…",
         noKey: "还没有可用的模型。",
+        resting: "渠道刚才出过错，暂时停用。过几分钟再试，或换个模型。",
         addKey: "去设置里添加",
         keyNote: "填一个临时密钥继续，只用于这一次。",
         keyField: "临时密钥",
@@ -229,6 +230,8 @@ export const s = pick(
         uploading: (percent: number) => `Uploading ${percent}%`,
         handling: "Uploaded. Processing…",
         noKey: "No model is set up yet.",
+        resting:
+            "The provider just failed and is paused. Try again in a few minutes, or choose another model.",
         addKey: "Add one in Settings",
         keyNote: "Enter a temporary key to go on. It is used only this once.",
         keyField: "Temporary key",

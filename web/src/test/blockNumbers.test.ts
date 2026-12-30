@@ -1,26 +1,40 @@
 // 数字怎样写：小数位、千分位、单位和好坏方向。
 import { describe, expect, it } from "vitest";
 import {
-    decimals,
+    formatterFor,
     grouped,
     linear,
     num,
     readNumber,
     splitValue,
     tickLabels,
+    withAxisUnit,
 } from "../blocks/numbers";
+
+/** 一组数各写成什么 */
+const written = (...values: number[]) => values.map(formatterFor(values));
 
 describe("小数位", () => {
     it("一组数对齐到最多的那一位，最多四位", () => {
-        expect(decimals([1, 2.5, 3.25])).toBe(2);
-        expect(decimals([0.123456])).toBe(4);
+        expect(written(1, 2.5, 3.25)).toEqual(["1.00", "2.50", "3.25"]);
+        expect(written(0.123456)).toEqual(["0.1235"]);
+    });
+
+    it.each([
+        ["728 旁边有 2.5", [728, 2.5], ["728", "2.5"]],
+        ["100 旁边有 99.8", [100, 99.8, 63.8], ["100", "99.8", "63.8"]],
+        ["12.5 旁边有 2.51", [12.5, 2.51], ["12.5", "2.51"]],
+        ["负数也一样", [-728, 2.5], ["−728", "2.5"]],
+        ["够得上时照样补齐", [56, 43.1, 37.8], ["56.0", "43.1", "37.8"]],
+        ["0 跟着大家写", [0, 0.25, 0.5], ["0.00", "0.25", "0.50"]],
+    ])("补齐时不写得比最细的那个还精确：%s", (_, values, texts) => {
+        expect(written(...values)).toEqual(texts);
     });
 
     it("很小的数写到第三位有效数字，不写成另一个数", () => {
         expect(num(0.00015)).toBe("0.00015");
         expect(num(0.000123456)).toBe("0.000123");
-        const rates = [0.00015, 0.00012, 0.00024];
-        expect(rates.map((rate) => num(rate, decimals(rates)))).toEqual([
+        expect(written(0.00015, 0.00012, 0.00024)).toEqual([
             "0.00015",
             "0.00012",
             "0.00024",
@@ -29,8 +43,8 @@ describe("小数位", () => {
     });
 
     it("相加留下的尾数不算小数位", () => {
-        expect(decimals([0.1 + 0.2, 0.9])).toBe(1);
-        expect(decimals([1.1 * 100])).toBe(0);
+        expect(written(0.1 + 0.2, 0.9)).toEqual(["0.3", "0.9"]);
+        expect(written(1.1 * 100)).toEqual(["110"]);
     });
 });
 
@@ -113,4 +127,14 @@ it("读数时认得千分位、负号和 K、M 这类缩写", () => {
 it("负零不带负号，极小的数写成科学记数", () => {
     expect(num(-0.00001, 2)).toMatch(/10⁻⁵$/);
     expect(num(-0.001, 2)).toBe("0.00");
+});
+
+it.each([
+    ["总延迟", "ms", "总延迟 (ms)"],
+    ["耗时（需实测）", "秒", "耗时（需实测）(秒)"],
+    ["帧数", "帧", "帧数"],
+    ["每帧词元", "个", "每帧词元"],
+    ["奖励", "", "奖励"],
+])("坐标轴的名字带上单位，已经写着的不重复：%s + %s", (name, unit, shown) => {
+    expect(withAxisUnit(name, unit)).toBe(shown);
 });

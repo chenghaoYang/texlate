@@ -27,6 +27,7 @@ import {
 } from "../explore/papers";
 import { currentLang } from "../i18n";
 import MathText, { hasMath } from "../text/MathText";
+import { langOf } from "../text/typeset";
 import Title from "../ui/Title";
 import { gistOf } from "./gist";
 import { glanceOf, guideOf } from "./glance";
@@ -45,8 +46,6 @@ function Text(props: { text: string }) {
     );
 }
 
-const english = (text: string) => !/\p{Script=Han}/u.test(text);
-
 /** 名片上没有的用取来的补上；简介与摘要优先界面语言写的那份 */
 function completed(
     own: PaperCard,
@@ -55,7 +54,7 @@ function completed(
 ): PaperCard {
     if (!full) return own;
     const told = (mine: string, theirs: string) =>
-        !mine || (zh && theirs && english(mine) && !english(theirs))
+        !mine || (zh && theirs && langOf(mine) && !langOf(theirs))
             ? theirs
             : mine;
     // 连简介都没有的，题目多半只是编号，或参考文献里的写法
@@ -96,8 +95,7 @@ export default function PeekBody(props: {
     const title = () => titleOf(paper(), zh);
     const only = () => onlyOnAlphaxiv(props.paper);
     const guide = createMemo(() => guideOf(props.paper));
-    const guideLang = () =>
-        english(guide()[0]?.points[0] ?? "") ? "en" : undefined;
+    const guideLang = () => langOf(guide()[0]?.points[0] ?? "");
     /** 没有界面这种语言的导读，给的是另一种 */
     const foreign = () => zh === !!guideLang();
     const gist = createMemo(() => gistOf(paper()));
@@ -157,10 +155,7 @@ export default function PeekBody(props: {
             />
             <div class="peek-text">
                 <header aria-live="polite">
-                    <h2
-                        title={title()}
-                        lang={english(title()) ? "en" : undefined}
-                    >
+                    <h2 title={title()} lang={langOf(title())}>
                         <Title text={title()} />
                     </h2>
                     <Show when={title() !== paper().title}>
@@ -219,10 +214,7 @@ export default function PeekBody(props: {
                             </Show>
                         }
                     >
-                        <p
-                            class="peek-lead"
-                            lang={english(gist().lead) ? "en" : undefined}
-                        >
+                        <p class="peek-lead" lang={langOf(gist().lead)}>
                             <Text text={gist().lead} />
                         </p>
                     </Show>
@@ -268,6 +260,7 @@ export default function PeekBody(props: {
                             <For each={figures()}>
                                 {({ figure, image }) => (
                                     <img
+                                        class="paper-figure"
                                         src={image.url}
                                         width={image.width}
                                         height={image.height}
@@ -285,10 +278,7 @@ export default function PeekBody(props: {
                         </div>
                     </Show>
                     <Show when={gist().rest}>
-                        <p
-                            class="peek-rest"
-                            lang={english(gist().rest) ? "en" : undefined}
-                        >
+                        <p class="peek-rest" lang={langOf(gist().rest)}>
                             <Text text={gist().rest} />
                         </p>
                     </Show>

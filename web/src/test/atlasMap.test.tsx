@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { headOf, otherEnd, type Paper } from "../explore/atlas/chart";
 import { route } from "../router";
-import { atlasOf } from "./_atlas";
+import { singleKeys } from "../ui/keys";
+import { atlasOf, sketch } from "./_atlas";
 import {
     openDesk,
     pass,
@@ -19,6 +20,7 @@ vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
 beforeEach(() => pretendScreen());
 afterEach(() => {
+    singleKeys.set("on");
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -265,6 +267,24 @@ describe("键盘", () => {
         expect(panel()).toBe("两篇之间");
     });
 
+    it("关掉单字符快捷键以后，搜索和缩放照样能用键盘", async () => {
+        const desk = await openDesk(atlasOf(57));
+        singleKeys.set("off");
+        await press("+");
+        expect(desk.zoom()).toBeCloseTo(1);
+        const held = { metaKey: true };
+        await press("=", held);
+        await press("=", held);
+        await press("-", held);
+        expect(desk.zoom()).toBeCloseTo(1.6);
+        await press("0", held);
+        expect(desk.zoom()).toBeCloseTo(1);
+        await press("f", held);
+        expect(document.activeElement).toBe(
+            document.querySelector(".atlas-finder input"),
+        );
+    });
+
     it("Esc 一次退一步：先清搜索，再取消选中，最后回到全图", async () => {
         const desk = await openDesk(atlasOf(57));
         await press("+");
@@ -463,22 +483,154 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     ).toBeGreaterThan(0);
 });
 
-it("系统要求减少动态时，论文直接就位，年份刻度照样写出来", async () => {
-    await openDesk(atlasOf(57));
-    const years = () =>
-        [...document.querySelectorAll(".atlas-ticks span[data-on='1']")]
-            .map((el) => el.textContent)
-            .filter((name) => /^\d{4}$/.test(name));
-    const [meaning, time, citation] =
-        document.querySelectorAll<HTMLElement>(".atlas-lens button");
-    for (const lens of [time, citation]) {
-        lens.click();
+describe("时间刻度", () => {
+    /** 写着的刻度，从左到右 */
+    const ticks = () =>
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                ".atlas-ticks span[data-on='1']:not(.is-undated)",
+            ),
+        ]
+            .map((el) => ({
+                name: el.textContent,
+                x: Number(/\((.+?)px/.exec(el.style.transform)![1]),
+            }))
+            .sort((a, b) => a.x - b.x)
+            .map(({ name }) => name);
+    const year = /\d{4}/;
+
+    it("系统要求减少动态时，论文直接就位，年份照样写出来", async () => {
+        await openDesk(atlasOf(57));
+        const [meaning, time, citation] =
+            document.querySelectorAll<HTMLElement>(".atlas-lens button");
+        for (const lens of [time, citation]) {
+            lens.click();
+            await pass();
+            const years = ticks().filter((name) => year.test(name));
+            expect(years.length, lens.textContent).toBeGreaterThan(1);
+        }
+        meaning.click();
         await pass();
-        expect(years().length, lens.textContent).toBeGreaterThan(1);
-    }
-    meaning.click();
-    await pass();
-    expect(years()).toEqual([]);
+        expect(ticks()).toEqual([]);
+    });
+
+    it("不论放大到哪里，最左边那个都写着是哪一年", async () => {
+        await openDesk(atlasOf(300));
+        await press("2");
+        let alone = 0;
+        for (let i = 0; i < 8; i++) {
+            const [lead, ...rest] = ticks();
+            expect(lead).toMatch(year);
+            if (!rest.some((name) => year.test(name))) alone++;
+            await press("+");
+        }
+        // 放得够大时一个一月也看不见，全靠它
+        expect(alone).toBeGreaterThan(0);
+    });
+
+    it("论文只有一个月的，往前补出半年，不画还没到的月份", async () => {
+        const { chart } = await openDesk(atlasOf(1));
+        await press("2");
+        const { month } = chart.papers[0];
+        const names = ticks();
+        expect(names.at(-1)).toBe(`${(month! % 12) + 1} 月`);
+        expect(names.length).toBeGreaterThan(3);
+    });
+});
+
+describe("按时间排列时，几行照看得见的地方排", () => {
+    const beside = 1440 - 364;
+    const rightmost = ({ chart, at }: DeskKit) =>
+        Math.max(...chart.papers.map((paper) => at(paper)[0]));
+    /** 行首写着的名字，和它们各写在多高 */
+    const heads = (look: string) =>
+        [
+            ...document.querySelectorAll<HTMLElement>(
+                `.atlas-tag.is-${look}:not([data-gone])`,
+            ),
+        ]
+            .map((el) => ({
+                name: el.querySelector("b")!.textContent,
+                y: Number(/, (.+)px/.exec(el.style.transform)![1]),
+            }))
+            .sort((a, b) => a.y - b.y);
+
+    it("信息栏打开就让出右边，关上再排回来；放大着看时不重排，回到全图才排", async () => {
+        const desk = await openDesk(atlasOf(300));
+        await press("2");
+        const wide = rightmost(desk);
+        expect(wide).toBeGreaterThan(beside);
+        await desk.click(desk.at(biggest(desk)[0]));
+        expect(panel()).toBeTruthy();
+        expect(desk.zoom()).toBe(1);
+        expect(rightmost(desk)).toBeLessThan(beside);
+
+        await press("+");
+        const [a, b] = desk.chart.isles.map(({ papers }) => papers[0]);
+        const slope = () => {
+            const [[ax, ay], [bx, by]] = [desk.at(a), desk.at(b)];
+            return (by - ay) / (bx - ax);
+        };
+        const before = slope();
+        await press("Escape");
+        expect(panel()).toBeUndefined();
+        expect(slope()).toBeCloseTo(before);
+        await press("0");
+        expect(slope()).not.toBeCloseTo(before);
+        expect(rightmost(desk)).toBeCloseTo(wide);
+    });
+
+    it("窗口再窄，开着信息栏，行首的名字也一行一行分得开", async () => {
+        const desk = await openDesk(atlasOf(1500));
+        await reshape({ width: 720 });
+        await press("2");
+        await desk.click(desk.at(biggest(desk)[0]));
+        expect(panel()).toBeTruthy();
+        const rows = heads("row");
+        expect(rows).toHaveLength(desk.chart.isles.length);
+        for (let i = 1; i < rows.length; i++)
+            expect(rows[i].y - rows[i - 1].y).toBeGreaterThan(12);
+    });
+
+    it("几行同名时看得出各属哪个大方向：上面写着，窗口太矮就跟在名字后面", async () => {
+        const names = ["甲 · 推理", "甲 · 训练", "乙 · 推理", "乙 · 评测"];
+        await openDesk(
+            sketch({
+                papers: Object.fromEntries(
+                    names.map((cluster, i) => [`${i}`, { cluster, y: i }]),
+                ),
+            }),
+        );
+        await press("2");
+        expect(heads("field").map(({ name }) => name)).toEqual(["甲", "乙"]);
+        expect(heads("row").map(({ name }) => name)).toEqual([
+            "推理",
+            "训练",
+            "推理",
+            "评测",
+        ]);
+        await reshape({ height: 320 });
+        expect(heads("field")).toEqual([]);
+        expect(heads("row").map(({ name }) => name)).toEqual([
+            "推理 · 甲",
+            "训练",
+            "推理 · 乙",
+            "评测",
+        ]);
+    });
+
+    it("拖窗口边时一步到位，不用等论文走过去", async () => {
+        lively();
+        const { chart, at } = await openDesk(atlasOf(57));
+        await press("2");
+        await pass(3000);
+        const old = chart.papers.map(at);
+        await reshape({ width: 1100 });
+        const soon = chart.papers.map(at);
+        expect(soon).not.toEqual(old);
+        await pass(3000);
+        expect(chart.papers.map(at)).toEqual(soon);
+    });
 });
 
 it("换排列的途中一个字也不写，名字在路上就排好，到了马上写出来", async () => {

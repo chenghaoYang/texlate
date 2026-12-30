@@ -1604,7 +1604,7 @@
         "type": "object"
       },
       "ChannelsViewResponse": {
-        "description": "``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。",
+        "description": "``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。\n\n``service`` 是现在提交一篇能不能译。选中的渠道可能还没有密钥，没有渠道时环境变量里\n也可能有，模型歇着时 ``cooling`` 里也没有它，所以由服务判断，界面不自己猜。",
         "properties": {
           "active_id": {
             "title": "Active Id",
@@ -1630,6 +1630,15 @@
           },
           "route": {
             "$ref": "#/components/schemas/RouteConfig"
+          },
+          "service": {
+            "enum": [
+              "ready",
+              "resting",
+              "missing"
+            ],
+            "title": "Service",
+            "type": "string"
           }
         },
         "required": [
@@ -1637,13 +1646,14 @@
           "route",
           "active_id",
           "active_model",
-          "cooling"
+          "cooling",
+          "service"
         ],
         "title": "ChannelsViewResponse",
         "type": "object"
       },
       "Chart": {
-        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻，连不上时给的是上一次的那份。",
+        "description": "一页榜单，按名次排列。\n\n只在 alphaXiv 发布的文章没有 ``arxiv_id``，``key`` 是 ``alphaxiv:`` 加站内编号，\n原页在 ``https://www.alphaxiv.org/abs/`` 后面接上这个编号。\n\n本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在\n``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，\n``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到\n这一页的时刻；没有取到新的时给上一次的那份，``trouble`` 写明原因。",
         "properties": {
           "at": {
             "title": "At",
@@ -1680,6 +1690,22 @@
             },
             "title": "Themes",
             "type": "array"
+          },
+          "trouble": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unreachable",
+                  "limited",
+                  "upstream"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trouble"
           }
         },
         "required": [
@@ -1688,7 +1714,8 @@
           "library",
           "themes",
           "hues",
-          "at"
+          "at",
+          "trouble"
         ],
         "title": "Chart",
         "type": "object"
@@ -5415,11 +5442,6 @@
             "title": "Enriched",
             "type": "boolean"
           },
-          "finished": {
-            "default": false,
-            "title": "Finished",
-            "type": "boolean"
-          },
           "group_id": {
             "anyOf": [
               {
@@ -5463,6 +5485,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reading": {
+            "default": "unopened",
+            "enum": [
+              "unopened",
+              "glanced",
+              "reading",
+              "finished"
+            ],
+            "title": "Reading",
+            "type": "string"
           },
           "sections": {
             "default": [],
@@ -5511,8 +5544,8 @@
         "required": [
           "group_id",
           "decided",
+          "reading",
           "place",
-          "finished",
           "marked",
           "suggestion",
           "title_zh",
@@ -5622,16 +5655,11 @@
         "type": "object"
       },
       "LibraryStanding": {
-        "description": "一篇论文归在哪里、读到哪里。用户能改的只有这几项。\n\n``decided`` 表示用户已决定过归属，包括明确留在未分组；``marked`` 表示已读或未读是\n用户亲手标的，没有标过的按读到的位置判断。",
+        "description": "一篇论文归在哪里、读到哪里。用户能改的只有这几项。\n\n``decided`` 表示用户已决定过归属，包括明确留在未分组。``reading`` 是整篇论文读到什么\n程度，几个译本合在一起算；``place`` 是这个译本上次读到的地方。``marked`` 表示已读或\n未读是用户亲手标的，没有标过的按阅读记录判断。",
         "properties": {
           "decided": {
             "default": false,
             "title": "Decided",
-            "type": "boolean"
-          },
-          "finished": {
-            "default": false,
-            "title": "Finished",
             "type": "boolean"
           },
           "group_id": {
@@ -5659,13 +5687,24 @@
                 "type": "null"
               }
             ]
+          },
+          "reading": {
+            "default": "unopened",
+            "enum": [
+              "unopened",
+              "glanced",
+              "reading",
+              "finished"
+            ],
+            "title": "Reading",
+            "type": "string"
           }
         },
         "required": [
           "group_id",
           "decided",
+          "reading",
           "place",
-          "finished",
           "marked"
         ],
         "title": "LibraryStanding",
@@ -5837,7 +5876,7 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。\n\n``agents`` 是本机已安装、能调用的助手；``finder`` 是能不能在访达里显示文件。",
         "properties": {
           "agents": {
             "items": {
@@ -5863,6 +5902,10 @@
             "title": "Data Dir",
             "type": "string"
           },
+          "finder": {
+            "title": "Finder",
+            "type": "boolean"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
@@ -5883,6 +5926,7 @@
           "started_at",
           "compilers",
           "agents",
+          "finder",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -7233,7 +7277,7 @@
         "type": "object"
       },
       "ReadingState": {
-        "description": "阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。",
+        "description": "阅读器视口与布局持久化状态（``reading.json`` 及 ``PUT .../position``）。\n\n``seconds`` 是在这篇上一共停留的秒数；提交时给的是又停留了多久，由服务累加。",
         "properties": {
           "active": {
             "enum": [
@@ -7260,6 +7304,11 @@
           },
           "positions": {
             "$ref": "#/components/schemas/ReadingPositions"
+          },
+          "seconds": {
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "number"
           },
           "spot": {
             "$ref": "#/components/schemas/ReadingSpot"
@@ -9501,7 +9550,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -9587,6 +9636,11 @@
             ],
             "title": "Trend"
           },
+          "tuned": {
+            "default": false,
+            "title": "Tuned",
+            "type": "boolean"
+          },
           "weight": {
             "title": "Weight",
             "type": "number"
@@ -9601,6 +9655,7 @@
           "queries",
           "questions",
           "weight",
+          "tuned",
           "trend",
           "pinned",
           "muted",
@@ -10327,7 +10382,7 @@
     },
     "/api/discover/feed": {
       "get": {
-        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。",
+        "description": "一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。\n\n本机模式下写明每篇和论文库的关系；多租户部署只有名次。没有取到也没有存着的\n返回 502：连不上是 ``discover_unreachable``，被限制访问次数是\n``discover_limited``，对方出错是 ``discover_upstream``。",
         "operationId": "discover_feed_api_discover_feed_get",
         "parameters": [
           {
@@ -11344,7 +11399,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手、有没有访达与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -12974,6 +13029,49 @@
           }
         },
         "summary": "Task Retry"
+      }
+    },
+    "/api/task/{task_id}/reveal": {
+      "post": {
+        "description": "在访达里选中这篇的译文，没有译成时选中原来的文件；只有 Mac 上能用。",
+        "operationId": "reveal_api_task__task_id__reveal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}/sentmap": {

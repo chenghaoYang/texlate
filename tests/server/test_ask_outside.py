@@ -74,6 +74,20 @@ class TestBroughtByTheReader:
         assert "id_list=2612.00001" in query
         assert "减半" not in query
 
+    def test_typesetting_commands_are_left_out_of_what_is_quoted(
+        self, client: TestClient, keys: dict[str, str], assistant: Assistant
+    ) -> None:
+        del keys
+        about = (
+            r"FastVID \emph{prunes} $\textbf{90.3%}$ of the tokens at $8\times$ speed."
+        )
+        Arxiv(client, MERGE, about=about)
+        assistant.plan = [plan_line()]
+        assistant.blocks = [{"type": "prose", "text": "剪掉90.3%。[E1]"}, ENDING]
+        thread = ask(client, "剪掉多少？", scope=[OUTSIDE])["id"]
+        (cite,) = settle(client, thread)["blocks"][0]["cites"]
+        assert cite["quote"] == "FastVID prunes 90.3% of the tokens at 8× speed."
+
     def test_it_stands_beside_the_papers_of_the_library(
         self, client: TestClient, keys: dict[str, str], assistant: Assistant
     ) -> None:

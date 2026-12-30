@@ -20,6 +20,8 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/library` 返回当前租户的分组及按任务 ID 索引的论文。arXiv 按去版本号的论文 ID 共享分组选择，上传文件按任务区分。建议按不同论文的共同关键词计算，优先使用已确认的分组，不改写用户选择。章节位置 `seq` 供阅读器深链使用，缺失时为 `null`，不能用章节序号代替。
 
+每篇的 `reading` 是读到什么程度：`unopened` 没打开过，`glanced` 打开过但还不算在读，`reading` 在读，`finished` 读完。停留满 60 秒，或者从开头往下读过全文的 3%，才算在读；读到 98% 算读完；用户亲手标的优先，标为未读之后要再打开才重新算。同一篇的几个译本合在一起判断。规则只写在 `library_place.reading_state` 里，论文库和今日页都用它的结论。
+
 单篇精读只在本机模式提供，依据本机已发布的 `en_pdf`；没有原文时退回摘要，并以 `abstract_only` 标明。`GET /api/task/{task_id}/insight` 返回 `reading`（最近一次写完的）、`previous`（重写时换下来的那份是谁、什么时候写的，只留最近的一份）、`draft`（正在写、停下或失败的那次）、`thread`（追问）和 `papers`（块里提到的论文名片）。正文是 `sections`，节名固定为 `claim`、`numbers`、`method`、`evidence`、`formula`、`trust`、`related`，每节装一到几块统一的可视化块；没有内容的节不出现。
 
 同路径 POST 的 `action` 有六种：`analyze` 接着写停下或失败的，重写到一半的也算，已写完时直接返回；`refresh` 从头重写，写完之前保留旧稿；`restore` 换成 `finished_at` 那时写成的一份，换下来的照样留着，两份都不是它时返回 404；`ask` 追问，要求 `question`；`stop` 与 `stop_answer` 停止并保留已写出的部分，重写停下或没写成又不想要了则退回旧稿。同一篇的精读和追问各自最多一个在途，已有追问在回答时返回 409。跨任务最多三篇精读、两个追问同时运行，`ahead` 是前面还排着几篇。模型每写出一块就核对、落盘并可读取，客户端轮询 GET。`GET /api/insights` 返回各篇的一句话结论与状态，`POST /api/insights` 批量补写（`analyze`）、重写（`refresh`）或停止（`stop`）。
@@ -42,7 +44,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/discover/topics` 返回 alphaXiv 的计算机与 AI 方向目录。每项使用 `value` 查询、`label` 显示。榜单从第 1 页开始，转发时减 1 对齐上游，每页最多 30 篇。重复 `topic` 参数表示并集，如 `/api/discover/feed?topic=cs.CL&topic=cs.CV`。省略时取计算机科学与统计机器学习。
 
-`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；alphaXiv 连不上时返回上一次的那份，`at` 是它的取得时刻，从没取到过时返回 502 `discover_upstream`。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
+`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；没有取到新的时返回上一次的那份，`at` 是它的取得时刻，`trouble` 是没取到的原因，从没取到过时返回 502。原因分三种，`trouble` 写 `unreachable`、`limited`、`upstream`，错误码前面加 `discover_`：连不上 alphaXiv（没有网，或这个网络到不了它），它限制了访问次数（429），它出了错或答复读不懂。搜索和导读接口失败时用同样的三种错误码。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
 
 ### 修订发布和重试
 
@@ -72,6 +74,12 @@ SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构�
 - `channels.json` 采用版本 2 schema，原子写入且权限为 0600，包含渠道列表、模型条目与单一 `route` 选择；`settings.json` 仅保存任务策略键，不再承载 BYOK 端点/密钥字段。
 - 渠道 `id` 创建后保持稳定。模型条目区分本地展示名 `model` 与上游请求名 `redirect_model`（空串时直发 `model`），`wire_model` 为实际发往上游的模型名；可选 `reasoning_effort`（`low|medium|high|max`）透传至支持推理档的端点。
 - `api_key` 与 `key_env` 互斥：前者为内联密钥，后者仅存环境变量名。更新同 `id` 渠道时留空密钥保留旧值，切换凭据形式时清除另一种形态。探测摘要 `last_probe` 由服务端探针维护，客户端提交不得伪造。
+
+### 现在能不能译
+
+`/api/channels` 的回答里有一项 `service`，由服务按提交任务时的同一套规则判断：`ready` 是提交了就能译；`resting` 是渠道或模型刚出过错、正在冷却，密钥是好的，过几分钟就能用；`missing` 是还没有填密钥。界面只看这一项，不从 `active_id` 或 `cooling` 推断：选中的渠道可能还没有密钥，环境变量里也可能有，单个模型冷却时 `cooling` 里没有它。
+
+因为没有密钥而停在 `needs_auth` 的任务，重试时换上现在的渠道、模型和密钥，接着排队；仍然译不了时回 401，说明是要等冷却结束，还是要去填密钥。用一次性密钥提交的任务不换，必须重带 `X-Texlate-Key`。
 
 ### 模型测试和近期任务
 

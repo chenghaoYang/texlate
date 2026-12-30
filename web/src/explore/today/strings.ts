@@ -92,6 +92,7 @@ export const s = pick(
             names.length > 2
                 ? `明天会多找这${names.length}个方向的新论文。`
                 : `明天会多找${names.map((name) => `「${name}」`).join("和")}的新论文。`,
+        tune: "在我的兴趣里调整",
         alone: "这台Mac上没有装助手，所以每一期都由本机编排。",
         toSettings: "去设置里看看",
 
@@ -201,6 +202,7 @@ export const s = pick(
             names.length > 2
                 ? `Tomorrow’s issue will look for more papers on these ${names.length} topics.`
                 : `Tomorrow’s issue will look for more papers on ${names.join(" and ")}.`,
+        tune: "Adjust in My interests",
         alone: "No assistant is installed on this Mac, so every issue is compiled locally. ",
         toSettings: "See Settings",
 

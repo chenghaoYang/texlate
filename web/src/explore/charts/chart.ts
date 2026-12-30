@@ -170,6 +170,7 @@ function append(
         themes: got.themes,
         hues: { ...old?.hues, ...got.hues },
         at: old?.at ?? got.at,
+        trouble: (old ?? got).trouble,
         read: old?.read ?? Date.now(),
         page: got.page,
         end: !got.papers.length || got.page === old?.page,

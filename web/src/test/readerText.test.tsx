@@ -81,10 +81,17 @@ afterEach(() => {
 });
 
 describe("刚滚动完就离开", () => {
-    const leaves = () => {
+    /** 离开时存下的位置；停留的时长另外报，不算在内 */
+    const saved = () => {
         unmountLast();
-        expect(mocks.putPosition).toHaveBeenCalledOnce();
-        return mocks.putPosition.mock.lastCall![1];
+        return mocks.putPosition.mock.calls
+            .map(([, state]) => state)
+            .filter((state) => !state.seconds);
+    };
+    const leaves = () => {
+        const [state, ...more] = saved();
+        expect(more).toEqual([]);
+        return state;
     };
 
     it("左右对照里读到的地方存下来", async () => {
@@ -107,8 +114,7 @@ describe("刚滚动完就离开", () => {
 
     it("没有动过就不再存一次", async () => {
         await open("split");
-        unmountLast();
-        expect(mocks.putPosition).not.toHaveBeenCalled();
+        expect(saved()).toEqual([]);
     });
 });
 

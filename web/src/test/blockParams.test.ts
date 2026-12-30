@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// 可拨动的小模型：滑杆停在哪些取值上，方向键走多远。
+// 可拨动的小模型：滑杆停在哪些取值上，方向键走多远，说明写什么。
 import { describe, expect, it } from "vitest";
-import { nudged, snap, type Input } from "../blocks/params";
+import type { ExplorerBlock } from "../api/client";
+import { explained, nudged, snap, type Input } from "../blocks/params";
 
 const input = (over: Partial<Input>): Input => ({
     id: "p",
@@ -57,4 +58,17 @@ it("方向键走一格，带着组合键时不动", () => {
         metaKey: true,
     });
     expect(nudged(input({}), 0.5, held)).toBeUndefined();
+});
+
+it.each([
+    ["按公式推算，不是论文实测。只算延迟。", "只算延迟。"],
+    ["**按公式推算，不是论文实测**。只算延迟。", "只算延迟。"],
+    ["只算延迟。按公式推算，不是论文实测。", "只算延迟。"],
+    ["只算延迟，按公式推算。", "只算延迟，按公式推算。"],
+    [
+        "Computed from the formula, not measured in the paper. Latency only.",
+        "Latency only.",
+    ],
+])("图下固定写着的那句，说明里不再写一遍：%s", (text, shown) => {
+    expect(explained({ text } as ExplorerBlock)).toBe(shown);
 });

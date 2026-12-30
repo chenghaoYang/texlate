@@ -14,6 +14,7 @@ import Popover from "../ui/Popover";
 import Sheet from "../ui/Sheet";
 import Shelf from "../ui/Shelf";
 import { Empty, Slider, Switch } from "../ui/controls";
+import { watchFigures } from "../ui/figures";
 import { MenuHost, showMenu } from "../ui/menu";
 import ArtGallery from "./ArtGallery";
 import BlockGallery from "./BlockGallery";
@@ -43,6 +44,7 @@ const row = {
 } as const;
 
 export default function Gallery() {
+    watchFigures();
     const [on, setOn] = createSignal(true);
     const [size, setSize] = createSignal(17);
     const [view, setView] = createSignal("a");

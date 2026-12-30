@@ -30,6 +30,8 @@ export default function End(props: {
     alone: boolean;
     /** 接着看没看过的那一则 */
     onNext(): void;
+    /** 打开「我的兴趣」，先看刚选的这一个 */
+    onTune(from: Element, name: string): void;
 }) {
     const plate = createPlate();
     const wishes = createWishes(() => (props.past ? undefined : props.edition));
@@ -56,6 +58,8 @@ export default function End(props: {
         setGlint(wishes.picked(name) ? undefined : { star });
         wishes.toggle(name);
     };
+    /** 刚选的那一个；都是以前选的就取最后一个 */
+    const newest = () => wishes.names()[glint()?.star ?? -1] ?? picks().at(-1);
     return (
         <footer class="today-close">
             <section
@@ -151,15 +155,31 @@ export default function End(props: {
                                     </button>
                                 )}
                             </For>
-                            <p aria-live="polite">
-                                <Title
-                                    text={
-                                        picks().length
-                                            ? s.wished(picks())
-                                            : s.wishHint
-                                    }
-                                />
-                            </p>
+                            <div class="today-wished">
+                                <p aria-live="polite">
+                                    <Title
+                                        text={
+                                            picks().length
+                                                ? s.wished(picks())
+                                                : s.wishHint
+                                        }
+                                    />
+                                </p>
+                                <Show when={picks().length}>
+                                    <button
+                                        type="button"
+                                        class="ui-link"
+                                        onClick={(e) =>
+                                            props.onTune(
+                                                e.currentTarget,
+                                                newest()!,
+                                            )
+                                        }
+                                    >
+                                        {s.tune}
+                                    </button>
+                                </Show>
+                            </div>
                         </div>
                     </Show>
                 </div>

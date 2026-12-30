@@ -74,6 +74,23 @@ describe("发问", () => {
         ]);
     });
 
+    it("问题里已经写出论文的名字，下面就不再写一遍", async () => {
+        const { suggestions, ...rest } = await serve().asks();
+        vi.mocked(api.asks).mockResolvedValue({
+            ...rest,
+            suggestions: [
+                { ...suggestions[1], question: "GRPO和《PPO》差在哪？" },
+                { ...suggestions[1], question: "GRPO比它好在哪？" },
+            ],
+        });
+        await open();
+        expect(
+            [...document.querySelectorAll(".ask-questions li")].map(
+                (li) => li.querySelector("small")?.textContent,
+            ),
+        ).toEqual([undefined, "GRPO、PPO"]);
+    });
+
     it("点一条建议就只问它说的那几篇，写了一半的字还在", async () => {
         const server = serve();
         await open();
@@ -191,6 +208,23 @@ describe("几段提问之间不串", () => {
         expect(server.stop.mock.calls).toEqual([["new"]]);
         expect(words("h1")).toEqual(["乙的问题"]);
     });
+});
+
+it("换到另一段提问，或者回到首页，都从头看起", async () => {
+    serve(
+        thread("a", [turn("甲的问题", { blocks: [bars()] })]),
+        thread("b", [turn("乙的问题", { blocks: [bars()] })]),
+    );
+    await open("#/ask/a");
+    const page = $("main");
+    page.scrollTop = 800;
+    navigate({ page: "ask", thread: "b" });
+    await flush();
+    expect(page.scrollTop).toBe(0);
+    page.scrollTop = 800;
+    navigate({ page: "ask" });
+    await flush();
+    expect(page.scrollTop).toBe(0);
 });
 
 describe("看回答", () => {
@@ -471,6 +505,57 @@ describe("问过的", () => {
         server.threads.get("a")!.turns[0] = turn("长问题");
         await vi.advanceTimersByTimeAsync(5000);
         expect(state()).not.toContain(s.answering);
+    });
+
+    describe("存档读不出来的一段", () => {
+        const why = "没有读取它的权限。存档没有动过";
+        const torn = () => {
+            const server = serve(thread("torn", [turn("问题")]));
+            server.thread.mockRejectedValueOnce(new ApiError(500, why));
+            server.asks.mockResolvedValue({
+                suggestions: [],
+                papers: {},
+                threads: [
+                    {
+                        id: "torn",
+                        title: "",
+                        turns: 0,
+                        status: "unreadable",
+                        updated_at: 0,
+                    },
+                ],
+            });
+        };
+
+        it("列表里照实写，右键不给删除", async () => {
+            torn();
+            await open();
+            const link = $(".ask-threads a");
+            expect(link.textContent).toContain(s.unreadable);
+            link.dispatchEvent(
+                new MouseEvent("contextmenu", { bubbles: true }),
+            );
+            expect(document.querySelector("[role=menu]")).toBeNull();
+        });
+
+        it("打开后说明原因，只能再试；读得出来就照常打开", async () => {
+            torn();
+            await open("#/ask/torn");
+            const usable = () =>
+                commandSets()
+                    .flatMap(({ commands }) => commands)
+                    .filter(({ disabled }) => !disabled)
+                    .map(({ id }) => id);
+            expect($(".ui-empty").textContent).toContain(why);
+            expect(field()).toBeNull();
+            expect(button(s.more)).toBeUndefined();
+            expect(usable()).toEqual(["ask.new"]);
+            button(s.retry)!.click();
+            await flush();
+            expect(words("h1")).toEqual(["问题"]);
+            expect(field()).not.toBeNull();
+            expect(usable()).toContain("ask.remove");
+        });
     });
 });
 

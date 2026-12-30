@@ -77,6 +77,22 @@ def test_an_ordinary_word_is_not_taken_for_a_name() -> None:
     assert found == ["", ""]
 
 
+@pytest.mark.parametrize("name", ["挑 token（免训练）", "Token Filter"])
+def test_a_rival_named_only_to_compare_with_is_not_the_subject(name: str) -> None:
+    """“相对甲，TF 从 516.4 降到 314.9”：后一个数不是甲的，句子里也没写它的全名。"""
+    said = "Relative to Full Image, TF reduces latency from 516.4 to 314.9 ms."
+    page = f"{said} The token filter keeps every token."
+    found = verdicts(page, ("Full Image（全送）", 516.4, said), (name, 314.9, said))
+    assert found == ["", ""]
+
+
+def test_a_common_noun_inside_a_chinese_name_is_not_a_name() -> None:
+    said = "Full Image needs 516.4 ms and TF 314.9 ms."
+    page = f"{said} Every token is kept."
+    found = verdicts(page, ("Full Image", 516.4, said), ("挑 token", 314.9, said))
+    assert found == ["", ""]
+
+
 def test_a_table_row_that_belongs_to_another_item_is_called_out() -> None:
     rows = ("Student (ours)  5.8  65.7", "Teacher  4.3  61.2")
     page = "Model  FPS  FID\n" + "\n".join(rows)

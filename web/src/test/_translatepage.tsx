@@ -23,23 +23,13 @@ import { toast } from "../stores/toastStore";
 import { bindCommandKeys } from "../ui/commands";
 import { MenuHost } from "../ui/menu";
 import { $$, text } from "./_dom";
-import { EMPTY_CHANNELS } from "./_homekit";
+import { EMPTY_CHANNELS, HEALTHY } from "./_homekit";
 import { libraryServer } from "./_librarykit";
 import { flush, snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
 
 export { $$, choose, press, text, type } from "./_dom";
 export { flush, snap } from "./_taskkit";
-
-export const HEALTHY = {
-    ok: true,
-    version: "1.0",
-    commit: "abc",
-    started_at: "2026-01-01T00:00:00Z",
-    data_dir: "/tmp",
-    compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
-    agents: [],
-} as Health;
 
 /** 一路任务事件，用例替服务往里送 */
 class Source {
@@ -90,7 +80,7 @@ export async function openTranslate({
     proof = [],
     health = HEALTHY,
     settings = {},
-    channels = { active_id: "c", active_model: "m" },
+    channels = { active_id: "c", active_model: "m", service: "ready" },
     at = "#/",
 }: Given = {}) {
     const rows = structuredClone(tasks);
@@ -126,7 +116,6 @@ export async function openTranslate({
     vi.spyOn(api, "getSettings").mockResolvedValue(settings);
     vi.spyOn(api, "getChannels").mockResolvedValue({
         ...EMPTY_CHANNELS,
-        cooling: [],
         ...channels,
     } as ChannelsView);
     vi.spyOn(api, "proof").mockImplementation((_id, page) =>

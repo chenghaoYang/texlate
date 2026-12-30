@@ -3,9 +3,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { closePeek, peek } from "../explore/papers";
+import Tasks from "../pages/Tasks";
+import { taskStore } from "../stores/tasks";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
+import { mountToBody, unmountLast } from "./helpers";
 import { filed, group, paper } from "./_librarykit";
 import {
     $$,
@@ -36,6 +39,7 @@ afterEach(() => {
 
 const at = (minute: number) => 1_700_000_000 + minute * 60;
 const reading = (section = "方法", fraction = 0.4) => ({
+    reading: "reading" as const,
     pages: 20,
     place: { page: 8, fraction, section },
 });
@@ -169,7 +173,7 @@ describe("清单", () => {
         );
         item("a").querySelector<HTMLElement>("[data-menu]")!.click();
         expect(menu()).toEqual(
-            expect.arrayContaining(["查看原因", "再翻译一次", "换个排版引擎…"]),
+            expect.arrayContaining(["查看原因", "接着翻译", "换个排版引擎…"]),
         );
         expect(menu()).not.toContain("标为已读");
     });
@@ -179,7 +183,7 @@ describe("清单", () => {
         const usual = [
             ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
-            ["移到分组…", "复制链接"],
+            ["移到分组…", "复制链接", "复制引用", "在访达中显示"],
             ["删除"],
         ];
         rightClick("a");
@@ -191,6 +195,25 @@ describe("清单", () => {
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
     });
+
+    it("上传的文件没有链接也没有引用，一起选中时不算在内", async () => {
+        await openLibrary({
+            tasks: {
+                a: { arxiv_id: "2612.00001" },
+                b: { arxiv_id: "2612.00002" },
+                mine: { kind: "upload_pdf" },
+            },
+        });
+        rightClick("mine");
+        expect(menuGroups()[2]).toEqual(["移到分组…", "在访达中显示"]);
+        for (const id of ["a", "b"]) click(id, { metaKey: true });
+        rightClick("a");
+        expect(menuGroups()[2]).toEqual([
+            "移到分组…",
+            "复制 2 个链接",
+            "复制 2 篇的引用",
+        ]);
+    });
 });
 
 describe("继续阅读", () => {
@@ -201,7 +224,7 @@ describe("继续阅读", () => {
                 b: { last_read_at: at(9), paper: reading("实验结果") },
                 done: {
                     last_read_at: at(8),
-                    paper: { ...reading(), finished: true },
+                    paper: { ...reading(), reading: "finished" },
                 },
                 never: {},
             },
@@ -223,6 +246,42 @@ describe("继续阅读", () => {
         });
         const notes = $$(".lib-again > span:last-child").map(text);
         expect(notes).toEqual(["实验结果", "第 8 页"]);
+    });
+
+    it("打开看了一眼的也列在这里，在清单里仍算未读", async () => {
+        await openLibrary({
+            tasks: {
+                begun: { last_read_at: at(1), paper: reading("引言") },
+                peeped: { last_read_at: at(9), paper: { reading: "glanced" } },
+                never: { paper: { reading: "unopened" } },
+            },
+        });
+        expect(text(document.querySelector(".lib-hero"))).toContain("第 1 页");
+        expect(document.querySelectorAll(".lib-again")).toHaveLength(1);
+        expect(chips()).toEqual(["在读1", "未读2"]);
+        await chip("未读2");
+        expect([...listed()].sort()).toEqual(["never", "peeped"]);
+    });
+
+    it("读了一阵回来，读到哪里跟着变", async () => {
+        const { data, read } = await openLibrary({
+            tasks: { a: { last_read_at: at(1), paper: reading("引言") } },
+        });
+        const hero = () => text(document.querySelector(".lib-hero"));
+        const comeBack = async () => {
+            unmountLast();
+            mountToBody(() => <Tasks />);
+            await flush();
+        };
+        read.mockClear();
+        await comeBack();
+        expect(read).not.toHaveBeenCalled();
+        // 阅读页打开时记下时间，离开之前把位置存好
+        taskStore.patch("a", { last_read_at: Date.now() / 1000 + 1 });
+        data.papers.a.place = reading("实验结果").place;
+        await comeBack();
+        expect(read).toHaveBeenCalledOnce();
+        expect(hero()).toContain("实验结果");
     });
 
     it("没有在读的就不出现，筛选时也让出位置", async () => {
@@ -465,10 +524,10 @@ describe("选中与键盘", () => {
         press("Escape");
         press("e");
         await flush();
-        expect(data.papers.a.finished).toBe(true);
+        expect(data.papers.a.reading).toBe("finished");
         undo();
         await flush();
-        expect(data.papers.a.finished).toBe(false);
+        expect(data.papers.a.reading).toBe("reading");
         expect(data.papers.a.place?.section).toBe("方法");
         expect(saved()).toEqual(["task:a"]);
         undo();
@@ -518,7 +577,7 @@ describe("选中与键盘", () => {
         expect(saved()).toEqual(["task:b"]);
         press("e");
         await flush();
-        expect(data.papers.b.finished).toBe(true);
+        expect(data.papers.b.reading).toBe("finished");
         press("g");
         (await palette()!.at!.children!())[0].run();
         closePalette();
@@ -738,11 +797,15 @@ describe("分组建议", () => {
 });
 
 describe("没有内容时", () => {
-    it("从来没有论文，指路去翻译或看今日", async () => {
+    it("从来没有论文，指路去翻译或看榜单", async () => {
         await openLibrary({ tasks: {} });
-        const empty = text($$(".ui-empty")[0]);
-        expect(empty).toContain("论文库还是空的");
-        expect(empty).toContain("翻译一篇论文");
+        const empty = $$(".today-plaque")[0];
+        expect(text(empty)).toContain("论文库还是空的");
+        const ways = [...empty.querySelectorAll("a")];
+        expect(ways.map((a) => [text(a), a.getAttribute("href")])).toEqual([
+            ["翻译一篇论文", "#/"],
+            ["看看榜单", "#/charts"],
+        ]);
     });
 
     it("空的分组说明怎么把论文放进来", async () => {

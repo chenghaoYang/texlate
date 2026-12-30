@@ -65,6 +65,11 @@ const shown = (selector: string) =>
         (box) => getComputedStyle(box).display,
     );
 
+it("短格子放不下时从括号前面断，括号里的几个字不拆开", () => {
+    const kept = [...page.querySelectorAll("td .glue")];
+    expect(kept.map((box) => box.textContent)).toEqual(["（我们）"]);
+});
+
 describe("对照着看的表格", () => {
     it("左右对照时段落分成两栏，表格的格子不分", () => {
         page.dataset.view = "side";

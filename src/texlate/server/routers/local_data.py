@@ -1,15 +1,18 @@
-"""本机数据目录：用户自己的术语表，以及占了多少空间。只在本机模式开放。"""
+"""本机数据目录：用户自己的术语表、占了多少空间，以及论文的文件在哪里。只在本机模式开放。"""
 
 from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import yaml
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
+from texlate.server._common import task_file_path
+from texlate.server.finder import show_in_finder
 from texlate.server.http import _api_error
+from texlate.server.schemas.common import OkResponse
 from texlate.server.schemas.local_data import (
     GlossaryTable,
     GlossaryTerm,
@@ -25,6 +28,10 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from texlate.server.routers.deps import AppDeps
+
+
+#: 在访达里选中哪一个：先看译文，没有译成时是原来的文件。
+_SHOWN: Final = ("zh_pdf", "zh_docx", "zh_epub", "zh_html", "src_tar")
 
 
 def _local_only() -> None:
@@ -95,5 +102,16 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         doomed = cache.set_aside()
         await asyncio.to_thread(cache.cleanup, doomed)
         return await usage()
+
+    @router.post("/task/{task_id}/reveal")
+    async def reveal(request: Request, task_id: str) -> OkResponse:
+        """在访达里选中这篇的译文，没有译成时选中原来的文件；只有 Mac 上能用。"""
+        deps.get_task(request, task_id)
+        files = (task_file_path(deps, task_id, kind) for kind in _SHOWN)
+        if (path := next(filter(None, files), None)) is None:
+            raise _api_error(404, "这篇在电脑上没有文件", "not_found")
+        if not await show_in_finder(path):
+            raise _api_error(503, "没能打开访达", "internal")
+        return OkResponse()
 
     app.include_router(router)

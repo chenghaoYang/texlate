@@ -18,6 +18,7 @@ from texlate.server.reading.environments import (
     option_value,
     read_arguments,
     spec_of,
+    standard_name,
 )
 from texlate.server.reading.floats import FloatReader
 from texlate.server.reading.fragments import understands
@@ -243,15 +244,11 @@ class BlockReader:
         for child in children:
             if any(a <= child.start < b for a, b, _ in loose):
                 continue
-            whole = self._whole(child) or child
-            cuts.append(
-                _Cut(
-                    whole.start,
-                    whole.end,
-                    lambda e=child: self._environment(e),
-                    floating=child.is_float,
-                )
-            )
+            whole, floating = self._whole(child) or child, child.is_float
+            at = whole.start, whole.end
+            if chunk := self._around_file(child):
+                at, floating = (chunk.end - 1, chunk.end), True
+            cuts.append(_Cut(*at, lambda e=child: self._environment(e), floating))
         for match in _REFERENCES.finditer(self.view, start, end):
             at = match.start()
             if not any(c.start <= at < c.end for c in env.children):
@@ -268,7 +265,15 @@ class BlockReader:
         if env.base in MATH_ENVS:
             return True
         chunk = self.paper.chunk_at(env.start)
-        return chunk is not None and env.end <= chunk.end and not self._whole(env)
+        if chunk is None or env.end > chunk.end or self._around_file(env):
+            return False
+        return not self._whole(env)
+
+    def _around_file(self, env: Env) -> PlacedChunk | None:
+        """一段话里写着的代码是从文件读来的时，这段话的译块；里面没有代码，排在它之后。"""
+        code = kind_of(env.name, self.paper.environments) == "code"
+        read_in = code and self.paper.source.inserted(env.start)
+        return self.paper.chunk_at(env.start) if read_in else None
 
     def _by_environment(self) -> dict[int, list[Heading]]:
         """标题归到最内层的环境。"""
@@ -441,12 +446,16 @@ class BlockReader:
 
     def _box_title(self, env: Env) -> Text | None:
         """方框标题：写在这一处的选项里，或由论文自己定义的样式带出。"""
-        spec = spec_of(env.name, self.paper.environments)
-        spans = self._arguments(env)
-        options = spans[0] if spec.signature.startswith("o") else None
+        options = self._options(env)
         if options and (span := option_value(self.view, options, "title")):
-            return self.texts.pair(*span)
+            return self.texts.option(span)
         return self._own_title(env)
+
+    def _options(self, env: Env) -> Span | None:
+        """一项项写着设置的那个参数：最前面的方括号；``tcblisting`` 写在花括号里。"""
+        signature = spec_of(env.name, self.paper.environments).signature
+        settings = signature[:1] in {"l", "o"} or env.base == "tcblisting"
+        return self._arguments(env)[0] if settings else None
 
     def _own_title(self, env: Env) -> Text | None:
         """论文在环境的定义里写好的标题。"""
@@ -467,21 +476,27 @@ class BlockReader:
         return [{"type": "para", "at": env.start, "lead": lead, "text": text}]
 
     def _code(self, env: Env) -> list[Block]:
+        """代码照原样排。论文自己定义的代码环境会被当成正文分出译块，这里不再排一遍。"""
         spec = spec_of(env.name, self.paper.environments)
-        spans = self._arguments(env)
-        options = spans[0] if spec.signature[:1] in {"l", "o"} else None
-        code = self.paper.source.text[self._content(env) : env.inner_end]
+        spans, start = read_arguments(self.view, env.inner, spec.signature)
+        code = self.paper.source.text[start : env.inner_end]
+        self.floats.done.append((env.start, env.end))
         block: Block = {
             "type": "code",
             "at": env.start,
             "code": dedent(code.expandtabs(4)).strip("\n").rstrip(),
         }
+        options = self._options(env)
         language = option_value(self.view, options, "language") if options else None
         if env.base == "minted":
             language = spans[-1]
         if language:
             block["language"] = self.view[slice(*language)].strip().lower()
-        return self.floats.captioned(env, [block])
+        boxed = standard_name(env.name, self.paper.environments) == "tcblisting"
+        if boxed and (title := self._box_title(env)):
+            box = {"type": "box", "at": env.start, "title": title, "blocks": [block]}
+            return [box]
+        return self.floats.captioned(env, [block] if block["code"] else [])
 
     # ---------------------------------------------------------- 列表
 

@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Cite, Said, TableBlock } from "../api/client";
 import BlockView from "../blocks/BlockView";
-import { gridOf, winners, type Column } from "../blocks/grid";
+import { figures, gridOf, winners, type Column } from "../blocks/grid";
+import { textWidth } from "../blocks/plot";
 import { s } from "../blocks/strings";
 import { mountToBody } from "./helpers";
 
@@ -87,6 +88,7 @@ describe("加粗最好的", () => {
 
 const cells = (texts: string[], isNumeric = false): Omit<Column, "name"> => ({
     numeric: isNumeric,
+    slot: 0,
     cells: texts.map((text) => ({ text, extra: 0 })),
 });
 const long =
@@ -124,6 +126,46 @@ describe("列宽", () => {
         );
         expect(widths[1]).toBeLessThan(60);
         expect(widths[2]).toBeGreaterThan(450);
+    });
+
+    it("各列都写得下还有富余时，长行名写在一行里；没有富余就折行", () => {
+        const name = "半划分去 Stage 3（退回到桥的终点）";
+        const numbers = (count: number) =>
+            Array.from({ length: count }, (_, i) => ({
+                name: `教师${i}`,
+                ...cells(["78.5% → 75.4%"], true),
+            }));
+        expect(gridOf([name], numbers(2), 608).widths[0]).toBeGreaterThan(200);
+        const tight = gridOf([name], numbers(3), 590);
+        expect(tight.mode).toBe("fit");
+        expect(tight.widths[0]).toBeLessThanOrEqual(200);
+    });
+
+    describe("数字后面跟着页码标签时", () => {
+        const name = "8B AIME24";
+        const tagged = {
+            name,
+            numeric: true,
+            slot: 40,
+            cells: [{ text: "25.2%", extra: 40 }],
+        };
+
+        it("列名和数字对齐，不占标签那一栏", () => {
+            const other = { name: "乙", ...cells(["1"], true) };
+            const [first] = gridOf([""], [tagged, other], 180).widths;
+            expect(first - 40).toBeGreaterThanOrEqual(textWidth(name, 14));
+        });
+
+        it("地方不够时先折列名，行名仍写在一行里", () => {
+            const label = "半划分去 Stage 3（仅前半桥接）";
+            const columns = Array.from({ length: 4 }, () => tagged);
+            const [first, second] = gridOf([label], columns, 684).widths;
+            expect(first).toBeGreaterThanOrEqual(
+                Math.floor(textWidth(label, 14)),
+            );
+            expect(second - 40).toBeLessThan(textWidth(name, 14));
+            expect(second - 40).toBeGreaterThanOrEqual(textWidth("AIME24", 14));
+        });
     });
 
     it("每列分不到 160px 时左右滑动，每列仍然够宽", () => {
@@ -229,6 +271,30 @@ describe("放在多宽的地方", () => {
         const [gap] = root.querySelectorAll<HTMLElement>(".bk-absent");
         expect(gap.textContent).toBe("—");
         expect(gap.title).toBe(s.unknown);
+    });
+
+    it("一列多半画着横线时，写了数的几格照样按数字对齐", () => {
+        const aligned = (texts: string[]) =>
+            drawn(
+                table(
+                    ["AIME"],
+                    texts.map((text, y) => row(`第 ${y} 行`, [text])),
+                ),
+                664,
+            )
+                .querySelectorAll("thead th")[0]
+                .getAttribute("data-align");
+        expect(aligned(["24.6%", "—", "", "未报告"])).toBe("right");
+        expect(aligned(["24.6%", "没有做", "另做了"])).toBe("left");
+        expect(aligned(["—", ""])).toBe("left");
+    });
+
+    it("一格里连着写了几个数，也按数字对齐；日期不算", () => {
+        const figure = ["79.3%", "71.5% (-7.8)", "78.5% → 75.4% (-3.1)"];
+        expect(figure.every(figures)).toBe(true);
+        expect(["2024-05", "第 3 名", "8B 教师", "—"].some(figures)).toBe(
+            false,
+        );
     });
 });
 

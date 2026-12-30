@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
+from texlate import channels as channels_pkg
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.channels.validate import validate_model
 from texlate.core.config import ENV_TRANSLATOR, env_str
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from texlate.channels import ChannelStore
+    from texlate.channels import ChannelStore, Service
     from texlate.server.events import EventBus
     from texlate.server.runner import TaskRunner
     from texlate.server.settings import SettingsStore
@@ -133,11 +134,7 @@ class AppDeps:
             )
         except ValueError as e:
             raise _api_error(400, str(e), "invalid_request") from e
-        if (
-            auth.source != "header"
-            and server_mode() == "local"
-            and not (env_base_url() or env_model())
-        ):
+        if auth.source != "header" and self._by_channel():
             routed = self.channels_store.resolve_route()
             if routed is not None:
                 auth = routed_auth(
@@ -168,6 +165,11 @@ class AppDeps:
             return pinned
         return Secrets.from_auth(self.auth(request), model=str(row["model"]))
 
+    @staticmethod
+    def _by_channel() -> bool:
+        """用不用设置里的渠道：环境变量指定了端点或模型时以它为准，多人部署时各用各的。"""
+        return server_mode() == "local" and not (env_base_url() or env_model())
+
     def _ready(self, auth: AuthContext) -> bool:
         """现在能不能译：有密钥，或者用不着密钥（模拟环境、注入的翻译器）。"""
         return (
@@ -175,6 +177,21 @@ class AppDeps:
             or env_str(ENV_TRANSLATOR) == "mock"
             or self.runner.has_translator_factory
         )
+
+    def service(self, request: Request) -> Service:
+        """现在提交一篇能不能译。
+
+        ``resting`` 是渠道或模型刚出过错、正在歇着，密钥是好的，过几分钟就能用；
+        ``missing`` 是还没有填密钥。
+        """
+        if self._ready(self.auth(request)):
+            return "ready"
+        if not self._by_channel():
+            return "missing"
+        rested = self.channels_store.resolve_route(
+            active_cooldowns=channels_pkg.Cooldowns()
+        )
+        return "resting" if rested is not None and rested.api_key else "missing"
 
     def renew(self, request: Request, row: dict[str, Any]) -> dict[str, Any]:
         """停在等密钥的任务接着译之前，换上现在的服务；还是没有密钥时 401。
@@ -187,7 +204,7 @@ class AppDeps:
             if auth.source != "header":
                 raise _api_error(
                     401,
-                    "auth_source=header：重试必须重带 X-Texlate-Key",
+                    "这篇当时用的是一次性密钥，现在没有了。到翻译页重新提交就能接着译",
                     "auth_required",
                 )
             return row
@@ -195,9 +212,12 @@ class AppDeps:
         if "channel_id" in config:
             return row
         if not self._ready(auth):
-            raise _api_error(
-                401, "还没有可用的模型服务，先到设置里填好密钥", "auth_required"
+            why = (
+                "渠道刚才出过错，暂时停用，过几分钟再试"
+                if self.service(request) == "resting"
+                else "还没有可用的模型服务，先到设置里填好密钥"
             )
+            raise _api_error(401, why, "auth_required")
         model = str(row["model"]) if _named(row) else auth.model
         options = row_json(row, "options_json")
         options["reasoning_effort"] = self.reasoning_effort_for(request, model)

@@ -975,6 +975,9 @@ main.page.headed.lib {
     flex: none;
     color: var(--danger);
 }
+.lib-info-trouble.calm svg {
+    color: var(--ink-3);
+}
 .lib-info-trouble p {
     flex: 1;
     min-width: 200px;

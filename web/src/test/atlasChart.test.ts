@@ -1,6 +1,8 @@
 // 星图的数据：接口给的论文、星群与关系怎样整理成岛、名字和路径。
 import { describe, expect, it } from "vitest";
 import { headOf, otherEnd, route } from "../explore/atlas/chart";
+import { tieBrief } from "../explore/atlas/scene";
+import { s } from "../explore/atlas/strings";
 import { atlasOf, chartOf, sketch, surveyOf } from "./_atlas";
 
 describe("读进来的论文", () => {
@@ -121,6 +123,21 @@ describe("两篇之间最短的一串关系", () => {
     it("连不上时没有", () => {
         expect(walk("甲", "孤")).toBeUndefined();
     });
+});
+
+it("地图上的关系说明只写第一句，不带句号；太长的只说是哪种关系", () => {
+    const brief = (note: string) => {
+        const { papers, ties } = chartOf({
+            papers: { 甲: {}, 乙: {} },
+            edges: [{ source: "甲", target: "乙", kind: "cites", note }],
+        });
+        return tieBrief(ties[0][0], papers[1]);
+    };
+    expect(brief("沿用了它的损失函数。只换了数据。")).toBe(
+        "沿用了它的损失函数",
+    );
+    expect(brief("Builds on GPT-4.5.")).toBe("Builds on GPT-4.5");
+    expect(brief("在讨论注意力的计算开销时用一整段话引用了它")).toBe(s.toIt);
 });
 
 describe.each([57, 300, 1500])("%i 篇时的颜色", (count) => {

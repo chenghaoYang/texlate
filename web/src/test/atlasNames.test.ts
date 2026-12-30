@@ -15,6 +15,7 @@ import { CLOSEST, dotScale } from "../explore/atlas/levels";
 import { createModel, type Choice } from "../explore/atlas/model";
 import { compose } from "../explore/atlas/scene";
 import { coastFor, type Survey } from "../explore/atlas/survey";
+import { citation } from "../explore/atlas/timeline";
 import { createWording } from "../explore/atlas/wording";
 import { atlasOf, finish, sketch, surveyOf } from "./_atlas";
 
@@ -53,22 +54,34 @@ interface Setting {
     query?: string;
     /** 播放到哪个月 */
     month?: number;
+    /** 按引用排列；缺省按相似 */
+    cited?: boolean;
 }
 
 /** shown 是放大到某个比例时写着的字，像素坐标 */
 function mapOf(
     it: Atlas | Survey,
-    { width = 1440, panel = 0, choice, query = "", month }: Setting = {},
+    {
+        width = 1440,
+        panel = 0,
+        choice,
+        query = "",
+        month,
+        cited = false,
+    }: Setting = {},
 ) {
     const survey = "chart" in it ? it : surveyOf(it);
-    const { chart, home } = survey;
+    const { chart } = survey;
+    const inset = [64, 24 + panel, 146, 24] as const;
+    const layout = cited
+        ? citation(chart, {
+              w: width - inset[1] - inset[3],
+              h: 900 - inset[0] - inset[2],
+          })
+        : survey.home;
     const camera = createCamera();
-    const closest = CLOSEST / home.near;
-    camera.fit(
-        { width, height: 900, inset: [64, 24 + panel, 146, 24] },
-        home.box,
-        closest,
-    );
+    const closest = CLOSEST / layout.near;
+    camera.fit({ width, height: 900, inset }, layout.box, closest);
     const isles =
         choice?.kind === "isle"
             ? [choice.isle]
@@ -76,10 +89,10 @@ function mapOf(
               ? choice.gap.isles
               : undefined;
     if (isles) {
-        const [xs, ys] = [home.x, home.y].map((at) =>
+        const [xs, ys] = [layout.x, layout.y].map((at) =>
             isles.flatMap(({ papers }) => papers.map(({ index }) => at[index])),
         );
-        const more = home.reach * 0.9;
+        const more = layout.reach * 0.9;
         const area = [
             Math.min(...xs) - more,
             Math.min(...ys) - more,
@@ -99,7 +112,7 @@ function mapOf(
     const { scene, ...picture } = compose(chart, model, bridges, coast);
     const view = {
         ...picture,
-        layout: home,
+        layout,
         present: model.present(),
         alpha: scene.alpha,
     };
@@ -113,6 +126,7 @@ function mapOf(
     );
     return {
         chart,
+        layout,
         coast,
         list,
         base,
@@ -131,11 +145,11 @@ function mapOf(
             { x, y, w, h }: Rect,
             scale: number,
         ): [number, number] {
-            const r = dotReach(paper, dotScale(home.near * base));
+            const r = dotReach(paper, dotScale(layout.near * base));
             const { index: i } = paper;
             return [
-                Math.abs(home.x[i] * scale - x - w / 2) - w / 2 - r,
-                Math.abs(home.y[i] * scale - y - h / 2) - h / 2 - r,
+                Math.abs(layout.x[i] * scale - x - w / 2) - w / 2 - r,
+                Math.abs(layout.y[i] * scale - y - h / 2) - h / 2 - r,
             ];
         },
         /** 从全图到最近，隔几档看一次 */
@@ -470,6 +484,18 @@ it("三百篇的图放大两倍，一半论文已经写出名字，不会只见�
     const { base, shown } = mapOf(atlasOf(300));
     const named = shown(base * 2).filter(({ id }) => id.startsWith("paper:"));
     expect(named.length).toBeGreaterThan(150);
+});
+
+it("按引用排列时，题目写在自己那一行里，不会看成被引得更多或更少", () => {
+    const { chart, layout, base, shown } = mapOf(atlasOf(300), { cited: true });
+    const names = shown(base).filter(({ id }) => id.startsWith("paper:"));
+    expect(names.length).toBeGreaterThan(20);
+    const astray = names.filter(({ id, y, h }) => {
+        const paper = chart.papers[Number(id.slice(6))];
+        const row = layout.rows!.find(({ papers }) => papers.includes(paper))!;
+        return Math.abs((y + h / 2) / base - row.y) > row.height / 2;
+    });
+    expect(astray.map(({ id }) => id)).toEqual([]);
 });
 
 it("岛名已经说过的词，不再当关键词写一遍", () => {

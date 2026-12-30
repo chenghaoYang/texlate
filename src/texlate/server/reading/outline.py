@@ -19,8 +19,10 @@ from texlate.server.reading.counters import Count, Counters
 from texlate.server.reading.environments import (
     kind_of,
     list_style,
+    option_value,
     read_arguments,
     spec_of,
+    standard_name,
 )
 from texlate.server.reading.limits import check
 from texlate.server.reading.listmarks import LEVELS, list_formats, list_setting
@@ -30,7 +32,7 @@ from texlate.server.reading.naming import Label
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
-    from texlate.server.reading.environments import EnvSpec
+    from texlate.server.reading.environments import EnvSpec, Span
     from texlate.server.reading.source import PaperSource
 
 SECTIONS: Final = {
@@ -80,8 +82,6 @@ _USUAL: Final = re.compile(
     r"(?:fig(?:ure)?|tab(?:le)?|alg(?:orithm)?|listing|图|表|算法|代码)s?\.?",
     re.IGNORECASE,
 )
-#: 题注写在可选参数里的代码环境。
-LISTING_ENVS: Final = frozenset({"lstlisting", "minted", "tcblisting"})
 
 _TOKEN: Final = re.compile(
     r"\\(?:(?P<edge>begin|end)\s*\{(?P<env>[^{}]*)\}"
@@ -131,7 +131,7 @@ _FLOAT_NAME: Final = re.compile(
 #: 论文自己添的计数器，方括号里是让它清零的那个；方框的 ``auto counter`` 建一个与它同名的。
 _NEW_COUNTER: Final = re.compile(
     r"\\newcounter\s*\{(?P<name>[^{}]*)\}\s*(?:\[(?P<parent>[^\]]*)\])?"
-    r"|\\(?:re)?newtcolorbox\s*\[(?P<options>[^\]]*)\]\s*\{(?P<box>[^{}]*)\}"
+    r"|\\(?:re)?newtc(?:olorbox|blisting)\s*\[(?P<options>[^\]]*)\]\s*\{(?P<box>[^{}]*)\}"
 )
 _NEW_THEOREM: Final = re.compile(
     r"\\(?:sp)?newtheorem(?P<star>\*?)\s*\{(?P<name>[^{}]*)\}\s*(?:\[(?P<shared>[^\]]*)\])?"
@@ -229,6 +229,11 @@ class Caption:
     end: int
     env: Env
     label: Label | None = None
+
+    @property
+    def in_options(self) -> bool:
+        """写在环境的选项里，随环境一起排出。"""
+        return self.at == self.env.start
 
 
 @dataclass(slots=True)
@@ -466,7 +471,7 @@ class _Walker:
             self._long_table(env)
         elif env.base in FIGURE_ENVS | TABLE_ENVS:
             self.counters.values.update(subfigure=0, subtable=0)
-        elif name in LISTING_ENVS:
+        elif standard_name(name, self.custom) == "lstlisting":
             self._titled(env, "listing")
         elif name == "appendices":
             values = self.counters.values
@@ -491,8 +496,8 @@ class _Walker:
             number = self.counters.step(counter)
             self._counted(counter, env.start)
             self.current = _numbered(name, number, env.start)
-            end = match_bracket(self.view, env.inner) or env.inner
-            self._labelled(self.view[env.inner : end])
+            end = match_bracket(self.view, env.inner) or env.inner + 1
+            self._labelled((env.inner + 1, end - 1))
 
     def _theorem(self, env: Env) -> str:
         r"""定理类环境名；``restatable`` 取它参数里写的那一种，其余环境为空。"""
@@ -524,26 +529,33 @@ class _Walker:
         self._titled(env, "table")
 
     def _titled(self, env: Env, kind: str) -> None:
-        """题注与标签写在 ``[caption={…},label=…]`` 里的环境。"""
+        """题注与标签写在 ``[caption={…},label=…]`` 里的环境。
+
+        代码写了 ``caption`` 才有编号；只写 ``title`` 的照样印出来，标签跟着前文。
+        """
         end = match_bracket(self.view, env.inner)
         if end is None:
             return
-        options = self.view[env.inner : end]
-        title = re.search(r"\bcaption\s*=\s*(?=\{)", options)
-        close = match_brace(options, title.end()) if title else None
-        if title is None or close is None:
-            return
-        number = env.number if kind == "table" else self.counters.step(kind)
-        self.current = Label(kind, number, env.start, self.names.get(kind, ""))
-        span = env.inner + title.end() + 1, env.inner + close - 1
-        label = self.current if self.current.name and number else None
-        self.out.captions.append(Caption(kind, number, env.start, *span, env, label))
+        options, number = (env.inner + 1, end - 1), ""
+        span = option_value(self.view, options, "caption")
+        if span:
+            number = env.number if kind == "table" else self.counters.step(kind)
+            self.current = Label(kind, number, env.start, self.names.get(kind, ""))
+        elif kind == "listing":
+            span = option_value(self.view, options, "title")
+        if span:
+            start = match_bracket(self.view, span[0]) or span[0]  # 目录里用的短题注
+            stop = start + len(self.view[start : span[1]].rstrip())
+            label = self.current if number and self.current.name else None
+            found = Caption(kind, number, env.start, start, stop, env, label)
+            self.out.captions.append(found)
         self._labelled(options)
 
-    def _labelled(self, options: str) -> None:
+    def _labelled(self, options: Span) -> None:
         """选项里的 ``label=``。"""
-        if label := re.search(r"\blabel\s*=\s*\{?([^,{}\]]+)", options):
-            self.out.labels[label[1].strip()] = self.current
+        span = option_value(self.view, options, "label")
+        if span and (key := self.view[slice(*span)].strip()):
+            self.out.labels[key] = self.current
 
     def _end(self, match: re.Match[str]) -> None:
         name = match["env"].strip()

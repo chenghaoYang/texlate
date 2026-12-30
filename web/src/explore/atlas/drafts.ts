@@ -117,6 +117,8 @@ const ALONE = [16, 5] as const;
 const PLATE = [22, 14] as const;
 /** 整个写在别的岛上时，有多不想要这个位置 */
 const ASTRAY = 0.4;
+/** 分行排列时，题目最多伸出自己那一行这么多，像素；再多就看不出是哪一行的 */
+const OVER = 8;
 
 /** 点占的半径，连同外圈的纸边；shrink 是画成几成大 */
 export const dotReach = ({ r }: { r: number }, shrink: number): number =>
@@ -180,6 +182,25 @@ export const wiresOf = (
         );
     }),
 ];
+
+/** 分行排列时，每篇的题目可以写在哪个范围里 */
+const bandsOf = (
+    { rows = [] }: Layout,
+    base: number,
+    [left, top, right, bottom]: Box,
+): Map<Paper, Box> =>
+    new Map(
+        rows.flatMap(({ papers, y, height }) => {
+            const half = height / 2 + OVER / base;
+            const band: Box = [
+                left,
+                Math.max(top, y - half),
+                right,
+                Math.min(bottom, y + half),
+            ];
+            return papers.map((paper) => [paper, band] as const);
+        }),
+    );
 
 const seamOf = ({ gap, toward }: Bridge): Body["seam"] => ({
     hues: [gap.isles[0].hue, gap.isles[1].hue],
@@ -686,9 +707,14 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             const later = order.filter((paper) => !leading.includes(paper));
             /** 选了一批以后，其余的题目退后，还看得清，方便接着挑 */
             const faint = named.length >= MANY;
+            const bands = bandsOf(layout, base, view.framed ? seen : frame);
             function* titles(papers: Paper[], early: boolean) {
                 for (const paper of papers) {
-                    list.push({ ...titled(view, paper, early, base), faint });
+                    list.push({
+                        ...titled(view, paper, early, base),
+                        within: bands.get(paper),
+                        faint,
+                    });
                     yield;
                 }
             }

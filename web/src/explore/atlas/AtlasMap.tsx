@@ -20,7 +20,7 @@ import type { Rect } from "./cells";
 import type { Isle, Paper } from "./chart";
 import { createFit } from "./fit";
 import { listen } from "./gestures";
-import type { Box, Layout } from "./lenses";
+import type { Box, Layout, Lens } from "./lenses";
 import { TITLES } from "./levels";
 import { readLook } from "./look";
 import type { Choice, Model } from "./model";
@@ -31,7 +31,7 @@ import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
 import { coastFor, type Survey } from "./survey";
 import type { Target } from "./tags";
-import { citation, time } from "./timeline";
+import { citation, time, type Sheet } from "./timeline";
 
 export interface MapHandle {
     home(): void;
@@ -49,6 +49,10 @@ const PAUSE = 300;
 const NEXT = 150;
 /** 选中的论文和它的邻里离左右、上下两边至少这么远，像素；名字写在点的旁边，也要留出来 */
 const AIR = [84, 44] as const;
+/** 可见区变了、排列没变时只是挪一挪，走得比换排列快几倍 */
+const HASTE = 2.2;
+/** 可见区的长宽变了一点点，不必重新分行 */
+const alike = (a: number, b: number): boolean => Math.abs(a / b - 1) < 0.02;
 
 let opened = false;
 let left: Left | undefined;
@@ -87,6 +91,8 @@ export default function AtlasMap(props: {
     let stale = true;
     /** 坐标轴是照哪个排列画的 */
     let marked: Layout | undefined;
+    /** 正看着全图；放大以后可见区再变，也不重新分行 */
+    const [whole, setWhole] = createSignal(true);
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -101,12 +107,40 @@ export default function AtlasMap(props: {
     const { chart, home, bridges } = props.survey;
     const fit = createFit(() => host);
     const model = () => props.model;
-    const layouts = {
-        meaning: home,
-        time: time(chart, home),
-        citation: citation(chart),
+    /** 没有被浮层挡住的区域 */
+    const room = (): Rect => {
+        const [top, right, bottom, leftSide] = props.inset;
+        return {
+            x: leftSide,
+            y: top,
+            w: host.clientWidth - leftSide - right,
+            h: host.clientHeight - top - bottom,
+        };
     };
-    const layout = () => layouts[model().lens()];
+    /** 哪种排列，照多大一块地方排 */
+    const sheet = createMemo<Sheet & { lens: Lens }, undefined>(
+        (was) => {
+            const lens = model().lens();
+            const measured = fit() && host;
+            return was?.lens === lens && !whole()
+                ? was
+                : { ...(measured ? room() : { w: 1, h: 1 }), lens };
+        },
+        undefined,
+        {
+            equals: (a, b) =>
+                a.lens === b.lens &&
+                (a.lens === "meaning" || (alike(a.w, b.w) && alike(a.h, b.h))),
+        },
+    );
+    const layout = createMemo((): Layout => {
+        const { lens } = sheet();
+        return lens === "meaning"
+            ? home
+            : lens === "time"
+              ? time(chart, home, sheet())
+              : citation(chart, sheet());
+    });
     const coast = createMemo(() => coastFor(props.survey, model().present()));
     const picture = createMemo(() =>
         compose(
@@ -117,15 +151,6 @@ export default function AtlasMap(props: {
         ),
     );
 
-    const room = (): Rect => {
-        const [top, right, bottom, leftSide] = props.inset;
-        return {
-            x: leftSide,
-            y: top,
-            w: host.clientWidth - leftSide - right,
-            h: host.clientHeight - top - bottom,
-        };
-    };
     /** 标签下一帧重排 */
     const rewrite = () => {
         stale = true;
@@ -167,6 +192,7 @@ export default function AtlasMap(props: {
         }
         // 减少动态时论文不走路，直接就位，刻度也要跟着换
         if (!away && marked !== layout()) axes.show((marked = layout()));
+        setWhole(camera.atHome());
         if (stale) {
             const { scene, ...what } = picture();
             names.write(
@@ -377,7 +403,18 @@ export default function AtlasMap(props: {
             rewrite();
         };
         resize();
-        createEffect(on(fit, resize, { defer: true }));
+        /** 窗口上一次改大小是什么时候 */
+        let resized = -Infinity;
+        createEffect(
+            on(
+                fit,
+                () => {
+                    resized = performance.now();
+                    resize();
+                },
+                { defer: true },
+            ),
+        );
         // 信息栏开合会改变可见区，先量好再让选中的几篇进去，两件事放在一起才有先后
         createEffect(
             on(
@@ -405,8 +442,16 @@ export default function AtlasMap(props: {
         createEffect(
             on(layout, (next, old) => {
                 before = undefined;
-                if (old) stage?.arrange(next, calmMotion());
-                else if (stage) fresh = enter(stage, next);
+                rewrite();
+                if (!stage) return;
+                if (!old) fresh = enter(stage, next);
+                else if (old.lens !== next.lens)
+                    stage.arrange(next, calmMotion());
+                else {
+                    // 窗口正在变时一步到位，跟得上手
+                    const now = performance.now() - resized < 100;
+                    stage.arrange(next, calmMotion() || now, HASTE);
+                }
             }),
         );
         let first = true;

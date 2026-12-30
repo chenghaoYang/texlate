@@ -2,6 +2,7 @@
 
 import { Show, type JSX } from "solid-js";
 import Icon from "../../components/Icon";
+import { liftToasts } from "../../ui/bottomBar";
 import { createFollow } from "./follow";
 import { s } from "./strings";
 
@@ -22,6 +23,8 @@ export default function Dock(props: {
         dock: () => dock,
         live: () => props.live(),
     });
+    // 让到胶囊上面。这一条上方还有一段渐隐，那里可以放提示条
+    liftToasts(() => dock.lastElementChild as HTMLElement);
     return (
         <div class="ask-dock" ref={(el) => (dock = el)}>
             <Show when={props.live() && follow.below()}>

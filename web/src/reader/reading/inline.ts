@@ -226,7 +226,7 @@ export function inline(
 
 /**
  * 把一段文字写进 `box`，标明语言与译块。命中判断、复制、划线都靠这几个属性。
- * 中文要另外收拾空格和标点，见 text/typeset.ts。
+ * 空格、标点和公式的换行另外收拾，见 text/typeset.ts。
  */
 export function fill<T extends HTMLElement>(
     box: T,
@@ -239,13 +239,11 @@ export function fill<T extends HTMLElement>(
     box.lang = lang;
     box.dataset.side = lang === "zh" ? "translated" : "original";
     if (seq != null) box.dataset.chunk = String(seq);
-    if (lang === "zh") {
-        // 挨着的两段文字各是一个节点时，浏览器不在相接处留中西间隙
-        box.normalize();
-        tidy(box);
-        typeset(box);
-        spaceCites(box);
-    }
+    // 挨着的两段文字各是一个节点时，浏览器不在相接处留中西间隙
+    box.normalize();
+    if (lang === "zh") tidy(box);
+    typeset(box);
+    if (lang === "zh") spaceCites(box);
     return box;
 }
 

@@ -31,6 +31,7 @@ from texlate.server.explore.stories.sentences import (
     sentences,
     stands_alone,
 )
+from texlate.server.explore.stories.strands import apart
 from texlate.server.schemas.blocks import (
     CalloutBlock,
     Cite,
@@ -220,6 +221,11 @@ def cite_finding(paper: LibraryPaper, finding: Finding) -> Cite:
     return Cite(paper=paper.key, page=evidence.page, quote=evidence.quote)
 
 
+def finding_of(paper: LibraryPaper, finding: Finding) -> Note:
+    """精读里的一条论点，角标接在末尾；一句话成对说几个量的，说完一个再说下一个。"""
+    return cited(apart(finding.claim), [cite_finding(paper, finding)])
+
+
 def cite_said(key: str, said: Said | None) -> list[Cite]:
     """一句引用原话在原文里的出处，等着核对；原文里没有像样的一段时为空。"""
     if said is None or not said.trace:
@@ -294,6 +300,7 @@ __all__ = [
     "cite_finding",
     "cite_said",
     "citers",
+    "finding_of",
     "lately",
     "listing",
     "naming_it",
