@@ -41,6 +41,10 @@ export function preloadReaderData(taskId: string): void {
     });
 }
 
+/** 先取的那一份是什么时候问的 */
+export const preloadedAt = (taskId: string): number | undefined =>
+    held(taskId)?.at;
+
 /** 取走先取好的那一份，只能取一次；没有这一篇的为 null */
 export function consumePreloadedReader(
     taskId: string,

@@ -6,11 +6,8 @@
 import { createSignal, untrack } from "solid-js";
 import {
     AnnotationEditorType,
-    getDocument,
     normalizeUnicode,
     PDFDateString,
-    PDFWorker,
-    type PDFDocumentLoadingTask,
     type PDFDocumentProxy,
 } from "pdfjs-dist";
 import {
@@ -22,7 +19,6 @@ import {
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 
 import "./abortAny";
-import { PDF_ASSETS } from "../../pdfAssets";
 import type { DocId } from "../logic/alignment";
 import { tameEditor } from "./editorManager";
 import { createMarkBar } from "./MarkBar";
@@ -31,11 +27,11 @@ import {
     type HighlightShelf,
     type MarkedPage,
 } from "./pdfHighlights";
+import { openPdf } from "./openPdf";
 import {
     applyPdfTheme,
     patchPdfDocument,
     patchPdfPage,
-    PdfCanvases,
     type PdfDocPatchLike,
     type PdfPageRenderLike,
     type PdfThemeTarget,
@@ -148,21 +144,9 @@ function filenameFromUrl(url: string): string {
     }
 }
 
-type PdfWorkerSlot = "original" | "translated";
-const workers: Partial<Record<PdfWorkerSlot, PDFWorker>> = {};
-
-function getPdfWorker(slot: PdfWorkerSlot): PDFWorker {
-    return (workers[slot] ??= new PDFWorker());
-}
-
-export function resetPdfWorkersForTest(): void {
-    delete workers.original;
-    delete workers.translated;
-}
-
 export function createPdfSession(opts: {
     url: string;
-    side?: PdfWorkerSlot;
+    side?: DocId;
     container: HTMLDivElement;
     viewerEl: HTMLDivElement;
     onReady?(doc: PDFDocumentProxy): void;
@@ -222,7 +206,6 @@ export function createPdfSession(opts: {
     const [themeEpoch, setThemeEpoch] = createSignal(0);
 
     let disposed = false;
-    let loadingTask: PDFDocumentLoadingTask | null = null;
     let downloadInfoPromise: Promise<number | undefined> | null = null;
     let leaveHighlights = () => {};
 
@@ -289,21 +272,10 @@ export function createPdfSession(opts: {
             setError(err instanceof Error ? err.message : String(err));
     };
 
-    const worker = getPdfWorker(opts.side ?? "original");
-    loadingTask = getDocument({
-        url: opts.url,
-        worker,
-        enableHWA: true,
-        ...PDF_ASSETS,
-        CanvasFactory: PdfCanvases,
-    });
-
-    void loadingTask.promise
+    const file = openPdf(opts.url, opts.side ?? "original");
+    void file.promise
         .then(async (pdfDocument) => {
-            if (disposed) {
-                void loadingTask?.destroy().catch(() => undefined);
-                return;
-            }
+            if (disposed) return;
             patchPdfDocument(pdfDocument as unknown as PdfDocPatchLike);
             setDocSig(pdfDocument);
             setNumPages(pdfDocument.numPages);
@@ -531,11 +503,7 @@ export function createPdfSession(opts: {
             } catch {
                 /* ignore */
             }
-            if (loadingTask) {
-                const task = loadingTask;
-                loadingTask = null;
-                void task.destroy().catch(() => undefined);
-            }
+            file.close(untrack(error) !== null);
         },
     };
 }

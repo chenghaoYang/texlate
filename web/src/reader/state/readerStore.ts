@@ -18,6 +18,7 @@ import {
     errText,
     isTerminal,
     REQUEST_TIMEOUT_MS,
+    type AlignResponse,
     type DualChunk,
     type DualJson,
     type FileKind,
@@ -27,7 +28,7 @@ import {
     type TaskSnapshot,
 } from "../../api/client";
 import { keptRefs } from "../../stores/keptRefs";
-import { consumePreloadedReader } from "../../prefetch";
+import { consumePreloadedReader, preloadedAt } from "../../prefetch";
 import { settingsStore } from "../../stores/settings";
 import { mergeTaskError, taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
@@ -149,6 +150,26 @@ async function fetchIndex<T>(
     }
 }
 
+/** 句子对照没取到时，隔这么久再取 */
+const ALIGN_AGAIN_MS = [3_000, 15_000, 60_000];
+
+/** 取句子对照。服务答了说没有，或者几次都没取到，就等下次打开 */
+async function askAlign(
+    taskId: string,
+    signal: AbortSignal,
+): Promise<AlignResponse | undefined> {
+    for (const wait of [...ALIGN_AGAIN_MS, undefined]) {
+        try {
+            return await api.align(taskId);
+        } catch (e) {
+            if (e instanceof ApiError && e.status < 500) return undefined;
+        }
+        if (wait === undefined) return undefined;
+        await new Promise((next) => setTimeout(next, wait));
+        if (signal.aborted) return undefined;
+    }
+}
+
 const RETX_POLL_MS = 1500;
 const RETX_MAX_POLLS = 45;
 const READING_CACHE_MAX = 20;
@@ -157,6 +178,8 @@ export interface ReadingCacheEntry {
     reading: ReadingState;
     navEntries?: NavEntry[];
     navIdx?: number;
+    /** 交给服务去存的那一次。`at` 是它收下的时刻，还没收下、没存成时没有 */
+    save?: { at?: number };
 }
 
 const readingCache = new Map<string, ReadingCacheEntry>();
@@ -181,6 +204,24 @@ export function writeReadingCache(
         const oldest = readingCache.keys().next().value;
         if (oldest !== undefined) readingCache.delete(oldest);
     }
+}
+
+/**
+ * 再打开时停在哪里。这里记着的服务还没收下，或者 `askedAt` 去问的时候它还没收下，就以这里的
+ * 为准；除此之外听服务的，别的窗口可能又往下读过。
+ */
+function lastReading(
+    taskId: string,
+    info: ReaderInfo,
+    askedAt: number,
+): ReadingState | undefined {
+    const here = readReadingCache(taskId);
+    const version = info.documents.translated?.version;
+    if (!here || here.reading.document_version !== version) return info.reading;
+    const keptAt = here.save?.at;
+    return keptAt !== undefined && keptAt <= askedAt
+        ? info.reading
+        : here.reading;
 }
 
 export function clearReadingCacheForTest(): void {
@@ -354,6 +395,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                 ? Promise.resolve(null)
                 : api.snapshot(id).catch(() => null));
 
+        const askedAt = preloadedAt(id) ?? Date.now();
         const reader =
             (!preserveReading ? consumePreloadedReader(id) : null) ??
             api.reader(id);
@@ -364,13 +406,9 @@ export function createReaderStore(deps: ReaderStoreDeps) {
             if (!current()) return;
             const prev = info();
             const reuse = preserveReading && prev && sameEdition(prev, r);
-            const cached = !preserveReading ? readReadingCache(id) : undefined;
-            const effectiveReading =
-                cached &&
-                cached.reading.document_version ===
-                    r.documents.translated?.version
-                    ? cached.reading
-                    : r.reading;
+            const effectiveReading = preserveReading
+                ? r.reading
+                : lastReading(id, r, askedAt);
             const nextInfo =
                 effectiveReading !== r.reading
                     ? { ...r, reading: effectiveReading }
@@ -898,34 +936,25 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         if (r.align_pending && secondarySentmapKey !== sentKey) {
             secondarySentmapKey = sentKey;
             sentInFlight = true;
-            void api
-                .align(id)
-                .then((al) => {
-                    if (!isCurrent()) {
-                        sentInFlight = false;
-                        return;
-                    }
-                    batch(() => {
-                        setAlignPending(false);
-                        if (al.seqpos) setSeqpos(al.seqpos);
-                        if (al.sentmap_url) setSentmapUrl(al.sentmap_url);
-                    });
-                    if (al.sentmap_url) {
-                        void fetchIndex<unknown>(
-                            al.sentmap_url,
-                            ac.signal,
-                        ).then((raw) => {
-                            sentInFlight = false;
-                            const sm = parseSentMap(raw);
-                            if (isCurrent() && sm) setSentmap(sm);
-                        });
-                    } else {
-                        sentInFlight = false;
-                    }
-                })
-                .catch(() => {
-                    sentInFlight = false;
+            void askAlign(id, ac.signal).then((al) => {
+                if (!isCurrent()) return;
+                batch(() => {
+                    setAlignPending(false);
+                    if (al?.seqpos) setSeqpos(al.seqpos);
+                    if (al?.sentmap_url) setSentmapUrl(al.sentmap_url);
                 });
+                if (!al?.sentmap_url) {
+                    sentInFlight = false;
+                    return;
+                }
+                void fetchIndex<unknown>(al.sentmap_url, ac.signal).then(
+                    (raw) => {
+                        sentInFlight = false;
+                        const sm = parseSentMap(raw);
+                        if (isCurrent() && sm) setSentmap(sm);
+                    },
+                );
+            });
         } else if (r.sentmap_url && secondarySentmapKey !== sentKey) {
             secondarySentmapKey = sentKey;
             sentInFlight = true;
@@ -1043,11 +1072,10 @@ export function createReaderStore(deps: ReaderStoreDeps) {
     const citeIndex = createMemo(() => buildCiteIndex(dual()));
 
     const downloads = createMemo<TaskDownload[]>(() => {
-        const m = manifest();
-        const arts: Record<string, string> = m
-            ? Object.fromEntries(
-                  Object.entries(m.artifacts).map(([k, e]) => [k, e.url]),
-              )
+        // 清单还没取到，或者是空的，就看任务自己带着哪些文件
+        const listed = Object.entries(manifest()?.artifacts ?? {});
+        const arts: Record<string, string> = listed.length
+            ? Object.fromEntries(listed.map(([kind, { url }]) => [kind, url]))
             : (live()?.done?.artifacts ?? task()?.artifacts ?? {});
         const items: TaskDownload[] = downloadItems(arts);
         if (citeIndex().size > 0 || keptRefs.count() > 0) {

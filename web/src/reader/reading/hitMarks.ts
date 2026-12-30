@@ -55,21 +55,40 @@ function strips(page: () => HTMLElement): HitMarks {
             ...(current ? bars(current, "now") : []),
         );
     };
-    let resized: ResizeObserver | undefined;
+    let frame = 0;
+    const redraw = () => {
+        frame ||= requestAnimationFrame(() => {
+            frame = 0;
+            draw();
+        });
+    };
+    let leave = () => {};
+    /** 换了字号或窗口宽度，或者哪张宽表横着滑了，色块要跟着文字走 */
+    const follow = (host: HTMLElement) => {
+        const resized = new ResizeObserver(draw);
+        resized.observe(host);
+        host.addEventListener("scroll", redraw, true);
+        return () => {
+            resized.disconnect();
+            host.removeEventListener("scroll", redraw, true);
+            cancelAnimationFrame(frame);
+            frame = 0;
+        };
+    };
     return {
         paint(all, now) {
             ranges = all;
             current = now;
             if (!layer.isConnected) {
+                leave();
                 page().prepend(layer);
-                // 换了字号或窗口宽度，色块要跟着文字走
-                resized = new ResizeObserver(draw);
-                resized.observe(page());
+                leave = follow(page());
             }
             draw();
         },
         clear() {
-            resized?.disconnect();
+            leave();
+            leave = () => {};
             layer.remove();
         },
     };

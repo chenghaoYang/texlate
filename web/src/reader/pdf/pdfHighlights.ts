@@ -203,6 +203,8 @@ export function keepHighlights(on: {
     onCount(count: number): void;
     /** 换了一版译文之后，有几处找不到原来的字 */
     onLost(count: number): void;
+    /** 存着的都放上去了 */
+    onPlaced?(): void;
 }): () => void {
     const { doc, bus, side, version, shelf } = on;
     const registry = doc.annotationStorage as unknown as Registry;
@@ -374,7 +376,9 @@ export function keepHighlights(on: {
     leaveOwnNotes(doc);
     bus.on("annotationeditorlayerrendered", onLayer);
     // 半路关掉了这份 PDF，后面的字就读不到了；下次打开再找
-    void load().catch(() => undefined);
+    void load()
+        .catch(() => undefined)
+        .then(on.onPlaced);
 
     return () => {
         closed = true;

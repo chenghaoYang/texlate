@@ -167,18 +167,28 @@ export const pdfjsModule = (open: (url: string) => unknown) => ({
     AnnotationEditorParamsType: {},
     GlobalWorkerOptions: { workerSrc: "" },
     PDFDateString: { toDateObject: () => null },
+    PDFWorker: class {
+        destroy() {}
+    },
     getDocument: ({ url }: { url: string }) => ({
         promise: Promise.resolve(open(url)),
         destroy: async () => undefined,
     }),
 });
 
+/** 下载过的文件名 */
+export const downloads: string[] = [];
+
 /** 放在 `vi.mock("pdfjs-dist/web/pdf_viewer.mjs", …)` 里；`opened` 收到每个阅读窗格的总线 */
 export const viewerModule = (
     opened: (doc: FakePdf, bus: EventBus) => void,
 ) => ({
     EventBus,
-    DownloadManager: class {},
+    DownloadManager: class {
+        downloadData(_: Uint8Array, filename: string) {
+            downloads.push(filename);
+        }
+    },
     PDFFindController: class {
         setDocument() {}
     },

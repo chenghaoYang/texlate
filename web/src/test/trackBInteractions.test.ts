@@ -680,6 +680,65 @@ describe("Track B: DOM/HTML 公式交互守卫 + 展示公式微标 + approx 回
 });
 
 describe("Track B: PDF d=1 展示公式叠加框 & alignController 让位", () => {
+    it("正在批注时点公式、指着公式都不动，那是在标高亮", () => {
+        vi.useFakeTimers();
+        document.body.innerHTML = `
+            <div class="pane pane-pdf" data-side="original">
+                <div class="page" data-page-number="1"></div>
+            </div>`;
+        const pane = document.querySelector<HTMLElement>(".pane")!;
+        const page = document.querySelector<HTMLElement>(".page")!;
+        page.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 1000);
+        const sentOverlay = createPdfSentOverlay({
+            eventBus: makeBus(),
+            viewer: { container: pane },
+            pageDiv: () => page,
+        });
+        const box: [number, number, number, number, number][] = [
+            [1, 2000, 1500, 8000, 2500],
+        ];
+        const math = { id: 1, s: 1, tok: "M1", d: 1, t: "a^2", e: box, z: box };
+        const sentmap = buildSentMapIndex({ v: 2, sents: [], maths: [math] });
+        let armed = true;
+        const handle = {
+            side: "original",
+            el: pane,
+            sentOverlay,
+            pdfjsState: () => ({ armed, selected: false }),
+        };
+        const setLatexCard = vi.fn();
+        createRoot((dispose) => {
+            const store = {
+                view: () => "pdf",
+                dual: () => null,
+                sentmapIndex: () => sentmap,
+                handles: () => ({ original: handle }),
+            } as unknown as ReturnType<typeof createReaderStore>;
+            const host = createCopyLatexHost({
+                store,
+                reg: registerCommands(new Registry<CmdCtx>()),
+                setLatexCard,
+            });
+            const detach = host.attachMathClick();
+            cleanup = () => {
+                detach();
+                sentOverlay.dispose();
+                dispose();
+            };
+        });
+        const touch = () => {
+            const at = { clientX: 500, clientY: 200 };
+            page.dispatchEvent(makePointerEvent("pointermove", at));
+            vi.advanceTimersByTime(16);
+            const chip = document.querySelector(".math-tex-btn") !== null;
+            page.dispatchEvent(makePointerEvent("click", at));
+            return [chip, setLatexCard.mock.calls.length];
+        };
+        expect(touch()).toEqual([false, 0]);
+        armed = false;
+        expect(touch()).toEqual([true, 1]);
+    });
+
     it("悬停 PDF d=1 展示公式时清句级高亮并绘制 .sa-box.sa-math，点击微标直复制", async () => {
         vi.useFakeTimers();
         const pane = document.createElement("div");

@@ -20,6 +20,7 @@ import {
     remedyOf,
     rerun,
     stop,
+    viaHtml,
     worthRerun,
 } from "../library/runs";
 import { resetRouterForTest, route } from "../router";
@@ -312,5 +313,20 @@ describe("停止与重来", () => {
             options: { concurrency: 6, source: "html" },
         });
         taskStore.unwatch("new");
+    });
+
+    it("改用网页版没提交成时说明原因；没有 arXiv 编号的不提交", async () => {
+        const task = broken("no_latex_source", { arxiv_id: "2612.00001" });
+        const look = vi.spyOn(api, "snapshot").mockResolvedValue(task);
+        const translate = vi
+            .spyOn(api, "translate")
+            .mockRejectedValue(new ApiError(502, "网关 502", "fetch_failed"));
+        expect(await viaHtml(task)).toBeUndefined();
+        expect(toast.toasts().at(-1)?.text).toBe("网关 502");
+        translate.mockClear();
+        look.mockClear();
+        expect(await viaHtml(broken("no_latex_source"))).toBeUndefined();
+        expect(look).not.toHaveBeenCalled();
+        expect(translate).not.toHaveBeenCalled();
     });
 });

@@ -877,6 +877,125 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
         zhFx.overlay.dispose();
     });
 
+    describe("只看一栏时点一句，另一栏这时才开始加载", () => {
+        const PANE_MS = 600;
+        function open(sentmap: SentMapIndex | null) {
+            vi.useFakeTimers();
+            const fx = { en: makePdfFixture([1]), zh: makePdfFixture([1, 2]) };
+            const jumps: Pos[] = [];
+            const en = makeFakeHandle("original", fx.en, () => {});
+            const zh = makeFakeHandle("translated", fx.zh, (pos) =>
+                jumps.push(pos),
+            );
+            const [split, setSplit] = createSignal(false);
+            const [handles, setHandles] = createSignal<
+                Partial<Record<"original" | "translated", PaneHandle>>
+            >({ original: en });
+            const store = {
+                handles,
+                paneVisible: (side: string) => split() || side === "original",
+                sentmapIndex: () => sentmap,
+                mapper: () => (pos: Pos) => pos,
+                view: () => "pdf",
+            } as unknown as ReaderStore;
+            const nav = {
+                planModeChange: () => setSplit(true),
+                samePos: () => false,
+                recordJump() {},
+                onNavBegin() {},
+                holdAfterJump() {},
+            } as unknown as NavController;
+            const cmd = { escStack: new EscStack(), reg: new Registry() };
+            const close = createRoot((dispose) => {
+                createAlignController(store, nav, cmd as unknown as CommandBus);
+                return dispose;
+            });
+            fx.en.pageMap.get(1)!.dispatchEvent(
+                new MouseEvent("click", {
+                    bubbles: true,
+                    clientX: 200,
+                    clientY: 215,
+                }),
+            );
+            expect(split()).toBe(true);
+            return {
+                jumps,
+                mount: () => setHandles({ original: en, translated: zh }),
+                close() {
+                    close();
+                    vi.useRealTimers();
+                    fx.en.overlay.dispose();
+                    fx.zh.overlay.dispose();
+                },
+            };
+        }
+
+        it("等它挂好了再跳，这一下不白点", async () => {
+            const { jumps, mount, close } = open(buildSentMapIndex(SAMPLE_MAP));
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([]);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toHaveLength(1);
+            expect(jumps[0]).toMatchObject({ page: 2, fraction: 0.3 });
+            close();
+        });
+
+        it("没有句子对照、只按位置换算时也一样", async () => {
+            const { jumps, mount, close } = open(null);
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([{ page: 1, fraction: 0.42 }]);
+            close();
+        });
+
+        it("一直没挂上就不等了，过后才来也不把人拉走", async () => {
+            const { jumps, mount, close } = open(buildSentMapIndex(SAMPLE_MAP));
+            await vi.advanceTimersByTimeAsync(30_000);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([]);
+            close();
+        });
+    });
+
+    it("正在批注时点句子、指着句子都不动，那是在标高亮", () => {
+        const enFx = makePdfFixture([1]);
+        const zhFx = makePdfFixture([1, 2]);
+        const jumps: Pos[] = [];
+        let armed = true;
+        const en = {
+            ...makeFakeHandle("original", enFx, () => {}),
+            pdfjsState: () => ({ armed, selected: false }),
+        };
+        const zh = makeFakeHandle("translated", zhFx, (pos) => jumps.push(pos));
+        const binding = createPdfAlignBinding({
+            sentmapIndex: () => buildSentMapIndex(SAMPLE_MAP),
+            handleOf: (side) => (side === "en" ? en : zh),
+            ensureDstVisible: () => undefined,
+            onNavBegin() {},
+            onJumpSettled() {},
+            recordJump() {},
+            mapPos: (pos) => pos,
+        });
+        binding.attachSide("en", enFx.container);
+        const at = { bubbles: true, clientX: 200, clientY: 215 };
+        const touch = () => {
+            const page = enFx.pageMap.get(1)!;
+            page.dispatchEvent(new MouseEvent("pointermove", at));
+            page.dispatchEvent(new MouseEvent("click", at));
+            const boxes = enFx.container.querySelectorAll(".sa-box").length;
+            return [boxes > 0, jumps.length];
+        };
+        expect(touch()).toEqual([false, 0]);
+        armed = false;
+        expect(touch()).toEqual([true, 1]);
+        binding.dispose();
+        enFx.overlay.dispose();
+        zhFx.overlay.dispose();
+    });
+
     it("createAlignController：菜单里的「跳到对侧句」只在句子上出现，离开阅读器就撤掉", () => {
         const reg = new Registry<CmdCtx>();
         const store = {

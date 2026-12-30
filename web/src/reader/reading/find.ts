@@ -121,6 +121,8 @@ export function createFinder(place: FindPlace): Finder {
         }
         return low;
     };
+    /** 不滚动时画哪里：停着的那一处可能早就滚开了，要看眼前 */
+    const inView = () => (hits.length > PAINTED ? nearest() : at);
     const search = (query: Query) => {
         const words = query.query ?? "";
         const match = matcherOf(words, query);
@@ -136,11 +138,13 @@ export function createFinder(place: FindPlace): Finder {
         if (hits.length) elsewhere = other.side;
     };
 
-    const paint = (around = at) => {
+    const stopped = () => (at < 0 ? undefined : text().range(hits[at]));
+    /** 命中太多、只画得下一部分时，画 `around` 前后的那些 */
+    const paint = (around: number) => {
         const spare = Math.max(hits.length - PAINTED, 0);
         painted = Math.min(Math.max(around - PAINTED / 2, 0), spare);
         const { range } = text();
-        now = at < 0 ? undefined : range(hits[at]);
+        now = stopped();
         if (!hits.length) return marks.clear();
         const near =
             last?.highlightAll === false
@@ -175,7 +179,7 @@ export function createFinder(place: FindPlace): Finder {
                 : hits.findIndex((hit) => hit.from === from);
         if (kept < 0) arrived = false;
         at = kept < 0 ? Math.min(nearest(), hits.length - 1) : kept;
-        paint();
+        paint(inView());
         tell(outcome());
     }
 
@@ -206,17 +210,19 @@ export function createFinder(place: FindPlace): Finder {
         const known = !!last && same(last, query);
         if (known && query.type === "highlightallchange") {
             last = query;
-            return paint();
+            return paint(inView());
         }
         const stepping = known && query.type === "again";
         const straight = stepping ? step(!!query.findPrevious) : start(query);
         last = query;
-        paint();
+        now = stopped();
         const state = outcome();
         const wrapped = hits.length > 0 && !straight;
         tell(wrapped ? FIND_STATE.wrapped : state);
         arrived = !!now;
         if (now) place.reveal(now, stepping);
+        // 展开了收着的、横着滑过了宽表，之后的位置才作数
+        paint(at);
     };
 
     const clear = () => {

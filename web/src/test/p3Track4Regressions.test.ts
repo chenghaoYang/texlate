@@ -235,6 +235,7 @@ describe("P0 #19: PDF view chunk hitContext, retx capability & ?seq=N deep link"
         const cmd = makeCmdCtx(hit, { retranslate });
         const enabledIds = reg.enabled(cmd).map((c) => c.id);
         expect(enabledIds).toContain("chunk.retx");
+        expect(enabledIds).toContain("chunk.copyLink");
         void reg.run("chunk.retx", cmd);
         expect(retranslate).toHaveBeenCalledWith(7);
     });

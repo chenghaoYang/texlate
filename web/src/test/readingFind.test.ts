@@ -258,6 +258,20 @@ describe("找得到、找得准", () => {
         finder.look();
         expect([shows(0), shows(2000)]).toEqual([false, true]);
         expect(said.matchesCount.current).toBe(1);
+
+        // 停着的还是第一处；开关「全部高亮」、正文又变了，画的都是眼前这一批
+        const toggle = { type: "highlightallchange" };
+        find("word", { ...toggle, highlightAll: false });
+        find("word", toggle);
+        expect([shows(0), shows(2000)]).toEqual([false, true]);
+        vi.useFakeTimers();
+        finder.changed();
+        await vi.advanceTimersByTimeAsync(500);
+        expect([shows(0), shows(2000)]).toEqual([false, true]);
+        expect(said.matchesCount.current).toBe(1);
+        // 下一处从停着的那一处接着走，画的也回到那里
+        expect(again("word")).toBe("2/2999");
+        expect([shows(1), shows(2000)]).toEqual([true, false]);
     });
 });
 
@@ -540,6 +554,26 @@ describe("没有系统高亮的浏览器", () => {
         find("loss");
         await vi.advanceTimersByTimeAsync(1000);
         expect(heard).toHaveBeenCalledOnce();
+    });
+
+    it("宽表横着滑过去之后色块跟到新的位置，手滑也跟着", async () => {
+        vi.useFakeTimers();
+        await open([]);
+        const cell = el("p", "", "loss");
+        const table = article.appendChild(el("div", "read-frame", cell));
+        Range.prototype.getClientRects = () =>
+            [
+                new DOMRect(900 - table.scrollLeft, 0, 60, 20),
+            ] as unknown as DOMRectList;
+        const left = () => bars(".now")[0].style.left;
+        const origin = article.getBoundingClientRect().left;
+        reveal.mockImplementationOnce(() => (table.scrollLeft = 580));
+        find("loss");
+        expect(left()).toBe(`${320 - origin}px`);
+        table.scrollLeft = 700;
+        table.dispatchEvent(new Event("scroll"));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(left()).toBe(`${200 - origin}px`);
     });
 });
 

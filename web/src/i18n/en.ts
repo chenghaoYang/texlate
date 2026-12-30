@@ -283,6 +283,8 @@ export const t = {
             card: "Show reference card",
             jump: "Jump to referenced target",
             usages: "Find usages",
+            translate: "Translate",
+            refsAll: "All references",
             jumpTo: "Jump to {target}",
             copy: "Copy citation text",
             arxiv: "Open arXiv page",
