@@ -53,6 +53,21 @@ def test_floats_follow_the_paragraph_they_interrupt(tmp_path: Path) -> None:
     assert lines[2:] == ["figure 1: 译The first picture."]
 
 
+def test_paragraphs_using_the_papers_own_commands_stay_apart(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\point{{Small models}} {LONG}\n\n\\point{{Large models}} {LONG}\n\n{LONG}",
+        "\\newcommand{\\point}[1]{\\textbf{Finding: #1.}}",
+    )
+    assert lines == [
+        f"Finding: Small models. {LONG}",
+        f"Finding: Large models. {LONG}",
+        f"译{LONG}",
+    ]
+
+
 def test_table_notes_keep_their_marks(tmp_path: Path) -> None:
     lines = _lines(
         tmp_path,

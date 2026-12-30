@@ -121,7 +121,7 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     outline = read_outline(source, environments)
     adopt_boxes(source.view, outline, environments)
     chunks = [
-        PlacedChunk(seq, kind, *at)
+        PlacedChunk(seq, kind, *_without_blank_lines(source, *at))
         for seq, file, start, end, kind in spans
         if (at := source.span(file, start, end))
     ]
@@ -133,6 +133,16 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
         environments=environments,
         chunks=chunks,
     )
+
+
+def _without_blank_lines(source: PaperSource, start: int, end: int) -> tuple[int, int]:
+    """译块的区间，不含末尾的空行。
+
+    段落里有要展开的自定义命令时，译块会把后面的空行也带上，照原样用，前后两段就分不开。
+    """
+    text = source.shown[start:end]
+    kept = len(text.rstrip())
+    return start, start + kept if text.count("\n", kept) > 1 else end
 
 
 def own_macros(source: PaperSource) -> dict[str, Macro]:
