@@ -417,6 +417,24 @@ it("窗口拖到像素更密的屏幕上，画面跟着变密", async () => {
     expect([canvas.width, canvas.height]).toEqual([width, height]);
 });
 
+it("浏览器连着给出两帧同样的时间，地图也不会消失", async () => {
+    lively();
+    const { chart, at, zoom } = await openDesk(atlasOf(57));
+    // 从隐藏的标签页回来时会这样：好几帧用的是同一个时刻
+    const now = performance.now();
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+        setTimeout(() => draw(now), 16),
+    );
+    await press("+");
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+        setTimeout(() => draw(performance.now()), 16),
+    );
+    await pass(3000);
+    expect(zoom()).toBeGreaterThan(1.5);
+    expect(chart.papers.flatMap(at).filter(Number.isNaN)).toEqual([]);
+    expect(written().length).toBeGreaterThan(5);
+});
+
 it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好就收起", async () => {
     const { chart } = await openDesk(atlasOf(80));
     const before = written();

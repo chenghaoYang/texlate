@@ -384,7 +384,8 @@ export function createStage(
 
     const frame = (now: number) => {
         request = 0;
-        const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+        // 从后台回来时，接连几帧可能是同一个时刻；算速度要除以它，不能是零
+        const dt = last ? clamp((now - last) / 1000, 1e-3, 0.05) : 1 / 60;
         last = now;
         let moving = camera.tick(dt);
         moving = sway(dt) || moving;
