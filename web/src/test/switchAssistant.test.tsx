@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
     localStorage.setItem("texlate-lang", "zh");
@@ -34,6 +34,7 @@ vi.mock("../api/client", async (load) => {
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { MenuHost } from "../ui/menu";
+import Retry from "../ui/Retry";
 import SwitchAssistant from "../ui/SwitchAssistant";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -139,6 +140,67 @@ it("换过了也不乱说：不是助手的问题，或不知道是谁没写成"
     ));
     await flush();
     expect(document.body.textContent).toBe("");
+});
+
+describe("一个按钮写明再来一次由谁来写", () => {
+    const offer = async (reason = NO_QUOTA, onRetry = vi.fn()) => {
+        mountToBody(() => (
+            <>
+                <Retry
+                    reason={reason}
+                    agent="codex"
+                    label="再试一次"
+                    by={(name) => `用 ${name} 重写`}
+                    onRetry={onRetry}
+                />
+                <MenuHost />
+            </>
+        ));
+        await flush();
+        return onRetry;
+    };
+
+    it("额度用完了，直接换成能用的那个", async () => {
+        mocks.trials = { claude: fails, agy: works };
+        const retry = await offer();
+        expect(buttons()).toEqual(["用 Antigravity 重写"]);
+        await press("用 Antigravity 重写");
+        expect(mocks.put).toHaveBeenCalledExactlyOnceWith({
+            explore_agent: "agy",
+        });
+        expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it("已经改由别人写的，写上那个名字，不必再存一遍", async () => {
+        await settingsStore.save({ explore_agent: "claude" });
+        mocks.put.mockClear();
+        const retry = await offer();
+        expect(buttons()).toEqual(["用 Claude 重写"]);
+        await press("用 Claude 重写");
+        expect(mocks.put).not.toHaveBeenCalled();
+        expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        "Codex 现在太忙，请过一会儿再试",
+        "Codex 没有写出内容。请在终端里运行它一次，看是要登录、更新，还是额度用完了",
+    ])("额度还有时照原样再来，要换人另外选：%s", async (reason) => {
+        const retry = await offer(reason);
+        expect(buttons()).toEqual(["再试一次", "换个助手…"]);
+        await press("再试一次");
+        expect(mocks.put).not.toHaveBeenCalled();
+        expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ["不是助手的问题", "写到一半时应用退出了", ["claude", "codex"]],
+        ["没有别的可换", NO_QUOTA, ["codex"]],
+    ])("%s，就只有再试一次", async (_, reason, agents) => {
+        mocks.agents = agents;
+        await settingsStore.refresh();
+        await offer(reason);
+        expect(buttons()).toEqual(["再试一次"]);
+    });
 });
 
 it("只看上次的结果，从不自己去试", async () => {
