@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 from explore_library import library, outside, paper, reading, reference
 
+from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
 from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
@@ -24,7 +25,6 @@ from texlate.server.explore.profile import edit, themes_of
 from texlate.server.explore.sources import Sources
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.today import TodayService
-from texlate.server.http import _ApiError
 from texlate.server.schemas.blocks import iter_cites
 from texlate.server.schemas.explore import ProfileAction
 
@@ -591,7 +591,7 @@ async def test_a_reading_list_that_cannot_be_read_right_now_is_not_replaced(
         await desktop.papers.react("local", [key], "save")
     kept = desktop.root / "explore" / "taste.json"
     kept.chmod(0)
-    with pytest.raises(_ApiError, match="一时读不出来"):
+    with pytest.raises(UnreadableError, match="一时读不出来"):
         await desktop.papers.react("local", ["task:c"], "more")
     kept.chmod(0o600)
     after = ExploreStore(desktop.root).kept(Taste, "taste")

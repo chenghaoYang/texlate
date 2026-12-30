@@ -9,9 +9,12 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import logging
 import os
 import stat
+import threading
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -19,6 +22,8 @@ from pydantic import ValidationError
 
 from texlate import channels as ch
 from texlate.channels import probe as probe_mod
+from texlate.core.fs import UnreadableError
+from texlate.core.logging import RedactFilter
 from texlate.server.auth import routed_auth
 from texlate.xlat._dialects import ChatResult, Usage
 from texlate.xlat._errors import (
@@ -196,6 +201,38 @@ class TestLoadSave:
         siblings = [p.name for p in store.path.parent.glob("channels-invalid-*.json")]
         assert len(siblings) == 1
         assert not store.path.exists()
+
+    def test_file_that_cannot_be_read_right_now_stays_in_place(
+        self, store: ch.ChannelStore
+    ) -> None:
+        """一时读不出来不是损坏：不挪走，也不写，恢复以后渠道和密钥都还在。"""
+        store.save([_channel("mine", api_key="k-test-1")])
+        store.path.chmod(0)
+        for attempt in (store.load, lambda: store.save([_channel("new")])):
+            with pytest.raises(UnreadableError, match="翻译渠道的设置一时读不出来"):
+                attempt()
+        store.path.chmod(0o600)
+        (kept,) = store.load().channels
+        assert (kept.id, kept.api_key) == ("mine", "k-test-1")
+
+    @pytest.mark.parametrize("content", ["{bad json", '{"version": 99}'])
+    def test_trouble_is_logged_while_the_log_scrubber_reads_the_keys(
+        self, store: ch.ChannelStore, content: str
+    ) -> None:
+        """写日志前要脱敏，脱敏要读渠道里的密钥；这时再读一遍不能卡住。"""
+        handler = logging.StreamHandler(io.StringIO())
+        handler.addFilter(
+            RedactFilter(lambda: [c.api_key for c in store.load().channels])
+        )
+        logger = logging.getLogger("texlate.channels.store")
+        logger.addHandler(handler)
+        store.path.write_text(content, encoding="utf-8")
+        reading = threading.Thread(target=store.load, daemon=True)
+        reading.start()
+        reading.join(5)
+        logger.removeHandler(handler)
+        assert not reading.is_alive()
+        assert "channels.json" in handler.stream.getvalue()
 
     def test_version_mismatch_kept(self, store: ch.ChannelStore) -> None:
         store.path.write_text(
