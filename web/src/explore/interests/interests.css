@@ -14,7 +14,8 @@
     --inset: 36px;
     --wall: color-mix(in srgb, var(--panel), #000 7%);
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    /* 签再多也不把下面撑宽，它们自己横着滚 */
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
     height: 100%;
 }
 [data-theme="dark"] .pocket {
@@ -188,6 +189,8 @@
     -webkit-line-clamp: 2;
     color: var(--ink);
     font: 600 var(--text-note) var(--font-ui);
+    text-wrap: balance;
+    hyphens: auto;
 }
 .slip[aria-current] .slip-label {
     background: var(--theme-wash);
@@ -235,6 +238,9 @@
     .pocket-row {
         grid-auto-columns: minmax(64px, 148px);
         gap: 10px;
+    }
+    .slip-label > b {
+        -webkit-line-clamp: 3;
     }
     .interest {
         grid-template-columns: minmax(0, 290px) minmax(0, 1fr);
