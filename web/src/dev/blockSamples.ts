@@ -622,6 +622,7 @@ export const SAMPLES: Samples = {
                 title: "二十四个子任务里，十六个超过了八成",
                 unit: "%",
                 better: "higher",
+                omitted: 6,
                 items: Array.from({ length: 24 }, (_, i) =>
                     bar(`子任务 ${i + 1}`, i < 3 ? 90 : 90 - i * 2.35),
                 ),
@@ -701,6 +702,7 @@ export const SAMPLES: Samples = {
             what: "极端：六条线缠在一起，名字很长，六十个点",
             block: lines({
                 title: "六种学习率调度最后收敛到差不多的损失",
+                omitted: 3,
                 x_label: "训练步数",
                 y_label: "损失",
                 series: [
@@ -1018,6 +1020,7 @@ export const SAMPLES: Samples = {
             what: "极端：八列、长句",
             block: table({
                 title: "八个数据集各自在考什么",
+                omitted: 1,
                 columns: [
                     "MATH",
                     "GSM8K",

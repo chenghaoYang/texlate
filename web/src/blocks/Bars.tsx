@@ -178,6 +178,7 @@ export default function Bars(props: { block: BarsBlock }) {
             rest={props.block.better && s[props.block.better]}
             readout={readout()}
             data={barsTable(props.block)}
+            omitted={props.block.omitted}
             doubts={bars().map(doubt)}
             note={props.block.note}
             cite={sources().common}

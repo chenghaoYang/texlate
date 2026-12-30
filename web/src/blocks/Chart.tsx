@@ -70,6 +70,13 @@ export function Notes(props: Origin) {
     );
 }
 
+/** 写得太多、只留了前面几项的，说明还有几项 */
+export const Omitted = (props: { count: number }) => (
+    <Show when={props.count}>
+        <p class="bk-note">{s.omitted(props.count)}</p>
+    </Show>
+);
+
 /** 图表里的一个数；没找到出处的画虚下划线 */
 export function Value(props: {
     doubt: Doubt | undefined;
@@ -183,6 +190,8 @@ interface ChartProps extends Origin {
     rest: JSX.Element | null;
     readout: Readout | undefined;
     data: DataTable;
+    /** 还有几项没有画出来 */
+    omitted?: number;
     /** 图上的数字各有什么疑问 */
     doubts?: readonly (Doubt | undefined)[];
     onKey?(e: KeyboardEvent): void;
@@ -301,6 +310,7 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
+            <Omitted count={props.omitted ?? 0} />
             <Notes note={props.note} cite={props.cite} about={props.about} />
             <Show when={!listed()}>
                 <Key doubts={props.doubts ?? []} />

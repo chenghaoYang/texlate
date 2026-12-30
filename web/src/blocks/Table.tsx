@@ -5,7 +5,7 @@ import type { TableBlock } from "../api/client";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { Key, Notes, Value } from "./Chart";
+import { Key, Notes, Omitted, Value } from "./Chart";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
@@ -315,6 +315,7 @@ export default function Table(props: { block: TableBlock }) {
             >
                 <Cards sheet={sheet} />
             </Show>
+            <Omitted count={props.block.omitted} />
             <Notes
                 note={props.block.note}
                 cite={sheet.common()}

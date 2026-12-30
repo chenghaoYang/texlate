@@ -5,6 +5,7 @@ import ask from "../../fixtures/explore/ask.json";
 import { FIGURES } from "../../fixtures/figures";
 import { api, type AskThread, type Block, type TreeBlock } from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
+import { s } from "../blocks/strings";
 import { SAMPLES } from "../dev/blockSamples";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -48,6 +49,20 @@ describe.each(Object.keys(SAMPLES) as Block["type"][])("%s 块", (type) => {
         expect(root.innerHTML).not.toMatch(/NaN|undefined|Infinity/);
     });
 });
+
+it.each(["stats", "bars", "lines", "scatter", "table", "timeline", "papers"])(
+    "%s 太长时只留前面几项，照实写明还有几项",
+    async (type) => {
+        const [{ block }] = SAMPLES[type as Block["type"]];
+        const said = (root: Element) =>
+            [...root.querySelectorAll("p")].filter(
+                (p) => p.textContent === s.omitted(5),
+            ).length;
+        expect(said(await draw({ ...block, omitted: 5 } as Block, 680))).toBe(
+            1,
+        );
+    },
+);
 
 it.each(["timeline", "tree", "papers", "callout"] as const)(
     "%s 里的话能点回原文",

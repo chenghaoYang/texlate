@@ -21,6 +21,7 @@ export const s = pick(
         dataFrom: (n: number | null) =>
             n ? `数据来自第 ${n} 页` : "数据来自摘要",
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
+        omitted: (n: number) => `还有 ${n} 项没有列出来`,
         allFrom: "均见",
         missing: "没找到出处",
         notInPaper: "没在原文里找到这句",
@@ -129,6 +130,7 @@ export const s = pick(
         dataFrom: (n: number | null) =>
             `Data from ${n ? `page ${n}` : "the abstract"}`,
         moreQuotes: (n: number) => `${n} more on the same page`,
+        omitted: (n: number) => `${n} more not shown`,
         allFrom: "All from",
         missing: "No source found",
         notInPaper: "This sentence wasn’t found in the paper",

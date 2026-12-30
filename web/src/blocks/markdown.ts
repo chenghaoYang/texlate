@@ -45,6 +45,8 @@ type Parts = (string | false | undefined)[];
 
 const paragraphs = (parts: Parts): string => parts.filter(Boolean).join("\n\n");
 const heading = (title: string) => title && `### ${title}`;
+const omitted = (block: { omitted: number }) =>
+    block.omitted ? s.omitted(block.omitted) : "";
 const bullets = (items: string[]) =>
     items.map((item) => `- ${item}`).join("\n");
 
@@ -129,7 +131,8 @@ function writer(context: BlockSurroundings) {
 
     const write: { [T in Block["type"]]: (block: Of<T>) => Parts } = {
         prose: ({ text, cites }) => [marked(text, cites)],
-        stats: ({ title, items }) => {
+        stats: (block) => {
+            const { title, items } = block;
             const sources = sourcing(items.map(({ cite }) => cite));
             const from = (cite: Cite | null, says: string, label: string) =>
                 doubtOf(cite, sources.some) === "missing"
@@ -149,14 +152,14 @@ function writer(context: BlockSurroundings) {
                         );
                     }),
                 ),
-                foot([], sources.common),
+                foot([omitted(block)], sources.common),
             ];
         },
         bars: (block) => [
             heading(block.title),
             grid(barsTable(block)),
             foot(
-                [block.better && s[block.better], block.note],
+                [block.better && s[block.better], block.note, omitted(block)],
                 sourcing(block.items.map(({ cite }) => cite)).common,
             ),
         ],
@@ -164,13 +167,13 @@ function writer(context: BlockSurroundings) {
             heading(block.title),
             block.y_label,
             grid(linesTable(block)),
-            foot([block.note], block.cite),
+            foot([block.note, omitted(block)], block.cite),
         ],
         scatter: (block) => [
             heading(block.title),
             grid(scatterTable(block)),
             foot(
-                [block.note],
+                [block.note, omitted(block)],
                 sourcing(block.points.map(({ cite }) => cite)).common,
             ),
         ],
@@ -189,7 +192,7 @@ function writer(context: BlockSurroundings) {
             return [
                 heading(block.title),
                 grid(table),
-                foot([block.note], common),
+                foot([block.note, omitted(block)], common),
             ];
         },
         flow: (block) => [
@@ -200,10 +203,10 @@ function writer(context: BlockSurroundings) {
                 block.nodes.flatMap(({ cite }) => cite ?? []),
             ),
         ],
-        timeline: ({ title, items }) => [
-            heading(title),
+        timeline: (block) => [
+            heading(block.title),
             bullets(
-                items.map(
+                block.items.map(
                     ({ date, title, detail, paper, cite }) =>
                         `**${date}** ${title}` +
                         (detail && s.colon + detail) +
@@ -214,18 +217,20 @@ function writer(context: BlockSurroundings) {
                         }),
                 ),
             ),
+            omitted(block),
         ],
         tree: ({ title, root }) => [heading(title), tree(root)],
-        papers: ({ title, items }) => [
-            heading(title),
+        papers: (block) => [
+            heading(block.title),
             bullets(
-                items.map(
+                block.items.map(
                     ({ paper, reason, cite }) =>
                         linked(context, paper) +
                         (reason && s.colon + reason) +
                         after(cite, { says: reason, of: paper }),
                 ),
             ),
+            omitted(block),
         ],
         quote: ({ text, translation, cite }) => {
             const paper = paperOf(context, cite.paper);

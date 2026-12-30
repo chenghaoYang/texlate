@@ -10,6 +10,7 @@ import type {
 } from "../api/client";
 import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
+import { Omitted } from "./Chart";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
@@ -79,6 +80,7 @@ export function Timeline(props: { block: TimelineBlock }) {
                     )}
                 </For>
             </ol>
+            <Omitted count={props.block.omitted} />
         </figure>
     );
 }
@@ -223,6 +225,7 @@ export function Papers(props: { block: PapersBlock }) {
                     )}
                 </For>
             </div>
+            <Omitted count={props.block.omitted} />
         </section>
     );
 }

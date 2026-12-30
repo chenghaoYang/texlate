@@ -196,6 +196,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
                 .join(" · ")}
             readout={readout()}
             data={scatterTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={sources().common}
             about="number"

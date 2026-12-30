@@ -3,7 +3,7 @@
 import { createMemo, For, Show } from "solid-js";
 import type { Cite, StatsBlock } from "../api/client";
 import { doubtOf, sourcing } from "./backing";
-import { Key, Notes, Value } from "./Chart";
+import { Key, Notes, Omitted, Value } from "./Chart";
 import Heading from "./Heading";
 import { splitValue } from "./numbers";
 import { textWidth } from "./plot";
@@ -88,6 +88,7 @@ export default function Stats(props: { block: StatsBlock }) {
                     }}
                 </For>
             </ul>
+            <Omitted count={props.block.omitted} />
             <Notes
                 note={sources().common ? s.allFrom : undefined}
                 cite={sources().common}

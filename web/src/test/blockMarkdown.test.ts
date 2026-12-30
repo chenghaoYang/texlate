@@ -110,6 +110,13 @@ describe("图写成它背后的数据", () => {
         ]);
     });
 
+    it("只留了前面几项的，表下说明还有几项", () => {
+        const text = write({ ...bars(null, null), omitted: 3 });
+        expect(text.split("\n").at(-1)).toBe(
+            "越低越好；同一张卡；还有 3 项没有列出来",
+        );
+    });
+
     it("都出自同一篇的几页时，论文的名字只在表下写一次", () => {
         const text = write(bars(cite("a", 3), cite("a", 4)));
         expect(text.split("\n").slice(4)).toEqual([

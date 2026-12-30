@@ -277,6 +277,7 @@ export default function Lines(props: { block: LinesBlock }) {
             rest={rest()}
             readout={readout()}
             data={linesTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"
