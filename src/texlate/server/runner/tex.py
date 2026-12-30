@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.compile.engine import RouteDecision, engine_for, route_project
+from texlate.compile.engine.route import ENGINE_NAMES
 from texlate.compile.log.cases import CaseSink
 from texlate.core.config import (
     ENV_NO_RESID_SWEEP,
@@ -169,6 +170,12 @@ def _partial_compile_message(
     if not compile_clean:
         parts.append("编译有警告")
     return "，".join(parts) or "部分完成"
+
+
+def _engine_wanted(opts: Mapping[str, Any], cfg: Mapping[str, Any]) -> str:
+    """任务指定的引擎；旧版指定过、现在已经没有的（tectonic）改为自动选择。"""
+    wanted = str(opts.get("engine") or cfg.get("engine") or "auto")
+    return wanted if wanted in ENGINE_NAMES else "auto"
 
 
 def _finalize_tex_result(  # noqa: PLR0913 -- 终态判定所需显式上下文
@@ -538,8 +545,9 @@ async def run_tex_or_share(  # noqa: C901, PLR0912, PLR0913, PLR0915 -- TeX 端�
 
         # 译前预编译仅在无需译期原生 tlxs.* 句标时启动（避免白编后被丢弃重编）
         if not is_share_import:
-            route_prefer = str(opts.get("engine") or cfg_json.get("engine") or "auto")
-            prefetch_route = route_project(base_dir, prefer=route_prefer)
+            prefetch_route = route_project(
+                base_dir, prefer=_engine_wanted(opts, cfg_json)
+            )
             prefetch_seq_marks = opt_switch(
                 opts,
                 "seq_marks",
@@ -683,7 +691,7 @@ async def run_tex_or_share(  # noqa: C901, PLR0912, PLR0913, PLR0915 -- TeX 端�
 
         run_cfg = RunConfig(
             work_dir=task_root,
-            engine=str(opts.get("engine") or cfg_json.get("engine") or "auto"),
+            engine=_engine_wanted(opts, cfg_json),
             target_lang=str(row["target_lang"]),
             model=str(row["model"]),
             front_matter=fm,

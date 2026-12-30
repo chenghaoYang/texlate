@@ -14,7 +14,7 @@ from runpy import run_path
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import make_app
+from conftest import MINI_TEX, live_app, make_app, wait_terminal
 from first_release_kit import (
     FILES,
     HALF_UPGRADED,
@@ -29,6 +29,7 @@ from first_release_kit import (
     write_library,
 )
 
+from texlate.llm.mock import MockTranslator
 from texlate.server.store import OlderDatabaseError, Store
 
 if TYPE_CHECKING:
@@ -140,6 +141,34 @@ def test_an_old_library_is_readable_in_the_app(
         again = client.post(f"/api/task/{READ}/chunk/0/retranslate")
         assert again.status_code == HTTPStatus.CONFLICT
         assert again.json()["code"] == "revision_unavailable"
+
+
+def test_an_unfinished_paper_that_asked_for_tectonic_can_still_be_retried(
+    tmp_path: Path, clean_env: pytest.MonkeyPatch
+) -> None:
+    from starlette.testclient import TestClient  # noqa: PLC0415
+
+    del clean_env
+    root = tmp_path / "data"
+    root.mkdir()
+    write_library(root)
+    raw = sqlite3.connect(root / "texlate.db")
+    with raw:
+        raw.execute(
+            "UPDATE tasks SET kind = 'upload_tex', status = 'fault',"
+            ' options_json = \'{"engine": "tectonic"}\' WHERE id = ?',
+            (STOPPED,),
+        )
+    raw.close()
+    upload = root / "tasks" / STOPPED / "upload"
+    upload.mkdir()
+    (upload / "main.tex").write_text(MINI_TEX, encoding="utf-8")
+    with TestClient(live_app(tmp_path, lambda _: MockTranslator())) as client:
+        again = client.post(f"/api/task/{STOPPED}/retry", json={})
+        assert again.status_code == HTTPStatus.ACCEPTED
+        ended = wait_terminal(client, STOPPED)
+        assert ended["status"] in ("done", "partial"), ended["error"]
+        assert ended["published_rev"] == 1
 
 
 def test_recovery_tool_reads_an_upgraded_library(
