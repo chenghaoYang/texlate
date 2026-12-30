@@ -220,7 +220,7 @@ class _Writer:
 
     def _topics(self, one: Star, other: Star) -> list[str]:
         """两篇都谈到的具体主题，最有区分度的两个。"""
-        found = shared_topics(one.topics, other.topics, self._rarity)[:_NAMED]
+        found = shared_topics([one.topics, other.topics], self._rarity)[:_NAMED]
         return [TOPICS[tid].name(self.corpus.lang) for tid in found]
 
     # ---- 用词 ----

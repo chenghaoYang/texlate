@@ -71,6 +71,10 @@ export interface components {
     ArxivPapers: {
       papers: Record<string, components["schemas"]["ArxivPaper"]>;
     };
+    AskIdeas: {
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
+    };
     AskList: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
       suggestions: components["schemas"]["AskSuggestion"][];
@@ -99,7 +103,7 @@ export interface components {
     };
     AskSummary: {
       id: string;
-      status: "queued" | "running" | "done" | "error" | "stopped";
+      status: "queued" | "running" | "done" | "error" | "stopped" | "unreadable";
       title: string;
       turns: number;
       updated_at: number;

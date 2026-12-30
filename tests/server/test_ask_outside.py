@@ -66,8 +66,8 @@ class TestBroughtByTheReader:
         # 只限定了库外论文时，不拿库里的论文来凑。
         (planning,), (writing,) = assistant.heard("plan"), assistant.heard("write")
         assert not any(title in planning for title in keys)
-        assert "库外, 只有摘要" in planning
-        assert "只有摘要, 是读者选的库外论文" in writing
+        assert "库外，只有摘要" in planning
+        assert "只有摘要，是读者选的库外论文" in writing
         assert assistant.heard("read") == []
         # 发出去的只有编号。
         (query,) = arxiv.queries
@@ -84,7 +84,7 @@ class TestBroughtByTheReader:
         assert ("按你选的2篇回答", "done") in _labels(turn)
         assert read(client, thread["id"])["scope"] == [OUTSIDE, keys[DRAFT]]
         (reading,) = assistant.heard("read")
-        assert f"标题: {DRAFT}" in reading
+        assert f"标题：{DRAFT}" in reading
         (writing,) = assistant.heard("write")
         assert ABOUT in writing
         assert "Acceptance rises" in writing

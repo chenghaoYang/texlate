@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.server.explore.backing import claims
+from texlate.server.explore.backing import claims, inferred
 from texlate.server.explore.numerals import (
     claimed,
     drawn,
@@ -56,10 +56,6 @@ _CLAUSE: Final = re.compile(
     r"|(?:[^，。；！？;（(\n,.]|[,.](?=\S))+(?:[，。；！？;\n]|[,.](?=\s|$))?\s*"
 )
 _EDGES: Final = " ,，、;；:：·\n"
-#: 自己说明了是算出来的
-_INFERRED: Final = re.compile(
-    r"推断|推算|估算|换算|折算|estimated|inferred|extrapolated", re.IGNORECASE
-)
 #: 标题整个去掉时，用这么多项的名称代替
 _TITLED: Final = 3
 
@@ -204,7 +200,7 @@ class _Chart:
 
     def _proven(self, text: str) -> str:
         """去掉写着查不到的数的分句；自己说明是推算的照留。"""
-        if _INFERRED.search(text) or all(map(self._known, telling(text))):
+        if inferred(text) or all(map(self._known, telling(text))):
             return text
         kept = (
             part
