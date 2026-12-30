@@ -1169,6 +1169,7 @@ export interface components {
       arxivId?: string;
       doi?: string;
       key: string;
+      text?: string;
     };
     RefMeta: {
       arxivId?: string;
@@ -1181,6 +1182,7 @@ export interface components {
       year?: number;
     };
     RefsLookupRequest: {
+      asked?: boolean;
       refs: components["schemas"]["RefLookupItem"][];
     };
     RefsLookupResponse: {

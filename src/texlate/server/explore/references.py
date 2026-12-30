@@ -106,7 +106,7 @@ def _reference(title: str, text: str, year: str, authors: str) -> Reference | No
     )
 
 
-def _bibitem_title(text: str) -> str:
+def printed_title(text: str) -> str:
     """从排版后的参考条目里取标题：优先引号内文字，否则取作者之后的一句。"""
     quoted = re.search(r"[“\"`]{1,2}([^”\"']{12,240})[”\"']", text)
     if quoted:
@@ -179,7 +179,7 @@ def read_references(
     for key, text in index.bibitems.items():
         if key.lower() in known:
             continue
-        keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
+        keep(key, _reference(printed_title(text), text, text, text[:80]))
     counted = [
         replace(ref, mentions=sum(mentions.get(k.lower(), 0) for k in ref.cite_keys))
         for ref in out.values()

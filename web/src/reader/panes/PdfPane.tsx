@@ -470,6 +470,10 @@ export default function PdfPane(props: PdfPaneProps) {
                                         ? props.citeMeta?.(en.key)
                                         : undefined;
                                 }}
+                                lookUp={() => {
+                                    const en = c().entry;
+                                    return en && props.citeLookUp?.(en);
+                                }}
                                 loading={c().loading}
                                 notFound={c().notFound}
                                 kept={props.citeKept?.(cards.citeKey(c()))}
