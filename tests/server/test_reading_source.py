@@ -263,6 +263,33 @@ def test_counter_settings_change_the_shown_number(tmp_path: Path) -> None:
     assert outline.labels["l"].name == "Lemma"
 
 
+@pytest.mark.parametrize(
+    ("settings", "numbers"),
+    [
+        ("", ["1", "2", "3"]),
+        (r"\counterwithin{equation}{section}", ["1.1", "1.2", "2.1"]),
+        (r"\counterwithin*{equation}{section}", ["1", "2", "1"]),
+        (r"\makeatletter\@addtoreset{equation}{section}\makeatother", ["1", "2", "1"]),
+        (
+            r"\numberwithin{equation}{section}\counterwithout{equation}{section}",
+            ["1", "2", "3"],
+        ),
+        (
+            r"\numberwithin{equation}{section}\counterwithout*{equation}{section}",
+            ["1.1", "1.2", "2.3"],
+        ),
+    ],
+)
+def test_formulas_are_counted_anew_only_when_the_paper_says_so(
+    tmp_path: Path, settings: str, numbers: list[str]
+) -> None:
+    a, b, c = (rf"\begin{{equation}}x\label{{{k}}}\end{{equation}}" for k in "abc")
+    outline = _outline(
+        tmp_path, rf"\section{{A}}{a}{b}\section{{B}}{c}", preamble=settings
+    )
+    assert [_number(outline, key) for key in "abc"] == numbers
+
+
 @pytest.mark.parametrize("in_text", [False, True])
 @pytest.mark.parametrize(
     ("definition", "start"),

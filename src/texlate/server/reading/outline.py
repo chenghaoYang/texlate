@@ -76,7 +76,8 @@ _TOKEN: Final = re.compile(
     r"|(?P<appendix>appendix|appendices)(?![A-Za-z@])"
     r"|(?P<count>setcounter|addtocounter)\s*\{(?P<counter>[^{}]*)\}"
     r"\s*\{(?P<amount>[^{}]*(?:\{[^{}]*\})?)\}"
-    r"|(?P<within>counterwithin|numberwithin)\*?\s*\{(?P<child>[^{}]*)\}\s*\{(?P<parent>[^{}]*)\}"
+    r"|(?P<within>numberwithin|counterwith(?:in|out)\*?|@addtoreset|@removefromreset)"
+    r"\s*\{(?P<child>[^{}]*)\}\s*\{(?P<parent>[^{}]*)\}"
     r"|(?P<format>renewcommand\*?|def|gdef)\s*\{?\s*\\(?:the|(?=labelenum))(?P<which>[a-z]+)"
     r"\s*\}?\s*(?=\{)"
     r"|(?P<subfloat>subfloat|subfigure|phantomsubcaption)(?![A-Za-z@*])"
@@ -302,7 +303,16 @@ class _Walker:
         values[name] = base + int(amount)
 
     def _on_within(self, match: re.Match[str]) -> None:
-        self.counters.within(match["child"].strip(), match["parent"].strip())
+        r"""计数器随不随另一个清零；带星号的和 ``\@…`` 只管清零，不改编号的写法。"""
+        command = match["within"]
+        child, parent = match["child"].strip(), match["parent"].strip()
+        if command in {"numberwithin", "counterwithin"}:
+            self.counters.within(child, parent)
+            return
+        resets = command in {"counterwithin*", "@addtoreset"}
+        self.counters.follow(child, parent, resets=resets)
+        if command == "counterwithout":
+            self.counters.formats[child] = rf"\arabic{{{child}}}"
 
     def _on_format(self, match: re.Match[str]) -> None:
         if end := match_brace(match.string, match.end()):

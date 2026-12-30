@@ -50,6 +50,7 @@ SILENT: Final[Mapping[str, str]] = {
         fontsize setlength addtolength rule pdfbookmark setcounter addtocounter
         settowidth settoheight colorlet crefalias markboth AtBeginEnvironment
         AddToHook counterwithin counterwithout numberwithin addtocontents
+        @addtoreset @removefromreset
         """.split(),  # noqa: SIM905 -- 词表字面量
         "mm",
     ),

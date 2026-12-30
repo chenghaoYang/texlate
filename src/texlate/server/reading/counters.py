@@ -81,8 +81,13 @@ class Counters:
 
     def within(self, child: str, parent: str) -> None:
         """``child`` 随 ``parent`` 清零，并以其编号为前缀。"""
-        self.children.setdefault(parent, set()).add(child)
+        self.follow(child, parent, resets=True)
         self.formats[child] = rf"\the{parent}.\arabic{{{child}}}"
+
+    def follow(self, child: str, parent: str, *, resets: bool) -> None:
+        """``parent`` 加一时 ``child`` 清不清零。"""
+        children = self.children.setdefault(parent, set())
+        (children.add if resets else children.discard)(child)
 
     def _reset_children(self, name: str) -> None:
         for child in self.children.get(name, ()):

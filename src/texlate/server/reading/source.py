@@ -56,7 +56,8 @@ _STRUCTURE = re.compile(
 )
 #: 改后面的编号的写法，从用到命令的地方起生效。
 _NUMBERING = re.compile(
-    r"\\(?:setcounter|addtocounter|counterwithin|numberwithin|appendix)(?![A-Za-z@])"
+    r"\\(?:setcounter|addtocounter|numberwithin|counterwith(?:in|out)|@addtoreset"
+    r"|@removefromreset|appendix)(?![A-Za-z@])"
     r"|\\(?:renewcommand\*?|def|gdef)\s*\{?\s*\\the[a-z]"
 )
 #: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
