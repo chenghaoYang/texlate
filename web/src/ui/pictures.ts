@@ -21,10 +21,15 @@ export function watchPictures(): void {
             reachable,
             (up) => {
                 if (!up) return;
-                const images = document.querySelectorAll("img[data-missed]");
-                // 写上同一个地址，浏览器就会再取一次
-                for (const image of images)
-                    image.setAttribute("src", image.getAttribute("src")!);
+                const missed = Array.from(
+                    document.querySelectorAll("img[data-missed]"),
+                    (image) => [image, image.getAttribute("src")!] as const,
+                );
+                // 只要还有图挂着这个地址，WebKit 就拿没取到的那一份来答复，不去问服务。
+                // 所以先全部摘下，再一一写回
+                for (const [image] of missed) image.removeAttribute("src");
+                for (const [image, address] of missed)
+                    image.setAttribute("src", address);
             },
             { defer: true },
         ),
