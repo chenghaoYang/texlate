@@ -54,6 +54,11 @@ _STRUCTURE = re.compile(
     r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption|label"
     r"|(?:ref)?stepcounter)(?![A-Za-z@])"
 )
+#: 改后面的编号的写法，从用到命令的地方起生效。
+_NUMBERING = re.compile(
+    r"\\(?:setcounter|addtocounter|counterwithin|numberwithin|appendix)(?![A-Za-z@])"
+    r"|\\(?:renewcommand\*?|def|gdef)\s*\{?\s*\\the[a-z]"
+)
 #: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
 _LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")
 #: 定义里给自己的计数器加一，例如带编号的「发现 1」。
@@ -103,16 +108,20 @@ class PaperSource:
     packages: str
     _runs: list[_Run]
     _by_file: dict[str, list[_Run]] = field(init=False)
+    #: 论文里的定义所占的区间，先后排列，互不重叠。
+    _definitions: list[tuple[int, int]] = field(init=False)
     #: 论文自己的计数器 → 正文里每次加一的位置。
     _steps: dict[str, list[int]] = field(init=False)
 
     def __post_init__(self) -> None:
-        """按文件归拢区段，供坐标换算；记下计数器在哪里加一。"""
+        """按文件归拢区段，供坐标换算；记下定义在哪里，计数器在哪里加一。"""
         self._by_file, self._steps = {}, {}
+        self._definitions = definition_spans(self.view)
         for run in self._runs:
             self._by_file.setdefault(run.file, []).append(run)
         for match in _STEP.finditer(self.view, self.body, self.end):
-            self._steps.setdefault(match[1], []).append(match.start())
+            if not self.definitions(*match.span()):
+                self._steps.setdefault(match[1], []).append(match.start())
 
     def locate(self, file: str, offset: int) -> int | None:
         """文件内偏移 → 线性位置；文件未被主文件引用时为 ``None``。"""
@@ -148,6 +157,15 @@ class PaperSource:
             name: str(bisect_left(steps, pos)) for name, steps in self._steps.items()
         }
 
+    def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
+        """与这一段有重叠的定义；定义本身没有可见内容，里面写的要到用时才起作用。"""
+        first = bisect_right(self._definitions, start, key=_first)
+        if first and self._definitions[first - 1][1] > start:
+            first -= 1
+        return self._definitions[
+            first : bisect_left(self._definitions, end, key=_first)
+        ]
+
     @property
     def files(self) -> set[str]:
         """参与正文的全部文件。"""
@@ -156,6 +174,10 @@ class PaperSource:
 
 def _start(run: _Run) -> int:
     return run.start
+
+
+def _first(span: tuple[int, int]) -> int:
+    return span[0]
 
 
 class _Loader:
@@ -525,9 +547,13 @@ def _spanning(view: str) -> list[tuple[int, int]]:
 
 
 def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
-    """直接或经由别的命令藏着版面结构的命令。"""
+    """直接或经由别的命令藏着版面结构，或者改了编号的命令。"""
     usable = {n: m for n, m in macros.items() if m.simple and "@" not in n}
-    found = {n: m for n, m in usable.items() if _STRUCTURE.search(m.body)}
+    found = {
+        name: macro
+        for name, macro in usable.items()
+        if _STRUCTURE.search(macro.body) or _NUMBERING.search(macro.body)
+    }
     for _ in range(_NESTING):
         calls = re.compile(rf"\\(?:{'|'.join(map(re.escape, found))})(?![A-Za-z@])")
         more = {n: m for n, m in usable.items() if found and calls.search(m.body)}

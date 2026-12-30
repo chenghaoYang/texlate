@@ -255,12 +255,47 @@ def test_counter_settings_change_the_shown_number(tmp_path: Path) -> None:
 """,
         r"""
 \numberwithin{equation}{section}\newtheorem{theorem}{Theorem}[section]
-\newtheorem{lemma}[theorem]{Lemma}\renewcommand{\thefigure}{S\arabic{figure}}
+\newtheorem{lemma}[theorem]{Lemma}\renewcommand*{\thefigure}{S\arabic{figure}}
 """,
     )
     numbers = [_number(outline, key) for key in "etlf"]
     assert numbers == ["1.1", "1.1", "1.2", "S1"]
     assert outline.labels["l"].name == "Lemma"
+
+
+@pytest.mark.parametrize("in_text", [False, True])
+@pytest.mark.parametrize(
+    ("definition", "start"),
+    [
+        (r"\newcommand{\supplement}{%s}", r"\supplement"),
+        (r"\def\supplement{\section*{Supplement}%s}", r"\supplement"),
+        (r"\let\old\appendix\renewcommand{\appendix}{\old%s}", r"\appendix"),
+        (r"\newcommand{\more}{\clearpage\supplement}\def\supplement{%s}", r"\more"),
+    ],
+)
+def test_numbering_set_by_a_command_starts_where_it_is_used(
+    tmp_path: Path, definition: str, start: str, *, in_text: bool
+) -> None:
+    change = r"\setcounter{figure}{0}\renewcommand{\thefigure}{S\arabic{figure}}"
+    definition = definition.replace("%s", change)
+    a, b, c = (
+        rf"\begin{{figure}}\caption{{X}}\label{{{key}}}\end{{figure}}" for key in "abc"
+    )
+    body = f"{definition if in_text else ''}{a}{start}{b}{c}"
+    outline = _outline(tmp_path, body, "" if in_text else definition)
+    assert [_number(outline, key) for key in "abc"] == ["1", "S1", "S2"]
+
+
+def test_definitions_in_the_text_are_not_part_of_it(tmp_path: Path) -> None:
+    r"""老论文常在正文开头定义 ``\be`` 与 ``\ee``，里面的公式和标题不能算数。"""
+    outline = _outline(
+        tmp_path,
+        r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}"
+        r"\newcommand{\topic}[1]{\section{#1}\label{sec:#1}}"
+        r"\topic{one}\be a\label{e}\ee",
+    )
+    assert [_number(outline, key) for key in ("sec:one", "e")] == ["1", "1"]
+    assert len(outline.headings) == len(outline.root.children) == 1
 
 
 @pytest.mark.parametrize(

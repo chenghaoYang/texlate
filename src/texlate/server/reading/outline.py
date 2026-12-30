@@ -77,7 +77,7 @@ _TOKEN: Final = re.compile(
     r"|(?P<count>setcounter|addtocounter)\s*\{(?P<counter>[^{}]*)\}"
     r"\s*\{(?P<amount>[^{}]*(?:\{[^{}]*\})?)\}"
     r"|(?P<within>counterwithin|numberwithin)\*?\s*\{(?P<child>[^{}]*)\}\s*\{(?P<parent>[^{}]*)\}"
-    r"|(?P<format>renewcommand|def|gdef)\s*\{?\s*\\(?:the|(?=labelenum))(?P<which>[a-z]+)"
+    r"|(?P<format>renewcommand\*?|def|gdef)\s*\{?\s*\\(?:the|(?=labelenum))(?P<which>[a-z]+)"
     r"\s*\}?\s*(?=\{)"
     r"|(?P<subfloat>subfloat|subfigure|phantomsubcaption)(?![A-Za-z@*])"
     r"|(?:captionsetup\s*\{[^{}]*?\btype\s*=\s*|def\s*\\@captype\s*\{)(?P<captype>[a-z]+))"
@@ -257,17 +257,19 @@ class _Walker:
             getattr(self, f"_on_{_kind(match)}")(match)
         for match in _TOKEN.finditer(self.view, 0, self.source.end):
             check()
-            kind = _kind(match)
-            if (
-                match.start() >= self.source.body
-                or kind in _PREAMBLE_KINDS
-                or self._teaser(match)
-            ):
-                getattr(self, f"_on_{kind}")(match)
+            if self._applies(match):
+                getattr(self, f"_on_{_kind(match)}")(match)
         while (outer := self.env.parent) is not None:
             self.env.inner_end = self.env.end = self.source.end
             self.env = outer
         return self.out
+
+    def _applies(self, match: re.Match[str]) -> bool:
+        """写在定义里的要等用到时才起作用；导言区里只看编号设置和首页大图。"""
+        at = match.start()
+        if at < self.source.body and _kind(match) not in _PREAMBLE_KINDS:
+            return self._teaser(match)
+        return all(start == at for start, _ in self.source.definitions(at, at + 1))
 
     def _teaser(self, match: re.Match[str]) -> bool:
         r"""导言区里的首页大图：它的题注与标签。

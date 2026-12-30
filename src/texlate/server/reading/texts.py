@@ -15,7 +15,6 @@ from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.limits import check
-from texlate.server.reading.macros import definition_spans
 from texlate.server.reading.mathrows import numbered_in
 
 if TYPE_CHECKING:
@@ -110,10 +109,7 @@ class TextReader:
             return ""
         source = self.paper.source
         cuts = [(a, b, " ") for a, b in holes if a < end and b > start]
-        cuts += [
-            (start + a, start + b, "")
-            for a, b in definition_spans(source.view[start:end])
-        ]
+        cuts += [(a, b, "") for a, b in source.definitions(start, end) if a >= start]
         cuts += [
             (at, stop, mark("EQ", at))
             for at, (stop, _) in self.equations.items()
