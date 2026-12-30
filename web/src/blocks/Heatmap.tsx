@@ -2,6 +2,7 @@
 
 import { createMemo, For, Show } from "solid-js";
 import type { HeatmapBlock } from "../api/client";
+import { pointed } from "./backing";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth, stepping } from "./focus";
 import { formatterFor, withUnit } from "./numbers";
@@ -70,6 +71,9 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
     const text = (value: number | null) =>
         value === null ? "—" : withUnit(write()(value), props.block.unit);
 
+    const backings = createMemo(() =>
+        cells().map((value) => pointed(props.block.cite, value ?? undefined)),
+    );
     const readout = (): Readout | undefined => {
         const at = focus.at();
         if (at < 0 || at >= cells().length) return undefined;
@@ -113,9 +117,9 @@ export default function Heatmap(props: { block: HeatmapBlock }) {
             note={props.block.note}
             cite={props.block.cite}
             about="chart"
+            focus={focus}
+            sources={backings()}
             onKey={(e) => focus.key(e, stepping(cells().length, columns()))}
-            onLeave={() => focus.hover(-1)}
-            onBlur={focus.clear}
         >
             <div
                 ref={(el) => (plot = el)}

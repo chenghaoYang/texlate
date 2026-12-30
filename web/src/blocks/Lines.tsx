@@ -4,6 +4,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { LinesBlock } from "../api/client";
 import Title from "../ui/Title";
 import { horizontal, thin } from "./axis";
+import { pointed } from "./backing";
 import Chart, { type Readout } from "./Chart";
 import { createFocus, createWidth } from "./focus";
 import { betterOf, formatterFor, gap, linear, tickLabels } from "./numbers";
@@ -167,6 +168,13 @@ export default function Lines(props: { block: LinesBlock }) {
         const spot = cell(line, at % stops().length);
         return spot && { ...spot, line };
     });
+    const backings = createMemo(() =>
+        series().flatMap((_, line) =>
+            stops().map((_, stop) =>
+                pointed(props.block.cite, cell(line, stop)?.y),
+            ),
+        ),
+    );
     /** 一个横坐标上各条线的取值，从高到低 */
     const standings = (stop: number) =>
         paths()
@@ -282,9 +290,9 @@ export default function Lines(props: { block: LinesBlock }) {
             note={props.block.note}
             cite={props.block.cite}
             about="chart"
+            focus={focus}
+            sources={backings()}
             onKey={(e) => focus.key(e, step)}
-            onLeave={() => focus.hover(-1)}
-            onBlur={focus.clear}
         >
             <div
                 ref={(el) => (plot = el)}

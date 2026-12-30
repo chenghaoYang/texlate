@@ -24,8 +24,8 @@ const moved = { movementX: 3, movementY: 1 } as PointerEvent;
 const after = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 let dispose: (() => void)[] = [];
 
-/** 一处能悬停的标签；内容要过 wait 毫秒才取得到 */
-function spot(content = "原句", wait = 0): Spot {
+/** 一处能悬停的标签；内容要过 wait 毫秒才取得到，walks 是里面能用方向键走 */
+function spot(content = "原句", wait = 0, walks = false): Spot {
     const trigger = document.createElement("button");
     const panel = document.createElement("div");
     document.body.append(trigger, panel);
@@ -39,6 +39,7 @@ function spot(content = "原句", wait = 0): Spot {
             trigger: () => trigger,
             panel: () => panel,
             load,
+            walks,
         });
     });
     return { card, trigger, panel, load };
@@ -280,5 +281,29 @@ describe("用键盘看", () => {
         expect(card.shown()).toEqual({ content: "原句", byKey: true });
         card.toggle();
         expect(card.shown()).toBeUndefined();
+    });
+
+    it("里面能用方向键走的，走到下一项时卡片还开着；别的键照样收起", async () => {
+        const [chart, chip] = [spot("甲", 0, true), spot("乙")];
+        const press = ({ trigger }: Spot, key: string) =>
+            trigger.dispatchEvent(
+                new KeyboardEvent("keydown", { key, bubbles: true }),
+            );
+        const open = async (one: Spot) => {
+            one.card.toggle();
+            await after(0);
+        };
+        await open(chart);
+        press(chart, "ArrowRight");
+        press(chart, "Home");
+        expect(chart.card.shown()).toBeDefined();
+        press(chart, "a");
+        expect(chart.card.shown()).toBeUndefined();
+        await open(chart);
+        press(chip, "ArrowRight");
+        expect(chart.card.shown()).toBeUndefined();
+        await open(chip);
+        press(chip, "ArrowRight");
+        expect(chip.card.shown()).toBeUndefined();
     });
 });

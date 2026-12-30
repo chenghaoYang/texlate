@@ -5,7 +5,7 @@ import type { ScatterBlock } from "../api/client";
 import { openPaper } from "../explore/papers";
 import { thin } from "./axis";
 import Chart, { type Readout } from "./Chart";
-import { sourcing } from "./backing";
+import { backing, sourcing } from "./backing";
 import { paperOf, useBlocks } from "./context";
 import { createFocus, createWidth } from "./focus";
 import {
@@ -150,6 +150,9 @@ export default function Scatter(props: { block: ScatterBlock }) {
     const yText = createMemo(() =>
         formatterFor(points().map((point) => point.y)),
     );
+    const backings = createMemo(() =>
+        points().map(({ cite }) => backing(cite)),
+    );
     const readout = (): Readout | undefined => {
         const point = points()[focus.at()];
         if (!point) return undefined;
@@ -200,6 +203,8 @@ export default function Scatter(props: { block: ScatterBlock }) {
             note={props.block.note}
             cite={sources().common}
             about="number"
+            focus={focus}
+            sources={backings()}
             onKey={(e) => {
                 if (e.key === "Enter") {
                     if (open(focus.at(), plot)) e.preventDefault();
@@ -212,8 +217,6 @@ export default function Scatter(props: { block: ScatterBlock }) {
                     return next === undefined ? undefined : all[next];
                 });
             }}
-            onLeave={() => focus.hover(-1)}
-            onBlur={focus.clear}
         >
             <div
                 ref={(el) => (plot = el)}

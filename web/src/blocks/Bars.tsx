@@ -4,7 +4,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { BarsBlock } from "../api/client";
 import Chart, { Value, type Readout } from "./Chart";
 import Title from "../ui/Title";
-import { doubtOf, sourcing } from "./backing";
+import { backing, doubtOf, sourcing } from "./backing";
 import CiteChip, { chipWidth } from "./Cite";
 import { useBlocks } from "./context";
 import { createFocus, createWidth, stepping } from "./focus";
@@ -97,6 +97,7 @@ export default function Bars(props: { block: BarsBlock }) {
         return Math.max(0, ...values) - Math.min(0, ...values) || 1;
     });
     const sources = createMemo(() => sourcing(bars().map((bar) => bar.cite)));
+    const backings = createMemo(() => shown().map(({ cite }) => backing(cite)));
     const doubt = (bar: Bar) => doubtOf(bar.cite, sources().some);
     /** 这根条自己的出处；全图同一处时写在图下 */
     const own = (bar: Bar) =>
@@ -179,9 +180,9 @@ export default function Bars(props: { block: BarsBlock }) {
             note={props.block.note}
             cite={sources().common}
             about="number"
+            focus={focus}
+            sources={backings()}
             onKey={(e) => focus.key(e, stepping(shown().length))}
-            onLeave={() => focus.hover(-1)}
-            onBlur={focus.clear}
         >
             <div
                 ref={(el) => (body = el)}

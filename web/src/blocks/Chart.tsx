@@ -13,13 +13,15 @@ import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { reasons, type About, type Doubt } from "./backing";
+import { reasons, type About, type Backed, type Doubt } from "./backing";
 import CiteChip from "./Cite";
 import { soleOf, useBlocks } from "./context";
-import { createEntrance } from "./focus";
+import { createDock } from "./dock";
+import { createEntrance, type Focus } from "./focus";
 import Heading from "./Heading";
 import PaperName from "./PaperName";
 import { Inline } from "./Rich";
+import { DockScope } from "./Source";
 import { s } from "./strings";
 import type { DataTable } from "./tables";
 
@@ -191,9 +193,10 @@ interface ChartProps extends Origin {
     omitted?: number;
     /** 图上的数字各有什么疑问 */
     doubts?: readonly (Doubt | undefined)[];
-    onKey?(e: KeyboardEvent): void;
-    onLeave?(): void;
-    onBlur?(): void;
+    focus: Focus;
+    /** 各点的出处，次序和 focus 的序号一致；停在有出处的一点上，图下面给出原文 */
+    sources?: readonly (Backed | undefined)[];
+    onKey(e: KeyboardEvent): void;
     children: JSX.Element;
 }
 
@@ -202,7 +205,14 @@ export default function Chart(props: ChartProps) {
     const id = createUniqueId();
     const blocks = useBlocks();
     let root!: HTMLElement;
+    let plot!: HTMLDivElement;
     let pressed = false;
+    const dock = createDock({
+        figure: () => root,
+        plot: () => plot,
+        focus: () => props.focus,
+        sources: () => props.sources ?? [],
+    });
     const pick = () => {
         const now = props.readout;
         if (!now) return;
@@ -286,22 +296,30 @@ export default function Chart(props: ChartProps) {
                     </p>
                 </Show>
                 <div
+                    ref={(el) => (plot = el)}
                     class="bk-plot"
                     role="application"
                     aria-roledescription={s.chartRole}
                     aria-labelledby={id}
+                    aria-describedby={dock.shown() ? dock.id : undefined}
                     tabindex="0"
                     onKeyDown={(e) => {
-                        props.onKey?.(e);
+                        dock.key(e);
+                        props.onKey(e);
                         if (e.key === "Enter" && !e.defaultPrevented) pick();
                     }}
                     onClick={pick}
-                    onPointerLeave={() => props.onLeave?.()}
-                    // 去点读数里的出处时图会失去焦点，正在看的点要留着
-                    onBlur={() => pressed || props.onBlur?.()}
+                    onPointerMove={dock.move}
+                    onPointerLeave={dock.leave}
+                    onBlur={(e) => {
+                        dock.blur(e);
+                        // 去点读数里的出处时图会失去焦点，正在看的点要留着
+                        if (!pressed) props.focus.clear();
+                    }}
                 >
-                    {props.children}
+                    <DockScope value={true}>{props.children}</DockScope>
                 </div>
+                {dock.card()}
             </Show>
             <Omitted count={props.omitted ?? 0} />
             <Notes note={props.note} cite={props.cite} about={props.about} />

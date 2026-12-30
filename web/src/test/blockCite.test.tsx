@@ -380,6 +380,8 @@ describe("看原句", () => {
     });
 
     it("译稿里找不到这句时，给原文那一块的截图", async () => {
+        for (const each of ["passageContext", "passageTable"] as const)
+            vi.spyOn(api, each).mockRejectedValue(new Error("404"));
         vi.stubGlobal(
             "Image",
             class {
@@ -389,11 +391,12 @@ describe("看原句", () => {
                 }
             },
         );
-        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
+        const quote = "Nowhere in the draft.";
+        const [chip] = draw(prose("一句话[1]。", [cite({ quote })]), inLibrary);
         press(chip, " ");
         await flush();
         expect(hovering()?.querySelector("img")?.getAttribute("src")).toBe(
-            api.passageUrl("t1", 7, "Coverage explains 0.13 points."),
+            api.passageUrl("t1", 7, quote),
         );
     });
 });
@@ -532,7 +535,7 @@ describe("核对到了哪一步", () => {
         ["unit", "8.0%", "，但单位不同，引文里写的是 8.0%"],
         ["sign", "−8.0", "，但正负相反，引文里写的是 −8.0"],
         ["row", "8.0", "，但引文里的这个数说的像是别的一项"],
-        ["page", "", "，但这个数不在这句里，印在同一页别处"],
+        ["page", "", "，但这个数不在引文里，印在同一页别处"],
         ["absent", "", "，但引文里没有这个数"],
     ])("对不上的原因各说各的：%s", async (why, written, reason) => {
         const quote = `The gain is ${written || "small"} over 18.0% here.`;
@@ -616,7 +619,7 @@ describe("核对到了哪一步", () => {
             expect(loose(chip)).toBe(true);
             expect(await foot(chip)).toBe(
                 found +
-                    "，但“8.0 倍”单位不同，引文里写的是 8.0%；3.5G 不在这句里，印在同一页别处",
+                    "，但“8.0 倍”单位不同，引文里写的是 8.0%；3.5G 不在引文里，印在同一页别处",
             );
         });
 

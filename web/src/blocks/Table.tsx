@@ -20,6 +20,7 @@ import {
     type Column,
     type Sheet,
 } from "./sheet";
+import { Sourced } from "./Source";
 import { s } from "./strings";
 
 /** 列名；对比论文时点开就是那一篇 */
@@ -74,7 +75,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                     </span>
                 </Match>
                 <Match when={numeric()}>
-                    {cell()!.text}
+                    <Sourced cite={cell()!.cite}>{cell()!.text}</Sourced>
                     <Show when={props.sheet.slot(props.x)}>
                         {(slot) => (
                             <span

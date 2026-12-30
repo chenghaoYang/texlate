@@ -23,6 +23,23 @@ type S = components["schemas"];
 
 export type PassageSpot = S["PassageSpot"];
 export type PassageContext = S["PassageContext"];
+// 暂时写在这里，等 review-library 生成的契约合进来就换成 S["PassageTable"]
+export interface PassageTable {
+    kind: "table" | "figure" | "algorithm" | "listing";
+    name?: { en: string; zh: string };
+    number: string;
+    caption?: S["DocText"];
+    table: S["DocTable"];
+    gaps: { before: number; rows: number }[];
+    quoted: number[];
+    cells: {
+        quote: number;
+        number: string;
+        row: number;
+        cell: number;
+        heads: { row: number; cell: number }[];
+    }[];
+}
 export type InsightState = S["InsightState"];
 export type InsightKept = S["InsightKept"];
 export type InsightReading = S["InsightReading"];

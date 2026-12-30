@@ -25,12 +25,23 @@ export const s = pick(
             absent: (name: string) =>
                 `引文里没有${name ? ` ${name}` : "这个数"}`,
             page: (name: string) =>
-                `${name ? `${name} ` : "这个数"}不在这句里，印在同一页别处`,
+                `${name ? `${name} ` : "这个数"}不在引文里，印在同一页别处`,
         },
         chartPrinted: (n: number | null) =>
             n ? `图中的数都印在第 ${n} 页` : "图中的数都见于摘要",
         dataFrom: (n: number | null) =>
             n ? `数据来自第 ${n} 页` : "数据来自摘要",
+        floats: {
+            table: "表",
+            figure: "图",
+            algorithm: "算法",
+            listing: "代码",
+        },
+        /** 没有题注的表没有编号 */
+        tableOn: (name: string, number: string, page: number) =>
+            number
+                ? `${name} ${number}，第 ${page} 页`
+                : `第 ${page} 页的${name}`,
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
         omitted: (n: number) => `另有 ${n} 项没有列出`,
         allFrom: "均见",
@@ -151,6 +162,16 @@ export const s = pick(
             `Every number shown is printed ${n ? `on page ${n}` : "in the abstract"}`,
         dataFrom: (n: number | null) =>
             `Data from ${n ? `page ${n}` : "the abstract"}`,
+        floats: {
+            table: "Table",
+            figure: "Figure",
+            algorithm: "Algorithm",
+            listing: "Listing",
+        },
+        tableOn: (name: string, number: string, page: number) =>
+            number
+                ? `${name} ${number}, page ${page}`
+                : `${name} on page ${page}`,
         moreQuotes: (n: number) => `${n} more on the same page`,
         omitted: (n: number) => `${n} more not shown`,
         allFrom: "All from",

@@ -8,6 +8,7 @@ import Heading from "./Heading";
 import { splitValue } from "./numbers";
 import { textWidth } from "./plot";
 import { Inline } from "./Rich";
+import { Sourced } from "./Source";
 import { s } from "./strings";
 
 /** 单位字号与数字之比；三个字以上的单位再小一些，免得和数字抢 */
@@ -52,16 +53,18 @@ export default function Stats(props: { block: StatsBlock }) {
                             <li>
                                 <p class="bk-stat">
                                     <Value doubt={doubt(item.cite)}>
-                                        {item.digits}
-                                        <Show when={item.small}>
-                                            <small
-                                                style={{
-                                                    "font-size": `${unitScale(item.small)}em`,
-                                                }}
-                                            >
-                                                {item.small}
-                                            </small>
-                                        </Show>
+                                        <Sourced cite={item.cite}>
+                                            {item.digits}
+                                            <Show when={item.small}>
+                                                <small
+                                                    style={{
+                                                        "font-size": `${unitScale(item.small)}em`,
+                                                    }}
+                                                >
+                                                    {item.small}
+                                                </small>
+                                            </Show>
+                                        </Sourced>
                                     </Value>
                                 </p>
                                 <p class="bk-stat-label">
