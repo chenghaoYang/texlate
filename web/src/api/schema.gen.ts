@@ -161,6 +161,7 @@ export interface components {
     };
     AtlasGap: {
       clusters: string[];
+      evidence: components["schemas"]["Cite"][];
       id: string;
       papers: string[];
       question: string;

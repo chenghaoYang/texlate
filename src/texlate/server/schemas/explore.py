@@ -294,7 +294,8 @@ class AtlasEdge(_Out):
     """节点关系，``note`` 是一句完整的说明。
 
     ``cites``、``extends`` 与 ``applies`` 有方向：由 source 引用、延伸或应用 target。
-    后三种由助手标注，``evidence`` 是双方核对过的原句；缺了一方，说明就以「推断」开头。
+    后三种由助手标注，``evidence`` 是核对过的原句：两篇各有一句，或者是一篇引用另一篇时
+    自己写的那句。两样都没有时，说明以「推断」开头。
     """
 
     source: str
@@ -318,7 +319,8 @@ class AtlasCluster(_Out):
 class AtlasGap(_Out):
     """两片星群之间值得追的空白；``question`` 可直接送去提问。
 
-    ``papers`` 是两侧的代表论文，先左后右，每侧一到两篇。
+    ``papers`` 是两侧的代表论文，先左后右，每侧一到两篇。助手写的还有 ``evidence``，是
+    两侧核对过的原句；程序找出来的没有。
     """
 
     id: str
@@ -327,6 +329,7 @@ class AtlasGap(_Out):
     clusters: list[str]
     question: str
     papers: list[str] = Field(default_factory=list)
+    evidence: list[Cite] = Field(default_factory=list)
 
 
 class Atlas(_Out):
@@ -343,14 +346,14 @@ class Atlas(_Out):
 
 
 class AtlasState(_Out):
-    """星图与命名作业状态。"""
+    """星图，和正在进行的重画或标注。"""
 
     atlas: Atlas | None
     job: Job
 
 
 class AtlasAction(BaseModel):
-    """``refresh`` 在本机重算；``annotate`` 让所选助手为星群命名并标注论文关系。"""
+    """``refresh`` 在本机重摆；``annotate`` 请所选助手写各片星群的概述、关系和空白。"""
 
     model_config = ConfigDict(extra="forbid")
 
