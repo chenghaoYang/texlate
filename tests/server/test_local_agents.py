@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from functools import partial
 from itertools import pairwise
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -17,9 +19,10 @@ from texlate.server.local_agents import AgentError, available_agents, run_agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     Install = Callable[[str, str], Path]
+
+_WINDOWS = sys.platform == "win32"
 
 
 @pytest.fixture
@@ -27,24 +30,33 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Install:
     """往 PATH 最前面放一个假程序；它把收到的参数、输入与环境记到返回的文件里。"""
     folder = tmp_path / "bin"
     folder.mkdir()
-    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+    system = ["/usr/bin", "/bin"]
+    if _WINDOWS:
+        system = [str(Path(os.environ["SYSTEMROOT"]) / "System32")]
+    monkeypatch.setenv("PATH", os.pathsep.join([str(folder), *system]))
 
     def put(name: str, body: str) -> Path:
         log = tmp_path / f"{name}.json"
-        script = folder / name
+        script = folder / (f"{name}.py" if _WINDOWS else name)
         script.write_text(
             f"#!{sys.executable}\n"
             "import glob, json, os, sys, time\n"
+            "sys.stdin.reconfigure(encoding='utf-8')\n"
             "def say(**event): print(json.dumps(event), flush=True)\n"
             "def note(asked):\n"
             "    files = [f for f in glob.glob('**', recursive=True, include_hidden=True)"
             " if os.path.isfile(f)]\n"
             "    json.dump({'argv': sys.argv[1:], 'stdin': asked, 'env': dict(os.environ),"
-            " 'files': {f: open(f, encoding='utf-8').read() for f in files}},"
+            " 'files': {f.replace(os.sep, '/'): open(f, encoding='utf-8').read()"
+            " for f in files}},"
             f" open({str(log)!r}, 'w'))\n" + body,
             encoding="utf-8",
         )
         script.chmod(0o755)
+        if _WINDOWS:
+            # 那里不认脚本的首行；npm 装的助手也是这样一个 .cmd
+            shim = f'@"{sys.executable}" "{script}" %*\n'
+            (folder / f"{name}.cmd").write_text(shim, encoding="utf-8")
         return log
 
     return put
@@ -290,7 +302,9 @@ async def test_more_than_zcode_can_take_at_once_is_said_plainly(
 ) -> None:
     """提示词只能放在参数里，系统给参数留的地方有限。"""
     zcode("print(json.dumps({'response': str(len(sys.argv[3]))}))")
-    assert (await run_agent("文" * 30_000, agent="zcode")).text == "30000"
+    # 假程序在 Windows 上经由 .cmd 运行，那里一行命令最多八千字
+    fits = 5_000 if _WINDOWS else 30_000
+    assert (await run_agent("文" * fits, agent="zcode")).text == str(fits)
     with pytest.raises(AgentError) as caught:
         await run_agent("文" * 400_000, agent="zcode")
     assert str(caught.value) == "ZCode一次读不下这么多内容"
@@ -345,12 +359,16 @@ async def test_failures_say_what_to_do_next(
 
 _CHILD = """
 import subprocess
-child = subprocess.Popen(["/bin/sleep", "30"])
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
 open(PID, "w").write(str(child.pid))
 """
 
 
 def _running(pid: int) -> bool:
+    if _WINDOWS:
+        asked = ["tasklist", "/NH", "/FI", f"PID eq {pid}"]
+        listed = subprocess.run(asked, check=True, capture_output=True)  # noqa: S603 -- 只有进程号会变
+        return str(pid).encode() in listed.stdout
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -371,7 +389,9 @@ async def test_a_finished_answer_does_not_wait_for_the_program(
     install("claude", f"{child}{deaf}{_CLAUDE}{ending}\n")
     assert (await run_agent("问", limit=9)).text == "你好"
     await asyncio.sleep(0.2)
-    assert not _running(int(pid.read_text()))
+    # Windows 没有进程组：程序自己先退了，它留下的子进程找不回来
+    if not _WINDOWS or ending == "time.sleep(30)":
+        assert not _running(int(pid.read_text()))
 
 
 @pytest.mark.asyncio

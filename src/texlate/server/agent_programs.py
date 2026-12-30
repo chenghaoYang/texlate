@@ -353,9 +353,12 @@ async def _converse(  # noqa: PLR0913 -- 子进程的全部条件，各程序只
 
     ``dialog`` 为真时输入一直开着，``on_line`` 返回的内容写回去。
     """
+    # npm 在 Windows 上装的是 .cmd，系统启动程序时只认 .exe，要给全路径。
+    program = shutil.which(command[0]) or command[0]
     try:
         process = await asyncio.create_subprocess_exec(
-            *command,
+            program,
+            *command[1:],
             stdin=PIPE,
             stdout=PIPE,
             stderr=PIPE,
