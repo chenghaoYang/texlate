@@ -210,7 +210,7 @@ export default function AskPage() {
         label: s.remove,
         icon: "trash",
         danger: true,
-        disabled: !session.id(),
+        disabled: !session.id() || session.closed(),
         run: () => void session.remove({ id: session.id(), title: title() }),
     });
     provideCommands(() => ({
@@ -230,6 +230,7 @@ export default function AskPage() {
                 icon: "ask",
                 keys: "/",
                 rare: true,
+                disabled: session.closed(),
                 run: () => parts?.field.focus(),
             },
             fresh(),
@@ -239,7 +240,7 @@ export default function AskPage() {
     }));
 
     const type = (
-        <Show when={open() && !session.missing()}>
+        <Show when={open() && !session.closed()}>
             <div class="ui-tools">
                 <TypeButton />
             </div>
@@ -271,7 +272,7 @@ export default function AskPage() {
             >
                 <Icon name="history" size={17} />
             </button>
-            <Show when={session.id() && !session.missing()}>
+            <Show when={session.id() && !session.closed()}>
                 <button
                     type="button"
                     class="ui-icon"
@@ -367,7 +368,7 @@ export default function AskPage() {
                         )}
                     </Index>
                 </div>
-                <Show when={!session.missing()}>
+                <Show when={!session.closed()}>
                     <Dock
                         scroller={() => main}
                         column={() => column}

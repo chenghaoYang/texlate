@@ -489,6 +489,57 @@ describe("问过的", () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(state()).not.toContain(s.answering);
     });
+
+    describe("存档读不出来的一段", () => {
+        const why = "没有读取它的权限。存档没有动过";
+        const torn = () => {
+            const server = serve(thread("torn", [turn("问题")]));
+            server.thread.mockRejectedValueOnce(new ApiError(500, why));
+            server.asks.mockResolvedValue({
+                suggestions: [],
+                papers: {},
+                threads: [
+                    {
+                        id: "torn",
+                        title: "",
+                        turns: 0,
+                        status: "unreadable",
+                        updated_at: 0,
+                    },
+                ],
+            });
+        };
+
+        it("列表里照实写，右键不给删除", async () => {
+            torn();
+            await open();
+            const link = $(".ask-threads a");
+            expect(link.textContent).toContain(s.unreadable);
+            link.dispatchEvent(
+                new MouseEvent("contextmenu", { bubbles: true }),
+            );
+            expect(document.querySelector("[role=menu]")).toBeNull();
+        });
+
+        it("打开后说明原因，只能再试；读得出来就照常打开", async () => {
+            torn();
+            await open("#/ask/torn");
+            const usable = () =>
+                commandSets()
+                    .flatMap(({ commands }) => commands)
+                    .filter(({ disabled }) => !disabled)
+                    .map(({ id }) => id);
+            expect($(".ui-empty").textContent).toContain(why);
+            expect(field()).toBeNull();
+            expect(button(s.more)).toBeUndefined();
+            expect(usable()).toEqual(["ask.new"]);
+            button(s.retry)!.click();
+            await flush();
+            expect(words("h1")).toEqual(["问题"]);
+            expect(field()).not.toBeNull();
+            expect(usable()).toContain("ask.remove");
+        });
+    });
 });
 
 describe("删除正在看的提问", () => {

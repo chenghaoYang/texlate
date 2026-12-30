@@ -103,6 +103,8 @@ export function createSession(onTurn: () => void) {
         ({ threads }) => threads.some(isLive),
         LIST_MS,
     );
+    /** 眼前是空的，也接不下去：已经不在了，或者没能读出来 */
+    const closed = () => missing() || (!!thread.error() && !thread.data());
     /** 正在删的几段，先当作已经不在了 */
     const [leaving, setLeaving] = createSignal<readonly string[]>([]);
     const threads = createMemo(() =>
@@ -251,6 +253,7 @@ export function createSession(onTurn: () => void) {
         id,
         thread,
         missing,
+        closed,
         list,
         threads,
         pending,
