@@ -382,9 +382,9 @@ def _show_verbatim_edges(text: str, view: str, shown: str) -> str:
         close = text.find(f"\\end{{{match[1]}}}", match.end())
         if close < 0:
             break
-        inner = match.end()
-        if text[inner : inner + 1] == "[":
-            inner = match_bracket(text, inner) or inner
+        inner = match_bracket(text, match.end()) or match.end()
+        if match[1].startswith("minted"):  # 选项后面还有语言
+            inner = match_brace(text, inner) or inner
         end = close + len(match[1]) + 6
         parts += (view[pos : match.start()], text[match.start() : inner])
         parts += (view[inner:close], text[close:end])

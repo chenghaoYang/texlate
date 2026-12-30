@@ -709,6 +709,15 @@ def test_only_the_lines_asked_for_are_read_in(tmp_path: Path) -> None:
     assert lines == ["code: two\nthree", f"译{LONG}"]
 
 
+@pytest.mark.parametrize("options", ["", "[linenos, frame=single]"])
+def test_the_language_of_a_code_block_is_not_part_of_the_code(
+    tmp_path: Path, options: str
+) -> None:
+    body = f"\\begin{{minted}}{options}{{Python}}\nx = {{1}}\n\\end{{minted}}"
+    [code] = read_paper(tmp_path, body, r"\usepackage{minted}")["blocks"]
+    assert (code["code"], code["language"]) == ("x = {1}", "python")
+
+
 # -------------------------------------------------------------- 图、表与算法
 
 
