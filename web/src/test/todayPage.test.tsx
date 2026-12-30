@@ -12,6 +12,7 @@ import { varied } from "../explore/today/issue";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { undo } from "../stores/undo";
+import { ty } from "../typography/strings";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import {
@@ -187,6 +188,14 @@ describe("故事页", () => {
         await flush();
         expect(window.location.hash).toBe("#/discover");
         expect($(".today-end h2")?.textContent).toContain("还有1则没看");
+    });
+
+    it("看故事时才有调字体的“Aa”，今日页没有", async () => {
+        await open(state());
+        expect(button(ty.title)).toBeUndefined();
+        button("打开故事：问题一")!.click();
+        await flush();
+        expect(button(ty.title)).toBeTruthy();
     });
 
     it("网址里的故事不在这一期时回到今日并说明", async () => {
