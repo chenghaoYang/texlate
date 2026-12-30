@@ -3,6 +3,9 @@
 只认两种排法：各行是同一个量的不同大小（1万行、10万行……），看它怎样随规模变；各行是
 不同的方法，看它和别人比怎么样。方法排成一横排的，转过来一样读。各行是不同数据集、不同
 指标的，放在一起没有可比的意思，不取。
+
+悄悄少画一项，读者会以为没有它，最强的对手可能就这样不见了；多画一项不相干的，更是把别的
+数算到方法头上。所以一组里有一项说不准，整组都不取。
 """
 
 from __future__ import annotations
@@ -13,105 +16,55 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.numerals import Numeral, numerals, stated
+from texlate.server.explore.stories.derived import is_summary, methods_only
+from texlate.server.explore.stories.measures import besides
+from texlate.server.explore.stories.naming import OURS, Own
+from texlate.server.explore.stories.rivals import KINDS, rivals
+from texlate.server.explore.stories.sheets import (
+    METHODS,
+    METRIC,
+    THINGS,
+    filled,
+    main_number,
+    sheets_of,
+    shows,
+    without_extras,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, Sequence
+    from collections.abc import Collection, Iterable, Iterator
 
+    from texlate.server.explore.stories.sheets import Cell, Sheet
     from texlate.server.explore.tables import Entry, Line, Table
 
 #: 至少这么多个数才成一组
 _LEAST: Final = 3
-#: 误差、区间和括号里的补充不是这一格要说的数；``100.0_0.0%`` 的下标是标准差，``79.5^a``
-#: 的上标是表下的注
-_EXTRA = re.compile(
-    r"\s*[_^]?\s*(?:±|\+/[-−–])\s*[\d.,]+\s*%?|\s*[(\[][^()\[\]]*[)\]]"
-    r"|(?<=\d)_[\d.]+|(?<=[\d%])\^[a-z](?![A-Za-z\d])"
+#: 同样说得通的有这么多处，就分不清是哪一处了；一处处去试也要很久
+_TIED: Final = 6
+#: 几张表加起来最多读这么多格，一秒左右读得完
+_LARGEST: Final = 10_000
+#: 通栏的表头比这还长，多半是一句说明，不是条件
+_BRIEF: Final = 24
+#: 各层名字不同也不要紧的：训练用了什么，不影响在哪里测
+_HARMLESS = re.compile(r"\b(?:pre-?|extra )?train\w*\b", re.IGNORECASE)
+#: 名字里这样的数是指标的一部分，p50 和 p99 不是一个量的两档
+_CUTOFF = re.compile(
+    r"\btop-?\d|@\s?\d|\bp\d+\b|\b(?:hits?|recall|precision|acc|f1)\b", re.IGNORECASE
 )
-#: 数的前后还可以有这些：货币、脚注的记号、升降的箭头
-_AROUND: Final = " $€£¥+*∗†‡§↑↓"
-_BLANK: Final = frozenset({"", "-", "–", "—", "/", "N/A", "n/a"})
-#: 名字上方写着这些的，各项是可以相比的做法
-_METHODS = re.compile(
-    r"\b(?:methods?|models?|approach(?:es)?|systems?|agents?|config(?:uration)?s?"
-    r"|variants?|algorithms?|strateg(?:y|ies)|baselines?|drafters?|optimizers?"
-    r"|architectures?|encoders?|selectors?|judges?|pipelines?|frameworks?|ablations?"
-    r"|arms?|stages?|settings?|protocols?)\b",
+#: 这些后面的数只是编号
+_NUMBERED = re.compile(
+    r"\b(?:seeds?|folds?|runs?|trials?|ranks?|ids?|index|stages?|phases?|splits?"
+    r"|subjects?|scenes?|tasks?|questions?|classes|class|versions?)\b|#",
     re.IGNORECASE,
 )
-#: 写着这些的，各项不是一类东西
-_THINGS = re.compile(
-    r"\b(?:datasets?|benchmarks?|tasks?|metrics?|domains?|categor(?:y|ies)|languages?"
-    r"|statistics?|(?:hyper)?parameters?|dimensions?|groups?|competitions?)\b",
-    re.IGNORECASE,
-)
-#: 这样的一行是算出来的差或平均，不是又一种做法；DiffusionDet、Improved DDPM 是做法
-_DERIVED = re.compile(
-    r"^\W*(?:Δ|(?:delta|diff(?:erence)?|gap|gains?|improv(?:ements?|\.)|reduction)\W*"
-    r"(?:$|[(%]|\b(?:over|vs|versus|w\.?r\.?t|from|to|in|of|against|between)\b)"
-    r"|(?:average|avg|mean|overall|total|std)\W*$)",
-    re.IGNORECASE,
-)
-#: 行名自己就是一个指标，或写着单位：几行量的不是同一件事
-_MEASURED = re.compile(
-    r"[(\[]\s*(?:%|ms|s|sec|min|h|GB|MB|[×x$]|tok(?:ens)?/s|fps)\s*[)\]]"
-    r"|\b(?:latency|costs?|price|time|accuracy|acc|f1|recall|precision|throughput)\W*$",
-    re.IGNORECASE,
-)
-_OURS = re.compile(r"\bours?\b", re.IGNORECASE)
-#: 写着这些的表头说的是量了什么，不是在什么条件下量的
-METRIC = re.compile(
-    r"[↑↓Δ%]|\b(?:costs?|price|latency|time|ttft|e2e|speed-?up|throughput|memory|gpu|ram"
-    r"|acc(?:uracy)?|f1|recall|precision|scores?|rates?|avg|average|mean|overall|loss"
-    r"|perplexity|ppl|params?|parameters?|tokens?|flops|size|ratio|share|sparsity"
-    r"|density|p\d+|ms|sec|gb|mb|em|bleu|rouge|meteor|cider|chrf|comet|wer|cer|mae|r?mse"
-    r"|auc|auroc|mrr|ndcg|map|m?iou|psnr|ssim|lpips|fid|fvd|hits?|top-?\d+)\b",
-    re.IGNORECASE,
-)
+#: 「CIFAR-100」「GPT-4」里的数是名字的一部分，不是大小
+_NAMED = re.compile(r"[A-Za-z]-?$")
+#: 表头里的单位和箭头，不是条件的一部分
+_UNIT = re.compile(r"\s*[(\[（][^()\[\]（）]*[)\]）]\s*$|[↑↓]")
+#: 同一个量取的是平均还是 p99，也要说明
+_SUMMED = re.compile(r"\b(?:avg|average|mean|overall|p\d+)\b", re.IGNORECASE)
 _WORD = re.compile(r"[^\W\d_]{2}")
-#: 一个名字拆在两行里写的后半截：「AIRA」下面一行是「-dojo」，「MARS」下面是「(ours)」
-_BROKEN = re.compile(r"-[a-z]|\([^()]*\)$")
-
-
-@dataclass(frozen=True, slots=True)
-class Cell:
-    """表里的一格：在第几行第几列，说的是哪个数。"""
-
-    row: int
-    col: int
-    number: Numeral | None
-
-
-@dataclass(frozen=True, slots=True)
-class Item:
-    """表里的一项：几层名字和各格的数；``group`` 是它在第几个小标题下面。"""
-
-    names: Line
-    cells: tuple[Cell, ...]
-    group: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class Sheet:
-    """一张表。``items`` 是要放在一起比的各项，``heads`` 是每一格量的是什么。
-
-    ``over`` 是各层名字上方的表头，说明各项是什么。
-    """
-
-    table: Table
-    items: tuple[Item, ...]
-    heads: tuple[Line, ...]
-    over: tuple[str, ...]
-
-    def turned(self) -> Sheet:
-        """换成每一列一项。"""
-        columns = zip(*(item.cells for item in self.items), strict=True)
-        items = tuple(map(Item, self.heads, columns))
-        names = tuple(item.names for item in self.items)
-        return Sheet(self.table, items, names, ("",) * len(self.heads[0]))
-
-    def text(self, cell: Cell) -> str:
-        """一格里原来写着什么。"""
-        return self.table.rows[cell.row][cell.col].text
+_SENTENCE = re.compile(r"[。；]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +72,8 @@ class Series:
     """放在一起看的一组数：``picked`` 是 ``sheet`` 里的哪几项，都取第 ``at`` 格。
 
     ``lead`` 是其中标题说的那一项；``scale`` 为真时各项是同一个量从小到大；``over`` 是
-    ``labels`` 上方的表头。``peers`` 是和它们并列的全部几项，连同这一格空着的。
+    ``labels`` 上方的表头。``fixed`` 是各项都一样的那几层名字。``peers`` 是和它们并列的
+    全部几项，连同这一格空着的。
     """
 
     sheet: Sheet
@@ -129,6 +83,7 @@ class Series:
     at: int
     lead: int
     scale: bool
+    fixed: Line = ()
     peers: tuple[int, ...] = ()
 
     def left_out(self, at: int) -> int:
@@ -138,8 +93,24 @@ class Series:
 
     def head(self, at: int) -> str:
         """第 ``at`` 格量的是什么：表头各层合起来写，重复的和空着的不写。"""
-        texts = (entry.text for entry in self.sheet.heads[at])
-        return " ".join(dict.fromkeys(filter(None, texts)))
+        return _joined(entry.text for entry in self.sheet.heads[at])
+
+    def shared(self, at: int) -> Line:
+        """表头以外还说着第 ``at`` 格的：小标题，和各项都一样的那几层名字。"""
+        sheet, title = self.sheet, self.sheet.items[self.picked[0]].title
+        common = [sheet.common] if len(sheet.common.text) <= _BRIEF else []
+        found = (*common, title, sheet.titles[at], *self.fixed)
+        return tuple(dict.fromkeys(entry for entry in found if entry.text))
+
+    def about(self, at: int) -> str:
+        """第 ``at`` 格的来历写全：在哪一组、哪一栏。"""
+        return _joined([*(entry.text for entry in self.shared(at)), self.head(at)])
+
+    def where(self, at: int) -> str:
+        """第 ``at`` 格是在什么条件下量的，如 MMLU、Dev；表里没有分条件的为空。"""
+        found = (*self.shared(at), *self.sheet.heads[at])
+        plain = (_condition(entry) for entry in found if not _spoken(entry.text))
+        return " · ".join(dict.fromkeys(filter(None, plain)))
 
     def cells(self, at: int | None = None) -> list[Cell]:
         """各项的这一格；``at`` 换成量别的东西的一格。"""
@@ -148,8 +119,11 @@ class Series:
 
     def full(self, at: int) -> bool:
         """这一格各项都有数，单位也相同。"""
-        first, *rest = (cell.number for cell in self.cells(at))
-        return all(_comparable(number, first) for number in (first, *rest))
+        cells = self.cells(at)
+        return all(
+            self.sheet.level(cell) and _comparable(cell.number, cells[0].number)
+            for cell in cells
+        )
 
     def sibling(self, at: int) -> int | None:
         """换一种条件量的同一个量在第几格，恰有一处时才算。
@@ -176,9 +150,28 @@ class Series:
         apart = [pair for pair in layers if pair[0] != pair[1]]
         return (
             len(apart) == 1
+            and self.sheet.titles[at] == self.sheet.titles[other]
             and all(text and not METRIC.search(text) for text in apart[0])
             and any(METRIC.search(own) for own, its in layers if own == its)
         )
+
+
+def _joined(texts: Iterable[str]) -> str:
+    return " ".join(dict.fromkeys(filter(None, texts)))
+
+
+def _spoken(text: str) -> bool:
+    """说的是论文自己的方法，或「Decoding methods」这样只说各项是什么，不是条件。"""
+    return bool(OURS.search(text) or KINDS.fullmatch(text))
+
+
+def _condition(entry: Entry) -> str:
+    """一层表头或小标题说的条件，有中文的用中文；只说量了什么、只写着「Method」的为空。"""
+    bare = _UNIT.sub("", entry.text).strip()
+    rest = besides(METRIC.sub(" ", bare))
+    if METHODS.fullmatch(bare) or not (_WORD.search(rest) or _SUMMED.search(bare)):
+        return ""
+    return _UNIT.sub("", entry.zh).strip() or bare
 
 
 def series_with(
@@ -192,146 +185,59 @@ def series_with(
     wanted = numerals(headline)
     if len(wanted) != 1 or not wanted[0].telling:
         return None
-    told = _Told(numerals(claim), numerals(quote), name)
+    told = _Told(claim, quote, name)
+    sheets = [
+        sheet
+        for table in _holding(tables, wanted[0])
+        for sheet in sheets_of(table, is_summary)
+    ]
     places = [
-        (told.backing(sheet, i, at), sheet, i, at)
-        for sheet in map(sheet_of, tables)
-        for i, item in enumerate(sheet.items)
-        for at, cell in enumerate(item.cells)
-        if cell.number and stated(wanted, [cell.number])
+        (backing, sheet, i, at)
+        for sheet in sheets
+        for backing, i, at in told.places(sheet, wanted[0])
     ]
     most = max((backing for backing, *_ in places), default=0)
-    if not most:
+    best = [place for place in places if place[0] == most]
+    if not most or len(best) > _TIED:
         return None
-    found = [
-        _best(sheet, i, at, told) for backing, sheet, i, at in places if backing == most
-    ]
+    found = [_best(sheet, i, at, told) for _, sheet, i, at in best]
     if len({_figures(series) for series in found}) != 1:
         return None
     # 两项的数一样大时，标题说的是论文自己的那一项；看不出是哪一项就不取。
     leads = {series.lead: series for series in found if series}
-    mine = [each for each in leads.values() if told.owns(each.labels[each.lead].text)]
+    mine = [
+        each for each in leads.values() if told.own.owns(each.labels[each.lead].text)
+    ]
     chosen = [*leads.values()] if len(leads) == 1 else mine
-    return chosen[0] if len(chosen) == 1 else None
+    return chosen[0] if len(chosen) == 1 and told.meant(chosen[0]) else None
+
+
+def _holding(tables: Iterable[Table], wanted: Numeral) -> list[Table]:
+    """写着标题那个数的几张表。逐格读很慢，先按字面筛一遍；要读的格子还是太多时不读。"""
+    found = [
+        table
+        for table in tables
+        if any(shows(entry.text, wanted) for row in table.rows for entry in row)
+    ]
+    size = sum(len(table.rows) * len(table.rows[0]) for table in found)
+    return found if size <= _LARGEST else []
 
 
 def _figures(series: Series | None) -> tuple[float, ...]:
     return tuple(c.number.full for c in series.cells() if c.number) if series else ()
 
 
-# ---------- 读表 ----------
-
-
-def main_number(text: str) -> Numeral | None:
-    """一格里写的那个数，去掉误差和补充；写着几个数、或主要是文字的为空。"""
-    rest = _EXTRA.sub("", text)
-    found = numerals(rest)
-    if len(found) != 1:
-        return None
-    return None if rest.replace(found[0].text, "", 1).strip(_AROUND) else found[0]
-
-
-def sheet_of(table: Table) -> Sheet:
-    """按行读一张表：左边几列是名字，其余是数。"""
-    heads = tuple(line for line in table.heads if not _merged(line))
-    rows = [*enumerate(table.rows)]
-    if not heads:
-        # 有的表没有标出表头，开头几行没有数的就是。
-        first = next((n for n, row in rows if any(map(_numeric, row[1:]))), 0)
-        heads, rows = table.rows[:first], rows[first:]
-    body, group = [], 0
-    for n, row in rows:
-        if _merged(row):
-            group += 1
-        else:
-            body.append((n, row, group))
-    left = _names_until(heads, body)
-    items = tuple(
-        Item(
-            row[:left],
-            tuple(
-                Cell(n, col, main_number(entry.text))
-                for col, entry in enumerate(row[left:], left)
-            ),
-            group,
-        )
-        for n, row, group in body
-    )
-    columns = [*zip(*heads, strict=True)] or [()] * len((*table.heads, *table.rows)[0])
-    over = tuple(" ".join(entry.text for entry in column) for column in columns[:left])
-    return Sheet(table, items, tuple(columns[left:]), over)
-
-
-def _merged(line: Line) -> bool:
-    """整行并成一格：小标题，或表下的说明。"""
-    return len(line) > 1 and len({entry.text for entry in line}) == 1
-
-
-def _numeric(entry: Entry) -> bool:
-    return main_number(entry.text) is not None
-
-
-def _names_until(heads: Sequence[Line], body: Sequence[tuple[int, Line, int]]) -> int:
-    """名字占左边几列：第一列总是；接着的几列写的是文字、或与它同属一个表头的也是。
-
-    这样还分不清各行时，再往右补：同一个方法在 8 帧、16 帧各有一行。
-    """
-    rows = [row for _, row, _ in body]
-    wide = len(rows[0]) if rows else 1
-    left = 1
-    while left < wide - 1 and (
-        _wordy(row[left] for row in rows)
-        or (heads and all(line[left] == line[0] for line in heads))
-    ):
-        left += 1
-    while left < wide - 1 and _twins(body, left) and _set(row[left] for row in rows):
-        left += 1
-    return left
-
-
-def _wordy(column: Iterable[Entry]) -> bool:
-    filled = [entry for entry in column if entry.text not in _BLANK]
-    return sum(not _numeric(entry) for entry in filled) * 2 > len(filled)
-
-
-def _set(column: Iterable[Entry]) -> bool:
-    """一列都是整数，像是设定（帧数、预算），不是测出来的结果。"""
-    numbers = [number for entry in column if (number := main_number(entry.text))]
-    return all(each.value % 1 == 0 and each.kind != "percent" for each in numbers)
-
-
-def _twins(body: Iterable[tuple[int, Line, int]], left: int) -> bool:
-    """只看前几列，有没有两行分不清；名字空着的算作和上一行同名。"""
-    seen: set[tuple[object, ...]] = set()
-    names: Line = ()
-    for _, row, group in body:
-        if _DERIVED.match(row[0].text):
-            continue
-        names = _filled(row[:left], names)
-        mark = (group, *(entry.text for entry in names))
-        if mark in seen:
-            return True
-        seen.add(mark)
-    return False
-
-
-def _filled(names: Line, above: Line) -> Line:
-    """空着的名字照上一行的。"""
-    return tuple(
-        entry if entry.text or not above else above[n] for n, entry in enumerate(names)
-    )
-
-
 # ---------- 找那一组 ----------
 
 
-@dataclass(frozen=True, slots=True)
 class _Told:
     """论点和引文里写着的数，和论文自己的方法叫什么。"""
 
-    claim: Sequence[Numeral]
-    quote: Sequence[Numeral]
-    name: str
+    def __init__(self, claim: str, quote: str, name: str) -> None:
+        self.claim = claim
+        self.own = Own(name, f"{claim}\n{quote}")
+        self._sizes = numerals(claim)
+        self._numbers = [*self._sizes, *numerals(quote)]
 
     def says(self, number: Numeral | None) -> bool:
         """写着这个数；一位数到处都有，单位也一样才算。"""
@@ -341,41 +247,97 @@ class _Told:
         return any(
             stated([number], [each])
             and (digits > 1 or (number.kind != "" and number.kind == each.kind))
-            for each in (*self.claim, *self.quote)
+            for each in self._numbers
         )
 
-    def owns(self, label: str) -> bool:
-        """这个名字说的是论文自己的方法。"""
-        own = self.name.casefold()
-        return bool(_OURS.search(label)) or (own != "" and own in label.casefold())
+    def places(self, sheet: Sheet, wanted: Numeral) -> Iterator[tuple[int, int, int]]:
+        """写着 ``wanted`` 的各格：同一行、同一列里另有几个数也写着，和它在第几项第几格。"""
+        said = [[self.says(cell.number) for cell in item.cells] for item in sheet.items]
+        columns = [sum(column) for column in zip(*said, strict=True)]
+        for i, item in enumerate(sheet.items):
+            row = sum(said[i])
+            row += sum(self.says(main_number(entry.text)) for entry in item.names)
+            for at, cell in enumerate(item.cells):
+                if cell.number and stated([wanted], [cell.number]):
+                    yield row + columns[at] - 2 * said[i][at], i, at
 
-    def backing(self, sheet: Sheet, i: int, at: int) -> int:
-        """同一行、同一列里还有几个数也写着。"""
-        item = sheet.items[i]
-        around = [
-            *(cell.number for n, cell in enumerate(item.cells) if n != at),
-            *(other.cells[at].number for other in sheet.items if other is not item),
-            *(main_number(entry.text) for entry in item.names),
-        ]
-        return sum(map(self.says, around))
+    def sized(self, label: str) -> bool:
+        """论点说的就是这么大的那一档。"""
+        return stated(numerals(label)[-1:], self._sizes)
+
+    def meant(self, series: Series) -> bool:
+        """标题说的是不是 ``lead`` 这一项。
+
+        几项里有论文自己的方法，数却落在别人那一行，多半是碰巧一样大；论点点了那个名字才算。
+        没有论文自己的方法时，论点或引文里也要有它的名字。
+        """
+        labels, owns = [label.text for label in series.labels], self.own.owns
+        lead = labels[series.lead]
+        if series.scale or owns(lead):
+            return True
+        said = without_extras(lead)
+        if not any(map(owns, labels)):
+            return _named(said, self.own.said)
+        before = self._until(series.cells()[series.lead].number)
+        return _named(said, before) and not owns(before)
+
+    def elsewhere(self, series: Series) -> bool:
+        """论点说的是另一个数据集、另一种条件下的数。"""
+        sheet, at = series.sheet, series.at
+        before = self._until(series.cells()[series.lead].number)
+        mine = _conditions((*series.shared(at), *sheet.heads[at]))
+        others = [*sheet.titles, *(item.title for item in sheet.items)]
+        others += [entry for line in sheet.heads for entry in line]
+        if series.fixed:
+            beyond = (x for n, x in enumerate(sheet.items) if n not in series.peers)
+            others += [entry for item in beyond for entry in item.names]
+        theirs = _conditions(others) - mine - {label.text for label in series.labels}
+        return any(_named(text, before) for text in theirs) and not any(
+            _named(text, before) for text in mine
+        )
+
+    def _until(self, number: Numeral | None) -> str:
+        """论点里说出这个数的那一句，到这个数为止；没有时为空。"""
+        for sentence in _SENTENCE.split(self.claim):
+            for each in numerals(sentence):
+                if number and stated([number], [each]):
+                    return sentence[: sentence.rfind(each.text)]
+        return ""
+
+
+def _conditions(entries: Iterable[Entry]) -> set[str]:
+    """这些表头和小标题说的条件，中英文的写法都算。"""
+    found = {entry for entry in entries if _condition(entry)}
+    texts = {_UNIT.sub("", text).strip() for x in found for text in (x.text, x.zh)}
+    return texts - {""}
+
+
+def _named(label: str, text: str) -> bool:
+    """一段话里整个写着这个名字。"""
+    words = re.escape(label.strip())
+    pattern = rf"(?<![A-Za-z0-9]){words}(?![A-Za-z0-9])"
+    return bool(words) and bool(re.search(pattern, text, re.IGNORECASE))
 
 
 @dataclass(frozen=True, slots=True)
 class _Row:
     """可能放在一起的几项，各叫什么；``over`` 是这些名字上方的表头。"""
 
-    picked: list[int]
-    labels: list[Entry]
+    names: dict[int, Entry]
     over: str
+    fixed: Line = ()
 
 
 def _best(sheet: Sheet, i: int, at: int, told: _Told) -> Series | None:
-    """过这一格的几组里，论点提到得最多的一组；一样多时先和别的方法比。"""
+    """过这一格的几组里，论点提到得最多的一组；一样多时先看论文自己和别的方法比的。"""
 
-    def order(series: Series) -> tuple[int, bool, int]:
+    def order(series: Series) -> tuple[int, bool, bool, int]:
         numbers = [cell.number for cell in series.cells()]
-        return sum(map(told.says, numbers)), not series.scale, len(numbers)
+        own = told.own.owns(series.labels[series.lead].text)
+        return sum(map(told.says, numbers)), own, not series.scale, len(numbers)
 
+    if not sheet.sound:
+        return None
     ways = ((sheet, i, at), (sheet.turned(), at, i))
     for alike in (_one_layer, _two_layers):
         found = [
@@ -391,38 +353,44 @@ def _best(sheet: Sheet, i: int, at: int, told: _Told) -> Series | None:
 
 def _series(sheet: Sheet, row: _Row, i: int, at: int, told: _Told) -> Series | None:
     """这几项的第 ``at`` 格能不能成一组。"""
-    lead = sheet.items[i].cells[at].number
-    if any(_misfit(sheet, sheet.items[n].cells[at], lead) for n in row.picked):
+    texts = {n: label.text for n, label in row.names.items()}
+    peers = methods_only(sheet, texts, i, at, told.own)
+    if peers is None or len({texts[n] for n in peers}) != len(peers):
         return None
-    kept = [
-        (n, label)
-        for n, label in zip(row.picked, row.labels, strict=True)
-        if _comparable(sheet.items[n].cells[at].number, lead)
-    ]
-    if i not in {n for n, _ in kept} or len(kept) < _LEAST:
+    lead = sheet.items[i].cells[at]
+    if any(_misfit(sheet, sheet.items[n].cells[at], lead) for n in peers):
         return None
-    picked, labels = zip(*kept, strict=True)
-    sizes = _sizes([label.text for label in labels])
-    if sizes and stated(numerals(labels[picked.index(i)].text)[-1:], told.claim):
+    picked = [n for n in peers if sheet.items[n].cells[at].number is not None]
+    if len(picked) < _LEAST or _repeated(sheet, at):
+        return None
+    labels = [row.names[n] for n in picked]
+    names, head = [label.text for label in labels], sheet.heads[at]
+    # 横着排的，列名上面跨着几列的那一层，说的才是各项是什么。
+    over = [x.text for x in row.fixed] if sheet.across else [row.over]
+    sizes = _sizes(names, over)
+    if sizes and told.sized(texts[i]):
         if sizes[0] > sizes[-1]:
             picked, labels = picked[::-1], labels[::-1]
-    elif sizes or not _rivals([label.text for label in labels], row.over, told):
+    elif sizes or not rivals(
+        sheet, names, over, _joined(entry.text for entry in head), told.own
+    ):
         return None
-    lead_at = picked.index(i)
-    return Series(
+    series = Series(
         sheet,
-        picked,
-        labels,
+        tuple(picked),
+        tuple(labels),
         row.over,
         at,
-        lead_at,
+        picked.index(i),
         scale=bool(sizes),
-        peers=tuple(row.picked),
+        fixed=row.fixed,
+        peers=tuple(peers),
     )
+    return None if told.elsewhere(series) else series
 
 
 def _comparable(number: Numeral | None, lead: Numeral | None) -> bool:
-    """单位和写法都与标题那个数一样，也不是负数；只有一个带加号的，是算出来的差。"""
+    """单位和写法都与标题那个数一样，也不是负数。"""
     return (
         number is not None
         and lead is not None
@@ -431,78 +399,104 @@ def _comparable(number: Numeral | None, lead: Numeral | None) -> bool:
     )
 
 
-def _misfit(sheet: Sheet, cell: Cell, lead: Numeral | None) -> bool:
-    """这一格写着数，却和标题那个数单位不同，或者读不准。
-
-    悄悄少画一项，读者会以为没有它，最强的对手可能就这样不见了；所以整组都不取。空着的和
-    带加号的差不算。
-    """
+def _misfit(sheet: Sheet, cell: Cell, lead: Cell) -> bool:
+    """这一格写着数，却和标题那个数单位不同、读不准，或者写的是变了多少。空着的不算。"""
     if cell.number is None:
         return any(map(str.isdigit, sheet.text(cell)))
-    signs = {cell.number.sign, lead.sign if lead else ""}
-    return signs != {"", "+"} and not _comparable(cell.number, lead)
+    return not (sheet.level(cell) and _comparable(cell.number, lead.number))
+
+
+def _repeated(sheet: Sheet, at: int) -> bool:
+    """另有一格的表头一字不差：说不清这一格是在什么条件下量的。"""
+    own = (sheet.titles[at], *sheet.heads[at])
+    same = [
+        n
+        for n, line in enumerate(sheet.heads)
+        if (sheet.titles[n], *line) == own
+        and any(item.cells[n].number for item in sheet.items)
+    ]
+    return len(same) > 1
 
 
 def _names_beside(sheet: Sheet, i: int) -> dict[int, Line]:
-    """和第 ``i`` 项在同一个小标题下的各项叫什么，空着的名字补齐；算出来的差不算一项。"""
+    """和第 ``i`` 项在同一个小标题下的各项叫什么，空着的名字补齐。"""
     names: dict[int, Line] = {}
     above: Line = ()
     for n, item in enumerate(sheet.items):
         if item.group == sheet.items[i].group:
-            above = _filled(item.names, above)
-            if not any(_DERIVED.match(entry.text) for entry in above):
-                names[n] = above
+            above = names[n] = filled(item.names, above)
     return names
 
 
 def _one_layer(sheet: Sheet, i: int) -> Iterator[_Row]:
-    """只差一层名字的各项；重名的不算。"""
+    """只差一层名字的各项。"""
     names = _names_beside(sheet, i)
     own = names.get(i, ())
-    first = [n for n in names if any(e.text for e in sheet.items[n].names[:1])]
-    lines = [(first, 0)] if i in first else []
     for layer in reversed(range(len(own))):
-        same = [
-            n
+        rest = [k for k in range(len(own)) if k != layer]
+        same = {
+            n: each[layer]
             for n, each in names.items()
-            if all(
-                a.text == b.text
-                for k, (a, b) in enumerate(zip(each, own, strict=True))
-                if k != layer
-            )
-        ]
-        lines.append((same, layer))
-    for picked, layer in lines:
-        labels = [names[n][layer] for n in picked]
-        if len({label.text for label in labels}) == len(labels):
-            yield _Row(picked, labels, sheet.over[layer])
+            if all(each[k].text == own[k].text for k in rest)
+        }
+        fixed = tuple(_said(sheet.over[k], own[k]) for k in rest)
+        yield _Row(same, sheet.over[layer], fixed)
+    # 第一层写着的各项，别的几层只是附带说明。空着的是上一项的另一行，不能悄悄丢掉。
+    first = {n: each[0] for n, each in names.items()}
+    if own and all(_aside(sheet, names, layer) for layer in range(1, len(own))):
+        yield _Row(first, sheet.over[0])
+
+
+def _aside(sheet: Sheet, names: dict[int, Line], layer: int) -> bool:
+    """这一层名字各项都一样，或者只是附带说明（骨干、出处），不是换了数据集。"""
+    over = sheet.over[layer]
+    if len({each[layer].text for each in names.values()}) == 1:
+        return True
+    return bool(over) and bool(_HARMLESS.search(over) or not THINGS.search(over))
+
+
+def _said(over: str, name: Entry) -> Entry:
+    """一层共有的名字怎么说；只写着数的带上表头：「Frames 8」。"""
+    if _WORD.search(name.text) or not name.text:
+        return name
+    return replace(name, text=f"{over} {name.text}".strip(), zh="")
 
 
 def _two_layers(sheet: Sheet, i: int) -> Iterator[_Row]:
     """各项都算，两层名字合成一个：第一层分得清就只写它，否则第二层写在括号里。"""
     names = _names_beside(sheet, i)
-    if len(names.get(i, ())) != 2 or _THINGS.search(" ".join(sheet.over)):  # noqa: PLR2004 -- 就是两层
+    if (
+        len(names.get(i, ())) != 2  # noqa: PLR2004 -- 就是两层
+        or sheet.across
+        or not METHODS.search(sheet.over[0])
+        or not sheet.over[1]
+        or THINGS.search(" ".join(sheet.over))
+    ):
         return
     firsts = [first.text for first, _ in names.values()]
-    labels = [
-        first
+    labels = {
+        n: first
         if firsts.count(first.text) == 1
         else replace(first, text=f"{first.text} ({second.text})", zh="")
-        for first, second in names.values()
-    ]
-    yield _Row([*names], labels, sheet.over[0])
+        for n, (first, second) in names.items()
+    }
+    yield _Row(labels, sheet.over[0])
 
 
-def _sizes(labels: Collection[str]) -> list[float]:
+def _sizes(labels: Collection[str], over: Collection[str]) -> list[float]:
     """名字除了一个数都一样、那个数依次变大或变小时，各是多少；否则为空。"""
+    if any(map(_CUTOFF.search, labels)) or any(map(_NUMBERED.search, (*over, *labels))):
+        return []
     sizes, frames = [], set()
     for label in labels:
-        rest = _EXTRA.sub("", label)
+        rest = without_extras(label)
         found = numerals(rest)
         if not found:
             return []
-        sizes.append(found[-1].full)
         head, _, tail = rest.rpartition(found[-1].text)
+        if _NAMED.search(head) and not found[-1].kind:
+            return []
+        sizes.append(found[-1].full)
         frames.add((head.strip(), tail.strip()))
     steps = {
         (later > earlier) - (later < earlier) for earlier, later in pairwise(sizes)
@@ -510,24 +504,4 @@ def _sizes(labels: Collection[str]) -> list[float]:
     return sizes if len(frames) == 1 and steps in ({1}, {-1}) else []
 
 
-def _rivals(labels: Collection[str], over: str, told: _Told) -> bool:
-    """各项是可以相比的做法：表头这么说，或其中有这篇论文自己的方法。"""
-    if not all(_WORD.search(label) and not _BROKEN.match(label) for label in labels):
-        return False
-    if any(map(_MEASURED.search, labels)):
-        return False
-    if _THINGS.search(over) and not _METHODS.search(over):
-        return False
-    return bool(_METHODS.search(over)) or any(map(told.owns, labels))
-
-
-__all__ = [
-    "METRIC",
-    "Cell",
-    "Item",
-    "Series",
-    "Sheet",
-    "main_number",
-    "series_with",
-    "sheet_of",
-]
+__all__ = ["Series", "series_with"]

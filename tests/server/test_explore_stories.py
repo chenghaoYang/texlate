@@ -25,7 +25,8 @@ from texlate.server.explore.stories.labels import labels_of
 from texlate.server.explore.stories.number import numbers
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.question import questions
-from texlate.server.explore.stories.series import main_number, series_with
+from texlate.server.explore.stories.series import series_with
+from texlate.server.explore.stories.sheets import main_number
 from texlate.server.explore.stories.thread import threads
 from texlate.server.explore.stories.versus import versus
 from texlate.server.explore.tables import read_tables

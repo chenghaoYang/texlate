@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.excerpt import tight
 from texlate.server.explore.numerals import numerals
+from texlate.server.explore.stories.naming import OURS
 
 if TYPE_CHECKING:
     from texlate.server.explore.numerals import Numeral
@@ -18,9 +19,12 @@ _HAN = re.compile(r"[一-鿿]")
 #: 「a. 」这样的编号，和末尾的脚注记号
 _LISTED = re.compile(r"^[a-z]\.\s+")
 _FOOTNOTE = re.compile(r"\s*(?:\^\S+|[*∗†‡§¶]+)$")
-#: 名字已经写着，「(Ours)」只是多说一遍；单独的「Ours」换成方法名
-_OWNED = re.compile(r"(?<=\S)\s*\(ours?\)", re.IGNORECASE)
-_OURS = re.compile(r"\bours?\b", re.IGNORECASE)
+#: 名字已经写着，「(Ours)」「Ours: 」只是多说一遍；单独的「Ours」换成方法名，后面可以跟着
+#: 变体；「Alpha (our reproduction)」说的不是论文自己的方法，照原样写
+_OWNED = re.compile(r"(?<=\S) ?\(ours?\)|^ours ?: ?(?=\S)", re.IGNORECASE)
+_ALONE = re.compile(rf"^\(?(?:{OURS.pattern})\)?", re.IGNORECASE)
+#: 「CO_2」印出来没有下划线
+_LOWERED = re.compile(r"(?<=[^\W\d_])_(?=\d)")
 _THIS: Final = "本文"
 _WAN, _YI = 10_000, 100_000_000
 #: 论点里紧跟在数量后面的量词
@@ -41,9 +45,10 @@ def labels_of(series: Series, claim: str, name: str) -> list[str]:
 
 def readable_name(entry: Entry, name: str) -> str:
     """一个方法或条件的名字，有中文的用中文。"""
-    text = entry.zh if _HAN.search(entry.zh) else entry.text
+    text = " ".join((entry.zh if _HAN.search(entry.zh) else entry.text).split())
     text = _OWNED.sub("", _FOOTNOTE.sub("", _LISTED.sub("", text)))
-    return tight(_OURS.sub(name or _THIS, text))
+    text = _ALONE.sub(lambda _: name or _THIS, text, count=1)
+    return tight(_LOWERED.sub("", text))
 
 
 def _sizes(series: Series, claim: str) -> list[str]:

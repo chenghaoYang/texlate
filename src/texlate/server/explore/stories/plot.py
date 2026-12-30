@@ -17,7 +17,7 @@ from dataclasses import replace
 from functools import reduce
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import tight
+from texlate.server.explore.excerpt import tight, width
 from texlate.server.explore.notes import Note, cited, joined
 from texlate.server.explore.numerals import claimed, numerals, stated
 from texlate.server.explore.stories.desk import paragraph
@@ -33,11 +33,14 @@ from texlate.server.explore.stories.levels import (
 )
 from texlate.server.explore.stories.measures import (
     Column,
+    adds_up,
     called,
     fits,
+    sane,
     saying,
     unit_in,
 )
+from texlate.server.explore.stories.rivals import in_parts, valued
 from texlate.server.explore.stories.series import series_with
 from texlate.server.explore.stories.strands import alone, strands
 from texlate.server.schemas.blocks import (
@@ -66,6 +69,7 @@ logger = logging.getLogger(__name__)
 _TEXT: Final = {
     "rows": "同一组里，{rows}，都出自表{number}。",
     "row": "同一组里，{rows}，出自表{number}。",
+    "where": "这几个数在表里都属于“{where}”。",
     "scale": "{label}时是{shown}",
     "rival": "{label}是{shown}",
     "beside": "换成{label}，{row}。",
@@ -78,8 +82,10 @@ _PATIENCE: Final = 10.0
 _SPOKEN: Final = 2
 #: 两列处处成同一个比例，误差不过这么多，说的就是同一件事
 _ALIKE: Final = 0.03
+#: 条件写在封面那句话后面时，最宽这么多，以汉字计
+_CONDITION: Final = 12
 #: 标题只写着一个数和它的单位，换上别的数才不会写错
-_HEADLINE = re.compile(rf"\+?{NUMBER}\s?(?P<unit>[^\d\s]\D*)?")
+_HEADLINE = re.compile(rf"\+?(?:{NUMBER}|\.\d+)\s?(?P<unit>[^\d\s]\D*)?")
 
 
 async def charted(
@@ -131,9 +137,27 @@ def plotted(
         return None
     return replace(
         _with_blocks(draft, [text, *more], main.block),
+        dek=_conditioned(draft, main.choice.series.where(main.at)),
         values=main.values(draft.title),
         beside=beside,
     )
+
+
+def _conditioned(draft: Draft, where: str) -> str:
+    """封面那句话没说这组数是在什么条件下量的，就补上；太长的只写在正文里。
+
+    紧跟在标题那个数后面：那句话还可能说到别的条件下的数，写在末尾就张冠李戴了。
+    """
+    dek = draft.dek
+    said = all(part.casefold() in dek.casefold() for part in where.split(" · "))
+    if not where or said or width(where) > _CONDITION:
+        return dek
+    aside = f"（{where}）"
+    number = re.search(rf"(?<![\d.,]){re.escape(draft.title)}", dek)
+    if number:
+        return dek[: number.end()] + aside + dek[number.end() :]
+    # 那句话里没有这个数的，是「某某的准确率：……」，冒号前面说的就是它。
+    return dek.replace("：", f"{aside}：", 1)
 
 
 def _headlined(
@@ -153,8 +177,18 @@ def _headlined(
     if not fits(_column(series, series.at), number, unit, said):
         return None
     what = Quantity(grounds.what or called(told, number), unit, number.kind)
+    if not _sound(series, series.at, what):
+        return None
     choice = chosen(series, labels_of(series, claim, name), what)
     return source.group(choice, series.at, what) if choice else None
+
+
+def _sound(series: Series, at: int, what: Quantity) -> bool:
+    """这几个数放在一起说得通：是同一个量的几个大小，不是一个整体的几份。"""
+    about, numbers = f"{what.name} {series.about(at)}", numbers_at(series, at)
+    if valued(series.head(at)) or (in_parts(series.over) and adds_up(about)):
+        return False
+    return sane(numbers, about, what.kind, apart=not series.scale)
 
 
 def _with_blocks(
@@ -197,7 +231,7 @@ def _beside(main: Group, headline: str, name: str) -> Beside | None:
     """换一种条件量的同一组数；没有和台阶印在同一行里的不取，它没有自己的出处。"""
     series = main.choice.series
     at = series.sibling(main.at)
-    if at is None:
+    if at is None or not _sound(series, at, main.what):
         return None
     numbers = numbers_at(series, at)
     label = readable_name(series.condition(at, main.at), name)
@@ -230,6 +264,7 @@ def _another(
         for text in told or [claim]
         if len(pairs := [*_spoken(series, at, text)]) >= _SPOKEN
         and (what := _named(series, at, text, pairs))
+        and _sound(series, at, what)
     ]
     most = max((count for count, *_ in found), default=0)
     best = [(at, what) for count, at, what in found if count == most]
@@ -275,7 +310,8 @@ def _named(
         )
     ):
         return None
-    unit = next(iter(units), "") or _unit(column.number) or unit_in(column.head)
+    head = f"{column.head} {column.around}"
+    unit = next(iter(units), "") or _unit(column.number) or unit_in(head)
     kinds = {each.kind for pair in pairs for each in pair if each.kind}
     return Quantity(next(iter(names), ""), unit, next(iter(kinds), ""))
 
@@ -289,7 +325,9 @@ def _alike(series: Series, one: int, other: int) -> bool:
 
 def _column(series: Series, at: int) -> Column:
     number = numbers_at(series, at)[series.lead]
-    return Column(series.head(at), series.sheet.table.caption, number)
+    beside = (series.sheet.common, *series.shared(at))
+    around = " ".join(entry.text for entry in beside).strip()
+    return Column(series.head(at), around, series.sheet.table.caption, number)
 
 
 def _unit(number: Numeral) -> str:
@@ -303,8 +341,10 @@ def _unit(number: Numeral) -> str:
 
 def _words(main: Group, draft: Draft, beside: Beside | None) -> Note:
     """封面上还没说到的几个数、对照的那一组，和为什么没有全画。"""
-    notes = [_rest(main, draft)]
-    lead = main.choice.series.lead
+    notes, lead = [_rest(main, draft)], main.choice.series.lead
+    if where := main.choice.series.where(main.at):
+        # 单独成句：条件里的数（5-shot）不在引文里，不能和角标写在一句。
+        notes.append(Note(_TEXT["where"].format(where=where)))
     if beside:
         text = _TEXT["beside"].format(
             label=beside.label, row=_row(main, lead, beside.shown)
