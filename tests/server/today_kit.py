@@ -146,10 +146,13 @@ class Net:
 
 
 def switched_on(root: Path, monkeypatch: pytest.MonkeyPatch) -> Desktop:
-    """开着的电脑：没有联网，每篇论文的原文都是同一页，时间由它自己走。用完要关掉。"""
+    """开着的电脑：没有联网，每篇论文的原文都是同一页，没有表格，时间由它自己走。用完要关掉。"""
 
     async def pages(*_args: object) -> Pages:
         return Pages({3: "TreeDraft is 2x faster than plain decoding."})
+
+    async def no_tables(*_args: object) -> list[object]:
+        return []
 
     async def no_picture(*_args: object) -> None: ...
 
@@ -158,6 +161,7 @@ def switched_on(root: Path, monkeypatch: pytest.MonkeyPatch) -> Desktop:
 
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
     monkeypatch.setattr(Originals, "pages", pages)
+    monkeypatch.setattr(Originals, "tables", no_tables)
     monkeypatch.setattr(issues, "picture_of", no_picture)
     monkeypatch.setattr(dossier, "paper_figures", no_figures)
     machine = Desktop(root)

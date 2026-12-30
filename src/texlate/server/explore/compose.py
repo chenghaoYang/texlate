@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.explore.stories.cover import covers
 from texlate.server.explore.stories.gap import gaps_between
 from texlate.server.explore.stories.number import numbers
+from texlate.server.explore.stories.plot import charted
 from texlate.server.explore.stories.primer import primers
 from texlate.server.explore.stories.proof import proven, read_originals
 from texlate.server.explore.stories.question import questions
@@ -83,7 +84,7 @@ async def compose(
         pages |= await read_originals(originals, desk.corpus, cited - pages.keys())
         for kind, draft in drafts.items():
             if good := proven(draft, pages):
-                chosen[kind] = good
+                chosen[kind] = await charted(originals, desk, good, pages)
                 del waiting[kind]
     return [chosen[kind] for kind in kinds if kind in chosen]
 

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from explore_library import Shelf, library, paper
+from plot_kit import PAGE, story, table, tables_of, told
+from story_kit import desk_of
 
 from texlate.server.evidence import Pages
 from texlate.server.explore import compose as compose_mod
@@ -20,6 +22,7 @@ from texlate.server.schemas.blocks import Cite, ProseBlock, QuoteBlock
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.stories.desk import Desk, Format
@@ -122,6 +125,42 @@ async def test_story_whose_quote_is_not_in_the_paper_is_replaced(
     ]
     newsroom["cover"] = [_draft("cover", "全都对不上", quote=wrong)]
     assert await _compose() == ["引文对得上"]
+
+
+# ---------- 配图 ----------
+
+
+@pytest.mark.asyncio
+async def test_a_number_goes_out_with_its_table_or_else_without(
+    newsroom: Newsroom, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    claim, quote = "准确率达到 81.2%，时延只有 95 ms。", "TreeDraft 81.2 95"
+    rows = ("Alpha & 61.2 & 412", "Beta & 70.4 & 388", "TreeDraft & 81.2 & 95")
+    body = "\n".join(rf"{row}\\" for row in rows)
+    found = tables_of(tmp_path, table("lcc", r"Method & Acc. (\%) & ms\\", body))
+    printed = "\n".join(row.replace(" & ", "   ") for row in rows)
+    broken = False
+
+    async def pages(*_args: object) -> Pages:
+        return Pages({PAGE: printed})
+
+    async def tables(*_args: object) -> object:
+        if broken:
+            raise RuntimeError
+        return found
+
+    monkeypatch.setattr(Originals, "pages", pages)
+    monkeypatch.setattr(Originals, "tables", tables)
+    desk = desk_of(told(claim, quote))
+    originals = Originals(None)  # ty: ignore[invalid-argument-type] -- 原文由替身给出
+
+    newsroom["number"] = [story(claim, quote)]
+    (draft,) = await compose(originals, desk, ["number"])
+    assert [value.shown for value in draft.values] == ["61.2%", "70.4%", "81.2%"]
+    broken = True
+    newsroom["number"] = [story(claim, quote)]
+    (draft,) = await compose(originals, desk, ["number"])
+    assert (draft.title, draft.values) == ("81.2%", [])
 
 
 # ---------- 核对引文 ----------

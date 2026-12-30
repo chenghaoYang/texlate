@@ -221,7 +221,7 @@ def reset(issue: Issue, corpus: Corpus) -> set[str]:
 def repage(issue: Issue, corpus: Corpus, pages: Mapping[str, Pages]) -> None:
     """按各篇现在的分页原文，把引文改到它所在的页。"""
     for story in issue.stories:
-        for cite in iter_cites(story.blocks):
+        for cite in iter_cites([*story.values, *story.blocks]):
             if cite.page and cite.paper in pages:
                 cite.page = pages[cite.paper].moved(cite.quote, cite.page)
         story.revs |= {

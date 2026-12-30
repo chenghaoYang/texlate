@@ -1,0 +1,673 @@
+"""「一个数字」的配图：只和同一张表、同一个单位、同一个量的数放在一起，每个数都指得回那一行。
+
+表格照 ACL、NeurIPS、IEEE 双栏论文常见的排法编；配错一次比少配十次更糟，所以反例比正例多。
+"""
+
+from __future__ import annotations
+
+import shutil
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+import pytest
+from plot_kit import NAME, PAGE, plot, story, table, tables_of, told, two_columns
+from story_kit import block_of, desk_of, text_of
+
+from texlate.server.evidence import Pages, read_pages
+from texlate.server.explore.edition import file, repage
+from texlate.server.explore.numerals import numerals
+from texlate.server.explore.originals import Originals
+from texlate.server.explore.stories.measures import better, called
+from texlate.server.explore.stories.plot import charted, plotted
+from texlate.server.schemas.blocks import BarsBlock, ProseBlock, Stat, iter_cites
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from texlate.server.explore.stories.desk import Draft
+
+HEAD = r"Method & Acc. (\%) & Latency (ms)\\"
+BODY = r"Alpha & 61.2 & 412\\ Beta & 70.4 & 388\\ TreeDraft (Ours) & 81.2 & 95\\"
+PRINTED = """Table 1: Results.
+ Method              Acc. (%)    Latency (ms)
+ Alpha               61.2        412
+ Beta                70.4        388
+ TreeDraft (Ours)    81.2        95
+"""
+CLAIM = "准确率达到 81.2%，时延只有 95 ms。"
+QUOTE = "TreeDraft (Ours) 81.2 95"
+
+
+def shown(draft: Draft | None) -> list[tuple[str, str]]:
+    assert draft is not None
+    return [(value.label, value.shown) for value in draft.values]
+
+
+def charts(draft: Draft | None) -> list[BarsBlock]:
+    assert draft is not None
+    return [block for block in draft.blocks if isinstance(block, BarsBlock)]
+
+
+def bars(block: BarsBlock) -> list[tuple[str, float]]:
+    return [(bar.label, bar.value) for bar in block.items]
+
+
+# ---------- 画得出来的 ----------
+
+
+def test_the_headline_number_stands_beside_its_rivals_from_the_same_column(
+    tmp_path: Path,
+) -> None:
+    source = table(
+        "lcc",
+        r"Method & Acc.\ (\%)$\uparrow$ & Latency (ms)$\downarrow$\\",
+        r"""Alpha~\citep{alpha} & 61.2$_{\pm 0.3}$ & 412\\
+        Beta \cite{beta}$^\dagger$ & $50.4^{*}$ & 388\\
+        Gamma$^\ddagger$ & \underline{79.5}$^{a}$ & 1,204\\
+        \rowcolor{gray!20} \textbf{TreeDraft (Ours)} & \textbf{81.2} & \textbf{95}\\""",
+    )
+    page = """Table 1: Results.
+ Method                Acc. (%)↑    Latency (ms)↓
+ Alpha (Li et al., 2023)   61.2±0.3     412
+ Beta [3]†             50.4*        388
+ Gamma‡                79.5a        1,204
+ TreeDraft (Ours)      81.2         95
+"""
+    claim = "准确率达到 81.2%，时延从 412 ms 降到 95 ms。"
+    draft = plot(tmp_path, source, page, claim, QUOTE)
+    assert shown(draft) == [
+        ("Alpha", "61.2%"),
+        ("Beta", "50.4%"),
+        ("Gamma", "79.5%"),
+        (NAME, "81.2%"),
+    ]
+    assert draft is not None
+    assert [value.lead for value in draft.values] == [False, False, False, True]
+    # 每一级都带着自己那一行，点开就是印着它的那一页。
+    cites = [value.cite for value in draft.values]
+    assert all(cite.found and cite.numbers and cite.page == PAGE for cite in cites)
+    assert {cite.paper for cite in cites} == {"task:a"}
+    assert cites[2].quote == "Gamma‡  79.5a  1,204"
+    assert "Alpha是61.2%[1]，Beta是50.4%[2]，Gamma是79.5%[3]，都出自表1。" in (
+        text_of(draft)
+    )
+    # 论点还说到时延的两个数，另画一张，越低越好。
+    (latency,) = charts(draft)
+    assert (latency.title, latency.unit, latency.better) == ("时延", "ms", "lower")
+    assert bars(latency)[1:] == [("Beta", 388), ("Gamma", 1204), (NAME, 95)]
+    assert "表1" in latency.note
+    # 保留意见还在最后。
+    assert "只测了一个模型" in str(draft.blocks[-1])
+
+
+GAINS = table(
+    "rcccc",
+    r"""& \multicolumn{2}{c}{Cost gain} & \multicolumn{2}{c}{Latency gain}\\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    Rows & Online & Offline & Online & Offline\\""",
+    r"""10,000 & 2$\times$ & 9$\times$ & 1.1$\times$ & 1.6$\times$\\
+    100,000 & 2.5$\times$ & 81$\times$ & 2$\times$ & 30$\times$\\
+    1,000,000 & 2.5$\times$ & 422$\times$ & 4$\times$ & 170$\times$\\
+    10,000,000 & 2.5$\times$ & 728$\times$ & 5$\times$ & 320$\times$\\""",
+)
+GAINS_PAGE = """Table 1: Results.
+                 Cost gain            Latency gain
+ Rows          Online   Offline     Online   Offline
+ 10,000        2×       9×          1.1×     1.6×
+ 100,000       2.5×     81×         2×       30×
+ 1,000,000     2.5×     422×        4×       170×
+ 10,000,000    2.5×     728×        5×       320×
+"""
+
+
+def test_two_header_rows_tell_the_condition_apart_from_the_quantity(
+    tmp_path: Path,
+) -> None:
+    claim = "离线时成本/时延增益从 1 万行的 9×/1.6× 升至 1000 万行的 728×/320×。"
+    quote = "10,000,000 2.5× 728× 5× 320×"
+    draft = plot(tmp_path, GAINS, GAINS_PAGE, claim, quote)
+    assert shown(draft) == [
+        ("1万行", "9×"),
+        ("10万行", "81×"),
+        ("100万行", "422×"),
+        ("1000万行", "728×"),
+    ]
+    assert draft is not None
+    # 同一个表头下的另一列是换了条件的同一个量，每个数都印在台阶那一行上。
+    assert draft.beside is not None
+    assert (draft.beside.label, draft.beside.shown) == ("Online", "2.5×")
+    assert draft.beside.values == [2, 2.5, 2.5, 2.5]
+    # 标题下面说过两头，正文只补中间两个。
+    said = text_of(draft)
+    assert "10万行时是81×[1]，100万行时是422×[2]，都出自表1。" in said
+    assert "换成Online，1000万行时是2.5×[3]。" in said
+    (latency,) = charts(draft)
+    assert (latency.title, latency.unit) == ("时延增益", "×")
+    assert [value for _, value in bars(latency)] == [1.6, 30, 170, 320]
+
+
+@pytest.mark.parametrize(
+    ("head", "cells", "caption"),
+    [
+        (r"Acc. (\%)", ("61.2", "70.4", "81.2"), "Results."),
+        ("Acc.", (r"61.2\%", r"70.4\%", r"81.2\%"), "Results."),
+        ("Test", ("61.2", "70.4", "81.2"), r"Accuracy (\%) on the test split."),
+        ("Test", ("61.2", "70.4", "81.2"), "Accuracy in percent, three seeds."),
+    ],
+    ids=["header", "cell", "caption", "caption in words"],
+)
+def test_the_unit_may_stand_in_the_header_the_cell_or_the_caption(
+    tmp_path: Path, head: str, cells: tuple[str, ...], caption: str
+) -> None:
+    names = ("Alpha", "Beta", "TreeDraft")
+    body = " ".join(
+        rf"{name} & {cell} & {cost}\\"
+        for name, cell, cost in zip(names, cells, (11, 12, 9.5), strict=True)
+    )
+    source = table("lcc", rf"Method & {head} & Cost\\", body, caption)
+    page = "Table 1\n" + "\n".join(
+        f"  {name}    {cell.replace(chr(92), '')}    {cost}"
+        for name, cell, cost in zip(names, cells, (11, 12, 9.5), strict=True)
+    )
+    claim = "准确率达到 81.2%，成本为 9.5。"
+    draft = plot(tmp_path, source, page, claim, "TreeDraft 81.2 9.5")
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+
+
+@pytest.mark.parametrize("blank", ["--", "", "N/A", "OOM", r"$-$"])
+def test_methods_without_the_number_are_left_out(tmp_path: Path, blank: str) -> None:
+    source = table("lcc", HEAD, rf"Gamma & {blank} & 510\\ {BODY}")
+    page = PRINTED + f" Gamma    {blank.strip('$')}    510\n"
+    draft = plot(tmp_path, source, page, CLAIM, QUOTE)
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+
+
+def test_a_second_chart_admits_whom_it_does_not_show(tmp_path: Path) -> None:
+    source = table("lcc", HEAD, rf"Gamma & -- & 60\\ {BODY}")
+    claim = "准确率达到 81.2%，时延从 412 ms 降到 95 ms。"
+    draft = plot(tmp_path, source, PRINTED, claim, QUOTE)
+    (latency,) = charts(draft)
+    assert "Gamma" not in dict(bars(latency))
+    assert "只画了上面那几个，表1里还有1个。" in latency.note
+
+
+def test_methods_may_run_across_the_table(tmp_path: Path) -> None:
+    source = table(
+        "lcccc",
+        r"Metric & Alpha & Beta & Gamma & \textbf{Ours}\\",
+        r"""Accuracy (\%) & 61.2 & 70.4 & 66.0 & \textbf{81.2}\\
+        Latency (ms) & 412 & 388 & 1204 & 95\\""",
+    )
+    page = """  Metric    Alpha    Beta    Gamma    Ours
+  Accuracy (%)    61.2    70.4    66.0    81.2
+  Latency (ms)    412     388     1204    95
+"""
+    draft = plot(tmp_path, source, page, CLAIM, "Accuracy (%) 61.2 70.4 66.0 81.2")
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", "Gamma", NAME]
+    assert draft is not None
+    assert len({value.cite.quote for value in draft.values}) == 1
+    # 几个数都印在同一行，角标只写一次。
+    assert "Alpha是61.2%，Beta是70.4%，Gamma是66.0%[1]，都出自表1。" in text_of(draft)
+
+
+def test_merged_cells_are_expected_only_where_they_are_printed(tmp_path: Path) -> None:
+    source = table(
+        "llcc",
+        r"Family & Method & Batch & Acc. (\%)\\",
+        r"""\multicolumn{4}{l}{\textit{Trained on 512 images}}\\
+        \multirow{4}{*}{Draft} & Alpha & \multirow{4}{*}{128} & 61.2\\
+        & Beta & & 70.4\\ & Gamma & & 66.0\\ & Ours & & 81.2\\""",
+    )
+    page = """Table 1
+  Family    Method    Batch    Acc. (%)
+            Alpha              61.2
+            Beta               70.4
+  Draft     Gamma     128      66.0
+            Ours               81.2
+"""
+    claim = "准确率达到 81.2%，基线只有 61.2%。"
+    draft = plot(tmp_path, source, page, claim, "from 61.2 to 81.2")
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", "Gamma", NAME]
+
+
+def test_close_values_and_long_names_become_bars_in_the_text(tmp_path: Path) -> None:
+    close = table(
+        "lcc",
+        r"Method & Dev & Test\\",
+        r"Alpha & 80.9 & 80.2\\ Beta & 79.7 & 79.9\\ TreeDraft & 82.0 & 81.2\\",
+        r"Accuracy (\%).",
+    )
+    page = "  Alpha  80.9  80.2\n  Beta  79.7  79.9\n  TreeDraft  82.0  81.2"
+    claim = "准确率在测试集上达到 81.2%，开发集上是 82.0%。"
+    draft = plot(tmp_path / "close", close, page, claim, "TreeDraft 82.0 81.2")
+    assert shown(draft) == []
+    (chart,) = charts(draft)
+    assert bars(chart) == [("Alpha", 80.2), ("Beta", 79.9), (NAME, 81.2)]
+    assert chart.note == "数取自表1的“Test”。"
+    assert all(bar.cite and bar.cite.numbers for bar in chart.items)
+
+    name = "Hierarchical Speculative Decoding with Rejection"
+    long = table("lcc", HEAD, BODY.replace("Alpha", name))
+    draft = plot(tmp_path / "long", long, PRINTED.replace("Alpha", name), CLAIM, QUOTE)
+    assert shown(draft) == []
+    assert bars(charts(draft)[0])[0] == (name, 61.2)
+
+
+SPEED = Stat(value="95.5", unit="ms", label="端到端时延", note="准确率 81.2%")
+
+
+def _timed(folder: Path, head: str, times: tuple[str, ...]) -> Draft | None:
+    names = ("Alpha", "Beta", "Gamma", NAME)
+    scores = (61.2, 70.4, 66.0, 81.2)
+    rows = [*zip(names, times, scores, strict=True)]
+    body = " ".join(rf"{name} & {time} & {score}\\" for name, time, score in rows)
+    page = "\n".join(f"  {name}   {time}   {score}" for name, time, score in rows)
+    source = table("lcc", rf"Method & {head} & Acc. (\%)\\", body)
+    return plot(folder, source, page, SPEED, f"{NAME} {times[-1]} 81.2")
+
+
+def test_a_quantity_that_should_be_low_is_drawn_to_scale_all_the_same(
+    tmp_path: Path,
+) -> None:
+    draft = _timed(tmp_path / "head", "Latency (ms)", ("412", "388", "1,204", "95.5"))
+    assert shown(draft)[2:] == [("Gamma", "1,204 ms"), (NAME, "95.5 ms")]
+    draft = _timed(tmp_path / "near", "Latency (ms)", ("99.5", "98.2", "97", "95.5"))
+    (chart,) = charts(draft)
+    assert (chart.title, chart.unit, chart.better) == ("端到端时延", "ms", "lower")
+
+
+@pytest.mark.parametrize(
+    ("head", "times"),
+    [
+        ("Latency", ("1.2 s", "412 ms", "388 ms", "95.5 ms")),
+        ("Latency (s)", ("412", "388", "1,204", "95.5")),
+        (r"Cost (\$)", ("412", "388", "1,204", "95.5")),
+        ("Latency (ms)", ("412*2", "388", "1,204", "95.5")),
+    ],
+    ids=["seconds among milliseconds", "seconds", "dollars", "a product"],
+)
+def test_a_column_in_another_unit_is_not_drawn(
+    tmp_path: Path, head: str, times: tuple[str, ...]
+) -> None:
+    assert _timed(tmp_path, head, times) is None
+
+
+def _many(tmp_path: Path, head: str, values: list[float], claim: str) -> Draft | None:
+    names = [f"Method{chr(65 + n)}" for n in range(len(values) - 1)] + [NAME]
+    rows = [*zip(names, values, range(200, 200 + len(values)), strict=True)]
+    body = " ".join(rf"{name} & {value} & {size}\\" for name, value, size in rows)
+    page = "\n".join(f"  {name}   {value}   {size}" for name, value, size in rows)
+    source = table("lcc", rf"Method & {head} & Params (M)\\", body)
+    name, value, size = rows[-1]
+    return plot(tmp_path, source, page, claim, f"{name} {value} {size}")
+
+
+def test_the_best_of_many_are_drawn_and_the_rest_are_counted(tmp_path: Path) -> None:
+    accuracy = [61.2, 50.4, 70.1, 44.0, 62.3, 40.2, 55.5, 81.2]
+    claim = "准确率达到 81.2%，参数量为 207M。"
+    draft = _many(tmp_path / "high", r"Acc. (\%)", accuracy, claim)
+    assert [value for _, value in shown(draft)] == [
+        *("61.2%", "50.4%", "70.1%", "62.3%", "55.5%", "81.2%"),
+    ]
+    assert draft is not None
+    assert "表1里有这个数的一共8个，这里画的是最高的6个。" in text_of(draft)
+    # 越低越好的，留下最低的几个；标题说的那个不在其中也要画，并说明白。
+    error = [21.2, 20.4, 30.1, 34.0, 22.3, 20.2, 25.5, 39.5]
+    claim = "字错误率降到 39.5%，参数量为 207M。"
+    draft = _many(tmp_path / "low", r"WER (\%)$\downarrow$", error, claim)
+    assert [value for _, value in shown(draft)] == [
+        *("21.2%", "20.4%", "22.3%", "20.2%", "25.5%", "39.5%"),
+    ]
+    assert draft is not None
+    assert "这里画的是最低的5个，和标题说的这个。" in text_of(draft)
+
+
+def test_a_tie_is_told_about_the_papers_own_method(tmp_path: Path) -> None:
+    tied = BODY.replace("70.4", "81.2")
+    draft = plot(
+        tmp_path / "ours",
+        table("lcc", HEAD, tied),
+        PRINTED.replace("70.4", "81.2"),
+        "准确率达到 81.2%，另一项是 61.2%。",
+        "81.2 and 61.2",
+    )
+    assert draft is not None
+    assert [value.label for value in draft.values if value.lead] == [NAME]
+    nobody = tied.replace("TreeDraft (Ours)", "Gamma")
+    page = PRINTED.replace("70.4", "81.2").replace("TreeDraft (Ours)", "Gamma")
+    assert (
+        plot(
+            tmp_path / "nobody",
+            table("lcc", HEAD, nobody),
+            page,
+            "准确率达到 81.2%，另一项是 61.2%。",
+            "81.2 and 61.2",
+        )
+        is None
+    )
+
+
+def test_the_before_and_after_chart_gives_way_to_the_whole_column(
+    tmp_path: Path,
+) -> None:
+    source = table("lcc", HEAD, BODY)
+    claim, quote = "准确率从 61.2% 升至 81.2%，时延为 95 ms。", "61.2% to 81.2%, 95"
+    before = story(claim, quote)
+    assert bars(charts(before)[0]) == [("之前", 61.2), ("之后", 81.2)]
+    draft = plot(tmp_path, source, PRINTED, claim, quote)
+    assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
+    assert charts(draft) == []
+
+
+# ---------- 不该画的 ----------
+
+
+@pytest.mark.parametrize(
+    ("head", "body", "claim", "quote"),
+    [
+        (
+            HEAD,
+            (
+                r"Alpha & 0.61 & 412\\ Beta & 70.4\% & 388\\ Gamma & 66.0\% & 300\\"
+                r" TreeDraft & 81.2\% & 95\\"
+            ),
+            CLAIM,
+            QUOTE,
+        ),
+        (
+            HEAD,
+            (
+                r"Alpha & 61.2 & 412\\ Beta & 70.4 & 388\\ Gamma & 82--84 & 300\\"
+                r" TreeDraft & 81.2 & 95\\"
+            ),
+            CLAIM,
+            QUOTE,
+        ),
+        (HEAD, r"Alpha & 61.2 & 412\\ TreeDraft & 81.2 & 95\\", CLAIM, QUOTE),
+        (
+            HEAD,
+            r"Alpha & 61.2 & 412\\ Beta & -- & 388\\ TreeDraft & 81.2 & 95\\",
+            CLAIM,
+            QUOTE,
+        ),
+        (
+            r"Setup & Value & Seeds\\",
+            (
+                r"Baseline acc. (\%) & 61.2 & 3\\ Baseline latency (ms) & 70.4 & 5\\"
+                r" Ours & 81.2 & 95\\"
+            ),
+            CLAIM,
+            QUOTE,
+        ),
+        (
+            r"Method & Sparsity (\%) & Acc.\\",
+            r"Alpha & 30.5 & 61.2\\ Beta & 20.5 & 70.4\\ TreeDraft & 45.5 & 81.2\\",
+            "吞吐提高 45.5%，准确率 81.2。",
+            "TreeDraft 45.5 81.2",
+        ),
+        (
+            r"Method & Epochs & Acc.\\",
+            r"Alpha & 10 & 61.2\\ Beta & 20 & 70.4\\ TreeDraft & 45 & 81.2\\",
+            "完成度达到 45%，准确率 81.2。",
+            "45% done, 81.2",
+        ),
+        (
+            r"Method & Error (\%) & Acc. (\%)\\",
+            r"Alpha & 12.2 & 61.2\\ Beta & 13.9 & 70.4\\ TreeDraft & 10.1 & 81.2\\",
+            "准确率比基线提高 10.1 个百分点，达到 81.2。",
+            "10.1 points, 81.2",
+        ),
+        (
+            r"Method & Latency (ms) & Acc. (\%)\\",
+            r"Alpha & 95.5 & 61.2\\ Beta & 70.4 & 70.4\\ TreeDraft & 45.5 & 81.2\\",
+            "时延降低 45.5%，准确率 81.2。",
+            "45.5% lower, 81.2",
+        ),
+        (
+            r"Method & Latency & Acc. (\%)\\",
+            r"Alpha & 95.5 & 61.2\\ Beta & 70.4 & 70.4\\ TreeDraft & 45.5 & 81.2\\",
+            "时延降至 45.5%，准确率 81.2。",
+            "45.5% of the baseline, 81.2",
+        ),
+    ],
+    ids=[
+        "a fraction among percentages",
+        "a range that cannot be read",
+        "only one rival",
+        "only one rival left",
+        "rows that measure different things",
+        "another quantity",
+        "a setting that happens to match",
+        "points gained are not an error rate",
+        "a drop in percent is not a time",
+        "a share of the baseline is not a time",
+    ],
+)
+def test_numbers_that_do_not_compare_are_not_drawn(
+    tmp_path: Path, head: str, body: str, claim: str, quote: str
+) -> None:
+    rows = body.replace(r"\%", "%").replace("--", "–").split(r"\\")
+    page = "\n".join("  ".join(x.strip() for x in row.split("&")) for row in rows)
+    assert plot(tmp_path, table("lcc", head, body), page, claim, quote) is None
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        PRINTED.replace("70.4", "70.9"),
+        PRINTED.replace(" Beta                70.4        388\n", ""),
+        PRINTED.replace("388", "").replace("95", ""),
+        "Alpha scores 61.2 at 412 ms, Beta 70.4 at 388 ms, and TreeDraft 81.2 at 95 ms.",
+    ],
+    ids=["another value", "a missing row", "a missing column", "only in a sentence"],
+)
+def test_one_number_that_is_not_printed_drops_the_whole_group(
+    tmp_path: Path, page: str
+) -> None:
+    source = table("lcc", HEAD, BODY)
+    assert plot(tmp_path / "good", source, PRINTED, CLAIM, QUOTE) is not None
+    assert plot(tmp_path / "bad", source, page, CLAIM, QUOTE) is None
+
+
+def test_rows_of_one_table_are_not_looked_up_on_two_pages(tmp_path: Path) -> None:
+    lines = PRINTED.splitlines(keepends=True)
+    apart = Pages({PAGE: "".join(lines[:4]).join(lines[4:])})
+    tables = tables_of(tmp_path, table("lcc", HEAD, BODY))
+    draft = story(CLAIM, QUOTE)
+    assert plotted(draft, tables, apart, NAME) is None
+    # 论点引的是摘要那一页时，仍到印着整张表的那一页去找。
+    whole = Pages({1: "TreeDraft reaches 81.2% accuracy at 95 ms.", 7: PRINTED})
+    found = plotted(story(CLAIM, QUOTE, page=1), tables, whole, NAME)
+    assert found is not None
+    assert {value.cite.page for value in found.values} == {7}
+
+
+def test_numbers_of_two_tables_are_never_put_together(tmp_path: Path) -> None:
+    ablation = table(
+        "lcc",
+        HEAD,
+        r"w/o tree & 33.3 & 101\\ w/o cache & 44.4 & 99\\ TreeDraft & 81.2 & 95\\",
+        "Ablation.",
+    )
+    page = (
+        PRINTED
+        + """Table 2: Ablation.
+ w/o tree     33.3    101
+ w/o cache    44.4    99
+ TreeDraft    81.2    95
+"""
+    )
+    both = (table("lcc", HEAD, BODY), ablation)
+    # 两张表里都有这一行，论点又没说是和谁比：分不清是哪一组。
+    assert plot(tmp_path / "vague", both, page, CLAIM, QUOTE) is None
+    claim = "准确率达到 81.2%，去掉缓存只有 44.4%。"
+    draft = plot(tmp_path / "clear", both, page, claim, "TreeDraft 81.2 95")
+    assert [label for label, _ in shown(draft)] == ["w/o tree", "w/o cache", NAME]
+    assert draft is not None
+    assert "w/o tree是33.3%[1]，出自表2。" in text_of(draft)
+
+
+def test_a_claim_without_a_table_behind_it_keeps_its_words(tmp_path: Path) -> None:
+    source = table("lcc", HEAD, BODY)
+    claim = "加速比达到 3.3 倍。"
+    assert plot(tmp_path, source, PRINTED, claim, "3.3x faster decoding") is None
+
+
+# ---------- 读表 ----------
+
+
+def test_averages_and_differences_are_not_methods_but_diffusion_models_are(
+    tmp_path: Path,
+) -> None:
+    source = table(
+        "lcc",
+        HEAD,
+        r"DiffusionDraft & 61.2 & 412\\ Improved Draft & 70.4 & 388\\"
+        r" TreeDraft & 81.2 & 95\\ \midrule Average & 70.9 & 298\\"
+        r" Improvement & 10.8 & 293\\",
+    )
+    page = (
+        "  DiffusionDraft  61.2  412\n  Improved Draft  70.4  388\n"
+        "  TreeDraft  81.2  95\n  Average  70.9  298\n  Improvement  10.8  293"
+    )
+    draft = plot(tmp_path, source, page, CLAIM, "TreeDraft 81.2 95")
+    assert [label for label, _ in shown(draft)] == [
+        *("DiffusionDraft", "Improved Draft", NAME),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "head", "kind", "side"),
+    [
+        ("准确率", "Acc.", "percent", "higher"),
+        ("时延", "Latency (ms)", "time", "lower"),
+        ("吞吐量", "tok/s", "", "higher"),
+        ("", "WER (%) ↓", "percent", "lower"),
+        ("成本增益", "Cost gain", "times", "higher"),
+        ("成本", "Cost (%)", "percent", ""),
+        ("时延", "Latency reduction", "", ""),
+        ("", "Score A", "", ""),
+        ("", "Quality ↑ / Cost ↓", "", ""),
+    ],
+)
+def test_which_side_is_better_is_said_only_when_it_is_written(
+    name: str, head: str, kind: str, side: str
+) -> None:
+    assert better(name, head, kind) == side
+
+
+@pytest.mark.parametrize(
+    ("claim", "number", "name"),
+    [
+        ("准确率为 81.2%，成本为 9.2。", "81.2%", "准确率"),
+        ("成本从 11.5 降到 9.2，降低 20.1%。", "9.2", "成本"),
+        ("时延降低 67%。", "67%", "时延降低"),
+        ("成本从 11.5 降到 9.2，降低 20.1%。", "20.1%", ""),
+        ("准确率不变，快 3.3 倍。", "3.3 倍", ""),
+        ("准确率不变。提高 45%。", "45%", ""),
+    ],
+    ids=["own", "from to", "a change", "a change of", "another", "another sentence"],
+)
+def test_a_quantity_goes_by_the_name_the_claim_gives_it(
+    claim: str, number: str, name: str
+) -> None:
+    assert called(claim, numerals(number)[0]) == name
+
+
+# ---------- 真的 PDF、真的编排 ----------
+
+_LEFT = [
+    "We evaluate every method on the same held-out split and",
+    "report the mean over three seeds. The proposed selector",
+    "keeps the drafter small and still improves the accuracy",
+    "of the target on long inputs, which is where most of the",
+    "time is spent. Removing it costs several points and does",
+    "not make decoding any faster on the hardware we tested.",
+    "The remaining gap comes from prompts with rare tokens.",
+]
+_RIGHT = [
+    "Our analysis follows the protocol of earlier studies, but",
+    "uses a stricter split so that no document is seen twice.",
+    "Table 1 shows that the selector helps on both measures.",
+    "We also vary the number of drafts from one to sixteen and",
+    "find that the gains level off after eight drafts, because",
+    "the verifier rejects most of the later ones. The appendix",
+    "lists every setting together with the prompts we used, and",
+    "the scripts that reproduce each figure from the raw logs.",
+]
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not shutil.which("pdftotext"), reason="没有装 pdftotext")
+@pytest.mark.asyncio
+async def test_a_table_in_one_of_two_columns_is_found_row_by_row(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        ("Method", "Acc. (%)", "Latency (ms)"),
+        ("Alpha [12]", "61.2", "412"),
+        ("Beta [3]", "70.4", "388"),
+        ("TreeDraft (Ours)", "81.2", "95"),
+    ]
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(two_columns(rows, _LEFT, _RIGHT))
+    pages, _ = await read_pages(pdf)
+    tables = tables_of(tmp_path, table("lcc", HEAD, BODY))
+    draft = plotted(story(CLAIM, QUOTE, page=1), tables, Pages(pages), NAME)
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+    assert draft is not None
+    assert draft.values[0].cite.quote == "Alpha [12]  61.2  412"
+
+
+@pytest.mark.asyncio
+async def test_a_story_goes_out_even_when_its_chart_cannot_be_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    desk = desk_of(told(CLAIM, QUOTE))
+    draft, pages = story(CLAIM, QUOTE), {"task:a": Pages({PAGE: PRINTED})}
+    originals = Originals(None)  # ty: ignore[invalid-argument-type] -- 表格由替身给出
+    found = tables_of(tmp_path, table("lcc", HEAD, BODY))
+
+    async def tables(*_args: object) -> object:
+        return found
+
+    async def broken(*_args: object) -> object:
+        msg = "secret words of the paper"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(Originals, "tables", tables)
+    good = await charted(originals, desk, draft, pages)
+    assert [value.shown for value in good.values] == ["61.2%", "70.4%", "81.2%"]
+    # 原来那则没有被改动。
+    assert (draft.values, len(iter_cites(draft.blocks))) == ([], 1)
+    assert await charted(originals, desk, draft, {}) is draft
+
+    monkeypatch.setattr(Originals, "tables", broken)
+    assert await charted(originals, desk, draft, pages) is draft
+    assert "RuntimeError" in caplog.text
+    assert "secret" not in caplog.text
+
+
+def test_cover_quotes_follow_their_page_when_a_paper_is_typeset_again(
+    tmp_path: Path,
+) -> None:
+    desk = desk_of(told(CLAIM, QUOTE))
+    draft = plot(tmp_path, table("lcc", HEAD, BODY), PRINTED, CLAIM, QUOTE)
+    assert draft is not None
+    filed = file(desk, draft)
+    issue = SimpleNamespace(stories=[filed])
+    repage(issue, desk.corpus, {"task:a": Pages({9: PRINTED})})  # ty: ignore[invalid-argument-type] -- 只用到故事
+    assert {value.cite.page for value in filed.values} == {9}
+
+
+def test_what_the_chart_adds_to_the_text_is_backed_by_its_quotes(
+    tmp_path: Path,
+) -> None:
+    draft = plot(tmp_path, table("lcc", HEAD, BODY), PRINTED, CLAIM, QUOTE)
+    assert draft is not None
+    added = draft.blocks[1]
+    assert isinstance(added, ProseBlock)
+    for cite in added.cites:
+        assert numerals(cite.quote)
+        assert cite.numbers
+    assert block_of(draft, ProseBlock) is draft.blocks[0]
