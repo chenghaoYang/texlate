@@ -398,6 +398,88 @@
     border-top: 1px solid var(--hairline);
     font: 400 14px/1.65 var(--font-read);
 }
+/* 引文所在的原表：三条横线，别的行写淡，引文那一行垫淡底，说到的数用强调色。表头和第一列
+   滑动时留在原处，底色就不能透明 */
+.bk-cite-card:has(.bk-origin) {
+    width: fit-content;
+    max-width: min(600px, calc(100vw - 24px));
+    overflow: hidden;
+    background: var(--panel);
+}
+.bk-cite-card:has(.bk-origin):popover-open {
+    display: flex;
+    flex-direction: column;
+}
+.bk-origin {
+    overflow: auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+.bk-origin table {
+    width: 100%;
+    border-block: 1.5px solid var(--ink);
+    border-spacing: 0;
+    color: var(--ink-3);
+    font:
+        400 13px/1.4 "TX Charter EN",
+        var(--font-paper);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.bk-origin :is(th, td) {
+    max-width: 20em;
+    padding: 0.32em 0.7em;
+    font-weight: inherit;
+}
+.bk-origin .short {
+    white-space: nowrap;
+}
+.bk-origin thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.bk-origin :is(th, .first) {
+    background: var(--panel);
+}
+.bk-origin .first:not([colspan]) {
+    position: sticky;
+    left: 0;
+}
+.bk-origin th {
+    vertical-align: bottom;
+}
+.bk-origin thead + tbody > :first-child > * {
+    border-top: 0.75px solid var(--ink);
+}
+.bk-origin .rule > * {
+    border-top: 0.75px solid var(--hairline);
+}
+.bk-origin .under {
+    border-bottom: 0.75px solid var(--ink-3);
+}
+.bk-origin .gap > td {
+    padding-block: 0;
+    line-height: 1.2;
+}
+.bk-origin .quoted > * {
+    --row: var(--fill-3);
+    background: linear-gradient(var(--row), var(--row)), var(--panel);
+    color: var(--ink);
+}
+.bk-origin .over {
+    color: var(--ink);
+    font-weight: 600;
+}
+.bk-origin .said {
+    color: var(--accent-text);
+    font-weight: 600;
+}
+.bk-origin .said > span {
+    margin-inline: -4px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+}
 .bk-cite-foot {
     display: flex;
     align-items: baseline;
@@ -656,6 +738,9 @@
 .bk-table-scroll.slides {
     overflow: auto hidden;
     overscroll-behavior-x: contain;
+}
+.bk-table-scroll.slides,
+.bk-origin {
     mask-image: linear-gradient(
         90deg,
         #000 calc(100% - var(--fade-end)),

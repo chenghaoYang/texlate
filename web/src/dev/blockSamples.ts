@@ -561,6 +561,30 @@ export const SAMPLES: Samples = {
             }),
         },
         {
+            what: "数都在同一张表里：停在条上，图下面就是那张表",
+            block: bars({
+                title: "难题上差得最远：按难度分配多对 17 道",
+                unit: "%",
+                better: "higher",
+                note: "MATH-500 的难题，Llama-3.1-8B。",
+                items: [
+                    ["直接回答", "Greedy decoding 1 71.3 [21.9] 44.0 8.7 1.2"],
+                    [
+                        "多数投票",
+                        "Majority voting 64 84.0 [31.6] 55.5 17.3 3.1",
+                    ],
+                    ["平均分配", "Uniform budget 64 86.2 [36.4] 59.2 19.8 3.4"],
+                    [
+                        "按难度分配",
+                        "Budget by difficulty (ours) 64 90.1 [53.8] 71.2 31.5 2.4",
+                    ],
+                ].map(([label, row]) => {
+                    const value = Number(/\[(.+)\]/.exec(row)![1]);
+                    return bar(label, value, { cite: cite(9, row) });
+                }),
+            }),
+        },
+        {
             what: "分组，越低越好，有一处没对上原文",
             block: bars({
                 title: "量化到 4 比特后，延迟降了一半以上",

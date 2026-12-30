@@ -1,7 +1,8 @@
 // 一个数、一句话在原文里有没有依据：核对到了哪一步，哪里对不上。数是服务端核对的，这里只管
 // 怎么说；标签、卡片、图表和复制的文字都用同一套说法。
 
-import type { Cite, Said } from "../api/client";
+import { currentLang } from "../i18n";
+import type { Cite, PassageTable, Said } from "../api/client";
 import { s } from "./strings";
 
 /** 出处管的是什么：一个数字，还是整张图的数据；缺省时是一句话 */
@@ -70,7 +71,13 @@ export interface Backed {
     about?: About;
     /** 标签所跟的那句话。同一处出处可能配着好几句，靠它认出说的是其中哪几个数 */
     says?: string;
+    /** 图上这一点的数值。整张图只有一处出处时服务端没有逐个核对，按数值在引文里认 */
+    value?: number;
 }
+
+/** 图表里一个数的出处。没在原文里找到的，没有可看的 */
+export const backing = (cite: Maybe): Backed | undefined =>
+    cite?.found ? { cites: [cite], about: "number" } : undefined;
 
 type Why = Exclude<Said["why"], "">;
 
@@ -95,6 +102,38 @@ export function saidIn({ cites, says }: Backed): Said[] {
         if (says === undefined || new RegExp(numeral(each.text)).test(says))
             told.set([each.text, each.why, each.written].join("\n"), each);
     return [...told.values()];
+}
+
+/** 文字里写着的数；T5 里的 5 不是，0.5–0.7 中间的不是负号 */
+const NUMBERS = /(?<![\p{L}\d.,])(?:(?<![^\s(（])[-−–])?\d[\d,]*(?:\.\d+)?/gu;
+const valueOf = (written: string) =>
+    Number(written.replace(/[−–]/u, "-").replace(/,/g, ""));
+
+/** 引文里这样写的一个数，是不是正说到的 */
+export function tells(backed: Backed): (written: string) => boolean {
+    const said = saidIn(backed);
+    return backed.value === undefined || said.length
+        ? (written) => said.some((each) => each.written === written)
+        : (written) => valueOf(written) === backed.value;
+}
+
+/** 引文里要标出的几个数，照引文里的写法 */
+export const writtenIn = (backed: Backed): string[] => [
+    ...saidIn(backed).map(({ written }) => written),
+    ...backed.cites
+        .flatMap(({ quote }) => quote.match(NUMBERS) ?? [])
+        .filter(tells(backed)),
+];
+
+/** 整张图只有一处出处时，这一点的数在不在引文里；在就能指给人看。一位的整数到处都有，不算 */
+export function pointed(
+    cite: Maybe,
+    value: number | undefined,
+): Backed | undefined {
+    if (!cite?.found || value === undefined) return undefined;
+    if (String(Math.abs(value)).length < 2) return undefined;
+    const backed = { cites: [cite], value };
+    return writtenIn(backed).length ? backed : undefined;
 }
 
 const printed = ({ cites }: Backed) => cites.every((cite) => cite.numbers);
@@ -132,17 +171,20 @@ export function reasons(backed: Backed): string {
     }).join(s.semicolon);
 }
 
-/** 核对到了哪一步，写在卡片底下 */
-export function standing(backed: Backed): string {
+/** 核对到了哪一步，写在卡片底下。画出了原表的，写是哪一张 */
+export function standing(backed: Backed, table?: PassageTable): string {
     const { cites, about } = backed;
     const { page, found, quote } = cites[0];
     if (!found) return quote ? s.notInPaper : s.noQuote;
+    const off = reasons(backed);
+    if (table) {
+        const { kind, name, number } = table;
+        const called = name?.[currentLang()] ?? s.floats[kind];
+        return s.tableOn(called, number, page!) + (off && s.but(off));
+    }
     const all = printed(backed);
     if (about === "chart") return all ? s.chartPrinted(page) : s.dataFrom(page);
-    if (!all) {
-        const off = reasons(backed);
-        return s.found(page) + (off && s.but(off));
-    }
+    if (!all) return s.found(page) + (off && s.but(off));
     if (about !== "number") return s.found(page) + s.pause + s.saidIn;
     const said = saidIn(backed);
     const count = Math.max(said.length, cites.length);

@@ -23,6 +23,7 @@ import type {
 import { askSamples } from "./asks.ts";
 import { atlasSample } from "./atlasSample.ts";
 import { FIGURES } from "./figures.ts";
+import { tableWith } from "./passages.ts";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const load = <T>(name: string): T =>
@@ -265,6 +266,11 @@ export function exploreFixtures(): Plugin {
             },
         ],
         [/^\/api\/task\/t_fx\w+\/figures/, () => ({ figures: FIGURES })],
+        [
+            /^\/api\/task\/t_fx\w+\/passage\/table/,
+            (_, _method, _body, { query }) =>
+                tableWith(Number(query.get("page")), query.getAll("quote")),
+        ],
         [
             /^\/api\/explore\/atlas/,
             (_, method, _body, { page }) => {

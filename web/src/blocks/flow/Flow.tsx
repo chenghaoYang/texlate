@@ -105,9 +105,8 @@ export default function Flow(props: { block: FlowBlock }) {
             readout={undefined}
             data={flowTable(props.block, layout().order)}
             note={props.block.note}
+            focus={focus}
             onKey={(e) => focus.key(e, stepping(layout().order.length))}
-            onLeave={() => focus.hover(-1)}
-            onBlur={focus.clear}
         >
             <div
                 ref={(el) => (holder = el)}
