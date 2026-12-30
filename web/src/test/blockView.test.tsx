@@ -64,6 +64,19 @@ it.each(["stats", "bars", "lines", "scatter", "table", "timeline", "papers"])(
     },
 );
 
+it.each([
+    ["去掉任何一步都掉分。", "去掉任何一步都掉分"],
+    ["Every stage counts.", "Every stage counts"],
+    ["数据来自 Li et al.", "数据来自 Li et al."],
+])("标题写成了一句话时不留末尾的句号：%s", async (title, shown) => {
+    const [{ block }] = SAMPLES.bars;
+    const root = await draw({ ...block, title } as Block, 680);
+    const words = root.querySelector("h3")!.textContent!;
+    expect(words.replace(/[\s\u200b\u2060]/g, "")).toBe(
+        shown.replaceAll(" ", ""),
+    );
+});
+
 it.each(["timeline", "tree", "papers", "callout"] as const)(
     "%s 里的话能点回原文",
     async (type) => {
