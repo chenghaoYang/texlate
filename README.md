@@ -1,5 +1,7 @@
 # TeXlate
 
+> **Explore Studio 开发分支** · 继续开发请先读[云端接续计划](CLOUD_PLAN.md)，其中包含示例数据启动命令和未完成的工作。
+
 [![CI](https://github.com/WncFht/texlate/actions/workflows/ci.yml/badge.svg)](https://github.com/WncFht/texlate/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/texlate)](https://pypi.org/project/texlate/) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 输入一个 arXiv ID 或本地 LaTeX 源码，用原生中文 `pdfLaTeX` 引擎（[`hjfy-pdflatex`](https://github.com/nwind/hjfy-pdflatex)）重编译出排版完好的中文 PDF，并在双语阅读器中实现**零 LLM 句级联动对照**。
