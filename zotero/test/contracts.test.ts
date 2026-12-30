@@ -141,6 +141,8 @@ describe("contracts", function () {
           commit: "abc",
           started_at: "2026-01-01T00:00:00Z",
           data_dir: "/tmp/texlate",
+          agents: [],
+          finder: false,
           compilers: {
             babeldoc: false,
             "hjfy-pdflatex": true,

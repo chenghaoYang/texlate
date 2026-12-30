@@ -41,7 +41,14 @@ function view(
   },
   active_id = "",
 ): ChannelsViewResponse {
-  return { channels, route, active_id, active_model: "", cooling: [] };
+  return {
+    channels,
+    route,
+    active_id,
+    active_model: "",
+    cooling: [],
+    service: active_id ? "ready" : "missing",
+  };
 }
 
 function report(
