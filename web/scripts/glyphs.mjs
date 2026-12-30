@@ -88,6 +88,7 @@ const NAMES = {
     lock: "lock-simple",
     // 内容
     folder: "folder",
+    folderOpen: "folder-open",
     folderPlus: "folder-plus",
     tag: "tag",
     file: "file-text",

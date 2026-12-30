@@ -567,6 +567,11 @@ export const api = {
 
     files: (taskId: string) =>
         request<FileManifest>(`/files/${encodeURIComponent(taskId)}`),
+    /** 在访达里选中这篇的译文，没有译成时是原来的文件 */
+    reveal: (taskId: string) =>
+        request(`/task/${encodeURIComponent(taskId)}/reveal`, {
+            method: "POST",
+        }),
     fileUrl(
         taskId: string,
         kind: FileKind,

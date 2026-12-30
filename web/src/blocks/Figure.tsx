@@ -108,12 +108,13 @@ export default function Figure(props: { block: FigureBlock }) {
                     const layout = createMemo(() =>
                         panels(item().images, width()),
                     );
-                    const rows = () => {
-                        const { perRow } = layout();
-                        return item().images.flatMap((_, i, all) =>
-                            i % perRow ? [] : [all.slice(i, i + perRow)],
-                        );
-                    };
+                    const perRow = createMemo(() => layout().perRow);
+                    // 分行没变就还是那几张图，改窗口大小时只改高度
+                    const rows = createMemo(() =>
+                        item().images.flatMap((_, i, all) =>
+                            i % perRow() ? [] : [all.slice(i, i + perRow())],
+                        ),
+                    );
                     return (
                         <>
                             <div
@@ -132,14 +133,14 @@ export default function Figure(props: { block: FigureBlock }) {
                                                             setShown({
                                                                 index:
                                                                     y() *
-                                                                        layout()
-                                                                            .perRow +
+                                                                        perRow() +
                                                                     x(),
                                                                 from: e.currentTarget,
                                                             })
                                                         }
                                                     >
                                                         <img
+                                                            class="paper-figure"
                                                             src={image.url}
                                                             width={image.width}
                                                             height={

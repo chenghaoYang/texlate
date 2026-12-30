@@ -18,6 +18,7 @@ const page = (n: number, papers: PaperCard[]): Chart => ({
     themes: [],
     hues: {},
     at: Date.now() / 1000,
+    trouble: null,
 });
 const cards = (...keys: string[]) => keys.map((key) => card(key));
 

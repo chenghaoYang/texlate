@@ -19,6 +19,8 @@ from texlate.server.explore.sources import Sources
 from texlate.server.schemas.discover import Chart
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from texlate.server.explore.corpus import Corpus
     from texlate.server.routers.deps import AppDeps
     from texlate.server.schemas.explore import PaperCard
@@ -95,7 +97,8 @@ async def test_an_older_copy_stands_in_while_alphaxiv_is_down(
     assert first is not None
     monkeypatch.setattr(sources_mod, "_LIVE", -1)
     upstream.handlers.clear()
-    assert await sources.chart("Hot", "7 Days") == first
+    older = first.model_copy(update={"trouble": "upstream"})
+    assert await sources.chart("Hot", "7 Days") == older
     assert await sources.chart("Views", "7 Days") is None
     # 刚失败过也不歇着：用户正等着看
     upstream.handlers["alphaxiv"] = lambda _: _feed(_row("2612.00009", "Newer"))
@@ -103,6 +106,89 @@ async def test_an_older_copy_stands_in_while_alphaxiv_is_down(
     assert again is not None
     assert [card.title for card in again.papers] == ["Newer"]
     assert again.at > first.at
+    assert again.trouble is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": "rate limited"},
+        {"papers": None},
+        {"data": {"papers": []}},
+        {"papers": [{"name": "shape changed"}, "2612.00001"]},
+        [],
+    ],
+)
+async def test_an_answer_without_papers_does_not_replace_the_last_chart(
+    monkeypatch: pytest.MonkeyPatch, body: object
+) -> None:
+    upstream = Upstream(alphaxiv=lambda _: _feed(_row("2612.00001", "Drafts")))
+    sources = upstream.sources()
+    first = await sources.chart("Hot", "7 Days")
+    assert first is not None
+    monkeypatch.setattr(sources_mod, "_LIVE", -1)
+    upstream.handlers["alphaxiv"] = lambda _: httpx.Response(200, json=body)
+    older = first.model_copy(update={"trouble": "upstream"})
+    assert await sources.chart("Hot", "7 Days") == older
+
+
+@pytest.mark.asyncio
+async def test_a_page_past_the_last_is_empty_not_missing() -> None:
+    found = await Upstream(alphaxiv=lambda _: _feed()).sources().chart("Hot", "7 Days")
+    assert found is not None
+    assert (found.papers, found.trouble) == ([], None)
+
+
+def _raising(error: httpx.TransportError) -> httpx.Response:
+    raise error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "trouble"),
+    [
+        (lambda: httpx.Response(429), "limited"),
+        (lambda: httpx.Response(503), "upstream"),
+        (lambda: httpx.Response(200, content=b"<html>"), "upstream"),
+        (lambda: _raising(httpx.ReadTimeout("slow")), "upstream"),
+        (lambda: _raising(httpx.ConnectError("no route")), "unreachable"),
+        (lambda: _raising(httpx.ConnectTimeout("slow")), "unreachable"),
+        (lambda: _raising(httpx.ProxyError("refused")), "unreachable"),
+    ],
+)
+async def test_a_failed_chart_says_which_kind_of_failure(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[], httpx.Response], trouble: str
+) -> None:
+    """限流要等一会儿，连不上要看网络，对方出错只能过后再来：三种说法不一样。"""
+    upstream = Upstream(alphaxiv=lambda _: _feed(_row("2612.00001", "Drafts")))
+    sources = upstream.sources()
+    await sources.chart("Hot", "7 Days")
+    monkeypatch.setattr(sources_mod, "_LIVE", -1)
+    upstream.handlers["alphaxiv"] = lambda _: answer()
+    older = await sources.chart("Hot", "7 Days")
+    assert older is not None
+    assert ([card.title for card in older.papers], older.trouble) == (
+        ["Drafts"],
+        trouble,
+    )
+    assert await sources.chart("Views", "7 Days") is None
+    assert sources.trouble == trouble
+
+
+@pytest.mark.asyncio
+async def test_a_chart_read_offline_is_marked_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upstream = Upstream(alphaxiv=lambda _: _feed(_row("2612.00001", "Drafts")))
+    sources = upstream.sources()
+    await sources.chart("Hot", "7 Days")
+    monkeypatch.setattr(sources_mod, "_LIVE", -1)
+    monkeypatch.setenv("TEXLATE_OFFLINE", "1")
+    older = await sources.chart("Hot", "7 Days")
+    assert older is not None
+    assert older.trouble == "unreachable"
+    assert len(upstream.asked) == 1
 
 
 # ---------- 和论文库的关系 ----------

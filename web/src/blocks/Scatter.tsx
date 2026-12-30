@@ -138,7 +138,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
             order,
             bounds,
             corner() ? [...lines, corner()!] : lines,
-            (i) => ranks[i] < 2,
+            (i) => !ranks[i],
         );
     });
 

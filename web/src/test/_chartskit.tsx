@@ -55,6 +55,7 @@ export async function openCharts(first: Backend = {}, topics?: string[]) {
             themes: [],
             hues: {},
             at: Date.now() / 1000,
+            trouble: null,
             ...server.now.chart?.(want),
         })),
     );

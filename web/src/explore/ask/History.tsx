@@ -14,6 +14,9 @@ import { Pulse } from "./Process";
 import type { Session } from "./session";
 import { s } from "./strings";
 
+/** 存档读不出来：没有标题，也删不掉，打开能看到原因 */
+const isUnreadable = ({ status }: AskSummary) => status === "unreadable";
+
 export function Threads(props: {
     session: Session;
     threads: readonly AskSummary[];
@@ -38,13 +41,20 @@ export function Threads(props: {
                                         label: s.remove,
                                         icon: "trash",
                                         danger: true,
+                                        disabled: isUnreadable(thread),
                                         run: () =>
                                             void props.session.remove(thread),
                                     },
                                 ])(e)
                             }
                         >
-                            <span>{thread.title}</span>
+                            <span
+                                classList={{ unreadable: isUnreadable(thread) }}
+                            >
+                                {isUnreadable(thread)
+                                    ? s.unreadable
+                                    : thread.title}
+                            </span>
                             <small>
                                 <Show
                                     when={isLive(thread)}

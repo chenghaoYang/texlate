@@ -42,6 +42,10 @@ export interface Layout {
     box: Box;
     time?: TimeScale;
     rows?: Row[];
+    /** 按时间排列：大方向的名字，y 是它名下第一行的上沿，字写在那里往上一点 */
+    heads?: readonly { name: string; y: number }[];
+    /** 在哪些高度画横线，把几行隔成一组 */
+    rules?: readonly number[];
     /** 没有日期的论文单独占一列，左右到哪里 */
     undated?: readonly [number, number];
 }
