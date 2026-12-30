@@ -8,11 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 import shlex
 import shutil
-import signal
 from asyncio.subprocess import PIPE
 from contextlib import suppress
 from dataclasses import dataclass
@@ -20,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from texlate.server.evidence import child_env
+from texlate.server.processes import stop
 
 if TYPE_CHECKING:
     from asyncio.subprocess import Process
@@ -394,7 +393,7 @@ async def _converse(  # noqa: PLR0913 -- 子进程的全部条件，各程序只
         done, _ = await asyncio.wait({noise}, timeout=1)
         return noise.result() if done else ""
     except BaseException:
-        _signal(process, signal.SIGKILL)
+        stop(process, now=True)
         with suppress(asyncio.CancelledError):
             await process.wait()
         raise
@@ -421,24 +420,18 @@ async def _hang_up(process: Process) -> None:
     """主进程没给结果就退出时，请占着管道的子进程结束，否则要一直等到超时。"""
     await _exited(process)
     await asyncio.sleep(_PATIENCE)
-    _signal(process, signal.SIGTERM)
+    stop(process, now=False)
 
 
 async def _dismiss(process: Process) -> None:
     """等程序自己退出，不走就请它走；退出后也发一次，带走它留下的子进程。"""
-    for sign in (signal.SIGTERM, signal.SIGKILL):
+    for now in (False, True):
         with suppress(TimeoutError):
             async with asyncio.timeout(_PATIENCE):
                 await _exited(process)
-        _signal(process, sign)
+        stop(process, now=now)
         if process.returncode is not None:
             return
-
-
-def _signal(process: Process, sign: signal.Signals) -> None:
-    # 进程组可能恰好已退出，macOS 此时报 PermissionError。
-    with suppress(ProcessLookupError, PermissionError):
-        os.killpg(process.pid, sign)
 
 
 def _parse(line: bytes) -> dict[str, Any]:

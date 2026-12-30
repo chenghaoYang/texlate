@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-import signal
 import unicodedata
 from asyncio.subprocess import DEVNULL, PIPE
-from contextlib import suppress
 from itertools import pairwise, zip_longest
 from typing import TYPE_CHECKING
+
+from texlate.server.processes import stop
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -94,9 +94,7 @@ async def run_quietly(command: list[str]) -> bytes | None:
         async with asyncio.timeout(_LIMIT_S):
             output, _ = await process.communicate()
     except (asyncio.CancelledError, TimeoutError) as stopped:
-        # 进程组可能恰好已退出，macOS 此时报 PermissionError。
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+        stop(process, now=True)
         await process.communicate()
         if isinstance(stopped, TimeoutError):
             return None
