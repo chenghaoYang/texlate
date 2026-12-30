@@ -13,8 +13,10 @@ import { askLabel, longestWord } from "./names";
 import { s } from "./strings";
 
 /** 印在剪纸上的字色。front 是最前一层纸，block 是整面色纸，floor 是最深处 */
-export function printed(hue: number): JSX.CSSProperties {
-    const scheme = interfaceScheme();
+export function printed(
+    hue: number,
+    scheme = interfaceScheme(),
+): JSX.CSSProperties {
     const paper = paperPalette(hue, scheme);
     const other = paperPalette(matchOf(hue).partner, scheme);
     // 夜里最深处反而最亮，要印深色字

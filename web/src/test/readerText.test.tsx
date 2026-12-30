@@ -96,6 +96,7 @@ describe("刚滚动完就离开", () => {
 
     it("重排里读到的地方存下来", async () => {
         await open("reading");
+        scroller().scrollTop = 300;
         scroller().dispatchEvent(new Event("scroll"));
         const { mode, spot } = leaves();
         expect(mode).toBe("reading");

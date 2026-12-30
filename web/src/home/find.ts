@@ -87,9 +87,12 @@ export function createFinder() {
         answer(ids.map((arxivId) => ({ arxivId })));
         timer = window.setTimeout(() => {
             for (const arxivId of ids)
-                lookUp(arxivId).then(
-                    (paper) => learn({ arxivId, face: faceOfArxiv(paper) }),
-                    () => learn({ arxivId, missing: true }),
+                void lookUp(arxivId).then((paper) =>
+                    learn(
+                        paper
+                            ? { arxivId, face: faceOfArxiv(paper) }
+                            : { arxivId, missing: true },
+                    ),
                 );
         }, 250);
     };

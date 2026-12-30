@@ -68,6 +68,9 @@ export interface components {
       title: string;
       version?: number | null;
     };
+    ArxivPapers: {
+      papers: Record<string, components["schemas"]["ArxivPaper"]>;
+    };
     AskList: {
       papers: Record<string, components["schemas"]["PaperCard"]>;
       suggestions: components["schemas"]["AskSuggestion"][];
@@ -1021,6 +1024,12 @@ export interface components {
       items: components["schemas"]["PaperPick"][];
       title: string;
       type: "papers";
+    };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
     };
     PassageLine: {
       height: number;
