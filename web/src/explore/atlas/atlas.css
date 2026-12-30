@@ -110,10 +110,15 @@ main.page.atlas {
     color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 600 var(--text-body) var(--font-ui);
 }
+/* 自己的论文名字加粗，没收进来的淡一些 */
 .atlas-tag.is-paper {
-    font: 500 var(--text-note) var(--font-ui);
+    color: color-mix(in srgb, var(--map-ink) 82%, transparent);
+    font: 400 var(--text-note) var(--font-ui);
 }
-.atlas-tag.is-paper.is-faint {
+.atlas-tag.is-paper-own {
+    font: 600 var(--text-note) var(--font-ui);
+}
+.atlas-tag:is(.is-paper, .is-paper-own).is-faint {
     opacity: 0.6;
 }
 .atlas-tag.is-paper-on {
@@ -198,17 +203,25 @@ main.page.atlas {
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
-.atlas-tag.is-tile {
+.atlas-tag:is(.is-tile, .is-tile-own) {
     display: flex;
     align-items: center;
     gap: 9px;
     box-sizing: border-box;
     padding: 8px;
     border-radius: var(--radius-md);
+    text-align: left;
+}
+/* 没收进来的卡片平放在岛上，带着岛的颜色；自己的是白的，抬起来 */
+.atlas-tag.is-tile {
+    background: var(--theme-wash);
+    box-shadow: 0 0 0 1px var(--hairline);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.atlas-tag.is-tile-own {
     background: var(--panel);
     box-shadow: var(--lift-2);
-    font: 500 var(--text-note) var(--font-ui);
-    text-align: left;
+    font: 600 var(--text-note) var(--font-ui);
 }
 .atlas-tile-face {
     flex: none;
@@ -514,8 +527,8 @@ main.page.atlas {
     --mark: var(--ink-2);
     display: inline-block;
     flex: none;
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     box-sizing: border-box;
 }
@@ -523,10 +536,12 @@ main.page.atlas {
     --mark: var(--theme);
 }
 .atlas-mark.is-library {
+    width: 11px;
+    height: 11px;
     background: var(--mark);
 }
 .atlas-mark.is-cited {
-    border: 2.5px solid var(--mark);
+    border: 2px solid var(--mark);
 }
 .atlas-mark.is-candidate {
     border: 1.25px solid var(--mark);

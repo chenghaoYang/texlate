@@ -12,10 +12,12 @@ export type Look =
     | "row"
     | "word"
     | "paper"
+    | "paper-own"
     | "paper-on"
     | "caption"
     | "card"
     | "tile"
+    | "tile-own"
     | "gap";
 
 /** 排好的一个标签 */
@@ -26,8 +28,8 @@ export interface Body {
     note: string[];
     w: number;
     h: number;
-    /** 小卡片里画封面的那篇 */
-    tile?: Paper;
+    /** 小卡片里画封面的那篇，与它所在的岛的色相 */
+    tile?: { paper: Paper; hue: number };
     /** 问号外圈一半一种颜色，各朝着自己的岛 */
     seam?: { hues: readonly [number, number]; toward: number };
 }

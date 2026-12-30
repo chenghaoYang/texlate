@@ -93,6 +93,24 @@ vec2 grain(vec2 p, out vec2 alongX, out vec2 alongY) {
     return a + b * u.x + c * u.y + d * u.x * u.y - 0.5;
 }
 
+// 第 level 层纸在这里的高度与坡度。取样前先把位置推歪一点：海岸有湾有岬，相邻两层
+// 走势相近又不重合
+vec3 reliefAt(vec2 world, float level, out ivec2 cell) {
+    vec2 bayX, bayY, nickX, nickY;
+    vec2 bay = grain(world * ${BAY.pitch.toFixed(3)}
+        + level * ${BAY.shift.toFixed(3)}, bayX, bayY);
+    vec2 nick = grain(world * ${NICK.pitch.toFixed(3)}
+        + level * ${NICK.shift.toFixed(3)}, nickX, nickY);
+    float far = ${BAY.reach.toFixed(5)} * uCut;
+    float near = ${NICK.reach.toFixed(5)} * uCut;
+    vec3 h = heightAt(world + bay * far + nick * near, cell);
+    return vec3(h.x,
+        h.y + dot(h.yz, bayX * far * ${BAY.pitch.toFixed(3)}
+            + nickX * near * ${NICK.pitch.toFixed(3)}),
+        h.z + dot(h.yz, bayY * far * ${BAY.pitch.toFixed(3)}
+            + nickY * near * ${NICK.pitch.toFixed(3)}));
+}
+
 void main() {
     vec2 frag = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) - uEye;
     float ceiling = texture(uCeiling, (uCamera + frag / uScale - uGrid.xy)
@@ -111,27 +129,12 @@ void main() {
         float seen = smoothstep(0.0, 0.3, fell);
         float zoom = uScale * (1.0 + air * 0.05);
         vec2 world = uCamera + (frag - uSlant * level) / zoom;
-
-        // 取样前先把位置推歪一点：海岸有湾有岬，相邻两层走势相近又不重合
-        vec2 bayX, bayY, nickX, nickY;
-        vec2 bay = grain(world * ${BAY.pitch.toFixed(3)}
-            + level * ${BAY.shift.toFixed(3)}, bayX, bayY);
-        vec2 nick = grain(world * ${NICK.pitch.toFixed(3)}
-            + level * ${NICK.shift.toFixed(3)}, nickX, nickY);
-        float far = ${BAY.reach.toFixed(5)} * uCut;
-        float near = ${NICK.reach.toFixed(5)} * uCut;
-        vec2 at = world + bay * far + nick * near;
         ivec2 cell;
-        vec3 h = heightAt(at, cell);
-        vec2 slope = vec2(
-            h.y + dot(h.yz, bayX * far * ${BAY.pitch.toFixed(3)}
-                + nickX * near * ${NICK.pitch.toFixed(3)}),
-            h.z + dot(h.yz, bayY * far * ${BAY.pitch.toFixed(3)}
-                + nickY * near * ${NICK.pitch.toFixed(3)}));
-        float steep = max(length(slope), 1e-4);
+        vec3 h = reliefAt(world, level, cell);
+        float steep = max(length(h.yz), 1e-4);
         // 到这一层边缘的像素距离，里面为正
         float inside = (h.x - edge) / steep * zoom;
-        vec2 uphill = slope / steep;
+        vec2 uphill = h.yz / steep;
 
         int isle = int(texelFetch(uOwner,
             clamp(cell, ivec2(0), textureSize(uOwner, 0) - 1), 0).r);
@@ -145,6 +148,14 @@ void main() {
         float close = smoothstep(-1.4, 1.2, (inside - facing * 1.5 * drop) / drop);
         float soft = smoothstep(-11.0, 7.0, (inside - facing * 5.5 * drop) / drop);
         float shade = (close * 0.2 + soft * 0.22) * mix(1.0, 1.9, uNight) * seen;
+        // 坡顶差一点没到这一层时，照坡度估计会以为纸边就在近旁。走过去看一眼，真到了
+        // 才有影子，不然平地上会有一块污渍
+        if (shade > 0.0 && inside < 0.0) {
+            ivec2 other;
+            float rise = edge - h.x;
+            float there = reliefAt(world + uphill * rise / steep, level, other).x;
+            shade *= smoothstep(0.7, 0.9, (there - h.x) / rise);
+        }
         float cover = clamp(inside + 0.5, 0.0, 1.0) * seen;
         vec3 umbra = mix(face * face * vec3(0.5, 0.48, 0.56), vec3(0.0), uNight * 0.75);
         float fall = shade * (1.0 - cover) * (1.0 - away * 0.6);
