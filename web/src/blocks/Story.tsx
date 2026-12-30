@@ -201,7 +201,9 @@ export function Papers(props: { block: PapersBlock }) {
                             when={paperOf(blocks(), item.paper)}
                             fallback={
                                 <p class="ui-note">
-                                    {item.reason} {s.noPaper}
+                                    {s.noPaper}
+                                    {s.colon}
+                                    {item.reason}
                                 </p>
                             }
                         >
