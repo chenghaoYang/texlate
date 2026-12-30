@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Final, Self
 
 from texlate.server.explore.numerals import unit_of
+from texlate.server.explore.typeset import typeset
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -118,7 +119,7 @@ class _Axis:
             aside = _ASIDE.fullmatch(text)
             name, inside = (aside["name"], aside["unit"]) if aside else (text, "")
             inside = f"{inside}, {unit.text}" if inside else unit.text
-            self.home[self.field] = f"{name.rstrip()} ({inside})"
+            self.home[self.field] = typeset(f"{name.rstrip()} ({inside})")
 
 
 def level(record: dict[str, Any]) -> None:

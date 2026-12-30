@@ -45,7 +45,7 @@ _GAP = re.compile(r"\s{2,}")
 #: 本机工具读一份 PDF 只要几秒，这么久还没完就是卡住了
 _LIMIT_S = 60
 #: 一页的表格另外按行列出时，前面隔着这一行
-TABLES = "[本页表格, 按行]"
+TABLES = "[本页表格，按行]"
 _KEYS = {
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -106,12 +106,12 @@ async def read_pages(pdf: Path) -> tuple[dict[int, str], int]:
     """
     layout, flow = await asyncio.gather(_sheets(pdf, "-layout"), _sheets(pdf))
     if not layout or not flow:
-        msg = "PDF 提取失败, 请确认已安装 pdftotext 且文件未损坏或加密"
+        msg = "PDF 提取失败，请确认已安装 pdftotext 且文件未损坏或加密"
         raise ExtractError(msg)
     sheets = [_readable(*both) for both in zip_longest(layout, flow, fillvalue="")]
     pages = {page: spell(text) for page, text in enumerate(sheets, 1) if text.strip()}
     if not pages:
-        msg = "PDF 没有可提取的正文, 可能是未经文字识别的扫描件"
+        msg = "PDF 没有可提取的正文，可能是未经文字识别的扫描件"
         raise ExtractError(msg)
     return pages, len(sheets)
 

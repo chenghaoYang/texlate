@@ -12,9 +12,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from texlate.server.explore.excerpt import curled
 from texlate.server.explore.grounding import Sources, expand, settle
 from texlate.server.explore.shaping import readable, shape
+from texlate.server.explore.typeset import FORMULAS, formula, typeset, unescaped
 from texlate.server.schemas.blocks import (
     BarsBlock,
     Block,
@@ -32,27 +32,27 @@ from texlate.server.schemas.blocks import (
 # ---------- 写作说明 ----------
 
 _RULES = """\
-输出格式: 每行一个 JSON 对象, 一行写完一块; 不加代码围栏、编号、数组括号或任何说明。
-字符串里的双引号与反斜杠须转义, 公式里的反斜杠写成两个。
-写法:
-- 第一块用 prose 写一句话结论, 不超过 60 字。第二块放最能说明问题的图或表。
-- 能用图、表、流程说清的就不写长段落; 同一组数据只出现一次; 不写客套和总结套话。
-- 图表标题直接写结论, 例如「超过 32K 后准确率下降」, 不写「准确率变化图」。
-- 数字只能来自资料, 照抄数值与单位, 不换算、不估读曲线; 没有对照基线的数字不单独放大。
-  图表的标题、名称和 note 里的数也要查得到, 自己算的写明「推算」, 不然连那句话一起去掉。
+输出格式：每行一个 JSON 对象，一行写完一块；不加代码围栏、编号、数组括号或任何说明。
+字符串里的双引号与反斜杠须转义，公式里的反斜杠写成两个。
+写法：
+- 第一块用 prose 写一句话结论，不超过 60 字。第二块放最能说明问题的图或表。
+- 能用图、表、流程说清的就不写长段落；同一组数据只出现一次；不写客套和总结套话。
+- 图表标题直接写结论，例如「超过 32K 后准确率下降」，不写「准确率变化图」。
+- 数字只能来自资料，照抄数值与单位，不换算、不估读曲线；没有对照基线的数字不单独放大。
+  图表的标题、名称和 note 里的数也要查得到，自己算的写明「推算」，不然连那句话一起去掉。
 {cite}
-- 你自己的推论以「推断」开头, 不配出处。
-- 用简明中文, 术语可保留英文; 不确定就少写一块, 不要凑数。
+- 你自己的推论以「推断」开头，不配出处。
+- 用简明中文，术语可保留英文；不确定就少写一块，不要凑数。
 """
 
 _QUOTED = """\
-- 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序; quote 从该页逐字复制
-  连续的一小段 (表格只抄同一行), 保留原语言与标点, 含有所配的数字更好。程序会逐字核对,
+- 每个来自论文的数字和论断都配 cite。page 是资料标注的物理页序；quote 从该页逐字复制
+  连续的一小段（表格只抄同一行），保留原语言与标点，含有所配的数字更好。程序会逐字核对，
   对不上的会在读者面前标成没找到出处。正文里的 [1] 指 cites 第一项。"""
 _NUMBERED = """\
-- 每个来自论文的数字和论断都配出处, 写资料里那条原文的编号, 例如 "cite":"E3"; 正文写在
-  句末方括号里, 两处就写 [E3][E7]。选句子里就写着这个数的那一条; 图表里的数如果没写在
-  所配的原文里会被去掉, 所以找不到编号可配的数字不要写。读者看不到编号, 标题、note 和说明里要提
+- 每个来自论文的数字和论断都配出处，写资料里那条原文的编号，例如 "cite":"E3"；正文写在
+  句末方括号里，两处就写 [E3][E7]。选句子里就写着这个数的那一条；图表里的数如果没写在
+  所配的原文里会被去掉，所以找不到编号可配的数字不要写。读者看不到编号，标题、note 和说明里要提
   某条原文时写它是哪个方法、哪张表。"""
 
 _CITE = '{"paper":"","page":3,"quote":"原文片段"}'
@@ -61,26 +61,26 @@ _MARKED = '[1]","cites":[' + _CITE + "]}"
 _SHAPES = {
     "prose": '{"type":"prose","text":"支持 **加粗**、- 列表和 $公式$。' + _MARKED,
     "stats": '{"type":"stats","title":"","items":[{"value":"2.3×","label":"推理提速",'
-    '"unit":"","note":"相对自回归, batch=1","cite":' + _CITE + "}]}"
-    "  一到四个关键数字, note 写对照基线与条件",
+    '"unit":"","note":"相对自回归，batch=1","cite":' + _CITE + "}]}"
+    "  一到四个关键数字，note 写对照基线与条件",
     "bars": '{"type":"bars","title":"结论","unit":"%","better":"higher","items":['
     '{"label":"方法名","value":71.2,"group":"","highlight":false,"cite":'
     + _CITE
-    + '}],"note":"条件"}  二到十二根, 只突出一根; group 相同的归为一组',
+    + '}],"note":"条件"}  二到十二根，只突出一根；group 相同的归为一组',
     "lines": '{"type":"lines","title":"结论","x_label":"","y_label":"",'
     '"x_scale":"linear|log|category","series":[{"name":"方法名","highlight":true,'
     '"points":[{"x":1,"y":2.5}]}],"note":"","cite":' + _CITE + "}"
-    "  资料给出具体数值才用, 至少三个点",
-    "scatter": '{"type":"scatter","title":"结论","x_label":"成本 (美元)",'
-    '"y_label":"准确率 (%)","x_scale":"linear","points":[{"label":"方法名","x":1,"y":2,'
+    "  资料给出具体数值才用，至少三个点",
+    "scatter": '{"type":"scatter","title":"结论","x_label":"成本（美元）",'
+    '"y_label":"准确率（%）","x_scale":"linear","points":[{"label":"方法名","x":1,"y":2,'
     '"paper":"","highlight":false,"cite":' + _CITE + '}],"note":""}  两个量的取舍',
     "heatmap": '{"type":"heatmap","title":"结论","x_labels":["32","64"],"y_labels":["甲","乙"],'
     '"values":[[1,null],[2,3]],"unit":"","note":"","cite":' + _CITE + "}"
-    "  values 按行给出, 缺失写 null",
+    "  values 按行给出，缺失写 null",
     "table": '{"type":"table","title":"","columns":[{"label":"列名","paper":"",'
     '"align":"left"}],"rows":[{"label":"行名","cells":[{"text":"","mark":"yes|partial|no|",'
     '"cite":' + _CITE + '}],"highlight":false}],"note":""}'
-    "  每行 cells 数量与 columns 相同, 不超过五列; 行名写在 label 里, columns 不给它留一列",
+    "  每行 cells 数量与 columns 相同，不超过五列；行名写在 label 里，columns 不给它留一列",
     "flow": '{"type":"flow","title":"结论","nodes":[{"id":"a","label":"不超过 10 字",'
     '"detail":"点开后的说明","kind":"input|data|model|step|loss|output","cite":'
     + _CITE
@@ -88,7 +88,7 @@ _SHAPES = {
     "timeline": '{"type":"timeline","title":"结论","items":[{"date":"2024-08","title":"事件",'
     '"detail":"","paper":"","cite":' + _CITE + "}]}",
     "tree": '{"type":"tree","title":"结论","root":{"label":"名称","detail":"","paper":"",'
-    '"cite":' + _CITE + ',"children":[]}}  分类或思路拆解, 不超过三层',
+    '"cite":' + _CITE + ',"children":[]}}  分类或思路拆解，不超过三层',
     "papers": '{"type":"papers","title":"","items":[{"paper":"论文键","reason":"理由",'
     '"cite":' + _CITE + "}]}",
     "quote": '{"type":"quote","text":"原文","translation":"译文","cite":' + _CITE + "}",
@@ -100,7 +100,7 @@ _SHAPES = {
     "explorer": '{"type":"explorer","title":"结论","text":"假设与适用范围","inputs":'
     '[{"id":"n","label":"样本数","min":1,"max":64,"step":1,"value":8,"unit":"","scale":'
     '"linear|log"}],"outputs":[{"id":"y","label":"命中率","expr":"1-0.9^n","unit":""}],'
-    '"x":"n","y":"y","cite":' + _CITE + "}  资料给出公式或关系时才用; expr 只能用"
+    '"x":"n","y":"y","cite":' + _CITE + "}  资料给出公式或关系时才用；expr 只能用"
     " + - * / ^ 括号、参数 id 与 exp log log2 sqrt min max abs",
     "figure": '{"type":"figure","paper":"","figure":"资料里列出的图编号",'
     '"text":"一句话说看图的重点"}',
@@ -119,12 +119,13 @@ def guide(*types: str, numbered: bool = False) -> str:
             shapes = [shape.replace(full, code) for shape in shapes]
     rules = _RULES.replace("{cite}", _NUMBERED if numbered else _QUOTED)
     listed = "\n".join(shapes)
-    return f"{rules}可用的块（字段名照抄，不需要的可省略）:\n{listed}\n"
+    return f"{rules}可用的块（字段名照抄，不需要的可省略）：\n{listed}\n"
 
 
 # ---------- 从输出流里取出对象 ----------
 
-_BAD_ESCAPE = re.compile(r'\\(?!["\\/bfnrtu])')
+#: 反斜杠和它转义的字；后面跟着别的，就是漏写了一个反斜杠
+_ESCAPE = re.compile(r'\\(["\\/bfnrt]|u[0-9a-fA-F]{4})?')
 #: 双引号依次分为：已经转义的、像字符串开头的、像结尾的，其余的漏了转义
 _QUOTE = re.compile(
     r'(\\.|[{\[,:]\s*"|"(?=\s*(?:[}\]:]|,\s*(?:["{\[\d-]|true|false|null))))|"'
@@ -245,7 +246,7 @@ class ObjectStream:
 
     def _decode(self, chunk: str) -> list[dict[str, Any]]:
         """解析一个对象；漏了转义的反斜杠和双引号依次补上再试。"""
-        slashed = _BAD_ESCAPE.sub(r"\\\\", chunk)
+        slashed = _ESCAPE.sub(lambda m: m[0] if m[1] else r"\\", chunk)
         for text in (chunk, slashed, _QUOTE.sub(lambda m: m[1] or r"\"", slashed)):
             try:
                 value, _ = _JSON.raw_decode(text)
@@ -259,11 +260,6 @@ class ObjectStream:
 
 
 # ---------- 核对 ----------
-
-#: 合法转义恰好与 LaTeX 命令同形时，JSON 解析会把它们变成控制字符
-_CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f"})
-_LATEX_CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f", "\t": r"\t", "\r": r"\r"})
-_LATEX_NEWLINE = re.compile(r"\n(?=(?:u|abla|eq?|ot|i|parallel|mid)(?![a-z]))")
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,21 +307,19 @@ def skip_unreadable(saved: Any) -> None:  # noqa: ANN401 -- 任意 JSON 值
             skip_unreadable(item)
 
 
-def _mend(value: Any, name: str = "", *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
-    """还原被 JSON 转义误解成控制字符的 LaTeX 命令，统一引号，写成 null 的字段当作没写。
-
-    ``name`` 是所在的字段。
-    """
+def _mend(value: Any, name: str = "") -> Any:  # noqa: ANN401 -- 任意 JSON 值
+    """理顺助手写的字，写成 null 的字段当作没写；``name`` 是所在的字段。"""
     if isinstance(value, str):
-        if latex:
-            return _LATEX_NEWLINE.sub(r"\\n", value).translate(_LATEX_CONTROL)
-        text = value.translate(_CONTROL)
-        return text if name == "quote" else curled(text)
+        if name in FORMULAS:
+            return formula(value)
+        return unescaped(value) if name == "quote" else typeset(value)
     if isinstance(value, list):
-        return [_mend(item, name, latex=latex) for item in value]
+        return [_mend(item, name) for item in value]
     if isinstance(value, dict):
+        # 引语块的正文就是原文。
+        verbatim = "text" if value.get("type") == "quote" else ""
         return {
-            key: _mend(item, key, latex=latex or key in {"latex", "symbol"})
+            key: _mend(item, "quote" if key == verbatim else key)
             for key, item in value.items()
             if item is not None
         }
