@@ -2,19 +2,23 @@
 
 一次只回答一问，其余排队。内容每写成一块就存盘，所以停止、失败或重启都不丢已有的块；
 重启后没答完的一律视为已停止，不会残留「进行中」。磁盘写不进去时，新的一问不开始，正在
-答的停下并说明原因。只能在事件循环线程使用。
+答的停下并说明原因。哪一段的存档读不出来，就只有那一段打不开，存档原样留着。只能在事件
+循环线程使用。
 """
 
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import secrets
 import time
 from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from texlate.core.fs import UnreadableError
 from texlate.server.explore.ask import Answering, AskError, mentioned
 from texlate.server.explore.cards import dressed, library_cards
 from texlate.server.explore.excerpt import clip
@@ -24,9 +28,9 @@ from texlate.server.explore.shelf import Desk
 from texlate.server.explore.storage import ExploreStore
 from texlate.server.explore.suggest import suggestions
 from texlate.server.explore.threads import FOLDER, KEPT, Record
-from texlate.server.http import _api_error
+from texlate.server.http import _api_error, _ApiError
 from texlate.server.local_agents import AgentError
-from texlate.server.schemas.explore import AskList, AskThread
+from texlate.server.schemas.explore import AskList, AskSummary, AskThread
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.sources import Sources
     from texlate.server.routers.deps import AppDeps
-    from texlate.server.schemas.explore import AskRequest, AskSummary, PaperCard
+    from texlate.server.schemas.explore import AskRequest, PaperCard
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,13 @@ _UNFINISHED: Final = {
 _FULL: Final = {
     "zh": "写不进磁盘，请先腾出一些空间",
     "en": "Could not write to the disk. Please free some space first",
+}
+#: 存档读不出来的几种常见原因
+_UNREAD: Final = {
+    errno.EACCES: "没有读取它的权限",
+    errno.EPERM: "没有读取它的权限",
+    errno.EMFILE: "打开的文件太多，请过一会儿再试",
+    errno.ENFILE: "打开的文件太多，请过一会儿再试",
 }
 
 
@@ -65,6 +76,18 @@ class _Entry:
         plans = [work.plan for work in record.work if work.plan]
         read = tuple(frozenset(pick.paper for pick in plan.papers) for plan in plans)
         return cls(record.summary, asked, read, record.deleted_at is not None)
+
+    @classmethod
+    def unreadable(cls, thread_id: str, at: float) -> _Entry:
+        """存档读不出来的一段：只知道有它，和它最后一次存盘的时间。"""
+        row = AskSummary(
+            id=thread_id, title="", turns=0, status="unreadable", updated_at=at
+        )
+        return cls(row, (), (), deleted=False)
+
+    @property
+    def lost(self) -> bool:
+        return self.summary.status == "unreadable"
 
 
 class AskService:
@@ -262,25 +285,32 @@ class AskService:
     # ---------- 存档 ----------
 
     async def _open(self, tenant: str) -> Corpus:
-        """首次使用时读一遍全部存档；返回当前的论文库。"""
-        if not self._opened:
-            found = await asyncio.to_thread(self._load)
-            if not self._opened:
-                self._index, self._opened = found, True
+        """首次使用时读一遍全部存档，读不出来的以后每次再试；返回当前的论文库。"""
+        lost = [key for key, entry in self._index.items() if entry.lost]
+        if lost or not self._opened:
+            found = await asyncio.to_thread(self._load, lost if self._opened else None)
+            known = {key: it for key, it in self._index.items() if not it.lost}
+            self._index, self._opened = found | known, True
         return await self._deps.corpus.load(tenant)
 
-    def _load(self) -> dict[str, _Entry]:
-        """上次没答完的记为已停止，删掉太久的清理掉。"""
+    def _load(self, wanted: Iterable[str] | None) -> dict[str, _Entry]:
+        """读这几段的存档，不给就读全部；删掉太久的清理掉。"""
+        if wanted is None:
+            wanted = [name.split("/")[1] for name in self._store.names(FOLDER)]
         index: dict[str, _Entry] = {}
-        for name in self._store.names(FOLDER):
-            record = self._store.read(Record, name)
-            if record is None or not record.talk.turns:
+        for thread_id in wanted:
+            name = f"{FOLDER}/{thread_id}"
+            if (at := self._store.saved_at(name)) is None:
+                continue
+            try:
+                record = self._read(thread_id)
+            except _ApiError:
+                index[thread_id] = _Entry.unreadable(thread_id, at)
                 continue
             if record.deleted_at and record.deleted_at < time.time() - KEPT:
                 self._store.delete(name)
-                continue
-            _wake(record)
-            index[record.talk.id] = _Entry.of(record)
+            else:
+                index[record.talk.id] = _Entry.of(record)
         return index
 
     def _record(self, thread_id: str, *, deleted: bool = False) -> Record:
@@ -289,10 +319,24 @@ class AskService:
         if entry and entry.deleted == deleted:
             if live := self._live.get(thread_id):
                 return live
-            if record := self._store.read(Record, f"{FOLDER}/{thread_id}"):
-                _wake(record)
-                return record
+            if self._store.saved_at(f"{FOLDER}/{thread_id}") is not None:
+                return self._read(thread_id)
         raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
+
+    def _read(self, thread_id: str) -> Record:
+        """从盘上读一段对话，没答完的记为已停止；读不出来时说明原因，存档不动。"""
+        name, why = f"{FOLDER}/{thread_id}", "内容不完整，或是更新的版本写下的"
+        try:
+            record = self._store.read(Record, name)
+        except UnreadableError as exc:
+            code = getattr(exc.__cause__, "errno", None)
+            record, why = None, _UNREAD.get(code, "磁盘没有把它读出来")
+        if record is None or not record.talk.turns:
+            path = _shown(self._store.root / f"{name}.json")
+            text = f"这段对话读不出来：{why}。存档没有动过，还在 {path}"
+            raise _api_error(500, text, "internal")
+        record.halt(at=record.talk.updated_at)
+        return record
 
     def _change(self, record: Record, change: Callable[[Record], None]) -> None:
         """改一段对话：先存下改好的一份，存得进去才算数，不会留下一半的改动。"""
@@ -337,9 +381,10 @@ class AskService:
         )
 
 
-def _wake(record: Record) -> None:
-    """刚从盘上读出来的对话没有哪一问在答；还写着在答的，是最后一次存盘以后就停下了。"""
-    record.halt(at=record.talk.updated_at)
+def _shown(path: Path) -> str:
+    """给人看的路径，个人目录写作 ``~``。"""
+    home = Path.home()
+    return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
 
 
 def _cause(exc: BaseException) -> BaseException:

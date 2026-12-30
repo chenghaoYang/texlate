@@ -420,12 +420,15 @@ class AskRequest(BaseModel):
 
 
 class AskSummary(_Out):
-    """对话列表中的一行。"""
+    """对话列表中的一行。
+
+    ``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。
+    """
 
     id: str
     title: str
     turns: int
-    status: Literal["queued", "running", "done", "error", "stopped"]
+    status: Literal["queued", "running", "done", "error", "stopped", "unreadable"]
     updated_at: float
 
 

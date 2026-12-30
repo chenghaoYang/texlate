@@ -99,7 +99,7 @@ export interface components {
     };
     AskSummary: {
       id: string;
-      status: "queued" | "running" | "done" | "error" | "stopped";
+      status: "queued" | "running" | "done" | "error" | "stopped" | "unreadable";
       title: string;
       turns: number;
       updated_at: number;

@@ -526,7 +526,7 @@
         "type": "object"
       },
       "AskSummary": {
-        "description": "对话列表中的一行。",
+        "description": "对话列表中的一行。\n\n``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。",
         "properties": {
           "id": {
             "title": "Id",
@@ -538,7 +538,8 @@
               "running",
               "done",
               "error",
-              "stopped"
+              "stopped",
+              "unreadable"
             ],
             "title": "Status",
             "type": "string"
