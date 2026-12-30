@@ -91,6 +91,8 @@ export default function ReadingPane(props: Props) {
     let pane!: HTMLElement;
     let scroller!: HTMLDivElement;
     let article!: HTMLElement;
+    /** 和版心一样宽、没有高度的一条，用来盯版心的宽 */
+    let gauge!: HTMLDivElement;
     let body!: HTMLDivElement;
 
     const [doc, setDoc] = createSignal<ReadingDocument>();
@@ -332,13 +334,13 @@ export default function ReadingPane(props: Props) {
         const bleed = px("--read-bleed") || 0;
         column = article.offsetWidth;
         setRoom((scroller.clientWidth - column) / 2 - bleed);
-        const { align } = typeLook();
+        const { align, second } = typeLook();
         const letters = column / (view() === "side" ? 2 : 1) / em;
         pane.dataset.align =
             align !== "auto" ? align : letters >= EVEN ? "han" : "start";
         const now = [column, bleed, px("letter-spacing") || 0]
             .map((size) => (size / em).toFixed(2))
-            .concat(style.fontFamily, view())
+            .concat(style.fontFamily, style.fontWeight, view(), `${second}`)
             .join();
         if (now === fitted) return;
         fitted = now;
@@ -366,7 +368,8 @@ export default function ReadingPane(props: Props) {
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
-        watch.observe(article);
+        // 量宽表会改变正文的高，盯着正文自己会在同一帧里再被叫醒一次
+        watch.observe(gauge);
         onCleanup(() => watch.disconnect());
         document.fonts?.addEventListener("loadingdone", inked);
         onCleanup(() =>
@@ -469,6 +472,7 @@ export default function ReadingPane(props: Props) {
                     class="read-page"
                     classList={{ ready: ready() }}
                 >
+                    <div ref={(node) => (gauge = node)} />
                     <Show when={doc()}>
                         {(shown) => (
                             <Masthead
