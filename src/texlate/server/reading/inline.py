@@ -126,15 +126,15 @@ class InlineReader:
             if part.get("children"):
                 continue
             found = [self.labels.get(key) for key in wanted]
-            name, numbers = ref_text(style, found, lang)
+            name, numbers, others = ref_text(style, found, lang)
             before, after = _around(parts, index)
             said = _KIND_WORD.search(before)
-            if said is None or not _fits(said[0], found):
-                part["text"] = named(name, numbers)
+            if said is None or not _fits(said[0], next(filter(None, found), None)):
+                part["text"] = named(name, numbers) + others
                 continue
             closing = _AFTER_NUMBER.match(after)
             tail = closing[0] if closing and _closes(said[0], closing[0]) else ""
-            part["text"] = f"{said[0]}{numbers}{tail}"
+            part["text"] = f"{said[0]}{numbers}{tail}{others}"
             parts[index - 1] = before[: said.start()]
             if tail:
                 parts[index + 1] = after[len(tail) :]
@@ -150,12 +150,11 @@ def _around(parts: list[Inline], index: int) -> tuple[str, str]:
     )
 
 
-def _fits(word: str, labels: Sequence[Label | None]) -> bool:
+def _fits(word: str, label: Label | None) -> bool:
     """「提示格式（3）」末字碰巧也是叫法；与标签的种类对不上就不算叫法。"""
-    kinds = {label.kind for label in labels if label}
     start = word.lower()
     said = next((kind for kind, w in _KIND_OF.items() if start.startswith(w)), None)
-    return not kinds or said is None or said in kinds
+    return label is None or said in {None, label.kind}
 
 
 def _closes(opening: str, closing: str) -> bool:

@@ -83,20 +83,27 @@ def _name(label: Label, lang: Lang) -> str:
     return kind_name("appendix" if lettered else label.kind, lang)
 
 
-def ref_text(style: str, labels: Sequence[Label | None], lang: Lang) -> tuple[str, str]:
-    r"""引用处显示的（叫法，编号）；``\ref`` 一类只显示编号的命令，叫法为空。"""
+def ref_text(
+    style: str, labels: Sequence[Label | None], lang: Lang
+) -> tuple[str, str, str]:
+    r"""引用处显示的（叫法，编号，其余）；``\ref`` 一类只显示编号的命令，叫法为空。
+
+    同一种的编号写在一起。一次引用几种时，第一种以外的连叫法一起写在「其余」里：
+    「图 3、5、表 1」要是写成「图 3、1、5」，会让人去找图 1。
+    """
+    groups: dict[str, list[str]] = {}
     # 几个标签里只有个别找不到时略去它们，全找不到才写问号
-    shown = []
     for label in [label for label in labels if label] or labels:
         number = label.number if label else ""
+        bare = label is None or style in _BARE or style == "eqref"
         equation = label is not None and label.kind == "equation"
         bracket = number and (style == "eqref" or (equation and style not in _BARE))
-        shown.append(f"({number})" if bracket else number or "?")
-    numbers = ("、" if lang == "zh" else ", ").join(shown)
-    first = next((label for label in labels if label), None)
-    if first is None or style in _BARE or style == "eqref":
-        return "", numbers
-    return _name(first, lang), numbers
+        group = groups.setdefault("" if bare else _name(label, lang), [])
+        group.append(f"({number})" if bracket else number or "?")
+    comma = "、" if lang == "zh" else ", "
+    shown = [(name, comma.join(numbers)) for name, numbers in groups.items()]
+    (name, numbers), *others = shown or [("", "")]
+    return name, numbers, "".join(comma + named(*other) for other in others)
 
 
 def named(name: str, numbers: str) -> str:
