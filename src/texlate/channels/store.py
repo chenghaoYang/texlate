@@ -11,7 +11,7 @@ import logging
 import secrets
 import threading
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
@@ -31,7 +31,7 @@ from texlate.channels.schema import (
 )
 from texlate.channels.validate import validate_model
 from texlate.core.config import env_raw
-from texlate.core.fs import atomic_json
+from texlate.core.fs import UnreadableError, atomic_json, read_saved, set_aside
 from texlate.xlat.client import normalize_base_url
 
 if TYPE_CHECKING:
@@ -39,12 +39,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-
-def _quarantine(path: Path, why: str, *args: object) -> None:
-    """将损坏的配置文件重命名隔离为 ``*-invalid-<rand>`` 并记录告警。"""
-    bad = path.with_name(f"{path.stem}-invalid-{secrets.token_hex(4)}{path.suffix}")
-    path.rename(bad)
-    log.warning(why, *args, bad.name)
+_SHOWN: Final = "翻译渠道的设置"
 
 
 def _load_channel_tolerant(raw: object) -> ChannelRecord | None:
@@ -185,45 +180,46 @@ class ChannelStore:
         """读取 ``channels.json`` 并返回深拷贝的强类型 ``ChannelsFile``。
 
         文件不存在返回空配置；JSON 损坏时隔离文件并返回空配置；版本号不匹配时
-        告警并返回空配置；单条损坏渠道丢弃不影响其余条目。
+        告警并返回空配置；单条损坏渠道丢弃不影响其余条目。一时读不出来抛
+        ``UnreadableError``，文件不动。
         """
         try:
             st = self.path.stat()
             sig: tuple[int, int] | None = (st.st_mtime_ns, st.st_size)
-        except OSError:
+        except FileNotFoundError:
             sig = None
+        except OSError as e:
+            raise UnreadableError(_SHOWN) from e
         with self._load_lock:
             if self._load_cache is not None and self._load_cache[0] == sig:
                 return self._load_cache[1].model_copy(deep=True)
-            data = self._load_v2() if sig is not None else ChannelsFile()
+            data, trouble = self._load_v2()
             self._load_cache = (sig, data)
-            return data.model_copy(deep=True)
+        # 先放开锁、记住结果再写日志：日志脱敏要用渠道里的密钥，会再来读一遍。
+        if trouble:
+            log.warning("channels.json %s", trouble)
+        return data.model_copy(deep=True)
 
-    def _load_v2(self) -> ChannelsFile:
-        """读取并容错解析 v2 ``channels.json``。"""
+    def _load_v2(self) -> tuple[ChannelsFile, str]:
+        """读取并容错解析 v2 ``channels.json``；第二项是要记进日志的问题。"""
+        text = read_saved(self.path, _SHOWN)
+        if text is None:
+            return ChannelsFile(), ""
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (
-            OSError,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
-            RecursionError,
-        ) as e:
-            _quarantine(self.path, "channels.json 损坏（%s）→ quarantined as %s", e)
-            return ChannelsFile()
+            raw = json.loads(text.decode("utf-8"))
+        except (ValueError, RecursionError) as e:
+            kept = set_aside(self.path).name
+            return ChannelsFile(), f"损坏（{e}）→ quarantined as {kept}"
         if not isinstance(raw, dict) or raw.get("version") != SCHEMA_VERSION:
-            log.warning(
-                "channels.json version 非法（%s）→ 按空表处理",
-                raw.get("version") if isinstance(raw, dict) else type(raw).__name__,
-            )
-            return ChannelsFile()
+            found = raw.get("version") if isinstance(raw, dict) else type(raw).__name__
+            return ChannelsFile(), f"version 非法（{found}）→ 按空表处理"
         items = raw.get("channels")
         items = items if isinstance(items, list) else []
         channels = _dedupe_ids(
             [c for c in (_load_channel_tolerant(i) for i in items) if c is not None]
         )
         route = _load_route_tolerant(raw.get("route"), channels)
-        return ChannelsFile(version=SCHEMA_VERSION, channels=channels, route=route)
+        return ChannelsFile(version=SCHEMA_VERSION, channels=channels, route=route), ""
 
     def save(
         self,
