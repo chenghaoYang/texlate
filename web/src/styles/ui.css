@@ -85,18 +85,26 @@
 }
 /* 零宽空格挡住 WebKit 画错位置的间隙，也让换行落在间隙处，行首不会多出空 */
 .gap-s::before,
-.gap-e::after,
-.gap-0::before,
-.gap-0::after {
+.gap-e::after {
     content: "\200b";
 }
-/* 标题的断点由 wbr 给，间隙处和标点后面都不许断，换成不可断开的零宽字符 */
+/* 不可断开的零宽字符：脚注号两边不留空也不换行。标题的断点由 wbr 给，间隙处和标点后面都不许断 */
+.gap-0::before,
+.gap-0::after,
 .ui-join::before,
 .ui-words .gap-e::after {
     content: "\2060";
 }
 .squeeze {
     margin-inline-end: -0.5em;
+}
+/* 公式和紧挨着它的标点写在一行，见 text/typeset.ts。WebKit 看后面那一块的父元素来决定能不能
+   断，所以整个设成不换行，只把长公式的第二块起放开 */
+.glue {
+    white-space: nowrap;
+}
+.glue-free {
+    white-space: normal;
 }
 
 /* ---------- 论文图，见 ui/figures.ts ---------- */

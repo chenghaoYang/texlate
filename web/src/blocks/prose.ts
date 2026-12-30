@@ -9,7 +9,7 @@ import {
     type TokenizerExtension,
     type Tokens,
 } from "marked";
-import { titleWords } from "../text/typeset";
+import { keepUnits, titleWords } from "../text/typeset";
 
 export interface MathToken {
     type: "math";
@@ -214,10 +214,8 @@ const loose = (west: string) =>
 const LOOSE = loose(WEST);
 /** 百分号后面的间隙浏览器不给，要等 typeset 来补，所以只在成段的文字里收 */
 const LOOSE_UNITS = loose(`${WEST}%‰°℃`);
-/** 数和后面的单位写在同一行，如「14.5 ms」 */
-const UNIT = /(?<=\d) (?=[\p{Script=Latin}µ°]{1,3}(?![\p{Script=Latin}\d]))/gu;
-const glue = (text: string) => text.replace(UNIT, "\u00a0");
-export const tighten = (text: string): string => glue(text.replace(LOOSE, ""));
+export const tighten = (text: string): string =>
+    keepUnits(text.replace(LOOSE, ""));
 
 /** 空格常落在加粗、公式的边上，所以把一段的文字连起来看，再各自改回去 */
 function tightenAll(tokens: Token[]): Token[] {
@@ -236,26 +234,31 @@ function tightenAll(tokens: Token[]): Token[] {
                 });
                 whole += (token as Tokens.Text).text;
             } else if (token.type === "math" || token.type === "codespan") {
-                whole += "x";
+                whole += /^[-+\d.,]+$/.test((token as MathToken).text)
+                    ? "0"
+                    : "x";
             } else whole += "\n";
         }
     };
     walk(tokens);
+    whole = keepUnits(whole);
     const cuts = [...whole.matchAll(LOOSE_UNITS)].map(
         (hit) => [hit.index, hit.index + hit[0].length] as const,
     );
     for (const { token, from } of leaves)
-        token.text = glue(
-            [...token.text.matchAll(/ +|[^ ]+/g)]
-                .filter(
-                    (run) =>
-                        !cuts.some(
-                            ([a, b]) =>
-                                a <= from + run.index && from + run.index < b,
-                        ),
-                )
-                .join(""),
-        );
+        token.text = [
+            ...whole
+                .slice(from, from + token.text.length)
+                .matchAll(/ +|[^ ]+/g),
+        ]
+            .filter(
+                (run) =>
+                    !cuts.some(
+                        ([a, b]) =>
+                            a <= from + run.index && from + run.index < b,
+                    ),
+            )
+            .join("");
     return tokens;
 }
 const STOPS = "，。、；：？！）」』》”’.,;:!?)\\]";
