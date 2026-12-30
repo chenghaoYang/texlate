@@ -468,6 +468,13 @@ def test_a_title_may_only_use_numbers_the_reader_can_find_in_the_story() -> None
     assert _story("cover", said, _SHOWN, **titles).title == "先验再猜"
 
 
+def test_a_story_titled_by_a_question_has_more_room() -> None:
+    asked = "把检索和重排合在一次前向里做，长文档上还能不能保住准确率？"
+    assert _story("question", headline=asked).title == asked
+    assert _story("gap", headline=asked).title == asked
+    assert _story("cover", headline=asked).title == ""
+
+
 def test_a_number_story_is_titled_by_the_number() -> None:
     assert _story("number", headline="快2.3倍", spare="2.3倍").title == "2.3倍"
     assert _story("number", headline="2.3×").title == "2.3×"

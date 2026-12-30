@@ -30,7 +30,8 @@ if TYPE_CHECKING:
 _LIMIT: Final = 600
 #: 标题最宽多少，以汉字计；没有这么短的才用后一个数以内的
 _TITLE: Final = {"zh": (18, 24), "en": (30, 38)}
-_NUMBER, _QUESTION = (9, 12), (26, 34)
+_ASKED: Final = {"zh": (26, 34), "en": (30, 38)}
+_NUMBER: Final = (9, 12)
 _FIGURE_FIRST: Final = re.compile(r"[<>~≈+−-]?\d")
 #: 各种版式少了它就不成立的那一块；其余的有一张图或表就行
 _NEEDED: Final[dict[Format, str]] = {"thread": "timeline", "versus": "table"}
@@ -115,9 +116,10 @@ def _proofread(
 
 def _title(options: Sequence[str], kind: Format, lang: str) -> str:
     """第一个够短的标题；都太长就用短的那个，长得放不下的不用。"""
-    limits = {"number": _NUMBER, "gap": _QUESTION}.get(kind, _TITLE[lang])
+    limits = (_ASKED if kind in {"gap", "question"} else _TITLE)[lang]
     named = [option.rstrip("。.") for option in options if option]
     if kind == "number":
+        limits = _NUMBER
         named = [option for option in named if _FIGURE_FIRST.match(option)]
     fitting = (x for limit in limits for x in named if width(x) <= limit)
     return next(fitting, "")
