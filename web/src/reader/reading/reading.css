@@ -320,6 +320,10 @@
     text-autospace: no-autospace;
     hanging-punctuation: none;
 }
+/* 代码和网址里多一个连字符就是另一个名字 */
+.read-type :is(code, .read-link) {
+    hyphens: manual;
+}
 .read-raw {
     color: var(--read-ink-2);
     white-space: pre-wrap;
