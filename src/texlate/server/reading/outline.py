@@ -116,12 +116,14 @@ _NEW_THEOREM: Final = re.compile(
     r"\\(?:sp)?newtheorem(?P<star>\*?)\s*\{(?P<name>[^{}]*)\}\s*(?:\[(?P<shared>[^\]]*)\])?"
     r"\s*\{(?P<title>[^{}]*)\}\s*(?:\[(?P<parent>[^\]]*)\])?"
     r"|\\declaretheorem\s*(?:\[(?P<options>[^\]]*)\])?\s*\{(?P<declared>[^{}]*)\}"
-    r"|\\newtcbtheorem\s*(?:\[[^\]]*\])?\s*\{(?P<box>[^{}]*)\}\s*\{(?P<shown>[^{}]*)\}"
+    r"|\\newtcbtheorem\s*(?:\[(?P<counting>[^\]]*)\])?\s*\{(?P<box>[^{}]*)\}"
+    r"\s*\{(?P<shown>[^{}]*)\}"
 )
-#: ``\declaretheorem`` 的选项 → 含义；同一含义有几种写法。
+#: ``\declaretheorem`` 与 ``\newtcbtheorem`` 的选项 → 含义；同一含义有几种写法。
 _THEOREM_OPTIONS: Final = {
-    **dict.fromkeys(("numberwithin", "within", "parent"), "parent"),
+    **dict.fromkeys(("numberwithin", "within", "parent", "number within"), "parent"),
     **dict.fromkeys(("sibling", "numberlike", "sharenumber"), "shared"),
+    **dict.fromkeys(("use counter", "use counter*", "use counter from"), "shared"),
     **dict.fromkeys(("name", "title", "heading"), "title"),
     "numbered": "numbered",
 }
@@ -398,7 +400,7 @@ class _Walker:
         text = f"{rules}\n{self.source.packages}\n{self.view}"
         for match in _NEW_THEOREM.finditer(text):
             name = (match["name"] or match["declared"] or match["box"] or "").strip()
-            found = _theorem_options(match["options"] or "")
+            found = _theorem_options(match["options"] or match["counting"] or "")
             title = match["title"] or match["shown"] or found.get("title")
             shared = (match["shared"] or found.get("shared") or "").strip()
             parent = (match["parent"] or found.get("parent") or "").strip()
@@ -449,6 +451,7 @@ class _Walker:
             env.number = self.counters.step(counter) if counter else ""
             title = self.out.theorems[theorem]
             self.current = Label("theorem", env.number, match.start(), title)
+            self._boxed(env)
         elif name == "subequations":
             number = self.counters.step("equation")
             self.current = Label("equation", number, env.start)
@@ -469,6 +472,15 @@ class _Walker:
         spans, _ = read_arguments(self.view, env.inner, spec_of(env.name).signature)
         name = self.view[slice(*spans[1])].strip() if spans[1] else ""
         return name if name in self.out.theorems else ""
+
+    def _boxed(self, env: Env) -> None:
+        r"""``\newtcbtheorem`` 的定理把标签写在第三个参数里。"""
+        spec = spec_of(env.name, self.custom)
+        if not spec.prefix:
+            return
+        spans, _ = read_arguments(self.view, env.inner, spec.signature)
+        if spans[2] and (key := self.view[slice(*spans[2])].strip()):
+            self.out.labels[spec.prefix + key] = self.current
 
     def _long_table(self, env: Env) -> None:
         """跨页长表；带星号的和写明不编号的不占编号。"""
@@ -708,7 +720,7 @@ def _kind(match: re.Match[str]) -> str:
 
 
 def _theorem_options(text: str) -> dict[str, str]:
-    r"""``\declaretheorem`` 的方括号选项 → 上级计数器、共用计数器、叫法。"""
+    """定理的方括号选项 → 上级计数器、共用计数器、叫法。"""
     pairs = (part.partition("=") for part in text.split(","))
     return {
         _THEOREM_OPTIONS[key.strip()]: value.strip().strip("{}")

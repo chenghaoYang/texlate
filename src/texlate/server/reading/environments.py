@@ -106,25 +106,29 @@ _STEP: Final = re.compile(
 _USED: Final = re.compile(
     r"\b(?:auto counter|use counter(?: from|\*)?\s*=\s*([^,\]]+))"
 )
+#: ``\newtcbtheorem`` 的必选参数个数。
+_BOX_GROUPS: Final = 4
 #: ``\newenvironment`` 一族最多两个方括号：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
 class EnvSpec:
-    """一个环境的写法。
-
-    ``base`` 是它里面套着的标准环境，标准环境自己为空；``title`` 是方框或证明的标题，
-    ``lead`` 是定义写在内容前面的文字，其中 ``#1`` 指第一个参数，``default`` 是它的
-    缺省值；``counter`` 是每用一次就加一的计数器。
-    """
+    """一个环境的写法；``#1`` 指它的第一个参数。"""
 
     signature: str = ""
+    #: 里面套着的标准环境；标准环境自己为空。
     base: str = ""
+    #: 方框或证明的标题。
     title: str = ""
+    #: 每用一次就加一的计数器。
     counter: str = ""
+    #: 定义写在内容前面的文字。
     lead: str = ""
+    #: 第一个参数的缺省值。
     default: str = ""
+    #: 标签的开头，后面接着写在第三个参数里的名字。
+    prefix: str = ""
 
 
 def spec_of(name: str, custom: Mapping[str, EnvSpec] | None = None) -> EnvSpec:
@@ -316,10 +320,15 @@ def _framed(view: str, pos: int) -> _Found:
 
 
 def _numbered_box(view: str, pos: int) -> _Found:
-    r"""``\newtcbtheorem{名字}{叫法}{选项}{前缀}``；使用时写标题和标签两个参数。"""
+    r"""``\newtcbtheorem[…]{名字}{叫法}{选项}{前缀}``；使用时写标题和标签两个参数。"""
     _, pos = _options(view, pos, 1)
-    name = _group(view, pos)
-    return (name[0].strip(), EnvSpec("omm", "tcolorbox", "#2")) if name else None
+    groups: list[str] = []
+    while len(groups) < _BOX_GROUPS and (found := _group(view, pos)):
+        groups.append(found[0].strip())
+        pos = found[1]
+    if len(groups) < _BOX_GROUPS:
+        return None
+    return groups[0], EnvSpec("omm", "tcolorbox", "#2", prefix=f"{groups[-1]}:")
 
 
 def _list(view: str, pos: int) -> _Found:

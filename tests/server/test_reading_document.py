@@ -515,6 +515,30 @@ def test_words_written_by_an_environment_come_before_its_content(
     assert sketch(doc["blocks"]) == opening
 
 
+def test_boxed_theorems_carry_names_numbers_titles_and_labels(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\section{Results}"
+        f"\\begin{{finding}}{{A title}}{{one}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{finding}}{{}}{{}}\\label{{two}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{advice}}{{Another title}}{{one}}{LONG}\\end{{advice}}\n\n"
+        f"See \\cref{{fi:one}}, \\ref{{two}} and \\ref{{ad:one}}. {LONG}",
+        r"\usepackage{tcolorbox}"
+        r"\newtcbtheorem[number within=section]{finding}{Finding}"
+        r"{colback=white,fonttitle={\bfseries}}{fi}"
+        r"\newtcbtheorem[use counter from=finding]{advice}{Advice}{}{ad}",
+    )
+    assert lines[1:] == [
+        "发现 1.1 译A title",
+        f"  {LONG}",
+        "发现 1.2",
+        f"  译{LONG}",
+        "Advice 1.3 译Another title",
+        f"  {LONG}",
+        f"译See <发现1.1>, <1.2> and <1.3>. {LONG}",
+    ]
+
+
 def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> None:
     finding = (
         "\\newcounter{finding}\\newcommand{\\finding}[1]{\\refstepcounter{finding}"

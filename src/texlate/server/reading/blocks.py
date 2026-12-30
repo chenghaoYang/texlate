@@ -386,9 +386,11 @@ class BlockReader:
 
     def _theorem(self, env: Env) -> Block:
         title = self.paper.outline.theorems[env.theorem]
+        spans = self._arguments(env)
         if env.base == "restatable":
-            spans = self._arguments(env)
             span, start = spans[0] or spans[3], self._content(env)
+        elif spec_of(env.name, self.paper.environments).prefix:
+            span, start = spans[1], self._content(env)
         else:
             (span,), end = read_arguments(self.view, env.inner, "o")
             start = self.texts.after(env.inner, end)
