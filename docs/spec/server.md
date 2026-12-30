@@ -91,7 +91,7 @@ SQLite 版本 6 用 `execution_no` 区分同一任务的多次执行。TeX 构�
 
 `files` 表按规范 `kind` 登记产物路径、字节数与 `sha256` 摘要，客户端按 OpenAPI 生成的 `KIND_URL`/`URL_KIND` 映射请求与校验。中文 PDF 缺失时仍可能保留译后源码或编译日志，客户端不得仅凭终态假定全部文件齐备。
 
-`server/sweep.py` 基于 `retention_days` 与 `retention_max_gb` 对终态任务执行过期与容量清理。用户文献收藏存储在 SQLite `kept_refs` 表中并保存条目快照，不受任务工作目录清理影响。任务删除同步清理数据库记录与产物目录；取消、恢复与清理流程均先停止新任务再等待活跃工作退出后释放资源。
+`server/sweep.py` 基于 `retention_days` 与 `retention_max_gb` 对终态任务执行过期与容量清理。用户文献收藏存储在 SQLite `kept_refs` 表中并保存条目快照，不受任务工作目录清理影响。PDF 上的高亮存在 `highlights` 表，也不受工作目录清理影响，随任务一起删除：`GET /api/task/{task_id}/highlights` 返回两侧的全部，`PUT` 同一路径只交 `put` 和 `drop` 里有变化的，每处不超过 256 KB。任务删除同步清理数据库记录与产物目录；取消、恢复与清理流程均先停止新任务再等待活跃工作退出后释放资源。
 
 ## 验证入口
 

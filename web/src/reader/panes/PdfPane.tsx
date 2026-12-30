@@ -42,8 +42,10 @@ import {
     type PdfPaneProps,
 } from "../pdf/pdfAnchors";
 import { usePdfCards } from "../pdf/pdfCards";
+import { h } from "../pdf/strings";
 import FindBar from "./FindBar";
 import { t } from "../../i18n";
+import { toast } from "../../stores/toastStore";
 
 const clampViewportFrac = (v?: number): number =>
     v != null && Number.isFinite(v) ? Math.min(Math.max(v, 0.12), 0.78) : 0.18;
@@ -262,6 +264,7 @@ export default function PdfPane(props: PdfPaneProps) {
     };
 
     onMount(() => {
+        const kept = untrack(() => props.highlights);
         const s = createPdfSession({
             url: untrack(() => props.url),
             container: containerEl,
@@ -273,6 +276,12 @@ export default function PdfPane(props: PdfPaneProps) {
                 props.onReady?.(handle);
                 // Tier 1：仅扫当前视口页 ±2（打开 100 页仅扫 ≤5 页）
                 destIndex.scanWindow(s.pageNumber());
+            },
+            highlights: kept && {
+                ...kept,
+                side: untrack(() => props.side),
+                onLost: (count) =>
+                    toast.err(h.lost(count), { key: "highlights:lost" }),
             },
         });
         sentOverlay = createPdfSentOverlay(s);
@@ -411,17 +420,6 @@ export default function PdfPane(props: PdfPaneProps) {
             }
             ro?.disconnect();
         });
-    });
-
-    // 批注只在这个窗口里，没下载就关掉会丢，先问一声
-    createEffect(() => {
-        if (!session()?.hasAnnot()) return;
-        const ask = (e: BeforeUnloadEvent) => {
-            e.preventDefault();
-            return (e.returnValue = t.pane.annotLeaveConfirm);
-        };
-        window.addEventListener("beforeunload", ask);
-        onCleanup(() => window.removeEventListener("beforeunload", ask));
     });
 
     // 文档标题上报
