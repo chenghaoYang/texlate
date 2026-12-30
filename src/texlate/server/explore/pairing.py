@@ -42,6 +42,13 @@ _ROLES: Final = {
 }
 #: 名字到括号、逗号为止，后面的是条件
 _HEAD: Final = re.compile(r"[（(，,：:]")
+_HAN: Final = re.compile(r"[\u4e00-\u9fff]")
+_COMMON: Final = re.compile(r"\b[a-z]+\b")
+#: 拿来作比较的那一个：“Relative to Full Image, TF reduces…”说的是别人
+_COMPARED: Final = re.compile(
+    r"\b(?i:relative to|compared (?:to|with)|than|over|versus|vs\.?|against|unlike)\s+"
+    r"(?:the\s+)?(?:[A-Z0-9][\w.+-]*\s?)+"
+)
 #: 表格一行的行名：到第一个单独的数为止
 _ROW_NAME: Final = re.compile(r"(?:(?!\s[^\w\s(\[]*\d).)*")
 #: 没写名字，却可能就在说这一项；“our approach (LiteFrame)”已经写明了是谁
@@ -155,8 +162,8 @@ def _of_a_rival(said: Said, cite: Cite, rivals: Sequence[_Rivals]) -> bool:
 def _names_a_rival(sentence: str, rivals: Sequence[_Rivals]) -> bool:
     if _STANDS_IN.search(sentence):
         return False
-    words = _words(sentence)
-    proper = _words(*_PROPER.findall(sentence)) | words & {*_ROLES.values()}
+    words, about = _words(sentence), _COMPARED.sub(" ", sentence)
+    proper = _words(*_PROPER.findall(about)) | _words(about) & {*_ROLES.values()}
     return any(
         not axis.mine & words and any(other <= proper for other in axis.others)
         for axis in rivals
@@ -166,7 +173,15 @@ def _names_a_rival(sentence: str, rivals: Sequence[_Rivals]) -> bool:
 @lru_cache(maxsize=1024)
 def _head(name: str) -> frozenset[str]:
     """名字本身的词，不带后面的条件；条件前面没有英文时取全部。"""
-    return frozenset(_words(_HEAD.split(name)[0]) or _words(name))
+    return frozenset(_named(_HEAD.split(name)[0]) or _named(name))
+
+
+def _named(text: str) -> set[str]:
+    """当名字用的词；中文里夹着的小写英文只是普通名词，“挑 token”不叫 token。"""
+    if _HAN.search(text):
+        roles = {*_ROLES.values()}
+        text = _COMMON.sub(lambda word: word[0] if word[0] in roles else " ", text)
+    return _words(text)
 
 
 def _words(*texts: str) -> set[str]:
