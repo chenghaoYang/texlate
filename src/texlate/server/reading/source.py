@@ -292,12 +292,16 @@ def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
 
 
 def _comment_ends(text: str, shown: str) -> list[tuple[int, int]]:
-    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。"""
+    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。
+
+    下一行真是空行时留着：段落在那里结束，两个换行都在才认得出来。
+    """
     ends: list[tuple[int, int]] = []
     start = 0
     while (stop := text.find("\n", start)) >= 0:
         last = start + len(text[start:stop].rstrip()) - 1
-        if last >= start and text[last] != shown[last]:
+        commented = last >= start and text[last] != shown[last]
+        if commented and not _LINE_END.match(text, stop + 1):
             ends.append((stop, stop + 1))
         start = stop + 1
     return ends

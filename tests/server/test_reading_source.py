@@ -140,12 +140,16 @@ def test_inline_literals_are_shown_but_not_searched(tmp_path: Path) -> None:
 
 
 def test_only_real_blank_lines_separate_paragraphs(tmp_path: Path) -> None:
-    body = "one % note\n% whole line\ntwo\n\\iffalse\n\nold\n\\fi\nthree\n%\n\nfour"
+    body = (
+        "one % note\n% whole line\ntwo\n\\iffalse\n\nold\n\\fi\nthree\n%\n\n"
+        "four % note\n \nfive"
+    )
     source = _source(tmp_path, body)
     shown = source.shown[source.body : source.end]
     assert [part.split() for part in re.split(r"\n\s*\n", shown.strip())] == [
         ["one", "two", "three"],
         ["four"],
+        ["five"],
     ]
 
 
