@@ -40,9 +40,10 @@ final class Saved {
 
   func remember(_ url: URL) {
     guard Site.owns(url), let fragment = url.fragment(percentEncoded: true) else { return }
-    // 带着问题的地址会再问一次，带着编号的地址会再开始一次翻译，只记到所在的页
-    let page =
-      fragment.hasPrefix("/ask?") ? "/ask" : fragment.hasPrefix("/arxiv/") ? "/" : fragment
+    // 带着问题的地址会再问一次，带着编号的地址会再开始一次翻译，今日里带着日期与故事的地址
+    // 隔天就是旧的一期：都只记到所在的页
+    let plain = ["/ask?": "/ask", "/arxiv/": "/", "/discover?": "/discover"]
+    let page = plain.first { fragment.hasPrefix($0.key) }?.value ?? fragment
     store.set("#" + page, forKey: "page")
   }
 

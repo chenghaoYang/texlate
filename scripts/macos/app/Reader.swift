@@ -77,9 +77,19 @@ final class Reader: NSObject, NSApplicationDelegate, PageHost {
     case "notify": return notices.post(body, reply: reply)
     case "permission": return notices.permission(ask: body["ask"] as? Bool ?? false, reply: reply)
     case "notificationSettings": notices.openSettings()
+    case "reveal": return reply(reveal(body["path"] as? String ?? ""))
+    case "version":
+      return reply(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString"))
     default: NSLog("网页发来了不认识的消息：%@", type)
     }
     reply(nil)
+  }
+
+  /// 在访达里选中它；那里没有东西就答 false
+  private func reveal(_ path: String) -> Bool {
+    guard FileManager.default.fileExists(atPath: path) else { return false }
+    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    return true
   }
 
   /// 整页重新加载时，页面盖回启动时的底色，免得闪出系统材质

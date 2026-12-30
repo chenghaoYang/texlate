@@ -23,11 +23,14 @@ final class Menus: NSObject, NSMenuItemValidation {
   /// 菜单里归网页的一段，内容随命令表更新，前后与固定项目用分隔线隔开
   private final class Section {
     let menu: NSMenu
+    private let divided: Bool
     private let start = NSMenuItem.separator()
     private let end = NSMenuItem.separator()
 
-    init(_ menu: NSMenu) {
+    /// divided 为假时与前后的固定项目挨着，不画分隔线
+    init(_ menu: NSMenu, divided: Bool = true) {
       self.menu = menu
+      self.divided = divided
       menu.addItem(start)
       menu.addItem(end)
     }
@@ -40,13 +43,25 @@ final class Menus: NSObject, NSMenuItemValidation {
       // 系统会在有的菜单末尾自己加项目，并带上它自己的分隔线
       let next = menu.index(of: end) + 1
       let after = next < menu.numberOfItems && menu.item(at: next)?.isSeparatorItem == false
-      start.isHidden = items.isEmpty || !before
-      end.isHidden = !after || (items.isEmpty && !before)
+      start.isHidden = !divided || items.isEmpty || !before
+      end.isHidden = !divided || !after || (items.isEmpty && !before)
+    }
+  }
+
+  /// 菜单栏。不带 ⌘ 和 ⌃ 的按键只归网页：网页没有接，是因为光标在输入框里、有对话框开着，
+  /// 或者关掉了单字母快捷键，系统再来问菜单时不能又执行一遍。菜单里照样写着这些键，供人查看
+  private final class Bar: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+      let held = event.modifierFlags
+      // 方向键和功能键自己就带着 fn 标记
+      let globe = held.contains(.function) && event.specialKey == nil
+      guard globe || !held.isDisjoint(with: [.command, .control]) else { return false }
+      return super.performKeyEquivalent(with: event)
     }
   }
 
   func install() {
-    let bar = NSMenu()
+    let bar = Bar()
     func menu(_ title: String, _ build: (NSMenu) -> Void) {
       let item = bar.addItem(withTitle: title, action: nil, keyEquivalent: "")
       let menu = NSMenu(title: title)
@@ -67,15 +82,16 @@ final class Menus: NSObject, NSMenuItemValidation {
       add(menu, say("退出 TeXlate", "Quit TeXlate"), #selector(NSApplication.terminate(_:)), "⌘Q")
     }
     menu(say("文件", "File")) { menu in
+      sections["new"] = Section(menu, divided: false)
+      add(menu, say("打开文件…", "Open File…"), #selector(openFile), "⌘O", self, "arrow.up.forward")
       sections["file"] = Section(menu)
-      add(menu, say("打开文件…", "Open File…"), #selector(openFile), "⌘O", self)
-      add(menu, say("在浏览器中打开", "Open in Browser"), #selector(openInBrowser), "⌥⌘O", self)
+      add(menu, say("在浏览器中打开", "Open in Browser"), #selector(openInBrowser), "⌥⌘O", self, "safari")
       menu.addItem(.separator())
       add(menu, say("关闭窗口", "Close Window"), #selector(NSWindow.performClose(_:)), "⌘W")
     }
     menu(say("编辑", "Edit")) { menu in
-      undo = add(menu, say("撤销", "Undo"), #selector(undoStep), "⌘Z", self)
-      redo = add(menu, say("重做", "Redo"), #selector(redoStep), "⇧⌘Z", self)
+      undo = add(menu, say("撤销", "Undo"), #selector(undoStep), "⌘Z", self, "arrow.uturn.backward")
+      redo = add(menu, say("重做", "Redo"), #selector(redoStep), "⇧⌘Z", self, "arrow.uturn.forward")
       menu.addItem(.separator())
       add(menu, say("剪切", "Cut"), #selector(NSText.cut(_:)), "⌘X")
       add(menu, say("拷贝", "Copy"), #selector(NSText.copy(_:)), "⌘C")
@@ -86,7 +102,7 @@ final class Menus: NSObject, NSMenuItemValidation {
     }
     menu(say("显示", "View")) { menu in
       sections["view"] = Section(menu)
-      add(menu, say("重新载入", "Reload"), #selector(reload), "⌘R", self)
+      add(menu, say("重新载入", "Reload"), #selector(reload), "⌘R", self, "arrow.clockwise")
       menu.addItem(.separator())
       add(menu, say("进入全屏幕", "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "⌃⌘F")
     }
@@ -107,15 +123,19 @@ final class Menus: NSObject, NSMenuItemValidation {
     refill()
   }
 
+  /// symbol 只给系统不认识的动作写：macOS 26 起，标准的动作由系统配图标
   @discardableResult
   private func add(
     _ menu: NSMenu, _ title: String, _ action: Selector?, _ keys: String = "",
-    _ target: AnyObject? = nil
+    _ target: AnyObject? = nil, _ symbol: String? = nil
   ) -> NSMenuItem {
     let (key, flags) = Self.shortcut(keys)
     let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
     item.keyEquivalentModifierMask = flags
     item.target = target
+    if #available(macOS 26, *), let symbol {
+      item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+    }
     return item
   }
 
@@ -134,26 +154,46 @@ final class Menus: NSObject, NSMenuItemValidation {
     history = [:]
     for part in latest["menus"] as? [[String: Any]] ?? [] {
       guard let place = part["place"] as? String else { continue }
-      var items: [NSMenuItem] = []
-      if let title = part["title"] as? String {
-        items.append(.sectionHeader(title: title))
+      var entries = part["items"] as? [[String: Any]] ?? []
+      // 撤销与重做放在系统规定的位置，不重复列出
+      for id in ["undo", "redo"] {
+        guard let at = entries.firstIndex(where: { $0["id"] as? String == id }) else { continue }
+        history[id] = entries.remove(at: at)
       }
-      for entry in part["items"] as? [[String: Any]] ?? [] {
-        // 撤销与重做放在系统规定的位置，不重复列出
-        if let id = entry["id"] as? String, id == "undo" || id == "redo" {
-          history[id] = entry
-        } else {
-          items.append(command(entry))
-        }
+      if entries.isEmpty { continue }
+      let title = (part["title"] as? String).map { NSMenuItem.sectionHeader(title: Self.short($0)) }
+      let items = [title].compactMap { $0 } + commands(entries)
+      let rest = filled[place] ?? []
+      // 后登记的先送来。新建一类全应用都有的在前，挨着放
+      if place == "new" {
+        filled[place] = items + rest
+      } else {
+        filled[place] = rest.isEmpty ? items : rest + [.separator()] + items
       }
-      if !(filled[place] ?? []).isEmpty { filled[place]?.append(.separator()) }
-      filled[place, default: []] += items
     }
-    if (filled["paper"] ?? []).isEmpty {
+    if filled["paper"] == nil {
       let none = NSMenuItem(title: say("没有选中论文", "No Paper Selected"), action: nil, keyEquivalent: "")
       filled["paper"] = [none]
     }
     for (place, section) in sections { section.fill(filled[place] ?? []) }
+  }
+
+  /// 一段命令，中间照网页写的加分隔线
+  private func commands(_ entries: [[String: Any]]) -> [NSMenuItem] {
+    entries.enumerated().flatMap { index, entry in
+      let divided = index > 0 && entry["divided"] as? Bool ?? false
+      return (divided ? [.separator()] : []) + [command(entry)]
+    }
+  }
+
+  /// 论文题目可以很长，照写会把整个菜单撑宽
+  private static func short(_ title: String) -> String {
+    let font = [NSAttributedString.Key.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize)]
+    func fits(_ text: String) -> Bool { text.size(withAttributes: font).width <= 260 }
+    if fits(title) { return title }
+    var kept = title
+    while !kept.isEmpty, !fits(kept + "…") { kept.removeLast() }
+    return kept.trimmingCharacters(in: .whitespaces) + "…"
   }
 
   private func command(_ entry: [String: Any]) -> NSMenuItem {
@@ -161,7 +201,7 @@ final class Menus: NSObject, NSMenuItemValidation {
     item.tag = entry["disabled"] as? Bool ?? false ? Self.unavailable : 0
     if let inner = entry["items"] as? [[String: Any]] {
       let menu = NSMenu(title: item.title)
-      inner.forEach { menu.addItem(command($0)) }
+      commands(inner).forEach(menu.addItem)
       item.submenu = menu
     } else {
       item.action = #selector(run(_:))
@@ -181,7 +221,7 @@ final class Menus: NSObject, NSMenuItemValidation {
   /// 程序坞图标的菜单：新翻译与各页入口
   func dock() -> NSMenu {
     let menu = NSMenu()
-    for place in ["file", "go"] {
+    for place in ["new", "go"] {
       for item in sections[place]?.menu.items ?? [] {
         guard let id = item.representedObject as? String, id == "translate" || id.hasPrefix("go-"),
           let copy = item.copy() as? NSMenuItem

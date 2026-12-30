@@ -30,6 +30,16 @@ interface Calls {
     permission: [{ ask?: boolean }, NotificationPermission];
     /** 打开系统设置里本应用的通知页 */
     notificationSettings: [object, void];
+    /** 在访达里打开所在的文件夹并选中它；答复 false 表示那里没有东西 */
+    reveal: [{ path: string }, boolean];
+    /** 应用自己的版本号，如 0.5.0 */
+    version: [object, string];
+}
+
+/** 从访达交来的一个文件：名字，和只能取一次的地址 */
+export interface Handed {
+    name: string;
+    url: string;
 }
 
 /** 应用发来的消息 */
@@ -37,7 +47,9 @@ export type MacEvent =
     | { type: "command"; id: string }
     | { type: "go"; href: string }
     | { type: "fullscreen"; on: boolean }
-    | { type: "files"; files: { name: string; url: string }[] };
+    /** 有文件拖到窗口上：一共几个，能翻译的几个 */
+    | { type: "dragging"; files: number; usable: number }
+    | { type: "files"; files: Handed[] };
 
 interface Port {
     postMessage(body: unknown): Promise<unknown>;

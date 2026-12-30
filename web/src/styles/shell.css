@@ -342,3 +342,10 @@
 .shell-drop svg {
     color: var(--accent);
 }
+.shell-drop.refused {
+    background: none;
+    box-shadow: none;
+}
+.shell-drop.refused svg {
+    color: var(--ink-3);
+}

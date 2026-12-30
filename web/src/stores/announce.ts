@@ -7,6 +7,8 @@ import { pick } from "../i18n/pick";
 import { paperLabel } from "../library";
 import { hrefOf, navigate, readerTaskIdOfHash } from "../router";
 import { inMac, tell } from "../shell/native";
+import { spaced } from "../text/typeset";
+import { preference } from "../theme/preferences";
 import { toast } from "./toastStore";
 
 const s = pick(
@@ -21,6 +23,9 @@ const s = pick(
         failed: "Translation Did Not Finish",
     },
 );
+
+/** 人不在应用里时，要不要发系统通知 */
+export const notices = preference("texlate-notices", ["on", "off"]);
 
 interface Notice {
     id: string;
@@ -66,10 +71,10 @@ export async function announceDone(task: TaskSnapshot): Promise<void> {
                 : task.status === "partial"
                   ? s.partial
                   : s.failed,
-        body: paperLabel(task),
+        body: spaced(paperLabel(task)),
         href: hrefOf({ page: "reader", taskId: task.task_id }),
     };
-    if (away) {
+    if (away && notices.get() === "on") {
         const told = inMac()
             ? await tell("notify", notice)
             : browserNotice(notice);

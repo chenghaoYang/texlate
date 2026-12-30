@@ -15,6 +15,8 @@ final class PageView: WKWebView {
   /// 标准工具栏的高度
   private static let bar: CGFloat = 52
   private var press: NSEvent?
+  /// 有文件拖进来：一共几个，其中能翻译的几个
+  var onFiles: ((_ all: Int, _ usable: Int) -> Void)?
 
   override func mouseDown(with event: NSEvent) {
     press = event
@@ -25,6 +27,15 @@ final class PageView: WKWebView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     if let event, convert(event.locationInWindow, from: nil).y < Self.bar { return true }
     return super.acceptsFirstMouse(for: event)
+  }
+
+  /// 松手之前网页只看得到“有文件”，几个、能不能翻译由这里告诉它
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    let files =
+      sender.draggingPasteboard.readObjects(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    if !files.isEmpty { onFiles?(files.count, files.filter(Inbox.takes).count) }
+    return super.draggingEntered(sender)
   }
 
   func drag() {
@@ -60,6 +71,8 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
   init(host: PageHost) {
     self.host = host
     let config = WKWebViewConfiguration()
+    // 按 Tab 也停在链接上，侧栏和设置的分类都是链接
+    config.preferences.tabFocusesLinks = true
     config.setURLSchemeHandler(host.fileInbox, forURLScheme: Inbox.scheme)
     config.userContentController.addUserScript(
       WKUserScript(
@@ -67,6 +80,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
     view = PageView(frame: .zero, configuration: config)
     super.init()
+    view.onFiles = { [weak self] all, usable in
+      self?.send(["type": "dragging", "files": all, "usable": usable])
+    }
     for name in ["shell", "menu", "clipboard"] {
       config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: name)
     }
@@ -147,14 +163,14 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelega
       decisionHandler(.cancel)
     } else if action.shouldPerformDownload || url.scheme == "blob" {
       decisionHandler(.download)
-    } else if ["http", "https", "mailto"].contains(url.scheme ?? ""),
-      action.targetFrame == nil || !Site.owns(url)
-    {
-      NSWorkspace.shared.open(url)
-      decisionHandler(.cancel)
-    } else {
-      if action.targetFrame?.isMainFrame == true { target = url }
+    } else if Site.owns(url), let frame = action.targetFrame {
+      if frame.isMainFrame { target = url }
       decisionHandler(.allow)
+    } else {
+      // 别处的网页和邮件交给系统。论文里的 ftp、tel 这类地址谁也打不开，放行的话网页视图会
+      // 报加载失败，被当成连不上服务，整页重来
+      if ["http", "https", "mailto"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
+      decisionHandler(.cancel)
     }
   }
 
