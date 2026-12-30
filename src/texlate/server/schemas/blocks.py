@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 _LOOSE = ConfigDict(
     extra="ignore",
     str_strip_whitespace=True,
+    # 助手常把“2024”“71.2”写成不带引号的数。
+    coerce_numbers_to_str=True,
     json_schema_serialization_defaults_required=True,
 )
 
@@ -27,6 +29,12 @@ class _Part(BaseModel):
     """块内构件的公共配置：忽略模型多写的字段。"""
 
     model_config = _LOOSE
+
+
+class _Listing(_Part):
+    """一项一项列出来的块。``omitted`` 是写得太多、只留前面几项时，没有列出的几项。"""
+
+    omitted: int = 0
 
 
 class Cite(_Part):
@@ -64,7 +72,7 @@ class Stat(_Part):
     cite: Cite | None = None
 
 
-class StatsBlock(_Part):
+class StatsBlock(_Listing):
     """一排关键数字。"""
 
     type: Literal["stats"]
@@ -82,7 +90,7 @@ class Bar(_Part):
     cite: Cite | None = None
 
 
-class BarsBlock(_Part):
+class BarsBlock(_Listing):
     """数值对比。``better`` 说明越高还是越低更好。"""
 
     type: Literal["bars"]
@@ -108,7 +116,7 @@ class LineSeries(_Part):
     highlight: bool = False
 
 
-class LinesBlock(_Part):
+class LinesBlock(_Listing):
     """趋势与缩放曲线。"""
 
     type: Literal["lines"]
@@ -133,7 +141,7 @@ class ScatterPoint(_Part):
     cite: Cite | None = None
 
 
-class ScatterBlock(_Part):
+class ScatterBlock(_Listing):
     """两个量之间的取舍，例如代价与效果。"""
 
     type: Literal["scatter"]
@@ -182,7 +190,7 @@ class TableRow(_Part):
     highlight: bool = False
 
 
-class TableBlock(_Part):
+class TableBlock(_Listing):
     """表格与多篇对比。"""
 
     type: Literal["table"]
@@ -230,7 +238,7 @@ class TimelineItem(_Part):
     cite: Cite | None = None
 
 
-class TimelineBlock(_Part):
+class TimelineBlock(_Listing):
     """脉络演进。"""
 
     type: Literal["timeline"]
@@ -264,7 +272,7 @@ class PaperPick(_Part):
     cite: Cite | None = None
 
 
-class PapersBlock(_Part):
+class PapersBlock(_Listing):
     """论文清单。"""
 
     type: Literal["papers"]
