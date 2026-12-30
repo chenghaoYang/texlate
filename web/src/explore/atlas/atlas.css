@@ -176,10 +176,14 @@ main.page.atlas {
         linear-gradient(#000 0 0);
     mask-composite: exclude;
 }
-/* 行首，在刻度那一层的衬底上面 */
-.atlas-tag.is-row {
+/* 行首，在刻度那一层的衬底上面；大方向的名字像边栏里各组的小标题 */
+.atlas-tag:is(.is-row, .is-field) {
     z-index: 1;
     font: 600 var(--text-body) var(--font-title);
+}
+.atlas-tag.is-field {
+    color: var(--ink-2);
+    font: 600 var(--text-caption) var(--font-ui);
 }
 .atlas-tag.is-card {
     z-index: 2;
@@ -259,7 +263,7 @@ i.atlas-tick.is-x {
     background: var(--hairline);
 }
 i.atlas-tick.is-y {
-    width: 100%;
+    width: calc(100% - var(--atlas-aside));
     height: 1px;
     background: var(--hairline);
 }

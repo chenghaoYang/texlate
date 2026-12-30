@@ -54,6 +54,8 @@ const NONE: Veiled[] = [];
 const CARD = 250;
 /** 线离字这么近就要断开，线上也隔这么远取一点；像素 */
 const NEAR = 12;
+/** 行首上下两个名字至少隔这么远，字才不叠在一起；像素 */
+const GLYPH = 12;
 
 const same = (a: Target, b: Target | undefined): boolean =>
     !!b &&
@@ -94,67 +96,109 @@ export function createNames(
         return [x, y] as const;
     };
 
-    /** 各行的名字：写在行首，跟着这一行看得见的部分上下走 */
+    /**
+     * 行首：大方向的名字写在名下第一行上面，各行的名字跟着这一行看得见的部分上下走。
+     * 放大到每一行都写得下时，再折行、写篇数；有的写有的不写，看着像两种东西。
+     */
     const rowItems = (
-        { rows = [] }: Layout,
+        { rows = [], heads = [] }: Layout,
         present: ReadonlySet<Paper>,
         gutter: number,
-        base: number,
     ): Item[] => {
         const list = rows.flatMap((row, i) => {
             const count = row.papers.filter((it) => present.has(it)).length;
             return count ? [{ ...row, i, count }] : [];
         });
-        const written = (lines: number, noted: boolean) =>
-            list.map(({ isle, cited, count }) =>
-                wording.compose(
-                    "row",
-                    isle ? isle.label : s.citedRow(...cited!),
-                    gutter - 12,
-                    lines,
-                    !noted
-                        ? []
-                        : isle
-                          ? [isle.twin ? isle.field : "", s.count(count)]
-                          : [s.countPapers(count)],
-                ),
-            );
-        // 每一行都写得下，才写篇数、才折行；有的写有的不写，看着像两种东西
-        const bodies =
-            [true, false]
-                .map((noted) => written(2, noted))
-                .find((bodies) =>
-                    bodies.every(({ h }, k) => h + 4 < list[k].height * base),
-                ) ?? written(1, false);
-        return list.map(({ isle, i, y, height }, k): Item => {
-            const body = bodies[k];
+        const pinned = (
+            body: Body,
+            id: string,
+            y: () => number,
+            more: Partial<Item> = {},
+        ): Item => ({
+            ...body,
+            id,
+            side: "start",
+            dx: 0,
+            dy: -body.h / 2,
+            from: 0,
+            to: Infinity,
+            pinned: true,
+            anchor: () => [area.x - gutter, y()],
+            ...more,
+        });
+        const written = list.map(({ isle, cited, count }) => {
+            const name = isle ? isle.label : s.citedRow(...cited!);
             return {
-                ...body,
-                id: `row:${i}`,
-                side: "start",
-                dx: 0,
-                dy: -body.h / 2,
-                from: 0,
-                to: Infinity,
-                target: isle && { isle },
-                pinned: true,
-                anchor: () => {
+                // 重名而上面又没有写着大方向时，跟在名字后面，写得宽一点
+                brief:
+                    isle?.twin && !heads.length
+                        ? wording.compose(
+                              "row",
+                              `${name} · ${isle.field}`,
+                              gutter + 12,
+                              1,
+                          )
+                        : wording.compose("row", name, gutter - 12, 1),
+                full: wording.compose(
+                    "row",
+                    name,
+                    gutter - 12,
+                    2,
+                    isle
+                        ? [isle.twin ? isle.field : "", s.count(count)]
+                        : [s.countPapers(count)],
+                ),
+            };
+        });
+        const roomy = Math.max(
+            ...list.map(({ height }, k) => (written[k].full.h + 4) / height),
+        );
+        /** 行挤得比字还矮时，先写论文多的几行，其余的放大到不挨着再写 */
+        const legible = list.map(({ y, papers: { length } }, k) => {
+            const ahead = list.filter(
+                ({ papers }, j) =>
+                    papers.length > length ||
+                    (papers.length === length && j < k),
+            );
+            return GLYPH / Math.min(...ahead.map((row) => Math.abs(row.y - y)));
+        });
+        return [
+            ...heads.flatMap(({ name, y }) => {
+                if (!list.some(({ isle }) => isle!.field === name)) return [];
+                const body = wording.compose("field", name, gutter + 12, 1);
+                return pinned(
+                    body,
+                    `field:${name}`,
+                    () => stage.project(0, y)[1] - body.h / 2 - 1,
+                );
+            }),
+            ...list.flatMap(({ isle, i, y, height }, k) => {
+                const middle = (h: number) => () => {
                     const [, top] = stage.project(0, y - height / 2);
                     const [, bottom] = stage.project(0, y + height / 2);
                     const seen =
                         (Math.max(top, area.y) +
                             Math.min(bottom, area.y + area.h)) /
                         2;
-                    const [low, high] = [top + body.h / 2, bottom - body.h / 2];
-                    return [
-                        area.x - gutter,
-                        low > high
-                            ? (top + bottom) / 2
-                            : clamp(seen, low, high),
-                    ];
-                },
-            };
-        });
+                    return top + h > bottom
+                        ? (top + bottom) / 2
+                        : clamp(seen, top + h / 2, bottom - h / 2);
+                };
+                const { brief, full } = written[k];
+                const target = isle && { isle };
+                return [
+                    pinned(brief, `row:${i}:brief`, middle(brief.h), {
+                        from: legible[k],
+                        to: roomy,
+                        target,
+                    }),
+                    pinned(full, `row:${i}`, middle(full.h), {
+                        from: roomy,
+                        target,
+                    }),
+                ];
+            }),
+        ];
     };
 
     // ---------- 指针停在哪里 ----------
@@ -295,7 +339,6 @@ export function createNames(
     // ---------- 安排 ----------
 
     function* arrange(next: NamesView, gutter: number): Generator<void> {
-        const base = stage.camera.base();
         const { list, slots, ...rest } = yield* letter(
             drafts,
             next,
@@ -325,7 +368,7 @@ export function createNames(
                 };
             }),
         );
-        items.push(...rowItems(next.layout, next.present, gutter, base));
+        items.push(...rowItems(next.layout, next.present, gutter));
     }
     /** 又有了新的要安排：换了排列的全部收起，筛掉的论文收起名字，其余的先留着 */
     const keep = () => {

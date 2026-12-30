@@ -32,7 +32,7 @@ export function createAxes(
 ): Axes {
     let layout: Layout | undefined;
     let ticks: Tick[] = [];
-    /** 引用排列里两行之间的线，与它的纵坐标 */
+    /** 隔开几行的横线，与它的纵坐标 */
     let rules: { line: HTMLElement; y: number }[] = [];
     let column: { band: HTMLElement; text: HTMLElement } | undefined;
 
@@ -87,16 +87,10 @@ export function createAxes(
                 line.dataset.rank = text.dataset.rank = String(
                     Math.min(rank, 1),
                 );
-            rules = (next?.rows ?? []).flatMap(({ cited, y, height }, i) =>
-                cited && i
-                    ? [
-                          {
-                              line: make(under, "i", "atlas-tick is-y"),
-                              y: y - height / 2,
-                          },
-                      ]
-                    : [],
-            );
+            rules = (next?.rules ?? []).map((y) => ({
+                line: make(under, "i", "atlas-tick is-y"),
+                y,
+            }));
         },
         follow(room) {
             const { time, undated } = layout ?? {};
