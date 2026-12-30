@@ -502,6 +502,25 @@ async def test_without_a_connection_the_issue_stands_and_it_does_not_insist(
 
 
 @pytest.mark.asyncio
+async def test_asking_for_a_new_issue_tries_the_network_again_at_once(
+    desktop: Desktop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desktop.corpus = library(groups={})
+    assert edit(desktop.corpus, ProfileAction(action="add", name="推理加速"))
+    net = Net(desktop, monkeypatch)
+    net.connected = False
+    net.gate.set()
+    state = await desktop.settled()
+    assert (state.edition, state.job.error, net.rounds) == (None, "", 1)
+    net.connected = True
+    await desktop.today.rebuild("local")
+    state = await desktop.settled()
+    assert net.rounds == 1 + 1
+    assert state.edition is not None
+    assert [shelf.kind for shelf in state.edition.shelves] == ["fresh"]
+
+
+@pytest.mark.asyncio
 async def test_progress_only_moves_forward_while_shelves_are_filled_twice(
     desktop: Desktop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
