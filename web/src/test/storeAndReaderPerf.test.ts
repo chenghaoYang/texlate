@@ -752,6 +752,7 @@ describe("5. /api/health 并发去重", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
         const pSettings = settingsStore.refresh();

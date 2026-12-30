@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 
 from texlate import channels as channels_pkg
 from texlate.channels import (
@@ -49,8 +49,8 @@ _GATE_DEP = Depends(_channels_gate)
 _ROUTE_BODY_DEFAULT = Body(default_factory=RouteUpdateRequest)
 
 
-def _view(deps: AppDeps) -> ChannelsViewResponse:
-    """组装 ``channels.json`` 脱敏公开视图、当前路由决议与渠道级冷却列表。"""
+def _view(deps: AppDeps, request: Request) -> ChannelsViewResponse:
+    """组装 ``channels.json`` 脱敏公开视图、当前路由决议、渠道级冷却列表与能不能译。"""
     data = deps.channels_store.load()
     resolved = deps.channels_store.resolve_route()
     return ChannelsViewResponse(
@@ -59,6 +59,7 @@ def _view(deps: AppDeps) -> ChannelsViewResponse:
         active_id=resolved.channel.id if resolved else "",
         active_model=resolved.wire_model if resolved else "",
         cooling=channels_pkg.cooldowns.cooled_channel_ids(data.channels),
+        service=deps.service(request),
     )
 
 
@@ -91,9 +92,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
 
     @router.get("", response_model=ChannelsViewResponse)
-    async def channels_get() -> ChannelsViewResponse:
+    async def channels_get(request: Request) -> ChannelsViewResponse:
         """获取脱敏渠道列表、期望路由、当前生效决议与冷却中的渠道 id。"""
-        return _view(deps)
+        return _view(deps, request)
 
     @router.get("/runtime", response_model=ChannelRuntimeResponse)
     async def channels_runtime() -> ChannelRuntimeResponse:
@@ -104,7 +105,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         "",
         response_model=ChannelsViewResponse,
     )
-    async def channels_put(payload: ChannelsPutRequest) -> ChannelsViewResponse:
+    async def channels_put(
+        request: Request, payload: ChannelsPutRequest
+    ) -> ChannelsViewResponse:
         """整表替换写渠道配置（``ChannelStore.save`` 归一化与凭据保留语义）。"""
         try:
             await asyncio.to_thread(
@@ -114,13 +117,14 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             )
         except (TypeError, ValueError) as e:
             raise _api_error(400, str(e), "invalid_request") from e
-        return _view(deps)
+        return _view(deps, request)
 
     @router.post(
         "/route",
         response_model=ChannelsViewResponse,
     )
     async def channels_route(
+        request: Request,
         payload: Annotated[RouteUpdateRequest, _ROUTE_BODY_DEFAULT],
     ) -> ChannelsViewResponse:
         """更新路由选择（``channel_id`` + ``model``），渠道本体与凭据保持不动。"""
@@ -128,7 +132,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             await asyncio.to_thread(deps.channels_store.update_route, payload)
         except (TypeError, ValueError) as e:
             raise _api_error(400, str(e), "invalid_request") from e
-        return _view(deps)
+        return _view(deps, request)
 
     @router.get("/presets", response_model=ChannelPresetsResponse)
     async def channels_presets() -> ChannelPresetsResponse:

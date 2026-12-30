@@ -110,6 +110,7 @@ beforeEach(() => {
         active_id: "",
         active_model: "",
         cooling: [],
+        service: "missing",
     });
     mocks.getChannelPresets.mockResolvedValue({ presets: [] });
     mocks.openTaskEvents.mockImplementation(() => ({
@@ -227,6 +228,7 @@ describe("P0: Channels 弹层内联错误与交互修复", () => {
             active_id: "c1",
             active_model: "m1",
             cooling: [],
+            service: "ready",
         });
         mocks.putChannels.mockRejectedValueOnce(new ApiError(500, "disk full"));
         mountToBody(() => ChannelsPanel());

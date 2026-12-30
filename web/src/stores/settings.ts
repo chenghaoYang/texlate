@@ -27,6 +27,14 @@ const [agents, setAgents] = createSignal<AgentName[]>();
 // server 形态整面 403：channelsOff 置位后 Settings 页隐藏整块。
 const [channels, setChannels] = createSignal<ChannelsView | null>(null);
 const [channelsOff, setChannelsOff] = createSignal(false);
+/** 上次在这里改动渠道的时刻（秒）；这次打开之后没有改过时是 0 */
+const [channelsEditedAt, setChannelsEditedAt] = createSignal(0);
+/** 改动渠道的回答就是新的渠道表 */
+const adopt = (view: ChannelsView): ChannelsView => {
+    setChannels(view);
+    setChannelsEditedAt(Date.now() / 1000);
+    return view;
+};
 // 服务商预设目录——新建渠道预填面；拉过一次即驻留（静态目录）
 const [channelPresets, setChannelPresets] = createSignal<ChannelPreset[]>([]);
 
@@ -76,6 +84,7 @@ export const settingsStore = {
     sentAlign,
     channels,
     channelsOff,
+    channelsEditedAt,
     channelPresets,
 
     setFloatbar(on: boolean) {
@@ -153,15 +162,21 @@ export const settingsStore = {
     },
 
     /**
-     * 凭证门判据（cite-translate/Home 软提示共用）——`false` 才闸：
-     * channels 未加载或 403（server 形态）→ undefined 放行，交给
-     * 401/needs_auth 回执面；active_id 空 = 无可路由渠道 → false。
+     * 有没有填好密钥的模型服务，由服务判断。还没问到、或多人部署时不替人保存密钥的，
+     * 是 undefined；只有明确的 false 才拦，其余交给提交时的答复。
      */
     hasCredential(): boolean | undefined {
-        if (channelsOff()) return undefined;
-        const v = channels();
-        if (!v) return undefined;
-        return v.active_id !== "";
+        const view = channelsOff() ? undefined : channels();
+        return view ? view.service !== "missing" : undefined;
+    },
+
+    /** 渠道或模型刚出过错、正在歇着；密钥是好的，过几分钟就能用 */
+    resting: (): boolean => channels()?.service === "resting",
+
+    /** 页面打开时调用。问过就不再问；上次说译不了时除外，可能刚填好密钥，或已经歇够了 */
+    async ensure() {
+        const service = channels()?.service;
+        if (!loaded() || (service && service !== "ready")) await this.refresh();
     },
 
     /** 渠道表拉取：403（server 形态）→ channelsOff 置位走隐藏，非 403 上抛 */
@@ -182,16 +197,12 @@ export const settingsStore = {
 
     /** 整表替换写——回包即新视图直接落 store；route 缺省承旧 */
     async saveChannels(rows: ChannelWrite[], route?: ChannelRoute) {
-        const v = await api.putChannels(rows, route);
-        setChannels(v);
-        return v;
+        return adopt(await api.putChannels(rows, route));
     },
 
     /** 路由选择写（POST /channels/route）——渠道表不动，回包落 store */
     async setChannelRoute(route: ChannelRoute) {
-        const v = await api.setChannelRoute(route);
-        setChannels(v);
-        return v;
+        return adopt(await api.setChannelRoute(route));
     },
 
     /** 服务商预设目录——幂等懒拉（目录静态，失败留空不阻塞表单） */

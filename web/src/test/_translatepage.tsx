@@ -80,7 +80,7 @@ export async function openTranslate({
     proof = [],
     health = HEALTHY,
     settings = {},
-    channels = { active_id: "c", active_model: "m" },
+    channels = { active_id: "c", active_model: "m", service: "ready" },
     at = "#/",
 }: Given = {}) {
     const rows = structuredClone(tasks);

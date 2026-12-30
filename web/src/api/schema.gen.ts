@@ -271,6 +271,7 @@ export interface components {
       channels: components["schemas"]["PublicChannel"][];
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
+      service: "ready" | "resting" | "missing";
     };
     Chart: {
       at: number;

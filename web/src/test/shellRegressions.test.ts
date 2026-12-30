@@ -322,6 +322,7 @@ describe("Health 形态判别与 settingsStore serverMode", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
         await settingsStore.refresh();

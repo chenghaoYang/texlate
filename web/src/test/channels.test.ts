@@ -65,7 +65,14 @@ const viewOf = (
     active_id = "",
     active_model = "",
     cooling: string[] = [],
-) => ({ channels, route, active_id, active_model, cooling });
+) => ({
+    channels,
+    route,
+    active_id,
+    active_model,
+    cooling,
+    service: active_id ? "ready" : "missing",
+});
 
 /** 在 root 内按文本找按钮 */
 const btnByText = (

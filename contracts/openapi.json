@@ -1604,7 +1604,7 @@
         "type": "object"
       },
       "ChannelsViewResponse": {
-        "description": "``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。",
+        "description": "``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。\n\n``service`` 是现在提交一篇能不能译。选中的渠道可能还没有密钥，没有渠道时环境变量里\n也可能有，模型歇着时 ``cooling`` 里也没有它，所以由服务判断，界面不自己猜。",
         "properties": {
           "active_id": {
             "title": "Active Id",
@@ -1630,6 +1630,15 @@
           },
           "route": {
             "$ref": "#/components/schemas/RouteConfig"
+          },
+          "service": {
+            "enum": [
+              "ready",
+              "resting",
+              "missing"
+            ],
+            "title": "Service",
+            "type": "string"
           }
         },
         "required": [
@@ -1637,7 +1646,8 @@
           "route",
           "active_id",
           "active_model",
-          "cooling"
+          "cooling",
+          "service"
         ],
         "title": "ChannelsViewResponse",
         "type": "object"
