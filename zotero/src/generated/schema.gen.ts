@@ -1589,6 +1589,7 @@ export interface components {
       questions: string[];
       summary: string;
       trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
       weight: number;
     };
     TimelineBlock: {

@@ -18,6 +18,7 @@ export const theme = (id: string, over: Partial<Theme> = {}): Theme => ({
     queries: [],
     questions: [],
     weight: 0.5,
+    tuned: false,
     trend: null,
     pinned: false,
     muted: false,
@@ -29,6 +30,7 @@ export const theme = (id: string, over: Partial<Theme> = {}): Theme => ({
 
 export function directionServer(themes: Theme[] = []) {
     const data = { themes: [...themes], removed: [] as Theme[] };
+    const first = new Map(themes.map(({ id, weight }) => [id, weight]));
     const actions: ProfileAction[] = [];
     const answer = (): Profile =>
         structuredClone({
@@ -87,7 +89,12 @@ export function directionServer(themes: Theme[] = []) {
         if (action === "pin" || action === "unpin")
             put(id, { pinned: action === "pin" });
         if (action === "rename") put(id, { name });
-        if (action === "weight" && weight) put(id, { weight });
+        // 交还给论文库时回到原来的权重
+        if (action === "weight")
+            put(id, {
+                weight: weight ?? first.get(id) ?? 0.7,
+                tuned: weight != null,
+            });
     };
     const read = vi
         .spyOn(api, "profile")

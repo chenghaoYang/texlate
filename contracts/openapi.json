@@ -9523,7 +9523,7 @@
         "type": "object"
       },
       "Theme": {
-        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道。",
+        "description": "一个研究兴趣。\n\n``queries`` 是会发往 alphaXiv 与 arXiv 的通用检索词；``trend`` 在没有月度投稿\n统计时为空，表示还不知道；``tuned`` 为真时 ``weight`` 是用户定的，否则随论文库变。",
         "properties": {
           "hue": {
             "title": "Hue",
@@ -9609,6 +9609,11 @@
             ],
             "title": "Trend"
           },
+          "tuned": {
+            "default": false,
+            "title": "Tuned",
+            "type": "boolean"
+          },
           "weight": {
             "title": "Weight",
             "type": "number"
@@ -9623,6 +9628,7 @@
           "queries",
           "questions",
           "weight",
+          "tuned",
           "trend",
           "pinned",
           "muted",
