@@ -31,7 +31,7 @@ import { fitWide, outgrown } from "./fit";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
-import { heightOf, spotAt } from "./spot";
+import { atStart, heightOf, spotAt, START } from "./spot";
 import Stop from "./Stop";
 import { rd } from "./strings";
 import "./reading.css";
@@ -121,13 +121,19 @@ export default function ReadingPane(props: Props) {
         const box = scroller.getBoundingClientRect();
         return box.top + box.height * FOCUS_LINE;
     };
-    const spot = () => page && spotAt(page.tops, lineY());
+    const spot = () =>
+        page && (scroller.scrollTop <= 1 ? START : spotAt(page.tops, lineY()));
 
     // ---------- 排版 ----------
 
     /** 目标那一段下面排够一屏，才停得到阅读线上 */
     const land = () => {
         if (!target) return true;
+        if (atStart(target)) {
+            scroller.scrollTop = 0;
+            target = null;
+            return true;
+        }
         const y = heightOf(body, target);
         const below = body.getBoundingClientRect().bottom - (y ?? 0);
         if (!complete && (y === null || below < scroller.clientHeight))
