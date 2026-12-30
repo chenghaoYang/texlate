@@ -29,7 +29,7 @@ import { farthest, follow, leaving, origins, type Left } from "./resume";
 import { compose, gapLine } from "./scene";
 import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
-import type { Survey } from "./survey";
+import { coastFor, type Survey } from "./survey";
 import type { Target } from "./tags";
 import { citation, time } from "./timeline";
 
@@ -105,8 +105,14 @@ export default function AtlasMap(props: {
         citation: citation(chart),
     };
     const layout = () => layouts[model().lens()];
+    const coast = createMemo(() => coastFor(props.survey, model().present()));
     const picture = createMemo(() =>
-        compose(chart, model(), model().lens() === "meaning" ? bridges : []),
+        compose(
+            chart,
+            model(),
+            model().lens() === "meaning" ? bridges : [],
+            coast(),
+        ),
     );
 
     const room = (): Rect => {
