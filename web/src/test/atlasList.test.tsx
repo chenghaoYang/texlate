@@ -85,6 +85,17 @@ describe("列表", () => {
         expect(document.activeElement).toBe(more);
     });
 
+    it("作者再多，年份也单独占一格，不会被截掉", async () => {
+        const desk = await openDesk(atlasOf(57));
+        await press("L");
+        for (const paper of order(desk)) {
+            const [names, year] = row(paper).querySelectorAll("small");
+            expect(year.textContent).toBe(paper.card.published.slice(0, 4));
+            expect(names.textContent).toContain(paper.card.authors[0]);
+            expect(names.textContent).not.toContain(year.textContent);
+        }
+    });
+
     it("什么都没找到时照实说", async () => {
         await openDesk(atlasOf(18));
         await press("L");

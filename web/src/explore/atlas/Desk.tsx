@@ -386,7 +386,16 @@ export default function Desk(props: {
 
             <div class="atlas-foot">
                 <div class="atlas-corner">
-                    <Legend chart={chart} model={model} />
+                    <Legend
+                        chart={chart}
+                        model={model}
+                        listed={listed()}
+                        onGap={(gap) => {
+                            // 空白只画在按相似的排列上
+                            if (!listed()) model.setLens("meaning");
+                            go({ kind: "gap", gap });
+                        }}
+                    />
                     <Show when={!listed()}>
                         <div class="ui-tools atlas-zoom">
                             <button

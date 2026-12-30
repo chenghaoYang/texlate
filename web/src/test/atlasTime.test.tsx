@@ -212,15 +212,15 @@ describe("去掉一种论文", () => {
         expect((await listed()).filter((name) => /新/.test(name))).toEqual([]);
         await point("pointermove", at(5), 0);
         expect(reading()).toEqual(["2026 年 5 月", 1]);
-        await tap("已在库");
+        await tap("你的论文");
         await point("pointermove", at(5), 0);
         expect(reading()).toEqual(["2026 年 5 月", 2]);
     });
 
     it("图重画后只剩去掉的那一种，照样显示，再点就从眼前的样子算起", async () => {
         await openDesk(halfYear());
-        await tap("已在库");
-        await tap("已在库");
+        await tap("你的论文");
+        await tap("你的论文");
         await tap("新论文");
         const card = { published: "2026-06-01" };
         const left = { 甲: { card, kind: "candidate" as const } };

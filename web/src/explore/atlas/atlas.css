@@ -759,7 +759,6 @@ button.atlas-origin:hover {
 .atlas-legend {
     display: flex;
     align-items: center;
-    gap: 10px;
     padding: 4px 5px;
     border-radius: 18px;
     color: var(--ink-2);
@@ -770,10 +769,10 @@ button.atlas-origin:hover {
     flex: none;
 }
 .atlas-legend p {
-    margin: 0 9px 0 0;
-}
-.atlas-legend p:first-child {
-    margin-left: 9px;
+    display: flex;
+    gap: 0 14px;
+    margin: 0 9px 0 10px;
+    white-space: nowrap;
 }
 .atlas-legend button {
     display: inline-flex;
@@ -1056,7 +1055,7 @@ button.atlas-origin:hover {
 }
 .atlas-outline-row {
     display: grid;
-    grid-template-columns: 12px minmax(0, 1fr) 150px 48px 88px;
+    grid-template-columns: 12px minmax(0, 1fr) 140px 32px 48px 88px;
     align-items: baseline;
     gap: 10px;
     width: 100%;
@@ -1087,7 +1086,7 @@ button.atlas-origin:hover {
     background: var(--accent-soft);
 }
 button.atlas-outline-row {
-    grid-template-columns: 12px minmax(0, 1fr) auto;
+    grid-template-columns: 12px fit-content(70%) minmax(0, 1fr);
 }
 
 /* ---------- 还没有地图 ---------- */
@@ -1112,18 +1111,25 @@ main.page.atlas.is-blank {
 
 /* ---------- 窄窗口 ---------- */
 
-/* 图例越窄说得越少：两句说明先各占一行，再去掉，最后篇数也不写 */
-@container corner (max-width: 860px) {
+/* 图例越窄说得越少：几句说明先排成两行，省掉最后一句，再全部省掉，最后篇数也不写 */
+@container corner (max-width: 1080px) {
     /* 比一行时只高两像素 */
     .atlas-legend {
         padding-block: 2px;
     }
-    .atlas-legend p span {
-        display: block;
+    .atlas-legend p {
+        display: grid;
+        grid-template-rows: auto auto;
+        grid-auto-flow: column;
+    }
+}
+@container corner (max-width: 890px) {
+    .atlas-legend p span:nth-child(3) {
+        display: none;
     }
 }
 @container corner (max-width: 690px) {
-    .atlas-legend p:not(:first-child) {
+    .atlas-legend p {
         display: none;
     }
 }
@@ -1152,9 +1158,9 @@ main.page.atlas.is-blank {
         font-size: 17px;
     }
     .atlas-outline-row {
-        grid-template-columns: 12px minmax(0, 1fr) 120px;
+        grid-template-columns: 12px minmax(0, 1fr) 100px 32px;
     }
-    .atlas-outline-row small:nth-of-type(n + 2) {
+    .atlas-outline-row small:nth-of-type(n + 3) {
         display: none;
     }
 }

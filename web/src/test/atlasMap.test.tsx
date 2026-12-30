@@ -463,7 +463,7 @@ it("名字要排很久时分许多帧做；筛掉的论文，名字不等排好�
     let spent = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now() + spent++);
     [...document.querySelectorAll<HTMLElement>(".atlas-legend button")]
-        .find((el) => el.textContent.startsWith("已在库"))!
+        .find((el) => el.textContent.startsWith("你的论文"))!
         .click();
     await pass(20);
     const soon = written();
