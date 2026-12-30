@@ -254,6 +254,22 @@ export function createCommandBus(
         return ct.submit(id);
     };
 
+    reg.register({
+        id: "cite.translate",
+        title: "menu.cite.translate",
+        sec: "cite",
+        when: ({ hit }) => hit.cite.targetKind === "bib" && !!hit.cite.arxivId,
+        run: async ({ hit }) => {
+            if (hit.cite.arxivId) await ct.submit(hit.cite.arxivId);
+        },
+    });
+    reg.register({
+        id: "cite.refsAll",
+        title: "menu.cite.refsAll",
+        sec: "cite",
+        when: ({ hit }) => hit.cite.targetKind === "bib",
+        run: () => setRefsOpen(true),
+    });
     registerSelectedArxiv(reg, (id) => ct.submit(id));
 
     // ---------- copy-latex 宿主 ----------

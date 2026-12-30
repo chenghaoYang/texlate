@@ -279,6 +279,8 @@ export const t = {
             card: "查看引用条目",
             jump: "跳至引用目标",
             usages: "查找引用",
+            translate: "翻译此文",
+            refsAll: "全部文献",
             jumpTo: "跳至{target}",
             copy: "复制文献条目",
             arxiv: "打开 arXiv 页",
