@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -20,10 +21,9 @@ from texlate.server.explore.originals import Originals
 from texlate.server.explore.stories.measures import better, called
 from texlate.server.explore.stories.plot import charted, plotted
 from texlate.server.schemas.blocks import BarsBlock, ProseBlock, Stat, iter_cites
+from texlate.server.schemas.explore import TodayState
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from texlate.server.explore.stories.desk import Draft
 
 HEAD = r"Method & Acc. (\%) & Latency (ms)\\"
@@ -671,3 +671,17 @@ def test_what_the_chart_adds_to_the_text_is_backed_by_its_quotes(
         assert numerals(cite.quote)
         assert cite.numbers
     assert block_of(draft, ProseBlock) is draft.blocks[0]
+
+
+def test_the_sample_issue_draws_its_number_as_the_server_would() -> None:
+    path = Path(__file__).parents[2] / "web/fixtures/explore/today.json"
+    issue = TodayState.model_validate_json(path.read_text(encoding="utf-8")).edition
+    assert issue is not None
+    (sample,) = (story for story in issue.stories if story.format == "number")
+    assert [value.shown for value in sample.values if value.lead] == [sample.title]
+    assert sample.beside is not None
+    assert len(sample.beside.values) == len(sample.values)
+    assert all(
+        cite.found and cite.numbers and cite.page
+        for cite in iter_cites([*sample.values, *sample.blocks])
+    )
