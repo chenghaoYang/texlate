@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
@@ -48,6 +49,9 @@ _ADDED: Final[dict[str, dict[str, str]]] = {
     "paper_insights": {"original": "TEXT NOT NULL DEFAULT ''"},
 }
 
+#: 同时打开的另一个进程占着库时最多等多久
+_PATIENCE_S: Final = 5.0
+
 
 def _columns(conn: sqlite3.Connection) -> dict[str, set[str]]:
     held: dict[str, set[str]] = {}
@@ -76,6 +80,21 @@ def refuse_unsupported(conn: sqlite3.Connection, path: Path) -> None:
         lost = wanted[table] - held[table] - _ADDED.get(table, {}).keys()
         if lost:
             raise OlderDatabaseError(path, table, sorted(lost))
+
+
+def use_wal(conn: sqlite3.Connection) -> None:
+    """新库切到 WAL 要独占文件；撞上别的进程时 SQLite 不等就报忙，在这里等它让开。"""
+    until = time.monotonic() + _PATIENCE_S
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.OperationalError as exc:
+            busy = exc.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+            if not busy or time.monotonic() >= until:
+                raise
+            time.sleep(0.02)
+        else:
+            return
 
 
 def bring_up_to_date(conn: sqlite3.Connection) -> None:

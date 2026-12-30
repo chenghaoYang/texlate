@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import subprocess
 import sys
+import threading
+import time
 from http import HTTPStatus
 from pathlib import Path
 from runpy import run_path
@@ -237,6 +240,106 @@ def test_a_kill_at_any_point_of_the_upgrade_leaves_a_library_that_still_upgrades
         again.open()
         again.close()
         assert _dump(path) == after
+
+
+def _elsewhere(path: Path, change: str) -> threading.Thread:
+    """另一个连接占着写锁改库，半秒后才提交；返回时锁已经拿到。"""
+    held = threading.Event()
+
+    def work() -> None:
+        other = sqlite3.connect(path, isolation_level=None)
+        try:
+            other.execute("BEGIN IMMEDIATE")
+            other.execute(change)
+            held.set()
+            time.sleep(0.5)
+            other.execute("COMMIT")
+        finally:
+            other.close()
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    assert held.wait(10)
+    return thread
+
+
+def test_opening_a_new_file_waits_for_another_process(tmp_path: Path) -> None:
+    path = tmp_path / "texlate.db"
+    other = _elsewhere(path, "CREATE TABLE others (id)")
+    store = Store(path)
+    try:
+        store.open()
+        assert store.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert store.files.list_files(READ) == {}
+    finally:
+        other.join()
+        store.close()
+
+
+def test_a_column_another_process_just_added_is_not_added_again(tmp_path: Path) -> None:
+    store = Store(tmp_path / "texlate.db")
+    store.open()
+    store.conn.execute("ALTER TABLE chunks DROP COLUMN sent_groups")
+    store.close()
+    other = _elsewhere(store.path, "ALTER TABLE chunks ADD COLUMN sent_groups TEXT")
+    try:
+        store.open()
+        assert store.all_chunks(READ) == []
+    finally:
+        other.join()
+        store.close()
+
+
+#: 从标准输入逐行读路径，打开再关上，答一行结果
+_OPENER = """
+import sys
+from pathlib import Path
+from texlate.server.store import Store
+print("ready", flush=True)
+for line in sys.stdin:
+    store = Store(Path(line.strip()))
+    try:
+        store.open()
+        store.close()
+        print("ok", flush=True)
+    except Exception as exc:
+        print(repr(exc), flush=True)
+"""
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["new file", "old library"])
+def test_several_processes_open_the_same_file_at_once(
+    tmp_path: Path, *, old: bool
+) -> None:
+    openers = [
+        subprocess.Popen(  # noqa: S603 -- 固定的本机解释器与脚本
+            [sys.executable, "-c", _OPENER],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(4)
+    ]
+    limit = threading.Timer(60, lambda: [each.kill() for each in openers])
+    limit.start()
+    try:
+        answers = {each.stdout.readline() for each in openers if each.stdout}
+        assert answers == {"ready\n"}
+        for at in range(15):
+            path = tmp_path / f"{at}.db"
+            if old:
+                write_database(path)
+            for each in openers:
+                assert each.stdin is not None
+                each.stdin.write(f"{path}\n")
+                each.stdin.flush()
+            answers = {each.stdout.readline() for each in openers if each.stdout}
+            assert answers == {"ok\n"}
+    finally:
+        limit.cancel()
+        for each in openers:
+            each.kill()
+            each.communicate()
 
 
 def test_a_database_older_than_the_first_release_is_refused_untouched(

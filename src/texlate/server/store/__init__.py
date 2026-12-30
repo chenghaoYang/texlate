@@ -43,7 +43,11 @@ from texlate.server.store.highlights import HighlightRepo
 from texlate.server.store.kept import KeptRepo
 from texlate.server.store.library import LibraryRepo
 from texlate.server.store.tasks import TaskRepo
-from texlate.server.store.upgrade import bring_up_to_date, refuse_unsupported
+from texlate.server.store.upgrade import (
+    bring_up_to_date,
+    refuse_unsupported,
+    use_wal,
+)
 from texlate.server.store.usage import UsageRepo
 
 if TYPE_CHECKING:
@@ -124,7 +128,7 @@ class Store:
         try:
             conn.row_factory = sqlite3.Row
             refuse_unsupported(conn, self.path)
-            conn.execute("PRAGMA journal_mode = WAL")
+            use_wal(conn)
             conn.execute("PRAGMA busy_timeout = 5000")
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.execute("PRAGMA foreign_keys = ON")
