@@ -37,7 +37,8 @@ _DRAWINGS: Final = re.compile(
 )
 _SECTION_NUMBER: Final = re.compile(r"^(?:[A-Z]|\d+|[IVX]+)(?:\.\d+)*\.?\s+")
 _ANY_CAPTION: Final = re.compile(
-    rf"(?:{'|'.join(_NAMES.values())})\.?\s*[A-Z]?[.\d]*\d\b", re.IGNORECASE
+    rf"(?:{'|'.join(_NAMES.values())})\.?\s*(?:[A-Z]?[.\d]*\d|[IVX]+)\b",
+    re.IGNORECASE,
 )
 #: 题注至少对上这么多个字母才算找到；更短的题注要求整条对上大半。
 _SURE: Final = 15

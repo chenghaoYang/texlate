@@ -9,6 +9,8 @@ export default function SearchField(props: {
     value: string;
     onSearch(text: string): void;
     label: string;
+    /** 悬停时说明能搜什么，不写就是 label */
+    hint?: string;
     /** 交出聚焦的办法，给 ⌘F 用 */
     ref?(focus: () => void): void;
     /** 离开输入框，走进结果 */
@@ -22,7 +24,10 @@ export default function SearchField(props: {
         }),
     );
     return (
-        <label class="ui-glass ui-search" title={`${props.label} ⌘F`}>
+        <label
+            class="ui-glass ui-search"
+            title={`${props.hint ?? props.label} ⌘F`}
+        >
             <Icon name="search" size={14} />
             <input
                 ref={(el) => (input = el)}

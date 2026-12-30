@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from texlate.server import evidence
-from texlate.server.evidence import Pages, read_pages, run_quietly
+from texlate.server.evidence import TABLES, Pages, read_pages, run_quietly
 
 _LEFT = [
     "We study how small encoders learn com-",
@@ -142,7 +142,7 @@ def test_a_quote_is_followed_to_the_nearest_page_it_now_stands_on() -> None:
         ("It is faster by 3", False),
         # 太短，哪里都找得到
         ("Ours 3", False),
-        ("5.8", False),
+        ("Rank", False),
     ],
 )
 def test_a_quote_neither_cuts_nor_joins_numbers(quote: str, *, found: bool) -> None:
@@ -151,6 +151,43 @@ def test_a_quote_neither_cuts_nor_joins_numbers(quote: str, *, found: bool) -> N
         "rising from 12, 24 and 48."
     )
     assert (Pages({4: page}).locate(quote, 4) is not None) is found
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("111x", True),
+        ("111 ×", True),
+        ("5.8", True),
+        ("35%", True),
+        # 印着两处，说不准是哪一处
+        ("24", False),
+        # 只是另一个数的一部分，或者丢了单位
+        ("11x", False),
+        ("0.4", False),
+        ("35", False),
+        # 负号不能丢，范围的一头也不算
+        ("2.5", False),
+        ("7.1", False),
+        # 只有页码是这个数
+        ("7", False),
+        # 不是数
+        ("FPS", False),
+    ],
+)
+def test_a_lone_number_counts_when_the_paper_prints_it_once(
+    quote: str, *, found: bool
+) -> None:
+    """引文只抄了一个“111x”，全文又只有一处时，说的就是它。"""
+    table = "Method  Rank  FPS\nOurs  3  5.8  1,536"
+    pages = Pages(
+        {
+            2: f"It is 111x faster, by 35% at best.\n{table}\n{TABLES}\n{table}",
+            7: "Of 24 tasks, 24 gain; 10.4 drops to 0.45, by -2.5 or 7.1-9.3.\n  7\n",
+        }
+    )
+    at = 2 if found else None
+    assert [pages.locate(quote, page) for page in (2, 7, None)] == [at] * 3
 
 
 def test_number_ranges_are_not_joined_into_one_number() -> None:

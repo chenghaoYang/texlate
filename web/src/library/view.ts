@@ -2,13 +2,15 @@
 
 import { createSignal } from "solid-js";
 import { isTerminal } from "../api/client";
-import { publishedOf, titleOf, type Entry } from "./entries";
+import { monthOf, titleOf, type Item } from "./entries";
 
 export const LAYOUTS = ["covers", "list"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
 export const SORTS = ["added", "read", "published", "title", "group"] as const;
 export type Sort = (typeof SORTS)[number];
+/** 看「稍后读」时，「最近添加」说的是最近存入 */
+export type Order = Sort | "kept";
 
 /** 封面宽度，像素 */
 export const SIZE = { min: 128, max: 220, initial: 168, step: 4 } as const;
@@ -51,34 +53,55 @@ export const size = kept("texlate-library-size", (saved) =>
 export const zoom = (steps: number): void =>
     size.set(clampSize(size.get() + steps * SIZE.step * 5));
 
-const latest = (entry: Entry): number =>
-    Math.max(...entry.editions.map((task) => task.created_at));
-
-/** 进行中的在最前，排队的跟在后面按先来后到，其余新的在前 */
-const byAdded = (a: Entry, b: Entry): number => {
-    const rank = ({ task }: Entry) =>
-        isTerminal(task.status) ? 2 : task.status === "queued" ? 1 : 0;
-    return (
-        rank(a) - rank(b) ||
-        (rank(a) === 1 ? latest(a) - latest(b) : latest(b) - latest(a))
-    );
-};
-
 const names = new Intl.Collator("zh-Hans-u-co-pinyin", { numeric: true });
 
-/** 按所选方式排好；没有对应信息的排在后面，其余相同时新的在前 */
-export function arrange(
-    entries: readonly Entry[],
-    by: Sort,
-    groupAt: (entry: Entry) => number = () => 0,
-): Entry[] {
-    const compare: Record<Sort, (a: Entry, b: Entry) => number> = {
-        added: byAdded,
-        read: (a, b) => (b.task.last_read_at ?? 0) - (a.task.last_read_at ?? 0),
-        published: (a, b) =>
-            publishedOf(b.task).localeCompare(publishedOf(a.task)),
-        title: (a, b) => names.compare(titleOf(a), titleOf(b)),
-        group: (a, b) => groupAt(a) - groupAt(b),
-    };
-    return [...entries].sort((a, b) => compare[by](a, b) || byAdded(a, b));
+/** 与它同组的排第几，和它是倒数第几个存入「稍后读」的 */
+interface Places {
+    group(item: Item): number;
+    kept(item: Item): number;
+}
+/** 排在前面的值小；没有对应信息的排在后面 */
+const RANKS: Record<Order, (item: Item, at: Places) => number | string> = {
+    added: () => 0,
+    kept: (item, at) => at.kept(item),
+    read: ({ task }) => -(task?.last_read_at ?? 0),
+    published: (item) => -Number(monthOf(item).replace("-", "")),
+    title: titleOf,
+    group: (item, at) => at.group(item),
+};
+/**
+ * 名次相同时：正在进行的在前，排队的跟在后面按先来后到，其余新的在前，还没收进来的
+ * 在最后，刚存的在前。
+ */
+function turnOf(item: Item, at: Places): [stage: number, then: number] {
+    if (!item.task) return [3, at.kept(item)];
+    const added = Math.max(...item.editions.map((task) => task.created_at));
+    const { status } = item.task;
+    return status === "queued"
+        ? [1, added]
+        : [isTerminal(status) ? 2 : 0, -added];
+}
+const compare = (a: number | string, b: number | string): number =>
+    typeof a === "string" && typeof b === "string"
+        ? names.compare(a, b)
+        : Number(a) - Number(b);
+
+/** 按所选方式排好。排一次要比上万回，所以每篇要比的几样先各取一次 */
+export function arrange<T extends Item>(
+    items: readonly T[],
+    by: Order,
+    at: Places = { group: () => 0, kept: () => 0 },
+): T[] {
+    return items
+        .map((item) => {
+            const [stage, then] = turnOf(item, at);
+            return { item, first: RANKS[by](item, at), stage, then };
+        })
+        .sort(
+            (a, b) =>
+                compare(a.first, b.first) ||
+                a.stage - b.stage ||
+                a.then - b.then,
+        )
+        .map(({ item }) => item);
 }

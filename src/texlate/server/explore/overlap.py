@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.explore.lexicon import TOPICS
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     type Topics = Mapping[str, float]
 
@@ -18,26 +18,27 @@ _COMMON: Final = 0.4
 _RARE: Final = 2
 
 
-def rarity(papers: Collection[Topics]) -> dict[str, float]:
-    """各个具体主题的区分度，越少见越高；宽泛的和太常见的不在其中。"""
+def rarity(papers: Collection[Topics], most: float = _COMMON) -> dict[str, float]:
+    """各个具体主题的区分度，越少见越高；宽泛的，和超过 ``most`` 的论文都有的不在其中。"""
     count = Counter(topic for topics in papers for topic in topics)
     return {
         topic: math.log((1 + len(papers)) / n)
         for topic, n in count.items()
-        if not TOPICS[topic].broad and (n <= _RARE or n / len(papers) < _COMMON)
+        if not TOPICS[topic].broad and (n <= _RARE or n / len(papers) <= most)
     }
 
 
 def shared_topics(
-    one: Topics, other: Topics, rare: Mapping[str, float], least: float = 0
+    papers: Iterable[Topics], rare: Mapping[str, float], least: float = 0
 ) -> list[str]:
-    """两篇都谈到的主题，最能说明问题的在前；``least`` 是在两篇里至少要有的分量。"""
-    both = {
-        topic: weight
-        for topic in one.keys() & other.keys() & rare.keys()
-        if (weight := min(one[topic], other[topic])) >= least
+    """几篇都谈到的主题，最能说明问题的在前；``least`` 是在每篇里至少要有的分量。"""
+    each = [*papers]
+    weights = {
+        topic: min(paper[topic] for paper in each)
+        for topic in rare.keys() & set.intersection(*map(set, each))
     }
-    return sorted(both, key=lambda topic: (-rare[topic] * both[topic], topic))
+    found = (topic for topic, weight in weights.items() if weight >= least)
+    return sorted(found, key=lambda topic: (-rare[topic] * weights[topic], topic))
 
 
 __all__ = ["rarity", "shared_topics"]

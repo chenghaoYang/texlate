@@ -28,7 +28,7 @@ import { Swatch } from "./parts";
 import { createPlayer } from "./play";
 import Quarters from "./Quarters";
 import { quartersOf } from "./strip";
-import { kindName, s, spanText } from "./strings";
+import { kindName, s } from "./strings";
 import type { Survey } from "./survey";
 import TimeStrip from "./TimeStrip";
 
@@ -385,16 +385,6 @@ export default function Desk(props: {
             </Show>
 
             <div class="atlas-foot">
-                <Show when={model.clock()}>
-                    {(clock) => (
-                        <p class="atlas-clock" aria-hidden="true">
-                            {spanText([
-                                Math.floor(clock()),
-                                Math.floor(clock()),
-                            ])}
-                        </p>
-                    )}
-                </Show>
                 <div class="atlas-corner">
                     <Legend chart={chart} model={model} />
                     <Show when={!listed()}>

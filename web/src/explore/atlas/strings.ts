@@ -15,6 +15,8 @@ const months = [
     "Dec",
 ];
 const papers = (n: number) => `${n} ${n === 1 ? "paper" : "papers"}`;
+/** 日期中间不换行：起止两个写不下时，各占一行 */
+const solid = (date: string) => date.replaceAll(" ", "\u00a0");
 
 export const s = pick(
     {
@@ -65,7 +67,7 @@ export const s = pick(
         when: (y: number, m: number) => `${y} 年 ${m + 1} 月`,
         within: (y: number, a: number, b: number) =>
             `${y} 年 ${a + 1} 至 ${b + 1} 月`,
-        between: (a: string, b: string) => `${a}至 ${b}`,
+        between: (a: string, b: string) => `${solid(a)}至 ${solid(b)}`,
         before: (y: number) => `${y} 年以前`,
         earlier: "更早",
         undated: "日期不详",
@@ -237,7 +239,7 @@ export const s = pick(
         when: (y: number, m: number) => `${months[m]} ${y}`,
         within: (y: number, a: number, b: number) =>
             `${months[a]} – ${months[b]} ${y}`,
-        between: (a: string, b: string) => `${a} – ${b}`,
+        between: (a: string, b: string) => `${solid(a)} – ${solid(b)}`,
         before: (y: number) => `Before ${y}`,
         earlier: "Earlier",
         undated: "Undated",
@@ -364,12 +366,16 @@ export const kindName = {
     candidate: s.candidateShort,
 };
 
+/** 哪一年哪一月；不足一个月的零头不算 */
+export const monthText = (month: number): string =>
+    s.when(Math.floor(month / 12), Math.floor(month) % 12);
+
 /** 起止月份写成一句，同年不重复写年份 */
 export function spanText([from, to]: readonly [number, number]): string {
     const [a, b] = [Math.floor(from / 12), Math.floor(to / 12)];
-    if (from === to) return s.when(a, from % 12);
+    if (from === to) return monthText(from);
     if (a === b) return s.within(a, from % 12, to % 12);
-    return s.between(s.when(a, from % 12), s.when(b, to % 12));
+    return s.between(monthText(from), monthText(to));
 }
 
 /** 本机助手的名字，两种语言写法相同 */
