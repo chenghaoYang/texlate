@@ -14,10 +14,10 @@ import type { ReadingSpot } from "../../api/client";
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
-import { onPaper } from "../chrome/onPaper";
+import { onPaper } from "../../theme/onPaper";
 import { other, type DocId } from "../logic/alignment";
 import type { NavController } from "../state/navController";
-import { narrowWindow, type Mode } from "../state/views";
+import { isPaged, narrowWindow, type Mode } from "../state/views";
 import Divider, { keepSplit } from "./Divider";
 import PaneSlot, { PdfPane, type Workspace } from "./PaneSlot";
 
@@ -98,9 +98,8 @@ export default function Stage(props: {
     let row!: HTMLDivElement;
 
     keepSplit(nav);
-    const paged = () => !["reading", "insight"].includes(store.mode());
-    /** 精读不印在纸上，用界面的颜色 */
-    const surface = createMemo(() => onPaper(store.mode() !== "insight"));
+    const paged = () => isPaged(store.mode());
+    const surface = createMemo(() => onPaper());
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
     const readingUsed = createMemo<boolean>(
         (used) => used || store.mode() === "reading",
@@ -142,6 +141,7 @@ export default function Stage(props: {
             data-theme={surface()["data-theme"]}
             classList={{
                 ...surface().classList,
+                sheet: !paged(),
                 swapped: store.swapped(),
                 single: store.mode() !== "split",
             }}

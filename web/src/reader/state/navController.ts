@@ -39,7 +39,7 @@ import type { DomPaneHandle } from "../panes/DomPane";
 import { START } from "../reading/spot";
 import { createCrossing, spotOfSeq, type Place } from "./crossing";
 import type { AnyHandle, ReaderStore } from "./readerStore";
-import { lastView, narrowWindow, type Mode } from "./views";
+import { isPaged, lastView, narrowWindow, type Mode } from "./views";
 
 const BOTH = ["original", "translated"] as const;
 const JUMPBACK_PX = 500;
@@ -870,9 +870,7 @@ export function createNavController(store: ReaderStore) {
                 onNavBegin();
             } else {
                 // 从重排、精读过来的人多半要对着译文看这一页
-                const both =
-                    ["reading", "insight"].includes(store.mode()) &&
-                    !narrowWindow();
+                const both = !isPaged(store.mode()) && !narrowWindow();
                 planModeChange(both ? "split" : "original", {
                     skipAutoJump: true,
                 });
