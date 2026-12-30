@@ -13,6 +13,8 @@ from texlate.server.schemas.explore import (
 
 FeedSort = Literal["Hot", "Comments", "Views", "Likes", "GitHub", "Recent"]
 FeedInterval = Literal["3 Days", "7 Days", "30 Days", "90 Days", "All time"]
+#: 为什么没有取到：连不上 alphaXiv；它限制了访问次数；它出了错，或者答复读不懂
+Trouble = Literal["unreachable", "limited", "upstream"]
 FEED_SORTS: Final[tuple[str, ...]] = get_args(FeedSort)
 FEED_INTERVALS: Final[tuple[str, ...]] = get_args(FeedInterval)
 
@@ -40,7 +42,7 @@ class Chart(BaseModel):
     本机模式下名片带着和论文库的关系：在库里的是库里那张名片，其余的理由写在
     ``reasons``，理由提到的论文按键存在 ``library``；``themes`` 是拿来比对的各个方向，
     ``hues`` 是有关的这些各属于哪个方向，按键记方向的颜色。``at`` 是从 alphaXiv 取到
-    这一页的时刻，连不上时给的是上一次的那份。
+    这一页的时刻；没有取到新的时给上一次的那份，``trouble`` 写明原因。
     """
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
@@ -51,6 +53,7 @@ class Chart(BaseModel):
     themes: list[str] = Field(default_factory=list)
     hues: dict[str, int] = Field(default_factory=dict)
     at: float
+    trouble: Trouble | None = None
 
 
 class DiscoverHit(BaseModel):
@@ -115,4 +118,5 @@ __all__ = [
     "DiscoverTopic",
     "FeedInterval",
     "FeedSort",
+    "Trouble",
 ]
