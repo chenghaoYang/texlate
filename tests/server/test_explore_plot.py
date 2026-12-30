@@ -33,9 +33,11 @@ from texlate.server.explore.edition import file, repage
 from texlate.server.explore.numerals import numerals, stated
 from texlate.server.explore.originals import Originals
 from texlate.server.explore.stories import levels
+from texlate.server.explore.stories.labels import readable_name
 from texlate.server.explore.stories.measures import better, called
 from texlate.server.explore.stories.plot import charted, plotted
 from texlate.server.explore.stories.sheets import main_number
+from texlate.server.explore.tables import Entry, Table
 from texlate.server.schemas.blocks import BarsBlock, ProseBlock, Stat, iter_cites
 from texlate.server.schemas.explore import TodayState
 
@@ -1323,6 +1325,29 @@ def test_a_column_worked_out_from_the_others_is_not_a_rival(
     assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("Mean Teacher", "Rank loss"),
+        ("Mean pooling", "Max pooling"),
+        ("w/o mean", "w/o rank loss"),
+        ("Improved DDPM", "DeltaNet"),
+        ("Human", "Random"),
+        ("Alpha (our reproduction)", "Our baseline"),
+    ],
+    ids=" and ".join,
+)
+def test_a_method_may_be_named_after_a_statistic(
+    tmp_path: Path, names: tuple[str, str]
+) -> None:
+    body = ROWS.replace("Alpha", names[0]).replace("Beta", names[1])
+    source = table("lcc", HEAD, body)
+    draft = drawn(tmp_path, source)
+    assert draft is not None
+    labels = [label for label, _ in shown(draft)]
+    assert labels == [*names, NAME]
+
+
 def test_the_papers_own_method_may_be_called_gain(tmp_path: Path) -> None:
     source = table("lcc", HEAD, ROWS.replace(NAME, "GAIN (Ours)"))
     draft = drawn(tmp_path, source, CLAIM, "GAIN (Ours) 81.2 95", name="GAIN")
@@ -1372,6 +1397,36 @@ def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -
     assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
 
 
+def test_two_tables_side_by_side_are_quoted_separately(tmp_path: Path) -> None:
+    tables = tables_of(tmp_path, table("lcc", HEAD, ROWS))
+    page = (
+        "Table 1: Results.\n"
+        "  Alpha      61.2  412    Alpha      51.2  402\n"
+        "  Beta       70.4  388    Beta       60.4  378\n"
+        "  TreeDraft  81.2  95     TreeDraft  71.2  91\n"
+    )
+    quote = "TreeDraft 81.2 95"
+    left = plotted(story(CLAIM, quote), tables, Pages({PAGE: page}), NAME)
+    assert left is not None
+    assert [value.cite.quote for value in left.values] == [
+        *("Alpha  61.2  412", "Beta  70.4  388", "TreeDraft  81.2  95"),
+    ]
+    swapped = "\n".join(
+        "  ".join((line[26:].strip(), line[2:24].strip()))
+        for line in page.splitlines()[1:]
+    )
+    right = plotted(story(CLAIM, quote), tables, Pages({PAGE: swapped}), NAME)
+    assert right is not None
+    assert right.values[0].cite.quote == "Alpha  61.2  412"
+    # 名字和数分属两张表时，这一行不是出处。
+    mixed = page.replace(
+        "Alpha      61.2  412    Alpha", "Alpha      55.5  402    Beta"
+    )
+    mixed = mixed.replace("Beta      51.2  402", "Beta      61.2  412")
+    assert "Alpha      55.5  402    Beta      61.2  412" in mixed
+    assert plotted(story(CLAIM, quote), tables, Pages({PAGE: mixed}), NAME) is None
+
+
 def test_without_a_direction_the_nearest_are_kept_and_nothing_is_called_best(
     tmp_path: Path,
 ) -> None:
@@ -1403,6 +1458,31 @@ def test_a_number_written_without_its_zero_has_no_unit(tmp_path: Path) -> None:
     (auc,) = charts(drawn(tmp_path, source, claim, "TreeDraft 81.2 .745 .512"))
     assert (auc.title, auc.unit) == ("AUC", "")
     assert bars(auc) == [("Alpha", 0.512), ("Beta", 0.601), (NAME, 0.745)]
+
+
+@pytest.mark.parametrize(
+    ("rows_", "columns", "same"), [(400, 12, True), (1200, 20, True), (900, 12, False)]
+)
+def test_a_huge_table_is_given_up_in_time(
+    rows_: int, columns: int, *, same: bool
+) -> None:
+    def cell(row: int) -> str:
+        return "81.2" if same else f"{40 + row % 400 / 10:.1f}"
+
+    heads = (Entry("Method"), *(Entry(f"Acc. {n} (%)") for n in range(columns)))
+    names = [
+        f"Rival {chr(97 + n // 26 % 26)}{chr(97 + n % 26)}{n}" for n in range(rows_)
+    ]
+    body = [
+        (Entry(name), *(Entry(cell(n)) for _ in range(columns)))
+        for n, name in enumerate(names)
+    ]
+    body.append((Entry(NAME), Entry("81.2"), *[Entry("33.3")] * (columns - 1)))
+    found = Table("1", (heads,), tuple(body), "Results.")
+    pages = Pages({page: printed([found]) for page in range(1, 9)})
+    start = time.perf_counter()
+    plotted(story(CLAIM, "TreeDraft 81.2 33.3"), [found], pages, NAME)
+    assert time.perf_counter() - start < 5  # noqa: PLR2004 -- 留足慢机器的余量，原来要半分钟
 
 
 @pytest.mark.parametrize("blank", [" ", "\u00a0", "\t"])
@@ -1473,6 +1553,27 @@ def test_which_side_is_better_is_said_only_when_it_is_written(
     name: str, head: str, kind: str, side: str
 ) -> None:
     assert better(name, head, kind) == side
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("Ours", NAME),
+        ("Ours (w/ tree)", f"{NAME} (w/ tree)"),
+        ("Ours-7B", f"{NAME}-7B"),
+        ("Our method", NAME),
+        ("TreeDraft (Ours)", NAME),
+        ("Ours: TreeDraft", NAME),
+        ("Alpha (our reproduction)", "Alpha (our reproduction)"),
+        ("Our baseline", "Our baseline"),
+        ("Beta (our impl.)", "Beta (our impl.)"),
+        ("Parkour", "Parkour"),
+    ],
+)
+def test_only_a_standalone_ours_becomes_the_name_of_the_method(
+    text: str, name: str
+) -> None:
+    assert readable_name(Entry(text), NAME) == name
 
 
 @pytest.mark.parametrize(
