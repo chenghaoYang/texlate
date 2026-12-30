@@ -1015,6 +1015,12 @@ export interface components {
       title: string;
       type: "papers";
     };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
+    };
     PassageLine: {
       height: number;
       left: number;
