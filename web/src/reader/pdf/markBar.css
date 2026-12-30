@@ -1,0 +1,12 @@
+/* 选中一处批注时跟着它的小条，落点由 MarkBar.tsx 写 */
+
+.rd-mark {
+    position: absolute;
+    /* 高过 PDF.js 给选中那一处的层级 */
+    z-index: 100001;
+}
+/* 它总压在密密的字上，用厚一些的玻璃，图标才看得清 */
+.rd-mark .ui-tools {
+    background: var(--glass-thick);
+    box-shadow: var(--glass-edge), var(--lift-2);
+}

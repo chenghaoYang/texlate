@@ -444,10 +444,13 @@ export default function PdfPane(props: PdfPaneProps) {
             <div class="pane-body">
                 {/* pdfjs-dist@6.3 硬约束 DOM 壳：pdf-stage(relative) → pdf-container(absolute;inset:0;overflow:auto) → .pdfViewer */}
                 <div class="pdf-stage">
+                    {/* 不继承界面的语言：PDF.js 不按语言量每行字有多宽，跟着中文界面排会宽出 5–8%，
+                        选中的字和指针底下的对不上。文件写明了语言时，PDF.js 标在 .pdfViewer 上 */}
                     <div
                         ref={(el) => (containerEl = el)}
                         class="pdf-container"
                         tabindex="0"
+                        lang=""
                     >
                         <div ref={(el) => (viewerEl = el)} class="pdfViewer" />
                     </div>
