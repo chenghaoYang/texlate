@@ -155,6 +155,24 @@ def test_equation_numbers_stay_in_step_inside_a_paragraph(
     )
 
 
+@pytest.mark.parametrize(
+    "shorthand",
+    [
+        r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}",
+    ],
+)
+def test_formulas_written_in_shorthand_keep_their_numbers(
+    tmp_path: Path, shorthand: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        f"{LONG}\n\\be a\\label{{a}}\\ee and \\be b\\label{{b}}\\ee\n"
+        f"as told by \\eqref{{b}}. {LONG}",
+        shorthand,
+    )
+    assert line == f"译{LONG} [a#1] and [b#2] as told by <(2)>. {LONG}"
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:

@@ -168,7 +168,11 @@ class TextReader:
     ) -> dict[str, Sequence[str]]:
         """译块里公式占位符各行的编号：按原文先后与源码里带编号的公式环境一一对应。"""
         table: Mapping[str, str] = row.get("ph") or {}
-        blocks = {key for key in table if key.startswith("[[DMATH")}
+        blocks = {
+            key: numbered_in(self.paper.reader.formula(tex))
+            for key, tex in table.items()
+            if key.startswith("[[DMATH")
+        }
         if not blocks:
             return {}
         chunk = self.paper.placed[seq]
@@ -181,7 +185,7 @@ class TextReader:
         )
         order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
         return {
-            key: [n for _ in range(numbered_in(table[key])) for n in next(numbers, ())]
+            key: [n for _ in range(blocks[key]) for n in next(numbers, ())]
             for key in order
             if key in blocks
         }

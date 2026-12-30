@@ -90,8 +90,8 @@ class InlineReader:
         这里的取值，用来写出 ``\thefinding``。
         """
         table, numbered = dict(ph or {}), equations or {}
-        for key in numbered:  # 注释里的换行会让公式多出一行，编号跟着错位
-            table[key] = expand(strip_brace_comments(table[key]), self.macros)
+        for key in numbered:
+            table[key] = self.formula(table[key])
         text = expand(unmask(tex, table, numbered), self.macros)
         for name, value in (counts or {}).items():
             text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
@@ -104,6 +104,13 @@ class InlineReader:
             self.cites_in_text,
         )
         return _merge(parse(Cursor(text, known)))
+
+    def formula(self, tex: str) -> str:
+        r"""公式占位符的内容，展开 ``\be … \ee`` 一类的简写，才看得出是哪种环境。
+
+        注释一并去掉：里面的换行会让公式多出一行，编号跟着错位。
+        """
+        return expand(strip_brace_comments(tex), self.macros)
 
     def finish(self, parts: list[Inline], lang: Lang) -> list[Inline]:
         """写出引用文字，去掉中文里多余的空格与首尾空格。"""
