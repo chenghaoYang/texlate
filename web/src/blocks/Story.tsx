@@ -56,11 +56,11 @@ export function Timeline(props: { block: TimelineBlock }) {
                                                 ? paperOf(blocks(), item.paper)
                                                 : undefined
                                         }
-                                        fallback={item.title}
+                                        fallback={<Title text={item.title} />}
                                     >
                                         {(paper) => (
                                             <PaperName paper={paper()}>
-                                                {item.title}
+                                                <Title text={item.title} />
                                             </PaperName>
                                         )}
                                     </Show>
@@ -108,10 +108,13 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
             <div class="bk-twig" data-depth={props.depth}>
                 <span class="bk-twig-text">
                     <b>
-                        <Show when={paper()} fallback={props.node.label}>
+                        <Show
+                            when={paper()}
+                            fallback={<Title text={props.node.label} />}
+                        >
                             {(card) => (
                                 <PaperName paper={card()}>
-                                    {props.node.label}
+                                    <Title text={props.node.label} />
                                 </PaperName>
                             )}
                         </Show>

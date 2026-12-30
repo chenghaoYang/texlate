@@ -1016,6 +1016,10 @@
 .bk-papers > div {
     max-width: var(--figure);
 }
+/* 为什么选它，这句话要读得完 */
+.bk-papers .paper-lockup-note {
+    display: block;
+}
 
 /* ---------- 摘录 ---------- */
 
