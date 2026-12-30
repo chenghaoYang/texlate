@@ -24,8 +24,8 @@ import { plainMath } from "../text/plainMath";
 
 const s = pick(
     {
-        saved: "已加入稍后读",
-        unsaved: "已移出稍后读",
+        saved: "加入稍后读",
+        unsaved: "移出稍后读",
         hidden: "不再推荐这篇",
         less: (topic?: string) =>
             topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
