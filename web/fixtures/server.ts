@@ -260,6 +260,10 @@ export function exploreFixtures(): Plugin {
             ([, id, act]) => asks[act as "stop" | "resume" | "restore"](id),
         ],
         [
+            /^\/api\/explore\/asks\/suggestions$/,
+            (_, _method, _body, { query }) => asks.ideas(query.getAll("scope")),
+        ],
+        [
             /^\/api\/explore\/asks\/([\w-]+)/,
             ([, id], method) =>
                 method === "DELETE" ? asks.remove(id) : asks.get(id),

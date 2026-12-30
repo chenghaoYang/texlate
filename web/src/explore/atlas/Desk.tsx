@@ -28,7 +28,7 @@ import { Swatch } from "./parts";
 import { createPlayer } from "./play";
 import Quarters from "./Quarters";
 import { quartersOf } from "./strip";
-import { kindName, s, spanText } from "./strings";
+import { kindName, s } from "./strings";
 import type { Survey } from "./survey";
 import TimeStrip from "./TimeStrip";
 
@@ -41,7 +41,7 @@ const PANEL = 340;
 /** 图例那一行，连同上面留的一点空；全图时岛屿不被它压住 */
 const LEGEND = 50;
 /** 分行的两种排列：行首多宽（窄窗口时窄一些），刻度字多高 */
-const GUTTER = [136, 100] as const;
+const GUTTER = [136, 116] as const;
 const TICKS = 22;
 
 /** 图重画时记下看到哪里：选中的几篇、正在找的词，以及焦点所在 */
@@ -385,16 +385,6 @@ export default function Desk(props: {
             </Show>
 
             <div class="atlas-foot">
-                <Show when={model.clock()}>
-                    {(clock) => (
-                        <p class="atlas-clock" aria-hidden="true">
-                            {spanText([
-                                Math.floor(clock()),
-                                Math.floor(clock()),
-                            ])}
-                        </p>
-                    )}
-                </Show>
                 <div class="atlas-corner">
                     <Legend chart={chart} model={model} />
                     <Show when={!listed()}>

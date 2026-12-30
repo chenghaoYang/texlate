@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from texlate.core.fs import UnreadableError
 from texlate.server.reading import source as source_mod
 from texlate.server.reading.inline import InlineReader, plain
 from texlate.server.reading.macros import expand, read_macros
@@ -82,6 +83,16 @@ def test_symlinked_input_cannot_leave_the_source(tmp_path: Path) -> None:
     (tmp_path / "secret.tex").write_text("SECRET", encoding="utf-8")
     (root / "link.tex").symlink_to(tmp_path / "secret.tex")
     assert "SECRET" not in _source(root, "\\input{link}").text
+
+
+def test_a_file_that_cannot_be_read_right_now_is_not_skipped_like_a_missing_one(
+    tmp_path: Path,
+) -> None:
+    source = _source(tmp_path, "one \\input{more} \\input{gone}", more="two")
+    assert "two" in source.text
+    (tmp_path / "more.tex").chmod(0)
+    with pytest.raises(UnreadableError):
+        load_source(tmp_path, "main.tex")
 
 
 def test_only_branches_known_to_be_off_are_hidden(tmp_path: Path) -> None:

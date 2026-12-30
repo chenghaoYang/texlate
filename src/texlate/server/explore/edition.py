@@ -17,12 +17,13 @@ from texlate.server.explore.cards import dressed
 from texlate.server.explore.excerpt import tight
 from texlate.server.library_index import title_key
 from texlate.server.schemas.art import art_of
-from texlate.server.schemas.blocks import ProseBlock
+from texlate.server.schemas.blocks import ProseBlock, iter_cites
 from texlate.server.schemas.explore import Edition, PaperCard, Story
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
+    from texlate.server.evidence import Pages
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.shelves import Row
     from texlate.server.explore.stories.desk import Desk, Draft
@@ -89,8 +90,9 @@ class Filed(Story):
     about: str = ""
     leads: list[str] = Field(default_factory=list)
     teaser: str = ""
-    #: 提到的库内论文，和写的时候各自的原文是哪一份
+    #: 提到的库内论文，写的时候各自的原文是哪一份，引文的页码对着第几版排版
     originals: dict[str, str] = Field(default_factory=dict)
+    revs: dict[str, int] = Field(default_factory=dict)
 
 
 class Issue(Edition):
@@ -160,6 +162,7 @@ def file(desk: Desk, draft: Draft) -> Filed:
     papers = desk.corpus.papers
     named = [key for key in _mentioned([story]) if key in papers]
     story.originals = {key: papers[key].original for key in named}
+    story.revs = {key: papers[key].rev for key in named}
     return story
 
 
@@ -170,6 +173,27 @@ def stands(story: Filed, corpus: Corpus) -> bool:
         for key, original in story.originals.items()
         if key in corpus.papers
     )
+
+
+def reset(issue: Issue, corpus: Corpus) -> set[str]:
+    """写好以后又重新排过版的论文：原文还是那一份，引文却可能挪了页。"""
+    return {
+        key
+        for story in issue.stories
+        for key, rev in story.revs.items()
+        if key in corpus.papers and corpus.papers[key].rev != rev
+    }
+
+
+def repage(issue: Issue, corpus: Corpus, pages: Mapping[str, Pages]) -> None:
+    """按各篇现在的分页原文，把引文改到它所在的页。"""
+    for story in issue.stories:
+        for cite in iter_cites(story.blocks):
+            if cite.page and cite.paper in pages:
+                cite.page = pages[cite.paper].moved(cite.quote, cite.page)
+        story.revs |= {
+            key: corpus.papers[key].rev for key in story.revs.keys() & pages.keys()
+        }
 
 
 def _home(desk: Desk, key: str) -> str:
@@ -252,7 +276,7 @@ def opening(
         text = text[:1].upper() + text[1:]
     else:
         names = [theme.name for theme in themes if not theme.muted][:3]
-        named = "".join(f"「{x}」" for x in names) if lang == "zh" else ", ".join(names)
+        named = "".join(f"“{x}”" for x in names) if lang == "zh" else ", ".join(names)
         headline = words["bare"].format(names=named)
         text = words["invite"].format(names=named)
     if moment.away >= _AWAY and stories:
@@ -297,7 +321,7 @@ def _sources(desk: Desk) -> list[str]:
         "arxiv": len(material.fresh),
         "alphaxiv": len(listed),
     }
-    return [words[name].format(n=n) for name, n in counts.items() if n]
+    return [words[name].format(n=f"{n:,}") for name, n in counts.items() if n]
 
 
 # ---------- 用到了哪些论文 ----------
@@ -382,5 +406,7 @@ __all__ = [
     "lay_out",
     "opening",
     "presented",
+    "repage",
+    "reset",
     "stands",
 ]

@@ -1,4 +1,4 @@
-"""正文里的角标：把资料编号换成 ``[1]``、认出每个角标管着哪半句、去掉落空的。
+"""正文里的角标：把资料编号换成 ``[1]``、认出每个角标管着哪半句、理好查无原文的。
 
 ``[1]`` 指同一块 ``cites`` 里的第一处出处。
 """
@@ -55,6 +55,9 @@ def number_marks(
     record: dict[str, Any], cited: Callable[[str], Cite]
 ) -> dict[str, Any]:
     """角标一律写在句号前；``[E3]`` 改成 ``[1]``，并按先后列出 ``cited`` 给出的原文。"""
+    text = record.get("text")
+    if not isinstance(text, str):
+        return record
     order: dict[str, int] = {}
 
     def renumber(mark: re.Match[str]) -> str:
@@ -65,28 +68,30 @@ def number_marks(
         numbers = dict.fromkeys(order.get(name) for name in names)
         return "".join(f"[{number}]" for number in numbers if number)
 
-    text = IDS.sub(renumber, _LATE.sub(r"\2\1", str(record.get("text", ""))))
+    text = IDS.sub(renumber, _LATE.sub(r"\2\1", text))
     cites = {"cites": [cited(name) for name in order]} if order else {}
     return record | {"text": text} | cites
 
 
-def strip_marks(block: Marked) -> int:
-    """去掉查无原文的出处，把角标改到新的序号；返回去掉了几处。"""
-    order: dict[int, int] = {}
-    kept: list[Cite] = []
-    for number, cite in enumerate(block.cites, 1):
-        if cite.found:
-            kept.append(cite)
-            order[number] = len(kept)
+def keep_cites(block: Marked, good: Callable[[Cite, bool], bool]) -> None:
+    """只留下 ``good`` 认可的出处，角标改到新的序号，指向空处的角标去掉。
+
+    ``good`` 收到一处出处，和正文里有没有角标指着它。
+    """
+    used = {int(number) for number in _MARK.findall(block.text)}
+    kept = [
+        number
+        for number, cite in enumerate(block.cites, 1)
+        if good(cite, number in used)
+    ]
+    order = {number: place for place, number in enumerate(kept, 1)}
 
     def renumber(mark: re.Match[str]) -> str:
         number = order.get(int(mark[1]))
         return f"[{number}]" if number else ""
 
     block.text = _MARK.sub(renumber, block.text).strip()
-    lost = len(block.cites) - len(kept)
-    block.cites = kept
-    return lost
+    block.cites = [block.cites[number - 1] for number in kept]
 
 
 __all__ = [
@@ -96,6 +101,6 @@ __all__ = [
     "Clause",
     "Marked",
     "clauses",
+    "keep_cites",
     "number_marks",
-    "strip_marks",
 ]

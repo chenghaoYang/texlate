@@ -8,19 +8,37 @@ export const s = pick(
             ["打开原文", name, n && `第 ${n} 页`].filter(Boolean).join(" "),
         found: (n: number | null) =>
             n ? `逐字见于第 ${n} 页` : "逐字见于摘要",
-        foundNumbers: (n: number | null) =>
-            n ? `句子和数字都在第 ${n} 页` : "句子和数字都在摘要里",
-        numberNearby: (n: number | null) =>
-            n
-                ? `引文逐字见于第 ${n} 页，这个数印在同一页`
-                : "引文和这个数都见于摘要",
+        numbersIn: (n: number) =>
+            n > 1 ? "这几个数都印在引文里" : "这个数印在引文里",
+        numbersOnPage: (n: number) =>
+            n > 1 ? "这几个数都印在这一页上" : "这个数印在这一页上",
+        saidIn: "说到的数也印在引文里",
+        but: (reason: string) => `，但${reason}`,
+        /** 数和引文怎样对不上。只有一个数、不必指明时不写 name */
+        why: {
+            unit: (written: string, name: string) =>
+                `${name && `“${name}”`}单位不同，引文里写的是 ${written}`,
+            sign: (written: string, name: string) =>
+                `${name && `“${name}”`}正负相反，引文里写的是 ${written}`,
+            row: (name: string) =>
+                `引文里的${name ? ` ${name} ` : "这个数"}说的像是别的一项`,
+            absent: (name: string) =>
+                `引文里没有${name ? ` ${name}` : "这个数"}`,
+            page: (name: string) =>
+                `${name ? `${name} ` : "这个数"}不在这句里，印在同一页别处`,
+        },
         chartPrinted: (n: number | null) =>
             n ? `图中的数都印在第 ${n} 页` : "图中的数都见于摘要",
         dataFrom: (n: number | null) =>
             n ? `数据来自第 ${n} 页` : "数据来自摘要",
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
+        omitted: (n: number) => `另有 ${n} 项没有列出`,
         allFrom: "均见",
-        missing: "没在原文找到这句话",
+        missing: "没找到出处",
+        notInPaper: "没在原文里找到这句",
+        noQuote: "助手没有给出能核对的原文",
+        mismatch: "数和引文对不上",
+        marks: { missing: "虚线", mismatch: "虚框" },
         chartRole: "图表",
         table: "看数据表",
         chart: "看图",
@@ -107,19 +125,40 @@ export const s = pick(
                 .join(" "),
         found: (n: number | null) =>
             `Quoted word for word from ${n ? `page ${n}` : "the abstract"}`,
-        foundNumbers: (n: number | null) =>
-            `The sentence and the numbers are both ${n ? `on page ${n}` : "in the abstract"}`,
-        numberNearby: (n: number | null) =>
-            n
-                ? `Quoted word for word from page ${n}, where the number is printed too`
-                : "The quote and the number are both in the abstract",
+        numbersIn: (n: number) =>
+            n > 1
+                ? "and every number is in the quote"
+                : "and the number is in the quote",
+        numbersOnPage: (n: number) =>
+            n > 1
+                ? "and every number is on the page"
+                : "and the number is on the page",
+        saidIn: "and the numbers are in the quote",
+        but: (reason: string) => `, but ${reason}`,
+        why: {
+            unit: (written: string, name: string) =>
+                `${name ? `“${name}” has a different unit` : "the unit differs"}: the quote says ${written}`,
+            sign: (written: string, name: string) =>
+                `${name ? `“${name}” has the opposite sign` : "the sign is opposite"}: the quote says ${written}`,
+            row: (name: string) =>
+                `${name || "the number"} in the quote seems to be about another item`,
+            absent: (name: string) =>
+                `the quote doesn’t contain ${name || "this number"}`,
+            page: (name: string) =>
+                `the quote leaves out ${name || "this number"}, printed elsewhere on the page`,
+        },
         chartPrinted: (n: number | null) =>
             `Every number shown is printed ${n ? `on page ${n}` : "in the abstract"}`,
         dataFrom: (n: number | null) =>
             `Data from ${n ? `page ${n}` : "the abstract"}`,
         moreQuotes: (n: number) => `${n} more on the same page`,
+        omitted: (n: number) => `${n} more not shown`,
         allFrom: "All from",
-        missing: "This sentence wasn’t found in the paper",
+        missing: "No source found",
+        notInPaper: "This sentence wasn’t found in the paper",
+        noQuote: "The assistant gave no passage to check",
+        mismatch: "The number and the quote don’t match",
+        marks: { missing: "Dashed line", mismatch: "Dashed box" },
         chartRole: "chart",
         table: "Show Data Table",
         chart: "Show Chart",

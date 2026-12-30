@@ -68,6 +68,17 @@
     color: var(--ink-2);
 }
 
+.cite-card-lookup {
+    margin-top: 6px;
+}
+.cite-card-lookup > .ui-link {
+    font-size: inherit;
+}
+.cite-card-lookup > [aria-disabled="true"] {
+    color: var(--ink-2);
+    text-decoration: none;
+}
+
 .cite-card-clone {
     /* dom 链克隆的 li.ltx_bibitem——产物自带 ltx_* 样式原样生效 */
     list-style: none;

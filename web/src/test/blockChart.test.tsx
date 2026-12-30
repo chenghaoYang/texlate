@@ -2,13 +2,19 @@
 // 图表共用的操作：用键盘走到一项，读数写出它；点它或按回车，把它交给所在页面。
 // 横条突出哪一根、折线按哪条线走，也在这里。
 import { afterEach, expect, it, vi } from "vitest";
-import type { BarsBlock, Block, LinesBlock, ScatterBlock } from "../api/client";
+import type {
+    BarsBlock,
+    Block,
+    Cite,
+    LinesBlock,
+    ScatterBlock,
+} from "../api/client";
 import BlockView, { type BlockContext } from "../blocks/BlockView";
 import { s } from "../blocks/strings";
 import { closePeek, peek } from "../explore/papers";
 import { card } from "./_papers";
 import { flush } from "./_taskkit";
-import { mountToBody } from "./helpers";
+import { mountToBody, unmountLast } from "./helpers";
 
 const bar = (label: string, value: number, highlight = false) => ({
     label,
@@ -19,6 +25,7 @@ const bar = (label: string, value: number, highlight = false) => ({
 });
 const bars: BarsBlock = {
     type: "bars",
+    omitted: 0,
     title: "通过率",
     unit: "%",
     better: "higher",
@@ -29,8 +36,11 @@ const draw = async (
     block: Block,
     onPick?: BlockContext["onPick"],
     papers: BlockContext["papers"] = {},
+    width = 680,
 ) => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(680);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(
+        width,
+    );
     mountToBody(() => <BlockView block={block} context={{ papers, onPick }} />);
     await flush();
     return document.querySelector<HTMLElement>(".bk-plot")!;
@@ -104,6 +114,7 @@ it("滚得很快时，一次报来几条里只要有一条看得见，图就显�
 
 const scatter: ScatterBlock = {
     type: "scatter",
+    omitted: 0,
     title: "代价与效果",
     x_label: "延迟",
     y_label: "准确率",
@@ -187,6 +198,7 @@ const line = (name: string, ys: number[], highlight = false) => ({
 });
 const lines: LinesBlock = {
     type: "lines",
+    omitted: 0,
     title: "准确率",
     x_label: "样本数",
     y_label: "准确率 %",
@@ -196,34 +208,80 @@ const lines: LinesBlock = {
     series: [line("甲", [10, 20, 30], true), line("乙", [12, 15, 18])],
 };
 
-/** 切到数据表，读出各行 */
+/** 切到数据表，读出各行；标签前面只管折行的零宽空格不算 */
 const table = async () => {
     document.querySelector<HTMLButtonElement>(".bk-swap")!.click();
     await flush();
     return [...document.querySelectorAll(".bk-data tr")].map((row) =>
-        Array.from(row.children, (cell) => cell.textContent),
+        Array.from(row.children, (cell) =>
+            cell.textContent.replaceAll("\u200b", ""),
+        ),
     );
 };
 
-it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
-    const cite = (page: number, found = true) => ({
-        paper: "arxiv:1",
-        page,
-        quote: "",
-        found,
-        numbers: true,
-    });
-    const items = [cite(3), cite(9), cite(9, false)].map((cite, i) => ({
+/** 每根柱子一处出处 */
+const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
+    ...bars,
+    items: cites.map((over, i) => ({
         ...bars.items[0],
         label: ["甲", "乙", "丙"][i],
-        cite,
-    }));
-    await draw({ ...bars, items });
+        cite: {
+            paper: "arxiv:1",
+            page: 3,
+            quote: "",
+            found: true,
+            numbers: true,
+            said: [],
+            ...over,
+        },
+    })),
+});
+const LOST = { found: false, page: null };
+
+it("窄处名字和出处会把条挤没时写到条的上面，够宽时仍在条的两边", async () => {
+    const papers = Object.fromEntries(
+        ["arxiv:1", "arxiv:2"].map((key, i) => [
+            key,
+            card(key, { short: `Cost-Aware Pretraining ${i}` }),
+        ]),
+    );
+    const block = backed({}, { paper: "arxiv:2" });
+    const beside = () =>
+        document.querySelectorAll(".bk-bar-track .bk-cite").length;
+    await draw(block, undefined, papers, 340);
+    expect(document.querySelectorAll(".bk-bar .bk-cite")).toHaveLength(2);
+    expect(beside()).toBe(0);
+    unmountLast();
+    await draw(block, undefined, papers, 1000);
+    expect(beside()).toBe(2);
+});
+
+it("各行出处不同时，数据表里另有一列写着出自哪里，对不上的写明怎样对不上", async () => {
+    const unit = { text: "41 倍", written: "41%", why: "unit" as const };
+    await draw(backed({}, { page: 9, numbers: false, said: [unit] }, LOST));
     expect((await table()).map((row) => row.at(-1))).toEqual([
         s.source,
         "p.3",
-        "p.9",
+        `p.9 ${s.why.unit("41%", "")}`,
         s.missing,
+    ]);
+});
+
+it("对不上引文的数和没找到出处的数用两种记号，图下说明各是什么意思", async () => {
+    await draw(backed({}, { numbers: false }, LOST));
+    const marks = [...document.querySelectorAll(".bk-bar b")].map((bar) => [
+        !!bar.querySelector(".bk-mismatch"),
+        !!bar.querySelector(".bk-missing"),
+    ]);
+    expect(marks).toEqual([
+        [false, false],
+        [true, false],
+        [false, true],
+    ]);
+    const key = [...document.querySelectorAll(".bk-key span")];
+    expect(key.map((each) => each.textContent)).toEqual([
+        `${s.marks.mismatch} ${s.mismatch}`,
+        `${s.marks.missing} ${s.missing}`,
     ]);
 });
 

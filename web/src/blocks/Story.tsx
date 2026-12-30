@@ -3,40 +3,23 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type {
     CalloutBlock,
-    PaperCard,
     PapersBlock,
     QuoteBlock,
     TimelineBlock,
     TreeBlock,
 } from "../api/client";
-import { openPaper, peekPaper } from "../explore/papers";
 import PaperLockup from "../paper/PaperLockup";
 import Title from "../ui/Title";
+import { Omitted } from "./Chart";
 import CiteChip from "./Cite";
-import { paperOf, shortName, useBlocks } from "./context";
+import { paperOf, useBlocks } from "./context";
+import { createWidth } from "./focus";
 import Heading from "./Heading";
 import { yearOf } from "./numbers";
+import PaperName from "./PaperName";
 import { langOf } from "./prose";
 import { Inline, Rich } from "./Rich";
 import { s } from "./strings";
-
-/** 文字里的论文：单击打开，空格速览 */
-export function PaperName(props: { paper: PaperCard; label?: string }) {
-    return (
-        <button
-            type="button"
-            class="bk-paper-link"
-            onClick={(e) => openPaper(props.paper, e.currentTarget)}
-            onKeyDown={(e) => {
-                if (e.key !== " ") return;
-                e.preventDefault();
-                peekPaper(props.paper, e.currentTarget);
-            }}
-        >
-            {props.label ?? shortName(props.paper)}
-        </button>
-    );
-}
 
 // ---------------------------------------------------------------- 时间线
 
@@ -76,10 +59,9 @@ export function Timeline(props: { block: TimelineBlock }) {
                                         fallback={item.title}
                                     >
                                         {(paper) => (
-                                            <PaperName
-                                                paper={paper()}
-                                                label={item.title}
-                                            />
+                                            <PaperName paper={paper()}>
+                                                {item.title}
+                                            </PaperName>
                                         )}
                                     </Show>
                                 </p>
@@ -98,6 +80,7 @@ export function Timeline(props: { block: TimelineBlock }) {
                     )}
                 </For>
             </ol>
+            <Omitted count={props.block.omitted} />
         </figure>
     );
 }
@@ -108,6 +91,8 @@ type Node = TreeBlock["root"];
 
 const countOf = (node: Node): number =>
     1 + node.children.reduce((sum, child) => sum + countOf(child), 0);
+const levelsOf = (node: Node): number =>
+    1 + Math.max(0, ...node.children.map(levelsOf));
 
 function Branch(props: { node: Node; depth: number; folded: boolean }) {
     const blocks = useBlocks();
@@ -121,16 +106,28 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
             aria-expanded={props.node.children.length ? open() : undefined}
         >
             <div class="bk-twig" data-depth={props.depth}>
-                <i class="bk-link" aria-hidden="true" />
                 <span class="bk-twig-text">
                     <b>
                         <Show when={paper()} fallback={props.node.label}>
                             {(card) => (
-                                <PaperName
-                                    paper={card()}
-                                    label={props.node.label}
-                                />
+                                <PaperName paper={card()}>
+                                    {props.node.label}
+                                </PaperName>
                             )}
+                        </Show>
+                        <Show
+                            when={props.depth > 0 && props.node.children.length}
+                        >
+                            <button
+                                type="button"
+                                class="bk-fold"
+                                classList={{ folded: !open() }}
+                                data-no-copy
+                                title={open() ? s.fold : s.unfold}
+                                onClick={() => setOpen((on) => !on)}
+                            >
+                                {open() ? "−" : `+${countOf(props.node) - 1}`}
+                            </button>
                         </Show>
                     </b>
                     <Show when={props.node.detail || props.node.cite}>
@@ -144,18 +141,6 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                         </small>
                     </Show>
                 </span>
-                <Show when={props.depth > 0 && props.node.children.length}>
-                    <button
-                        type="button"
-                        class="bk-fold"
-                        classList={{ folded: !open() }}
-                        data-no-copy
-                        title={open() ? s.fold : s.unfold}
-                        onClick={() => setOpen((on) => !on)}
-                    >
-                        {open() ? "−" : `+${countOf(props.node) - 1}`}
-                    </button>
-                </Show>
             </div>
             <Show when={open() && props.node.children.length}>
                 <ul role="group">
@@ -176,10 +161,22 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
 
 /** 超过这么多节点时先只展开第一层 */
 const FOLD_ABOVE = 28;
+/** 从左到右排时，每层至少这么宽，两层之间隔这么远；放不下就缩进成提纲 */
+const LEVEL = 120;
+const GAP = 44;
 
 export function Tree(props: { block: TreeBlock }) {
+    let figure!: HTMLElement;
+    const width = createWidth(() => figure);
+    const levels = createMemo(() => levelsOf(props.block.root));
+    const spread = () => (width() + GAP) / Math.max(3, levels()) >= LEVEL + GAP;
     return (
-        <figure class="bk-tree">
+        <figure
+            ref={(el) => (figure = el)}
+            class="bk-tree"
+            classList={{ spread: spread() }}
+            style={{ "--levels": levels(), "--gap": `${GAP}px` }}
+        >
             <Heading text={props.block.title} />
             <ul role="tree" aria-label={props.block.title}>
                 <Branch
@@ -206,7 +203,9 @@ export function Papers(props: { block: PapersBlock }) {
                             when={paperOf(blocks(), item.paper)}
                             fallback={
                                 <p class="ui-note">
-                                    {item.reason} {s.noPaper}
+                                    {s.noPaper}
+                                    {s.colon}
+                                    {item.reason}
                                 </p>
                             }
                         >
@@ -226,6 +225,7 @@ export function Papers(props: { block: PapersBlock }) {
                     )}
                 </For>
             </div>
+            <Omitted count={props.block.omitted} />
         </section>
     );
 }
@@ -249,16 +249,10 @@ export function Quote(props: { block: QuoteBlock }) {
                 </p>
             </Show>
             <figcaption>
-                <Show
-                    when={props.block.cite.found}
-                    fallback={
-                        <Show when={paper()}>
-                            {(card) => <PaperName paper={card()} />}
-                        </Show>
-                    }
-                >
-                    <CiteChip cite={props.block.cite} />
+                <Show when={!props.block.cite.found && paper()}>
+                    {(card) => <PaperName paper={card()} />}
                 </Show>
+                <CiteChip cite={props.block.cite} />
             </figcaption>
         </figure>
     );

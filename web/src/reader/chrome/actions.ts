@@ -11,6 +11,7 @@ import { showMenu, type MenuEntry, type MenuItem } from "../../ui/menu";
 import type { CommandBus } from "../state/commandBus";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+import { bibNote } from "./bibNote";
 import type { Drawer, PdfTools } from "./pdfTools";
 import { s } from "./strings";
 
@@ -100,7 +101,7 @@ export function readerActions(on: Chrome) {
     const around = () => [
         ...only(
             tools.visible(),
-            drawer("bookmarks", "bookmark", "bookmarks"),
+            drawer("bookmarks", "bookmarks", "bookmarks"),
             ...only(
                 tools.pane()?.session?.attachments().length,
                 drawer("attachments", "paperclip", "attachments"),
@@ -139,9 +140,12 @@ export function readerActions(on: Chrome) {
     };
 
     const downloads = (): MenuItem[] =>
-        store.downloads().map(({ label, url }) => ({
-            label,
-            run: () => follow(url, true),
+        store.downloads().map((file) => ({
+            label: file.label,
+            run: () => {
+                follow(file.url, true);
+                bibNote(store, file);
+            },
         }));
     const files = () => [
         ...only(downloads().length, {

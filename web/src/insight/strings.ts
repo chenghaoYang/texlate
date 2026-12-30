@@ -81,7 +81,7 @@ export const s = pick(
         },
         loadFailed: "没能读到这篇的精读",
         retry: "再试一次",
-        offline: "连不上本机服务，正在重试",
+        offline: "连不上 TeXlate 服务，正在重试",
 
         queued: "马上开始",
         ahead: (n: number) => `前面还有 ${n} 篇，轮到时自动开始`,
@@ -108,12 +108,19 @@ export const s = pick(
         dismiss: "不用了",
         rewriteFailed: (why: string) =>
             `重写没有完成：${why}。下面是之前那版。`,
-        dropped: (n: number) => `${n} 处没通过核对，已去掉。`,
+        dropped: (n: number) => `有 ${n} 处没通过原文核对，已去掉。`,
+        garbled: (n: number) => `有 ${n} 处格式不对，没能显示。`,
         abstractOnly: "这篇只有摘要，没有正文，细节和实验都无从核对。",
         unread: (pages: number[]) =>
             `第 ${pages.join("、")} 页没有可读的文字，多半是扫描图。`,
         legacy: "这是早期的文字版。",
         renew: "换成新版精读",
+        replaced: "精读换成了新写的一份",
+        swapped: "换成了另一份精读",
+        kept: (agent: string, date: string) =>
+            `另一份是 ${agent} ${date}写的，还留着。`,
+        keptEarly: "早期的文字版还留着。",
+        swap: "换成那份",
         unfold: "更多",
         unfoldPart: (part: string) => `更多：${part}`,
         written: (agent: string, pages: number, date: string) =>
@@ -152,12 +159,14 @@ export const s = pick(
         batchDone: (n: number) => `这 ${n} 篇都写好了。`,
         renewAll: (n: number) => `把 ${n} 篇早期的文字版换成新版精读`,
         renewCost: "换成新版会用掉账号额度。",
+        batchFailed: "没能读到各篇的进度",
         batchNone: "当前筛选里没有可以精读的论文",
         batchNoneText: "翻译完成、有原文 PDF 的论文会出现在这里。",
         rowRunning: (n: number) =>
             n ? `正在写，已写好 ${n} 节` : "正在通读原文",
         rowWaiting: "排队中",
         rowStopped: (n: number) => `停在第 ${n} 节之后`,
+        rowKept: (why: string) => `重写没有完成：${why}`,
         open: "打开",
         startOne: "精读",
         startAll: (n: number) => `精读全部 ${n} 篇`,
@@ -215,7 +224,7 @@ export const s = pick(
         },
         loadFailed: "Couldn’t load the close reading",
         retry: "Try Again",
-        offline: "Can’t reach the local service. Retrying…",
+        offline: "Can’t reach the TeXlate service. Retrying…",
 
         queued: "Starting soon",
         ahead: (n: number) =>
@@ -251,12 +260,22 @@ export const s = pick(
             n === 1
                 ? "One item didn’t pass the check against the paper and was removed."
                 : `${n} items didn’t pass the check against the paper and were removed.`,
+        garbled: (n: number) =>
+            n === 1
+                ? "One item was written in the wrong format and couldn’t be shown."
+                : `${n} items were written in the wrong format and couldn’t be shown.`,
         abstractOnly:
             "Only the abstract is available, so details and experiments can’t be checked.",
         unread: (pages: number[]) =>
             `No readable text on page ${pages.join(", ")}, probably scanned images.`,
         legacy: "This is an early, text-only version.",
         renew: "Replace with a New Close Reading",
+        replaced: "Replaced with the new close reading",
+        swapped: "Switched to the other version",
+        kept: (agent: string, date: string) =>
+            `Another version, written by ${agent} on ${date}, is still here.`,
+        keptEarly: "The early, text-only version is still here.",
+        swap: "Switch to It",
         unfold: "more",
         unfoldPart: (part: string) => `more: ${part}`,
         written: (agent: string, pages: number, date: string) =>
@@ -301,6 +320,7 @@ export const s = pick(
                 : `Replace ${n} Early Text-Only Versions`,
         renewCost:
             " Replacing the early ones uses some of your account’s quota.",
+        batchFailed: "Couldn’t load the progress",
         batchNone: "No Papers to Read in This Filter",
         batchNoneText:
             "Papers appear here once they’re translated and have an original PDF.",
@@ -311,6 +331,7 @@ export const s = pick(
         rowWaiting: "Waiting",
         rowStopped: (n: number) =>
             `Stopped after ${n} part${n === 1 ? "" : "s"}`,
+        rowKept: (why: string) => `The rewrite didn’t finish: ${why}`,
         open: "Open",
         startOne: "Read",
         startAll: (n: number) => `Read All ${n}`,

@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from texlate.server.explore.blockio import ObjectStream
-from texlate.server.explore.excerpt import clip
+from texlate.server.explore.excerpt import clip, curled
 from texlate.server.explore.outbound import known_phrases, sendable
 from texlate.server.explore.retrieval import called, named_papers, widen
 from texlate.server.local_agents import AgentError, run_agent
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.schemas.common import AgentName
@@ -119,7 +119,8 @@ class Inquiry:
 
     ``ranked`` 是全库按相关程度的次序，``outside`` 是读者带来的库外论文，``scope`` 是
     读者限定的几篇，库内库外都算；追问时 ``asked`` 是此前的问题，``earlier`` 是此前问答
-    的要点，``recent`` 是上一轮读过的论文。
+    的要点，``recent`` 是上一轮读过的论文。``published`` 取来本机存着的公开题录，核对
+    检索词时用。
     """
 
     question: str
@@ -130,6 +131,7 @@ class Inquiry:
     asked: Sequence[str] = ()
     earlier: str = ""
     recent: Sequence[str] = ()
+    published: Callable[[], Iterable[str]] = tuple
 
     def shown(self) -> dict[str, str]:
         """给助手挑选的论文，键是提示词里的代号。"""
@@ -238,7 +240,7 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
         for pick in _list(record.get("papers"))
         if isinstance(pick, dict) and (name := str(pick.get("paper"))) in shown
     }
-    title = " ".join(str(record.get("title") or "").split()).strip("。，,.!！?？")
+    title = " ".join(curled(str(record.get("title") or "")).split())
     fallback = local.papers[0].look if local.papers else []
     papers = [
         Pick(
@@ -254,13 +256,14 @@ def _settle(record: Mapping[str, Any], inquiry: Inquiry) -> Plan:
     ]
     return Plan(
         kind=kinds.get(str(record.get("kind")), "other"),
-        title=clip(title, _TITLE) or local.title,
+        title=clip(title.strip("。，,.!！?？"), _TITLE) or local.title,
         papers=papers,
         measures=_texts(record.get("measures"))[:_MEASURES] if len(papers) > 1 else [],
         search=sendable(
             _texts(record.get("search")),
             [*inquiry.asked, inquiry.question],
             inquiry.corpus,
+            inquiry.published(),
         ),
     )
 

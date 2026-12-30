@@ -1,6 +1,7 @@
 """按论文键办事：记下反馈、列出稍后读、给出速览，库内库外都可以。
 
-手头有的资料立即用上，缺的在后台去取，发出去的只有论文编号。
+手头有的资料立即用上，缺的在后台去取，发出去的只有论文编号。只在用户自己上传的文件里
+见过的论文不去取：界面会顺带预取旁边几篇，要一篇的速览不等于用户要拿它去查。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.server.explore.alphaxiv import known_id, thumbnail
-from texlate.server.explore.candidates import outside, recall_one
+from texlate.server.explore.candidates import outside, private, recall_one
 from texlate.server.explore.cards import dressed
 from texlate.server.explore.corpus import published_of
 from texlate.server.explore.memory import Taste
@@ -53,12 +54,14 @@ _NOTES: Final = {
         "offline": "现在连不上网，作者和摘要要等联网以后才能取来。",
         "failed": "这次没能取到作者和摘要，过一会儿再打开试试。",
         "untranslated": "这篇还没有译好，译好以后这里会有摘要。",
+        "private": "只有你上传的文件引用过这篇，所以没有联网查它。想看摘要，点上面的arXiv编号打开原页。",
     },
     "en": {
         "waiting": "Authors and abstract are on their way. Open this again in a moment.",
         "offline": "You’re offline. Authors and abstract will load once you reconnect.",
         "failed": "Couldn’t load the authors and abstract this time. Try again shortly.",
         "untranslated": "The abstract will appear here once this paper is translated.",
+        "private": "Only a file you uploaded cites this paper, so it wasn’t looked up online. For the abstract, open its arXiv page above.",
     },
 }
 
@@ -83,35 +86,49 @@ class PaperService:
         """稍后读的全部论文，最近保存的在前。"""
         return self._saved(tenant, await self._deps.corpus.load(tenant))
 
-    async def react(self, tenant: str, key: str, signal: Signal) -> SavedPapers:
-        """记下一次反馈并存盘，下一次读取今日、画像时就用上。"""
+    async def react(
+        self, tenant: str, keys: Sequence[str], signal: Signal
+    ) -> SavedPapers:
+        """记下对几篇论文的同一种反馈并存盘，下一次读取今日、画像时就用上。
+
+        已经找不到的跳过，其余照办；一篇都不剩时 404。
+        """
         corpus = await self._deps.corpus.load(tenant)
-        card = self._card(tenant, corpus, key)
-        if card is None:
+        found = (self._card(tenant, corpus, key) for key in keys)
+        cards = [*{card.key: card for card in found if card}.values()]
+        if not cards:
             raise _api_error(404, "没有找到这篇论文，反馈没有记下", "not_found")
-        inside = card.key in corpus.papers
         # 库内论文打开过没有，阅读记录里已经有了。
-        if not (inside and signal == "open"):
-            home = await self._home(corpus, card)
+        noted = cards if signal != "open" else self._outside(corpus, cards)
+        if noted:
+            homes = await self._homes(corpus, noted)
             # 前面等待时别的反馈可能已经写过，读出来到写回去之间不能再等。
-            corpus.taste = self._store.read(Taste, "taste") or Taste()
+            corpus.taste = self._store.kept(Taste, "taste")
             corpus.taste.settle(corpus)
             corpus.taste.recollect(self._sources)
-            corpus.taste.react(card, signal, home)
+            # 后记的排在前面，倒着记，稍后读里就还是给出的先后。
+            for card, home in reversed([*zip(noted, homes, strict=True)]):
+                corpus.taste.react(card, signal, home)
             self._store.write("taste", corpus.taste)
-        if card.arxiv_id and not inside:
-            self._fill(card.arxiv_id)
+        for card in self._outside(corpus, cards):
+            self._fill(corpus, card.arxiv_id)
         return self._saved(tenant, corpus)
+
+    @staticmethod
+    def _outside(corpus: Corpus, cards: Sequence[PaperCard]) -> list[PaperCard]:
+        return [card for card in cards if card.key not in corpus.papers]
 
     def _saved(self, tenant: str, corpus: Corpus) -> SavedPapers:
         """已经删掉、又没有编号可以找回的不列，从废纸篓恢复以后还在。"""
         cards = (self._card(tenant, corpus, key) for key in corpus.taste.saved())
         return SavedPapers(papers=[self._dressed(corpus, c) for c in cards if c])
 
-    async def _home(self, corpus: Corpus, card: PaperCard) -> str:
-        """它属于哪个方向；保存、多推与少推都会牵动那个方向。"""
-        material = self._material(corpus, card)
-        return await asyncio.to_thread(direction_of, corpus, card.key, material)
+    async def _homes(self, corpus: Corpus, cards: Sequence[PaperCard]) -> list[str]:
+        """各属于哪个方向；保存、多推与少推都会牵动那个方向。"""
+        known = [(card.key, self._material(corpus, card)) for card in cards]
+        return await asyncio.to_thread(
+            lambda: [direction_of(corpus, key, material) for key, material in known]
+        )
 
     # ---------- 速览 ----------
 
@@ -122,7 +139,7 @@ class PaperService:
         if card is None:
             raise _api_error(404, "没有找到这篇论文", "not_found")
         aid = card.arxiv_id
-        filling = self._fill(aid) if aid else None
+        filling = self._fill(corpus, aid)
         if filling and not card.abstract and card.key not in corpus.papers:
             await asyncio.wait({filling}, timeout=_PATIENCE)
             card = self._card(tenant, corpus, card.key) or card
@@ -172,6 +189,8 @@ class PaperService:
             return words["untranslated"]
         if card.arxiv_id in self._filling:
             return words["waiting"]
+        if private(corpus, card.arxiv_id, self._sources):
+            return words["private"]
         return words["failed" if self._sources.online else "offline"]
 
     # ---------- 名片 ----------
@@ -239,8 +258,10 @@ class PaperService:
 
     # ---------- 后台取资料 ----------
 
-    def _fill(self, aid: str) -> asyncio.Task[None]:
-        """把这一篇还缺的资料取来；同一篇同时只取一次。"""
+    def _fill(self, corpus: Corpus, aid: str) -> asyncio.Task[None] | None:
+        """把这一篇还缺的资料取来，不能拿去查的不取；同一篇同时只取一次。"""
+        if not aid or private(corpus, aid, self._sources):
+            return None
         if aid not in self._filling:
             task = asyncio.create_task(self._sources.fill(aid))
             self._filling[aid] = task

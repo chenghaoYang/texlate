@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 对照表：哪几格加粗，列宽怎样分，放不下时改成什么样。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TableBlock } from "../api/client";
+import type { Cite, Said, TableBlock } from "../api/client";
 import BlockView from "../blocks/BlockView";
 import { gridOf, winners, type Column } from "../blocks/grid";
 import { s } from "../blocks/strings";
@@ -19,6 +19,7 @@ const table = (
     papers: string[] = [],
 ): TableBlock => ({
     type: "table",
+    omitted: 0,
     title: "",
     note: "",
     columns: columns.map((label, i) => ({
@@ -228,5 +229,92 @@ describe("放在多宽的地方", () => {
         const [gap] = root.querySelectorAll<HTMLElement>(".bk-absent");
         expect(gap.textContent).toBe("—");
         expect(gap.title).toBe(s.unknown);
+    });
+});
+
+describe("格子里的数和它的出处", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const cited = (
+        text: string,
+        over: Partial<Cite>,
+    ): Row["cells"][number] => ({
+        text,
+        mark: "",
+        cite: {
+            paper: "arxiv:1",
+            page: 3,
+            quote: "Student 87M 65.7",
+            found: true,
+            numbers: false,
+            said: [],
+            ...over,
+        },
+    });
+    const LOST = { found: false, page: null };
+    const said = (text: string, why: "" | "page" = ""): Said => ({
+        text,
+        written: why ? "" : text,
+        why,
+    });
+    /** 每格：标签写什么，有没有画虚框，数字有没有画虚线 */
+    const marks = (column: [string, Partial<Cite>][]) => {
+        const root = drawn(
+            table(
+                ["准确率"],
+                column.map(([text, over], y) => ({
+                    ...row(`第 ${y} 行`, []),
+                    cells: [cited(text, over)],
+                })),
+            ),
+            664,
+        );
+        const cells = [...root.querySelectorAll("tbody td")].map((cell) => {
+            const chip = cell.querySelector(".bk-cite");
+            return [
+                chip?.textContent,
+                !!chip?.classList.contains("bk-mismatch"),
+                !!cell.querySelector(".bk-missing:not(.bk-cite)"),
+            ];
+        });
+        return { cells, key: texts(root, ".bk-key span") };
+    };
+
+    it("数值格：不在引文里的画虚框，没找到出处的画虚线，表下说明", () => {
+        expect(
+            marks([
+                ["65.7", { numbers: true }],
+                ["58.0", {}],
+                ["61.2", LOST],
+            ]),
+        ).toEqual({
+            cells: [
+                ["p.3", false, false],
+                ["p.3", true, false],
+                [undefined, false, true],
+            ],
+            key: [
+                `${s.marks.mismatch} ${s.mismatch}`,
+                `${s.marks.missing} ${s.missing}`,
+            ],
+        });
+    });
+
+    it("文字格：引文里一个数也没有才画虚框，没找到出处的写在格子里", () => {
+        const { cells } = marks([
+            [
+                "用 87M 的学生替代 304M 的教师",
+                { said: [said("87M"), said("304M", "page")] },
+            ],
+            ["比官方榜单的 56.4 略低一点", { said: [said("56.4", "page")] }],
+            ["先蒸馏，再微调", LOST],
+        ]);
+        expect(cells).toEqual([
+            ["p.3", false, false],
+            ["p.3", true, false],
+            [s.missing, false, false],
+        ]);
     });
 });

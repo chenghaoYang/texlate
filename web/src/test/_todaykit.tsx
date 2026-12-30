@@ -11,12 +11,14 @@ import {
     type Story,
     type TodayState,
 } from "../api/client";
+import { resetDirections } from "../explore/interests/directions";
 import TodayPage from "../explore/today/TodayPage";
 import { resetRouterForTest, route } from "../router";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { clearUndo } from "../stores/undo";
 import { MenuHost } from "../ui/menu";
+import { directionServer } from "./_directionkit";
 import { card } from "./_papers";
 import { mountToBody } from "./helpers";
 
@@ -142,8 +144,10 @@ export function mountToday(hash = "#/discover") {
 
 beforeEach(async () => {
     await install("codex", "claude");
-    localStorage.removeItem("texlate-today-declined");
-    localStorage.removeItem("texlate-today-read");
+    resetDirections();
+    directionServer();
+    for (const key of ["declined", "read", "wishes", "skipped"])
+        localStorage.removeItem(`texlate-today-${key}`);
     Element.prototype.scrollIntoView = () => {};
     Element.prototype.scrollTo = () => {};
     // 直接到终点，动画本身在 todayUnfold 里测

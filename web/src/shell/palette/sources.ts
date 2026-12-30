@@ -2,9 +2,10 @@
 // 都是响应式的，数据到了列表随之更新。
 
 import { unwrap } from "solid-js/store";
-import { api, errText, type AskList, type PaperCard } from "../../api/client";
+import type { AskList, PaperCard } from "../../api/client";
 import { canonArxivKey } from "../../arxivId";
 import type { IconName } from "../../components/Icon";
+import { follow } from "../../explore/interests/directions";
 import {
     byline,
     openPaper,
@@ -20,7 +21,7 @@ import {
     titleOf,
     type Entry,
 } from "../../library/entries";
-import { groupOf, paperOf, shelf } from "../../library/shelf";
+import { counts, groupOf, paperOf, shelf } from "../../library/shelf";
 import { navigate } from "../../router";
 import {
     SECTION_ICONS,
@@ -29,8 +30,6 @@ import {
 } from "../../settings/items";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
-import { did } from "../../stores/undo";
-import { toast } from "../../stores/toastStore";
 import type { Command, CommandSet } from "../../ui/commands";
 import { EXPLORE, SHELVES } from "../places";
 import { subjectFor } from "../reading";
@@ -178,20 +177,15 @@ export const chapters = (list: Entry[], open?: string): Result[] => {
 };
 
 export const groups = (): Result[] =>
-    shelf.groups.map((group) => {
-        const count = Object.values(shelf.papers).filter(
-            (paper) => paper.group_id === group.id,
-        ).length;
-        return {
-            id: `group:${group.id}`,
-            kind: "group",
-            label: group.name,
-            icon: "folder",
-            hue: group.hue,
-            side: pt.papers(count),
-            run: () => navigate({ page: "tasks", group: group.id }),
-        };
-    });
+    shelf.groups.map((group) => ({
+        id: `group:${group.id}`,
+        kind: "group",
+        label: group.name,
+        icon: "folder",
+        hue: group.hue,
+        side: pt.papers(counts().get(group.id) ?? 0),
+        run: () => navigate({ page: "tasks", group: group.id }),
+    }));
 
 // ---------------------------------------------------------------- 其他
 
@@ -286,31 +280,6 @@ export function fromArxiv(hit: {
         icon: "file",
         run: () => peekPaper(paper),
     };
-}
-
-async function follow(name: string): Promise<void> {
-    try {
-        const before = new Set(
-            (await api.profile()).themes.map((theme) => theme.id),
-        );
-        const { themes } = await api.editProfile({ action: "add", name });
-        const added = themes.find((theme) => !before.has(theme.id));
-        did({
-            label: pt.followed(name),
-            undo: async () => {
-                if (added)
-                    await api.editProfile({
-                        action: "remove",
-                        theme_id: added.id,
-                    });
-            },
-            redo: async () => {
-                await api.editProfile({ action: "add", name });
-            },
-        });
-    } catch (cause) {
-        toast.err(errText(cause));
-    }
 }
 
 /** 还没收进论文库的 arXiv 编号 */

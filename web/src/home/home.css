@@ -113,10 +113,13 @@
     flex: none;
     margin-top: 2px;
 }
-.home-words .home-refused {
+.home-words :is(.home-refused, .home-later) {
     margin-top: var(--gap-3);
     color: var(--danger);
     font: 400 var(--text-note) var(--font-ui);
+}
+.home-words .home-later {
+    color: var(--print-soft);
 }
 .home-actions {
     display: flex;
@@ -124,6 +127,9 @@
     align-items: center;
     gap: 10px var(--gap-4);
     margin-top: var(--gap-5);
+}
+.home-actions > [aria-disabled="true"] {
+    opacity: 0.45;
 }
 .home-words .ui-pill:not(.solid) {
     background: color-mix(in srgb, var(--print) 9%, transparent);

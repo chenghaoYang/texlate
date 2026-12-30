@@ -36,9 +36,10 @@ import type { PaneHandle } from "../pdf/pdfAnchors";
 import { seqPos } from "../pdf/pdfSeq";
 import type { HtmlPaneHandle } from "../panes/HtmlPane";
 import type { DomPaneHandle } from "../panes/DomPane";
+import { START } from "../reading/spot";
 import { createCrossing, spotOfSeq, type Place } from "./crossing";
 import type { AnyHandle, ReaderStore } from "./readerStore";
-import { lastView, narrowWindow, type Mode } from "./views";
+import { isPaged, lastView, narrowWindow, type Mode } from "./views";
 
 const BOTH = ["original", "translated"] as const;
 const JUMPBACK_PX = 500;
@@ -70,6 +71,8 @@ export function createNavController(store: ReaderStore) {
     let crossed: { spot: ReadingSpot; at: Map<DocId, Pos> } | null = null;
     /** 换到精读时论文读到哪里，换回来还在那里 */
     let aside: Place | null = null;
+    /** 上次在重排里读到哪里 */
+    let lately: ReadingSpot | null = null;
 
     interface PendingMirrorItem {
         dest: unknown;
@@ -153,8 +156,9 @@ export function createNavController(store: ReaderStore) {
             }
         }
         const placed = !!spot || Object.keys(positions).length > 0;
-        // 精读自己记着停在哪里，这里只记这一篇上次看的是精读
-        if (!placed && !(mode === "insight" && store.info())) return;
+        // 精读没有窗格，自己记着停在哪里；进出精读时，这里只记换成了哪种视图
+        const around = [mode, store.mode()].includes("insight");
+        if (!placed && !(around && store.info())) return;
         const state: ReadingState = {
             positions,
             spot: spot ?? undefined,
@@ -724,13 +728,17 @@ export function createNavController(store: ReaderStore) {
         if (store.mode() === "insight") return aside;
         if (store.mode() === "reading") {
             const spot = store.reading()?.spot();
+            if (spot) lately = spot;
             return spot ? { spot } : null;
         }
         const side = ([store.active(), ...BOTH] as const).find(
             (id) => store.paneVisible(id) && store.handles()[id],
         );
         const pane = side && store.handles()[side];
-        return pane ? { side, pos: capturePos(pane) } : null;
+        if (!pane) return null;
+        // 停在最上面就是停在文章开头；按阅读线算会落到正文里，换过去看不到题目
+        if (pane.el.scrollTop <= 1) return { spot: START };
+        return { side, pos: capturePos(pane) };
     };
 
     /** 各栏停到 `place`。没挂上的窗格先记着，挂上时来取 */
@@ -798,14 +806,18 @@ export function createNavController(store: ReaderStore) {
         return pos ? crossing.toReading({ side, pos }) : null;
     };
 
-    const planModeChange = (next: Mode, opts?: { skipAutoJump?: boolean }) => {
+    /** 换视图。默认停在现在读到的地方；`at` 指定要去看哪一处 */
+    const planModeChange = (
+        next: Mode,
+        opts: { skipAutoJump?: boolean; at?: Place } = {},
+    ) => {
         if (next === store.mode() || !store.views().includes(next)) return;
         closeHiddenOverlays(next);
         if (modeJumpRaf) {
             window.cancelAnimationFrame(modeJumpRaf);
             modeJumpRaf = 0;
         }
-        const place = here();
+        const place = opts.at ?? here();
         pendingJump.clear();
         aside = null;
         if (next === "insight") {
@@ -815,20 +827,22 @@ export function createNavController(store: ReaderStore) {
             store.setMode(next);
             return;
         }
-        if (place && !opts?.skipAutoJump) {
+        if (place && !opts.skipAutoJump) {
             if (next === "reading") {
                 pendingSpot =
                     ("side" in place && back(place.side)) ||
-                    crossing.toReading(place);
+                    crossing.toReading(place, lately);
                 store.reading()?.goTo(pendingSpot);
             } else {
                 goPanes(next, place);
             }
         }
+        // 从精读换回来，不等窗格排好就先记下，这之前离开也算数
+        if (store.mode() === "insight") saveNow({ mode: next });
         onNavBegin();
         store.setMode(next);
         // 跟着链接跳到原文页时换的不算，那不是人选的；译好之前也不算，那时只有进度可看
-        if (!opts?.skipAutoJump && store.info()) lastView.set(next);
+        if (!opts.skipAutoJump && store.info()) lastView.set(next);
         if (next === "split") engine?.holdAfterJump();
         else if (next !== "reading") store.setActive(next);
         persistPosition();
@@ -856,9 +870,7 @@ export function createNavController(store: ReaderStore) {
                 onNavBegin();
             } else {
                 // 从重排、精读过来的人多半要对着译文看这一页
-                const both =
-                    ["reading", "insight"].includes(store.mode()) &&
-                    !narrowWindow();
+                const both = !isPaged(store.mode()) && !narrowWindow();
                 planModeChange(both ? "split" : "original", {
                     skipAutoJump: true,
                 });

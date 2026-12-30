@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import read_saved
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.library_index import title_key
 
@@ -25,8 +26,20 @@ _NOT_TITLE = re.compile(
     r"|transactions|journal of|arxiv|https?:|doi\b|url\b)",
     re.IGNORECASE,
 )
-#: 排版条目常把网址、卷号接在标题后面
+#: 排版条目常把网址、卷号、会议名或年份接在标题后面
 _TAIL = re.compile(r"[\s.,]*(?:https?://|volume abs/|arxiv:\s?\d).*$", re.IGNORECASE)
+_VENUE = re.compile(r"(?:(?<=[?!])\s+In\s+[A-Z].*|,\s*(?:19|20)\d\d)$")
+#: BibTeX 会把标题改成小写，这些缩写要改回来
+_ACRONYMS: dict[str, str] = {
+    word.lower(): word
+    for word in (
+        *("AI", "API", "APIs", "BERT", "ChatGPT", "CoT", "CPU", "DPO", "GPT", "GPU"),
+        *("GPUs", "GRPO", "GUI", "KL", "KV", "LLM", "LLMs", "LoRA", "LSH", "MLLM"),
+        *("MLLMs", "MoE", "NLP", "PPO", "QA", "RAG", "RL", "RLHF", "SFT", "SQL"),
+        *("ViT", "VLA", "VLM", "VLMs", "VQA", "2D", "3D"),
+    )
+}
+_LOWERED = re.compile(rf"\b(?:{'|'.join(_ACRONYMS)})\b", re.IGNORECASE)
 #: 排版条目里一句的结尾；人名缩写只有一个大写字母，不算句末
 _SENTENCE_END = re.compile(
     r"(?:(?<=[a-z0-9)\]?!])|(?<=[A-Z]{2}))\.\s+(?=[A-Z0-9]|arXiv)"
@@ -77,6 +90,8 @@ def _bib_field(raw: str, name: str) -> str:
 
 def _reference(title: str, text: str, year: str, authors: str) -> Reference | None:
     title = _TAIL.sub("", " ".join(clean_bib_text(title).split())).strip(" .,\"'“”")
+    title = _VENUE.sub("", title)
+    title = _LOWERED.sub(lambda word: _ACRONYMS[word[0].lower()], title)
     if len(title) < _MIN_TITLE or _NOT_TITLE.match(title):
         return None
     arxiv, _ = extract_ids(text)
@@ -92,7 +107,7 @@ def _reference(title: str, text: str, year: str, authors: str) -> Reference | No
     )
 
 
-def _bibitem_title(text: str) -> str:
+def printed_title(text: str) -> str:
     """从排版后的参考条目里取标题：优先引号内文字，否则取作者之后的一句。"""
     quoted = re.search(r"[“\"`]{1,2}([^”\"']{12,240})[”\"']", text)
     if quoted:
@@ -108,11 +123,15 @@ def _bibitem_title(text: str) -> str:
 
 
 def count_mentions(dual: Path | None) -> Counter[str]:
-    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。"""
+    r"""译本正文里各 ``\cite`` 键出现的次数，键名一律小写；没有译本时为空。
+
+    一时读不出来照常报错：结果会长期存下，不能把它当成一次也没提到。
+    """
     count: Counter[str] = Counter()
+    text = read_saved(dual, "译文") if dual else None
     try:
-        chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
-    except (OSError, ValueError, KeyError, TypeError):
+        chunks = json.loads(text)["chunks"] if text else []
+    except (ValueError, KeyError, TypeError):
         return count
     for chunk in chunks:
         for command in (chunk.get("ph") or {}).values():
@@ -162,7 +181,7 @@ def read_references(
     for key, text in index.bibitems.items():
         if key.lower() in known:
             continue
-        keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
+        keep(key, _reference(printed_title(text), text, text, text[:80]))
     counted = [
         replace(ref, mentions=sum(mentions.get(k.lower(), 0) for k in ref.cite_keys))
         for ref in out.values()

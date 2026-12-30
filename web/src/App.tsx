@@ -32,6 +32,7 @@ import { provideReadingPaper } from "./shell/reading";
 import { watchTitle } from "./shell/title";
 import { MenuHost } from "./ui/menu";
 import { bindCommandKeys } from "./ui/commands";
+import { watchPictures } from "./ui/pictures";
 import { route } from "./router";
 import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
@@ -65,6 +66,7 @@ export default function App() {
     provideReadingPaper();
     bindMac(root);
     watchConnection();
+    watchPictures();
     watchTitle();
     onMount(() => onCleanup(introduceNews()));
 

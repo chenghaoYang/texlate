@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { LinesBlock } from "../api/client";
 import { horizontal, thin } from "../blocks/axis";
-import { barScale, linesIn, spread } from "../blocks/plot";
+import { along, barScale, linesIn, placeLabels, spread } from "../blocks/plot";
 
 const evenly = (labels: (string | number)[]) =>
     labels.map((label, i) => ({
@@ -37,6 +37,37 @@ describe("名字占几行", () => {
         expect(linesIn("自回归解码", 100, 12)).toBe(1);
         expect(linesIn("自回归解码的吞吐量", 80, 12)).toBe(2);
         expect(linesIn("supercalifragilistic", 40, 12)).toBe(3);
+    });
+});
+
+describe("散点旁边的名字", () => {
+    const bounds = { left: 0, right: 200, top: 0, bottom: 200 };
+    const at = (x: number, y: number) => ({ x, y, r: 5, width: 60 });
+
+    it("右边放得下就写在右边，靠边的换到左边", () => {
+        const places = placeLabels([at(50, 50), at(180, 120)], [0, 1], bounds);
+        expect(places.map((place) => place?.side)).toEqual(["right", "left"]);
+    });
+
+    it("左边有连线时写到上面，靠边的往里错开，不压线也不出界", () => {
+        const spots = [at(20, 90), at(190, 60)];
+        const [, place] = placeLabels(spots, [1], bounds, along(spots));
+        expect(place).toEqual({ side: "top", x: 165, y: 49 });
+    });
+
+    it("四面都是连线时，只有一定要写的才压着线写", () => {
+        const spots = [at(100, 100)];
+        const lines = along([
+            { x: 0, y: 80 },
+            { x: 200, y: 80 },
+            { x: 200, y: 100 },
+            { x: 0, y: 100 },
+            { x: 0, y: 120 },
+            { x: 200, y: 120 },
+        ]);
+        const write = (must: boolean) =>
+            placeLabels(spots, [0], bounds, lines, () => must)[0]?.side;
+        expect([write(true), write(false)]).toEqual(["right", undefined]);
     });
 });
 
@@ -82,6 +113,7 @@ describe("横坐标", () => {
         scale: LinesBlock["x_scale"] = "linear",
     ): LinesBlock => ({
         type: "lines",
+        omitted: 0,
         title: "",
         x_label: "",
         y_label: "",
@@ -185,10 +217,12 @@ describe("横条画多长", () => {
             { size: 0.5, room: 90 },
             { size: 0.4, room: 60 },
         ];
-        expect(barScale(bars)).toEqual({
-            unit: "min((100% - 40px) / 1, (100% - 90px) / 0.5)",
-            zero: "0px",
-        });
+        const { unit, zero, reach } = barScale(bars);
+        expect([unit, zero]).toEqual([
+            "min((100% - 40px) / 1, (100% - 90px) / 0.5)",
+            "0px",
+        ]);
+        expect([reach(400), reach(120)]).toEqual([360, 60]);
     });
 
     it("有正有负时两边各留各的，零点让到最长的负条写得下", () => {
@@ -196,10 +230,12 @@ describe("横条画多长", () => {
             { size: -0.6, room: 50 },
             { size: 0.4, room: 70 },
         ];
-        expect(barScale(bars)).toEqual({
-            unit: "calc((100% - 120px) / 1)",
-            zero: "calc(var(--unit) * 0.6 + 50px)",
-        });
+        const { unit, zero, reach } = barScale(bars);
+        expect([unit, zero]).toEqual([
+            "calc((100% - 120px) / 1)",
+            "calc(var(--unit) * 0.6 + 50px)",
+        ]);
+        expect(reach(400)).toBe(280);
     });
 
     it("全是零也算得出长度", () => {

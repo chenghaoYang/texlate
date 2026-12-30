@@ -1,27 +1,28 @@
 // 选中两篇以上时浮在底部的操作条。内容取自同一份命令，只是换个更顺手的位置。
 
-import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, For, onMount, Show } from "solid-js";
 import Icon from "../components/Icon";
 import { play, SNAPPY } from "../motion/spring";
+import { liftToasts } from "../ui/bottomBar";
 import { showMenu } from "../ui/menu";
 import type { Actions } from "./actions";
 import type { Desk } from "./desk";
 import { leave } from "./selection";
 import { a, s } from "./strings";
 
-/** 直接露出来的几项，按使用频率排；其余收进「更多」 */
-const SHOWN = [
+/** 直接露出来的几项，按使用频率排；其余收进「更多」。没写短名字的用命令自己的 */
+const SHOWN: readonly (readonly [id: string, short?: string])[] = [
+    ["library.translate", a.translateShort],
     ["library.group", a.moveTo.replace("…", "")],
-    ["library.keep", s.tags.saved],
+    ["library.keep"],
     ["library.compare", a.compareShort],
     ["library.ask", a.askShort],
-] as const;
-
-/** 提示条与操作条之间的空隙 */
-const GAP = 12;
+];
 
 function Bar(props: { desk: Desk; actions: Actions }) {
     let bar!: HTMLDivElement;
+    /** 刚按下的那个键，菜单从它这里弹出 */
+    let pressed: Element | undefined;
     onMount(() => {
         play(
             bar,
@@ -31,16 +32,13 @@ function Bar(props: { desk: Desk; actions: Actions }) {
             ],
             SNAPPY,
         );
-        // 提示条看这个值，往上让出操作条的位置
-        const { style } = document.documentElement;
-        style.setProperty("--bottom-bar", `${bar.offsetHeight + GAP}px`);
-        onCleanup(() => style.removeProperty("--bottom-bar"));
     });
+    liftToasts(() => bar);
     const commands = createMemo(
         () =>
             new Map(
                 props.actions
-                    .parts(props.desk.picked(), () => bar)
+                    .parts(props.desk.picked(), () => pressed ?? bar)
                     .flat()
                     .map((command) => [command.id, command]),
             ),
@@ -51,31 +49,22 @@ function Bar(props: { desk: Desk; actions: Actions }) {
                 {a.picked(props.desk.picked().length)}
             </span>
             <For each={SHOWN}>
-                {([id, label]) => (
+                {([id, short]) => (
                     <Show when={commands().get(id)}>
                         {(command) => (
                             <button
                                 type="button"
                                 disabled={command().disabled}
-                                aria-pressed={command().checked}
-                                title={`${label}${command().keys ? ` ${command().keys}` : ""}`}
+                                title={[command().label, command().keys]
+                                    .filter(Boolean)
+                                    .join(" ")}
                                 onClick={(e) => {
-                                    if (id === "library.group")
-                                        props.actions.chooseGroup(
-                                            props.desk.picked(),
-                                            e.currentTarget,
-                                        );
-                                    else command().run();
+                                    pressed = e.currentTarget;
+                                    command().run();
                                 }}
                             >
-                                <Icon
-                                    name={command().icon!}
-                                    size={16}
-                                    weight={
-                                        command().checked ? "fill" : "regular"
-                                    }
-                                />
-                                <span>{label}</span>
+                                <Icon name={command().icon!} size={16} />
+                                <span>{short ?? command().label}</span>
                             </button>
                         )}
                     </Show>

@@ -11,7 +11,8 @@ import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
 import { linesTable } from "./tables";
 
-const HUES = [255, 45, 165, 85];
+/** 几条线各用一种色相 */
+export const HUES = [255, 45, 165, 85];
 const TOP = 14;
 const BOTTOM = 26;
 /** 线尾的名字可以比图高出这么多 */
@@ -70,7 +71,7 @@ export default function Lines(props: { block: LinesBlock }) {
     );
     const digits = createMemo(() => decimals(values()));
     const y = createMemo(() => linear(values()));
-    const tickText = createMemo(() => tickLabels(y().ticks, true));
+    const tickText = createMemo(() => tickLabels(y().ticks));
     const py = (value: number) =>
         TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
 
@@ -277,6 +278,7 @@ export default function Lines(props: { block: LinesBlock }) {
             rest={rest()}
             readout={readout()}
             data={linesTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"

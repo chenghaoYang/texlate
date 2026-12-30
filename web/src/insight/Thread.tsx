@@ -5,7 +5,7 @@ import type { AskTurn } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import Icon from "../components/Icon";
 import Title from "../ui/Title";
-import { isLive, type Reading, type View } from "./reading";
+import { isLive, lost, type Reading, type View } from "./reading";
 import Step from "./Step";
 import { s } from "./strings";
 import Trouble from "./Trouble";
@@ -50,9 +50,9 @@ function Turn(props: {
                     />
                 )}
             </Show>
-            <Show when={props.turn.dropped}>
-                <p class="insight-aside">{s.dropped(props.turn.dropped)}</p>
-            </Show>
+            <For each={lost(props.turn)}>
+                {(line) => <p class="insight-aside">{line}</p>}
+            </For>
         </article>
     );
 }

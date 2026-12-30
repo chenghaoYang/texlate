@@ -4,9 +4,8 @@
 //     反查 bibkey→条目；条目正文=同 chunk en 中该 token 至下一 BIB token
 //     的子串（掩码经 phText 解出可读文本）。`\bibliography{x}` 也产 BIB
 //     token 但值非 \bibitem——按 ph 值前缀过滤。
-//   ②extractBibAtDest(doc,dest)：pdf.js named dest → 目标页 textContent
-//     兜底——.bbl/无 ph 链条目不进 chunks 但 cite.<key> 锚仍在，按 dest
-//     落点行起向下收条目（悬挂缩进/段距/[n] 标签三类边界启发式）。
+//   ②printedEntry(doc,dest)：pdf.js named dest → 目标页 textContent
+//     兜底——.bbl/无 ph 链条目不进 chunks 但 cite.<key> 锚仍在。
 // 远端元数据不进本模块——服务端 refs 代理回包由 ReaderView 持有、
 // 以 citeMeta 回调注入卡片。
 
@@ -175,12 +174,6 @@ export interface PdfPageLike {
     }>;
 }
 
-interface TextLine {
-    y: number; // pdf 用户空间（自底向上）
-    minX: number;
-    str: string;
-}
-
 export interface DestPoint {
     /** 页引用（getPageIndex 直喂） */
     ref: unknown;
@@ -199,7 +192,7 @@ const numOrNull = (v: unknown): number | null => {
 /** named/explicit dest 数组 → 落点。y 槽位随 fit 型而变：
     XYZ=[ref,XYZ,left,top,zoom]、FitH/FitBH=[ref,FitH,top]、
     FitR=[ref,FitR,left,bottom,right,top]；Fit/FitB/FitV/FitBV 与
-    XYZ null-top 无 y。extractBibAtDest 与 PdfPane destPos 的单一解析点。 */
+    XYZ null-top 无 y。printedEntry 与 PdfPane destPos 的单一解析点。 */
 export function destPointOf(dest: unknown): DestPoint | null {
     if (!Array.isArray(dest) || dest.length < 2) return null;
     const kind = (dest[1] as { name?: string } | undefined)?.name ?? "";
@@ -214,103 +207,4 @@ export function destPointOf(dest: unknown): DestPoint | null {
         y = numOrNull(dest[5]);
     }
     return { ref: dest[0], x, y };
-}
-
-/** 新条目边界启发式：行首 `[n]`/`[Author …]` 标签（首行自身不算） */
-const BIB_LABEL_RX = /^\s*\[[A-Za-z0-9][^\]]{0,60}\]/;
-
-/**
- * cite.<key> named dest → 落点页 textContent 里收文献条目文本。
- * 行分组按 pdf 用户空间 y（自底向上——条目后续行 y 递减）；边界：
- * 大段距（>1.7×行高）、左缩进回退（悬挂缩进的下一条）、行首标签。
- */
-export async function extractBibAtDest(
-    doc: PdfDocLike,
-    destName: string,
-): Promise<{ text: string } | null> {
-    let dest: unknown[] | null;
-    try {
-        dest = await doc.getDestination(destName);
-    } catch {
-        return null;
-    }
-    const pt = destPointOf(dest);
-    if (!pt) return null;
-    const ref = pt.ref;
-    // ICLR/ICML/CoRL 模板 pdfview=FitH 的 cite.* 锚正是 len-3 FitH，
-    // 老代码 len<4 直接 null 是实测踩中的坑——y=null 走首标签兜底
-    const targetY = pt.y;
-    let page: PdfPageLike;
-    try {
-        const idx = await doc.getPageIndex(ref);
-        page = await doc.getPage(idx + 1);
-    } catch {
-        return null;
-    }
-    // pane 拆解（keyed 重挂）会 destroy loadingTask——在途 worker 调用
-    // reject/orphan，调用方无 catch 时既是 unhandled rejection 又让卡永转
-    let tc: { items: { str: string; transform: number[] }[] };
-    try {
-        tc = await page.getTextContent();
-    } catch {
-        return null;
-    }
-
-    // item.transform = [a,b,c,d,e,f]——pdf.js getTextContent 直接给出
-    // PDF 原生底向上用户空间坐标：x_pdf = e, y_pdf = f（与 destPointOf 同轴）
-    const lines: TextLine[] = [];
-    for (const it of tc.items) {
-        if (!it.str.trim()) continue;
-        const y = it.transform[5]!;
-        const x = it.transform[4]!;
-        const last = lines[lines.length - 1];
-        if (last && Math.abs(last.y - y) < 2.5) {
-            last.str += it.str;
-            if (x < last.minX) last.minX = x;
-        } else {
-            lines.push({ y, minX: x, str: it.str });
-        }
-    }
-    if (!lines.length) return null;
-    // y 降序（页面自上向下）
-    lines.sort((a, b) => b.y - a.y);
-
-    let start = -1;
-    if (targetY !== null) {
-        // dest 落点行：|lineY - targetY| 最近且在半行距内
-        let best = Infinity;
-        for (let i = 0; i < lines.length; i++) {
-            const d = Math.abs(lines[i].y - targetY);
-            if (d < best) {
-                best = d;
-                start = i;
-            }
-        }
-        if (best > 9) return null;
-    } else {
-        // dest 无 y（Fit/FitV/XYZ-null）——退页内首个条目标签行；
-        // 锚无坐标时 pdf.js 自己也只跳整页，取首标签是最佳可用近似
-        start = lines.findIndex((l) => BIB_LABEL_RX.test(l.str));
-    }
-    if (start < 0) return null;
-
-    const destLine = lines[start];
-    const picked = [destLine.str];
-    let prevY = destLine.y;
-    let lineH = 0;
-    for (let i = start + 1; i < lines.length && picked.length < 10; i++) {
-        const ln = lines[i];
-        const gap = prevY - ln.y; // 自上向下 y 递减 → 正 gap
-        if (lineH === 0) lineH = gap;
-        if (lineH > 0 && gap > lineH * 1.7) break; // 段距跳变 → 新块
-        if (BIB_LABEL_RX.test(ln.str)) break; // 行首标签 → 下一条目
-        if (ln.minX < destLine.minX - 3) break; // 左缩进回退 → 悬挂缩进的下一条
-        picked.push(ln.str);
-        prevY = ln.y;
-    }
-    const text = picked
-        .join(" ")
-        .replace(/\s{2,}/g, " ")
-        .trim();
-    return text ? { text } : null;
 }

@@ -25,13 +25,13 @@ export const s = pick(
         total: (n: number) => `${n} 篇论文`,
         totalReading: (n: number) => `${n} 篇在读`,
         totalActive: (n: number) => `${n} 篇正在翻译`,
+        tidying: (n: number) => `第一次打开正在整理，还剩 ${n} 篇`,
         of: "，",
 
         // 搜索、筛选与外观
         search: "搜索论文库",
         searchIn: (group: string) => `在「${group}」中搜索`,
         searchHint: "题目、摘要、关键词或章节",
-        clearSearch: "清除搜索",
         covers: "封面",
         list: "列表",
         asCovers: "显示为封面",
@@ -43,6 +43,7 @@ export const s = pick(
         sort: "排序方式",
         sorts: {
             added: "最近添加",
+            kept: "最近存入",
             read: "最近阅读",
             published: "发表时间",
             title: "题目",
@@ -66,6 +67,7 @@ export const s = pick(
         page: (n: number) => `第 ${n} 页`,
         pageOf: (n: number, all: number) => `第 ${n} 页，共 ${all} 页`,
         pages: (n: number) => `${n} 页`,
+        outside: "未收入",
         fileOnly: "下载阅读",
         partly: "部分译文",
         queued: "排队中",
@@ -110,16 +112,17 @@ export const s = pick(
         moved: (n: number, name: string, group: string) =>
             `${few(n, name)}移到「${group}」`,
         unfiledDone: (n: number, name: string) => `${few(n, name)}移出分组`,
-        created: (group: string) => `已建立「${group}」`,
+        created: (group: string) => `新建分组「${group}」`,
         createdWith: (n: number, name: string, group: string) =>
             `${few(n, name)}移到新分组「${group}」`,
-        renamed: (group: string) => `已改名为「${group}」`,
+        renamed: (group: string) => `改名为「${group}」`,
         recolored: (group: string, color: string) =>
             `「${group}」换成${color}色`,
-        arranged: "已调整分组顺序",
-        deleted: (group: string) => `已删除分组「${group}」，论文都还在`,
+        arranged: "调整分组顺序",
+        deleted: (group: string) => `删除分组「${group}」，论文都还在`,
         notInLibrary: "还没有收入论文库的论文不能分组，先翻译它",
-        loadFailed: "分组没有读出来",
+        retrying: "分组还没读出来，正在重试",
+        notReady: "分组还没读出来，等一下再试",
         retry: "再试一次",
 
         // 分组建议
@@ -193,7 +196,7 @@ export const s = pick(
         noMatchText: (conditions: string) => `正在看的条件：${conditions}`,
         noMatchQuery: (query: string) => `搜索“${query}”`,
         clearFilters: "清除条件",
-        filtersCleared: "已清除搜索与筛选",
+        filtersCleared: "清除搜索与筛选",
         searchAll: "在整个论文库里找",
         readFailed: "论文库没有读出来",
         readFailedText: (reason: string) =>
@@ -210,12 +213,12 @@ export const s = pick(
         total: (n: number) => papers(n),
         totalReading: (n: number) => `${n} in progress`,
         totalActive: (n: number) => `${n} translating`,
+        tidying: (n: number) => `getting ready for the first time, ${n} to go`,
         of: ", ",
 
         search: "Search Library",
         searchIn: (group: string) => `Search “${group}”`,
         searchHint: "Title, abstract, keyword or section",
-        clearSearch: "Clear Search",
         covers: "Covers",
         list: "List",
         asCovers: "View as Covers",
@@ -227,6 +230,7 @@ export const s = pick(
         sort: "Sort By",
         sorts: {
             added: "Date Added",
+            kept: "Date Saved",
             read: "Last Read",
             published: "Date Published",
             title: "Title",
@@ -249,6 +253,7 @@ export const s = pick(
         page: (n: number) => `Page ${n}`,
         pageOf: (n: number, all: number) => `Page ${n} of ${all}`,
         pages: (n: number) => (n === 1 ? "1 page" : `${n} pages`),
+        outside: "Not in Library",
         fileOnly: "Download to read",
         partly: "Partly translated",
         queued: "Waiting",
@@ -305,7 +310,8 @@ export const s = pick(
             `Deleted the group “${group}”. Its papers are still here`,
         notInLibrary:
             "Only papers in the library can be grouped. Translate it first",
-        loadFailed: "The groups could not be loaded",
+        retrying: "Couldn’t load the groups. Trying again",
+        notReady: "The groups haven’t loaded yet. Try again in a moment",
         retry: "Try Again",
 
         suggest: "Might belong to",
@@ -411,6 +417,9 @@ export const a = pick(
         openProgress: "查看进度",
         openReason: "查看原因",
         peek: "速览",
+        /** 选中的里面只有几篇还没收进来时，说清楚翻译的是哪几篇 */
+        translate: (n: number, all: number) =>
+            n < all ? `翻译未收入的 ${n} 篇` : n > 1 ? `翻译 ${n} 篇` : "翻译",
         stop: "停止翻译",
         rerun: "再翻译一次",
         rerunWith: "换个排版引擎…",
@@ -430,6 +439,7 @@ export const a = pick(
         ask: (n: number) => (n === 1 ? "就这篇提问" : `就这 ${n} 篇提问`),
         askShort: "提问",
         compareShort: "对比",
+        translateShort: "翻译",
         atlas: "在星图中查看",
         info: "显示简介",
         editions: "切换译本…",
@@ -439,8 +449,8 @@ export const a = pick(
         pdf: "打开译文 PDF",
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
-        removed: (n: number, name: string) =>
-            `已删除${few(n, name)}，三十天内可以找回`,
+        removed: (n: number, name: string) => `${few(n, name)}移到「最近删除」`,
+        stopFirst: "还在翻译，先停止再删除",
         picked: (n: number) => `已选 ${n} 篇`,
         clear: "取消选中",
         all: "全选",
@@ -461,6 +471,12 @@ export const a = pick(
         openProgress: "Show Progress",
         openReason: "Show What Happened",
         peek: "Quick Look",
+        translate: (n: number, all: number) =>
+            n < all
+                ? `Translate the ${n} Not in Library`
+                : n > 1
+                  ? `Translate ${n} Papers`
+                  : "Translate",
         stop: "Stop Translating",
         rerun: "Translate Again",
         rerunWith: "Try Another Engine…",
@@ -483,6 +499,7 @@ export const a = pick(
             n === 1 ? "Ask About This Paper" : `Ask About These ${n} Papers`,
         askShort: "Ask",
         compareShort: "Compare",
+        translateShort: "Translate",
         atlas: "Show in Atlas",
         info: "Get Info",
         editions: "Switch Edition…",
@@ -493,7 +510,8 @@ export const a = pick(
         files: "Download…",
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>
-            `Deleted ${some(n, name)}. You can restore it for 30 days`,
+            `Moved ${some(n, name)} to Recently Deleted`,
+        stopFirst: "Still translating. Stop it before deleting",
         picked: (n: number) => `${n} selected`,
         clear: "Deselect",
         all: "Select All",

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
+    type AxOverview,
     type InsightState,
     type PaperCard,
     type PaperDetail,
@@ -10,6 +11,7 @@ import {
     type Reason,
     type TaskSnapshot,
 } from "../api/client";
+import { choice } from "../explore/charts/chart";
 import {
     closePeek,
     isSaved,
@@ -67,6 +69,7 @@ const stats = (...items: { value: string; found?: boolean }[]): InsightState =>
                     blocks: [
                         {
                             type: "stats",
+                            omitted: 0,
                             items: items.map(({ value, found = true }) => ({
                                 value,
                                 unit: "",
@@ -338,6 +341,73 @@ describe("库外的一篇", () => {
         await open(outside({ abstract: "We compare two kinds of feedback." }));
         expect(text(".peek-lead")).toBe("我们比较两种监督方式。");
         expect(text(".peek-rest")).toBe("逐步的更可靠。");
+    });
+});
+
+describe("alphaXiv 上有的", () => {
+    const outside = (over: Partial<PaperCard> = {}) =>
+        card("arxiv:2305.20050", {
+            arxiv_id: "2305.20050",
+            summary: "逐步监督更可靠。",
+            ...over,
+        });
+    /** 导读里写了这几条，没有写结果 */
+    const guided = (...points: string[]) =>
+        vi.spyOn(api, "discoverOverview").mockResolvedValue({
+            available: true,
+            summary: { originalProblem: points, solution: points, results: [] },
+        } as unknown as AxOverview);
+    const guide = () => text(".peek-guide");
+
+    it("导读接在最后，没有写的那段不列，末尾注明出处", async () => {
+        serve();
+        guided("只看最后答案的监督太粗。");
+        await open(outside());
+        await vi.waitFor(() => expect(guide()).toBeDefined());
+        const heads = [...document.querySelectorAll(".peek-guide h3")];
+        expect(heads.map((el) => el.textContent)).toEqual([
+            "解决什么问题",
+            "怎么做",
+        ]);
+        expect(guide()).toMatch(/导读来自alphaXiv$/);
+    });
+
+    it("没有中文导读时先说下面是英文的，读屏也按英文念", async () => {
+        serve();
+        guided("Outcome supervision is too coarse.");
+        await open(outside());
+        await vi.waitFor(() => expect(guide()).toBeDefined());
+        expect(guide()).toMatch(/^alphaXiv上还没有中文导读，下面是英文的。/);
+        expect(guide()).not.toContain("导读来自");
+        expect($(".peek-guide ul")?.lang).toBe("en");
+    });
+
+    it("点所属的方向，去看这个方向的榜单", async () => {
+        serve();
+        await open(outside({ topics: ["reasoning"] }));
+        $(".peek-topics button")!.click();
+        expect(route()).toMatchObject({ page: "charts" });
+        expect(choice().topics).toEqual(["reasoning"]);
+        expect(peek()).toBeUndefined();
+    });
+
+    it("只在那里发布的只能去原页看，不能保存和提问", async () => {
+        serve();
+        const overview = guided("它不该被取来。");
+        const go = vi.spyOn(window, "open").mockReturnValue(null);
+        await open(card("alphaxiv:some-post", { summary: "一篇博客。" }));
+        const keys = [...document.querySelectorAll(".peek footer button")];
+        expect(keys.map((el) => el.textContent?.trim())).toEqual([
+            "在alphaXiv上看",
+        ]);
+        press("Enter");
+        expect(go).toHaveBeenCalledWith(
+            "https://www.alphaxiv.org/abs/some-post",
+            "_blank",
+            "noopener",
+        );
+        expect(api.paperDetail).not.toHaveBeenCalled();
+        expect(overview).not.toHaveBeenCalled();
     });
 });
 

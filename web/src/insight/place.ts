@@ -1,7 +1,9 @@
 // 停在哪里：记的是眼前最上面那一处是全文第几处、滚过了它几成。这和栏宽无关，
 // 整页与右栏来回换都接得上，重新打开应用也还在。
 
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { holdPlace } from "../typography/hold";
+import { provideLongText } from "../typography/settings";
 import type { Reading } from "./reading";
 
 interface Place {
@@ -64,9 +66,15 @@ function placeIn(view: HTMLElement, of: number): Place | undefined {
     return box && { of, at, past: (line - box.top) / box.height };
 }
 
-function goTo(view: HTMLElement, { at, past }: Place): void {
+/** 那一处现在在窗口里的高度 */
+function heightOf(view: HTMLElement, { at, past }: Place): number | undefined {
     const box = boxesIn(view)[at];
-    if (box) view.scrollTop += box.top + past * box.height - lineOf(view);
+    return box && box.top + past * box.height;
+}
+
+function goTo(view: HTMLElement, place: Place): void {
+    const top = heightOf(view, place);
+    if (top !== undefined) view.scrollTop += top - lineOf(view);
 }
 
 /** 正指着的那处出处，不在眼前时才给 */
@@ -94,7 +102,7 @@ function settle(view: HTMLElement, aim: () => void): void {
 
 /**
  * 内容一到就回到上次停的地方；正指着的那处出处不在眼前时，改停在它那里。
- * 此后一直记着。须在组件内调用。
+ * 此后一直记着，改字号、换字体时也停在读到的那一行。须在组件内调用。
  */
 export function keepPlace(reading: Reading, scroller: () => HTMLElement): void {
     const { id } = reading;
@@ -127,6 +135,29 @@ export function keepPlace(reading: Reading, scroller: () => HTMLElement): void {
         requestAnimationFrame(arrive);
         return true;
     }, false);
+    // 眼前写完的这份换成了另一份：重写没成退了回来，或换回上一份。从头看起
+    createEffect(
+        on(
+            () => ({
+                of: version(),
+                whole: reading.view()?.shown?.status === "done",
+            }),
+            ({ of, whole }, before) => {
+                if (arrived && whole && of !== before?.of)
+                    scroller().scrollTop = 0;
+            },
+        ),
+    );
+    provideLongText({
+        text: () => scroller().textContent ?? "",
+        hold(change) {
+            const view = scroller();
+            const place = placeIn(view, version());
+            // 还没往下读，就留在开头
+            if (!place) return change();
+            holdPlace(view, change, () => () => heightOf(view, place));
+        },
+    });
     onMount(() => {
         const view = scroller();
         const moved = () => {

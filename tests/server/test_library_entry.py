@@ -6,14 +6,16 @@ import io
 import json
 import tarfile
 from functools import partial
+from http import HTTPStatus
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 import pytest
 from conftest import force_status, mk_chunk_row, mk_task_row, reg_artifact, store_call
+from library_kit import published_pdf, read_library
 
-from texlate.server import library_entry
+from texlate.server import library_entry, library_index
 from texlate.server.library_entry import Entry, EntryLoader
 
 if TYPE_CHECKING:
@@ -136,6 +138,53 @@ def test_section_places_appear_once_the_alignment_is_ready(
         assert _load(client, fresh).outline.marks == {"translated": [(0.5, "Method")]}
 
 
+@pytest.mark.parametrize(
+    "broken", ["", "[]", '{"seqpos": []}', '{"seqpos": {"1": [6]}}']
+)
+def test_a_broken_alignment_file_only_costs_the_section_places(
+    client: TestClient, paper: str, broken: str
+) -> None:
+    (_folder(client, paper) / "seqpos.json").write_text(broken, "utf-8")
+    entry = _load(client, _loader(client))
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+    assert entry.outline.pages == {"translated": 10}
+    assert not entry.outline.marks.get("translated")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(f"\\setcounter{{equation}}{{{'9' * 5000}}}", id="超长数字"),
+        pytest.param("\\begin{center}" * 1200 + "\\end{center}" * 1200, id="嵌套过深"),
+    ],
+)
+def test_a_paper_that_cannot_be_read_keeps_its_title_and_spares_the_others(
+    client: TestClient, paper: str, body: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = client.app.state.store
+    make = partial(mk_task_row, store, title="Unreadable", arxiv_id="2412.00010")
+    bad = store_call(client, make)["id"]
+    publish = partial(store.tasks.update_fields, bad, published_rev=1)
+    store_call(client, partial(publish, main_tex="main.tex"))
+    force_status(client, bad, "done")
+    base = _folder(client, bad).parent / "base"
+    base.mkdir(parents=True)
+    (base / "main.tex").write_text(
+        f"\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}", "utf-8"
+    )
+    build = Mock(side_effect=library_entry.build_paper)
+    monkeypatch.setattr(library_entry, "build_paper", build)
+
+    for _ in range(2):
+        papers = read_library(client)["papers"]
+        assert set(papers) == {paper, bad}
+        assert [section["title"] for section in papers[paper]["sections"]] == ["Method"]
+        assert not papers[bad]["sections"]
+    assert build.call_count == 2  # noqa: PLR2004 -- 每篇只试一次
+    for url in ("/api/explore/atlas", "/api/explore/profile"):
+        assert client.get(url).status_code == HTTPStatus.OK
+
+
 def test_a_paper_whose_source_cannot_be_read_is_still_listed(
     client: TestClient, paper: str
 ) -> None:
@@ -152,8 +201,76 @@ def test_a_paper_whose_source_cannot_be_read_is_still_listed(
     assert [section.title for section in entry.paper.sections] == ["Method"]
 
 
-def test_unpublished_papers_are_not_stored(client: TestClient, paper: str) -> None:
-    fields = client.app.state.store.tasks.update_fields
-    store_call(client, partial(fields, paper, published_rev=0))
-    assert not _load(client, _loader(client)).paper.sections
+@pytest.mark.parametrize(
+    "unread", ["build/dual.json", "build/seqpos.json", "src.tar", "base/main.tex"]
+)
+def test_a_paper_with_a_file_that_cannot_be_read_right_now_is_not_settled(
+    client: TestClient, paper: str, unread: str
+) -> None:
+    build = _folder(client, paper)
+    spots = {"seqpos": {"1": {"t": {"page": 6}}}}
+    (build / "seqpos.json").write_text(json.dumps(spots), "utf-8")
+    loader = _loader(client)
+    (build.parent / unread).chmod(0)
+    entry = _load(client, loader)
+    assert entry.title == "Learning to Read"
+    assert not entry.paper.sections
+    assert not (build / library_entry.FILE_NAME).exists()
+
+    (build.parent / unread).chmod(0o600)
+    entry = _load(client, loader)
+    assert [section.title for section in entry.paper.sections] == ["Method"]
+    assert entry.outline.marks == {"translated": [(0.5, "Method")]}
+    assert [(ref.arxiv_id, ref.mentions) for ref in entry.references] == [
+        ("2005.14165", 1)
+    ]
+    assert (build / library_entry.FILE_NAME).is_file()
+
+
+def test_an_upload_that_gave_no_text_is_read_again_after_a_restart(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published_pdf(client)
+    monkeypatch.setattr(library_index, "find_tool", lambda _: None)
+    entry = _load(client, _loader(client))
+    assert (entry.title, entry.paper.sections) == ("LUMEN", [])
+
+    text = "LUMEN: Field Sensors\n1   Introduction\n2   Background\n"
+    monkeypatch.setattr(library_index, "find_tool", lambda _: "pdftotext")
+    monkeypatch.setattr(
+        library_index, "run_process", lambda *_, **__: (0, text, 0.1, False)
+    )
+    entry = _load(client, _loader(client))
+    titles = [section.title for section in entry.paper.sections]
+    assert titles == ["1 Introduction", "2 Background"]
+
+
+def test_unpublished_papers_have_no_entry(client: TestClient, paper: str) -> None:
+    store = client.app.state.store
+    store_call(client, partial(store.tasks.update_fields, paper, published_rev=0))
+    rows = store_call(client, store.library.editions, "local")
+    assert not client.portal.call(_loader(client).load, rows)
     assert not (_folder(client, paper) / library_entry.FILE_NAME).exists()
+
+
+def test_parsing_stops_when_the_time_is_up_and_goes_on_next_time(
+    client: TestClient, paper: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = Mock(side_effect=library_entry.build_paper)
+    monkeypatch.setattr(library_entry, "build_paper", build)
+    rows = store_call(client, client.app.state.store.library.editions, "local")
+    # 三篇内容相同、编号不同，都读这一篇的译稿
+    several = [rows[0] | {"id": tid, "path": None} for tid in ("one", "two", "three")]
+    clock = iter(range(100))
+    monkeypatch.setattr(library_entry.time, "monotonic", lambda: next(clock))
+    loader = _loader(client)
+
+    def load(within: float) -> list[str]:
+        return list(client.portal.call(partial(loader.load, several, within=within)))
+
+    assert load(0) == []
+    assert load(2) == ["one"]
+    assert load(2) == ["one", "two"]
+    assert load(9) == ["one", "two", "three"]
+    assert build.call_count == 3  # noqa: PLR2004
+    assert paper not in load(9)

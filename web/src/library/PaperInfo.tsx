@@ -23,10 +23,11 @@ import {
     titleOf,
     type Entry,
 } from "./entries";
+import { enrichPaper } from "./filing";
 import { findSections } from "./filters";
 import { DOT, pageOf } from "./note";
 import { troubleOf } from "./progress";
-import { enrichPaper, groupOf } from "./shelf";
+import { groupOf } from "./shelf";
 import { a, month, s } from "./strings";
 import { ago } from "./when";
 
@@ -188,10 +189,12 @@ function Info(props: {
                 [s.engine, engineOf(task())],
             ] as [string, string | undefined][]
         ).filter((row): row is [string, string] => !!row[1]);
+    /** 刚点的按钮，菜单从它下面弹出。WebKit 里点按钮不会给它焦点，所以要记下来 */
+    let pressed: Element = document.body;
     /** 简介里也能直接做的几件事，名字与右键菜单一致 */
     const files = () =>
         props.actions
-            .parts([props.entry], () => document.activeElement ?? document.body)
+            .parts([props.entry], () => pressed)
             .flat()
             .filter((command) =>
                 /^library\.(pdf|files|link|another)$/.test(command.id),
@@ -353,7 +356,10 @@ function Info(props: {
                             <button
                                 type="button"
                                 class="ui-link"
-                                onClick={() => command.run()}
+                                onClick={(e) => {
+                                    pressed = e.currentTarget;
+                                    command.run();
+                                }}
                             >
                                 {command.label}
                             </button>

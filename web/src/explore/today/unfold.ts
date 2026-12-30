@@ -1,5 +1,5 @@
 // 卡片展开成故事页。画面由一个进度推着走：0 是今日里的那张卡，1 铺满页面。
-// 卡片与故事页的封面叠在同一个框里一起走，边走边换；白纸从它背后铺开。
+// 卡片与故事页的封面叠在同一个框里一起走，边走边换；白纸从它背后铺开，正文挨着它的边进来。
 // 进度跟着弹簧，中途可以掉头，位置和速度都接得上。
 
 export interface Box {
@@ -29,24 +29,42 @@ export function clipTo(hole: Box, view: Box, radius: number): string {
     );
 }
 
-/** 摆在 own 的元素要正好盖满 frame：等比缩放、中心对齐，多出来的裁掉 */
+/** 摆在 own 的元素要正好盖满 frame：等比缩放，多出来的裁掉。上下从中间裁；
+    左右看 anchor，0 是贴着左边、只裁右边，0.5 是两边一样多 */
 export function fillFrame(
     own: Box,
     frame: Box,
     radius: number,
+    anchor = 0.5,
 ): { transform: string; clipPath: string } {
     const scale = Math.max(frame.width / own.width, frame.height / own.height);
-    const x = frame.left + frame.width / 2 - (own.left + own.width / 2);
-    const y = frame.top + frame.height / 2 - (own.top + own.height / 2);
-    const spare = (whole: number, seen: number) =>
-        `${Math.max(0, (whole - seen / scale) / 2).toFixed(2)}px`;
-    return {
-        transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale.toFixed(4)})`,
-        clipPath:
-            `inset(${spare(own.height, frame.height)} ` +
-            `${spare(own.width, frame.width)} ` +
-            `round ${(radius / scale).toFixed(2)}px)`,
+    const spare = {
+        x: Math.max(0, own.width - frame.width / scale),
+        y: Math.max(0, own.height - frame.height / scale),
     };
+    // 缩放以元素中心为准，所以挪的是中心
+    const x =
+        frame.left +
+        frame.width * anchor +
+        own.width * scale * (0.5 - anchor) -
+        (own.left + own.width / 2);
+    const y = frame.top + frame.height / 2 - (own.top + own.height / 2);
+    const px = (value: number) => `${value.toFixed(2)}px`;
+    return {
+        transform: `translate(${px(x)}, ${px(y)}) scale(${scale.toFixed(4)})`,
+        clipPath:
+            `inset(${px(spare.y / 2)} ${px(spare.x * (1 - anchor))} ` +
+            `${px(spare.y / 2)} ${px(spare.x * anchor)} ` +
+            `round ${px(radius / scale)})`,
+    };
+}
+
+/** 画面还比最后宽多少（正文在它下面时是高多少），正文就退开多少，不被它压着 */
+export function giveWay(own: Box, frame: Box, beside: boolean): string {
+    const past = (at: Box) =>
+        beside ? at.left + at.width : at.top + at.height;
+    const by = `${Math.max(0, past(frame) - past(own)).toFixed(2)}px`;
+    return beside ? `translateX(${by})` : `translateY(${by})`;
 }
 
 /** 恰好不回弹的弹簧走 dt 秒；x 是离目标还差多少 */
@@ -77,8 +95,10 @@ export interface Stage {
     layer: HTMLElement;
     /** 故事页里的封面 */
     cover: HTMLElement;
-    /** 封面以外的内容 */
-    rest: readonly HTMLElement[];
+    /** 封面旁边或下面的正文 */
+    words: HTMLElement;
+    /** 顶上的工具栏 */
+    bar: HTMLElement;
     /** 压暗今日页的一层 */
     dim: HTMLElement;
 }
@@ -130,19 +150,22 @@ export function createUnfold(stage: Stage) {
               from: Box;
               view: Box;
               own: Box;
+              /** 正文在封面右边，而不是下面 */
+              beside: boolean;
           }
         | undefined;
 
     const draw = () => {
-        const { layer, cover, rest, dim } = stage;
-        for (const el of rest) el.style.opacity = String(ramp(at, 0.4, 0.9));
+        const { layer, cover, words, bar, dim } = stage;
+        for (const el of [words, bar])
+            el.style.opacity = String(ramp(at, 0.45, 0.9));
         dim.style.opacity = String(at);
         if (!plan) {
             // 卡片不在画面里：整页淡入淡出
             layer.style.opacity = String(ramp(at, 0, 1));
             return;
         }
-        const { copy, from, view, own } = plan;
+        const { copy, from, view, own, beside } = plan;
         const frame = mixBox(from, own, at);
         layer.style.clipPath = clipTo(
             mixBox(from, view, at),
@@ -150,16 +173,18 @@ export function createUnfold(stage: Stage) {
             mix(RADIUS, 0, at),
         );
         Object.assign(cover.style, fillFrame(own, frame, RADIUS));
-        Object.assign(copy.style, fillFrame(from, frame, RADIUS));
-        // 字先隐去，画面再换，两层图案因此不会叠着字
-        copy.style.setProperty("--words", String(1 - ramp(at, 0, 0.2)));
-        copy.style.opacity = String(1 - ramp(at, 0.1, 0.45));
+        words.style.transform = giveWay(own, frame, beside);
+        // 卡片上的字排在左边，从右边裁才不会缺头
+        Object.assign(copy.style, fillFrame(from, frame, RADIUS, 0));
+        // 字先隐去，画面再换，两层图案因此不会叠着字。换得快，看不出两幅画的重影
+        copy.style.setProperty("--words", String(1 - ramp(at, 0.02, 0.15)));
+        copy.style.opacity = String(1 - ramp(at, 0.16, 0.34));
     };
     const clear = () => {
         cancelAnimationFrame(frame);
         frame = 0;
-        const { layer, cover, rest, dim } = stage;
-        for (const el of [layer, cover, dim, ...rest])
+        const { layer, cover, words, bar, dim } = stage;
+        for (const el of [layer, cover, words, bar, dim])
             for (const name of ["opacity", "transform", "clip-path", "z-index"])
                 el.style.removeProperty(name);
         plan?.copy.remove();
@@ -204,13 +229,15 @@ export function createUnfold(stage: Stage) {
             from.top < view.bottom;
         if (!card || !seen) return;
         const box = boxIn(card, view);
+        const own = boxIn(stage.cover, view);
         const copy = copyOf(card, box);
         plan = {
             card,
             copy,
             from: box,
             view: { left: 0, top: 0, width: view.width, height: view.height },
-            own: boxIn(stage.cover, view),
+            own,
+            beside: boxIn(stage.words, view).left >= own.left + own.width,
         };
         stage.layer.append(copy);
         stage.cover.style.zIndex = "2";

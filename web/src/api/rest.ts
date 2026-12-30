@@ -4,12 +4,14 @@
 import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
 import { reportUnreachable } from "./reach";
+import { s } from "./strings";
 import {
     ApiError,
     type AgentName,
     type AgentTrial,
     type AgentTrials,
-    type ArxivPaper,
+    type ArxivPapers,
+    type AskIdeas,
     type AskList,
     type AskRequest,
     type AskThread,
@@ -34,6 +36,7 @@ import {
     type GlossaryTable,
     type Health,
     type LibraryAction,
+    type LibraryChange,
     type LibraryResponse,
     type InsightBatchRequest,
     type InsightIndex,
@@ -45,6 +48,7 @@ import {
     type LatexCutResponse,
     type PaperDetail,
     type PaperFigures,
+    type PassageContext,
     type PassageSpot,
     type ProbeReport,
     type Profile,
@@ -82,6 +86,12 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
 
+/** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
+const LIBRARY_TIMEOUT_MS = 60_000;
+
+/** 问 arXiv 的宽限：服务端每三秒才能问它一次，前面有别的事时要排队 */
+const ARXIV_TIMEOUT_MS = 60_000;
+
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
@@ -116,8 +126,12 @@ async function fetchResponse(
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
     }).catch((cause: unknown) => {
-        // 取消和超时不是这种错误；只有没连上才去探测
-        if (cause instanceof TypeError) void reportUnreachable();
+        if (cause instanceof TypeError) {
+            void reportUnreachable();
+            throw new TypeError(s.unreachable, { cause });
+        }
+        if (cause instanceof DOMException && cause.name === "TimeoutError")
+            throw new DOMException(s.slow, cause.name);
         throw cause;
     });
     if (!res.ok) {
@@ -200,7 +214,7 @@ function xhrRequest<T>(
         };
         xhr.onerror = () => {
             cleanupAbort();
-            reject(new TypeError("failed to fetch"));
+            reject(new TypeError(s.unreachable));
         };
         xhr.onabort = () => {
             cleanupAbort();
@@ -211,7 +225,7 @@ function xhrRequest<T>(
         xhr.timeout = UPLOAD_TIMEOUT_MS;
         xhr.ontimeout = () => {
             cleanupAbort();
-            reject(new TypeError("upload timeout"));
+            reject(new TypeError(s.slow));
         };
         // init.signal 接 abort——上传路此前丢 signal，取消语义传不进 XHR
         if (sig) {
@@ -292,6 +306,11 @@ export const api = {
     editAtlas: (body: AtlasAction) =>
         postJson<AtlasState>("/explore/atlas", body),
     asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
     ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
     askThread: (id: string) =>
         request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
@@ -321,6 +340,9 @@ export const api = {
     /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
     passage: (id: string, page: number, quote: string) =>
         request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
+    passageContext: (id: string, page: number, quote: string) =>
+        request<PassageContext>(passagePath(id, page, quote, "/context")),
     /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
     passageUrl: (id: string, page: number, quote: string) =>
         BASE + passagePath(id, page, quote, "/image"),
@@ -331,9 +353,18 @@ export const api = {
     insights: () => request<InsightIndex>("/insights"),
     batchInsights: (body: InsightBatchRequest) =>
         postJson<InsightIndex>("/insights", body),
-    library: () => request<LibraryResponse>("/library"),
+    /**
+     * 整座论文库。第一次要逐篇整理：最多等 wait 秒，还剩几篇写在 pending 里；
+     * 不给时等到全部做完
+     */
+    library: (wait?: number) =>
+        request<LibraryResponse>(
+            `/library${wait === undefined ? "" : `?wait=${wait}`}`,
+            { signal: AbortSignal.timeout?.(LIBRARY_TIMEOUT_MS) ?? null },
+        ),
+    /** 只答复变了的部分 */
     editLibrary: (action: LibraryAction) =>
-        request<LibraryResponse>("/library", {
+        request<LibraryChange>("/library", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(action),
@@ -374,9 +405,12 @@ export const api = {
         throw new Error("Incomplete task list");
     },
 
-    /** 开始翻译之前认一认是哪篇：题目、作者、页数与摘要 */
-    arxivPaper: (arxivId: string) =>
-        request<ArxivPaper>(`/arxiv/${encodeURIComponent(arxivId)}`),
+    /** 几篇论文的题目、作者、页数与摘要，键是问的编号；没有查到的不在里面 */
+    arxivPapers: (ids: readonly string[]) =>
+        request<ArxivPapers>(
+            `/arxiv?${new URLSearchParams(ids.map((id) => ["ids", id]))}`,
+            { signal: AbortSignal.timeout?.(ARXIV_TIMEOUT_MS) ?? null },
+        ),
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),
@@ -596,12 +630,23 @@ export const api = {
         `${BASE}/discover/og/${encodeURIComponent(arxivId)}`,
 
     // ---------- refs：引用悬浮卡远端增强（机会型；失败静默降级） ----------
-    refsLookup: (refs: RefLookupItem[]) =>
-        request<RefsLookupResponse>("/refs/lookup", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ refs }),
-        }),
+    /**
+     * 有 arXiv 编号的论文整张表一起查。用户自己上传的文件引用了什么不外传，服务端只接受
+     * `asked` 的单条：用户点了「联网查这一条」。
+     */
+    refsLookup: (
+        taskId: string,
+        refs: RefLookupItem[],
+        opts?: { asked: boolean },
+    ) =>
+        request<RefsLookupResponse>(
+            `/task/${encodeURIComponent(taskId)}/refs/lookup`,
+            {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ refs, ...opts }),
+            },
+        ),
 
     // ---------- kept refs：文献收藏（M4 Phase B；refs.bib 的 keys 子集源） ----------
     /** 任务 kept 全集 {key: payload}——reader mount 时一次取回 */
@@ -629,16 +674,23 @@ export const api = {
     },
     /**
      * refs.bib 导出直链——keys 缺省=kept 全集（无 kept 则全可解 key），
-     * all=1 恒全量；download=1 让服务端落 Content-Disposition。
+     * all=1 恒全量；download=1 让服务端落 Content-Disposition。上传的文件照文件里的写法
+     * 导出，online=1 才联网补全。
      */
     refsBibUrl(
         taskId: string,
-        opts?: { keys?: string[]; all?: boolean; download?: boolean },
+        opts?: {
+            keys?: string[];
+            all?: boolean;
+            download?: boolean;
+            online?: boolean;
+        },
     ): string {
         const q = new URLSearchParams();
         if (opts?.keys?.length) q.set("keys", opts.keys.join(","));
         if (opts?.all) q.set("all", "1");
         if (opts?.download) q.set("download", "1");
+        if (opts?.online) q.set("online", "1");
         const qs = q.toString();
         return `${BASE}/task/${encodeURIComponent(taskId)}/refs.bib${qs ? `?${qs}` : ""}`;
     },

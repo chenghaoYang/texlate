@@ -1,49 +1,74 @@
 // 论文库里的「稍后读」。清单与今日、榜单共用一份：那边存的是 arXiv 论文，
 // 这边是任务，因此按论文而不是按键来认。
 
-import { canonArxivKey } from "../arxivId";
 import type { PaperCard } from "../api/client";
-import { isSaved, react, savedPapers } from "../explore/papers";
-import { did } from "../stores/undo";
+import { canonArxivKey } from "../arxivId";
+import {
+    isSaved,
+    savedCard,
+    savedPapers,
+    send,
+    type Named,
+} from "../explore/papers";
+import { perform } from "../stores/undo";
 import { cardOf } from "./card";
-import { titleOf, type Entry } from "./entries";
+import { titleOf, type Item, type Outside } from "./entries";
 import { s } from "./strings";
+import { inLibrary, trash } from "./trash";
 
-/** 这篇在清单里的那张卡；不在清单里就是它自己的卡 */
-function cardFor(entry: Entry): PaperCard {
-    const key = canonArxivKey(entry.task.arxiv_id);
-    return (
-        savedPapers().find(
-            (paper) =>
-                entry.editions.some((task) => task.task_id === paper.task_id) ||
-                (!!key && canonArxivKey(paper.arxiv_id) === key),
-        ) ?? cardOf(entry)
+/** 清单里存的可能是任何一个译本 */
+const namesOf = (item: Item): Named[] =>
+    item.task
+        ? item.editions.map((task) => ({
+              key: `task:${task.task_id}`,
+              arxiv_id: task.arxiv_id ?? "",
+          }))
+        : [item.card];
+const keptCard = (item: Item): PaperCard | undefined =>
+    namesOf(item).map(savedCard).find(Boolean);
+
+export const isKept = (item: Item): boolean => namesOf(item).some(isSaved);
+
+/**
+ * 存了、还没有收进来的，刚存的在前。删掉的论文连同它的记号都在「最近删除」里，放回来
+ * 就又有了，这里不另列一份。
+ */
+export function outsiders(): Outside[] {
+    const papers = savedPapers().filter(({ task_id }) => !task_id);
+    if (!papers.length) return [];
+    const known = new Set(
+        [...inLibrary(), ...trash()].map((task) =>
+            canonArxivKey(task.arxiv_id),
+        ),
     );
+    return papers
+        .filter(({ arxiv_id }) => !known.has(canonArxivKey(arxiv_id)))
+        .map((card) => ({ id: card.key, card }));
 }
 
-export const isKept = (entry: Entry): boolean => isSaved(cardFor(entry));
+/** 给出每一项是倒数第几个存入的；没存的排在最前 */
+export function keptOrder(): (item: Item) => number {
+    const at = new Map(savedPapers().map(({ key }, index) => [key, index]));
+    return (item) => at.get(keptCard(item)?.key ?? "") ?? -1;
+}
 
 /** 加入或移出稍后读，几篇合成一步，可以一起撤销 */
 export async function keep(
-    entries: readonly Entry[],
+    items: readonly Item[],
     saved: boolean,
 ): Promise<void> {
-    const cards = entries
-        .filter((entry) => isKept(entry) !== saved)
-        .map(cardFor);
-    const write = async (next: boolean) => {
-        for (const card of cards)
-            await react(card, next ? "save" : "unsave", true);
-    };
-    await write(saved);
-    // 没写成的已经由 react 说明并还原，不再算一步
-    if (!cards.length || cards.some((card) => isSaved(card) !== saved)) return;
-    did({
+    const changing = items.filter((item) => isKept(item) !== saved);
+    if (!changing.length) return;
+    const cards = changing.map((item) => keptCard(item) ?? cardOf(item));
+    const write = (next: boolean) => send(cards, next ? "save" : "unsave");
+    await perform({
         key: "library:saved",
         label: (saved ? s.keptDone : s.unkeptDone)(
             cards.length,
-            titleOf(entries[0]),
+            titleOf(changing[0]),
         ),
+        about: changing.map((item) => item.task?.task_id ?? item.id),
+        queued: true,
         undo: () => write(!saved),
         redo: () => write(saved),
     });

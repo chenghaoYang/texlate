@@ -3,10 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     api,
+    ApiError,
     type Atlas,
     type AtlasState,
     type TaskSnapshot,
 } from "../api/client";
+import { reportUnreachable } from "../api/reach";
 import AtlasPage from "../explore/atlas/AtlasPage";
 import { loadShelf } from "../library/shelf";
 import { resetRouterForTest, route } from "../router";
@@ -151,7 +153,7 @@ describe("还没有图", () => {
     it("自己去画的那次请求没有成功，说明原因，不会一直重试", async () => {
         const { build } = await open({
             now: state(null),
-            answer: new Error("后台正忙"),
+            answer: new ApiError(409, "后台正忙"),
         });
         await pass(6000);
         expect(text(".atlas")).toContain("后台正忙");
@@ -178,17 +180,38 @@ describe("还没有图", () => {
         expect(build).toHaveBeenCalledTimes(1);
     });
 
-    it("接口连不上时说明原因，再试一次就回来", async () => {
-        // 上一次看过的图会留着；论文库空了，就一张也不留
+    it("接口连不上时用自己的话说，不照抄浏览器的英文；再试一次，或者等服务恢复，就回来", async () => {
+        for (const back of [
+            () => button("再试一次")!.click(),
+            () => {
+                const fetch = vi.fn().mockRejectedValueOnce(new TypeError());
+                fetch.mockResolvedValue(new Response());
+                vi.stubGlobal("fetch", fetch);
+                void reportUnreachable();
+            },
+        ]) {
+            // 上一次看过的图会留着；论文库空了，就一张也不留
+            await open({ now: state(null), tasks: {} });
+            unmountLast();
+            const { server, build } = await open({
+                now: new TypeError("Load failed"),
+            });
+            expect(text(".atlas")).toContain("连不上TeXlate服务");
+            expect(text(".atlas")).not.toContain("Load failed");
+            expect(build).not.toHaveBeenCalled();
+            server.now = state(atlasOf(5));
+            back();
+            await pass(1000);
+            expect($(".atlas-map")).toBeDefined();
+            unmountLast();
+        }
+    });
+
+    it("服务说明了为什么读不了，就照着说", async () => {
         await open({ now: state(null), tasks: {} });
         unmountLast();
-        const { server, build } = await open({ now: new Error("连不上") });
-        expect(text(".atlas")).toContain("连不上");
-        expect(build).not.toHaveBeenCalled();
-        server.now = state(atlasOf(5));
-        button("再试一次")!.click();
-        await pass();
-        expect($(".atlas-map")).toBeDefined();
+        await open({ now: new ApiError(500, "数据库被占用了。") });
+        expect(text(".atlas")).toContain("数据库被占用了。");
     });
 });
 

@@ -25,6 +25,7 @@ import {
     applyPdfTheme,
     patchPdfDocument,
     patchPdfPage,
+    PdfCanvases,
     type PdfDocPatchLike,
     type PdfPageRenderLike,
     type PdfThemeTarget,
@@ -240,7 +241,22 @@ export function createPdfSession(opts: {
         if (typeof e?.mode === "number") setEditorMode(e.mode);
     };
 
+    // 跳到一处之后，PDF.js 会让目标页的文字层得到焦点，读屏软件好接着读。那一层比窗口还高，
+    // 浏览器为了露出它会把页面滚走，刚停好的位置就丢了，所以只给焦点，不让它滚。
+    const onPageRender = (e: {
+        source?: { textLayer?: { div?: HTMLElement } };
+    }) => {
+        const layer = e?.source?.textLayer?.div;
+        if (!layer) return;
+        layer.focus = (options) =>
+            HTMLElement.prototype.focus.call(layer, {
+                ...options,
+                preventScroll: true,
+            });
+    };
+
     eventBus.on("pagesinit", onPagesInit);
+    eventBus.on("pagerender", onPageRender);
     eventBus.on("pagechanging", onPageChanging);
     eventBus.on("annotationeditormodechanged", onEditorModeChanged);
 
@@ -249,7 +265,11 @@ export function createPdfSession(opts: {
             setError(err instanceof Error ? err.message : String(err));
     };
 
-    loadingTask = getDocument({ url: opts.url, ...PDF_ASSETS });
+    loadingTask = getDocument({
+        url: opts.url,
+        ...PDF_ASSETS,
+        CanvasFactory: PdfCanvases,
+    });
 
     void loadingTask.promise
         .then(async (pdfDocument) => {
@@ -451,6 +471,7 @@ export function createPdfSession(opts: {
             disposed = true;
             ac.abort();
             eventBus.off("pagesinit", onPagesInit);
+            eventBus.off("pagerender", onPageRender);
             eventBus.off("pagechanging", onPageChanging);
             eventBus.off("annotationeditormodechanged", onEditorModeChanged);
             if (

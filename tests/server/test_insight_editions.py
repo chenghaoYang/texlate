@@ -23,6 +23,7 @@ from starlette.testclient import TestClient
 
 from texlate.server.evidence import Pages
 from texlate.server.explore import compose, today
+from texlate.server.explore.originals import Originals
 from texlate.xlat.mock import MockTranslator
 
 if TYPE_CHECKING:
@@ -152,7 +153,9 @@ def test_citations_follow_their_sentences_when_the_pages_shift(
     client: TestClient, agent: Agent
 ) -> None:
     paper = Paper(client)
-    paper.read()
+    old = paper.read()["reading"]
+    paper.post("refresh")
+    paper.wait(lambda s: s["draft"] is None)
     agent.script = (CLAIM, NEXT)
     paper.post("ask", "多快?")
     before = paper.wait(lambda s: s["thread"][-1]["status"] == "done")
@@ -162,9 +165,10 @@ def test_citations_follow_their_sentences_when_the_pages_shift(
     paper.publish(2)
     after = paper.get()
     assert _pages(after) == [4, 4, 4, 4]
-    # 改好就存下，以后不必再读原文。
+    # 改好就存下，以后不必再读原文；留着的上一份也一起改了。
     agent.sheets = {}
     assert paper.get() == after
+    assert _pages(paper.post("restore", finished_at=old["finished_at"])) == [4, 4, 4, 4]
 
 
 def test_a_reading_in_progress_gets_its_pages_right_once_written(
@@ -250,8 +254,8 @@ def test_todays_stories_stay_until_the_original_is_replaced(
     del agent
     paper = translated
 
-    async def originals(*_args: object) -> dict[str, Pages]:
-        return {f"task:{paper.id}": Pages(PAGES)}
+    async def pages(*_args: object) -> Pages:
+        return Pages(PAGES)
 
     async def written(*args: Any) -> list[Any]:  # noqa: ANN401 -- 原样转交
         times.append(1)
@@ -259,7 +263,7 @@ def test_todays_stories_stay_until_the_original_is_replaced(
 
     times: list[int] = []
     monkeypatch.setenv("TEXLATE_OFFLINE", "1")
-    monkeypatch.setattr(compose, "read_originals", originals)
+    monkeypatch.setattr(Originals, "pages", pages)
     monkeypatch.setattr(today, "compose", written)
     paper.read()
     before = _today(paper)

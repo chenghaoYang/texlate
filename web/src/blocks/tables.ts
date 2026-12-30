@@ -10,7 +10,7 @@ import type {
     ScatterBlock,
 } from "../api/client";
 import { horizontal } from "./axis";
-import { sourcing } from "./Cite";
+import { sourcing } from "./backing";
 import { bare } from "./naming";
 import { areYears, decimals, num, withUnit } from "./numbers";
 import {
@@ -29,12 +29,10 @@ export interface DataTable {
     columns: string[];
     rows: string[][];
     /** 每行的数各自出自哪里；都出自一处的写在图下，这里就没有 */
-    cites?: Origins;
+    sources?: (Cite | null)[];
 }
 
-type Origins = readonly (Cite | null)[];
-
-const apart = (cites: Origins): Origins | undefined => {
+const apart = (cites: (Cite | null)[]): (Cite | null)[] | undefined => {
     const { common, some } = sourcing(cites);
     return some && !common ? cites : undefined;
 };
@@ -56,7 +54,7 @@ export function barsTable({ items, unit }: BarsBlock): DataTable {
             bare(label),
             num(value, digits),
         ]),
-        cites: apart(bars.map(({ cite }) => cite)),
+        sources: apart(bars.map(({ cite }) => cite)),
     };
 }
 
@@ -95,7 +93,7 @@ export function scatterTable(block: ScatterBlock): DataTable {
             calendar ? String(x) : num(x, across),
             num(y, up),
         ]),
-        cites: apart(points.map(({ cite }) => cite)),
+        sources: apart(points.map(({ cite }) => cite)),
     };
 }
 

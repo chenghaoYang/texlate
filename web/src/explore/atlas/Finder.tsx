@@ -18,8 +18,9 @@ import type { Choice, Model } from "./model";
 import { beneath, Mark, Swatch } from "./parts";
 import { s } from "./strings";
 
-/** 列出最前面的几条，其余看地图 */
+/** 列出最前面的几条，其余看地图；方向再多，也给论文留着位置 */
 const SHOWN = 8;
+const ISLES = 3;
 
 export default function Finder(props: {
     chart: Chart;
@@ -39,16 +40,26 @@ export default function Finder(props: {
         const found = model.matches();
         if (!found) return [];
         const words = searchWords(model.query());
-        const isles = props.chart.isles.filter((isle) => {
-            const text = searchText([isle.name, ...isle.keywords].join(" "));
+        const says = (...texts: string[]): boolean => {
+            const text = searchText(texts.join(" "));
             return words.every((word) => text.includes(word));
-        });
+        };
+        /** 名字里就有这几个词的在前，看得出为什么列着它 */
+        const byName = <T,>(list: T[], named: (it: T) => boolean): T[] => [
+            ...list.filter(named),
+            ...list.filter((it) => !named(it)),
+        ];
+        const isles = byName(
+            props.chart.isles
+                .filter(({ name, keywords }) => says(name, ...keywords))
+                .sort((a, b) => b.papers.length - a.papers.length),
+            ({ name }) => says(name),
+        ).slice(0, Math.max(ISLES, SHOWN - found.length));
         return [
             ...isles.map((isle): Choice => ({ kind: "isle", isle })),
-            ...found.map((paper): Choice => ({
-                kind: "papers",
-                papers: [paper],
-            })),
+            ...byName(found, ({ title, short }) => says(title, short)).map(
+                (paper): Choice => ({ kind: "papers", papers: [paper] }),
+            ),
         ].slice(0, SHOWN);
     });
     const listing = createMemo(() => open() && !!model.matches());

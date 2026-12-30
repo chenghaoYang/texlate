@@ -2,15 +2,10 @@
 
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import type { Hue } from "../api/client";
+import { composing } from "../ui/keys";
 import Popover from "../ui/Popover";
-import {
-    closeDraft,
-    createGroup,
-    draft,
-    HUES,
-    nextHue,
-    paperOf,
-} from "./shelf";
+import { closeDraft, createGroup, draft, nextHue } from "./filing";
+import { HUES, paperOf } from "./shelf";
 import { s } from "./strings";
 
 /** 给几篇论文起个名字：系统建议过的分组名，或它们共有的关键词 */
@@ -83,7 +78,10 @@ export default function GroupEditor(props: { home(): Element | undefined }) {
                         autocomplete="off"
                         value={name()}
                         onInput={(e) => setName(e.currentTarget.value)}
-                        onKeyDown={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                            // 组字时的 Esc 是取消候选词，交给根上统一拦下
+                            if (!composing(e)) e.stopPropagation();
+                        }}
                     />
                 </label>
                 <fieldset class="side-hues" aria-label={s.color}>

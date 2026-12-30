@@ -113,6 +113,7 @@ class Answering:
             asked=[turn.question for turn in self._before],
             earlier=self._earlier(),
             recent=[*(k for k in self._studied_before() if k in papers), *outside],
+            published=self._outside.published,
         )
         self._work.plan = plan = await self._choose(inquiry, step)
         if not self._before:
@@ -158,7 +159,7 @@ class Answering:
     def _studied_before(self) -> list[str]:
         """上一轮细读过的论文。"""
         past = self._past.readings if self._past else {}
-        return [key for key, reading in past.items() if reading.pages]
+        return [key for key, reading in past.items() if reading.studied]
 
     def _earlier(self) -> str:
         """此前几轮说过什么。"""
@@ -229,7 +230,12 @@ class Answering:
             reason = steps.say("unfinished" if answered else "malformed")
             steps.fail(step, reason)
             raise AskError(reason)
-        cited = {cite.quote for block in turn.blocks for cite in iter_cites(block)}
+        cited = {
+            cite.quote
+            for block in turn.blocks
+            for cite in iter_cites(block)
+            if cite.found
+        }
         steps.end(step, steps.say("wrote", n=len(turn.blocks), k=len(cited)))
 
     async def _brief(self, plan: Plan) -> Brief:
@@ -241,7 +247,7 @@ class Answering:
             raise AskError(self._steps.say("no_evidence"))
         # 接着写时，原文和原图可能还没有取来。
         await shelf.fetch(cards)
-        studied = [reading.paper for reading in readings if reading.pages]
+        studied = [reading.paper for reading in readings if reading.studied]
         await together(*map(shelf.illustrate, studied))
         return Brief(
             question=question,

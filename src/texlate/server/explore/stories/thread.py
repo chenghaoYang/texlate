@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from calendar import month_abbr
 from collections import defaultdict
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from texlate.server.explore.stories.desk import (
     prose,
     telling,
 )
+from texlate.server.explore.stories.sentences import position, stands_alone
 from texlate.server.schemas.blocks import TimelineBlock, TimelineItem
 
 if TYPE_CHECKING:
@@ -33,9 +35,18 @@ if TYPE_CHECKING:
 #: 至少这么多步才成一条线，最多画这么多步，前后至少隔这么多个月
 _LEAST, _MOST = 4, 6
 _SPAN: Final = 5
-#: 名字出现得比这还晚，它就不是这句话的主语；「在某某上」说的是评测
+#: 名字出现得比这还晚，它就不是这句话的主语
 _LEAD: Final = {"zh": 12, "en": 28}
-_ON: Final = ("在", "On ", "on ")
+#: 名字前面只能有一个状语，或者它的全称；「在某某上」说的是评测
+_BEFORE = re.compile(
+    r"(?!在|[Oo]n )(?:.*[，,/]\s?|(?:(?!采用|使用|利用|通过|[由对与和将把])[^，,])*[（(])?"
+)
+#: 只为承接上文的话，单独成行时去掉
+_AS_IN: Final = (
+    r"(?:例如|比如|近期|最近|近来|随后|此后|后来|for example|for instance|more recently"
+    r"|recently|later|subsequently|concurrently)[，,]\s?"
+)
+_LIKEWISE: Final = r"(?:则|同样|进一步|[也还]|(?:further|also|likewise|similarly) )"
 #: 说的是引用者自己的工作，不是在介绍那一篇
 _OWN: Final = {
     "zh": ("我们", "本文", "本研究"),
@@ -83,34 +94,53 @@ def threads(desk: Desk) -> Iterator[Draft]:
 
 
 def _by_topic(desk: Desk) -> dict[str, list[_Step]]:
-    """库内论文介绍过的文献，按着重谈到的主题分开；同一篇取说得最清楚的一句。"""
-    best: dict[str, _Step] = {}
+    """库内论文介绍过的文献，按着重谈到的主题分开。
+
+    同一篇取说得最清楚的一句；一句话同时介绍了两篇的，只归先点名的那篇。
+    """
+    told: list[tuple[float, int, str, _Step]] = []
     for aid, ref in desk.material.cited.items():
         card = desk.material.cards[aid]
         name = desk.called(card.key)
         if not name or not card.published[5:7]:
             continue
         for teller in desk.judge.of(aid).citing:
-            told = telling(desk, teller, ref)
-            said = next((x for x in told if _introduces(desk, teller, name, x)), None)
-            old = best.get(aid)
-            if said and (old is None or said.weight > old.said.weight):
-                best[aid] = _Step(card.key, card.published[:7], teller, said)
+            for said in telling(desk, teller, ref):
+                at = _introduced_at(desk, teller, name, said)
+                if at >= 0:
+                    step = _Step(card.key, card.published[:7], teller, said)
+                    told.append((-said.weight, at, aid, step))
     out: dict[str, list[_Step]] = defaultdict(list)
-    for aid, step in best.items():
+    papers, words = set[str](), set[str]()
+    for _, _, aid, step in sorted(told, key=lambda each: each[:2]):
+        if aid in papers or step.said.text in words:
+            continue
+        papers.add(aid)
+        words.add(step.said.text)
         for topic in central(desk.judge.of(aid).topics):
             out[topic].append(step)
     return out
 
 
-def _introduces(desk: Desk, teller: str, name: str, said: Said) -> bool:
-    """这句话开头就点了名，说的是它做了什么，不是引用者自己的事。"""
-    own, at = desk.called(teller), said.text.lower().find(name.lower())
-    return (
-        0 <= at <= _LEAD[desk.lang]
-        and not said.text.startswith(_ON)
-        and not any(word in said.text for word in (*_OWN[desk.lang], own) if word)
-    )
+def _introduced_at(desk: Desk, teller: str, name: str, said: Said) -> int:
+    """这句话在哪里点了名；不是一开头就点名、说它做了什么的，为 -1。"""
+    at = position(name, said.text)
+    own = (*_OWN[desk.lang], desk.called(teller))
+    if (
+        not 0 <= at <= _LEAD[desk.lang]
+        or not _BEFORE.fullmatch(said.text[:at])
+        or not stands_alone(said.text)
+        or any(word in said.text for word in own if word)
+    ):
+        return -1
+    return at
+
+
+def _on_its_own(text: str, name: str) -> str:
+    """单独成行时的写法：去掉只为承接上文的「例如」「则」。"""
+    who = rf"{re.escape(name)}(?:\s?[（(][^）)]*[）)])?\s?"
+    text = re.sub(rf"^{_AS_IN}(?={who})", "", text, flags=re.IGNORECASE)
+    return tight(re.sub(rf"^(.*?{who}){_LIKEWISE}", r"\1", text, flags=re.IGNORECASE))
 
 
 def _worth_telling(steps: list[_Step]) -> list[_Step]:
@@ -135,7 +165,7 @@ def _draft(desk: Desk, topic: str, steps: list[_Step]) -> Draft:
             TimelineItem(
                 date=step.date,
                 title=desk.label(step.key),
-                detail=tight(step.said.text),
+                detail=_on_its_own(step.said.text, desk.called(step.key)),
                 paper=step.key,
             )
             for step in steps

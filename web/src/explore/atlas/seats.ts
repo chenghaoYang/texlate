@@ -24,6 +24,8 @@ export interface Seat {
     form: number;
     /** 从多大的比例起写得下；全图就写得下的是 0 */
     from: number;
+    /** 认得出是不是同一处：岸退了一点、名字没有挪时不变 */
+    place: string;
 }
 
 /** 名字离别的岛、别的名字至少这么远，像素 */
@@ -83,6 +85,8 @@ export interface Site {
     /** 问号，以及航线经过的点 */
     marks: readonly Point[];
     lines: readonly Point[];
+    /** 以前挑好的几份，先试前面的：还摆得下的留在原处，只给摆不下的另找地方 */
+    settled: readonly (readonly (Seat | undefined)[])[];
 }
 
 /**
@@ -97,24 +101,22 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
         return { x: mx - r, y: my - r, w: r * 2, h: r * 2 };
     });
     const land = tally(coast, (owner) => owner >= 0);
+    const owned = isles.map(({ index }) =>
+        tally(coast, (owner) => owner === index),
+    );
     const cell = coast.step * coast.step;
-
-    const settle = (isle: Isle, zoom: number): Seat | undefined => {
-        const extent = extentOf(coast, isle.index);
-        if (!extent) return undefined;
-        const [left, top, right, bottom] = extent;
-        const [wide, tall] = [right - left, bottom - top];
-        const px = 1 / (scale * zoom);
-        const own = tally(coast, (owner) => owner === isle.index);
-        const near = papers.filter(
-            ({ index }) =>
-                x[index] > left - 0.6 &&
-                x[index] < right + 0.6 &&
-                y[index] > top - 0.3 &&
-                y[index] < bottom + 0.3,
-        );
-        /** 这块地方能不能写；只看别的岛和自己的岸 */
-        const allowed = (rect: Rect, share: number): boolean =>
+    /** 有多大一部分在自己的岸上 */
+    const ashore = ({ index }: Isle, rect: Rect): number =>
+        Math.min(1, (owned[index](rect) * cell) / (rect.w * rect.h));
+    /** 这块地方能不能写：不出画面，不碰别的岛，压在自己的岛上或者紧贴着岸；px 是一像素多长 */
+    const allowed = (
+        { index }: Isle,
+        rect: Rect,
+        share: number,
+        px: number,
+    ): boolean => {
+        const own = owned[index];
+        return (
             rect.x >= frame[0] &&
             rect.y >= frame[1] &&
             rect.x + rect.w <= frame[2] &&
@@ -122,7 +124,41 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
             land(rect, APART * px) <= own(rect, APART * px) &&
             (share >= ASHORE ||
                 (own(rect, TOUCH * px) > 0 &&
-                    land(rect, ALOOF * px) <= own(rect, ALOOF * px)));
+                    land(rect, ALOOF * px) <= own(rect, ALOOF * px)))
+        );
+    };
+    const crowded = (rect: Rect, px: number): boolean =>
+        taken.some((other) => overlaps(grown(rect, px), other));
+
+    /** 名字系在底下自己的岸上 */
+    const tied = (
+        { index }: Isle,
+        rect: Rect,
+        px: number,
+    ): Pick<Seat, "at" | "lean"> => {
+        const at = shoreUnder(coast, index, rect, TOUCH * px);
+        return {
+            at,
+            lean: [
+                (rect.x + rect.w / 2 - at[0]) / px,
+                (rect.y + rect.h / 2 - at[1]) / px,
+            ],
+        };
+    };
+
+    const settle = (isle: Isle, zoom: number): Seat | undefined => {
+        const extent = extentOf(coast, isle.index);
+        if (!extent) return undefined;
+        const [left, top, right, bottom] = extent;
+        const [wide, tall] = [right - left, bottom - top];
+        const px = 1 / (scale * zoom);
+        const near = papers.filter(
+            ({ index }) =>
+                x[index] > left - 0.6 &&
+                x[index] < right + 0.6 &&
+                y[index] > top - 0.3 &&
+                y[index] < bottom + 0.3,
+        );
         let best: { rect: Rect; form: number } | undefined;
         let least = Infinity;
         site.forms[isle.index].forEach((form, index) => {
@@ -139,7 +175,7 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                 };
                 const mx = rect.x + w / 2;
                 const my = rect.y + h / 2;
-                const share = Math.min(1, (own(rect) * cell) / (w * h));
+                const share = ashore(isle, rect);
                 let cost =
                     form.handicap +
                     (1 - share) * 2.4 +
@@ -148,9 +184,8 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
                         (my - (top + bottom) / 2) / (tall / 2),
                     ) *
                         0.9;
-                if (cost >= least || !allowed(rect, share)) continue;
-                if (taken.some((other) => overlaps(grown(rect, px), other)))
-                    continue;
+                if (cost >= least || !allowed(isle, rect, share, px)) continue;
+                if (crowded(rect, px)) continue;
                 for (const paper of near) {
                     const r = site.radius(paper) * px;
                     // 点心离名字的框多远，在框里时小于零
@@ -172,20 +207,41 @@ export function* seats(site: Site): Generator<void, (Seat | undefined)[]> {
         if (!best) return undefined;
         const { rect, form } = best;
         taken.push(rect);
-        const at = shoreUnder(coast, isle.index, rect, TOUCH * px);
         return {
-            at,
-            lean: [
-                (rect.x + rect.w / 2 - at[0]) / px,
-                (rect.y + rect.h / 2 - at[1]) / px,
-            ],
+            ...tied(isle, rect, px),
             form,
             from: zoom > 1 ? scale * zoom : 0,
+            place: `${rect.x.toFixed(3)},${rect.y.toFixed(3)}`,
         };
     };
 
     const out: (Seat | undefined)[] = isles.map(() => undefined);
     const order = [...isles].sort((a, b) => b.papers.length - a.papers.length);
+    const px = 1 / scale;
+    for (const known of site.settled)
+        for (const isle of order) {
+            const seat = known[isle.index];
+            if (out[isle.index] || !seat || seat.from) continue;
+            const form = site.forms[isle.index][seat.form];
+            const [w, h] = [form.w * px, form.h * px];
+            const rect = {
+                x: seat.at[0] + seat.lean[0] * px - w / 2,
+                y: seat.at[1] + seat.lean[1] * px - h / 2,
+                w,
+                h,
+            };
+            if (
+                crowded(rect, px) ||
+                !allowed(isle, rect, ashore(isle, rect), px)
+            )
+                continue;
+            taken.push(rect);
+            // 原来系着的那块地已经在水下，换一块系
+            out[isle.index] =
+                coast.at(...seat.at) === isle.index
+                    ? seat
+                    : { ...seat, ...tied(isle, rect, px) };
+        }
     for (const zoom of [1, ...LATER])
         for (const isle of order) {
             if (out[isle.index]) continue;

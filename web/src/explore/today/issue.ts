@@ -21,6 +21,7 @@ import {
     type TodayState,
 } from "../../api/client";
 import { canRead } from "../../library";
+import { HUES } from "../../library/shelf";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
@@ -34,8 +35,6 @@ const STALE_MS = 10 * 60_000;
 /** 改了关注方向之后，这么久内排好的书架就是读者在等的，直接换上 */
 const AWAITED_MS = 10_000;
 
-/** 与设计规范里研究方向的八种颜色相同，相邻两种分得清 */
-const HUES = [255, 45, 165, 85, 350, 145, 295, 25];
 /** 一屏里能同时看到的上下左右几张 */
 const NEAR = 2;
 
@@ -44,7 +43,7 @@ export function varied(stories: readonly Story[]): Story[] {
     const used: number[] = [];
     return stories.map((story) => {
         const near = used.slice(-NEAR);
-        const from = HUES.indexOf(story.art.hue) + 1;
+        const from = HUES.findIndex((hue) => hue === story.art.hue) + 1;
         const hue = near.includes(story.art.hue)
             ? [...HUES.slice(from), ...HUES].find((one) => !near.includes(one))!
             : story.art.hue;
@@ -82,7 +81,7 @@ export type Blank =
     "waiting" | "composing" | "empty" | "few" | "failed" | "down";
 
 /** 论文库里有没有能读的论文；还不知道时为空 */
-function stocked(): boolean | undefined {
+export function stocked(): boolean | undefined {
     const { tasks, loaded, loadError } = taskStore.state;
     return tasks.some(canRead) || (loaded && !loadError ? false : undefined);
 }
@@ -128,7 +127,7 @@ export interface Issue {
     daily(): boolean;
     /** 重新排今天的一期；在看往期时跟着回到今天 */
     build(mode: "local" | "agent"): Promise<void>;
-    /** 同意或停止每天撰写，同意时马上写一期。没存上时抛出原因 */
+    /** 同意或停止每天撰写；说了由谁来写，就马上写一期。没存上时抛出原因 */
     allow(on: boolean, agent?: AgentName): Promise<void>;
     /** 接口应答过了，不论有没有内容 */
     ready(): boolean;
@@ -345,9 +344,9 @@ export function createIssue(address: Address): Issue {
             }
         },
         allow: async (on, agent) => {
-            await (on
-                ? api.buildToday({ mode: "agent", consent: true, agent })
-                : settingsStore.save({ explore_daily: false }));
+            await (agent
+                ? api.buildToday({ mode: "agent", consent: on, agent })
+                : settingsStore.save({ explore_daily: on }));
             await polled.refresh();
         },
         ready: () => !!state(),

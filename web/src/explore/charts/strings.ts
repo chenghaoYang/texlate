@@ -100,7 +100,10 @@ export const s = pick(
         downText: "没有连上alphaXiv，本机也没有存过这一张。",
         moreFailed: "后面的没有取到。",
         emptyTitle: "这段时间里没有论文",
-        emptyText: "所选的方向最近还没有上榜的，放宽时间或换个方向看看。",
+        emptyText: (picked: boolean) =>
+            picked
+                ? "所选的方向最近还没有上榜的，放宽时间或换个方向看看。"
+                : "alphaXiv上还没有这段时间的榜单，放宽时间看看。",
         noneTitle: (n: number, ranked: boolean) =>
             `${ranked ? `前${n}名里` : `最近的${n}篇里`}没有和你有关的`,
         /** last 是最近读的那篇，没有就不提 */
@@ -123,8 +126,9 @@ export const s = pick(
         found: (n: number) => `找到${n}篇`,
         inLibrary: "在你的论文库里",
         elsewhere: "alphaXiv上的论文",
-        noHits: (query: string) =>
-            `alphaXiv上没有找到“${query}”，换几个英文词试试。`,
+        noHits: (query: string) => `没有找到“${query}”`,
+        noHitsText: "论文库和alphaXiv上都没有，换几个英文词试试。",
+        notOwned: (query: string) => `论文库里没有“${query}”`,
         noOthers: "alphaXiv上没有别的论文对得上。",
         needEnglish: "论文库以外的论文要用英文搜。",
         searchFailed: "没有连上alphaXiv，论文库以外的搜不到。",
@@ -211,8 +215,10 @@ export const s = pick(
             "Can’t reach alphaXiv, and there’s no earlier copy on this Mac.",
         moreFailed: "The rest didn’t load.",
         emptyTitle: "No papers in this period",
-        emptyText:
-            "Nothing on the chart for these topics yet. Try a longer period or other topics.",
+        emptyText: (picked: boolean) =>
+            picked
+                ? "Nothing on the chart for these topics yet. Try a longer period or other topics."
+                : "alphaXiv has no chart for this period yet. Try a longer one.",
         noneTitle: (n: number, ranked: boolean) =>
             `None of the ${ranked ? "top" : "latest"} ${n} relates to you`,
         noneText: (themes: readonly string[], last: string) =>
@@ -235,8 +241,9 @@ export const s = pick(
         found: (n: number) => (n === 1 ? "1 paper found" : `${n} papers found`),
         inLibrary: "In your library",
         elsewhere: "On alphaXiv",
-        noHits: (query: string) =>
-            `Nothing on alphaXiv for “${query}”. Try other words.`,
+        noHits: (query: string) => `Nothing found for “${query}”`,
+        noHitsText: "It’s not in your library or on alphaXiv. Try other words.",
+        notOwned: (query: string) => `“${query}” isn’t in your library`,
         noOthers: "Nothing else on alphaXiv matches.",
         needEnglish: "Search in English to find papers outside your library.",
         searchFailed:

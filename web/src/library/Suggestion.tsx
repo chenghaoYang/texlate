@@ -8,13 +8,8 @@ import { showMenu } from "../ui/menu";
 import { cardOf } from "./card";
 import type { Desk } from "./desk";
 import { titleOf, type Entry } from "./entries";
-import {
-    createGroup,
-    dismissSuggestion,
-    groupMenu,
-    hueOf,
-    moveTo,
-} from "./shelf";
+import { createGroup, dismissSuggestion, groupMenu, moveTo } from "./filing";
+import { hueOf } from "./shelf";
 import { s } from "./strings";
 
 /** 一篇的建议：组名、收入键与其他选择。待确认页里跟在每篇论文下面 */
@@ -70,15 +65,16 @@ export function Offer(props: { entry: Entry }) {
 
 /** 贴在标题旁边，一次说一篇；看某一组时只提适合这一组的 */
 export default function Suggestion(props: { desk: Desk }) {
-    const next = createMemo(() =>
-        props.desk
+    const next = createMemo(() => {
+        const group = props.desk.scope();
+        return props.desk
             .all()
             .find(({ paper }) =>
-                props.desk.scope()
-                    ? paper?.suggestion?.group_id === props.desk.scope()
+                group
+                    ? paper?.suggestion?.group_id === group
                     : !!paper?.suggestion,
-            ),
-    );
+            );
+    });
     return (
         <Show when={next()}>
             {(entry) => (

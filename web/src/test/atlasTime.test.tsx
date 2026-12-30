@@ -169,8 +169,7 @@ describe("播放", () => {
         expect(counts[0]).toBeLessThanOrEqual(2);
         expect(new Set(counts).size).toBeGreaterThan(4);
         expect(reading()).toEqual(["全部时间", 12]);
-        // 九秒一帧一帧地走完，机器忙时要好几秒
-    }, 20000);
+    });
 
     it("停在半途，再按接着走；Esc 退出播放", async () => {
         await openDesk(halfYear());
@@ -279,6 +278,18 @@ describe("近四个季度", () => {
         await tap("新论文");
         expect(counts()).toEqual([0, 0, 1, 1]);
     });
+});
+
+it("窗口矮了，行首的篇数要么每行都写，要么都不写", async () => {
+    await openDesk(atlasOf(57));
+    await press("2");
+    const noted = () =>
+        all(".atlas-tag.is-row:not([data-gone])").map(
+            (row) => !!row.querySelector("small"),
+        );
+    expect(new Set(noted())).toEqual(new Set([true]));
+    await reshape({ height: 600 });
+    expect(new Set(noted())).toEqual(new Set([false]));
 });
 
 it("图重画后一篇有日期的都没有：不按时间筛，也不停在按时间排列上", async () => {

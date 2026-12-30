@@ -7,6 +7,7 @@ import InsightColumn from "../insight/InsightColumn";
 import InsightPage from "../insight/InsightPage";
 import { s } from "../insight/strings";
 import { navigate, resetRouterForTest, route } from "../router";
+import { hold } from "../typography/settings";
 import { mountToBody, unmountLast } from "./helpers";
 import {
     cite,
@@ -162,6 +163,18 @@ describe("停在哪里", () => {
         expect(readTo(500)).toBeCloseTo((450 + 24) / 300);
     });
 
+    it("改字号时停在读到的那一行，还没往下读就留在开头", async () => {
+        serveInsight({ reading: reading({ sections: parts }) });
+        layout(300);
+        await open();
+        hold(() => layout(500));
+        expect(view().scrollTop).toBe(0);
+        layout(300);
+        await scrollTo(450);
+        hold(() => layout(500));
+        expect(readTo(500)).toBeCloseTo((450 + 24) / 300);
+    });
+
     it("重写过的从头看起", async () => {
         const server = serveInsight({ reading: reading({ sections: parts }) });
         layout(300);
@@ -171,6 +184,31 @@ describe("停在哪里", () => {
         server.state.reading!.started_at += 1000;
         serveInsight(server.state);
         await open();
+        expect(view().scrollTop).toBe(0);
+    });
+
+    it("接着写半份时停在原处，写完也不动；换成另一份才从头看起", async () => {
+        const half = reading({ status: "stopped", sections: parts });
+        const server = serveInsight({ draft: half });
+        layout(300);
+        await open();
+        await scrollTo(450);
+        const press = async (name: string) => {
+            [...document.querySelectorAll("button")]
+                .find((el) => el.textContent === name)!
+                .click();
+            await pass(20);
+        };
+        await press(s.resume);
+        Object.assign(server.state, {
+            reading: { ...server.state.draft, status: "done" },
+            previous: reading({ sections: parts }),
+            draft: null,
+        });
+        await pass(1000);
+        expect(document.querySelector(".insight-progress")).toBeNull();
+        expect(view().scrollTop).toBe(450);
+        await press(s.swap);
         expect(view().scrollTop).toBe(0);
     });
 

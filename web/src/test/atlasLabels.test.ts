@@ -198,14 +198,6 @@ describe("岛名与点", () => {
         yields: true,
     });
 
-    it("别的字离它 8 像素以上", () => {
-        const beside = (x: number) =>
-            planned([name, label(x, 0, { forms: [rightward(60)] })])[1][0].from;
-        // 字从锚点右边 6 像素处写起
-        expect(beside(0.33)).toBe(FLOOR);
-        expect(beside(0.31)).toBeGreaterThan(FLOOR);
-    });
-
     it("它盖住的和挨着的点都不画，放大到离开以后再出现", () => {
         const dots = [
             dot(0.2, 0, { own: 0 }),
@@ -237,6 +229,25 @@ describe("岛名与点", () => {
         // 名字在下方，本来放得下；要等岛名的右端离开这个点
         expect(title[0].from).toBeCloseTo((30 + covered.r) / covered.x);
     });
+});
+
+it("字与字隔多远按要得多的那块算，不论它先放还是后放", () => {
+    const wide = { apart: [16, 4] } as const;
+    const forms = [rightward(60)];
+    const second = (x: number, one: Partial<Label>, two: Partial<Label>) =>
+        planned([
+            label(0, 0, { forms, ...one }),
+            label(x, 0, { forms, ...two }),
+        ])[1][0].from;
+    // 前一块写到 66 像素处，后一块从锚点右边 6 像素处写起
+    expect(second(0.65, {}, {})).toBe(FLOOR);
+    for (const [one, two] of [
+        [wide, {}],
+        [{}, wide],
+    ]) {
+        expect(second(0.65, one, two)).toBeGreaterThan(FLOOR);
+        expect(second(0.77, one, two)).toBe(FLOOR);
+    }
 });
 
 it("两处都放得下时，写在不勉强的那一处", () => {

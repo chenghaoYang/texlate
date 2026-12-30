@@ -68,16 +68,18 @@ async function draw(page: PDFPageProxy): Promise<string> {
 
 export async function readPdf(data: ArrayBuffer): Promise<Found> {
     const loading = getDocument({ data: new Uint8Array(data), ...PDF_ASSETS });
+    let cover: Promise<string> | undefined;
     try {
         const pdf = await loading.promise;
         const page = await pdf.getPage(1);
-        const [{ items }, info, cover] = await Promise.all([
+        // pdf.js 一帧画一点，窗口被挡住时就停在那里；字先读出来，不等它
+        cover = draw(page).catch(() => "");
+        const [{ items }, info] = await Promise.all([
             page.getTextContent(),
             pdf.getMetadata().then(
                 (meta) => meta.info as { Title?: string; Author?: string },
                 () => undefined,
             ),
-            draw(page).catch(() => ""),
         ]);
         const runs = items.filter((item) => "str" in item) as Run[];
         const { height } = page.getViewport({ scale: 1 });
@@ -95,6 +97,6 @@ export async function readPdf(data: ArrayBuffer): Promise<Found> {
             arxivId: stampOf(runs),
         };
     } finally {
-        void loading.destroy();
+        void Promise.resolve(cover).then(() => loading.destroy());
     }
 }

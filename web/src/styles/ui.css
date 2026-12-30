@@ -73,7 +73,7 @@
     content: " ";
     word-spacing: 0.26em;
 }
-.ui-whole,
+.ui-open,
 .ui-last {
     white-space: nowrap;
 }
@@ -90,10 +90,8 @@
 .gap-0::after {
     content: "\200b";
 }
-/* 数字和它的量词之间留间隙但不许换行，换成不可断开的零宽字符。标题的断点另由 wbr 给，
-   间隙处也不许断，否则间隙会落到下一行的行首 */
-.ui-whole.gap-s::before,
-.ui-whole.gap-e::after,
+/* 标题的断点由 wbr 给，间隙处和标点后面都不许断，换成不可断开的零宽字符 */
+.ui-join::before,
 .ui-words .gap-e::after {
     content: "\2060";
 }
@@ -116,6 +114,11 @@ main.page.headed {
     border-top: 0;
     /* 键盘与锚点滚动时不被页头盖住 */
     scroll-padding-top: calc(var(--bar-height) + 12px);
+}
+/* 栏里的控件一直露在外面。上面那段留白若还在，WebKit 会当它们被盖住了，聚焦时、
+   每敲一个字都把页面往上推半屏 */
+main.page.headed:has(> .ui-bar :focus) {
+    scroll-padding-top: 0;
 }
 main.page.headed.wide {
     --page-max: 1600px;

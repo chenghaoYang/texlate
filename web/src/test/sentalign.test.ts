@@ -402,13 +402,15 @@ describe("SentAlignSession", () => {
         d.setAttribute("data-chunk", "c9");
         d.innerHTML = "<p>New one. New two.</p>";
         en.appendChild(d);
-        await tick();
-        expect(d.querySelectorAll("[data-sid]")).toHaveLength(2);
+        await vi.waitFor(() =>
+            expect(d.querySelectorAll("[data-sid]")).toHaveLength(2),
+        );
         // 块内重绘（repaint 形：整段 innerHTML 换掉）
         const c0 = en.querySelector('[data-chunk="c0"]')!;
         c0.innerHTML = "<p>Repaint alpha. Repaint beta.</p>";
-        await tick();
-        expect(c0.querySelectorAll("[data-sid]")).toHaveLength(2);
+        await vi.waitFor(() =>
+            expect(c0.querySelectorAll("[data-sid]")).toHaveLength(2),
+        );
         expect(c0.textContent).toBe("Repaint alpha. Repaint beta.");
         s.destroy();
     });

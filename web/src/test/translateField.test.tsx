@@ -87,7 +87,9 @@ describe("按题目查", () => {
         press("Enter");
         await later(0);
         expect(phase()).toBe("ready");
-        expect(title()).toContain("arXiv:2412.14002");
+        // 清单里已经写着题目，不用等 arXiv 再说一遍
+        expect(title()).toBe("Attention, Revisited");
+        expect(words()).toContain("arXiv:2412.14002 · 2024 年 12 月");
 
         vi.useRealTimers();
         await open({ hits: HITS });

@@ -2,17 +2,18 @@
 
 import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js";
 import type { TableBlock } from "../api/client";
-import { openPaper, peekPaper } from "../explore/papers";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { Notes } from "./Chart";
+import { Key, Notes, Omitted, Value } from "./Chart";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
+import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import {
+    aboutOf,
     createSheet,
     gridTable,
     markOf,
@@ -29,20 +30,7 @@ function Head(props: { column: Column }) {
     const label = () => <Title text={props.column.label} />;
     return (
         <Show when={card()} fallback={label()}>
-            {(paper) => (
-                <button
-                    type="button"
-                    class="bk-paper-link"
-                    onClick={(e) => openPaper(paper(), e.currentTarget)}
-                    onKeyDown={(e) => {
-                        if (e.key !== " ") return;
-                        e.preventDefault();
-                        peekPaper(paper(), e.currentTarget);
-                    }}
-                >
-                    {label()}
-                </button>
-            )}
+            {(paper) => <PaperName paper={paper()}>{label()}</PaperName>}
         </Show>
     );
 }
@@ -51,10 +39,11 @@ function Head(props: { column: Column }) {
 function Cell(props: { sheet: Sheet; x: number; y: number }) {
     const cell = () => props.sheet.cell(props.x, props.y);
     const cite = () => props.sheet.cite(props.x, props.y);
+    const about = () => aboutOf(cell()?.text ?? "");
     const naming = () => props.sheet.naming(props.x, props.y);
     const numeric = () => props.sheet.numeric(props.x);
     return (
-        <>
+        <Value doubt={props.sheet.doubts()[props.x][props.y]}>
             <Show when={cell()?.mark}>
                 {(mark) => (
                     <span class="bk-mark" data-mark={mark()}>
@@ -67,7 +56,12 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
             </Show>
             <Switch
                 fallback={
-                    <Inline text={cell()!.text} cite={cite()} {...naming()} />
+                    <Inline
+                        text={cell()!.text}
+                        cite={cite()}
+                        about={about()}
+                        {...naming()}
+                    />
                 }
             >
                 <Match when={!cell()?.text && !cell()?.mark}>
@@ -90,7 +84,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                                     {(cite) => (
                                         <CiteChip
                                             cite={cite()}
-                                            about="number"
+                                            about={about()}
                                             {...naming()}
                                         />
                                     )}
@@ -100,7 +94,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                     </Show>
                 </Match>
             </Switch>
-        </>
+        </Value>
     );
 }
 
@@ -321,11 +315,13 @@ export default function Table(props: { block: TableBlock }) {
             >
                 <Cards sheet={sheet} />
             </Show>
+            <Omitted count={props.block.omitted} />
             <Notes
                 note={props.block.note}
                 cite={sheet.common()}
                 about="number"
             />
+            <Key doubts={sheet.doubts().flat()} />
         </figure>
     );
 }

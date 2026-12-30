@@ -5,6 +5,7 @@ import { batch, createSignal, createUniqueId, Show } from "solid-js";
 import Icon from "../components/Icon";
 import Room, { tooLong } from "../explore/ask/Room";
 import { s as asking } from "../explore/ask/strings";
+import { liftToasts } from "../ui/bottomBar";
 import { growWith } from "../ui/grow";
 import { composing } from "../ui/keys";
 import type { Draft } from "./draft";
@@ -18,6 +19,8 @@ export default function Composer(props: {
     onAsk(question: string): Promise<boolean>;
     onStop(): void;
 }) {
+    let box!: HTMLDivElement;
+    liftToasts(() => box);
     const roomId = createUniqueId();
     const [sending, setSending] = createSignal(false);
     const ready = () =>
@@ -69,7 +72,7 @@ export default function Composer(props: {
                 void send();
             }}
         >
-            <div class="insight-ask ui-glass">
+            <div ref={(el) => (box = el)} class="insight-ask ui-glass">
                 <Show when={props.draft.item()}>
                     {(item) => (
                         <div class="insight-about">

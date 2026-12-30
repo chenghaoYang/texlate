@@ -58,6 +58,8 @@
 }
 
 .story-columns {
+    /* “Aa”里放大正文时，标题跟着放大，否则正文会和标题一样大；缩小时标题不变 */
+    --grow: max(1, var(--type-zoom, 1));
     --plate: clamp(340px, 33cqw, 520px);
     display: grid;
     grid-template-columns: var(--plate) minmax(0, 47.5em);
@@ -104,7 +106,7 @@
 }
 .story-text h1 {
     margin: 0;
-    font: 700 var(--text-display) var(--font-title);
+    font: 700 calc(44px * var(--grow)) / 1.23 var(--font-title);
     text-wrap: balance;
 }
 .story-text h1 > :is(.story-name, .story-rest) {
@@ -112,13 +114,18 @@
 }
 .story-text h1 > .story-rest {
     margin-top: 4px;
-    font: 600 var(--text-title-lg) var(--font-title);
+    font: 600 calc(26px * var(--grow)) / 1.31 var(--font-title);
 }
+/* 导语比正文大一点点 */
 .story-lead {
     margin: 16px 0 0;
     color: var(--ink);
-    font: 400 19px/1.7 var(--font-read);
-    text-wrap: pretty;
+    font: var(--type-weight, 400) calc(19px * var(--type-zoom, 1)) /
+        calc(var(--type-line, 1.8) - 0.1) var(--font-read);
+    letter-spacing: var(--type-track, 0);
+}
+[data-theme="dark"] .story-lead {
+    font-weight: var(--type-weight-night, 400);
 }
 .story-by {
     margin: 14px 0 0;
@@ -132,7 +139,7 @@
 }
 .story-text :is(.story-papers, .story-ask) h2 {
     margin: 0 0 var(--gap-2);
-    font: 700 var(--text-title) var(--font-title);
+    font: 700 calc(22px * var(--grow)) / 1.32 var(--font-title);
 }
 
 /* 继续问：一整条输入框，右端是提问键 */

@@ -56,7 +56,7 @@ export default function Curve(props: {
         ),
     );
     const ticks = createMemo(() => {
-        const labels = tickLabels(y().ticks, true);
+        const labels = tickLabels(y().ticks);
         return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(

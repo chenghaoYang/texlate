@@ -316,16 +316,62 @@ class TestWriting:
         assert prose.text == "《LiteFrame》是单卡时延，E9 和 E2E 不动[1]。"
         assert (formula.latex, formula.text) == ("E1 + b", "《LiteFrame》的时延")
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "检索器用 E1-base，不是 BGE",
+            "E1-base 是检索器",
+            "向量模型换成 E1 后更慢",
+            "CPU 是 Xeon E1-2680 v4",
+            "三个基线：E2-TTS、E1 和 F5",
+        ],
+    )
+    def test_models_and_chips_named_like_a_source_number_keep_their_names(
+        self, assistant: Assistant, text: str
+    ) -> None:
+        turn, items = _turn(), [{"label": text, "value": "65.7", "cite": "E1"}]
+        _write(
+            assistant,
+            _brief(),
+            turn,
+            {"type": "prose", "text": f"{text}。[E1]"},
+            {"type": "stats", "items": items},
+        )
+        prose, stats = turn.blocks
+        assert prose.text == f"{text}[1]。"
+        assert stats.items[0].label == text
+
+    def test_a_name_that_the_paper_itself_uses_is_not_a_source_number(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        pages = Pages({5: "Ours 65.7 532.3 with E1 as the retriever"})
+        brief = replace(_brief(), originals={"task:video": pages})
+        _write(assistant, brief, turn, {"type": "prose", "text": "E1是检索器。[E1]"})
+        assert turn.blocks[0].text == "E1是检索器[1]。"
+
     def test_a_chart_in_the_wrong_shape_says_so_in_place(
         self, assistant: Assistant
     ) -> None:
         turn = _turn()
-        chart = {"type": "bars", "title": "更快", "items": "都快"}
-        _write(assistant, _brief(), turn, chart)
+        chart = {"type": "bars", "title": "「更快」只说了一半", "items": "都快"}
+        _write(assistant, _brief(), turn, chart, {"followups": ["「快」指什么？"]})
         (note,) = turn.blocks
-        assert note.title == "没有画出「更快」"
+        assert note.title == "没有画出：“更快”只说了一半"
         assert "格式" in note.text
-        assert turn.dropped == 1
+        # 已经在原处说明，不再计进去。
+        assert (turn.dropped, turn.garbled) == (0, 0)
+        assert turn.followups == ["“快”指什么？"]
+
+    def test_one_oddly_shaped_block_does_not_cost_the_rest(
+        self, assistant: Assistant
+    ) -> None:
+        turn = _turn()
+        text = {"type": "prose", "text": "每段 532.3 毫秒。[E1]"}
+        odd = {"type": ["bars"], "title": "更快", "items": []}
+        _write(assistant, _brief(), turn, text, odd, text)
+        assert [block.type for block in turn.blocks] == ["prose", "prose"]
+        assert (turn.dropped, turn.garbled) == (0, 1)
 
     def test_an_english_question_gets_english_notes(self, assistant: Assistant) -> None:
         turn = _turn()

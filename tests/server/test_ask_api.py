@@ -123,7 +123,7 @@ class TestAnswering:
         turn = settle(client, ask(client, "快多少？")["id"])
         note, prose = turn["blocks"]
         assert (note["type"], note["tone"]) == ("callout", "warning")
-        assert note["title"] == "没有画出「时延降了三分之一」"
+        assert note["title"] == "没有画出：时延降了三分之一"
         assert "查不到" in note["text"]
         assert prose["type"] == "prose"
         assert turn["dropped"] == len(items)
@@ -288,6 +288,35 @@ class TestReading:
         assert len(finds) > 1
         assert set(finds) == {"摘出1处原文"}
 
+    def test_the_writer_knows_which_pages_were_not_read(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """一篇分给几位读，有一位没读成，不能说成全读过；接着答时只补读剩下的。"""
+        monkeypatch.setattr(study, "_ROOM", 90)
+        assistant.plan = [plan_line(LITE)]
+        assistant.trouble = {"[第 4 页]": AgentError("Claude Code超过4分钟没有完成")}
+        assistant.blocks = [PROSE]
+        thread = ask(client, "它有多快？", scope=[keys[LITE]])["id"]
+        assert settle(client, thread)["status"] == "error"
+        (told,) = assistant.heard("write")
+        assert "| 读了第 1–3 页\n没有读到: 第 4 页。" in told
+
+        before = len(assistant.heard("read"))
+        assistant.trouble, assistant.blocks = {}, [ENDING]
+        post(client, f"/{thread}/resume")
+        assert settle(client, thread)["status"] == "done"
+        (again,) = assistant.heard("read")[before:]
+        assert "[第 4 页]" in again
+        assert "[第 3 页]" not in again
+        told = assistant.heard("write")[-1]
+        assert "| 读了第 1–4 页\n" in told
+        assert "没有读到" not in told
+        assert told.count("原文: FrameLite 65.7 532.3") == 1
+
     def test_a_comparison_also_reads_where_the_hardware_is_named(
         self,
         client: TestClient,
@@ -381,6 +410,32 @@ class TestStoppingAndResuming:
         read_titles = [prompt.split("标题: ")[1] for prompt in assistant.heard("read")]
         assert [title.startswith(LITE) for title in read_titles].count(True) == 1
         assert "FrameLite 65.7 532.3" in assistant.heard("write")[-1]
+
+    def test_a_paper_half_read_is_picked_up_where_it_stopped(
+        self,
+        client: TestClient,
+        keys: dict[str, str],
+        assistant: Assistant,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(study, "_ROOM", 90)
+        assistant.plan = [plan_line(LITE)]
+        assistant.trouble = {"[第 4 页]": None}
+        thread = ask(client, "它有多快？", scope=[keys[LITE]])["id"]
+
+        def last_part(turn: dict[str, Any]) -> bool:
+            running = [s["label"] for s in turn["steps"] if s["state"] == "running"]
+            return running == ["读FrameLite第4页"]
+
+        until(client, thread, last_part)
+        post(client, f"/{thread}/stop")
+        before = len(assistant.heard("read"))
+        assistant.trouble = {}
+        post(client, f"/{thread}/resume")
+        assert settle(client, thread)["status"] == "done"
+        (again,) = assistant.heard("read")[before:]
+        assert "[第 4 页]" in again
+        assert "[第 3 页]" not in again
 
     def test_time_spent_stopped_does_not_count(
         self,

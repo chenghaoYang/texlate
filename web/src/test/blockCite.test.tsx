@@ -7,6 +7,7 @@ import {
     type Cite,
     type LinesBlock,
     type ProseBlock,
+    type Said,
     type StatsBlock,
 } from "../api/client";
 import BlockView, { BlockList, type BlockContext } from "../blocks/BlockView";
@@ -15,15 +16,22 @@ import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
 
+vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
+
+type Why = Said["why"];
+
 /** 有通行名字的论文；没有时短称呼就是题目 */
-const paper = (key: string, title: string, nick = "") =>
-    card(key, { title, nick, short: nick || title });
+const paper = (key: string, title: string, nick = "") => {
+    const short = nick || title;
+    return card(key, { title, nick, short, short_zh: short });
+};
 const cite = (over: Partial<Cite> = {}): Cite => ({
     paper: "arxiv:1",
     page: 7,
     quote: "Coverage explains 0.13 points.",
     found: true,
     numbers: false,
+    said: [],
     ...over,
 });
 const PAPERS: BlockContext["papers"] = {
@@ -63,6 +71,20 @@ describe("标签上的字", () => {
             papers: { "arxiv:1": PAPERS["arxiv:1"] },
         });
         expect(chips.map((chip) => chip.textContent)).toEqual(["p.7"]);
+    });
+
+    it("念给读屏软件听时，当前这篇只说页码，别的论文说明是哪篇", () => {
+        const chips = draw(
+            prose("甲[1]。乙[2]。", [
+                cite(),
+                cite({ paper: "arxiv:2", page: 3 }),
+            ]),
+            { papers: PAPERS, current: PAPERS["arxiv:1"] },
+        );
+        expect(chips.map((chip) => chip.getAttribute("aria-label"))).toEqual([
+            s.openCite("", 7),
+            s.openCite("Cost-Aware Pretraining", 3),
+        ]);
     });
 
     it("谈几篇时，正文里换了论文才写名字", () => {
@@ -138,6 +160,7 @@ describe("标签上的字", () => {
     it("这一列就是那篇论文时只写页码，出自别的论文时写名字", () => {
         draw({
             type: "table",
+            omitted: 0,
             title: "",
             note: "",
             columns: ["甲", "乙"].map((name, i) => ({
@@ -164,6 +187,7 @@ describe("标签上的字", () => {
     it("条形图按论文分组时只写页码", () => {
         draw({
             type: "bars",
+            omitted: 0,
             title: "",
             unit: "%",
             better: "higher",
@@ -181,6 +205,47 @@ describe("标签上的字", () => {
         });
         const bars = [...document.querySelectorAll(".bk-bar")];
         expect(bars.map(label)).toEqual(["p.7", "p.8"]);
+    });
+
+    const charted = (title: string, ...cites: Cite[]): Block => ({
+        type: "bars",
+        omitted: 0,
+        title,
+        unit: "ms",
+        better: "lower",
+        note: "",
+        items: cites.map((cite, i) => ({
+            label: ["甲", "乙"][i],
+            group: "",
+            value: i + 1,
+            highlight: false,
+            cite,
+        })),
+    });
+    const words = (chips: Element[]) => chips.map((chip) => chip.textContent);
+
+    it("图表里的数都出自同一篇时各自只写页码，论文的名字写在图下", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        expect(words(draw(charted("甲更快", ...pages)))).toEqual([
+            "p.7",
+            "p.8",
+        ]);
+        expect(document.querySelector(".bk-from")?.textContent).toBe(
+            `${s.from("")}Agentless`,
+        );
+    });
+
+    it("图的标题说清了是哪篇时，图下也不再写", () => {
+        const pages = [cite(), cite({ page: 8 })];
+        draw(charted("Agentless 里甲更快", ...pages));
+        expect(document.querySelector(".bk-from")).toBeNull();
+    });
+
+    it("图表里的数出自几篇时，每一处都写名字", () => {
+        expect(words(draw(charted("甲更快", cite(), other)))).toEqual([
+            "Agentless p.7",
+            "Cost-Aware Pretraining p.3",
+        ]);
     });
 
     it("相邻又同页的几处合成一个", () => {
@@ -205,13 +270,14 @@ describe("标签上的字", () => {
     it("几个大数字都在同一页时合成一处，写明每个都是", () => {
         draw({
             type: "stats",
+            omitted: 0,
             title: "",
             items: ["首字", "端到端"].map((label) => ({
                 value: "128",
                 unit: "ms",
                 label,
                 note: "原先 212",
-                cite: cite(),
+                cite: cite({ numbers: true }),
             })),
         });
         expect(document.querySelectorAll(".bk-cite")).toHaveLength(1);
@@ -220,7 +286,7 @@ describe("标签上的字", () => {
         );
     });
 
-    it("在摘要里的写摘要，没对上原文的不出标签", () => {
+    it("在摘要里的写摘要，没在原文里找到的写明没找到", () => {
         const chips = draw(
             prose("甲[1]。乙[2]。", [
                 cite({ page: null }),
@@ -229,6 +295,16 @@ describe("标签上的字", () => {
         );
         expect(chips.map((chip) => chip.textContent)).toEqual([
             `Agentless ${s.abstract}`,
+            s.missing,
+        ]);
+    });
+
+    it("并列的几处只要有一处找到，就只写找到的", () => {
+        const lost = cite({ found: false, page: null, quote: "" });
+        const chips = draw(prose("甲[1][2]。乙[2][2]。", [cite(), lost]));
+        expect(chips.map((chip) => chip.textContent)).toEqual([
+            "Agentless p.7",
+            s.missing,
         ]);
     });
 });
@@ -261,6 +337,31 @@ describe("看原句", () => {
         expect(hovering()).toBeNull();
     });
 
+    const inLibrary: BlockContext = {
+        papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
+    };
+
+    it("译稿里有这句时，给它在那一页上的前后文，和这几句的译文", async () => {
+        const quote = "Coverage explains 0.13 points.";
+        const asked = vi.spyOn(api, "passageContext").mockResolvedValue({
+            before: `${"Far away. ".repeat(40)}We fit both. `,
+            quote,
+            after: " The rest is noise.",
+            translation: "覆盖率能解释0.13个点。",
+        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
+        press(chip, " ");
+        await flush();
+        expect(asked).toHaveBeenCalledWith("t1", 7, quote);
+        const said = hovering()!.querySelector("blockquote")!;
+        expect(said.textContent).toMatch(/^…\S.* We fit both\. Coverage/);
+        expect(said.textContent).toMatch(/points\. The rest is noise\.$/);
+        expect(said.querySelector("mark")?.textContent).toBe(quote);
+        expect(hovering()!.querySelector(".bk-cite-zh")?.textContent).toBe(
+            "覆盖率能解释0.13个点。",
+        );
+    });
+
     it("译稿里找不到这句时，给原文那一块的截图", async () => {
         vi.stubGlobal(
             "Image",
@@ -271,14 +372,47 @@ describe("看原句", () => {
                 }
             },
         );
-        const [chip] = draw(prose("一句话[1]。", [cite()]), {
-            papers: { "arxiv:1": { ...PAPERS["arxiv:1"], task_id: "t1" } },
-        });
+        const [chip] = draw(prose("一句话[1]。", [cite()]), inLibrary);
         press(chip, " ");
         await flush();
         expect(hovering()?.querySelector("img")?.getAttribute("src")).toBe(
             api.passageUrl("t1", 7, "Coverage explains 0.13 points."),
         );
+    });
+});
+
+describe("没在原文里找到的出处", () => {
+    const open = async (quote: string) => {
+        const onCite = vi.fn();
+        const onPoint = vi.fn();
+        const lost = cite({ found: false, page: null, paper: "", quote });
+        const [chip] = draw(prose("一句话[1]。", [lost]), {
+            papers: PAPERS,
+            onCite,
+            onPoint,
+            citeAction: "在原文里看",
+        });
+        chip.dispatchEvent(new Event("pointerenter"));
+        chip.click();
+        await flush();
+        expect(onCite).not.toHaveBeenCalled();
+        expect(onPoint).not.toHaveBeenCalled();
+        expect(hovering()?.querySelector("button")).toBeNull();
+        return {
+            said: hovering()?.querySelector("blockquote")?.textContent,
+            foot: hovering()?.querySelector(".bk-cite-foot p")?.textContent,
+        };
+    };
+
+    it("点开给看助手写的那句，说明没找到，也没有地方可去", async () => {
+        expect(await open("A made-up line.")).toEqual({
+            said: "A made-up line.",
+            foot: s.notInPaper,
+        });
+    });
+
+    it("助手没写原话时照实说", async () => {
+        expect(await open("")).toEqual({ said: undefined, foot: s.noQuote });
     });
 });
 
@@ -330,6 +464,7 @@ describe("眼前没有原文的页面", () => {
 describe("核对到了哪一步", () => {
     const stat = (over: Partial<Cite>): StatsBlock => ({
         type: "stats",
+        omitted: 0,
         title: "",
         items: [
             {
@@ -348,17 +483,154 @@ describe("核对到了哪一步", () => {
         return hovering()?.querySelector(".bk-cite-foot p")?.textContent;
     };
 
-    it("引文里就有这个数", async () => {
-        expect(await footOf(stat({ numbers: true }))).toBe(s.foundNumbers(7));
+    /** 卡片里标出来的数 */
+    const bold = () =>
+        [...hovering()!.querySelectorAll("mark b")].map((b) => b.textContent);
+    const loose = (chip: Element) => chip.classList.contains("bk-mismatch");
+    /** 服务端核对一个数的结论：正文里怎样写，哪里对不上，引文里怎样写 */
+    const said = (text: string, why: Why = "", written = ""): Said => ({
+        text,
+        written: written || (why ? "" : text),
+        why,
+    });
+    const found = s.found(7);
+
+    it("引文里就有这个数：照实说，并在引文里标出来", async () => {
+        const good = { numbers: true, said: [said("0.13")] };
+        expect(await footOf(stat(good))).toBe(found + s.pause + s.numbersIn(1));
+        expect(bold()).toEqual(["0.13"]);
+        expect(document.querySelector(".bk-key")).toBeNull();
     });
 
-    it("引文里没有、印在同一页别处", async () => {
-        expect(await footOf(stat({ numbers: false }))).toBe(s.numberNearby(7));
+    it("引文里没有这个数：标签画成虚框，图下说明虚框的意思", () => {
+        const [chip] = draw(stat({ said: [said("0.13", "page")] }));
+        expect(loose(chip)).toBe(true);
+        expect(chip.getAttribute("aria-label")).toContain(s.mismatch);
+        expect(document.querySelector(".bk-key")?.textContent).toBe(
+            `${s.marks.mismatch} ${s.mismatch}`,
+        );
+    });
+
+    it.each<[Why, string, string]>([
+        ["unit", "8.0%", "，但单位不同，引文里写的是 8.0%"],
+        ["sign", "−8.0", "，但正负相反，引文里写的是 −8.0"],
+        ["row", "8.0", "，但引文里的这个数说的像是别的一项"],
+        ["page", "", "，但这个数不在这句里，印在同一页别处"],
+        ["absent", "", "，但引文里没有这个数"],
+    ])("对不上的原因各说各的：%s", async (why, written, reason) => {
+        const quote = `The gain is ${written || "small"} over 18.0% here.`;
+        const block = stat({ quote, said: [said("8.0 倍", why, written)] });
+        expect(await footOf(block)).toBe(found + reason);
+        expect(bold()).toEqual(written ? [written] : []);
+    });
+
+    it("早先存下的回答没有写明原因，只说引文里没有这个数", async () => {
+        expect(await footOf(stat({}))).toBe(found + s.but(s.why.absent("")));
+    });
+
+    it("散点的数按整页核对，不说成印在引文里", async () => {
+        const good = { numbers: true, said: [said("0.13", "page")] };
+        expect(await footOf(stat(good))).toBe(
+            found + s.pause + s.numbersOnPage(1),
+        );
+    });
+
+    it("标出来的是说到的那个数，不是别的数里的一截", async () => {
+        const quote = "T8.0 gains 8.0 % over 18.0% and 8.05%.";
+        const good = [said("8.0%")];
+        await footOf(stat({ quote, numbers: true, said: good }));
+        expect(bold()).toEqual(["8.0 %"]);
+        expect(hovering()!.querySelector("mark")!.textContent).toBe(quote);
+    });
+
+    it("英文写出的数也标，别的词里的一截不标", async () => {
+        const quote = "It is twice as fast, and halves the cost.";
+        const good = [said("2 倍", "", "twice"), said("0.5", "", "half")];
+        await footOf(stat({ quote, numbers: true, said: good }));
+        expect(bold()).toEqual(["twice"]);
+    });
+
+    it("同一页的几个数里有一个对不上，各写各的出处，不合成一处", () => {
+        const items = [true, false].map((numbers) => ({
+            ...stat({ numbers }).items[0],
+            label: String(numbers),
+        }));
+        const chips = draw({ type: "stats", omitted: 0, title: "", items });
+        expect(chips.map(loose)).toEqual([false, true]);
+    });
+
+    describe("一句话里的数", () => {
+        const say = (text: string, ...cites: Partial<Cite>[]) =>
+            draw(prose(text, cites.map(cite)));
+        const foot = async (chip: HTMLElement) => {
+            press(chip, " ");
+            await flush();
+            const words = hovering()!.querySelector(".bk-cite-foot p")!;
+            return words.textContent;
+        };
+
+        it("一个也没写在引文里，画虚框并点出是哪几个", async () => {
+            const [chip] = say("快了 2.15 倍，省 35.5%[1]。", {
+                said: [said("2.15 倍", "absent"), said("35.5%", "absent")],
+            });
+            expect(loose(chip)).toBe(true);
+            expect(await foot(chip)).toBe(
+                found + s.but(s.why.absent("2.15 倍、35.5%")),
+            );
+        });
+
+        it("写着其中一个就不画虚框，缺的那个仍在卡片里说", async () => {
+            const [chip] = say("系数 0.13，参数 304M[1]。", {
+                said: [said("0.13"), said("304M", "absent")],
+            });
+            expect(loose(chip)).toBe(false);
+            expect(await foot(chip)).toBe(found + s.but(s.why.absent("304M")));
+            expect(bold()).toEqual(["0.13"]);
+        });
+
+        it("写错单位的，旁边的数都对也要标，两种毛病各说一句", async () => {
+            const [chip] = say("系数 0.13，快了 8.0 倍，省 3.5G[1]。", {
+                said: [
+                    said("0.13"),
+                    said("3.5G", "page"),
+                    said("8.0 倍", "unit", "8.0%"),
+                ],
+            });
+            expect(loose(chip)).toBe(true);
+            expect(await foot(chip)).toBe(
+                found +
+                    "，但“8.0 倍”单位不同，引文里写的是 8.0%；3.5G 不在这句里，印在同一页别处",
+            );
+        });
+
+        it("同一处出处配着两句话时，各说各的数", async () => {
+            const chips = say("省 35%[1]。快了 5%[1]。", {
+                said: [said("35%"), said("5%", "sign", "−5%")],
+            });
+            expect(chips.map(loose)).toEqual([false, true]);
+            expect(await foot(chips[0])).toBe(found);
+        });
+
+        it("同一页的两句引文里都没有的数只说一次", async () => {
+            const lost = { said: [said("271M", "absent")] };
+            const [chip] = say("用了 271M 个参数[1][2]。", lost, {
+                ...lost,
+                quote: "另一句",
+            });
+            expect(await foot(chip)).toBe(found + s.but(s.why.absent("271M")));
+        });
+
+        it("早先存下的回答没有写明原因，就不提", async () => {
+            const [chip] = say("快了 2.15 倍[1]。", {});
+            expect(loose(chip)).toBe(false);
+            expect(await foot(chip)).toBe(found);
+        });
     });
 
     it("整张图的数都印在那一页", async () => {
         const lines = (numbers: boolean): LinesBlock => ({
             type: "lines",
+            omitted: 0,
             title: "随规模变化",
             x_label: "",
             x_scale: "linear",

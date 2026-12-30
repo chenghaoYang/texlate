@@ -1,6 +1,7 @@
 // 由页面状态推出画面：谁在场、谁退后、画哪些线、写哪些说明。纯计算，不碰画布。
 
 import type { Bridge } from "./bridges";
+import { landNear, type Coast } from "./coast";
 import {
     otherEnd,
     type Chart,
@@ -23,6 +24,8 @@ export interface Picture {
     named: readonly Paper[];
     /** 有焦点时只标这些论文，值是一句关系说明 */
     only?: Map<Paper, string>;
+    /** 正看着一两篇：先写它们和邻里的题目，岛名让开。别的时候岛名非写不可 */
+    close: boolean;
     /** 与焦点有关的岛 */
     isles?: Set<Isle>;
     /** 镜头已经为它们摆好，名字都写在此刻看得见的地方；搜索时镜头没有动过 */
@@ -30,6 +33,7 @@ export interface Picture {
     /** 画出来的关系；text 写在弧线最高处 */
     arcs: { from: Paper; to: Paper; text?: string }[];
     bridges: Bridge[];
+    coast: Coast;
 }
 
 /** 按关系的种类写一句，站在 from 这一头说 */
@@ -71,11 +75,15 @@ const STUB = 28;
 /** 一处空白的航线叫什么，悬停时据此让它变深 */
 export const gapLine = (gap: Gap): string => `gap:${gap.id}`;
 
-/** bridges 是这种排列下的全部航线；没有就传空 */
+/** 筛掉一些论文以后，岸退到这么远以外就算不在了；世界坐标 */
+const EBB = 0.05;
+
+/** bridges 是这种排列下的全部航线，没有就传空；coast 是此刻的海岸 */
 export function compose(
     chart: Chart,
     model: Model,
     bridges: readonly Bridge[],
+    coast: Coast,
 ): Picture {
     const count = chart.papers.length;
     const present = model.present();
@@ -101,15 +109,16 @@ export function compose(
         for (const { index } of lit) scene.alpha[index] = 1;
     };
 
-    // 看单篇或在搜索时不谈空白；两头都有论文在场的桥才有意义
+    // 看单篇或在搜索时不谈空白；两头的岸都还在，航线才有处可去
     const shown = bridges.filter(
-        ({ gap }) =>
+        ({ gap, path }) =>
             !chosen.length &&
             !matches &&
             (!choice || (choice.kind === "gap" && choice.gap === gap)) &&
-            gap.isles.every((isle) =>
-                isle.papers.some((paper) => present.has(paper)),
-            ),
+            (present.size === count ||
+                [path[0], path.at(-1)!].every((end, i) =>
+                    landNear(coast, gap.isles[i].index, end, EBB),
+                )),
     );
     if (choice?.kind === "isle") {
         isles = new Set([choice.isle]);
@@ -175,6 +184,15 @@ export function compose(
             alpha: choice ? 0.8 : 0.42,
             taper: false,
         });
-    const framed = !!isles && !matches;
-    return { scene, named, only, isles, framed, arcs, bridges: shown };
+    return {
+        scene,
+        named,
+        only,
+        close: chosen.length === 1 || chosen.length === 2,
+        isles,
+        framed: !!isles && !matches,
+        arcs,
+        bridges: shown,
+        coast,
+    };
 }

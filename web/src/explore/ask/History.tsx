@@ -94,7 +94,7 @@ export default function History(props: {
     onClose(): void;
 }) {
     const [query, setQuery] = createSignal("");
-    const all = () => props.session.list.data()?.threads ?? [];
+    const all = () => props.session.threads() ?? [];
     const hits = createMemo(() => {
         const words = searchWords(query());
         return all().filter(({ title }) => {

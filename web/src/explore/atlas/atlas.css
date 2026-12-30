@@ -53,11 +53,18 @@ main.page.atlas {
 
 /* ---------- 地图上的字 ---------- */
 
+/* 岛的颜色不随色板变，有的色板墨色偏淡，压在深的几层纸上不够清楚，浅色时再压深一些 */
+.atlas-map {
+    --map-ink: color-mix(in oklab, var(--ink) 60%, #000);
+}
+[data-theme="dark"] .atlas-map {
+    --map-ink: var(--ink);
+}
 .atlas-tag {
     position: absolute;
     top: 0;
     left: 0;
-    color: var(--ink);
+    color: var(--map-ink);
     white-space: nowrap;
     transition: opacity 0.3s ease-out;
 }
@@ -73,7 +80,7 @@ main.page.atlas {
 .atlas-tag > span {
     display: grid;
 }
-.atlas-tag :is(b, small) {
+.atlas-tag > span > :is(b, small) {
     display: block;
     font-weight: inherit;
 }
@@ -84,7 +91,7 @@ main.page.atlas {
     text-align: center;
 }
 .atlas-tag small {
-    color: color-mix(in srgb, var(--ink) 66%, transparent);
+    color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 400 var(--text-caption) var(--font-ui);
 }
 .atlas-tag.is-place-l {
@@ -100,7 +107,7 @@ main.page.atlas {
     opacity: 0.4;
 }
 .atlas-tag.is-word {
-    color: color-mix(in srgb, var(--ink) 62%, transparent);
+    color: color-mix(in srgb, var(--map-ink) 74%, transparent);
     font: 600 var(--text-body) var(--font-ui);
 }
 .atlas-tag.is-paper {
@@ -169,8 +176,9 @@ main.page.atlas {
         linear-gradient(#000 0 0);
     mask-composite: exclude;
 }
-/* 行首 */
+/* 行首，在刻度那一层的衬底上面 */
 .atlas-tag.is-row {
+    z-index: 1;
     font: 600 var(--text-body) var(--font-title);
 }
 .atlas-tag.is-card {
@@ -215,17 +223,17 @@ main.page.atlas {
     opacity: 0;
     transition-duration: 0.1s;
 }
-/* 岛滑到行首下面时，行名仍然读得清 */
+/* 论文滑到刻度和行首下面时，字仍然读得清 */
 .atlas-ticks.has-rows::before {
+    --clear: color-mix(in srgb, var(--paper) 0%, transparent);
     content: "";
     position: absolute;
-    inset: 0 auto 0 0;
-    width: calc(var(--atlas-gutter) + 8px);
-    background: linear-gradient(
-        to right,
-        var(--paper) 82%,
-        color-mix(in srgb, var(--paper) 0%, transparent)
-    );
+    inset: 0;
+    background:
+        linear-gradient(to right, var(--paper) 82%, var(--clear)) 0 0 /
+            calc(var(--atlas-gutter) + 8px) 100% no-repeat,
+        linear-gradient(var(--paper) 86%, var(--clear)) 0 0 / 100%
+            calc(var(--bar-height) + 44px) no-repeat;
 }
 .atlas-tick,
 .atlas-undated {
@@ -237,14 +245,17 @@ main.page.atlas {
 :is(.atlas-tick, .atlas-undated)[data-on="0"] {
     opacity: 0;
 }
+/* 竖线到图例上面为止，不从玻璃条的缝里和底下露出来 */
+.atlas-undated,
+i.atlas-tick.is-x {
+    height: calc(100% - var(--atlas-low) - 50px);
+}
 /* 没有日期的论文单独占一列 */
 .atlas-undated {
-    height: 100%;
     background: var(--fill-4);
 }
 i.atlas-tick.is-x {
     width: 1px;
-    height: 100%;
     background: var(--hairline);
 }
 i.atlas-tick.is-y {
@@ -712,7 +723,7 @@ button.atlas-origin:hover {
     gap: 12px;
     pointer-events: none;
 }
-.atlas-foot > :not(.atlas-corner, .atlas-clock),
+.atlas-foot > :not(.atlas-corner),
 .atlas-corner > * {
     pointer-events: auto;
 }
@@ -727,16 +738,10 @@ button.atlas-origin:hover {
     translate: calc(var(--atlas-aside) * -1) 0;
     transition: translate var(--spring-snappy);
 }
-.atlas-clock {
-    margin: 0 0 -4px 6px;
-    font: 700 var(--text-large) var(--font-title);
-    font-variant-numeric: tabular-nums;
-}
 .atlas-legend {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0 10px;
+    gap: 10px;
     padding: 4px 14px 4px 5px;
     border-radius: 18px;
     color: var(--ink-2);
@@ -744,9 +749,10 @@ button.atlas-origin:hover {
 }
 .atlas-legend > div {
     display: flex;
+    flex: none;
 }
 .atlas-legend p {
-    margin: 5px 0;
+    margin: 0;
 }
 .atlas-legend p:first-child {
     margin-left: 9px;
@@ -783,7 +789,7 @@ button.atlas-origin:hover {
 
 .atlas-strip {
     display: grid;
-    grid-template-columns: 172px minmax(0, 1fr) auto;
+    grid-template-columns: 192px minmax(0, 1fr) auto;
     align-items: center;
     gap: 16px;
     height: var(--atlas-strip);
@@ -798,6 +804,10 @@ button.atlas-origin:hover {
 }
 .atlas-strip-reading strong {
     font: 600 var(--text-body) var(--font-ui);
+}
+/* 播放时放大，眼睛在地图上也扫得到走到了哪个月 */
+.atlas-strip-reading.is-now strong {
+    font: 700 var(--text-title) var(--font-title);
 }
 .atlas-strip-reading > span {
     display: flex;
@@ -911,6 +921,9 @@ button.atlas-origin:hover {
     display: flex;
     align-items: center;
     gap: 6px;
+}
+.atlas-strip-tools .ui-pill[aria-expanded="true"] {
+    background: var(--accent-soft);
 }
 
 /* ---------- 近四个季度 ---------- */
@@ -1081,6 +1094,15 @@ main.page.atlas.is-blank {
 
 /* ---------- 窄窗口 ---------- */
 
+@container atlas (max-width: 960px) {
+    /* 一行写不下的，两句话各占一行，比一行时只高两像素 */
+    .atlas-legend {
+        padding-block: 2px;
+    }
+    .atlas-legend p span {
+        display: block;
+    }
+}
 @container atlas (max-width: 860px) {
     .atlas-head {
         gap: var(--gap-2);
@@ -1092,6 +1114,9 @@ main.page.atlas.is-blank {
         grid-template-columns: 124px minmax(0, 1fr) auto;
         gap: 12px;
         padding-left: 14px;
+    }
+    .atlas-strip-reading.is-now strong {
+        font-size: 17px;
     }
     .atlas-outline-row {
         grid-template-columns: 12px minmax(0, 1fr) 120px;

@@ -4,6 +4,7 @@ import { createEffect, onCleanup, onMount, untrack } from "solid-js";
 import { findArxivIds, parseArxivId } from "../arxivId";
 import { ACCEPTED } from "../home/readFile";
 import { createDrop } from "../home/drop";
+import { knownOf } from "../home/face";
 import { createFinder } from "../home/find";
 import "../home/home.css";
 import Recent from "../home/Recent";
@@ -11,6 +12,8 @@ import Rows from "../home/Rows";
 import ServiceNotice from "../home/ServiceNotice";
 import {
     addMore,
+    callOff,
+    committed,
     leave,
     phase,
     stage,
@@ -29,7 +32,9 @@ import { navigate } from "../router";
 import {
     newAsked,
     takeFiles as takeWaiting,
+    takePapers,
     waitingFiles,
+    waitingPapers,
 } from "../shell/inbox";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
@@ -66,13 +71,17 @@ export default function Home(props: {
         if (!link) return;
         const id = parseArxivId(link);
         untrack(() => {
-            if (id) take([id]);
+            if (id) take([{ arxivId: id }]);
             else finder.feed(link);
             navigate({ page: "home" }, { replace: true });
         });
     });
     createEffect(() => {
         if (waitingFiles().length) untrack(() => takeFiles(takeWaiting()));
+    });
+    createEffect(() => {
+        if (waitingPapers().length)
+            untrack(() => take(takePapers().map(knownOf)));
     });
     createEffect(() => {
         if (newAsked() === answered) return;
@@ -90,7 +99,7 @@ export default function Home(props: {
         const ids = findArxivIds(text);
         if (data.files.length) takeFiles([...data.files]);
         else if (ids.length) {
-            take(ids);
+            take(ids.map((arxivId) => ({ arxivId })));
             finder.clear();
         } else if (own || !text) return;
         else {
@@ -135,10 +144,20 @@ export default function Home(props: {
                     icon: "translate",
                     keys: "⌘↩",
                     menu: "file",
-                    disabled:
-                        !!stage.task || !!stage.sending || !wanted().length,
-                    run: () => void start(),
+                    disabled: !!stage.task || committed() || !wanted().length,
+                    run: start,
                 },
+                ...(stage.waiting
+                    ? [
+                          {
+                              id: "home.callOff",
+                              label: s.callOff,
+                              keys: "⎋",
+                              menu: false as const,
+                              run: callOff,
+                          },
+                      ]
+                    : []),
                 ...(task
                     ? [
                           {

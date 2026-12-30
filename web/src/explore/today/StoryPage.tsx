@@ -20,6 +20,9 @@ import PaperLockup from "../../paper/PaperLockup";
 import { roam } from "../../paper/roam";
 import { navigate } from "../../router";
 import { assistantName } from "../../stores/assistants";
+import { holdPlace } from "../../typography/hold";
+import { provideLongText } from "../../typography/settings";
+import TypeButton from "../../typography/TypeButton";
 import { provideCommands } from "../../ui/commands";
 import Title from "../../ui/Title";
 import { FACES } from "./faces";
@@ -32,6 +35,8 @@ import "./story.css";
 
 export interface StoryPageProps {
     story: Story;
+    /** 这一期的故事，按今日页上从上到下、从左到右的先后 */
+    order: readonly Story[];
     edition: Edition;
     /** 这一期是往期 */
     past: boolean;
@@ -58,8 +63,8 @@ export default function StoryPage(props: StoryPageProps) {
     let dim!: HTMLDivElement;
 
     const place = () =>
-        props.edition.stories.findIndex(({ id }) => id === props.story.id);
-    const beside = (by: 1 | -1) => props.edition.stories[place() + by];
+        props.order.findIndex(({ id }) => id === props.story.id);
+    const beside = (by: 1 | -1) => props.order[place() + by];
     const papers = () =>
         props.story.papers.flatMap((key) => props.edition.papers[key] ?? []);
     /** 正文里已经列过论文的，后面不再列一遍 */
@@ -67,7 +72,7 @@ export default function StoryPage(props: StoryPageProps) {
         props.story.blocks.some((block) => block.type === "papers");
 
     onMount(() => {
-        const unfold = createUnfold({ layer, cover, rest: [words, bar], dim });
+        const unfold = createUnfold({ layer, cover, words, bar, dim });
         const quiet = () => props.still() || calmMotion();
         if (quiet()) unfold.jump(1);
         else void unfold.go(1, props.card(false));
@@ -84,6 +89,10 @@ export default function StoryPage(props: StoryPageProps) {
             ),
         );
         onCleanup(unfold.stop);
+    });
+    provideLongText({
+        text: () => words.textContent,
+        hold: (change) => holdPlace(scroller, change),
     });
 
     const turn = (by: 1 | -1) => {
@@ -159,6 +168,9 @@ export default function StoryPage(props: StoryPageProps) {
                             <Title text={props.story.title} />
                         </span>
                         <div class="ui-bar-tools">
+                            <span class="ui-tools">
+                                <TypeButton />
+                            </span>
                             <span class="ui-tools story-pager">
                                 <button
                                     type="button"
@@ -171,7 +183,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     <Icon name="chevronLeft" size={17} />
                                 </button>
                                 <span>
-                                    {place() + 1}/{props.edition.stories.length}
+                                    {place() + 1}/{props.order.length}
                                 </span>
                                 <button
                                     type="button"

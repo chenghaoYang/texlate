@@ -4,13 +4,11 @@ import { createSignal, onCleanup } from "solid-js";
 import type { DiscoverHit } from "../api/client";
 import { findArxivIds, parseArxivId } from "../arxivId";
 import { createDebouncedAxSearch } from "../arxivSearch";
-import { faceOfArxiv, lookUp, type Face } from "./face";
+import { faceOfArxiv, lookUp, type Known } from "./face";
 import { s } from "./strings";
 
 /** 查到的一篇；face 为空是还没问到，missing 是问了没有。编号本身都可以用 */
-export interface Hit {
-    arxivId: string;
-    face?: Pick<Face, "title" | "authors" | "published">;
+export interface Hit extends Known {
     missing?: true;
 }
 
@@ -87,9 +85,12 @@ export function createFinder() {
         answer(ids.map((arxivId) => ({ arxivId })));
         timer = window.setTimeout(() => {
             for (const arxivId of ids)
-                lookUp(arxivId).then(
-                    (paper) => learn({ arxivId, face: faceOfArxiv(paper) }),
-                    () => learn({ arxivId, missing: true }),
+                void lookUp(arxivId).then((paper) =>
+                    learn(
+                        paper
+                            ? { arxivId, face: faceOfArxiv(paper) }
+                            : { arxivId, missing: true },
+                    ),
                 );
         }, 250);
     };

@@ -1,11 +1,11 @@
 // 论文动作的唯一入口：打开、速览、稍后读与推荐反馈。任何页面里的论文都走这里，
 // 因此「已保存」状态和撤销行为全站一致。
 
-import { batch, createSignal } from "solid-js";
+import { batch, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import {
     api,
-    errText,
+    apiErrText,
     type FeedbackRequest,
     isTerminal,
     type PaperCard,
@@ -16,15 +16,17 @@ import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
 import { canRead } from "../library";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
+import { createLine } from "../stores/line";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
-import { did } from "../stores/undo";
+import { perform } from "../stores/undo";
 import { plainMath } from "../text/plainMath";
 
 const s = pick(
     {
-        saved: "已加入稍后读",
-        unsaved: "已移出稍后读",
+        saved: "加入稍后读",
+        unsaved: "移出稍后读",
         hidden: "不再推荐这篇",
         less: (topic?: string) =>
             topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
@@ -81,16 +83,19 @@ const [marks, setMarks] = createStore<
 /** 每次改动加一；只有它没变时才采用服务端的答复，免得旧答复盖住后来的改动 */
 let edits = 0;
 /** 读写排成一队，依次发送 */
-let queue: Promise<unknown> = Promise.resolve();
+const line = createLine();
 /** 服务端最近一次答复的列表，界面可能走在它前面 */
 let stored: PaperCard[] | undefined;
 /** 收没收起不在列表里，读不回来：记下每篇最后一次改动的编号，和已经存上的结果 */
 const folds = new Map<string, { at: number; stored: boolean }>();
 
+/** 认得出是哪一篇，这两样就够了 */
+export type Named = Pick<PaperCard, "key" | "arxiv_id">;
+
 /** 收入论文库以后键会变，arXiv 编号不变；两个名下都记，换个键也认得出是同一篇 */
-function names({ key, arxiv_id }: PaperCard): string[] {
+function names({ key, arxiv_id }: Named): string[] {
     const id = canonArxivKey(arxiv_id);
-    return id ? [...new Set([key, `arxiv:${id}`])] : [key];
+    return id && key !== `arxiv:${id}` ? [key, `arxiv:${id}`] : [key];
 }
 
 /** 界面回到服务端的样子：列表里没有的就是没保存 */
@@ -112,9 +117,7 @@ const settle = () =>
 /** 排队发一次请求；等待期间没有新的改动才采用答复 */
 async function sync(call: () => Promise<SavedPapers>): Promise<void> {
     const at = edits;
-    const answer = queue.then(call);
-    queue = answer.catch(() => {});
-    stored = (await answer).papers;
+    stored = (await line(call)).papers;
     if (at === edits) settle();
 }
 
@@ -129,36 +132,82 @@ export function loadSaved(force = false): Promise<void> {
 }
 
 export const savedPapers = (): PaperCard[] => savedList() ?? [];
-export function isSaved(paper: PaperCard): boolean {
+const listed = createRoot(() =>
+    createMemo(
+        () =>
+            new Map(
+                savedPapers().flatMap((paper) =>
+                    names(paper).map((name) => [name, paper] as const),
+                ),
+            ),
+    ),
+);
+/** 这篇在稍后读里的那张名片。它可能是收入论文库之前存的，键不一样 */
+export const savedCard = (paper: Named): PaperCard | undefined =>
+    names(paper)
+        .map((name) => listed().get(name))
+        .find(Boolean);
+
+export function isSaved(paper: Named & Partial<PaperCard>): boolean {
     const known = names(paper).flatMap((name) => marks[name]?.saved ?? []);
-    return known.length ? known.includes(true) : !savedList() && paper.saved;
+    return known.length ? known.includes(true) : !savedList() && !!paper.saved;
 }
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
-/** 先改界面再写入；没写成时还原并抛出原因 */
-async function send(paper: PaperCard, signal: Signal): Promise<void> {
-    const { key } = paper;
+/** 存入的排到最前，移出的拿掉。清单还没读到过时不动它，否则这几篇会被当成全部 */
+function relist(papers: readonly PaperCard[], saved: boolean): void {
+    const moved = new Set(papers.flatMap(names));
+    for (const name of moved) setMarks(name, { saved });
+    setSavedList(
+        (list) =>
+            list && [
+                ...(saved ? papers : []),
+                ...list.filter(
+                    (paper) => !names(paper).some((name) => moved.has(name)),
+                ),
+            ],
+    );
+}
+
+/**
+ * 先改界面再写入；没写成时还原并抛出原因。连着发几次时按先后写入，几篇一起时界面
+ * 只重画一次，写入也只有一次。
+ */
+export async function send(
+    papers: readonly PaperCard[],
+    signal: Signal,
+): Promise<void> {
+    const keys = papers.map(({ key }) => key);
     const at = ++edits;
     const hidden = HIDES[signal];
-    if (signal === "save" || signal === "unsave")
-        batch(() => {
-            for (const name of names(paper))
-                setMarks(name, { saved: signal === "save" });
-        });
-    if (hidden !== undefined) {
-        folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
-        setMarks(key, { hidden });
-    }
+    batch(() => {
+        if (signal === "save" || signal === "unsave")
+            relist(papers, signal === "save");
+        if (hidden === undefined) return;
+        for (const key of keys) {
+            folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
+            setMarks(key, { hidden });
+        }
+    });
     try {
-        await sync(() => api.feedback({ key, signal }));
-        if (hidden !== undefined) folds.get(key)!.stored = hidden;
+        await sync(() =>
+            api.feedback(
+                keys.length > 1 ? { keys, signal } : { key: keys[0], signal },
+            ),
+        );
+        if (hidden !== undefined)
+            for (const key of keys) folds.get(key)!.stored = hidden;
     } catch (cause) {
-        const fold = folds.get(key);
-        if (hidden !== undefined && fold?.at === at)
-            setMarks(key, { hidden: fold.stored });
-        // 后面还有改动在排队时，由最后一次来还原
-        if (at === edits) settle();
+        batch(() => {
+            for (const key of keys) {
+                const fold = folds.get(key);
+                if (hidden !== undefined && fold?.at === at)
+                    setMarks(key, { hidden: fold.stored });
+            }
+            // 后面还有改动在排队时，由最后一次来还原
+            if (at === edits) settle();
+        });
         void loadSaved(true);
         throw cause;
     }
@@ -170,33 +219,31 @@ export async function react(
     signal: Signal,
     quiet = false,
 ): Promise<void> {
-    try {
-        await send(paper, signal);
-    } catch (cause) {
-        if (signal !== "open") toast.err(errText(cause));
-        return;
-    }
     const back = UNDO[signal];
     const label = TEXT[signal]?.(paper);
-    if (quiet || !label || !back) return;
-    did({
-        label,
-        key: `paper:${paper.key}`,
-        merge: `paper:${paper.key}`,
-        undo: () => send(paper, back),
-        redo: () => send(paper, signal),
-    });
+    if (label && back && !quiet) {
+        await perform({
+            label,
+            key: `paper:${paper.key}`,
+            merge: `paper:${paper.key}`,
+            queued: true,
+            undo: () => send([paper], back),
+            redo: () => send([paper], signal),
+        });
+        return;
+    }
+    try {
+        await send([paper], signal);
+    } catch (cause) {
+        if (signal !== "open") toast.err(apiErrText(cause));
+    }
 }
 
-/** 移出时用清单里那张名片的键：它可能是收入论文库之前存的 */
-export function toggleSaved(paper: PaperCard): Promise<void> {
-    if (!isSaved(paper)) return react(paper, "save");
-    const own = names(paper);
-    const listed = savedPapers().find((other) =>
-        names(other).some((name) => own.includes(name)),
-    );
-    return react(listed ?? paper, "unsave");
-}
+/** 移出时用清单里那张名片的键 */
+export const toggleSaved = (paper: PaperCard): Promise<void> =>
+    isSaved(paper)
+        ? react(savedCard(paper) ?? paper, "unsave")
+        : react(paper, "save");
 
 export interface Peek {
     paper: PaperCard;
@@ -267,11 +314,8 @@ export const linkOf = (paper: PaperCard): string =>
 /** 去翻译页，这篇已经摆好；正在译时去看进度 */
 export function translatePaper(paper: PaperCard): void {
     const taskId = runningTask(paper)?.task_id;
-    navigate(
-        taskId
-            ? { page: "reader", taskId }
-            : { page: "home", arxivId: paper.arxiv_id },
-    );
+    if (taskId) navigate({ page: "reader", taskId });
+    else handPapers([paper]);
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */

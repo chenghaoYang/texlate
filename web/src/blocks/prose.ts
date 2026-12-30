@@ -46,13 +46,20 @@ const innerOf = (token: Token): Token[] | undefined =>
 
 /** 这些里面的字自成一段 */
 const BLOCKS = /^(?:paragraph|heading|list_item|blockquote)$/;
+/** 一句话到这里为止；小数点和 e.g. 里的点不算 */
+const STOP = /[。！？；;\n]|[.!?](?=\s)/;
 
-/** 正文里的角标，按阅读的先后。beside 是写在它旁边的字：这一段的小标题，以及从上一个角标
- *  到它的那些 */
-export function marksIn(
-    tokens: readonly Token[],
-): { mark: CiteToken; beside: string[] }[] {
-    const found: { mark: CiteToken; beside: string[] }[] = [];
+interface Placed {
+    mark: CiteToken;
+    /** 写在它旁边的字：这一段的小标题，以及从上一个角标到它的那些 */
+    beside: string[];
+    /** 它跟着的那句话 */
+    says: string;
+}
+
+/** 正文里的角标，按阅读的先后 */
+export function marksIn(tokens: readonly Token[]): Placed[] {
+    const found: Placed[] = [];
     let lead = "";
     let words = "";
     const walk = (list: readonly Token[]) => {
@@ -65,7 +72,11 @@ export function marksIn(
             const mark =
                 token.type === "keep" ? (token as KeepToken).cite : token;
             if (mark.type !== "cite") continue;
-            found.push({ mark: mark as CiteToken, beside: [lead, words] });
+            found.push({
+                mark: mark as CiteToken,
+                beside: [lead, words],
+                says: words.split(STOP).at(-1)!,
+            });
             words = "";
         }
     };

@@ -13,6 +13,7 @@ from explore_upstream import Upstream, atom
 from texlate.server.explore import candidates as candidates_mod
 from texlate.server.explore.candidates import (
     Pool,
+    enrich,
     gather,
     match_topics,
     outside,
@@ -21,6 +22,10 @@ from texlate.server.explore.candidates import (
     trace,
 )
 from texlate.server.explore.profile import edit, themes_of
+from texlate.server.explore.rank import Judge
+from texlate.server.explore.reasons import Explainer
+from texlate.server.explore.shelves import shortlist
+from texlate.server.explore.stories.desk import Desk
 from texlate.server.library_index import title_key
 from texlate.server.schemas.explore import PaperCard, ProfileAction
 
@@ -93,6 +98,31 @@ async def test_candidates_come_from_new_papers_boards_neighbours_and_references(
 
 
 @pytest.mark.asyncio
+async def test_cited_papers_get_their_own_titles_a_few_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """每轮只查几篇，库内论文自己先查；查到过的不再占名额，后面的才轮得到。"""
+    monkeypatch.setattr(candidates_mod, "_LOOKUPS", 2)
+    monkeypatch.setattr(candidates_mod, "_ROUNDS", 1)
+    ids = [f"2501.0000{n}" for n in range(4)]
+    refs = tuple(reference(f"tree drafts, part {aid}", aid) for aid in ids)
+    draft = paper("a", "TreeDraft: Trees", "spec", aid="2611.00001", refs=refs)
+    corpus = library(draft, groups={})
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params.get("id_list", "")
+        named = filter(None, asked.split(","))
+        return atom(*((aid, f"Tree Drafts, Part {aid}", "2025-01-10") for aid in named))
+
+    sources = Upstream(arxiv=answer).sources()
+    found = []
+    for _ in range(3):
+        material = recall(corpus, await _gather(corpus, sources), sources)
+        found.append(sum(c.title.startswith("Tree") for c in material.cards.values()))
+    assert found == [1, 3, 4]
+
+
+@pytest.mark.asyncio
 async def test_nothing_private_is_sent_out() -> None:
     corpus = _library()
     (theme,) = themes_of(corpus)
@@ -120,6 +150,35 @@ async def test_titles_are_looked_up_for_public_papers_only() -> None:
     assert "A Paper Without a Number" in sent
     assert "Quill" not in sent
     assert "Only My Draft Cites" not in sent
+
+
+@pytest.mark.asyncio
+async def test_what_only_uploads_cite_is_suggested_but_never_asked_about() -> None:
+    """自己上传的几篇都引用的照样推荐，用参考文献里的写法；编号不往外发，图也不取。"""
+    ours = reference("quill: drafts on paper", "2501.00001", mentions=9)
+    both = reference("Heron: Trees of Drafts", "2501.00002", mentions=9)
+    corpus = library(
+        paper("mine", "My Own Draft", "spec", refs=(ours, both)),
+        paper("next", "My Next Draft", "spec", refs=(ours,)),
+        paper("a", "TreeDraft: Trees", "spec", aid="2611.00001", refs=(both,)),
+        groups={},
+    )
+    upstream = Upstream(arxiv=lambda _: atom(), alphaxiv=lambda _: httpx.Response(404))
+    sources = upstream.sources()
+    material = recall(corpus, await _gather(corpus, sources), sources)
+    themes = themes_of(corpus)
+    judge = Judge(corpus, themes, material, today=corpus.today)
+    desk = Desk(corpus, themes, material, judge, Explainer(corpus, themes))
+    assert {each.card.arxiv_id for each in judge.cited()} == {
+        ours.arxiv_id,
+        "2501.00002",
+    }
+    await enrich(shortlist(desk), sources, lambda *_: None)
+    sent = " ".join(str(url) for url in upstream.asked)
+    assert both.arxiv_id in sent
+    assert ours.arxiv_id not in sent
+    card = material.cards[ours.arxiv_id]
+    assert (card.title, card.image) == ("quill: drafts on paper", "")
 
 
 @pytest.mark.asyncio

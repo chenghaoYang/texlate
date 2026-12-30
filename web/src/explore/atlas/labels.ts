@@ -7,7 +7,6 @@
 
 import { createCells, type Rect } from "./cells";
 import type { Box } from "./lenses";
-import { AIR } from "./seats";
 
 /** 标签的一种写法：短名、全名或小卡片 */
 export interface Form {
@@ -35,9 +34,11 @@ export interface Label {
     solid?: boolean;
     /** 全图时就该有的：最先放，宁可压着线也不等 */
     early?: boolean;
+    /** 离别的字左右、上下至少多远，像素；两块字要的不一样时按大的。缺省 GAP */
+    apart?: readonly [number, number];
     /**
-     * 岛名：可以挨着点写，别的字离它远一点（AIR）。不是非写不可时最后才放，别的字能不压
-     * 它就不压；放大到要和别人撞上时退场
+     * 岛名：可以挨着点写。不是非写不可时最后才放，别的字能不压它就不压；放大到要和别人
+     * 撞上时退场
      */
     yields?: boolean;
     /** 只写在这个范围里；缺省是镜头走得到的整个范围 */
@@ -75,18 +76,18 @@ interface Block {
     from: number;
     to: number;
     own: number;
-    /** 除了 GAP，别的字左右、上下还要离它多远 */
-    more: readonly [number, number];
+    /** 别的字左右、上下至少离它多远 */
+    apart: readonly [number, number];
     /** 第几个标签的；点没有 */
     label?: number;
     soft?: boolean;
     faint?: boolean;
 }
 
-/** 标签之间留的空隙 */
-const GAP = 4;
-/** 字的两头、上下离别人的点再远一点，比离自己的点远一倍以上，才看得出名字是谁的 */
-const STRANGER = [7, 4] as const;
+/** 标签之间、字与线之间留的空隙 */
+const GAP = [4, 4] as const;
+/** 字的两头、上下离别人的点至少这么远，比离自己的点远一倍以上，才看得出名字是谁的 */
+const STRANGER = [11, 8] as const;
 /** 平时宁可等到放大这么多倍再写，也不压在线上；此刻就要看得见的反过来 */
 const PATIENCE = 1.6;
 /** 压着线的一小段，有多不想要这个位置 */
@@ -159,7 +160,7 @@ export function* plan(
             from: 0,
             to: Infinity,
             own,
-            more: soft ? [0, 0] : STRANGER,
+            apart: soft ? GAP : STRANGER,
             soft,
             faint,
         });
@@ -170,7 +171,7 @@ export function* plan(
         { w, h, spots }: Form,
         spot: number,
     ): Block => {
-        const { x, y, to = Infinity, own = -1, yields } = labels[label];
+        const { x, y, to = Infinity, own = -1, apart = GAP } = labels[label];
         const [left, top] = spots[spot];
         const [ox, oy] = [left + w / 2, top + h / 2];
         return {
@@ -183,7 +184,7 @@ export function* plan(
             from: 0,
             to,
             own,
-            more: yields ? [AIR - GAP, AIR - GAP] : [0, 0],
+            apart,
             label,
         };
     };
@@ -197,6 +198,11 @@ export function* plan(
             fitsFrom(hh + oy, bottom - y),
         );
     };
+    /** 离得再远就不用比了 */
+    const reach = Math.max(
+        STRANGER[0],
+        ...labels.map(({ apart = GAP }) => apart[0]),
+    );
     /**
      * 这一处哪段比例里不压到任何东西：open 允许压着线，dry 连线也不压；pressed 是 soon
      * 时压住了多少线
@@ -210,7 +216,7 @@ export function* plan(
         /** 自己的点在哪几段比例里被别的字盖住 */
         const covered: [number, number][] = [];
         blocks.visit(
-            sweep(mine, from, Math.max(point ?? 0, GAP + STRANGER[0])),
+            sweep(mine, from, Math.max(point ?? 0, reach)),
             (other) => {
                 if (
                     other.label === mine.label ||
@@ -228,19 +234,21 @@ export function* plan(
                         Math.min(across[1], down[1], other.to),
                     ]);
                 }
-                const [moreX, moreY] =
-                    yields && dot
-                        ? [-2, -2]
-                        : [GAP + other.more[0], GAP + other.more[1]];
+                const apart = (axis: 0 | 1) =>
+                    !dot
+                        ? Math.max(mine.apart[axis], other.apart[axis])
+                        : yields
+                          ? -2
+                          : other.apart[axis];
                 const across = clash(
                     dx,
                     mine.ox - other.ox,
-                    mine.hw + other.hw + moreX,
+                    mine.hw + other.hw + apart(0),
                 );
                 const down = clash(
                     dy,
                     mine.oy - other.oy,
-                    mine.hh + other.hh + moreY,
+                    mine.hh + other.hh + apart(1),
                 );
                 const a = Math.max(across[0], down[0], other.from);
                 const b = Math.min(across[1], down[1], other.to);

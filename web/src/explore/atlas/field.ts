@@ -1,6 +1,5 @@
-// 地形：论文越密的地方越高。每个星群各自累加密度，再减去邻居的密度，两座岛之间因此
-// 隔着一道水；上千篇挤在一起时水道比一格还窄，两边的岸会挨上，靠颜色分辨。
-// 高度场画在固定网格上，点移动或增减时重算。
+// 地形：论文越密的地方越高。每个星群各自累加密度，再减去邻居的密度，交界处另外压低一道，
+// 两座岛之间因此总隔着水。高度场画在固定网格上，点移动或增减时重算。
 
 import { cutAt } from "./paint/grain";
 
@@ -17,6 +16,8 @@ export const LEVELS = [0.26, 0.82, 1.7, 2.9, 4.4, 6.2] as const;
 
 /** 邻岛密度的扣除比例；大于 1 才留得出水道 */
 const APART = 1.12;
+/** 离交界不到这么远的一定是水，格；挤得再紧，两岸也不会挨上 */
+const CHANNEL = 0.8;
 
 export interface Points {
     count: number;
@@ -33,6 +34,8 @@ export interface Field {
     readonly cell: number;
     readonly left: number;
     readonly top: number;
+    /** 岸线裁歪的幅度，1 有大湾大岬 */
+    cut: number;
     height: Float32Array;
     /** 每格归哪座岛；水面上是离得最近的那座 */
     owner: Uint8Array;
@@ -44,12 +47,15 @@ export const createField = (): Field => ({
     cell: CELL,
     left: (-COLS * CELL) / 2,
     top: (-ROWS * CELL) / 2,
+    cut: 1,
     height: new Float32Array(COLS * ROWS),
     owner: new Uint8Array(COLS * ROWS),
 });
 
 const own = new Float32Array(COLS * ROWS);
 const rival = new Float32Array(COLS * ROWS);
+/** 比邻岛高出多少，交界处为 0 */
+const lead = new Float32Array(COLS * ROWS);
 
 /** 重算整张高度场。reach 是一篇论文撑起的陆地半径，单位为世界坐标 */
 export function raise(
@@ -59,6 +65,8 @@ export function raise(
     reach: number,
 ): void {
     const { cols, rows, cell, left, top, height, owner } = field;
+    // 一篇论文撑起的陆地越小，岸线裁得越浅，不然论文会落到水里，上层的纸会被推到岛外
+    field.cut = Math.min(1, reach / 0.3);
     height.fill(0);
     rival.fill(0);
     owner.fill(0);
@@ -102,30 +110,56 @@ export function raise(
             }
     }
     for (let at = 0; at < height.length; at++)
-        height[at] = Math.max(0, height[at] - rival[at] * APART);
+        lead[at] = height[at] - rival[at];
+    /** 邻格高出多少；归别的岛时算负的，跨过交界正好变号 */
+    const over = (at: number, isle: number) =>
+        owner[at] === isle ? lead[at] : -lead[at];
+    for (let y = 1; y < rows - 1; y++)
+        for (let x = 1, at = y * cols + 1; x < cols - 1; x++, at++) {
+            if (!rival[at]) continue;
+            const isle = owner[at];
+            const steep =
+                Math.hypot(
+                    over(at + 1, isle) - over(at - 1, isle),
+                    over(at + cols, isle) - over(at - cols, isle),
+                ) / 2;
+            const away = lead[at] / (steep * CHANNEL || 1);
+            height[at] = Math.max(
+                0,
+                Math.min(
+                    height[at] - rival[at] * APART,
+                    LEVELS[0] * away * away,
+                ),
+            );
+        }
 }
 
-/** 某处的高度，三次 B 样条；与着色器算得一样 */
-function splineAt(field: Field, x: number, y: number): number {
-    const { cols, rows, cell, left, top, height } = field;
+/**
+ * 某处的高度，三次 B 样条，以及归哪座岛：哪一格对这里的高度贡献最多就跟着哪一格，
+ * 岸线因此不会露出格子的棱角。与着色器算得一样
+ */
+function splineAt(field: Field, x: number, y: number): [number, number] {
+    const { cols, rows, cell, left, top, height, owner } = field;
     const u = (x - left) / cell - 0.5;
     const v = (y - top) / cell - 0.5;
     const i = Math.floor(u) - 1;
     const j = Math.floor(v) - 1;
-    if (i < 0 || j < 0 || i + 3 >= cols || j + 3 >= rows) return 0;
-    const [a, b, c, d] = spline(u - i - 1);
+    if (i < 0 || j < 0 || i + 3 >= cols || j + 3 >= rows) return [0, -1];
+    const across = spline(u - i - 1);
     const down = spline(v - j - 1);
     let sum = 0;
-    for (let k = 0; k < 4; k++) {
-        const at = (j + k) * cols + i;
-        sum +=
-            down[k] *
-            (a * height[at] +
-                b * height[at + 1] +
-                c * height[at + 2] +
-                d * height[at + 3]);
-    }
-    return sum;
+    let most = 0;
+    let isle = -1;
+    for (let k = 0; k < 4; k++)
+        for (let l = 0; l < 4; l++) {
+            const at = (j + k) * cols + i + l;
+            const share = down[k] * across[l] * height[at];
+            sum += share;
+            if (share <= most) continue;
+            most = share;
+            isle = owner[at];
+        }
+    return [sum, isle];
 }
 const spline = (f: number): [number, number, number, number] => {
     const g = 1 - f;
@@ -142,7 +176,8 @@ export function layerAt(field: Field, x: number, y: number): number {
     let layer = -1;
     while (
         layer + 1 < LEVELS.length &&
-        splineAt(field, ...cutAt(x, y, layer + 1)) > LEVELS[layer + 1]
+        splineAt(field, ...cutAt(x, y, layer + 1, field.cut))[0] >
+            LEVELS[layer + 1]
     )
         layer++;
     return layer;
@@ -150,10 +185,6 @@ export function layerAt(field: Field, x: number, y: number): number {
 
 /** 某处是哪座岛，水面返回 -1；岸线与画面上的一致 */
 export function islandAt(field: Field, x: number, y: number): number {
-    const [u, v] = cutAt(x, y, 0);
-    if (splineAt(field, u, v) <= LEVELS[0]) return -1;
-    const { cols, rows, cell, left, top, owner } = field;
-    const i = Math.floor((u - left) / cell);
-    const j = Math.floor((v - top) / cell);
-    return i < 0 || j < 0 || i >= cols || j >= rows ? -1 : owner[j * cols + i];
+    const [height, isle] = splineAt(field, ...cutAt(x, y, 0, field.cut));
+    return height > LEVELS[0] ? isle : -1;
 }
