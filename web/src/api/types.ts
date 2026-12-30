@@ -23,6 +23,7 @@ type S = components["schemas"];
 
 export type PassageSpot = S["PassageSpot"];
 export type InsightState = S["InsightState"];
+export type InsightKept = S["InsightKept"];
 export type InsightReading = S["InsightReading"];
 export type InsightSection = S["InsightSection"];
 export type InsightRequest = S["InsightRequest"];

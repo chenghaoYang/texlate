@@ -22,6 +22,7 @@ from texlate.core.fs import atomic_json, sha256_file
 from texlate.pipeline._revision import source_digest
 from texlate.server._common import confine_task_path
 from texlate.server.explore.blockio import skip_unreadable
+from texlate.server.explore.excerpt import curled
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Block,
@@ -80,6 +81,7 @@ class InsightFile(BaseModel):
     """``insight.json`` 的内容。
 
     ``rev`` 是页码所对应的发布修订，``original`` 是所依据原文的指纹；早先的存档只有前者。
+    ``previous`` 是重写时换下来的那一份，只留最近的，供换回去。
     ``version`` 比这里的新时，其余各项都读不懂，留空。
     """
 
@@ -87,6 +89,7 @@ class InsightFile(BaseModel):
     rev: int
     original: str = ""
     reading: InsightReading | None = None
+    previous: InsightReading | None = None
     draft: InsightReading | None = None
     thread: list[AskTurn] = Field(default_factory=list)
     papers: dict[str, PaperCard] = Field(default_factory=dict)
@@ -317,8 +320,9 @@ def _prose(text: str, evidence: Sequence[Evidence] = ()) -> list[Block]:
 
 
 def _literal(text: str) -> str:
-    """早期文字是纯文本，避开会被当成标记、公式或角标的写法。"""
-    return re.sub(r"\[(\d{1,2})\]", r"［\1］", _MARKUP.sub(r"\\\1", text))
+    """早期文字是纯文本，避开会被当成标记、公式或角标的写法，引号换成全站用的。"""
+    marked = _MARKUP.sub(r"\\\1", curled(text))
+    return re.sub(r"\[(\d{1,2})\]", r"［\1］", marked)
 
 
 # ---------- 要点 ----------

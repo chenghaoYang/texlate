@@ -29,11 +29,17 @@ def _require_local() -> None:
 
 
 def _act(
-    service: InsightService, row: dict[str, Any], action: str, question: str = ""
+    service: InsightService,
+    row: dict[str, Any],
+    action: str,
+    question: str = "",
+    finished_at: float | None = None,
 ) -> None:
     """对一篇论文做一件事。"""
     if action == "ask":
         service.ask(row, question)
+    elif action == "restore":
+        service.restore(row, finished_at)
     elif action == "stop":
         service.stop(row, "reading")
     elif action == "stop_answer":
@@ -82,11 +88,11 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     async def post_insight(
         request: Request, task_id: str, body: InsightRequest
     ) -> InsightState:
-        """撰写、重写、追问或停止；后台执行并立即返回最新状态。"""
+        """撰写、重写、换回上一份、追问或停止；后台执行并立即返回最新状态。"""
         _require_local()
         row = deps.get_task(request, task_id)
         await service.follow(row)
-        _act(service, row, body.action, body.question)
+        _act(service, row, body.action, body.question, body.finished_at)
         return service.state(row)
 
 
