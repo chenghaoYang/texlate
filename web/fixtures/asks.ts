@@ -93,6 +93,7 @@ export function askSamples(load: <T>(name: string) => T) {
             now.finished_at = Date.now() / 1000;
             now.followups = fails ? [] : followups;
             now.dropped = fails ? 0 : run.script.dropped;
+            now.garbled = fails ? 0 : run.script.garbled;
             now.error = fails
                 ? "Claude Code 还没有登录。在终端运行 claude 登录后再试。"
                 : question.includes("找不到")
@@ -149,6 +150,7 @@ export function askSamples(load: <T>(name: string) => T) {
             followups: [],
             missing: (scope ?? []).filter((key) => !sample.papers[key]),
             dropped: 0,
+            garbled: 0,
             started_at: Date.now() / 1000,
             finished_at: null,
         });

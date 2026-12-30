@@ -6,7 +6,7 @@ import {
     doubtOf,
     mismatched,
     sourcing,
-    type Backed,
+    type About,
     type Doubt,
     type Sourcing,
 } from "./backing";
@@ -45,10 +45,8 @@ export const sourcesIn = ({ rows, columns }: TableBlock): Sourcing =>
     );
 
 /** 这一格的出处替什么作证：数值格是那个数，文字格是那句话 */
-export const backedIn = (text: string): Pick<Backed, "about" | "says"> =>
-    numeric(text) === undefined
-        ? { says: text }
-        : { about: "number", says: text };
+export const aboutOf = (text: string): About | undefined =>
+    numeric(text) === undefined ? undefined : "number";
 
 /** 整张表写成文字；cited 给一格的出处写几个字，接在这一格后面 */
 export function gridTable(
@@ -135,9 +133,9 @@ export function createSheet(
     const doubts = createMemo(() =>
         columns().map((_, x) =>
             down((y): Doubt | undefined => {
-                const { text = "", cite = null } = cell(x, y) ?? {};
+                const { cite = null } = cell(x, y) ?? {};
                 if (isNumber(x, y)) return doubtOf(cite, sources().some);
-                return cite?.found && mismatched({ cites: [cite], says: text })
+                return cite && mismatched({ cites: [cite] })
                     ? "mismatch"
                     : undefined;
             }),

@@ -228,14 +228,12 @@ export function resolve(
     let last: string | undefined;
     return new Map(
         marksIn(tokens).map(({ mark, beside, says }) => {
-            const along = mark.marks.flatMap(
-                (number) => cites[number - 1] ?? [],
-            );
-            const pages = pagesOf(along).map((page) => {
+            const all = mark.marks.flatMap((number) => cites[number - 1] ?? []);
+            const pages = pagesOf(all).map((page) => {
                 const { paper, found } = page[0];
                 const named = paper !== last;
                 if (found) last = paper;
-                return { cites: page, along, says, named, beside };
+                return { cites: page, says, named, beside };
             });
             return [mark, pages];
         }),
@@ -326,7 +324,7 @@ export function Rich(props: {
 /** 比这长的说明当正文排，按字换行 */
 const SHORT = 32;
 
-interface InlineProps extends Naming, Pick<Backed, "about" | "says"> {
+interface InlineProps extends Naming, Pick<Backed, "about"> {
     text: string;
     cite?: Cite | readonly Cite[] | null;
 }
@@ -361,11 +359,6 @@ export function Inline(props: InlineProps) {
                                         <CiteChip
                                             cite={cites()}
                                             about={props.about}
-                                            says={
-                                                props.about
-                                                    ? props.says
-                                                    : props.text
-                                            }
                                             of={props.of}
                                             named={props.named}
                                             beside={[
