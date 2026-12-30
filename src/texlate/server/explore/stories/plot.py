@@ -33,11 +33,14 @@ from texlate.server.explore.stories.levels import (
 )
 from texlate.server.explore.stories.measures import (
     Column,
+    adds_up,
     called,
     fits,
+    sane,
     saying,
     unit_in,
 )
+from texlate.server.explore.stories.rivals import in_parts, valued
 from texlate.server.explore.stories.series import series_with
 from texlate.server.explore.stories.strands import alone, strands
 from texlate.server.schemas.blocks import (
@@ -79,7 +82,7 @@ _SPOKEN: Final = 2
 #: 两列处处成同一个比例，误差不过这么多，说的就是同一件事
 _ALIKE: Final = 0.03
 #: 标题只写着一个数和它的单位，换上别的数才不会写错
-_HEADLINE = re.compile(rf"\+?{NUMBER}\s?(?P<unit>[^\d\s]\D*)?")
+_HEADLINE = re.compile(rf"\+?(?:{NUMBER}|\.\d+)\s?(?P<unit>[^\d\s]\D*)?")
 
 
 async def charted(
@@ -153,8 +156,18 @@ def _headlined(
     if not fits(_column(series, series.at), number, unit, said):
         return None
     what = Quantity(grounds.what or called(told, number), unit, number.kind)
+    if not _sound(series, series.at, what):
+        return None
     choice = chosen(series, labels_of(series, claim, name), what)
     return source.group(choice, series.at, what) if choice else None
+
+
+def _sound(series: Series, at: int, what: Quantity) -> bool:
+    """这几个数放在一起说得通：是同一个量的几个大小，不是一个整体的几份。"""
+    about, numbers = f"{what.name} {series.about(at)}", numbers_at(series, at)
+    if valued(series.head(at)) or (in_parts(series.over) and adds_up(about)):
+        return False
+    return sane(numbers, about, what.kind, apart=not series.scale)
 
 
 def _with_blocks(
@@ -197,7 +210,7 @@ def _beside(main: Group, headline: str, name: str) -> Beside | None:
     """换一种条件量的同一组数；没有和台阶印在同一行里的不取，它没有自己的出处。"""
     series = main.choice.series
     at = series.sibling(main.at)
-    if at is None:
+    if at is None or not _sound(series, at, main.what):
         return None
     numbers = numbers_at(series, at)
     label = readable_name(series.condition(at, main.at), name)
@@ -230,6 +243,7 @@ def _another(
         for text in told or [claim]
         if len(pairs := [*_spoken(series, at, text)]) >= _SPOKEN
         and (what := _named(series, at, text, pairs))
+        and _sound(series, at, what)
     ]
     most = max((count for count, *_ in found), default=0)
     best = [(at, what) for count, at, what in found if count == most]
@@ -275,7 +289,8 @@ def _named(
         )
     ):
         return None
-    unit = next(iter(units), "") or _unit(column.number) or unit_in(column.head)
+    head = f"{column.head} {column.around}"
+    unit = next(iter(units), "") or _unit(column.number) or unit_in(head)
     kinds = {each.kind for pair in pairs for each in pair if each.kind}
     return Quantity(next(iter(names), ""), unit, next(iter(kinds), ""))
 
@@ -289,7 +304,9 @@ def _alike(series: Series, one: int, other: int) -> bool:
 
 def _column(series: Series, at: int) -> Column:
     number = numbers_at(series, at)[series.lead]
-    return Column(series.head(at), series.sheet.table.caption, number)
+    beside = (series.sheet.common, *series.shared(at))
+    around = " ".join(entry.text for entry in beside).strip()
+    return Column(series.head(at), around, series.sheet.table.caption, number)
 
 
 def _unit(number: Numeral) -> str:
@@ -303,8 +320,7 @@ def _unit(number: Numeral) -> str:
 
 def _words(main: Group, draft: Draft, beside: Beside | None) -> Note:
     """封面上还没说到的几个数、对照的那一组，和为什么没有全画。"""
-    notes = [_rest(main, draft)]
-    lead = main.choice.series.lead
+    notes, lead = [_rest(main, draft)], main.choice.series.lead
     if beside:
         text = _TEXT["beside"].format(
             label=beside.label, row=_row(main, lead, beside.shown)

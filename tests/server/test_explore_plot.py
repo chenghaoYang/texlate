@@ -480,6 +480,22 @@ ORDINARY: dict[str, Ordinary] = {
         "TreeDraft  –  R50  53.1  70.7  57.9",
         "AP",
     ),
+    "cvpr error rates": Ordinary(
+        table(
+            "lccc",
+            r"Method & \#Params & FLOPs & Top-1 err. (\%)\\",
+            r"ResNet-50 & 25.6M & 4.1G & 24.7\\ DeiT-S & 22.1M & 4.6G & 20.2\\"
+            r" Swin-T & 28.3M & 4.5G & 18.7\\ TreeDraft-T & 27.0M & 4.2G & 12.4\\",
+        ),
+        Stat(value="12.4", unit="%", label="Top-1 错误率", note="参数量 27.0M"),
+        "TreeDraft-T 27.0M 4.2G 12.4",
+        {"ResNet-50": 24.7, "DeiT-S": 20.2, "Swin-T": 18.7, "TreeDraft-T": 12.4},
+        "TreeDraft-T",
+        "TreeDraft-T  27.0M  4.2G  12.4",
+        "Top-1 错误率",
+        "%",
+        "lower",
+    ),
     "iclr generation": Ordinary(
         table(
             "lccc",
@@ -493,6 +509,21 @@ ORDINARY: dict[str, Ordinary] = {
         NAME,
         "TreeDraft  4.31  180.2  50",
         "FID",
+        better="lower",
+    ),
+    "ieee ruled lines": Ordinary(
+        table(
+            "|l|c|c|",
+            r"\hline Method & RMSE & Time (s)\\ \hline",
+            r"LSTM & 0.412 & 12.5\\ \hline GRU & 0.398 & 11.9\\ \hline"
+            r" TreeDraft & 0.214 & 3.3\\ \hline",
+        ),
+        Stat(value="0.214", label="RMSE", note="耗时 3.3 秒"),
+        "TreeDraft 0.214 3.3",
+        {"LSTM": 0.412, "GRU": 0.398, NAME: 0.214},
+        NAME,
+        "TreeDraft  0.214  3.3",
+        "RMSE",
         better="lower",
     ),
     "mlsys speedups": Ordinary(
@@ -526,6 +557,20 @@ ORDINARY: dict[str, Ordinary] = {
         "准确率",
         "%",
         "higher",
+    ),
+    "fractions throughout": Ordinary(
+        table(
+            "lcc",
+            r"Method & Accuracy & F1\\",
+            r"Alpha & .612 & .601\\ Beta & .704 & .699\\ TreeDraft & .812 & .803\\",
+        ),
+        Stat(value="0.812", label="准确率", note="F1 为 0.803"),
+        "TreeDraft .812 .803",
+        {"Alpha": 0.612, "Beta": 0.704, NAME: 0.812},
+        NAME,
+        "TreeDraft  .812  .803",
+        "准确率",
+        better="higher",
     ),
 }
 
@@ -782,6 +827,11 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         CLAIM,
         "TreeDraft 81.2 95",
     ),
+    "a column of improvements told as accuracy": (
+        table("lcc", r"Method & Acc. improvement (\%) & Latency (ms)\\", ROWS),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     # 可能是方法，也可能是算出来的
     "a strong rival named like a statistic": (
         table("lcc", HEAD, ROWS + r"GAIN & 90.4 & 288\\"),
@@ -812,6 +862,32 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         ),
         MS,
         "Verification 95.5 81.2",
+    ),
+    "a breakdown of time without a total": (
+        table(
+            "lcc",
+            r"Stage & Time (ms) & Acc. (\%)\\",
+            rows(
+                "Drafting & 20.5 & 61.2",
+                "Verification & 95.5 & 81.2",
+                "Sampling & 4.5 & 70.4",
+            ),
+        ),
+        MS,
+        "Verification 95.5 81.2",
+    ),
+    "wins, ties and losses": (
+        table(
+            "lcc",
+            r"Outcome & Share (\%) & Pairs\\",
+            rows(
+                "Ours better & 55.2 & 552",
+                "Tie & 20.1 & 201",
+                "Baseline better & 24.7 & 247",
+            ),
+        ),
+        "胜率达到 55.2%，一共是 552 对。",
+        "Ours better 55.2 552",
     ),
     "win rates against each rival": (
         table(
@@ -1061,6 +1137,26 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         "TreeDraft 81.2 95.9",
     ),
     # 量的是另一回事
+    "latency said by the heading above": (
+        table(
+            "lcc",
+            r"Method & Dev & Test\\",
+            r"\multicolumn{3}{l}{\textit{Latency (ms)}}\\"
+            r" Alpha & 61.2 & 412\\ Beta & 70.4 & 388\\ TreeDraft & 81.2 & 95.9\\",
+        ),
+        SCORES,
+        "TreeDraft 81.2 95.9",
+    ),
+    "latency said by the column on the left": (
+        table(
+            "llcc",
+            r"Metric & Method & Dev & Test\\",
+            r"\multirow{3}{*}{Latency (ms)} & Alpha & 61.2 & 412\\ & Beta & 70.4 & 388\\"
+            r" & TreeDraft & 81.2 & 95.9\\",
+        ),
+        SCORES,
+        "TreeDraft 81.2 95.9",
+    ),
     "the F1 of a method told as accuracy": (
         table(
             "lcccccc",
@@ -1076,7 +1172,66 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         SCORES,
         "81.2 95.9",
     ),
+    "the F1 of the caption told as accuracy": (
+        table(
+            "lcc",
+            r"Method & MMLU & ARC\\",
+            ROWS.replace("95", "95.9"),
+            r"Macro F1 (\%).",
+        ),
+        SCORES,
+        "TreeDraft 81.2 95.9",
+    ),
+    "BLEU told as accuracy": (
+        table("lcc", r"Method & BLEU (\%) & Latency (ms)\\", ROWS),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "an error rate told as accuracy": (
+        table("lcc", r"Method & Top-1 err. (\%) & Latency (ms)\\", ROWS),
+        "Top-1 准确率达到 81.2%，时延为 95 ms。",
+        "TreeDraft 81.2 95",
+    ),
     # 单位和写法
+    "seconds in the caption": (
+        table(
+            "lcc",
+            r"Method & Latency & Acc.\\",
+            rows(
+                "Alpha & 412.5 & 61.2", "Beta & 388.1 & 70.4", "TreeDraft & 95.5 & 81.2"
+            ),
+            r"Latency (s) and accuracy (\%).",
+        ),
+        MS,
+        "TreeDraft 95.5 81.2",
+    ),
+    "seconds in the words of the caption": (
+        table(
+            "lcc",
+            r"Method & Latency & Acc.\\",
+            rows(
+                "Alpha & 412.5 & 61.2", "Beta & 388.1 & 70.4", "TreeDraft & 95.5 & 81.2"
+            ),
+            "Latency in seconds, and accuracy.",
+        ),
+        MS,
+        "TreeDraft 95.5 81.2",
+    ),
+    "a column multiplied by a hundred": (
+        table("lcc", r"Method & Acc. ($\times 10^{-2}$) & Latency (ms)\\", ROWS),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "more than a hundred percent": (
+        table("lcc", HEAD, ROWS + r"Zeta & 512 & 511\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a fraction without its percent sign": (
+        table("lcc", HEAD, ROWS + r"Zeta & 0.612 & 511\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     "a footnote number set as text": (
         table("lcc", HEAD, ROWS.replace("61.2", r"61.2\textsuperscript{1}")),
         CLAIM,
@@ -1217,6 +1372,39 @@ def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -
     assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
 
 
+def test_without_a_direction_the_nearest_are_kept_and_nothing_is_called_best(
+    tmp_path: Path,
+) -> None:
+    values = [912.5, 990.4, 1066.1, 1101.3, 755.5, 1277.7, 1300.1, 1181.2]
+    claim = Stat(value="1181.2", label="竞技场得分", note="参数量 207M")
+    draft = _many(tmp_path / "unknown", "Arena points", values, claim)
+    assert [value for _, value in shown(draft)] == [
+        *("990.4", "1066.1", "1101.3", "1277.7", "1300.1", "1181.2"),
+    ]
+    assert draft is not None
+    assert "一共8个，这里画的是和标题说的这个最接近的5个。" in text_of(draft)
+    assert "最高" not in text_of(draft)
+    # 没有箭头，也认得错误率、FID 越低越好。
+    values = [21.2, 20.4, 30.1, 34.0, 22.3, 20.2, 25.5, 19.9]
+    claim = Stat(value="19.9", unit="%", label="词错误率", note="参数量 207M")
+    draft = _many(tmp_path / "errors", r"WER (\%)", values, claim)
+    assert [value for _, value in shown(draft)] == [
+        *("21.2%", "20.4%", "22.3%", "20.2%", "25.5%", "19.9%"),
+    ]
+
+
+def test_a_number_written_without_its_zero_has_no_unit(tmp_path: Path) -> None:
+    source = table(
+        "lcc",
+        r"Method & Acc. (\%) & AUC\\",
+        r"Alpha & 61.2 & .512\\ Beta & 70.4 & .601\\ TreeDraft & 81.2 & .745\\",
+    )
+    claim = "准确率达到 81.2%，AUC 从 0.512 升到 0.745。"
+    (auc,) = charts(drawn(tmp_path, source, claim, "TreeDraft 81.2 .745 .512"))
+    assert (auc.title, auc.unit) == ("AUC", "")
+    assert bars(auc) == [("Alpha", 0.512), ("Beta", 0.601), (NAME, 0.745)]
+
+
 @pytest.mark.parametrize("blank", [" ", "\u00a0", "\t"])
 def test_a_cell_full_of_blanks_is_read_in_time(blank: str) -> None:
     start = time.perf_counter()
@@ -1259,6 +1447,23 @@ def test_averages_and_differences_are_not_methods_but_diffusion_models_are(
         ("", "WER (%) ↓", "percent", "lower"),
         ("成本增益", "Cost gain", "times", "higher"),
         ("成本", "Cost (%)", "percent", ""),
+        ("", "Top-1 err. (%)", "percent", "lower"),
+        ("错误率", "Top-1 error (%)", "percent", "lower"),
+        ("", "Word error rate (%)", "percent", "lower"),
+        ("", "FID", "", "lower"),
+        ("", "Speed (ms)", "time", "lower"),
+        ("", "Inference speed (s/iter)", "", "lower"),
+        ("", "Speed (tok/s)", "", "higher"),
+        ("", "Speedup", "times", "higher"),
+        ("", "Attack success rate (%)", "percent", ""),
+        ("攻击成功率", "ASR", "percent", ""),
+        ("", "Accuracy loss", "", ""),
+        ("", "Accuracy drop (%)", "percent", ""),
+        ("", "Error reduction (%)", "percent", ""),
+        ("", "Error detection F1", "", ""),
+        ("", "Win/Loss", "", ""),
+        ("", "Time saved (h)", "time", ""),
+        ("", "Precision (bits)", "", ""),
         ("时延", "Latency reduction", "", ""),
         ("", "Score A", "", ""),
         ("", "Quality ↑ / Cost ↓", "", ""),

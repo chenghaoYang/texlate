@@ -30,6 +30,7 @@ _TEXT: Final = {
     "best": "表{number}里有这个数的一共{count}个，这里画的是最{side}的{most}个。",
     "best_and": "表{number}里有这个数的一共{count}个，这里画的是最{side}的{most}个，"
     "和标题说的这个。",
+    "near": "表{number}里有这个数的一共{count}个，这里画的是和标题说的这个最接近的{most}个。",
     "sizes": "表{number}里一共测了{count}档，这里画了其中{most}档。",
     "high": "高",
     "low": "低",
@@ -41,7 +42,8 @@ _LEVEL: Final = 0.8
 #: 封面上一级台阶的名字最宽这么多，以汉字计
 _LABEL: Final = 14
 
-DIGITS = re.compile(NUMBER)
+#: 一个数的数字部分；``.512`` 省了前面的零
+DIGITS = re.compile(rf"{NUMBER}|\.\d+")
 _ARROWS = re.compile(r"\s*[↑↓]")
 #: 表头末尾括号里的单位，另外写着
 _ASIDE = re.compile(r"\s*[(\[（][^()\[\]（）]*[)\]）]\s*$")
@@ -75,6 +77,7 @@ class Group:
 
     choice: Choice
     at: int
+    what: Quantity
     block: BarsBlock
 
     @property
@@ -114,15 +117,20 @@ def numbers_at(series: Series, at: int) -> list[Numeral]:
 
 def shown_as(headline: str, number: Numeral) -> str:
     """照标题的写法写另一个数：「728×」换成「9×」。"""
-    digits = DIGITS.search(number.text)
-    return DIGITS.sub(digits[0] if digits else "", headline, count=1)
+    found = DIGITS.search(number.text)
+    digits = found[0] if found else ""
+    whole = f"0{digits}" if digits.startswith(".") else digits
+    return DIGITS.sub(whole, headline, count=1)
 
 
 # ---------- 挑哪几个 ----------
 
 
 def chosen(series: Series, labels: list[str], what: Quantity) -> Choice | None:
-    """太多时，规模均匀地取，做法取最好的几个，标题说的那个总在；名字分不清时为空。"""
+    """太多时，规模均匀地取，做法取最好的几个，标题说的那个总在；名字分不清时为空。
+
+    看不出越高还是越低好的，取和标题那个最接近的：说成最好的，留下的可能正是最差的。
+    """
     count = len(series.picked)
     if not all(labels) or len({*labels}) != count:
         return None
@@ -151,8 +159,15 @@ def _evenly(series: Series) -> tuple[set[int], str]:
 
 
 def _best(series: Series, what: Quantity) -> tuple[set[int], str]:
-    low = what.better(series.head(series.at)) == "lower"
+    side = what.better(series.about(series.at))
     values = [number.value for number in numbers_at(series, series.at)]
+    if not side:
+        lead = series.lead
+        near = sorted(
+            range(len(values)), key=lambda n: (n != lead, abs(values[n] - values[lead]))
+        )
+        return {*near[:_MOST]}, _TEXT["near"].replace("{most}", str(_MOST - 1))
+    low = side == "lower"
     order = sorted(range(len(values)), key=values.__getitem__, reverse=not low)
     inside = series.lead in order[:_MOST]
     note = _TEXT["best" if inside else "best_and"]
@@ -173,7 +188,7 @@ class Source:
 
     def group(self, choice: Choice, at: int, what: Quantity) -> Group | None:
         """``choice`` 的第 ``at`` 格画成一组；有一个数没有印着，或说不清量的是什么时为空。"""
-        series, head = choice.series, choice.series.head(at)
+        series, head = choice.series, choice.series.about(at)
         cells, numbers = series.cells(at), numbers_at(series, at)
         title = what.name or _titled(series, at)
         if not title or any(number.part for number in numbers):
@@ -205,7 +220,7 @@ class Source:
             note=note + choice.fewer,
         )
         good = self.checked(block)
-        return Group(choice, at, good) if isinstance(good, BarsBlock) else None
+        return Group(choice, at, what, good) if isinstance(good, BarsBlock) else None
 
     def checked(self, block: Block) -> Block | None:
         """按各处一样的口径再核对一遍；有一处引文找不到，或数对不上时为空。"""
@@ -225,8 +240,11 @@ class Source:
 
 
 def _titled(series: Series, at: int) -> str:
-    """论点没说这一列叫什么时，照表头写。"""
-    names = (readable_name(entry, "") for entry in series.sheet.heads[at])
+    """论点没说这一列叫什么时，照表头写；在哪一组里也写上。"""
+    if not series.head(at):
+        return ""
+    entries = (*series.shared(at), *series.sheet.heads[at])
+    names = (readable_name(entry, "") for entry in entries)
     plain = (_ASIDE.sub("", _ARROWS.sub("", name)).strip() for name in names)
     return " · ".join(dict.fromkeys(filter(None, plain)))
 
