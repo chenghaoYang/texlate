@@ -241,7 +241,7 @@ def save_yaml(path: Path, terms: Mapping[str, str]) -> None:
     if not terms:
         path.unlink(missing_ok=True)
         return
-    atomic_write(path, _flat(terms))
+    atomic_write(path, _flat(terms).encode())
 
 
 def _flat(terms: Mapping[str, str]) -> str:
@@ -254,7 +254,8 @@ def _spare_handwritten(path: Path) -> None:
     if not path.is_file():
         return
     raw = path.read_bytes()
-    if raw == _flat(load_yaml(path)).encode():
+    # 旧版在 Windows 上写的平表用 CRLF 换行。
+    if raw.replace(b"\r\n", b"\n") == _flat(load_yaml(path)).encode():
         return
     spares = (path.with_name(f"{path.name}.bak{n or ''}") for n in count())
     atomic_write(next(spare for spare in spares if not spare.exists()), raw)

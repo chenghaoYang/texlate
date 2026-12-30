@@ -265,6 +265,15 @@ class TestSaveYaml:
             "glossary.yaml.bak1": second,
         }
 
+    def test_a_table_saved_with_windows_line_ends_is_not_handwritten(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "glossary.yaml"
+        path.write_bytes("agent: 智能体\r\nBERT: null\r\n".encode())
+        gl.save_yaml(path, {"agent": "代理"})
+        assert [file.name for file in tmp_path.iterdir()] == [path.name]
+        assert path.read_bytes() == "agent: 代理\n".encode()
+
     def test_empty_table_removes_the_file(self, tmp_path: Path) -> None:
         path = tmp_path / "glossary.yaml"
         gl.save_yaml(path, {"agent": "智能体"})
