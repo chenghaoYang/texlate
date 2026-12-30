@@ -66,6 +66,7 @@ SILENT: Final[Mapping[str, str]] = {
         """.split(),  # noqa: SIM905 -- 词表字面量
         "m",
     ),
+    "newcounter": "mo",
     **dict.fromkeys(
         """
         allowdisplaybreaks pagebreak nopagebreak nolinebreak footnotemark toprule

@@ -21,7 +21,6 @@ from texlate.server.reading.environments import (
 )
 from texlate.server.reading.floats import FloatReader
 from texlate.server.reading.limits import check
-from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
 from texlate.server.reading.texts import Text, TextReader, has_marks, has_words
@@ -461,17 +460,14 @@ class BlockReader:
         # 第一项之前通常只有间距设置，有译块才说明那里写了字
         first = _before(items[0].at, items[0].owner, start)
         out = self.flow(env, start, first) if self.paper.chunks_in(start, first) else []
-        options = self._arguments(env)
-        shown = self.view[slice(*options[0])] if options and options[0] else ""
         style = list_style(env.name, self.paper.environments)
-        marks = item_marks(shown, self._depth(env)) if style == "ordered" else None
         entries: list[Block] = []
         for item in items:
             entry: Block = {"type": "item", "at": item.at}
             if text := self._title(item.label):
                 entry["label"] = text
-            elif marks:
-                entry["mark"] = next(marks)
+            elif mark := self.paper.outline.marks.get(item.at):
+                entry["mark"] = mark
             entry["blocks"] = self._item(item)
             if entry["blocks"] or "label" in entry:
                 entries.append(entry)
@@ -514,16 +510,6 @@ class BlockReader:
             start, env = env.end, env.parent
             out += self.flow(env, start, min(item.end, env.inner_end))
         return out
-
-    def _depth(self, env: Env) -> int:
-        """外面还有几层有序列表。"""
-        custom = self.paper.environments
-        return sum(
-            kind_of(outer.name, custom) == "list"
-            and list_style(outer.name, custom) == "ordered"
-            for outer in env.ancestors()
-            if outer is not env
-        )
 
 
 def _before(at: int, owner: Env, after: int) -> int:

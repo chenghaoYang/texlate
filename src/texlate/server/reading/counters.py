@@ -32,7 +32,11 @@ _NESTING: Final = 5
 
 
 class Counters:
-    """一篇文档的全部计数器，缺省值与标准文档类一致。"""
+    r"""一篇文档的全部计数器，缺省值与标准文档类一致。
+
+    ``formats`` 是计数器名 → ``\the…`` 的定义。有序列表的计数器另有两条：前面加
+    ``label`` 的是条目前面的标记，加 ``ref`` 的是引用时显示的文字。
+    """
 
     def __init__(self) -> None:
         """章节、图表与子图之间预设清零关系。"""
@@ -42,6 +46,17 @@ class Counters:
             "subsubsection": r"\thesubsection.\arabic{subsubsection}",
             "subfigure": r"\alph{subfigure}",
             "subtable": r"\alph{subtable}",
+            "enumii": r"\alph{enumii}",
+            "enumiii": r"\roman{enumiii}",
+            "enumiv": r"\Alph{enumiv}",
+            "labelenumi": r"\theenumi.",
+            "labelenumii": r"(\theenumii)",
+            "labelenumiii": r"\theenumiii.",
+            "labelenumiv": r"\theenumiv.",
+            "refenumi": r"\theenumi",
+            "refenumii": r"\theenumi\theenumii",
+            "refenumiii": r"\theenumi(\theenumii)\theenumiii",
+            "refenumiv": r"\theenumi(\theenumii)\theenumiii\theenumiv",
         }
         self.children: dict[str, set[str]] = {
             "section": {"subsection"},
@@ -86,6 +101,7 @@ class Counters:
             return numeral(match["style"], self.values.get(match["name"], 0))
 
         text = _FORMAT.sub(replace, template)
+        text = re.sub(r"~|\\[ ,]", " ", text)
         return re.sub(r"\\[A-Za-z@]+\s*|[{}$]", "", text).strip()
 
 

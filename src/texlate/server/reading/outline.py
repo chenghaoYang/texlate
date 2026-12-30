@@ -14,14 +14,21 @@ from typing import TYPE_CHECKING, Final
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.counters import Counters
-from texlate.server.reading.environments import read_arguments, spec_of
+from texlate.server.reading.environments import (
+    kind_of,
+    list_style,
+    read_arguments,
+    spec_of,
+)
 from texlate.server.reading.limits import check
+from texlate.server.reading.listmarks import LEVELS, list_formats, list_setting
 from texlate.server.reading.mathrows import NUMBERED, ROW_NUMBERED, split_rows
 from texlate.server.reading.naming import Label
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
+    from texlate.server.reading.environments import EnvSpec
     from texlate.server.reading.source import PaperSource
 
 SECTIONS: Final = {
@@ -66,18 +73,20 @@ _TOKEN: Final = re.compile(
     r"\\(?:(?P<edge>begin|end)\s*\{(?P<env>[^{}]*)\}"
     rf"|(?P<section>{'|'.join(SECTIONS)})(?P<star>\*?)(?![A-Za-z@])"
     r"|(?P<caption>caption|subcaption|captionof)(?P<capstar>\*?)(?![A-Za-z@])"
-    r"|(?P<label>label)\s*\{(?P<key>[^{}]*)\}"
+    r"|(?P<label>label)\s*\{(?P<key>[^{}]*)\}|(?P<item>item)(?![A-Za-z@])"
     r"|(?P<appendix>appendix|appendices)(?![A-Za-z@])"
-    r"|(?P<count>setcounter|addtocounter)\s*\{(?P<counter>[^{}]*)\}\s*\{(?P<amount>[^{}]*)\}"
+    r"|(?P<count>setcounter|addtocounter)\s*\{(?P<counter>[^{}]*)\}"
+    r"\s*\{(?P<amount>[^{}]*(?:\{[^{}]*\})?)\}"
     r"|(?P<within>counterwithin|numberwithin)\*?\s*\{(?P<child>[^{}]*)\}\s*\{(?P<parent>[^{}]*)\}"
-    r"|(?P<format>renewcommand|def|gdef)\s*\{?\s*\\the(?P<which>[a-z]+)\s*\}?\s*(?=\{)"
+    r"|(?P<format>renewcommand|def|gdef)\s*\{?\s*\\(?:the|(?=labelenum))(?P<which>[a-z]+)"
+    r"\s*\}?\s*(?=\{)"
     r"|(?P<subfloat>subfloat|subfigure|phantomsubcaption)(?![A-Za-z@*])"
     r"|(?:captionsetup\s*\{[^{}]*?\btype\s*=\s*|def\s*\\@captype\s*\{)(?P<captype>[a-z]+))"
 )
 #: 每种记号由同名的 ``_on_…`` 方法处理；导言区里只有计数器设置和首页大图起作用。
 _KINDS: Final = (
     *("edge", "section", "caption", "subfloat", "label", "captype", "appendix"),
-    *("count", "within", "format"),
+    *("item", "count", "within", "format"),
 )
 _PREAMBLE_KINDS: Final = frozenset({"count", "within", "format"})
 #: 长表写明不编号的两种写法：选项里的一项，以及 pandoc 写在它前面的定义。
@@ -127,7 +136,7 @@ class Env:
     theorem: str = ""
     #: 其中题注的种类：figure、table、algorithm、listing 或 sub；空串表示随外层。
     caption: str = ""
-    #: 题注用哪个计数器；论文自己添的类型才与种类不同。
+    #: 里面的题注或条目用哪个计数器；题注的只在论文自己添的类型里与种类不同。
     counter: str = ""
 
     @property
@@ -199,28 +208,38 @@ class Outline:
     labels: dict[str, Label] = field(default_factory=dict)
     #: 公式环境起点 → 各编号行的编号。
     equations: dict[int, list[str]] = field(default_factory=dict)
+    #: 有序列表的 ``\\item`` → 它的标记，例如 ``(a)``；自己写了标记的不在其中。
+    marks: dict[int, str] = field(default_factory=dict)
     #: 定理类环境名 → 显示名。
     theorems: dict[str, str] = field(default_factory=dict)
     #: 附录从这里开始；没有附录时为 ``None``。
     appendix: int | None = None
 
 
-def read_outline(source: PaperSource) -> Outline:
-    """扫描全文一遍，得到环境树、章节、题注、标签与编号。"""
-    return _Walker(source).run()
+def read_outline(
+    source: PaperSource, custom: Mapping[str, EnvSpec] | None = None
+) -> Outline:
+    """扫描全文一遍，得到环境树、章节、题注、标签与编号；``custom`` 是论文自己定义的环境。"""
+    return _Walker(source, custom).run()
 
 
 class _Walker:
-    def __init__(self, source: PaperSource) -> None:
+    def __init__(
+        self, source: PaperSource, custom: Mapping[str, EnvSpec] | None
+    ) -> None:
         self.view = source.view
         self.source = source
+        self.custom = custom
         root = Env("document", source.body, source.body, source.end, source.end)
         self.out = Outline(root)
         self.env: Env = root
         self.counters = Counters()
-        #: 当前可被 ``\label`` 指向的对象，随环境结束恢复。
+        #: 当前可被 ``\label`` 指向的对象。
         self.current = Label("section", "", source.body)
-        self.saved: list[Label] = []
+        #: 各层环境开始之前的 ``current`` 与计数器格式，环境结束时恢复。
+        self.saved: list[tuple[Label, dict[str, str]]] = []
+        #: 各层最近一个有序列表在选项里写的样式。
+        self.styles: dict[str, dict[str, str]] = {}
         self.shared: dict[str, str] = {}
         self.types = _caption_types(self.view, source.packages)
         self.teasers = [
@@ -265,12 +284,14 @@ class _Walker:
     # ---------------------------------------------------------- 计数器
 
     def _on_count(self, match: re.Match[str]) -> None:
-        amount = re.sub(r"\\value\s*\{([^{}]*)\}?", "0", match["amount"]).strip()
+        values, amount = self.counters.values, match["amount"].strip()
+        if other := re.fullmatch(r"\\value\s*\{([^{}]*)\}", amount):
+            amount = str(values.get(other[1].strip(), ""))
         if not re.fullmatch(r"[-+]?\d{1,9}", amount):
             return
         name = match["counter"].strip()
-        base = self.counters.values.get(name, 0) if match["count"][0] == "a" else 0
-        self.counters.values[name] = base + int(amount)
+        base = values.get(name, 0) if match["count"][0] == "a" else 0
+        values[name] = base + int(amount)
 
     def _on_within(self, match: re.Match[str]) -> None:
         self.counters.within(match["child"].strip(), match["parent"].strip())
@@ -324,7 +345,7 @@ class _Walker:
             env.caption, env.counter = _typed(self.types[env.base])
         self.env.children.append(env)
         self.env = env
-        self.saved.append(self.current)
+        self.saved.append((self.current, self.counters.formats.copy()))
         if env.base in _LONG_TABLES:
             self._long_table(env)
         elif env.base in FIGURE_ENVS | TABLE_ENVS:
@@ -332,7 +353,11 @@ class _Walker:
         elif name in LISTING_ENVS:
             self._titled(env, "listing")
         elif name == "appendices":
+            values = self.counters.values
+            values["section before"] = values.get("section", 0)
             self._appendix(env.start)
+        elif list_style(name, self.custom) == "ordered":
+            self._ordered(env)
         elif theorem := self._theorem(env):
             env.theorem = theorem
             counter = self.shared[theorem]
@@ -344,9 +369,6 @@ class _Walker:
             self.current = Label("equation", number, env.start)
             self.counters.values["parentequation"] = self.counters.values["equation"]
             self.counters.values["equation"] = 0
-            self.counters.formats["equation#outer"] = self.counters.formats.get(
-                "equation", r"\arabic{equation}"
-            )
             self.counters.formats["equation"] = f"{number}\\alph{{equation}}"
 
     def _theorem(self, env: Env) -> str:
@@ -393,22 +415,59 @@ class _Walker:
         while (outer := self.env.parent) is not None:
             env, self.env = self.env, outer
             env.inner_end, env.end = match.start(), match.end()
-            self.current = self.saved.pop()
+            self.current, self.counters.formats = self.saved.pop()
             if env.name == name:
                 self._closed(env)
                 return
 
     def _closed(self, env: Env) -> None:
+        values = self.counters.values
         if env.name == "subequations":
-            values = self.counters.values
             values["equation"] = values.get("parentequation", 0)
-            self.counters.formats["equation"] = self.counters.formats.pop(
-                "equation#outer"
-            )
+        elif env.name == "appendices":
+            values["section"] = values["section before"]
         elif env.base in _LONG_TABLES:
             self._continued(env)
         elif env.name in NUMBERED:
             self._equation(env)
+
+    # ---------------------------------------------------------- 有序列表
+
+    def _ordered(self, env: Env) -> None:
+        """有序列表按层数取计数器，从头数起；写了 ``resume`` 的接着同一层的上一个数。"""
+        depth = sum(
+            list_style(outer.name, self.custom) == "ordered"
+            for outer in env.ancestors()
+        )
+        env.counter = counter = LEVELS[min(depth, len(LEVELS)) - 1]
+        signature = spec_of(env.name, self.custom).signature
+        spans, _ = read_arguments(self.view, env.inner, signature)
+        options = self.view[slice(*spans[0])] if spans and spans[0] else ""
+        formats = list_formats(options, counter)
+        resumed = re.search(r"(?:^|,)\s*resume(\*?)", options)
+        if resumed and resumed[1]:
+            formats = self.styles.get(counter, {}) | formats
+        elif not resumed:
+            first = re.fullmatch(r"\d{1,9}", list_setting(options, "start") or "")
+            self.counters.values[counter] = int(first[0]) - 1 if first else 0
+        self.styles[counter] = formats
+        self.counters.formats |= formats
+
+    def _on_item(self, match: re.Match[str]) -> None:
+        r"""有序列表的一项，后面的 ``\label`` 指向它；自己写了标记的不占编号。"""
+        owner = next(
+            (e for e in self.env.ancestors() if kind_of(e.name, self.custom) == "list"),
+            None,
+        )
+        (own,), _ = read_arguments(self.view, match.end(), "o")
+        if owner is None or not owner.counter or own:
+            return
+        self.counters.step(owner.counter)
+        self.out.marks[match.start()] = self.counters.show(f"label{owner.counter}")
+        number = self.counters.show(f"ref{owner.counter}")
+        self.current = Label("item", number, match.start())
+
+    # ---------------------------------------------------------- 长表与公式
 
     def _continued(self, env: Env) -> None:
         """长表每一页的表头都能写题注：留下首页的那条，其余只是重复。"""

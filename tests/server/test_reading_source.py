@@ -222,6 +222,94 @@ def test_panels_are_lettered_within_their_figure(tmp_path: Path, panels: str) ->
     assert [_number(outline, key) for key in "pfq"] == ["1b", "1", "2a"]
 
 
+@pytest.mark.parametrize(
+    ("body", "marks"),
+    [
+        pytest.param(
+            r"\begin{enumerate}\setcounter{enumi}{3}\item x\item y\end{enumerate}",
+            ["4.", "5."],
+            id="count set by hand",
+        ),
+        pytest.param(
+            r"\begin{enumerate}\item x\setcounter{kept}{\value{enumi}}\end{enumerate}"
+            r"\begin{enumerate}\setcounter{enumi}{\value{kept}}\item y\end{enumerate}",
+            ["1.", "2."],
+            id="count kept in between",
+        ),
+        pytest.param(
+            r"\begin{enumerate}\item x\item[own] y\item z\end{enumerate}",
+            ["1.", "2."],
+            id="item with its own label",
+        ),
+        pytest.param(
+            r"\begin{enumerate}\item x\begin{itemize}\item -\end{itemize}"
+            r"\begin{enumerate}\item y\end{enumerate}\item z\end{enumerate}",
+            ["1.", "(a)", "2."],
+            id="lists inside",
+        ),
+        pytest.param(
+            r"\begin{enumerate}[label=(\roman*)]\item x\item y\end{enumerate}"
+            r"\begin{enumerate}[resume*]\item z\end{enumerate}"
+            r"\begin{enumerate}[resume]\item z\end{enumerate}"
+            r"\begin{enumerate}\item z\end{enumerate}",
+            ["(i)", "(ii)", "(iii)", "4.", "1."],
+            id="continued",
+        ),
+        pytest.param(
+            r"\begin{enumerate}\renewcommand{\labelenumi}{(\Roman{enumi})}"
+            r"\item x\end{enumerate}\begin{enumerate}\item y\end{enumerate}",
+            ["(I)", "1."],
+            id="style of one list only",
+        ),
+        pytest.param(
+            r"\section{A}\begin{enumerate}[label=\thesection.\arabic*:, start=2]"
+            r"\item x\end{enumerate}\begin{enumerate}[(i), noitemsep, left=0pt]"
+            r"\item y\end{enumerate}",
+            ["1.2:", "(i)"],
+            id="style in the options",
+        ),
+    ],
+)
+def test_list_items_are_numbered_like_latex(
+    tmp_path: Path, body: str, marks: list[str]
+) -> None:
+    assert list(_outline(tmp_path, body).marks.values()) == marks
+
+
+def test_labels_on_list_items_give_the_number_of_the_item(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"""
+\section{A}
+\begin{enumerate}\item x\item\label{second} y
+\begin{enumerate}\item\label{inside} z\end{enumerate}\end{enumerate}
+\begin{enumerate}[label=(\alph*)]\item\label{styled} x\end{enumerate}
+\begin{enumerate}[label=(\alph*), ref=A\arabic*]\item\label{named} x\end{enumerate}
+\begin{itemize}\item\label{bullet} x\end{itemize}\label{after}
+""",
+    )
+    wanted = {"second": "2", "inside": "2a", "styled": "(a)", "named": "A1"}
+    wanted |= {"bullet": "1", "after": "1"}
+    assert {key: _number(outline, key) for key in wanted} == wanted
+
+
+def test_numbering_set_inside_an_environment_ends_with_it(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"""
+\section{A}
+\begin{figure}\renewcommand{\thesubfigure}{\Alph{subfigure}}
+\begin{subfigure}{1cm}\caption{a}\label{upper}\end{subfigure}\caption{A}\end{figure}
+\begin{figure}
+\begin{subfigure}{1cm}\caption{b}\label{lower}\end{subfigure}\caption{B}\end{figure}
+\begin{appendices}\section{X}\label{inside}\end{appendices}
+\section{C}\label{after}
+""",
+    )
+    wanted = {"upper": "1A", "lower": "2a", "inside": "A", "after": "2"}
+    assert {key: _number(outline, key) for key in wanted} == wanted
+
+
 def test_wrapped_algorithms_do_not_use_up_figure_numbers(tmp_path: Path) -> None:
     outline = _outline(
         tmp_path,
@@ -290,6 +378,7 @@ def _read(tex: str, lang: str = "en", **ph: str) -> list:
         "app": Label("section", "B", 0),
         "e": Label("equation", "7", 0),
         "l": Label("theorem", "4", 0, "Lemma"),
+        "i": Label("item", "(b)", 0),
     }
     return InlineReader(labels=labels).read(tex, table, lang)
 
@@ -327,6 +416,9 @@ def test_citations_keep_keys_and_notes() -> None:
         (r"\eqref{e}", "en", "(7)"),
         (r"\cref{e}", "zh", "式(7)"),
         (r"\Cref{l}", "zh", "引理4"),
+        (r"\ref{i}", "en", "(b)"),
+        (r"\cref{i}", "en", "Item (b)"),
+        (r"\cref{i}", "zh", "第(b)项"),
         (r"\ref{gone}", "en", "?"),
     ],
 )

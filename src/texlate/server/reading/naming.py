@@ -15,8 +15,9 @@ type Lang = Literal["en", "zh"]
 class Label:
     """可被引用的位置。
 
-    ``kind`` 为 section、equation、figure、table、algorithm、listing、sub 或 theorem；
-    定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、Prompt……）记在 ``name``。
+    ``kind`` 为 section、equation、figure、table、algorithm、listing、sub、item 或
+    theorem；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、Prompt……）记在
+    ``name``。
     """
 
     kind: str
@@ -32,7 +33,8 @@ _NAMES: Final = {
     "algorithm": ("Algorithm", "算法"),
     "listing": ("Listing", "代码"),
     "equation": ("Eq.", "式"),
-    "section": ("Section", "第"),
+    "section": ("Section", "第…节"),
+    "item": ("Item", "第…项"),
     "appendix": ("Appendix", "附录"),
 }
 _THEOREMS_ZH: Final = {
@@ -99,5 +101,6 @@ def ref_text(style: str, labels: Sequence[Label | None], lang: Lang) -> tuple[st
 
 
 def named(name: str, numbers: str) -> str:
-    """拼出「图 3」「Figure 3」；中文章节写作「第 3 节」。"""
-    return f"第 {numbers} 节" if name == "第" else f"{name} {numbers}".strip()
+    """拼出「图 3」「Figure 3」「第 3 节」。"""
+    before, _, after = name.partition("…")
+    return f"{before} {numbers} {after}".strip()

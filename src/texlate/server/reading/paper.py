@@ -117,8 +117,8 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
     source = load_source(base, main)
     if source is None:
         return None
-    outline = read_outline(source)
     environments = read_environments(f"{source.packages}\n{source.view}")
+    outline = read_outline(source, environments)
     adopt_boxes(source.view, outline, environments)
     chunks = [
         PlacedChunk(seq, kind, *at)
