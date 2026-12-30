@@ -67,7 +67,7 @@ export default function StoryPage(props: StoryPageProps) {
         props.story.blocks.some((block) => block.type === "papers");
 
     onMount(() => {
-        const unfold = createUnfold({ layer, cover, rest: [words, bar], dim });
+        const unfold = createUnfold({ layer, cover, words, bar, dim });
         const quiet = () => props.still() || calmMotion();
         if (quiet()) unfold.jump(1);
         else void unfold.go(1, props.card(false));
