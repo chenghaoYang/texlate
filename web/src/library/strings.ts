@@ -186,7 +186,7 @@ export const s = pick(
         empty: "论文库还是空的",
         emptyText: "翻译过的论文都会收在这里，随时可以接着读。",
         toTranslate: "翻译一篇论文",
-        toDiscover: "看看今日论文",
+        toCharts: "看看榜单",
         emptyGroup: (group: string) => `「${group}」里还没有论文`,
         emptyGroupText: "把论文拖到侧栏的这个分组上，或选中后按 G。",
         emptyUnfiled: "论文都归好类了",
@@ -383,7 +383,7 @@ export const s = pick(
         emptyText:
             "Every paper you translate is kept here, ready to pick up again.",
         toTranslate: "Translate a Paper",
-        toDiscover: "See Today’s Papers",
+        toCharts: "See the Charts",
         emptyGroup: (group: string) => `No papers in “${group}” yet`,
         emptyGroupText:
             "Drag papers onto this group in the sidebar, or select them and press G.",

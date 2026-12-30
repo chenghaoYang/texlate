@@ -757,11 +757,15 @@ describe("分组建议", () => {
 });
 
 describe("没有内容时", () => {
-    it("从来没有论文，指路去翻译或看今日", async () => {
+    it("从来没有论文，指路去翻译或看榜单", async () => {
         await openLibrary({ tasks: {} });
-        const empty = text($$(".ui-empty")[0]);
-        expect(empty).toContain("论文库还是空的");
-        expect(empty).toContain("翻译一篇论文");
+        const empty = $$(".today-plaque")[0];
+        expect(text(empty)).toContain("论文库还是空的");
+        const ways = [...empty.querySelectorAll("a")];
+        expect(ways.map((a) => [text(a), a.getAttribute("href")])).toEqual([
+            ["翻译一篇论文", "#/"],
+            ["看看榜单", "#/charts"],
+        ]);
     });
 
     it("空的分组说明怎么把论文放进来", async () => {
