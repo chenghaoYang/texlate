@@ -4,6 +4,7 @@ import { createComponent } from "solid-js";
 import { render as renderSolid } from "solid-js/web";
 import {
     needsGap,
+    tidy,
     tidySpaces,
     titleClauses,
     titleWords,
@@ -25,6 +26,13 @@ describe("tidySpaces", () => {
             "用GPT 4o生成120条数据",
         );
         expect(tidySpaces("提升 3.2% 以上")).toBe("提升3.2% 以上");
+    });
+
+    it("数和单位之间不断行，后面跟着的是一个词就照常断", () => {
+        expect(tidySpaces("省了 16 MiB 显存，每步 128.2 ms")).toBe(
+            "省了16\u00a0MiB显存，每步128.2\u00a0ms",
+        );
+        expect(tidySpaces("Top 5 baselines")).toBe("Top\u00a05 baselines");
     });
 
     it("短书名里的空格不让断行，长英文题名照常断", () => {
@@ -155,6 +163,12 @@ describe("typeset", () => {
         expect(sup.className).toBe("gap-0");
     });
 
+    it("脚注号里面是一个链接时，链接两侧也不留", () => {
+        const root = render("正文<sup><a>12</a></sup>所述");
+        expect(root.querySelector("sup")!.className).toBe("gap-0");
+        expect(root.querySelector("a")!.className).toBe("");
+    });
+
     it("换段后重新开始", () => {
         const root = render("<p>正文</p><p><b>Adam</b></p>");
         expect(root.querySelector("b")!.className).toBe("");
@@ -193,6 +207,116 @@ describe("typeset", () => {
             "<pre>f（《a》）</pre><p>调用<code>f（《a》）</code></p>",
         );
         expect(root.querySelector(".mark")).toBeNull();
+    });
+});
+
+describe("tidy", () => {
+    const tidied = (html: string) => {
+        const root = document.createElement("div");
+        root.innerHTML = html;
+        tidy(root);
+        return root.textContent;
+    };
+
+    it("空格落在加粗的边上也去掉，数和单位之间换成不断行的", () => {
+        expect(tidied("用 <b>Adam</b> 训练，占 <b>80 GB</b> 显存")).toBe(
+            "用Adam训练，占80\u00a0GB显存",
+        );
+        expect(tidied("运行 <code>sleep 5 s</code> 之后")).toBe(
+            "运行sleep 5 s之后",
+        );
+    });
+
+    it("数写成公式时，后面的单位一样跟着它", () => {
+        const number = '<span class="katex">13.7</span>';
+        expect(tidied(`从${number} s降到`)).toBe("从13.7\u00a0s降到");
+        expect(tidied(`设${math} is`)).toBe("设x is");
+    });
+});
+
+/** 几块拼成的公式，块与块之间可以换行；写法和 KaTeX 一样 */
+const formula = (...pieces: string[]) =>
+    `<span class="katex"><span class="katex-html">${pieces
+        .map((piece) => `<span class="katex-base">${piece}</span>`)
+        .join("")}</span></span>`;
+
+describe("公式的换行", () => {
+    /** 写在一行里的几段，公式里照旧能断的地方写成 | */
+    const kept = (html: string) => {
+        const root = render(html);
+        return [...root.querySelectorAll(".glue")]
+            .filter((el) => !el.parentElement?.closest(".glue"))
+            .map((el) => {
+                const line = el.cloneNode(true) as Element;
+                for (const free of line.querySelectorAll(".glue-free"))
+                    for (const piece of [...free.children]) piece.before("|");
+                return line.textContent;
+            });
+    };
+    const long = formula("s(x)=", "f(x_1,x_2)+", "g(y_1,y_2)");
+    const x = formula("x");
+
+    it.each([
+        ["两边的括号", `精度（${x}）很高`, ["（x）"]],
+        ["前面的引号", `称为“${x}”。`, ["“x”。"]],
+        ["收过空的括号和它后面的逗号", `（${x}），其余`, ["（x），"]],
+        ["脚注号和后面的标点", `最大值${x}<sup>3</sup>：`, ["x3："]],
+        ["连着写的字母、数字和连字符", `按top-${x}取`, ["-x"]],
+        ["一整个小数", `快<b>2.85${x}</b>，`, ["2.85x，"]],
+        [
+            "不换行的空格连着的几个词",
+            `用${x}H100\u00a0GPU。`,
+            ["xH100\u00a0GPU。"],
+        ],
+        ["前一个公式", `在（${x}${x}）内`, ["（xx）"]],
+        ["英文里的括号和句号", `it holds (${x}). Next`, ["(x)."]],
+        ["英文里的词尾", `${x}’s, and ${x}-shot-only`, ["x’s,", "x-shot-"]],
+    ])("%s和公式写在一行", (_, html, lines) => {
+        expect(kept(html)).toEqual(lines);
+    });
+
+    it("旁边是空格、汉字，或是另起头的标点时，照常可以换行", () => {
+        expect(kept(`令${x}为输入，${x}（见图）“${x} 等”`)).toEqual(["“x"]);
+        expect(kept(`用${x}，Adam优化`)).toEqual(["x，"]);
+    });
+
+    it("短的公式不从中间拆开，长的从第二块起还能断", () => {
+        expect(kept(`设${formula("b=", "64")}时`)).toEqual(["b=64"]);
+        expect(kept(`设${long}时`)).toEqual([]);
+        expect(kept(`（${long}）`)).toEqual([
+            "（s(x)=|f(x_1,x_2)+|g(y_1,y_2)）",
+        ]);
+    });
+
+    it("表格里的短公式照旧能断，格子才收得窄", () => {
+        expect(
+            kept(
+                `<table><tr><td>${formula("b=", "64")}</td></tr></table>（${formula("b=", "64")}）`,
+            ),
+        ).toEqual(["（b=64）"]);
+    });
+
+    it("拆开的地方原来有间隙的，补在外面那层上", () => {
+        const classes = (html: string) => {
+            const root = render(html);
+            return [".glue", ".katex"].map(
+                (name) => root.querySelector(name)!.className,
+            );
+        };
+        expect(classes(`约3${x}快`)).toEqual(["glue gap-s", "katex gap-e"]);
+        expect(classes(`第${x}th个`)).toEqual(["glue gap-e", "katex gap-s"]);
+        expect(classes(`令${x}，再`)).toEqual(["glue", "katex gap-s"]);
+    });
+
+    it("文字不变，重复调用结果相同", () => {
+        const html = `约3${x}，“${x}”（${long}），见<b>${x}</b>。`;
+        const root = render(html);
+        const plain = document.createElement("div");
+        plain.innerHTML = html;
+        expect(root.textContent).toBe(plain.textContent);
+        const once = root.innerHTML;
+        typeset(root);
+        expect(root.innerHTML).toBe(once);
     });
 });
 
