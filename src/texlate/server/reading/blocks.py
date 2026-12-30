@@ -140,8 +140,10 @@ class BlockReader:
         """在空行处收尾，让 ``para`` 指向 ``end`` 之前的最后一段；返回 ``end``。"""
         pos = max([para.start, *(b for _, b in para.holes)])
         for match in _BREAK.finditer(self.view, pos, end):
-            if self._chunk_at(match.start()) or self._in_argument(
-                para.start, match.start()
+            if (
+                self._chunk_at(match.start())
+                or self.paper.source.defined(match.start())
+                or self._in_argument(para.start, match.start())
             ):
                 continue
             self._flush(para, match.start(), out)

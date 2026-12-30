@@ -277,10 +277,9 @@ class _Walker:
 
     def _applies(self, match: re.Match[str]) -> bool:
         """写在定义里的要等用到时才起作用；导言区里只看编号设置和首页大图。"""
-        at = match.start()
-        if at < self.source.body and _kind(match) not in _PREAMBLE_KINDS:
+        if match.start() < self.source.body and _kind(match) not in _PREAMBLE_KINDS:
             return self._teaser(match)
-        return all(start == at for start, _ in self.source.definitions(at, at + 1))
+        return not self.source.defined(match.start())
 
     def _teaser(self, match: re.Match[str]) -> bool:
         r"""导言区里的首页大图：它的题注与标签。

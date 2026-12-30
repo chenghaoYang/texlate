@@ -17,11 +17,59 @@ from texlate.server.reading.limits import check
 if TYPE_CHECKING:
     from collections.abc import Container, Iterator, Mapping, Sequence
 
-_DEFINE = re.compile(
-    r"\\(?P<cmd>newcommand|renewcommand|providecommand|DeclareRobustCommand"
-    r"|NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand"
-    r"|DeclareDocumentCommand|DeclareMathOperator|def|gdef|let|DeclarePairedDelimiter)"
-    r"(?P<star>\*?)(?![A-Za-z@])"
+_COMMANDS: Final = (
+    "newcommand",
+    "renewcommand",
+    "providecommand",
+    "DeclareRobustCommand",
+    "NewDocumentCommand",
+    "RenewDocumentCommand",
+    "ProvideDocumentCommand",
+    "DeclareDocumentCommand",
+    "DeclareMathOperator",
+    "DeclarePairedDelimiter",
+    "def",
+    "gdef",
+    "let",
+)
+_DEFINE = re.compile(rf"\\(?P<cmd>{'|'.join(_COMMANDS)})(?P<star>\*?)(?![A-Za-z@])")
+#: 命令以外的定义与版面设置 → 后面的参数：``m`` 是花括号或单个命令，``o`` 是方括号。
+_OTHERS: Final = {
+    name: signature
+    for signature, names in {
+        "m": "newif newlength newdimen newcount newskip newtoks newsavebox",
+        "om": (
+            "newmdenv declaretheoremstyle DeclareFloatingEnvironment"
+            " fancyhead fancyfoot fancyhf lhead chead rhead lfoot cfoot rfoot"
+        ),
+        "omo": "declaretheorem",
+        "omoo": "DeclareCaptionType",
+        "omomm": "lstdefinelanguage",
+        "omoom": "newtcolorbox renewtcolorbox newtcblisting renewtcblisting newtcbox",
+        "ommm": "NewTColorBox DeclareTColorBox NewTCBListing DeclareTCBListing",
+        "ommmm": "newtcbtheorem renewtcbtheorem",
+        "ommmmm": "patchcmd",
+        "mm": (
+            "edef xdef lstdefinestyle mdfdefinestyle floatname newaliascnt"
+            " fancypagestyle AtBeginEnvironment AtEndEnvironment AddToHook"
+            " appto gappto g@addto@macro"
+        ),
+        "mmm": "newlist renewlist",
+        "mmmm": (
+            "NewDocumentEnvironment RenewDocumentEnvironment"
+            " ProvideDocumentEnvironment DeclareDocumentEnvironment apptocmd pretocmd"
+        ),
+        "mmmo": "newfloat",
+        "mmmmo": "titlespacing",
+        "momo": "newtheorem spnewtheorem",
+        "moom": "newcolumntype",
+        "moomm": "newenvironment renewenvironment lstnewenvironment",
+        "mommmmo": "titleformat",
+    }.items()
+    for name in names.split()
+}
+_DEFINING = re.compile(
+    rf"\\(?P<cmd>{'|'.join((*_COMMANDS, *_OTHERS))})\*?(?![A-Za-z@])"
 )
 #: 展开最多几层，又最多让文字变长多少，防止互相调用的命令无限膨胀。
 _MAX_DEPTH: Final = 12
@@ -62,9 +110,43 @@ def _definitions(view: str) -> Iterator[tuple[re.Match[str], str, Macro, int]]:
             yield match, *found
 
 
+def _definition_end(text: str, pos: int) -> int | None:
+    """``pos`` 处的定义写到哪里；不是定义，或者读不懂时为 ``None``。"""
+    match = _DEFINING.match(text, pos)
+    if match is None:
+        return None
+    if signature := _OTHERS.get(match["cmd"]):
+        return _skip(text, match.end(), signature)
+    found = _READERS.get(match["cmd"], _latex_definition)(text, match.end())
+    return found[2] if found else None
+
+
 def definition_spans(view: str) -> list[tuple[int, int]]:
-    """按先后给出每条命令定义所占的区间；定义本身没有可见内容。"""
-    return [(match.start(), end) for match, _, _, end in _definitions(view)]
+    """按先后给出每条定义所占的区间，套在另一条里面的不单列。定义本身没有可见内容。"""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while match := _DEFINING.search(view, pos):
+        pos = match.end()
+        if end := _definition_end(view, match.start()):
+            spans.append((match.start(), end))
+            pos = end
+    return spans
+
+
+def _skip(text: str, pos: int, signature: str) -> int:
+    """越过这样写的一串参数；写得不全时停在缺的地方。"""
+    for kind in signature:
+        at = ws_skip(text, pos)
+        if kind == "o":
+            end = match_bracket(text, at) if text[at : at + 1] == "[" else pos
+        elif text[at : at + 1] == "\\":
+            end = read_cmd_name(text, at)[1]
+        else:
+            end = match_brace(text, at)
+        if end is None:
+            break
+        pos = end
+    return pos
 
 
 def read_macros(view: str) -> dict[str, Macro]:
@@ -211,7 +293,7 @@ def expand(
     *,
     keep: Container[str] = (),
 ) -> str:
-    """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。
+    """反复展开 ``text`` 里的自定义命令，去掉其中的定义；``keep`` 中的名字与不能替换的保持原样。
 
     参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。越展开越长时，放不下
     的命令原样留着，文字一个也不丢。
@@ -235,6 +317,9 @@ def _expand_once(
         check()
         out.append(text[pos:at])
         name, end = read_cmd_name(text, at)
+        if defined := _definition_end(text, at):
+            pos = defined
+            continue
         macro = macros.get(name)
         usable = macro is not None and name not in keep and macro.simple
         args = read_arguments(text, end, macro) if macro and usable else None

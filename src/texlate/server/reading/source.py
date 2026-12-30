@@ -121,7 +121,7 @@ class PaperSource:
         for run in self._runs:
             self._by_file.setdefault(run.file, []).append(run)
         for match in _STEP.finditer(self.view, self.body, self.end):
-            if not self.definitions(*match.span()):
+            if not self.defined(match.start()):
                 self._steps.setdefault(match[1], []).append(match.start())
 
     def locate(self, file: str, offset: int) -> int | None:
@@ -159,13 +159,16 @@ class PaperSource:
         }
 
     def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
-        """与这一段有重叠的定义；定义本身没有可见内容，里面写的要到用时才起作用。"""
-        first = bisect_right(self._definitions, start, key=_first)
-        if first and self._definitions[first - 1][1] > start:
-            first -= 1
-        return self._definitions[
-            first : bisect_left(self._definitions, end, key=_first)
-        ]
+        """从这一段里开始的定义；它们没有可见内容。"""
+        first, last = (
+            bisect_left(self._definitions, at, key=_first) for at in (start, end)
+        )
+        return self._definitions[first:last]
+
+    def defined(self, pos: int) -> bool:
+        """``pos`` 是不是在一条定义里面，那里写的要等用到时才算；开头的命令不算在里面。"""
+        index = bisect_left(self._definitions, pos, key=_first)
+        return index > 0 and pos < self._definitions[index - 1][1]
 
     @property
     def files(self) -> set[str]:

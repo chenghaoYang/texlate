@@ -233,6 +233,34 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\newenvironment{hint}[1][Hint]{\\begin{quote}\n\n #1}{\\end{quote}}",
+        r"\NewDocumentEnvironment{hint}{m}{\begin{quote}#1}{\end{quote}}",
+        r"\newtheorem*{note}{Note}\newtheorem{claim}{Claim}[section]",
+        r"\newtcolorbox{prompt}[2][]{colback=gray, title=#2, #1}",
+        r"\lstdefinestyle{mine}{frame=tb}\lstdefinelanguage{mine}{keywords={a}}",
+        r"\newcolumntype{L}[1]{>{\raggedright}p{#1}}",
+        r"\newlength\gap\setlength\gap{2pt}\newif\ifdraft",
+        r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Prompt}",
+        r"\titleformat{\section}{\bfseries}{Part \thesection}{1em}{}",
+        r"\titlespacing*{\section}{0pt}{1ex}{1ex}\pagenumbering{arabic}",
+        r"\pagestyle{fancy}\fancyhead[L]{Draft}\lhead{Preprint}\cfoot{\thepage}",
+        r"\newcommand{\plot}{\section{One}\includegraphics{a}}",
+        r"\newcommand{\more}{\renewcommand{\thefigure}{S\arabic{figure}}}\more",
+    ],
+)
+def test_definitions_in_the_text_print_nothing(tmp_path: Path, definition: str) -> None:
+    document = read_paper(
+        tmp_path,
+        f"{LONG}\n\n{definition}\n{LONG}",
+        translate=lambda english: english.replace("Every", "译Every"),
+        a_png="",
+    )
+    assert sketch(document["blocks"]) == [f"译{LONG}"] * 2
+
+
 def test_text_spanning_both_columns_is_read_like_any_other(tmp_path: Path) -> None:
     lines = _lines(tmp_path, f"\\twocolumn[\\section{{Top}}\n{LONG}]\n\n{LONG}")
     assert lines == ["# 1 EN Top", f"EN {LONG}", f"译{LONG}"]

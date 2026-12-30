@@ -109,7 +109,7 @@ class TextReader:
             return ""
         source = self.paper.source
         cuts = [(a, b, " ") for a, b in holes if a < end and b > start]
-        cuts += [(a, b, "") for a, b in source.definitions(start, end) if a >= start]
+        cuts += [(a, b, "") for a, b in source.definitions(start, end)]
         cuts += [
             (at, stop, mark("EQ", at))
             for at, (stop, _) in self.equations.items()
