@@ -243,15 +243,11 @@ function section(
 
 // ---------------------------------------------------------------- 图、表、算法
 
-function caption(
-    block: Of<"float"> | Of<"table">,
-    kind: keyof typeof NAMES,
-    number: string,
-    sheet: Sheet,
-): HTMLElement | null {
+function caption(block: Of<"float">, sheet: Sheet): HTMLElement | null {
+    const { number, name = NAMES[block.kind] } = block;
     if (!block.caption && !number) return null;
     const lead: Lead | undefined = number
-        ? (lang) => bold("read-cap-no", `${NAMES[kind][lang]} ${number}`)
+        ? (lang) => bold("read-cap-no", `${name[lang]} ${number}`)
         : undefined;
     const text = block.caption ?? { en: [], zh: [], seq: null };
     return pair(el("figcaption", "read-cap"), "div", text, sheet, lead);
@@ -261,7 +257,7 @@ function float(block: Of<"float">, sheet: Sheet): HTMLElement {
     const box = el("figure", "read-float");
     box.dataset.kind = block.kind;
     const inner = flow(block.blocks, sheet);
-    const words = caption(block, block.kind, block.number, sheet);
+    const words = caption(block, sheet);
     // 图注在图下，表注与算法名在上
     if (block.kind === "figure") box.append(...inner, words ?? "");
     else box.append(words ?? "", ...inner);

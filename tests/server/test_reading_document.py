@@ -9,7 +9,7 @@ from functools import partial
 from http import HTTPStatus
 from itertools import pairwise
 from time import thread_time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import mk_task_row, reg_artifact, store_call
@@ -856,10 +856,77 @@ def test_float_types_added_by_the_paper_do_not_count_as_figures(
     )
     assert lines == [
         f"译{LONG} See <Prompt 1>.",
-        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
-        *("figure : 译The steps of the method.", "  a.png"),
+        *("Prompt 1: 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("Scheme 1: 译The steps of the method.", "  a.png"),
         *("figure 1: 译A picture of it.", "  a.png"),
     ]
+
+
+def _named(folder: Path, naming: str, env: str) -> tuple[str, dict[str, Any]]:
+    r"""（正文里 ``\cref`` 显示的，被引用的那块）；``naming`` 写在导言区。"""
+    body = rf"\caption{{What we sent.}}\label{{x}}{LONG}"
+    if env == "lstlisting":
+        body = "[caption={What we sent.},label=x]\nPlease sort.\n"
+    document = read_paper(
+        folder,
+        rf"{LONG} See \cref{{x}}." + "\n\n" + rf"\begin{{{env}}}{body}\end{{{env}}}",
+        rf"\usepackage{{caption,cleveref,listings,newfloat}}{naming}",
+    )
+    text, block = document["blocks"]
+    return said(text["text"]).partition("See ")[2], block
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "name"),
+    [
+        (r"\renewcommand{\lstlistingname}{Prompt}", "lstlisting", "Prompt"),
+        (r"\floatname{algorithm}{Procedure}", "algorithm", "Procedure"),
+        (r"\SetAlgorithmName{Protocol}{protocol}{}", "algorithm", "Protocol"),
+        (r"\captionsetup[table]{font={small},name={Data Card}}", "table", "Data Card"),
+        (r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Input}", "prompt", "Input"),
+        (r"\DeclareCaptionType[within=none]{prompt}[Input]", "prompt", "Input"),
+        (r"\DeclareFloatingEnvironment[name=Input]{prompt}", "prompt", "Input"),
+    ],
+)
+def test_captions_and_references_use_the_name_given_by_the_paper(
+    tmp_path: Path, naming: str, env: str, name: str
+) -> None:
+    ref, block = _named(tmp_path, naming, env)
+    assert ref == f"<{name} 1>."
+    assert (block["name"], block["number"]) == ({"en": name, "zh": name}, "1")
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "ref"),
+    [
+        (r"\renewcommand{\figurename}{Fig.}", "figure", "<图1>."),
+        (r"\def\tablename{TABLE}\captionsetup{name=Fig.}", "table", "<表1>."),
+        (r"\renewcommand{\figurename}{\small Figure}", "figure", "<图1>."),
+    ],
+)
+def test_other_spellings_of_figure_and_table_are_no_new_names(
+    tmp_path: Path, naming: str, env: str, ref: str
+) -> None:
+    shown, block = _named(tmp_path, naming, env)
+    assert shown == ref
+    assert "name" not in block
+
+
+def test_a_new_name_for_captions_holds_from_there_on(tmp_path: Path) -> None:
+    figure = r"\begin{figure}%s\caption{A picture.}\end{figure}" + "\n"
+    lines = _lines(
+        tmp_path,
+        figure % r"\captionsetup{name=Box}"
+        + figure % ""
+        + r"\extended "
+        + figure % ""
+        + r"\renewcommand\figurename{Figure}"
+        + figure % "",
+        r"\usepackage{caption}\newcommand{\extended}{\setcounter{figure}{0}"
+        r"\renewcommand{\figurename}{Extended Data Figure}}",
+    )
+    names = [line.partition(":")[0] for line in lines]
+    assert names == ["Box 1", "figure 2", "扩展数据图 1", "figure 2"]
 
 
 _OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"
