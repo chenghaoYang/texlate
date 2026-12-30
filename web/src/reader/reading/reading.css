@@ -443,10 +443,10 @@
 
 .read-float {
     margin-block: calc(var(--read-em) * 2);
-    /* 自己写上纸色，图里的白底才能融进来；浏览器会把半透明的一层单独画 */
-    background: var(--read-paper);
 }
 .read-rows {
+    /* 自己写上纸色，图里的白底才能融进来；浏览器会把半透明的一层单独画 */
+    background: var(--read-paper);
     display: grid;
     gap: calc(var(--read-em) * 0.9);
     justify-items: center;

@@ -14,6 +14,7 @@ import {
 import type { ReadingDocument, ReadingSpot } from "../../api/client";
 import { prepare } from "../../typography/faces";
 import { holdPlace } from "../../typography/hold";
+import { paintSelection } from "../../typography/selection";
 import {
     focusMode,
     fonts,
@@ -269,6 +270,11 @@ export default function ReadingPane(props: Props) {
         },
     });
 
+    paintSelection(
+        () => scroller,
+        () => article,
+    );
+
     // ---------- 滚动、目录与进度 ----------
 
     let looking = 0;
@@ -469,7 +475,7 @@ export default function ReadingPane(props: Props) {
             >
                 <article
                     ref={(node) => (article = node)}
-                    class="read-page"
+                    class="read-page ty-sheet"
                     classList={{ ready: ready() }}
                 >
                     <div ref={(node) => (gauge = node)} />
