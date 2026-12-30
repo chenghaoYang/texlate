@@ -156,7 +156,7 @@
     animation: ui-fade-in 0.4s ease-out;
 }
 
-/* 还没写过，或者没读到：一段话摆在正中，不留目录的位置 */
+/* 还没写过、没写成，或者没读到：一段话摆在正中，不留目录的位置 */
 .insight-page.blank {
     display: grid;
     flex: 1;
@@ -169,6 +169,10 @@
 }
 .insight-page.blank .ui-empty {
     margin-block: 8vh;
+}
+/* 下面还有问过的问题时，对着正文那么宽的一栏居中 */
+.insight-page:not(.blank) .ui-empty {
+    margin-left: max(0px, (min(100%, var(--line)) - 440px) / 2);
 }
 .insight-page.blank ~ .insight-composer {
     padding-inline: max(24px, 50cqw - 342px);
@@ -282,7 +286,7 @@
 
 /* ---------- 追问 ---------- */
 
-.insight-article + .insight-section {
+:is(.insight-article, .insight .ui-empty) + .insight-section {
     margin-top: 40px;
     padding-top: 28px;
     border-top: 1px solid var(--hairline);
