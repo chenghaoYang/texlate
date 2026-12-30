@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING, Final
 from texlate.server.explore.brief import spans
 from texlate.server.explore.extract import Assignment, Evidence, extract
 from texlate.server.explore.meanwhile import glimpses
-from texlate.server.explore.numerals import claimed, numerals, stated
+from texlate.server.explore.numerals import claimed
 from texlate.server.explore.plan import MOST_PAPERS
 from texlate.server.explore.retrieval import choose_pages, compact
 from texlate.server.explore.skimming import summary
 from texlate.server.explore.threads import Reading
 from texlate.server.explore.together import together
+from texlate.server.explore.weighing import weigh_numbers
 from texlate.server.local_agents import AgentError
 from texlate.server.schemas.blocks import Cite
 from texlate.server.schemas.explore import AskQuote
@@ -153,7 +154,7 @@ class Study:
                 # 补读时，上次断掉以前摘到的已经在里面。
                 if all(evidence.quote != known.quote for known in reading.quotes):
                     reading.quotes.append(evidence)
-                step.quotes.append(_shown(evidence))
+                step.quotes.append(_shown(evidence, task.pages))
                 step.detail = steps.passage(evidence)
 
             def thinking(tokens: int) -> None:
@@ -217,15 +218,16 @@ class Study:
         return count
 
 
-def _shown(evidence: Evidence) -> AskQuote:
+def _shown(evidence: Evidence, pages: Pages) -> AskQuote:
     """步骤里给读者看的一条摘录。"""
     cite = Cite(
         paper=evidence.paper,
         page=evidence.page,
         quote=evidence.quote,
         found=True,
-        numbers=stated(claimed(evidence.says), numerals(evidence.quote)),
     )
+    page = pages.pages.get(evidence.page or 0, evidence.quote)
+    weigh_numbers(cite, claimed(evidence.says), page)
     return AskQuote(says=evidence.says, at=evidence.at, cite=cite)
 
 

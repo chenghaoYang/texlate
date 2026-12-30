@@ -150,3 +150,18 @@ class TestServerSaltEmpty:
     def test_valid_file_kept(self, tmp_path: Path) -> None:
         (tmp_path / "server_salt").write_text("deadcafe", encoding="utf-8")
         assert server_salt(tmp_path) == "deadcafe"
+
+    def test_file_that_cannot_be_read_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """读不出来不等于没有：换一份盐，每个租户都会对不上原来的数据。"""
+
+        def refuse(*_: object, **__: object) -> str:
+            raise PermissionError
+
+        (tmp_path / "server_salt").write_text("deadcafe", encoding="utf-8")
+        with monkeypatch.context() as patch:
+            patch.setattr(type(tmp_path), "read_text", refuse)
+            with pytest.raises(PermissionError):
+                server_salt(tmp_path)
+        assert server_salt(tmp_path) == "deadcafe"

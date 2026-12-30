@@ -534,7 +534,8 @@ main.page.headed.ask {
     font: inherit;
 }
 /* 没用上的论文，紧跟在过程后面 */
-.ask-process ~ .ask-aside {
+.ask-process ~ .ask-aside,
+.ask-aside + .ask-aside {
     margin-top: 4px;
 }
 /* 正在重答：上一次的半份先淡下去，新的写出来就换掉 */

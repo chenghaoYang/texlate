@@ -13,7 +13,7 @@ import Question from "./Question";
 import { isHalted } from "./session";
 import Sources, { sourcesOf } from "./Sources";
 import { s } from "./strings";
-import { unused } from "./unused";
+import { lost, unused } from "./unused";
 
 /** 问题超过这么多字，标题小一号；再长四倍的是一段话，只比正文大一点 */
 const LONG = 42;
@@ -103,9 +103,9 @@ export default function Turn(props: {
                             onResume={props.onResume}
                         />
                     </Show>
-                    <Show when={props.turn.dropped}>
-                        <p class="ask-aside">{s.dropped(props.turn.dropped)}</p>
-                    </Show>
+                    <For each={lost(props.turn)}>
+                        {(line) => <p class="ask-aside">{line}</p>}
+                    </For>
                     <Show when={props.onAsk && props.turn.followups.length}>
                         <section class="ask-next">
                             <h2>{s.next}</h2>

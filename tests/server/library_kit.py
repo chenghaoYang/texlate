@@ -1,9 +1,12 @@
-"""论文库测试的共用件：执行一次编辑，并核对答复与重新读到的一致。"""
+"""论文库测试的共用件：摆一篇上传的 PDF；执行一次编辑，并核对答复与重新读到的一致。"""
 
 from __future__ import annotations
 
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
+
+from conftest import force_status, mk_task_row, reg_artifact, store_call
 
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
@@ -12,6 +15,21 @@ if TYPE_CHECKING:
 def _suggestions(view: dict[str, Any]) -> dict[str, Any]:
     papers = view["papers"].items()
     return {task: paper["suggestion"] for task, paper in papers if paper["suggestion"]}
+
+
+def published_pdf(client: TestClient) -> str:
+    """上传的 PDF，译完已经发布；原文是 ``builds/rev-1-babeldoc/en.pdf``。"""
+    store = client.app.state.store
+    row = store_call(
+        client, partial(mk_task_row, store, kind="upload_pdf", title="LUMEN")
+    )
+    tid = row["id"]
+    store_call(client, partial(store.tasks.update_fields, tid, published_rev=1))
+    force_status(client, tid, "done")
+    folder = "builds/rev-1-babeldoc"
+    reg_artifact(client, tid, "dual_json", f"{folder}/dual.json", b'{"chunks":[]}')
+    reg_artifact(client, tid, "en_pdf", f"{folder}/en.pdf")
+    return tid
 
 
 def read_library(client: TestClient) -> dict[str, Any]:

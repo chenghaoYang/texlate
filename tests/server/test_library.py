@@ -18,7 +18,7 @@ from conftest import (
     reg_artifact,
     store_call,
 )
-from library_kit import edit_library
+from library_kit import edit_library, published_pdf
 from reading_kit import scan_paper, write_paper
 
 from texlate.pipeline.tex_base import parse_base
@@ -259,24 +259,10 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
     assert paper["sections"][0]["original"] == "Training"
 
 
-def _published_pdf(client: TestClient) -> str:
-    store = client.app.state.store
-    row = store_call(
-        client, partial(mk_task_row, store, kind="upload_pdf", title="LUMEN")
-    )
-    tid = row["id"]
-    store_call(client, partial(store.tasks.update_fields, tid, published_rev=1))
-    force_status(client, tid, "done")
-    folder = "builds/rev-1-babeldoc"
-    reg_artifact(client, tid, "dual_json", f"{folder}/dual.json", b'{"chunks":[]}')
-    reg_artifact(client, tid, "en_pdf", f"{folder}/en.pdf")
-    return tid
-
-
 def test_uploaded_pdf_indexes_original_without_guessing_positions(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tid = _published_pdf(client)
+    tid = published_pdf(client)
     layout = (
         "LUMEN: Field Sensors for Mountain Weather\n"
         "MIRA EXAMPLE, Sample Observatory\nALVA ÉCHANTILLON, Example University\n"
@@ -338,7 +324,7 @@ def test_uploaded_pdf_takes_its_translated_title_from_the_same_place(
         name = Path(command[-2]).name
         return 0, pages[name] if "-bbox-layout" in command else "", 0.1, False
 
-    tid = _published_pdf(client)
+    tid = published_pdf(client)
     store = client.app.state.store
     folder = "builds/rev-1-babeldoc"
     reg_artifact(client, tid, "zh_pdf", f"{folder}/zh.pdf")
@@ -353,7 +339,7 @@ def test_uploaded_pdf_takes_its_translated_title_from_the_same_place(
 def test_uploaded_pdf_without_poppler_keeps_title_index(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tid = _published_pdf(client)
+    tid = published_pdf(client)
     monkeypatch.setattr(library_index, "find_tool", lambda _: None)
     paper = client.get("/api/library").json()["papers"][tid]
     assert paper["abstract"] == ""

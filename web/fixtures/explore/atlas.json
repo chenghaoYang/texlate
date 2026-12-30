@@ -741,7 +741,8 @@
             "quote": "It first samples a diverse set of reasoning paths instead of only taking the greedy one, and then selects the most consistent answer by marginalizing out the sampled reasoning paths.",
             "paper": "arxiv:2203.11171",
             "found": true,
-            "numbers": false
+            "numbers": false,
+            "said": []
           }
         ]
       },
@@ -757,7 +758,8 @@
             "quote": "which generalizes over the popular Chain of Thought approach to prompting language models, and enables exploration over coherent units of text (thoughts) that serve as intermediate steps toward problem solving.",
             "paper": "arxiv:2305.10601",
             "found": true,
-            "numbers": false
+            "numbers": false,
+            "said": []
           }
         ]
       },
@@ -781,7 +783,8 @@
             "quote": "process supervision significantly outperforms outcome supervision when training models to solve problems from the challenging MATH dataset.",
             "paper": "arxiv:2305.20050",
             "found": true,
-            "numbers": false
+            "numbers": false,
+            "said": []
           }
         ]
       },
@@ -1381,7 +1384,8 @@
             "quote": "QLoRA backpropagates gradients through a frozen, 4-bit quantized pretrained language model into Low Rank Adapters (LoRA).",
             "paper": "arxiv:2305.14314",
             "found": true,
-            "numbers": false
+            "numbers": false,
+            "said": []
           }
         ]
       },

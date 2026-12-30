@@ -6,13 +6,13 @@ import json
 import logging
 import re
 from collections import Counter, defaultdict
-from contextlib import suppress
 from html import unescape
 from itertools import pairwise
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import UnreadableError, read_saved
 from texlate.core.sandbox import find_tool, run_process
 from texlate.server._common import confine_task_path, published_input_root
 from texlate.server.bibexport import clean_bib_text
@@ -165,11 +165,9 @@ def _headings(
             continue
         name = c["src_file"]
         if name not in sources:
-            # 源文件仅用于辨认层级，读不到时仍可用数据库中的标题。
-            sources[name] = b""
-            with suppress(OSError):
-                if path := confine_task_path(base, name):
-                    sources[name] = path.read_bytes()
+            # 源文件仅用于辨认层级，没有时仍可用数据库中的标题。
+            path = confine_task_path(base, name)
+            sources[name] = (read_saved(path, "论文源文件") if path else None) or b""
         start = c["byte_start"]
         match = _HEADING.search(sources[name][max(0, start - 256) : start])
         original = said(c, "en")
@@ -188,14 +186,15 @@ def _headings(
 
 def _positions(dual: Path) -> dict[str, tuple[int, float]]:
     """定位是可再生成的阅读器缓存，缺失或损坏时仅停用本篇的目录跳转。"""
+    text = read_saved(dual.with_name("seqpos.json"), "章节位置") or b""
     try:
-        cached = json.loads(dual.with_name("seqpos.json").read_text(encoding="utf-8"))
+        cached = json.loads(text)
         return {
             seq: (int(point["page"]), float(point.get("fraction", 0)))
             for seq, entry in cached["seqpos"].items()
             if (point := entry.get("o") or entry.get("t"))
         }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return {}
 
 
@@ -396,6 +395,8 @@ def _contents(
             with paper.limit():
                 summary = _summary(paper, rows, chunks)
                 return summary, _headings(base, chunks, paper, rows)
+    except UnreadableError:
+        raise
     except Exception:
         log.warning("library: cannot read the source of %s", row["id"], exc_info=True)
     return _summary(None, rows, chunks), _headings(base, chunks, None, rows)
@@ -404,7 +405,10 @@ def _contents(
 def build_paper(
     root: Path, row: dict[str, Any], chunks: list[dict[str, Any]]
 ) -> LibraryPaper:
-    """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。"""
+    """索引当前修订的分块或上传的原文 PDF，定位只使用已发布的阅读器坐标。
+
+    译文或源文件一时读不出来抛 ``UnreadableError``，不拿缺了一半的内容顶替。
+    """
     dual = confine_task_path(root, row["path"]) if row.get("path") else None
     keywords = []
     title = row["title"] or row["source_name"]

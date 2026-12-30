@@ -14,6 +14,7 @@ const cite = (paper: string, page: number | null): Cite => ({
     quote: "Lower is better.",
     found: true,
     numbers: true,
+    said: [],
 });
 const step = (label: string, quotes: AskStep["quotes"] = []): AskStep => ({
     label,

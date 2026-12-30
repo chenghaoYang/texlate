@@ -42,7 +42,6 @@ export default function CiteChip(props: ChipProps) {
     const action = () => (missing() ? undefined : blocks().citeAction);
     const backed = createMemo((): Backed => ({
         cites: cites(),
-        along: props.along,
         about: props.about,
         says: props.says,
     }));

@@ -824,7 +824,7 @@
     line-height: 1.7;
 }
 
-/* ---------- 谱系树：宽处从左到右，窄处缩进成提纲 ---------- */
+/* ---------- 谱系树：放得下时从左到右，放不下缩进成提纲 ---------- */
 
 .block .bk-tree > ul {
     margin-top: 14px;
@@ -839,12 +839,9 @@
     position: relative;
 }
 .bk-twig {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 6px;
-}
-.bk-link {
-    display: none;
 }
 .bk-twig-text {
     display: grid;
@@ -860,13 +857,13 @@
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
 }
-/* 展开时按钮只在指到这一支时出现，收起后留着数目 */
+/* 展开时按钮只在指到这一支时出现，收起后数目留在名字后面 */
 .bk-fold {
     display: inline-grid;
     place-items: center;
-    flex: none;
     min-width: 18px;
     height: 18px;
+    margin-left: 6px;
     padding: 0 5px;
     border: 0;
     border-radius: 9px;
@@ -874,6 +871,7 @@
     color: var(--ink-2);
     font: 500 11px/18px var(--font-ui);
     font-variant-numeric: tabular-nums;
+    vertical-align: 1px;
     opacity: 0;
     cursor: default;
     transition: opacity var(--fade);
@@ -885,98 +883,135 @@
 .bk-fold:hover {
     background: var(--fill-1);
 }
-@container block (min-width: 560px) {
-    .bk-tree li {
-        display: flex;
-        align-items: center;
-        padding: 5px 0;
-    }
-    .bk-tree > ul > li {
-        padding: 0;
-    }
-    .bk-twig-text {
-        max-width: 12.5em;
-    }
-    .bk-tree li > ul {
-        position: relative;
-        margin-left: 44px;
-    }
-    /* 父节点伸出的一小段 */
-    .bk-tree li > ul::before {
-        content: "";
-        position: absolute;
-        top: 50%;
-        left: -34px;
-        width: 14px;
-        border-top: var(--wire);
-    }
-    /* 每个子节点自己画主干的一段和拐进来的弯 */
-    .bk-tree li > ul > li::before,
-    .bk-tree li > ul > li::after {
-        content: "";
-        position: absolute;
-        left: -20px;
-        width: 14px;
-        box-sizing: border-box;
-    }
-    .bk-tree li > ul > li::before {
-        top: 0;
-        bottom: 0;
-        border-left: var(--wire);
-    }
-    .bk-tree li > ul > li::after {
-        top: 50%;
-        border-top: var(--wire);
-    }
-    .bk-tree li > ul > li:first-child::before {
-        top: 50%;
-        border-top: var(--wire);
-        border-top-left-radius: 9px;
-    }
-    .bk-tree li > ul > li:last-child::before {
-        bottom: 50%;
-        border-bottom: var(--wire);
-        border-bottom-left-radius: 9px;
-        margin-bottom: -1px;
-    }
-    .bk-tree li > ul > li:is(:first-child, :last-child)::after {
-        display: none;
-    }
-    .bk-tree li > ul > li:only-child::before {
-        top: 50%;
-        bottom: auto;
-        border: 0;
-        border-top: var(--wire);
-        border-radius: 0;
-    }
+
+/* 整棵树共用一套列，同一层左边对齐。每层最多占一份，写得短的收到字宽 */
+.bk-tree.spread > ul {
+    display: grid;
+    grid-template-columns: repeat(
+        var(--levels),
+        fit-content(
+            calc(
+                (
+                        min(100cqi, var(--figure)) - (var(--levels) - 1) *
+                            var(--gap)
+                    ) /
+                    var(--levels)
+            )
+        )
+    );
+    column-gap: var(--gap);
 }
-@container block (max-width: 559.9px) {
-    .bk-tree li > ul {
-        margin-left: 22px;
-    }
-    .bk-tree li > ul > li {
-        padding-top: 7px;
-    }
-    .bk-tree li > ul > li::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: -15px;
-        width: 10px;
-        height: 18px;
-        box-sizing: border-box;
-        border-left: var(--wire);
-        border-bottom: var(--wire);
-        border-bottom-left-radius: 7px;
-    }
-    .bk-tree li > ul > li:not(:last-child)::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: -15px;
-        border-left: var(--wire);
-    }
+.bk-tree.spread li,
+.bk-tree.spread li > ul {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+}
+.bk-tree.spread li {
+    grid-column: 1 / -1;
+    padding: 5px 0;
+}
+.bk-tree.spread li > ul {
+    position: relative;
+    grid-column: 2 / -1;
+}
+/* 父节点的字到主干：先补齐这一列，再过半个间隔 */
+.bk-tree.spread .bk-twig:has(+ ul)::after {
+    content: "";
+    flex: 1;
+    position: relative;
+    top: 0.5px;
+    margin-left: 10px;
+    border-top: var(--wire);
+}
+.bk-tree.spread li > ul::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: calc(-1 * var(--gap));
+    width: calc(var(--gap) - 20px);
+    border-top: var(--wire);
+}
+/* 从名字移到主干上的按钮，中间不断 */
+.bk-tree.spread .bk-twig:has(+ ul)::before {
+    content: "";
+    position: absolute;
+    inset: 0 calc(-1 * var(--gap)) 0 0;
+}
+/* 展开着的按钮骑在主干上，不占名字后面的地方 */
+.bk-tree.spread .bk-fold:not(.folded) {
+    position: absolute;
+    top: calc(50% - 9px);
+    right: calc(20px - var(--gap) - 9px);
+    z-index: 1;
+    margin: 0;
+    background: linear-gradient(var(--fill-3), var(--fill-3)) var(--ground);
+}
+/* 每个子节点自己画主干的一段和拐进来的弯 */
+.bk-tree.spread li > ul > li::before,
+.bk-tree.spread li > ul > li::after {
+    content: "";
+    position: absolute;
+    left: -20px;
+    width: 14px;
+    box-sizing: border-box;
+}
+.bk-tree.spread li > ul > li::before {
+    top: 0;
+    bottom: 0;
+    border-left: var(--wire);
+}
+.bk-tree.spread li > ul > li::after {
+    top: 50%;
+    border-top: var(--wire);
+}
+.bk-tree.spread li > ul > li:first-child::before {
+    top: 50%;
+    border-top: var(--wire);
+    border-top-left-radius: 9px;
+}
+.bk-tree.spread li > ul > li:last-child::before {
+    bottom: 50%;
+    border-bottom: var(--wire);
+    border-bottom-left-radius: 9px;
+    margin-bottom: -1px;
+}
+.bk-tree.spread li > ul > li:is(:first-child, :last-child)::after {
+    display: none;
+}
+.bk-tree.spread li > ul > li:only-child::before {
+    top: 50%;
+    bottom: auto;
+    border: 0;
+    border-top: var(--wire);
+    border-radius: 0;
+}
+
+.bk-tree:not(.spread) li > ul {
+    margin-left: 22px;
+}
+.bk-tree:not(.spread) li > ul > li {
+    padding-top: 7px;
+}
+.bk-tree:not(.spread) li > ul > li::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -15px;
+    width: 10px;
+    height: 18px;
+    box-sizing: border-box;
+    border-left: var(--wire);
+    border-bottom: var(--wire);
+    border-bottom-left-radius: 7px;
+}
+.bk-tree:not(.spread) li > ul > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -15px;
+    border-left: var(--wire);
 }
 
 /* ---------- 论文清单 ---------- */
@@ -1135,8 +1170,9 @@
     outline-offset: 1px;
     border-radius: 4px;
 }
+/* 四个以上才分两栏：三个分两栏会剩下一个落单 */
 @container block (min-width: 560px) {
-    .block .bk-terms {
+    .block .bk-terms:has(> :nth-child(4)) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }

@@ -32,7 +32,8 @@
                                 "page": 1,
                                 "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                                 "found": true,
-                                "numbers": false
+                                "numbers": false,
+                                "said": []
                             }
                         },
                         {
@@ -43,7 +44,8 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": []
                             }
                         }
                     ]
@@ -71,12 +73,14 @@
                             "page": 1,
                             "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                             "found": true,
-                            "numbers": false
+                            "numbers": false,
+                            "said": []
                         }
                     ]
                 },
                 {
                     "type": "stats",
+                    "omitted": 0,
                     "title": "",
                     "items": [
                         {
@@ -89,7 +93,10 @@
                                 "page": 2,
                                 "quote": "more than 4x less compute",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": [
+                                    { "text": "4×", "written": "4x", "why": "" }
+                                ]
                             }
                         },
                         {
@@ -109,13 +116,21 @@
                                 "page": null,
                                 "quote": "we curate a small dataset s1K of 1,000 questions paired with reasoning traces",
                                 "found": true,
-                                "numbers": true
+                                "numbers": true,
+                                "said": [
+                                    {
+                                        "text": "1000 条",
+                                        "written": "1,000",
+                                        "why": ""
+                                    }
+                                ]
                             }
                         }
                     ]
                 },
                 {
                     "type": "bars",
+                    "omitted": 0,
                     "title": "不同难度下的准确率（示例数据）",
                     "unit": "%",
                     "better": "higher",
@@ -167,6 +182,7 @@
                 },
                 {
                     "type": "lines",
+                    "omitted": 0,
                     "title": "准确率随思考长度的变化（示例数据）",
                     "x_label": "思考词元",
                     "y_label": "准确率 %",
@@ -429,6 +445,7 @@
                 },
                 {
                     "type": "table",
+                    "omitted": 0,
                     "title": "三种做法放在一起",
                     "columns": [
                         {
@@ -516,6 +533,7 @@
                 },
                 {
                     "type": "timeline",
+                    "omitted": 0,
                     "title": "这条线怎么走过来的",
                     "items": [
                         {
@@ -614,6 +632,7 @@
                 },
                 {
                     "type": "scatter",
+                    "omitted": 0,
                     "title": "算力与准确率的取舍（示例数据）",
                     "x_label": "每题算力，相对值",
                     "y_label": "准确率 %",
@@ -667,7 +686,8 @@
                         "page": 1,
                         "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                         "found": true,
-                        "numbers": false
+                        "numbers": false,
+                        "said": []
                     }
                 },
                 {
@@ -678,6 +698,7 @@
                 },
                 {
                     "type": "papers",
+                    "omitted": 0,
                     "title": "接着读",
                     "items": [
                         {
@@ -698,6 +719,7 @@
             ],
             "missing": [],
             "dropped": 1,
+            "garbled": 0,
             "error": "",
             "agent": "claude",
             "model": "claude-opus-5-6",

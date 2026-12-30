@@ -14,6 +14,7 @@ from explore_library import library, outside, paper, reading, reference
 
 from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
+from texlate.server.explore import edition as edition_mod
 from texlate.server.explore import today as today_mod
 from texlate.server.explore.alphaxiv import AlphaXiv
 from texlate.server.explore.candidates import Pool
@@ -676,3 +677,15 @@ def test_opening_says_what_to_read_and_what_day_it_is(
     when = Moment(day="2026-12-30", at=1, **moment)
     stories = [_story("读甲"), _story("想想乙")]
     assert opening(stories, [], when, "zh") == ("封面题目", said)
+
+
+def test_material_counts_group_their_digits() -> None:
+    desk: Any = SimpleNamespace(
+        lang="zh",
+        corpus=SimpleNamespace(papers=range(20)),
+        material=SimpleNamespace(
+            fresh=range(1053), heat={"hot": ["a", "b"], "likes": ["b"]}
+        ),
+    )
+    said = ["本机论文库20篇", "arXiv新论文1,053篇", "alphaXiv榜单2篇"]
+    assert edition_mod._sources(desk) == said  # noqa: SLF001 -- 只看这一行怎么写

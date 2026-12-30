@@ -317,6 +317,8 @@ export default function ReadingPane(props: Props) {
         if (e.target.closest(".read-unit")) focus.aim(e.clientY);
     };
 
+    /** 上一次量到的版心宽 */
+    let column = 0;
     /** 上一次按什么条件安排的宽表宽式 */
     let fitted = "";
     /**
@@ -328,7 +330,7 @@ export default function ReadingPane(props: Props) {
         const px = (name: string) => parseFloat(style.getPropertyValue(name));
         const em = px("font-size") || 1;
         const bleed = px("--read-bleed") || 0;
-        const column = article.offsetWidth;
+        column = article.offsetWidth;
         setRoom((scroller.clientWidth - column) / 2 - bleed);
         const { align } = typeLook();
         const letters = column / (view() === "side" ? 2 : 1) / em;
@@ -345,7 +347,11 @@ export default function ReadingPane(props: Props) {
 
     let width = 0;
     const resized = () => {
-        if (!scroller.clientWidth || scroller.clientWidth === width) return;
+        if (!scroller.clientWidth) return;
+        // 样式表晚到时，版心比窗口晚一步才变窄
+        const same =
+            scroller.clientWidth === width && article.offsetWidth === column;
+        if (same) return;
         width = scroller.clientWidth;
         measure();
         if (!page) return;
@@ -360,6 +366,7 @@ export default function ReadingPane(props: Props) {
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
+        watch.observe(article);
         onCleanup(() => watch.disconnect());
         document.fonts?.addEventListener("loadingdone", inked);
         onCleanup(() =>
