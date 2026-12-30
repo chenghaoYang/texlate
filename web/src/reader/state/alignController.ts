@@ -127,6 +127,10 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
     const hasActive = () =>
         !!overlayOf("en")?.hasActive() || !!overlayOf("zh")?.hasActive();
 
+    /** 正在批注：这时点按和拖动是在标高亮，不去找对应的句子 */
+    const annotating = (side: SaSide) =>
+        !!host.handleOf(side)?.pdfjsState?.().armed;
+
     const waitDstVisible = (dst: SaSide): Promise<void> | undefined => {
         const wait = host.ensureDstVisible(dst);
         return isPromise(wait) ? wait : undefined;
@@ -202,7 +206,10 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
             target: EventTarget | null,
         ) => {
             lastMoveAt = Date.now();
-            if (target instanceof Element && target.closest(INTERACTIVE_SEL)) {
+            if (
+                annotating(side) ||
+                (target instanceof Element && target.closest(INTERACTIVE_SEL))
+            ) {
                 clearHover();
                 return;
             }
@@ -485,7 +492,7 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
             if (sel && !sel.isCollapsed) return;
 
             const srcHandle = host.handleOf(side);
-            if (!srcHandle) return;
+            if (!srcHandle || annotating(side)) return;
             const sr = el.getBoundingClientRect();
             const from = { x: e.clientX, y: e.clientY };
             const pt =
@@ -562,17 +569,6 @@ export function createAlignController(
     nav: NavController,
     cmd: CommandBus,
 ) {
-    const ensureDstVisible = (dst: SaSide) => {
-        const id = docIdOf(dst);
-        const shown = store.paneVisible(id);
-        if (shown && store.handles()[id]) return;
-        if (!shown) nav.planModeChange("split", { skipAutoJump: true });
-        // 换不成左右对照，说明没有那一栏，不用等
-        if (!store.paneVisible(id)) return;
-        return paneReady(id).then(waitDoubleRaf);
-    };
-
-    const recordJump = (dst: SaSide, pre: Pos | null, post: Pos | null) => {
     /** 等那一栏报到。PDF 露出来才开始加载，两帧之内来不及 */
     const paneReady = (id: DocId) =>
         new Promise<void>((resolve) =>
@@ -589,6 +585,17 @@ export function createAlignController(
             }),
         );
 
+    const ensureDstVisible = (dst: SaSide) => {
+        const id = docIdOf(dst);
+        const shown = store.paneVisible(id);
+        if (shown && store.handles()[id]) return;
+        if (!shown) nav.planModeChange("split", { skipAutoJump: true });
+        // 换不成左右对照，说明没有那一栏，不用等
+        if (!store.paneVisible(id)) return;
+        return paneReady(id).then(waitDoubleRaf);
+    };
+
+    const recordJump = (dst: SaSide, pre: Pos | null, post: Pos | null) => {
         if (!pre || !post || nav.samePos(pre, post)) return;
         nav.recordJump(docIdOf(dst), pre, post, "sentence");
     };

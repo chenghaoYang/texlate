@@ -960,6 +960,42 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
         });
     });
 
+    it("正在批注时点句子、指着句子都不动，那是在标高亮", () => {
+        const enFx = makePdfFixture([1]);
+        const zhFx = makePdfFixture([1, 2]);
+        const jumps: Pos[] = [];
+        let armed = true;
+        const en = {
+            ...makeFakeHandle("original", enFx, () => {}),
+            pdfjsState: () => ({ armed, selected: false }),
+        };
+        const zh = makeFakeHandle("translated", zhFx, (pos) => jumps.push(pos));
+        const binding = createPdfAlignBinding({
+            sentmapIndex: () => buildSentMapIndex(SAMPLE_MAP),
+            handleOf: (side) => (side === "en" ? en : zh),
+            ensureDstVisible: () => undefined,
+            onNavBegin() {},
+            onJumpSettled() {},
+            recordJump() {},
+            mapPos: (pos) => pos,
+        });
+        binding.attachSide("en", enFx.container);
+        const at = { bubbles: true, clientX: 200, clientY: 215 };
+        const touch = () => {
+            const page = enFx.pageMap.get(1)!;
+            page.dispatchEvent(new MouseEvent("pointermove", at));
+            page.dispatchEvent(new MouseEvent("click", at));
+            const boxes = enFx.container.querySelectorAll(".sa-box").length;
+            return [boxes > 0, jumps.length];
+        };
+        expect(touch()).toEqual([false, 0]);
+        armed = false;
+        expect(touch()).toEqual([true, 1]);
+        binding.dispose();
+        enFx.overlay.dispose();
+        zhFx.overlay.dispose();
+    });
+
     it("createAlignController：菜单里的「跳到对侧句」只在句子上出现，离开阅读器就撤掉", () => {
         const reg = new Registry<CmdCtx>();
         const store = {

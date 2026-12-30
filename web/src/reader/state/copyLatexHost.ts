@@ -387,8 +387,9 @@ export function createCopyLatexHost(deps: {
         }
         const docSide = side === "zh" ? "translated" : "original";
         const handle = store.handles()[docSide];
-        const ov =
-            handle && "sentOverlay" in handle ? handle.sentOverlay : undefined;
+        const pdf = handle && "sentOverlay" in handle ? handle : undefined;
+        // 正在批注：这时点按和拖动是在标高亮，公式不接
+        const ov = pdf?.pdfjsState?.().armed ? undefined : pdf?.sentOverlay;
         const smIdx = store.sentmapIndex();
         if (!ov || !smIdx) return null;
         const pt = ov.pointFromClient(clientX, clientY, el);
