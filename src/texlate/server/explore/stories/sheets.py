@@ -236,7 +236,8 @@ def _sheet(  # noqa: PLR0913 -- 一截表格的全部材料
         )
         for n, row, group, title in part.rows
     )
-    columns = [*zip(*part.heads, strict=True)] or [()] * width
+    # 没有表头的，当作有一行空着的：转过来以后，各项还是得有一个名字。
+    columns = [*zip(*part.heads, strict=True)] or [(_NOTHING,)] * width
     over = tuple(
         _JOINT.sub(" ", " ".join(entry.text for entry in column))
         for column in columns[:left]

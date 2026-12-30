@@ -191,6 +191,18 @@ def test_the_unit_may_stand_in_the_header_the_cell_or_the_caption(
     assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
 
 
+def test_a_table_may_have_no_header_at_all(tmp_path: Path) -> None:
+    bare = r"""\begin{table}\caption{Accuracy of all methods.}\begin{tabular}{l%s}\toprule
+    Alpha & 61.2\%% %s\\ Beta & 70.4\%% %s\\ TreeDraft & 81.2\%% %s\\
+    \bottomrule\end{tabular}\end{table}"""
+    claim = "准确率从 70.4% 升至 81.2%，时延只有 95 ms。"
+    draft = drawn(tmp_path / "one", bare % ("c", "", "", ""), claim, "TreeDraft 81.2")
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+    # 两列都没有表头，说不清哪一列是什么。
+    unnamed = bare % ("cc", "& 412", "& 388", "& 95")
+    assert drawn(tmp_path / "two", unnamed, claim) is None
+
+
 @pytest.mark.parametrize("blank", ["--", "", "N/A", "OOM", r"$-$"])
 def test_methods_without_the_number_are_left_out(tmp_path: Path, blank: str) -> None:
     source = table("lcc", HEAD, rf"Gamma & {blank} & 510\\ {BODY}")
