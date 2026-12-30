@@ -17,6 +17,7 @@ import Title from "../ui/Title";
 import {
     createElapsed,
     isLive,
+    lost,
     nameOf,
     stepOf,
     type Reading,
@@ -316,9 +317,7 @@ function Colophon(props: {
                     </p>
                 )}
             </Show>
-            <Show when={props.shown.dropped}>
-                <p>{s.dropped(props.shown.dropped)}</p>
-            </Show>
+            <For each={lost(props.shown)}>{(line) => <p>{line}</p>}</For>
             <Show when={props.shown.unread.length}>
                 <p>{s.unread(props.shown.unread)}</p>
             </Show>

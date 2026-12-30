@@ -397,18 +397,33 @@ describe("停下、没写成与重写", () => {
         });
     });
 
-    it("只读到摘要、有几页是扫描图、去掉了几处，都如实写明", async () => {
+    it("只读到摘要、有几页是扫描图，都如实写明", async () => {
         serveInsight({
-            reading: reading({
-                abstract_only: true,
-                unread: [3, 4],
-                dropped: 2,
-            }),
+            reading: reading({ abstract_only: true, unread: [3, 4] }),
         });
         await open();
         const notes = words(".insight-aside").join();
-        for (const note of [s.abstractOnly, s.unread([3, 4]), s.dropped(2)])
+        for (const note of [s.abstractOnly, s.unread([3, 4])])
             expect(notes).toContain(note);
+    });
+
+    it("没通过核对的和格式不对的分开说，没有的那样不提", async () => {
+        serveInsight({
+            reading: reading({ dropped: 2, garbled: 1 }),
+            thread: [
+                turn("都有的", { dropped: 1, garbled: 3 }),
+                turn("只有一样的", { garbled: 1 }),
+                turn("都没有的"),
+            ],
+        });
+        await open();
+        const [, ...notes] = words("footer.insight-aside p");
+        expect(notes).toEqual([s.dropped(2), s.garbled(1)]);
+        expect(words(".insight-turn > .insight-aside")).toEqual([
+            s.dropped(1),
+            s.garbled(3),
+            s.garbled(1),
+        ]);
     });
 });
 
