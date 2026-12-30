@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.classes import class_rules
 from texlate.server.reading.counters import Counters
 from texlate.server.reading.environments import (
     kind_of,
@@ -54,8 +55,6 @@ TABLE_ENVS: Final = _LONG_TABLES | {
     *("table", "wraptable", "SCtable", "sidewaystable", "margintable"),
     *("supertabular", "xtabular"),
 }
-#: 带编号的最深一级标题。
-_NUMBERED_LEVEL: Final = 3
 SUBFIGURE_ENVS: Final = frozenset({"subfigure", "subcaptionblock", "subtable"})
 _ALGORITHM_ENVS: Final = frozenset({"algorithm", "algorithm2e"})
 #: LaTeX 里的题注类型 → 题注种类；论文自己添的类型不在其中，见 ``_typed``。
@@ -252,10 +251,13 @@ class _Walker:
         ]
 
     def run(self) -> Outline:
-        self._theorems()
+        rules = class_rules(self.view[: self.source.body])
+        self._theorems(rules)
+        for match in _TOKEN.finditer(rules):
+            getattr(self, f"_on_{_kind(match)}")(match)
         for match in _TOKEN.finditer(self.view, 0, self.source.end):
             check()
-            kind = next(name for name in _KINDS if match[name])
+            kind = _kind(match)
             if (
                 match.start() >= self.source.body
                 or kind in _PREAMBLE_KINDS
@@ -301,8 +303,8 @@ class _Walker:
         self.counters.within(match["child"].strip(), match["parent"].strip())
 
     def _on_format(self, match: re.Match[str]) -> None:
-        if end := match_brace(self.view, match.end()):
-            body = self.view[match.end() + 1 : end - 1]
+        if end := match_brace(match.string, match.end()):
+            body = match.string[match.end() + 1 : end - 1]
             self.counters.formats[match["which"]] = body
 
     def _on_appendix(self, match: re.Match[str]) -> None:
@@ -314,8 +316,9 @@ class _Walker:
         self.counters.values["section"] = 0
         self.counters.formats["section"] = r"\Alph{section}"
 
-    def _theorems(self) -> None:
-        for match in _NEW_THEOREM.finditer(f"{self.source.packages}\n{self.view}"):
+    def _theorems(self, rules: str) -> None:
+        text = f"{rules}\n{self.source.packages}\n{self.view}"
+        for match in _NEW_THEOREM.finditer(text):
             name = (match["name"] or match["declared"] or match["box"] or "").strip()
             found = _theorem_options(match["options"] or "")
             title = match["title"] or match["shown"] or found.get("title")
@@ -530,12 +533,16 @@ class _Walker:
             return
         name = match["section"]
         level = SECTIONS[name]
-        numbered = level <= _NUMBERED_LEVEL and not match["star"]
+        deepest = self.counters.values["secnumdepth"]
+        numbered = level <= deepest and not match["star"]
         number = self.counters.step(name) if numbered else ""
-        if numbered:
-            self.current = Label("section", number, match.start())
-        elif level > _NUMBERED_LEVEL:
-            self.current = Label("section", self.current.number, match.start())
+        if numbered or level > deepest:
+            shown = number if numbered else self.current.number
+            # 编号以字母开头的是附录，罗马数字除外
+            roman = r"\Roman" in self.counters.formats.get("section", "")
+            appendix = shown[:1].isalpha() and not roman
+            name = "Appendix" if appendix else ""
+            self.current = Label("section", shown, match.start(), name)
         self.out.headings.append(Heading(level, number, match.start(), *span))
 
     def _on_caption(self, match: re.Match[str]) -> None:
@@ -595,6 +602,10 @@ class _Walker:
         self.panel = at
         self.current = Label(main, f"{number}{letter}", at, panel=letter)
         return letter
+
+
+def _kind(match: re.Match[str]) -> str:
+    return next(name for name in _KINDS if match[name])
 
 
 def _theorem_options(text: str) -> dict[str, str]:

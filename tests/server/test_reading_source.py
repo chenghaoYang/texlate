@@ -19,13 +19,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _source(root: Path, body: str, preamble: str = "", **files: str) -> PaperSource:
+def _source(
+    root: Path, body: str, preamble: str = "", cls: str = "{article}", **files: str
+) -> PaperSource:
     for name, text in files.items():
         path = root / f"{name}.tex"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     (root / "main.tex").write_text(
-        f"\\documentclass{{article}}\n{preamble}\n"
+        f"\\documentclass{cls}\n{preamble}\n"
         f"\\begin{{document}}\n{body}\n\\end{{document}}\n",
         encoding="utf-8",
     )
@@ -34,8 +36,10 @@ def _source(root: Path, body: str, preamble: str = "", **files: str) -> PaperSou
     return source
 
 
-def _outline(root: Path, body: str, preamble: str = "") -> Outline:
-    return read_outline(_source(root, body, preamble))
+def _outline(
+    root: Path, body: str, preamble: str = "", cls: str = "{article}"
+) -> Outline:
+    return read_outline(_source(root, body, preamble, cls))
 
 
 def _number(outline: Outline, key: str) -> str:
@@ -182,6 +186,63 @@ def test_sections_equations_and_floats_are_numbered_like_latex(tmp_path: Path) -
         (1, ""),
         (1, "A"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("cls", "numbers"),
+    [
+        ("[conference]{IEEEtran}", ["I", "I-A", "I-A1", "I", "A"]),
+        ("[journal, compsoc]{IEEEtran}", ["1", "1.1", "1.1.1", "1", "A"]),
+        ("[aps,prd]{revtex4-2}", ["I", "I A", "I A 1", "I", "A"]),
+        ("[runningheads]{llncs}", ["1", "1.1", "1.1", "1", "A"]),
+    ],
+)
+def test_sections_and_tables_are_numbered_like_the_document_class(
+    tmp_path: Path, cls: str, numbers: list[str]
+) -> None:
+    outline = _outline(
+        tmp_path,
+        r"\section{A}\label{a}\subsection{B}\label{b}\subsubsection{C}\label{c}"
+        r"\begin{table}\caption{T}\label{t}\end{table}\appendix\section{D}\label{d}",
+        cls=cls,
+    )
+    assert [_number(outline, key) for key in "abctd"] == numbers
+    assert [outline.labels[key].name for key in "ad"] == ["", "Appendix"]
+
+
+@pytest.mark.parametrize(
+    ("cls", "numbers"),
+    [
+        ("{acmart}", ["1.1", "1.2", "1.3"]),
+        ("{llncs}", ["1", "1", "1"]),
+        ("[envcountsame]{llncs}", ["1", "2", "3"]),
+        ("[envcountsect]{llncs}", ["1.1", "1.1", "1.1"]),
+        ("{jmlr}", ["1", "2", "1"]),
+    ],
+)
+def test_theorems_defined_by_the_document_class_are_known(
+    tmp_path: Path, cls: str, numbers: list[str]
+) -> None:
+    names = "theorem", "lemma", "example"
+    body = "".join(rf"\begin{{{n}}}\label{{{n}}}x\end{{{n}}}" for n in names)
+    outline = _outline(tmp_path, rf"\section{{A}}{body}", cls=cls)
+    assert [_number(outline, name) for name in names] == numbers
+    assert outline.labels["lemma"].name == "Lemma"
+
+
+@pytest.mark.parametrize(
+    ("preamble", "cls", "numbers"),
+    [
+        (r"\setcounter{secnumdepth}{1}", "{article}", ["1", "", ""]),
+        ("", "[aps,prl]{revtex4-2}", ["", "", ""]),
+    ],
+)
+def test_sections_below_the_chosen_depth_have_no_number(
+    tmp_path: Path, preamble: str, cls: str, numbers: list[str]
+) -> None:
+    body = r"\section{A}\subsection{B}\subsubsection{C}"
+    outline = _outline(tmp_path, body, preamble, cls)
+    assert [heading.number for heading in outline.headings] == numbers
 
 
 def test_counter_settings_change_the_shown_number(tmp_path: Path) -> None:
@@ -417,7 +478,7 @@ def _read(tex: str, lang: str = "en", **ph: str) -> list:
         "g": Label("figure", "5", 0),
         "p": Label("figure", "3a", 0, panel="a"),
         "s": Label("section", "2.1", 0),
-        "app": Label("section", "B", 0),
+        "app": Label("section", "B", 0, "Appendix"),
         "e": Label("equation", "7", 0),
         "l": Label("theorem", "4", 0, "Lemma"),
         "i": Label("item", "(b)", 0),

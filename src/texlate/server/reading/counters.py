@@ -40,7 +40,7 @@ class Counters:
 
     def __init__(self) -> None:
         """章节、图表与子图之间预设清零关系。"""
-        self.values: dict[str, int] = {}
+        self.values: dict[str, int] = {"secnumdepth": 3}
         self.formats: dict[str, str] = {
             "subsection": r"\thesection.\arabic{subsection}",
             "subsubsection": r"\thesubsection.\arabic{subsubsection}",
