@@ -83,8 +83,9 @@ export interface Grid {
 const READ = 160;
 /** 短语最多折到这么窄 */
 const PHRASE = 72;
-/** 行名最多占这么宽，再长就折行 */
+/** 行名最多占这么宽，再长就折行；各列都写得下还有富余时，可以放宽到后一个数 */
 const LABEL = 200;
+const LONG_LABEL = 340;
 /** 要滑动时，句子一列给这么宽 */
 const ROOMY = 240;
 /** 比这窄的地方不左右滑动，改成一项一段 */
@@ -150,10 +151,11 @@ export function gridOf(
     const labelled = labels.some(Boolean);
     const space = room - gap * (columns.length - (labelled ? 0 : 1));
     const spans = columns.map(spanOf);
+    const spare = space - sum(spans.map(({ most }) => most));
     const name: Span = {
         least: Math.min(LABEL, Math.max(...labels.map(longest))),
         most: Math.min(
-            LABEL,
+            Math.max(LABEL, Math.min(spare, LONG_LABEL)),
             Math.max(...labels.map((label) => textWidth(label, SIZE))),
         ),
     };

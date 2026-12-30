@@ -126,6 +126,19 @@ describe("列宽", () => {
         expect(widths[2]).toBeGreaterThan(450);
     });
 
+    it("各列都写得下还有富余时，长行名写在一行里；没有富余就折行", () => {
+        const name = "半划分去 Stage 3（退回到桥的终点）";
+        const numbers = (count: number) =>
+            Array.from({ length: count }, (_, i) => ({
+                name: `教师${i}`,
+                ...cells(["78.5% → 75.4%"], true),
+            }));
+        expect(gridOf([name], numbers(2), 608).widths[0]).toBeGreaterThan(200);
+        const tight = gridOf([name], numbers(3), 590);
+        expect(tight.mode).toBe("fit");
+        expect(tight.widths[0]).toBeLessThanOrEqual(200);
+    });
+
     it("每列分不到 160px 时左右滑动，每列仍然够宽", () => {
         const grid = gridOf(labels, sentences(5), 664);
         expect(grid.mode).toBe("slide");
