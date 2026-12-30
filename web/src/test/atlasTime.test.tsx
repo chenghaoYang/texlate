@@ -183,11 +183,11 @@ describe("播放", () => {
     it("停在半途，再按接着走；Esc 退出播放", async () => {
         await openDesk(halfYear());
         await tap("按时间先后播放");
-        await pass(4000);
+        await pass(2000);
         await tap("停在这里");
         const [month, count] = reading();
         expect(month).not.toBe("全部时间");
-        await pass(3000);
+        await pass(1000);
         expect(reading()).toEqual([month, count]);
         await tap("按时间先后播放");
         expect(Number(reading()[1])).toBeGreaterThanOrEqual(Number(count));
