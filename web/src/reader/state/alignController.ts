@@ -1,7 +1,7 @@
 // state/alignController —— 句级对位控制器（依赖 readerStore、navController、commandBus）。
 // DOM/HTML 窗格委托 SentAlignSession；PDF 窗格经 PdfSentProvider + PdfSentOverlay 执行悬停、跨跳与坐标兜底。
 
-import { createEffect, onCleanup, untrack } from "solid-js";
+import { createEffect, createRoot, onCleanup, untrack } from "solid-js";
 import { settingsStore } from "../../stores/settings";
 import {
     capturePos,
@@ -46,6 +46,8 @@ const DRAG_GUARD_PX = 5;
 const HOVER_THROTTLE_MS = 50;
 const INTERACTIVE_SEL = "a, button, .annotationLayer, .reader-pop";
 const PEER_CMD = "sent.gotoPeer";
+/** 另一栏的 PDF 最多等这么久，再晚跳过去只会让人摸不着头脑 */
+const PANE_WAIT_MS = 20_000;
 
 const docIdOf = (side: SaSide): DocId =>
     side === "zh" ? "translated" : "original";
@@ -561,12 +563,32 @@ export function createAlignController(
     cmd: CommandBus,
 ) {
     const ensureDstVisible = (dst: SaSide) => {
-        if (store.paneVisible(docIdOf(dst))) return;
-        nav.planModeChange("split", { skipAutoJump: true });
-        return waitDoubleRaf();
+        const id = docIdOf(dst);
+        const shown = store.paneVisible(id);
+        if (shown && store.handles()[id]) return;
+        if (!shown) nav.planModeChange("split", { skipAutoJump: true });
+        // 换不成左右对照，说明没有那一栏，不用等
+        if (!store.paneVisible(id)) return;
+        return paneReady(id).then(waitDoubleRaf);
     };
 
     const recordJump = (dst: SaSide, pre: Pos | null, post: Pos | null) => {
+    /** 等那一栏报到。PDF 露出来才开始加载，两帧之内来不及 */
+    const paneReady = (id: DocId) =>
+        new Promise<void>((resolve) =>
+            createRoot((dispose) => {
+                const done = () => {
+                    window.clearTimeout(timer);
+                    dispose();
+                    resolve();
+                };
+                const timer = window.setTimeout(done, PANE_WAIT_MS);
+                createEffect(() => {
+                    if (store.handles()[id]) untrack(done);
+                });
+            }),
+        );
+
         if (!pre || !post || nav.samePos(pre, post)) return;
         nav.recordJump(docIdOf(dst), pre, post, "sentence");
     };
