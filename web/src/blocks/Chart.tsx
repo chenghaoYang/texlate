@@ -13,7 +13,7 @@ import type { Cite } from "../api/client";
 import Icon, { type IconName } from "../components/Icon";
 import { contextMenu, type MenuEntry } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { doubtOf, type About, type Doubt } from "./backing";
+import { reasons, type About, type Doubt } from "./backing";
 import CiteChip from "./Cite";
 import { soleOf, useBlocks } from "./context";
 import { createEntrance } from "./focus";
@@ -21,7 +21,7 @@ import Heading from "./Heading";
 import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import { s } from "./strings";
-import type { DataTable, RowSource } from "./tables";
+import type { DataTable } from "./tables";
 
 /** 指到一点时的读数：数值领头，随后是它是谁、和谁相差多少 */
 export interface Readout {
@@ -29,8 +29,6 @@ export interface Readout {
     name: string;
     note?: string;
     cite?: Cite | null;
-    /** 出处所配的数，缺省时就是 value */
-    says?: string;
 }
 
 interface Origin {
@@ -70,6 +68,13 @@ export function Notes(props: Origin) {
     );
 }
 
+/** 写得太多、只留了前面几项的，说明还有几项 */
+export const Omitted = (props: { count: number }) => (
+    <Show when={props.count}>
+        <p class="bk-note">{s.omitted(props.count)}</p>
+    </Show>
+);
+
 /** 图表里的一个数；没找到出处的画虚下划线 */
 export function Value(props: {
     doubt: Doubt | undefined;
@@ -107,21 +112,20 @@ export function Key(props: { doubts: readonly (Doubt | undefined)[] }) {
     );
 }
 
-/** 数据表里一行的出处；有疑问的直接写明 */
-function RowOrigin(props: { source: RowSource; beside: readonly string[] }) {
-    const loose = () => doubtOf(props.source.cite, true) === "mismatch";
+/** 数据表里一行的出处；对不上的直接写明 */
+function RowOrigin(props: { cite: Cite | null; beside: readonly string[] }) {
+    const off = (cite: Cite) => reasons({ cites: [cite], about: "number" });
     return (
-        <Show when={props.source.cite} fallback={s.missing}>
+        <Show when={props.cite} fallback={s.missing}>
             {(cite) => (
                 <>
                     <CiteChip
                         cite={cite()}
                         about="number"
-                        says={props.source.says}
                         beside={props.beside}
                         tight
                     />
-                    {loose() ? ` ${s.mismatch}` : ""}
+                    {off(cite()) && ` ${off(cite())}`}
                 </>
             )}
         </Show>
@@ -160,7 +164,7 @@ export function DataView(props: { data: DataTable; label: string }) {
                                     {(sources) => (
                                         <td>
                                             <RowOrigin
-                                                source={sources()[y()]}
+                                                cite={sources()[y()]}
                                                 beside={row}
                                             />
                                         </td>
@@ -183,6 +187,8 @@ interface ChartProps extends Origin {
     rest: JSX.Element | null;
     readout: Readout | undefined;
     data: DataTable;
+    /** 还有几项没有画出来 */
+    omitted?: number;
     /** 图上的数字各有什么疑问 */
     doubts?: readonly (Doubt | undefined)[];
     onKey?(e: KeyboardEvent): void;
@@ -268,10 +274,6 @@ export default function Chart(props: ChartProps) {
                                                 <CiteChip
                                                     cite={cite()}
                                                     about="number"
-                                                    says={
-                                                        now().says ??
-                                                        now().value
-                                                    }
                                                     named
                                                 />
                                             )}
@@ -301,6 +303,7 @@ export default function Chart(props: ChartProps) {
                     {props.children}
                 </div>
             </Show>
+            <Omitted count={props.omitted ?? 0} />
             <Notes note={props.note} cite={props.cite} about={props.about} />
             <Show when={!listed()}>
                 <Key doubts={props.doubts ?? []} />

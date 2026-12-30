@@ -70,7 +70,7 @@ export default function Lines(props: { block: LinesBlock }) {
     );
     const digits = createMemo(() => decimals(values()));
     const y = createMemo(() => linear(values()));
-    const tickText = createMemo(() => tickLabels(y().ticks, true));
+    const tickText = createMemo(() => tickLabels(y().ticks));
     const py = (value: number) =>
         TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
 
@@ -277,6 +277,7 @@ export default function Lines(props: { block: LinesBlock }) {
             rest={rest()}
             readout={readout()}
             data={linesTable(props.block)}
+            omitted={props.block.omitted}
             note={props.block.note}
             cite={props.block.cite}
             about="chart"

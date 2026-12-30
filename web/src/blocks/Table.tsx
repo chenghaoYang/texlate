@@ -5,7 +5,7 @@ import type { TableBlock } from "../api/client";
 import Title from "../ui/Title";
 import { contextMenu } from "../ui/menu";
 import { copyImage, copyTable } from "./capture";
-import { Key, Notes, Value } from "./Chart";
+import { Key, Notes, Omitted, Value } from "./Chart";
 import CiteChip from "./Cite";
 import { paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
@@ -13,7 +13,7 @@ import Heading from "./Heading";
 import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import {
-    backedIn,
+    aboutOf,
     createSheet,
     gridTable,
     markOf,
@@ -39,7 +39,7 @@ function Head(props: { column: Column }) {
 function Cell(props: { sheet: Sheet; x: number; y: number }) {
     const cell = () => props.sheet.cell(props.x, props.y);
     const cite = () => props.sheet.cite(props.x, props.y);
-    const backed = () => backedIn(cell()?.text ?? "");
+    const about = () => aboutOf(cell()?.text ?? "");
     const naming = () => props.sheet.naming(props.x, props.y);
     const numeric = () => props.sheet.numeric(props.x);
     return (
@@ -59,7 +59,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                     <Inline
                         text={cell()!.text}
                         cite={cite()}
-                        {...backed()}
+                        about={about()}
                         {...naming()}
                     />
                 }
@@ -84,7 +84,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                                     {(cite) => (
                                         <CiteChip
                                             cite={cite()}
-                                            {...backed()}
+                                            about={about()}
                                             {...naming()}
                                         />
                                     )}
@@ -315,6 +315,7 @@ export default function Table(props: { block: TableBlock }) {
             >
                 <Cards sheet={sheet} />
             </Show>
+            <Omitted count={props.block.omitted} />
             <Notes
                 note={props.block.note}
                 cite={sheet.common()}

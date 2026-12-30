@@ -32,12 +32,14 @@
                                 "page": 1,
                                 "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
                                 "found": true,
-                                "numbers": false
+                                "numbers": false,
+                                "said": []
                             }
                         ]
                     },
                     {
                         "type": "scatter",
+                        "omitted": 0,
                         "title": "每道题的算力与准确率（示例数据）",
                         "x_label": "每题算力，相对值",
                         "y_label": "准确率 %",
@@ -99,6 +101,7 @@
                     },
                     {
                         "type": "papers",
+                        "omitted": 0,
                         "title": "按这个顺序读",
                         "items": [
                             {
@@ -155,6 +158,7 @@
                 "blocks": [
                     {
                         "type": "bars",
+                        "omitted": 0,
                         "title": "解码速度（示例数据）",
                         "unit": "×",
                         "better": "higher",
@@ -202,6 +206,7 @@
                 "blocks": [
                     {
                         "type": "table",
+                        "omitted": 0,
                         "title": "同一个算法，两种解释",
                         "columns": [
                             {
@@ -296,6 +301,7 @@
                     },
                     {
                         "type": "timeline",
+                        "omitted": 0,
                         "title": "四种省法，前后不到一年",
                         "items": [
                             {
