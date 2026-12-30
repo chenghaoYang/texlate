@@ -14,7 +14,7 @@ import type { ReadingSpot } from "../../api/client";
 import Icon from "../../components/Icon";
 import { t } from "../../i18n";
 import InsightPage from "../../insight/InsightPage";
-import { onPaper } from "../chrome/onPaper";
+import { onPaper } from "../../theme/onPaper";
 import { other, type DocId } from "../logic/alignment";
 import type { NavController } from "../state/navController";
 import { isPaged, narrowWindow, type Mode } from "../state/views";
@@ -99,8 +99,7 @@ export default function Stage(props: {
 
     keepSplit(nav);
     const paged = () => isPaged(store.mode());
-    /** 精读不印在纸上，用界面的颜色 */
-    const surface = createMemo(() => onPaper(store.mode() !== "insight"));
+    const surface = createMemo(() => onPaper());
     const pdfUsed = createMemo<boolean>((used) => used || paged(), false);
     const readingUsed = createMemo<boolean>(
         (used) => used || store.mode() === "reading",
