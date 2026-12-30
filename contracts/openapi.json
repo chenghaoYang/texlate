@@ -356,6 +356,23 @@
         "title": "ArxivPaper",
         "type": "object"
       },
+      "ArxivPapers": {
+        "description": "一起问的几篇论文，键是问的写法；不是编号或查不到的不在里面。",
+        "properties": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ArxivPaper"
+            },
+            "title": "Papers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "papers"
+        ],
+        "title": "ArxivPapers",
+        "type": "object"
+      },
       "AskList": {
         "description": "全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。",
         "properties": {
@@ -9729,18 +9746,22 @@
         "summary": "Agents Try"
       }
     },
-    "/api/arxiv/{arxiv_id}": {
+    "/api/arxiv": {
       "get": {
-        "description": "论文的题目、作者与页数；编号不对时 400，查不到或连不上时 404，仍可直接翻译。",
-        "operationId": "arxiv_paper_api_arxiv__arxiv_id__get",
+        "description": "几篇论文的题目、作者与页数，一起问只算一次；没有问到的仍可直接翻译。",
+        "operationId": "arxiv_papers_api_arxiv_get",
         "parameters": [
           {
-            "in": "path",
-            "name": "arxiv_id",
+            "in": "query",
+            "name": "ids",
             "required": true,
             "schema": {
-              "title": "Arxiv Id",
-              "type": "string"
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 600,
+              "title": "Ids",
+              "type": "array"
             }
           }
         ],
@@ -9749,7 +9770,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArxivPaper"
+                  "$ref": "#/components/schemas/ArxivPapers"
                 }
               }
             },
@@ -9766,7 +9787,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Arxiv Paper"
+        "summary": "Arxiv Papers"
       }
     },
     "/api/arxiv/{arxiv_id}/translate": {

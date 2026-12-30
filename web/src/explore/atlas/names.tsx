@@ -1,5 +1,5 @@
-// 地图上的字：安排该写什么（drafts.ts）、各在哪段比例里显示（labels.ts），再交给页面元素
-// 逐帧跟随（tags.tsx）。字用页面元素而不画进画布，中文排版交给系统。
+// 地图上的字：排好（lettering.ts）以后交给页面元素逐帧跟随（tags.tsx），以及指针停在哪里
+// 时盖在最上层的说明。字用页面元素而不画进画布，中文排版交给系统。
 // 换排列、筛选或选中时一次算好，之后逐帧只比较比例、移动位置。
 
 import type { Rect } from "./cells";
@@ -7,23 +7,21 @@ import { headOf, type Paper } from "./chart";
 import type { Point } from "./curve";
 import {
     around,
-    BEADS,
     createDrafts,
-    dotReach,
     gapSign,
     SIDES,
     wiresOf,
     type NamesView,
 } from "./drafts";
-import { plan, type Dot } from "./labels";
 import type { Layout } from "./lenses";
-import { CLOSEST, dotScale, TITLES } from "./levels";
+import { letter } from "./lettering";
+import { TITLES } from "./levels";
 import { clamp } from "./motion";
 import type { Stage } from "./stage";
 import { s } from "./strings";
 import type { Survey } from "./survey";
 import { createTags, type Item, type Target } from "./tags";
-import { veil, type Veiled } from "./veil";
+import type { Veiled } from "./veil";
 import { createWording, type Body } from "./wording";
 
 export interface Names {
@@ -297,48 +295,15 @@ export function createNames(
     // ---------- 安排 ----------
 
     function* arrange(next: NamesView, gutter: number): Generator<void> {
-        const { layout } = next;
         const base = stage.camera.base();
-        const frame = stage.camera.frame();
-        const seen = stage.camera.seen();
-        const list = yield* drafts.list(next, base, frame, seen);
-        // 全图时点画得多大；放大后长大的那一点，由字与点之间的空吸收
-        const shrink = dotScale(layout.near * base);
-        const dots = [...next.present].map((paper): Dot => {
-            const faint = next.alpha[paper.index] < 1;
-            return {
-                x: layout.x[paper.index],
-                y: layout.y[paper.index],
-                r: dotReach(paper, shrink),
-                own: paper.index,
-                // 退后的点能让才让
-                soft: !!next.only && faint,
-                faint,
-            };
-        });
-        const beads = wiresOf(next, BEADS).map(([x, y]) => ({
-            x,
-            y,
-            r: 1,
-            soft: true,
-        }));
-        const planned = yield* plan(
-            list,
-            [...dots, ...beads],
-            base,
-            CLOSEST / layout.near,
-            next.framed ? seen : frame,
-            next.isles || next.named.length
-                ? base * stage.camera.goal().k
-                : undefined,
-        );
-        const slots = planned.map((own) =>
-            // 缩到比全图还小时会弹回来，这期间照旧显示
-            own.map((one) => (one.from <= base ? { ...one, from: 0 } : one)),
+        const { list, slots, ...rest } = yield* letter(
+            drafts,
+            next,
+            stage.camera,
         );
         view = next;
         traced = 0;
-        veiled = veil(list, slots, dots);
+        veiled = rest.veiled;
         items = list.flatMap(({ own, x, y, ...one }, i) =>
             slots[i].map(({ form, spot, from, to }): Item => {
                 const [dx, dy] = one.forms[form].spots[spot];
@@ -360,7 +325,7 @@ export function createNames(
                 };
             }),
         );
-        items.push(...rowItems(layout, next.present, gutter, base));
+        items.push(...rowItems(next.layout, next.present, gutter, base));
     }
     /** 又有了新的要安排：换了排列的全部收起，筛掉的论文收起名字，其余的先留着 */
     const keep = () => {

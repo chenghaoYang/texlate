@@ -3,6 +3,11 @@
 import type { ReadingSpot } from "../../api/client";
 import { quoted } from "./dom";
 
+/** 文章开头，连题目一起露出来 */
+export const START: ReadingSpot = { block: "", fraction: 0, part: 0 };
+export const atStart = ({ block, seq }: ReadingSpot): boolean =>
+    !block && seq === undefined;
+
 interface Extent {
     top: number;
     bottom: number;
@@ -61,12 +66,7 @@ function nearest(
     return { part: 0 };
 }
 
-/** 文章开头：还停在题目那里，没有读到第一段 */
-const START: ReadingSpot = { block: "", fraction: 0, part: 0 };
-export const atStart = ({ block, seq }: ReadingSpot): boolean =>
-    !block && seq === undefined;
-
-/** 窗口里高度为 `y` 的一行在文章的哪里；`tops` 是顶层内容块，按阅读顺序 */
+/** 窗口里高度为 `y` 的一行在文章的哪里，在题目那里就算开头；`tops` 是顶层内容块，按阅读顺序 */
 export function spotAt(
     tops: readonly HTMLElement[],
     y: number,

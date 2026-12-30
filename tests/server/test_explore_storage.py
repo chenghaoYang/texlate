@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 import pytest
 from explore_library import outside
 
+from texlate.core.fs import UnreadableError
 from texlate.server.explore.cache import Cache
 from texlate.server.explore.memory import Taste
 from texlate.server.explore.storage import ExploreStore
-from texlate.server.http import _ApiError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,7 +30,7 @@ def test_a_document_that_cannot_be_read_right_now_is_not_missing(
     store.write("taste", _liked())
     path.chmod(0)
     for read in (store.read, store.kept):
-        with pytest.raises(_ApiError, match="一时读不出来，请再试一次"):
+        with pytest.raises(UnreadableError, match="一时读不出来，请再试一次"):
             read(Taste, "taste")
     path.chmod(0o600)
     assert store.kept(Taste, "taste").saved() == ["arxiv:2612.00001"]
@@ -50,7 +50,7 @@ def test_own_records_that_make_no_sense_are_put_aside_not_overwritten(
     path.write_text(content, encoding="utf-8")
     assert store.kept(Taste, "taste") == Taste()
     store.write("taste", _liked())
-    (aside,) = path.parent.glob("taste.unread-*.json")
+    (aside,) = path.parent.glob("taste-invalid-*.json")
     assert aside.read_text(encoding="utf-8") == content
     assert store.kept(Taste, "taste").saved() == ["arxiv:2612.00001"]
 

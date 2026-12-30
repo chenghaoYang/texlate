@@ -23,6 +23,8 @@ export interface Picture {
     named: readonly Paper[];
     /** 有焦点时只标这些论文，值是一句关系说明 */
     only?: Map<Paper, string>;
+    /** 正看着一两篇：先写它们和邻里的题目，岛名让开。别的时候岛名非写不可 */
+    close: boolean;
     /** 与焦点有关的岛 */
     isles?: Set<Isle>;
     /** 镜头已经为它们摆好，名字都写在此刻看得见的地方；搜索时镜头没有动过 */
@@ -175,6 +177,14 @@ export function compose(
             alpha: choice ? 0.8 : 0.42,
             taper: false,
         });
-    const framed = !!isles && !matches;
-    return { scene, named, only, isles, framed, arcs, bridges: shown };
+    return {
+        scene,
+        named,
+        only,
+        close: chosen.length === 1 || chosen.length === 2,
+        isles,
+        framed: !!isles && !matches,
+        arcs,
+        bridges: shown,
+    };
 }

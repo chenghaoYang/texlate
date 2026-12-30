@@ -1,4 +1,4 @@
-// Word、EPUB 与共享包：都是 zip，题目和作者写在固定的几个文件里。
+// Word、EPUB 与译文包：都是 zip，题目和作者写在固定的几个文件里。
 
 import { textOf, type Packed } from "./archive";
 import type { Found } from "./face";
@@ -72,21 +72,27 @@ export async function readEpub(entries: readonly Packed[]): Promise<Found> {
         title: values(book, "title")[0] ?? "",
         authors: values(book, "creator"),
         cover: image
-            ? URL.createObjectURL(
-                  new Blob([(await image.read()) as Uint8Array<ArrayBuffer>], {
-                      type: cover!.getAttribute("media-type") ?? "",
-                  }),
+            ? image.read().then((bytes) =>
+                  URL.createObjectURL(
+                      new Blob([bytes as Uint8Array<ArrayBuffer>], {
+                          type: cover!.getAttribute("media-type") ?? "",
+                      }),
+                  ),
               )
-            : "",
+            : undefined,
     };
 }
 
-/** 别人分享的译文包：清单里写着是哪篇论文 */
-export async function readShared(entries: readonly Packed[]): Promise<Found> {
+/** 别人分享的译文包，清单里写着是哪篇论文；没有这份清单时为空 */
+export async function readShared(
+    entries: readonly Packed[],
+): Promise<Found | undefined> {
     const manifest = entries.find((entry) => entry.name === "manifest.json");
-    if (!manifest) return {};
-    const { key_parts: parts } = JSON.parse(textOf(await manifest.read())) as {
+    const text = manifest && textOf(await manifest.read());
+    // 源码包里也可能有同名的文件
+    if (!text?.includes('"share_key"')) return undefined;
+    const { key_parts: parts } = JSON.parse(text) as {
         key_parts?: Record<string, string>;
     };
-    return { arxivId: parts?.arxiv_id };
+    return { shared: true, arxivId: parts?.arxiv_id };
 }
