@@ -28,7 +28,7 @@ import {
     type TaskSnapshot,
 } from "../../api/client";
 import { keptRefs } from "../../stores/keptRefs";
-import { consumePreloadedReader } from "../../prefetch";
+import { consumePreloadedReader, preloadedAt } from "../../prefetch";
 import { settingsStore } from "../../stores/settings";
 import { mergeTaskError, taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
@@ -178,6 +178,8 @@ export interface ReadingCacheEntry {
     reading: ReadingState;
     navEntries?: NavEntry[];
     navIdx?: number;
+    /** 交给服务去存的那一次。`at` 是它收下的时刻，还没收下、没存成时没有 */
+    save?: { at?: number };
 }
 
 const readingCache = new Map<string, ReadingCacheEntry>();
@@ -202,6 +204,24 @@ export function writeReadingCache(
         const oldest = readingCache.keys().next().value;
         if (oldest !== undefined) readingCache.delete(oldest);
     }
+}
+
+/**
+ * 再打开时停在哪里。这里记着的服务还没收下，或者 `askedAt` 去问的时候它还没收下，就以这里的
+ * 为准；除此之外听服务的，别的窗口可能又往下读过。
+ */
+function lastReading(
+    taskId: string,
+    info: ReaderInfo,
+    askedAt: number,
+): ReadingState | undefined {
+    const here = readReadingCache(taskId);
+    const version = info.documents.translated?.version;
+    if (!here || here.reading.document_version !== version) return info.reading;
+    const keptAt = here.save?.at;
+    return keptAt !== undefined && keptAt <= askedAt
+        ? info.reading
+        : here.reading;
 }
 
 export function clearReadingCacheForTest(): void {
@@ -375,6 +395,7 @@ export function createReaderStore(deps: ReaderStoreDeps) {
                 ? Promise.resolve(null)
                 : api.snapshot(id).catch(() => null));
 
+        const askedAt = preloadedAt(id) ?? Date.now();
         const reader =
             (!preserveReading ? consumePreloadedReader(id) : null) ??
             api.reader(id);
@@ -385,13 +406,9 @@ export function createReaderStore(deps: ReaderStoreDeps) {
             if (!current()) return;
             const prev = info();
             const reuse = preserveReading && prev && sameEdition(prev, r);
-            const cached = !preserveReading ? readReadingCache(id) : undefined;
-            const effectiveReading =
-                cached &&
-                cached.reading.document_version ===
-                    r.documents.translated?.version
-                    ? cached.reading
-                    : r.reading;
+            const effectiveReading = preserveReading
+                ? r.reading
+                : lastReading(id, r, askedAt);
             const nextInfo =
                 effectiveReading !== r.reading
                     ? { ...r, reading: effectiveReading }

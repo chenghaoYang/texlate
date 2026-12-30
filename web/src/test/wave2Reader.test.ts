@@ -345,7 +345,8 @@ describe("Wave 2 Part 2: derived active / readingCache / align_pending", () => {
         );
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
-        vi.spyOn(api, "putPosition").mockResolvedValue(undefined);
+        // 服务还没收下离开时的位置，它答的仍是旧的
+        vi.spyOn(api, "putPosition").mockReturnValue(new Promise(() => {}));
         vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
         vi.stubGlobal(
             "fetch",

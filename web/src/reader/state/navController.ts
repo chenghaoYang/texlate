@@ -185,11 +185,12 @@ export function createNavController(store: ReaderStore) {
         };
     };
 
-    /** 在内存里也留一份：再打开这一篇时不等服务答复就停在离开的地方，跳转的来回也还在。
+    /** 在内存里也留一份：服务收下之前又打开这一篇，也停在离开的地方，跳转的来回也还在。
         这次没看的那一栏，沿用它上次的位置 */
-    const remember = (now: ReadingState) => {
+    const remember = (now: ReadingState, save?: { at?: number }) => {
         const id = store.taskId();
-        const last = readReadingCache(id)?.reading ?? store.info()?.reading;
+        const before = readReadingCache(id);
+        const last = before?.reading ?? store.info()?.reading;
         const kept =
             last?.document_version === now.document_version ? last : undefined;
         const { entries, idx } = navStack.snapshot();
@@ -201,6 +202,8 @@ export function createNavController(store: ReaderStore) {
             },
             navEntries: entries,
             navIdx: idx,
+            // 打开后没动过，位置就是服务给的那个
+            save: save ?? (before ? before.save : { at: Date.now() }),
         });
     };
 
@@ -210,10 +213,12 @@ export function createNavController(store: ReaderStore) {
     }: { mode?: Mode; keepalive?: boolean } = {}) => {
         const now = readingNow(mode);
         if (!now) return;
-        remember(now);
-        void api
-            .putPosition(store.taskId(), now, { keepalive })
-            .catch(() => undefined);
+        const save: { at?: number } = {};
+        remember(now, save);
+        void api.putPosition(store.taskId(), now, { keepalive }).then(
+            () => (save.at = Date.now()),
+            () => undefined,
+        );
     };
 
     const clearSaveTimer = () => {

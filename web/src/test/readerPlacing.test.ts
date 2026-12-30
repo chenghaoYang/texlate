@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 一栏挂上来停在哪里：链接指着的那一段一时找不到时等到找得到。
+// 一栏挂上来停在哪里：链接指着的那一段一时找不到时等到找得到，再打开时听最新的那个位置。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "solid-js";
@@ -8,6 +8,7 @@ import {
     ApiError,
     type AlignResponse,
     type ReaderInfo,
+    type ReadingState,
 } from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
 import type { AlignController } from "../reader/state/alignController";
@@ -220,4 +221,50 @@ it("藏起来又露出来的一栏换了新版，仍和另一栏对齐", async (
     panes.gone("translated", zh.pane);
     const fresh = show("translated");
     expect(fresh.el.scrollTop).toBe(en.el.scrollTop);
+});
+
+describe("再打开时停在哪里", () => {
+    const read = (page: number): ReadingState => ({
+        document_version: "v-zh",
+        mode: "translated",
+        positions: { translated: spot(page) },
+    });
+    const place = async () => {
+        const { store, close } = await open();
+        const page = store.info()?.reading?.positions?.translated?.page;
+        return { page, close };
+    };
+    /** 打开，读到第 2 页，离开 */
+    async function readOnce() {
+        answer({ reading: read(1) });
+        const { nav, show, close } = await open();
+        const { el } = show("translated");
+        el.scrollTop = PAGE;
+        nav.onUserScroll("translated");
+        close();
+    }
+
+    it("别的窗口后来又往下读了，就停在那边", async () => {
+        await readOnce();
+        await vi.waitFor(async () => {
+            answer({ reading: read(5) });
+            const { page, close } = await place();
+            close();
+            expect(page).toBe(5);
+        });
+    });
+
+    it("离开时的位置服务还没收下，它答的是旧的，停在离开的地方", async () => {
+        vi.mocked(api.putPosition).mockReturnValue(new Promise(() => {}));
+        await readOnce();
+        answer({ reading: read(1) });
+        expect((await place()).page).toBe(2);
+    });
+
+    it("没存成的也以离开的地方为准", async () => {
+        vi.mocked(api.putPosition).mockRejectedValue(new TypeError("offline"));
+        await readOnce();
+        answer({ reading: read(1) });
+        expect((await place()).page).toBe(2);
+    });
 });
