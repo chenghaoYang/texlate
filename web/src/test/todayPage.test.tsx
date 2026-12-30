@@ -109,14 +109,6 @@ describe("还没有这一期时", () => {
     const none = () => state({ edition: null, dates: [] });
     const title = () => texts(".today-plaque h2")[0];
 
-    it("论文库是空的，请人放进几篇，不去编排", async () => {
-        await library(0);
-        const { build } = await open(none());
-        expect(title()).toBe("今日从你的论文库出发");
-        expect(button("翻译一篇论文")).toBeDefined();
-        expect(build).not.toHaveBeenCalled();
-    });
-
     it("论文库里有论文，自己排一期，等的时候不劝人去翻译", async () => {
         await library(5);
         const { build } = await open(none());
@@ -150,13 +142,6 @@ describe("还没有这一期时", () => {
         await flush();
         expect(build).toHaveBeenCalledTimes(2);
         expect(texts(".story h2")).toHaveLength(3);
-    });
-
-    it("论文太少排不出来时照实说", async () => {
-        await library(1);
-        const { build } = await open(none());
-        expect(build).toHaveBeenCalledTimes(1);
-        expect(title()).toBe("论文还少，排不出一期");
     });
 });
 

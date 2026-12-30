@@ -239,6 +239,24 @@ describe("纸张配色", () => {
         }
     });
 
+    it("没染色的纸只有明暗，不论将来染成哪种颜色", () => {
+        for (const scheme of SCHEMES) {
+            const looks = HUES.map((hue) => {
+                const { sheet, accent, shadow } = paperPalette(
+                    hue,
+                    scheme,
+                    "plain",
+                );
+                return [sheet(0), sheet(0.5), sheet(1), accent(), shadow];
+            });
+            expect(new Set(looks.map(String)).size).toBe(1);
+            for (const depth of [0, 0.5, 1])
+                expect(paperLch(255, depth, scheme, "plain")[1]).toBeLessThan(
+                    0.01,
+                );
+        }
+    });
+
     it("印在最前一层上的标题与说明都看得清，换哪种纸都一样", () => {
         for (const scheme of SCHEMES)
             for (const tone of TONES)

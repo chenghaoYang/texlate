@@ -146,7 +146,7 @@ beforeEach(async () => {
     await install("codex", "claude");
     resetDirections();
     directionServer();
-    for (const key of ["declined", "read", "wishes"])
+    for (const key of ["declined", "read", "wishes", "skipped"])
         localStorage.removeItem(`texlate-today-${key}`);
     Element.prototype.scrollIntoView = () => {};
     Element.prototype.scrollTo = () => {};

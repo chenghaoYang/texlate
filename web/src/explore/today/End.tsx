@@ -90,7 +90,9 @@ export default function End(props: {
                                     ? s.left(props.left)
                                     : props.past
                                       ? s.finishedPast
-                                      : s.finished
+                                      : total()
+                                        ? s.finished
+                                        : s.finishedShort
                             }
                             clauses
                         />

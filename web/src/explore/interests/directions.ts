@@ -6,6 +6,7 @@ import { batch, createSignal } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import {
     api,
+    errText,
     type PaperCard,
     type Profile,
     type ProfileAction,
@@ -135,8 +136,8 @@ const KEY = "directions";
 // ---------------------------------------------------------------- 加上与移除
 
 /** 用得最少的一种颜色，与后端给新方向的相同 */
-function scarcest(list: readonly Direction[]): number {
-    const uses = (hue: number) => list.filter((one) => one.hue === hue).length;
+export function scarcest(used: readonly number[]): number {
+    const uses = (hue: number) => used.filter((one) => one === hue).length;
     return HUES.reduce((best, hue) => (uses(hue) < uses(best) ? hue : best));
 }
 
@@ -154,7 +155,7 @@ const sprout = (key: string, name: string, list: Direction[]): Direction => ({
     trend: null,
     pinned: false,
     muted: false,
-    hue: scarcest(list),
+    hue: scarcest(list.map(({ hue }) => hue)),
     papers: [],
     months: [],
 });
@@ -225,6 +226,30 @@ export async function followAll(names: readonly string[]): Promise<boolean> {
         undo: () => together(fresh.map((name) => () => drop(named(name)))),
         redo: () => together(fresh.map((name) => () => add(name))),
     });
+}
+
+/** 第一次用时一次定下来：among 里留下 names 这几个，别的去掉。那一页自己能改，不进撤销 */
+export async function settle(
+    names: readonly string[],
+    among: readonly string[],
+): Promise<boolean> {
+    const parts = among.flatMap((name) => {
+        const known = directionCalled(name);
+        const gone = known && !known.muted && !names.includes(name);
+        return gone ? [() => drop(known.key)] : [];
+    });
+    for (const name of names) {
+        const known = directionCalled(name);
+        if (!known) parts.push(() => add(name));
+        else if (known.muted) parts.push(() => put(known.key, "muted", false));
+    }
+    try {
+        await together(parts);
+        return true;
+    } catch (cause) {
+        toast.err(errText(cause), { key: KEY });
+        return false;
+    }
 }
 
 export function unfollow(direction: Direction): Promise<boolean> {
