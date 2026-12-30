@@ -11,6 +11,7 @@ const cite = (paper: string, page: number | null, found = true): Cite => ({
     quote: `${paper} ${page}`,
     found,
     numbers: false,
+    said: [],
 });
 const prose = (...cites: Cite[]): Block => ({ type: "prose", text: "", cites });
 const papers = { 甲: card("甲"), 乙: card("乙") };

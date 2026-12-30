@@ -18,19 +18,37 @@ const S1 = "arxiv:2501.19393";
 const STEP = "arxiv:2305.20050";
 const TREE = "arxiv:2305.10601";
 
-const cite = (page: number, quote: string, more: Partial<Cite> = {}): Cite => ({
+/** 一句引文，方括号圈出它替谁作证的那几个数 */
+const cite = (
+    page: number,
+    marked: string,
+    more: Partial<Cite> = {},
+): Cite => ({
     paper: SNELL,
     page,
-    quote,
+    quote: marked.replace(/[[\]]/g, ""),
     found: true,
     numbers: true,
+    said: [...marked.matchAll(/\[(.+?)\]/g)].map(([, text]) => ({
+        text,
+        written: text,
+        why: "",
+    })),
     ...more,
 });
 const LONG =
     "Scaling LLM test-time compute optimally can be more effective than scaling model parameters";
-/** 引文在，数却和它对不上 */
-const loose = (page: number, quote: string) =>
-    cite(page, quote, { numbers: false });
+type Said = Cite["said"][number];
+/** 引文在，数却和它对不上：哪个数，怎样对不上，引文里写的是什么 */
+const loose = (
+    page: number,
+    quote: string,
+    ...said: [text: string, why: Said["why"], written?: string][]
+) =>
+    cite(page, quote, {
+        numbers: false,
+        said: said.map(([text, why, written = ""]) => ({ text, written, why })),
+    });
 /** 没在原文里找到；quote 是助手自己写的那句，也可能没写 */
 const lost = (quote = ""): Cite => ({
     paper: quote && SNELL,
@@ -38,6 +56,7 @@ const lost = (quote = ""): Cite => ({
     quote,
     found: false,
     numbers: false,
+    said: [],
 });
 
 type Bar = Of<"bars">["items"][number];
@@ -56,6 +75,7 @@ const bars = (more: Partial<Of<"bars">>): Of<"bars"> => ({
     better: "",
     items: [],
     note: "",
+    omitted: 0,
     ...more,
 });
 
@@ -74,6 +94,7 @@ const lines = (more: Partial<Of<"lines">>): Of<"lines"> => ({
     series: [],
     note: "",
     cite: null,
+    omitted: 0,
     ...more,
 });
 
@@ -118,6 +139,7 @@ const table = (more: Partial<Of<"table">>): Of<"table"> => ({
     columns: [],
     rows: [],
     note: "",
+    omitted: 0,
     ...more,
 });
 
@@ -291,6 +313,7 @@ export const SAMPLES: Samples = {
             what: "平常：三个数字，都有对照",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "",
                 items: [
                     {
@@ -321,6 +344,7 @@ export const SAMPLES: Samples = {
             what: "只有一个数字",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "推理快了一倍多，质量没掉",
                 items: [
                     {
@@ -337,6 +361,7 @@ export const SAMPLES: Samples = {
             what: "四个数字，单位长短不一",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "",
                 items: [
                     {
@@ -374,6 +399,7 @@ export const SAMPLES: Samples = {
             what: "五个数字",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "",
                 items: [
                     {
@@ -418,6 +444,7 @@ export const SAMPLES: Samples = {
             what: "出处的几种情形：核对上、数和引文对不上、没找到",
             block: {
                 type: "stats",
+                omitted: 0,
                 title: "",
                 items: [
                     {
@@ -448,6 +475,7 @@ export const SAMPLES: Samples = {
             what: "极端：六个数字，长标签与长数值",
             block: {
                 type: "stats",
+                omitted: 2,
                 title: "这一版模型的账本",
                 items: [
                     ["1,048,576", "上下文长度", "词元", "上一版为 131,072"],
@@ -759,6 +787,7 @@ export const SAMPLES: Samples = {
             what: "平常：代价与效果，方向明确",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "按难度分配用四分之一的算力拿到同样的准确率",
                 x_label: "每题成本 (美元)",
                 y_label: "准确率 (%)",
@@ -782,6 +811,7 @@ export const SAMPLES: Samples = {
             what: "方向说不清时不画边界，点大小不同",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "层数越深，头的专门化程度越高",
                 x_label: "层",
                 y_label: "专门化指数",
@@ -804,6 +834,7 @@ export const SAMPLES: Samples = {
             what: "极端：六十个点挤在一起",
             block: {
                 type: "scatter",
+                omitted: 12,
                 title: "六十个检查点里，只有七个值得留",
                 x_label: "推理延迟 (ms)",
                 y_label: "得分",
@@ -822,6 +853,7 @@ export const SAMPLES: Samples = {
             what: "缺：两个点重合，坐标有负数",
             block: {
                 type: "scatter",
+                omitted: 0,
                 title: "两个点落在同一处",
                 x_label: "偏差",
                 y_label: "方差",
@@ -1296,6 +1328,7 @@ export const SAMPLES: Samples = {
             what: "平常：间隔不等，点得开论文",
             block: {
                 type: "timeline",
+                omitted: 0,
                 title: "从提示技巧到分配算力，用了两年半",
                 items: [
                     event("2022-01", "思维链", {
@@ -1325,6 +1358,7 @@ export const SAMPLES: Samples = {
             what: "缺：日期读不懂，没有说明，只有两件事",
             block: {
                 type: "timeline",
+                omitted: 0,
                 title: "只有两件事",
                 items: [
                     event("早期", "规则系统"),
@@ -1336,6 +1370,7 @@ export const SAMPLES: Samples = {
             what: "极端：十六件事，标题很长",
             block: {
                 type: "timeline",
+                omitted: 4,
                 title: "注意力机制十年",
                 items: Array.from({ length: 16 }, (_, i) =>
                     event(
@@ -1429,6 +1464,7 @@ export const SAMPLES: Samples = {
             what: "平常",
             block: {
                 type: "papers",
+                omitted: 2,
                 title: "接着读",
                 items: [
                     pick(
@@ -1444,6 +1480,7 @@ export const SAMPLES: Samples = {
             what: "没有标题，理由很长",
             block: {
                 type: "papers",
+                omitted: 0,
                 title: "",
                 items: [
                     pick(
@@ -1457,6 +1494,7 @@ export const SAMPLES: Samples = {
             what: "缺：论文信息没取到",
             block: {
                 type: "papers",
+                omitted: 0,
                 title: "接着读",
                 items: [pick("arxiv:0000.00000", "这篇的名片不在手边。")],
             },

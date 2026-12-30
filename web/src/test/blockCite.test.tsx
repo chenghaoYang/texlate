@@ -24,6 +24,7 @@ const cite = (over: Partial<Cite> = {}): Cite => ({
     quote: "Coverage explains 0.13 points.",
     found: true,
     numbers: false,
+    said: [],
     ...over,
 });
 const PAPERS: BlockContext["papers"] = {
@@ -152,6 +153,7 @@ describe("标签上的字", () => {
     it("这一列就是那篇论文时只写页码，出自别的论文时写名字", () => {
         draw({
             type: "table",
+            omitted: 0,
             title: "",
             note: "",
             columns: ["甲", "乙"].map((name, i) => ({
@@ -178,6 +180,7 @@ describe("标签上的字", () => {
     it("条形图按论文分组时只写页码", () => {
         draw({
             type: "bars",
+            omitted: 0,
             title: "",
             unit: "%",
             better: "higher",
@@ -199,6 +202,7 @@ describe("标签上的字", () => {
 
     const charted = (title: string, ...cites: Cite[]): Block => ({
         type: "bars",
+        omitted: 0,
         title,
         unit: "ms",
         better: "lower",
@@ -259,6 +263,7 @@ describe("标签上的字", () => {
     it("几个大数字都在同一页时合成一处，写明每个都是", () => {
         draw({
             type: "stats",
+            omitted: 0,
             title: "",
             items: ["首字", "端到端"].map((label) => ({
                 value: "128",
@@ -452,6 +457,7 @@ describe("眼前没有原文的页面", () => {
 describe("核对到了哪一步", () => {
     const stat = (over: Partial<Cite>): StatsBlock => ({
         type: "stats",
+        omitted: 0,
         title: "",
         items: [
             {
@@ -508,7 +514,7 @@ describe("核对到了哪一步", () => {
             ...stat({ numbers }).items[0],
             label: String(numbers),
         }));
-        const chips = draw({ type: "stats", title: "", items });
+        const chips = draw({ type: "stats", omitted: 0, title: "", items });
         expect(chips.map(loose)).toEqual([false, true]);
     });
 
@@ -558,6 +564,7 @@ describe("核对到了哪一步", () => {
     it("整张图的数都印在那一页", async () => {
         const lines = (numbers: boolean): LinesBlock => ({
             type: "lines",
+            omitted: 0,
             title: "随规模变化",
             x_label: "",
             x_scale: "linear",

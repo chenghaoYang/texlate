@@ -14,6 +14,7 @@ const cite = (paper: string, page: number | null, found = true): Cite => ({
     quote: "",
     found,
     numbers: true,
+    said: [],
 });
 const papers = {
     a: card("a", {
@@ -32,6 +33,7 @@ const prose = (text: string, ...cites: Cite[]): Block => ({
 });
 const bars = (...cites: (Cite | null)[]): BarsBlock => ({
     type: "bars",
+    omitted: 0,
     title: "甲更快",
     unit: "ms",
     better: "lower",
@@ -128,6 +130,7 @@ describe("图写成它背后的数据", () => {
     it("格子里的竖线和换行不会拆散表格", () => {
         const text = write({
             type: "table",
+            omitted: 0,
             title: "",
             note: "",
             columns: [{ label: "写法", paper: "", align: "left" }],
@@ -152,6 +155,7 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
         followups: [],
         missing: [],
         dropped: 0,
+        garbled: 0,
         error: "",
         agent: "claude",
         model: "",

@@ -25,6 +25,7 @@ const bar = (label: string, value: number, highlight = false) => ({
 });
 const bars: BarsBlock = {
     type: "bars",
+    omitted: 0,
     title: "通过率",
     unit: "%",
     better: "higher",
@@ -113,6 +114,7 @@ it("滚得很快时，一次报来几条里只要有一条看得见，图就显�
 
 const scatter: ScatterBlock = {
     type: "scatter",
+    omitted: 0,
     title: "代价与效果",
     x_label: "延迟",
     y_label: "准确率",
@@ -196,6 +198,7 @@ const line = (name: string, ys: number[], highlight = false) => ({
 });
 const lines: LinesBlock = {
     type: "lines",
+    omitted: 0,
     title: "准确率",
     x_label: "样本数",
     y_label: "准确率 %",
@@ -228,6 +231,7 @@ const backed = (...cites: Partial<Cite>[]): BarsBlock => ({
             quote: "",
             found: true,
             numbers: true,
+            said: [],
             ...over,
         },
     })),

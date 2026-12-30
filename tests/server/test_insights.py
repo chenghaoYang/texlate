@@ -244,6 +244,19 @@ def test_numbers_missing_from_the_paper_are_removed_and_counted(
     assert reading["dropped"] == 2  # noqa: PLR2004 -- 编造的准确率与目测的一根
 
 
+def test_a_slip_in_the_format_is_mended_or_counted_apart(
+    client: TestClient, agent: Agent
+) -> None:
+    """数没加引号照样能用；少一个右括号只丢那一块，不说成没通过核对。"""
+    first, *_ = NUMBERS["items"]
+    bare = {**NUMBERS, "items": [{**first, "value": 532.3, "unit": "ms"}]}
+    torn = json.dumps(EVIDENCE, ensure_ascii=False).replace('"}}, {', '"}, {', 1)
+    agent.script = (CLAIM, bare, METHOD, f"{torn}\n", TRUST, NEXT)
+    reading = Paper(client).read()["reading"]
+    assert names(reading) == ["claim", "numbers", "method", "trust"]
+    assert (reading["dropped"], reading["garbled"]) == (0, 1)
+
+
 def test_the_prompt_carries_every_readable_page_under_its_physical_number(
     client: TestClient, agent: Agent
 ) -> None:

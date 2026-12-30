@@ -69,6 +69,7 @@ const stats = (...items: { value: string; found?: boolean }[]): InsightState =>
                     blocks: [
                         {
                             type: "stats",
+                            omitted: 0,
                             items: items.map(({ value, found = true }) => ({
                                 value,
                                 unit: "",

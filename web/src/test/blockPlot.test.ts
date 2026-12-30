@@ -82,6 +82,7 @@ describe("横坐标", () => {
         scale: LinesBlock["x_scale"] = "linear",
     ): LinesBlock => ({
         type: "lines",
+        omitted: 0,
         title: "",
         x_label: "",
         y_label: "",
