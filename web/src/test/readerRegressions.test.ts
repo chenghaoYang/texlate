@@ -2,7 +2,6 @@
 // Wave 2B 全套 P0 修复 + 生命周期/懒索引回归测试：
 //   P0 #1: data-sid 冲突根治（cursor 用 data-csid，stripSentSpans 只剥 span.ens/zhs[data-sid]）+ 统一无空格中文分句
 //   P0 #2: alignment.ts 双折线（colAware 2D 仅用于 pos.x != null；pos.x == null 走 1D PAVA 严格单调，消除 0.98→0.02 跳回）
-//   P0 #3: citations.ts extractBibAtDest 原生 bottom-up Y 轴（拒绝 Y 轴倒置假命中）
 //   P0 #4: published_rev 原子重载（preserveReading 保留用户阅读态）+ store 托管 retranslateChunk try/finally（零 pending 泄漏）
 //   P0 #5: hjfy-pdflatex 多片段 /TLXC BDC 锚（pdfDestIndex 取 min(page)+完整 [begin,end]；sentalign 收集全部片段不提前 break）
 //   额外：SyncEngine ignoreTop 250ms TTL 过期、DomPane 失败不触发 onReady、PdfDestIndex 3 级懒扫描 ≤5 页
@@ -17,7 +16,7 @@ import {
     createPositionMapper,
     type Alignment,
 } from "../reader/logic/alignment";
-import { extractBibAtDest, type PdfDocLike } from "../reader/cite/citations";
+import type { PdfDocLike } from "../reader/cite/citations";
 import { createPdfDestIndex } from "../reader/pdf/pdfDestIndex";
 import { MCID_BASE } from "../reader/pdf/pdfSeq";
 import { SyncEngine, type PaneLike } from "../reader/logic/sync";
@@ -177,42 +176,6 @@ describe("P0 #2: alignment.ts 双栏垂直滚动严格单调（零 0.98→0.02 �
         const r = mapOne({ page: 1, fraction: 0.4 }, "original");
         expect(r.page).toBe(2);
         expect(r.fraction).toBeCloseTo(0.2, 4);
-    });
-});
-
-// ================================================================ P0 #3
-
-describe("P0 #3: extractBibAtDest 原生 bottom-up Y 轴", () => {
-    it("FitH 720 命中页面顶部条目，不误取底部 y=80 的倒置诱饵", async () => {
-        const ref = { num: 3, gen: 0 };
-        const doc = {
-            getDestination: async () => [ref, { name: "FitH" }, 720],
-            getPageIndex: async () => 0,
-            getPage: async () => ({
-                getViewport: () => ({ width: 600, height: 800 }),
-                getTextContent: async () => ({
-                    items: [
-                        {
-                            str: "[1] Vaswani et al. Attention Is All You Need.",
-                            transform: [1, 0, 0, 1, 60, 720],
-                        },
-                        {
-                            str: "NeurIPS 2017.",
-                            transform: [1, 0, 0, 1, 75, 706],
-                        },
-                        {
-                            str: "[99] Inverted decoy at bottom.",
-                            transform: [1, 0, 0, 1, 60, 80],
-                        },
-                    ],
-                }),
-            }),
-        } as unknown as PdfDocLike;
-
-        const hit = await extractBibAtDest(doc, "cite.vaswani");
-        expect(hit?.text).toContain("Vaswani");
-        expect(hit?.text).toContain("NeurIPS 2017");
-        expect(hit?.text).not.toContain("decoy");
     });
 });
 

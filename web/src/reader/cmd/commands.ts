@@ -3,6 +3,7 @@
 // （所有 menu.* 键已 100% 落地 i18n/zh.ts 与 en.ts）。
 
 import { flattenCtx, type HitCtx, type PaneSide } from "./hitContext";
+import { textOf } from "./plainText";
 import { t } from "../../i18n";
 
 // ================================================================ when 求值
@@ -291,6 +292,9 @@ export function makeCmdCtx(hit: HitCtx, deps: CmdDeps): CmdCtx {
     return { ...flattenCtx(hit), hit, deps };
 }
 
+/** 一段话的两种语言，写成纯文字；没有的那种是空串 */
+export type Passage = Record<PaneSide, string>;
+
 export interface CmdDeps {
     writeText?(text: string): void | Promise<void>;
     openUrl?(url: string): void;
@@ -301,7 +305,8 @@ export interface CmdDeps {
     citeJump?(cite: HitCtx["cite"]): void;
     discoverOverview?(arxivId: string): Promise<unknown> | void;
     retranslate?(seq: number): void;
-    chunkText?(key: string, lang: PaneSide): string | null;
+    /** 几个译块所在的整段，按先后，同一段只出现一次 */
+    passages?(keys: readonly string[]): Passage[];
     chunkLink?(chunk: HitCtx["chunk"]): string | null;
     toastOk?(msg: string): void;
     toastErr?(msg: string): void;
@@ -327,19 +332,22 @@ const openUrl = (deps: CmdDeps, url: string): void => {
     else window.open(url, "_blank", "noopener");
 };
 
-const chunkTextOf = (ctx: CmdCtx, lang: PaneSide): string | null => {
-    const c = ctx.hit.chunk;
-    if (!c.key) return null;
-    if (ctx.hit.paneSide === lang && c.el)
-        return c.el.textContent?.trim() || null;
-    return ctx.deps.chunkText?.(c.key, lang) ?? null;
-};
+/** 几段的文字，中间空一行；两种语言都要时原文在前 */
+const written = (
+    deps: CmdDeps,
+    keys: readonly string[],
+    ...langs: PaneSide[]
+): string =>
+    (deps.passages?.(keys) ?? [])
+        .flatMap((passage) => langs.map((lang) => passage[lang]))
+        .filter(Boolean)
+        .join("\n\n");
 
-const pairTextOf = (ctx: CmdCtx, key: string): string | null => {
-    const en = ctx.deps.chunkText?.(key, "en") ?? null;
-    const zh = ctx.deps.chunkText?.(key, "zh") ?? null;
-    if (en == null && zh == null) return null;
-    return [en, zh].filter((s) => s != null && s !== "").join("\n\n");
+const copyChunk = ({ hit, deps }: CmdCtx, ...langs: PaneSide[]) => {
+    const { key, el } = hit.chunk;
+    const text = key ? written(deps, [key], ...langs) : "";
+    // 只有图或表的一段没有译块，照看到的抄
+    return writeText(deps, text || (el ? textOf(el) : ""));
 };
 
 export const SECTION_ORDER = [
@@ -370,15 +378,11 @@ export function registerCommands(
             sec: "sel",
             bar: true,
             when: "sel.text && sel.inChunk && chunk.counterpartAvail",
-            run: (c) => {
-                const parts = c.hit.sel.chunks
-                    .map((k) => pairTextOf(c, k))
-                    .filter((s): s is string => s != null && s !== "");
+            run: ({ hit, deps }) =>
                 writeText(
-                    c.deps,
-                    parts.length ? parts.join("\n\n") : c.hit.sel.text,
-                );
-            },
+                    deps,
+                    written(deps, hit.sel.chunks, "en", "zh") || hit.sel.text,
+                ),
         },
         {
             id: "sel.find",
@@ -446,34 +450,21 @@ export function registerCommands(
             title: "menu.chunk.copySrc",
             sec: "chunk",
             when: "chunk.hasEn || chunk.hasNontext",
-            run: (c) => {
-                const txt =
-                    chunkTextOf(c, "en") ?? c.hit.chunk.el?.textContent ?? "";
-                writeText(c.deps, txt);
-            },
+            run: (c) => copyChunk(c, "en"),
         },
         {
             id: "chunk.copyZh",
             title: "menu.chunk.copyZh",
             sec: "chunk",
             when: "chunk.hasZh && !chunk.zhUntranslated",
-            run: (c) => {
-                const txt =
-                    chunkTextOf(c, "zh") ?? c.hit.chunk.el?.textContent ?? "";
-                writeText(c.deps, txt);
-            },
+            run: (c) => copyChunk(c, "zh"),
         },
         {
             id: "chunk.copyPair",
             title: "menu.chunk.copyPair",
             sec: "chunk",
             when: "chunk.hasEn && chunk.hasZh && !chunk.zhUntranslated && chunk.counterpartAvail",
-            run: (c) => {
-                const txt = c.hit.chunk.key
-                    ? pairTextOf(c, c.hit.chunk.key)
-                    : null;
-                if (txt != null) writeText(c.deps, txt);
-            },
+            run: (c) => copyChunk(c, "en", "zh"),
         },
         {
             id: "chunk.retx",

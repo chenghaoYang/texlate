@@ -213,11 +213,10 @@ describe("snapshotHit: math/chunk/caps lanes", () => {
         expect(hit.chunk.intSeq).toBeNull();
         expect(flattenCtx(hit)["chunk.intSeq"]).toBe(false);
     });
-    it("zh side: chunk-badge → zhUntranslated; counterpartAvail via chunkText", () => {
+    it("zh side: chunk-badge → zhUntranslated; counterpartAvail via hasText", () => {
         const zhChunk = q("#bodyZh [data-chunk='S1.p1']");
         const hit = snapshotHit(zhChunk, null, {
-            chunkText: (k, lang) =>
-                k === "S1.p1" && lang === "en" ? "Intro text" : null,
+            hasText: (k, lang) => k === "S1.p1" && lang === "en",
         });
         expect(hit.paneSide).toBe("zh");
         expect(hit.chunk.zhUntranslated).toBe(true);

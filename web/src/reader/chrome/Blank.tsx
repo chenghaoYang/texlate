@@ -4,6 +4,7 @@ import { For, Match, Show, Switch } from "solid-js";
 import { troubleOf } from "../../library/progress";
 import { Empty } from "../../ui/controls";
 import type { ReaderStore } from "../state/readerStore";
+import { bibNote } from "./bibNote";
 import Remedy from "./Remedy";
 import { s } from "./strings";
 import "./panels.css";
@@ -16,6 +17,7 @@ function Files(props: { store: ReaderStore; primary?: boolean }) {
                     class={props.primary && !at() ? "btn-primary" : "btn-ghost"}
                     href={file.url}
                     download=""
+                    onClick={() => bibNote(props.store, file)}
                 >
                     {file.label}
                 </a>

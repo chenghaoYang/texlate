@@ -14,6 +14,7 @@ import {
     type RefMeta,
 } from "../cite/citations";
 import { pdfCiteDests } from "../cite/usages";
+import type { Lookup } from "../state/citeMeta";
 import type { PdfDestIndex } from "./pdfDestIndex";
 import type { PdfSession } from "./pdfSession";
 import type { PdfSentOverlay } from "./pdfSentOverlay";
@@ -84,6 +85,7 @@ export interface PdfPaneProps {
     scaleValue?: string;
     citeIndex?: CiteIndex;
     citeMeta?(key: string): RefMeta | undefined;
+    citeLookUp?(entry: BibEntry): Lookup | undefined;
     citeKept?(key: string): boolean;
     onToggleKeep?(key: string, payload: KeptRef): void;
     onTranslateRef?(entry: BibEntry): void | Promise<unknown>;
