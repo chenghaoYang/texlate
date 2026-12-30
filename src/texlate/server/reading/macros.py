@@ -86,12 +86,17 @@ _PROGRAM = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class Macro:
-    """一条命令定义；``default`` 非空表示第一个参数可省略。"""
+    r"""一条命令定义；``default`` 非空表示第一个参数可省略。
+
+    ``marks`` 是 ``\def`` 写在第一个参数前面和每个参数后面的记号，都没写时为空：
+    ``\def\be#1\ee{…}`` 的参数一直读到 ``\ee``。
+    """
 
     args: int
     body: str
     default: str | None = None
     star: bool = False
+    marks: tuple[str, ...] = ()
 
     @property
     def simple(self) -> bool:
@@ -217,16 +222,18 @@ def argument_count(options: Sequence[str]) -> int:
 
 
 def _plain_definition(view: str, pos: int) -> _Found | None:
-    r"""``\def\name#1#2{…}``；带定界符的参数形式不支持。"""
+    r"""``\def\name#1#2{…}``，参数前后可以写着记号。"""
     head = _command_name(view, pos)
-    if head is None:
+    params = re.compile(r"[^{}]*(?=\{)").match(view, head[1]) if head else None
+    body = _group(view, params.end()) if params else None
+    if head is None or params is None or body is None:
         return None
-    name, pos = head
-    params = re.compile(r"\s*((?:#[1-9]\s*)*)").match(view, pos)
-    pos = params.end() if params else pos
-    if view[pos : pos + 1] != "{" or (body := _group(view, pos)) is None:
+    marks = tuple(mark.strip() for mark in re.split(r"#[1-9]", params[0]))
+    if not any(marks):
+        return head[0], Macro(len(marks) - 1, body[0]), body[1]
+    if len(marks) == 1:  # 命令名是用 \csname 拼出来的
         return None
-    return name, Macro(params[1].count("#") if params else 0, body[0]), body[1]
+    return head[0], Macro(len(marks) - 1, body[0], marks=marks), body[1]
 
 
 def _document_definition(view: str, pos: int) -> _Found | None:
@@ -381,17 +388,41 @@ def argument_spans(
         end = match_bracket(text, at) if text[at : at + 1] == "[" else None
         spans.append((at + 1, end - 1) if end else None)
         pos = end or pos
-    while len(spans) < macro.args:
-        at = ws_skip_arg(text, pos)
-        if at >= len(text):
+    first, *marks = macro.marks or ("",) * (macro.args + 1)
+    if macro.marks:
+        pos = ws_skip(text, pos)
+        if not text.startswith(first, pos):
             return None
-        if text[at] == "{":
-            end = match_brace(text, at)
-            if end is None:
-                return None
-            spans.append((at + 1, end - 1))
-        else:
-            end = read_cmd_name(text, at)[1] if text[at] == "\\" else at + 1
-            spans.append((at, end))
-        pos = end
+        pos += len(first)
+    for mark in marks[len(spans) :]:
+        found = _until(text, pos, mark) if mark else _token(text, pos)
+        if found is None:
+            return None
+        spans.append(found[0])
+        pos = found[1]
     return spans, pos
+
+
+def _token(text: str, pos: int) -> tuple[Span, int] | None:
+    """一个普通的实参：花括号里的内容、一条命令或一个字符，以及它之后的位置。"""
+    at = ws_skip_arg(text, pos)
+    if at >= len(text):
+        return None
+    if text[at] == "{":
+        end = match_brace(text, at)
+        return ((at + 1, end - 1), end) if end else None
+    end = read_cmd_name(text, at)[1] if text[at] == "\\" else at + 1
+    return (at, end), end
+
+
+def _until(text: str, pos: int, mark: str) -> tuple[Span, int] | None:
+    """读到 ``mark`` 为止的实参，花括号里面的不算，以及 ``mark`` 之后的位置。"""
+    check()
+    whole = "(?![A-Za-z@])" if mark[-1].isalpha() else ""
+    token = re.compile(rf"({re.escape(mark)}{whole})|\\.|[{{}}]", re.DOTALL)
+    depth = 0
+    for match in token.finditer(text, pos):
+        if match[1] and depth == 0:
+            return (pos, match.start()), match.end()
+        depth += {"{": 1, "}": -1}.get(match[0], 0)
+    return None

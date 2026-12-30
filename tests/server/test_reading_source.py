@@ -536,6 +536,12 @@ def test_macros_expand_with_optional_and_nested_arguments() -> None:
     )
 
 
+def test_arguments_may_end_at_a_marker_chosen_by_the_paper() -> None:
+    macros = read_macros(r"\def\ket#1>{|#1)}\def\sum(#1, #2){#1+#2}\def\be#1\ee{[#1]}")
+    text = r"\ket a> \sum (x,{y,z}) \be a\een \ee! \be open"
+    assert expand(text, macros) == r"|a) x+{y,z} [a\een ]!  open"
+
+
 def test_runaway_macros_stop_without_dropping_text() -> None:
     macros = read_macros(
         r"\newcommand{\a}{\a\a\b}\newcommand{\b}{\a}\newcommand{\sys}{Omni}"

@@ -159,6 +159,7 @@ def test_equation_numbers_stay_in_step_inside_a_paragraph(
     "shorthand",
     [
         r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}",
+        r"\def\be#1\ee{\begin{equation}#1\end{equation}}",
     ],
 )
 def test_formulas_written_in_shorthand_keep_their_numbers(
