@@ -104,6 +104,7 @@ export type AgentTrials = S["AgentTrials"];
 
 // 翻译页：开始之前认出论文，进行中翻看校样
 export type ArxivPaper = S["ArxivPaper"];
+export type ArxivPapers = S["ArxivPapers"];
 export type Proof = S["Proof"];
 export type ProofPart = S["ProofPart"];
 export type ProofSection = S["ProofSection"];

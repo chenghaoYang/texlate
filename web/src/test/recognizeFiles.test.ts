@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 拿到一个文件先认出是哪篇：TeX 与压缩包里的源码、Word、EPUB、共享包，以及 PDF 首页上的字。
+// 拿到一个文件先认出是哪篇：TeX 与压缩包里的源码、Word、EPUB、译文包，以及 PDF 首页上的字。
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { ACCEPTED, readFile, refusal } from "../home/readFile";
@@ -179,7 +179,7 @@ describe("源码包", () => {
     });
 });
 
-describe("Word、EPUB 与共享包", () => {
+describe("Word、EPUB 与译文包", () => {
     it("Word 的题目在属性里；属性没有填好时取正文第一段", async () => {
         const core = (title: string) =>
             `<cp xmlns:dc="d"><dc:title>${title}</dc:title><dc:creator>Ada Lin; Ben Ortiz</dc:creator></cp>`;
@@ -216,27 +216,52 @@ describe("Word、EPUB 与共享包", () => {
                 }),
             ),
         );
-        vi.unstubAllGlobals();
-        expect(book).toEqual({
+        expect(book).toMatchObject({
             title: "A Field Guide",
             authors: ["Mira K"],
-            cover: "blob:book",
         });
+        expect(await book.cover).toBe("blob:book");
+        vi.unstubAllGlobals();
         expect(made).toHaveBeenCalledWith(
             expect.objectContaining({ type: "image/png" }),
         );
     });
 
-    it("别人分享的译文包里写着是哪篇", async () => {
-        const pack = given(
-            "deepseek.share.zip",
-            zip({
-                "manifest.json": JSON.stringify({
-                    key_parts: { arxiv_id: "2501.12948v1" },
-                }),
-            }),
-        );
-        expect(await readFile(pack)).toEqual({ arxivId: "2501.12948v1" });
+    // 应用自己下载的、存在本机的，和别人改过名字的
+    it.each(["texlate-2501.12948-share.zip", "deepseek.share.zip", "给你.zip"])(
+        "译文包 %s 看清单认得出来，清单里写着是哪篇",
+        async (name) => {
+            const manifest = {
+                share_key: "0f3a",
+                key_parts: { arxiv_id: "2501.12948" },
+            };
+            const pack = zip({
+                "translated.pdf": "%PDF",
+                "manifest.json": JSON.stringify(manifest),
+            });
+            expect(await readFile(given(name, pack))).toEqual({
+                shared: true,
+                arxivId: "2501.12948",
+            });
+        },
+    );
+
+    it("名字像译文包、里面却是源码的，还是源码", async () => {
+        const source = zip({
+            "manifest.json": '{"name": "figures"}',
+            "main.tex": PAPER,
+        });
+        const found = await readFile(given("market-share.zip", source));
+        expect(found.shared).toBeUndefined();
+        expect(found.title).toBe("LookAhead: Planning in Tiny Transformers");
+    });
+
+    it("损坏了打不开的压缩包，看名字猜是不是译文包", async () => {
+        const broken = (name: string) => readFile(given(name, bytes("PK")));
+        expect(await broken("texlate-2501.12948-share.zip")).toEqual({
+            shared: true,
+        });
+        expect(await broken("source.zip")).toEqual({ shared: false });
     });
 });
 

@@ -4,7 +4,6 @@ import { Show } from "solid-js";
 import { afterEach, vi } from "vitest";
 import {
     api,
-    ApiError,
     type ArxivPaper,
     type ChannelsView,
     type DiscoverHit,
@@ -65,6 +64,8 @@ class Source {
 interface Given {
     /** 已经有的任务 */
     tasks?: TaskSnapshot[];
+    /** 任务列表到这时才读进来，缺省时一打开就有 */
+    loading?: Promise<void>;
     /** arXiv 上的论文，键为编号；没有写到的查不到 */
     arxiv?: Record<string, Partial<ArxivPaper>>;
     /** 按题目能查到的 */
@@ -83,6 +84,7 @@ const known: string[] = [];
 
 export async function openTranslate({
     tasks = [],
+    loading,
     arxiv = {},
     hits = [],
     proof = [],
@@ -114,9 +116,10 @@ export async function openTranslate({
         });
     };
     libraryServer({ groups: [], papers: {} });
-    vi.spyOn(api, "tasks").mockImplementation(() =>
-        Promise.resolve(structuredClone(rows)),
-    );
+    vi.spyOn(api, "tasks").mockImplementation(async () => {
+        await loading;
+        return structuredClone(rows);
+    });
     vi.spyOn(api, "snapshot").mockImplementation((id) =>
         Promise.resolve(structuredClone(row(id))),
     );
@@ -126,11 +129,6 @@ export async function openTranslate({
         cooling: [],
         ...channels,
     } as ChannelsView);
-    vi.spyOn(api, "arxivPaper").mockImplementation((id) =>
-        arxiv[id]
-            ? Promise.resolve({ arxiv_id: id, title: "", ...arxiv[id] })
-            : Promise.reject(new ApiError(404, "没有这篇")),
-    );
     vi.spyOn(api, "proof").mockImplementation((_id, page) =>
         Promise.resolve({
             title: "",
@@ -144,6 +142,18 @@ export async function openTranslate({
     const server = {
         rows,
         row,
+        lookUp: vi.spyOn(api, "arxivPapers").mockImplementation((ids) =>
+            Promise.resolve({
+                papers: Object.fromEntries(
+                    ids
+                        .filter((id) => arxiv[id])
+                        .map((id) => [
+                            id,
+                            { arxiv_id: id, title: "", ...arxiv[id] },
+                        ]),
+                ),
+            }),
+        ),
         translate: vi
             .spyOn(api, "translate")
             .mockImplementation((arxiv_id) => begin({ arxiv_id })),
@@ -187,7 +197,8 @@ export async function openTranslate({
     forgetProof();
     window.location.hash = at;
     resetRouterForTest();
-    await Promise.all([taskStore.refresh(), settingsStore.refresh()]);
+    const listed = taskStore.refresh();
+    await Promise.all([!loading && listed, settingsStore.refresh()]);
     mountToBody(() => {
         bindCommandKeys();
         const home = () => {
