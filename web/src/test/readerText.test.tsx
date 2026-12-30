@@ -254,8 +254,10 @@ describe("纸与界面一深一浅", () => {
         mountToBody(() => <ReaderShell taskId={TID} />);
         await vi.waitFor(() => expect($$(".pane-slot")).toHaveLength(2));
         expect(looks()).toEqual(["界面", "dark"]);
+        expect($$(".panes.sheet")).toEqual([]);
         await choose(s.short.insight);
         expect(looks()).toEqual(["dark", "dark"]);
+        expect($$(".panes.sheet")).toHaveLength(1);
         paperTheme.set("sepia");
         expect(looks()).toEqual(["同界面", "同界面"]);
     });

@@ -30,6 +30,10 @@
     min-height: 0;
     background: var(--gutter);
 }
+/* 重排与精读整页是一张纸，正文还没画出来的一瞬也不露出纸外的底色 */
+.panes.sheet {
+    background: var(--page-bg-color);
+}
 .panes.swapped {
     flex-direction: row-reverse;
 }

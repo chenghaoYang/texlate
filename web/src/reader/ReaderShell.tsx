@@ -129,7 +129,7 @@ export default function ReaderShell(props: { taskId: string }) {
             <Switch fallback={<Blank store={store} />}>
                 <Match when={translating() && store.mode() === "insight"}>
                     <div class="reader-row">
-                        <div class="panes single" {...onPaper()}>
+                        <div class="panes single sheet" {...onPaper()}>
                             <InsightPage
                                 id={props.taskId}
                                 title={store.title()}

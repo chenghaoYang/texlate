@@ -141,6 +141,7 @@ export default function Stage(props: {
             data-theme={surface()["data-theme"]}
             classList={{
                 ...surface().classList,
+                sheet: !paged(),
                 swapped: store.swapped(),
                 single: store.mode() !== "split",
             }}
