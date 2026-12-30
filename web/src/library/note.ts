@@ -1,13 +1,13 @@
 // 封面与列表里的那一行说明：发表年月和页数，前面只加需要留意的状态。
 
-import { publishedOf, stateOf, type Entry } from "./entries";
+import { monthOf, stateOf, type Entry, type Item } from "./entries";
 import { percentOf, stepOf, troubleOf } from "./progress";
 import { month, s } from "./strings";
 
 export const DOT = " · ";
 
-export const readPercent = (entry: Entry): number =>
-    Math.max(1, Math.round((entry.paper?.place?.fraction ?? 0) * 100));
+export const readPercent = ({ paper }: Item): number =>
+    Math.max(1, Math.round((paper?.place?.fraction ?? 0) * 100));
 
 /** 读到第几页；第一次打开前不知道总页数 */
 export function pageOf({ paper }: Entry): string {
@@ -22,10 +22,11 @@ export function placeOf(entry: Entry): string {
     return place ? s.page(place.page) : s.progress(readPercent(entry));
 }
 
-/** 需要留意的状态：正在翻译、没有译成、只译了一部分，或只能下载。没有就为空 */
-export function alertOf(entry: Entry): string {
-    const { task } = entry;
-    const state = stateOf(entry);
+/** 需要留意的状态：还没收入、正在翻译、没有译成、只译了一部分，或只能下载。没有就为空 */
+export function alertOf(item: Item): string {
+    if (!item.task) return s.outside;
+    const { task } = item;
+    const state = stateOf(item);
     if (state === "active")
         return task.status === "queued"
             ? s.queued
@@ -34,11 +35,11 @@ export function alertOf(entry: Entry): string {
 }
 
 /** 封面下的一行。排队已经写在封面的校样上，不再说一遍 */
-export function noteOf(entry: Entry): string {
-    const { task, paper } = entry;
-    const when = publishedOf(task);
+export function noteOf(item: Item): string {
+    const { task, paper } = item;
+    const when = monthOf(item);
     return [
-        task.status !== "queued" && alertOf(entry),
+        task?.status !== "queued" && alertOf(item),
         when && month(when),
         !!paper?.pages && s.pages(paper.pages),
     ]
@@ -47,23 +48,24 @@ export function noteOf(entry: Entry): string {
 }
 
 /** 读了多少：未读、读到百分之几，或已读 */
-export function readingOf(entry: Entry): string {
-    const state = stateOf(entry);
-    if (state === "reading") return s.progress(readPercent(entry));
+export function readingOf(item: Item): string {
+    const state = stateOf(item);
+    if (state === "reading") return s.progress(readPercent(item));
     return state === "unread" || state === "finished" ? s.tags[state] : "";
 }
 
 /** 读屏念出的整句 */
-export function spokenOf(entry: Entry, title: string, group = ""): string {
-    const { task, editions } = entry;
-    const state = stateOf(entry);
+export function spokenOf(item: Item, title: string, group = ""): string {
+    if (!item.task) return [title, alertOf(item)].join(s.of);
+    const { task, editions } = item;
+    const state = stateOf(item);
     return [
         title,
         group,
         editions.length > 1 && s.editions(editions.length),
-        state === "active" ? stepOf(task) : alertOf(entry),
+        state === "active" ? stepOf(task) : alertOf(item),
         state === "failed" && troubleOf(task)?.text,
-        readingOf(entry),
+        readingOf(item),
     ]
         .filter(Boolean)
         .join(s.of);

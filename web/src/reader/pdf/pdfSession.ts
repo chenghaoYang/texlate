@@ -33,6 +33,7 @@ import {
     applyPdfTheme,
     patchPdfDocument,
     patchPdfPage,
+    PdfCanvases,
     type PdfDocPatchLike,
     type PdfPageRenderLike,
     type PdfThemeTarget,
@@ -286,7 +287,11 @@ export function createPdfSession(opts: {
             setError(err instanceof Error ? err.message : String(err));
     };
 
-    loadingTask = getDocument({ url: opts.url, ...PDF_ASSETS });
+    loadingTask = getDocument({
+        url: opts.url,
+        ...PDF_ASSETS,
+        CanvasFactory: PdfCanvases,
+    });
 
     void loadingTask.promise
         .then(async (pdfDocument) => {

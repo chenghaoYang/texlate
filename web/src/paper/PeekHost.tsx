@@ -5,6 +5,7 @@ import {
     createEffect,
     createMemo,
     createSignal,
+    ErrorBoundary,
     on,
     onCleanup,
     Show,
@@ -27,13 +28,15 @@ import {
     type Peek,
 } from "../explore/papers";
 import { currentLang } from "../i18n";
-import { navigate } from "../router";
+import { hrefOf, navigate, route } from "../router";
+import { toast } from "../stores/toastStore";
 import { matches } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
 import Sheet from "../ui/Sheet";
 import { fetchFaces, fetchGuide, forget, isReady, prepare } from "./glance";
 import PeekBody from "./PeekBody";
 import { frameOf } from "./peekFrame";
+import { s } from "./strings";
 
 /** 按住空格超过这么久算「看一眼」，松手就收起 */
 const GLANCE_MS = 250;
@@ -46,7 +49,7 @@ const MOST_PX = 2400;
 
 const viewport = () => ({ width: innerWidth, height: innerHeight });
 
-export default function PeekHost() {
+function Host() {
     let dismiss = closePeek;
     let piece: HTMLElement | undefined;
     const [view, setView] = createSignal(viewport());
@@ -123,26 +126,49 @@ export default function PeekHost() {
         stop?.focus({ preventScroll: true });
     };
 
+    // 速览讲的是底下那一处的论文，去了别处就收起。星图里换篇时地址也跟着变，不算
+    const place = createMemo(() => {
+        const at = route();
+        return at.page === "atlas" ? at.page : hrefOf(at);
+    });
+    createEffect(on(place, closePeek, { defer: true }));
+
+    /** 空格按着还没松 */
+    let space = false;
+    const track = ({ key, type }: KeyboardEvent) => {
+        if (key === " ") space = type === "keydown";
+    };
+    window.addEventListener("keydown", track, true);
+    window.addEventListener("keyup", track, true);
+    onCleanup(() => {
+        window.removeEventListener("keydown", track, true);
+        window.removeEventListener("keyup", track, true);
+    });
+
     createEffect(() => {
         if (!active()) return;
         void loadSaved();
         setView(viewport());
         const since = performance.now();
-        let held = true;
+        /** 是按着空格打开的，还没松手 */
+        let held = space;
         const leave = () => (shown() ? dismiss() : closePeek());
         const down = (e: KeyboardEvent) => {
             const on = e.target instanceof Element ? e.target : null;
-            // 分段控件自己用方向键
-            if (on?.closest("input, textarea, [role='radiogroup']")) return;
+            // 分段控件自己用方向键，弹出的小面板里的按键也不归这里
+            if (on?.closest("input, textarea, [role='radiogroup'], [popover]"))
+                return;
             const pressing = on?.closest("a[href], button");
+            const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
             const paper = peek()!.paper;
-            if (stepPeek(e.key)) e.preventDefault();
-            else if (e.key === " " && !pressing) {
+            if (plain && stepPeek(e.key)) e.preventDefault();
+            else if (plain && e.key === " " && !pressing) {
                 e.preventDefault();
                 if (!e.repeat) leave();
-            } else if (e.key === "Enter" && !pressing) {
+            } else if (plain && e.key === "Enter" && !pressing) {
                 e.preventDefault();
-                open(paper);
+                // 打开速览的那一下还按着时不算
+                if (!e.repeat) open(paper);
             } else if (
                 matches(e, "S") &&
                 singleKeys.get() === "on" &&
@@ -211,5 +237,24 @@ export default function PeekHost() {
                 )}
             </Show>
         </Sheet>
+    );
+}
+
+/** 速览出了错只收起它自己，不连累整个窗口 */
+export default function PeekHost() {
+    return (
+        <ErrorBoundary
+            fallback={(cause, reset) => {
+                console.error(cause);
+                queueMicrotask(() => {
+                    closePeek();
+                    reset();
+                    toast.err(s.broken, { key: "peek-broken" });
+                });
+                return null;
+            }}
+        >
+            <Host />
+        </ErrorBoundary>
     );
 }

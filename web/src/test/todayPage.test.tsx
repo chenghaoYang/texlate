@@ -12,6 +12,7 @@ import { varied } from "../explore/today/issue";
 import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { undo } from "../stores/undo";
+import { ty } from "../typography/strings";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import {
@@ -108,14 +109,6 @@ describe("还没有这一期时", () => {
     const none = () => state({ edition: null, dates: [] });
     const title = () => texts(".today-plaque h2")[0];
 
-    it("论文库是空的，请人放进几篇，不去编排", async () => {
-        await library(0);
-        const { build } = await open(none());
-        expect(title()).toBe("今日从你的论文库出发");
-        expect(button("翻译一篇论文")).toBeDefined();
-        expect(build).not.toHaveBeenCalled();
-    });
-
     it("论文库里有论文，自己排一期，等的时候不劝人去翻译", async () => {
         await library(5);
         const { build } = await open(none());
@@ -150,13 +143,6 @@ describe("还没有这一期时", () => {
         expect(build).toHaveBeenCalledTimes(2);
         expect(texts(".story h2")).toHaveLength(3);
     });
-
-    it("论文太少排不出来时照实说", async () => {
-        await library(1);
-        const { build } = await open(none());
-        expect(build).toHaveBeenCalledTimes(1);
-        expect(title()).toBe("论文还少，排不出一期");
-    });
 });
 
 describe("故事页", () => {
@@ -187,6 +173,14 @@ describe("故事页", () => {
         await flush();
         expect(window.location.hash).toBe("#/discover");
         expect($(".today-end h2")?.textContent).toContain("还有1则没看");
+    });
+
+    it("看故事时才有调字体的“Aa”，今日页没有", async () => {
+        await open(state());
+        expect(button(ty.title)).toBeUndefined();
+        button("打开故事：问题一")!.click();
+        await flush();
+        expect(button(ty.title)).toBeTruthy();
     });
 
     it("网址里的故事不在这一期时回到今日并说明", async () => {

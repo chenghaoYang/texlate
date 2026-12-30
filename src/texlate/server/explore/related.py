@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.candidates import Material
     from texlate.server.explore.corpus import Corpus
+    from texlate.server.explore.facts import Candidate
     from texlate.server.schemas.explore import Reason, Theme
 
 #: 最多列几篇；说得出具体关系的不到几篇时，用同一个方向里最接近的补上
@@ -64,7 +65,26 @@ def ties_outside(
     themes = themes_of(corpus)
     facts = Facts(corpus, themes, material, corpus.today)
     explainer, each = Explainer(corpus, themes), facts.of(*material.cards)
-    ranked = sorted(
+    ranked = _ranked(corpus, facts, each)
+    reasons = [*shown] or explainer.of(each)
+    found = _found(ranked, lambda key: explainer.toward(each, key), reasons)
+    home = next((theme for theme in themes if theme.id == each.home), None)
+    return Ties(reasons, _padded(found, ranked, home, explainer))
+
+
+def near_outside(corpus: Corpus, material: Material) -> list[str]:
+    """库内和材料里那篇库外论文有关的各篇，关系实在的在前；理由写不写得下都算。"""
+    themes = themes_of(corpus)
+    facts = Facts(corpus, themes, material, corpus.today)
+    explainer, each = Explainer(corpus, themes), facts.of(*material.cards)
+    linked = {*each.citing, *each.cites, *each.authors}
+    ranked = _ranked(corpus, facts, each)
+    return [key for key in ranked if key in linked or explainer.common(each, key)]
+
+
+def _ranked(corpus: Corpus, facts: Facts, each: Candidate) -> list[str]:
+    """库内各篇：引用它的在前，再是它引用的、参考文献相同的、作者相同的、内容相近的。"""
+    return sorted(
         corpus.papers,
         key=lambda key: (
             -each.citing.get(key, 0),
@@ -75,10 +95,6 @@ def ties_outside(
             key,
         ),
     )
-    reasons = [*shown] or explainer.of(each)
-    found = _found(ranked, lambda key: explainer.toward(each, key), reasons)
-    home = next((theme for theme in themes if theme.id == each.home), None)
-    return Ties(reasons, _padded(found, ranked, home, explainer))
 
 
 def _found(
@@ -111,4 +127,4 @@ def _padded(
     return found
 
 
-__all__ = ["Ties", "direction_of", "ties_inside", "ties_outside"]
+__all__ = ["Ties", "direction_of", "near_outside", "ties_inside", "ties_outside"]

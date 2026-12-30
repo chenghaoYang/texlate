@@ -3,15 +3,18 @@
 
 type Probe = () => number | undefined;
 
+/** 滚动区正中、`line` 那么高的一点；不写就取上方三分之一处 */
+function pointIn(scroller: HTMLElement, line?: number) {
+    const { left, top, width, height } = scroller.getBoundingClientRect();
+    const x = left + width / 2;
+    return { x, y: line ?? top + height / 3, last: top + height * 0.8 };
+}
+
 /** 盯住 `line` 那一行里的一个字，返回量它高度的办法；从那里往下都没有文字时没有 */
 function letter(scroller: HTMLElement, line?: number): Probe | undefined {
-    const box = scroller.getBoundingClientRect();
-    const last = box.top + box.height * 0.8;
-    for (let y = line ?? box.top + box.height / 3; y < last; y += 16) {
-        const hit = document.caretPositionFromPoint?.(
-            box.left + box.width / 2,
-            y,
-        );
+    const { x, y: from, last } = pointIn(scroller, line);
+    for (let y = from; y < last; y += 16) {
+        const hit = document.caretPositionFromPoint?.(x, y);
         const node = hit?.offsetNode;
         if (!(node instanceof Text) || !scroller.contains(node)) continue;
         const at = Math.max(0, Math.min(hit!.offset, node.length - 1));
@@ -20,6 +23,15 @@ function letter(scroller: HTMLElement, line?: number): Probe | undefined {
         range.setEnd(node, at + 1);
         return () => range.getClientRects()[0]?.top;
     }
+}
+
+/** 那里是一张大图，没有字，就盯住图 */
+function picture(scroller: HTMLElement, line?: number): Probe | undefined {
+    const { x, y } = pointIn(scroller, line);
+    const hit = document.elementFromPoint?.(x, y);
+    if (!hit || !scroller.contains(hit)) return;
+    return () =>
+        hit.isConnected ? hit.getBoundingClientRect().top : undefined;
 }
 
 /** 字体晚到或图片刚量出尺寸，都在这几帧里补上 */
@@ -53,7 +65,9 @@ function anchorOf(
     const probes =
         at < 1 && line === undefined
             ? []
-            : [letter(scroller, line), spare?.()].filter((probe) => !!probe);
+            : [letter, spare, picture]
+                  .map((find) => find?.(scroller, line))
+                  .filter((probe) => !!probe);
     return { probes, tops: probes.map((probe) => probe()), at, line };
 }
 

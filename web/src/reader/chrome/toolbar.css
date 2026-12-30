@@ -304,11 +304,28 @@
     outline-offset: 1px;
 }
 
-/* ---------- 重排：栏盖在纸面上，往下读就让开 ---------- */
+/* ---------- 重排与精读：栏的底色就是纸，看起来是纸的上缘 ---------- */
 
-/* 底色就是纸，看起来是纸的上缘；胶囊比纸深一点点 */
-.reader[data-over] .rd-bar {
+/* 胶囊比纸深一点点 */
+.rd-bar.on-paper {
     --glass: color-mix(in srgb, var(--page-bg-color) 82%, var(--page-chip));
+}
+/* 侧栏键压在同一张纸上，但它在阅读器外面，取不到纸的颜色，用半透明的黑或白 */
+.shell[data-side="folded"]:has(.rd-bar.on-paper) .shell-toggle {
+    --on: #000;
+    color: color-mix(in srgb, var(--on) 62%, transparent);
+}
+.shell[data-side="folded"]:has(.reader[data-page-theme="dark"] .rd-bar.on-paper)
+    .shell-toggle {
+    --on: #fff;
+}
+.shell[data-side="folded"]:has(.rd-bar.on-paper) .shell-toggle:hover {
+    background: color-mix(in srgb, var(--on) 10%, transparent);
+    color: var(--on);
+}
+
+/* 重排时栏盖在纸面上，往下读就让开 */
+.reader[data-over] .rd-bar {
     position: absolute;
     inset: 0 0 auto;
     transition:
@@ -323,19 +340,6 @@
 .reader[data-over] .read-scroll {
     padding-top: var(--bar-height);
     scroll-padding-top: var(--bar-height);
-}
-/* 侧栏键压在同一张纸上，但它在阅读器外面，取不到纸的颜色，用半透明的黑或白 */
-.shell[data-side="folded"]:has(.reader[data-over]) .shell-toggle {
-    --on: #000;
-    color: color-mix(in srgb, var(--on) 62%, transparent);
-}
-.shell[data-side="folded"]:has(.reader[data-over][data-page-theme="dark"])
-    .shell-toggle {
-    --on: #fff;
-}
-.shell[data-side="folded"]:has(.reader[data-over]) .shell-toggle:hover {
-    background: color-mix(in srgb, var(--on) 10%, transparent);
-    color: var(--on);
 }
 .shell-toggle {
     transition: opacity var(--fade);

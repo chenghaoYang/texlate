@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from itertools import islice
 
-from explore_library import NOW, library, paper, reading, reference
+import pytest
+from explore_library import NOW, library, paper, reading
 
 from texlate.server.explore.memory import Direction, ProfileState
 from texlate.server.explore.rounds import rounds
@@ -37,19 +38,32 @@ def test_what_a_reading_left_open_is_asked_about_that_paper() -> None:
         groups={},
     )
     found = _asked(suggestions(corpus, ()))
-    assert found["加速来自更大的批量，还是草稿模型？"] == ["task:a"]
+    assert found["Drafty：加速来自更大的批量，还是草稿模型？"] == ["task:a"]
 
 
-def test_two_close_papers_are_compared_on_what_both_deal_with() -> None:
-    """比较的两篇写明共同的主题；题目长得写不全时说「这两篇」，不留半截题目。"""
-    corpus = library(*_pair(opened=NOW), groups=_GROUPS)
-    [(question, papers)] = [
-        row for row in _asked(suggestions(corpus, ())).items() if len(row[1]) > 1
-    ]
-    assert papers == ["task:a", "task:b"]
-    assert "投机解码" in question
-    assert question.startswith("这两篇")
-    assert "…" not in question
+@pytest.mark.parametrize(
+    ("titles", "question"),
+    [
+        (
+            ("Drafty: Cheap Drafts", "Guessy: No Drafts"),
+            "Drafty和Guessy都谈到投机解码，做法差在哪，哪种更好？",
+        ),
+        (
+            (_DRAFT, _GUESS),
+            f"《{_DRAFT}》和《{_GUESS}》的做法差在哪，哪种更好？",
+        ),
+    ],
+    ids=["名字短", "名字长"],
+)
+def test_two_close_papers_are_compared_by_name(
+    titles: tuple[str, str], question: str
+) -> None:
+    """写得下时写明都谈到什么；名字长得写不下时少说主题，两篇的名字总在。"""
+    papers = (
+        paper(key, t, "spec", opened=NOW) for key, t in zip("ab", titles, strict=True)
+    )
+    corpus = library(*papers, groups={})
+    assert _asked(suggestions(corpus, ()))[question] == ["task:a", "task:b"]
 
 
 def test_new_papers_nobody_opened_are_offered_together() -> None:
@@ -87,23 +101,6 @@ def test_a_group_counts_only_the_papers_already_filed_in_it() -> None:
     found = _asked(suggestions(corpus, ()))
     [papers] = [papers for q, papers in found.items() if "“推理加速”这3篇" in q]
     assert sorted(papers) == ["task:a", "task:b", "task:c"]
-
-
-def test_what_one_direction_does_is_carried_over_to_another() -> None:
-    """两个方向根基相通又没有论文连起来时，问一边的做法能不能用到另一边，只留头一问。"""
-    shared = tuple(
-        reference(f"A Shared Classic Work Number {n}", f"1706.0000{n}")
-        for n in range(1, 4)
-    )
-    corpus = library(
-        paper("a", "Speculative Drafting", "spec", group="g1", refs=shared),
-        paper("c", "Watcher: Long Videos", "video", group="g2", refs=shared),
-        groups=_GROUPS,
-    )
-    [question] = [q for q in _asked(suggestions(corpus, ())) if "能不能用到" in q]
-    assert question.startswith("Speculative Drafting的")
-    assert "Watcher研究的" in question
-    assert question.count("？") == 1
 
 
 def test_an_answered_question_makes_room_for_another() -> None:

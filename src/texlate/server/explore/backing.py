@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Final
@@ -21,14 +22,17 @@ from texlate.server.explore.numerals import (
     stated,
     telling,
 )
+from texlate.server.explore.units import axis_unit
 from texlate.server.explore.widening import is_row, widened
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Cite,
     ExplorerBlock,
     HeatmapBlock,
+    LinePoint,
     LinesBlock,
     QuoteBlock,
+    ScatterPoint,
 )
 
 if TYPE_CHECKING:
@@ -41,20 +45,31 @@ if TYPE_CHECKING:
     from texlate.server.explore.numerals import Numeral
 
 #: 构件里会写数的字段
-_FIELDS: Final = ("value", "x", "y", "text", "detail", "reason")
+_FIELDS: Final = ("value", "text", "detail", "reason")
 #: 引文就是正文、或整块共用一处出处的，不动
 _WHOLE: Final = (QuoteBlock, LinesBlock, HeatmapBlock, ExplorerBlock)
-#: 助手自己推出来的话以此开头，不配出处
-_INFERRED: Final = "推断"
+#: 自己说明了是推出来或算出来的
+_INFERRED: Final = re.compile(
+    r"推断|推算|估算|换算|折算|estimated|inferred|extrapolated", re.IGNORECASE
+)
+_SENTENCE: Final = re.compile(r"[。！？\n]|[.!?]\s")
 #: 半句话最多添这么多处
 _MOST: Final = 3
 
 
 def claims(part: BaseModel, block: BaseModel) -> list[Numeral]:
-    """构件自己写出的数，连同单位；柱子和网格的单位写在整张图 ``block`` 上。"""
+    """构件自己写出的数，连同单位。
+
+    柱子和网格的单位写在整张图 ``block`` 上，散点和折线的在轴名里；横坐标写成文字的只看其中
+    的实测值。
+    """
     if isinstance(part, LinesBlock):
         points = [point for line in part.series for point in line.points]
-        return [each for at in points for each in (*placed(at.x), drawn(at.y))]
+        return [claim for point in points for claim in claims(point, part)]
+    if isinstance(part, LinePoint | ScatterPoint):
+        across, up = (axis_unit(getattr(block, f"{at}_label", "")) for at in "xy")
+        x = telling(part.x) if isinstance(part.x, str) else [drawn(part.x, across)]
+        return [*x, drawn(part.y, up)]
     unit = getattr(part, "unit", "") or getattr(block, "unit", "")
     if isinstance(part, HeatmapBlock):
         cells = (cell for row in part.values for cell in row)
@@ -67,11 +82,6 @@ def claims(part: BaseModel, block: BaseModel) -> list[Numeral]:
         elif isinstance(value, float):
             found.append(drawn(value, unit))
     return found
-
-
-def placed(x: float | str) -> list[Numeral]:
-    """横坐标上要有依据的数；写成文字的只看其中的实测值。"""
-    return telling(x) if isinstance(x, str) else [drawn(x)]
 
 
 def back(part: BaseModel, block: BaseModel, sources: Sources) -> None:
@@ -98,18 +108,30 @@ def _back_part(part: Any, said: Sequence[Numeral], sources: Sources) -> None:  #
         [part.cite] = _whole(said, same) or [cite]
 
 
+def inferred(text: str) -> bool:
+    """这段话自己说明了，里面的数是推出来或算出来的。"""
+    return bool(_INFERRED.search(text))
+
+
 def _back_text(part: Marked, sources: Sources) -> None:
     """正文：放宽已有的引文，或在写着数的那半句后面添上角标。"""
     text, at = "", 0
     for clause in clauses(part.text):
-        numbers = _listed(_more(clause, part.cites, sources), part.cites)
+        so_far = _SENTENCE.split(part.text[: clause.end])[-1]
+        more = _more(clause, part.cites, sources, guessed=inferred(so_far))
+        numbers = _listed(more, part.cites)
         text += part.text[at : clause.end] + "".join(f"[{n}]" for n in numbers)
         at = clause.end
     part.text = text + part.text[at:]
 
 
-def _more(clause: Clause, cites: Sequence[Cite], sources: Sources) -> list[Cite]:
-    """这半句还要添的出处。哪篇的摘录里都没有的，添一处查无原文的，好让读者知道。"""
+def _more(
+    clause: Clause, cites: Sequence[Cite], sources: Sources, *, guessed: bool
+) -> list[Cite]:
+    """这半句还要添的出处。
+
+    哪篇的摘录里都没有的，添一处查无原文的，好让读者知道；自己说明是推算的 ``guessed`` 不必。
+    """
     listed = enumerate(cites, 1)
     own = [cite for number, cite in listed if number in clause.marks and cite.found]
     wanted = measured(clause.text)
@@ -120,7 +142,7 @@ def _more(clause: Clause, cites: Sequence[Cite], sources: Sources) -> list[Cite]
     if own:
         if not _wrong_row(wanted, absent, own):
             found = _passages(absent, {cite.paper for cite in own}, sources)
-    elif sources.evidence and not clause.marks and _telling(clause):
+    elif sources.evidence and not (clause.marks or guessed) and _telling(clause):
         found = _passages(claimed(clause.text), (), sources) or [[Cite()]]
     return found[0] if len(found) == 1 else []
 
@@ -136,8 +158,6 @@ def _listed(found: Sequence[Cite], cites: list[Cite]) -> list[int]:
 
 def _telling(clause: Clause) -> bool:
     """单凭里面的数认得出说的是哪一处：孤零零一个 256 在哪篇里都可能出现，不行。"""
-    if clause.text.startswith(_INFERRED):
-        return False
     numbers = claimed(clause.text)
     return sum(number.precise for number in numbers) > 1 or any(
         number.step < 1 for number in numbers
@@ -203,4 +223,4 @@ def _together(wanted: Sequence[Numeral], cites: Iterable[Cite]) -> list[Cite]:
     return [] if values else chosen
 
 
-__all__ = ["back", "claims", "placed"]
+__all__ = ["back", "claims"]

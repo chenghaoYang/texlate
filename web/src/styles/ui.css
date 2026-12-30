@@ -115,6 +115,11 @@ main.page.headed {
     /* 键盘与锚点滚动时不被页头盖住 */
     scroll-padding-top: calc(var(--bar-height) + 12px);
 }
+/* 栏里的控件一直露在外面。上面那段留白若还在，WebKit 会当它们被盖住了，聚焦时、
+   每敲一个字都把页面往上推半屏 */
+main.page.headed:has(> .ui-bar :focus) {
+    scroll-padding-top: 0;
+}
 main.page.headed.wide {
     --page-max: 1600px;
 }
@@ -1078,8 +1083,11 @@ main.page.headed.wide {
 .paper-why-papers {
     width: 360px;
 }
+.paper-why-papers > p {
+    margin-bottom: var(--gap-2);
+}
 /* 原话要读得完整 */
-.paper-why-papers .paper-lockup-note {
+.paper-lockup-note:has(> .paper-why-quote) {
     -webkit-line-clamp: 5;
 }
 

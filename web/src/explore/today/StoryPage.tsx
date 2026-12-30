@@ -20,6 +20,9 @@ import PaperLockup from "../../paper/PaperLockup";
 import { roam } from "../../paper/roam";
 import { navigate } from "../../router";
 import { assistantName } from "../../stores/assistants";
+import { holdPlace } from "../../typography/hold";
+import { provideLongText } from "../../typography/settings";
+import TypeButton from "../../typography/TypeButton";
 import { provideCommands } from "../../ui/commands";
 import Title from "../../ui/Title";
 import { FACES } from "./faces";
@@ -86,6 +89,10 @@ export default function StoryPage(props: StoryPageProps) {
             ),
         );
         onCleanup(unfold.stop);
+    });
+    provideLongText({
+        text: () => words.textContent,
+        hold: (change) => holdPlace(scroller, change),
     });
 
     const turn = (by: 1 | -1) => {
@@ -161,6 +168,9 @@ export default function StoryPage(props: StoryPageProps) {
                             <Title text={props.story.title} />
                         </span>
                         <div class="ui-bar-tools">
+                            <span class="ui-tools">
+                                <TypeButton />
+                            </span>
                             <span class="ui-tools story-pager">
                                 <button
                                     type="button"

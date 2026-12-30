@@ -29,6 +29,8 @@ interface Shown {
     y: number;
     /** 往下放不开时，菜单的底边落在这里 */
     foot: number;
+    /** 挂在哪里。对话框开着时它外面的都按不动，从里面弹的菜单也挂在里面 */
+    layer: Element;
     back: HTMLElement | null;
 }
 
@@ -90,9 +92,12 @@ export function showMenu(at: MouseEvent | Element, items: MenuEntry[]): void {
         at instanceof Element
             ? beside(at.getBoundingClientRect())
             : { x: at.clientX, y: at.clientY, foot: at.clientY };
+    const from = at instanceof Element ? at : at.target;
+    const dialog = from instanceof Element && from.closest("dialog[open]");
     const next: Shown = {
         entries,
         ...point,
+        layer: dialog || document.body,
         back: document.activeElement as HTMLElement | null,
     };
     const picked = native(next);
@@ -180,6 +185,7 @@ function Menu(props: { menu: Shown }) {
         props.menu.back?.focus?.({ preventScroll: true });
     };
     onMount(() => {
+        panel.showPopover?.();
         const width = panel.offsetWidth;
         const height = panel.offsetHeight;
         const x = Math.min(props.menu.x, innerWidth - width - 8);
@@ -210,12 +216,15 @@ function Menu(props: { menu: Shown }) {
             class="ui-menu"
             role="menu"
             tabindex="-1"
-            style={{ "z-index": "var(--z-overlay)" }}
+            popover="manual"
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === "Escape") close();
-                else menuRoving(e, close);
+                if (e.key === "Escape") {
+                    // 只收菜单，不连着底下的对话框一起关掉
+                    e.preventDefault();
+                    close();
+                } else menuRoving(e, close);
             }}
         >
             <For each={props.menu.entries}>
@@ -243,7 +252,7 @@ export function MenuHost() {
     return (
         <Show when={shown()} keyed>
             {(menu) => (
-                <Portal>
+                <Portal mount={menu.layer}>
                     <Menu menu={menu} />
                 </Portal>
             )}

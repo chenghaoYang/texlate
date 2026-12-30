@@ -384,7 +384,8 @@ export function createStage(
 
     const frame = (now: number) => {
         request = 0;
-        const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+        // 从后台回来时，接连几帧可能是同一个时刻；算速度要除以它，不能是零
+        const dt = last ? clamp((now - last) / 1000, 1e-3, 0.05) : 1 / 60;
         last = now;
         let moving = camera.tick(dt);
         moving = sway(dt) || moving;
@@ -484,8 +485,7 @@ export function createStage(
             viewport = next;
             if (layout) {
                 camera.fit(next, layout.box, CLOSEST / layout.near);
-                if (home)
-                    camera.fly(camera.framing(layout.box), calm || resized);
+                if (home) camera.fly(camera.home(), calm || resized);
             }
             wake();
         },
@@ -501,7 +501,7 @@ export function createStage(
             const first = !layout;
             layout = next;
             camera.fit(viewport, next.box, CLOSEST / next.near);
-            camera.fly(camera.framing(next.box), first || calm);
+            camera.fly(camera.home(), first || calm);
             cells = createCells(0.1);
             for (const paper of papers)
                 cells.add(paper, {

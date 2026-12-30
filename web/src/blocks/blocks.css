@@ -21,21 +21,23 @@
     container: block / inline-size;
     /* 块所在的底色：表格固定列与图形描边要用它盖住后面的内容 */
     --ground: var(--paper);
-    --mark: color-mix(in oklab, var(--ink) 27%, var(--ground));
-    --mark-strong: color-mix(in oklab, var(--ink) 58%, var(--ground));
+    /* 安静的图形、坐标轴与虚线、图里的浅底。按屏幕的数值混：纸近乎纯黑时，
+       按 oklab 混出来的浅灰看不见 */
+    --mark: color-mix(in srgb, var(--ink) 30%, var(--ground));
+    --mark-strong: color-mix(in srgb, var(--ink) 66%, var(--ground));
+    --wash: color-mix(in srgb, var(--ink) 8%, var(--ground));
     --measure: 38em;
     /* 图不随正文的字号变宽变窄 */
     --figure: calc(47.5em / var(--type-zoom, 1));
-    font: var(--type-weight, 400) 1em / var(--type-line, 1.8) var(--font-read);
+    /* 正文放大时，标题和时间线跟着放大，否则比正文还小；图里的字不变，缩小时也都不变 */
+    --grow: max(1, var(--type-zoom, 1));
+    font: var(--body-weight) 1em / var(--type-line, 1.8) var(--font-read);
     /* 窄处 15px，宽处 18px；「Aa」里放大几倍，这里就跟着放大几倍 */
     font-size: max(
         13px,
         clamp(15px, round(12.4px + 0.83cqi, 1px), 18px) * var(--type-zoom, 1)
     );
     color: var(--ink);
-}
-[data-theme="dark"] .block {
-    font-weight: var(--type-weight-night, 400);
 }
 :is(.ui-sheet, .ui-popover) .block {
     --ground: var(--panel);
@@ -62,6 +64,9 @@
 }
 .block figure {
     max-width: var(--figure);
+}
+.block .ui-headline {
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
 }
 
 /* ---------- 正文 ---------- */
@@ -222,6 +227,10 @@
     word-break: keep-all;
     overflow-wrap: break-word;
 }
+/* 后面有 wbr 时由它来换行。在间隙前面就断开的话，间隙会落到下一行的行首 */
+.bk-words .gap-e:has(+ wbr)::after {
+    content: "\2060";
+}
 
 /* ---------- 出处 ---------- */
 
@@ -261,11 +270,22 @@
 .bk-keep {
     display: inline-block;
     max-width: 100%;
+    margin-inline-end: -0.5em;
+    text-align: start;
     text-wrap: wrap;
+}
+/* WebKit 算这一小块要多宽时漏了中西文之间自动留的空，“16条。”后面的标签差一两个像素放不下，
+   折到下面，前一个词反而排到它后头。末尾添一截只在算宽度时占地方的空，用负边距收回来 */
+.bk-keep::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    max-width: 0%;
 }
 /* 窄栏里带着论文名的标签自己就要占一行，不把前面的词一起带下去 */
 :is(.bk-stats, .bk-flow-row, .bk-table) .bk-keep:has(.bk-cite-name) {
     display: inline;
+    margin-inline-end: 0;
 }
 /* 格子里只有一个数时，宁可探进旁边的空里，也不把页码折下去 */
 .bk-table .bk-keep:not(:has(.bk-cite-name)) {
@@ -300,14 +320,13 @@
 }
 /* 没找到出处的数 */
 .bk-missing {
-    text-decoration: underline dashed
-        color-mix(in srgb, var(--ink) 40%, transparent);
+    text-decoration: underline dashed var(--ink-3);
     text-decoration-thickness: 1px;
     text-underline-offset: 0.24em;
 }
 /* 数和引文对不上的出处 */
 .bk-mismatch {
-    outline: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+    outline: 1px dashed var(--ink-3);
     outline-offset: -1px;
     background: none;
 }
@@ -603,7 +622,7 @@
 }
 /* 突出的一行：底色往两边各探出一点，字仍和别的行对齐 */
 .bk-table tr.lead > * {
-    --under: color-mix(in oklab, var(--accent) 8%, var(--ground));
+    --under: color-mix(in srgb, var(--accent) 10%, var(--ground));
     background: var(--under);
     color: var(--ink);
 }
@@ -755,6 +774,8 @@
 /* ---------- 时间线 ---------- */
 
 .bk-timeline {
+    /* 日期与事件名那一行多高，圆点和竖线按它对齐 */
+    --row: calc(24px * var(--grow));
     max-width: var(--measure) !important;
 }
 .block .bk-timeline ol {
@@ -769,6 +790,7 @@
     grid-template-columns: 4.9em 11px minmax(0, 1fr);
     column-gap: 14px;
     padding: var(--rise) 0 16px;
+    font-size: calc(13px * var(--grow));
 }
 .bk-timeline li:first-child {
     --rise: 0px;
@@ -778,13 +800,13 @@
 }
 .bk-timeline time {
     color: var(--ink-2);
-    font: 500 13px/24px var(--font-ui);
+    font: 500 1em / var(--row) var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
 .bk-timeline li > i {
     width: 7px;
     height: 7px;
-    margin: 8.5px 2px;
+    margin: calc((var(--row) - 7px) / 2) 2px;
     border-radius: 50%;
     background: var(--mark-strong);
     box-shadow: 0 0 0 3px var(--ground);
@@ -800,22 +822,20 @@
     background: var(--line-strong);
 }
 .bk-timeline li:first-child::before {
-    top: 12px;
+    top: calc(var(--row) / 2);
 }
 .bk-timeline li:last-child::before {
     bottom: auto;
-    height: calc(var(--rise) + 12px);
-}
-.bk-timeline li {
-    font-size: 13px;
+    height: calc(var(--rise) + var(--row) / 2);
 }
 .block .bk-event {
-    font: 600 15px/24px var(--font-ui);
+    font: 600 calc(15px * var(--grow)) / var(--row) var(--font-ui);
 }
-.block .bk-event-text {
+.bk-timeline .bk-event-text {
     margin-top: 2px;
     color: var(--ink-2);
-    font: 400 15px/1.7 var(--font-read);
+    font-size: calc(15px * var(--grow));
+    line-height: 1.7;
 }
 
 /* ---------- 谱系树：放得下时从左到右，放不下缩进成提纲 ---------- */
@@ -1084,7 +1104,7 @@
     color: var(--danger);
 }
 .block .bk-callout h3 {
-    font: 600 var(--text-lead) var(--font-ui);
+    font: 600 calc(15px * var(--grow)) / 1.47 var(--font-ui);
 }
 .block .bk-callout h3 + * {
     margin-top: 2px;
@@ -1195,8 +1215,7 @@
     padding: 10px;
     border: 0;
     border-radius: var(--radius-sm);
-    /* 论文图都是给白纸画的，深色界面里也垫白底 */
-    background: #fff;
+    background: var(--mat, var(--ground));
     cursor: zoom-in;
     transition: box-shadow var(--fade);
 }
@@ -1213,9 +1232,8 @@
     max-width: 100%;
     height: min(var(--h), 75vh);
     object-fit: contain;
-}
-[data-theme="dark"] .bk-figure-images button {
-    filter: brightness(0.9);
+    /* 论文图都是给白纸画的，白的地方透出垫在下面的颜色 */
+    mix-blend-mode: multiply;
 }
 .block .bk-figure-none {
     color: var(--ink-3);

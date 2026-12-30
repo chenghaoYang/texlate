@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.server.reading.counters import fill
 from texlate.server.reading.environments import (
     kind_of,
     list_style,
@@ -21,7 +22,6 @@ from texlate.server.reading.environments import (
 )
 from texlate.server.reading.floats import FloatReader
 from texlate.server.reading.limits import check
-from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
 from texlate.server.reading.texts import Text, TextReader, has_marks, has_words
@@ -67,7 +67,9 @@ class _Paragraph:
     """正在收集的一段文字。"""
 
     start: int
+    #: 并进段首的标题，以及它在哪里。
     lead: Text | None = None
+    lead_at: int = 0
     #: 紧接在列表或引文之后、没有另起一段。
     continued: bool = False
     holes: list[Span] = field(default_factory=list)
@@ -130,9 +132,12 @@ class BlockReader:
             else:
                 self._flush(para, stop, out)
                 blocks = cut.emit()
+                if blocks and not cut.floating:
+                    self._stranded(para, out)
                 out.extend(blocks)
-                para = _Paragraph(cut.end, para.lead, continued=bool(blocks))
+                para = replace(para, start=cut.end, continued=bool(blocks))
         self._flush(para, self._split(para, end, out), out)
+        self._stranded(para, out)
         return out
 
     # ---------------------------------------------------------- 分段
@@ -141,8 +146,10 @@ class BlockReader:
         """在空行处收尾，让 ``para`` 指向 ``end`` 之前的最后一段；返回 ``end``。"""
         pos = max([para.start, *(b for _, b in para.holes)])
         for match in _BREAK.finditer(self.view, pos, end):
-            if self._chunk_at(match.start()) or self._in_argument(
-                para.start, match.start()
+            if (
+                self._chunk_at(match.start())
+                or self.paper.source.defined(match.start())
+                or self._in_argument(para.start, match.start())
             ):
                 continue
             self._flush(para, match.start(), out)
@@ -182,11 +189,10 @@ class BlockReader:
         if text and (text["seq"] is not None or worded):
             block: Block = {"type": "para", "at": para.start, "text": text}
             if para.lead:
-                block["lead"] = para.lead
+                block["lead"], para.lead = para.lead, None
             if para.continued:
                 block["continued"] = True
             out.append(block)
-            para.lead = None
         for cut in para.waiting:
             out.extend(cut.emit())
         para.holes, para.waiting = [], []
@@ -197,10 +203,10 @@ class BlockReader:
         heading = cut.heading
         text = self.texts.pair(heading.start, heading.end) if heading else None
         if heading is None or text is None:
-            return _Paragraph(cut.end, para.lead)
-        self._stranded(para.lead, cut.start, out)
+            return replace(para, start=cut.end)
+        self._stranded(para, out)
         if heading.level >= _RUN_IN_LEVEL:
-            return _Paragraph(cut.end, text)
+            return _Paragraph(cut.end, text, heading.at)
         appendix = self.paper.outline.appendix
         out.append(
             {
@@ -214,10 +220,11 @@ class BlockReader:
         )
         return _Paragraph(cut.end)
 
-    def _stranded(self, lead: Text | None, at: int, out: list[Block]) -> None:
-        """段首标题后面没有文字时，它自己成一段。"""
-        if lead:
-            out.append({"type": "para", "at": at, "lead": lead})
+    def _stranded(self, para: _Paragraph, out: list[Block]) -> None:
+        """段首标题后面没有接着文字，而是列表、定理或别的标题时，它自己成一段。"""
+        if para.lead:
+            out.append({"type": "para", "at": para.lead_at, "lead": para.lead})
+            para.lead = None
 
     # ---------------------------------------------------------- 打断文字的地方
 
@@ -307,9 +314,16 @@ class BlockReader:
         if env.is_float:
             return self.floats.read(env)
         handler = self._handlers.get(kind_of(env.name, self.paper.environments))
+        if handler is None and self._has_items(env):
+            handler = self._list
         if handler:
             return handler(env)
         return self.flow(env, self._content(env), env.inner_end)
+
+    def _has_items(self, env: Env) -> bool:
+        r"""里面直接写着 ``\item``：没见过的环境也当作列表，否则命令会照原样印出来。"""
+        items = _ITEM.finditer(self.view, env.inner, env.inner_end)
+        return any(self._owner(env, match.start()) is env for match in items)
 
     def _whole(self, env: Env) -> PlacedChunk | None:
         """恰好装着整个环境的译块，两端没有可见内容的命令与空白不算。"""
@@ -412,7 +426,10 @@ class BlockReader:
             given = spans[index] if index < len(spans) else None
             return self.texts.argument(given) if given else ""
 
-        return self.texts.read(re.sub(r"#([1-9])", filled, spec.title))
+        counts = self.paper.outline.counts_at(env.inner)
+        if spec.counter in counts:  # 方框里不论用的是哪个计数器，都可以写成这个名字
+            counts["tcbcounter"] = counts[spec.counter]
+        return self.texts.read(re.sub(r"#([1-9])", filled, fill(spec.title, counts)))
 
     def _tabular(self, env: Env) -> list[Block]:
         """表格；格子里放着带题注的图表时它只管排版，里面的内容依次读出。"""
@@ -454,17 +471,14 @@ class BlockReader:
         # 第一项之前通常只有间距设置，有译块才说明那里写了字
         first = _before(items[0].at, items[0].owner, start)
         out = self.flow(env, start, first) if self.paper.chunks_in(start, first) else []
-        options = self._arguments(env)
-        shown = self.view[slice(*options[0])] if options and options[0] else ""
         style = list_style(env.name, self.paper.environments)
-        marks = item_marks(shown, self._depth(env)) if style == "ordered" else None
         entries: list[Block] = []
         for item in items:
             entry: Block = {"type": "item", "at": item.at}
             if text := self._title(item.label):
                 entry["label"] = text
-            elif marks:
-                entry["mark"] = next(marks)
+            elif mark := self.paper.outline.marks.get(item.at):
+                entry["mark"] = mark
             entry["blocks"] = self._item(item)
             if entry["blocks"] or "label" in entry:
                 entries.append(entry)
@@ -507,16 +521,6 @@ class BlockReader:
             start, env = env.end, env.parent
             out += self.flow(env, start, min(item.end, env.inner_end))
         return out
-
-    def _depth(self, env: Env) -> int:
-        """外面还有几层有序列表。"""
-        custom = self.paper.environments
-        return sum(
-            kind_of(outer.name, custom) == "list"
-            and list_style(outer.name, custom) == "ordered"
-            for outer in env.ancestors()
-            if outer is not env
-        )
 
 
 def _before(at: int, owner: Env, after: int) -> int:

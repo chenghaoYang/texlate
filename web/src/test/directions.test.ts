@@ -10,6 +10,7 @@ import {
     loadDirections,
     mute,
     resetDirections,
+    settle,
     unfollow,
 } from "../explore/interests/directions";
 import { toast } from "../stores/toastStore";
@@ -146,6 +147,24 @@ it("一次选几个，撤销也是一步", async () => {
     await flush();
     expect(names()).toEqual(["视频理解", "强化学习"]);
     expect(canUndo()).toBe(false);
+});
+
+it("一次定下来：该加的加，该去的去，静音的恢复，不在挑选范围里的不动", async () => {
+    server.data.themes.push(theme("g3", { name: "扩散模型", muted: true }));
+    await loadDirections();
+    const wanted = ["扩散模型", "自博弈"];
+    expect(await settle(wanted, [...wanted, "强化学习"])).toBe(true);
+    expect(names()).toEqual(["视频理解", "自博弈", "扩散模型"]);
+    expect(interests.list.some(({ muted }) => muted)).toBe(false);
+    expect(canUndo()).toBe(false);
+});
+
+it("定下来时有一项没写成，说明原因，写成的留着", async () => {
+    server.edit.mockRejectedValueOnce(new Error("连不上"));
+    expect(await settle(["甲", "乙"], ["甲", "乙"])).toBe(false);
+    await flush();
+    expect(toasts()).toEqual(["连不上"]);
+    expect(names()).toEqual(["视频理解", "乙", "强化学习"]);
 });
 
 it("还没读到过时先读一次再关注", async () => {

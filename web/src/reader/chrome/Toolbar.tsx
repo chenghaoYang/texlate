@@ -12,15 +12,16 @@ import { a } from "../../library/strings";
 import { ago } from "../../library/when";
 import { goBack, navigate, route } from "../../router";
 import { taskStore } from "../../stores/tasks";
+import { onPaper } from "../../theme/onPaper";
+import TypeButton from "../../typography/TypeButton";
 import { showMenu, type MenuEntry } from "../../ui/menu";
 import { openFind } from "../cmd/pageCommands";
 import { rc } from "../cmd/strings";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
-import TypeButton from "../type/TypeButton";
+import { isPaged } from "../state/views";
 import Heading from "./Heading";
 import Look from "./Look";
-import { onPaper } from "./onPaper";
 import PageBox from "./PageBox";
 import { s } from "./strings";
 import "./toolbar.css";
@@ -141,8 +142,8 @@ export default function Toolbar(props: {
     menu(): MenuEntry[];
     /** 点标题看译文信息 */
     onHeading(): void;
-    /** 盖在纸面上 */
-    over: boolean;
+    /** 和正文是同一张纸 */
+    paper: boolean;
     /** 让到窗口外面去了 */
     away: boolean;
     ref(el: HTMLElement): void;
@@ -150,14 +151,13 @@ export default function Toolbar(props: {
 }) {
     const mode = () => props.store.mode();
     /** 分页的原文和译文 */
-    const paged = () =>
-        props.store.hasPaper() && !["reading", "insight"].includes(mode());
+    const paged = () => props.store.hasPaper() && isPaged(mode());
     const reflowed = () => props.store.hasPaper() && mode() === "reading";
     return (
         <header
             ref={(el) => props.ref(el)}
             class="rd-bar"
-            {...onPaper(props.over)}
+            {...onPaper(props.paper)}
             data-window-drag
             data-away={props.away ? "" : undefined}
         >

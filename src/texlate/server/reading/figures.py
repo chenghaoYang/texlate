@@ -350,17 +350,20 @@ class _Finder:
         return out
 
     def graphics(self, start: int, end: int) -> list[Graphic]:
-        """区间内能找到文件的图片，按出现顺序。"""
+        """区间内能找到文件的图片，按出现顺序；只写在定义里、还没用到的不算。"""
         check()
+        defined = self.source.definitions(start, end)
         out = [
             found
             for match in _GRAPHIC.finditer(self.view, start, end)
-            if (found := self._graphic(self.view, match, match.start()))
+            if not _inside(match.start(), defined)
+            and (found := self._graphic(self.view, match, match.start()))
         ]
         if self.macros:
             names = "|".join(map(re.escape, self.macros))
             for call in re.finditer(rf"\\({names})(?![A-Za-z@])", self.view[start:end]):
-                out.extend(self._called(call[1], start + call.start()))
+                if not _inside(start + call.start(), defined):
+                    out.extend(self._called(call[1], start + call.start()))
         out.sort(key=lambda g: g.at)
         return out
 

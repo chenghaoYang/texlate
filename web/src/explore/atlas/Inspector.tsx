@@ -45,7 +45,7 @@ import { gistOf } from "./gist";
 import { MOST_TIES, type Choice, type Model } from "./model";
 import { PaperRow, Swatch } from "./parts";
 import { tieNote, tieWhy } from "./scene";
-import { kindName, s, spanText } from "./strings";
+import { kindName, monthText, s } from "./strings";
 import "../../blocks/blocks.css";
 
 interface Shared {
@@ -179,7 +179,7 @@ function OnePaper(props: Shared & { paper: Paper }) {
                     s.authors(card().authors),
                     props.paper.month === undefined
                         ? s.undated
-                        : spanText([props.paper.month, props.paper.month]),
+                        : monthText(props.paper.month),
                     kindName[props.paper.kind],
                 ]
                     .filter(Boolean)

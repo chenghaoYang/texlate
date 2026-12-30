@@ -373,8 +373,33 @@
         "title": "ArxivPapers",
         "type": "object"
       },
+      "AskIdeas": {
+        "description": "按论文库现状准备的提问建议；``papers`` 是建议里提到的名片，库外的也在。",
+        "properties": {
+          "papers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PaperCard"
+            },
+            "title": "Papers",
+            "type": "object"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/AskSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions",
+          "papers"
+        ],
+        "title": "AskIdeas",
+        "type": "object"
+      },
       "AskList": {
-        "description": "全部对话与按论文库现状准备的提问建议；``papers`` 是建议里提到的名片。",
+        "description": "全部对话，附上就全库问的建议。",
         "properties": {
           "papers": {
             "additionalProperties": {
@@ -399,9 +424,9 @@
           }
         },
         "required": [
-          "threads",
           "suggestions",
-          "papers"
+          "papers",
+          "threads"
         ],
         "title": "AskList",
         "type": "object"
@@ -526,7 +551,7 @@
         "type": "object"
       },
       "AskSummary": {
-        "description": "对话列表中的一行。",
+        "description": "对话列表中的一行。\n\n``unreadable`` 是存档读不出来的一段，没有题目；打开它会说明原因，存档原样留着。",
         "properties": {
           "id": {
             "title": "Id",
@@ -538,7 +563,8 @@
               "running",
               "done",
               "error",
-              "stopped"
+              "stopped",
+              "unreadable"
             ],
             "title": "Status",
             "type": "string"
@@ -10605,6 +10631,57 @@
           }
         },
         "summary": "Explore Ask"
+      }
+    },
+    "/api/explore/asks/suggestions": {
+      "get": {
+        "description": "围着选中的几篇能问什么；``scope`` 的写法同提问时，不给就是全库的建议。",
+        "operationId": "explore_ask_ideas_api_explore_asks_suggestions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 12,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskIdeas"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore Ask Ideas"
       }
     },
     "/api/explore/asks/{thread_id}": {

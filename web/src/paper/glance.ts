@@ -211,11 +211,12 @@ export interface GuidePart {
     name: (typeof GUIDE)[number];
     points: string[];
 }
-/** 解决什么问题、怎么做、得到什么；没有写的那段不列 */
+/** 解决什么问题、怎么做、得到什么。外站给的内容说变就变，不是一条条文字的那段不列 */
 export const guideOf = (paper: PaperCard): GuidePart[] =>
     GUIDE.flatMap((name) => {
-        const points = (guides[paper.key]?.[name] ?? []).filter((one) =>
-            one.trim(),
+        const written: unknown = guides[paper.key]?.[name];
+        const points = (Array.isArray(written) ? written : []).filter(
+            (one): one is string => typeof one === "string" && !!one.trim(),
         );
         return points.length ? [{ name, points }] : [];
     });

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from texlate.server.explore.blockio import ObjectStream, check_block
+from texlate.server.explore.typeset import typeset
 from texlate.server.insight_prompt import answer_prompt, reading_prompt
 from texlate.server.local_agents import run_agent
 from texlate.server.paper_insight import plain
@@ -217,7 +218,7 @@ def _section(sections: list[InsightSection], part: str) -> InsightSection:
 
 def _questions(value: object) -> list[str]:
     items = value if isinstance(value, list) else []
-    texts = [item.strip() for item in items if isinstance(item, str)]
+    texts = [typeset(item).strip() for item in items if isinstance(item, str)]
     return [text for text in texts if text][:_MAX_FOLLOWUPS]
 
 

@@ -10,6 +10,7 @@ import {
 import InsightBatch from "../insight/InsightBatch";
 import { s } from "../insight/strings";
 import type { Entry } from "../library/entries";
+import { toast } from "../stores/toastStore";
 import { tidySpaces } from "../text/typeset";
 import { snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
@@ -192,6 +193,20 @@ describe("批量精读", () => {
         expect(words(".insight-batch > p")).toEqual([s.offline]);
         await pass(4000);
         expect(words(".insight-batch > p")).toEqual([s.batchBusy(1, 0, "")]);
+    });
+
+    it("没开始成时给一句提示，提示停在底部按钮上面；关掉窗口就不用让了", async () => {
+        const server = serve({});
+        const room = () =>
+            document.documentElement.style.getPropertyValue("--bottom-bar");
+        await open("a", "b");
+        expect(room()).not.toBe("");
+        server.send.mockRejectedValueOnce(new Error("连不上本机服务"));
+        button(s.startAll(2))!.click();
+        await pass();
+        expect(toast.toasts().at(-1)?.text).toBe("连不上本机服务");
+        unmountLast();
+        expect(room()).toBe("");
     });
 
     it("要写多久按同时写几篇来算，跟着勾选和进度变", async () => {

@@ -29,7 +29,7 @@ import { farthest, follow, leaving, origins, type Left } from "./resume";
 import { compose, gapLine } from "./scene";
 import { createStage, type Stage } from "./stage";
 import { s } from "./strings";
-import type { Survey } from "./survey";
+import { coastFor, type Survey } from "./survey";
 import type { Target } from "./tags";
 import { citation, time } from "./timeline";
 
@@ -85,6 +85,8 @@ export default function AtlasMap(props: {
     /** 论文正在路上，或者还没有画过 */
     let away = true;
     let stale = true;
+    /** 坐标轴是照哪个排列画的 */
+    let marked: Layout | undefined;
     const [loop, setLoop] = createSignal<[number, number][]>();
     /** 焦点是用键盘移进来的；点过地图再按键不算 */
     const [entered, setEntered] = createSignal(false);
@@ -105,8 +107,14 @@ export default function AtlasMap(props: {
         citation: citation(chart),
     };
     const layout = () => layouts[model().lens()];
+    const coast = createMemo(() => coastFor(props.survey, model().present()));
     const picture = createMemo(() =>
-        compose(chart, model(), model().lens() === "meaning" ? bridges : []),
+        compose(
+            chart,
+            model(),
+            model().lens() === "meaning" ? bridges : [],
+            coast(),
+        ),
     );
 
     const room = (): Rect => {
@@ -156,8 +164,9 @@ export default function AtlasMap(props: {
             away = !away;
             for (const el of [over, under])
                 el.toggleAttribute("data-away", away);
-            if (!away) axes.show(layout());
         }
+        // 减少动态时论文不走路，直接就位，刻度也要跟着换
+        if (!away && marked !== layout()) axes.show((marked = layout()));
         if (stale) {
             const { scene, ...what } = picture();
             names.write(
@@ -177,11 +186,14 @@ export default function AtlasMap(props: {
         axes.follow(area);
         pointAway(area);
         const { k } = camera.view;
-        const faded = camera.scale() * layout().near > TITLES || k > 1.7;
-        const here = faded
+        const closer = k > 1.05;
+        /** 岛名已经退场，或者岛大得名字在画面外 */
+        const lost =
+            closer && (camera.scale() * layout().near > TITLES || k > 1.7);
+        const here = lost
             ? stage.isleAt(area.x + area.w / 2, area.y + area.h / 2)
             : -1;
-        props.onView(k > 1.05, chart.isles[here]);
+        props.onView(closer, chart.isles[here]);
     };
 
     const targetAt = (x: number, y: number): Target | undefined => {
@@ -251,7 +263,7 @@ export default function AtlasMap(props: {
     const handle: MapHandle = {
         home() {
             before = undefined;
-            if (stage) go(stage.camera.framing(layout().box));
+            if (stage) go(stage.camera.home());
         },
         zoom(factor) {
             if (!stage) return;

@@ -28,7 +28,7 @@ export default function FilterBar(props: { desk: Desk }) {
                                 onClick={() => desk.toggleTag(tag)}
                             >
                                 {s.tags[tag]}
-                                <small>{desk.counts().get(tag)}</small>
+                                <small>{desk.counts().get(tag) ?? 0}</small>
                             </button>
                         </Show>
                     )}
@@ -63,8 +63,8 @@ export default function FilterBar(props: { desk: Desk }) {
                         SORTS.filter(
                             (by) => by !== "group" || !desk.scope(),
                         ).map((by) => ({
-                            label: s.sorts[by],
-                            checked: desk.order() === by,
+                            label: s.sorts[desk.orderBy(by)],
+                            checked: desk.order() === desk.orderBy(by),
                             run: () => sort.set(by),
                         })),
                     )

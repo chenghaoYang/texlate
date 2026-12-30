@@ -87,9 +87,7 @@ const lookOf = (ids: readonly string[]): Map<string, Standing> =>
     new Map(
         ids.flatMap((id) => {
             const paper = paperOf(id);
-            return paper
-                ? [[id, structuredClone(standingOf(unwrap(paper)))] as const]
-                : [];
+            return paper ? [[id, standingOf(unwrap(paper))] as const] : [];
         }),
     );
 

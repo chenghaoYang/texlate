@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.core.nets import PH_RX
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.counters import fill
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.limits import check
-from texlate.server.reading.macros import definition_spans
 from texlate.server.reading.mathrows import numbered_in
 
 if TYPE_CHECKING:
@@ -110,10 +110,7 @@ class TextReader:
             return ""
         source = self.paper.source
         cuts = [(a, b, " ") for a, b in holes if a < end and b > start]
-        cuts += [
-            (start + a, start + b, "")
-            for a, b in definition_spans(source.view[start:end])
-        ]
+        cuts += [(a, b, "") for a, b in source.definitions(start, end)]
         cuts += [
             (at, stop, mark("EQ", at))
             for at, (stop, _) in self.equations.items()
@@ -126,10 +123,7 @@ class TextReader:
                 parts += (source.shown[pos : max(a, pos)], shown)
                 pos = b
         parts.append(source.shown[pos:end])
-        text = "".join(parts)
-        for name, value in source.counts(end).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
-        return text
+        return fill("".join(parts), self.paper.outline.counts_at(end))
 
     def _marks(self, tex: str) -> list[tuple[str, int]]:
         """``compose`` 写进 ``tex`` 的记号，按先后给出种类与序号（或公式的起点）。"""
@@ -164,7 +158,7 @@ class TextReader:
             head, rest = _split_head(text)
             text = head if kind == "HEAD" else rest
         numbers = self._chunk_equations(seq, row)
-        counts = self.paper.source.counts(placed.end)
+        counts = self.paper.outline.counts_at(placed.end)
         return self.paper.reader.parse(text, row.get("ph"), numbers, counts=counts)
 
     def _chunk_equations(
@@ -172,7 +166,11 @@ class TextReader:
     ) -> dict[str, Sequence[str]]:
         """译块里公式占位符各行的编号：按原文先后与源码里带编号的公式环境一一对应。"""
         table: Mapping[str, str] = row.get("ph") or {}
-        blocks = {key for key in table if key.startswith("[[DMATH")}
+        blocks = {
+            key: numbered_in(self.paper.reader.formula(tex))
+            for key, tex in table.items()
+            if key.startswith("[[DMATH")
+        }
         if not blocks:
             return {}
         chunk = self.paper.placed[seq]
@@ -185,7 +183,7 @@ class TextReader:
         )
         order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
         return {
-            key: [n for _ in range(numbered_in(table[key])) for n in next(numbers, ())]
+            key: [n for _ in range(blocks[key]) for n in next(numbers, ())]
             for key in order
             if key in blocks
         }

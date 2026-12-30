@@ -110,7 +110,7 @@ class TestAnswering:
         assistant.quotes[LITE] = [invented, LITE_ROW]
         settle(client, ask(client, "FrameLite 有多准？")["id"])
         (prompt,) = assistant.heard("write")
-        assert "E1 [第 3 页 表 1] 时延 532.3 毫秒 原文: FrameLite 65.7 532.3" in prompt
+        assert "E1 [第 3 页 表 1] 时延 532.3 毫秒 原文：FrameLite 65.7 532.3" in prompt
         assert "99.9" not in prompt
 
     def test_a_chart_without_support_leaves_a_note_in_its_place(
@@ -303,7 +303,7 @@ class TestReading:
         thread = ask(client, "它有多快？", scope=[keys[LITE]])["id"]
         assert settle(client, thread)["status"] == "error"
         (told,) = assistant.heard("write")
-        assert "| 读了第 1–3 页\n没有读到: 第 4 页。" in told
+        assert "| 读了第 1–3 页\n没有读到：第 4 页。" in told
 
         before = len(assistant.heard("read"))
         assistant.trouble, assistant.blocks = {}, [ENDING]
@@ -315,7 +315,7 @@ class TestReading:
         told = assistant.heard("write")[-1]
         assert "| 读了第 1–4 页\n" in told
         assert "没有读到" not in told
-        assert told.count("原文: FrameLite 65.7 532.3") == 1
+        assert told.count("原文：FrameLite 65.7 532.3") == 1
 
     def test_a_comparison_also_reads_where_the_hardware_is_named(
         self,
@@ -346,7 +346,7 @@ class TestReading:
         turn = settle(client, thread["id"])
         assert turn["steps"][0]["label"] == "按你选的1篇回答"
         (prompt,) = assistant.heard("read")
-        assert f"标题: {DRAFT}" in prompt
+        assert f"标题：{DRAFT}" in prompt
         assistant.plan = [plan_line(LITE)]
         ask(client, "全库里还有谁更快？", thread_id=thread["id"])
         settle(client, thread["id"])
@@ -407,7 +407,7 @@ class TestStoppingAndResuming:
         assistant.quotes[DRAFT] = [DRAFT_ROW]
         post(client, f"/{thread['id']}/resume")
         assert settle(client, thread["id"])["status"] == "done"
-        read_titles = [prompt.split("标题: ")[1] for prompt in assistant.heard("read")]
+        read_titles = [prompt.split("标题：")[1] for prompt in assistant.heard("read")]
         assert [title.startswith(LITE) for title in read_titles].count(True) == 1
         assert "FrameLite 65.7 532.3" in assistant.heard("write")[-1]
 
@@ -625,7 +625,7 @@ class TestQueue:
         assert settle(client, first)["status"] == "done"
         assert read(client, second)["turns"][0]["blocks"] == []
         asked = [
-            prompt.split("读者的问题: ")[1][:6] for prompt in assistant.heard("plan")
+            prompt.split("读者的问题：")[1][:6] for prompt in assistant.heard("plan")
         ]
         assert asked == ["第 0 问？", "第 2 问？"]
 
@@ -756,7 +756,7 @@ class TestFollowUp:
         ask(client, "原模型呢？", thread_id=thread)
         turn = settle(client, thread)
         assert turn["status"] == "done"
-        assert "问: FrameLite 有多快？" in assistant.heard("plan")[-1]
+        assert "问：FrameLite 有多快？" in assistant.heard("plan")[-1]
         assert "看八倍的帧更快。" in assistant.heard("plan")[-1]
         prompt = assistant.heard("write")[-1]
         assert "这是追问" in prompt

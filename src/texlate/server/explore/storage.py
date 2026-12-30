@@ -54,16 +54,24 @@ class ExploreStore:
         """写入一份文档。"""
         atomic_json(self._path(name), doc.model_dump(mode="json"))
 
+    def saved_at(self, name: str) -> float | None:
+        """一份文档最后一次写入的时间，没有这份时为空；读不出内容的也说得出。"""
+        try:
+            return self._path(name).stat().st_mtime
+        except FileNotFoundError:
+            return None
+
     def delete(self, name: str) -> None:
         """删除一份文档，不存在时忽略。"""
         self._path(name).unlink(missing_ok=True)
 
     def names(self, folder: str) -> list[str]:
-        """列出子目录内的文档名，按名字升序。"""
+        """列出子目录内的文档名，按名字升序；别的程序放进来的文件不算。"""
         base = self.root / folder
         if not base.is_dir():
             return []
-        return sorted(f"{folder}/{p.stem}" for p in base.glob("*.json"))
+        stems = (path.stem for path in base.glob("*.json"))
+        return sorted(f"{folder}/{stem}" for stem in stems if _NAME.match(stem))
 
     def _path(self, name: str) -> Path:
         parts = name.split("/")

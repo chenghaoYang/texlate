@@ -38,6 +38,15 @@ export const labelIn = (label: string, width: number): string =>
             : word,
     );
 
+/** 名字里最长的一个词有多宽；节点放不下它，就会从词的中间断开 */
+const longest = (label: string): number =>
+    Math.max(
+        0,
+        ...(labelIn(label, 0).match(/[^\s\u200b\p{Script=Han}]+/gu) ?? []).map(
+            (word) => textWidth(word, FONT),
+        ),
+    );
+
 /** 名字按给定宽度折行后的尺寸 */
 const boxOf = ({ id, label }: Node, width: number): Box => ({
     id,
@@ -74,6 +83,11 @@ export function planFlow(block: FlowBlock, width: number): FlowPlan {
         92,
         156,
     );
+    // 横排时节点至少这么宽，再窄就挤了，或者会把长词断开
+    const least = Math.min(
+        natural,
+        Math.max(96, ...block.nodes.map(({ label }) => longest(label) + PAD_X)),
+    );
     // 连线上写着字时，线要长到放得下它
     const word = Math.max(
         0,
@@ -91,10 +105,8 @@ export function planFlow(block: FlowBlock, width: number): FlowPlan {
         ...block.nodes.map((node) => textWidth(node.detail, NOTE_FONT) / note),
     );
     const across = detailed
-        ? pitch - gap >= Math.min(natural, 96) &&
-          note >= NOTE_MIN &&
-          lines <= NOTE_LINES
-        : layers * Math.min(natural, 96) + (layers - 1) * gap <= width;
+        ? pitch - gap >= least && note >= NOTE_MIN && lines <= NOTE_LINES
+        : layers * least + (layers - 1) * gap <= width;
     if (across) {
         const node = Math.floor(Math.min(natural, pitch - gap));
         return {

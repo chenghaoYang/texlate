@@ -1,4 +1,8 @@
-"""磁盘写满时的提问：没开始的说明原因，正在答的停下、写好的都在，腾出空间就能接着答。"""
+"""存盘出问题时的提问。
+
+磁盘写满时，没开始的说明原因，正在答的停下、写好的都在，腾出空间就能接着答；有一段对话读不
+出来时，只有它打不开，存档原样留着。
+"""
 
 from __future__ import annotations
 
@@ -169,3 +173,75 @@ def test_an_ending_never_saved_reads_as_stopped_after_a_restart(
         assert _outcome(read(client, thread_id)["turns"][0]) == ("stopped", 1)
         post(client, f"/{thread_id}/resume")
         assert settle(client, thread_id)["status"] == "done"
+
+
+@pytest.fixture
+def pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, assistant: Assistant
+) -> tuple[str, str]:
+    """上次打开应用时答完的两段对话。"""
+    assistant.blocks = [FIRST, ENDING]
+    with TestClient(make_app(tmp_path)) as client:
+        shelve(client, monkeypatch)
+        first, second = (ask(client, text)["id"] for text in ("哪个快？", "哪个准？"))
+        settle(client, second)
+    return first, second
+
+
+def _archive(tmp_path: Path, thread_id: str) -> Path:
+    return tmp_path / "data" / "explore" / "asks" / f"{thread_id}.json"
+
+
+def test_a_thread_that_cannot_be_read_affects_only_itself(
+    tmp_path: Path, pair: tuple[str, str]
+) -> None:
+    lost, fine = pair
+    path = _archive(tmp_path, lost)
+    before = path.read_bytes()
+    path.chmod(0)
+    with TestClient(make_app(tmp_path)) as client:
+        assert _listed(client) == {lost: "unreadable", fine: "done"}
+        assert read(client, fine)["turns"][0]["status"] == "done"
+        again = {"question": "显存呢？", "thread_id": lost}
+        for refused in (
+            client.get(f"{URL}/{lost}"),
+            client.post(URL, json=again),
+            client.post(f"{URL}/{lost}/resume"),
+            client.delete(f"{URL}/{lost}"),
+        ):
+            assert refused.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+            assert "没有读取它的权限" in refused.json()["detail"]
+            assert path.name in refused.json()["detail"]
+        path.chmod(0o600)
+        assert path.read_bytes() == before
+        # 读得出来了，再试一次就照常打开
+        assert read(client, lost)["turns"][0]["status"] == "done"
+        assert _listed(client) == {lost: "done", fine: "done"}
+
+
+def test_a_thread_cut_short_on_disk_is_listed_and_left_alone(
+    tmp_path: Path, pair: tuple[str, str]
+) -> None:
+    lost, fine = pair
+    path = _archive(tmp_path, lost)
+    half = path.read_bytes()[:200]
+    path.write_bytes(half)
+    with TestClient(make_app(tmp_path)) as client:
+        assert _listed(client) == {lost: "unreadable", fine: "done"}
+        refused = client.get(f"{URL}/{lost}")
+        assert "内容不完整" in refused.json()["detail"]
+    assert path.read_bytes() == half
+
+
+def test_a_thread_taken_away_by_hand_is_simply_gone(
+    tmp_path: Path, pair: tuple[str, str]
+) -> None:
+    lost, fine = pair
+    path = _archive(tmp_path, lost)
+    path.write_text("{")
+    with TestClient(make_app(tmp_path)) as client:
+        assert _listed(client) == {lost: "unreadable", fine: "done"}
+        path.unlink()
+        assert _listed(client) == {fine: "done"}
+        _archive(tmp_path, fine).unlink()
+        assert client.get(f"{URL}/{fine}").status_code == HTTPStatus.NOT_FOUND

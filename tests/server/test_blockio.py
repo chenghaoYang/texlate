@@ -63,13 +63,24 @@ class TestObjectStream:
         assert stream.feed('{"a": }{"b": 1}') == [{"b": 1}]
         assert stream.broken == 1
 
+    def test_formulas_escaped_halfway_are_still_read(self) -> None:
+        """同一块里有的反斜杠写了两个、有的只写一个，还有 JSON 看成编码的 u。"""
+        stream = ObjectStream()
+        line = (
+            r'{"text": "$\\alpha$、$\gamma$、$\\uparrow$ 和 $\uparrow$，\u4e2d\"好\""}'
+        )
+        assert stream.feed(line) == [
+            {"text": r"$\alpha$、$\gamma$、$\uparrow$ 和 $\uparrow$，中" + '"好"'}
+        ]
+        assert stream.broken == 0
+
     @pytest.mark.parametrize(
         "text",
         [
             '在 27" 屏上看',
             '“稀疏注意力", 不必全算',
             '它叫"快路径"，很省',
-            r'"$lpha$" 取 5" 时',
+            r'"$\alpha$" 取 5" 时',
         ],
     )
     def test_a_quote_left_unescaped_costs_nothing(self, text: str) -> None:
