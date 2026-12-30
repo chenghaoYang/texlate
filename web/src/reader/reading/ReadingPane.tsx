@@ -33,7 +33,7 @@ import { createFocus } from "./focus";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
-import { heightOf, spotAt } from "./spot";
+import { atStart, heightOf, spotAt, START } from "./spot";
 import Stop from "./Stop";
 import { rd } from "./strings";
 import "./reading.css";
@@ -126,13 +126,28 @@ export default function ReadingPane(props: Props) {
         return box.top + box.height * FOCUS_LINE;
     };
     const lineY = () => focus.line() ?? restY();
-    const spot = () => page && spotAt(page.tops, lineY());
+    /** 没往下滚过，线也还没进正文，就是在文章开头 */
+    const spot = () => {
+        if (!page) return null;
+        const line = focus.line();
+        const above =
+            line === undefined || line < body.getBoundingClientRect().top;
+        return above && scroller.scrollTop <= 1
+            ? START
+            : spotAt(page.tops, line ?? restY());
+    };
 
     // ---------- 排版 ----------
 
     /** 目标那一段下面排够一屏，才停得到阅读线上 */
     const land = (line = lineY()) => {
         if (!target) return true;
+        if (atStart(target)) {
+            scroller.scrollTop = 0;
+            target = null;
+            focus.aim(sightOf(scroller).top);
+            return true;
+        }
         const y = heightOf(body, target);
         const below = body.getBoundingClientRect().bottom - (y ?? 0);
         if (!complete && (y === null || below < scroller.clientHeight))
