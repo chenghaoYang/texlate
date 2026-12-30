@@ -5,6 +5,8 @@
  * 时候一并带过去；裁剪、旋转和透明度都照着画，最后得到和这一页一样大的一张覆盖图。
  */
 
+import { isDrawing, SAMPLES } from "../../theme/drawings";
+
 type Draw = CanvasRenderingContext2D;
 type Clip = { args: [Path2D, CanvasFillRule?]; at: DOMMatrix };
 type Picture = [source: CanvasImageSource, x: number, y: number];
@@ -149,85 +151,16 @@ export function release(canvas: HTMLCanvasElement): void {
     canvas.width = canvas.height = 0;
 }
 
-// ---------- 照片还是图表 ----------
-
-/** 横竖最多各取这么多个点，按这么大一块来看 */
-const [SAMPLES, BLOCK] = [128, 8];
 const known = new WeakMap<object, boolean>();
 let sampler: Draw | null = null;
 
-/**
- * 是不是画出来的图：折线图、流程图、公式和线条图标存成了位图，换色时和正文一样换，不然
- * 深色纸上会留下一块刺眼的白，或者透明底上看不见的黑字。照片和彩色图标不算。
- */
+/** 存成了位图的图表和文字一样换色，不算照片 */
 function isDrawn(source: CanvasImageSource): boolean {
     let drawn = known.get(source);
     if (drawn === undefined) {
-        drawn = sample(source);
+        sampler ??= easel(SAMPLES, SAMPLES);
+        drawn = isDrawing(source as ImageBitmap, sampler);
         known.set(source, drawn);
     }
     return drawn;
-}
-
-function sample(source: CanvasImageSource): boolean {
-    const { width, height } = source as ImageBitmap;
-    const across = Math.min(SAMPLES, width);
-    const down = Math.min(SAMPLES, height);
-    if (!(across >= BLOCK * 2 && down >= BLOCK * 2)) return false;
-    sampler ??= easel(SAMPLES, SAMPLES);
-    sampler.clearRect(0, 0, SAMPLES, SAMPLES);
-    // 只取点，不取平均：平均以后，白底上的线会变成一片灰。
-    sampler.imageSmoothingEnabled = false;
-    sampler.drawImage(source, 0, 0, across, down);
-    return looksDrawn(sampler.getImageData(0, 0, across, down));
-}
-
-/**
- * 画出来的图大片是白底，色块是平的；照片很少有纯白，相邻的点总差一点，满满当当又处处不同
- * 的一块就算照片，几张照片拼成的图靠这个认出来。
- */
-export function looksDrawn({ data, width, height }: ImageData): boolean {
-    let clear = 0;
-    let white = 0;
-    let ink = 0;
-    let black = 0;
-    let blocks = 0;
-    let photos = 0;
-    for (let top = 0; top + BLOCK <= height; top += BLOCK)
-        for (let left = 0; left + BLOCK <= width; left += BLOCK) {
-            let solid = 0;
-            let rough = 0;
-            for (let y = top; y < top + BLOCK; y++)
-                for (let x = left; x < left + BLOCK; x++) {
-                    const i = (y * width + x) * 4;
-                    if (data[i + 3]! < 16) {
-                        clear++;
-                        continue;
-                    }
-                    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
-                    const least = Math.min(r, g, b);
-                    if (least >= 240) {
-                        white++;
-                        continue;
-                    }
-                    solid++;
-                    const most = Math.max(r, g, b);
-                    if (most < 110 && most - least < 40) black++;
-                    const next = x > left ? i - 4 : i + 4;
-                    const step = Math.max(
-                        Math.abs(r - data[next]!),
-                        Math.abs(g - data[next + 1]!),
-                        Math.abs(b - data[next + 2]!),
-                    );
-                    if (step > 2) rough++;
-                }
-            ink += solid;
-            blocks++;
-            if (solid >= BLOCK * BLOCK * 0.65 && rough >= solid * 0.5) photos++;
-        }
-    if (photos > blocks * 0.12) return false;
-    const all = clear + white + ink;
-    // 透明底的：黑线白框占了一部分才换，彩色的标志和表情留着。
-    if (clear >= all * 0.1) return black + white >= (ink + white) * 0.2;
-    return white >= all * 0.4;
 }

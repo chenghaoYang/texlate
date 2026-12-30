@@ -8,7 +8,7 @@
 import { RenderingCancelledException } from "pdfjs-dist";
 import { untrack } from "solid-js";
 import { currentPdfTheme } from "../../theme/palette";
-import { Inks, type Paper } from "./inks";
+import { Inks, type Paper } from "../../theme/inks";
 import { easel, release, watch, type Cover } from "./pictures";
 
 export { currentPdfTheme };
