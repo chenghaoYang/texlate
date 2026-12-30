@@ -61,6 +61,11 @@ function nearest(
     return { part: 0 };
 }
 
+/** 文章开头：还停在题目那里，没有读到第一段 */
+const START: ReadingSpot = { block: "", fraction: 0, part: 0 };
+export const atStart = ({ block, seq }: ReadingSpot): boolean =>
+    !block && seq === undefined;
+
 /** 窗口里高度为 `y` 的一行在文章的哪里；`tops` 是顶层内容块，按阅读顺序 */
 export function spotAt(
     tops: readonly HTMLElement[],
@@ -73,9 +78,10 @@ export function spotAt(
         if (tops[middle].getBoundingClientRect().top <= y) low = middle + 1;
         else high = middle;
     }
-    const at = Math.max(low - 1, 0);
+    if (!tops.length) return null;
+    if (!low) return START;
+    const at = low - 1;
     const top = tops[at];
-    if (!top) return null;
     return {
         block: top.dataset.block ?? "",
         fraction: part(extent([top]), y),

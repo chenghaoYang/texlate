@@ -33,7 +33,7 @@ import { createFocus } from "./focus";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
-import { heightOf, spotAt } from "./spot";
+import { atStart, heightOf, spotAt } from "./spot";
 import Stop from "./Stop";
 import { rd } from "./strings";
 import "./reading.css";
@@ -130,16 +130,21 @@ export default function ReadingPane(props: Props) {
 
     // ---------- 排版 ----------
 
-    /** 目标那一段下面排够一屏，才停得到阅读线上 */
-    const land = (line = lineY()) => {
-        if (!target) return true;
-        const y = heightOf(body, target);
+    /** 让 `spot` 落在 `line` 上还要滚多少。它下面没排够一屏时停不到那里，没有 */
+    const distance = (spot: ReadingSpot, line: number) => {
+        if (atStart(spot)) return -scroller.scrollTop;
+        const y = heightOf(body, spot);
         const below = body.getBoundingClientRect().bottom - (y ?? 0);
         if (!complete && (y === null || below < scroller.clientHeight))
-            return false;
+            return undefined;
+        return y === null ? 0 : y - line;
+    };
+    const land = (line = lineY()) => {
+        if (!target) return true;
+        const by = distance(target, line);
+        if (by === undefined) return false;
         target = null;
-        if (y === null) return true;
-        scroller.scrollTop += y - line;
+        scroller.scrollTop += by;
         focus.aim(line);
         return true;
     };
@@ -337,7 +342,8 @@ export default function ReadingPane(props: Props) {
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        target ??= seen;
+        // 还停在题目那里，就不用动
+        if (seen && !atStart(seen)) target ??= seen;
         land();
     };
     /** 少见的公式字体用到时才去取，取来后表格会变宽 */
