@@ -215,7 +215,8 @@ def test_sections_follow_rendered_order_and_stop_at_boundaries(
             )
         )
         text += source + "}\n"
-    (root / "base/main.tex").write_text(text, encoding="utf-8")
+    # 上面按字节记了位置，换行不能跟着系统变
+    (root / "base/main.tex").write_bytes(text.encode())
     store_call(
         client,
         store.chunks.insert_chunks,

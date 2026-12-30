@@ -288,10 +288,9 @@ def test_revision_written_before_the_module_layout_changed_still_loads(
     """模块搬家前写下的 ``revision.json`` 原样照抄：摘要、分块编号和旧前缀字段都要认。"""
     base = tmp_path / "base"
     base.mkdir()
-    (base / "main.tex").write_text(SOURCE, encoding="utf-8")
-    (base / "macros.sty").write_text(
-        "\\newcommand{\\method}{OurMethod}\n", encoding="utf-8"
-    )
+    # 摘要按字节算，换行不能跟着系统变
+    (base / "main.tex").write_bytes(SOURCE.encode())
+    (base / "macros.sty").write_bytes(b"\\newcommand{\\method}{OurMethod}\n")
     build = tmp_path / "build"
     build.mkdir()
     content = {

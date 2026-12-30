@@ -18,7 +18,7 @@ _EVERYONE = "*S-1-1-0"
 
 def lock(path: Path) -> None:
     if sys.platform == "win32":
-        _icacls(path, "/deny", f"{_EVERYONE}:(R)")
+        _icacls(path, "/deny", f"{_EVERYONE}:(RD)")
     else:
         path.chmod(0)
 

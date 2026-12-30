@@ -211,6 +211,8 @@ def test_oxide_convert_uses_core_sandbox(
         lambda name: str(fake_bin) if name == "latexml_oxide" else None,
     )
     monkeypatch.setattr(oxide, "sha256_file", lambda _p: oxide._SHA)  # noqa: SLF001
+    # 沙箱只有 Linux 有；这里核对拼出来的命令，不真的运行
+    monkeypatch.setattr(sb.sys, "platform", "linux")
     monkeypatch.setattr(sb, "_bwrap_capable", lambda: True)
     monkeypatch.setattr(
         sb,
