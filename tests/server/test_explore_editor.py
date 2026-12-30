@@ -62,7 +62,7 @@ def test_the_menu_lists_the_library_and_the_news() -> None:
     menu = _menu(_desk())
     listed = {*menu.papers.values()}
     assert {"task:a", "task:b", "task:c", "task:d", "arxiv:2612.00001"} <= listed
-    news = menu.text.partition("<近10天的新论文, 只有摘要>")[2]
+    news = menu.text.partition("<近10天的新论文，只有摘要>")[2]
     assert "LeafDraft" in news.partition("\n<")[0]
     # 每篇只编一个代号，正文里提到的代号都查得到。
     assert len(menu.papers) == len(listed)
@@ -71,7 +71,7 @@ def test_the_menu_lists_the_library_and_the_news() -> None:
 def test_the_menu_says_what_kind_of_day_it_is() -> None:
     desk = _desk()
     opening = _menu(desk).text.splitlines()[0]
-    assert opening == "今天是2026-12-30, 星期三。今天的新论文已经公布。"
+    assert opening == "今天是2026-12-30，星期三。今天的新论文已经公布。"
     early = _menu(desk, Moment(day="2026-12-30", at=0, due=9)).text.splitlines()[0]
     assert "今天的新论文9点后才公布" in early
     away = Moment(day="2027-01-02", at=0, quiet=True, away=6)
@@ -88,7 +88,7 @@ def test_the_menu_leaves_out_what_the_reader_does_not_want() -> None:
 
 def test_what_ran_lately_is_named_so_it_is_not_told_again() -> None:
     menu = _menu(_desk(), WEDNESDAY, SEEN, SEEN)
-    ran = menu.text.partition("<近来登过的, 不要重复>\n")[2]
+    ran = menu.text.partition("<近来登过的，不要重复>\n")[2]
     code = next(code for code, key in menu.papers.items() if key == "task:a")
     # 登了几天只列一次；已经不在单子上的论文没有代号可写。
     assert ran == f"上次讲的那件事 | {code}"
@@ -259,8 +259,8 @@ async def test_the_writer_gets_numbered_sentences_of_the_papers(
     assert found
     text = writing_prompt(found, ["另一则的角度"])
     assert "论文1 称呼 TreeDraft" in text
-    assert "E1 [第 2 页] 原文: We draft a whole tree of tokens." in text
-    assert "原文: LineDraft drafts one line at a time to save memory." in text
+    assert "E1 [第 2 页] 原文：We draft a whole tree of tokens." in text
+    assert "原文：LineDraft drafts one line at a time to save memory." in text
     assert "一次猜一棵树更划算" in text
     assert "- 另一则的角度" in text
     # 两篇引了几条相同的文献，由程序数好了给它。

@@ -18,11 +18,14 @@ if TYPE_CHECKING:
 _SERVER = Path(texlate.server.__file__).parent
 #: 写给助手看的提示词，不出现在界面上
 _PROMPTS = {
-    *("blockio.py", "brief.py", "extract.py", "plan.py"),
-    *("lineup.py", "menu.py", "prompt.py"),
+    _SERVER / "explore" / name
+    for name in (
+        *("blockio.py", "brief.py", "extract.py", "plan.py"),
+        *("editor/lineup.py", "editor/menu.py", "editor/prompt.py"),
+    )
 }
 _MODULES = [
-    *(p for p in _SERVER.glob("explore/**/*.py") if p.name not in _PROMPTS),
+    *(p for p in _SERVER.glob("explore/**/*.py") if p not in _PROMPTS),
     _SERVER / "routers/explore.py",
     _SERVER / "local_agents.py",
     _SERVER / "agent_programs.py",
@@ -79,11 +82,10 @@ def test_sentences_quote_with_curly_marks(module: Path) -> None:
     assert found == []
 
 
-@pytest.mark.parametrize("module", sorted(_PROMPTS))
-def test_prompts_are_punctuated_the_way_answers_should_be(module: str) -> None:
+@pytest.mark.parametrize("module", sorted(_PROMPTS), ids=lambda p: p.stem)
+def test_prompts_are_punctuated_the_way_answers_should_be(module: Path) -> None:
     """助手照着说明的样子写：说明里用半角逗号，回答里也就是半角。"""
-    found = _sentences(_SERVER / "explore" / module)
-    assert [each for each in found if _HALF.search(each[1])] == []
+    assert [each for each in _sentences(module) if _HALF.search(each[1])] == []
 
 
 @pytest.mark.parametrize(("typed", "clean"), [
