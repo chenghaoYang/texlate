@@ -20,6 +20,9 @@ useRealCanvases();
 
 const SIZE = 100;
 const PHOTO = [200, 120, 60];
+/** 外面有红框的链接 */
+const LINK =
+    "<< /Type /Annot /Subtype /Link /Rect [10 10 30 20] /Border [0 0 1] /C [1 0 0] /A << /S /URI /URI (https://example.org) >> >>";
 
 /**
  * 一页 100×100：黑条、红条、一张照片；``blend`` 时再叠一块正片叠底的蓝，pdf.js 就会把
@@ -43,7 +46,7 @@ function pdfOf({ blend = false, grouped = false } = {}): Uint8Array {
     const objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${SIZE} ${SIZE}] /Contents 4 0 R /Resources << /XObject << /Photo 5 0 R /Group 6 0 R >> /ExtGState << /Mix << /BM /Multiply >> >> >> >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${SIZE} ${SIZE}] /Contents 4 0 R /Annots [${LINK}] /Resources << /XObject << /Photo 5 0 R /Group 6 0 R >> /ExtGState << /Mix << /BM /Multiply >> >> >> >>`,
         stream("", page),
         stream(
             `/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8`,
@@ -79,7 +82,7 @@ async function open(data = pdfOf(), scale = 1) {
     const canvas = canvasOf(SIZE * scale, SIZE * scale);
     const ctx = canvas.getContext("2d")!;
     const viewport = page.getViewport({ scale });
-    return { ctx, start: () => page.render({ canvas, viewport }) };
+    return { ctx, page, start: () => page.render({ canvas, viewport }) };
 }
 
 async function drawn(data?: Uint8Array) {
@@ -135,6 +138,17 @@ describe("PDF 换纸色", () => {
         const { blend } = await drawn(pdfOf({ blend: true }));
         const [r, g, b] = blend as [number, number, number];
         expect(b).toBeGreaterThan(Math.max(r, g) + 60);
+    });
+
+    it("链接外面的框和页面上的红字换成同一种红", async () => {
+        const border = async () => {
+            const { page } = await open();
+            const [link] = await page.getAnnotations();
+            return [...link.borderColor];
+        };
+        near(await border(), (await drawn()).red, 1);
+        paperTheme.set("none");
+        expect(await border()).toEqual([255, 0, 0]);
     });
 
     it("还没换完色时，露出来的是一张空白的纸", async () => {
