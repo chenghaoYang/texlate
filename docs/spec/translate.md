@@ -108,8 +108,8 @@ latex.api.scan_tex_tree (chunks[])
 
 - 脱敏函数 `redact()` 统一擦除 Bearer token、常见密钥前缀与当前活跃密钥。
 - `xlat/mock.py::MockTranslator` 仅在显式 `--mock` 或 `TEXLATE_TRANSLATOR=mock` 时启用；真实服务路径缺少凭据时抛出认证错误进入 `needs_auth`，绝不静默产出占位译文。
-- 选择 `deepseek-v4.1-flash`、`deepseek-v4-flash`、Hy-MT3 或[本机 Agent 渠道](server.md#路由并发与冷却)时，服务端只在原渠道重试该模型，忽略 `retry_model`。Hy-MT3 和本机 Agent 也不会接收其他模型的回退请求。
-- 其他主模型的服务端运行器（`server/runner/translators.py`）基于 L1 `channels/` 路由装配 `FallbackTranslator`：优先尝试活动渠道内的其余启用模型，再按优先级降序回退至其他已启用渠道（请求头传入的一次性 BYOK 凭据绝不跨渠道扩散），每次失败通过 `Cooldowns` 记录渠道级或模型级冷却，非首候选成功时记录 `served_by` 与 `channel_fallback` 告警。支持为模型配置 `reasoning_effort`（`low|medium|high|max`）并纳入缓存指纹。
+- 选择 `deepseek-v4.1-flash`、`deepseek-v4-flash`、Hy-MT3 或 [`local-agent` 渠道](server.md#路由并发与冷却)（界面里叫「本机助手」）时，服务端只在原渠道重试该模型，忽略 `retry_model`。Hy-MT3 和 `local-agent` 渠道也不会接收其他模型的回退请求。
+- 其他主模型的服务端运行器（`server/runner/translators.py`）基于 L1 `channels/` 路由装配 `FallbackTranslator`：优先尝试活动渠道内的其余启用模型，再按优先级降序回退至其他已启用渠道（请求头传入的一次性 BYOK 凭据绝不跨渠道扩散），每次失败通过 `Cooldowns` 记录渠道级或模型级冷却，非首候选成功时记录 `served_by` 与 `channel_fallback` 告警。支持为模型配置 `reasoning_effort` 并纳入缓存指纹，取值与退让见[渠道持久化与凭据](server.md#渠道持久化与凭据l1-channels)。
 
 ## 9. 状态词表
 
