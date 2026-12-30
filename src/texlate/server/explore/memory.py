@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Final, Literal
@@ -120,7 +121,7 @@ class Taste(BaseModel):
 
     def react(self, card: PaperCard, signal: Signal, theme: str) -> None:
         """记下一次反馈；反向的信号即撤销，全部撤销后不留痕迹。"""
-        now = time.time()
+        now = self._tick()
         plain = card.model_copy(update={"reasons": [], "match": 0, "seen": False})
         mark = self.papers.setdefault(card.key, Reaction(card=plain))
         mark.card, mark.theme, mark.at = plain, theme or mark.theme, now
@@ -140,6 +141,14 @@ class Taste(BaseModel):
         if not (mark.opened_at or mark.meant):
             del self.papers[card.key]
         self._forget()
+
+    def _tick(self) -> float:
+        """此刻。Windows 的钟十几毫秒才走一格，同一格里先后记下的也要分得出先后。"""
+        now = time.time()
+        taken = {at for mark in self.papers.values() for at in (mark.at, mark.saved_at)}
+        while now in taken:
+            now = math.nextafter(now, math.inf)
+        return now
 
     def _forget(self) -> None:
         """只点开过的留下最近的一批，免得这份记录越用越大。"""

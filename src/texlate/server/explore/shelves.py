@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.rank import pick
@@ -186,7 +186,7 @@ def _fresh(desk: Desk, used: set[str], checked: float) -> Row | None:
     oldest = max((each.age or 0 for each in chosen), default=0)
     note = words["fresh_note"].format(n=next(n for n in _SPANS if oldest <= n))
     if checked and desk.corpus.now - checked > _STALE * _DAY:
-        last = datetime.fromtimestamp(checked).astimezone()
+        last = _local(checked)
         note = words["fresh_until"].format(
             year=last.year, month=last.month, day=last.day
         )
@@ -234,7 +234,12 @@ def _about(
 
 
 def _day(moment: float) -> date:
-    return datetime.fromtimestamp(moment).astimezone().date()
+    return _local(moment).date()
+
+
+def _local(moment: float) -> datetime:
+    """按这台电脑的时区读。先读成 UTC：离 1970 年太近的本地时刻，Windows 换算不了。"""
+    return datetime.fromtimestamp(moment, UTC).astimezone()
 
 
 __all__ = ["Row", "focus", "shelves", "shortlist"]

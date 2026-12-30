@@ -49,6 +49,6 @@ def time_limit(paper: Hashable) -> Iterator[None]:
 
 def check() -> None:
     """时限到了就停下。源码能让它转很多圈的循环，每一圈都要调用；找括号时已经调用了。"""
-    if thread_time() > _deadline.get():
+    if thread_time() >= _deadline.get():
         reason = f"这篇论文的源码太复杂，{SECONDS} 秒内没能排完"
         raise TooComplexError(reason)

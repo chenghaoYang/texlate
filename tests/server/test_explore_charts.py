@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -101,6 +102,7 @@ async def test_an_older_copy_stands_in_while_alphaxiv_is_down(
     assert await sources.chart("Hot", "7 Days") == older
     assert await sources.chart("Views", "7 Days") is None
     # 刚失败过也不歇着：用户正等着看
+    monkeypatch.setattr(time, "time", lambda: first.at + 60)
     upstream.handlers["alphaxiv"] = lambda _: _feed(_row("2612.00009", "Newer"))
     again = await sources.chart("Hot", "7 Days")
     assert again is not None
