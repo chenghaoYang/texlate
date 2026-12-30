@@ -12,8 +12,10 @@ import AskPage from "../explore/ask/AskPage";
 import { setPapers, setText, setItem, setWeb } from "../explore/ask/draft";
 import { s } from "../explore/ask/strings";
 import { navigate, resetRouterForTest } from "../router";
+import { PAGE_KEYS } from "../shell/pageKeys";
 import { clearUndo, undo } from "../stores/undo";
 import { commandSets } from "../ui/commands";
+import { unbound, unlisted } from "./_keys";
 import { card } from "./_papers";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -432,6 +434,13 @@ describe("从别处进来", () => {
         await flush();
         expect(words("h1")).toEqual(["找回来了"]);
     });
+});
+
+it("能按的键都列在设置里", async () => {
+    serve();
+    await open("#/ask");
+    expect(unlisted("ask")).toEqual([]);
+    expect(unbound(PAGE_KEYS.ask.commands)).toEqual([]);
 });
 
 it("删除正在看的提问后回到首页，撤销就回到它", async () => {

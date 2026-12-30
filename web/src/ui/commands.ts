@@ -12,9 +12,9 @@ import {
 } from "./keys";
 import type { MenuItem } from "./menu";
 
-/** 命令在系统菜单栏里的位置 */
+/** 命令在系统菜单栏里的位置。new 是「文件」最前面的一段，新建一类的命令挨着放 */
 export type MenuPlace =
-    "app" | "file" | "edit" | "view" | "go" | "paper" | "help";
+    "app" | "new" | "file" | "edit" | "view" | "go" | "paper" | "help";
 
 export interface Command extends MenuItem {
     id: string;
@@ -26,8 +26,10 @@ export interface Command extends MenuItem {
     also?: string[];
     /** 按住不放时连续执行，如翻页和撤销；其余的按住只算一次 */
     holds?: boolean;
-    /** 归到菜单栏的哪一项。缺省时有对象的归「论文」，其余归「显示」；false 表示只在面板里 */
+    /** 归到菜单栏的哪一项。缺省时对论文做的归「论文」，其余归「显示」；false 表示只在面板里 */
     menu?: MenuPlace | false;
+    /** 菜单栏里在它前面画一条分隔线，由 inParts 写上 */
+    divided?: boolean;
     /** 有下一层时返回那一层的命令，面板原地换列表，不再执行 run */
     children?(): Command[] | Promise<Command[]>;
     /** 下一层是现成的短名单，菜单栏里直接展开成子菜单。会取数据的不要设 */
@@ -53,6 +55,14 @@ export interface CommandSet {
     commands: Command[];
 }
 
+/** 把分好段的命令接成一列。命令面板照列，菜单栏在每段之间画分隔线 */
+export const inParts = (parts: readonly Command[][]): Command[] =>
+    parts
+        .filter((part) => part.length)
+        .flatMap(([first, ...rest], index) =>
+            index ? [{ ...first, divided: true }, ...rest] : [first, ...rest],
+        );
+
 const [sets, setSets] = createSignal<(() => CommandSet)[]>([]);
 
 /** 须在组件内调用；set 是响应式的，状态变化后面板与菜单随之更新 */
@@ -76,6 +86,8 @@ export const closePalette = (): void => void setPalette(undefined);
 /** 快捷键、菜单栏和按钮都从这里执行：有下一层的命令改为打开面板的那一层 */
 export function invoke(command: Command): void {
     if (command.disabled) return;
+    // 面板开着时从别处来了命令：先收起，焦点回到页面再执行
+    if (palette() && command.id !== "palette") closePalette();
     if (command.children) openPalette(command);
     else command.run();
 }
@@ -135,8 +147,6 @@ export function bindCommandKeys(): void {
                 if (isSingle(keys) && singleKeys.get() === "off") return;
                 e.preventDefault();
                 if (e.repeat && !command.holds) return;
-                // 面板开着时按了别的组合键：先收起，焦点回到页面再执行
-                if (palette() && command.id !== "palette") closePalette();
                 invoke(command);
                 return;
             }

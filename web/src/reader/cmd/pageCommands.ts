@@ -3,10 +3,11 @@
 // （C、L、退格、Esc）由 keymap.ts 分发，这里只写进帮助。
 
 import type { IconName } from "../../components/Icon";
-import { provideCommands, type Command, type KeyHint } from "../../ui/commands";
+import { provideCommands, type Command } from "../../ui/commands";
 import type { Mode } from "../chrome/Toolbar";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+import { READING, SENTENCES } from "./hints";
 import { rc } from "./strings";
 
 const VIEWS: { mode: Mode; icon: IconName; aliases: string[] }[] = [
@@ -33,28 +34,6 @@ export function openFind(store: ReaderStore): void {
     const pane = store.handles()[store.active()];
     if (pane && "openFind" in pane) pane.openFind();
 }
-
-const READING: KeyHint[] = [
-    { keys: ["C"], label: rc.keys.copy },
-    { keys: ["L"], label: rc.keys.lookUp },
-    { keys: ["⌫"], label: rc.keys.jumpBack },
-    { keys: ["⌥←", "⌥→"], label: rc.keys.jumps },
-    { keys: [rc.keys.click], label: rc.keys.inspect },
-    { keys: [rc.keys.rightClick], label: rc.keys.nativeMenu },
-    { keys: ["⎋"], label: rc.keys.leave },
-];
-
-/** 按 V 之后才有的一套键，归 cursor.ts */
-const SENTENCES: KeyHint[] = [
-    { keys: ["V"], label: rc.sentence.start },
-    { keys: ["J", "K"], label: rc.sentence.step },
-    { keys: ["]", "["], label: rc.sentence.paragraph },
-    { keys: ["Home", "End"], label: rc.sentence.ends },
-    { keys: ["T"], label: rc.sentence.other },
-    { keys: ["↩"], label: rc.sentence.select },
-    { keys: ["C"], label: rc.sentence.copy },
-    { keys: ["⎋"], label: rc.sentence.stop },
-];
 
 /** 须在阅读页组件内调用；ready 为假时（还在翻译、打不开）没有这些命令 */
 export function providePageCommands(

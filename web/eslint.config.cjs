@@ -33,9 +33,10 @@ const API_INTERNAL_PATTERNS = [
 
 const READER_BOUNDARY_PATTERNS = [
     {
-        group: ["./reader/*", "../reader/*", "**/reader/**"],
+        // 快捷键的说明除外：只有文案，设置里要列出来
+        regex: "(^|/)reader/(?!cmd/hints$)",
         message:
-            "Shell modules must not import src/reader/** (only pages/Reader.tsx and src/reader/** may).",
+            "Shell modules must not import src/reader/** (only pages/Reader.tsx and src/reader/** may; reader/cmd/hints is the one exception).",
     },
 ];
 
@@ -117,6 +118,22 @@ module.exports = tseslint.config(
     {
         files: ["src/**/*.{ts,tsx}"],
         ...solid.configs["flat/typescript"],
+    },
+    {
+        // 传给这些函数的读取留到它们自己的 memo 里、或点下去那一刻才做，不算漏了跟踪
+        files: ["src/**/*.{ts,tsx}"],
+        rules: {
+            "solid/reactivity": [
+                "warn",
+                {
+                    customReactiveFunctions: [
+                        "contextMenu",
+                        "holdModal",
+                        "lingering",
+                    ],
+                },
+            ],
+        },
     },
     {
         // API 单入口门禁：非 api/** 代码只能从 api/client 导入

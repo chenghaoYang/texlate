@@ -1,6 +1,7 @@
 // globals —— 任何页面都可用的命令：去各页、前后翻、新翻译、外观、侧栏、设置与帮助。
 
 import { currentHistoryIdx, navigate, navSeq, route } from "../router";
+import { settingName } from "../settings/items";
 import { canRedo, canUndo, redo, undo } from "../stores/undo";
 import { PALETTE_IDS, UI_PALETTES } from "../theme/catalog";
 import { UI_THEME_IDS, uiPalette, uiTheme } from "../theme/preferences";
@@ -129,7 +130,7 @@ const looks = (): Command[] => [
     },
     {
         id: "scheme",
-        label: sh.scheme,
+        label: settingName("scheme"),
         icon: "contrast",
         aliases: ["appearance", "dark mode", "夜间", "暗色", "主题"],
         submenu: true,
@@ -138,7 +139,7 @@ const looks = (): Command[] => [
     },
     {
         id: "palettes",
-        label: sh.palettes,
+        label: settingName("palette"),
         icon: "palette",
         aliases: ["theme", "color", "主题", "色板"],
         submenu: true,
@@ -154,7 +155,7 @@ const others = (): Command[] => [
         icon: "plus",
         keys: "⌘N",
         aliases: ["new", "translate", "import", "新建", "导入", "上传"],
-        menu: "file",
+        menu: "new",
         run: () => navigate({ page: "home" }),
     },
     {

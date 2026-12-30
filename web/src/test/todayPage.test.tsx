@@ -12,9 +12,11 @@ import {
 import { varied } from "../explore/today/issue";
 import TodayPage from "../explore/today/TodayPage";
 import { resetRouterForTest } from "../router";
+import { PAGE_KEYS } from "../shell/pageKeys";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { clearUndo, undo } from "../stores/undo";
+import { unbound, unlisted } from "./_keys";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import { mountToBody, unmountLast } from "./helpers";
@@ -239,6 +241,18 @@ describe("故事页", () => {
         );
     });
 
+    it("能按的键都列在设置里，故事里的和论文上的合起来一个不少", async () => {
+        await open(state(), "#/discover?story=一");
+        expect(unlisted("today")).toEqual([]);
+        const inStory = unbound(PAGE_KEYS.today.commands);
+        button("返回今日")!.click();
+        await vi.waitFor(() => expect($("#story-title")).toBeUndefined());
+        $(".today-shelf [data-roam]")!.focus();
+        expect(unlisted("today")).toEqual([]);
+        const onPaper = unbound(PAGE_KEYS.today.commands);
+        expect(inStory.filter((key) => onPaper.includes(key))).toEqual([]);
+    });
+
     it("直接打开网址也能返回今日，看过的不再算没看", async () => {
         await open(state(), "#/discover?story=一");
         expect($("#story-title")?.textContent).toContain("问题一");
@@ -248,7 +262,7 @@ describe("故事页", () => {
         button("返回今日")!.click();
         await flush();
         expect(window.location.hash).toBe("#/discover");
-        expect($(".today-end h2")?.textContent).toContain("还有 1 则没看");
+        expect($(".today-end h2")?.textContent).toContain("还有1则没看");
     });
 
     it("网址里的故事不在这一期时回到今日并说明", async () => {

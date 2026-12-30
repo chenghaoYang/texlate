@@ -13,7 +13,7 @@ import {
 } from "../explore/papers";
 import { currentLang } from "../i18n";
 import { toast } from "../stores/toastStore";
-import { provideCommands, type Command } from "../ui/commands";
+import { inParts, provideCommands, type Command } from "../ui/commands";
 import type { MenuEntry } from "../ui/menu";
 import { frame, paperAt, stepFrom } from "./roam";
 import { s } from "./strings";
@@ -45,7 +45,7 @@ function actions(paper: PaperCard, entry: Element): Command[][] {
                 id: "paper-peek",
                 label: s.peek,
                 icon: "eye",
-                keys: s.space,
+                keys: "␣",
                 run: () => peekPaper(paper, entry, stepFrom(entry)),
             },
             {
@@ -105,7 +105,8 @@ export function paperFocus(): {
         return at && paper
             ? {
                   subject: titleOf(paper, currentLang() === "zh"),
-                  commands: actions(paper, frame(at)).flat(),
+                  papers: [paper.key],
+                  commands: inParts(actions(paper, frame(at))),
               }
             : { commands: [] };
     });

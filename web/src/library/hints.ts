@@ -9,7 +9,7 @@ export const hints = (): KeyHint[] => [
     { keys: [`⌘ ${a.click}`], label: a.add },
     { keys: [a.drag], label: a.box },
     { keys: ["X"], label: a.toggle },
-    { keys: ["Esc"], label: a.clear },
+    { keys: ["⎋"], label: a.clear },
     { keys: ["↩"], label: a.open },
     { keys: ["␣"], label: a.peek },
     { keys: ["S"], label: a.keep },

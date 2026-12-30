@@ -77,10 +77,17 @@ export function paperCommands(entries: readonly Entry[], at: () => At) {
             aliases: ["group", "move", "移动", "分组", "归类"],
             run: () => chooseGroup(entries, at()),
             children: () =>
-                groupMenu(ids, itemOf(entries[0].id)).flatMap((item) =>
-                    typeof item === "string" || "group" in item
-                        ? []
-                        : [{ ...item, id: `library.group:${item.label}` }],
+                groupMenu(ids, itemOf(entries[0].id)).flatMap(
+                    (item, index, all) =>
+                        typeof item === "string" || "group" in item
+                            ? []
+                            : [
+                                  {
+                                      ...item,
+                                      id: `library.group:${item.label}`,
+                                      divided: all[index - 1] === "-",
+                                  },
+                              ],
                 ),
             otherwise: (name) => ({
                 id: "library.group:new",
