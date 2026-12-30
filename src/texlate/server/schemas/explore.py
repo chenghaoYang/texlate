@@ -156,7 +156,11 @@ class TodayState(_Out):
 
 
 class TodayAction(BaseModel):
-    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。"""
+    """重新编排：``local`` 只跑本机规则，``agent`` 交给所选本机助手撰写。
+
+    ``consent`` 为真就是允许每天撰写，今天的也马上写，已经写好的不重写；为假只停止每天撰写。
+    省略时是要它换一批题目重写，得先允许过。``agent`` 换由谁来写，一并存进设置。
+    """
 
     model_config = ConfigDict(extra="forbid")
 

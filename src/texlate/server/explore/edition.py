@@ -1,7 +1,7 @@
 """把选好的故事和书架排成一期。
 
-存盘的一期比发给界面的多记下几样：各则故事讲的是什么、主角是谁，隔些天才再讲；以及它
-是依据哪些材料排的，材料没变就不必重排。
+存盘的一期比发给界面的多记下几样：各则故事讲的是什么、主角是谁，隔些天才再讲，当天被换掉的
+几则也一样；以及它是依据哪些材料排的，材料没变就不必重排。
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ _AWAY: Final = 3
 
 _TEXT: Final = {
     "zh": {
+        "main": "今日主线",
         "cover": "今天先读这篇",
         "thread": "一条脉络",
         "versus": "两种做法",
@@ -58,6 +59,7 @@ _TEXT: Final = {
         "alphaxiv": "alphaXiv榜单{n}篇",
     },
     "en": {
+        "main": "Today’s story",
         "cover": "Read this first",
         "thread": "One thread",
         "versus": "Side by side",
@@ -95,10 +97,23 @@ class Filed(Story):
     revs: dict[str, int] = Field(default_factory=dict)
 
 
+class Told(BaseModel):
+    """讲过的一则，隔些天才再讲。"""
+
+    format: str
+    about: str = ""
+    title: str = ""
+    papers: list[str] = Field(default_factory=list)
+
+
 class Issue(Edition):
     """存盘的一期。"""
 
     stories: list[Filed]
+    #: 助手写的刊头
+    lead: str = ""
+    #: 当天登过、后来被换掉的几则
+    earlier: list[Told] = Field(default_factory=list)
     #: 故事所依据的材料，和整期所依据的一切，各取一个指纹
     material: str = ""
     basis: str = ""
@@ -109,12 +124,6 @@ class Issue(Edition):
 class Past(BaseModel):
     """往期里排新的一期要用到的部分，读得快。"""
 
-    class Told(BaseModel):
-        """讲过的一则。"""
-
-        format: str
-        about: str = ""
-
     class Shown(BaseModel):
         """出现过的一排。"""
 
@@ -122,6 +131,7 @@ class Past(BaseModel):
 
     date: str
     stories: list[Told]
+    earlier: list[Told] = Field(default_factory=list)
     shelves: list[Shown]
 
 
@@ -141,20 +151,28 @@ class Moment:
 
 
 def file(desk: Desk, draft: Draft) -> Filed:
-    """草稿写成一则故事。同一件事的编号总是相同，读过的不会被别的故事顶掉。"""
+    """草稿写成一则故事。
+
+    本机编排的，同一件事的编号总是相同，读过的不会被别的故事顶掉；助手每次写的都不一样，编号也
+    就不同。
+    """
     lead = desk.card(draft.papers[0])
     hue = next((t.hue for t in desk.themes if t.id == _home(desk, lead.key)), None)
-    mark = blake2b(draft.about.encode(), digest_size=5).hexdigest()
+    by_agent = draft.by == "agent"
+    what = f"{draft.about} {draft.title}" if by_agent else draft.about
+    mark = blake2b(what.encode(), digest_size=5).hexdigest()
+    joint = by_agent and draft.format == "cover" and draft.papers[1:]
     story = Filed(
         id=f"{draft.format}-{mark}",
         format=draft.format,
-        kicker=_TEXT[desk.lang][draft.format],
+        kicker=_TEXT[desk.lang]["main" if joint else draft.format],
         title=draft.title,
         dek=draft.dek,
         minutes=_minutes(draft.blocks, desk.lang),
         art=art_of(draft.about, " ".join((lead.title, *lead.topics)), hue),
         papers=list(dict.fromkeys(draft.papers)),
         blocks=draft.blocks,
+        by=draft.by,
         about=draft.about,
         leads=draft.leads,
         teaser=draft.teaser,
@@ -164,6 +182,11 @@ def file(desk: Desk, draft: Draft) -> Filed:
     story.originals = {key: papers[key].original for key in named}
     story.revs = {key: papers[key].rev for key in named}
     return story
+
+
+def told(story: Filed) -> Told:
+    """以后不再重讲要记住的几样。"""
+    return Told.model_validate(story, from_attributes=True)
 
 
 def stands(story: Filed, corpus: Corpus) -> bool:
@@ -229,13 +252,15 @@ def lay_out(
     stories: list[Filed],
     rows: Sequence[Row],
     moment: Moment,
-    saved: Mapping[str, PaperCard],
+    base: Issue | None = None,
 ) -> Issue:
     """故事在前，书架在后，用到的论文都附上名片。
 
-    ``saved`` 是同一天早些时候排的那一期的名片：留下来的故事可能提到这次没再收集到的论文。
+    ``base`` 是同一天早些时候排的那一期。留下来的故事可能提到这次没再收集到的论文，名片从它那里
+    取；助手写的故事还在时，署名和刊头也照它的；换掉的几则记下来，和登出来的一样算讲过。
     """
     reasons = {key: why for row in rows for key, why in row.reasons.items()}
+    saved = base.papers if base else {}
     papers: dict[str, PaperCard] = {}
 
     def add(keys: Iterable[str]) -> None:
@@ -247,28 +272,37 @@ def lay_out(
     add(reasons)
     # 理由提到的论文也要有名片，点开理由才找得到它是哪篇。
     add([k for card in papers.values() for r in card.reasons for k in r.papers])
-    headline, intro = opening(stories, desk.themes, moment, desk.lang)
-    return Issue(
+    issue = Issue(
         date=moment.day,
         lang=desk.lang,
-        headline=headline,
-        intro=intro,
+        headline="",
         stories=stories,
         shelves=[row.shelf for row in rows],
         papers=papers,
         built_at=moment.at,
         sources=_sources(desk),
     )
+    if base:
+        kept = {story.id for story in stories}
+        gone = [told(story) for story in base.stories if story.id not in kept]
+        issue.earlier = [*base.earlier, *gone]
+        if any(story.by == "agent" for story in stories):
+            issue.agent, issue.model = base.agent, base.model
+            # 刊头说的是封面那件事，封面换了就用不上了。
+            issue.lead = base.lead if stories[0].by == "agent" else ""
+    issue.headline, issue.intro = opening(issue, desk.themes, moment)
+    return issue
 
 
-def opening(
-    stories: Sequence[Filed], themes: Sequence[Theme], moment: Moment, lang: str
-) -> tuple[str, str]:
+def opening(issue: Issue, themes: Sequence[Theme], moment: Moment) -> tuple[str, str]:
     """这一期的题目，和开篇一两句：先读什么、再看什么，有没有新论文也说清楚。
 
-    还写不出故事时，说明书架是按哪几个方向排的。
+    助手写的一期用它写的刊头；还写不出故事时，说明书架是按哪几个方向排的。
     """
-    words = _TEXT[lang]
+    stories, lang, words = issue.stories, issue.lang, _TEXT[issue.lang]
+    soon = words["soon"].format(hour=moment.due) if moment.due is not None else ""
+    if issue.agent:
+        return stories[0].title, tight((issue.lead or stories[0].dek) + soon)
     if stories:
         teasers = [story.teaser for story in stories][:3]
         headline = stories[0].title
@@ -283,9 +317,7 @@ def opening(
         text = words["away"].format(text)
     elif moment.quiet:
         text = words["quiet"].format(text)
-    if moment.due is not None:
-        text += words["soon"].format(hour=moment.due)
-    return headline, tight(text)
+    return headline, tight(text + soon)
 
 
 def _card(
@@ -402,6 +434,7 @@ __all__ = [
     "Issue",
     "Moment",
     "Past",
+    "Told",
     "file",
     "lay_out",
     "opening",
@@ -409,4 +442,5 @@ __all__ = [
     "repage",
     "reset",
     "stands",
+    "told",
 ]

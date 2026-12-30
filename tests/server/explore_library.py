@@ -52,7 +52,7 @@ def paper(  # noqa: PLR0913 -- 各测试只写自己关心的几项
     """库内论文；``about`` 是预置摘要的名字，``age`` 是入库天数。"""
     return LibraryPaper(
         key=f"task:{key}",
-        row={"published_rev": 1},
+        row={"id": key, "published_rev": 1},
         card=PaperCard(key=f"task:{key}", task_id=key, title=title, arxiv_id=aid),
         keywords=[],
         abstract_original=_ABSTRACTS.get(about, about),

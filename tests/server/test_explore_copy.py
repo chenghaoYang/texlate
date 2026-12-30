@@ -17,7 +17,10 @@ if TYPE_CHECKING:
 
 _SERVER = Path(texlate.server.__file__).parent
 #: 写给助手看的提示词，不出现在界面上
-_PROMPTS = {"blockio.py", "brief.py", "extract.py", "plan.py"}
+_PROMPTS = {
+    *("blockio.py", "brief.py", "extract.py", "plan.py"),
+    *("lineup.py", "menu.py", "prompt.py"),
+}
 _MODULES = [
     *(p for p in _SERVER.glob("explore/**/*.py") if p.name not in _PROMPTS),
     _SERVER / "routers/explore.py",
