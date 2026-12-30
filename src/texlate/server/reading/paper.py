@@ -126,10 +126,11 @@ def _parse(base: Path, main: str, spans: _Spans) -> Paper | None:
         if (at := source.span(file, start, end))
     ]
     chunks.sort(key=_chunk_start)
+    counted = {f"the{name}" for name in outline.counts}
     return Paper(
         source=source,
         outline=outline,
-        macros=own_macros(source),
+        macros={n: m for n, m in own_macros(source).items() if n not in counted},
         environments=environments,
         chunks=chunks,
     )

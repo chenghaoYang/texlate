@@ -62,8 +62,6 @@ _NUMBERING = re.compile(
 )
 #: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
 _LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")
-#: 定义里给自己的计数器加一，例如带编号的「发现 1」。
-_STEP = re.compile(r"\\(?:ref)?stepcounter\s*\{([A-Za-z]+)\}")
 _PACKAGE = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
 _TWO_COLUMN = re.compile(r"\\twocolumn\s*\[")
 #: 命令互相嵌套的最大层数。
@@ -111,18 +109,13 @@ class PaperSource:
     _by_file: dict[str, list[_Run]] = field(init=False)
     #: 论文里的定义所占的区间，先后排列，互不重叠。
     _definitions: list[tuple[int, int]] = field(init=False)
-    #: 论文自己的计数器 → 正文里每次加一的位置。
-    _steps: dict[str, list[int]] = field(init=False)
 
     def __post_init__(self) -> None:
-        """按文件归拢区段，供坐标换算；记下定义在哪里，计数器在哪里加一。"""
-        self._by_file, self._steps = {}, {}
+        """按文件归拢区段，供坐标换算；记下定义在哪里。"""
+        self._by_file = {}
         self._definitions = definition_spans(self.view)
         for run in self._runs:
             self._by_file.setdefault(run.file, []).append(run)
-        for match in _STEP.finditer(self.view, self.body, self.end):
-            if not self.defined(match.start()):
-                self._steps.setdefault(match[1], []).append(match.start())
 
     def locate(self, file: str, offset: int) -> int | None:
         """文件内偏移 → 线性位置；文件未被主文件引用时为 ``None``。"""
@@ -151,12 +144,6 @@ class PaperSource:
         """线性位置 → （文件，文件内偏移）。"""
         run = self._runs[max(0, bisect_right(self._runs, pos, key=_start) - 1)]
         return run.file, run.offset + (0 if run.inserted else pos - run.start)
-
-    def counts(self, pos: int) -> dict[str, str]:
-        """论文自己的计数器到 ``pos`` 之前的取值，例如第几条「发现」。"""
-        return {
-            name: str(bisect_left(steps, pos)) for name, steps in self._steps.items()
-        }
 
     def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
         """从这一段里开始的定义；它们没有可见内容。"""

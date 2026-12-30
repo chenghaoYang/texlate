@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.core.nets import PH_RX
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.counters import fill
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.limits import check
@@ -122,10 +123,7 @@ class TextReader:
                 parts += (source.shown[pos : max(a, pos)], shown)
                 pos = b
         parts.append(source.shown[pos:end])
-        text = "".join(parts)
-        for name, value in source.counts(end).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
-        return text
+        return fill("".join(parts), self.paper.outline.counts_at(end))
 
     def _marks(self, tex: str) -> list[tuple[str, int]]:
         """``compose`` 写进 ``tex`` 的记号，按先后给出种类与序号（或公式的起点）。"""
@@ -160,7 +158,7 @@ class TextReader:
             head, rest = _split_head(text)
             text = head if kind == "HEAD" else rest
         numbers = self._chunk_equations(seq, row)
-        counts = self.paper.source.counts(placed.end)
+        counts = self.paper.outline.counts_at(placed.end)
         return self.paper.reader.parse(text, row.get("ph"), numbers, counts=counts)
 
     def _chunk_equations(

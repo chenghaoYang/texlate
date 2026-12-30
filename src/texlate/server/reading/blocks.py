@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.server.reading.counters import fill
 from texlate.server.reading.environments import (
     kind_of,
     list_style,
@@ -420,7 +421,10 @@ class BlockReader:
             given = spans[index] if index < len(spans) else None
             return self.texts.argument(given) if given else ""
 
-        return self.texts.read(re.sub(r"#([1-9])", filled, spec.title))
+        counts = self.paper.outline.counts_at(env.inner)
+        if spec.counter in counts:  # 方框里不论用的是哪个计数器，都可以写成这个名字
+            counts["tcbcounter"] = counts[spec.counter]
+        return self.texts.read(re.sub(r"#([1-9])", filled, fill(spec.title, counts)))
 
     def _tabular(self, env: Env) -> list[Block]:
         """表格；格子里放着带题注的图表时它只管排版，里面的内容依次读出。"""

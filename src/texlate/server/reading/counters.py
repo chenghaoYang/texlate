@@ -3,12 +3,16 @@ r"""LaTeX 计数器：递增、清零关系与 ``\the…`` 显示格式。"""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from string import ascii_lowercase
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 _FORMAT: Final = re.compile(
     r"\\(?P<style>arabic|alph|Alph|roman|Roman|@arabic|@alph|@Alph)\s*"
-    r"(?:\{|\\c@)(?P<name>[a-z]+)\}?|\\the(?P<the>[a-z]+)"
+    r"(?:\{|\\c@)(?P<name>[A-Za-z]+)\}?|\\the(?P<the>[A-Za-z]+)"
 )
 _ROMAN: Final = (
     (1000, "m"),
@@ -29,6 +33,14 @@ _ROMAN: Final = (
 _ROMAN_END: Final = 4000
 #: 显示格式互相引用的最大层数。
 _NESTING: Final = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Count:
+    r"""计数器在某处的取值；``shown`` 是 ``\the…`` 显示的文字。"""
+
+    value: int
+    shown: str
 
 
 class Counters:
@@ -109,6 +121,18 @@ class Counters:
         text = _FORMAT.sub(replace, template)
         text = re.sub(r"~|\\[ ,]", " ", text)
         return re.sub(r"\\[A-Za-z@]+\s*|[{}$]", "", text).strip()
+
+
+def fill(text: str, counts: Mapping[str, Count]) -> str:
+    r"""把 ``\thefinding``、``\arabic{finding}`` 写成取值；``counts`` 里没有的原样留着。"""
+
+    def written(match: re.Match[str]) -> str:
+        count = counts.get(match["the"] or match["name"])
+        if count is None:
+            return match[0]
+        return count.shown if match["the"] else numeral(match["style"], count.value)
+
+    return _FORMAT.sub(written, text)
 
 
 def numeral(style: str, value: int) -> str:

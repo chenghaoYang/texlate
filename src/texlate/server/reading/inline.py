@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
 from texlate.latex.chars import strip_brace_comments
+from texlate.server.reading.counters import Count, fill
 from texlate.server.reading.fragments import (
     LITERAL,
     Chunk,
@@ -81,7 +82,7 @@ class InlineReader:
         ph: Mapping[str, str] | None = None,
         equations: Mapping[str, Sequence[str]] | None = None,
         chunks: Mapping[str, Chunk] | None = None,
-        counts: Mapping[str, str] | None = None,
+        counts: Mapping[str, Count] | None = None,
     ) -> list[Inline]:
         r"""只还原内容，不写引用文字，供拼进更大的一段后一起收尾。
 
@@ -92,9 +93,7 @@ class InlineReader:
         table, numbered = dict(ph or {}), equations or {}
         for key in numbered:
             table[key] = self.formula(table[key])
-        text = expand(unmask(tex, table, numbered), self.macros)
-        for name, value in (counts or {}).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
+        text = fill(expand(unmask(tex, table, numbered), self.macros), counts or {})
         known = Known(
             table,
             self.labels,

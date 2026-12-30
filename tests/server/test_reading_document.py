@@ -428,6 +428,80 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
     assert text.index("Finding 1.") < text.index("rains") < text.index("Finding 2.")
 
 
+@pytest.mark.parametrize(
+    ("definition", "numbers"),
+    [
+        (r"\refstepcounter{rq}\label{#1}\textbf{Question \therq.}", ("1", "2", "1")),
+        (
+            r"\addtocounter{rq}{1}\label{#1}\textbf{Question \Roman{rq}.}",
+            ("I", "II", "I"),
+        ),
+        (
+            r"\refstepcounter{rq}\label{#1}\textbf{Question \thesection.\arabic{rq}.}",
+            ("1.1", "1.2", "2.1"),
+        ),
+    ],
+)
+def test_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path, definition: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\section{{One}}\\rq{{a}} {LONG}\n\n\\rq{{b}} {LONG}\n\n"
+        f"\\section{{Two}}\\rq{{c}} {LONG}",
+        rf"\newcounter{{rq}}[section]\newcommand{{\rq}}[1]{{{definition}}}",
+    )
+    shown = [line for line in lines if not line.startswith("#")]
+    assert shown == [f"Question {number}. {LONG}" for number in numbers]
+
+
+def test_references_to_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\finding{{a}} {LONG}\n\n\\finding{{b}} See \\ref{{a}} and \\cref{{b}}. {LONG}",
+        r"\newcounter{finding}\newcommand{\finding}[1]{\refstepcounter{finding}"
+        r"\label{#1}\textbf{Finding \thefinding.}}",
+    )
+    assert lines[1] == f"Finding 2. See <1> and <发现2>. {LONG}"
+
+
+@pytest.mark.parametrize(
+    ("counting", "settings", "numbers"),
+    [
+        ("[auto counter]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        (
+            "[auto counter, number within=section]",
+            r"title=Prompt \thetcbcounter: #2",
+            ("3.1", "3.2"),
+        ),
+        ("[use counter=own]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        ("", r"title=Prompt \theown: #2, code=\refstepcounter{own}", ("1", "2")),
+    ],
+)
+def test_numbered_boxes_show_their_numbers(
+    tmp_path: Path, counting: str, settings: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\setcounter{section}{2}\\section{Prompts}"
+        f"\\begin{{prompt}}{{A title}}\\label{{a}}{LONG}\\end{{prompt}}\n\n"
+        f"\\begin{{prompt}}[label=b]{{Another title}}{LONG}\\end{{prompt}}\n\n"
+        f"See \\ref{{a}} and \\ref{{b}}. {LONG}",
+        r"\usepackage{tcolorbox}\newcounter{own}"
+        rf"\newtcolorbox{counting}{{prompt}}[2][]{{#1,{settings}}}",
+    )
+    first, second = numbers
+    assert lines[1:] == [
+        f"box Prompt {first}:译A title",
+        f"  {LONG}",
+        f"box Prompt {second}:译Another title",
+        f"  {LONG}",
+        f"译See <{first}> and <{second}>. {LONG}",
+    ]
+
+
 # -------------------------------------------------------------- 图、表与算法
 
 
