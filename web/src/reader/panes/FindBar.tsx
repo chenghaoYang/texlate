@@ -46,7 +46,20 @@ export interface FindOptions extends Required<FindRules> {
 // ---------------------------------------------------------------- PDF 那一头
 
 type ScrollToMatch = (...args: unknown[]) => void;
-const ownScroll = new WeakMap<object, ScrollToMatch>();
+/** PDFFindController 带动页面的两处：滚到命中的字，还没画出来的先翻到那一页 */
+interface FindMoves {
+    scrollMatchIntoView?: ScrollToMatch;
+    _linkService?: object;
+}
+const ownMoves = new WeakMap<object, FindMoves>();
+
+/** 照样答现在是第几页，只是翻不动 */
+const stillPages = (links: object): object =>
+    new Proxy(links, {
+        get: (own, name) => Reflect.get(own, name, own) as unknown,
+        set: (own, name, value) =>
+            name === "page" || Reflect.set(own, name, value, own),
+    });
 
 /** 从列表里跳段落时，不让 PDFFindController 自己滚到别处；关掉或改由它来找时恢复 */
 export function setPdfFindScrollSuppressed(
@@ -54,15 +67,17 @@ export function setPdfFindScrollSuppressed(
     suppressed: boolean,
 ): void {
     if (!controller) return;
-    const target = controller as { scrollMatchIntoView?: ScrollToMatch };
-    const own = ownScroll.get(controller);
+    const target = controller as FindMoves;
+    const own = ownMoves.get(controller);
     if (suppressed) {
-        if (own || typeof target.scrollMatchIntoView !== "function") return;
-        ownScroll.set(controller, target.scrollMatchIntoView);
+        const { scrollMatchIntoView, _linkService } = target;
+        if (own || typeof scrollMatchIntoView !== "function") return;
+        ownMoves.set(controller, { scrollMatchIntoView, _linkService });
         target.scrollMatchIntoView = () => {};
+        if (_linkService) target._linkService = stillPages(_linkService);
     } else if (own) {
-        target.scrollMatchIntoView = own;
-        ownScroll.delete(controller);
+        Object.assign(target, own);
+        ownMoves.delete(controller);
     }
 }
 

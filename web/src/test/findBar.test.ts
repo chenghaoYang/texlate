@@ -3,7 +3,7 @@
 // - 只有文档可查时：eventBus 订阅 / 250ms 防抖派发 / Enter→again / 选项即时派发 / ✕ 关闭
 // - 有译块时：渲染 P.{page} + 片段列表 / 计数 `1 / N` / Enter 循环跳转 / 点击跳转 / 选项同样管用
 // - 拼音没选定之前不查；Escape 交由统一 EscStack 处理
-// - setPdfFindScrollSuppressed 抑制与恢复 scrollMatchIntoView
+// - setPdfFindScrollSuppressed 只标字时不让 pdf.js 滚动和翻页，之后恢复
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createComponent, createSignal } from "solid-js";
@@ -493,5 +493,58 @@ describe("setPdfFindScrollSuppressed", () => {
         setPdfFindScrollSuppressed(fc, false);
         fc.scrollMatchIntoView();
         expect(orig).toHaveBeenCalledTimes(1);
+    });
+
+    it("只标字的时候，pdf.js 找到了别的页也不翻过去；轮到它找时照常翻", async () => {
+        // 应用里用的那一版要新近的浏览器，Node 还没有它要的几个方法
+        await import("pdfjs-dist/legacy/build/pdf.mjs");
+        const viewer = await import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
+        const eventBus = new viewer.EventBus();
+        const turned: number[] = [];
+        const links = {
+            pagesCount: 3,
+            get page() {
+                return turned.at(-1) ?? 3;
+            },
+            set page(n) {
+                turned.push(n);
+            },
+        };
+        const findController = new viewer.PDFFindController({
+            eventBus,
+            linkService: links as never,
+        });
+        const text = (n: number) => (n === 1 ? "throughput" : "other");
+        findController.setDocument({
+            getPage: async (n: number) => ({
+                getTextContent: async () => ({ items: [{ str: text(n) }] }),
+            }),
+        } as never);
+        const found = vi.fn();
+        eventBus.on("updatefindcontrolstate", ({ state }: { state: number }) =>
+            found(state),
+        );
+        const options = {
+            highlightAll: true,
+            caseSensitive: false,
+            entireWord: false,
+            matchDiacritics: false,
+        };
+
+        highlightPdf({ eventBus, findController }, "throughput", options);
+        await vi.waitFor(() =>
+            expect(findController.selected?.pageIdx).toBe(0),
+        );
+        expect(turned).toEqual([]);
+
+        setPdfFindScrollSuppressed(findController, false);
+        eventBus.dispatch("find", {
+            type: "again",
+            query: "throughput",
+            phraseSearch: true,
+            findPrevious: false,
+            ...options,
+        });
+        await vi.waitFor(() => expect(turned).toEqual([1]));
     });
 });

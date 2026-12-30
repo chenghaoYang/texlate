@@ -136,6 +136,9 @@ function copyOf(card: HTMLElement, at: Box): HTMLElement {
     return copy;
 }
 
+/** 展开时写在各块上的样式，走到头就撤掉 */
+const MOVED = ["opacity", "transform", "clip-path", "z-index", "--open"];
+
 export function createUnfold(stage: Stage) {
     let at = 1;
     let speed = 0;
@@ -160,6 +163,8 @@ export function createUnfold(stage: Stage) {
         for (const el of [words, bar])
             el.style.opacity = String(ramp(at, 0.45, 0.9));
         dim.style.opacity = String(at);
+        // 数字封面上，每级的数值和名字从左到右依次出来，见 stairs.css
+        cover.style.setProperty("--open", String(at));
         if (!plan) {
             // 卡片不在画面里：整页淡入淡出
             layer.style.opacity = String(ramp(at, 0, 1));
@@ -185,8 +190,7 @@ export function createUnfold(stage: Stage) {
         frame = 0;
         const { layer, cover, words, bar, dim } = stage;
         for (const el of [layer, cover, words, bar, dim])
-            for (const name of ["opacity", "transform", "clip-path", "z-index"])
-                el.style.removeProperty(name);
+            for (const name of MOVED) el.style.removeProperty(name);
         plan?.copy.remove();
         plan?.card.style.removeProperty("visibility");
         plan = undefined;

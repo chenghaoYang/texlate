@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     clipTo,
+    createUnfold,
     fillFrame,
     giveWay,
     mixBox,
@@ -101,5 +102,41 @@ describe("卡片展开成故事页", () => {
         for (let i = 0; i < 90; i++)
             [back, speed] = settle(back, speed, 14, 1 / 60);
         expect(Math.abs(back)).toBeLessThan(0.002);
+    });
+});
+
+describe("数字封面上的字", () => {
+    afterEach(() => void vi.unstubAllGlobals());
+
+    it("跟着展开走，到头以后撤掉", async () => {
+        const written = new Map<string, string>();
+        const part = (style: object = {}) =>
+            ({
+                style: { setProperty() {}, removeProperty() {}, ...style },
+                getBoundingClientRect: () => ({ ...card, bottom: 600 }),
+            }) as unknown as HTMLElement;
+        const cover = part({
+            setProperty: (name: string, value: string) =>
+                written.set(name, value),
+            removeProperty: (name: string) => written.delete(name),
+        });
+        let now = performance.now();
+        const seen: number[] = [];
+        vi.stubGlobal("cancelAnimationFrame", () => {});
+        vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => {
+            seen.push(Number(written.get("--open")));
+            setTimeout(() => next((now += 16)));
+            return 1;
+        });
+        await createUnfold({
+            layer: part(),
+            cover,
+            words: part(),
+            bar: part(),
+            dim: part(),
+        }).go(1, undefined);
+        expect(seen[0]).toBe(0);
+        expect(seen.at(-1)).toBeGreaterThan(0.9);
+        expect(written.has("--open")).toBe(false);
     });
 });

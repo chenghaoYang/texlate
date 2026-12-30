@@ -154,6 +154,8 @@ function Host() {
         let held = space;
         const leave = () => (shown() ? dismiss() : closePeek());
         const down = (e: KeyboardEvent) => {
+            // 打开速览的那一下按键接着就传到这里，别处已经用掉了
+            if (e.defaultPrevented) return;
             const on = e.target instanceof Element ? e.target : null;
             // 分段控件自己用方向键，弹出的小面板里的按键也不归这里
             if (on?.closest("input, textarea, [role='radiogroup'], [popover]"))

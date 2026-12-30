@@ -101,6 +101,13 @@
     }
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .floatbar,
+    .ctx-menu {
+        animation: none;
+    }
+}
+
 .ctx-menu > li[role="menuitem"] {
     display: flex;
     align-items: baseline;

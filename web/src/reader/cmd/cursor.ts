@@ -20,8 +20,9 @@ import {
     type PdfSentCursorSource,
 } from "../pdf/pdfSentProvider";
 import { toast } from "../../stores/toastStore";
-import { fmt, t } from "../../i18n";
+import { colonJoin, fmt, t } from "../../i18n";
 import { singleKeys } from "../../ui/keys";
+import { rc } from "./strings";
 
 export { beadTextOf };
 
@@ -299,11 +300,8 @@ function createCursorModal(backend: CursorBackend): Cursor {
         hooks?.timing?.(performance.now() - t0);
         const text = backend.textOf(state.cur);
         if (announce) {
-            say(
-                text
-                    ? `S${state.cur + 1}/${count}: ${text.slice(0, 80)}`
-                    : `S${state.cur + 1}/${count}`,
-            );
+            const at = rc.said.at(state.cur + 1, count);
+            say(text ? colonJoin(at, text.slice(0, 80)) : at);
         }
         state.payload = { text, side };
     };
@@ -342,7 +340,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
             state.selected = -1;
             state.mode = "cursor";
             backend.paint(state.cur, false);
-            say("deselected");
+            say(rc.said.deselected);
             return;
         }
         backend.toggleSelect(state.cur);
@@ -351,19 +349,19 @@ function createCursorModal(backend: CursorBackend): Cursor {
         backend.paint(state.cur, true);
         const text = backend.textOf(state.cur);
         state.payload = { text, side };
-        say(`selected: ${text.slice(0, 80)}`);
+        say(rc.said.selected(text.slice(0, 80)));
         hooks?.act?.("select", { idx: state.cur });
     };
 
     const translate = () => {
         const hit = backend.otherTextOf(state.cur);
         if (!hit) {
-            say("no aligned sentence");
+            say(rc.said.alone);
             backend.onNotify?.("info", t.reader.cursorNoAligned);
             return;
         }
         state.payload = hit;
-        say(`translation: ${hit.text.slice(0, 80)}`);
+        say(rc.said.other(hit.text.slice(0, 80)));
         backend.onNotify?.(
             "info",
             hit.text.length > 140 ? `${hit.text.slice(0, 140)}…` : hit.text,
@@ -382,7 +380,11 @@ function createCursorModal(backend: CursorBackend): Cursor {
         } catch {
             ok = false;
         }
-        say(`copied ${p.side}: ${p.text.slice(0, 60)}`);
+        say(
+            ok
+                ? rc.said.copied(p.text.slice(0, 60))
+                : t.reader.copyLatex.failed,
+        );
         if (ok) {
             backend.onNotify?.(
                 "ok",
@@ -469,7 +471,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
                     break;
                 case "Escape":
                     exit(true);
-                    say("cursor off");
+                    say(rc.said.stopped);
                     break;
                 default:
                     acted = false;

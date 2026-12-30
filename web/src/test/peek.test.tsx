@@ -11,6 +11,7 @@ import {
     type Reason,
     type TaskSnapshot,
 } from "../api/client";
+import PaperName from "../blocks/PaperName";
 import { choice } from "../explore/charts/chart";
 import {
     closePeek,
@@ -500,6 +501,23 @@ describe("按键", () => {
         expect(peek()).toBeDefined();
         expect(route().page).toBe("discover");
     });
+
+    it.each(["Enter", " "])(
+        "在论文名上按「%s」打开速览，这一下不再算在速览头上",
+        async (key) => {
+            serve();
+            const paper = card("arxiv:2501.1", { arxiv_id: "2501.1" });
+            mountToBody(() => (
+                <>
+                    <PeekHost />
+                    <PaperName paper={paper} label="甲" />
+                </>
+            ));
+            press(key, { on: $("[role=link]")! });
+            expect(peek()?.paper).toBe(paper);
+            expect(route().page).toBe("discover");
+        },
+    );
 
     it("回车打开论文，S 加入稍后读", async () => {
         serve();
