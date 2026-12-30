@@ -150,9 +150,11 @@ def _current(shares: list[float]) -> int:
 
 def _sections(paper: Paper | None, pages: list[_Page]) -> Iterator[tuple[int, _Part]]:
     """各章标题和它所在的页；只取最高一级，读不出级别时每个标题都算。"""
-    headings = paper.outline.headings if paper else []
-    top = min((heading.level for heading in headings), default=0)
-    spans = [(each.start, each.end) for each in headings if each.level == top]
+    spans: list[Span] = []
+    if paper:
+        top = paper.outline.top_level
+        headings = paper.outline.headings
+        spans = [(each.start, each.end) for each in headings if each.level <= top]
     for index, page in enumerate(pages):
         for part in page.parts:
             if part.kind == "heading" and (

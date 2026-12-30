@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // 榜单页：名次与理由、选哪张榜、选方向，以及取不到和没有内容时怎么说。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PaperCard, Reason } from "../api/client";
-import { choice, choose } from "../explore/charts/chart";
+import { api, type PaperCard, type Reason } from "../api/client";
+import { choice, choose, more } from "../explore/charts/chart";
 import { isSaved } from "../explore/papers";
 import { numbered, openCharts, showCharts, topic } from "./_chartskit";
 import { $$, choose as pick, press, text, type } from "./_dom";
@@ -24,6 +24,8 @@ const reason = (words: string): Reason => ({
     papers: [],
     quote: "",
 });
+/** 一页只有一篇 */
+const one = (page: number) => [card(`第${page}页`)];
 /** 十篇里第二、第五篇和自己有关 */
 const mixed = (): PaperCard[] =>
     numbered(10).map((paper, i) =>
@@ -78,6 +80,24 @@ describe("一张榜", () => {
         expect(choice().sort).toBe("Likes");
         expect(entries()).toEqual(["第2篇", "第5篇"]);
         expect($$("main")[0].scrollTop).toBe(700);
+    });
+
+    it("翻到后面以后去读一篇，隔再久回来也还在原来的位置", async () => {
+        await openCharts({
+            chart: ({ page }) => ({ papers: page > 3 ? [] : one(page) }),
+        });
+        more();
+        await flush();
+        const main = $$("main")[0];
+        main.scrollTop = 5000;
+        main.dispatchEvent(new Event("scroll"));
+        unmountLast();
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 12 * 60_000);
+        showCharts();
+        await flush();
+        await flush();
+        expect(entries()).toEqual(["第1页", "第2页"]);
+        expect($$("main")[0].scrollTop).toBe(5000);
     });
 
     it("菜单里的排法选中后也摆到外面来", async () => {
@@ -135,7 +155,7 @@ describe("取不到和没有内容时", () => {
                 return { papers: page > 1 ? [] : numbered(4) };
             },
         });
-        expect(empty()).toContain("没有连上alphaXiv");
+        expect(empty()).toContain("也可能是alphaXiv没有答复");
         down = false;
         await pick("再试一次");
         expect(entries()).toHaveLength(4);
@@ -145,9 +165,29 @@ describe("取不到和没有内容时", () => {
         const at = Date.now() / 1000 - 40.5 * 60;
         await openCharts({ chart: () => ({ papers: numbered(3), at }) });
         expect(text($$(".charts-note")[0])).toContain(
-            "没有连上alphaXiv，这是40分钟前取到的榜单。",
+            "没有取到新的，这是40分钟前的榜单。",
         );
         expect(entries()).toHaveLength(3);
+    });
+
+    it("重新取没取到：说眼前的是多久以前的，再试一次取的还是开头那页", async () => {
+        const { server } = await openCharts({
+            chart: ({ page }) => ({ papers: page > 1 ? [] : numbered(4) }),
+        });
+        server.now = {
+            chart: () => {
+                throw new Error("502");
+            },
+        };
+        await pick("更多");
+        await pick("重新取榜单");
+        expect(text($$(".charts-note")[0])).toContain("没有取到新的");
+        expect(text($$(".charts-foot")[0])).not.toContain("后面的");
+        expect(entries()).toHaveLength(4);
+        const asked = vi.mocked(api.chart);
+        asked.mockClear();
+        await pick("再试一次");
+        expect(asked.mock.calls[0][0].page).toBe(1);
     });
 
     it("所选的方向没有上榜的：放宽时间，或看全部方向", async () => {
@@ -157,6 +197,13 @@ describe("取不到和没有内容时", () => {
         expect(choice().span).toBe("30 Days");
         await pick("看全部方向");
         expect(choice()).toMatchObject({ span: "30 Days", topics: [] });
+    });
+
+    it("新近的本来就不看时间，不叫人放宽", async () => {
+        await openCharts();
+        await pick("新近");
+        expect(empty()).toContain("alphaXiv上还没有所选方向的论文");
+        expect(empty()).not.toContain("近30天");
     });
 
     it("一篇有关的都没有：写明拿什么比的，可以接着找或看全部", async () => {

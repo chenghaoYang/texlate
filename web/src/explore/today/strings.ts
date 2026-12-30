@@ -53,6 +53,9 @@ export const s = pick(
         chooseFewText:
             "论文库里的论文还排不出一期。选几个方向，马上从arXiv和alphaXiv上找论文来排。",
         topics: (names: readonly string[]) => names.join("、"),
+        /** 读屏念的，名字和话题之间要断开 */
+        area: (name: string, topics: readonly string[]) =>
+            `${name}：${topics.join("、")}`,
         chooseHint: "可以选好几个",
         chosen: (n: number) => `已选${n}个`,
         start: "排出今天这一期",
@@ -157,6 +160,8 @@ export const s = pick(
         chooseFewText:
             "Your library is too small for an issue of its own. Pick a few topics and one is put together right away from arXiv and alphaXiv.",
         topics: (names: readonly string[]) => names.join(", "),
+        area: (name: string, topics: readonly string[]) =>
+            `${name}: ${topics.join(", ")}`,
         chooseHint: "Pick as many as you like",
         chosen: (n: number) => `${n} selected`,
         start: "Make today’s issue",

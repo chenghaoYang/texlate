@@ -7,6 +7,7 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
+import { reachable } from "../api/reach";
 import { elsewhere, paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
@@ -70,9 +71,10 @@ export default function Figure(props: { block: FigureBlock }) {
     const width = createWidth(() => root);
     const blocks = useBlocks();
     const paper = () => paperOf(blocks(), props.block.paper);
-    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中
+    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中。
+    // 断开时先不取，已有的留着；恢复后没取到的再取一次
     const [figures] = createResource(
-        () => paper()?.task_id,
+        () => reachable() && paper()?.task_id,
         (taskId) => figuresOf(taskId).catch((): PaperFigure[] => []),
         { initialValue: [] },
     );

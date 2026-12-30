@@ -2,6 +2,7 @@
 // 纯计算，不碰画布；每个字在哪段比例里摆得下由 labels.ts 决定。
 
 import type { Bridge } from "./bridges";
+import type { Coast } from "./coast";
 import { byStanding, headOf, type Isle, type Paper } from "./chart";
 import { along, onArc, type Point } from "./curve";
 import type { Form, Label } from "./labels";
@@ -32,11 +33,15 @@ export interface NamesView {
     bridges: readonly Bridge[];
     /** 画出来的关系；text 写在弧线最高处 */
     arcs: readonly { from: Paper; to: Paper; text?: string }[];
+    /** 此刻的海岸；全部论文都在时就是整张图的那一份 */
+    coast: Coast;
 }
 
 /** 一个标签的几种写法与位置；own 是它跟着走的那篇论文 */
 export interface Draft extends Label {
     id: string;
+    /** 写在哪里；换了地方就另算一个字，旧的淡出、新的淡入，不会突然跳过去 */
+    place?: string;
     /** 与 forms 一一对应 */
     bodies: Body[];
     sides?: Side[];
@@ -58,20 +63,26 @@ export interface Drafts {
     ): Generator<void, Draft[]>;
 }
 
-/** 全图是某个比例、看得见某个范围时，岛名各在哪里 */
+/** 全图是某个比例、看得见某个范围、岸是这样时，岛名各在哪里 */
 interface Places {
     base: number;
     frame: Box;
+    coast: Coast;
     seats: (Seat | undefined)[];
 }
 /**
- * 岛名挑好的位置，跟着这张图留着：选中、筛选、离开再回来都不挪动，也不用再找。best 是
- * 全图最大时挑的；last 是上一次用的，信息栏开着时全图缩小一点，有几个名字得另找地方。
+ * 岛名挑好的位置，跟着这张图留着：选中、离开再回来都不挪动，也不用再找。best 是全图最大
+ * 时挑的；last 是上一次用的，信息栏开着时全图缩小一点，有几个名字得另找地方；some 是只剩
+ * 一部分论文时上一次用的，那时岛小了，有的名字原来的位置已经是水面或别的岛。
  */
 const homes = new WeakMap<
     Survey,
-    { sizes: string; best: Places; last: Places }
+    { sizes: string; best: Places; last: Places; some?: Places }
 >();
+const fits = (it: Places, base: number, frame: Box, coast: Coast): boolean =>
+    it.base === base &&
+    it.coast === coast &&
+    it.frame.every((side, i) => side === frame[i]);
 
 /** 线上隔这么远取一点，文字绕开它们；世界坐标 */
 export const BEADS = 0.03;
@@ -200,7 +211,7 @@ const byLine = ({ month, cited }: Paper): string =>
         .join(" · ");
 
 export function createDrafts(survey: Survey, wording: Wording): Drafts {
-    const { chart, coast } = survey;
+    const { chart } = survey;
     const { compose } = wording;
 
     const placeAt = (layout: Layout, { index }: Paper) => ({
@@ -264,7 +275,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
     };
     /** 全图时写在这一处，有几成会落到别的岛上 */
     const astray = (
-        layout: Layout,
+        { layout, coast }: NamesView,
         { index, isle }: Paper,
         { w, h }: Body,
         [dx, dy]: Point,
@@ -319,8 +330,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                           (at) =>
                               [
                                   ...at,
-                                  astray(layout, paper, body, at, base) *
-                                      ASTRAY,
+                                  astray(view, paper, body, at, base) * ASTRAY,
                               ] as const,
                       )
                     : spots,
@@ -399,10 +409,10 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
 
     /** 各岛的名字写在哪里、用哪种写法 */
     function* homesOf(
-        layout: Layout,
+        { layout, coast, present }: NamesView,
         base: number,
         frame: Box,
-    ): Generator<void, (Seat | undefined)[]> {
+    ): Generator<void, Places["seats"]> {
         const forms = chart.isles.map((isle) =>
             recipesOf(isle).map((recipe) => ({
                 ...nameOf(isle, recipe, isle.papers.length),
@@ -413,47 +423,78 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
             .flat()
             .map(({ w, h }) => `${w} ${h}`)
             .join();
-        const known = homes.get(survey);
-        const usable = known?.sizes === sizes ? known : undefined;
-        for (const places of usable ? [usable.last, usable.best] : [])
-            if (
-                places.base === base &&
-                places.frame.every((side, i) => side === frame[i])
-            )
-                return places.seats;
-        // 全图大了就有更好的位置，从头找；小得太多，留着也没有几个放得下
-        const best =
-            usable &&
-            base < usable.best.base * 1.05 &&
-            base > usable.best.base * 0.7
-                ? usable.best
-                : undefined;
         const { bridges } = survey;
-        const found = yield* seats({
-            isles: chart.isles,
-            papers: chart.papers,
-            layout,
+        function* find(
+            coast: Coast,
+            papers: readonly Paper[],
+            settled: Places["seats"][],
+        ): Generator<void, Places> {
+            const found = yield* seats({
+                isles: chart.isles,
+                papers,
+                layout,
+                coast,
+                forms,
+                scale: base,
+                radius: (paper) =>
+                    dotReach(paper, dotScale(layout.near * base)),
+                frame,
+                marks: bridges.map(({ middle }) => middle),
+                lines: bridges.flatMap(({ path }) => along(path, BEADS)),
+                settled,
+            });
+            return { base, frame, coast, seats: found };
+        }
+        const known = homes.get(survey);
+        let home = known?.sizes === sizes ? known : undefined;
+        let whole = [home?.last, home?.best].find(
+            (it) => it && fits(it, base, frame, survey.coast),
+        );
+        if (!whole) {
+            // 全图大了就有更好的位置，从头找；小得太多，留着也没有几个放得下
+            const best =
+                home &&
+                base < home.best.base * 1.05 &&
+                base > home.best.base * 0.7
+                    ? home.best
+                    : undefined;
+            whole = yield* find(
+                survey.coast,
+                chart.papers,
+                best ? [best.seats] : [],
+            );
+            home = {
+                sizes,
+                best: best ?? whole,
+                last: whole,
+                some: home?.some,
+            };
+            homes.set(survey, home);
+        }
+        if (coast === survey.coast) {
+            home!.some = undefined;
+            return whole.seats;
+        }
+        const { some } = home!;
+        if (some && fits(some, base, frame, coast)) return some.seats;
+        // 论文一篇篇多起来时，名字先回自己原来的位置，回不去的也别每次都换地方
+        const passing = yield* find(
             coast,
-            forms,
-            scale: base,
-            radius: (paper) => dotReach(paper, dotScale(layout.near * base)),
-            frame,
-            marks: bridges.map(({ middle }) => middle),
-            lines: bridges.flatMap(({ path }) => along(path, BEADS)),
-            settled: best?.seats,
-        });
-        const last = { base, frame, seats: found };
-        homes.set(survey, { sizes, best: best ?? last, last });
-        return found;
+            chart.papers.filter((paper) => present.has(paper)),
+            some ? [whole.seats, some.seats] : [whole.seats],
+        );
+        home!.some = passing;
+        return passing.seats;
     }
     function* namesOf(
-        { layout, isles, only, close, framed }: NamesView,
+        view: NamesView,
         here: Paper[][],
         base: number,
         frame: Box,
         seen: Box,
     ): Generator<void, Draft[]> {
-        const places = yield* homesOf(layout, base, frame);
+        const { layout, isles, only, close, framed } = view;
+        const places = yield* homesOf(view, base, frame);
         /** 镜头停下时的比例：看得见的宽度折成像素总是一样多 */
         const now = (base * (frame[2] - frame[0])) / (seen[2] - seen[0]);
         return chart.isles.flatMap((isle, i): Draft[] => {
@@ -483,6 +524,7 @@ export function createDrafts(survey: Survey, wording: Wording): Drafts {
                         ? CARDS / layout.near
                         : Math.max(TITLES / layout.near, base * 1.7),
                     id: `isle:${i}`,
+                    place: seat.place,
                     faint: !near,
                     bodies: [body],
                     forms: [

@@ -18,7 +18,7 @@ from reading_kit import read_paper, said, scan_paper, sketch, write_paper
 from texlate.pipeline.tex_base import parse_base
 from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import limits
-from texlate.server.reading.document import build_document
+from texlate.server.reading.document import build_document, walk
 from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import open_paper
 
@@ -53,9 +53,82 @@ def test_floats_follow_the_paragraph_they_interrupt(tmp_path: Path) -> None:
     assert lines[2:] == ["figure 1: 译The first picture."]
 
 
+def test_paragraphs_using_the_papers_own_commands_stay_apart(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\point{{Small models}} {LONG}\n\n\\point{{Large models}} {LONG}\n\n{LONG}",
+        "\\newcommand{\\point}[1]{\\textbf{Finding: #1.}}",
+    )
+    assert lines == [
+        f"Finding: Small models. {LONG}",
+        f"Finding: Large models. {LONG}",
+        f"译{LONG}",
+    ]
+
+
+def test_table_notes_keep_their_marks(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{table}\\begin{threeparttable}\\caption{A caption with words.}\n"
+        "\\begin{tabular}{ll}a & b\\tnote{1}\\\\ c & d\\end{tabular}\n"
+        "\\begin{tablenotes}\\small\\item[1] A note about the table.\\end{tablenotes}"
+        "\\end{threeparttable}\\end{table}",
+    )
+    assert lines == [
+        "table 1: 译A caption with words.",
+        "  a | b1",
+        "  c | d",
+        "  EN 1",
+        "    EN A note about the table.",
+    ]
+
+
 def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
     lines = _lines(tmp_path, f"\\section{{A}}\n\\paragraph{{Roots}} {LONG}")
     assert lines[1].startswith("译Roots: 译Every sentence")
+
+
+@pytest.mark.parametrize(
+    ("following", "shown"),
+    [
+        (
+            f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}",
+            ["译Setup.: ", "-", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            f"\\begin{{quote}}{LONG}\\end{{quote}}",
+            ["译Setup.: ", "quote", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}",
+            ["figure 1: 译A picture.", f"译Setup.: 译After. {LONG}"],
+        ),
+        ("\\section{Next}", ["译Setup.: ", "# 1 译Next", f"译After. {LONG}"]),
+    ],
+    ids=["list", "quote", "figure", "heading"],
+)
+def test_low_level_headings_come_before_what_follows_them(
+    tmp_path: Path, following: str, shown: list[str]
+) -> None:
+    body = f"\\paragraph{{Setup.}}\\label{{s}}\n{following}\nAfter. {LONG}"
+    assert _lines(tmp_path, body) == shown
+
+
+def test_a_low_level_heading_without_text_is_kept(tmp_path: Path) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n\\paragraph{{To be continued.}}")
+    assert lines == [f"译{LONG}", "译To be continued.: "]
+
+
+def test_sections_move_down_a_level_only_inside_a_part(tmp_path: Path) -> None:
+    lines = _lines(tmp_path / "book", r"\part{First}\section{Why}\subsection{Goal}")
+    assert lines == ["# I 译First", "## 1 译Why", "### 1.1 译Goal"]
+    lines = _lines(
+        tmp_path / "paper",
+        r"\section{Why}\subsection{Goal}\appendix\part{Appendix}\section{Proofs}",
+    )
+    assert lines == ["# 1 译Why", "## 1.1 译Goal", "# I 译Appendix", "# A 译Proofs"]
 
 
 def test_footnotes_stay_inside_their_paragraph(tmp_path: Path) -> None:
@@ -126,6 +199,25 @@ def test_equation_numbers_stay_in_step_inside_a_paragraph(
         f"译We begin with the first quantity [x=y#1] and add the others {shown} "
         f"until we reach the last [p=q#{last}] as told by {told}."
     )
+
+
+@pytest.mark.parametrize(
+    "shorthand",
+    [
+        r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}",
+        r"\def\be#1\ee{\begin{equation}#1\end{equation}}",
+    ],
+)
+def test_formulas_written_in_shorthand_keep_their_numbers(
+    tmp_path: Path, shorthand: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        f"{LONG}\n\\be a\\label{{a}}\\ee and \\be b\\label{{b}}\\ee\n"
+        f"as told by \\eqref{{b}}. {LONG}",
+        shorthand,
+    )
+    assert line == f"译{LONG} [a#1] and [b#2] as told by <(2)>. {LONG}"
 
 
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
@@ -204,6 +296,34 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
         f"译{LONG}",
         "译The next paragraph follows with nothing in between them.",
     ]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\newenvironment{hint}[1][Hint]{\\begin{quote}\n\n #1}{\\end{quote}}",
+        r"\NewDocumentEnvironment{hint}{m}{\begin{quote}#1}{\end{quote}}",
+        r"\newtheorem*{note}{Note}\newtheorem{claim}{Claim}[section]",
+        r"\newtcolorbox{prompt}[2][]{colback=gray, title=#2, #1}",
+        r"\lstdefinestyle{mine}{frame=tb}\lstdefinelanguage{mine}{keywords={a}}",
+        r"\newcolumntype{L}[1]{>{\raggedright}p{#1}}",
+        r"\newlength\gap\setlength\gap{2pt}\newif\ifdraft",
+        r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Prompt}",
+        r"\titleformat{\section}{\bfseries}{Part \thesection}{1em}{}",
+        r"\titlespacing*{\section}{0pt}{1ex}{1ex}\pagenumbering{arabic}",
+        r"\pagestyle{fancy}\fancyhead[L]{Draft}\lhead{Preprint}\cfoot{\thepage}",
+        r"\newcommand{\plot}{\section{One}\includegraphics{a}}",
+        r"\newcommand{\more}{\renewcommand{\thefigure}{S\arabic{figure}}}\more",
+    ],
+)
+def test_definitions_in_the_text_print_nothing(tmp_path: Path, definition: str) -> None:
+    document = read_paper(
+        tmp_path,
+        f"{LONG}\n\n{definition}\n{LONG}",
+        translate=lambda english: english.replace("Every", "译Every"),
+        a_png="",
+    )
+    assert sketch(document["blocks"]) == [f"译{LONG}"] * 2
 
 
 def test_text_spanning_both_columns_is_read_like_any_other(tmp_path: Path) -> None:
@@ -290,6 +410,12 @@ def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
             [],
             id="items commented out",
         ),
+        pytest.param(
+            f"\\begin{{sloppypar}}{LONG}\\begin{{stuff}}\\item {LONG}"
+            f"\\item[Two] {LONG}\\end{{stuff}}{LONG}\\end{{sloppypar}}",
+            [f"译{LONG}", "-", f"  译{LONG}", "译Two", f"  {LONG}", f"译{LONG}"],
+            id="environment nobody defined",
+        ),
     ],
 )
 def test_lists_without_items_of_their_own_keep_their_content(
@@ -331,6 +457,80 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
     text = " ".join(lines)
     assert [line for line in lines if line == "box"] == ["box", "box"]
     assert text.index("Finding 1.") < text.index("rains") < text.index("Finding 2.")
+
+
+@pytest.mark.parametrize(
+    ("definition", "numbers"),
+    [
+        (r"\refstepcounter{rq}\label{#1}\textbf{Question \therq.}", ("1", "2", "1")),
+        (
+            r"\addtocounter{rq}{1}\label{#1}\textbf{Question \Roman{rq}.}",
+            ("I", "II", "I"),
+        ),
+        (
+            r"\refstepcounter{rq}\label{#1}\textbf{Question \thesection.\arabic{rq}.}",
+            ("1.1", "1.2", "2.1"),
+        ),
+    ],
+)
+def test_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path, definition: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\section{{One}}\\rq{{a}} {LONG}\n\n\\rq{{b}} {LONG}\n\n"
+        f"\\section{{Two}}\\rq{{c}} {LONG}",
+        rf"\newcounter{{rq}}[section]\newcommand{{\rq}}[1]{{{definition}}}",
+    )
+    shown = [line for line in lines if not line.startswith("#")]
+    assert shown == [f"Question {number}. {LONG}" for number in numbers]
+
+
+def test_references_to_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\finding{{a}} {LONG}\n\n\\finding{{b}} See \\ref{{a}} and \\cref{{b}}. {LONG}",
+        r"\newcounter{finding}\newcommand{\finding}[1]{\refstepcounter{finding}"
+        r"\label{#1}\textbf{Finding \thefinding.}}",
+    )
+    assert lines[1] == f"Finding 2. See <1> and <发现2>. {LONG}"
+
+
+@pytest.mark.parametrize(
+    ("counting", "settings", "numbers"),
+    [
+        ("[auto counter]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        (
+            "[auto counter, number within=section]",
+            r"title=Prompt \thetcbcounter: #2",
+            ("3.1", "3.2"),
+        ),
+        ("[use counter=own]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        ("", r"title=Prompt \theown: #2, code=\refstepcounter{own}", ("1", "2")),
+    ],
+)
+def test_numbered_boxes_show_their_numbers(
+    tmp_path: Path, counting: str, settings: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\setcounter{section}{2}\\section{Prompts}"
+        f"\\begin{{prompt}}{{A title}}\\label{{a}}{LONG}\\end{{prompt}}\n\n"
+        f"\\begin{{prompt}}[label=b]{{Another title}}{LONG}\\end{{prompt}}\n\n"
+        f"See \\ref{{a}} and \\ref{{b}}. {LONG}",
+        r"\usepackage{tcolorbox}\newcounter{own}"
+        rf"\newtcolorbox{counting}{{prompt}}[2][]{{#1,{settings}}}",
+    )
+    first, second = numbers
+    assert lines[1:] == [
+        f"box Prompt {first}:译A title",
+        f"  {LONG}",
+        f"box Prompt {second}:译Another title",
+        f"  {LONG}",
+        f"译See <{first}> and <{second}>. {LONG}",
+    ]
 
 
 # -------------------------------------------------------------- 图、表与算法
@@ -835,6 +1035,27 @@ def test_counts_too_large_for_roman_numerals_are_shown_as_digits(
         "\n\\section{Last}\n\\section{Next}",
     )
     assert lines == ["# MMMCMXCIX 译Last", "# 4000 译Next"]
+
+
+def test_blocks_keep_their_ids_when_others_come_and_go(tmp_path: Path) -> None:
+    body = (
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}\n\n"
+        f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}"
+    )
+    bare, drawn = tmp_path / "bare", tmp_path / "drawn"
+    write_paper(drawn, "")
+    (drawn / "base" / "a.png").write_bytes(b"\x89PNG")
+    before, after = (
+        {
+            block["type"]: block["id"]
+            for block in walk(read_paper(folder, body)["blocks"])
+        }
+        for folder in (bare, drawn)
+    )
+    assert list(after) == ["float", "images", "list", "item", "para"]
+    assert len(set(after.values())) == len(after)
+    del after["images"]
+    assert before == after
 
 
 # -------------------------------------------------------------- 接口
