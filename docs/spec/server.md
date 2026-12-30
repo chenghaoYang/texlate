@@ -40,7 +40,7 @@ FastAPI 应用由 `server/app.py` 装配，路由（`server/routers/`）、Pydan
 
 `GET /api/discover/topics` 返回 alphaXiv 的计算机与 AI 方向目录。每项使用 `value` 查询、`label` 显示。榜单从第 1 页开始，转发时减 1 对齐上游，每页最多 30 篇。重复 `topic` 参数表示并集，如 `/api/discover/feed?topic=cs.CL&topic=cs.CV`。省略时取计算机科学与统计机器学习。
 
-`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；alphaXiv 连不上时返回上一次的那份，`at` 是它的取得时刻，从没取到过时返回 502 `discover_upstream`。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
+`GET /api/discover/feed` 按名次返回论文名片，撤下的条目不收，所以一页可能不满 30 篇。只在 alphaXiv 发布的文章没有 `arxiv_id`，键是 `alphaxiv:` 加站内编号，不能翻译，也不能存进稍后读。本机模式下，已在库里的论文换成库里的名片，其余的在 `reasons` 里写明和哪篇论文、哪个方向有关，提到的论文按键附在 `library`，`themes` 是拿来比对的方向，`hues` 给出各属于哪个方向的颜色，算法与今日的书架相同，不改变名次；多租户部署只有名次。结果存进探索功能共用的本机缓存，十分钟内重复查看不再联网；没有取到新的时返回上一次的那份，`at` 是它的取得时刻，`trouble` 是没取到的原因，从没取到过时返回 502。原因分三种，`trouble` 写 `unreachable`、`limited`、`upstream`，错误码前面加 `discover_`：连不上 alphaXiv（没有网，或这个网络到不了它），它限制了访问次数（429），它出了错或答复读不懂。搜索和导读接口失败时用同样的三种错误码。`GET /api/discover/search` 的条目原样转发，另附名片 `card`。
 
 ### 修订发布和重试
 

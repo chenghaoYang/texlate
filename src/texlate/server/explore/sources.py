@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from texlate.arxiv.meta import PaperMeta
-    from texlate.server.schemas.discover import FeedInterval, FeedSort
+    from texlate.server.schemas.discover import FeedInterval, FeedSort, Trouble
 
 #: 当天 arXiv 请求到这个数就不再为探索发出，余下的留给翻译取源（每日上限 180，
 #: 每篇翻译约用三次）
@@ -90,6 +90,12 @@ class Sources:
     def online(self) -> bool:
         """连得上网；离线，或刚刚连不上时为假。"""
         return not env_flag(ENV_OFFLINE, default=False) and self.alphaxiv.connected
+
+    @property
+    def trouble(self) -> Trouble:
+        """最近一次没有从 alphaXiv 取到是为什么。"""
+        offline = env_flag(ENV_OFFLINE, default=False)
+        return "unreachable" if offline else self.alphaxiv.trouble
 
     # ---- arXiv ----
 
@@ -255,8 +261,8 @@ class Sources:
     ) -> Chart | None:
         """用户正在翻看的一页榜单，页码从 1 开始，方向的先后不影响结果。
 
-        连不上时给上一次取到的那份，``at`` 是它的时刻；从没取到过时为 ``None``。
-        只在 alphaXiv 发布的文章也在榜上，其余几种来源只给 arXiv 论文。
+        取不到新的时给上一次的那份，``at`` 是它的时刻，``trouble`` 是原因；从没取到过时
+        为 ``None``。只在 alphaXiv 发布的文章也在榜上，其余几种来源只给 arXiv 论文。
         """
         chosen = sorted({name for topic in topics if (name := topic.strip())})
         key = json.dumps([sort, interval, page, *chosen])
@@ -269,11 +275,12 @@ class Sources:
                 self._remember(found)
                 saved = {"at": time.time(), "ids": [id_of(card) for card in found]}
                 self.cache.put("chart", key, saved)
+        trouble = None if saved else self.trouble
         saved = saved or self.cache.get("chart", key)
         if saved is None:
             return None
         papers = [card for aid in saved["ids"] if (card := self.known(aid)) is not None]
-        return Chart(page=page, papers=papers, at=saved["at"])
+        return Chart(page=page, papers=papers, at=saved["at"], trouble=trouble)
 
     async def trending(
         self, sort: FeedSort, interval: FeedInterval, page: int = 0

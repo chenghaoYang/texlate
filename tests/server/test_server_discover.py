@@ -1,8 +1,8 @@
 """discover 路由契约：白名单 400、分页 clamp、id 闸、TTL 缓存、上游故障面。
 
 ``_ax_get`` 全程打桩——不触真 alphaXiv；端点侧只验「桩回包 → HTTP 面」
-的映射（404→``available:false`` 链、非 200/坏 JSON/错形状 → 502
-``discover_upstream``、正/负结果同入 TTL 缓存）。榜单怎么取、怎么写关系见
+的映射（404→``available:false`` 链、上游失败 → 502 和三种错误码、
+正/负结果同入 TTL 缓存）。榜单怎么取、怎么写关系见
 ``test_explore_charts``。
 """
 
@@ -180,6 +180,7 @@ class TestFeed:
             "themes": [],
             "hues": {},
             "at": 5.0,
+            "trouble": None,
         }
         client.get(
             url,
@@ -205,13 +206,19 @@ class TestFeed:
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert r.json()["code"] == "invalid_request"
 
-    def test_never_fetched_and_upstream_down(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("answer", "code"),
+        [(429, "discover_limited"), (503, "discover_upstream")],
+    )
+    def test_never_fetched_and_alphaxiv_refuses(
+        self, client: TestClient, answer: int, code: str
     ) -> None:
-        _stub_charts(client, monkeypatch, chart=None)
+        client.app.state.explore_sources.alphaxiv = (
+            Upstream(alphaxiv=lambda _: httpx.Response(answer)).sources().alphaxiv
+        )
         r = client.get("/api/discover/feed")
         assert r.status_code == HTTPStatus.BAD_GATEWAY
-        assert r.json()["code"] == "discover_upstream"
+        assert r.json()["code"] == code
 
     def test_server_mode_lists_ranks_without_anyones_library(
         self, server_client: TestClient
@@ -278,6 +285,36 @@ class TestSearch:
         )
         r = client.get("/api/discover/search", params={"q": "x"})
         assert r.status_code == HTTPStatus.BAD_GATEWAY
+        assert r.json()["code"] == "discover_upstream"
+
+    @pytest.mark.parametrize(
+        ("answer", "code"),
+        [
+            (httpx.Response(429), "discover_limited"),
+            (httpx.Response(500), "discover_upstream"),
+            (httpx.ReadTimeout("slow"), "discover_upstream"),
+            (httpx.ConnectError("no route"), "discover_unreachable"),
+        ],
+    )
+    def test_a_failed_search_says_which_kind_of_failure(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        answer: httpx.Response | httpx.HTTPError,
+        code: str,
+    ) -> None:
+        def handle(_: httpx.Request) -> httpx.Response:
+            if isinstance(answer, httpx.HTTPError):
+                raise answer
+            return answer
+
+        alphaxiv = httpx.AsyncClient(
+            base_url="https://api.alphaxiv.org", transport=httpx.MockTransport(handle)
+        )
+        monkeypatch.setattr(discover_mod, "_client", lambda: alphaxiv)
+        r = client.get("/api/discover/search", params={"q": "x"})
+        assert r.status_code == HTTPStatus.BAD_GATEWAY
+        assert r.json()["code"] == code
 
 
 class TestOverview:
