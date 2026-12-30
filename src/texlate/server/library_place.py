@@ -6,6 +6,7 @@ import json
 from bisect import bisect_right
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from texlate.core.fs import read_saved
 from texlate.server.schemas.library import LibraryPlace
 
 if TYPE_CHECKING:
@@ -34,16 +35,21 @@ def _progress(point: dict[str, Any], pages: int) -> float:
 
 
 def read_outline(dual: Path | None, sections: list[LibrarySection]) -> Outline:
-    """读取页数与章节位置；对位缓存还没生成或已损坏时只有页数。"""
+    """读取页数与章节位置；对位缓存还没生成或已损坏时只有页数。
+
+    一时读不出来抛 ``UnreadableError``。
+    """
     outline = Outline({}, {})
     if dual is None:
         return outline
+    content = read_saved(dual, "译文") or b""
+    spots = read_saved(dual.with_name("seqpos.json"), "章节位置") or b""
     try:
-        documents = json.loads(dual.read_bytes())["documents"]
+        documents = json.loads(content)["documents"]
         outline.pages.update(
             {side: int(documents[side]["pages"]) for side in documents}
         )
-        located = json.loads(dual.with_name("seqpos.json").read_bytes())["seqpos"]
+        located = json.loads(spots)["seqpos"]
         for side, pages in outline.pages.items():
             points = (
                 (section, (located.get(str(section.seq)) or {}).get(side[0]))
@@ -55,7 +61,7 @@ def read_outline(dual: Path | None, sections: list[LibrarySection]) -> Outline:
                 for section, point in points
                 if point
             )
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         pass
     return outline
 

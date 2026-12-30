@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import read_saved
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.library_index import title_key
 
@@ -127,9 +128,10 @@ def count_mentions(dual: Path | None) -> Counter[str]:
     一时读不出来照常报错：结果会长期存下，不能把它当成一次也没提到。
     """
     count: Counter[str] = Counter()
+    text = read_saved(dual, "译文") if dual else None
     try:
-        chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        chunks = json.loads(text)["chunks"] if text else []
+    except (ValueError, KeyError, TypeError):
         return count
     for chunk in chunks:
         for command in (chunk.get("ph") or {}).values():

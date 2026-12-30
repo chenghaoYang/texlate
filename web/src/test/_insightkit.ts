@@ -24,6 +24,7 @@ export const cite = (page: number, quote = `第 ${page} 页的话`): Cite => ({
     quote,
     found: true,
     numbers: false,
+    said: [],
 });
 export const prose = (text: string, ...cites: Cite[]): ProseBlock => ({
     type: "prose",
@@ -48,6 +49,7 @@ export const reading = (
     ],
     followups: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "claude",
     model: "",
@@ -83,6 +85,7 @@ export const turn = (
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "claude",
     model: "",

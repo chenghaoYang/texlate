@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     clipTo,
     fillFrame,
+    giveWay,
     mixBox,
     settle,
     type Box,
@@ -16,7 +17,7 @@ describe("卡片展开成故事页", () => {
         expect(mixBox(card, plate, 1)).toEqual(plate);
         expect(fillFrame(plate, plate, 17)).toEqual({
             transform: "translate(0.00px, 0.00px) scale(1.0000)",
-            clipPath: "inset(0.00px 0.00px round 17.00px)",
+            clipPath: "inset(0.00px 0.00px 0.00px 0.00px round 17.00px)",
         });
     });
 
@@ -24,7 +25,47 @@ describe("卡片展开成故事页", () => {
         const { transform, clipPath } = fillFrame(plate, card, 18);
         expect(transform).toBe("translate(250.00px, -110.00px) scale(2.2500)");
         // 裁剪量按放大前的尺寸写：800 高只露出 500 ÷ 2.25
-        expect(clipPath).toBe("inset(288.89px 0.00px round 8.00px)");
+        expect(clipPath).toBe(
+            "inset(288.89px 0.00px 288.89px 0.00px round 8.00px)",
+        );
+    });
+
+    it("卡面贴着左边，只从右边裁，左边的字一个不缺", () => {
+        // 走到一半，框比卡片窄、比卡片高
+        const frame = mixBox(card, plate, 0.5);
+        const { transform, clipPath } = fillFrame(card, frame, 13, 0);
+        const scale = frame.height / card.height;
+        expect(transform).toContain(`scale(${scale.toFixed(4)})`);
+        const [top, right, bottom, left] = /inset\((.+) round/
+            .exec(clipPath)![1]
+            .split(" ")
+            .map(parseFloat);
+        expect([top, bottom, left]).toEqual([0, 0, 0]);
+        expect(right).toBeCloseTo(card.width - frame.width / scale, 1);
+        // 缩放以中心为准：换算回来，左缘正好落在框的左缘
+        const x = parseFloat(/translate\(([-\d.]+)px/.exec(transform)![1]);
+        const middle = card.left + card.width / 2 + x;
+        expect(middle - (card.width * scale) / 2).toBeCloseTo(frame.left, 1);
+    });
+
+    it("正文一直挨着画的边，画收到位它也到位", () => {
+        const edge = (p: number) => {
+            const frame = mixBox(card, plate, p);
+            return frame.left + frame.width;
+        };
+        for (const p of [0, 0.3, 0.7])
+            expect(giveWay(plate, mixBox(card, plate, p), true)).toBe(
+                `translateX(${(edge(p) - edge(1)).toFixed(2)}px)`,
+            );
+        expect(giveWay(plate, plate, true)).toBe("translateX(0.00px)");
+    });
+
+    it("正文在画下面时往下让；画还没遮到它就不动", () => {
+        const lead: Box = { left: 40, top: 60, width: 900, height: 300 };
+        expect(giveWay(lead, card, false)).toBe("translateY(240.00px)");
+        expect(giveWay(lead, { ...card, top: -600 }, false)).toBe(
+            "translateY(0.00px)",
+        );
     });
 
     it("整页裁到只露出卡片那一块", () => {

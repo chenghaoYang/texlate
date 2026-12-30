@@ -43,6 +43,7 @@ const asking = (question: string, blocks: AskTurn["blocks"]): AskTurn => ({
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "",
     model: "",

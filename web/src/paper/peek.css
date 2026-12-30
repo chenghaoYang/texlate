@@ -29,6 +29,15 @@
     height: 100%;
 }
 
+/* 面板从封面展开，折回去也只剩封面。框窄的时候字缺头少尾，所以晚一点到，先一步走 */
+.peek-text {
+    animation: ui-fade-in 0.22s ease-out 0.12s backwards;
+}
+.peek-sheet[data-leaving] :is(.peek-text, .ui-sheet-close) {
+    opacity: 0;
+    transition: opacity 0.07s;
+}
+
 /* ---------- 图 ---------- */
 
 .peek-stage {

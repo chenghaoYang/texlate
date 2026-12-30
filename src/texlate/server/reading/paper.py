@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.core.fs import read_saved
 from texlate.server._common import published_input_root
 from texlate.server.reading.environments import EnvSpec, read_environments
 from texlate.server.reading.figures import (
@@ -200,11 +201,15 @@ def open_paper(folder: Path, row: dict[str, Any], spans: _Spans) -> Paper | None
 
 
 def read_translations(path: Path | None) -> dict[int, dict[str, Any]]:
-    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。"""
-    if path is None:
+    """读取发布产物 ``dual.json`` 里的双语译块 ``{seq: 行}``；缺失或损坏时为空。
+
+    一时读不出来抛 ``UnreadableError``，免得把没有译文的样子当真存下来。
+    """
+    text = read_saved(path, "译文") if path else None
+    if text is None:
         return {}
     try:
-        chunks = json.loads(path.read_text(encoding="utf-8")).get("chunks", [])
-    except (OSError, ValueError, AttributeError):
+        chunks = json.loads(text).get("chunks", [])
+    except (ValueError, AttributeError):
         return {}
     return {c["seq"]: c for c in chunks if isinstance(c, dict) and "seq" in c}

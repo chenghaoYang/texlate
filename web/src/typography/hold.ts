@@ -37,7 +37,10 @@ const anchors = new WeakMap<HTMLElement, Anchor>();
 const still = (scroller: HTMLElement, { at }: Anchor) =>
     Math.abs(scroller.scrollTop - at) <= 1;
 
-/** 连着改几次而没有滚动、也没有换一段读，就一直盯着最初那个字，改回原样时一个像素也不差 */
+/**
+ * 连着改几次而没有滚动、也没有换一段读，就一直盯着最初那个字，改回原样时一个像素也不差。
+ * 停在最顶上时不盯：题目长高了也还是停在顶上。
+ */
 function anchorOf(
     scroller: HTMLElement,
     spare?: () => Probe | undefined,
@@ -46,11 +49,12 @@ function anchorOf(
     const last = anchors.get(scroller);
     const same = last && last.line === line && still(scroller, last);
     if (same && last.probes[0]?.() !== undefined) return last;
-    const probes = [letter(scroller, line), spare?.()].filter(
-        (probe) => !!probe,
-    );
-    const tops = probes.map((probe) => probe());
-    return { probes, tops, at: scroller.scrollTop, line };
+    const at = scroller.scrollTop;
+    const probes =
+        at < 1 && line === undefined
+            ? []
+            : [letter(scroller, line), spare?.()].filter((probe) => !!probe);
+    return { probes, tops: probes.map((probe) => probe()), at, line };
 }
 
 /**

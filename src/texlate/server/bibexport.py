@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from texlate.arxiv.fetch import ARXIV_ID_FIND_RX, normalize_arxiv_id
+from texlate.core.fs import read_saved
 from texlate.server._common import norm_doi, read_stream_bounded
 
 if TYPE_CHECKING:
@@ -235,13 +236,13 @@ class SrcIndex:
 
 
 def load_src_index(src_path: Path | None) -> SrcIndex:
-    """Src blob → ``SrcIndex``（纯同步 I/O——调用方 ``to_thread`` 卸载）。"""
+    """Src blob → ``SrcIndex``（纯同步 I/O——调用方 ``to_thread`` 卸载）。
+
+    没有源码包时为空；一时读不出来抛 ``UnreadableError``。
+    """
     idx = SrcIndex()
-    if src_path is None:
-        return idx
-    try:
-        blob = src_path.read_bytes()
-    except OSError:
+    blob = read_saved(src_path, "论文源文件") if src_path else None
+    if src_path is None or blob is None:
         return idx
     for name, src in _iter_member_texts(blob, src_path.name):
         low = name.lower()

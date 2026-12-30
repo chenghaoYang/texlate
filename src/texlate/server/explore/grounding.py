@@ -6,31 +6,27 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
 from texlate.server.evidence import squash
-from texlate.server.explore.backing import back, claims
+from texlate.server.explore.backing import back
 from texlate.server.explore.footnotes import (
     ID,
     IDS,
     MARKED,
-    clauses,
     keep_cites,
     number_marks,
 )
-from texlate.server.explore.numerals import claimed, numerals, stated
-from texlate.server.explore.pairing import mispaired
+from texlate.server.explore.pairing import check_pairs
 from texlate.server.explore.vetting import vet
+from texlate.server.explore.weighing import weigh
 from texlate.server.schemas.blocks import (
     MAX_CITES,
     Block,
     Cite,
-    HeatmapBlock,
-    LinesBlock,
     PapersBlock,
     QuoteBlock,
     iter_cites,
@@ -40,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping
 
     from texlate.server.evidence import Pages
-    from texlate.server.explore.footnotes import Marked
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +98,7 @@ def expand(value: Any, sources: Sources, name: str = "") -> Any:  # noqa: ANN401
         return {
             key: expand(item, sources, key)
             for key, item in value.items()
-            if key not in {"found", "numbers"}
+            if key not in {"found", "numbers", "said"}
         }
     if isinstance(value, list):
         if name == "cite":
@@ -143,9 +138,8 @@ def settle(block: Block, sources: Sources) -> int:
         _confirm(part, sources)
         if sources.strict:
             back(part, block, sources)
-        _weigh(part, block, sources)
-    for cite in mispaired(block):
-        cite.numbers = False
+        weigh(part, block, sources.around)
+    check_pairs(block, sources.around)
     removed = vet(block, sources) if sources.strict else _drop_lost(block)
     if isinstance(block, PapersBlock):
         named = [item for item in block.items if sources.names(item.paper)]
@@ -200,36 +194,6 @@ def _confirm(part: BaseModel, sources: Sources) -> None:
             squash(part.text) not in squash(sources.around(cite))
         ):
             part.text = cite.quote
-
-
-def _weigh(part: BaseModel, block: Block, sources: Sources) -> None:
-    """标出所配的数是否也写在引文里。"""
-    if isinstance(part, MARKED):
-        _weigh_text(part)
-        return
-    cite = getattr(part, "cite", None)
-    if isinstance(cite, Cite) and cite.found:
-        whole = isinstance(part, LinesBlock | HeatmapBlock)
-        written = numerals(sources.around(cite) if whole else cite.quote)
-        cite.numbers = stated(claims(part, block), written)
-
-
-def _weigh_text(part: Marked) -> None:
-    """半句话挂着几处出处时合起来看：数都写着，而且这一处自己至少写着一个。"""
-    written = {
-        number: numerals(cite.quote)
-        for number, cite in enumerate(part.cites, 1)
-        if cite.found
-    }
-    good: defaultdict[int, list[bool]] = defaultdict(list)
-    for clause in clauses(part.text):
-        said, marks = claimed(clause.text), written.keys() & set(clause.marks)
-        together = stated(said, [each for mark in marks for each in written[mark]])
-        for mark in marks if said else ():
-            own = any(stated([claim], written[mark]) for claim in said)
-            good[mark].append(together and own)
-    for number, checks in good.items():
-        part.cites[number - 1].numbers = all(checks)
 
 
 __all__ = ["Sources", "expand", "settle", "without_lost"]

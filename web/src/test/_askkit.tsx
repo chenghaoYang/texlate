@@ -29,6 +29,7 @@ export const turn = (
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "claude",
     model: "",
@@ -55,6 +56,7 @@ export const bars = (title = "通过率"): BarsBlock => ({
     unit: "%",
     better: "higher",
     note: "",
+    omitted: 0,
     items: ["甲", "乙"].map((label, i) => ({
         label,
         value: 40 + i,
