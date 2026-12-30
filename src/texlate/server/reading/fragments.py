@@ -12,13 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.nets import PH_RX
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    read_cmd_name,
-    ws_skip,
-    ws_skip_arg,
-)
+from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
+from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.commands import (
     ACCENTS,
     AMOUNTS,
@@ -34,6 +29,7 @@ from texlate.server.reading.commands import (
     SYMBOLS,
 )
 from texlate.server.reading.environments import EnvSpec, read_arguments, spec_of
+from texlate.server.reading.limits import check
 from texlate.server.reading.mathrows import MATH_ENVS, NUMBERED, clean, display
 
 if TYPE_CHECKING:
@@ -125,6 +121,7 @@ def parse(cur: Cursor, stop: str | None = None) -> list[Inline]:
     out: list[Inline] = []
     text = cur.text
     while match := _SPECIAL.search(text, cur.pos):
+        check()
         if match.start() > cur.pos:
             out.append(text[cur.pos : match.start()])
         cur.pos = match.start()
@@ -489,7 +486,8 @@ def _ensure_math(cur: Cursor, _name: str) -> Iterable[Inline]:
 
 def _ding(cur: Cursor, _name: str) -> Iterable[Inline]:
     code = "".join(_arguments(cur, 1))
-    return (DINGS.get(int(code), "•") if code.isdigit() else "•",)
+    known = re.fullmatch(r"\d{1,3}", code)
+    return (DINGS.get(int(code), "•") if known else "•",)
 
 
 def _environment(cur: Cursor, name: str) -> Iterable[Inline]:

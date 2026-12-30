@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import match_brace, read_cmd_name, ws_skip
+from texlate.latex.chars import read_cmd_name, ws_skip
+from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import read_arguments
 
 if TYPE_CHECKING:

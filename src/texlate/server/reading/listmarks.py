@@ -19,7 +19,7 @@ _DEFAULTS: Final = (
     ("Alph", "{}."),
 )
 _LABEL: Final = re.compile(r"label\s*=\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[^,]*)")
-_START: Final = re.compile(r"start\s*=\s*(\d+)")
+_START: Final = re.compile(r"start\s*=\s*(\d{1,9})")
 _COUNTER: Final = re.compile(r"\\(arabic|alph|Alph|roman|Roman)\s*(?:\*|\{[^{}]*\})")
 #: 旧式写法直接用样子表示：``[(a)]``、``[1)]``、``[i.]``。
 _SHORT: Final = {"1": "arabic", "a": "alph", "A": "Alph", "i": "roman", "I": "Roman"}

@@ -13,6 +13,7 @@ from texlate.server.explore.passages import (
     read_passages,
     readable,
 )
+from texlate.server.reading import limits
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -155,3 +156,13 @@ def test_names_defined_by_the_author_read_as_printed(
     dual = write_dual(tmp_path, [{"en": text, "zh": text, "ph": marks}])
     (passage,) = read_passages(Translation(dual, 1, tmp_path, "main.tex"))
     assert (passage.en, passage.zh) == (shown, shown)
+
+
+def test_passages_stay_readable_when_the_source_takes_too_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "main.tex").write_text(_PREAMBLE)
+    dual = write_dual(tmp_path, [{"en": r"\ours{} is fast", "zh": "很快"}])
+    monkeypatch.setattr(limits, "SECONDS", 0)
+    (passage,) = read_passages(Translation(dual, 1, tmp_path, "main.tex"))
+    assert (passage.en, passage.zh) == ("is fast", "很快")

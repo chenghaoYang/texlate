@@ -10,16 +10,12 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from texlate.latex.chars import (
-    match_brace,
-    match_bracket,
-    read_cmd_name,
-    ws_skip,
-    ws_skip_arg,
-)
+from texlate.latex.chars import read_cmd_name, ws_skip, ws_skip_arg
+from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.limits import check
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Iterator, Mapping
+    from collections.abc import Container, Iterator, Mapping, Sequence
 
 _DEFINE = re.compile(
     r"\\(?P<cmd>newcommand|renewcommand|providecommand|DeclareRobustCommand"
@@ -27,9 +23,9 @@ _DEFINE = re.compile(
     r"|DeclareDocumentCommand|DeclareMathOperator|def|gdef|let|DeclarePairedDelimiter)"
     r"(?P<star>\*?)(?![A-Za-z@])"
 )
-#: 展开后的长度上限与嵌套层数，防止互相调用的命令无限膨胀。
+#: 展开最多几层，又最多让文字变长多少，防止互相调用的命令无限膨胀。
 _MAX_DEPTH: Final = 12
-_MAX_CHARS: Final = 200_000
+_MAX_GROWTH: Final = 200_000
 #: ``\newcommand`` 的方括号最多两个：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
 #: 函数体里出现这些命令就不能靠替换得到正确结果。
@@ -128,9 +124,14 @@ def _latex_definition(view: str, pos: int) -> _Found | None:
     body = _group(view, pos)
     if body is None:
         return None
-    count = int(options[0]) if options and options[0].strip().isdigit() else 0
     default = options[1] if len(options) > 1 else None
-    return name, Macro(count, body[0], default), body[1]
+    return name, Macro(argument_count(options), body[0], default), body[1]
+
+
+def argument_count(options: Sequence[str]) -> int:
+    """``[2][缺省值]`` 里写的参数个数；TeX 最多九个，写成别的当作没有参数。"""
+    found = re.fullmatch(r"\s*([1-9])\s*", options[0]) if options else None
+    return int(found[1]) if found else 0
 
 
 def _plain_definition(view: str, pos: int) -> _Found | None:
@@ -212,20 +213,26 @@ def expand(
 ) -> str:
     """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。
 
-    参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。
+    参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。越展开越长时，放不下
+    的命令原样留着，文字一个也不丢。
     """
+    limit = len(text) + _MAX_GROWTH
     for _ in range(_MAX_DEPTH):
-        out = _expand_once(text, macros, keep)
-        if out == text or len(out) > _MAX_CHARS:
-            return out[:_MAX_CHARS]
+        out = _expand_once(text, macros, keep, limit - len(text))
+        if out == text:
+            break
         text = out
     return text
 
 
-def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -> str:
+def _expand_once(
+    text: str, macros: Mapping[str, Macro], keep: Container[str], room: int
+) -> str:
+    """展开一层，至多变长 ``room`` 个字符。"""
     out: list[str] = []
     pos = 0
     while (at := text.find("\\", pos)) >= 0:
+        check()
         out.append(text[pos:at])
         name, end = read_cmd_name(text, at)
         macro = macros.get(name)
@@ -236,11 +243,12 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
             pos = end
             continue
         values, stop = args
-        body = re.sub(
-            r"#([1-9])",
-            lambda m, v=values: v[int(m[1]) - 1] if int(m[1]) <= len(v) else "",
-            macro.body,
-        )
+        parts = _filled(macro.body, values)
+        room -= sum(map(len, parts)) - (stop - at)
+        if room < 0:
+            pos = at
+            break
+        body = "".join(parts)
         # 命令名后的空格被 TeX 吃掉；替换结果若以字母命令结尾，须与后文隔开。
         if stop == end and end < len(text) and text[end].isspace():
             stop = ws_skip(text, end) if "\n\n" not in text[end : end + 3] else end
@@ -253,6 +261,14 @@ def _expand_once(text: str, macros: Mapping[str, Macro], keep: Container[str]) -
         pos = stop
     out.append(text[pos:])
     return "".join(out)
+
+
+def _filled(body: str, values: Sequence[str]) -> list[str]:
+    """把实参填进命令的内容；分成几段给出，还没拼接就知道会有多长。"""
+    given = {str(number): value for number, value in enumerate(values, 1)}
+    parts = re.split(r"#([1-9])", body)
+    parts[1::2] = [given.get(number, "") for number in parts[1::2]]
+    return parts
 
 
 def read_arguments(text: str, pos: int, macro: Macro) -> tuple[list[str], int] | None:

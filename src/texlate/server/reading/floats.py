@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import match_brace, ws_skip
+from texlate.latex.chars import ws_skip
 from texlate.server.reading.algorithms import read_algorithm2e, read_algorithmic
+from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import TABULARS, read_arguments, spec_of
 from texlate.server.reading.figures import caption_spans, relative_width
 from texlate.server.reading.outline import (
