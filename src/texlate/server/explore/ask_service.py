@@ -20,20 +20,21 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.core.fs import UnreadableError
 from texlate.server.explore.ask import Answering, AskError, mentioned
-from texlate.server.explore.cards import dressed, library_cards
+from texlate.server.explore.candidates import recall_one
+from texlate.server.explore.cards import dressed
 from texlate.server.explore.excerpt import clip
 from texlate.server.explore.originals import Originals
 from texlate.server.explore.outside import is_outside, unified
 from texlate.server.explore.shelf import Desk
 from texlate.server.explore.storage import ExploreStore
-from texlate.server.explore.suggest import suggestions
+from texlate.server.explore.suggest import suggestions, suggestions_about
 from texlate.server.explore.threads import FOLDER, KEPT, Record
 from texlate.server.http import _api_error, _ApiError
 from texlate.server.local_agents import AgentError
-from texlate.server.schemas.explore import AskList, AskSummary, AskThread
+from texlate.server.schemas.explore import AskIdeas, AskList, AskSummary, AskThread
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from texlate.server.explore.corpus import Corpus
     from texlate.server.explore.sources import Sources
@@ -116,6 +117,14 @@ class AskService:
         """一段对话的当前内容。"""
         corpus = await self._open(tenant)
         return _view(self._record(thread_id), corpus)
+
+    async def ideas(self, tenant: str, scope: Sequence[str]) -> AskIdeas:
+        """围着选中的几篇能问什么，认不出的跳过；没有选就是全库的那份。"""
+        corpus = await self._open(tenant)
+        if not scope:
+            return await self._ideas(corpus)
+        chosen = self._cards(unified(scope, corpus), corpus)
+        return await self._ideas(corpus, [*chosen.values()])
 
     # ---------- 操作 ----------
 
@@ -333,7 +342,7 @@ class AskService:
             record, why = None, _UNREAD.get(code, "磁盘没有把它读出来")
         if record is None or not record.talk.turns:
             path = _shown(self._store.root / f"{name}.json")
-            text = f"这段对话读不出来：{why}。存档没有动过，还在 {path}"
+            text = f"这段对话读不出来：{why}。存档没有动过，还在{path}"
             raise _api_error(500, text, "internal")
         record.halt(at=record.talk.updated_at)
         return record
@@ -366,18 +375,38 @@ class AskService:
         return {key: card for key, card in cards.items() if card}
 
     async def _list(self, corpus: Corpus) -> AskList:
+        shown = [entry.summary for entry in self._index.values() if not entry.deleted]
+        shown.sort(key=lambda summary: summary.updated_at, reverse=True)
+        ideas = await self._ideas(corpus)
+        return AskList(
+            threads=shown, suggestions=ideas.suggestions, papers=ideas.papers
+        )
+
+    async def _ideas(
+        self, corpus: Corpus, chosen: Sequence[PaperCard] | None = None
+    ) -> AskIdeas:
+        """能问什么，问过的不再出现；论文多时要比较一会儿，放在工作线程里。"""
         shown = [entry for entry in self._index.values() if not entry.deleted]
-        shown.sort(key=lambda entry: entry.summary.updated_at, reverse=True)
         asked = {question for entry in shown for question in entry.questions}
         covered = {papers for entry in shown for papers in entry.read}
-        # 上百篇的库要算零点一秒，放在工作线程里，不耽误别的请求。
-        found = await asyncio.to_thread(suggestions, corpus, asked, covered)
-        return AskList(
-            threads=[entry.summary for entry in shown],
+        if chosen is None:
+            found = await asyncio.to_thread(suggestions, corpus, asked, covered)
+        else:
+            alone = chosen[0] if len(chosen) == 1 else None
+            material = (
+                recall_one(corpus, alone, self._arxiv())
+                if alone and is_outside(alone.key)
+                else None
+            )
+            found = await asyncio.to_thread(
+                suggestions_about, corpus, chosen, asked, covered, material
+            )
+        named = {key for idea in found for key in idea.papers}
+        cards = {card.key: card for card in chosen or ()}
+        cards |= self._cards(named - cards.keys(), corpus)
+        return AskIdeas(
             suggestions=found,
-            papers=library_cards(
-                corpus, {key for each in found for key in each.papers}
-            ),
+            papers={key: dressed(corpus, cards[key]) for key in named},
         )
 
 
