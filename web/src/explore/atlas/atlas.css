@@ -267,18 +267,15 @@ i.atlas-tick.is-y {
     height: 1px;
     background: var(--hairline);
 }
-i.atlas-tick[data-rank="1"] {
-    opacity: 0.55;
-}
-i.atlas-tick[data-on="0"] {
-    opacity: 0;
+i.atlas-tick.is-x:not(.is-year) {
+    background: color-mix(in srgb, var(--hairline) 55%, transparent);
 }
 span.atlas-tick {
     color: var(--ink-2);
     font: 400 var(--text-caption) var(--font-ui);
     white-space: nowrap;
 }
-span.atlas-tick[data-rank="0"] {
+span.atlas-tick.is-dated {
     color: var(--ink);
     font-weight: 600;
 }
