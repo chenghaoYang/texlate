@@ -33,7 +33,7 @@ export interface Step {
     merge?: string;
     /** undo 与 redo 一调用就改好界面、写入自己排队，不必等上一次写完再调用 */
     queued?: boolean;
-    /** 涉及的任务，撤销或重做之后页面把它们指给用户看 */
+    /** 涉及的任务，或库外论文的键；撤销、重做之后页面把它们指给用户看 */
     about?: readonly string[];
 }
 
@@ -58,7 +58,7 @@ const side = (reverted: boolean) => (reverted ? undone : done);
 export const canUndo = (): boolean => done().length > 0;
 export const canRedo = (): boolean => undone().length > 0;
 
-/** 最近一次撤销或重做涉及的任务 */
+/** 最近一次撤销或重做涉及的，见 Step.about */
 const [touched, setTouched] = createSignal<readonly string[]>([], {
     equals: false,
 });

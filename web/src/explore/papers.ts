@@ -154,6 +154,21 @@ export function isSaved(paper: Named & Partial<PaperCard>): boolean {
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
+/** 存入的排到最前，移出的拿掉。清单还没读到过时不动它，否则这几篇会被当成全部 */
+function relist(papers: readonly PaperCard[], saved: boolean): void {
+    const moved = new Set(papers.flatMap(names));
+    for (const name of moved) setMarks(name, { saved });
+    setSavedList(
+        (list) =>
+            list && [
+                ...(saved ? papers : []),
+                ...list.filter(
+                    (paper) => !names(paper).some((name) => moved.has(name)),
+                ),
+            ],
+    );
+}
+
 /**
  * 先改界面再写入；没写成时还原并抛出原因。连着发几次时按先后写入，几篇一起时界面
  * 只重画一次，写入也只有一次。
@@ -167,8 +182,7 @@ export async function send(
     const hidden = HIDES[signal];
     batch(() => {
         if (signal === "save" || signal === "unsave")
-            for (const name of papers.flatMap(names))
-                setMarks(name, { saved: signal === "save" });
+            relist(papers, signal === "save");
         if (hidden === undefined) return;
         for (const key of keys) {
             folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
