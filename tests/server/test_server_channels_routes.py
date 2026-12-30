@@ -8,8 +8,11 @@ from-import 名）——不真发网络；断言点是凭据阶梯出口 key、�
 from __future__ import annotations
 
 import json
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from texlate import channels
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -66,6 +69,8 @@ class TestGetPut:
         assert [c["id"] for c in body["channels"]] == ["default"]
         assert body["route"] == {"channel_id": "auto", "model": ""}
         assert body["active_id"] == "default"
+        # 播种的渠道没有密钥，选中了它也译不了
+        assert body["service"] == "missing"
 
     def test_put_roundtrip_public_view(self, client: TestClient) -> None:
         """PUT 整表 → GET 回 public 面：api_key 绝不出参，has_api_key 报位。"""
@@ -136,7 +141,31 @@ class TestGetPut:
         body = client.get("/api/channels").json()
         assert body["cooling"] == ["ch-a"]
         assert body["active_id"] == ""
+        assert body["service"] == "resting"
         assert body["route"]["channel_id"] == "ch-a"
+
+    def test_service_follows_whatever_key_a_paper_would_use(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """保存密钥后当即能译；没有渠道、密钥在环境变量里也算。"""
+        put = partial(_put_channels, client)
+        assert put([_channel("ch-a", api_key="")])["service"] == "missing"
+        assert put([_channel("ch-a")])["service"] == "ready"
+        assert put([])["service"] == "missing"
+        monkeypatch.setenv("TEXLATE_API_KEY", "sk-env")
+        body = client.get("/api/channels").json()
+        assert (body["active_id"], body["service"]) == ("", "ready")
+
+    def test_a_single_resting_model_is_not_a_missing_key(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """只有模型歇着时，渠道不在 cooling 里，也仍然不是缺密钥。"""
+        cd = channels.Cooldowns()
+        monkeypatch.setattr(channels, "cooldowns", cd)
+        _put_channels(client, [_channel("ch-a")])
+        cd.mark("ch-a", "m1", 300.0)
+        body = client.get("/api/channels").json()
+        assert (body["cooling"], body["service"]) == ([], "resting")
 
     def test_put_non_json_content_type_415(self, client: TestClient) -> None:
         """非 application/json 写请求 → 415（CSRF Content-Type 闸不回退）。"""

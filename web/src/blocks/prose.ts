@@ -9,7 +9,7 @@ import {
     type TokenizerExtension,
     type Tokens,
 } from "marked";
-import { titleWords } from "../text/typeset";
+import { keepUnits, titleWords } from "../text/typeset";
 
 export interface MathToken {
     type: "math";
@@ -75,7 +75,7 @@ export function marksIn(tokens: readonly Token[]): Placed[] {
             found.push({
                 mark: mark as CiteToken,
                 beside: [lead, words],
-                says: words.split(STOP).at(-1)!,
+                says: words.split(STOP).findLast((part) => part.trim()) ?? "",
             });
             words = "";
         }
@@ -214,10 +214,8 @@ const loose = (west: string) =>
 const LOOSE = loose(WEST);
 /** 百分号后面的间隙浏览器不给，要等 typeset 来补，所以只在成段的文字里收 */
 const LOOSE_UNITS = loose(`${WEST}%‰°℃`);
-/** 数和后面的单位写在同一行，如「14.5 ms」 */
-const UNIT = /(?<=\d) (?=[\p{Script=Latin}µ°]{1,3}(?![\p{Script=Latin}\d]))/gu;
-const glue = (text: string) => text.replace(UNIT, "\u00a0");
-export const tighten = (text: string): string => glue(text.replace(LOOSE, ""));
+export const tighten = (text: string): string =>
+    keepUnits(text.replace(LOOSE, ""));
 
 /** 空格常落在加粗、公式的边上，所以把一段的文字连起来看，再各自改回去 */
 function tightenAll(tokens: Token[]): Token[] {
@@ -236,26 +234,31 @@ function tightenAll(tokens: Token[]): Token[] {
                 });
                 whole += (token as Tokens.Text).text;
             } else if (token.type === "math" || token.type === "codespan") {
-                whole += "x";
+                whole += /^[-+\d.,]+$/.test((token as MathToken).text)
+                    ? "0"
+                    : "x";
             } else whole += "\n";
         }
     };
     walk(tokens);
+    whole = keepUnits(whole);
     const cuts = [...whole.matchAll(LOOSE_UNITS)].map(
         (hit) => [hit.index, hit.index + hit[0].length] as const,
     );
     for (const { token, from } of leaves)
-        token.text = glue(
-            [...token.text.matchAll(/ +|[^ ]+/g)]
-                .filter(
-                    (run) =>
-                        !cuts.some(
-                            ([a, b]) =>
-                                a <= from + run.index && from + run.index < b,
-                        ),
-                )
-                .join(""),
-        );
+        token.text = [
+            ...whole
+                .slice(from, from + token.text.length)
+                .matchAll(/ +|[^ ]+/g),
+        ]
+            .filter(
+                (run) =>
+                    !cuts.some(
+                        ([a, b]) =>
+                            a <= from + run.index && from + run.index < b,
+                    ),
+            )
+            .join("");
     return tokens;
 }
 const STOPS = "，。、；：？！）」』》”’.,;:!?)\\]";
@@ -382,6 +385,65 @@ const chipAt = (token: Token | undefined): CiteToken | undefined => {
         ? chipAt(innerOf(token)?.at(-1))
         : undefined;
 };
+
+/** 收住一句话、半句话的标点 */
+const CLOSING = /^\s*([，。、；：？！…,.;:!?]+)/u;
+
+/** 标点紧跟它的句子，出处标签排在标点后面：「……[1]。」排成「……。[1]」。没有出处的
+ *  角标只是正文里的几个字，不动 */
+export function punctuated(
+    tokens: Token[],
+    sourced: (mark: CiteToken) => boolean,
+): Token[] {
+    const out: Token[] = [];
+    for (const given of tokens) {
+        const inner = innerOf(given);
+        const token = inner
+            ? withInner(given, punctuated(inner, sourced))
+            : given;
+        const stops =
+            token.type === "text" && CLOSING.exec((token as Tokens.Text).text);
+        const mark = stops && liftMark(out, sourced);
+        if (!mark) {
+            out.push(token);
+            continue;
+        }
+        const before = out.at(-1);
+        if (before?.type === "text")
+            out[out.length - 1] = {
+                ...before,
+                text: (before as Tokens.Text).text.trimEnd() + stops[1],
+            };
+        else out.push(text(stops[1]));
+        out.push(mark);
+        const rest = (token as Tokens.Text).text.slice(stops[0].length);
+        if (rest) out.push(text(rest));
+    }
+    return out;
+}
+
+const withInner = (token: Token, tokens: Token[]): Token =>
+    token.type === "list"
+        ? { ...token, items: tokens as Tokens.ListItem[] }
+        : { ...token, tokens };
+
+/** 取下末尾的角标。写在加粗里面的也取出来，标点才不会跟着变粗 */
+function liftMark(
+    tokens: Token[],
+    sourced: (mark: CiteToken) => boolean,
+): CiteToken | undefined {
+    const last = tokens.at(-1);
+    if (!last) return undefined;
+    if (last.type === "cite")
+        return sourced(last as CiteToken)
+            ? (tokens.pop() as CiteToken)
+            : undefined;
+    if (!/^(?:strong|em|del)$/.test(last.type)) return undefined;
+    const inner = [...innerOf(last)!];
+    const mark = liftMark(inner, sourced);
+    if (mark) tokens[tokens.length - 1] = withInner(last, inner);
+    return mark;
+}
 
 /** 比这长的整段加粗是在强调，不是小标题 */
 const HEADING = 30;

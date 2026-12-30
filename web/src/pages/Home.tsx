@@ -61,7 +61,7 @@ export default function Home(props: {
     keepShelfFresh();
     onMount(() => {
         void taskStore.ensureFresh();
-        if (!settingsStore.loaded()) void settingsStore.refresh();
+        void settingsStore.ensure();
     });
 
     // ------------------------------------------------ 从别处来的
@@ -165,7 +165,7 @@ export default function Home(props: {
                               label: s.stopThis,
                               icon: "stop" as const,
                               menu: "file" as const,
-                              run: () => void stop(task),
+                              run: () => void stop([task]),
                           },
                       ]
                     : []),

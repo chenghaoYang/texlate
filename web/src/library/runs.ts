@@ -22,32 +22,54 @@ import { paperOf } from "./shelf";
 
 const s = pick(
     {
-        stopped: (name: string) => `已停止翻译《${name}》，译好的部分还在`,
+        stopped: (n: number, name: string) =>
+            `已停止翻译${n === 1 ? `《${name}》` : ` ${n} 篇`}，译好的部分还在`,
         again: "再试一次",
         resume: "接着翻译",
+        notAll: (n: number, why: string) => `有 ${n} 篇没能接着翻译：${why}`,
         settings: "去设置填写密钥",
+        key: "填写密钥",
         engine: "换个排版引擎…",
         html: "改用网页版翻译",
         auto: "自动选择",
     },
     {
-        stopped: (name: string) =>
-            `Stopped translating “${name}”. What was done is kept`,
+        stopped: (n: number, name: string) =>
+            `Stopped translating ${n === 1 ? `“${name}”` : `${n} papers`}. What was done is kept`,
         again: "Try Again",
         resume: "Resume",
+        notAll: (n: number, why: string) => `${n} could not be resumed: ${why}`,
         settings: "Add a Key in Settings",
+        key: "Add a Key",
         engine: "Try Another Engine…",
         html: "Use the arXiv HTML Version",
         auto: "Automatic",
     },
 );
 
-/** 这些状态可以接着译或重来；缺密钥的要先去设置 */
+/** 能不能在原来那一条上接着译。因为缺密钥停下的，要等有了能用的模型 */
 export const canRerun = (task: TaskSnapshot): boolean =>
-    /^(fault|partial|cancelled|interrupted)$/.test(task.status);
+    /^(fault|partial|cancelled|interrupted)$/.test(task.status) ||
+    (task.status === "needs_auth" && troubleOf(task)?.remedy === "retry");
+
+/** 原样再来一次就可能译成。要换引擎、换原文的和根本译不了的不算 */
+export const worthRerun = (task: TaskSnapshot): boolean =>
+    canRerun(task) && /^(retry|key)$/.test(troubleOf(task)?.remedy ?? "");
 
 const nameOf = (task: TaskSnapshot): string =>
     titleOf(entryOf(task, paperOf(task.task_id)));
+
+/** 一篇篇来，排队的先后与给出的一致；有没做成的不耽误后面的，交回各自的原因 */
+async function each(
+    tasks: readonly TaskSnapshot[],
+    act: (task: TaskSnapshot) => Promise<unknown>,
+): Promise<unknown[]> {
+    const failed: unknown[] = [];
+    for (const task of tasks)
+        await act(task).catch((cause: unknown) => failed.push(cause));
+    void taskStore.refresh();
+    return failed;
+}
 
 async function restart(task: TaskSnapshot, engine?: string): Promise<void> {
     await api.retry(
@@ -63,17 +85,21 @@ async function restart(task: TaskSnapshot, engine?: string): Promise<void> {
         progress: 0,
         error: null,
     });
-    void taskStore.refresh();
 }
 
 /**
  * 接着翻译，已译好的段落不重来。engine 缺省时沿用上次的排版引擎，
  * "auto" 表示重新自动挑选。
  */
-export const rerun = (task: TaskSnapshot, engine?: string): Promise<void> =>
-    restart(task, engine).catch((cause: unknown) => {
-        toast.err(apiErrText(cause));
-    });
+export async function rerun(
+    tasks: readonly TaskSnapshot[],
+    engine?: string,
+): Promise<void> {
+    const failed = await each(tasks, (task) => restart(task, engine));
+    if (!failed.length) return;
+    const why = apiErrText(failed[0]);
+    toast.err(tasks.length === 1 ? why : s.notAll(failed.length, why));
+}
 
 /** 停止是立即返回的，任务要等手头这一段收尾；重来之前先等它停稳 */
 async function settled(id: string): Promise<void> {
@@ -85,19 +111,23 @@ async function settled(id: string): Promise<void> {
 }
 
 /** 停止翻译。译好的部分留着，撤销就是接着译 */
-export const stop = (task: TaskSnapshot): Promise<boolean> =>
-    perform({
-        key: `run:${task.task_id}`,
-        label: s.stopped(nameOf(task)),
-        undo: async () => {
-            await settled(task.task_id);
-            await restart(task);
-        },
-        redo: async () => {
-            await api.cancel(task.task_id);
-            void taskStore.refresh();
-        },
+export function stop(tasks: readonly TaskSnapshot[]): Promise<boolean> {
+    /** 几篇里有刚好译完的不算没做成，一篇都没停下才算 */
+    const all = async (act: (task: TaskSnapshot) => Promise<unknown>) => {
+        const failed = await each(tasks, act);
+        if (failed.length === tasks.length) throw failed[0];
+    };
+    return perform({
+        key: `run:${tasks.map((task) => task.task_id).join()}`,
+        label: s.stopped(tasks.length, nameOf(tasks[0])),
+        undo: () =>
+            all(async (task) => {
+                await settled(task.task_id);
+                await restart(task);
+            }),
+        redo: () => all((task) => api.cancel(task.task_id)),
     });
+}
 
 /** 改从 arXiv 网页版取原文，另起一次翻译并返回它的编号；其余选项照旧 */
 export async function viaHtml(task: TaskSnapshot): Promise<string | undefined> {
@@ -137,7 +167,7 @@ export const engineMenu = (task: TaskSnapshot): MenuItem[] =>
     ENGINE_NAMES.map((engine) => ({
         label: ENGINE_LABEL[engine] ?? engine,
         checked: engine === task.published_engine,
-        run: () => void rerun(task, engine),
+        run: () => void rerun([task], engine),
     }));
 
 /** 没译成时最该做的那件事；没有能做的就不给按钮。另起了一次翻译时把它的编号交给 follow */
@@ -148,16 +178,17 @@ export function remedyOf(
     const trouble = troubleOf(task);
     switch (trouble?.remedy) {
         case "key":
-            return {
-                label: s.settings,
-                run: () =>
-                    navigate(
-                        // 多人部署时没有设置页可进，密钥在阅读器里临时填写
-                        settingsStore.serverMode()
-                            ? { page: "reader", taskId: task.task_id }
-                            : { page: "settings" },
-                    ),
-            };
+            // 多人部署时设置里没有渠道，密钥在阅读页里临时填写
+            return settingsStore.serverMode()
+                ? {
+                      label: s.key,
+                      run: () =>
+                          navigate({ page: "reader", taskId: task.task_id }),
+                  }
+                : {
+                      label: s.settings,
+                      run: () => navigate({ page: "settings" }),
+                  };
         case "engine":
             return {
                 label: s.engine,
@@ -170,11 +201,10 @@ export function remedyOf(
             };
         case "retry":
             return {
-                label:
-                    task.status === "cancelled" || task.status === "interrupted"
-                        ? s.resume
-                        : s.again,
-                run: () => void rerun(task),
+                label: /^(cancelled|interrupted|needs_auth)$/.test(task.status)
+                    ? s.resume
+                    : s.again,
+                run: () => void rerun([task]),
             };
         default:
             return undefined;

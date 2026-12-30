@@ -1,5 +1,5 @@
 // 一张方向签抽出多高，就是今日里多看还是少看它。高低与权重之间的换算、拖动和按键都在这里，
-// 不依赖界面。高度按“能抽出来的全部”算作 1。
+// 不依赖界面。高度以能抽出来的全部为 1。
 
 /** 静音的塞到底，只露一条边 */
 export const SUNK = 0.07;
@@ -34,6 +34,17 @@ export function liftAt(height: number, before: number): Lift {
 /** 跟着指针走到哪里：到头以后跟得越来越慢，往下最多塞到底 */
 export const followed = (height: number): number =>
     height > 1 ? 1 + (height - 1) * GIVE : Math.max(SUNK, height);
+/** 反过来：从眼前的高度接着拖，指针该算作在哪里，抓住的那一下才不会跳 */
+export const gripped = (height: number): number =>
+    height > 1 ? 1 + (height - 1) / GIVE : height;
+
+/** 每秒走过这么多倍的高度才算甩，慢慢放手的停在原处 */
+const FLICK = 3;
+/** 甩出去还会滑这么久，秒 */
+const COAST = 0.14;
+/** 松手后会停在哪里 */
+export const thrown = (height: number, speed: number): number =>
+    Math.abs(speed) < FLICK ? height : height + speed * COAST;
 
 /** 用话说有多少，从多到少 */
 export const AMOUNTS = ["more", "usual", "less", "rare"] as const;

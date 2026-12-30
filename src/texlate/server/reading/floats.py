@@ -17,12 +17,7 @@ from texlate.server.reading.brackets import match_brace
 from texlate.server.reading.environments import TABULARS, read_arguments, spec_of
 from texlate.server.reading.figures import caption_spans, relative_width
 from texlate.server.reading.naming import label_name
-from texlate.server.reading.outline import (
-    LISTING_ENVS,
-    SUBFIGURE_ENVS,
-    Caption,
-    Env,
-)
+from texlate.server.reading.outline import SUBFIGURE_ENVS, Caption, Env
 from texlate.server.reading.tables import read_table
 
 if TYPE_CHECKING:
@@ -31,7 +26,7 @@ if TYPE_CHECKING:
     from texlate.server.reading.environments import Span
     from texlate.server.reading.figures import SourceFigure
     from texlate.server.reading.paper import Paper
-    from texlate.server.reading.texts import TextReader
+    from texlate.server.reading.texts import Text, TextReader
 
 type Block = dict[str, Any]
 type _Flow = Callable[[Env, int, int], list[Block]]
@@ -87,7 +82,9 @@ class FloatReader:
         self.captions = paper.outline.captions
         #: 不必再排的区间：内容已经在图片里，或是长表续页重复的题注。
         self.done: list[Span] = list(paper.outline.repeated)
-        texts.hidden += [(c.at, c.end + 1) for c in self.captions] + self.done
+        texts.hidden += self.done
+        # 选项里的题注本来就不在正文里；一段话从那条命令开始时，整段都会被当成题注略去。
+        texts.hidden += [(c.at, c.end + 1) for c in self.captions if not c.in_options]
 
     # ---------------------------------------------------------- 整个浮动体
 
@@ -161,7 +158,7 @@ class FloatReader:
         self, blocks: list[Block], caption: Caption | None, at: int, kind: str
     ) -> list[Block]:
         """套上题注；既没有题注也没有内容时什么都不留。"""
-        text = self.texts.pair(caption.start, caption.end) if caption else None
+        text = self._words(caption) if caption else None
         if not blocks and text is None:
             return []
         block: Block = {
@@ -177,6 +174,10 @@ class FloatReader:
         if text:
             block["caption"] = text
         return [block]
+
+    def _words(self, caption: Caption) -> Text | None:
+        span = caption.start, caption.end
+        return self.texts.option(span) if caption.in_options else self.texts.pair(*span)
 
     def captioned(self, env: Env, blocks: list[Block]) -> list[Block]:
         """题注写在环境选项里的代码清单；没有题注、或已随外层排出时原样返回。"""
@@ -207,7 +208,7 @@ class FloatReader:
             if (
                 start <= caption.at < end
                 and caption.kind not in {"figure", "sub"}
-                and caption.env.base not in LISTING_ENVS
+                and not caption.in_options
                 and not self._in_float(caption.at)
             ):
                 emit = partial(self._loose_caption, caption)

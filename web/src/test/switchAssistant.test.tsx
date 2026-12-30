@@ -23,7 +23,7 @@ vi.mock("../api/client", async (load) => {
                 agents: mocks.agents,
             }),
             getSettings: async () => ({ ...settings }),
-            getChannels: async () => ({ channels: [], active_id: "" }),
+            getChannels: async () => ({ channels: [], service: "missing" }),
             putSettings: mocks.put,
             agentTrials: async () => ({ trials: mocks.trials }),
             tryAgent: mocks.ask,

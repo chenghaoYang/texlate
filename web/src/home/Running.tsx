@@ -140,7 +140,7 @@ export default function Running(props: { view: ProofView }) {
                                 <button
                                     type="button"
                                     class="ui-link"
-                                    onClick={() => void stop(row())}
+                                    onClick={() => void stop([row()])}
                                 >
                                     {s.stop}
                                 </button>

@@ -1,8 +1,9 @@
 // 表格：三条横线，数字列右对齐，比版面宽时在自己的框里横着滑。
 
 import type { DocBlock, DocInline } from "../../api/client";
+import { wrap } from "../../text/typeset";
 import { el } from "./dom";
-import { fill, plain, type Tables } from "./inline";
+import { fill, plain, type Lang, type Tables } from "./inline";
 
 type Table = Extract<DocBlock, { type: "table" }>;
 type Cell = Table["rows"][number]["cells"][number];
@@ -72,6 +73,8 @@ const SHORT = 20;
 const cells = (text: string): number =>
     text.length + (text.match(/\p{Script=Han}/gu)?.length ?? 0);
 
+const BRACKETED = /（[^（）]+）/g;
+
 const ALIGN = { l: "start", c: "center", r: "end" } as const;
 
 export function table(block: Table, tables: Tables): HTMLElement {
@@ -101,14 +104,23 @@ export function table(block: Table, tables: Tables): HTMLElement {
                 numeric.has(column) && span === 1 ? "end" : ALIGN[align];
             if (row.under?.some(([a, b]) => a <= column && column <= b))
                 box.classList.add("under");
+            // 先放进格子再写：格子里的公式断行的规矩和正文不同
+            const write = (
+                parts: DocInline[],
+                lang: Lang,
+                seq?: number | null,
+            ) => {
+                const side = el("span");
+                box.append(side);
+                fill(side, parts, lang, tables, seq);
+            };
             if (cell.zh) {
                 box.classList.add("read-pair");
-                box.append(
-                    fill(el("span"), cell.zh, "zh", tables, cell.seq),
-                    fill(el("span"), cell.en ?? [], "en", tables, cell.seq),
-                );
-            } else if (cell.en)
-                box.append(fill(el("span"), cell.en, "en", tables));
+                write(cell.zh, "zh", cell.seq);
+                write(cell.en ?? [], "en", cell.seq);
+            } else if (cell.en) write(cell.en, "en");
+            // 收紧的表按词换行，WebKit 会在左括号后面断开
+            if (box.matches(".short")) wrap(box, BRACKETED, () => "glue");
             line.append(box);
         }
         parts[head ? 0 : 1].append(line);

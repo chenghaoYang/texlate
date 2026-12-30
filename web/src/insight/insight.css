@@ -478,24 +478,28 @@
     z-index: 1;
     height: 0;
 }
+/* 卡片随最长的节名变宽。合上时只有右缘的短线接得住指针，不挡下面的正文；展开后整行都能点 */
 .insight-outline ol {
     position: absolute;
     top: 20px;
     right: -20px;
     padding: 0;
     list-style: none;
+    pointer-events: none;
+}
+.insight-outline ol:is(:hover, :focus-within) {
+    pointer-events: auto;
 }
 .insight-outline ol::before {
     content: "";
     position: absolute;
-    inset: -8px -2px -8px -92px;
+    inset: -8px -2px -8px -10px;
     border-radius: var(--radius-md);
     background: var(--glass-thick);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
     box-shadow: var(--glass-edge), var(--lift-2);
     opacity: 0;
-    pointer-events: none;
     transition: opacity var(--fade);
 }
 .insight-outline button {
@@ -503,7 +507,7 @@
     display: flex;
     align-items: center;
     justify-content: end;
-    width: 24px;
+    width: 100%;
     height: 22px;
     padding: 0;
     border: 0;
@@ -513,28 +517,34 @@
     white-space: nowrap;
     cursor: default;
 }
+.insight-outline button::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 24px;
+    pointer-events: auto;
+}
 .insight-outline button::after {
     content: "";
     width: 10px;
     height: 2px;
+    margin-left: 14px;
     border-radius: 1px;
     background: color-mix(in oklab, var(--ink) 22%, transparent);
 }
 .insight-outline button[aria-current]::after {
     width: 16px;
+    margin-left: 8px;
     background: var(--ink);
 }
-.insight-outline button[aria-current] {
+.insight-outline button:is(:hover, [aria-current]) {
     color: var(--ink);
 }
 .insight-outline button:disabled {
     color: var(--ink-3);
 }
 .insight-outline span {
-    position: absolute;
-    right: 24px;
     opacity: 0;
-    pointer-events: none;
     transition: opacity var(--fade);
 }
 .insight-outline ol:is(:hover, :focus-within)::before,
@@ -637,8 +647,10 @@
     }
     .insight-outline ol {
         position: static;
+        pointer-events: auto;
     }
     .insight-outline ol::before,
+    .insight-outline button::before,
     .insight-outline button::after {
         display: none;
     }
@@ -656,7 +668,6 @@
         color: var(--ink);
     }
     .insight-outline span {
-        position: static;
         opacity: 1;
     }
 }

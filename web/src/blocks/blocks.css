@@ -416,6 +416,7 @@
     margin-top: 10px;
     color: var(--ink-3);
     font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
 }
 /* 几行说明挨着写，读起来是一组 */
 .block .bk-note + .bk-note {
@@ -594,6 +595,10 @@
 }
 .bk-table :is(th, td):last-child {
     padding-right: 0;
+}
+/* 行名与列名折行时，几行差不多长 */
+.bk-table th {
+    text-wrap: balance;
 }
 .bk-table thead :is(th, td) {
     padding-block: 7px;

@@ -8,8 +8,8 @@ const TINY = 1e-4;
 const deepest = (size: number): number =>
     size ? Math.max(4, 2 - Math.floor(Math.log10(size))) : 4;
 
-/** 一组数值共用的小数位，让同一张图里的数字对齐 */
-export function decimals(values: readonly number[]): number {
+/** 一组数值共用的小数位 */
+function decimals(values: readonly number[]): number {
     let most = 0;
     let limit = 4;
     for (const value of values) {
@@ -45,6 +45,26 @@ export function num(value: number, digits?: number): string {
         maximumFractionDigits: digits ?? (size < 1 ? deepest(size) : 3),
     });
     return value < 0 && /[1-9]/.test(text) ? MINUS + text : text;
+}
+
+/** 写到这么多位小数时，一共写出几位有效数字 */
+const figures = (value: number, digits: number): number =>
+    value && Number.isFinite(value)
+        ? Math.floor(Math.log10(Math.abs(value))) + 1 + digits
+        : 0;
+
+/** 一组数值的写法：小数补到一样多位，上下对得齐。补出来的不比组里写得最细的那个还精确，
+ *  否则论文里的 728 跟着同组的 2.5 写成 728.0，好像量得更准 */
+export function formatterFor(
+    values: readonly number[],
+): (value: number) => string {
+    const digits = decimals(values);
+    const own = (value: number) => Math.min(digits, decimals([value]));
+    const finest = Math.max(
+        ...values.map((value) => figures(value, own(value))),
+    );
+    return (value) =>
+        num(value, figures(value, digits) > finest ? own(value) : digits);
 }
 
 const SCALE: [number, string][] = [
@@ -132,11 +152,11 @@ export const gap = (
     value: number,
     unit: string,
     points: string,
-    digits?: number,
+    write: (value: number) => string,
 ) =>
     unit.trim() === "%"
-        ? `${num(Math.abs(value), digits)}${points}`
-        : withUnit(num(Math.abs(value), digits), unit);
+        ? `${write(Math.abs(value))}${points}`
+        : withUnit(write(Math.abs(value)), unit);
 
 /** 把一段文字里的第一个数取出来，读不出时返回空 */
 export function readNumber(text: string): number | undefined {

@@ -13,6 +13,7 @@ import { settingsStore } from "../stores/settings";
 import { taskStore } from "../stores/tasks";
 import { undo } from "../stores/undo";
 import { ty } from "../typography/strings";
+import { directionServer, theme } from "./_directionkit";
 import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 import {
@@ -271,6 +272,44 @@ describe("故事没变、书架换了", () => {
         button("书架有新论文")!.click();
         expect(shelf()).toEqual(["丁", "甲"]);
         expect(button("书架有新论文")).toBeUndefined();
+    });
+});
+
+describe("我的兴趣", () => {
+    const why = (text: string) => [
+        { kind: "theme" as const, text, papers: [], quote: "" },
+    ];
+    const shelf = () => texts(".today-shelf .paper-lockup-open");
+
+    it("从工具栏打开，改了方向，书架马上换上，⌘Z 也一样", async () => {
+        const directions = directionServer([theme("t1", { name: "推理" })]);
+        const { server } = await open(state());
+        // 真的后端也是这样：方向改了，同一期的书架重新排
+        directions.edit.mockImplementation(async ({ action }) => {
+            const next = edition(1);
+            if (action === "mute") next.shelves[0].papers = ["丙"];
+            server.now = state({ edition: next });
+            directions.data.themes[0].muted = action === "mute";
+            return directions.read();
+        });
+        button("我的兴趣")!.click();
+        await flush();
+        expect(texts(".interests h2")).toEqual(["我的兴趣"]);
+        button("静音")!.click();
+        await vi.waitFor(() => expect(shelf()).toEqual(["丙"]));
+        undo();
+        await vi.waitFor(() => expect(shelf()).toEqual(["甲", "乙", "丙"]));
+    });
+
+    it("在看往期时，不拿那一天的书架当今天的", async () => {
+        directionServer([theme("t1", { name: "推理" })]);
+        const old = edition(1);
+        old.papers["甲"] = card("甲", { reasons: why("属于“推理”") });
+        await open(state({ edition: old }), "#/discover?date=2026-12-29");
+        button("我的兴趣")!.click();
+        await flush();
+        expect(texts(".interest-papers")).toEqual([]);
+        expect(texts(".interest-lists")[0]).not.toContain("今天");
     });
 });
 

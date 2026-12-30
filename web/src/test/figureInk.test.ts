@@ -76,6 +76,46 @@ describe("深色底上的论文图", () => {
             expect(rgb(night, x, y)).toEqual([0, 0, 0]);
     });
 
+    describe("图里本来就是深底的小图", () => {
+        /** 一块圆角的黑底，里面画上 ``inside`` */
+        const panel = (inside: (ctx: Draw) => void) =>
+            chart((ctx) => {
+                ctx.fillStyle = "#111";
+                ctx.beginPath();
+                ctx.roundRect(120, 90, 130, 100, 16);
+                ctx.fill();
+                inside(ctx);
+            });
+
+        it("有颜色的原样留着，翻成浅底会读错；圆角外面照常换", () => {
+            const mask = panel((ctx) => {
+                ctx.fillStyle = "#b00000";
+                ctx.fillRect(160, 120, 30, 40);
+            });
+            const night = nightOf(mask, easel)!;
+            expect(Math.max(...rgb(night, 230, 130))).toBeLessThan(20);
+            const [r, g, b] = rgb(night, 175, 140);
+            expect(r).toBeGreaterThan(140);
+            expect(Math.max(g, b)).toBeLessThan(10);
+            for (const [x, y] of [
+                [121, 91],
+                [248, 188],
+                [100, 140],
+            ] as const)
+                expect(rgb(night, x, y)).toEqual([0, 0, 0]);
+        });
+
+        it("黑底白字的方框照常换，不然会和纸混成一片", () => {
+            const box = panel((ctx) => {
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold 20px sans-serif";
+                ctx.fillText("Encoder", 140, 146);
+            });
+            const night = nightOf(box, easel)!;
+            expect(Math.min(...rgb(night, 230, 110))).toBeGreaterThan(200);
+        });
+    });
+
     it("满是颜色的热力图不换，换了会把高低读反", () => {
         const heat = chart((ctx) => {
             for (let i = 0; i < 8; i++)

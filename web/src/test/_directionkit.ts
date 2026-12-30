@@ -4,6 +4,7 @@
 import { vi } from "vitest";
 import {
     api,
+    type PaperCard,
     type Profile,
     type ProfileAction,
     type Theme,
@@ -28,7 +29,10 @@ export const theme = (id: string, over: Partial<Theme> = {}): Theme => ({
     ...over,
 });
 
-export function directionServer(themes: Theme[] = []) {
+export function directionServer(
+    themes: Theme[] = [],
+    papers: PaperCard[] = [],
+) {
     const data = { themes: [...themes], removed: [] as Theme[] };
     const first = new Map(themes.map(({ id, weight }) => [id, weight]));
     const actions: ProfileAction[] = [];
@@ -40,7 +44,7 @@ export function directionServer(themes: Theme[] = []) {
                     +b.pinned - +a.pinned ||
                     b.weight - a.weight,
             ),
-            papers: {},
+            papers: Object.fromEntries(papers.map((one) => [one.key, one])),
             signals: {
                 papers: 3,
                 insights: 3,

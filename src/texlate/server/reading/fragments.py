@@ -72,6 +72,9 @@ _SETTING: Final = re.compile(
     r"|-?[\d.]+\s*(?:pt|em|ex|cm|mm|in|bp|\\[A-Za-z@]+))\s*"
 )
 _SPECIAL: Final = re.compile(r"[\\{}$%~\n\t`'\[-]")
+#: 一句绘图命令里的分号，和可能藏着分号的花括号组。
+_STATEMENT: Final = re.compile(r"[;{]")
+_NODE: Final = re.compile(r"(?<![A-Za-z@])node(?![A-Za-z@])")
 _FORMULA: Final = re.compile(
     rf"\\begin\s*\{{(?P<env>(?:{'|'.join(sorted(MATH_ENVS))})\*?)\}}(?P<body>.*?)"
     r"\\end\s*\{(?P=env)\}",
@@ -511,14 +514,37 @@ def _environment(cur: Cursor, name: str) -> Iterable[Inline]:
     return (display(env, body, cur.known.labels),)
 
 
-def _drawing(cur: Cursor, _name: str) -> Iterable[Inline]:
-    """越过一句行内绘图：到分号为止，或整个花括号组。"""
+def _drawing(cur: Cursor, name: str) -> Iterable[Inline]:
+    r"""越过一句行内绘图：到分号为止，或整个花括号组。
+
+    给数字加底色、给编号画圈多半写成 ``\tikz`` 的结点，里面的字照常显示。
+    """
     _optional(cur)
-    at = ws_skip(cur.text, cur.pos)
-    group = match_brace(cur.text, at) if cur.text[at : at + 1] == "{" else None
-    end = cur.text.find(";", at)
-    cur.pos = group or (end + 1 if end >= 0 else len(cur.text))
-    return ()
+    start = ws_skip(cur.text, cur.pos)
+    cur.pos = match_brace(cur.text, start) or _statement_end(cur.text, start)
+    nodes = _node_texts(cur.text[start : cur.pos]) if name == "tikz" else ()
+    return [part for tex in nodes for part in _inside(cur, tex)]
+
+
+def _statement_end(text: str, pos: int) -> int:
+    """一句绘图命令到哪里为止；花括号里的分号不算。"""
+    while match := _STATEMENT.search(text, pos):
+        if match[0] == ";":
+            return match.end()
+        pos = match_brace(text, match.start()) or match.end()
+    return len(text)
+
+
+def _node_texts(tex: str) -> Iterable[str]:
+    """各个结点里的字；它前面可以有选项、名字和位置。"""
+    pos = 0
+    while match := _NODE.search(tex, pos):
+        pos = match.end()
+        while tex[pos : pos + 1] not in {"{", ";", ""}:
+            pos = match_bracket(tex, pos) or pos + 1
+        if end := match_brace(tex, pos):
+            yield tex[pos + 1 : end - 1]
+            pos = end
 
 
 def _unknown(cur: Cursor, name: str) -> Iterable[Inline]:

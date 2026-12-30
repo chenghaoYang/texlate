@@ -10,14 +10,17 @@ import type { Desk } from "./desk";
 import { leave } from "./selection";
 import { a, s } from "./strings";
 
-/** 直接露出来的几项，按使用频率排；其余收进「更多」。没写短名字的用命令自己的 */
+/** 直接露出来的几项，要紧的在前；其余收进「更多」。没写短名字的用命令自己的 */
 const SHOWN: readonly (readonly [id: string, short?: string])[] = [
     ["library.translate", a.translateShort],
+    ["library.rerun", a.rerunShort],
+    ["library.key"],
     ["library.group", a.moveTo.replace("…", "")],
     ["library.keep"],
     ["library.compare", a.compareShort],
     ["library.ask", a.askShort],
 ];
+const MOST = 5;
 
 function Bar(props: { desk: Desk; actions: Actions }) {
     let bar!: HTMLDivElement;
@@ -43,12 +46,18 @@ function Bar(props: { desk: Desk; actions: Actions }) {
                     .map((command) => [command.id, command]),
             ),
     );
+    const shown = createMemo(() =>
+        SHOWN.filter(([id]) => {
+            const command = commands().get(id);
+            return command && !command.rare;
+        }).slice(0, MOST),
+    );
     return (
         <div class="lib-bar" ref={(el) => (bar = el)} role="toolbar">
             <span class="lib-bar-count" aria-live="polite">
                 {a.picked(props.desk.picked().length)}
             </span>
-            <For each={SHOWN}>
+            <For each={shown()}>
                 {([id, short]) => (
                     <Show when={commands().get(id)}>
                         {(command) => (

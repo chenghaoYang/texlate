@@ -1,0 +1,463 @@
+/* 我的兴趣。整张面板是一只口袋：上半截露出里层，方向签插在里面；下半截是正面，写着每张签叫
+   什么。签由袋口遮住下半段，抽得越高露出越多。 */
+
+.interests {
+    --sheet-width: 1080px;
+    height: min(780px, calc(100dvh - 48px));
+}
+.pocket {
+    container: pocket / inline-size;
+    /* 签全部抽出来有多高，它上面留多少空 */
+    --reach: clamp(140px, 27dvh, 240px);
+    --above: 28px;
+    --mouth: calc(var(--above) + var(--reach));
+    --inset: 36px;
+    --wall: color-mix(in srgb, var(--panel), #000 7%);
+    display: grid;
+    /* 签再多也不把下面撑宽，它们自己横着滚 */
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100%;
+}
+[data-theme="dark"] .pocket {
+    --wall: color-mix(in srgb, var(--panel), #000 36%);
+}
+.interests > .ui-sheet-scroll {
+    overflow: hidden;
+}
+
+/* ---------- 里层 ---------- */
+
+.pocket-head {
+    position: relative;
+    z-index: 1;
+    padding: 24px 72px 0 var(--inset);
+    background: var(--wall);
+}
+.pocket-head :is(h2, p) {
+    margin: 0;
+}
+.pocket-head h2 {
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.pocket-head p {
+    margin-top: 4px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.pocket-rack {
+    position: relative;
+    background: linear-gradient(var(--wall) var(--mouth), transparent 0);
+}
+/* 袋口：正面盖在签上，投下一道影子 */
+.pocket-rack::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--mouth) - 14px) 0 auto;
+    height: 14px;
+    background: linear-gradient(to top, rgb(0 0 0 / 0.2), transparent);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+    pointer-events: none;
+}
+[data-theme="dark"] .pocket-rack::after {
+    background: linear-gradient(to top, rgb(0 0 0 / 0.5), transparent);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.13);
+}
+.pocket-row {
+    position: relative;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(84px, 148px);
+    gap: 20px;
+    /* 抽过头的一截和投影都要露出来 */
+    margin-top: -40px;
+    padding: calc(40px + var(--above)) var(--inset) 4px;
+    overflow: auto hidden;
+    scrollbar-width: none;
+    scroll-padding-inline: var(--inset);
+}
+.pocket-bare {
+    height: calc(var(--mouth) + 52px);
+}
+
+/* ---------- 签 ---------- */
+
+.slip {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: center;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
+}
+.slip[data-moving] {
+    cursor: grabbing;
+}
+/* 只在袋口那条边上裁掉，另外三边的投影照样露出来 */
+.slip-sleeve {
+    container-type: size;
+    display: block;
+    height: var(--reach);
+    clip-path: inset(-80px -40px 0);
+}
+.slip-sheet {
+    position: relative;
+    display: block;
+    /* 抽过头时底边还留在袋子里 */
+    height: 130%;
+    border-radius: 5px 5px 0 0;
+    box-shadow: var(--lift-paper);
+    transform: translateY(calc((1 - var(--height)) * 100cqh));
+    transition:
+        transform var(--spring-snappy),
+        translate var(--spring-quick),
+        filter 0.3s ease-out;
+}
+.slip:hover .slip-sheet {
+    translate: 0 -5px;
+}
+.slip[data-moving] .slip-sheet {
+    translate: none;
+    transition: filter 0.3s ease-out;
+}
+.slip[data-muted] .slip-sheet {
+    filter: grayscale(0.9) opacity(0.7);
+}
+.slip-sheet > .paper-art {
+    border-radius: inherit;
+}
+/* 顶上打的孔，透出里层 */
+.slip-hole {
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 9px;
+    height: 9px;
+    margin-left: -4.5px;
+    border-radius: 50%;
+    background: var(--wall);
+    box-shadow:
+        inset 0 1px 2px rgb(0 0 0 / 0.4),
+        0 0 0 0.5px rgb(0 0 0 / 0.12);
+}
+.slip-sheet > .paper-clip {
+    top: -10px;
+    left: 20%;
+}
+.slip[data-rising] .slip-sheet {
+    animation: slip-rise var(--spring-smooth) backwards;
+    animation-delay: calc(90ms + var(--turn) * 34ms);
+}
+@keyframes slip-rise {
+    from {
+        transform: translateY(104cqh);
+    }
+}
+.slip[data-gone] {
+    pointer-events: none;
+}
+.slip[data-gone] .slip-sheet {
+    transition: transform 0.22s ease-in;
+}
+.slip[data-gone] .slip-label {
+    opacity: 0;
+    transition: opacity 0.16s ease-out;
+}
+
+/* ---------- 正面的名字 ---------- */
+
+.slip-label {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    gap: 1px;
+    margin: 8px -6px 0;
+    padding: 5px 6px 7px;
+    border-radius: 10px;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.slip-label > b {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--ink);
+    font: 600 var(--text-note) var(--font-ui);
+    text-wrap: balance;
+    hyphens: auto;
+}
+.slip[aria-current] .slip-label {
+    background: var(--theme-wash);
+    color: var(--theme-ink);
+}
+.slip[aria-current] .slip-label > b {
+    color: var(--theme-ink);
+}
+.slip:focus-visible .slip-label {
+    outline: var(--ring);
+}
+
+/* ---------- 末尾那张没染色的 ---------- */
+
+.slip-blank {
+    --height: 0.34;
+    cursor: default;
+}
+.slip-blank .slip-label {
+    color: var(--ink-2);
+}
+.slip-blank[aria-expanded="true"] {
+    --height: 0.46;
+}
+
+/* ---------- 正面 ---------- */
+
+.pocket-front {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: 6px var(--inset) var(--gap-5);
+}
+.interest {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--gap-4) var(--gap-7);
+}
+.interest-lists {
+    display: contents;
+}
+@container pocket (max-width: 880px) {
+    .pocket-row {
+        grid-auto-columns: minmax(64px, 148px);
+        gap: 10px;
+    }
+    .slip-label > b {
+        -webkit-line-clamp: 3;
+    }
+    .interest {
+        grid-template-columns: minmax(0, 290px) minmax(0, 1fr);
+        column-gap: var(--gap-6);
+    }
+    .interest-lists {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--gap-4);
+    }
+}
+@container pocket (max-width: 600px) {
+    .interest {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.interest :is(h3, p) {
+    margin: 0;
+}
+.interest-about {
+    display: grid;
+    gap: var(--gap-2);
+}
+.interest-about > p,
+.interest-note {
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.interest-name {
+    font: 700 var(--text-title) var(--font-title);
+}
+input.interest-name {
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    box-shadow: 0 1.5px 0 var(--accent);
+}
+.interest-name .ui-icon {
+    width: 24px;
+    height: 24px;
+    margin: -2px 0 0 4px;
+    color: var(--ink-3);
+    vertical-align: middle;
+}
+.interest-standing .ui-link {
+    margin-left: 0.6em;
+    padding: 0;
+}
+.interest-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0;
+}
+.interest-papers > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--gap-3);
+}
+.interest :is(.interest-papers, .interest-asking) h3 {
+    padding-top: 5px;
+    font: 600 var(--text-body) var(--font-ui);
+}
+.interest-papers .ui-link {
+    flex: none;
+    padding: 0;
+}
+.interest-papers > .ui-link {
+    margin-top: 6px;
+}
+.interest-asking {
+    display: grid;
+    gap: 2px;
+}
+.interest-asking > button {
+    display: flex;
+    gap: 8px;
+    padding: 5px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: left;
+    cursor: default;
+}
+.interest-asking > button > .tx-icon {
+    flex: none;
+    margin-top: 2px;
+    color: var(--ink-3);
+}
+/* 说的是整张面板，下面空着时落到底 */
+.pocket-colophon {
+    margin: auto 0 0;
+    padding-top: var(--gap-5);
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* ---------- 走势 ---------- */
+
+.interest-trend {
+    font-size: 13px;
+    margin-top: var(--gap-2);
+}
+.interest-trend .ui-headline {
+    font: 600 var(--text-body) var(--font-ui);
+}
+.months {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    height: 64px;
+    border-bottom: 1px solid var(--line-strong);
+}
+/* 一格管到相邻两根柱子的正中，指针不必对得很准 */
+.months > i {
+    display: flex;
+    align-items: flex-end;
+    padding-inline: 1px;
+}
+.months > i > i {
+    width: 100%;
+    max-width: 24px;
+    height: max(2px, calc(var(--size) * 100%));
+    margin-inline: auto;
+    border-radius: 4px 4px 0 0;
+    background: var(--mark);
+    transition: background-color var(--fade);
+}
+.months > .late > i {
+    background: var(--theme);
+}
+.months > .on > i {
+    background: var(--mark-strong);
+}
+.months > .late.on > i {
+    background: color-mix(in oklab, var(--theme), var(--ink) 40%);
+}
+.months-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+}
+
+/* ---------- 加一个方向 ---------- */
+
+.follow {
+    display: flex;
+    flex-direction: column;
+    width: 340px;
+    padding: 8px;
+    overflow: hidden;
+}
+.follow > input {
+    flex: none;
+    height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    outline: none;
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 500 var(--text-lead) var(--font-ui);
+}
+.follow > input::placeholder {
+    color: var(--ink-3);
+    font-weight: 400;
+}
+/* 说明那一列对齐，名字再长也给它留一半 */
+.follow > [role="listbox"] {
+    display: grid;
+    grid-template-columns: fit-content(60%) minmax(0, 1fr);
+    min-height: 0;
+    margin-top: 6px;
+    overflow: hidden auto;
+}
+.follow [role="option"] {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    gap: 12px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: default;
+}
+.follow [role="option"] > b {
+    font: 500 var(--text-body) var(--font-ui);
+}
+.follow [role="option"] > b:last-child {
+    grid-column: 1 / -1;
+}
+.follow [role="option"] > span {
+    overflow: hidden;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.follow [aria-selected="true"] {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+.follow [aria-selected="true"] > span {
+    color: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* 连延时一起去掉，签一开始就在原处 */
+    .slip[data-rising] .slip-sheet {
+        animation: none;
+    }
+    .slip:hover .slip-sheet {
+        translate: none;
+    }
+}

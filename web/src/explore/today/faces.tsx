@@ -197,6 +197,7 @@ export function ThreadFace(props: FaceProps) {
                                     "--count": hung().length,
                                 }}
                             >
+                                <i class="paper-clip" />
                                 <PaperFace paper={paper} />
                                 <figcaption>
                                     <b>
