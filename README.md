@@ -1,6 +1,6 @@
 # TeXlate
 
-> **Explore Studio 开发分支** · 继续开发请先读[云端接续计划](CLOUD_PLAN.md)，其中包含示例数据启动命令和未完成的工作。
+> **0.5.0 开发中** · 发版前还要在 Mac 上验收，步骤和示例数据的启动命令见[发版前计划](CLOUD_PLAN.md)。
 
 [![CI](https://github.com/WncFht/texlate/actions/workflows/ci.yml/badge.svg)](https://github.com/WncFht/texlate/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/texlate)](https://pypi.org/project/texlate/) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
