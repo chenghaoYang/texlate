@@ -4,8 +4,8 @@
 import { batch, createSignal } from "solid-js";
 import { isTerminal } from "../api/client";
 import { openPaper, translatePaper } from "../explore/papers";
-import { take } from "../home/stage";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import type { Command } from "../ui/commands";
@@ -13,7 +13,6 @@ import { showMenu, type MenuEntry, type MenuItem } from "../ui/menu";
 import { cardOf } from "./card";
 import { coverElement, readable, type Desk } from "./desk";
 import {
-    arxivOf,
     inside,
     stateOf,
     titleOf,
@@ -54,9 +53,8 @@ const removable = (entries: readonly Entry[]) =>
 
 /** 去翻译页，这几篇已经摆好，等人按开始 */
 function translate(papers: readonly Outside[]): void {
-    if (papers.length === 1) return translatePaper(papers[0].card);
-    take(papers.map(arxivOf));
-    navigate({ page: "home" });
+    if (papers.length === 1) translatePaper(papers[0].card);
+    else handPapers(papers.map(({ card }) => card));
 }
 
 export function createActions(desk: Desk) {

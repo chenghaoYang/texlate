@@ -44,7 +44,7 @@ export function createDrop() {
             if (files.length) return takeFiles([...files]);
             const link = e.dataTransfer!.getData("text/uri-list");
             const ids = findArxivIds(link);
-            if (ids.length) take(ids);
+            if (ids.length) take(ids.map((arxivId) => ({ arxivId })));
             else say(s.notArxiv);
         },
     };

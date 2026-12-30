@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type PaperCard } from "../api/client";
 import { closePeek, peek } from "../explore/papers";
-import { resetStage, stage } from "../home/stage";
 import { sort } from "../library/view";
+import { takePapers } from "../shell/inbox";
 import { redo, undo } from "../stores/undo";
 import { filed, group } from "./_librarykit";
 import {
@@ -32,7 +32,6 @@ import { flush } from "./_taskkit";
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 afterEach(() => {
     closePeek();
-    resetStage();
     vi.restoreAllMocks();
 });
 
@@ -221,12 +220,13 @@ describe("能做的事", () => {
 
     it("翻译只是去翻译页把它们摆好，不替人开始", async () => {
         const start = vi.spyOn(api, "translate");
-        vi.spyOn(api, "arxivPapers").mockResolvedValue({ papers: {} });
+        const handed = () => takePapers().map(({ key }) => key);
         await open();
         await later();
         rightClick(video.key);
         await choose("翻译");
-        expect(here()).toEqual({ page: "home", arxivId: "2611.00001" });
+        expect(here()).toEqual({ page: "home" });
+        expect(handed()).toEqual([video.key]);
 
         await open();
         await later();
@@ -234,10 +234,7 @@ describe("能做的事", () => {
         click(agents.key, { metaKey: true });
         await choose("翻译");
         expect(here()).toEqual({ page: "home" });
-        expect(stage.items.map(({ arxivId }) => arxivId)).toEqual([
-            "2611.00001",
-            "2611.00002",
-        ]);
+        expect(handed()).toEqual([video.key, agents.key]);
         expect(start).not.toHaveBeenCalled();
     });
 

@@ -16,6 +16,7 @@ import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
 import { canRead } from "../library";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
 import { createLine } from "../stores/line";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -313,11 +314,8 @@ export const linkOf = (paper: PaperCard): string =>
 /** 去翻译页，这篇已经摆好；正在译时去看进度 */
 export function translatePaper(paper: PaperCard): void {
     const taskId = runningTask(paper)?.task_id;
-    navigate(
-        taskId
-            ? { page: "reader", taskId }
-            : { page: "home", arxivId: paper.arxiv_id },
-    );
+    if (taskId) navigate({ page: "reader", taskId });
+    else handPapers([paper]);
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */
