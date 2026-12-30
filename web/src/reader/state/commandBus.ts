@@ -570,7 +570,7 @@ export function createCommandBus(
         else void reg.run("cite.jump", cmd);
     };
 
-    // ---------- 统一 EscStack（lightbox > editor > cite > find > menu > tools > sel） ----------
+    // ---------- 统一 EscStack（lightbox > menu > editor > cite > find > tools > sel） ----------
     const forEachEsc = (m: "escOpen" | "escClose", layer: string): boolean => {
         let any = false;
         for (const s of ["original", "translated"] as const) {

@@ -1,18 +1,19 @@
 // keymap + EscStack —— 阅读器里要看场合的键：C 与 L 看选中了什么，退格与 ⌥← 看有没有跳转过，
 // Esc 看开着哪一层。换视图、翻页、缩放这些随时可用的键登记在命令表里，见 pageCommands.ts。
-// 所有浮层（lightbox > editor > cite > find > menu > tools > sel > sent）都经这一个 EscStack 逐层收起。
+// 所有浮层（lightbox > menu > editor > cite > find > tools > sel > sent）都经这一个 EscStack 逐层收起。
 
 import { composing, isSingle, overlayOpen, singleKeys } from "../../ui/keys";
 import { collapseSelection, hasLiveSelection } from "./hitContext";
 
 // ---------------------------------------------------------------- EscStack
 
+/** 右键菜单总是最后打开的，盖在卡片和查找条上面 */
 export const ESC_ORDER = [
     "lightbox",
+    "menu",
     "editor",
     "cite",
     "find",
-    "menu",
     "tools",
     "sel",
     "sent",
@@ -240,7 +241,7 @@ export function attachReaderKeys(
             done("ui:find");
             return;
         }
-        // 4. 输入控件（.findbar 内 Esc 放行入统一 EscStack，按 editor > cite > find 塌层）
+        // 4. 输入控件（.findbar 内 Esc 放行入统一 EscStack，按 menu > editor > cite > find 塌层）
         if (inInput(e.target) && !(e.key === "Escape" && inFindbar(e.target))) {
             pass();
             return;

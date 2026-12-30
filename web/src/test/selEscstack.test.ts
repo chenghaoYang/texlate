@@ -1,5 +1,5 @@
 // selEscstack —— Esc 层栈单塌语义（预研 12 层栈剧本的纯逻辑面）。
-// 契约：优先级序固定（editor>cite>find>menu>tools>sel）——「最内层
+// 契约：优先级序固定（menu>editor>cite>find>tools>sel）——「最内层
 // 先塌」而非「最后开先塌」；一次 collapseTop 恰好塌一层；passive 层
 // （editor）只记账不消费——不 close、不动标记，事件穿透给 pdf.js。
 
@@ -63,6 +63,14 @@ describe("EscStack single-collapse", () => {
         const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
         expect(seq).toEqual(["menu", "tools"]);
     });
+    it("开着卡片和查找条时点了右键：先收盖在最上面的菜单", () => {
+        const { stack, openQuery } = mk();
+        openQuery("find");
+        openQuery("cite");
+        openQuery("menu");
+        const seq = [1, 2, 3].map(() => stack.collapseTop()?.layer);
+        expect(seq).toEqual(["menu", "cite", "find"]);
+    });
     it("STACKS 剧本：cite+find → [[cite],[find]]", () => {
         const { stack, openQuery } = mk();
         openQuery("cite");
@@ -124,10 +132,10 @@ describe("EscStack single-collapse", () => {
     it("ESC_ORDER exposes the canonical priority", () => {
         expect([...ESC_ORDER]).toEqual([
             "lightbox",
+            "menu",
             "editor",
             "cite",
             "find",
-            "menu",
             "tools",
             "sel",
             "sent",
