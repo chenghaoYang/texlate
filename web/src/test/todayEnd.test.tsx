@@ -81,6 +81,22 @@ describe("看完没有", () => {
         expect($("#story-title")?.textContent).toContain("问题二");
     });
 
+    it("版面调换过先后时，接着看与翻页都照眼前的顺序", async () => {
+        const wide = story("三", { format: "thread" });
+        await open([], { stories: [story("一"), story("二"), wide] }, ["一"]);
+        await show();
+        expect(
+            [...document.querySelectorAll<HTMLElement>("[data-story]")].map(
+                (el) => el.dataset.story,
+            ),
+        ).toEqual(["一", "三", "二"]);
+        await press("接着看");
+        expect($("#story-title")?.textContent).toContain("问题三");
+        await press("下一则");
+        expect($("#story-title")?.textContent).toContain("问题二");
+        expect($(".story-pager")?.textContent).toBe("3/3");
+    });
+
     it("都看完了就说看完了，写明明天还有", async () => {
         await open([], {}, ["一", "二", "三"]);
         await show();

@@ -32,6 +32,8 @@ import "./story.css";
 
 export interface StoryPageProps {
     story: Story;
+    /** 这一期的故事，按今日页上从上到下、从左到右的先后 */
+    order: readonly Story[];
     edition: Edition;
     /** 这一期是往期 */
     past: boolean;
@@ -58,8 +60,8 @@ export default function StoryPage(props: StoryPageProps) {
     let dim!: HTMLDivElement;
 
     const place = () =>
-        props.edition.stories.findIndex(({ id }) => id === props.story.id);
-    const beside = (by: 1 | -1) => props.edition.stories[place() + by];
+        props.order.findIndex(({ id }) => id === props.story.id);
+    const beside = (by: 1 | -1) => props.order[place() + by];
     const papers = () =>
         props.story.papers.flatMap((key) => props.edition.papers[key] ?? []);
     /** 正文里已经列过论文的，后面不再列一遍 */
@@ -171,7 +173,7 @@ export default function StoryPage(props: StoryPageProps) {
                                     <Icon name="chevronLeft" size={17} />
                                 </button>
                                 <span>
-                                    {place() + 1}/{props.edition.stories.length}
+                                    {place() + 1}/{props.order.length}
                                 </span>
                                 <button
                                     type="button"
