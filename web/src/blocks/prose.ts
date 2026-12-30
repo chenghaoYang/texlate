@@ -265,9 +265,9 @@ const LEADING_STOPS = new RegExp(`^[${STOPS}…]+`, "u");
 const ENDS_HAN = new RegExp(`\\p{Script=Han}[${STOPS}]*$`, "u");
 /** 左括号的左半边是空的 */
 const OPENS = /^[（【《〈「『〔〖]/u;
-/** 句末的一个西文词，连同后面的标点 */
+/** 句末的一个西文词，连同后面的标点。用不换行空格连着的数和单位算一个词 */
 const WEST_WORD = new RegExp(
-    `[^\\s\\p{Script=Han}${STOPS}](?:[^\\s\\p{Script=Han}]*[^\\s\\p{Script=Han}${STOPS}])?[${STOPS}]*$`,
+    `[^ \\n\\p{Script=Han}${STOPS}](?:[^ \\n\\p{Script=Han}]*[^ \\n\\p{Script=Han}${STOPS}])?[${STOPS}]*$`,
     "u",
 );
 /** 比这更长的词自己就可能要换行，不去绑它 */
