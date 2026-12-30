@@ -17,7 +17,10 @@ if TYPE_CHECKING:
 
 _SERVER = Path(texlate.server.__file__).parent
 #: 写给助手看的提示词，不出现在界面上
-_PROMPTS = {"blockio.py", "brief.py", "extract.py", "plan.py"}
+_PROMPTS = {
+    *("blockio.py", "brief.py", "extract.py", "plan.py"),
+    *("lineup.py", "menu.py", "prompt.py"),
+}
 _MODULES = [
     *(p for p in _SERVER.glob("explore/**/*.py") if p.name not in _PROMPTS),
     _SERVER / "routers/explore.py",
@@ -30,6 +33,8 @@ _TYPED = re.compile(
 )
 #: 用直角引号括住了什么；只是把标点列出来的不算
 _CORNERED = re.compile(r"[「『][^「」『』]")
+#: 挨着汉字的半角标点
+_HALF = re.compile(r"[一-鿿][,:;]|[,:;]\s*[一-鿿]")
 #: 匹配规则、要去掉的字符和日志，读者看不到
 _UNSEEN = {"compile", "rstrip", "debug", "info", "warning", "error", "exception"}
 
@@ -72,6 +77,13 @@ def test_sentences_quote_with_curly_marks(module: Path) -> None:
     """和界面别处一样；「」只在注释和提示词里用。"""
     found = [found for found in _sentences(module) if _CORNERED.search(found[1])]
     assert found == []
+
+
+@pytest.mark.parametrize("module", sorted(_PROMPTS))
+def test_prompts_are_punctuated_the_way_answers_should_be(module: str) -> None:
+    """助手照着说明的样子写：说明里用半角逗号，回答里也就是半角。"""
+    found = _sentences(_SERVER / "explore" / module)
+    assert [each for each in found if _HALF.search(each[1])] == []
 
 
 @pytest.mark.parametrize(("typed", "clean"), [

@@ -89,16 +89,26 @@ function PopoverBody(props: PopoverProps) {
         );
         const watch = new ResizeObserver(settle);
         watch.observe(panel);
+        // 挂在对话框里时，WebKit 会让一下 Esc 把两层都关掉，这里只收小面板
+        const escape = (e: KeyboardEvent) => {
+            if (e.key !== "Escape" || e.defaultPrevented) return;
+            if (!panel.closest("dialog")) return;
+            e.preventDefault();
+            panel.hidePopover();
+        };
         window.addEventListener("resize", settle);
         window.addEventListener("scroll", settle, true);
+        window.addEventListener("keydown", escape);
         onCleanup(() => {
             watch.disconnect();
             window.removeEventListener("resize", settle);
             window.removeEventListener("scroll", settle, true);
+            window.removeEventListener("keydown", escape);
         });
     });
     return (
-        <Portal>
+        // 模态对话框开着时它外面的都按不动，从里面弹出的也要挂在里面
+        <Portal mount={props.anchor()?.closest("dialog") ?? document.body}>
             <div
                 ref={(el) => (panel = el)}
                 popover="auto"

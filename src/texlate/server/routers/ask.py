@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Request  # noqa: TC002
+from fastapi import Query, Request
 
 from texlate.server.explore.ask_service import AskService
 from texlate.server.routers.explore import require_local
-from texlate.server.schemas.explore import (  # noqa: TC001 -- 接口注解在运行时解析
+from texlate.server.schemas.explore import (
+    SCOPE_LIMIT,
+    AskIdeas,
     AskList,
     AskRequest,
     AskThread,
@@ -34,6 +36,14 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     async def explore_ask(request: Request, body: AskRequest) -> AskThread:
         """发起提问或追问，后台回答并立即返回对话；重问停下或失败的同一问时就地重答。"""
         return await service.ask(require_local(deps, request), body)
+
+    @app.get("/api/explore/asks/suggestions")
+    async def explore_ask_ideas(
+        request: Request,
+        scope: Annotated[list[str] | None, Query(max_length=SCOPE_LIMIT)] = None,
+    ) -> AskIdeas:
+        """围着选中的几篇能问什么；``scope`` 的写法同提问时，不给就是全库的建议。"""
+        return await service.ideas(require_local(deps, request), scope or [])
 
     @app.get("/api/explore/asks/{thread_id}")
     async def explore_ask_get(request: Request, thread_id: str) -> AskThread:

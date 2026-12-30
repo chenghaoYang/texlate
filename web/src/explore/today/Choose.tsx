@@ -99,6 +99,7 @@ function Piece(props: {
             type="button"
             class="choose-piece"
             data-roam
+            aria-label={s.area(props.area.name, props.area.topics)}
             aria-pressed={props.hue !== undefined}
             style={{ "--from": from() }}
             onPointerDown={(e) => {

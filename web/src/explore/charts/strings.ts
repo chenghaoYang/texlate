@@ -94,28 +94,46 @@ export const s = pick(
         until: (n: number, ranked: boolean) =>
             ranked ? `看到第${n}名为止。` : `最近的${n}篇就到这里。`,
         source: "名次来自alphaXiv。",
-        stale: (when: string) => `没有连上alphaXiv，这是${when}取到的榜单。`,
+        stale: (when: string) => `没有取到新的，这是${when}的榜单。`,
         retry: "再试一次",
         downTitle: "没有取到榜单",
-        downText: "没有连上alphaXiv，本机也没有存过这一张。",
+        downText:
+            "可能没有联网，也可能是alphaXiv没有答复。本机也没有存过这一张。",
         moreFailed: "后面的没有取到。",
-        emptyTitle: "这段时间里没有论文",
-        emptyText: (picked: boolean) =>
-            picked
-                ? "所选的方向最近还没有上榜的，放宽时间或换个方向看看。"
-                : "alphaXiv上还没有这段时间的榜单，放宽时间看看。",
+        /** wider 是时间还能放宽；已经不限时间，或本来就不看时间时不能 */
+        emptyTitle: (wider: boolean) =>
+            wider ? "这段时间里没有论文" : "还没有论文",
+        emptyText: (picked: boolean, wider: boolean) => {
+            if (picked)
+                return wider
+                    ? "所选的方向最近还没有上榜的，放宽时间或换个方向看看。"
+                    : "alphaXiv上还没有所选方向的论文，换个方向看看。";
+            return wider
+                ? "alphaXiv上还没有这段时间的榜单，放宽时间看看。"
+                : "alphaXiv这会儿没有给出论文，过一会儿再来看看。";
+        },
         noneTitle: (n: number, ranked: boolean) =>
             `${ranked ? `前${n}名里` : `最近的${n}篇里`}没有和你有关的`,
-        /** last 是最近读的那篇，没有就不提 */
-        noneText: (themes: readonly string[], last: string) =>
-            [
+        /** last 是最近读的那篇，没有就不提；picked 是只看了几个方向，wider 是时间还能放宽 */
+        noneText: (
+            themes: readonly string[],
+            last: string,
+            picked: boolean,
+            wider: boolean,
+        ) => {
+            const compared = [
                 themes.length
                     ? `比对的是你的${themes.length}个方向：${themes.map((name) => `「${name}」`).join("")}`
                     : "比对的是你论文库里的论文",
                 last && `最近读的是${last}`,
-            ]
-                .filter(Boolean)
-                .join("，") + "。放宽时间、多选几个方向，或者再往后找找。",
+            ];
+            const ways = [wider && "放宽时间", picked && "多选几个方向"];
+            const advice = ways.filter(Boolean).join("，或者");
+            return (
+                compared.filter(Boolean).join("，") +
+                (advice ? `。${advice}，也许就有了。` : "。")
+            );
+        },
         seek: "接着往后找",
         widen: "看近30天",
         clearTopics: "看全部方向",
@@ -131,7 +149,7 @@ export const s = pick(
         notOwned: (query: string) => `论文库里没有“${query}”`,
         noOthers: "alphaXiv上没有别的论文对得上。",
         needEnglish: "论文库以外的论文要用英文搜。",
-        searchFailed: "没有连上alphaXiv，论文库以外的搜不到。",
+        searchFailed: "alphaXiv没有答复，论文库以外的暂时搜不了。",
     },
     {
         title: "Charts",
@@ -208,29 +226,44 @@ export const s = pick(
                 : `Those are the latest ${n}.`,
         source: " Rankings come from alphaXiv.",
         stale: (when: string) =>
-            `Can’t reach alphaXiv. This chart was loaded ${when}.`,
+            `Couldn’t get a newer chart. This one is from ${when}.`,
         retry: "Try again",
         downTitle: "The chart didn’t load",
         downText:
-            "Can’t reach alphaXiv, and there’s no earlier copy on this Mac.",
-        moreFailed: "The rest didn’t load.",
-        emptyTitle: "No papers in this period",
-        emptyText: (picked: boolean) =>
-            picked
-                ? "Nothing on the chart for these topics yet. Try a longer period or other topics."
-                : "alphaXiv has no chart for this period yet. Try a longer one.",
+            "You may be offline, or alphaXiv isn’t answering. There’s no earlier copy on this Mac either.",
+        moreFailed: "The rest didn’t load. ",
+        emptyTitle: (wider: boolean) =>
+            wider ? "No papers in this period" : "No papers yet",
+        emptyText: (picked: boolean, wider: boolean) => {
+            if (picked)
+                return wider
+                    ? "Nothing on the chart for these topics yet. Try a longer period or other topics."
+                    : "alphaXiv has no papers on these topics yet. Try other topics.";
+            return wider
+                ? "alphaXiv has no chart for this period yet. Try a longer one."
+                : "alphaXiv didn’t return any papers just now. Try again in a while.";
+        },
         noneTitle: (n: number, ranked: boolean) =>
             `None of the ${ranked ? "top" : "latest"} ${n} relates to you`,
-        noneText: (themes: readonly string[], last: string) =>
-            [
+        noneText: (
+            themes: readonly string[],
+            last: string,
+            picked: boolean,
+            wider: boolean,
+        ) => {
+            const ways = [wider && "a longer period", picked && "more topics"];
+            const advice = ways.filter(Boolean).join(" or ");
+            return [
                 themes.length
                     ? `They were compared with your ${themes.length === 1 ? "topic" : `${themes.length} topics`}: ${themes.join("; ")}.`
                     : "They were compared with the papers in your library.",
                 last && `You last read ${last}.`,
-                "Try a longer period, more topics, or look further down.",
+                advice &&
+                    `${advice[0].toUpperCase()}${advice.slice(1)} may turn some up.`,
             ]
                 .filter(Boolean)
-                .join(" "),
+                .join(" ");
+        },
         seek: "Look further down",
         widen: "See the past 30 days",
         clearTopics: "See all topics",
@@ -247,7 +280,7 @@ export const s = pick(
         noOthers: "Nothing else on alphaXiv matches.",
         needEnglish: "Search in English to find papers outside your library.",
         searchFailed:
-            "Can’t reach alphaXiv, so papers outside your library aren’t searched.",
+            "alphaXiv isn’t answering, so only your library was searched.",
     },
 );
 

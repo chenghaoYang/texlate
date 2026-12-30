@@ -419,7 +419,7 @@ class TestWriting:
         brief = _brief()
         (reading,) = brief.readings
         reading.quotes[0].says = "准确率 65.7，比别人高 3.25 分"
-        assert "高 3.25 分 (这条原文里没有 3.25) 原文: Ours 65.7" in brief.prompt([])
+        assert "高 3.25 分（这条原文里没有 3.25） 原文：Ours 65.7" in brief.prompt([])
 
     def test_continuing_shows_what_is_already_there_without_its_sources(
         self, assistant: Assistant

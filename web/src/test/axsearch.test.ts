@@ -76,6 +76,24 @@ describe("createDebouncedAxSearch", () => {
         expect(cbs.onResult).not.toHaveBeenCalled();
     });
 
+    it("太长的只拿开头去搜，不留半个词；没有空格的也不超过接口的上限", async () => {
+        const { search } = make();
+        const sent = async (query: string): Promise<unknown> => {
+            search.feed(query);
+            await vi.advanceTimersByTimeAsync(300);
+            return mocks.discoverSearch.mock.lastCall?.[0];
+        };
+        // 十个字一个词，第 200 个字落在空格上
+        expect(await sent("attention ".repeat(40))).toBe(
+            "attention ".repeat(20).trim(),
+        );
+        expect(await sent("transformers ".repeat(20))).toBe(
+            "transformers ".repeat(15).trim(),
+        );
+        expect(await sent("𝑥".repeat(300))).toBe("𝑥".repeat(200));
+        expect(await sent("short")).toBe("short");
+    });
+
     it("seq 闸：防抖窗内 feed 顶替的慢响应不落地", async () => {
         const first = deferred<DiscoverHit[]>();
         mocks.discoverSearch.mockImplementationOnce(() => first.promise);

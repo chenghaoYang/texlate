@@ -4,6 +4,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import Icon from "../../components/Icon";
 import Segmented from "../../components/Segmented";
+import { keepTime } from "../../library/when";
 import { paperFocus } from "../../paper/menu";
 import { roam } from "../../paper/roam";
 import { settingsStore } from "../../stores/settings";
@@ -47,13 +48,13 @@ export default function ChartsPage() {
     let openTopics = () => {};
     const searching = () => !!query().trim();
     const ranked = () => isRanked(choice().sort);
+    keepTime();
 
     onMount(() => {
         void taskStore.ensureFresh();
         if (!settingsStore.serverMode()) void loadSaved();
         if (!searching()) main.scrollTop = place.top;
-        // 正看着后面几名时不换，免得眼前的条目挪走
-        const back = () => !document.hidden && main.scrollTop < 40 && open();
+        const back = () => !document.hidden && open();
         document.addEventListener("visibilitychange", back);
         onCleanup(() => document.removeEventListener("visibilitychange", back));
     });
@@ -114,7 +115,10 @@ export default function ChartsPage() {
         label: s.refresh,
         icon: "retry",
         disabled: !!current().busy,
-        run: reload,
+        run: () => {
+            main.scrollTop = 0;
+            reload();
+        },
     });
     provideCommands(() => ({
         commands: [
