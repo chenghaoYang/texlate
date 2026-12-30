@@ -187,7 +187,7 @@ class Brief:
         """给助手的说明；``written`` 是上次停下前已经写好的块。"""
         done = "\n".join(map(self._written, written))
         return _PROMPT.format(
-            materials=self._materials(),
+            materials=self.materials(),
             earlier=f"\n<此前问答>\n{self.earlier}\n</此前问答>\n这是追问, 直接"
             "回答新问的部分, 此前说过的不再重复。\n"
             if self.earlier
@@ -257,7 +257,8 @@ class Brief:
     def _codes(self) -> dict[str, str]:
         return {f"论文{n}": item.paper for n, item in enumerate(self.readings, 1)}
 
-    def _materials(self) -> str:
+    def materials(self) -> str:
+        """编好号的全部材料：每篇一节，先是名片和小结，再是一条条原文和原图。"""
         number, parts = 0, []
         for code, reading in zip(self._codes(), self.readings, strict=True):
             lines = [self._heading(code, reading)]
