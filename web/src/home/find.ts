@@ -4,13 +4,12 @@ import { createSignal, onCleanup } from "solid-js";
 import type { DiscoverHit } from "../api/client";
 import { findArxivIds, parseArxivId } from "../arxivId";
 import { createDebouncedAxSearch } from "../arxivSearch";
-import { faceOfArxiv, lookUp, type Face } from "./face";
+import { lookUp } from "../paper/record";
+import { faceOfArxiv, type Known } from "./face";
 import { s } from "./strings";
 
 /** 查到的一篇；face 为空是还没问到，missing 是问了没有。编号本身都可以用 */
-export interface Hit {
-    arxivId: string;
-    face?: Pick<Face, "title" | "authors" | "published">;
+export interface Hit extends Known {
     missing?: true;
 }
 

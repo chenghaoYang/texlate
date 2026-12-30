@@ -8,6 +8,7 @@ import {
     readNumber,
     splitValue,
     tickLabels,
+    withAxisUnit,
 } from "../blocks/numbers";
 
 describe("小数位", () => {
@@ -113,4 +114,14 @@ it("读数时认得千分位、负号和 K、M 这类缩写", () => {
 it("负零不带负号，极小的数写成科学记数", () => {
     expect(num(-0.00001, 2)).toMatch(/10⁻⁵$/);
     expect(num(-0.001, 2)).toBe("0.00");
+});
+
+it.each([
+    ["总延迟", "ms", "总延迟 (ms)"],
+    ["耗时（需实测）", "秒", "耗时（需实测）(秒)"],
+    ["帧数", "帧", "帧数"],
+    ["每帧词元", "个", "每帧词元"],
+    ["奖励", "", "奖励"],
+])("坐标轴的名字带上单位，已经写着的不重复：%s + %s", (name, unit, shown) => {
+    expect(withAxisUnit(name, unit)).toBe(shown);
 });

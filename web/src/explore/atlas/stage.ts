@@ -72,8 +72,8 @@ export interface Stage {
     dress(look: Look): void;
     /** 画布或浮层尺寸变化；原来在看全貌的话，变化后仍是全貌 */
     resize(viewport: Viewport, calm: boolean): void;
-    /** 换镜头：点从现在的位置出发，镜头同时退回全图 */
-    arrange(layout: Layout, calm: boolean): void;
+    /** 换镜头：点从现在的位置出发，镜头同时退回全图。pace 是走得比平常快几倍 */
+    arrange(layout: Layout, calm: boolean, pace?: number): void;
     show(scene: Scene, calm: boolean): void;
     /** 第一次露面：从海岸到山顶，一层一层把纸放下 */
     unfold(): void;
@@ -172,6 +172,7 @@ export function createStage(
     let look: Look | undefined;
     let viewport: Viewport = { width: 1, height: 1, inset: [0, 0, 0, 0] };
     let spent = Infinity;
+    let hurry = 1;
     let stale = true;
     let peak = 1;
     let request = 0;
@@ -248,7 +249,7 @@ export function createStage(
     /** 点沿途的位置；各岛先后出发 */
     const travel = (dt: number): boolean => {
         if (!layout || spent > TRAVEL + STAGGER) return false;
-        spent += dt;
+        spent += dt * hurry;
         const lag = isles.length > 1 ? STAGGER / (isles.length - 1) : 0;
         for (const { index, isle } of papers) {
             const t = glide(clamp((spent - isle * lag) / TRAVEL, 0, 1));
@@ -384,7 +385,8 @@ export function createStage(
 
     const frame = (now: number) => {
         request = 0;
-        const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+        // 从后台回来时，接连几帧可能是同一个时刻；算速度要除以它，不能是零
+        const dt = last ? clamp((now - last) / 1000, 1e-3, 0.05) : 1 / 60;
         last = now;
         let moving = camera.tick(dt);
         moving = sway(dt) || moving;
@@ -484,15 +486,15 @@ export function createStage(
             viewport = next;
             if (layout) {
                 camera.fit(next, layout.box, CLOSEST / layout.near);
-                if (home)
-                    camera.fly(camera.framing(layout.box), calm || resized);
+                if (home) camera.fly(camera.home(), calm || resized);
             }
             wake();
         },
-        arrange(next, calm) {
+        arrange(next, calm, pace = 1) {
             start.x = points.x.slice();
             start.y = points.y.slice();
             start.reach = layout?.reach ?? next.reach;
+            hurry = pace;
             spent = layout && !calm ? 0 : Infinity;
             if (spent) {
                 points.x.set(next.x);
@@ -501,7 +503,7 @@ export function createStage(
             const first = !layout;
             layout = next;
             camera.fit(viewport, next.box, CLOSEST / next.near);
-            camera.fly(camera.framing(next.box), first || calm);
+            camera.fly(camera.home(), first || calm);
             cells = createCells(0.1);
             for (const paper of papers)
                 cells.add(paper, {

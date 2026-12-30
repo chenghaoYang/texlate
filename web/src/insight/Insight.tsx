@@ -31,10 +31,13 @@ export default function Insight(props: {
     const draft = draftOf(props.reading.id);
     const view = () => props.reading.view();
     const answering = () => isLive(view()?.thread.at(-1));
-    /** 整页只放一段话：还没写过的邀请，或者没读到的说明 */
+    /** 整页只放一段话：还没写过、没写成又什么都没留下，或者没读到 */
     const blank = () => {
         const now = view();
-        return now ? !now.shown && !now.thread.length : !!props.reading.error();
+        if (!now) return !!props.reading.error();
+        const { shown, thread } = now;
+        const empty = !isLive(shown) && !shown?.sections.length;
+        return empty && !thread.length;
     };
     const context = createMemo<BlockContext>(() => ({
         papers: view()?.papers ?? {},

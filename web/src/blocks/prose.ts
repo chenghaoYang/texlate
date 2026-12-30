@@ -268,9 +268,9 @@ const LEADING_STOPS = new RegExp(`^[${STOPS}…]+`, "u");
 const ENDS_HAN = new RegExp(`\\p{Script=Han}[${STOPS}]*$`, "u");
 /** 左括号的左半边是空的 */
 const OPENS = /^[（【《〈「『〔〖]/u;
-/** 句末的一个西文词，连同后面的标点 */
+/** 句末的一个西文词，连同后面的标点。用不换行空格连着的数和单位算一个词 */
 const WEST_WORD = new RegExp(
-    `[^\\s\\p{Script=Han}${STOPS}](?:[^\\s\\p{Script=Han}]*[^\\s\\p{Script=Han}${STOPS}])?[${STOPS}]*$`,
+    `[^ \\n\\p{Script=Han}${STOPS}](?:[^ \\n\\p{Script=Han}]*[^ \\n\\p{Script=Han}${STOPS}])?[${STOPS}]*$`,
     "u",
 );
 /** 比这更长的词自己就可能要换行，不去绑它 */
@@ -489,6 +489,19 @@ export function arrange(tokens: Token[]): Token[] {
         out.push(text(rest));
     }
     return out;
+}
+
+/** 整段的出处跟在最后一段话的末尾；最后不是一段话时自成一行。number 是它在引文里排第几 */
+export function signed(tokens: Token[], number: number): Token[] {
+    const mark: CiteToken = { type: "cite", raw: "", marks: [number] };
+    const at = tokens.findLastIndex((token) => token.type !== "space");
+    const last = tokens[at];
+    return last?.type === "paragraph"
+        ? tokens.with(at, {
+              ...last,
+              tokens: [...(innerOf(last) ?? []), mark],
+          })
+        : [...tokens, { type: "paragraph", raw: "", tokens: [mark] }];
 }
 
 /** 中文里列表的横线和序号常常紧挨着字写，标准语法认不出来，替它们隔开 */

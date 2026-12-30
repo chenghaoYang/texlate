@@ -48,8 +48,8 @@ SILENT: Final[Mapping[str, str]] = {
     **dict.fromkeys(
         """
         fontsize setlength addtolength rule pdfbookmark setcounter addtocounter
-        settowidth settoheight colorlet crefalias markboth AtBeginEnvironment
-        AddToHook counterwithin counterwithout numberwithin addtocontents
+        settowidth settoheight colorlet crefalias markboth counterwithin
+        counterwithout numberwithin addtocontents @addtoreset @removefromreset plottwo
         """.split(),  # noqa: SIM905 -- 词表字面量
         "mm",
     ),
@@ -57,15 +57,17 @@ SILENT: Final[Mapping[str, str]] = {
         """
         label index vspace captionsetup phantom hphantom vphantom color
         pagestyle thispagestyle bibliographystyle fontseries fontshape
-        fontfamily fontencoding graphicspath input include bibliography
+        fontfamily fontencoding graphicspath input include bibliography nocite
         cellcolor rowcolor columncolor hypersetup needspace Needspace
-        includegraphics includesvg addvspace arraystretch setstretch linespread
-        titlespacing raisetag stepcounter refstepcounter suppressfloats markright
+        includegraphics includesvg includepdf epsfig psfig epsfbox epsffile plotone
+        addvspace arraystretch setstretch linespread
+        raisetag stepcounter refstepcounter suppressfloats markright pagenumbering
         tikzset pgfplotsset usetikzlibrary tcbset lstset sisetup setlist
-        IEEEtriggeratref IEEEtriggercmd
+        IEEEtriggeratref IEEEtriggercmd bstctlcite hyphenation
         """.split(),  # noqa: SIM905 -- 词表字面量
         "m",
     ),
+    "newcounter": "mo",
     **dict.fromkeys(
         """
         allowdisplaybreaks pagebreak nopagebreak nolinebreak footnotemark toprule
@@ -85,7 +87,8 @@ SILENT: Final[Mapping[str, str]] = {
         hline rm sf makeatletter makeatother noalign frenchspacing onecolumn
         twocolumn tableofcontents listoffigures listoftables appendix qed qedhere
         balance phantomsection phantomsubcaption phantomcaption hrule vrule
-        opensans nointerlineskip IEEEpeerreviewmaketitle
+        opensans nointerlineskip IEEEpeerreviewmaketitle maketitlesupplementary
+        acknowledgments acknowledgements
         / - @ !
         expandafter noexpand global long let string fi else endcsname
         """.split(),  # noqa: SIM905 -- 词表字面量
@@ -103,6 +106,7 @@ AMOUNTS: Final = frozenset(
     abovecaptionskip belowcaptionskip abovedisplayskip belowdisplayskip
     abovedisplayshortskip belowdisplayshortskip textfloatsep floatsep intextsep
     dbltextfloatsep dblfloatsep arrayrulewidth fboxsep fboxrule extrarowheight
+    epsfxsize epsfysize
     """.split()  # noqa: SIM905 -- 词表字面量
 )
 #: 间隔命令 → 显示的空白；明显宽于词距的用全身或半身空格，汉字旁边也保留。

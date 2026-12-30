@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { Chart, Paper } from "../explore/atlas/chart";
 import { coastOf, extentOf } from "../explore/atlas/coast";
 import { meaning, type Layout } from "../explore/atlas/lenses";
-import { citation, tiersOf, time } from "../explore/atlas/timeline";
+import { citation, tiersOf, time, type Sheet } from "../explore/atlas/timeline";
 import { chartOf, surveyOf } from "./_atlas";
+
+/** 1440 × 900 的窗口里，没有被浮层挡住的地方有多大，像素 */
+const SHEET = { w: 1016, h: 668 };
 
 const spot = ({ x, y }: Layout, { index }: Paper) => [x[index], y[index]];
 /** 最近的两篇隔多远 */
@@ -29,7 +32,7 @@ const inBox = (chart: Chart, layout: Layout) => {
 
 describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
     const { chart, home } = surveyOf(count);
-    const layouts = [home, time(chart, home), citation(chart)];
+    const layouts = [home, time(chart, home, SHEET), citation(chart, SHEET)];
 
     it("三种排列都放得进各自的画幅", () => {
         for (const layout of layouts)
@@ -58,7 +61,7 @@ describe.each([1, 5, 18, 57, 300, 1500])("%i 篇", (count) => {
 
 it.each([18, 80, 300, 1500])("%i 篇时，岛挤得再紧，中间也隔着水", (count) => {
     const { chart, home } = surveyOf(count);
-    for (const layout of [home, time(chart, home)]) {
+    for (const layout of [home, time(chart, home, SHEET)]) {
         const coast = coastOf(chart, layout);
         let joined = 0;
         for (let x = -1.3; x < 1.3; x += 0.05)
@@ -102,10 +105,70 @@ it("岛露出水面的范围包住岛上的论文", () => {
     }
 });
 
+describe("分行的两种排列照能用的地方排", () => {
+    const { chart, home } = surveyOf(1500);
+    /** 每行的上沿与下沿，离画幅上沿多少像素 */
+    const linesOf = ({ box, rows }: Layout, { w }: Sheet) => {
+        const px = (box[2] - box[0]) / w;
+        return rows!.map(({ y, height }) =>
+            [y - height / 2, y + height / 2].map((at) => (at - box[1]) / px),
+        );
+    };
+
+    it.each([
+        { w: 1016, h: 668 },
+        { w: 556, h: 668 },
+        { w: 1016, h: 336 },
+        { w: 225, h: 668 },
+        { w: 1376, h: 868 },
+    ])("$w × $h：画幅就是那块地方，每篇都在里面，几行上下不重叠", (sheet) => {
+        for (const layout of [
+            time(chart, home, sheet),
+            citation(chart, sheet),
+        ]) {
+            const [left, top, right, bottom] = layout.box;
+            expect((right - left) / (bottom - top)).toBeCloseTo(
+                sheet.w / sheet.h,
+            );
+            expect(inBox(chart, layout), layout.lens).toBe(true);
+            const lines = linesOf(layout, sheet);
+            const edges = [0, ...lines.flat(), sheet.h];
+            for (let i = 1; i < edges.length; i++)
+                expect(edges[i]).toBeGreaterThan(edges[i - 1] - 1e-3);
+        }
+    });
+
+    it("大方向的名字各写一次，写在名下第一行上面留出的空里", () => {
+        const sheet = { w: 1376, h: 868 };
+        const layout = time(chart, home, sheet);
+        const lines = linesOf(layout, sheet);
+        const fields = chart.isles.flatMap(({ field }) => field || []);
+        const heads = layout.heads!.map(({ name }) => name);
+        expect(heads.toSorted()).toEqual([...new Set(fields)].sort());
+        for (const { name, y } of layout.heads!) {
+            const first = layout.rows!.findIndex(
+                ({ isle }) => isle!.field === name,
+            );
+            const { y: middle, height } = layout.rows![first];
+            expect(y).toBeCloseTo(middle - height / 2);
+            const above = first ? lines[first - 1][1] : 0;
+            expect(lines[first][0] - above).toBeGreaterThan(15.9);
+        }
+    });
+
+    it("太矮时不写大方向，先让每行写得下自己的名字", () => {
+        const layout = time(chart, home, SHEET);
+        expect(layout.heads).toEqual([]);
+        expect(layout.rules).toEqual([]);
+        for (const [top, bottom] of linesOf(layout, SHEET))
+            expect(bottom - top).toBeGreaterThan(15.9);
+    });
+});
+
 describe("按时间排列", () => {
     it("越晚越靠右，每个方向一行，同一大方向的几行挨着", () => {
         const { chart, home } = surveyOf(300);
-        const { x, y, rows } = time(chart, home);
+        const { x, y, rows } = time(chart, home, SHEET);
         const dated = chart.papers
             .filter(({ month }) => month !== undefined)
             .sort((a, b) => a.month! - b.month!);
@@ -132,7 +195,7 @@ describe("按时间排列", () => {
                 乙: { year: null },
             },
         });
-        const { x, undated } = time(chart, meaning(chart));
+        const { x, undated } = time(chart, meaning(chart), SHEET);
         const at = (title: string) => x[chart.paper(title)!.index];
         const [left, right] = undated!;
         for (const title of ["甲", "乙"]) {
@@ -145,9 +208,9 @@ describe("按时间排列", () => {
 
     it("都有日期时没有那一列；都没有日期时没有时间轴", () => {
         const dated = chartOf({ papers: { 甲: {}, 乙: {} } });
-        expect(time(dated, meaning(dated)).undated).toBeUndefined();
+        expect(time(dated, meaning(dated), SHEET).undated).toBeUndefined();
         const none = chartOf({ papers: { 甲: { year: null } } });
-        const layout = time(none, meaning(none));
+        const layout = time(none, meaning(none), SHEET);
         expect(layout.time).toBeUndefined();
         expect(layout.undated).toBeUndefined();
     });
@@ -185,7 +248,7 @@ describe("按引用排列", () => {
 
     it("行高跟着论文数走，再少的也写得下行首的名字", () => {
         const { chart } = surveyOf(300);
-        const { rows } = citation(chart);
+        const { rows, box } = citation(chart, SHEET);
         const sorted = [...rows!].sort(
             (a, b) => a.papers.length - b.papers.length,
         );
@@ -193,6 +256,9 @@ describe("按引用排列", () => {
             expect(sorted[i].height).toBeGreaterThanOrEqual(
                 sorted[i - 1].height - 1e-9,
             );
-        expect(sorted[0].height).toBeGreaterThan(0.08);
+        const [left, , right] = box;
+        expect(sorted[0].height / ((right - left) / SHEET.w)).toBeGreaterThan(
+            39.9,
+        );
     });
 });

@@ -65,15 +65,16 @@ export function Offer(props: { entry: Entry }) {
 
 /** 贴在标题旁边，一次说一篇；看某一组时只提适合这一组的 */
 export default function Suggestion(props: { desk: Desk }) {
-    const next = createMemo(() =>
-        props.desk
+    const next = createMemo(() => {
+        const group = props.desk.scope();
+        return props.desk
             .all()
             .find(({ paper }) =>
-                props.desk.scope()
-                    ? paper?.suggestion?.group_id === props.desk.scope()
+                group
+                    ? paper?.suggestion?.group_id === group
                     : !!paper?.suggestion,
-            ),
-    );
+            );
+    });
     return (
         <Show when={next()}>
             {(entry) => (

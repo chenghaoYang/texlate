@@ -8,7 +8,7 @@ import type { Model, Span } from "./model";
 import { clamp } from "./motion";
 import type { Player } from "./play";
 import { binOf, stripOf } from "./strip";
-import { s, spanText } from "./strings";
+import { monthText, s, spanText } from "./strings";
 
 type Edge = "from" | "to";
 const STEPS: Record<string, number> = {
@@ -60,7 +60,7 @@ export default function TimeStrip(props: {
         strip().bins.flatMap(({ span: [from] }, slot) =>
             from % 12 === 0 &&
             // 紧挨着「更早」和右边缘的放不下
-            slot > (strip().earlier ? 6 : 0) &&
+            !(strip().earlier && slot <= 6) &&
             slot < strip().bins.length * 0.97
                 ? [{ slot, text: s.year(from / 12) }]
                 : [],
@@ -132,7 +132,7 @@ export default function TimeStrip(props: {
         else select(a, clamp(b + step, a, last()));
     };
 
-    const monthText = (slot: number) => {
+    const slotText = (slot: number) => {
         const { bins, earlier } = strip();
         return earlier && slot === 0
             ? s.before(bins[1].span[0] / 12)
@@ -143,17 +143,15 @@ export default function TimeStrip(props: {
         const slot = over();
         const clock = model.clock();
         const span = model.span();
-        if (clock !== undefined) {
-            const month = Math.floor(clock);
+        if (clock !== undefined)
             return {
-                text: spanText([month, month]),
+                text: monthText(clock),
                 count: model.present().size,
                 rest: 0,
             };
-        }
         if (slot !== undefined && bins[slot])
             return {
-                text: monthText(slot),
+                text: slotText(slot),
                 count: bins[slot].papers.length,
                 rest: 0,
             };
@@ -186,7 +184,7 @@ export default function TimeStrip(props: {
                 aria-valuemin={0}
                 aria-valuemax={last()}
                 aria-valuenow={slot()}
-                aria-valuetext={monthText(slot())}
+                aria-valuetext={slotText(slot())}
                 onKeyDown={(e) => nudge(own.edge, e)}
             />
         );
@@ -194,7 +192,10 @@ export default function TimeStrip(props: {
 
     return (
         <section class="atlas-strip ui-glass" aria-label={s.strip}>
-            <div class="atlas-strip-reading">
+            <div
+                class="atlas-strip-reading"
+                classList={{ "is-now": model.clock() !== undefined }}
+            >
                 <strong>{reading().text}</strong>
                 <span>
                     {s.count(reading().count)}

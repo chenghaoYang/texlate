@@ -8,7 +8,7 @@
 import { RenderingCancelledException } from "pdfjs-dist";
 import { untrack } from "solid-js";
 import { currentPdfTheme } from "../../theme/palette";
-import { Inks, type Paper } from "./inks";
+import { Inks, type Paper } from "../../theme/inks";
 import { easel, release, watch, type Cover } from "./pictures";
 
 export { currentPdfTheme };
@@ -18,12 +18,17 @@ interface Rendering {
     cancel(delay?: number): void;
 }
 
+interface Annotation {
+    borderColor?: ArrayLike<number> | null;
+}
+
 export interface PdfPageRenderLike {
     render(params: {
         canvasContext?: CanvasRenderingContext2D;
         canvas?: HTMLCanvasElement;
         viewport?: { width: number; height: number };
     }): unknown;
+    getAnnotations?(params?: { intent?: string }): Promise<Annotation[]>;
     [PATCHED]?: boolean;
 }
 
@@ -67,6 +72,7 @@ function inksFor(paper: Paper): Inks {
 export function patchPdfPage(page: PdfPageRenderLike) {
     if (page[PATCHED]) return;
     page[PATCHED] = true;
+    recolourBorders(page);
     const render = page.render.bind(page);
     page.render = (params) => {
         const paper = untrack(currentPdfTheme);
@@ -91,6 +97,29 @@ export function patchPdfPage(page: PdfPageRenderLike) {
             } finally {
                 release(draft.canvas);
             }
+        });
+    };
+}
+
+/** 链接外面的框是网页的边框，不在画布上，给出去之前就换好 */
+function recolourBorders(page: PdfPageRenderLike) {
+    const annotations = page.getAnnotations?.bind(page);
+    if (!annotations) return;
+    page.getAnnotations = async (params) => {
+        const list = await annotations(params);
+        const paper = untrack(currentPdfTheme);
+        if (!paper) return list;
+        return list.map((item) => {
+            if (!item.borderColor) return item;
+            const [r = 0, g = 0, b = 0] = Array.from(
+                item.borderColor,
+                (v) => v / 255,
+            );
+            const swapped = inksFor(paper).swap([r, g, b]);
+            return {
+                ...item,
+                borderColor: swapped.map((v) => Math.round(v * 255)),
+            };
         });
     };
 }

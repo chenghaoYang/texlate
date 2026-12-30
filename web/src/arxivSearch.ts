@@ -5,6 +5,20 @@
 
 import { api, type DiscoverHit } from "./api/client";
 
+/** 接口最多收这么多个字 */
+const MOST = 200;
+
+/** 太长的只留开头，不留半个词 */
+function shorten(query: string): string {
+    const letters = [...query];
+    return letters.length > MOST
+        ? letters
+              .slice(0, MOST)
+              .join("")
+              .replace(/\s+\S*$/, "")
+        : query;
+}
+
 /**
  * 300ms 防抖发起 alphaXiv 快搜：空查询或被 gate 拦截时直接清空结果；
  * 通过序号丢弃过期响应，通过 alive 卸载守卫阻止卸载后更新状态。
@@ -31,7 +45,7 @@ export const createDebouncedAxSearch = (deps: {
             return;
         }
         searchTimer = window.setTimeout(() => {
-            api.discoverSearch(q)
+            api.discoverSearch(shorten(q))
                 .then((res) => {
                     if ((deps.alive?.() ?? true) && seq === searchSeq) {
                         deps.onResult(res);

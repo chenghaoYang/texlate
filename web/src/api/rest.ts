@@ -35,6 +35,8 @@ import {
     type FileManifest,
     type GlossaryTable,
     type Health,
+    type HighlightsChange,
+    type HighlightsResponse,
     type LibraryAction,
     type LibraryChange,
     type LibraryResponse,
@@ -522,7 +524,7 @@ export const api = {
         request<SlimReport>(`/tasks/slim${opts?.dry ? "?dry=1" : ""}`, {
             method: "POST",
         }),
-    // needs_auth 任务重试必须重带 X-Texlate-Key（BYOK 经 headers 透传）
+    // 用一次性密钥建的任务要重带密钥，其余用设置里的
     retry: (
         taskId: string,
         body?: { main?: string; options?: object },
@@ -565,6 +567,11 @@ export const api = {
 
     files: (taskId: string) =>
         request<FileManifest>(`/files/${encodeURIComponent(taskId)}`),
+    /** 在访达里选中这篇的译文，没有译成时是原来的文件 */
+    reveal: (taskId: string) =>
+        request(`/task/${encodeURIComponent(taskId)}/reveal`, {
+            method: "POST",
+        }),
     fileUrl(
         taskId: string,
         kind: FileKind,
@@ -599,6 +606,25 @@ export const api = {
                 keepalive: opts?.keepalive,
             },
         );
+    },
+
+    /** 两份 PDF 上标过的全部高亮，含旧版译文上的 */
+    highlights: (taskId: string) =>
+        request<HighlightsResponse>(
+            `/task/${encodeURIComponent(taskId)}/highlights`,
+        ),
+    /** 只交有变化的；keepalive 用在页面要关的时候 */
+    saveHighlights(
+        taskId: string,
+        change: HighlightsChange,
+        opts?: { keepalive?: boolean },
+    ) {
+        return request<void>(`/task/${encodeURIComponent(taskId)}/highlights`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(change),
+            keepalive: opts?.keepalive,
+        });
     },
 
     // ---------- discover：alphaXiv 代理面（上游挂 → 502，调用方整块隐藏） ----------

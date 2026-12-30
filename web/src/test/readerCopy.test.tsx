@@ -97,6 +97,10 @@ async function rightClick(at: Element, item: string) {
     await choose(item);
 }
 
+/** 整段要等重排稿读来才写进剪贴板 */
+const copied = (count: number) =>
+    vi.waitFor(() => expect(written).toHaveLength(count));
+
 beforeEach(() => {
     written = [];
     window.location.hash = `#/reader/${TID}`;
@@ -127,7 +131,7 @@ describe("重排里选中文字", () => {
         await open("reading");
         select(lines()[0], lines()[1]);
         press("c");
-        await flush();
+        await copied(1);
         expect(written).toEqual(["下一段。\n\n设 $x^2$ 很小。"]);
         expect(systemCopy(lines()[0])).toBe(written[0]);
     });
@@ -145,10 +149,12 @@ describe("重排里选中文字", () => {
         select(lines()[0], lines().at(-1)!);
         await vi.waitFor(() => expect($$(".floatbar button")).not.toEqual([]));
         await choose("复制双语对照", $$(".floatbar")[0]);
+        await copied(1);
         const passages = written[0].split("\n\n");
         expect(passages.slice(0, 2)).toEqual(["Next one.", "下一段。"]);
         expect(passages.slice(-2)).toEqual(["MARS is fast.", "MARS 很快。"]);
         await choose("复制 LaTeX", $$(".floatbar")[0]);
+        await copied(2);
         expect(mocks.taskLatex).toHaveBeenCalledWith(TID, {
             seqs: [1, 0, 2],
             mode: "whole",
@@ -163,11 +169,15 @@ describe("右键复制一段", () => {
         const zh = "设 $x^2$ 很小。\n$$E = mc^2 \\tag{1}$$\n完。";
         const en = "Let $x^2$ be small.\n$$E = mc^2 \\tag{1}$$\nDone.";
         await rightClick(lines()[1], "复制译文");
+        await copied(1);
         await rightClick(lines()[1], "复制原文");
+        await copied(2);
         await rightClick(lines()[1], "复制双语段");
+        await copied(3);
         expect(written).toEqual([zh, en, `${en}\n\n${zh}`]);
         // 点在公式上，说的也是这一段
         await rightClick($$(".read-math")[0], "复制译文");
+        await copied(4);
         expect(written.at(-1)).toBe(zh);
     });
 
@@ -176,6 +186,7 @@ describe("右键复制一段", () => {
         const named = $$(".pane-html[data-side=translated] [data-chunk='2']");
         expect(text(named[0])).not.toContain("MARS");
         await rightClick(named[0], "复制双语段");
+        await copied(1);
         expect(written).toEqual(["MARS is fast.\n\nMARS 很快。"]);
     });
 
@@ -183,6 +194,7 @@ describe("右键复制一段", () => {
         await open("split", [BLOCKS[0]]);
         const [first] = $$(".pane-html[data-side=translated] [data-chunk='0']");
         await rightClick(first, "复制译文");
+        await copied(1);
         expect(written).toEqual(["设 $x^2$ 很小。"]);
     });
 });

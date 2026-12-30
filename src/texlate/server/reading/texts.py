@@ -7,15 +7,16 @@ r"""源码区间 → 双语文字：译块用译文，译块之间的零散文�
 from __future__ import annotations
 
 import re
+from string import ascii_uppercase
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.core.nets import PH_RX
 from texlate.latex.chars import ws_skip
 from texlate.server.reading.brackets import match_brace, match_bracket
+from texlate.server.reading.counters import fill
 from texlate.server.reading.fragments import Chunk, Inline
 from texlate.server.reading.inline import trim, unmask
 from texlate.server.reading.limits import check
-from texlate.server.reading.macros import definition_spans
 from texlate.server.reading.mathrows import numbered_in
 
 if TYPE_CHECKING:
@@ -28,8 +29,10 @@ if TYPE_CHECKING:
 type Text = dict[str, Any]
 
 _ENVIRONMENT: Final = re.compile(r"\s*\\begin\s*\{([a-z]+)\}")
-_MARK: Final = re.compile(r"\[\[TEXLATE_(CHUNK|HEAD|EQ)_(\d{1,9})\]\]")
+_MARK: Final = re.compile(r"\[\[TEXLATE_(CHUNK|ARG[A-I]|EQ)_(\d{1,9})\]\]")
 _BRACKETS: Final = {"[": match_bracket, "{": match_brace}
+#: 一条命令或一个环境最多有这么多个参数。
+_MAX_ARGUMENTS: Final = 9
 
 
 class TextReader:
@@ -44,8 +47,8 @@ class TextReader:
         self.paper = paper
         self.rows = rows
         self.used: set[int] = set()
-        #: 开头那组括号已经作为标题另外取走的译块。
-        self._headless: set[int] = set()
+        #: 从参数里开始的译块 → 开头有几组括号是参数，不算正文。
+        self._arguments: dict[int, int] = {}
         #: 不随正文显示的区间，例如题注与作者栏；读取它们内部时不受影响。
         self.hidden: list[Span] = []
         #: 带编号的公式：起点 → （终点，各行编号）。
@@ -79,14 +82,30 @@ class TextReader:
     def argument(self, span: Span) -> str:
         """参数里的文字，写法同 ``compose``；``span`` 不含两端的括号。
 
-        译块常从参数的括号开始、一直写到正文，例如定理的 ``[标题]`` 后面接着内容。
-        这时只取开头那组括号，余下的留给之后读取的正文。
+        它在一个写到正文里去的译块开头时，只取它那组括号，见 ``after``。
         """
-        chunk = next(iter(self.paper.chunks_in(span[0] - 1, span[0])), None)
-        if chunk is None:
-            return self.compose(*span)
-        self._headless.add(chunk.seq)
-        return mark("HEAD", chunk.seq)
+        opening = span[0] - 1
+        if chunk := self.paper.chunk_at(opening):
+            before = self.paper.source.shown[chunk.start : opening]
+            groups, rest = _split_groups(before, _MAX_ARGUMENTS - 1)
+            if not rest.strip():
+                return mark(f"ARG{ascii_uppercase[len(groups)]}", chunk.seq)
+        return self.compose(*span)
+
+    def after(self, start: int, end: int) -> int:
+        """参数占着 ``start`` 到 ``end``，返回正文从哪里读起。
+
+        译块常从参数的括号开始、一直写到正文，例如定理的 ``[标题]`` 后面接着内容。
+        这时从译块读起，它开头那几组括号不算正文。
+        """
+        for chunk in self.paper.chunks_in(start, end):
+            arguments = self.paper.source.shown[chunk.start : end]
+            self._arguments[chunk.seq] = len(
+                _split_groups(arguments, _MAX_ARGUMENTS)[0]
+            )
+            if chunk.end > end:
+                return chunk.start
+        return end
 
     def read(self, tex: str) -> Text | None:
         """解析 ``compose`` 写出的文字。"""
@@ -110,10 +129,7 @@ class TextReader:
             return ""
         source = self.paper.source
         cuts = [(a, b, " ") for a, b in holes if a < end and b > start]
-        cuts += [
-            (start + a, start + b, "")
-            for a, b in definition_spans(source.view[start:end])
-        ]
+        cuts += [(a, b, "") for a, b in source.definitions(start, end)]
         cuts += [
             (at, stop, mark("EQ", at))
             for at, (stop, _) in self.equations.items()
@@ -126,10 +142,7 @@ class TextReader:
                 parts += (source.shown[pos : max(a, pos)], shown)
                 pos = b
         parts.append(source.shown[pos:end])
-        text = "".join(parts)
-        for name, value in source.counts(end).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
-        return text
+        return fill("".join(parts), self.paper.outline.counts_at(end))
 
     def _marks(self, tex: str) -> list[tuple[str, int]]:
         """``compose`` 写进 ``tex`` 的记号，按先后给出种类与序号（或公式的起点）。"""
@@ -160,11 +173,14 @@ class TextReader:
         row = self.rows.get(seq, {})
         original = self.paper.source.shown[placed.start : placed.end]
         text = str(row.get(lang) or row.get("en") or original)
-        if seq in self._headless:
-            head, rest = _split_head(text)
-            text = head if kind == "HEAD" else rest
+        if kind == "CHUNK":
+            _, text = _split_groups(text, self._arguments.get(seq, 0))
+        else:
+            index = ascii_uppercase.index(kind[-1])
+            groups, _ = _split_groups(text, index + 1)
+            text = "".join(groups[index:])
         numbers = self._chunk_equations(seq, row)
-        counts = self.paper.source.counts(placed.end)
+        counts = self.paper.outline.counts_at(placed.end)
         return self.paper.reader.parse(text, row.get("ph"), numbers, counts=counts)
 
     def _chunk_equations(
@@ -172,7 +188,11 @@ class TextReader:
     ) -> dict[str, Sequence[str]]:
         """译块里公式占位符各行的编号：按原文先后与源码里带编号的公式环境一一对应。"""
         table: Mapping[str, str] = row.get("ph") or {}
-        blocks = {key for key in table if key.startswith("[[DMATH")}
+        blocks = {
+            key: numbered_in(self.paper.reader.formula(tex))
+            for key, tex in table.items()
+            if key.startswith("[[DMATH")
+        }
         if not blocks:
             return {}
         chunk = self.paper.placed[seq]
@@ -185,7 +205,7 @@ class TextReader:
         )
         order = PH_RX.findall(unmask(str(row.get("en") or ""), table, blocks))
         return {
-            key: [n for _ in range(numbered_in(table[key])) for n in next(numbers, ())]
+            key: [n for _ in range(blocks[key]) for n in next(numbers, ())]
             for key in order
             if key in blocks
         }
@@ -197,7 +217,7 @@ class TextReader:
 
 
 def mark(kind: str, at: int) -> str:
-    """``compose`` 里的记号：译块 ``CHUNK``、译块开头的括号 ``HEAD``、公式 ``EQ``。
+    """``compose`` 里的记号：译块 ``CHUNK``，它开头的括号 ``ARGA``、``ARGB``……，公式 ``EQ``。
 
     名字带上程序名，论文里写着 ``[[CHUNK_1]]`` 这样的字才不会认错。
     """
@@ -223,12 +243,18 @@ def _environment_end(view: str, at: int) -> int:
     return end + len(close) if end >= 0 else at
 
 
-def _split_head(text: str) -> tuple[str, str]:
-    """拆出开头的一组括号；开头不是括号时第一项为空。"""
-    at = ws_skip(text, 0)
-    match = None if PH_RX.match(text, at) else _BRACKETS.get(text[at : at + 1])
-    end = match(text, at) if match else None
-    return (text[at + 1 : end - 1], text[end:]) if end else ("", text)
+def _split_groups(text: str, count: int) -> tuple[list[str], str]:
+    """拆出开头连着的至多 ``count`` 组括号，返回（各组的内容，余下的文字）。"""
+    groups: list[str] = []
+    while len(groups) < count:
+        at = ws_skip(text, 0)
+        match = None if PH_RX.match(text, at) else _BRACKETS.get(text[at : at + 1])
+        end = match(text, at) if match else None
+        if end is None:
+            break
+        groups.append(text[at + 1 : end - 1])
+        text = text[end:]
+    return groups, text
 
 
 def _unwrap(parts: list[Inline]) -> list[Inline]:

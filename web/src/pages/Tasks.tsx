@@ -13,9 +13,9 @@ import { loadSaved } from "../explore/papers";
 import { createActions } from "../library/actions";
 import Collection from "../library/Collection";
 import ContinueReading from "../library/ContinueReading";
-import { coverElement, createDesk, keepPlace, readable } from "../library/desk";
+import { coverElement, createDesk } from "../library/desk";
 import Editions from "../library/Editions";
-import { stateOf, titleOf } from "../library/entries";
+import { titleOf, type State } from "../library/entries";
 import { draftGroup } from "../library/filing";
 import FilterBar from "../library/FilterBar";
 import { hints } from "../library/hints";
@@ -24,8 +24,8 @@ import InsightPanel from "../insight/InsightPanel";
 import Nothing from "../library/Nothing";
 import PaperInfo from "../library/PaperInfo";
 import { keyOf } from "../library/paperCommands";
+import { keepPlace } from "../library/place";
 import RecentlyDeleted from "../library/RecentlyDeleted";
-import SearchField from "../library/SearchField";
 import { pickAll } from "../library/selection";
 import SelectionBar from "../library/SelectionBar";
 import {
@@ -33,11 +33,13 @@ import {
     keepShelfFresh,
     REVIEW,
     shelf,
+    states,
     UNFILED,
 } from "../library/shelf";
 import { a, s } from "../library/strings";
+import { canStudy } from "../library/study";
 import Suggestion from "../library/Suggestion";
-import { trash } from "../library/trash";
+import { loadTrash, trash } from "../library/trash";
 import { measure, slim, spare } from "../library/upkeep";
 import { layout, LAYOUTS, zoom } from "../library/view";
 import { keepTime } from "../library/when";
@@ -49,6 +51,7 @@ import { provideCommands, type Command } from "../ui/commands";
 import { edgeScroll } from "../ui/edgeScroll";
 import { showMenu, type MenuEntry } from "../ui/menu";
 import PageHeader from "../ui/PageHeader";
+import SearchField from "../ui/SearchField";
 import "../styles/library.css";
 
 const VIEW_ICON = { covers: "grid", list: "list" } as const;
@@ -68,7 +71,13 @@ export default function Tasks() {
     keepPlace(() => page, desk);
     onMount(() => {
         void taskStore.ensureFresh();
-        if (!settingsStore.serverMode()) void loadSaved();
+        // 服务是不是在这台电脑上、有没有访达，问过才知道
+        if (!settingsStore.loaded()) void settingsStore.refresh();
+        if (!settingsStore.serverMode()) {
+            void loadSaved();
+            // 删掉的论文不算在「稍后读」里，要知道是哪些
+            void loadTrash().catch(() => {});
+        }
         onCleanup(actions.closeAll);
         onCleanup(edgeScroll(page));
         // 从别的页面回来时，方向键直接可用
@@ -84,38 +93,33 @@ export default function Tasks() {
             : desk.scope() === REVIEW
               ? s.review
               : s.library);
+    const papersIn = (state: State) => {
+        const now = states();
+        return desk.inScope().filter(({ id }) => now.get(id) === state);
+    };
     const note = createMemo(() => {
-        const papers = desk.inScope();
-        const count = (state: string) =>
-            papers.filter((entry) => stateOf(entry) === state).length;
-        if (!papers.length) return "";
+        const papers = desk.inScope().length;
+        if (!papers) return "";
         if (desk.scope() === REVIEW) return s.reviewNote;
         const tidying = shelf.pending >= WORTH_SAYING;
+        // 读到哪里也是整理时才知道的
+        const reading = tidying ? 0 : papersIn("reading").length;
+        const active = papersIn("active").length;
         return [
-            s.total(papers.length),
-            // 读到哪里也是整理时才知道的
-            !tidying && count("reading")
-                ? s.totalReading(count("reading"))
-                : "",
-            count("active") ? s.totalActive(count("active")) : "",
+            s.total(papers),
+            reading ? s.totalReading(reading) : "",
+            active ? s.totalActive(active) : "",
             tidying ? s.tidying(shelf.pending) : "",
         ]
             .filter(Boolean)
             .join(s.of);
     });
-    const failed = createMemo(() =>
-        desk.inScope().filter((entry) => stateOf(entry) === "failed"),
-    );
-    const readablePapers = createMemo(() =>
-        desk
-            .all()
-            .filter(
-                (entry) =>
-                    readable(entry) &&
-                    entry.task.published_rev &&
-                    entry.task.kind !== "arxiv_html",
-            ),
-    );
+    /** 库里还没有论文，正在存过的里面找。平时那块牌子上写着去处，不必再列筛选 */
+    const seekingKept = () =>
+        desk.outside().length > 0 &&
+        (desk.tags().size > 0 || !!desk.query().trim());
+    const failed = createMemo(() => papersIn("failed"));
+    const studied = createMemo(() => desk.all().filter(canStudy));
 
     const more = (): MenuEntry[] => [
         {
@@ -262,17 +266,25 @@ export default function Tasks() {
                 tools={
                     <>
                         <SearchField
-                            desk={desk}
+                            value={desk.query()}
+                            onSearch={desk.search}
+                            label={
+                                group() ? s.searchIn(group()!.name) : s.search
+                            }
+                            hint={s.searchHint}
                             ref={(focus) => (focusSearch = focus)}
-                            leave={() => list()?.focus({ preventScroll: true })}
+                            leave={() => {
+                                desk.flush();
+                                list()?.focus({ preventScroll: true });
+                            }}
                         />
                         <Show
                             when={
                                 !settingsStore.serverMode() &&
-                                readablePapers().length > 0
+                                studied().length > 0
                             }
                         >
-                            <InsightBatch papers={readablePapers()} />
+                            <InsightBatch papers={studied()} />
                         </Show>
                         <div
                             class="ui-tools"
@@ -321,14 +333,14 @@ export default function Tasks() {
                     </>
                 }
             />
-            <Show when={!desk.scope() && !desk.filtered()}>
+            <Show when={!desk.scope() && !desk.query().trim()}>
                 <ContinueReading desk={desk} actions={actions} />
             </Show>
             <Show
                 when={taskStore.state.loaded || taskStore.state.loadError}
                 fallback={<div class="lib-waiting" aria-hidden="true" />}
             >
-                <Show when={desk.inScope().length}>
+                <Show when={desk.inScope().length || seekingKept()}>
                     <FilterBar desk={desk} />
                 </Show>
                 <Show

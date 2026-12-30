@@ -218,6 +218,22 @@ describe("开始与写作途中", () => {
     });
 });
 
+describe("整页只有一段话可说时居中，不照文章排", () => {
+    const failed = { status: "error", error: "额度用完了" } as const;
+    it.each([
+        ["还没写过", {}, true],
+        ["没写成，什么都没留下", { draft: writing(failed) }, true],
+        ["没写成，但写好了一节", { draft: reading(failed) }, false],
+        ["正在写，第一段还没来", { draft: writing() }, false],
+        ["还没写过，但问过问题", { thread: [turn("代价多大？")] }, false],
+    ])("%s", async (_, given, centred) => {
+        serveInsight(given);
+        await open();
+        const page = document.querySelector(".insight-page")!;
+        expect(page.classList.contains("blank")).toBe(centred);
+    });
+});
+
 describe("停下、没写成与重写", () => {
     it("一开始就没读到时说明原因，点再试一次就能看", async () => {
         const server = serveInsight({ reading: reading() });
@@ -397,18 +413,33 @@ describe("停下、没写成与重写", () => {
         });
     });
 
-    it("只读到摘要、有几页是扫描图、去掉了几处，都如实写明", async () => {
+    it("只读到摘要、有几页是扫描图，都如实写明", async () => {
         serveInsight({
-            reading: reading({
-                abstract_only: true,
-                unread: [3, 4],
-                dropped: 2,
-            }),
+            reading: reading({ abstract_only: true, unread: [3, 4] }),
         });
         await open();
         const notes = words(".insight-aside").join();
-        for (const note of [s.abstractOnly, s.unread([3, 4]), s.dropped(2)])
+        for (const note of [s.abstractOnly, s.unread([3, 4])])
             expect(notes).toContain(note);
+    });
+
+    it("没通过核对的和格式不对的分开说，没有的那样不提", async () => {
+        serveInsight({
+            reading: reading({ dropped: 2, garbled: 1 }),
+            thread: [
+                turn("都有的", { dropped: 1, garbled: 3 }),
+                turn("只有一样的", { garbled: 1 }),
+                turn("都没有的"),
+            ],
+        });
+        await open();
+        const [, ...notes] = words("footer.insight-aside p");
+        expect(notes).toEqual([s.dropped(2), s.garbled(1)]);
+        expect(words(".insight-turn > .insight-aside")).toEqual([
+            s.dropped(1),
+            s.garbled(3),
+            s.garbled(1),
+        ]);
     });
 });
 

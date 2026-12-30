@@ -11,13 +11,15 @@ import {
 } from "solid-js";
 import {
     api,
-    errText,
+    ApiError,
     type AtlasAction,
     type AtlasState,
 } from "../../api/client";
+import { reachable } from "../../api/reach";
 import { currentLang } from "../../i18n";
 import { canRead } from "../../library";
 import { keepShelfFresh, shelf } from "../../library/shelf";
+import { sh } from "../../shell/strings";
 import { settingsStore } from "../../stores/settings";
 import { taskStore } from "../../stores/tasks";
 import { toast } from "../../stores/toastStore";
@@ -41,16 +43,24 @@ const slim = ({ atlas, job }: AtlasState) => ({
     atlas: () => atlas,
 });
 
+/** 服务答复了原因就照着说；没有答复时浏览器给的是一句英文，换成自己的话 */
+const reason = (cause: unknown): string =>
+    cause instanceof ApiError ? cause.detail : sh.broken.offline;
+const read = async () => {
+    try {
+        return slim(await api.atlas());
+    } catch (cause) {
+        throw new Error(reason(cause), { cause });
+    }
+};
+
 /** 最近画好的一张。离开再回来时马上就有，读到的还是这一版就不用重算 */
 let latest: { version: number; survey: Survey } | undefined;
 /** 上一次提示过的画图错误。作业会一直记着它，离开再回来时不重复说 */
 let told = "";
 
 export default function AtlasPage() {
-    const state = createPolled(
-        async () => slim(await api.atlas()),
-        ({ job }) => job.status === "running",
-    );
+    const state = createPolled(read, ({ job }) => job.status === "running");
     void state.refresh();
     void taskStore.ensureFresh();
     keepShelfFresh();
@@ -110,8 +120,8 @@ export default function AtlasPage() {
         try {
             state.accept(slim(await api.editAtlas({ action })));
         } catch (cause) {
-            if (drawn()) toast.err(errText(cause));
-            else setRefused(errText(cause));
+            if (drawn()) toast.err(reason(cause));
+            else setRefused(reason(cause));
         } finally {
             setAsking(false);
         }
@@ -172,6 +182,16 @@ export default function AtlasPage() {
 
     /** 接口没有答复；画图本身出错时原因在作业里 */
     const cut = () => state.error() || refused();
+    // 服务断开过又连上了，不用人去点
+    createEffect(
+        on(
+            reachable,
+            (up) => {
+                if (up && state.error()) void state.refresh();
+            },
+            { defer: true },
+        ),
+    );
     const why = createMemo((): Blankness => {
         if (
             running() ||

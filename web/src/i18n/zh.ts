@@ -109,7 +109,6 @@ export const t = {
         findPrev: "上一个",
         findNext: "下一个",
         findClose: "关闭查找",
-        annotLeaveConfirm: "当前有未保存的高亮批注，确定离开吗？",
         findNone: "无匹配",
         highlightAll: "全部高亮",
         matchCase: "区分大小写",

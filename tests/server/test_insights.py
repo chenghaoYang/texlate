@@ -78,7 +78,7 @@ def test_early_files_are_shown_as_blocks_without_losing_a_word(
     assert (reading["legacy"], reading["pages"]) == (True, 22)
     # 金额和尖括号在正文语法里有特殊含义，须转义后原样显示。
     assert (
-        r"每回合 \$0.067, 对照 \$0.192, 用 \<mull> 词元"
+        r"每回合 \$0.067，对照 \$0.192，用 \<mull> 词元"
         in (block(reading, "method")["text"])
     )
     evidence = block(reading, "evidence")
@@ -172,7 +172,7 @@ def test_blocks_appear_while_the_agent_is_still_writing(
         "evidence",
         "trust",
     ]
-    assert state["reading"]["followups"] == ["LVBench 为什么下降?", "蒸馏要多少卡时?"]
+    assert state["reading"]["followups"] == ["LVBench 为什么下降？", "蒸馏要多少卡时？"]
 
 
 def test_the_wait_before_the_first_word_shows_how_much_was_thought(
@@ -550,7 +550,7 @@ def test_questions_need_no_reading_and_a_retry_replaces_the_failed_turn(
     assert paper.get()["reading"] is None
     paper.post("ask", "比谁快?")
     paper.wait(lambda s: s["thread"][-1]["status"] == "done")
-    assert "问: 多快?\n答: 532.3 ms。" in agent.prompts[-1]
+    assert "问：多快?\n答：532.3 ms。" in agent.prompts[-1]
 
 
 def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(

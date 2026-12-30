@@ -58,7 +58,8 @@
 .choose-piece:active {
     scale: 0.985;
 }
-/* 块与块紧挨着，焦点环画在里面、压在图案上；垫一圈底色，染了色也看得清 */
+/* 块与块紧挨着，焦点环画在里面、压在图案上；垫一圈底色，染了色也看得清。
+   圆角与整张纸相同，落在四个角上也不断开 */
 .choose-piece:focus-visible {
     outline: none;
 }
@@ -67,6 +68,7 @@
     position: absolute;
     inset: 0;
     z-index: 2;
+    border-radius: var(--radius-card);
     outline: var(--ring);
     outline-offset: -3px;
     box-shadow: inset 0 0 0 4px var(--paper);

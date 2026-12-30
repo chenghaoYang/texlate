@@ -102,6 +102,24 @@ describe("FindBar", () => {
         });
     });
 
+    it("用回车选定拼音候选词时，不跳到下一处", () => {
+        mount();
+        type("zhuyi");
+        const enter = (more: object) =>
+            input().dispatchEvent(
+                new KeyboardEvent("keydown", {
+                    key: "Enter",
+                    bubbles: true,
+                    ...more,
+                }),
+            );
+        enter({ isComposing: true });
+        enter({ keyCode: 229 });
+        expect(bus.dispatch).not.toHaveBeenCalled();
+        enter({});
+        expect(bus.dispatch).toHaveBeenCalledTimes(1);
+    });
+
     it("选项变更即时派发——highlightallchange 携带新 hlAll 态", () => {
         mount();
         document.body

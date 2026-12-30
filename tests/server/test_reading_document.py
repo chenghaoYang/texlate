@@ -9,7 +9,7 @@ from functools import partial
 from http import HTTPStatus
 from itertools import pairwise
 from time import thread_time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import mk_task_row, reg_artifact, store_call
@@ -18,7 +18,7 @@ from reading_kit import read_paper, said, scan_paper, sketch, write_paper
 from texlate.pipeline.tex_base import parse_base
 from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import limits
-from texlate.server.reading.document import build_document
+from texlate.server.reading.document import build_document, walk
 from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import open_paper
 
@@ -53,9 +53,82 @@ def test_floats_follow_the_paragraph_they_interrupt(tmp_path: Path) -> None:
     assert lines[2:] == ["figure 1: 译The first picture."]
 
 
+def test_paragraphs_using_the_papers_own_commands_stay_apart(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\point{{Small models}} {LONG}\n\n\\point{{Large models}} {LONG}\n\n{LONG}",
+        "\\newcommand{\\point}[1]{\\textbf{Finding: #1.}}",
+    )
+    assert lines == [
+        f"Finding: Small models. {LONG}",
+        f"Finding: Large models. {LONG}",
+        f"译{LONG}",
+    ]
+
+
+def test_table_notes_keep_their_marks(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\begin{table}\\begin{threeparttable}\\caption{A caption with words.}\n"
+        "\\begin{tabular}{ll}a & b\\tnote{1}\\\\ c & d\\end{tabular}\n"
+        "\\begin{tablenotes}\\small\\item[1] A note about the table.\\end{tablenotes}"
+        "\\end{threeparttable}\\end{table}",
+    )
+    assert lines == [
+        "table 1: 译A caption with words.",
+        "  a | b1",
+        "  c | d",
+        "  EN 1",
+        "    EN A note about the table.",
+    ]
+
+
 def test_low_level_headings_open_the_paragraph(tmp_path: Path) -> None:
     lines = _lines(tmp_path, f"\\section{{A}}\n\\paragraph{{Roots}} {LONG}")
     assert lines[1].startswith("译Roots: 译Every sentence")
+
+
+@pytest.mark.parametrize(
+    ("following", "shown"),
+    [
+        (
+            f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}",
+            ["译Setup.: ", "-", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            f"\\begin{{quote}}{LONG}\\end{{quote}}",
+            ["译Setup.: ", "quote", f"  译{LONG}", f"译After. {LONG}"],
+        ),
+        (
+            "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}",
+            ["figure 1: 译A picture.", f"译Setup.: 译After. {LONG}"],
+        ),
+        ("\\section{Next}", ["译Setup.: ", "# 1 译Next", f"译After. {LONG}"]),
+    ],
+    ids=["list", "quote", "figure", "heading"],
+)
+def test_low_level_headings_come_before_what_follows_them(
+    tmp_path: Path, following: str, shown: list[str]
+) -> None:
+    body = f"\\paragraph{{Setup.}}\\label{{s}}\n{following}\nAfter. {LONG}"
+    assert _lines(tmp_path, body) == shown
+
+
+def test_a_low_level_heading_without_text_is_kept(tmp_path: Path) -> None:
+    lines = _lines(tmp_path, f"{LONG}\n\n\\paragraph{{To be continued.}}")
+    assert lines == [f"译{LONG}", "译To be continued.: "]
+
+
+def test_sections_move_down_a_level_only_inside_a_part(tmp_path: Path) -> None:
+    lines = _lines(tmp_path / "book", r"\part{First}\section{Why}\subsection{Goal}")
+    assert lines == ["# I 译First", "## 1 译Why", "### 1.1 译Goal"]
+    lines = _lines(
+        tmp_path / "paper",
+        r"\section{Why}\subsection{Goal}\appendix\part{Appendix}\section{Proofs}",
+    )
+    assert lines == ["# 1 译Why", "## 1.1 译Goal", "# I 译Appendix", "# A 译Proofs"]
 
 
 def test_footnotes_stay_inside_their_paragraph(tmp_path: Path) -> None:
@@ -128,6 +201,25 @@ def test_equation_numbers_stay_in_step_inside_a_paragraph(
     )
 
 
+@pytest.mark.parametrize(
+    "shorthand",
+    [
+        r"\newcommand{\be}{\begin{equation}}\newcommand{\ee}{\end{equation}}",
+        r"\def\be#1\ee{\begin{equation}#1\end{equation}}",
+    ],
+)
+def test_formulas_written_in_shorthand_keep_their_numbers(
+    tmp_path: Path, shorthand: str
+) -> None:
+    (line,) = _lines(
+        tmp_path,
+        f"{LONG}\n\\be a\\label{{a}}\\ee and \\be b\\label{{b}}\\ee\n"
+        f"as told by \\eqref{{b}}. {LONG}",
+        shorthand,
+    )
+    assert line == f"译{LONG} [a#1] and [b#2] as told by <(2)>. {LONG}"
+
+
 def test_formulas_show_numbers_for_references_and_no_row_spacing(
     tmp_path: Path,
 ) -> None:
@@ -196,7 +288,7 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
         tmp_path,
         "\\definecolor{ink}{rgb}{0,0,1}\\vskip 0.1in\\parskip=3pt plus 1pt "
         "\\crefalias{section}{appendix}\\setlength{\\tabcolsep}{4pt}\n\n"
-        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\n\n"
+        f"{LONG}\\hspace{{2em}}\\allowdisplaybreaks[2]\\acknowledgments\n\n"
         "\\addcontentsline{toc}{section}{Hidden}\\hspace{-3pt}"
         "The next paragraph follows with nothing in between them.",
     )
@@ -204,6 +296,34 @@ def test_layout_commands_leave_no_trace(tmp_path: Path) -> None:
         f"译{LONG}",
         "译The next paragraph follows with nothing in between them.",
     ]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "\\newenvironment{hint}[1][Hint]{\\begin{quote}\n\n #1}{\\end{quote}}",
+        r"\NewDocumentEnvironment{hint}{m}{\begin{quote}#1}{\end{quote}}",
+        r"\newtheorem*{note}{Note}\newtheorem{claim}{Claim}[section]",
+        r"\newtcolorbox{prompt}[2][]{colback=gray, title=#2, #1}",
+        r"\lstdefinestyle{mine}{frame=tb}\lstdefinelanguage{mine}{keywords={a}}",
+        r"\newcolumntype{L}[1]{>{\raggedright}p{#1}}",
+        r"\newlength\gap\setlength\gap{2pt}\newif\ifdraft",
+        r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Prompt}",
+        r"\titleformat{\section}{\bfseries}{Part \thesection}{1em}{}",
+        r"\titlespacing*{\section}{0pt}{1ex}{1ex}\pagenumbering{arabic}",
+        r"\pagestyle{fancy}\fancyhead[L]{Draft}\lhead{Preprint}\cfoot{\thepage}",
+        r"\newcommand{\plot}{\section{One}\includegraphics{a}}",
+        r"\newcommand{\more}{\renewcommand{\thefigure}{S\arabic{figure}}}\more",
+    ],
+)
+def test_definitions_in_the_text_print_nothing(tmp_path: Path, definition: str) -> None:
+    document = read_paper(
+        tmp_path,
+        f"{LONG}\n\n{definition}\n{LONG}",
+        translate=lambda english: english.replace("Every", "译Every"),
+        a_png="",
+    )
+    assert sketch(document["blocks"]) == [f"译{LONG}"] * 2
 
 
 def test_text_spanning_both_columns_is_read_like_any_other(tmp_path: Path) -> None:
@@ -290,6 +410,12 @@ def test_lists_keep_their_levels_marks_and_labels(tmp_path: Path) -> None:
             [],
             id="items commented out",
         ),
+        pytest.param(
+            f"\\begin{{sloppypar}}{LONG}\\begin{{stuff}}\\item {LONG}"
+            f"\\item[Two] {LONG}\\end{{stuff}}{LONG}\\end{{sloppypar}}",
+            [f"译{LONG}", "-", f"  译{LONG}", "译Two", f"  {LONG}", f"译{LONG}"],
+            id="environment nobody defined",
+        ),
     ],
 )
 def test_lists_without_items_of_their_own_keep_their_content(
@@ -317,6 +443,102 @@ def test_theorems_and_proofs_carry_names_numbers_and_titles(tmp_path: Path) -> N
     ]
 
 
+@pytest.mark.parametrize(
+    ("signature", "arguments", "title"),
+    [
+        ("[1]{colback=#1}", "{red}", ""),
+        ("[2]{title=#1,colback=#2}", "{Hint}{red}", "Hint"),
+        ("[2]{title=#2,colback=#1}", "{red}{Hint}", "Hint"),
+        ("[2][blue]{title=#2,colback=#1}", "[red]{Hint}\n", "Hint"),
+    ],
+)
+def test_arguments_of_boxes_do_not_leak_into_the_text(
+    tmp_path: Path, signature: str, arguments: str, title: str
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{arguments}{LONG}\\end{{hint}}\n\n"
+        f"\\begin{{spacing}}{{1.2}}{LONG}\\end{{spacing}}",
+        rf"\usepackage{{tcolorbox}}\newtcolorbox{{hint}}{signature}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == [
+        f"box EN {title}" if title else "box",
+        f"  EN {LONG}",
+        f"EN {LONG}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("definition", "argument", "opening"),
+    [
+        (
+            r"\newenvironment{hint}[1]{\begin{quote}\small\textbf{#1.} }{\end{quote}}",
+            "{Small models win}",
+            ["quote", f"  EN *Small models win.*: EN {LONG}"],
+        ),
+        (
+            (
+                r"\newcounter{hint}\newenvironment{hint}[1][Note]{\stepcounter{hint}"
+                r"\begin{mdframed}\textbf{#1 \thehint.} \itshape}{\end{mdframed}}"
+            ),
+            "",
+            ["box", f"  EN *Note 1.*: EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}[1]{\begin{proof}[Proof of #1]}{\end{proof}}",
+            "{the claim}",
+            ["proof EN Proof of the claim", f"  EN {LONG}"],
+        ),
+        (
+            r"\newtcolorbox{hint}[1][Note]{title=\faIcon{pen} #1}",
+            "",
+            ["box EN pen Note", f"  EN {LONG}"],
+        ),
+        (
+            r"\newenvironment{hint}{\begin{quote}\unknown{4pt}Hint. }{\end{quote}}",
+            "",
+            ["quote", f"  EN {LONG}"],
+        ),
+    ],
+    ids=["argument", "number and default", "proof", "box title", "unknown command"],
+)
+def test_words_written_by_an_environment_come_before_its_content(
+    tmp_path: Path, definition: str, argument: str, opening: list[str]
+) -> None:
+    doc = read_paper(
+        tmp_path,
+        f"\\begin{{hint}}{argument}{LONG}\\end{{hint}}",
+        rf"\usepackage{{tcolorbox}}{definition}",
+        translate=str,
+    )
+    assert sketch(doc["blocks"]) == opening
+
+
+def test_boxed_theorems_carry_names_numbers_titles_and_labels(tmp_path: Path) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\section{Results}"
+        f"\\begin{{finding}}{{A title}}{{one}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{finding}}{{}}{{}}\\label{{two}}{LONG}\\end{{finding}}\n\n"
+        f"\\begin{{advice}}{{Another title}}{{one}}{LONG}\\end{{advice}}\n\n"
+        f"See \\cref{{fi:one}}, \\ref{{two}} and \\ref{{ad:one}}. {LONG}",
+        r"\usepackage{tcolorbox}"
+        r"\newtcbtheorem[number within=section]{finding}{Finding}"
+        r"{colback=white,fonttitle={\bfseries}}{fi}"
+        r"\newtcbtheorem[use counter from=finding]{advice}{Advice}{}{ad}",
+    )
+    assert lines[1:] == [
+        "发现 1.1 译A title",
+        f"  {LONG}",
+        "发现 1.2",
+        f"  译{LONG}",
+        "Advice 1.3 译Another title",
+        f"  {LONG}",
+        f"译See <发现1.1>, <1.2> and <1.3>. {LONG}",
+    ]
+
+
 def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> None:
     finding = (
         "\\newcounter{finding}\\newcommand{\\finding}[1]{\\refstepcounter{finding}"
@@ -331,6 +553,80 @@ def test_boxes_made_by_the_author_keep_their_running_numbers(tmp_path: Path) -> 
     text = " ".join(lines)
     assert [line for line in lines if line == "box"] == ["box", "box"]
     assert text.index("Finding 1.") < text.index("rains") < text.index("Finding 2.")
+
+
+@pytest.mark.parametrize(
+    ("definition", "numbers"),
+    [
+        (r"\refstepcounter{rq}\label{#1}\textbf{Question \therq.}", ("1", "2", "1")),
+        (
+            r"\addtocounter{rq}{1}\label{#1}\textbf{Question \Roman{rq}.}",
+            ("I", "II", "I"),
+        ),
+        (
+            r"\refstepcounter{rq}\label{#1}\textbf{Question \thesection.\arabic{rq}.}",
+            ("1.1", "1.2", "2.1"),
+        ),
+    ],
+)
+def test_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path, definition: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\section{{One}}\\rq{{a}} {LONG}\n\n\\rq{{b}} {LONG}\n\n"
+        f"\\section{{Two}}\\rq{{c}} {LONG}",
+        rf"\newcounter{{rq}}[section]\newcommand{{\rq}}[1]{{{definition}}}",
+    )
+    shown = [line for line in lines if not line.startswith("#")]
+    assert shown == [f"Question {number}. {LONG}" for number in numbers]
+
+
+def test_references_to_counters_added_by_the_paper_show_their_numbers(
+    tmp_path: Path,
+) -> None:
+    lines = _lines(
+        tmp_path,
+        f"\\finding{{a}} {LONG}\n\n\\finding{{b}} See \\ref{{a}} and \\cref{{b}}. {LONG}",
+        r"\newcounter{finding}\newcommand{\finding}[1]{\refstepcounter{finding}"
+        r"\label{#1}\textbf{Finding \thefinding.}}",
+    )
+    assert lines[1] == f"Finding 2. See <1> and <发现2>. {LONG}"
+
+
+@pytest.mark.parametrize(
+    ("counting", "settings", "numbers"),
+    [
+        ("[auto counter]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        (
+            "[auto counter, number within=section]",
+            r"title=Prompt \thetcbcounter: #2",
+            ("3.1", "3.2"),
+        ),
+        ("[use counter=own]", r"title=Prompt \thetcbcounter: #2", ("1", "2")),
+        ("", r"title=Prompt \theown: #2, code=\refstepcounter{own}", ("1", "2")),
+    ],
+)
+def test_numbered_boxes_show_their_numbers(
+    tmp_path: Path, counting: str, settings: str, numbers: tuple[str, ...]
+) -> None:
+    lines = _lines(
+        tmp_path,
+        "\\setcounter{section}{2}\\section{Prompts}"
+        f"\\begin{{prompt}}{{A title}}\\label{{a}}{LONG}\\end{{prompt}}\n\n"
+        f"\\begin{{prompt}}[label=b]{{Another title}}{LONG}\\end{{prompt}}\n\n"
+        f"See \\ref{{a}} and \\ref{{b}}. {LONG}",
+        r"\usepackage{tcolorbox}\newcounter{own}"
+        rf"\newtcolorbox{counting}{{prompt}}[2][]{{#1,{settings}}}",
+    )
+    first, second = numbers
+    assert lines[1:] == [
+        f"box Prompt {first}:译A title",
+        f"  {LONG}",
+        f"box Prompt {second}:译Another title",
+        f"  {LONG}",
+        f"译See <{first}> and <{second}>. {LONG}",
+    ]
 
 
 # -------------------------------------------------------------- 图、表与算法
@@ -374,6 +670,29 @@ def test_pictures_are_laid_out_in_rows_with_their_own_captions(tmp_path: Path) -
         "  a.png (a) 译Panel a of the picture. + b.png (b) 译Panel b of the picture.",
         "  c.png (c) 译Panel c of the picture.",
     ]
+
+
+@pytest.mark.parametrize(
+    "pictures",
+    [
+        r"\plotone{a}",
+        r"\plottwo{a}{b.png}",
+        r"\centerline{\epsfxsize=3in\epsfbox{a.png}}",
+        r"\psfig{figure=a.png,width=3in}",
+    ],
+)
+def test_old_picture_commands_leave_no_text(tmp_path: Path, pictures: str) -> None:
+    lines = _lines(
+        tmp_path,
+        rf"\begin{{figure}}{pictures}\caption{{A picture with words.}}\end{{figure}}",
+        a_png="-",
+        b_png="-",
+    )
+    count = 2 if "b.png" in pictures else 1
+    assert (
+        lines
+        == ["figure 1: 译A picture with words.", "  a.png", "  b.png"][: count + 1]
+    )
 
 
 def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
@@ -537,10 +856,77 @@ def test_float_types_added_by_the_paper_do_not_count_as_figures(
     )
     assert lines == [
         f"译{LONG} See <Prompt 1>.",
-        *("figure : 译The words we sent.", "  quote", f"    译{LONG}"),
-        *("figure : 译The steps of the method.", "  a.png"),
+        *("Prompt 1: 译The words we sent.", "  quote", f"    译{LONG}"),
+        *("Scheme 1: 译The steps of the method.", "  a.png"),
         *("figure 1: 译A picture of it.", "  a.png"),
     ]
+
+
+def _named(folder: Path, naming: str, env: str) -> tuple[str, dict[str, Any]]:
+    r"""（正文里 ``\cref`` 显示的，被引用的那块）；``naming`` 写在导言区。"""
+    body = rf"\caption{{What we sent.}}\label{{x}}{LONG}"
+    if env == "lstlisting":
+        body = "[caption={What we sent.},label=x]\nPlease sort.\n"
+    document = read_paper(
+        folder,
+        rf"{LONG} See \cref{{x}}." + "\n\n" + rf"\begin{{{env}}}{body}\end{{{env}}}",
+        rf"\usepackage{{caption,cleveref,listings,newfloat}}{naming}",
+    )
+    text, block = document["blocks"]
+    return said(text["text"]).partition("See ")[2], block
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "name"),
+    [
+        (r"\renewcommand{\lstlistingname}{Prompt}", "lstlisting", "Prompt"),
+        (r"\floatname{algorithm}{Procedure}", "algorithm", "Procedure"),
+        (r"\SetAlgorithmName{Protocol}{protocol}{}", "algorithm", "Protocol"),
+        (r"\captionsetup[table]{font={small},name={Data Card}}", "table", "Data Card"),
+        (r"\newfloat{prompt}{t}{lop}\floatname{prompt}{Input}", "prompt", "Input"),
+        (r"\DeclareCaptionType[within=none]{prompt}[Input]", "prompt", "Input"),
+        (r"\DeclareFloatingEnvironment[name=Input]{prompt}", "prompt", "Input"),
+    ],
+)
+def test_captions_and_references_use_the_name_given_by_the_paper(
+    tmp_path: Path, naming: str, env: str, name: str
+) -> None:
+    ref, block = _named(tmp_path, naming, env)
+    assert ref == f"<{name} 1>."
+    assert (block["name"], block["number"]) == ({"en": name, "zh": name}, "1")
+
+
+@pytest.mark.parametrize(
+    ("naming", "env", "ref"),
+    [
+        (r"\renewcommand{\figurename}{Fig.}", "figure", "<图1>."),
+        (r"\def\tablename{TABLE}\captionsetup{name=Fig.}", "table", "<表1>."),
+        (r"\renewcommand{\figurename}{\small Figure}", "figure", "<图1>."),
+    ],
+)
+def test_other_spellings_of_figure_and_table_are_no_new_names(
+    tmp_path: Path, naming: str, env: str, ref: str
+) -> None:
+    shown, block = _named(tmp_path, naming, env)
+    assert shown == ref
+    assert "name" not in block
+
+
+def test_a_new_name_for_captions_holds_from_there_on(tmp_path: Path) -> None:
+    figure = r"\begin{figure}%s\caption{A picture.}\end{figure}" + "\n"
+    lines = _lines(
+        tmp_path,
+        figure % r"\captionsetup{name=Box}"
+        + figure % ""
+        + r"\extended "
+        + figure % ""
+        + r"\renewcommand\figurename{Figure}"
+        + figure % "",
+        r"\usepackage{caption}\newcommand{\extended}{\setcounter{figure}{0}"
+        r"\renewcommand{\figurename}{Extended Data Figure}}",
+    )
+    names = [line.partition(":")[0] for line in lines]
+    assert names == ["Box 1", "figure 2", "扩展数据图 1", "figure 2"]
 
 
 _OPENING = "\\includegraphics{a}\\captionof{figure}{What it does.}\\label{fig:a}"
@@ -835,6 +1221,27 @@ def test_counts_too_large_for_roman_numerals_are_shown_as_digits(
         "\n\\section{Last}\n\\section{Next}",
     )
     assert lines == ["# MMMCMXCIX 译Last", "# 4000 译Next"]
+
+
+def test_blocks_keep_their_ids_when_others_come_and_go(tmp_path: Path) -> None:
+    body = (
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}\n\n"
+        f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}"
+    )
+    bare, drawn = tmp_path / "bare", tmp_path / "drawn"
+    write_paper(drawn, "")
+    (drawn / "base" / "a.png").write_bytes(b"\x89PNG")
+    before, after = (
+        {
+            block["type"]: block["id"]
+            for block in walk(read_paper(folder, body)["blocks"])
+        }
+        for folder in (bare, drawn)
+    )
+    assert list(after) == ["float", "images", "list", "item", "para"]
+    assert len(set(after.values())) == len(after)
+    del after["images"]
+    assert before == after
 
 
 # -------------------------------------------------------------- 接口

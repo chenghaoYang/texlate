@@ -18,12 +18,13 @@ const page = (n: number, papers: PaperCard[]): Chart => ({
     themes: [],
     hues: {},
     at: Date.now() / 1000,
+    trouble: null,
 });
 const cards = (...keys: string[]) => keys.map((key) => card(key));
 
 /** 重新加载一遍模块，等于刷新了页面；server 按页码答复，抛错就是没有连上 */
 async function load(
-    server: (n: number, want: { sort: string }) => PaperCard[],
+    server: (n: number, want: { sort: string; span: string }) => PaperCard[],
 ) {
     vi.resetModules();
     const { api } = await import("../api/client");
@@ -46,8 +47,8 @@ beforeEach(() => {
 });
 
 describe("往后取", () => {
-    it("后一页又出现前面的论文时只留头一次，一篇新的都没有就是到头了", async () => {
-        const pages = [cards("甲", "乙"), cards("乙", "丙"), cards("丙")];
+    it("后一页又出现前面的论文时只留头一次；整页都看过不算到头，答复是空的才算", async () => {
+        const pages = [cards("甲", "乙"), cards("乙", "丙"), cards("丙"), []];
         const chart = await load((n) => pages[n - 1]);
         chart.open();
         await flush();
@@ -55,13 +56,30 @@ describe("往后取", () => {
         await flush();
         expect(chart.keys()).toEqual(["甲", "乙", "丙"]);
         expect(chart.ranks().get("丙")).toBe(3);
-        expect(chart.current().listing?.end).toBe(false);
         chart.more();
         await flush();
         expect(chart.keys()).toEqual(["甲", "乙", "丙"]);
+        expect(chart.wantsMore()).toBe(true);
+        chart.more();
+        await flush();
         expect(chart.current().listing?.end).toBe(true);
         chart.more();
+        expect(chart.asked).toHaveBeenCalledTimes(4);
+    });
+
+    it("往后要、给的还是最后一页时也算到头，不会一直问下去", async () => {
+        const chart = await load(() => cards("甲"));
+        chart.asked.mockImplementation((want) =>
+            Promise.resolve(page(Math.min(want.page, 2), cards("甲"))),
+        );
+        chart.open();
+        await flush();
+        while (chart.wantsMore()) {
+            chart.more();
+            await flush();
+        }
         expect(chart.asked).toHaveBeenCalledTimes(3);
+        expect(chart.current().listing?.end).toBe(true);
     });
 
     it("后面的没取到时前面的还在，可以再试", async () => {
@@ -74,7 +92,7 @@ describe("往后取", () => {
         await flush();
         chart.more();
         await flush();
-        expect(chart.current().failed).toBe(true);
+        expect(chart.current().failed).toBe("next");
         expect(chart.wantsMore()).toBe(false);
         expect(chart.keys()).toEqual(["第1页"]);
         down = false;
@@ -109,7 +127,16 @@ describe("换榜", () => {
         chart.open();
         await flush();
         expect(chart.keys()).toBeUndefined();
-        expect(chart.current().failed).toBe(true);
+        expect(chart.current().failed).toBe("first");
+    });
+
+    it("新近的不带着在别处选的时间范围去取", async () => {
+        const chart = await load(() => cards("甲"));
+        chart.choose({ sort: "Recent" });
+        chart.open();
+        await flush();
+        expect(chart.choice().span).toBe("7 Days");
+        expect(chart.asked.mock.calls[0][0].span).toBe("All time");
     });
 
     it("十分钟内看过的不重新取，方向的先后和新近的时间范围都不算换榜", async () => {
@@ -126,6 +153,23 @@ describe("换榜", () => {
         expect(await visit({ span: "30 Days" })).toBe(2);
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
         expect(await visit({})).toBe(3);
+    });
+
+    it("翻到后面以后，隔再久也不换掉眼前这张；自己要重新取时才从头看起", async () => {
+        const chart = await load((n) => cards(`第${n}页`));
+        chart.open();
+        await flush();
+        chart.more();
+        await flush();
+        chart.place.top = 5000;
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60 * 60_000);
+        chart.open();
+        await flush();
+        expect(chart.keys()).toEqual(["第1页", "第2页"]);
+        chart.reload();
+        await flush();
+        expect(chart.keys()).toEqual(["第1页"]);
+        expect(chart.place.top).toBe(0);
     });
 
     it("从头看起；从别处点一个方向来，搜的词也清掉", async () => {

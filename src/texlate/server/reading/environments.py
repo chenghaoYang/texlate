@@ -21,11 +21,17 @@ if TYPE_CHECKING:
 type Span = tuple[int, int]
 
 LISTS: Final = {
-    **dict.fromkeys(("itemize", "compactitem", "asparaitem", "inparaitem"), "bullet"),
     **dict.fromkeys(
-        ("enumerate", "compactenum", "asparaenum", "inparaenum"), "ordered"
+        ("itemize", "compactitem", "asparaitem", "inparaitem", "IEEEitemize"), "bullet"
     ),
-    **dict.fromkeys(("description", "compactdesc", "basedescript"), "described"),
+    **dict.fromkeys(
+        ("enumerate", "compactenum", "asparaenum", "inparaenum", "IEEEenumerate"),
+        "ordered",
+    ),
+    **dict.fromkeys(
+        ("description", "compactdesc", "basedescript", "tablenotes", "IEEEdescription"),
+        "described",
+    ),
 }
 QUOTES: Final = frozenset({"quote", "quotation", "displayquote", "verse"})
 BOXES: Final = frozenset(
@@ -56,7 +62,7 @@ _SIGNATURES: Final[Mapping[str, str]] = {
         """
         figure table algorithm algorithm2e algorithmic proof tikzpicture axis
         sidewaysfigure sidewaystable teaserfigure SCfigure SCtable threeparttable
-        tablenotes displayquote floatrow
+        displayquote floatrow
         """.split(),  # noqa: SIM905 -- 词表字面量
         "o",
     ),
@@ -90,22 +96,39 @@ _DEFINE: Final = re.compile(
     r"|lstnewenvironment|newlist)\*?(?![A-Za-z@])"
 )
 _INNER: Final = re.compile(r"\\begin\s*\{([^{}]+)\}|\\(list|trivlist|itemize|quote)\b")
+_BEGIN: Final = re.compile(r"\\begin\s*\{([^{}]*)\}")
 _TITLE: Final = re.compile(r"(?:^|[,\[])\s*(?:frame)?title\s*=\s*")
+_STEP: Final = re.compile(
+    r"\\(?:ref)?stepcounter\s*\{(?P<name>[^{}]*)\}"
+    r"|\\addtocounter\s*\{(?P<added>[^{}]*)\}\s*\{1\}"
+)
+#: 方框用哪个计数器：指定的、另一种方框的，或者自动建的，那一个与方框同名。
+_USED: Final = re.compile(
+    r"\b(?:auto counter|use counter(?: from|\*)?\s*=\s*([^,\]]+))"
+)
+#: ``\newtcbtheorem`` 的必选参数个数。
+_BOX_GROUPS: Final = 4
 #: ``\newenvironment`` 一族最多两个方括号：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
 
 
 @dataclass(frozen=True, slots=True)
 class EnvSpec:
-    """一个环境的写法。
-
-    ``base`` 是它里面套着的标准环境，标准环境自己为空；``title`` 是方框标题，
-    其中 ``#1`` 指第一个参数。
-    """
+    """一个环境的写法；``#1`` 指它的第一个参数。"""
 
     signature: str = ""
+    #: 里面套着的标准环境；标准环境自己为空。
     base: str = ""
+    #: 方框或证明的标题。
     title: str = ""
+    #: 每用一次就加一的计数器。
+    counter: str = ""
+    #: 定义写在内容前面的文字。
+    lead: str = ""
+    #: 第一个参数的缺省值。
+    default: str = ""
+    #: 标签的开头，后面接着写在第三个参数里的名字。
+    prefix: str = ""
 
 
 def spec_of(name: str, custom: Mapping[str, EnvSpec] | None = None) -> EnvSpec:
@@ -219,15 +242,28 @@ def _classic(view: str, pos: int) -> _Found:
     if name is None:
         return None
     options, pos = _options(view, name[1])
-    return name[0].strip(), _around(_signature(options), _group(view, pos))
+    spec = _around(_signature(options), _group(view, pos))
+    return name[0].strip(), replace(spec, default="".join(options[1:]))
 
 
 def _around(signature: str, begin: tuple[str, int] | None) -> EnvSpec:
-    """由定义的开头部分得到套着的环境与方框标题。"""
+    """由定义的开头部分得到套着的环境、标题，以及写在内容前面的文字。"""
     if begin is None:
         return EnvSpec(signature)
-    base = _wrapped(begin[0])
-    return EnvSpec(signature, base, _title(begin[0]) if base in BOXES else "")
+    text, end = begin[0], 0
+    base = _wrapped(text)
+    title = _title(text) if base in BOXES else ""
+    for match in _BEGIN.finditer(text):
+        spans, end = read_arguments(text, match.end(), spec_of(match[1]).signature)
+        if base == match[1] == "proof" and spans[0]:
+            title = text[slice(*spans[0])]
+    return EnvSpec(signature, base, title, _stepped(text), text[end:].strip())
+
+
+def _stepped(begin: str) -> str:
+    """定义的开头部分给哪个计数器加一。"""
+    match = _STEP.search(begin)
+    return match["name"] or match["added"] if match else ""
 
 
 def _title(options: str) -> str:
@@ -250,15 +286,17 @@ def _document(view: str, pos: int) -> _Found:
 
 
 def _colored_box(view: str, pos: int) -> _Found:
-    r"""``\newtcolorbox[…]{名字}[个数][缺省值]{选项}``。"""
-    _, pos = _options(view, pos, 1)
+    r"""``\newtcolorbox[计数器设置]{名字}[个数][缺省值]{选项}``。"""
+    counting, pos = _options(view, pos, 1)
     name = _group(view, pos)
     if name is None:
         return None
     options, pos = _options(view, name[1])
-    settings = _group(view, pos)
-    title = _title(settings[0]) if settings else ""
-    return name[0].strip(), EnvSpec(_signature(options), "tcolorbox", title)
+    settings, _ = _group(view, pos) or ("", pos)
+    used = _USED.search("".join(counting))
+    counter = (used[1] or name[0]).strip() if used else _stepped(settings)
+    spec = EnvSpec(_signature(options), "tcolorbox", _title(settings), counter)
+    return name[0].strip(), replace(spec, default="".join(options[1:]))
 
 
 def _listing(view: str, pos: int) -> _Found:
@@ -282,10 +320,15 @@ def _framed(view: str, pos: int) -> _Found:
 
 
 def _numbered_box(view: str, pos: int) -> _Found:
-    r"""``\newtcbtheorem{名字}{叫法}{选项}{前缀}``；使用时写标题和标签两个参数。"""
+    r"""``\newtcbtheorem[…]{名字}{叫法}{选项}{前缀}``；使用时写标题和标签两个参数。"""
     _, pos = _options(view, pos, 1)
-    name = _group(view, pos)
-    return (name[0].strip(), EnvSpec("omm", "tcolorbox", "#2")) if name else None
+    groups: list[str] = []
+    while len(groups) < _BOX_GROUPS and (found := _group(view, pos)):
+        groups.append(found[0].strip())
+        pos = found[1]
+    if len(groups) < _BOX_GROUPS:
+        return None
+    return groups[0], EnvSpec("omm", "tcolorbox", "#2", prefix=f"{groups[-1]}:")
 
 
 def _list(view: str, pos: int) -> _Found:

@@ -122,7 +122,7 @@ class Assistant:
         if "<论文库>" in prompt:
             return "plan", [_coded(line, prompt) for line in self.plan]
         if "<论文>" in prompt:
-            title = next((t for t in self.quotes if f"标题: {t}" in prompt), "")
+            title = next((t for t in self.quotes if f"标题：{t}" in prompt), "")
             return "read", self.quotes.get(title, [])
         return "write", self.blocks
 

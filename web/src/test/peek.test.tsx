@@ -24,7 +24,8 @@ import { keyNumbers, setSide } from "../paper/glance";
 import PeekHost from "../paper/PeekHost";
 import { frameOf } from "../paper/peekFrame";
 import { published } from "../paper/strings";
-import { resetRouterForTest, route } from "../router";
+import { navigate, resetRouterForTest, route } from "../router";
+import { taskStore } from "../stores/tasks";
 import { card } from "./_papers";
 import { mountToBody } from "./helpers";
 
@@ -113,9 +114,10 @@ function serve({ sides = [], insight, figures, detail }: Backend = {}) {
             : gone();
     };
 }
-/** 打开一篇的速览，等内容出来 */
-async function open(paper: PaperCard, step?: Step) {
+/** 打开一篇的速览，等内容出来。space 是按下空格打开的，还没松手 */
+async function open(paper: PaperCard, step?: Step, space = false) {
     mountToBody(() => <PeekHost />);
+    if (space) press(" ");
     peekPaper(paper, undefined, step);
     await vi.waitFor(() => expect($(".peek")).not.toBeNull());
 }
@@ -316,6 +318,10 @@ describe("库外的一篇", () => {
                 "注意力就是你所需要的一切",
             ),
         );
+        // 对话框外面的按不动，所以列出的论文也在速览的面板里
+        expect($(".peek-sheet .paper-why-papers")).not.toBeNull();
+        press("ArrowDown", { on: $(".paper-why-papers button")! });
+        expect(text(".peek h2")).toBe("让我们逐步验证");
     });
 
     it("已经有字可读的，晚到的不推着它走", async () => {
@@ -382,6 +388,24 @@ describe("alphaXiv 上有的", () => {
         expect($(".peek-guide ul")?.lang).toBe("en");
     });
 
+    it.each([
+        ["一段写成了一个字符串", { originalProblem: "监督太粗。" }],
+        ["列表里有不是文字的", { solution: [null, { text: "一条" }] }],
+        ["整份是空的", null],
+        ["整份是一句话", "监督太粗。"],
+    ])("导读的样子变了（%s）时不显示导读，速览照常", async (_, summary) => {
+        serve();
+        const asked = vi.spyOn(api, "discoverOverview").mockResolvedValue({
+            available: true,
+            summary,
+        } as unknown as AxOverview);
+        await open(outside());
+        await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+        await new Promise((done) => setTimeout(done, 20));
+        expect($(".peek-guide")).toBeNull();
+        expect(text(".peek-lead")).toBe("逐步监督更可靠。");
+    });
+
     it("点所属的方向，去看这个方向的榜单", async () => {
         serve();
         await open(outside({ topics: ["reasoning"] }));
@@ -428,7 +452,7 @@ describe("按键", () => {
 
     it("轻点空格留着，再按一次收起", async () => {
         serve();
-        await open(card("甲"));
+        await open(card("甲"), undefined, true);
         press(" ", { type: "keyup" });
         expect(peek()).toBeDefined();
         press(" ");
@@ -438,12 +462,43 @@ describe("按键", () => {
     it("按住空格看一眼，松手就收起", async () => {
         serve();
         const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-        await open(card("甲"));
+        await open(card("甲"), undefined, true);
         press(" ", { repeat: true });
         expect(peek()).toBeDefined();
         now.mockReturnValue(1400);
         press(" ", { type: "keyup" });
         await vi.waitFor(() => expect(peek()).toBeUndefined());
+    });
+
+    it("用鼠标打开以后，在里面的键上按空格只是按下那个键", async () => {
+        serve();
+        const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+        await open(own());
+        now.mockReturnValue(2000);
+        const save = $(".peek footer [aria-pressed]")!;
+        press(" ", { on: save });
+        press(" ", { on: save, type: "keyup" });
+        await new Promise((done) => setTimeout(done, 20));
+        expect(peek()).toBeDefined();
+    });
+
+    it("带着修饰键的不归速览管", async () => {
+        serve();
+        const step = vi.fn(() => ({ paper: card("乙") }));
+        await open(own(), step);
+        press("ArrowLeft", { metaKey: true });
+        press("ArrowRight", { shiftKey: true });
+        press("Enter", { altKey: true });
+        expect(step).not.toHaveBeenCalled();
+        expect(peek()?.paper.key).toBe("task:1");
+    });
+
+    it("打开速览的那一下回车还按着时，不接着打开论文", async () => {
+        serve();
+        await open(own());
+        press("Enter", { repeat: true });
+        expect(peek()).toBeDefined();
+        expect(route().page).toBe("discover");
     });
 
     it("回车打开论文，S 加入稍后读", async () => {
@@ -480,6 +535,41 @@ describe("按键", () => {
         await vi.waitFor(() => expect($("[role=radiogroup]")).not.toBeNull());
         press("ArrowRight", { on: $("[role=radiogroup] [role=radio]")! });
         expect(step).not.toHaveBeenCalled();
+    });
+});
+
+describe("底下的页面换了", () => {
+    it("速览跟着收起；在星图里换篇时地址也变，不算", async () => {
+        serve();
+        navigate({ page: "atlas" });
+        await open(own());
+        navigate({ page: "atlas", focus: "task:1" }, { replace: true });
+        expect(peek()).toBeDefined();
+        navigate({ page: "charts" });
+        expect(peek()).toBeUndefined();
+        await vi.waitFor(() => expect($(".peek")).toBeNull());
+    });
+});
+
+describe("速览自己出了错", () => {
+    it("收起它并说一声，下次照样打得开", async () => {
+        serve();
+        const told = vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.spyOn(taskStore, "taskByArxiv").mockImplementationOnce(() => {
+            throw new Error("坏了");
+        });
+        mountToBody(() => (
+            <>
+                <main>整个窗口</main>
+                <PeekHost />
+            </>
+        ));
+        peekPaper(card("arxiv:2501.1", { arxiv_id: "2501.1" }));
+        await vi.waitFor(() => expect(told).toHaveBeenCalled());
+        await vi.waitFor(() => expect(peek()).toBeUndefined());
+        expect(text("main")).toBe("整个窗口");
+        peekPaper(own());
+        await vi.waitFor(() => expect($(".peek")).not.toBeNull());
     });
 });
 

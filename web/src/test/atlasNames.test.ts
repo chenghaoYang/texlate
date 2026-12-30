@@ -8,12 +8,14 @@ import type { Atlas } from "../api/client";
 import { createCamera } from "../explore/atlas/camera";
 import { overlaps, type Rect } from "../explore/atlas/cells";
 import type { Paper } from "../explore/atlas/chart";
+import { landNear, type Coast } from "../explore/atlas/coast";
 import { createDrafts, dotReach } from "../explore/atlas/drafts";
 import { letter } from "../explore/atlas/lettering";
 import { CLOSEST, dotScale } from "../explore/atlas/levels";
 import { createModel, type Choice } from "../explore/atlas/model";
 import { compose } from "../explore/atlas/scene";
-import type { Survey } from "../explore/atlas/survey";
+import { coastFor, type Survey } from "../explore/atlas/survey";
+import { citation } from "../explore/atlas/timeline";
 import { createWording } from "../explore/atlas/wording";
 import { atlasOf, finish, sketch, surveyOf } from "./_atlas";
 
@@ -50,22 +52,36 @@ interface Setting {
     choice?: Choice;
     /** 在搜什么 */
     query?: string;
+    /** 播放到哪个月 */
+    month?: number;
+    /** 按引用排列；缺省按相似 */
+    cited?: boolean;
 }
 
 /** shown 是放大到某个比例时写着的字，像素坐标 */
 function mapOf(
     it: Atlas | Survey,
-    { width = 1440, panel = 0, choice, query = "" }: Setting = {},
+    {
+        width = 1440,
+        panel = 0,
+        choice,
+        query = "",
+        month,
+        cited = false,
+    }: Setting = {},
 ) {
     const survey = "chart" in it ? it : surveyOf(it);
-    const { chart, home, coast, bridges } = survey;
+    const { chart } = survey;
+    const inset = [64, 24 + panel, 146, 24] as const;
+    const layout = cited
+        ? citation(chart, {
+              w: width - inset[1] - inset[3],
+              h: 900 - inset[0] - inset[2],
+          })
+        : survey.home;
     const camera = createCamera();
-    const closest = CLOSEST / home.near;
-    camera.fit(
-        { width, height: 900, inset: [64, 24 + panel, 146, 24] },
-        home.box,
-        closest,
-    );
+    const closest = CLOSEST / layout.near;
+    camera.fit({ width, height: 900, inset }, layout.box, closest);
     const isles =
         choice?.kind === "isle"
             ? [choice.isle]
@@ -73,10 +89,10 @@ function mapOf(
               ? choice.gap.isles
               : undefined;
     if (isles) {
-        const [xs, ys] = [home.x, home.y].map((at) =>
+        const [xs, ys] = [layout.x, layout.y].map((at) =>
             isles.flatMap(({ papers }) => papers.map(({ index }) => at[index])),
         );
-        const more = home.reach * 0.9;
+        const more = layout.reach * 0.9;
         const area = [
             Math.min(...xs) - more,
             Math.min(...ys) - more,
@@ -84,16 +100,19 @@ function mapOf(
             Math.max(...ys) + more,
         ] as const;
         camera.fly(camera.framing(area), true);
-    } else camera.fly(camera.framing(home.box), true);
+    } else camera.fly(camera.home(), true);
     const host = document.createElement("div");
     document.body.append(host);
     const model = createRoot(() => createModel(() => chart));
     model.setChoice(choice);
     model.setQuery(query);
-    const { scene, ...picture } = compose(chart, model, bridges);
+    model.setClock(month);
+    const { bridges } = survey;
+    const coast = coastFor(survey, model.present());
+    const { scene, ...picture } = compose(chart, model, bridges, coast);
     const view = {
         ...picture,
-        layout: home,
+        layout,
         present: model.present(),
         alpha: scene.alpha,
     };
@@ -107,10 +126,14 @@ function mapOf(
     );
     return {
         chart,
+        layout,
         coast,
         list,
         base,
         matches: model.matches() ?? [],
+        present: model.present(),
+        /** 画出来的航线 */
+        bridges: picture.bridges,
         /** 镜头停在哪个比例，看得见哪里 */
         scale: camera.scale(),
         seen: camera.seen(),
@@ -122,11 +145,11 @@ function mapOf(
             { x, y, w, h }: Rect,
             scale: number,
         ): [number, number] {
-            const r = dotReach(paper, dotScale(home.near * base));
+            const r = dotReach(paper, dotScale(layout.near * base));
             const { index: i } = paper;
             return [
-                Math.abs(home.x[i] * scale - x - w / 2) - w / 2 - r,
-                Math.abs(home.y[i] * scale - y - h / 2) - h / 2 - r,
+                Math.abs(layout.x[i] * scale - x - w / 2) - w / 2 - r,
+                Math.abs(layout.y[i] * scale - y - h / 2) - h / 2 - r,
             ];
         },
         /** 从全图到最近，隔几档看一次 */
@@ -144,6 +167,35 @@ function mapOf(
                 return [{ id, x: x * scale + dx, y: y * scale + dy, w, h }];
             }),
     };
+}
+
+/** 写着的岛名都压着自己的岛或贴着自己的岸，不碰别的岛 */
+function claimed(
+    coast: Coast,
+    boxes: readonly (Rect & { id: string })[],
+    scale: number,
+) {
+    /** 这块地方四边各放宽 more 像素，踩到哪几座岛 */
+    const under = ({ x, y, w, h }: Rect, more: number) => {
+        const seen = new Set<number>();
+        for (let i = 0; i <= 20; i++)
+            for (let j = 0; j <= 10; j++)
+                seen.add(
+                    coast.at(
+                        (x - more + ((w + more * 2) * i) / 20) / scale,
+                        (y - more + ((h + more * 2) * j) / 10) / scale,
+                    ),
+                );
+        seen.delete(-1);
+        return [...seen];
+    };
+    for (const { id, ...box } of boxes) {
+        if (!id.startsWith("isle:")) continue;
+        const own = Number(id.slice(5));
+        expect(under(box, 10), id).toContain(own);
+        // 行高比字高，四边各有两像素是空的
+        expect([[], [own]], id).toContainEqual(under(box, -2));
+    }
 }
 
 /** 同一份样例，岛换个名字 */
@@ -218,28 +270,7 @@ describe.each([5, 18, 57, 80, 300])("%i 篇", (count) => {
     });
 
     it("岛名压着自己的岛或贴着自己的岸，不碰别的岛；放大以后也不离岸", () => {
-        /** 这块地方四边各放宽 more 像素，踩到哪几座岛 */
-        const under = ({ x, y, w, h }: Rect, more: number, scale: number) => {
-            const seen = new Set<number>();
-            for (let i = 0; i <= 20; i++)
-                for (let j = 0; j <= 10; j++)
-                    seen.add(
-                        coast.at(
-                            (x - more + ((w + more * 2) * i) / 20) / scale,
-                            (y - more + ((h + more * 2) * j) / 10) / scale,
-                        ),
-                    );
-            seen.delete(-1);
-            return [...seen];
-        };
-        for (const scale of scales)
-            for (const { id, ...box } of shown(scale)) {
-                if (!id.startsWith("isle:")) continue;
-                const own = Number(id.slice(5));
-                expect(under(box, 10, scale), id).toContain(own);
-                // 行高比字高，四边各有两像素是空的
-                expect([[], [own]], id).toContainEqual(under(box, -2, scale));
-            }
+        for (const scale of scales) claimed(coast, shown(scale), scale);
     });
 });
 
@@ -258,6 +289,52 @@ it.each([5, 18, 57, 80])(
         expect(bare).toHaveLength(chart.papers.length);
     },
 );
+
+describe.each([57, 300])("%i 篇从头播放", (count) => {
+    const survey = surveyOf(count);
+    const months = [
+        ...new Set(survey.chart.papers.flatMap(({ month }) => month ?? [])),
+    ].sort((a, b) => a - b);
+    const frames = months.map((month) => mapOf(survey, { month }));
+
+    it("岛还没长大时，岛名也写在自己的岛上或岸边，不会落到别的岛上", () => {
+        for (const { coast, base, shown } of frames)
+            for (const scale of [base, base * 1.5])
+                claimed(coast, shown(scale), scale);
+    });
+
+    it("岛名不跟着岛的大小来回挪：回到自己全图时的位置就不再动，多半只挪一次", () => {
+        const placesOf = ({ list }: ReturnType<typeof mapOf>) =>
+            new Map(list.map(({ id, place }) => [id, place]));
+        const seen = frames.map(placesOf);
+        const whole = placesOf(mapOf(survey));
+        const moves = survey.chart.isles.map(({ index }) => {
+            const places = [...seen, whole].flatMap(
+                (at) => at.get(`isle:${index}`) ?? [],
+            );
+            expect(places.at(-1)).toBe(whole.get(`isle:${index}`));
+            return places.filter((at, i) => i && at !== places[i - 1]).length;
+        });
+        expect(Math.max(...moves)).toBeLessThanOrEqual(2);
+        expect(moves.filter((n) => n > 1).length).toBeLessThan(
+            moves.length / 5,
+        );
+    });
+
+    it("岸还没有露出来的空白先不画航线，画出来的两头都挨着自己的岸", () => {
+        const counts = frames.map(({ bridges, coast }) => {
+            for (const { gap, path } of bridges)
+                for (const [i, end] of [path[0], path.at(-1)!].entries())
+                    expect(landNear(coast, gap.isles[i].index, end, 0.06)).toBe(
+                        true,
+                    );
+            return bridges.length;
+        });
+        expect(survey.bridges.length).toBeGreaterThan(0);
+        expect(counts[0]).toBe(0);
+        expect(mapOf(survey).bridges).toHaveLength(survey.bridges.length);
+    });
+});
 
 it("信息栏打开后全图缩小，岛名也不互相压着；摆得下的留在原处，关上以后全部回到原来的位置", () => {
     const survey = surveyOf(
@@ -407,6 +484,18 @@ it("三百篇的图放大两倍，一半论文已经写出名字，不会只见�
     const { base, shown } = mapOf(atlasOf(300));
     const named = shown(base * 2).filter(({ id }) => id.startsWith("paper:"));
     expect(named.length).toBeGreaterThan(150);
+});
+
+it("按引用排列时，题目写在自己那一行里，不会看成被引得更多或更少", () => {
+    const { chart, layout, base, shown } = mapOf(atlasOf(300), { cited: true });
+    const names = shown(base).filter(({ id }) => id.startsWith("paper:"));
+    expect(names.length).toBeGreaterThan(20);
+    const astray = names.filter(({ id, y, h }) => {
+        const paper = chart.papers[Number(id.slice(6))];
+        const row = layout.rows!.find(({ papers }) => papers.includes(paper))!;
+        return Math.abs((y + h / 2) / base - row.y) > row.height / 2;
+    });
+    expect(astray.map(({ id }) => id)).toEqual([]);
 });
 
 it("岛名已经说过的词，不再当关键词写一遍", () => {

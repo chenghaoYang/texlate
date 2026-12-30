@@ -7,11 +7,11 @@ TeX 里浮动体可以写在一段话的中间。这里让段落保持完整，�
 from __future__ import annotations
 
 import re
-from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from textwrap import dedent
 from typing import TYPE_CHECKING, Any, Final
 
+from texlate.server.reading.counters import fill
 from texlate.server.reading.environments import (
     kind_of,
     list_style,
@@ -20,8 +20,8 @@ from texlate.server.reading.environments import (
     spec_of,
 )
 from texlate.server.reading.floats import FloatReader
+from texlate.server.reading.fragments import understands
 from texlate.server.reading.limits import check
-from texlate.server.reading.listmarks import item_marks
 from texlate.server.reading.mathrows import MATH_ENVS
 from texlate.server.reading.naming import theorem_name
 from texlate.server.reading.texts import Text, TextReader, has_marks, has_words
@@ -46,6 +46,7 @@ _REFERENCES: Final = re.compile(
 _ARGUMENT: Final = re.compile(
     r"\\[A-Za-z@]+\*?\s*(?:\[[^\]]*\]\s*)*(?:\{[^{}]*\}\s*)*$"
 )
+_COMMAND: Final = re.compile(r"\\([A-Za-z@]+)")
 #: 这一级以下的标题不单独成行，排在段落开头。
 _RUN_IN_LEVEL: Final = 4
 
@@ -67,7 +68,9 @@ class _Paragraph:
     """正在收集的一段文字。"""
 
     start: int
+    #: 并进段首的标题，以及它在哪里。
     lead: Text | None = None
+    lead_at: int = 0
     #: 紧接在列表或引文之后、没有另起一段。
     continued: bool = False
     holes: list[Span] = field(default_factory=list)
@@ -114,10 +117,12 @@ class BlockReader:
             "tabular": self._tabular,
         }
 
-    def flow(self, env: Env, start: int, end: int) -> list[Block]:
-        """读取 ``env`` 里的一段区间，内层环境各自成块。"""
+    def flow(
+        self, env: Env, start: int, end: int, lead: Text | None = None
+    ) -> list[Block]:
+        """读取 ``env`` 里的一段区间，内层环境各自成块；``lead`` 放在第一段的段首。"""
         out: list[Block] = []
-        para = _Paragraph(start)
+        para = _Paragraph(start, lead, env.start)
         for cut in self._cuts(env, start, end):
             check()
             stop = self._split(para, cut.start, out)
@@ -130,9 +135,12 @@ class BlockReader:
             else:
                 self._flush(para, stop, out)
                 blocks = cut.emit()
+                if blocks and not cut.floating:
+                    self._stranded(para, out)
                 out.extend(blocks)
-                para = _Paragraph(cut.end, para.lead, continued=bool(blocks))
+                para = replace(para, start=cut.end, continued=bool(blocks))
         self._flush(para, self._split(para, end, out), out)
+        self._stranded(para, out)
         return out
 
     # ---------------------------------------------------------- 分段
@@ -141,19 +149,15 @@ class BlockReader:
         """在空行处收尾，让 ``para`` 指向 ``end`` 之前的最后一段；返回 ``end``。"""
         pos = max([para.start, *(b for _, b in para.holes)])
         for match in _BREAK.finditer(self.view, pos, end):
-            if self._chunk_at(match.start()) or self._in_argument(
-                para.start, match.start()
+            if (
+                self.paper.chunk_at(match.start())
+                or self.paper.source.defined(match.start())
+                or self._in_argument(para.start, match.start())
             ):
                 continue
             self._flush(para, match.start(), out)
             para.start, para.continued = match.end(), False
         return end
-
-    def _chunk_at(self, at: int) -> PlacedChunk | None:
-        """盖住 ``at`` 的译块。"""
-        chunks = self.paper.chunks
-        index = bisect_right(chunks, at, key=lambda c: c.start) - 1
-        return chunks[index] if index >= 0 and at < chunks[index].end else None
 
     def _in_argument(self, start: int, at: int) -> bool:
         """``at`` 是否在某条命令没有结束的参数里，例如分成几段的脚注。"""
@@ -182,11 +186,10 @@ class BlockReader:
         if text and (text["seq"] is not None or worded):
             block: Block = {"type": "para", "at": para.start, "text": text}
             if para.lead:
-                block["lead"] = para.lead
+                block["lead"], para.lead = para.lead, None
             if para.continued:
                 block["continued"] = True
             out.append(block)
-            para.lead = None
         for cut in para.waiting:
             out.extend(cut.emit())
         para.holes, para.waiting = [], []
@@ -197,10 +200,10 @@ class BlockReader:
         heading = cut.heading
         text = self.texts.pair(heading.start, heading.end) if heading else None
         if heading is None or text is None:
-            return _Paragraph(cut.end, para.lead)
-        self._stranded(para.lead, cut.start, out)
+            return replace(para, start=cut.end)
+        self._stranded(para, out)
         if heading.level >= _RUN_IN_LEVEL:
-            return _Paragraph(cut.end, text)
+            return _Paragraph(cut.end, text, heading.at)
         appendix = self.paper.outline.appendix
         out.append(
             {
@@ -214,10 +217,11 @@ class BlockReader:
         )
         return _Paragraph(cut.end)
 
-    def _stranded(self, lead: Text | None, at: int, out: list[Block]) -> None:
-        """段首标题后面没有文字时，它自己成一段。"""
-        if lead:
-            out.append({"type": "para", "at": at, "lead": lead})
+    def _stranded(self, para: _Paragraph, out: list[Block]) -> None:
+        """段首标题后面没有接着文字，而是列表、定理或别的标题时，它自己成一段。"""
+        if para.lead:
+            out.append({"type": "para", "at": para.lead_at, "lead": para.lead})
+            para.lead = None
 
     # ---------------------------------------------------------- 打断文字的地方
 
@@ -263,7 +267,7 @@ class BlockReader:
         """公式环境与译块内部的环境随文字一起解析。"""
         if env.base in MATH_ENVS:
             return True
-        chunk = self._chunk_at(env.start)
+        chunk = self.paper.chunk_at(env.start)
         return chunk is not None and env.end <= chunk.end and not self._whole(env)
 
     def _by_environment(self) -> dict[int, list[Heading]]:
@@ -307,13 +311,18 @@ class BlockReader:
         if env.is_float:
             return self.floats.read(env)
         handler = self._handlers.get(kind_of(env.name, self.paper.environments))
-        if handler:
-            return handler(env)
-        return self.flow(env, self._content(env), env.inner_end)
+        if handler is None and self._has_items(env):
+            handler = self._list
+        return handler(env) if handler else self._inside(env)
+
+    def _has_items(self, env: Env) -> bool:
+        r"""里面直接写着 ``\item``：没见过的环境也当作列表，否则命令会照原样印出来。"""
+        items = _ITEM.finditer(self.view, env.inner, env.inner_end)
+        return any(self._owner(env, match.start()) is env for match in items)
 
     def _whole(self, env: Env) -> PlacedChunk | None:
         """恰好装着整个环境的译块，两端没有可见内容的命令与空白不算。"""
-        chunk = self._chunk_at(env.start)
+        chunk = self.paper.chunk_at(env.start)
         if chunk is None or chunk.end < env.end:
             return None
         around = self.view[chunk.start : env.start] + self.view[env.end : chunk.end]
@@ -332,16 +341,44 @@ class BlockReader:
             return [{"type": kind, "at": env.start, "blocks": inner}]
         return inner
 
+    def _inside(self, env: Env) -> list[Block]:
+        """环境的内容，段首放上论文在定义里写好的文字，例如「Finding 1.」。
+
+        那里有一条命令看不懂就不放，免得把一串排版设置当成文字印出来。
+        """
+        lead = self._counted(env, spec_of(env.name, self.paper.environments).lead)
+        names = _COMMAND.findall(lead)
+        known = all(understands(name) or name in self.paper.macros for name in names)
+        text = self._defined(env, lead) if known else None
+        return self.flow(env, self._content(env), env.inner_end, text)
+
+    def _counted(self, env: Env, tex: str) -> str:
+        """环境定义里的一段，编号写成这一处的取值。"""
+        counts = self.paper.outline.counts_at(env.inner)
+        counter = spec_of(env.name, self.paper.environments).counter
+        if counter in counts:  # 方框里不论用的是哪个计数器，都可以写成这个名字
+            counts["tcbcounter"] = counts[counter]
+        return fill(tex, counts)
+
+    def _defined(self, env: Env, tex: str) -> Text | None:
+        """环境定义里的一段文字，换上这一处的参数；没有可见内容时为 ``None``。"""
+        spec = spec_of(env.name, self.paper.environments)
+        spans = self._arguments(env)
+
+        def given(match: re.Match[str]) -> str:
+            index = int(match[1]) - 1
+            if index < len(spans) and (span := spans[index]):
+                return self.texts.argument(span)
+            return "" if index else spec.default
+
+        text = self.texts.read(re.sub(r"#([1-9])", given, tex))
+        return text if text and has_words(text["en"]) else None
+
     def _content(self, env: Env) -> int:
         """环境参数之后、内容开始的位置。"""
         signature = spec_of(env.name, self.paper.environments).signature
         _, end = read_arguments(self.view, env.inner, signature)
-        return min(self._after(env.inner, end), env.inner_end)
-
-    def _after(self, start: int, end: int) -> int:
-        """参数占着 ``start`` 到 ``end``，返回正文的起点；译块从参数里开始时从它算起。"""
-        chunks = self.paper.chunks_in(start, end)
-        return next((chunk.start for chunk in chunks if chunk.end > end), end)
+        return min(self.texts.after(env.inner, end), env.inner_end)
 
     def _arguments(self, env: Env) -> list[Span | None]:
         signature = spec_of(env.name, self.paper.environments).signature
@@ -349,12 +386,14 @@ class BlockReader:
 
     def _theorem(self, env: Env) -> Block:
         title = self.paper.outline.theorems[env.theorem]
+        spans = self._arguments(env)
         if env.base == "restatable":
-            spans = self._arguments(env)
             span, start = spans[0] or spans[3], self._content(env)
+        elif spec_of(env.name, self.paper.environments).prefix:
+            span, start = spans[1], self._content(env)
         else:
             (span,), end = read_arguments(self.view, env.inner, "o")
-            start = self._after(env.inner, end)
+            start = self.texts.after(env.inner, end)
         block: Block = {
             "type": "theorem",
             "at": env.start,
@@ -369,14 +408,17 @@ class BlockReader:
     def _proof(self, env: Env) -> list[Block]:
         (span,), end = read_arguments(self.view, env.inner, "o")
         block: Block = {"type": "proof", "at": env.start}
-        if text := self._title(span):
+        if text := self._title(span) or self._own_title(env):
             block["title"] = text
-        start = self._after(env.inner, end)
-        block["blocks"] = self.flow(env, start, env.inner_end)
+        if span:
+            start = self.texts.after(env.inner, end)
+            block["blocks"] = self.flow(env, start, env.inner_end)
+        else:
+            block["blocks"] = self._inside(env)
         return [block]
 
     def _title(self, span: Span | None) -> Text | None:
-        """写在参数里的标题；须先于正文读取。"""
+        """写在参数里的标题。"""
         return self.texts.read(self.texts.argument(span)) if span else None
 
     def abstract(self, env: Env) -> list[Block]:
@@ -387,14 +429,14 @@ class BlockReader:
         return [{"type": "abstract", "at": env.start, "blocks": blocks}]
 
     def _quote(self, env: Env) -> list[Block]:
-        blocks = self.flow(env, self._content(env), env.inner_end)
+        blocks = self._inside(env)
         return [{"type": "quote", "at": env.start, "blocks": blocks}] if blocks else []
 
     def _box(self, env: Env) -> list[Block]:
         block: Block = {"type": "box", "at": env.start}
         if title := self._box_title(env):
             block["title"] = title
-        block["blocks"] = self.flow(env, self._content(env), env.inner_end)
+        block["blocks"] = self._inside(env)
         return [block] if block["blocks"] or title else []
 
     def _box_title(self, env: Env) -> Text | None:
@@ -404,15 +446,12 @@ class BlockReader:
         options = spans[0] if spec.signature.startswith("o") else None
         if options and (span := option_value(self.view, options, "title")):
             return self.texts.pair(*span)
-        if not spec.title:
-            return None
+        return self._own_title(env)
 
-        def filled(match: re.Match[str]) -> str:
-            index = int(match[1]) - 1
-            given = spans[index] if index < len(spans) else None
-            return self.texts.argument(given) if given else ""
-
-        return self.texts.read(re.sub(r"#([1-9])", filled, spec.title))
+    def _own_title(self, env: Env) -> Text | None:
+        """论文在环境的定义里写好的标题。"""
+        title = spec_of(env.name, self.paper.environments).title
+        return self._defined(env, self._counted(env, title))
 
     def _tabular(self, env: Env) -> list[Block]:
         """表格；格子里放着带题注的图表时它只管排版，里面的内容依次读出。"""
@@ -454,17 +493,14 @@ class BlockReader:
         # 第一项之前通常只有间距设置，有译块才说明那里写了字
         first = _before(items[0].at, items[0].owner, start)
         out = self.flow(env, start, first) if self.paper.chunks_in(start, first) else []
-        options = self._arguments(env)
-        shown = self.view[slice(*options[0])] if options and options[0] else ""
         style = list_style(env.name, self.paper.environments)
-        marks = item_marks(shown, self._depth(env)) if style == "ordered" else None
         entries: list[Block] = []
         for item in items:
             entry: Block = {"type": "item", "at": item.at}
             if text := self._title(item.label):
                 entry["label"] = text
-            elif marks:
-                entry["mark"] = next(marks)
+            elif mark := self.paper.outline.marks.get(item.at):
+                entry["mark"] = mark
             entry["blocks"] = self._item(item)
             if entry["blocks"] or "label" in entry:
                 entries.append(entry)
@@ -487,7 +523,7 @@ class BlockReader:
                 following, holder = marks[index + 1]
                 end = _before(following.start(), holder, match.start())
             (label,), pos = read_arguments(self.view, match.end(), "o")
-            begin = self._after(match.end(), pos)
+            begin = self.texts.after(match.end(), pos)
             yield _Item(match.start(), label, begin, end, owner)
 
     def _owner(self, env: Env, at: int) -> Env | None:
@@ -507,16 +543,6 @@ class BlockReader:
             start, env = env.end, env.parent
             out += self.flow(env, start, min(item.end, env.inner_end))
         return out
-
-    def _depth(self, env: Env) -> int:
-        """外面还有几层有序列表。"""
-        custom = self.paper.environments
-        return sum(
-            kind_of(outer.name, custom) == "list"
-            and list_style(outer.name, custom) == "ordered"
-            for outer in env.ancestors()
-            if outer is not env
-        )
 
 
 def _before(at: int, owner: Env, after: int) -> int:

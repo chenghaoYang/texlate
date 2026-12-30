@@ -17,33 +17,88 @@ from texlate.server.reading.limits import check
 if TYPE_CHECKING:
     from collections.abc import Container, Iterator, Mapping, Sequence
 
-_DEFINE = re.compile(
-    r"\\(?P<cmd>newcommand|renewcommand|providecommand|DeclareRobustCommand"
-    r"|NewDocumentCommand|RenewDocumentCommand|ProvideDocumentCommand"
-    r"|DeclareDocumentCommand|DeclareMathOperator|def|gdef|let|DeclarePairedDelimiter)"
-    r"(?P<star>\*?)(?![A-Za-z@])"
+_COMMANDS: Final = (
+    "newcommand",
+    "renewcommand",
+    "providecommand",
+    "DeclareRobustCommand",
+    "NewDocumentCommand",
+    "RenewDocumentCommand",
+    "ProvideDocumentCommand",
+    "DeclareDocumentCommand",
+    "DeclareMathOperator",
+    "DeclarePairedDelimiter",
+    "def",
+    "gdef",
+    "let",
+)
+_DEFINE = re.compile(rf"\\(?P<cmd>{'|'.join(_COMMANDS)})(?P<star>\*?)(?![A-Za-z@])")
+#: 命令以外的定义与版面设置 → 后面的参数：``m`` 是花括号或单个命令，``o`` 是方括号。
+_OTHERS: Final = {
+    name: signature
+    for signature, names in {
+        "m": "newif newlength newdimen newcount newskip newtoks newsavebox",
+        "om": (
+            "newmdenv declaretheoremstyle DeclareFloatingEnvironment"
+            " fancyhead fancyfoot fancyhf lhead chead rhead lfoot cfoot rfoot"
+        ),
+        "omo": "declaretheorem",
+        "omoo": "DeclareCaptionType",
+        "omomm": "lstdefinelanguage",
+        "omoom": "newtcolorbox renewtcolorbox newtcblisting renewtcblisting newtcbox",
+        "ommm": "NewTColorBox DeclareTColorBox NewTCBListing DeclareTCBListing",
+        "ommmm": "newtcbtheorem renewtcbtheorem",
+        "ommmmm": "patchcmd",
+        "mm": (
+            "edef xdef lstdefinestyle mdfdefinestyle floatname newaliascnt"
+            " fancypagestyle AtBeginEnvironment AtEndEnvironment AddToHook"
+            " appto gappto g@addto@macro"
+        ),
+        "mmm": "newlist renewlist",
+        "mmmm": (
+            "NewDocumentEnvironment RenewDocumentEnvironment"
+            " ProvideDocumentEnvironment DeclareDocumentEnvironment apptocmd pretocmd"
+        ),
+        "mmmo": "newfloat",
+        "mmmmo": "titlespacing",
+        "momo": "newtheorem spnewtheorem",
+        "moom": "newcolumntype",
+        "moomm": "newenvironment renewenvironment lstnewenvironment",
+        "mommmmo": "titleformat",
+    }.items()
+    for name in names.split()
+}
+_DEFINING = re.compile(
+    rf"\\(?P<cmd>{'|'.join((*_COMMANDS, *_OTHERS))})\*?(?![A-Za-z@])"
 )
 #: 展开最多几层，又最多让文字变长多少，防止互相调用的命令无限膨胀。
 _MAX_DEPTH: Final = 12
 _MAX_GROWTH: Final = 200_000
 #: ``\newcommand`` 的方括号最多两个：参数个数与首个参数的缺省值。
 _MAX_OPTIONS: Final = 2
-#: 函数体里出现这些命令就不能靠替换得到正确结果。
+#: 编号的格式与图表的叫法，例如 ``\thefigure`` 与 ``\figurename``。
+NUMBER_FORMAT: Final = r"\\(?:the[a-z]|(?:figure|table|lstlisting)name(?![A-Za-z@]))"
+#: 函数体里出现这些命令就不能靠替换得到正确结果；改写 ``NUMBER_FORMAT`` 的可以。
 _PROGRAM = re.compile(
     r"\\(?:if[a-zA-Z@]*|else|fi|loop|repeat|foreach|expandafter|csname|futurelet"
-    r"|@ifnextchar|@ifstar|@ifundefined|let|def|gdef|edef|setcounter|addtocounter"
-    r"|newcommand|renewcommand)(?![A-Za-z@])"
+    r"|@ifnextchar|@ifstar|@ifundefined|let|edef|newcommand"
+    rf"|(?:def|gdef|renewcommand)(?!\*?\s*\{{?\s*{NUMBER_FORMAT}))(?![A-Za-z@])"
 )
 
 
 @dataclass(frozen=True, slots=True)
 class Macro:
-    """一条命令定义；``default`` 非空表示第一个参数可省略。"""
+    r"""一条命令定义；``default`` 非空表示第一个参数可省略。
+
+    ``marks`` 是 ``\def`` 写在第一个参数前面和每个参数后面的记号，都没写时为空：
+    ``\def\be#1\ee{…}`` 的参数一直读到 ``\ee``。
+    """
 
     args: int
     body: str
     default: str | None = None
     star: bool = False
+    marks: tuple[str, ...] = ()
 
     @property
     def simple(self) -> bool:
@@ -62,9 +117,43 @@ def _definitions(view: str) -> Iterator[tuple[re.Match[str], str, Macro, int]]:
             yield match, *found
 
 
+def _definition_end(text: str, pos: int) -> int | None:
+    """``pos`` 处的定义写到哪里；不是定义，或者读不懂时为 ``None``。"""
+    match = _DEFINING.match(text, pos)
+    if match is None:
+        return None
+    if signature := _OTHERS.get(match["cmd"]):
+        return _skip(text, match.end(), signature)
+    found = _READERS.get(match["cmd"], _latex_definition)(text, match.end())
+    return found[2] if found else None
+
+
 def definition_spans(view: str) -> list[tuple[int, int]]:
-    """按先后给出每条命令定义所占的区间；定义本身没有可见内容。"""
-    return [(match.start(), end) for match, _, _, end in _definitions(view)]
+    """按先后给出每条定义所占的区间，套在另一条里面的不单列。定义本身没有可见内容。"""
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while match := _DEFINING.search(view, pos):
+        pos = match.end()
+        if end := _definition_end(view, match.start()):
+            spans.append((match.start(), end))
+            pos = end
+    return spans
+
+
+def _skip(text: str, pos: int, signature: str) -> int:
+    """越过这样写的一串参数；写得不全时停在缺的地方。"""
+    for kind in signature:
+        at = ws_skip(text, pos)
+        if kind == "o":
+            end = match_bracket(text, at) if text[at : at + 1] == "[" else pos
+        elif text[at : at + 1] == "\\":
+            end = read_cmd_name(text, at)[1]
+        else:
+            end = match_brace(text, at)
+        if end is None:
+            break
+        pos = end
+    return pos
 
 
 def read_macros(view: str) -> dict[str, Macro]:
@@ -135,16 +224,18 @@ def argument_count(options: Sequence[str]) -> int:
 
 
 def _plain_definition(view: str, pos: int) -> _Found | None:
-    r"""``\def\name#1#2{…}``；带定界符的参数形式不支持。"""
+    r"""``\def\name#1#2{…}``，参数前后可以写着记号。"""
     head = _command_name(view, pos)
-    if head is None:
+    params = re.compile(r"[^{}]*(?=\{)").match(view, head[1]) if head else None
+    body = _group(view, params.end()) if params else None
+    if head is None or params is None or body is None:
         return None
-    name, pos = head
-    params = re.compile(r"\s*((?:#[1-9]\s*)*)").match(view, pos)
-    pos = params.end() if params else pos
-    if view[pos : pos + 1] != "{" or (body := _group(view, pos)) is None:
+    marks = tuple(mark.strip() for mark in re.split(r"#[1-9]", params[0]))
+    if not any(marks):
+        return head[0], Macro(len(marks) - 1, body[0]), body[1]
+    if len(marks) == 1:  # 命令名是用 \csname 拼出来的
         return None
-    return name, Macro(params[1].count("#") if params else 0, body[0]), body[1]
+    return head[0], Macro(len(marks) - 1, body[0], marks=marks), body[1]
 
 
 def _document_definition(view: str, pos: int) -> _Found | None:
@@ -211,7 +302,7 @@ def expand(
     *,
     keep: Container[str] = (),
 ) -> str:
-    """反复展开 ``text`` 里的自定义命令；``keep`` 中的名字与不能替换的定义保持原样。
+    """反复展开 ``text`` 里的自定义命令，去掉其中的定义；``keep`` 中的名字与不能替换的保持原样。
 
     参数不全的调用只去掉命令名：译块的边界可以落在命令的参数里。越展开越长时，放不下
     的命令原样留着，文字一个也不丢。
@@ -235,6 +326,9 @@ def _expand_once(
         check()
         out.append(text[pos:at])
         name, end = read_cmd_name(text, at)
+        if defined := _definition_end(text, at):
+            pos = defined
+            continue
         macro = macros.get(name)
         usable = macro is not None and name not in keep and macro.simple
         args = read_arguments(text, end, macro) if macro and usable else None
@@ -296,17 +390,41 @@ def argument_spans(
         end = match_bracket(text, at) if text[at : at + 1] == "[" else None
         spans.append((at + 1, end - 1) if end else None)
         pos = end or pos
-    while len(spans) < macro.args:
-        at = ws_skip_arg(text, pos)
-        if at >= len(text):
+    first, *marks = macro.marks or ("",) * (macro.args + 1)
+    if macro.marks:
+        pos = ws_skip(text, pos)
+        if not text.startswith(first, pos):
             return None
-        if text[at] == "{":
-            end = match_brace(text, at)
-            if end is None:
-                return None
-            spans.append((at + 1, end - 1))
-        else:
-            end = read_cmd_name(text, at)[1] if text[at] == "\\" else at + 1
-            spans.append((at, end))
-        pos = end
+        pos += len(first)
+    for mark in marks[len(spans) :]:
+        found = _until(text, pos, mark) if mark else _token(text, pos)
+        if found is None:
+            return None
+        spans.append(found[0])
+        pos = found[1]
     return spans, pos
+
+
+def _token(text: str, pos: int) -> tuple[Span, int] | None:
+    """一个普通的实参：花括号里的内容、一条命令或一个字符，以及它之后的位置。"""
+    at = ws_skip_arg(text, pos)
+    if at >= len(text):
+        return None
+    if text[at] == "{":
+        end = match_brace(text, at)
+        return ((at + 1, end - 1), end) if end else None
+    end = read_cmd_name(text, at)[1] if text[at] == "\\" else at + 1
+    return (at, end), end
+
+
+def _until(text: str, pos: int, mark: str) -> tuple[Span, int] | None:
+    """读到 ``mark`` 为止的实参，花括号里面的不算，以及 ``mark`` 之后的位置。"""
+    check()
+    whole = "(?![A-Za-z@])" if mark[-1].isalpha() else ""
+    token = re.compile(rf"({re.escape(mark)}{whole})|\\.|[{{}}]", re.DOTALL)
+    depth = 0
+    for match in token.finditer(text, pos):
+        if match[1] and depth == 0:
+            return (pos, match.start()), match.end()
+        depth += {"{": 1, "}": -1}.get(match[0], 0)
+    return None

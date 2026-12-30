@@ -30,6 +30,7 @@ import {
 } from "../../components/RefTaskChip";
 import { readerHrefWithFrom } from "../../router";
 import { fmt, t } from "../../i18n";
+import { c } from "./strings";
 
 export { RefTaskChip, type RefTaskChipProps };
 
@@ -53,6 +54,8 @@ export default function RefsPanel(props: Props) {
     const [authBox, setAuthBox] = createSignal<{
         key: string;
         run: (apiKey: string) => Promise<unknown>;
+        /** 上一次填的为什么没通过 */
+        refused?: string;
     } | null>(null);
     const [authBusy, setAuthBusy] = createSignal(false);
     const [query, setQuery] = createSignal("");
@@ -134,16 +137,24 @@ export default function RefsPanel(props: Props) {
     const submitAuth = async () => {
         const a = authBox();
         if (!a || authBusy() || !a.key.trim()) return;
+        let refused: string | undefined;
         setAuthBusy(true);
         try {
             await a.run(a.key.trim());
-            setAuthBox(null);
-            setConfirm(null);
+            // 又被拒绝时，提交那一头已经换上了下一次重试
+            if (authBox() && authBox()!.run !== a.run) refused = c.keyRefused;
         } catch (e) {
-            toast.err(apiErrText(e));
-        } finally {
-            setAuthBusy(false);
+            refused = apiErrText(e);
         }
+        setAuthBusy(false);
+        const box = authBox();
+        if (refused) {
+            // 框和填的字都留着，好接着改
+            setAuthBox(box && { ...box, key: a.key, refused });
+            return;
+        }
+        setAuthBox(null);
+        setConfirm(null);
     };
 
     const rowAuth = (taskId: string) =>
@@ -316,6 +327,13 @@ export default function RefsPanel(props: Props) {
                                     }
                                 }}
                             />
+                            <Show when={a().refused}>
+                                {(why) => (
+                                    <div class="refs-panel-warn" role="alert">
+                                        {why()}
+                                    </div>
+                                )}
+                            </Show>
                             <div class="refs-panel-actions">
                                 <button
                                     type="button"

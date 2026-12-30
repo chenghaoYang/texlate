@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ SOURCES = Sources(
     evidence={
         "E1": cite(FAST, 4, SPEED),
         "E2": cite(FAST, 4, ROW),
+        "E3": cite(FAST, 9, SETUP),
     },
     strict=True,
 )
@@ -162,6 +164,25 @@ class TestWords:
         assert (item.value, item.note, item.cite.numbers) == ("5.8", kept, True)
         assert got.dropped == (note != kept)
         assert bars(5.8, 60.9, note=note).block.note == kept
+
+    @pytest.mark.parametrize(
+        ("shown", "kept"),
+        [((), "512 段视频"), (("E1",), ""), (("E1", "E3"), "512 段视频")],
+        ids=["通读全文", "没给它看", "给它看过"],
+    )
+    def test_a_condition_counts_where_the_assistant_could_have_read_it(
+        self, shown: tuple[str, ...], kept: str
+    ) -> None:
+        """只看了摘录的，别的页上印着同一个数是碰巧；通读过的，哪一页都可能是它的依据。"""
+        evidence = {code: SOURCES.evidence[code] for code in shown}
+        quoted = cite(FAST, 4, SPEED).model_dump()
+        stat = {"label": "速度", "value": "5.8", "note": "512 段视频", "cite": quoted}
+        got = check_block(
+            {"type": "stats", "items": [stat]}, replace(SOURCES, evidence=evidence)
+        )
+        assert got.block is not None
+        (item,) = got.block.items
+        assert (item.value, item.note) == ("5.8", kept)
 
     def test_a_name_that_is_only_a_made_up_number_takes_the_item_along(self) -> None:
         got = stats(

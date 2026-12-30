@@ -169,6 +169,9 @@ main.page.headed.ask {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.ask-threads .unreadable {
+    color: var(--ink-2);
+}
 .ask-threads small {
     display: flex;
     flex: none;

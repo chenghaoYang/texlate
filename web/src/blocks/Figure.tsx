@@ -7,6 +7,7 @@ import {
     type PaperCard,
     type PaperFigure,
 } from "../api/client";
+import { reachable } from "../api/reach";
 import { elsewhere, paperOf, useBlocks } from "./context";
 import { createWidth } from "./focus";
 import Heading from "./Heading";
@@ -70,9 +71,10 @@ export default function Figure(props: { block: FigureBlock }) {
     const width = createWidth(() => root);
     const blocks = useBlocks();
     const paper = () => paperOf(blocks(), props.block.paper);
-    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中
+    // 有初值就不算等着加载：清单没到时只空着图的位置，整页不会退回加载中。
+    // 断开时先不取，已有的留着；恢复后没取到的再取一次
     const [figures] = createResource(
-        () => paper()?.task_id,
+        () => reachable() && paper()?.task_id,
         (taskId) => figuresOf(taskId).catch((): PaperFigure[] => []),
         { initialValue: [] },
     );
@@ -106,12 +108,13 @@ export default function Figure(props: { block: FigureBlock }) {
                     const layout = createMemo(() =>
                         panels(item().images, width()),
                     );
-                    const rows = () => {
-                        const { perRow } = layout();
-                        return item().images.flatMap((_, i, all) =>
-                            i % perRow ? [] : [all.slice(i, i + perRow)],
-                        );
-                    };
+                    const perRow = createMemo(() => layout().perRow);
+                    // 分行没变就还是那几张图，改窗口大小时只改高度
+                    const rows = createMemo(() =>
+                        item().images.flatMap((_, i, all) =>
+                            i % perRow() ? [] : [all.slice(i, i + perRow())],
+                        ),
+                    );
                     return (
                         <>
                             <div
@@ -130,14 +133,14 @@ export default function Figure(props: { block: FigureBlock }) {
                                                             setShown({
                                                                 index:
                                                                     y() *
-                                                                        layout()
-                                                                            .perRow +
+                                                                        perRow() +
                                                                     x(),
                                                                 from: e.currentTarget,
                                                             })
                                                         }
                                                     >
                                                         <img
+                                                            class="paper-figure"
                                                             src={image.url}
                                                             width={image.width}
                                                             height={

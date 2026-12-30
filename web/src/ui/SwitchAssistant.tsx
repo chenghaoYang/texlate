@@ -1,5 +1,5 @@
 // SwitchAssistant —— 助手没写成时的出路：换另一个装了的来写。放在页面写着原因的那句话
-// 旁边；失败不是助手造成的、没有别的助手可换、或者已经换过了，就什么都不画。
+// 旁边；已经换过的，说明这次由谁来写。失败不是助手造成的，或者没有别的可换，就什么都不画。
 
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import type { AgentName } from "../api/client";
@@ -17,12 +17,14 @@ import { showMenu } from "./menu";
 const s = pick(
     {
         use: (name: string) => `换 ${name} 写`,
+        now: (name: string) => `这次由 ${name} 来写`,
         failing: (name: string) => `${name}（上次没有成功）`,
         more: "其他助手…",
         any: "换个助手…",
     },
     {
         use: (name: string) => `Use ${name} Instead`,
+        now: (name: string) => `${name} will write it this time`,
         failing: (name: string) => `${name} (failed last time)`,
         more: "Other Assistants…",
         any: "Use Another Assistant…",
@@ -31,7 +33,8 @@ const s = pick(
 
 /** 服务写的原因里提到助手，才是换一个能解决的问题 */
 const blamed = (reason: string, agent: string): boolean =>
-    /助手|assistant/i.test(reason) || reason.includes(assistantName(agent));
+    !!agent &&
+    (/助手|assistant/i.test(reason) || reason.includes(assistantName(agent)));
 
 export default function SwitchAssistant(props: {
     /** 服务给出的失败原因，页面自己已经显示 */
@@ -52,10 +55,11 @@ export default function SwitchAssistant(props: {
         setReady(true);
     });
     const failing = (id: AgentName) => !!assistantTrials()[id]?.error;
+    /** 是助手的缘故 */
+    const its = () => ready() && blamed(props.reason, props.agent);
+    const changed = () => currentAssistant() !== props.agent;
     const others = createMemo(() =>
-        ready() &&
-        currentAssistant() === props.agent &&
-        blamed(props.reason, props.agent)
+        its() && !changed()
             ? (settingsStore.agents() ?? []).filter((id) => id !== props.agent)
             : [],
     );
@@ -72,7 +76,16 @@ export default function SwitchAssistant(props: {
         setBusy(false);
     };
     return (
-        <Show when={others().length}>
+        <Show
+            when={others().length}
+            fallback={
+                <Show when={its() && changed()}>
+                    <span class="ui-switch-now">
+                        {s.now(assistantName(currentAssistant()))}
+                    </span>
+                </Show>
+            }
+        >
             <span class="ui-switch-assistant">
                 <For each={best() ? [best()!] : []}>
                     {(id) => (

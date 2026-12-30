@@ -7,6 +7,12 @@ import { num, roundStep, withUnit } from "./numbers";
 export type Input = ExplorerBlock["inputs"][number];
 export type Values = Record<string, number>;
 
+/** 图下固定写着这么一行，助手在说明里又写一遍的去掉 */
+const DERIVED =
+    /(^|[。！？\n])\s*\**(?:按公式推算[，,]\s*(?:不是|并非)论文实测(?:值|结果|数据)?|Computed from the formula, not measured in the paper)\**[。.]?\**\s*/giu;
+export const explained = ({ text }: ExplorerBlock): string =>
+    text.replace(DERIVED, "$1");
+
 /** 论文里的取值 */
 export const givenOf = ({ inputs }: ExplorerBlock): Values =>
     Object.fromEntries(inputs.map(({ id, value }) => [id, value]));

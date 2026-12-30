@@ -18,6 +18,7 @@ import {
     choice,
     choose,
     current,
+    currentSpan,
     isRanked,
     isStale,
     more,
@@ -65,14 +66,18 @@ function Down() {
     );
 }
 
+/** 时间还能不能放宽。新近的不看时间范围 */
+const canWiden = () => currentSpan() !== "All time";
+const picked = () => choice().topics.length > 0;
+
 /** 所选的方向在这段时间里没有上榜的 */
 function Nothing() {
     return (
         <Empty
-            title={s.emptyTitle}
-            text={s.emptyText(choice().topics.length > 0)}
+            title={s.emptyTitle(canWiden())}
+            text={s.emptyText(picked(), canWiden())}
         >
-            <Show when={/^[37] /.test(choice().span)}>
+            <Show when={/^[37] /.test(currentSpan())}>
                 <button
                     type="button"
                     class="ui-pill lg"
@@ -81,7 +86,7 @@ function Nothing() {
                     {s.widen}
                 </button>
             </Show>
-            <Show when={choice().topics.length}>
+            <Show when={picked()}>
                 <button
                     type="button"
                     class="ui-pill lg"
@@ -100,7 +105,10 @@ function NotMine(props: { chart: Listing }) {
     return (
         <Empty
             title={s.noneTitle(props.chart.papers.length, ranked())}
-            text={s.noneText(props.chart.themes, lastRead())}
+            text={
+                (current().failed === "next" ? s.moreFailed : "") +
+                s.noneText(props.chart.themes, lastRead(), picked(), canWiden())
+            }
         >
             <Show when={!props.chart.end}>
                 <button type="button" class="ui-pill lg" onClick={seek}>
@@ -135,7 +143,7 @@ function Foot(props: { chart: Listing }) {
     return (
         <div class="charts-foot" ref={(el) => (foot = el)}>
             <Switch>
-                <Match when={current().failed}>
+                <Match when={current().failed === "next"}>
                     <p>
                         {s.moreFailed}
                         <button type="button" class="ui-link" onClick={more}>
@@ -177,7 +185,7 @@ function List(props: { chart: Listing }) {
             inert={turning()}
             aria-busy={turning()}
         >
-            <Show when={isStale(props.chart)}>
+            <Show when={isStale(props.chart) || current().failed === "first"}>
                 <p class="charts-note" role="status">
                     <Title text={s.stale(ago(props.chart.at))} />
                     <button type="button" class="ui-link" onClick={reload}>

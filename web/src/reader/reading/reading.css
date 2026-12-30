@@ -465,22 +465,6 @@
     min-inline-size: 0;
     inline-size: 100%;
     block-size: auto;
-    opacity: 0;
-    transition: opacity var(--fade);
-}
-.read-image.in {
-    opacity: 1;
-}
-/* 白底的图融进纸里；深色下垫一块不刺眼的浅底，图上的黑字才看得见 */
-[data-page-theme="light"] .read-image.white,
-[data-page-theme="dark"] .read-image {
-    mix-blend-mode: multiply;
-}
-[data-page-theme="dark"] .read-shots {
-    padding: 12px;
-    border-radius: 6px;
-    background: #e9e8e4;
-    isolation: isolate;
 }
 .read-cap {
     --read-line: 1.6;

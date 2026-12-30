@@ -176,10 +176,14 @@ main.page.atlas {
         linear-gradient(#000 0 0);
     mask-composite: exclude;
 }
-/* 行首，在刻度那一层的衬底上面 */
-.atlas-tag.is-row {
+/* 行首，在刻度那一层的衬底上面；大方向的名字像边栏里各组的小标题 */
+.atlas-tag:is(.is-row, .is-field) {
     z-index: 1;
     font: 600 var(--text-body) var(--font-title);
+}
+.atlas-tag.is-field {
+    color: var(--ink-2);
+    font: 600 var(--text-caption) var(--font-ui);
 }
 .atlas-tag.is-card {
     z-index: 2;
@@ -245,18 +249,21 @@ main.page.atlas {
 :is(.atlas-tick, .atlas-undated)[data-on="0"] {
     opacity: 0;
 }
+/* 竖线到图例上面为止，不从玻璃条的缝里和底下露出来 */
+.atlas-undated,
+i.atlas-tick.is-x {
+    height: calc(100% - var(--atlas-low) - 50px);
+}
 /* 没有日期的论文单独占一列 */
 .atlas-undated {
-    height: 100%;
     background: var(--fill-4);
 }
 i.atlas-tick.is-x {
     width: 1px;
-    height: 100%;
     background: var(--hairline);
 }
 i.atlas-tick.is-y {
-    width: 100%;
+    width: calc(100% - var(--atlas-aside));
     height: 1px;
     background: var(--hairline);
 }
@@ -720,31 +727,28 @@ button.atlas-origin:hover {
     gap: 12px;
     pointer-events: none;
 }
-.atlas-foot > :not(.atlas-corner, .atlas-clock),
+.atlas-foot > :not(.atlas-corner),
 .atlas-corner > * {
     pointer-events: auto;
 }
+/* 信息栏开着时让出右边；用外边距，WebKit 在内边距变化时不会重算容器查询。实在排不下，
+   缩放键移到图例上面一行 */
 .atlas-corner {
+    container: corner / inline-size;
     display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
+    flex-wrap: wrap-reverse;
     gap: 12px;
+    margin-right: var(--atlas-aside);
+    transition: margin-right var(--spring-snappy);
 }
 .atlas-zoom {
-    flex: none;
-    translate: calc(var(--atlas-aside) * -1) 0;
-    transition: translate var(--spring-snappy);
-}
-.atlas-clock {
-    margin: 0 0 -4px 6px;
-    font: 700 var(--text-large) var(--font-title);
-    font-variant-numeric: tabular-nums;
+    margin-left: auto;
 }
 .atlas-legend {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 4px 14px 4px 5px;
+    padding: 4px 5px;
     border-radius: 18px;
     color: var(--ink-2);
     font: 400 var(--text-note) var(--font-ui);
@@ -754,7 +758,7 @@ button.atlas-origin:hover {
     flex: none;
 }
 .atlas-legend p {
-    margin: 0;
+    margin: 0 9px 0 0;
 }
 .atlas-legend p:first-child {
     margin-left: 9px;
@@ -791,7 +795,7 @@ button.atlas-origin:hover {
 
 .atlas-strip {
     display: grid;
-    grid-template-columns: 172px minmax(0, 1fr) auto;
+    grid-template-columns: 192px minmax(0, 1fr) auto;
     align-items: center;
     gap: 16px;
     height: var(--atlas-strip);
@@ -806,6 +810,10 @@ button.atlas-origin:hover {
 }
 .atlas-strip-reading strong {
     font: 600 var(--text-body) var(--font-ui);
+}
+/* 播放时放大，眼睛在地图上也扫得到走到了哪个月 */
+.atlas-strip-reading.is-now strong {
+    font: 700 var(--text-title) var(--font-title);
 }
 .atlas-strip-reading > span {
     display: flex;
@@ -919,6 +927,9 @@ button.atlas-origin:hover {
     display: flex;
     align-items: center;
     gap: 6px;
+}
+.atlas-strip-tools .ui-pill[aria-expanded="true"] {
+    background: var(--accent-soft);
 }
 
 /* ---------- 近四个季度 ---------- */
@@ -1089,13 +1100,28 @@ main.page.atlas.is-blank {
 
 /* ---------- 窄窗口 ---------- */
 
-@container atlas (max-width: 960px) {
-    /* 一行写不下的，两句话各占一行，比一行时只高两像素 */
+/* 图例越窄说得越少：两句说明先各占一行，再去掉，最后篇数也不写 */
+@container corner (max-width: 860px) {
+    /* 比一行时只高两像素 */
     .atlas-legend {
         padding-block: 2px;
     }
     .atlas-legend p span {
         display: block;
+    }
+}
+@container corner (max-width: 690px) {
+    .atlas-legend p:not(:first-child) {
+        display: none;
+    }
+}
+@container corner (max-width: 470px) {
+    .atlas-legend small {
+        display: none;
+    }
+    .atlas-legend button {
+        gap: 5px;
+        padding: 0 6px;
     }
 }
 @container atlas (max-width: 860px) {
@@ -1110,6 +1136,9 @@ main.page.atlas.is-blank {
         gap: 12px;
         padding-left: 14px;
     }
+    .atlas-strip-reading.is-now strong {
+        font-size: 17px;
+    }
     .atlas-outline-row {
         grid-template-columns: 12px minmax(0, 1fr) 120px;
     }
@@ -1119,7 +1148,7 @@ main.page.atlas.is-blank {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .atlas-zoom {
+    .atlas-corner {
         transition: none;
     }
 }

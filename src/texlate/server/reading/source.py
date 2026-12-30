@@ -12,7 +12,7 @@ from __future__ import annotations
 import errno
 import re
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -31,6 +31,7 @@ from texlate.server.reading.brackets import match_brace, match_bracket
 from texlate.server.reading.fragments import LITERAL
 from texlate.server.reading.limits import check
 from texlate.server.reading.macros import (
+    NUMBER_FORMAT,
     Macro,
     argument_spans,
     definition_spans,
@@ -53,11 +54,17 @@ _VERBATIM_BEGIN = re.compile(
 )
 #: 命令定义里出现这些写法，就说明它藏着版面结构。
 _STRUCTURE = re.compile(
-    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption"
+    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption|label"
     r"|(?:ref)?stepcounter)(?![A-Za-z@])"
 )
-#: 定义里给自己的计数器加一，例如带编号的「发现 1」。
-_STEP = re.compile(r"\\(?:ref)?stepcounter\s*\{([A-Za-z]+)\}")
+#: 改后面的编号的写法，从用到命令的地方起生效。
+_NUMBERING = re.compile(
+    r"\\(?:setcounter|addtocounter|numberwithin|counterwith(?:in|out)|@addtoreset"
+    r"|@removefromreset|appendix)(?![A-Za-z@])"
+    rf"|\\(?:renewcommand\*?|def|gdef)\s*\{{?\s*{NUMBER_FORMAT}"
+)
+#: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
+_LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")
 _PACKAGE = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
 _TWO_COLUMN = re.compile(r"\\twocolumn\s*\[")
 #: 命令互相嵌套的最大层数。
@@ -108,16 +115,15 @@ class PaperSource:
     packages: str
     _runs: list[_Run]
     _by_file: dict[str, list[_Run]] = field(init=False)
-    #: 论文自己的计数器 → 正文里每次加一的位置。
-    _steps: dict[str, list[int]] = field(init=False)
+    #: 论文里的定义所占的区间，先后排列，互不重叠。
+    _definitions: list[tuple[int, int]] = field(init=False)
 
     def __post_init__(self) -> None:
-        """按文件归拢区段，供坐标换算；记下计数器在哪里加一。"""
-        self._by_file, self._steps = {}, {}
+        """按文件归拢区段，供坐标换算；记下定义在哪里。"""
+        self._by_file = {}
+        self._definitions = definition_spans(self.view)
         for run in self._runs:
             self._by_file.setdefault(run.file, []).append(run)
-        for match in _STEP.finditer(self.view, self.body, self.end):
-            self._steps.setdefault(match[1], []).append(match.start())
 
     def locate(self, file: str, offset: int) -> int | None:
         """文件内偏移 → 线性位置；文件未被主文件引用时为 ``None``。"""
@@ -147,11 +153,17 @@ class PaperSource:
         run = self._runs[max(0, bisect_right(self._runs, pos, key=_start) - 1)]
         return run.file, run.offset + (0 if run.inserted else pos - run.start)
 
-    def counts(self, pos: int) -> dict[str, str]:
-        """论文自己的计数器到 ``pos`` 之前的取值，例如第几条「发现」。"""
-        return {
-            name: str(bisect_left(steps, pos)) for name, steps in self._steps.items()
-        }
+    def definitions(self, start: int, end: int) -> list[tuple[int, int]]:
+        """从这一段里开始的定义；它们没有可见内容。"""
+        first, last = (
+            bisect_left(self._definitions, at, key=_first) for at in (start, end)
+        )
+        return self._definitions[first:last]
+
+    def defined(self, pos: int) -> bool:
+        """``pos`` 是不是在一条定义里面，那里写的要等用到时才算；开头的命令不算在里面。"""
+        index = bisect_left(self._definitions, pos, key=_first)
+        return index > 0 and pos < self._definitions[index - 1][1]
 
     @property
     def files(self) -> set[str]:
@@ -161,6 +173,10 @@ class PaperSource:
 
 def _start(run: _Run) -> int:
     return run.start
+
+
+def _first(span: tuple[int, int]) -> int:
+    return span[0]
 
 
 class _Loader:
@@ -273,12 +289,16 @@ def _file_argument(text: str, command: str, pos: int) -> tuple[str, int] | None:
 
 
 def _comment_ends(text: str, shown: str) -> list[tuple[int, int]]:
-    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。"""
+    """注释末尾的换行。TeX 把它连同注释一起吃掉，只有注释的行不算空行。
+
+    下一行真是空行时留着：段落在那里结束，两个换行都在才认得出来。
+    """
     ends: list[tuple[int, int]] = []
     start = 0
     while (stop := text.find("\n", start)) >= 0:
         last = start + len(text[start:stop].rstrip()) - 1
-        if last >= start and text[last] != shown[last]:
+        commented = last >= start and text[last] != shown[last]
+        if commented and not _LINE_END.match(text, stop + 1):
             ends.append((stop, stop + 1))
         start = stop + 1
     return ends
@@ -434,17 +454,22 @@ class _Structure:
 
     def expand(self) -> tuple[tuple[str, ...], list[_Run]]:
         """返回展开后的各层文本与区段；多层嵌套的命令逐层展开。"""
-        macros = _structural(read_macros(self.layers[-1]))
-        if macros:
-            names = "|".join(map(re.escape, macros))
-            calls = re.compile(rf"\\({names})(?![A-Za-z@])")
-            for _ in range(_NESTING):
-                if not self._pass(calls, macros):
-                    break
+        macros = read_macros(self.layers[-1])
+        structural = _structural(macros)
+        for _ in range(_NESTING):
+            if not self._pass(structural):
+                break
+        self._pass(_labelling(macros), keep=True)
         return self.layers, self.runs
 
-    def _pass(self, calls: re.Pattern[str], macros: dict[str, Macro]) -> bool:
-        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。"""
+    def _pass(self, macros: dict[str, Macro], *, keep: bool = False) -> bool:
+        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。
+
+        ``keep`` 时调用也留着，展开的内容补在它前面。
+        """
+        if not macros:
+            return False
+        calls = re.compile(rf"\\({'|'.join(map(re.escape, macros))})(?![A-Za-z@])")
         view = self.layers[-1]
         pieces: list[_Piece] = []
         definitions = definition_spans(view)
@@ -458,6 +483,8 @@ class _Structure:
                 continue
             spans, end = found
             filled = _filled(macro, spans, match.start())
+            if keep:
+                filled.append((match.start(), end))
             size += sum(map(_length, filled)) - (end - match.start())
             if size > MAX_CHARS:
                 break
@@ -525,9 +552,13 @@ def _spanning(view: str) -> list[tuple[int, int]]:
 
 
 def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
-    """直接或经由别的命令藏着版面结构的命令。"""
+    """直接或经由别的命令藏着版面结构，或者改了编号的命令。"""
     usable = {n: m for n, m in macros.items() if m.simple and "@" not in n}
-    found = {n: m for n, m in usable.items() if _STRUCTURE.search(m.body)}
+    found = {
+        name: macro
+        for name, macro in usable.items()
+        if _STRUCTURE.search(macro.body) or _NUMBERING.search(macro.body)
+    }
     for _ in range(_NESTING):
         calls = re.compile(rf"\\(?:{'|'.join(map(re.escape, found))})(?![A-Za-z@])")
         more = {n: m for n, m in usable.items() if found and calls.search(m.body)}
@@ -535,6 +566,19 @@ def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
             break
         found |= more
     return found
+
+
+def _labelling(macros: dict[str, Macro]) -> dict[str, Macro]:
+    """带条件、展开不了的命令里写着标签的那些，内容换成只有标签，引用才找得到。
+
+    还藏着题注等结构的不算：不知道标签指向什么，与其写错编号不如写问号。
+    """
+    found = {
+        name: replace(macro, body="".join(_LABELLING.findall(macro.body)))
+        for name, macro in macros.items()
+        if not macro.simple and not _STRUCTURE.search(macro.body.replace(r"\label", ""))
+    }
+    return {name: macro for name, macro in found.items() if macro.body}
 
 
 def load_source(root: Path, main: str) -> PaperSource | None:

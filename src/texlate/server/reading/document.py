@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from bisect import bisect_right
+from collections import Counter
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.reading.blocks import Block, BlockReader
@@ -62,7 +63,7 @@ def _build(
     _recover(paper, reader, front, blocks)
     references = read_references(paper, archive)
     _place_references(blocks, end=paper.source.end, wanted=bool(references))
-    _level(blocks)
+    _level(blocks, paper.outline.top_level)
     return {
         "title": title,
         "authors": front.authors,
@@ -105,20 +106,28 @@ def walk(blocks: list[Block]) -> Iterator[Block]:
             yield from walk(block.get(name, []))
 
 
-def _level(blocks: list[Block]) -> None:
+def _level(blocks: list[Block], top: int) -> None:
     r"""标题级别从 1 数起，不论论文用的是 ``\chapter`` 还是 ``\section``。"""
-    headings = [block for block in walk(blocks) if block["type"] == "heading"]
-    top = min((block["level"] for block in headings), default=1)
-    for block in headings:
-        block["level"] -= top - 1
+    for block in walk(blocks):
+        if block["type"] == "heading":
+            block["level"] = max(block["level"] - top, 0) + 1
 
 
 def _finish(paper: Paper, blocks: list[Block]) -> dict[str, str]:
-    """给内容块编号，返回标签 → 所在内容块；``at`` 只在拼装时用，这里去掉。"""
+    """给内容块编号，返回标签 → 所在内容块；``at`` 只在拼装时用，这里去掉。
+
+    编号写明块从哪个文件的第几个字开始。读到哪里是按编号存的，按顺序编的话，前面多出
+    一张图，后面的编号就都指到了别的段落。
+    """
     places: list[tuple[int, str]] = []
-    for index, block in enumerate(walk(blocks)):
-        block["id"] = f"b{index}"
-        places.append((block.pop("at"), block["id"]))
+    taken: Counter[str] = Counter()
+    for block in walk(blocks):
+        file, offset = paper.source.origin(at := block.pop("at"))
+        block["id"] = name = f"{file}:{offset}"
+        if taken[name]:  # 从同一处开始的几块，由外到内
+            block["id"] += f"+{taken[name]}"
+        taken[name] += 1
+        places.append((at, block["id"]))
     places.sort(key=lambda place: place[0])
     starts = [at for at, _ in places]
     labels: dict[str, str] = {}

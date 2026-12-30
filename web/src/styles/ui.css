@@ -107,6 +107,32 @@
     white-space: normal;
 }
 
+/* ---------- 论文图，见 ui/figures.ts ---------- */
+
+.paper-figure {
+    opacity: 0;
+    /* 一直没等到结果，也不能总空着 */
+    animation: ui-fade-in 0.2s 3s forwards;
+}
+/* 露面时渐显；收起时立刻收，不然深色里会先白一下 */
+.paper-figure[data-look] {
+    opacity: 1;
+    transition: opacity var(--fade);
+    animation: none;
+}
+/* 白的地方透出纸色；深色里反过来，黑的地方透出纸色 */
+.paper-figure[data-look="white"] {
+    mix-blend-mode: multiply;
+}
+.paper-figure[data-look="night"] {
+    mix-blend-mode: screen;
+}
+.paper-figure[data-look="dimmed"] {
+    border-radius: 4px;
+    background: #fff;
+    filter: brightness(0.88);
+}
+
 /* ---------- 页面与页头 ---------- */
 
 /* 登记成长度，main 上算出像素值再往下传：工具栏、书架这些子元素用负边距通到窗口
@@ -122,6 +148,11 @@ main.page.headed {
     border-top: 0;
     /* 键盘与锚点滚动时不被页头盖住 */
     scroll-padding-top: calc(var(--bar-height) + 12px);
+}
+/* 栏里的控件一直露在外面。上面那段留白若还在，WebKit 会当它们被盖住了，聚焦时、
+   每敲一个字都把页面往上推半屏 */
+main.page.headed:has(> .ui-bar :focus) {
+    scroll-padding-top: 0;
 }
 main.page.headed.wide {
     --page-max: 1600px;
@@ -460,11 +491,16 @@ main.page.headed.wide {
     text-underline-offset: 3px;
 }
 
-/* 换个助手来写：一个推荐的按钮，其余的收进菜单 */
+/* 换个助手来写：一个推荐的按钮，其余的收进菜单；已经换过的只说一句 */
 .ui-switch-assistant {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-3);
+}
+.ui-switch-now {
+    align-self: center;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* 点开一份名单换一种看法，如排序、时间范围 */
@@ -910,8 +946,14 @@ main.page.headed.wide {
 }
 .ui-empty-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--gap-2);
     margin-top: var(--gap-3);
+}
+/* 按钮还在正中，这一句写在它下面 */
+.ui-empty-actions > .ui-switch-now {
+    flex-basis: 100%;
 }
 
 /* ---------- 论文条目与封面 ---------- */
@@ -1086,8 +1128,11 @@ main.page.headed.wide {
 .paper-why-papers {
     width: 360px;
 }
+.paper-why-papers > p {
+    margin-bottom: var(--gap-2);
+}
 /* 原话要读得完整 */
-.paper-why-papers .paper-lockup-note {
+.paper-lockup-note:has(> .paper-why-quote) {
     -webkit-line-clamp: 5;
 }
 

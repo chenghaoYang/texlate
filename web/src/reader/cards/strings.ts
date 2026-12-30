@@ -10,6 +10,7 @@ export const c = pick(
             none: "没有查到这一条",
             failed: "没查成，再试一次",
         },
+        keyRefused: "这个密钥没有通过，检查一下再试",
     },
     {
         lookUp: {
@@ -18,5 +19,6 @@ export const c = pick(
             none: "No Match Found",
             failed: "Lookup Failed. Try Again",
         },
+        keyRefused: "That key was not accepted. Check it and try again",
     },
 );

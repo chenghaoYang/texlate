@@ -91,11 +91,9 @@ export default function TypePanel() {
                         <Paragraphs />
                     </Show>
                 </div>
-                <Show when={laidOut()}>
-                    <div class="ty-group">
-                        <Papers />
-                    </div>
-                </Show>
+                <div class="ty-group">
+                    <Papers />
+                </div>
                 <div class="ty-group">
                     <LetterSpacing />
                     <Show when={bilingual()}>

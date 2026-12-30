@@ -68,7 +68,7 @@ export type AskSummary = S["AskSummary"];
 export type AskSuggestion = S["AskSuggestion"];
 export type AskList = S["AskList"];
 /** 可以问的问题，和问题里那几篇论文的名片 */
-export type AskIdeas = Pick<AskList, "suggestions" | "papers">;
+export type AskIdeas = S["AskIdeas"];
 export type FigureImage = S["FigureImage"];
 export type PaperFigure = S["PaperFigure"];
 export type PaperFigures = S["PaperFigures"];
@@ -229,6 +229,9 @@ export type RefMeta = S["RefMeta"];
 export type RefsLookupResponse = S["RefsLookupResponse"];
 export type KeptRef = S["KeptRef"];
 export type KeptRefsResponse = S["KeptRefsResponse"];
+export type Highlight = S["Highlight"];
+export type HighlightsChange = S["HighlightsChange"];
+export type HighlightsResponse = S["HighlightsResponse"];
 
 // ---------- 客户端错误与状态守卫 ----------
 export class ApiError extends Error {

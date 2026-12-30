@@ -1,14 +1,16 @@
-"""设置页读写的本机数据：术语表文件与占用空间。"""
+"""本机数据：术语表文件、占用空间，以及在访达里显示论文的文件。"""
 
 from __future__ import annotations
 
 import os
+import sys
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import force_status, mk_task_row, store_call
+from conftest import force_status, mk_task_row, reg_artifact, store_call
 
+from texlate.server import finder
 from texlate.xlat.glossary import load_yaml
 
 if TYPE_CHECKING:
@@ -127,6 +129,59 @@ class TestStorage:
         assert client.get("/api/storage").json()["downloads"] == 1000  # noqa: PLR2004
 
 
+class TestReveal:
+    @pytest.fixture
+    def shown(self, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+        """当作在 Mac 上，记下要运行的命令；不会真的打开访达。"""
+        commands: list[list[str]] = []
+
+        async def run(command: list[str]) -> bytes:
+            commands.append(command)
+            return b""
+
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(finder, "run_quietly", run)
+        return commands
+
+    @pytest.fixture
+    def paper(self, client: TestClient) -> str:
+        return str(store_call(client, mk_task_row, client.app.state.store)["id"])
+
+    def test_selects_the_original_until_there_is_a_translation(
+        self, client: TestClient, shown: list[list[str]], paper: str
+    ) -> None:
+        folder = _data(client) / "tasks" / paper
+        for kind, name in (("src_tar", "src.tar"), ("zh_pdf", "builds/rev-1/zh.pdf")):
+            reg_artifact(client, paper, kind, name)
+            assert client.post(f"/api/task/{paper}/reveal").json() == {"ok": True}
+            path = str((folder / name).resolve())
+            assert shown[-1] == ["/usr/bin/open", "-R", path]
+
+    def test_says_so_when_there_is_no_file(
+        self, client: TestClient, shown: list[list[str]], paper: str
+    ) -> None:
+        reg_artifact(client, paper, "zh_pdf", "zh.pdf")
+        (_data(client) / "tasks" / paper / "zh.pdf").unlink()
+        r = client.post(f"/api/task/{paper}/reveal")
+        assert r.status_code == HTTPStatus.NOT_FOUND
+        assert shown == []
+
+    def test_only_offered_where_there_is_a_finder(
+        self,
+        client: TestClient,
+        shown: list[list[str]],
+        paper: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        reg_artifact(client, paper, "zh_pdf", "zh.pdf")
+        assert client.get("/api/health").json()["finder"] is True
+        monkeypatch.setattr(sys, "platform", "linux")
+        assert client.get("/api/health").json()["finder"] is False
+        r = client.post(f"/api/task/{paper}/reveal")
+        assert r.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert shown == []
+
+
 def test_hosted_service_keeps_local_data_private(server_client: TestClient) -> None:
     key = {"X-Texlate-Key": "k"}
     for method, path in [
@@ -134,6 +189,7 @@ def test_hosted_service_keeps_local_data_private(server_client: TestClient) -> N
         ("PUT", "/api/glossary"),
         ("GET", "/api/storage"),
         ("DELETE", "/api/storage/downloads"),
+        ("POST", "/api/task/t_0000000000000000/reveal"),
     ]:
         r = server_client.request(method, path, headers=key, json={"terms": []})
         assert r.status_code == HTTPStatus.FORBIDDEN, path

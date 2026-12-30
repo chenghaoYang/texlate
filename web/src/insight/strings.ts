@@ -88,7 +88,7 @@ export const s = pick(
         extracting: "正在取出原文",
         readingPages: (agent: string, n: number) => `${agent} 正在通读 ${n} 页`,
         thought: (n: number) => `已想约 ${n} 个词元`,
-        writing: (part: string) => `正在写「${part}」`,
+        writing: (part: string) => `正在写“${part}”`,
         elapsed: clockZh,
         usual: ({ first, whole }: InsightPace) => {
             const [some, all] = [spanZh(first), spanZh(whole)];
@@ -108,7 +108,8 @@ export const s = pick(
         dismiss: "不用了",
         rewriteFailed: (why: string) =>
             `重写没有完成：${why}。下面是之前那版。`,
-        dropped: (n: number) => `${n} 处没通过核对，已去掉。`,
+        dropped: (n: number) => `有 ${n} 处没通过原文核对，已去掉。`,
+        garbled: (n: number) => `有 ${n} 处格式不对，没能显示。`,
         abstractOnly: "这篇只有摘要，没有正文，细节和实验都无从核对。",
         unread: (pages: number[]) =>
             `第 ${pages.join("、")} 页没有可读的文字，多半是扫描图。`,
@@ -259,6 +260,10 @@ export const s = pick(
             n === 1
                 ? "One item didn’t pass the check against the paper and was removed."
                 : `${n} items didn’t pass the check against the paper and were removed.`,
+        garbled: (n: number) =>
+            n === 1
+                ? "One item was written in the wrong format and couldn’t be shown."
+                : `${n} items were written in the wrong format and couldn’t be shown.`,
         abstractOnly:
             "Only the abstract is available, so details and experiments can’t be checked.",
         unread: (pages: number[]) =>

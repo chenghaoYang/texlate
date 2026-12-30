@@ -10,7 +10,7 @@ import {
     type TaskChunkRow,
     type TaskStatus,
 } from "../../api/client";
-import { hrefOf, navigate } from "../../router";
+import { navigate, route } from "../../router";
 import { taskStore } from "../../stores/tasks";
 import { parenText, t } from "../../i18n";
 
@@ -23,6 +23,13 @@ export interface RetryError {
 export interface ShareError {
     code?: string;
     message: string;
+}
+
+/** 换成另起的那一次翻译。等答复时人可能已经去了别处，那就不把他拉回来 */
+export function followRun(from: string, to: string): void {
+    const at = route();
+    if (at.page === "reader" && at.taskId === from)
+        navigate({ page: "reader", taskId: to }, { replace: true });
 }
 
 export function createTaskRetry(deps: {
@@ -45,9 +52,7 @@ export function createTaskRetry(deps: {
                 authKey() ? { apiKey: authKey() } : undefined,
             );
             if (res.task_id !== taskId) {
-                navigate(hrefOf({ page: "reader", taskId: res.task_id }), {
-                    replace: true,
-                });
+                followRun(taskId, res.task_id);
                 return;
             }
             batch(() => {

@@ -1,7 +1,8 @@
 """重排阅读的整篇文档：内容块与行内片段的形状。
 
 文档由 ``reading/document.py`` 写出，前端按 ``type`` 排版。标了可省的字段不出现就是
-没有，不会用空串或 ``null`` 占位。
+没有，不会用空串或 ``null`` 占位。内容块的 ``id`` 由它在源码里的位置得来，前端只拿来
+比对，不解读。
 """
 
 from __future__ import annotations
@@ -221,11 +222,15 @@ class DocSection(TypedDict):
 
 @_closed
 class DocFloat(TypedDict):
-    """带题注的图、表、算法或代码清单。"""
+    """带题注的图、表、算法或代码清单。
+
+    ``name`` 是论文自己起的叫法，例如「Prompt」；没有时按 ``kind`` 叫作图、表等。
+    """
 
     type: Literal["float"]
     id: str
     kind: FloatKind
+    name: NotRequired[DocName]
     number: str
     caption: NotRequired[DocText]
     blocks: list[DocBlock]

@@ -130,10 +130,13 @@
     --scrim: rgb(0 0 0 / 0.22);
 
     /* 主题色配方：色相由元素的 --hue 给出，亮度与彩度统一，八种色相一样醒目 */
-    --hue-mark: 0.6 0.16;
+    --hue-mark: 0.59 0.16;
     --hue-ink: 0.44 0.13;
     --hue-wash: 0.965 0.022;
     --hue-deep: 0.36 0.1;
+
+    /* 长文的正文多粗 */
+    --body-weight: var(--type-weight, 400);
 }
 
 [data-theme="dark"] {
@@ -168,6 +171,9 @@
     --hue-ink: 0.84 0.09;
     --hue-wash: 0.27 0.035;
     --hue-deep: 0.3 0.07;
+
+    /* 深底上的浅色字显得粗，换细一点的 */
+    --body-weight: var(--type-weight-night, 400);
 }
 
 /* 纸面系色板：标题沿用衬线，强调色取色板自己的交互色 */

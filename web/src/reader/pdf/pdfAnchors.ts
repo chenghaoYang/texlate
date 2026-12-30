@@ -16,6 +16,7 @@ import {
 import { pdfCiteDests } from "../cite/usages";
 import type { Lookup } from "../state/citeMeta";
 import type { PdfDestIndex } from "./pdfDestIndex";
+import type { HighlightShelf } from "./pdfHighlights";
 import type { PdfSession } from "./pdfSession";
 import type { PdfSentOverlay } from "./pdfSentOverlay";
 import type { KeptRef, TaskSnapshot } from "../../api/client";
@@ -80,6 +81,8 @@ export interface PaneHandle extends PaneLike {
 export interface PdfPaneProps {
     url: string;
     side: DocId;
+    /** 高亮存在哪里，以及现在这一份 PDF 的版本；坐标只对这一版成立 */
+    highlights?: { shelf: HighlightShelf; version: string };
     active?: boolean;
     /** 初始/当前缩放值（例如 "page-width"、"page-fit"、"150%"），供 pagesinit 读取 */
     scaleValue?: string;

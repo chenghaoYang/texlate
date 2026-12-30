@@ -2,7 +2,7 @@
 // 论文库页：清单、搜索与筛选、选中与键盘、删除与找回、分组建议。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { closePeek, peek, savedPapers } from "../explore/papers";
+import { closePeek, peek } from "../explore/papers";
 import { redo, undo } from "../stores/undo";
 import { closePalette, commandSets, palette } from "../ui/commands";
 import { singleKeys } from "../ui/keys";
@@ -26,7 +26,6 @@ import {
     text,
     type,
 } from "./_librarypage";
-import { card } from "./_papers";
 import { flush } from "./_taskkit";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
@@ -40,7 +39,7 @@ const reading = (section = "方法", fraction = 0.4) => ({
     pages: 20,
     place: { page: 8, fraction, section },
 });
-const search = ".lib-search input";
+const search = ".ui-search input";
 const chip = (name: string) => choose(name, $$(".lib-chips")[0]);
 const chips = () => $$(".lib-chip").map(text);
 /** 描着焦点环的那一篇 */
@@ -180,7 +179,7 @@ describe("清单", () => {
         const usual = [
             ["打开", "速览", "AI 精读", "就这篇提问"],
             ["稍后读", "标为已读"],
-            ["移到分组…", "复制链接"],
+            ["移到分组…", "复制链接", "复制引用", "在访达中显示"],
             ["删除"],
         ];
         rightClick("a");
@@ -191,6 +190,25 @@ describe("清单", () => {
         expect(menu()).toEqual(
             expect.arrayContaining([...usual.flat(), ...extra.split("、")]),
         );
+    });
+
+    it("上传的文件没有链接也没有引用，一起选中时不算在内", async () => {
+        await openLibrary({
+            tasks: {
+                a: { arxiv_id: "2612.00001" },
+                b: { arxiv_id: "2612.00002" },
+                mine: { kind: "upload_pdf" },
+            },
+        });
+        rightClick("mine");
+        expect(menuGroups()[2]).toEqual(["移到分组…", "在访达中显示"]);
+        for (const id of ["a", "b"]) click(id, { metaKey: true });
+        rightClick("a");
+        expect(menuGroups()[2]).toEqual([
+            "移到分组…",
+            "复制 2 个链接",
+            "复制 2 篇的引用",
+        ]);
     });
 });
 
@@ -323,6 +341,14 @@ describe("搜索与筛选", () => {
         expect($$('.lib-chip[aria-pressed="true"]')).toHaveLength(0);
     });
 
+    it("输完马上回车，搜索词当场记进地址，读完一篇退回来还在", async () => {
+        await openLibrary({ tasks });
+        await type(search, "投机");
+        expect(here()).not.toMatchObject({ query: "投机" });
+        press("Enter");
+        expect(here()).toMatchObject({ page: "tasks", query: "投机" });
+    });
+
     it("Esc 先清空搜索，再回到清单", async () => {
         await openLibrary({ tasks });
         press("f", { metaKey: true });
@@ -445,19 +471,13 @@ describe("选中与键盘", () => {
     });
 
     it("S 加入稍后读，E 标为已读，都能撤销", async () => {
-        const { data } = await openLibrary({
+        const { data, saved } = await openLibrary({
             tasks: { a: { paper: reading() }, b: {} },
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:a", { saved: true })] });
         click("a");
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:a",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:a"]);
         expect(lastToast()).toBe("《A》加入稍后读");
         rightClick("a");
         expect(menuGroups()[1]).toContain("移出稍后读");
@@ -469,11 +489,10 @@ describe("选中与键盘", () => {
         await flush();
         expect(data.papers.a.finished).toBe(false);
         expect(data.papers.a.place?.section).toBe("方法");
-        expect(savedPapers().map(({ key }) => key)).toEqual(["task:a"]);
-        feedback.mockResolvedValue({ papers: [] });
+        expect(saved()).toEqual(["task:a"]);
         undo();
         await flush();
-        expect(savedPapers()).toEqual([]);
+        expect(saved()).toEqual([]);
     });
 
     it("G 打开分组名单，所在的组打着勾，选一个就移过去", async () => {
@@ -501,13 +520,10 @@ describe("选中与键盘", () => {
     });
 
     it("一篇没选时，空格、S、E、G 和删除作用于描着边的当前项", async () => {
-        const { data, trashed } = await openLibrary({
+        const { data, saved, trashed } = await openLibrary({
             groups: [group("g1", "视频理解")],
             tasks: four,
         });
-        const feedback = vi
-            .spyOn(api, "feedback")
-            .mockResolvedValue({ papers: [card("task:b", { saved: true })] });
         click("b");
         press("Escape");
         expect(picked()).toEqual([]);
@@ -518,10 +534,7 @@ describe("选中与键盘", () => {
         closePeek();
         press("s");
         await flush();
-        expect(feedback).toHaveBeenCalledWith({
-            key: "task:b",
-            signal: "save",
-        });
+        expect(saved()).toEqual(["task:b"]);
         press("e");
         await flush();
         expect(data.papers.b.finished).toBe(true);
@@ -599,7 +612,7 @@ describe("删除", () => {
         await flush();
         expect([...trashed].sort()).toEqual(["a", "a2"]);
         expect(listed()).toEqual(["b"]);
-        expect(lastToast()).toContain("三十天内可以找回");
+        expect(lastToast()).toBe("《A2》移到「最近删除」");
         undo();
         await vi.waitFor(() => expect(listed()).toEqual(["b", "a"]));
         expect(trashed.size).toBe(0);
@@ -645,7 +658,7 @@ describe("删除", () => {
         press("Backspace", { metaKey: true });
         await flush();
         expect([...trashed].sort()).toEqual(["a", "b", "c"]);
-        expect(lastToast()).toContain("已删除 3 篇");
+        expect(lastToast()).toBe("3 篇移到「最近删除」");
         press("Backspace", { metaKey: true });
         await flush();
         expect(lastToast()).toContain("先停止再删除");
@@ -744,11 +757,15 @@ describe("分组建议", () => {
 });
 
 describe("没有内容时", () => {
-    it("从来没有论文，指路去翻译或看今日", async () => {
+    it("从来没有论文，指路去翻译或看榜单", async () => {
         await openLibrary({ tasks: {} });
-        const empty = text($$(".ui-empty")[0]);
-        expect(empty).toContain("论文库还是空的");
-        expect(empty).toContain("翻译一篇论文");
+        const empty = $$(".today-plaque")[0];
+        expect(text(empty)).toContain("论文库还是空的");
+        const ways = [...empty.querySelectorAll("a")];
+        expect(ways.map((a) => [text(a), a.getAttribute("href")])).toEqual([
+            ["翻译一篇论文", "#/"],
+            ["看看榜单", "#/charts"],
+        ]);
     });
 
     it("空的分组说明怎么把论文放进来", async () => {

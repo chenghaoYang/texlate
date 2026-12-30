@@ -32,7 +32,7 @@ export const MORE_SORTS: readonly ChartSort[] = ["Views", "GitHub", "Comments"];
 export const SPANS: readonly ChartSpan[] = FEED_INTERVALS;
 
 const LIVE_MS = 10 * 60_000;
-/** 与接口一致：十分钟内取过的不重复取，比这更旧就是没有连上 */
+/** 与接口一致：十分钟内取过的不重复取，比这更旧就是没有取到新的 */
 const STALE_S = 15 * 60;
 /** 只看有关的时，一次往后找这么多页，约一百二十篇；再往后由用户决定 */
 const SEEK = 4;
@@ -50,7 +50,8 @@ export interface Listing extends Chart {
 interface Status {
     listing?: Listing;
     busy?: boolean;
-    failed?: boolean;
+    /** 没取到的是第一页，还是接着往后的一页 */
+    failed?: "first" | "next";
     /** 只看有关的时，找到第几页为止 */
     until?: number;
 }
@@ -101,18 +102,24 @@ export { choice, onlyMine, query, setOnlyMine, setQuery };
 
 /** 看到哪里，页面滚动的位置 */
 export const place = { top: 0 };
-
-/** 新近的一张只按提交时间排，和时间范围无关 */
-const nameOf = ({ sort, span, topics }: Choice): string =>
-    [sort, sort === "Recent" ? "" : span, ...topics.toSorted()].join("|");
+/** 滚动不超过这么多，仍算在开头 */
+const TOP = 40;
 
 /** 新近的按时间排，没有名次 */
 export const isRanked = (sort: ChartSort): boolean => sort !== "Recent";
+/** 新近的一张由近到远一直列下去，别处选的时间范围不管它 */
+const spanOf = ({ sort, span }: Choice): ChartSpan =>
+    isRanked(sort) ? span : "All time";
+const nameOf = (want: Choice): string =>
+    [want.sort, spanOf(want), ...want.topics.toSorted()].join("|");
+/** 眼前这张取的是多长时间里的 */
+export const currentSpan = (): ChartSpan => spanOf(choice());
+
 /** 眼前选的这一张 */
 export const current = (): Status => charts().get(nameOf(choice())) ?? {};
 export const isRelated = (paper: PaperCard): boolean =>
     !!readableTask(paper) || paper.reasons.length > 0;
-/** 没有连上 alphaXiv，给的是很久以前取到的那一份 */
+/** 没有取到新的，给的是很久以前的那一份 */
 export const isStale = ({ at, read }: Listing): boolean =>
     read / 1000 - at > STALE_S;
 
@@ -137,21 +144,23 @@ export const ranks = createRoot(() =>
 /** 该不该自己接着往后取。只看有关的时，找到一定的页数就停下来问 */
 export function wantsMore(): boolean {
     const { listing, busy, failed, until = SEEK } = current();
-    if (!listing || listing.end || busy || failed) return false;
+    if (!listing || listing.end || busy || failed === "next") return false;
     return !onlyMine() || listing.page < until;
 }
 
 const note = (name: string, change: Status) =>
     setCharts((old) => new Map(old).set(name, { ...old.get(name), ...change }));
 
-/** 名次会动，后一页可能又出现前面的论文，只留头一次 */
+/**
+ * 名次会动，后一页可能又出现前面的论文，只留头一次。整页都看过不算到头：答复是空的，
+ * 或者往后要、给的还是这一页，才是后面没有了
+ */
 function append(
     old: Listing | undefined,
     got: Chart,
     sort: ChartSort,
 ): Listing {
     const papers = new Map(old?.papers.map((paper) => [paper.key, paper]));
-    const before = papers.size;
     for (const paper of got.papers)
         if (!papers.has(paper.key)) papers.set(paper.key, paper);
     return {
@@ -161,29 +170,31 @@ function append(
         themes: got.themes,
         hues: { ...old?.hues, ...got.hues },
         at: old?.at ?? got.at,
+        trouble: (old ?? got).trouble,
         read: old?.read ?? Date.now(),
         page: got.page,
-        end: papers.size === before,
+        end: !got.papers.length || got.page === old?.page,
     };
 }
 
 async function take(want: Choice, page: number): Promise<void> {
     const name = nameOf(want);
-    note(name, { busy: true, failed: false });
+    note(name, { busy: true, failed: undefined });
     try {
-        const got = await api.chart({ ...want, page });
+        const got = await api.chart({ ...want, span: spanOf(want), page });
         const before = page > 1 ? charts().get(name)?.listing : undefined;
         const listing = append(before, got, want.sort);
         note(name, { busy: false, listing });
     } catch {
-        note(name, { busy: false, failed: true });
+        note(name, { busy: false, failed: page > 1 ? "next" : "first" });
     }
 }
 
-/** 眼前这张还没取、或取了很久时去取 */
+/** 眼前这张还没取、或取了很久时去取。正看着后面几名时不换，免得翻到的位置没了 */
 export function open(): void {
     const { listing, busy } = current();
-    if (busy || (listing && Date.now() - listing.read < LIVE_MS)) return;
+    const fresh = listing && Date.now() - listing.read < LIVE_MS;
+    if (busy || fresh || (listing && place.top > TOP)) return;
     void take(choice(), 1);
 }
 
@@ -201,8 +212,11 @@ export function seek(): void {
     more();
 }
 
+/** 重新取，从头看起 */
 export function reload(): void {
-    if (!current().busy) void take(choice(), 1);
+    if (current().busy) return;
+    place.top = 0;
+    void take(choice(), 1);
 }
 
 /** 换一种排法、时间或方向，从头看起 */

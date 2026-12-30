@@ -11,7 +11,8 @@ import { linesIn, nearest, spread, textWidth } from "./plot";
 import { s } from "./strings";
 import { linesTable } from "./tables";
 
-const HUES = [255, 45, 165, 85];
+/** 几条线各用一种色相。线会交叉，所以任意两种都要分得开，红绿色弱的人看也一样 */
+export const HUES = [255, 45, 165, 335];
 const TOP = 14;
 const BOTTOM = 26;
 /** 线尾的名字可以比图高出这么多 */

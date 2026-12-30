@@ -14,6 +14,10 @@ const MODES = [
 ] as const;
 export type Mode = (typeof MODES)[number];
 
+/** 照原件分页，能缩放和查找；重排与精读是一整张纸 */
+export const isPaged = (mode: Mode): boolean =>
+    mode !== "reading" && mode !== "insight";
+
 /** 没有原文 PDF 的几种来源，助手读不了 */
 const NO_PDF: ReadonlySet<TaskKind> = new Set(["docx", "epub", "arxiv_html"]);
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ SPEED = "It reaches 71.2% on MATH with 8.0% more memory, and latency falls by -5
 MODEL = "The encoder has 87M parameters."
 PRICE = "Price ($)  10.6 ± 0.9  39.0 ± 3.7  9.6 ± 2.2  60.5 ± 13.8"
 MEDALS = "Any Medal Rate (%)  23.1 ± 0.4  24.4 ± 1.2  28.4 ± 1.2  43.1 ± 1.6"
+STEP = "The last step lifts MATH from 75.4% to 78.5% (+3.1 points)."
 PAGE = f"{SPEED}\nTable 9: cost and results.\n{PRICE}\n{MEDALS}\nIt is 1.53×."
 
 
@@ -23,12 +25,13 @@ def _cite(page: int, quote: str) -> Cite:
 
 
 SOURCES = Sources(
-    papers={PAPER: Pages({4: PAGE, 6: MODEL})},
+    papers={PAPER: Pages({4: PAGE, 6: MODEL, 7: STEP})},
     evidence={
         "E1": _cite(4, SPEED),
         "E2": _cite(6, MODEL),
         "E3": _cite(4, PRICE),
         "E4": _cite(4, MEDALS),
+        "E5": _cite(7, STEP),
     },
     strict=True,
 )
@@ -63,6 +66,31 @@ def test_each_number_in_a_sentence_says_how_it_stands_against_the_quote(
     assert first == listed
 
 
+@pytest.mark.parametrize(
+    ("text", "change", "why"),
+    [
+        # 原文说加上这一步涨多少，这里说去掉它掉多少
+        ("78.5% → 75.4%（-3.1）", "-3.1", ""),
+        ("75.4%（-3.1）", "-3.1", ""),
+        ("-3.1（78.5% → 75.4%）", "-3.1", ""),
+        ("75.4% → 78.5%（+3.1）", "+3.1", ""),
+        # 方向写反了
+        ("75.4% → 78.5%（-3.1）", "-3.1", "sign"),
+        ("78.5%（-3.1）", "-3.1", "sign"),
+    ],
+)
+def test_a_change_told_from_the_other_end_is_no_mismatch(
+    text: str, change: str, why: str
+) -> None:
+    cells = [{"text": text, "cite": "E5"}, {"text": "71.2%", "cite": "E1"}]
+    first, *_ = said(
+        type="table",
+        columns=[{"label": "MATH"}, {"label": "显存"}],
+        rows=[{"label": name, "cells": cells} for name in ("少一步", "全部")],
+    )
+    assert (change, "+3.1 points", why) in first
+
+
 def test_a_small_number_missing_from_the_quote_is_not_worth_a_remark() -> None:
     assert said(type="prose", text="第 3 层以后准确率 71.2%[E1]") == [
         [("71.2%", "71.2%", "")]
@@ -92,6 +120,24 @@ def test_the_most_telling_reason_is_kept_with_the_quote_it_comes_from() -> None:
 def test_the_same_number_said_twice_is_listed_once() -> None:
     listed = said(type="prose", text="准确率 71.2%[E1]。还是 71.2%[E1]。")
     assert listed == [[("71.2%", "71.2%", "")]]
+
+
+@pytest.mark.parametrize(
+    ("text", "why"), [("32帧 71.2%", "page"), ("33帧 71.2%", "absent")]
+)
+def test_a_count_in_a_cell_may_stand_on_the_page_without_its_unit(
+    text: str, why: str
+) -> None:
+    """表头里只印着 32，格子里写成 32 帧。"""
+    sources = replace(SOURCES, papers={PAPER: Pages({4: f"Frames  32\n{PAGE}"})})
+    cells = [{"text": text, "cite": "E1"}]
+    block = read_block(
+        {"type": "table", "columns": [{"label": "MATH"}], "rows": [{"cells": cells}]},
+        sources,
+    )
+    assert block is not None
+    [cite] = iter_cites(block)
+    assert [each.why for each in cite.said] == [why, ""]
 
 
 def test_numbers_in_a_chart_carry_the_unit_written_beside_them() -> None:

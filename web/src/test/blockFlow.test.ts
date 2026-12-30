@@ -11,6 +11,7 @@ import {
 import { drawFlow, planFlow } from "../blocks/flow/plan";
 import { backward, layersOf, usable, type Link } from "../blocks/flow/rank";
 import { LABEL_HEIGHT, labelWidth } from "../blocks/flow/words";
+import { textWidth } from "../blocks/plot";
 
 const boxes = (ids: string): Box[] =>
     [...ids].map((id) => ({ id, width: 100, height: 40 }));
@@ -337,6 +338,15 @@ describe("挑排法", () => {
         expect(planFlow(block, 1000).mode).toBe("row");
         expect(planFlow(block, 340).mode).toBe("beside");
         expect(planFlow(flow("ab ac bd cd", "说明。"), 340).mode).toBe("below");
+    });
+
+    it("节点放不下名字里的长词时就不横排，不把一个词断成两截", () => {
+        const block = flow("ab bc cd de", "说明。", "阶段 1–2");
+        block.nodes[2].label = "双向 Transformer";
+        const need = textWidth("Transformer", 13) + 24;
+        for (let width = 400; width <= 1100; width += 10)
+            expect(planFlow(block, width).node).toBeGreaterThanOrEqual(need);
+        expect(planFlow(block, 1100).mode).toBe("row");
     });
 
     it("回路和字占掉的宽度由节点匀出来，图不会比容器宽", () => {
