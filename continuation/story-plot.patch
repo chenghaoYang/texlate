@@ -1,0 +1,97 @@
+diff --git a/src/texlate/server/explore/stories/plot.py b/src/texlate/server/explore/stories/plot.py
+new file mode 100644
+index 00000000..7f9a9c35
+--- /dev/null
++++ b/src/texlate/server/explore/stories/plot.py
+@@ -0,0 +1,91 @@
++"""给「一个数字」配图：标题里的数在论文的表格里还有几个可以和它比的，就一起画出来。
++
++高低分明的画在封面上，几级台阶从零起、按比例，正文用一句话补上还没说到的几个；差别不大、或
++名字太长的，在正文里画成柱。论点还说到同一张表里的另一个量（花费之外的时延），另画一张。
++
++图上每个数都要在原文 PDF 里找得到印着它的那一行，有一个找不到，整组就不画。
++"""
++
++from __future__ import annotations
++
++import re
++from dataclasses import dataclass, replace
++from typing import TYPE_CHECKING, Final
++
++from texlate.server.explore.blockio import Sources, read_block
++from texlate.server.explore.excerpt import tight, width
++from texlate.server.explore.notes import Note, cited, joined
++from texlate.server.explore.numerals import numerals, stated
++from texlate.server.explore.stories.desk import paragraph
++from texlate.server.explore.stories.labels import labels_of, readable_name
++from texlate.server.explore.stories.series import series_with, written
++from texlate.server.explore.stories.strands import MEASURE, alone, strands
++from texlate.server.schemas.blocks import Bar, BarsBlock, Cite, ProseBlock
++from texlate.server.schemas.explore import Beside, CoverValue
++
++if TYPE_CHECKING:
++    from collections.abc import Iterator, Sequence
++
++    from texlate.server.evidence import Pages
++    from texlate.server.explore.numerals import Numeral
++    from texlate.server.explore.stories.desk import Draft, Grounds
++    from texlate.server.explore.stories.series import Cell, Series
++    from texlate.server.explore.tables import Line, Table
++    from texlate.server.schemas.blocks import Block
++
++_TEXT: Final = {
++    "rows": "表{number}里，{rows}。",
++    "scale": "{label}时是{shown}",
++    "rival": "{label}是{shown}",
++    "beside": "换成{label}，{at}时是{shown}。",
++    "source": "封面上的几个数都出自表{number}。",
++    "best": "表{number}里一共比了{count}个，这里画的是最{side}的{most}个。",
++    "high": "高",
++    "low": "低",
++}
++#: 最多画几个
++_MOST: Final = 6
++#: 最矮的一级不超过最高的几成，才看得出高低
++_LEVEL: Final = 0.8
++#: 封面上一级台阶的名字最宽这么多，以汉字计
++_LABEL: Final = 14
++#: 另一个量至少有几个数写在论点里，才值得另画一张
++_SPOKEN: Final = 2
++#: 两列处处成同一个比例，误差不过这么多，说的就是同一件事
++_ALIKE: Final = 0.03
++
++_DIGITS = re.compile(r"\d[\d,]*(?:\.\d+)?")
++_CLAUSE = re.compile(r"[，；。：（）]")
++#: 论点怎么称呼一个量：「p90轮时延」「成本增益」
++_CALLED = re.compile(rf"(?:[pP]\d+[一-鿿]{{0,3}}?)?{MEASURE}(?:增益)?")
++#: 这些量越低越好；「时延增益」则是越高越好
++_COSTLY = re.compile(
++    r"(?:成本|花费|费用|开销|价格|时延|延迟|耗时|时间|显存|内存|能耗|量)$"
++)
++
++
++def plotted(
++    draft: Draft, tables: Sequence[Table], pages: Pages, name: str
++) -> Draft | None:
++    """同一则故事配上图；论文的表格里没有这样一组数、或有的查不到出处时为空。
++
++    ``name`` 是论文给自己的方法起的名字，没有时为空。
++    """
++    grounds = draft.grounds
++    if grounds is None:
++        return None
++    claim, evidence = tight(grounds.finding.claim), grounds.finding.evidence
++    whole = series_with(tables, draft.title, claim, evidence.quote, name)
++    labels = labels_of(whole, claim, name) if whole else []
++    if whole is None or not labels:
++        return None
++    source = _Source(draft.leads[0], pages, evidence.page)
++    series, labels = _fewer(whole, labels)
++    main = _drawn(series, series.at, labels, source)
++    if main is None:
++        return None
++    other = _another(series, labels, source, claim, grounds.strand)
++    unit = _DIGITS.sub("", draft.title, count=1).lstrip("+−-")
++    title = grounds.what or readable_name(series.sheet.heads[series.at][-1], "")
++    block = source.checked(main.bars(title, unit.strip(), series.head))
++    ...
