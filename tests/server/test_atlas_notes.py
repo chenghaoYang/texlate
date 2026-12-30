@@ -98,7 +98,7 @@ def _chart(
         edges={frozenset((LITE, BASE)): cites},
         lang=lang,
         text="岛1 看视频",
-        about=[("Lite", "小编码器看得更多。"), ("Guess", "拿不准就再猜一次。")],
+        about=[("Lite", "看 256 帧也不慢。"), ("Guess", "拿不准就再猜一次。")],
     )
 
 
@@ -369,7 +369,7 @@ def test_once_writing_starts_only_what_is_written_is_shown(write: _Writer) -> No
     """动笔以前给读者看各篇的要点，动笔以后不再拿别的话来填。"""
     write(CONTRAST, DONE)
     assert write.seen == [
-        "已用5秒，先看看Lite：小编码器看得更多。",
+        "已用5秒，先看看Lite：看256帧也不慢。",
         "已用10秒，标好1条关系，刚写完Lite和Slim",
     ]
 
@@ -403,7 +403,7 @@ def test_english_readers_get_english_words(write: _Writer) -> None:
     assert notes.lang == "en"
     assert notes.edges[0].note == "Inferred: New encoder. Lite retrains, Slim does not."
     assert write.told[-1] == "Marked relation 1, between Lite and Slim"
-    assert write.seen[0] == "5 s so far. Meanwhile, Lite: 小编码器看得更多。"
+    assert write.seen[0] == "5 s so far. Meanwhile, Lite: 看256帧也不慢。"
 
 
 # ---------- 材料 ----------

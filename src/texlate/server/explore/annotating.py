@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from texlate.server.explore.atlas import IslandNote, Notes
 from texlate.server.explore.atlas_brief import MOST_RELATIONS
 from texlate.server.explore.blockio import ObjectStream, check_block
-from texlate.server.explore.excerpt import width
+from texlate.server.explore.excerpt import tight, width
 from texlate.server.explore.footnotes import ID, IDS, unmarked
 from texlate.server.explore.gaps import MOST_GAPS
 from texlate.server.explore.numerals import missing, numerals, telling
@@ -145,7 +145,7 @@ async def annotate(chart: AtlasBrief, agent: AgentName, progress: Progress) -> N
     quotes = sum(len(reading.quotes) for reading in readings)
     progress.say(words["reading"].format(who=who, n=len(readings), k=quotes))
     progress.asides += [
-        words["aside"].format(name=name, text=text) for name, text in chart.about
+        tight(words["aside"].format(name=name, text=text)) for name, text in chart.about
     ]
     reply = await run_agent(
         chart.prompt(),
