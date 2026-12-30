@@ -14,6 +14,7 @@ import { columnOpen } from "../insight/column";
 import InsightColumn from "../insight/InsightColumn";
 import InsightPage from "../insight/InsightPage";
 import { setImmersive } from "../router";
+import { onPaper } from "../theme/onPaper";
 import { currentPdfTheme, readerPalette } from "../theme/palette";
 import { readerActions, type Panel } from "./chrome/actions";
 import Blank from "./chrome/Blank";
@@ -35,6 +36,7 @@ import { createNavController } from "./state/navController";
 import { createOverview } from "./state/overview";
 import { createPanes } from "./state/panes";
 import { createReaderStore } from "./state/readerStore";
+import { isPaged } from "./state/views";
 
 export default function ReaderShell(props: { taskId: string }) {
     let root!: HTMLDivElement;
@@ -87,12 +89,14 @@ export default function ReaderShell(props: { taskId: string }) {
     const insightId = createMemo(() =>
         store.views().includes("insight") ? props.taskId : undefined,
     );
-    /** 重排时工具栏盖在纸面上，往下读就让开；旁边开着精读、上面有提示时不盖 */
-    const over = () =>
-        store.hasPaper() &&
-        store.mode() === "reading" &&
-        !(columnOpen() && insightId()) &&
+    /** 重排与精读整页是一张纸，工具栏也在这张纸上；中间隔着一条提示时不算 */
+    const sheet = () =>
+        store.views().includes(store.mode()) &&
+        !isPaged(store.mode()) &&
         !noticeShown(store);
+    /** 重排时工具栏盖在正文上，往下读就让开；旁边开着精读时不盖 */
+    const over = () =>
+        sheet() && store.mode() === "reading" && !(columnOpen() && insightId());
     const away = createRetreat(
         () => (over() ? store.reading()?.el : undefined),
         bar,
@@ -116,7 +120,7 @@ export default function ReaderShell(props: { taskId: string }) {
                 nav={nav}
                 menu={() => actions.menu(railHidden())}
                 onHeading={() => setPanel("facts")}
-                over={over()}
+                paper={sheet()}
                 away={away()}
                 ref={setBar}
                 moreRef={(el) => (more = el)}
@@ -125,7 +129,7 @@ export default function ReaderShell(props: { taskId: string }) {
             <Switch fallback={<Blank store={store} />}>
                 <Match when={translating() && store.mode() === "insight"}>
                     <div class="reader-row">
-                        <div class="panes single">
+                        <div class="panes single sheet" {...onPaper()}>
                             <InsightPage
                                 id={props.taskId}
                                 title={store.title()}

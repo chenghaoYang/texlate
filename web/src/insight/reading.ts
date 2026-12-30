@@ -31,6 +31,15 @@ import { s } from "./strings";
 export const isLive = (item?: { status: string } | null): boolean =>
     item?.status === "queued" || item?.status === "running";
 
+/** 一次生成里没能留下的：没通过核对去掉的，和写得不合格式、显示不了的。两回事，各写一句 */
+export const lost = ({
+    dropped,
+    garbled,
+}: Pick<InsightReading, "dropped" | "garbled">): string[] => [
+    ...(dropped ? [s.dropped(dropped)] : []),
+    ...(garbled ? [s.garbled(garbled)] : []),
+];
+
 export interface View {
     /** 眼前这一版：正在写的优先，其次是写完的，最后是停下或失败的 */
     shown: InsightReading | null;

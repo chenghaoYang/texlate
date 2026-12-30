@@ -6,7 +6,7 @@ import type { IconName } from "../../components/Icon";
 import { provideCommands, type Command, type KeyHint } from "../../ui/commands";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
-import type { Mode } from "../state/views";
+import { isPaged, type Mode } from "../state/views";
 import { rc } from "./strings";
 
 const VIEWS: Record<Mode, { icon: IconName; aliases: string[] }> = {
@@ -64,9 +64,8 @@ export function providePageCommands(
                   run: () => nav.planModeChange(mode),
               }));
 
-    /** 重排和精读不分页，也不能缩放和查找 */
     const paged = (): Command[] => {
-        const disabled = ["reading", "insight"].includes(store.mode());
+        const disabled = !isPaged(store.mode());
         const zoom = (by: 1 | -1) => () => nav.stepZoom(by);
         return [
             {
