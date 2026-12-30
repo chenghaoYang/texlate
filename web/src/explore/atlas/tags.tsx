@@ -13,6 +13,8 @@ export type Side = "start" | "end" | "middle";
 /** 某种写法在某一处，以及它在哪段比例里显示 */
 export interface Item extends Body {
     id: string;
+    /** 说的是哪样东西：它的几种写法用同一个，同一时刻只写一种 */
+    key: string;
     side: Side;
     /** 左上角相对锚点的偏移，像素 */
     dx: number;
@@ -142,9 +144,12 @@ export function createTags(host: HTMLElement, again: () => void): Tags {
     return {
         follow(items, scale, room) {
             const seen = new Set<string>();
+            /** 写着的是哪些东西；旧的写法还留着时，新的先等一等 */
+            const told = new Set<string>();
             const bare: Rect[] = [];
             let fresh = 0;
             for (const item of items) {
+                if (told.has(item.key)) continue;
                 const old = live.get(item.id);
                 const slack = old && !old.leaving ? SLACK : 1;
                 if (scale < item.from * slack || scale >= item.to / slack)
@@ -162,6 +167,7 @@ export function createTags(host: HTMLElement, again: () => void): Tags {
                 if (!old && (fresh += item.tile ? COVER : 1) > BATCH) continue;
                 show(item, at);
                 seen.add(item.id);
+                told.add(item.key);
                 if (BARE.test(item.look))
                     bare.push({ x, y, w: item.w, h: item.h });
             }

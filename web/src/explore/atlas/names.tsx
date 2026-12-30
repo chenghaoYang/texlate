@@ -117,6 +117,7 @@ export function createNames(
         ): Item => ({
             ...body,
             id,
+            key: id,
             side: "start",
             dx: 0,
             dy: -body.h / 2,
@@ -188,6 +189,7 @@ export function createNames(
                 const target = isle && { isle };
                 return [
                     pinned(brief, `row:${i}:brief`, middle(brief.h), {
+                        key: `row:${i}`,
                         from: legible[k],
                         to: roomy,
                         target,
@@ -212,6 +214,7 @@ export function createNames(
     ): Item => ({
         ...body,
         id: "hover",
+        key: "hover",
         side,
         dx,
         dy,
@@ -353,6 +356,7 @@ export function createNames(
                 return {
                     ...one.bodies[form],
                     id: `${one.id}:${form}:${spot}:${place}`,
+                    key: one.id,
                     side: one.sides?.[spot] ?? "middle",
                     dx,
                     dy,
