@@ -194,7 +194,7 @@ export const s = pick(
         formula: "The Key Formula",
         explorer: "Try the Numbers",
         trust: "Where to Be Careful",
-        related: "Related in Your Library",
+        related: "Related Papers",
         thread: "Your Questions",
         next: "Worth Asking Next",
 
@@ -267,7 +267,7 @@ export const s = pick(
         abstractOnly:
             "Only the abstract is available, so details and experiments can’t be checked.",
         unread: (pages: number[]) =>
-            `No readable text on page ${pages.join(", ")}, probably scanned images.`,
+            `No readable text on page${pages.length === 1 ? "" : "s"} ${pages.join(", ")}, probably scanned images.`,
         legacy: "This is an early, text-only version.",
         renew: "Replace with a New Close Reading",
         replaced: "Replaced with the new close reading",
