@@ -75,8 +75,9 @@ export function stateOf({ task, paper }: Item): State | undefined {
     if (isDocKind(task.kind) && /^(done|partial)$/.test(task.status))
         return "file";
     if (!canRead(task)) return "failed";
-    if (paper?.finished) return "finished";
-    return paper?.place ? "reading" : "unread";
+    // 打开看过一眼还不算在读，算不算由服务判断
+    const reading = paper?.reading;
+    return reading === "reading" || reading === "finished" ? reading : "unread";
 }
 
 /** 界面语言的题目；中文界面有译名就用译名 */

@@ -5,9 +5,9 @@ import { batch, createSignal, onCleanup, Show } from "solid-js";
 import type { Art } from "../../api/client";
 import PaperArt from "../../art/PaperArt";
 import { play, spring } from "../../motion/spring";
-import { tidySpaces, titleWords } from "../../text/typeset";
+import { langOf } from "../../text/typeset";
 import { contextMenu, type MenuEntry } from "../../ui/menu";
-import { Words } from "../../ui/Title";
+import Title from "../../ui/Title";
 import { mute, nameOf, weigh, type Direction } from "./directions";
 import {
     amountOf,
@@ -228,9 +228,8 @@ export default function Slip(props: {
                 </div>
             </div>
             <div class="slip-label">
-                {/* 签很窄，末行只剩两个字也行，不能从词中间断开 */}
-                <b class="ui-words">
-                    <Words words={titleWords(tidySpaces(name()))} />
+                <b lang={langOf(name())}>
+                    <Title text={name()} />
                 </b>
                 <span>{amountText(lift())}</span>
             </div>

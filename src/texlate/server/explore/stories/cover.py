@@ -17,9 +17,9 @@ from texlate.server.explore.stories.desk import (
     Draft,
     callout,
     caveat,
-    cite_finding,
     cite_said,
     citers,
+    finding_of,
     lately,
     listing,
     naming_it,
@@ -213,7 +213,7 @@ def _reading(paper: LibraryPaper) -> list[Block]:
     if stats := stats_of(paper):
         blocks.append(stats)
     elif findings:
-        rows = [cited(f.claim, [cite_finding(paper, f)]) for f in findings]
+        rows = [finding_of(paper, finding) for finding in findings]
         blocks.append(listing(words["found"], rows))
     if doubts := doubts_of(paper):
         blocks.append(caveat(words["doubt"], doubts[0]))

@@ -1,13 +1,14 @@
 """一个数字：它量的是什么，以及要打什么折扣。
 
 只取精读里写着、引文里也写着的数，标题就是它；下面一句话点名是哪篇论文、什么变了多少，
-测试条件写在正文开头。保留意见不是冲着这个数说的，就不说是它的折扣。
+测试条件写在正文开头。论点成对说几个量时，从头到尾只说标题里的那个。保留意见不是冲着
+这个数说的，就不说是它的折扣。
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.excerpt import nickname, tight
@@ -24,6 +25,7 @@ from texlate.server.explore.stories.desk import (
 )
 from texlate.server.explore.stories.finding import NUMBER, changes, tell
 from texlate.server.explore.stories.sentences import split
+from texlate.server.explore.stories.strands import alone, strands
 from texlate.server.schemas.blocks import Bar, BarsBlock, Stat, StatsBlock
 
 if TYPE_CHECKING:
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from texlate.server.explore.notes import Note
     from texlate.server.explore.stories.desk import Desk
     from texlate.server.explore.stories.finding import Change, Told
+    from texlate.server.explore.stories.strands import Strand
     from texlate.server.paper_insight import Finding
     from texlate.server.schemas.blocks import Block, Cite
 
@@ -80,13 +83,14 @@ class _Number:
     """一篇论文里挑出的一个数。
 
     ``shown`` 是标题里的写法，``said`` 接在论文名字后面就是一句话；``claim`` 是说出它的
-    原话，用来找最该一起说的保留意见。
+    原话，用来找最该一起说的保留意见；``strand`` 是它在成对着说的几个量里排第几。
     """
 
     shown: str
     said: str
     claim: str
     blocks: list[Block]
+    strand: Strand | None = None
 
 
 def numbers(desk: Desk) -> Iterator[Draft]:
@@ -131,6 +135,7 @@ def _draft(
 ) -> Draft:
     blocks = number.blocks
     if doubt:
+        doubt = replace(doubt, text=alone(doubt.text, number.strand))
         blocks.append(caveat(_TEXT["doubt" if about_it else "aside"], doubt))
     return Draft(
         format="number",
@@ -178,7 +183,7 @@ def _from_claims(paper: LibraryPaper) -> _Number | None:
         text = _TEXT["where"]
     blocks: list[Block] = [prose(text, [cite])] if text else []
     blocks += [chart] if chart else []
-    return _Number(pick.shown, told.said, pick.finding.claim, blocks)
+    return _Number(pick.shown, told.said, pick.finding.claim, blocks, pick.strand)
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +192,7 @@ class _Pick:
 
     shown: str
     finding: Finding
+    strand: Strand | None
     moved: list[Change]
     told: Told
     worth: float
@@ -194,21 +200,29 @@ class _Pick:
 
 def _picks(paper: LibraryPaper) -> Iterator[_Pick]:
     for finding in paper.insight.findings if paper.insight else []:
-        claim, quote = split(tight(finding.claim), "；。"), finding.evidence.quote
-        written, moved = numerals(quote), changes(claim, quote)[:_DRAWN]
-        for nth, sentence in enumerate(claim):
-            for match in _results(sentence):
-                values, unit = numerals(match[0]), match["unit"]
-                if not stated(values, written):
-                    continue
-                gap = "" if unit in _TIGHT else " "
-                yield _Pick(
-                    shown=f"{_RANGE.sub('~', match['shown'])}{gap}{unit}",
-                    finding=finding,
-                    moved=moved,
-                    told=tell(claim, nth, match.start(), moved),
-                    worth=_worth(max(each.value for each in values), unit),
-                )
+        text = tight(finding.claim)
+        for strand in strands(text) or [None]:
+            yield from _picked(finding, alone(text, strand), strand)
+
+
+def _picked(finding: Finding, text: str, strand: Strand | None) -> Iterator[_Pick]:
+    """``text`` 是只说一个量的论点。"""
+    claim, quote = split(text, "；。"), finding.evidence.quote
+    written, moved = numerals(quote), changes(claim, quote)[:_DRAWN]
+    for nth, sentence in enumerate(claim):
+        for match in _results(sentence):
+            values, unit = numerals(match[0]), match["unit"]
+            if not stated(values, written):
+                continue
+            gap = "" if unit in _TIGHT else " "
+            yield _Pick(
+                shown=f"{_RANGE.sub('~', match['shown'])}{gap}{unit}",
+                finding=finding,
+                strand=strand,
+                moved=moved,
+                told=tell(claim, nth, match.start(), moved),
+                worth=_worth(max(each.value for each in values), unit),
+            )
 
 
 def _results(sentence: str) -> Iterator[re.Match[str]]:

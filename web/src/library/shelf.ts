@@ -2,7 +2,14 @@
 // 侧栏、论文库和星图读的都是它。屏幕上永远是「服务端最近说的」加上「还没写完的」，
 // 所以改动立刻上屏，没写成、连着改几次、读到一半又改，都不会错位。
 
-import { batch, createEffect, createMemo, createRoot, on } from "solid-js";
+import {
+    batch,
+    createEffect,
+    createMemo,
+    createRoot,
+    on,
+    onMount,
+} from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import {
     api,
@@ -83,8 +90,8 @@ const STANDING = [
     "group_id",
     "decided",
     "suggestion",
+    "reading",
     "place",
-    "finished",
     "marked",
 ] as const;
 export type Standing = Pick<LibraryPaper, (typeof STANDING)[number]>;
@@ -110,8 +117,8 @@ export const standingOf = (paper: LibraryPaper): Standing => ({
     group_id: paper.group_id,
     decided: paper.decided,
     suggestion: paper.suggestion,
+    reading: paper.reading,
     place: paper.place,
-    finished: paper.finished,
     marked: paper.marked,
 });
 
@@ -164,6 +171,8 @@ const RETRY_MS = 5000;
 let edits = 0;
 /** 只有最近一次读取算数 */
 let reads = 0;
+/** 上一次读到的是什么时候的样子（秒） */
+let readAt = 0;
 let retry: number | undefined;
 let line = createLine();
 
@@ -188,6 +197,7 @@ export async function loadShelf(): Promise<void> {
     try {
         for (let wait = 0; ;) {
             const at = edits;
+            const asked = Date.now() / 1000;
             // 前面的写完了再读；从这时起又改过，读到的就可能是改之前的，重来一次
             await line(() => Promise.resolve());
             if (turn !== reads) return;
@@ -195,6 +205,7 @@ export async function loadShelf(): Promise<void> {
             if (turn !== reads) return;
             if (at !== edits) continue;
             receive(next);
+            readAt = asked;
             if (!next.pending) return;
             wait = Math.min(PATIENCE, wait * 2 || 2);
         }
@@ -208,8 +219,16 @@ export async function loadShelf(): Promise<void> {
 /** 上一次看到的任务与修订 */
 let known: Set<string> | undefined;
 
-/** 须在组件内调用：来了新任务、新译稿或放回来的论文时重新读取，进度变化与删除都不触发 */
+/**
+ * 须在组件内调用：来了新任务、新译稿或放回来的论文时重新读取，进度变化与删除都不触发。
+ * 打开过阅读页再回来的也要重新读，读到哪里变了。
+ */
 export function keepShelfFresh(): void {
+    onMount(() => {
+        const { tasks } = taskStore.state;
+        if (readAt && tasks.some((row) => (row.last_read_at ?? 0) > readAt))
+            void loadShelf();
+    });
     const editions = () =>
         taskStore.state.loaded
             ? taskStore.state.tasks.map(
@@ -280,6 +299,7 @@ export function resetShelf(): void {
     window.clearTimeout(retry);
     edits = 0;
     reads += 1;
+    readAt = 0;
     known = undefined;
     stored = { groups: [], papers: {} };
     drawn = {};

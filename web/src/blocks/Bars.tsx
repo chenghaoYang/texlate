@@ -9,7 +9,7 @@ import CiteChip, { chipWidth } from "./Cite";
 import { useBlocks } from "./context";
 import { createFocus, createWidth, stepping } from "./focus";
 import { bare } from "./naming";
-import { decimals, gap, num, withUnit, type Better } from "./numbers";
+import { formatterFor, gap, withUnit, type Better } from "./numbers";
 import { barScale, distinct, textWidth } from "./plot";
 import { s } from "./strings";
 import { barsTable } from "./tables";
@@ -88,9 +88,10 @@ export default function Bars(props: { block: BarsBlock }) {
     });
     // 分组后显示顺序可能与给出的顺序不同，键盘按看到的顺序走
     const shown = createMemo(() => groups().flatMap((group) => group.bars));
-    const digits = createMemo(() => decimals(bars().map((bar) => bar.value)));
-    const text = (value: number) =>
-        withUnit(num(value, digits()), props.block.unit);
+    const write = createMemo(() =>
+        formatterFor(bars().map((bar) => bar.value)),
+    );
+    const text = (value: number) => withUnit(write()(value), props.block.unit);
     const span = createMemo(() => {
         const values = bars().map((bar) => bar.value);
         return Math.max(0, ...values) - Math.min(0, ...values) || 1;
@@ -107,7 +108,7 @@ export default function Bars(props: { block: BarsBlock }) {
         const group = groups().find((item) => item.name === bar.group)!;
         const other = rival(bar, group.bars, group.lead, props.block.better);
         const diff = other ? bar.value - other.value : 0;
-        const by = gap(diff, props.block.unit, s.points, digits());
+        const by = gap(diff, props.block.unit, s.points, write());
         return {
             value: text(bar.value),
             name: [bar.label, bar.group].filter(Boolean).join(" · "),

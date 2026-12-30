@@ -32,6 +32,8 @@ export const story = (id: string, over: Partial<Story> = {}): Story => ({
     art: { motif: "field", hue: 255, seed: 1 },
     papers: ["甲"],
     blocks: [],
+    values: [],
+    beside: null,
     by: "local",
     ...over,
 });

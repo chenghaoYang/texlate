@@ -36,6 +36,7 @@ import { createNavController } from "./state/navController";
 import { createOverview } from "./state/overview";
 import { createPanes } from "./state/panes";
 import { createReaderStore } from "./state/readerStore";
+import { countStay } from "./state/stay";
 import { isPaged } from "./state/views";
 
 export default function ReaderShell(props: { taskId: string }) {
@@ -49,6 +50,7 @@ export default function ReaderShell(props: { taskId: string }) {
 
     const store = createReaderStore({ taskId: () => props.taskId });
     const nav = createNavController(store);
+    countStay(store);
     const tools = createPdfTools(store);
     const cmd = createCommandBus(
         store,

@@ -25,6 +25,8 @@ const storyOf = (paper: PaperCard): Story => ({
     art: paper.art,
     papers: [paper.key],
     blocks: [],
+    values: [],
+    beside: null,
     by: "local",
 });
 
