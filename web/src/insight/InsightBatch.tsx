@@ -1,7 +1,7 @@
 // 批量精读：当前筛选的论文各写到哪一步，挑几篇或一次写完。
 // 排队与并行归本机服务管，关掉窗口照常进行。
 
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import {
     api,
     errText,
@@ -18,6 +18,7 @@ import PaperFace from "../paper/PaperFace";
 import { navigate } from "../router";
 import { assistantName, currentAssistant } from "../stores/assistants";
 import { toast } from "../stores/toastStore";
+import { liftToasts } from "../ui/bottomBar";
 import { provideCommands } from "../ui/commands";
 import { Empty } from "../ui/controls";
 import Sheet from "../ui/Sheet";
@@ -143,6 +144,13 @@ function Row(props: {
             </button>
         </li>
     );
+}
+
+/** 底部那排按钮；提示条停在它上面，不盖住 */
+function Foot(props: { children: JSX.Element }) {
+    let foot!: HTMLElement;
+    liftToasts(() => foot);
+    return <footer ref={(el) => (foot = el)}>{props.children}</footer>;
 }
 
 function Batch(props: { papers: Entry[] }) {
@@ -323,7 +331,7 @@ function Batch(props: { papers: Entry[] }) {
                             )}
                         </For>
                     </ul>
-                    <footer>
+                    <Foot>
                         <Show when={chosen().length}>
                             <button
                                 type="button"
@@ -377,7 +385,7 @@ function Batch(props: { papers: Entry[] }) {
                                 </>
                             )}
                         </Show>
-                    </footer>
+                    </Foot>
                 </Show>
             </Show>
             <Show when={shown()} keyed>
