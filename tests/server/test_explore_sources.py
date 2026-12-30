@@ -304,13 +304,12 @@ async def test_about_a_paper_says_what_its_author_wrote_down() -> None:
         )
     )
     sources = upstream.sources()
-    paper = await sources.about("2612.00001")
-    assert paper is not None
+    paper = (await sources.about(["2612.00001"]))["2612.00001"]
     assert (paper.title, paper.version, paper.category, paper.pages) == (
         *("Draft Models", 1, "cs.CL", 15),
     )
     assert (paper.authors, paper.published) == (["Ada Lovelace"], "2026-12-28")
-    assert await sources.about("2612.00001") == paper
+    assert await sources.about(["2612.00001"]) == {"2612.00001": paper}
     assert len(upstream.asked) == 1
 
 
@@ -324,22 +323,54 @@ async def test_about_does_not_guess_the_number_of_pages(comment: str) -> None:
     upstream = Upstream(
         arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28"), extra=extra)
     )
-    paper = await upstream.sources().about("2612.00001")
-    assert paper is not None
-    assert paper.pages is None
+    found = await upstream.sources().about(["2612.00001"])
+    assert found["2612.00001"].pages is None
+
+
+@pytest.mark.asyncio
+async def test_several_papers_are_asked_about_in_one_request() -> None:
+    """arXiv 每三秒才答一次，六篇分开问，最后一篇要等十五秒。"""
+    ids = [f"2612.0000{n}" for n in range(1, 7)]
+    upstream = Upstream(
+        arxiv=lambda _: atom(*((aid, f"Paper {aid}", "2026-12-28") for aid in ids))
+    )
+    sources = upstream.sources()
+    found = await sources.about([*ids, "2612.00001", "not-a-paper"])
+    assert {name: paper.title for name, paper in found.items()} == {
+        aid: f"Paper {aid}" for aid in ids
+    }
+    assert [asked.params["id_list"] for asked in upstream.asked] == [",".join(ids)]
 
 
 @pytest.mark.asyncio
 async def test_about_asks_for_the_version_that_was_named() -> None:
+    # 只答了 v1：另一个写法问的是别的版本，不能拿 v1 的记录充数，但题目是对的
     upstream = Upstream(arxiv=lambda _: atom(("2612.00001", "Draft", "2026-12-28")))
-    assert await upstream.sources().about("2612.00001", 3)
-    assert upstream.asked[0].params["id_list"] == "2612.00001v3"
+    sources = upstream.sources()
+    found = await sources.about(["2612.00001v1", "arXiv:2612.00001v3"])
+    assert upstream.asked[0].params["id_list"] == "2612.00001v1,2612.00001v3"
+    assert {name: (p.title, p.version) for name, p in found.items()} == {
+        "2612.00001v1": ("Draft", 1),
+        "arXiv:2612.00001v3": ("Draft", 3),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_version_arxiv_does_not_have_does_not_rule_out_the_paper() -> None:
+    upstream = Upstream(
+        arxiv=lambda _: atom(("2612.00001", "Known", "2026-12-28")),
+        alphaxiv=lambda _: httpx.Response(404),
+    )
+    sources = upstream.sources()
+    asked = ["2612.00001", "2612.00002v9", "2612.99999"]
+    assert await sources.about(asked) == await sources.about(["2612.00001"])
+    assert sources.lacks("2612.00002")
+    assert not sources.lacks("2612.99999")
 
 
 @pytest.mark.asyncio
 async def test_about_uses_what_is_known_when_arxiv_is_down() -> None:
     sources = Upstream(alphaxiv=_alphaxiv).sources()
-    paper = await sources.about("2303.11366")
-    assert paper is not None
+    paper = (await sources.about(["2303.11366"]))["2303.11366"]
     assert (paper.title, paper.abstract, paper.pages) == ("Reflexion", "Agents", None)
-    assert await Upstream().sources().about("2303.11366") is None
+    assert await Upstream().sources().about(["2303.11366"]) == {}

@@ -30,8 +30,8 @@ export function refusal(file: File): string {
     return file.size > MAX_BYTES ? reasonOf("upload_too_large") : "";
 }
 
-export const isShared = (file: File): boolean =>
-    /\.share\.zip$/i.test(file.name);
+/** 应用导出译文包时起的名字：texlate-2501.12948-share.zip，存在本机的写作 ….share.zip */
+const SHARED = /[.-]share\.zip$/i;
 
 /** 源码包里单个文件超过这个大小就不会是正文 */
 const TEX_LIMIT = 4 * 1024 * 1024;
@@ -57,10 +57,11 @@ async function fromSources(entries: readonly Packed[]): Promise<Found> {
 async function fromZip(file: File, bytes: Uint8Array): Promise<Found> {
     const entries = zipEntries(bytes);
     const { readEpub, readShared, readWord } = await import("./office");
-    if (isShared(file)) return readShared(entries);
     if (/\.docx$/i.test(file.name)) return readWord(entries);
     if (/\.epub$/i.test(file.name)) return readEpub(entries);
-    return fromSources(entries);
+    // 译文包与源码包都是 .zip，里面有没有清单说了算；损坏了打不开时才看名字
+    if (!entries.length) return { shared: SHARED.test(file.name) };
+    return (await readShared(entries)) ?? fromSources(entries);
 }
 
 export async function readFile(file: File): Promise<Found> {
