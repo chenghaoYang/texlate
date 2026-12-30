@@ -374,35 +374,45 @@ async def _converse(  # noqa: PLR0913 -- 子进程的全部条件，各程序只
     if stdin is None or stdout is None or stderr is None:
         return ""
 
-    async def send(data: bytes, *, last: bool) -> None:
-        # 助手可能在读完提示词前退出，此时由它的报错说明失败。
-        with suppress(BrokenPipeError, ConnectionResetError):
-            stdin.write(data)
-            await stdin.drain()
-        if last:
-            stdin.close()
-
-    noise = asyncio.create_task(_tail(stderr))
-    watch = asyncio.create_task(_hang_up(process))
-    try:
-        await send(opening, last=not dialog)
+    async def talk() -> None:
+        await _send(stdin, opening, last=not dialog)
         async for line in stdout:
             answer = on_line(line)
             if answer is not None:
-                await send(answer, last=not answer)
+                await _send(stdin, answer, last=not answer)
                 if not answer:
-                    break
+                    return
+
+    noise = asyncio.create_task(_tail(stderr))
+    watch = asyncio.create_task(_hang_up(process))
+    heard = asyncio.create_task(talk())
+    try:
+        await asyncio.wait({heard, watch}, return_when=asyncio.FIRST_COMPLETED)
+        # 程序已经退出，它留下的子进程却请不走时，管道一直不关，读完已有的就算完。
+        ended, _ = await asyncio.wait({heard}, timeout=1)
+        if ended:
+            heard.result()
         await _dismiss(process)
         done, _ = await asyncio.wait({noise}, timeout=1)
         return noise.result() if done else ""
     except BaseException:
+        heard.cancel()
         stop(process, now=True)
         with suppress(asyncio.CancelledError):
-            await process.wait()
+            await _exited(process)
         raise
     finally:
-        watch.cancel()
-        noise.cancel()
+        for task in (heard, watch, noise):
+            task.cancel()
+
+
+async def _send(stdin: asyncio.StreamWriter, data: bytes, *, last: bool) -> None:
+    # 助手可能在读完提示词前退出，此时由它的报错说明失败。
+    with suppress(BrokenPipeError, ConnectionResetError):
+        stdin.write(data)
+        await stdin.drain()
+    if last:
+        stdin.close()
 
 
 async def _tail(stream: asyncio.StreamReader, size: int = 4000) -> str:

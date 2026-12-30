@@ -398,8 +398,11 @@ async def test_a_finished_answer_does_not_wait_for_the_program(
 async def test_a_crash_is_noticed_while_a_child_holds_the_pipe(
     install: Install, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """请不走的子进程也不能让人一直等到超时。"""
     monkeypatch.setattr(agent_programs, "_PATIENCE", 0.2)
-    install("claude", _CHILD.replace("PID", repr(str(tmp_path / "pid"))))
+    deaf = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); import time;"
+    child = _CHILD.replace("import time;", deaf)
+    install("claude", child.replace("PID", repr(str(tmp_path / "pid"))))
     with pytest.raises(AgentError, match="没有写出内容"):
         await run_agent("问", limit=9)
 
