@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.latex.chars import strip_brace_comments
-
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -51,8 +49,8 @@ def split_rows(text: str, start: int, end: int) -> list[tuple[int, int]]:
 
 
 def numbered_in(tex: str) -> int:
-    """这段公式里有几个带编号的环境；``subequations`` 能装几个，注释掉的不算。"""
-    names = re.findall(r"\\begin\s*\{([^{}]*)\}", strip_brace_comments(tex))
+    """这段公式里有几个带编号的环境；``subequations`` 能装几个。"""
+    names = re.findall(r"\\begin\s*\{([^{}]*)\}", tex)
     return sum(name in NUMBERED for name in names)
 
 

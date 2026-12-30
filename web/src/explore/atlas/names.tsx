@@ -304,12 +304,12 @@ export function createNames(
         view = next;
         traced = 0;
         veiled = rest.veiled;
-        items = list.flatMap(({ own, x, y, ...one }, i) =>
+        items = list.flatMap(({ own, x, y, place = "", ...one }, i) =>
             slots[i].map(({ form, spot, from, to }): Item => {
                 const [dx, dy] = one.forms[form].spots[spot];
                 return {
                     ...one.bodies[form],
-                    id: `${one.id}:${form}:${spot}`,
+                    id: `${one.id}:${form}:${spot}:${place}`,
                     side: one.sides?.[spot] ?? "middle",
                     dx,
                     dy,

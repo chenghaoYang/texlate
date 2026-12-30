@@ -55,9 +55,9 @@ const CHANNELS = {
     ],
 };
 
-/** 按下主按钮，button 是上面写的字 */
+/** 认出是什么之后按下主按钮，button 是上面写的字 */
 const sent = async (button = "开始翻译") => {
-    await choose(button);
+    await vi.waitFor(() => choose(button));
     await settle();
 };
 const row = () => $$(".home-choices button").map(text);

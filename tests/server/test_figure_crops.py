@@ -122,6 +122,20 @@ def test_tables_are_found_below_their_caption(
     assert found == (12, 242, 588, 298)
 
 
+@pytest.mark.parametrize("name", ["Table 2", "TABLE II"])
+def test_a_figure_stops_at_the_caption_of_its_neighbour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    other = r"\begin{table}\caption{Scores of all models}\end{table}"
+    lines = [
+        *_column(80, FULL, range(10)),
+        _line(230, (200, 400), f"{name}. Scores of all models"),
+        _line(400, FULL, f"Figure 1: {TITLE}"),
+    ]
+    paper = _paper(tmp_path, other + _figure(DRAWN))
+    assert _crop(monkeypatch, paper, lines, "figure") == (12, 242, 588, 398)
+
+
 def test_captions_that_are_not_in_the_pdf_give_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

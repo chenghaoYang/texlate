@@ -30,12 +30,9 @@ export function searchWords(query: string): string[] {
         .filter(Boolean);
 }
 
-export function matchesPaper(
-    task: TaskSnapshot,
-    words: string[],
-    extra = "",
-): boolean {
-    const text = searchText(
+/** 一次翻译里能搜到的文字，已经统一成搜索用的写法 */
+export const taskText = (task: TaskSnapshot, extra = ""): string =>
+    searchText(
         [
             task.title,
             task.arxiv_id,
@@ -46,13 +43,14 @@ export function matchesPaper(
             extra,
         ].join(" "),
     );
-    // 「模型 4」中的独立数字不能命中编号中的 40、14 等片段。
-    return words.every((word) =>
+
+/** 每个词都要出现。「模型 4」中的独立数字不能命中编号中的 40、14 等片段 */
+export const hasWords = (text: string, words: readonly string[]): boolean =>
+    words.every((word) =>
         words.length > 1 && /^\d+$/.test(word)
             ? text.split(/\D+/).includes(word)
             : text.includes(word),
     );
-}
 
 /** 只有能直接阅读且具有 arXiv 标识的记录共用一张卡。运行中、失败和上传任务各自留行。 */
 export function groupPapers(rows: readonly TaskSnapshot[]) {

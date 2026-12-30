@@ -7,7 +7,7 @@ import { clamp, glide } from "./motion";
 export interface View {
     x: number;
     y: number;
-    /** 1 为整张地图刚好放下 */
+    /** 1 为全貌 */
     k: number;
 }
 
@@ -26,7 +26,7 @@ export interface Camera {
     eye(): [number, number];
     /** 画布上一点对应世界的哪里 */
     toWorld(px: number, py: number): [number, number];
-    /** 正好放下全图时的比例 */
+    /** 全貌时的比例：整张地图刚好放下；只有一两篇时小一些 */
     base(): number;
     /** 全图时看得见的范围，世界坐标；放大后也只能在这里面走 */
     frame(): Box;
@@ -36,6 +36,8 @@ export interface Camera {
     seen(): Box;
     /** 画布尺寸、浮层或内容变化。画面上的东西先留在原处，正在飞的接着飞；closest 是最大比例 */
     fit(viewport: Viewport, box: Box, closest: number): void;
+    /** 全貌：整张地图都在，摆在正中 */
+    home(): View;
     /** 停在全貌，或正在回全貌的路上 */
     atHome(): boolean;
     /** 按像素平移；手指往哪边，画面就往哪边 */
@@ -47,7 +49,7 @@ export interface Camera {
     /** 飞过去；calm 时直接到位 */
     fly(to: View, calm: boolean): void;
     /** 刚好容下一块区域的视角 */
-    framing(area: Box, most?: number): View;
+    framing(area: Box): View;
     /**
      * 让一块区域进入视野，左右与上下各留 air 像素：已经看得见就不动；移一移就够的
      * 不缩放；移也不够才缩小。k 是最多放大到多少倍，缺省保持现在的；centred 时一律
@@ -231,6 +233,11 @@ export function createCamera(): Camera {
             held = false;
             if (bound) this.fly({ ...bound, k: bound.scale / base }, false);
         },
+        home: () => ({
+            x: (frame[0] + frame[2]) / 2,
+            y: (frame[1] + frame[3]) / 2,
+            k: 1,
+        }),
         atHome: () => (trip?.end ?? view).k < 1.02,
         pan(dx, dy) {
             stop();
@@ -269,12 +276,12 @@ export function createCamera(): Camera {
                     end,
                 };
         },
-        framing(area, limit = most) {
+        framing(area) {
             const [w, h] = room();
             const k = Math.min(
                 w / (area[2] - area[0]) / base,
                 h / (area[3] - area[1]) / base,
-                limit,
+                most,
             );
             return inside({
                 x: (area[0] + area[2]) / 2,

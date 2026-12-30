@@ -11,11 +11,20 @@ export interface Survey {
     chart: Chart;
     /** 按相似排列；地图、四季度小图与邻里关系都以它为准 */
     home: Layout;
-    /** 按相似排列时的海岸 */
+    /** 按相似排列、全部论文都在时的海岸 */
     coast: Coast;
     /** 按相似排列时空白的航线 */
     bridges: Bridge[];
 }
+
+/** 只剩这些论文时的海岸：岛会缩小，甚至整座没入水下 */
+export const coastFor = (
+    { chart, home, coast }: Survey,
+    present: ReadonlySet<Paper>,
+): Coast =>
+    present.size === chart.papers.length
+        ? coast
+        : coastOf(chart, home, present);
 
 /** 两个方向最近的两篇隔这么近就算相邻，以一篇论文撑起的陆地半径计 */
 const BESIDE = 3;
