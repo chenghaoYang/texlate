@@ -12,7 +12,7 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, Field
 
@@ -57,11 +57,17 @@ class IslandNote(BaseModel):
 
 
 class Notes(BaseModel):
-    """助手的标注，与图分开存放；论文库变了以后，仍然成立的部分继续有效。"""
+    """助手的标注，与图分开存放；论文库变了以后，仍然成立的部分继续有效。
+
+    ``judged`` 是程序找到、又给助手看过的空白：说得通的已经由它改写进 ``gaps``，其余的
+    不再提。
+    """
 
     islands: dict[str, IslandNote] = Field(default_factory=dict)
     edges: list[AtlasEdge] = Field(default_factory=list)
     gaps: list[AtlasGap] = Field(default_factory=list)
+    judged: list[str] = Field(default_factory=list)
+    lang: Literal["zh", "en"] = "zh"
     agent: str = ""
     model: str = ""
     built_at: float = 0
@@ -169,10 +175,11 @@ def _joined(sky: Sky, edges: Sequence[AtlasEdge]) -> list[AtlasEdge]:
 
 
 def _gaps(sky: Sky, islands: Sequence[Island], notes: Notes) -> list[AtlasGap]:
-    """助手写的在前，同一对岛只留一处。"""
+    """助手写的在前，它看过又没有采用的不再提；同一对岛只留一处。"""
     known = {island.id for island in islands}
     out: dict[frozenset[str], AtlasGap] = {}
-    for gap in (*notes.gaps, *gaps(sky, islands)):
+    fresh = [gap for gap in gaps(sky, islands) if gap.id not in notes.judged]
+    for gap in (*notes.gaps, *fresh):
         if known.issuperset(gap.clusters) and sky.stars.keys() >= set(gap.papers):
             out.setdefault(frozenset(gap.clusters), gap)
     return list(out.values())[:MOST_GAPS]

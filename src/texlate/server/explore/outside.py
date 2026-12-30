@@ -9,10 +9,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from texlate.server.explore.alphaxiv import known_id
-from texlate.server.explore.extract import Evidence
-from texlate.server.explore.passages import readable
 from texlate.server.explore.retrieval import widen
-from texlate.server.explore.skimming import sentences
+from texlate.server.explore.skimming import from_abstract
 from texlate.server.explore.sources import FIELDS, plain
 from texlate.server.explore.text import cosine
 from texlate.server.explore.threads import Reading
@@ -116,9 +114,7 @@ class Outside:
         steps.end(step, steps.say(name, n=len(closest), names=names))
 
     def _keep(self, card: PaperCard, most: int | None = None) -> None:
-        # arXiv 的摘要里常有 \textbf、\emph 一类排版命令，读者不该看到。
-        said = sentences(readable(card.abstract, {}))[:most]
-        quotes = [Evidence(paper=card.key, quote=text) for text in said]
+        quotes = from_abstract(card, most)
         self.work.found[card.key] = card
         self.work.readings[card.key] = Reading(paper=card.key, quotes=quotes)
 

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 #: 放宽以后最多这么多字符，再长就不像一处引文了
 _WIDEST: Final = 600
+_SENTENCE: Final = 400
 _WORD: Final = re.compile(r"\S+")
 _PADDING: Final = re.compile(r"[^\S\n]{2,}")
 #: 可以断开的地方：句末，或空行
@@ -49,6 +50,19 @@ def widened(page: str, quote: str, wanted: Sequence[Numeral]) -> str:
         if place := _place(text, quote):
             return _nearest(text, place, wanted)
     return ""
+
+
+def sentence(page: str, part: str) -> str:
+    """这一页上含有 ``part`` 的整句；找不到，或者断不开、太长时就是它自己。"""
+    text = _PADDING.sub("  ", page.partition(TABLES)[0])
+    if (place := _place(text, part)) is None:
+        return part
+    first, last = place
+    cuts = _cuts(text)
+    start = max(cut for cut in cuts if cut <= first)
+    end = min(cut for cut in cuts if cut >= last)
+    whole = " ".join(text[start:end].split())
+    return whole if len(whole) <= _SENTENCE else part
 
 
 def is_row(line: str) -> bool:
@@ -108,4 +122,4 @@ def _cuts(page: str) -> list[int]:
     return sorted(cuts)
 
 
-__all__ = ["is_row", "widened"]
+__all__ = ["is_row", "sentence", "widened"]

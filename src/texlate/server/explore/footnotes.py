@@ -51,6 +51,11 @@ def clauses(text: str) -> Iterator[Clause]:
         start = stop.end()
 
 
+def unmarked(text: str) -> str:
+    """去掉全部角标的正文。"""
+    return _MARK.sub("", text).strip()
+
+
 def number_marks(
     record: dict[str, Any], cited: Callable[[str], Cite]
 ) -> dict[str, Any]:
@@ -103,4 +108,5 @@ __all__ = [
     "clauses",
     "keep_cites",
     "number_marks",
+    "unmarked",
 ]

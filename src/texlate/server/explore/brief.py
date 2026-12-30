@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from texlate.server.explore.blockio import Sources, guide
 from texlate.server.explore.excerpt import clip
+from texlate.server.explore.footnotes import unmarked
 from texlate.server.explore.numerals import measured, missing, numerals
 from texlate.server.explore.outside import is_outside
 from texlate.server.explore.typeset import FORMULAS, typeset
@@ -148,7 +149,6 @@ _SOURCE: Final = re.compile(
 #: 给人读的字段；其余是编号、公式和数
 _SPOKEN: Final = frozenset({"title", "text", "note", "detail", "reason", "label"})
 _GAP: Final = re.compile(r" *(《[^《》]*》) *")
-_MARK: Final = re.compile(r"\s?\[\d{1,2}\]")
 _CAPTION: Final = 150
 #: 有几页没读成，写的人得知道，免得把「没读到」写成「论文没有写」
 _UNREAD: Final = (
@@ -285,6 +285,8 @@ class Brief:
         card = self.cards[reading.paper]
         if reading.studied:
             read = f"读了第 {spans(reading.pages)} 页" if reading.pages else "没有读完"
+        elif is_outside(reading.paper) and not card.abstract:
+            read = "库里没有，只知道题目"
         elif is_outside(reading.paper):
             whose = "读者选的" if reading.paper in self.chosen else "查来的"
             read = f"只有摘要，是{whose}库外论文"
@@ -320,7 +322,7 @@ def bare(block: Block, paper: Callable[[str], str]) -> str:
         if isinstance(value, list):
             return [strip(item) for item in value]
         if name == "text" and block.type in {"prose", "callout"}:
-            return _MARK.sub("", value)
+            return unmarked(value)
         return paper(value) if name == "paper" and value else value
 
     content = strip(block.model_dump(exclude_defaults=True))
