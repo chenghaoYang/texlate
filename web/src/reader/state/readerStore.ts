@@ -18,6 +18,7 @@ import {
     errText,
     isTerminal,
     REQUEST_TIMEOUT_MS,
+    type AlignResponse,
     type DualChunk,
     type DualJson,
     type FileKind,
@@ -146,6 +147,26 @@ async function fetchIndex<T>(
         return res.ok ? ((await res.json()) as T) : null;
     } catch {
         return null;
+    }
+}
+
+/** 句子对照没取到时，隔这么久再取 */
+const ALIGN_AGAIN_MS = [3_000, 15_000, 60_000];
+
+/** 取句子对照。服务答了说没有，或者几次都没取到，就等下次打开 */
+async function askAlign(
+    taskId: string,
+    signal: AbortSignal,
+): Promise<AlignResponse | undefined> {
+    for (const wait of [...ALIGN_AGAIN_MS, undefined]) {
+        try {
+            return await api.align(taskId);
+        } catch (e) {
+            if (e instanceof ApiError && e.status < 500) return undefined;
+        }
+        if (wait === undefined) return undefined;
+        await new Promise((next) => setTimeout(next, wait));
+        if (signal.aborted) return undefined;
     }
 }
 
@@ -898,34 +919,25 @@ export function createReaderStore(deps: ReaderStoreDeps) {
         if (r.align_pending && secondarySentmapKey !== sentKey) {
             secondarySentmapKey = sentKey;
             sentInFlight = true;
-            void api
-                .align(id)
-                .then((al) => {
-                    if (!isCurrent()) {
-                        sentInFlight = false;
-                        return;
-                    }
-                    batch(() => {
-                        setAlignPending(false);
-                        if (al.seqpos) setSeqpos(al.seqpos);
-                        if (al.sentmap_url) setSentmapUrl(al.sentmap_url);
-                    });
-                    if (al.sentmap_url) {
-                        void fetchIndex<unknown>(
-                            al.sentmap_url,
-                            ac.signal,
-                        ).then((raw) => {
-                            sentInFlight = false;
-                            const sm = parseSentMap(raw);
-                            if (isCurrent() && sm) setSentmap(sm);
-                        });
-                    } else {
-                        sentInFlight = false;
-                    }
-                })
-                .catch(() => {
-                    sentInFlight = false;
+            void askAlign(id, ac.signal).then((al) => {
+                if (!isCurrent()) return;
+                batch(() => {
+                    setAlignPending(false);
+                    if (al?.seqpos) setSeqpos(al.seqpos);
+                    if (al?.sentmap_url) setSentmapUrl(al.sentmap_url);
                 });
+                if (!al?.sentmap_url) {
+                    sentInFlight = false;
+                    return;
+                }
+                void fetchIndex<unknown>(al.sentmap_url, ac.signal).then(
+                    (raw) => {
+                        sentInFlight = false;
+                        const sm = parseSentMap(raw);
+                        if (isCurrent() && sm) setSentmap(sm);
+                    },
+                );
+            });
         } else if (r.sentmap_url && secondarySentmapKey !== sentKey) {
             secondarySentmapKey = sentKey;
             sentInFlight = true;

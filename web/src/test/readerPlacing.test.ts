@@ -3,7 +3,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "solid-js";
-import { api, type AlignResponse, type ReaderInfo } from "../api/client";
+import {
+    api,
+    ApiError,
+    type AlignResponse,
+    type ReaderInfo,
+} from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
 import type { AlignController } from "../reader/state/alignController";
 import type { CommandBus } from "../reader/state/commandBus";
@@ -177,5 +182,28 @@ describe("链接指着一段，句子对照还没算好", () => {
         const went = [...turned.en.went, ...turned.zh.went];
         expect(went).not.toContainEqual(spot(3, 0.2));
         expect(went).not.toContainEqual(spot(4, 0.5));
+    });
+
+    it("一次没取到，隔一会儿再取；服务说没有就不再问", async () => {
+        vi.mocked(api.align)
+            .mockRejectedValueOnce(new TypeError("offline"))
+            .mockRejectedValueOnce(new ApiError(502, "busy"))
+            .mockResolvedValueOnce(FOUND);
+        const { store, show } = await open();
+        SIDES.map(show);
+        vi.useFakeTimers();
+        store.setPdfSettled(true);
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(api.align).toHaveBeenCalledTimes(2);
+        expect(store.alignPending()).toBe(true);
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(store.seqposMap()).toEqual(FOUND.seqpos);
+        expect(store.alignPending()).toBe(false);
+
+        vi.mocked(api.align).mockRejectedValueOnce(new ApiError(404, "gone"));
+        await store.loadReader({ preserveReading: true });
+        await vi.advanceTimersByTimeAsync(90_000);
+        expect(api.align).toHaveBeenCalledTimes(4);
+        expect(store.alignPending()).toBe(false);
     });
 });
