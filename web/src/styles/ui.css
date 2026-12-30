@@ -104,7 +104,12 @@
 .paper-figure {
     opacity: 0;
     /* 一直没等到结果，也不能总空着 */
-    animation: ui-fade-in 0.2s 3s forwards;
+    animation: paper-figure-late 0.2s 3s forwards;
+}
+@keyframes paper-figure-late {
+    to {
+        opacity: 1;
+    }
 }
 /* 露面时渐显；收起时立刻收，不然深色里会先白一下 */
 .paper-figure[data-look] {

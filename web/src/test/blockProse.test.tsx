@@ -42,7 +42,7 @@ describe("出处标签", () => {
 
     it("前面是数时，数和单位都带上", () => {
         const root = draw("采样 64 次 [1]，每题耗时 2.4 s [2]", [2, 3]);
-        expect(seats(root)).toEqual(["64次 p.2，", "2.4\u00a0s p.3"]);
+        expect(seats(root)).toEqual(["64次，p.2", "2.4\u00a0s p.3"]);
     });
 
     it("和后面那句之间留空，段末不留", () => {
@@ -51,15 +51,35 @@ describe("出处标签", () => {
         expect(words(root)).toBe("甲方更强。p.1 乙方更快。p.2");
     });
 
-    it("后面紧跟着标点时，标点和标签在同一行，不另留空", () => {
-        const root = draw("可能已经出现在语料里 [1]，所以要打折扣。", [12]);
-        expect(seats(root)).toEqual(["语料里 p.12，"]);
+    it.each([
+        ["句号", "两组一致 [1]。之后分开。", "两组一致。p.3 之后分开。"],
+        ["逗号", "只训了一次 [1]，要打折扣。", "只训了一次，p.3 要打折扣。"],
+        ["分号", "甲涨了 [1]；乙没变。", "甲涨了；p.3 乙没变。"],
+        ["问号", "真的更好吗 [1]？未必。", "真的更好吗？p.3 未必。"],
+        ["英文句点", "It holds [1]. Then no.", "It holds. p.3 Then no."],
+        ["英文逗号", "It holds [1], mostly.", "It holds, p.3 mostly."],
+        ["公式后面", "升到 $x$ [1]。", /。p\.3$/],
+        ["引号里", "他说“一致 [1]。”", "他说“一致。p.3”"],
+        ["列表里", "- 两组一致 [1]。\n- 完", "两组一致。p.3完"],
+    ])("标点紧跟它的句子，标签排在标点后面：%s", (_, source, shown) => {
+        expect(words(draw(source, [3]))).toMatch(shown);
+    });
+
+    it("加粗的结论先写标签再写句号时，句号也回到前面，不跟着变粗", () => {
+        const root = draw("**先看难不难 [1]**。简单题不必多想。", [1]);
+        expect(seats(root)).toEqual(["难不难。p.1"]);
+        expect(texts(root, "strong")).toEqual(["先看", "难不难"]);
+    });
+
+    it("右括号和右引号留在标签后面，和它同在一行", () => {
+        const root = draw("三种做法一致（见附录 [1]）。", [12]);
+        expect(seats(root)).toEqual(["附录 p.12）。"]);
         expect(root.querySelector(".bk-gap")).toBeNull();
     });
 
-    it("并列几处时，词跟着第一个，标点跟着最后一个", () => {
+    it("并列几处时，词和标点跟着第一个", () => {
         const root = draw("两组结果一致 [1][2]。", [3, 9]);
-        expect(seats(root)).toEqual(["一致 p.3", "p.9。"]);
+        expect(seats(root)).toEqual(["一致。p.3", "p.9"]);
     });
 
     it("后面是全角括号时，括号自己带着空，不再加", () => {

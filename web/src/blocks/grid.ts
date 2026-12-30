@@ -15,10 +15,18 @@ export const numeric = (text: string): number | undefined =>
         ? readNumber(text)
         : undefined;
 
+/** 整格都是数，也算几个数连着写的「78.5% → 75.4% (-3.1)」；日期不算 */
+export const figures = (text: string): boolean =>
+    numeric(text) !== undefined ||
+    /^(?=.*\d)(?!\d{4}-\d)[\d\s.,%‰×+\-−–±~≈<>≤≥$¥→/()（）]+[a-zA-Z/%·]*$/u.test(
+        text.trim(),
+    );
+
 // ---------------------------------------------------------------- 加粗
 
 /** 没有数的格子：空着、画一条横线，或者写明没有报告 */
-const BLANK = /^(?:[\s—–-]*|n\/?a|[未没](?:有?报告|测))$/iu;
+export const isBlank = (text: string): boolean =>
+    /^(?:[\s—–-]*|n\/?a|[未没](?:有?报告|测))$/iu.test(text);
 
 /** 这几格里最好的；说不清哪边好、不够两个数、单位换算不了或者有一格读不准时返回空 */
 function best(
@@ -26,7 +34,7 @@ function best(
     better: Better,
 ): number[] | undefined {
     const written = cells.flatMap((cell, i) =>
-        cell && !BLANK.test(cell.text) ? [{ i, text: cell.text }] : [],
+        cell && !isBlank(cell.text) ? [{ i, text: cell.text }] : [],
     );
     if (!better || written.length < 2) return undefined;
     const values = comparable(written.map(({ text }) => text));
@@ -63,11 +71,14 @@ export function winners({ rows, columns }: TableBlock): Set<string> {
 export interface Column {
     name: string;
     numeric: boolean;
+    /** 数字后面给标签留的一栏；列名和数字对齐，不占它 */
+    slot: number;
     cells: { text: string; extra: number }[];
 }
-/** 最窄能排成多宽；写在一行里要多宽 */
+/** 最窄能排成多宽；每格写在一行里要多宽；连列名也写在一行里要多宽 */
 interface Span {
     least: number;
+    cells: number;
     most: number;
 }
 export interface Grid {
@@ -83,7 +94,7 @@ export interface Grid {
 const READ = 160;
 /** 短语最多折到这么窄 */
 const PHRASE = 72;
-/** 行名最多占这么宽，再长就折行；各列都写得下还有富余时，可以放宽到后一个数 */
+/** 行名最多占这么宽，再长就折行；各格都写得下还有富余时，可以放宽到后一个数 */
 const LABEL = 200;
 const LONG_LABEL = 340;
 /** 要滑动时，句子一列给这么宽 */
@@ -109,23 +120,28 @@ const folded = (text: string, whole: number) =>
         : Math.min(whole, Math.max(PHRASE, longest(text) + ICON));
 
 function spanOf(column: Column): Span {
-    const name = textWidth(column.name, SIZE);
+    const name = textWidth(column.name, SIZE) + column.slot;
     const wholes = column.cells.map(
         ({ text, extra }) => textWidth(text, SIZE) + extra,
     );
-    return {
-        least: Math.max(
-            Math.min(READ, longest(column.name)),
-            ...wholes.map((whole, i) =>
-                column.numeric ? whole : folded(column.cells[i].text, whole),
-            ),
+    const least = Math.max(
+        Math.min(READ, longest(column.name)) + column.slot,
+        ...wholes.map((whole, i) =>
+            column.numeric ? whole : folded(column.cells[i].text, whole),
         ),
+    );
+    return {
+        least,
+        cells: Math.max(least, ...wholes),
         most: Math.max(name, ...wholes),
     };
 }
 
 /** 各列从最窄起一起加宽，写得下整格的就停；都写得下还有富余时，先补最窄的几列 */
-function fill(spans: readonly Span[], room: number): number[] {
+function fill(
+    spans: readonly Pick<Span, "least" | "most">[],
+    room: number,
+): number[] {
     const loose = sum(spans.map(({ most }) => most)) <= room;
     const at = (level: number) =>
         spans.map(({ least, most }) =>
@@ -151,8 +167,9 @@ export function gridOf(
     const labelled = labels.some(Boolean);
     const space = room - gap * (columns.length - (labelled ? 0 : 1));
     const spans = columns.map(spanOf);
-    const spare = space - sum(spans.map(({ most }) => most));
-    const name: Span = {
+    // 行名先写成一行，列名再折
+    const spare = space - sum(spans.map(({ cells }) => cells));
+    const name = {
         least: Math.min(LABEL, Math.max(...labels.map(longest))),
         most: Math.min(
             Math.max(LABEL, Math.min(spare, LONG_LABEL)),
@@ -161,7 +178,7 @@ export function gridOf(
     };
     const left = space - sum(spans.map(({ least }) => least));
     const wordy = columns.some(
-        (column, x) => !column.numeric && spans[x].most > READ,
+        ({ numeric }, x) => spans[x][numeric ? "cells" : "most"] > READ,
     );
     const lead = labelled ? [Math.min(name.most, Math.max(left, 0))] : [];
     if (left >= (labelled ? name.least : 0))

@@ -375,6 +375,9 @@ describe("Title", () => {
         expect(last("现在换成了LiteFrame。")).toBe("LiteFrame。");
         // 连上前一个词就太长时不连
         expect(last("推理时延低于Llama-3.1-70B-Instruct吗")).toBe("Instruct吗");
+        // 本来就很短的字，不连到只在第一行剩一两个字
+        expect(breaksOf("8B教师，写代码")).toBe("8B|教师，|写代码");
+        expect(breaksOf("大模型蒸馏")).toBe("大模型|蒸馏");
         // 题目照旧，每句内由浏览器匀开
         expect(breaksOf("我们又重新做了一遍长期对弈。", true)).toContain(
             "长期|",
