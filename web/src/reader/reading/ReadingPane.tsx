@@ -20,6 +20,7 @@ import {
 import { prepare } from "../../typography/faces";
 import { holdPlace } from "../../typography/hold";
 import {
+    focusMode,
     fonts,
     look as typeLook,
     provideLongText,
@@ -27,12 +28,13 @@ import {
 } from "../../typography/settings";
 import { Empty } from "../../ui/controls";
 import { composing, overlayOpen, typing } from "../../ui/keys";
-import { bringToTop, sightOf } from "../logic/sight";
+import { bringToTop, INSET, sightOf } from "../logic/sight";
 import { FOCUS_LINE } from "../logic/sync";
 import Contents from "./Contents";
 import { readingDocument } from "./document";
 import { el } from "./dom";
 import { fitWide, outgrown } from "./fit";
+import { createFocus } from "./focus";
 import Masthead from "./Masthead";
 import { contentsOf, layOut, mainPart, type Page } from "./page";
 import { turn } from "./paging";
@@ -118,23 +120,28 @@ export default function ReadingPane(props: Props) {
     /** 最近一次看到的位置，改窗口大小时用来留在原处 */
     let seen: ReadingSpot | null = null;
 
-    const lineY = () => {
+    const focus = createFocus(() => ({ pane, scroller, body }));
+    /** 阅读线平时在这里，跳到一处时也停在这里 */
+    const restY = () => {
         const box = scroller.getBoundingClientRect();
         return box.top + box.height * FOCUS_LINE;
     };
+    const lineY = () => focus.line() ?? restY();
     const spot = () => page && spotAt(page.tops, lineY());
 
     // ---------- 排版 ----------
 
     /** 目标那一段下面排够一屏，才停得到阅读线上 */
-    const land = () => {
+    const land = (line = lineY()) => {
         if (!target) return true;
         const y = heightOf(body, target);
         const below = body.getBoundingClientRect().bottom - (y ?? 0);
         if (!complete && (y === null || below < scroller.clientHeight))
             return false;
-        if (y !== null) scroller.scrollTop += y - lineY();
         target = null;
+        if (y === null) return true;
+        scroller.scrollTop += y - line;
+        focus.aim(line);
         return true;
     };
 
@@ -187,16 +194,14 @@ export default function ReadingPane(props: Props) {
         const spare = el("div");
         const fresher = await layOut(next, spare, gone, () => {});
         if (!fresher || gone()) return;
-        holdPlace(
-            scroller,
-            () => {
-                body.replaceChildren(...spare.childNodes);
-                page = fresher;
-                writeOriginals();
-                fitWide([body]);
-            },
-            spotProbe,
-        );
+        keep(() => {
+            body.replaceChildren(...spare.childNodes);
+            page = fresher;
+            focus.renew();
+            writeOriginals();
+            fitWide([body]);
+        });
+        look();
     };
 
     createEffect(
@@ -232,9 +237,13 @@ export default function ReadingPane(props: Props) {
             pane.dataset.view = view;
         }),
     );
-    const spotProbe = () => {
-        const here = spot();
-        return here ? () => heightOf(body, here) ?? undefined : undefined;
+    /** 做一次会重排的改动，读到的那一行留在原位 */
+    const keep = (change: () => void) => {
+        const probe = () => {
+            const here = spot();
+            return here ? () => heightOf(body, here) ?? undefined : undefined;
+        };
+        holdPlace(scroller, change, probe, focus.line());
     };
     provideLongText({
         text: () => body.textContent ?? "",
@@ -246,11 +255,10 @@ export default function ReadingPane(props: Props) {
                 width = 0; // 露出来的时候重新量
                 return;
             }
-            const refit = () => {
+            keep(() => {
                 change();
                 measure();
-            };
-            holdPlace(scroller, refit, spotProbe);
+            });
         },
     });
 
@@ -259,7 +267,9 @@ export default function ReadingPane(props: Props) {
     let looking = 0;
     const look = () => {
         looking = 0;
-        if (!props.shown || !page) return;
+        // 要去的地方还没排出来，眼前的不算
+        if (!props.shown || !page || target) return;
+        focus.look();
         const sight = sightOf(scroller);
         seen = spot();
         const heads = entries();
@@ -289,6 +299,17 @@ export default function ReadingPane(props: Props) {
     const scrolled = () => {
         looking ||= requestAnimationFrame(look);
         props.onScroll();
+    };
+    createEffect(
+        on(createMemo(focusMode), (on) => {
+            focus.set(on);
+            look();
+        }),
+    );
+    /** 焦点模式里点一段，就从那一段读起 */
+    const pointed = (e: PointerEvent) => {
+        if (e.button || !(e.target instanceof Element)) return;
+        if (e.target.closest(".read-unit")) focus.aim(e.clientY);
     };
 
     /** 上一次按什么条件安排的宽表宽式 */
@@ -328,8 +349,7 @@ export default function ReadingPane(props: Props) {
     };
     /** 少见的公式字体用到时才去取，取来后表格会变宽 */
     const inked = () => {
-        if (page && props.shown && outgrown(body))
-            holdPlace(scroller, () => fitWide([body]), spotProbe);
+        if (page && props.shown && outgrown(body)) keep(() => fitWide([body]));
     };
     onMount(() => {
         const watch = new ResizeObserver(resized);
@@ -349,7 +369,7 @@ export default function ReadingPane(props: Props) {
             goTo(next) {
                 target = next;
                 // 藏着的时候量不出高度，露出来再过去
-                if (page && props.shown) land();
+                if (page && props.shown) land(restY());
             },
         };
         props.onReady(handle);
@@ -389,7 +409,8 @@ export default function ReadingPane(props: Props) {
                   : 0;
         if (!direction) return;
         e.preventDefault();
-        turn(scroller, direction, lineHeight());
+        if (space && focusMode()) focus.step(direction, lineHeight());
+        else focus.aim(turn(scroller, direction, lineHeight()) + 1);
     };
     onMount(() => {
         document.addEventListener("keydown", onKey);
@@ -401,6 +422,7 @@ export default function ReadingPane(props: Props) {
         const head = page?.sheet.places.get(id);
         if (!head) return;
         bringToTop(scroller, head);
+        focus.aim(sightOf(scroller).top + INSET + 1);
         scroller.focus({ preventScroll: true });
     };
 
@@ -418,6 +440,7 @@ export default function ReadingPane(props: Props) {
                 aria-label={props.title}
                 aria-busy={phase() === "loading"}
                 on:scroll={{ handleEvent: scrolled, passive: true }}
+                on:pointerdown={pointed}
             >
                 <article
                     ref={(node) => (article = node)}
