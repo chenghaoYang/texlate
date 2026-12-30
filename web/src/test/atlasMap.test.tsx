@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { headOf, otherEnd, type Paper } from "../explore/atlas/chart";
 import { route } from "../router";
+import { singleKeys } from "../ui/keys";
 import { atlasOf, sketch } from "./_atlas";
 import {
     openDesk,
@@ -19,6 +20,7 @@ vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
 beforeEach(() => pretendScreen());
 afterEach(() => {
+    singleKeys.set("on");
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -263,6 +265,24 @@ describe("键盘", () => {
         expect(desk.at(second)[0]).toBeGreaterThan(desk.at(first)[0]);
         await press("ArrowDown", { shiftKey: true });
         expect(panel()).toBe("两篇之间");
+    });
+
+    it("关掉单字符快捷键以后，搜索和缩放照样能用键盘", async () => {
+        const desk = await openDesk(atlasOf(57));
+        singleKeys.set("off");
+        await press("+");
+        expect(desk.zoom()).toBeCloseTo(1);
+        const held = { metaKey: true };
+        await press("=", held);
+        await press("=", held);
+        await press("-", held);
+        expect(desk.zoom()).toBeCloseTo(1.6);
+        await press("0", held);
+        expect(desk.zoom()).toBeCloseTo(1);
+        await press("f", held);
+        expect(document.activeElement).toBe(
+            document.querySelector(".atlas-finder input"),
+        );
     });
 
     it("Esc 一次退一步：先清搜索，再取消选中，最后回到全图", async () => {
