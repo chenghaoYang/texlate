@@ -80,7 +80,10 @@ async function open(at = "#/tasks") {
                 {
                     created_at: 1_000 - n,
                     ...(n === 280 && { title: "Needle in a Haystack" }),
-                    paper: { finished: n < 200 && n % 2 === 0 },
+                    paper: {
+                        reading:
+                            n < 200 && n % 2 === 0 ? "finished" : "unopened",
+                    },
                 },
             ]),
         ),

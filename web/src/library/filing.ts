@@ -360,9 +360,9 @@ export function groupMenu(
  * 标为未读之后又读了一些的，那个标记已经不起作用，也算没标过。
  */
 const markOf = (was?: Standing) =>
-    was?.marked && was.finished
+    was?.marked && was.reading === "finished"
         ? "read"
-        : was?.marked && !was.place
+        : was?.marked && was.reading === "unopened"
           ? "unread"
           : "unmark";
 
@@ -373,9 +373,9 @@ export function markRead(
     const { ids, count, name } = wholePapers(papers);
     const before = lookOf(ids);
     const piles = pile(ids, (id) => markOf(before.get(id)));
-    const next = finished
-        ? { finished, marked: true }
-        : { finished, marked: true, place: null };
+    const next: Partial<Standing> = finished
+        ? { reading: "finished", marked: true }
+        : { reading: "unopened", marked: true, place: null };
     return act({
         key: "library:read",
         label: (finished ? s.finishedDone : s.unfinishedDone)(count, name),
@@ -392,7 +392,7 @@ export function markRead(
                         () =>
                             edit(
                                 { action, task_ids },
-                                back(before, ["finished", "marked", "place"]),
+                                back(before, ["reading", "marked", "place"]),
                             ),
                 ),
             ),
