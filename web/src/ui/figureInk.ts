@@ -1,9 +1,10 @@
 /**
  * 论文图都是给白纸画的。深色底上把画出来的图换成深底浅字，色相不变，和 PDF 里换纸色是同一套
- * 算法；里面夹着的照片原样留着，整张都是照片的不换。
+ * 算法；里面夹着的照片和本来就是深底的小图原样留着，整张都是照片的不换。
  */
 
 import { Inks } from "../theme/inks";
+import { panelsIn } from "../theme/panels";
 import { photosIn, type Box } from "../theme/photos";
 
 type Draw = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -28,39 +29,54 @@ export function nightOf<D extends Draw>(
     sheet.drawImage(picture, 0, 0, width, height);
     const page = sheet.getImageData(0, 0, width, height);
     const { boxes, loose } = photosIn(page);
-    const photos = boxes.length ? covering(page, boxes) : null;
-    if (loose > 0.08 || !isDrawn(page, photos)) return null;
-    NIGHT.repaint(page, photos);
+    const kept = covering(page, boxes, panelsIn(page));
+    if (loose > 0.08 || !isDrawn(page, kept)) return null;
+    NIGHT.repaint(page, kept);
     sheet.putImageData(page, 0, 0);
     return sheet;
 }
 
-/** 和图一样大的一张，照片的地方不透明 */
-function covering({ width, height }: ImageData, boxes: readonly Box[]) {
+/** 和图一样大的一张，要留着的地方不透明；没有要留的得到空 */
+function covering(
+    { data, width, height }: ImageData,
+    photos: readonly Box[],
+    panels: readonly Box[],
+): ImageData | null {
+    if (!photos.length && !panels.length) return null;
     const cover = new ImageData(width, height);
     const pixels = new Uint32Array(cover.data.buffer);
-    for (const { left, top, right, bottom } of boxes)
+    const isWhite = (at: number) =>
+        Math.min(data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!) >= 200;
+    for (const { left, top, right, bottom } of photos)
         for (let y = top; y < bottom; y++)
             pixels.fill(0xff000000, y * width + left, y * width + right);
+    // 深底的小图常是圆角，角外面露出来的白纸照样要换
+    for (const { left, top, right, bottom } of panels)
+        for (let y = top; y < bottom; y++) {
+            let [from, to] = [y * width + left, y * width + right];
+            while (from < to && isWhite(from)) from++;
+            while (to > from && isWhite(to - 1)) to--;
+            pixels.fill(0xff000000, from, to);
+        }
     return cover;
 }
 
 /**
- * 照片以外的地方像不像画在白纸上：大片是白的，也没有大块的黑。满是颜色的热力图、黑底的
+ * 留着的以外像不像画在白纸上：大片是白的，也没有大块的黑。满是颜色的热力图、整张黑底的
  * 分割图换了会读错。
  */
-function isDrawn({ data }: ImageData, photos: ImageData | null): boolean {
+function isDrawn({ data }: ImageData, kept: ImageData | null): boolean {
     let all = 0;
     let white = 0;
     let black = 0;
     for (let i = 0; i < data.length; i += 4) {
-        if (photos?.data[i + 3]) continue;
+        if (kept?.data[i + 3]) continue;
         all++;
         const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
         if (r >= 240 && g >= 240 && b >= 240) white++;
         else if (r < 40 && g < 40 && b < 40) black++;
     }
-    // 几乎全被照片盖住的，没什么可换。
+    // 几乎全都留着的，没什么可换。
     if (all < data.length / 80) return false;
     return white >= all * 0.4 && black <= all * 0.12;
 }
