@@ -28,7 +28,7 @@ export default function FilterBar(props: { desk: Desk }) {
                                 onClick={() => desk.toggleTag(tag)}
                             >
                                 {s.tags[tag]}
-                                <small>{desk.counts().get(tag)}</small>
+                                <small>{desk.counts().get(tag) ?? 0}</small>
                             </button>
                         </Show>
                     )}

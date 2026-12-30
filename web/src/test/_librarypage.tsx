@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { api, type LibraryPaper, type TaskSnapshot } from "../api/client";
 import { closePeek } from "../explore/papers";
 import { resetDesk } from "../library/desk";
+import { resetPlaces } from "../library/place";
 import SidebarGroups from "../library/SidebarGroups";
 import { layout, size, sort } from "../library/view";
 import Tasks from "../pages/Tasks";
@@ -76,6 +77,7 @@ export async function openLibrary({
     closePeek();
     toast.clear();
     resetDesk();
+    resetPlaces();
     layout.set("covers");
     sort.set("added");
     size.set(168);

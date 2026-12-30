@@ -51,34 +51,48 @@ export const size = kept("texlate-library-size", (saved) =>
 export const zoom = (steps: number): void =>
     size.set(clampSize(size.get() + steps * SIZE.step * 5));
 
-const latest = (entry: Entry): number =>
-    Math.max(...entry.editions.map((task) => task.created_at));
-
-/** 进行中的在最前，排队的跟在后面按先来后到，其余新的在前 */
-const byAdded = (a: Entry, b: Entry): number => {
-    const rank = ({ task }: Entry) =>
-        isTerminal(task.status) ? 2 : task.status === "queued" ? 1 : 0;
-    return (
-        rank(a) - rank(b) ||
-        (rank(a) === 1 ? latest(a) - latest(b) : latest(b) - latest(a))
-    );
-};
-
 const names = new Intl.Collator("zh-Hans-u-co-pinyin", { numeric: true });
 
-/** 按所选方式排好；没有对应信息的排在后面，其余相同时新的在前 */
+type GroupAt = (entry: Entry) => number;
+/** 排在前面的值小；没有对应信息的排在后面 */
+const RANKS: Record<Sort, (entry: Entry, at: GroupAt) => number | string> = {
+    added: () => 0,
+    read: ({ task }) => -(task.last_read_at ?? 0),
+    published: ({ task }) => -Number(publishedOf(task).replace("-", "")),
+    title: titleOf,
+    group: (entry, at) => at(entry),
+};
+const compare = (a: number | string, b: number | string): number =>
+    typeof a === "string" && typeof b === "string"
+        ? names.compare(a, b)
+        : Number(a) - Number(b);
+
+/**
+ * 按所选方式排好；相同的，进行中的在前，排队的跟在后面按先来后到，其余新的在前。
+ * 排一次要比上万回，所以每篇要比的几样先各取一次。groupAt 是它的分组排第几。
+ */
 export function arrange(
     entries: readonly Entry[],
     by: Sort,
-    groupAt: (entry: Entry) => number = () => 0,
+    groupAt: GroupAt = () => 0,
 ): Entry[] {
-    const compare: Record<Sort, (a: Entry, b: Entry) => number> = {
-        added: byAdded,
-        read: (a, b) => (b.task.last_read_at ?? 0) - (a.task.last_read_at ?? 0),
-        published: (a, b) =>
-            publishedOf(b.task).localeCompare(publishedOf(a.task)),
-        title: (a, b) => names.compare(titleOf(a), titleOf(b)),
-        group: (a, b) => groupAt(a) - groupAt(b),
-    };
-    return [...entries].sort((a, b) => compare[by](a, b) || byAdded(a, b));
+    return entries
+        .map((entry) => {
+            const { status } = entry.task;
+            const added = Math.max(
+                ...entry.editions.map((task) => task.created_at),
+            );
+            const queued = status === "queued";
+            return {
+                entry,
+                first: RANKS[by](entry, groupAt),
+                turn: isTerminal(status) ? 2 : Number(queued),
+                then: queued ? added : -added,
+            };
+        })
+        .sort(
+            (a, b) =>
+                compare(a.first, b.first) || a.turn - b.turn || a.then - b.then,
+        )
+        .map(({ entry }) => entry);
 }

@@ -328,22 +328,28 @@ main.page.headed.lib {
 
 /* ---------- 封面墙 ---------- */
 
-/* 列距不变，封面随列宽长大；--cover 是最窄的一档，--tile 是眼下的实际宽度 */
+/* 列距不变，封面随列宽长大；--cover 是最窄的一档，--tile 是眼下的实际宽度。每行至少
+   放得下封面、细线、两行题目加一行说明，画面外还没放内容的条目因此也占着实际大小 */
 .lib-list[data-layout="covers"] .lib-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--cover), 1fr));
+    grid-auto-rows: minmax(
+        calc(var(--tile, var(--cover)) * 22 / 17 + 80px),
+        auto
+    );
     gap: var(--gap-6);
 }
-/* 外扩一圈再缩回来，免得屏幕外不绘制的优化把投影和选中框裁掉。屏幕外的条目按实际
-   大小占位：封面、细线、两行题目加一行说明，往回滚动时才不会跳 */
+/* 题目短时下面空着的地方不算在条目里，从那里可以拖出选框 */
 .lib-cover {
-    margin: -14px;
-    padding: 14px;
-    content-visibility: auto;
-    contain-intrinsic-size: var(--cover)
-        calc(var(--tile, var(--cover)) * 22 / 17 + 80px);
-    /* 空隙不算在条目里，从那里可以拖出选框 */
     pointer-events: none;
+}
+/* 滚得比画得快时，先露出一张空白的纸 */
+.lib-cover:empty::before {
+    content: "";
+    display: block;
+    aspect-ratio: 17 / 22;
+    border-radius: 4px;
+    background: var(--fill-3);
 }
 .lib-cover > * {
     pointer-events: auto;
@@ -567,8 +573,6 @@ main.page.headed.lib {
     min-height: 52px;
     padding: 6px 10px;
     border-radius: var(--radius-sm);
-    content-visibility: auto;
-    contain-intrinsic-size: auto 52px;
 }
 .lib-row > .paper-face {
     border-radius: 2px;

@@ -2,6 +2,7 @@
 
 import {
     createEffect,
+    createSelector,
     createSignal,
     For,
     on,
@@ -15,12 +16,14 @@ import { showMenu } from "../ui/menu";
 import type { Actions } from "./actions";
 import { cardOf } from "./card";
 import CoverItem from "./CoverItem";
-import { coverElement, itemId, type Desk } from "./desk";
+import { drawnCover, itemId, type Desk } from "./desk";
 import { dragStack } from "./dragStack";
 import { titleOf, type Entry } from "./entries";
 import { isWalkKey } from "./gridNav";
 import { bindMarquee } from "./marquee";
+import { createNearby, firstWhere } from "./nearby";
 import { spokenOf } from "./note";
+import { TOOLBAR } from "./place";
 import RowItem from "./RowItem";
 import { isKept, keep } from "./saved";
 import {
@@ -40,8 +43,6 @@ import { size, type Layout } from "./view";
 
 /** 焦点到这些地方只是暂时的，清单仍是按键的主人 */
 const PASSING = "dialog, [popover], .ui-menu, .lib-bar";
-/** 工具栏盖在内容上面的高度 */
-const TOOLBAR = 52;
 
 export default function Collection(props: {
     desk: Desk;
@@ -52,6 +53,12 @@ export default function Collection(props: {
     let list!: HTMLDivElement;
     const { desk, actions } = props;
     const [dragging, setDragging] = createSignal(false);
+    const items = () => list.querySelectorAll<HTMLElement>("[data-paper]");
+    const nearby = createNearby(() => props.page(), items);
+    const within = (id: string, ids: ReadonlySet<string>) => ids.has(id);
+    const isPicked = createSelector(() => desk.selection().picked, within);
+    const isLit = createSelector(desk.lit, within);
+    const isCursor = createSelector(() => desk.selection().cursor);
 
     /** 封面墙各列此刻的宽度 */
     const tracks = (): string[] => {
@@ -60,14 +67,23 @@ export default function Collection(props: {
             ? getComputedStyle(grid).gridTemplateColumns.split(" ")
             : [""];
     };
-    const measure = () => list.style.setProperty("--tile", tracks()[0]);
-    createEffect(on([size.get, () => props.layout], measure));
+    const measure = () => {
+        list.style.setProperty("--tile", tracks()[0]);
+        nearby.look();
+    };
+    createEffect(on([size.get, () => props.layout, desk.sections], measure));
 
     onMount(() => {
         desk.setColumns(() => tracks().length);
+        const page = props.page();
+        // 看着页面的宽高而不是清单的：放进内容会让清单长高，那不必再量一遍
         const watch = new ResizeObserver(measure);
-        watch.observe(list);
-        onCleanup(() => watch.disconnect());
+        watch.observe(page);
+        page.addEventListener("scroll", nearby.look, { passive: true });
+        onCleanup(() => {
+            watch.disconnect();
+            page.removeEventListener("scroll", nearby.look);
+        });
 
         const look = () => {
             const at = document.activeElement ?? document.body;
@@ -94,7 +110,7 @@ export default function Collection(props: {
         let before: Selection;
         let keptPicks: ReadonlySet<string> = new Set();
         const unbind = bindMarquee(props.page(), {
-            items: () => list.querySelectorAll<HTMLElement>("[data-paper]"),
+            items,
             start: (more) => {
                 before = desk.selection();
                 keptPicks = more ? before.picked : new Set();
@@ -185,11 +201,10 @@ export default function Collection(props: {
         if (!desk.selection().picked.has(entry.id)) choose(pickOne(entry.id));
         const picked = desk.picked();
         dragPapers(e, picked.map(cardOf));
+        const others = picked.filter((other) => other !== entry);
         dragStack(
             e,
-            [entry, ...picked.filter((other) => other !== entry)].map((item) =>
-                coverElement(item.id),
-            ),
+            [entry, ...others].flatMap(({ id }) => drawnCover(id) ?? []),
             picked.length,
         );
         // 截图之后再变淡，否则拖着的也是淡的
@@ -199,9 +214,7 @@ export default function Collection(props: {
     /** 画面里最靠上的一篇 */
     const topmost = (): string | undefined => {
         const edge = props.page().getBoundingClientRect().top + TOOLBAR;
-        return [...list.querySelectorAll<HTMLElement>("[data-paper]")].find(
-            (el) => el.getBoundingClientRect().top >= edge,
-        )?.dataset.paper;
+        return firstWhere(items(), (box) => box.top >= edge)?.dataset.paper;
     };
     const onKey = (e: KeyboardEvent) => {
         if (composing(e) || overlayOpen()) return;
@@ -312,6 +325,10 @@ export default function Collection(props: {
                                                     id={id}
                                                     desk={desk}
                                                     layout={props.layout}
+                                                    near={nearby.has(id)}
+                                                    picked={isPicked(id)}
+                                                    cursor={isCursor(id)}
+                                                    lit={isLit(id)}
                                                 />
                                             )}
                                         </For>
@@ -326,9 +343,30 @@ export default function Collection(props: {
     );
 }
 
-function Item(props: { id: string; desk: Desk; layout: Layout }) {
+function Item(props: {
+    id: string;
+    desk: Desk;
+    layout: Layout;
+    /** 在画面附近，放上内容 */
+    near: boolean;
+    picked: boolean;
+    cursor: boolean;
+    /** 刚撤销回来，亮一下 */
+    lit: boolean;
+}) {
     const { desk } = props;
-    const picked = () => desk.selection().picked.has(props.id);
+    const shown = () => (props.near ? desk.entry(props.id) : undefined);
+    const spoken = () => {
+        const entry = shown();
+        return (
+            entry &&
+            spokenOf(
+                entry,
+                titleOf(entry),
+                groupOf(entry.paper?.group_id)?.name,
+            )
+        );
+    };
     const item = (entry: () => Entry) => ({
         get entry() {
             return entry();
@@ -341,32 +379,27 @@ function Item(props: { id: string; desk: Desk; layout: Layout }) {
         },
     });
     return (
-        <Show when={desk.entry(props.id)}>
-            {(entry) => (
-                <div
-                    id={itemId(props.id)}
-                    class={props.layout === "covers" ? "lib-cover" : "lib-row"}
-                    data-paper={props.id}
-                    data-cursor={
-                        desk.selection().cursor === props.id ? "" : undefined
-                    }
-                    role="option"
-                    aria-selected={picked()}
-                    aria-label={spokenOf(
-                        entry(),
-                        titleOf(entry()),
-                        groupOf(entry().paper?.group_id)?.name,
-                    )}
-                    draggable="true"
-                >
+        <div
+            id={itemId(props.id)}
+            class={props.layout === "covers" ? "lib-cover" : "lib-row"}
+            data-paper={props.id}
+            data-cursor={props.near && props.cursor ? "" : undefined}
+            data-flash={props.near && props.lit ? "" : undefined}
+            role="option"
+            aria-selected={props.near && props.picked}
+            aria-label={spoken()}
+            draggable="true"
+        >
+            <Show when={shown()}>
+                {(entry) => (
                     <Show
                         when={props.layout === "covers"}
                         fallback={<RowItem {...item(entry)} />}
                     >
                         <CoverItem {...item(entry)} />
                     </Show>
-                </div>
-            )}
-        </Show>
+                )}
+            </Show>
+        </div>
     );
 }

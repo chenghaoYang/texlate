@@ -1,5 +1,5 @@
 // 论文库页的状态：在看哪一组、搜什么、筛什么、怎么排，由此得到清单与选中。
-// 筛选、选中和滚动位置放在模块里，读完一篇回来时还在原处。
+// 筛选和选中放在模块里，读完一篇回来时还在。
 
 import {
     createEffect,
@@ -7,29 +7,19 @@ import {
     createSignal,
     on,
     onCleanup,
-    onMount,
 } from "solid-js";
 import { peekPaper, type Step } from "../explore/papers";
-import { searchWords } from "../library";
+import { hasWords, searchWords } from "../library";
 import { lookAround } from "../paper/roam";
-import { hrefOf, navigate, navSeq, route } from "../router";
-import { taskStore } from "../stores/tasks";
+import { navigate, navSeq, route } from "../router";
 import { touched } from "../stores/undo";
 import { cardOf } from "./card";
 import { publishedOf, stateOf, type Entry } from "./entries";
-import {
-    hasTag,
-    MARKS,
-    matchesText,
-    passes,
-    STATES,
-    textOf,
-    type Tag,
-} from "./filters";
+import { passes, tagsOf, textOf, textsOf, type Tag } from "./filters";
 import { rowsOf, walk, type Walk } from "./gridNav";
 import { isKept } from "./saved";
 import { NOTHING, pickOne, settle, type Selection } from "./selection";
-import { entries, groupOf, REVIEW, shelf, UNFILED } from "./shelf";
+import { entries, groupOf, REVIEW, shelf, states, UNFILED } from "./shelf";
 import { month, s } from "./strings";
 import { arrange, sort, type Sort } from "./view";
 
@@ -37,14 +27,11 @@ const FLASH_MS = 700;
 
 const [tags, setTags] = createSignal<ReadonlySet<Tag>>(new Set());
 const [selection, setSelection] = createSignal<Selection>(NOTHING);
-/** 每个范围各记一处：最上面露出的那一篇和它离顶部多远 */
-const places = new Map<string, { id: string; offset: number }>();
 
-/** 测试用：清空筛选、选中与滚动位置 */
+/** 测试用：清空筛选与选中 */
 export function resetDesk(): void {
     setTags(new Set<Tag>());
     setSelection(NOTHING);
-    places.clear();
 }
 
 export interface Section {
@@ -64,9 +51,12 @@ const same = (a: readonly string[], b: readonly string[]) =>
 export const itemId = (id: string): string => `lib-${id}`;
 export const itemOf = (id: string): HTMLElement | null =>
     document.getElementById(itemId(id));
-/** 速览与拖动从封面开始，不带下面的文字 */
+/** 一篇的封面，不带下面的文字；离画面远的还没有画出来 */
+export const drawnCover = (id: string): Element | null =>
+    itemOf(id)?.querySelector(".paper-face, .proof") ?? null;
+/** 速览从封面放大，也缩回封面 */
 export const coverElement = (id: string): Element | null =>
-    itemOf(id)?.querySelector(".paper-face, .proof") ?? itemOf(id);
+    drawnCover(id) ?? itemOf(id);
 
 export function createDesk() {
     const here = () => {
@@ -87,48 +77,61 @@ export function createDesk() {
                 : (paper?.group_id ?? UNFILED) === group,
         );
     });
+    const words = createMemo(() => searchWords(query()));
+    const searching = createMemo(() => words().length > 0);
+    /** 每篇能搜到的文字。开始搜索时备好，之后每敲一个字只是在里面找 */
     const texts = createMemo(
         () =>
             new Map(
-                entries().map((entry) => [
+                (searching() ? entries() : []).map((entry) => [
                     entry.id,
-                    textOf(entry, groupOf(entry.paper?.group_id)?.name),
+                    textsOf(
+                        entry,
+                        textOf(entry, groupOf(entry.paper?.group_id)?.name),
+                    ),
                 ]),
             ),
     );
     const found = createMemo(() => {
-        const words = searchWords(query());
-        return words.length
-            ? inScope().filter((entry) =>
-                  matchesText(entry, words, texts().get(entry.id) ?? ""),
-              )
-            : inScope();
+        if (!searching()) return inScope();
+        const [all, wanted] = [texts(), words()];
+        return inScope().filter(({ id }) =>
+            all.get(id)?.some((text) => hasWords(text, wanted)),
+        );
     });
-    const counts = createMemo(() => {
-        const list = found();
+    const tagged = createMemo(() => {
+        const now = states();
         return new Map(
-            [...STATES, ...MARKS].map((tag) => [
-                tag,
-                list.filter((entry) => hasTag(entry, tag, isKept)).length,
+            entries().map((entry) => [
+                entry.id,
+                tagsOf(entry, now.get(entry.id)!, isKept(entry)),
             ]),
         );
     });
-    const rank = (entry: Entry) => {
-        const at = shelf.groups.findIndex(
-            (group) => group.id === entry.paper?.group_id,
-        );
-        return at < 0 ? shelf.groups.length : at;
-    };
+    const counts = createMemo(() => {
+        const all = tagged();
+        const sum = new Map<Tag, number>();
+        for (const { id } of found())
+            for (const tag of all.get(id)!)
+                sum.set(tag, (sum.get(tag) ?? 0) + 1);
+        return sum;
+    });
+    const rank = createMemo(
+        () => new Map(shelf.groups.map((group, index) => [group.id, index])),
+    );
     /** 已经在看某一组时，按分组排没有意义，改按添加时间 */
     const order = (): Sort =>
         scope() && sort.get() === "group" ? "added" : sort.get();
-    const shown = createMemo(() =>
-        arrange(
-            found().filter((entry) => passes(entry, tags(), isKept)),
+    const shown = createMemo(() => {
+        const [all, wanted, at] = [tagged(), tags(), rank()];
+        return arrange(
+            wanted.size
+                ? found().filter(({ id }) => passes(all.get(id)!, wanted))
+                : found(),
             order(),
-            rank,
-        ),
-    );
+            ({ paper }) => at.get(paper?.group_id ?? "") ?? at.size,
+        );
+    });
     const byId = createMemo(
         () => new Map(shown().map((entry) => [entry.id, entry])),
     );
@@ -225,9 +228,10 @@ export function createDesk() {
             setSelection((s) => settle(s, before ?? now, now)),
         ),
     );
-    const picked = createMemo(() =>
-        shown().filter((entry) => selection().picked.has(entry.id)),
-    );
+    const picked = createMemo(() => {
+        const { picked } = selection();
+        return picked.size ? shown().filter(({ id }) => picked.has(id)) : [];
+    });
     /** 键盘归别处的控件时为真：选中的变灰，也没有当前项 */
     const [quiet, setQuiet] = createSignal(false);
     /** 命令与快捷键的对象：选中的那些，一篇没选时是当前项 */
@@ -302,18 +306,25 @@ export function createDesk() {
     const peek = (entry: Entry) =>
         peekPaper(cardOf(entry), coverElement(entry.id), step);
 
+    const [lit, setLit] = createSignal<ReadonlySet<string>>(new Set());
     /** 撤销之后让受影响的那几篇回到眼前并亮一下 */
     const flash = (tasks: readonly string[]) => {
-        const items = entries().filter((entry) =>
-            entry.editions.some((task) => tasks.includes(task.task_id)),
+        const moved = new Set(tasks);
+        const now = new Set(
+            shown()
+                .filter(({ editions }) =>
+                    editions.some((task) => moved.has(task.task_id)),
+                )
+                .map(({ id }) => id),
         );
-        items.forEach((entry, index) => {
-            const el = itemOf(entry.id);
-            if (!el) return;
-            if (!index) el.scrollIntoView({ block: "nearest" });
-            el.dataset.flash = "";
-            window.setTimeout(() => delete el.dataset.flash, FLASH_MS);
-        });
+        const [first] = now;
+        if (!first) return;
+        reveal(first);
+        setLit(now);
+        window.setTimeout(
+            () => setLit((lit) => (lit === now ? new Set<string>() : lit)),
+            FLASH_MS,
+        );
     };
     createEffect(on(touched, flash, { defer: true }));
 
@@ -343,70 +354,9 @@ export function createDesk() {
         stride,
         land,
         reveal,
+        lit,
         peek,
         setColumns: (read: () => number) => (columns = read),
-        filtered: () => !!query().trim() || tags().size > 0,
     };
 }
 export type Desk = ReturnType<typeof createDesk>;
-
-// ---------------------------------------------------------------- 滚动位置
-
-/**
- * 按条目记住滚动位置：回来时让原来最上面那一篇落在原来的高度，窗口宽度或封面
- * 大小变了也不会错位。再点一次侧栏里的当前位置则回到顶部。
- */
-export function keepPlace(page: () => HTMLElement, desk: Desk): void {
-    const top = () => page().getBoundingClientRect().top;
-    const store = () => {
-        const edge = top();
-        const first =
-            page().scrollTop > 0
-                ? [
-                      ...page().querySelectorAll<HTMLElement>("[data-paper]"),
-                  ].find((el) => el.getBoundingClientRect().bottom > edge)
-                : undefined;
-        if (first)
-            places.set(desk.scope(), {
-                id: first.dataset.paper!,
-                offset: first.getBoundingClientRect().top - edge,
-            });
-        else places.delete(desk.scope());
-    };
-    const restore = () => {
-        const place = places.get(desk.scope());
-        const el = place && itemOf(place.id);
-        page().scrollTop = 0;
-        if (el)
-            page().scrollTop +=
-                el.getBoundingClientRect().top - top() - place.offset;
-    };
-    onMount(() => {
-        let idle: number | undefined;
-        const later = () => {
-            window.clearTimeout(idle);
-            idle = window.setTimeout(store, 120);
-        };
-        const root = page();
-        root.addEventListener("scroll", later, { passive: true });
-        onCleanup(() => {
-            window.clearTimeout(idle);
-            root.removeEventListener("scroll", later);
-            store();
-        });
-    });
-    createEffect(
-        on([desk.scope, () => taskStore.state.loaded], ([, ready]) => {
-            if (ready) queueMicrotask(restore);
-        }),
-    );
-    let last = "";
-    createEffect(
-        on(navSeq, (seq) => {
-            const now = route().page === "tasks" ? hrefOf(route()) : "";
-            if (now && now === last && !desk.wrote(seq))
-                page().scrollTo({ top: 0, behavior: "smooth" });
-            last = now;
-        }),
-    );
-}
