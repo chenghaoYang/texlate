@@ -330,7 +330,7 @@ class AskService:
                 return live
             if self._store.saved_at(f"{FOLDER}/{thread_id}") is not None:
                 return self._read(thread_id)
-        raise _api_error(404, f"没有找到对话{thread_id}", "not_found")
+        raise _api_error(404, "没有找到这段提问", "not_found")
 
     def _read(self, thread_id: str) -> Record:
         """从盘上读一段对话，没答完的记为已停止；读不出来时说明原因，存档不动。"""
@@ -342,7 +342,7 @@ class AskService:
             record, why = None, _UNREAD.get(code, "磁盘没有把它读出来")
         if record is None or not record.talk.turns:
             path = _shown(self._store.root / f"{name}.json")
-            text = f"这段对话读不出来：{why}。存档没有动过，还在{path}"
+            text = f"这段提问读不出来：{why}。存档没有动过，还在{path}"
             raise _api_error(500, text, "internal")
         record.halt(at=record.talk.updated_at)
         return record

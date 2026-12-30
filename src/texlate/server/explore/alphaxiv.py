@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from texlate.server.schemas.discover import FeedInterval, FeedSort
+    from texlate.server.schemas.discover import FeedInterval, FeedSort, Trouble
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +58,8 @@ class AlphaXiv:
         self._http = LoopClientPool(connect, label="explore")
         self._slots = asyncio.Semaphore(_PARALLEL)
         self._paused_until = 0.0
-        self._cut = False
+        #: 最近一次没有取到是为什么
+        self.trouble: Trouble = "upstream"
 
     @property
     def reachable(self) -> bool:
@@ -72,7 +73,7 @@ class AlphaXiv:
     @property
     def connected(self) -> bool:
         """没有刚刚才连不上；对方答复了错误也算连得上。"""
-        return self.reachable or not self._cut
+        return self.reachable or self.trouble != "unreachable"
 
     async def feed(
         self,
@@ -81,7 +82,11 @@ class AlphaXiv:
         page: int = 0,
         topics: Sequence[str] = _SUBJECTS,
     ) -> list[PaperCard] | None:
-        """一页榜单，每页 30 篇，页码从 0 开始；``topics`` 命中任一即可。"""
+        """一页榜单，每页 30 篇，页码从 0 开始；``topics`` 命中任一即可。
+
+        没有取到时返回 ``None``，原因在 ``trouble``；答复里没有列出论文，或者一条也读
+        不成，都算没取到。
+        """
         body = await self.get(
             "/papers/v3/feed",
             sort=sort,
@@ -90,7 +95,14 @@ class AlphaXiv:
             pageSize=30,
             topics=json.dumps(list(topics), separators=(",", ":")),
         )
-        return _cards(body.get("papers")) if isinstance(body, dict) else None
+        if body is None:
+            return None
+        records = body.get("papers") if isinstance(body, dict) else None
+        cards = _cards(records)
+        if cards or records == []:
+            return cards
+        self.trouble = "upstream"
+        return None
 
     async def similar(self, arxiv_id: str) -> list[PaperCard] | None:
         """内容相近的论文，约六十篇。"""
@@ -150,26 +162,37 @@ class AlphaXiv:
             try:
                 response = await self._http.get().get(path, params=params)
             except httpx.HTTPError as error:
-                cut = isinstance(error, (httpx.NetworkError, httpx.ConnectTimeout))
-                self._pause(type(error).__name__, cut=cut)
+                self._pause(type(error).__name__, trouble_of(error))
                 return None
             if response.status_code == HTTPStatus.NOT_FOUND:
                 return absent
             if response.status_code != HTTPStatus.OK:
-                self._pause(str(response.status_code))
+                self._pause(str(response.status_code), trouble_of(response))
                 return None
             try:
                 return response.json()
             except ValueError:
+                self.trouble = "upstream"
                 return None
 
     async def close(self) -> None:
         """关闭连接。"""
         await self._http.aclose_all()
 
-    def _pause(self, why: str, *, cut: bool = False) -> None:
+    def _pause(self, why: str, trouble: Trouble) -> None:
         log.info("alphaXiv 暂不可用（%s），一分钟后再试", why)
-        self._paused_until, self._cut = time.monotonic() + _PAUSE, cut
+        self._paused_until, self.trouble = time.monotonic() + _PAUSE, trouble
+
+
+def trouble_of(failure: httpx.Response | httpx.HTTPError) -> Trouble:
+    """一次失败的请求属于哪一种：没连上、被限制了访问次数，还是对方出错。"""
+    import httpx  # noqa: PLC0415 -- 重依赖惰性加载
+
+    if isinstance(failure, httpx.HTTPError):
+        cut = (httpx.NetworkError, httpx.ConnectTimeout, httpx.ProxyError)
+        return "unreachable" if isinstance(failure, cut) else "upstream"
+    limited = failure.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    return "limited" if limited else "upstream"
 
 
 def known_id(raw: object) -> str:
@@ -266,4 +289,12 @@ def _org(rows: object) -> str:
     return ""
 
 
-__all__ = ["AlphaXiv", "card_of", "id_of", "key_of", "known_id", "thumbnail"]
+__all__ = [
+    "AlphaXiv",
+    "card_of",
+    "id_of",
+    "key_of",
+    "known_id",
+    "thumbnail",
+    "trouble_of",
+]

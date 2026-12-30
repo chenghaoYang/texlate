@@ -381,9 +381,7 @@ class TestArtifactIdentity:
 
         def resolve(tid: str) -> str:
             row = runner.store.get(tid)
-            runner.bind_resolved_cache_key(
-                tid, row, runner.secrets[tid], ARXIV, 1, source=source
-            )
+            runner.bind_resolved_cache_key(tid, row, runner.secrets[tid], ARXIV, 1)
             return runner.store.get(tid)["cache_key"]
 
         key = get_row(server_client, owner)["cache_key"]

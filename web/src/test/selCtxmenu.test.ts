@@ -322,8 +322,6 @@ describe("已修缺陷回归", () => {
         }, document.body);
         open(ctx);
         await tick();
-        // autofocus → 首项
-        await tick();
         return ctx;
     };
 
@@ -346,6 +344,19 @@ describe("已修缺陷回归", () => {
         key(liB, "ArrowUp");
         await tick();
         expect(document.querySelector(".ctx-sub")).toBeNull();
+    });
+
+    it("第一下 ↓ 停在第一项；← 和字母键不传给后面的页面", async () => {
+        const behind = vi.fn();
+        document.addEventListener("keydown", behind);
+        await openMenu();
+        expect(document.activeElement).toBe(menuEl());
+        key(document.activeElement!, "ArrowDown");
+        expect((document.activeElement as HTMLElement).dataset.id).toBe("a");
+        for (const k of ["ArrowLeft", "ArrowRight", "x", "Enter"])
+            key(document.activeElement!, k);
+        document.removeEventListener("keydown", behind);
+        expect(behind).not.toHaveBeenCalled();
     });
 
     it("(a) 子菜单内 ArrowDown stopPropagation——根级不重排焦点", async () => {

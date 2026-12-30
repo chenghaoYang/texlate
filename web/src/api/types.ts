@@ -229,6 +229,9 @@ export type RefMeta = S["RefMeta"];
 export type RefsLookupResponse = S["RefsLookupResponse"];
 export type KeptRef = S["KeptRef"];
 export type KeptRefsResponse = S["KeptRefsResponse"];
+export type Highlight = S["Highlight"];
+export type HighlightsChange = S["HighlightsChange"];
+export type HighlightsResponse = S["HighlightsResponse"];
 
 // ---------- 客户端错误与状态守卫 ----------
 export class ApiError extends Error {

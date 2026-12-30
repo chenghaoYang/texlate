@@ -71,6 +71,8 @@ export default function Tasks() {
     keepPlace(() => page, desk);
     onMount(() => {
         void taskStore.ensureFresh();
+        // 服务是不是在这台电脑上、有没有访达，问过才知道
+        if (!settingsStore.loaded()) void settingsStore.refresh();
         if (!settingsStore.serverMode()) {
             void loadSaved();
             // 删掉的论文不算在「稍后读」里，要知道是哪些
@@ -112,6 +114,10 @@ export default function Tasks() {
             .filter(Boolean)
             .join(s.of);
     });
+    /** 库里还没有论文，正在存过的里面找。平时那块牌子上写着去处，不必再列筛选 */
+    const seekingKept = () =>
+        desk.outside().length > 0 &&
+        (desk.tags().size > 0 || !!desk.query().trim());
     const failed = createMemo(() => papersIn("failed"));
     const studied = createMemo(() => desk.all().filter(canStudy));
 
@@ -334,7 +340,7 @@ export default function Tasks() {
                 when={taskStore.state.loaded || taskStore.state.loadError}
                 fallback={<div class="lib-waiting" aria-hidden="true" />}
             >
-                <Show when={desk.inScope().length || desk.outside().length}>
+                <Show when={desk.inScope().length || seekingKept()}>
                     <FilterBar desk={desk} />
                 </Show>
                 <Show

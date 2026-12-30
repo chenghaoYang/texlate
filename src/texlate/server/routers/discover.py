@@ -3,9 +3,10 @@
 alphaXiv 的 CORS 固定回 ``allow-origin: https://www.alphaxiv.org``——
 浏览器侧第三方直连被挡，发现层数据只能由服务端代取（逆向报告
 ``docs/research/2026-10-16-产品路线依据.md``，端点形状
-均实测过）。全部是机会型增强、不进核心管线：上游失败归一 502
-``discover_upstream``，榜单在本机存有上一份时先给那份；overview 链上
-任一环 404 或目标语言未生成回 ``{"available": false}``，网络/5xx 才 502。
+均实测过）。全部是机会型增强、不进核心管线：上游失败一律 502，错误码分三种
+——连不上 ``discover_unreachable``、被限制访问次数 ``discover_limited``、
+对方出错或答复读不懂 ``discover_upstream``；榜单在本机存有上一份时先给那份。
+overview 链上任一环 404 或目标语言未生成回 ``{"available": false}``。
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from fastapi.responses import JSONResponse
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
 from texlate.server._ttlcache import LoopClientPool, _TtlCache
 from texlate.server.alphaxiv_topics import CATEGORIES
-from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail
+from texlate.server.explore.alphaxiv import key_of, known_id, thumbnail, trouble_of
 from texlate.server.explore.candidates import private
 from texlate.server.explore.corpus import published_of
 from texlate.server.http import _api_error
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
     from texlate.server.explore.charts import Charts
     from texlate.server.explore.sources import Sources
+    from texlate.server.http import _ApiError
     from texlate.server.routers.deps import AppDeps
 
 log = logging.getLogger(__name__)
@@ -97,22 +99,25 @@ async def aclose_clients() -> None:
     await _clients.aclose_all()
 
 
+def _down(failure: httpx.Response | httpx.HTTPError, what: str) -> _ApiError:
+    """没有取到，或者取到的读不懂：一律 502，错误码说明是哪一种。"""
+    return _api_error(502, f"alphaxiv {what}", f"discover_{trouble_of(failure)}")
+
+
 async def _ax_get(path: str, params: dict[str, Any] | None = None) -> httpx.Response:
-    """上游 GET：网络层失败一律 502 ``discover_upstream``；HTTP 状态留给调用方判定。"""
+    """上游 GET：网络层失败一律 502；HTTP 状态留给调用方判定。"""
     import httpx  # noqa: PLC0415 -- 重依赖惰性加载
 
     try:
         return await _client().get(path, params=params)
     except httpx.HTTPError as e:
-        raise _api_error(502, f"alphaxiv upstream: {e}", "discover_upstream") from e
+        raise _down(e, f"upstream: {e}") from e
 
 
 def _check_2xx(resp: httpx.Response, what: str) -> None:
     """上游非 200 → 502（404 语义由调用方在调本函数前自行拦截）。"""
     if resp.status_code != HTTPStatus.OK:
-        raise _api_error(
-            502, f"alphaxiv {what}: {resp.status_code}", "discover_upstream"
-        )
+        raise _down(resp, f"{what}: {resp.status_code}")
 
 
 def _ax_json[T](resp: httpx.Response, what: str, expect: type[T]) -> T:
@@ -125,15 +130,10 @@ def _ax_json[T](resp: httpx.Response, what: str, expect: type[T]) -> T:
     try:
         data = resp.json()
     except (TypeError, ValueError) as e:
-        raise _api_error(
-            502, f"alphaxiv {what}: bad json: {e}", "discover_upstream"
-        ) from e
+        raise _down(resp, f"{what}: bad json: {e}") from e
     if not isinstance(data, expect):
-        raise _api_error(
-            502,
-            (f"alphaxiv {what}: expect {expect.__name__}, got {type(data).__name__}"),
-            "discover_upstream",
-        )
+        got = type(data).__name__
+        raise _down(resp, f"{what}: expect {expect.__name__}, got {got}")
     return data
 
 
@@ -159,9 +159,7 @@ async def _fetch_overview(aid: str, want: Lang) -> dict[str, Any] | None:
     try:
         pvid = _ax_json(resp, "legacy", dict)["paper"]["paper_version"]["id"]
     except (KeyError, TypeError) as e:
-        raise _api_error(
-            502, f"alphaxiv legacy 形状异常: {e}", "discover_upstream"
-        ) from e
+        raise _down(resp, f"legacy 形状异常: {e}") from e
     resp = await _ax_get(f"/papers/v3/{pvid}/overview/status")
     if resp.status_code == HTTPStatus.NOT_FOUND:
         return None
@@ -265,17 +263,21 @@ def register(app: FastAPI, deps: AppDeps) -> None:  # noqa: C901 -- 嵌套端点
     ) -> Chart:
         """一页榜单，每页最多 30 篇，页码从 1 开始；重复 ``topic`` 参数取并集。
 
-        本机模式下写明每篇和论文库的关系；多租户部署只有名次。
+        本机模式下写明每篇和论文库的关系；多租户部署只有名次。没有取到也没有存着的
+        返回 502：连不上是 ``discover_unreachable``，被限制访问次数是
+        ``discover_limited``，对方出错是 ``discover_upstream``。
         """
         wanted = (sort, interval, max(1, min(_LAST_PAGE, page)), topic or ())
+        sources: Sources = app.state.explore_sources
         if server_mode() == "local":
             charts: Charts = app.state.explore_charts
             chart = await charts.page(deps.auth(request).tenant, *wanted)
         else:
-            sources: Sources = app.state.explore_sources
             chart = await sources.chart(*wanted)
         if chart is None:
-            raise _api_error(502, "alphaxiv feed unavailable", "discover_upstream")
+            raise _api_error(
+                502, "alphaxiv feed unavailable", f"discover_{sources.trouble}"
+            )
         return chart
 
     @app.get(

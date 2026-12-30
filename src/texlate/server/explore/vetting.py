@@ -1,7 +1,8 @@
 """图表里写的数都要查得到：查不到的柱子、点和格子去掉，名称、附注和标题去掉写着它的那一句。
 
 主要的数应当写在所配的引文里，不在时至少要印在同一页。名称、附注和标题里多是条件，常印在
-别的页，所引论文的任何地方都算；由图里的数四舍五入来的也算。
+别处：助手通读过的论文，哪一页都算；只给它看了摘录的，别的摘录里有才算，别的页上印着同一个
+数多半是碰巧。由图里的数四舍五入来的也算。
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from texlate.server.schemas.blocks import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator
+    from collections.abc import Callable, Collection, Iterator, Sequence
 
     from texlate.server.explore.grounding import Sources
     from texlate.server.explore.numerals import Numeral
@@ -140,7 +141,7 @@ class _Chart:
     def _backed(
         self, cite: Cite | None, wanted: list[Numeral], *, anywhere: bool = False
     ) -> bool:
-        """这些数写在引文里，或印在同一页上；``anywhere`` 为真时同一篇的别处也算。"""
+        """这些数写在引文里，或印在同一页上；``anywhere`` 见 ``_pages``。"""
         if cite is None or not cite.found:
             return False
         quoted = numerals(cite.quote)
@@ -158,10 +159,16 @@ class _Chart:
 
     def _pages(
         self, cites: Collection[Cite], *, anywhere: bool
-    ) -> Iterator[tuple[Numeral, ...]]:
-        """所引的各页上的数，``anywhere`` 为真时接着是所引各篇的其余各页。"""
+    ) -> Iterator[Sequence[Numeral]]:
+        """所引的各页上的数，``anywhere`` 为真时接着是这几篇里助手看过的其余部分。"""
         yield from map(self._beside, cites)
-        for key in {cite.paper for cite in cites} if anywhere else ():
+        if not anywhere:
+            return
+        keys, shown = {cite.paper for cite in cites}, self._sources.evidence.values()
+        for cite in shown:
+            if cite.paper in keys:
+                yield numerals(cite.quote)
+        for key in () if shown else keys:
             if pages := self._sources.papers.get(key):
                 yield from map(on_page, pages.pages.values())
 

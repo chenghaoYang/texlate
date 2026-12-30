@@ -99,6 +99,7 @@ export default function Process(props: {
         props.turn.status === "running" && !props.offline
             ? stepOf(props.turn)
             : undefined;
+    const unfolded = () => open() && !!props.turn.steps.length;
     const line = () => {
         switch (props.turn.status) {
             case "queued":
@@ -116,6 +117,8 @@ export default function Process(props: {
                 return s.took(spent(props.turn), props.cited);
         }
     };
+    /** 摊开以后，做到哪一步写在下面，这一行不重复 */
+    const head = () => (step() && unfolded() ? s.answering : line());
     return (
         <div class="ask-process">
             <span class="sr-only" role="status">
@@ -125,16 +128,16 @@ export default function Process(props: {
                 type="button"
                 class="ask-fold"
                 aria-expanded={open()}
-                aria-label={s.process(line())}
+                aria-label={s.process(head())}
                 disabled={!props.turn.steps.length}
                 onClick={() => setOpen((on) => !on)}
             >
                 <Show when={waiting()}>
                     <Pulse />
                 </Show>
-                <span>{line()}</span>
-                <Show when={step()?.detail}>
-                    <small>{step()?.detail}</small>
+                <span>{head()}</span>
+                <Show when={!unfolded() && step()?.detail}>
+                    {(detail) => <small>{detail()}</small>}
                 </Show>
                 <Show when={waiting() && props.turn.status !== "queued"}>
                     <Clock since={props.turn.started_at} />
@@ -143,7 +146,7 @@ export default function Process(props: {
                     <Icon name="chevronRight" size={11} />
                 </Show>
             </button>
-            <Show when={open() && props.turn.steps.length}>
+            <Show when={unfolded()}>
                 <ol>
                     <For each={props.turn.steps}>
                         {(step) => <Step step={step} />}

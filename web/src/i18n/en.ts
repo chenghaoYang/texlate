@@ -111,8 +111,6 @@ export const t = {
         findPrev: "Previous",
         findNext: "Next",
         findClose: "Close find",
-        annotLeaveConfirm:
-            "You have unsaved highlight annotations. Leave anyway?",
         findNone: "No matches",
         highlightAll: "Highlight all",
         matchCase: "Match case",

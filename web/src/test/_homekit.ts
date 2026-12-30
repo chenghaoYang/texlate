@@ -22,6 +22,19 @@ export const EMPTY_CHANNELS = {
     route: { channel_id: "auto", model: "" },
     active_id: "",
     active_model: "",
+    cooling: [],
+};
+
+/** 本机服务一切正常时的回答 */
+export const HEALTHY = {
+    ok: true,
+    version: "1.0",
+    commit: "abc",
+    started_at: "2026-01-01T00:00:00Z",
+    data_dir: "/tmp",
+    compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: [],
+    finder: true,
 };
 
 /** 没有声明的成员各自的回答 */

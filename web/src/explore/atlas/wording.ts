@@ -8,6 +8,7 @@ export type Look =
     | "place-l"
     | "place-m"
     | "place-s"
+    | "field"
     | "row"
     | "word"
     | "paper"

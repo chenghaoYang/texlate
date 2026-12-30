@@ -47,10 +47,10 @@ export const tieNote = (tie: Tie, from: Paper): string =>
 export const tieWhy = (tie: Tie, from: Paper): string =>
     (tie.kind === "cites" && /“.+”/s.exec(tie.note)?.[0]) || tieNote(tie, from);
 
-/** 地图上写得下的一句；接口给的说明太长时只说是哪种关系 */
+/** 地图上写得下的一句，不带句号；接口给的说明太长时只说是哪种关系 */
 const BRIEF = 18;
 export const tieBrief = (tie: Tie, from: Paper): string => {
-    const [first] = tie.note.split(/[；;]/, 1);
+    const [first] = tie.note.split(/[；;。]|\.$/, 1);
     return first && first.length <= BRIEF ? first : tieKind(tie, from);
 };
 

@@ -16,9 +16,9 @@ class Label:
     """可被引用的位置。
 
     ``kind`` 为 section、equation、figure、table、algorithm、listing、item 或 theorem，
-    子图随它所在的图或表；定理类对象，以及论文自己添的浮动体，具体叫法（Lemma、
-    Prompt……）记在 ``name``，部分、章和附录里的章节也在那里写明。``panel`` 是子图
-    自己的字母，编号「3a」里的「a」。
+    子图随它所在的图或表。``name`` 是具体的叫法：定理类对象（Lemma……）、论文自己起了
+    叫法的图表（Prompt……），部分、章和附录里的章节也在那里写明。``panel`` 是子图自己
+    的字母，编号「3a」里的「a」。
     """
 
     kind: str
@@ -39,6 +39,10 @@ _NAMES: Final = {
     "part": ("Part", "第…部分"),
     "chapter": ("Chapter", "第…章"),
     "appendix": ("Appendix", "附录"),
+    "supplementary figure": ("Supplementary Figure", "补充图"),
+    "supplementary table": ("Supplementary Table", "补充表"),
+    "extended data figure": ("Extended Data Figure", "扩展数据图"),
+    "extended data table": ("Extended Data Table", "扩展数据表"),
 }
 _THEOREMS_ZH: Final = {
     "theorem": "定理",
@@ -80,10 +84,12 @@ def kind_name(kind: str, lang: Lang) -> str:
     return _NAMES[kind][lang == "zh"]
 
 
-def _name(label: Label, lang: Lang) -> str:
-    if label.kind == "theorem":
-        return theorem_name(label.name, lang)
-    return kind_name(label.name.lower() or label.kind, lang)
+def label_name(label: Label, lang: Lang) -> str:
+    """一处编号的叫法。"""
+    known = label.name.lower() or label.kind
+    if label.kind != "theorem" and known in _NAMES:
+        return kind_name(known, lang)
+    return theorem_name(label.name, lang)
 
 
 def ref_text(
@@ -103,7 +109,7 @@ def ref_text(
         bare = label is None or style in _BARE or style == "eqref"
         equation = label is not None and label.kind == "equation"
         bracket = number and (style == "eqref" or (equation and style not in _BARE))
-        group = groups.setdefault("" if bare else _name(label, lang), [])
+        group = groups.setdefault("" if bare else label_name(label, lang), [])
         group.append(f"({number})" if bracket else number or "?")
     comma = "、" if lang == "zh" else ", "
     shown = [(name, comma.join(numbers)) for name, numbers in groups.items()]

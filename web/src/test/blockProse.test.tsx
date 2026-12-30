@@ -41,8 +41,8 @@ describe("出处标签", () => {
     });
 
     it("前面是数时，数和单位都带上", () => {
-        const root = draw("每题固定采样 64 次 [1]", [2]);
-        expect(seats(root)).toEqual(["64次 p.2"]);
+        const root = draw("采样 64 次 [1]，每题耗时 2.4 s [2]", [2, 3]);
+        expect(seats(root)).toEqual(["64次 p.2，", "2.4\u00a0s p.3"]);
     });
 
     it("和后面那句之间留空，段末不留", () => {

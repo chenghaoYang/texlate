@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -119,6 +120,24 @@ def test_the_most_telling_reason_is_kept_with_the_quote_it_comes_from() -> None:
 def test_the_same_number_said_twice_is_listed_once() -> None:
     listed = said(type="prose", text="准确率 71.2%[E1]。还是 71.2%[E1]。")
     assert listed == [[("71.2%", "71.2%", "")]]
+
+
+@pytest.mark.parametrize(
+    ("text", "why"), [("32帧 71.2%", "page"), ("33帧 71.2%", "absent")]
+)
+def test_a_count_in_a_cell_may_stand_on_the_page_without_its_unit(
+    text: str, why: str
+) -> None:
+    """表头里只印着 32，格子里写成 32 帧。"""
+    sources = replace(SOURCES, papers={PAPER: Pages({4: f"Frames  32\n{PAGE}"})})
+    cells = [{"text": text, "cite": "E1"}]
+    block = read_block(
+        {"type": "table", "columns": [{"label": "MATH"}], "rows": [{"cells": cells}]},
+        sources,
+    )
+    assert block is not None
+    [cite] = iter_cites(block)
+    assert [each.why for each in cite.said] == [why, ""]
 
 
 def test_numbers_in_a_chart_carry_the_unit_written_beside_them() -> None:

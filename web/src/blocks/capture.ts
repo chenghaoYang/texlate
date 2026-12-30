@@ -20,20 +20,39 @@ interface Clipboard {
 /** Mac 应用里从系统菜单选中后已不算用户手势，网页剪贴板会拒绝，由原生代写 */
 const bridge = () => (window as Clipboard).webkit?.messageHandlers?.clipboard;
 
-const report = async (work: Promise<unknown>): Promise<void> => {
+const report = async (work: Promise<void>): Promise<void> => {
     try {
-        if ((await work) === false) throw new Error("refused");
+        await work;
         toast.ok(s.copied);
     } catch {
         toast.err(s.copyFailed);
     }
 };
 
-export const copyText = (text: string): Promise<void> =>
-    report(
-        bridge()?.postMessage({ text }) ??
-            Promise.resolve().then(() => navigator.clipboard.writeText(text)),
-    );
+const refused = (written: boolean): void => {
+    if (!written) throw new Error("refused");
+};
+
+/**
+ * 写进剪贴板，写不进去时抛出，由调用方说明。内容可以晚一点才有，如还要去查：WebKit 只在
+ * 点击的当下允许写入，先占住位置。
+ */
+export async function putText(text: string | Promise<string>): Promise<void> {
+    const native = bridge();
+    if (native) refused(await native.postMessage({ text: await text }));
+    else if (typeof text === "string")
+        await navigator.clipboard.writeText(text);
+    else
+        await navigator.clipboard.write([
+            new ClipboardItem({
+                "text/plain": text.then(
+                    (late) => new Blob([late], { type: "text/plain" }),
+                ),
+            }),
+        ]);
+}
+
+export const copyText = (text: string): Promise<void> => report(putText(text));
 
 const cell = (text: string) => text.replace(/[\t\n]+/g, " ");
 
@@ -182,6 +201,7 @@ export function copyImage(source: HTMLElement): Promise<void> {
             ? picture(source)
                   .then(base64)
                   .then((png) => native.postMessage({ png }))
+                  .then(refused)
             : Promise.resolve().then(() =>
                   navigator.clipboard.write([
                       new ClipboardItem({ "image/png": picture(source) }),

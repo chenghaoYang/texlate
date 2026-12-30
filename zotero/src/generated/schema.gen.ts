@@ -279,6 +279,7 @@ export interface components {
       page: number;
       papers: components["schemas"]["PaperCard"][];
       themes: string[];
+      trouble: "unreachable" | "limited" | "upstream" | null;
     };
     ChunkEventData: {
       cached: number;
@@ -379,6 +380,7 @@ export interface components {
       caption?: components["schemas"]["DocText"];
       id: string;
       kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
       number: string;
       type: "float";
     };
@@ -716,6 +718,30 @@ export interface components {
       x_labels: string[];
       y_labels: string[];
     };
+    Highlight: {
+      after?: string;
+      before?: string;
+      boxes?: number[];
+      color: string;
+      id: string;
+      lost?: string;
+      outline: ((number | null)[])[];
+      page: number;
+      rect: number[];
+      rotation?: number;
+      side: "original" | "translated";
+      stroke?: number[];
+      text?: string;
+      version: string;
+      width?: number;
+    };
+    HighlightsChange: {
+      drop?: string[];
+      put?: components["schemas"]["Highlight"][];
+    };
+    HighlightsResponse: {
+      highlights: components["schemas"]["Highlight"][];
+    };
     InsightBatchRequest: {
       action: "analyze" | "refresh" | "stop";
       tasks: string[];
@@ -919,6 +945,7 @@ export interface components {
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
+      finder: boolean;
       ok: boolean;
       started_at: string;
       version: string;
@@ -1562,6 +1589,7 @@ export interface components {
       questions: string[];
       summary: string;
       trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
       weight: number;
     };
     TimelineBlock: {
