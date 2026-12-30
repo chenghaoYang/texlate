@@ -7,6 +7,7 @@ import {
     type Label,
     type Slot,
 } from "../explore/atlas/labels";
+import { AIR } from "../explore/atlas/seats";
 import { veil } from "../explore/atlas/veil";
 import { finish } from "./_atlas";
 
@@ -196,6 +197,7 @@ describe("岛名与点", () => {
         forms: [{ ...line(60), spots: [[-30, -8]] }],
         must: true,
         yields: true,
+        apart: [AIR, AIR],
     });
 
     it("它盖住的和挨着的点都不画，放大到离开以后再出现", () => {
@@ -215,19 +217,19 @@ describe("岛名与点", () => {
     });
 
     it("被它盖住的那篇，自己的名字也等露出来再写", () => {
-        const covered = dot(0.2, 0, { own: 1 });
-        const [, title] = planned(
-            [
-                name,
-                label(0.2, 0, {
-                    own: 1,
-                    forms: [{ ...line(30), spots: [[-15, 24]] }],
-                }),
-            ],
-            [covered],
-        );
-        // 名字在下方，本来放得下；要等岛名的右端离开这个点
-        expect(title[0].from).toBeCloseTo((30 + covered.r) / covered.x);
+        const dots = [dot(0.2, 0, { own: 1 })];
+        const labels = [
+            name,
+            // 名字在下方，本来放得下
+            label(0.2, 0, {
+                own: 1,
+                forms: [{ ...line(30), spots: [[-15, 24]] }],
+            }),
+        ];
+        const slots = planned(labels, dots);
+        const [{ to }] = veil(labels, slots, dots);
+        expect(slots[1][0].from).toBeGreaterThanOrEqual(to);
+        expect(slots[1][0].from).toBeLessThan(to * 1.05);
     });
 });
 

@@ -290,6 +290,19 @@ it.each([5, 18, 57, 80])(
     },
 );
 
+it.each([18, 57, 80])(
+    "%i 篇时打开信息栏，全图缩小了，岛名挪一挪，仍然一个点也不藏；写着的名字都找得到点",
+    (count) => {
+        const survey = surveyOf(count);
+        mapOf(survey);
+        const { chart, base, shown, bare } = mapOf(survey, { panel: 340 });
+        expect(bare).toHaveLength(chart.papers.length);
+        for (const { id } of shown(base))
+            if (id.startsWith("paper:"))
+                expect(bare).toContain(chart.papers[Number(id.slice(6))]);
+    },
+);
+
 describe.each([57, 300])("%i 篇从头播放", (count) => {
     const survey = surveyOf(count);
     const months = [
@@ -307,13 +320,20 @@ describe.each([57, 300])("%i 篇从头播放", (count) => {
         const placesOf = ({ list }: ReturnType<typeof mapOf>) =>
             new Map(list.map(({ id, place }) => [id, place]));
         const seen = frames.map(placesOf);
-        const whole = placesOf(mapOf(survey));
+        const full = mapOf(survey);
+        const whole = placesOf(full);
+        /** 错开不到一行字的不算，看着像没有动 */
+        const jumped = (from: string, to: string) => {
+            const [a, b] = [from, to].map((at) => at.split(",").map(Number));
+            return Math.hypot(a[0] - b[0], a[1] - b[1]) * full.base > 30;
+        };
         const moves = survey.chart.isles.map(({ index }) => {
             const places = [...seen, whole].flatMap(
                 (at) => at.get(`isle:${index}`) ?? [],
             );
             expect(places.at(-1)).toBe(whole.get(`isle:${index}`));
-            return places.filter((at, i) => i && at !== places[i - 1]).length;
+            return places.filter((at, i) => i && jumped(places[i - 1], at))
+                .length;
         });
         expect(Math.max(...moves)).toBeLessThanOrEqual(2);
         expect(moves.filter((n) => n > 1).length).toBeLessThan(
