@@ -1,6 +1,7 @@
 // 对论文能做、又不必有论文库页面在场的事。论文库的菜单和快捷键、读论文时的
 // 命令面板都从这里取，名字、按键与可用条件因此处处一致。
 
+import { isTerminal } from "../api/client";
 import { copyText } from "../blocks/capture";
 import { copyCitations } from "../paper/cite";
 import { navigate } from "../router";
@@ -16,7 +17,7 @@ import {
     type Entry,
     type Item,
 } from "./entries";
-import { openTranslatedPdf } from "./files";
+import { hasFinder, openTranslatedPdf, showInFinder } from "./files";
 import { createGroup, groupMenu, markRead } from "./filing";
 import { isKept, keep } from "./saved";
 import { a } from "./strings";
@@ -136,6 +137,13 @@ export function paperCommands(items: readonly Item[], at: () => At) {
             icon: "quote",
             aliases: ["cite", "bibtex", "参考文献"],
             run: () => void copyCitations(papers),
+        })),
+        reveal: only(task && isTerminal(task.status) && hasFinder(), () => ({
+            id: "library.reveal",
+            label: a.reveal,
+            icon: "folderOpen",
+            aliases: ["finder", "folder", "文件夹", "位置"],
+            run: () => void showInFinder(task!),
         })),
         title: only(one, () => ({
             id: "library.title",

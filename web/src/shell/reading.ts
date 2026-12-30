@@ -36,6 +36,7 @@ export function subjectFor(entry: Entry): CommandSet {
             ...on.cite,
             ...on.title,
             ...on.pdf,
+            ...on.reveal,
         ],
     };
 }

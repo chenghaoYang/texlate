@@ -449,6 +449,7 @@ export const a = pick(
             n === 1 ? "复制引用" : `复制 ${n} 篇的引用`,
         copyTitle: "复制题目",
         pdf: "打开译文 PDF",
+        reveal: "在访达中显示",
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
         removed: (n: number, name: string) => `${few(n, name)}移到「最近删除」`,
@@ -511,6 +512,7 @@ export const a = pick(
             n === 1 ? "Copy Citation" : `Copy ${n} Citations`,
         copyTitle: "Copy Title",
         pdf: "Open Translated PDF",
+        reveal: "Show in Finder",
         files: "Download…",
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>
