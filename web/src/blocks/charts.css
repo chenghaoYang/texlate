@@ -761,6 +761,12 @@
     font-size: 34px;
     line-height: 42px;
 }
+/* 大小两号的数坐在同一条基线上：小的那行里也垫一个大号的空字 */
+.bk-results:has(.lead) dd::before {
+    content: "\200b";
+    font-size: 34px;
+    line-height: 42px;
+}
 .bk-results dd small {
     margin-left: 0.12em;
     font-size: 0.6em;

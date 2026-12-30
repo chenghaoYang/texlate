@@ -15,6 +15,7 @@ import pytest
 from conftest import force_status, mk_task_row, store_call
 from explore_library import library, paper, reference
 
+from texlate.core.fs import UnreadableError
 from texlate.server.evidence import Pages
 from texlate.server.explore.corpus import (
     Corpus,
@@ -169,7 +170,7 @@ def test_only_references_cited_in_the_text_count(tmp_path: Path) -> None:
     assert [ref.mentions for ref in unknown] == [0, 0, 0]
     # 一时读不出来的不能记成一次也没提到
     dual.chmod(0)
-    with pytest.raises(PermissionError):
+    with pytest.raises(UnreadableError):
         count_mentions(dual)
 
 

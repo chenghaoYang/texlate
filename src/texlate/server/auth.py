@@ -126,30 +126,31 @@ _BYOK_SPEC = {spec.attr: spec for spec in BYOK_FIELDS}
 _SALT_LOCK = threading.Lock()
 
 
+def _salt_in(path: Path) -> str:
+    """盐文件的内容，还没有这个文件时为空。读不出来要报错：当成没有就会写一份新的盖掉。"""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
 def server_salt(root: Path) -> str:
     """租户指纹盐：``server_salt`` 文件 0600，首跑生成。
 
     空/全空白文件视为未初始化——空盐下 ``tenant_for`` 退成裸
     ``sha256(key)``，已知 key 可预计算租户指纹，弱化隔离意义。
+    读不出来时抛 ``OSError``：换一份盐会让每个租户都对不上原来的数据。
     首调并发按「O_CREAT|O_EXCL 独占创建、负方重读落盘值」裁决——
     读 - 缺 - 写竞态下各写各盐会让先返回者手里盐与落盘盐分叉，其租户
     指纹重启后不可解析。
     """
     path = root / SALT_FILE
-    try:
-        salt = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        salt = ""
-    if salt:
+    if salt := _salt_in(path):
         return salt
     new_salt = secrets.token_hex(16)
     with _SALT_LOCK:
         # 生成耗熵不持锁；锁内重读——等待期他线程可能已写妥
-        try:
-            salt = path.read_text(encoding="utf-8").strip()
-        except OSError:
-            salt = ""
-        if salt:
+        if salt := _salt_in(path):
             return salt
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -158,11 +159,7 @@ def server_salt(root: Path) -> str:
             # 预存空白文件（无人写）自旋穷尽后由本进程覆盖重建
             for _ in range(100):
                 time.sleep(0.005)
-                try:
-                    salt = path.read_text(encoding="utf-8").strip()
-                except OSError:
-                    salt = ""
-                if salt:
+                if salt := _salt_in(path):
                     return salt
             path.write_text(new_salt, encoding="utf-8", newline="")
         else:

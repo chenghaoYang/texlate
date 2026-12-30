@@ -93,6 +93,10 @@ export function play(
     return el.animate(frames, { ...motion, ...options });
 }
 
+/** 等比放大到正好盖住 there 要多少倍 */
+const covering = (own: DOMRect, there: DOMRect): number =>
+    Math.max(there.width / own.width, there.height / own.height);
+
 /** 把元素挪到让 part 盖住另一处矩形的变换：等比缩放、中心对齐，内容不变形 */
 export function onto(
     el: HTMLElement,
@@ -102,7 +106,7 @@ export function onto(
     const here = el.getBoundingClientRect();
     const own = part === el ? here : part.getBoundingClientRect();
     if (!own.width || !own.height || !there.width) return undefined;
-    const scale = Math.max(there.width / own.width, there.height / own.height);
+    const scale = covering(own, there);
     const middle = (box: DOMRect) => ({
         x: box.left + box.width / 2,
         y: box.top + box.height / 2,
@@ -114,6 +118,36 @@ export function onto(
     return `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
+/** 框比元素大出一圈，投影也露出来 */
+const BEYOND = "inset(-80px round 80px)";
+
+/** 元素从 part 展开成一整张：起先裁得只剩盖在 there 上的那块，没展开的不会叠住页面的字 */
+export function unfolding(
+    el: HTMLElement,
+    part: Element,
+    there: DOMRect,
+): Keyframe[] {
+    const [all, own] = [el, part].map((it) => it.getBoundingClientRect());
+    const corner = (it: Element) =>
+        getComputedStyle(it).borderTopLeftRadius || "0px";
+    // part 比 there 宽或高时，两边各多出来的一截也裁掉
+    const scale = covering(own, there);
+    const x = (own.width - there.width / scale) / 2;
+    const y = (own.height - there.height / scale) / 2;
+    const edges = [
+        own.top - all.top + y,
+        all.right - own.right + x,
+        all.bottom - own.bottom + y,
+        own.left - all.left + x,
+    ].map((edge) => `${edge.toFixed(1)}px`);
+    return [
+        { clipPath: `inset(${edges.join(" ")} round ${corner(part)})` },
+        // 走完九成就是完整的一张，圆角都在；剩下的一成把投影放出来
+        { clipPath: `inset(0px round ${corner(el)})`, offset: 0.9 },
+        { clipPath: BEYOND },
+    ];
+}
+
 /** 让元素从另一处矩形飞到自己当前的位置，等价于匹配几何过渡 */
 export function flyFrom(
     el: HTMLElement,
@@ -122,26 +156,31 @@ export function flyFrom(
     part?: Element,
 ): Animation | undefined {
     const transform = onto(el, from, part);
-    return transform
-        ? play(el, [{ transform }, { transform: "none" }], motion)
-        : undefined;
+    if (!transform) return undefined;
+    if (part) play(el, unfolding(el, part, from), motion);
+    return play(el, [{ transform }, { transform: "none" }], motion);
 }
 
 /** 停在半路时的样子 */
 export interface Pose {
     transform: string;
+    clipPath: string;
     opacity: string;
 }
 
 /** 停下正在播放的动画并记住停在哪里，接下来的动画从这里走 */
 export function halt(el: HTMLElement): Pose {
-    const { transform, opacity } = getComputedStyle(el);
+    const { transform, clipPath, opacity } = getComputedStyle(el);
     for (const running of el.getAnimations?.() ?? []) running.cancel();
     el.style.transform = "";
-    return { transform, opacity };
+    return {
+        transform,
+        clipPath: clipPath?.startsWith("inset") ? clipPath : BEYOND,
+        opacity,
+    };
 }
 
-/** 反过来：从停住的样子缩回另一处矩形并淡出，停在终点等调用方撤下它 */
+/** 反过来：从停住的样子缩回另一处矩形，快贴上时才淡出，停在终点等调用方撤下它 */
 export function flyInto(
     el: HTMLElement,
     to: DOMRect,
@@ -150,14 +189,24 @@ export function flyInto(
 ): Animation | undefined {
     const transform = onto(el, to, part);
     if (!transform) return undefined;
-    const { opacity } = from;
-    play(el, [{ transform: from.transform }, { transform }], QUICK, {
-        fill: "forwards",
-    });
+    const { opacity, clipPath } = from;
+    const stay = { fill: "forwards" } as const;
+    if (part) {
+        const [piece, whole] = unfolding(el, part, to);
+        play(
+            el,
+            clipPath === BEYOND
+                ? [{ clipPath }, { ...whole, offset: 0.1 }, piece]
+                : [{ clipPath }, piece],
+            QUICK,
+            stay,
+        );
+    }
+    play(el, [{ transform: from.transform }, { transform }], QUICK, stay);
     return play(
         el,
-        [{ opacity }, { opacity, offset: 0.4 }, { opacity: 0 }],
-        { duration: 210, easing: "linear" },
-        { fill: "forwards" },
+        [{ opacity }, { opacity, offset: part ? 0.7 : 0.4 }, { opacity: 0 }],
+        { duration: part ? 240 : 210, easing: "linear" },
+        stay,
     );
 }

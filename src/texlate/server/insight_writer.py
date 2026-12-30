@@ -95,7 +95,7 @@ class Scribe:
 
         reading.stage, reading.thought, reading.first_at = "reading", 0, None
         if not done:
-            reading.dropped = 0
+            reading.dropped = reading.garbled = 0
         self.saved()
         prompt = reading_prompt(self.material, done, _lost(old, sections))
         ended = await self._write(reading, prompt, place, begin)
@@ -125,7 +125,7 @@ class Scribe:
             blocks.append(block)
             turn.blocks = blocks
 
-        turn.dropped = 0
+        turn.dropped = turn.garbled = 0
         prompt = answer_prompt(self.material, turn.question, known, asked)
         ended = await self._write(turn, prompt, place)
         if not blocks:
@@ -157,6 +157,7 @@ class Scribe:
                     continue
                 checked = check_block(record, sources)
                 target.dropped += checked.dropped
+                target.garbled += checked.garbled
                 if checked.block:
                     place(str(record.get("part", "")), checked.block)
                 self.saved()
@@ -179,7 +180,7 @@ class Scribe:
             take(stream.feed(reply.text))
         take(stream.close())
         target.model = reply.model
-        target.dropped += stream.broken
+        target.garbled += stream.broken
         return stream.ended
 
 

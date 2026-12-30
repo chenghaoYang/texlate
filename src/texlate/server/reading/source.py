@@ -9,6 +9,7 @@ r"""论文源码的线性视图：``\input`` 的文件就地展开，每个字�
 
 from __future__ import annotations
 
+import errno
 import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.encoding import decode_tex
+from texlate.core.fs import UnreadableError
 from texlate.core.texscan import (
     BEGIN_DOC_RX,
     END_DOC_RX,
@@ -61,6 +63,11 @@ _TWO_COLUMN = re.compile(r"\\twocolumn\s*\[")
 #: 命令互相嵌套的最大层数。
 _NESTING: Final = 4
 _LINE_END = re.compile(r"[ \t]*\n")
+_SHOWN: Final = "论文源文件"
+#: 没有这个文件，或它不是一份 TeX，跳过就好；出别的错时文件在，只是一时读不出来
+_ABSENT: Final = frozenset(
+    {errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.EINVAL, errno.ENAMETOOLONG}
+)
 _END_INPUT = re.compile(r"\\endinput(?![A-Za-z@])")
 #: 只有这些条件式以 ``\fi`` 收尾；``\ifthenelse``、``\ifstrempty`` 等带花括号参数的不在内。
 _IF_PRIMITIVES: Final = (
@@ -173,8 +180,10 @@ class _Loader:
         check()
         try:
             text = decode_tex(read_input_blob(str(path)))
-        except OSError:
-            return
+        except OSError as error:
+            if error.errno in _ABSENT:
+                return
+            raise UnreadableError(_SHOWN) from error
         shown = _show_inline_literals(text, mask_tex(text, keep_verbatim=True))
         view = _show_verbatim_edges(text, mask_tex(text), shown)
         ends = _comment_ends(text, shown)

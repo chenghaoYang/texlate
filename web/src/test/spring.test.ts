@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { onto, spring, springAt } from "../motion/spring";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { onto, spring, springAt, unfolding } from "../motion/spring";
 import { place } from "../ui/Popover";
 
 describe("弹簧缓动", () => {
@@ -31,8 +31,15 @@ describe("弹簧缓动", () => {
 });
 
 describe("面板从来处展开", () => {
-    const at = (box: DOMRectLike) =>
-        ({ getBoundingClientRect: () => box }) as unknown as HTMLElement;
+    const at = (box: DOMRectLike, borderTopLeftRadius = "0px") =>
+        ({
+            getBoundingClientRect: () => box,
+            style: { borderTopLeftRadius },
+        }) as unknown as HTMLElement;
+    /** 裁剪框的四边与圆角 */
+    const cut = ({ clipPath }: Keyframe) =>
+        [...String(clipPath).matchAll(/-?[\d.]+/g)].map(Number);
+    afterEach(() => vi.unstubAllGlobals());
 
     it("对得上的那一块正好叠在来处，面板等比缩放", () => {
         const panel = new DOMRectLike(200, 80, 1040, 740);
@@ -48,6 +55,33 @@ describe("面板从来处展开", () => {
         expect(moved(page.left, 720, x)).toBeCloseTo(cover.left, 0);
         expect(moved(page.top, 450, y)).toBeCloseTo(cover.top, 0);
         expect(page.width * scale).toBeCloseTo(cover.width, 0);
+    });
+
+    it("起先只露出封面，再展开成一整张，圆角都在", () => {
+        vi.stubGlobal("getComputedStyle", (el: HTMLElement) => el.style);
+        const panel = at(new DOMRectLike(200, 80, 1040, 740), "18px");
+        const page = at(new DOMRectLike(228, 108, 528, 684), "6px");
+        const cover = new DOMRectLike(969, 64, 264, 342);
+        const [piece, whole, beyond] = unfolding(panel, page, cover);
+        expect(cut(piece)).toEqual([28, 484, 28, 28, 6]);
+        expect(cut(whole)).toEqual([0, 18]);
+        // 停下之前把投影放出来
+        expect(cut(beyond)[0]).toBeLessThan(0);
+    });
+
+    it("封面比来处宽时两边多出来的也裁掉，正好落在来处上", () => {
+        vi.stubGlobal("getComputedStyle", (el: HTMLElement) => el.style);
+        const panel = at(new DOMRectLike(60, 60, 600, 720));
+        const banner = at(new DOMRectLike(60, 60, 600, 300));
+        const cover = new DOMRectLike(240, 100, 75, 100);
+        const [top, right, bottom, left] = cut(
+            unfolding(panel, banner, cover)[0],
+        );
+        // 露出来的那块缩到三分之一，恰是来处的大小
+        expect((600 - left - right) / 3).toBeCloseTo(cover.width, 5);
+        expect((720 - top - bottom) / 3).toBeCloseTo(cover.height, 5);
+        expect(left).toBe(right);
+        expect(top).toBe(0);
     });
 
     it("来处已经不在页面上时不飞", () => {

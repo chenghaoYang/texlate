@@ -175,6 +175,12 @@ export default function TodayPage() {
         return list;
     });
     const layout = createMemo(() => arrange(cards(), columns()));
+    /** 版面会调换先后；翻页和接着看都照眼前的顺序走 */
+    const order = createMemo(() =>
+        layout()
+            .flat()
+            .flatMap(({ item }) => (item.format === "invite" ? [] : item)),
+    );
 
     // ---------------------------------------------------------- 打开故事
 
@@ -236,7 +242,7 @@ export default function TodayPage() {
         }
         return card;
     };
-    const unread = () => stories().filter(({ id }) => !issue.opened.has(id));
+    const unread = () => order().filter(({ id }) => !issue.opened.has(id));
     const open = (id: string) => {
         direct = false;
         navigate(here(id));
@@ -498,6 +504,7 @@ export default function TodayPage() {
                     <ErrorBoundary fallback={(error) => lose(now, error)}>
                         <StoryPage
                             story={now}
+                            order={order()}
                             edition={issue.shown()!}
                             past={issue.past()}
                             open={story()?.id === now.id}

@@ -13,7 +13,7 @@ import {
 } from "../api/client";
 import type { DocId, Pos } from "../reader/logic/alignment";
 import { buildSeqIndex, type SeqPosMap } from "../reader/pdf/pdfSeq";
-import { START } from "../reader/reading/spot";
+import { spotAt, START } from "../reader/reading/spot";
 import { createCrossing } from "../reader/state/crossing";
 import { createNavController } from "../reader/state/navController";
 import type { ReaderStore } from "../reader/state/readerStore";
@@ -221,6 +221,26 @@ describe("重排稿与 PDF 之间找同一处", () => {
         expect(whole.toReading(pos(1.3))).toEqual(START);
         expect(whole.toPdf(START)).toBe(1);
         expect(whole.toPdf(on("b0", 30, 0.5))).toBe(1);
+    });
+});
+
+describe("重排视图里读到哪里", () => {
+    const block = (id: string, top: number) => {
+        const box = document.createElement("p");
+        box.dataset.block = id;
+        box.getBoundingClientRect = () =>
+            ({ top, bottom: top + 100 }) as DOMRect;
+        return box;
+    };
+    const tops = [block("a", 300), block("b", 420)];
+
+    it("阅读线还在题目那里时是文章开头", () => {
+        expect(spotAt(tops, 180)).toEqual(START);
+    });
+
+    it("进了正文就是那一块，和它的几分之几处", () => {
+        expect(spotAt(tops, 350)).toMatchObject({ block: "a", fraction: 0.5 });
+        expect(spotAt(tops, 445)).toMatchObject({ block: "b", fraction: 0.25 });
     });
 });
 

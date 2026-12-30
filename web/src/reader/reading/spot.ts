@@ -66,7 +66,7 @@ function nearest(
     return { part: 0 };
 }
 
-/** 窗口里高度为 `y` 的一行在文章的哪里；`tops` 是顶层内容块，按阅读顺序 */
+/** 窗口里高度为 `y` 的一行在文章的哪里，在题目那里就算开头；`tops` 是顶层内容块，按阅读顺序 */
 export function spotAt(
     tops: readonly HTMLElement[],
     y: number,
@@ -78,9 +78,10 @@ export function spotAt(
         if (tops[middle].getBoundingClientRect().top <= y) low = middle + 1;
         else high = middle;
     }
-    const at = Math.max(low - 1, 0);
+    if (!tops.length) return null;
+    if (!low) return START;
+    const at = low - 1;
     const top = tops[at];
-    if (!top) return null;
     return {
         block: top.dataset.block ?? "",
         fraction: part(extent([top]), y),

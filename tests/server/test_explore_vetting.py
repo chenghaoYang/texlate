@@ -70,7 +70,7 @@ class TestNumbers:
 
     def test_a_short_number_elsewhere_on_the_page_proves_nothing(self) -> None:
         """致谢里的 12 和页码 93 都印在那一页上。"""
-        assert bars(12, 93) == Checked(None, 2, unfounded=True)
+        assert bars(12, 93) == Checked(None, 2)
         assert bars(4.3, 5.8, 60.9).dropped == 1
 
     def test_the_unit_written_beside_a_value_counts(self) -> None:
@@ -80,7 +80,7 @@ class TestNumbers:
         assert bars(35, 5.8, unit="ms").block is None
 
     def test_a_chart_left_with_one_bar_is_not_drawn(self) -> None:
-        assert bars(5.8, 9.9) == Checked(None, 1, unfounded=True)
+        assert bars(5.8, 9.9) == Checked(None, 1)
 
     def test_every_point_of_a_curve_is_printed_on_the_page(self) -> None:
         def line(*points: tuple[float | str, float]) -> Checked:
@@ -200,8 +200,8 @@ class TestWords:
             values=[[5.8, 60.9]],
             cite="E2",
         )
-        assert grid == Checked(None, 1, unfounded=True)
+        assert grid == Checked(None, 1)
         rows = [{"label": "学生", "cells": [{"text": "快"}, {"text": "准"}]}]
         columns = [{"label": "速度"}, {"label": "98.7 分"}]
         table = check(type="table", columns=columns, rows=rows)
-        assert table == Checked(None, 1, unfounded=True)
+        assert table == Checked(None, 1)

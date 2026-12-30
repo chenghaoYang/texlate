@@ -126,15 +126,12 @@ export default function ReadingPane(props: Props) {
         return box.top + box.height * FOCUS_LINE;
     };
     const lineY = () => focus.line() ?? restY();
-    /** 没往下滚过，线也还没进正文，就是在文章开头 */
+    /** 没往下滚过就是在开头，哪怕题目短、阅读线已经落在正文里 */
     const spot = () => {
         if (!page) return null;
         const line = focus.line();
-        const above =
-            line === undefined || line < body.getBoundingClientRect().top;
-        return above && scroller.scrollTop <= 1
-            ? START
-            : spotAt(page.tops, line ?? restY());
+        if (line === undefined && scroller.scrollTop <= 1) return START;
+        return spotAt(page.tops, line ?? restY());
     };
 
     // ---------- 排版 ----------
@@ -320,6 +317,8 @@ export default function ReadingPane(props: Props) {
         if (e.target.closest(".read-unit")) focus.aim(e.clientY);
     };
 
+    /** 上一次量到的版心宽 */
+    let column = 0;
     /** 上一次按什么条件安排的宽表宽式 */
     let fitted = "";
     /**
@@ -331,7 +330,7 @@ export default function ReadingPane(props: Props) {
         const px = (name: string) => parseFloat(style.getPropertyValue(name));
         const em = px("font-size") || 1;
         const bleed = px("--read-bleed") || 0;
-        const column = article.offsetWidth;
+        column = article.offsetWidth;
         setRoom((scroller.clientWidth - column) / 2 - bleed);
         const { align } = typeLook();
         const letters = column / (view() === "side" ? 2 : 1) / em;
@@ -348,11 +347,16 @@ export default function ReadingPane(props: Props) {
 
     let width = 0;
     const resized = () => {
-        if (!scroller.clientWidth || scroller.clientWidth === width) return;
+        if (!scroller.clientWidth) return;
+        // 样式表晚到时，版心比窗口晚一步才变窄
+        const same =
+            scroller.clientWidth === width && article.offsetWidth === column;
+        if (same) return;
         width = scroller.clientWidth;
         measure();
         if (!page) return;
-        target ??= seen;
+        // 还停在题目那里，就不用动
+        if (seen && !atStart(seen)) target ??= seen;
         land();
     };
     /** 少见的公式字体用到时才去取，取来后表格会变宽 */
@@ -362,6 +366,7 @@ export default function ReadingPane(props: Props) {
     onMount(() => {
         const watch = new ResizeObserver(resized);
         watch.observe(scroller);
+        watch.observe(article);
         onCleanup(() => watch.disconnect());
         document.fonts?.addEventListener("loadingdone", inked);
         onCleanup(() =>
