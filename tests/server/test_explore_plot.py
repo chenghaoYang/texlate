@@ -434,6 +434,43 @@ ORDINARY: dict[str, Ordinary] = {
         "%",
         "higher",
     ),
+    "neurips datasets in columns": Ordinary(
+        table(
+            "lcccc",
+            r"& MMLU & GSM8K & ARC & HumanEval\\",
+            r"SFT & 60.4 & 52.1 & 70.0 & 41.2\\ DPO & 62.2 & 57.4 & 71.1 & 45.5\\"
+            r" TreeDraft (ours) & \textbf{66.1} & \textbf{74.8} & 75.2 & 58.9\\",
+            r"Accuracy (\%) on four benchmarks.",
+        ),
+        "GSM8K 上准确率达到 74.8%，HumanEval 上是 58.9%。",
+        "TreeDraft (ours) 66.1 74.8 75.2 58.9",
+        {"SFT": 52.1, "DPO": 57.4, NAME: 74.8},
+        NAME,
+        "TreeDraft (ours)  66.1  74.8  75.2  58.9",
+        "准确率",
+        "%",
+        "higher",
+        "GSM8K",
+    ),
+    "neurips two header rows": Ordinary(
+        table(
+            "lcccc",
+            r"& \multicolumn{2}{c}{Dev} & \multicolumn{2}{c}{Test}\\"
+            r" \cmidrule(lr){2-3}\cmidrule(lr){4-5}"
+            r" Method & Acc. (\%) & F1 & Acc. (\%) & F1\\",
+            r"Alpha & 61.2 & 60.1 & 41.2 & 40.0\\ Beta & 70.4 & 69.9 & 50.4 & 49.3\\"
+            r" TreeDraft & 81.2 & 80.3 & 60.7 & 59.1\\",
+        ),
+        "准确率达到 81.2%，F1 为 80.3。",
+        "TreeDraft 81.2 80.3",
+        {"Alpha": 61.2, "Beta": 70.4, NAME: 81.2},
+        NAME,
+        "TreeDraft  81.2  80.3  60.7  59.1",
+        "准确率",
+        "%",
+        "higher",
+        "Dev",
+    ),
     "neurips ablation": Ordinary(
         table(
             "lcc",
@@ -465,6 +502,40 @@ ORDINARY: dict[str, Ordinary] = {
         "准确率",
         "%",
         "higher",
+    ),
+    "colm agents on one model": Ordinary(
+        table(
+            "llcc",
+            r"\textbf{Agent} & \textbf{Model} & \textbf{SR (\%)} & \textbf{Cost (\$)}\\",
+            r"ReAct & GPT-4o & 38.1 & 1.20\\ Reflexion & GPT-4o & 44.6 & 2.41\\"
+            r" TreeDraft & GPT-4o & \textbf{61.3} & \textbf{0.66}\\",
+        ),
+        "成功率达到 61.3%，花费为 0.66 美元。",
+        "TreeDraft GPT-4o 61.3 0.66",
+        {"ReAct": 38.1, "Reflexion": 44.6, NAME: 61.3},
+        NAME,
+        "TreeDraft  GPT-4o  61.3  0.66",
+        "成功率",
+        "%",
+        "higher",
+        "GPT-4o",
+    ),
+    "icml provers": Ordinary(
+        table(
+            "lcc",
+            r"Prover & miniF2F & Time (h)\\",
+            r"GPT-f & 29.2 & 24.5\\ HTPS & 41.0 & 30.0\\ TreeDraft & 63.5 & 9.5\\",
+            r"Pass rate (\%).",
+        ),
+        "miniF2F 上通过率达到 63.5%，用时 9.5 小时。",
+        "TreeDraft 63.5 9.5",
+        {"GPT-f": 29.2, "HTPS": 41.0, NAME: 63.5},
+        NAME,
+        "TreeDraft  63.5  9.5",
+        "通过率",
+        "%",
+        "higher",
+        "miniF2F",
     ),
     "cvpr detection with venues": Ordinary(
         table(
@@ -543,6 +614,59 @@ ORDINARY: dict[str, Ordinary] = {
         "加速比",
         "×",
         "higher",
+    ),
+    "interspeech word errors": Ordinary(
+        table(
+            "lcc",
+            r"System & test-clean & test-other\\",
+            r"wav2vec 2.0 & 1.8 & 3.3\\ Whisper & 2.7 & 5.2\\ TreeDraft & 1.2 & 2.4\\",
+            r"WER (\%) on LibriSpeech.",
+        ),
+        Stat(value="2.4", unit="%", label="词错误率", note="test-clean 上是 1.2%"),
+        "TreeDraft 1.2 2.4",
+        {"wav2vec 2.0": 3.3, "Whisper": 5.2, NAME: 2.4},
+        NAME,
+        "TreeDraft  1.2  2.4",
+        "词错误率",
+        "%",
+        "lower",
+        "test-other",
+    ),
+    "datasets down the side": Ordinary(
+        table(
+            "llcc",
+            r"Dataset & Method & Acc. (\%) & Latency (ms)\\",
+            r"""\multirow{3}{*}{MMLU} & Alpha & 61.2 & 412\\ & Beta & 70.4 & 388\\
+            & Ours & 81.2 & 95\\ \midrule
+            \multirow{3}{*}{GSM8K} & Alpha & 41.2 & 402\\ & Beta & 50.4 & 380\\
+            & Ours & 71.2 & 91\\""",
+        ),
+        CLAIM,
+        "Ours 81.2 95",
+        {"Alpha": 61.2, "Beta": 70.4, NAME: 81.2},
+        NAME,
+        "Ours  81.2  95",
+        "准确率",
+        "%",
+        "higher",
+        "MMLU",
+    ),
+    "datasets as rows, methods as columns": Ordinary(
+        table(
+            "lccc",
+            r"Dataset & Alpha & Beta & TreeDraft\\",
+            r"MMLU & 61.2 & 70.4 & 81.2\\ GSM8K & 41.2 & 50.4 & 60.7\\",
+            r"Accuracy (\%).",
+        ),
+        "准确率达到 81.2%，GSM8K 上是 60.7%。",
+        "81.2 60.7",
+        {"Alpha": 61.2, "Beta": 70.4, NAME: 81.2},
+        NAME,
+        "MMLU  61.2  70.4  81.2",
+        "准确率",
+        "%",
+        "higher",
+        "MMLU",
     ),
     "sizes of one method": Ordinary(
         table(
@@ -1355,6 +1479,47 @@ def test_the_papers_own_method_may_be_called_gain(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "heading",
+    [
+        r"\multicolumn{3}{c}{\textbf{%s}}\\",
+        r"\textbf{%s}\\",
+        r"\textbf{%s} & & \\",
+        r"\multicolumn{2}{l}{\textit{%s}} & \\",
+        r"& \multicolumn{2}{c}{%s}\\",
+        r"\midrule \textbf{%s} & & \\ \midrule",
+    ],
+    ids=["full width", "alone", "blank cells", "partly merged", "centred", "ruled"],
+)
+def test_a_heading_inside_the_table_keeps_two_datasets_apart(
+    tmp_path: Path, heading: str
+) -> None:
+    body = f"{heading % 'MMLU'} {ROWS} {heading % 'ImageNet'} {MORE}"
+    draft = drawn(tmp_path, table("lcc", HEAD, body))
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+    assert draft is not None
+    assert "这几个数在表里都属于“MMLU”。" in text_of(draft)
+    assert "81.2%（MMLU）" in draft.dek
+
+
+def test_rows_below_a_repeated_header_are_read_by_that_header(tmp_path: Path) -> None:
+    again = r"\midrule Method & SIQA & BoolQ\\ \midrule "
+    source = table(
+        "lcc",
+        r"Method & ARC & PIQA\\",
+        MORE + again + ROWS.replace("95", "95.9"),
+        PERCENT,
+    )
+    draft = drawn(tmp_path, source, SCORES, "TreeDraft 81.2 95.9")
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+    assert draft is not None
+    assert "都属于“SIQA”" in text_of(draft)
+    # 前面那一截还照原来的表头读。
+    source = table("lcc", HEAD, ROWS + r"\midrule Method & Recall & Memory\\ " + MORE)
+    draft = drawn(tmp_path / "before", source)
+    assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+
+
+@pytest.mark.parametrize(
     "extra",
     [r"Gamma & OOM & Timeout\\", r"Gamma & -- & --\\", r"& & \\", r"& (0.2) & (5)\\"],
     ids=["failed runs", "dashes", "a spacer", "errors beneath"],
@@ -1395,6 +1560,21 @@ def test_a_gain_noted_beside_the_value_does_not_hide_the_value(tmp_path: Path) -
     )
     draft = drawn(tmp_path, source, CLAIM, "TreeDraft 81.2 (+20.0) 95")
     assert [value for _, value in shown(draft)] == ["61.2%", "70.4%", "81.2%"]
+
+
+def test_methods_across_the_table_need_a_header_that_says_so(tmp_path: Path) -> None:
+    body = rows("Llama-7B & 61.2 & 70.4 & 81.2", "Qwen-7B & 41.2 & 50.4 & 60.7")
+    claim, quote = "准确率达到 81.2%，另一处是 60.7%。", "81.2 60.7"
+    plain = r"Model & Greedy & Beam & TreeDraft\\"
+    assert drawn(
+        tmp_path / "plain", table("lccc", plain, body, PERCENT), claim, quote
+    ) is (None)
+    named = rf"& \multicolumn{{3}}{{c}}{{Decoding methods}}\\ {plain}"
+    draft = drawn(tmp_path / "named", table("lccc", named, body, PERCENT), claim, quote)
+    assert [label for label, _ in shown(draft)] == ["Greedy", "Beam", NAME]
+    # 几根柱是在哪个模型上量的，也要说。
+    assert draft is not None
+    assert "都属于“Llama-7B”" in text_of(draft)
 
 
 def test_two_tables_side_by_side_are_quoted_separately(tmp_path: Path) -> None:
@@ -1448,6 +1628,28 @@ def test_without_a_direction_the_nearest_are_kept_and_nothing_is_called_best(
     ]
 
 
+def test_a_translated_condition_is_said_in_chinese_and_only_once() -> None:
+    dev, test = Entry("Dev", "开发集"), Entry("Test", "测试集")
+    acc = Entry("Acc. (%)", "准确率（%）")
+    heads = ((Entry(""), dev, test), (Entry("Method", "方法"), acc, acc))
+    body = [("Alpha", "61.2", "41.2"), ("Beta", "70.4", "50.4"), (NAME, "81.2", "60.7")]
+    found = Table("1", heads, tuple(tuple(map(Entry, row)) for row in body), "Results.")
+
+    def told_as(claim: str) -> Draft | None:
+        quote, pages = "TreeDraft 81.2 60.7", Pages({PAGE: printed([found])})
+        return plotted(story(claim, quote), [found], pages, NAME)
+
+    draft = told_as("准确率达到 81.2%，另一处是 60.7%。")
+    assert draft is not None
+    assert "81.2%（开发集）" in draft.dek
+    assert "都属于“开发集”。换成测试集，TreeDraft是60.7%" in text_of(draft)
+    # 那句话自己说了，就不再说一遍；说的是另一处时，数对得上也不画。
+    draft = told_as("开发集上准确率达到 81.2%，另一处是 60.7%。")
+    assert draft is not None
+    assert "（开发集）" not in draft.dek
+    assert told_as("测试集上准确率达到 81.2%，另一处是 60.7%。") is None
+
+
 def test_a_number_written_without_its_zero_has_no_unit(tmp_path: Path) -> None:
     source = table(
         "lcc",
@@ -1458,6 +1660,18 @@ def test_a_number_written_without_its_zero_has_no_unit(tmp_path: Path) -> None:
     (auc,) = charts(drawn(tmp_path, source, claim, "TreeDraft 81.2 .745 .512"))
     assert (auc.title, auc.unit) == ("AUC", "")
     assert bars(auc) == [("Alpha", 0.512), ("Beta", 0.601), (NAME, 0.745)]
+
+
+def test_the_cover_says_which_condition_it_shows(tmp_path: Path) -> None:
+    case = ORDINARY["neurips two header rows"]
+    draft = drawn(tmp_path, case.source, case.claim, case.quote)
+    assert draft is not None
+    assert draft.beside is not None
+    assert draft.beside.label == "Test"
+    # 紧跟在那个数后面，不会让人以为说的是后面的 80.3。
+    assert "准确率达到81.2%（Dev），F1为80.3" in draft.dek
+    said = text_of(draft)
+    assert "这几个数在表里都属于“Dev”。换成Test，TreeDraft是60.7%" in said
 
 
 @pytest.mark.parametrize(

@@ -17,7 +17,7 @@ from dataclasses import replace
 from functools import reduce
 from typing import TYPE_CHECKING, Final
 
-from texlate.server.explore.excerpt import tight
+from texlate.server.explore.excerpt import tight, width
 from texlate.server.explore.notes import Note, cited, joined
 from texlate.server.explore.numerals import claimed, numerals, stated
 from texlate.server.explore.stories.desk import paragraph
@@ -69,6 +69,7 @@ logger = logging.getLogger(__name__)
 _TEXT: Final = {
     "rows": "同一组里，{rows}，都出自表{number}。",
     "row": "同一组里，{rows}，出自表{number}。",
+    "where": "这几个数在表里都属于“{where}”。",
     "scale": "{label}时是{shown}",
     "rival": "{label}是{shown}",
     "beside": "换成{label}，{row}。",
@@ -81,6 +82,8 @@ _PATIENCE: Final = 10.0
 _SPOKEN: Final = 2
 #: 两列处处成同一个比例，误差不过这么多，说的就是同一件事
 _ALIKE: Final = 0.03
+#: 条件写在封面那句话后面时，最宽这么多，以汉字计
+_CONDITION: Final = 12
 #: 标题只写着一个数和它的单位，换上别的数才不会写错
 _HEADLINE = re.compile(rf"\+?(?:{NUMBER}|\.\d+)\s?(?P<unit>[^\d\s]\D*)?")
 
@@ -134,9 +137,27 @@ def plotted(
         return None
     return replace(
         _with_blocks(draft, [text, *more], main.block),
+        dek=_conditioned(draft, main.choice.series.where(main.at)),
         values=main.values(draft.title),
         beside=beside,
     )
+
+
+def _conditioned(draft: Draft, where: str) -> str:
+    """封面那句话没说这组数是在什么条件下量的，就补上；太长的只写在正文里。
+
+    紧跟在标题那个数后面：那句话还可能说到别的条件下的数，写在末尾就张冠李戴了。
+    """
+    dek = draft.dek
+    said = all(part.casefold() in dek.casefold() for part in where.split(" · "))
+    if not where or said or width(where) > _CONDITION:
+        return dek
+    aside = f"（{where}）"
+    number = re.search(rf"(?<![\d.,]){re.escape(draft.title)}", dek)
+    if number:
+        return dek[: number.end()] + aside + dek[number.end() :]
+    # 那句话里没有这个数的，是「某某的准确率：……」，冒号前面说的就是它。
+    return dek.replace("：", f"{aside}：", 1)
 
 
 def _headlined(
@@ -321,6 +342,9 @@ def _unit(number: Numeral) -> str:
 def _words(main: Group, draft: Draft, beside: Beside | None) -> Note:
     """封面上还没说到的几个数、对照的那一组，和为什么没有全画。"""
     notes, lead = [_rest(main, draft)], main.choice.series.lead
+    if where := main.choice.series.where(main.at):
+        # 单独成句：条件里的数（5-shot）不在引文里，不能和角标写在一句。
+        notes.append(Note(_TEXT["where"].format(where=where)))
     if beside:
         text = _TEXT["beside"].format(
             label=beside.label, row=_row(main, lead, beside.shown)
