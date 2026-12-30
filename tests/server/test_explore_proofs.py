@@ -19,6 +19,7 @@ from texlate.server.explore.threads import Reading
 from texlate.server.schemas.blocks import (
     BarsBlock,
     CalloutBlock,
+    FigureBlock,
     FlowBlock,
     PapersBlock,
     ProseBlock,
@@ -26,6 +27,7 @@ from texlate.server.schemas.blocks import (
     TableBlock,
     TimelineBlock,
 )
+from texlate.server.schemas.explore import PaperFigure
 
 if TYPE_CHECKING:
     from texlate.server.explore.editor.writer import Written
@@ -43,7 +45,18 @@ _QUOTES = {
     "arxiv:2612.00001": ("LeafDraft verifies leaves before it expands a branch.",),
 }
 _PAGES = {"task:a": 3, "task:b": 5, "arxiv:2612.00001": 0}
-_MORE = "\nWe train on 4,096 prompts and stop at 0.35 acceptance."
+#: TreeDraft 第 3 页上还印着的，和另一页上印着的
+_MORE = "\nWe train on 4,096 prompts in batches of 8 and stop at 0.35 acceptance."
+_FURTHER = "On math problems the latency falls by 37.5%."
+_FIGURE = PaperFigure(
+    id="tree",
+    label="2",
+    caption="TreeDraft verifies 5 leaves per step.",
+    caption_zh="",
+    seq=None,
+    after_seq=None,
+    images=[],
+)
 
 
 def _dossier(kind: Format = "cover", *facts: str, clue: Draft | None = None) -> Dossier:
@@ -68,16 +81,20 @@ def _dossier(kind: Format = "cover", *facts: str, clue: Draft | None = None) -> 
         cards=cards,
         names={key: card.title.partition(":")[0] for key, card in cards.items()},
         originals={
-            key: Pages({_PAGES[key]: "\n".join(quotes) + _MORE * (key == "task:a")})
+            key: Pages(
+                {_PAGES[key]: "\n".join(quotes) + _MORE * (key == "task:a")}
+                | ({9: _FURTHER} if key == "task:a" else {})
+            )
             for key, quotes in _QUOTES.items()
         },
+        figures={"task:a": [_FIGURE]},
     )
     topic = Topic(kind, tuple(_QUOTES), "两种猜法", clue=clue)
     return Dossier(topic, brief, "zh", facts)
 
 
-def _block(record: dict[str, Any], *facts: str) -> Any:  # noqa: ANN401 -- 各种块，由测试自己认
-    return Proofs(_dossier("cover", *facts)).block(record)
+def _block(record: dict[str, Any], *facts: str, kind: Format = "cover") -> Any:  # noqa: ANN401 -- 各种块，由测试自己认
+    return next(iter(Proofs(_dossier(kind, *facts)).blocks([record])), None)
 
 
 def _prose(text: str, *facts: str) -> str:
@@ -113,7 +130,7 @@ def test_a_quoted_sentence_keeps_its_source() -> None:
 )
 def test_a_sentence_that_cannot_be_checked_is_removed(said: str) -> None:
     proofs = Proofs(_dossier())
-    block = proofs.block({"type": "prose", "text": f"两种猜法各有代价。{said}"})
+    (block,) = proofs.blocks([{"type": "prose", "text": f"两种猜法各有代价。{said}"}])
     assert isinstance(block, ProseBlock)
     assert (block.text, proofs.dropped) == ("两种猜法各有代价。", 1)
 
@@ -126,11 +143,33 @@ def test_what_leaned_on_a_removed_sentence_goes_with_it() -> None:
     assert _prose(text) == "两种猜法各有代价。"
 
 
-def test_a_number_printed_elsewhere_in_the_quoted_paper_may_stay() -> None:
-    # 引文里没有 4096，那篇论文的同一页写着；读者点开能看到那一页。
-    assert _prose("它用4,096条提示训练，快2.3倍[E1]。")
-    # 只写在另一篇里的不行。
+def test_a_number_must_be_printed_on_the_quoted_page() -> None:
+    # 不在引文里、印在同一页上的，读者点开就看得到。
+    assert _prose("它用4,096条提示训练，批量为8，快2.3倍[E1]。")
+    # 印在别的页、别的论文里的，只是碰巧有这个数。
+    assert _prose("它做数学题省37.5%[E1]。") == ""
     assert _prose("它用4,096条提示训练[E4]。") == ""
+    assert _prose("批量为6时快2.3倍[E1]。") == ""
+
+
+def test_a_result_without_a_source_must_be_in_a_sentence_the_story_quotes() -> None:
+    cited = {"type": "prose", "text": "TreeDraft快2.3倍[E1]。"}
+    text = "2.3倍听着不少。\n\n4,096条提示不算多。\n\n掉1.4个点不算少。"
+    blocks = Proofs(_dossier()).blocks([{"type": "prose", "text": text}, cited])
+    assert [block.text for block in blocks if isinstance(block, ProseBlock)] == [
+        "2.3倍听着不少。",
+        "TreeDraft快2.3倍[1]。",
+    ]
+
+
+def test_inferences_and_suggestions_may_name_sizes_of_their_own() -> None:
+    assert _prose("推断：换成6层的草稿模型也成立。")
+    assert _prose("换成6层的草稿模型也成立。") == ""
+    # 结果仍然要有依据。
+    assert _prose("推断：换成6层的草稿模型能快9.7倍。") == ""
+    advice = {"type": "callout", "tone": "idea", "text": "拿6个种子各跑一遍。"}
+    assert _block(advice)
+    assert _block(advice | {"tone": "warning"}) is None
 
 
 def test_figure_numbers_and_dates_are_not_results() -> None:
@@ -152,6 +191,11 @@ def test_headings_left_with_nothing_below_are_removed() -> None:
     assert _prose(text) == "### 贵在哪\n\nLineDraft省下一半草稿[1]。"
 
 
+def test_a_heading_with_a_made_up_number_is_removed() -> None:
+    text = "### 快了9.7倍\n\nLineDraft省下一半草稿[E4]。"
+    assert _prose(text) == "LineDraft省下一半草稿[1]。"
+
+
 def test_a_list_loses_only_the_items_that_fail() -> None:
     text = "- 快2.3倍[E1]。\n- 快9.7倍[E1]。\n- 掉1.4个点[E4]。"
     assert _prose(text) == "- 快2.3倍[1]。\n- 掉1.4个点[2]。"
@@ -164,7 +208,7 @@ def test_codes_and_hand_typed_spaces_are_cleaned_up() -> None:
 
 def test_nothing_left_means_no_block() -> None:
     proofs = Proofs(_dossier())
-    assert proofs.block({"type": "prose", "text": "它快了9.7倍[E1]。"}) is None
+    assert not proofs.blocks([{"type": "prose", "text": "它快了9.7倍[E1]。"}])
     assert proofs.dropped
 
 
@@ -192,6 +236,43 @@ def test_bars_showing_each_others_numbers_are_removed() -> None:
     assert _block(_bars(*swapped)) is None
     # 只剩一根柱子，没有对照，也不画。
     assert _block(_bars(right[0], ("Vanilla", 777.0, "E3"))) is None
+
+
+_PAIR = (("TreeDraft", 412.0, "E2"), ("Vanilla", 950.0, "E3"))
+
+
+def test_a_bar_whose_name_cannot_be_checked_is_removed() -> None:
+    tree, plain = _PAIR
+    named = _block(_bars(tree, (f"{plain[0]}，批量8", *plain[1:])))
+    assert isinstance(named, BarsBlock)
+    assert named.items[1].label == "Vanilla，批量8"
+    assert _block(_bars(tree, (f"{plain[0]}，批量6", *plain[1:]))) is None
+
+
+def test_a_chart_title_with_a_made_up_number_gives_way_to_the_names() -> None:
+    block = _block(_bars(*_PAIR) | {"title": "延迟少了3倍"})
+    assert isinstance(block, BarsBlock)
+    assert block.title == "TreeDraft · Vanilla"
+
+
+def test_a_chart_note_may_compute_as_long_as_it_says_so() -> None:
+    note = "批量为8。批量为6。推算相差538毫秒；批量为7。推算相差538毫秒。"
+    block = _block(_bars(*_PAIR) | {"note": note})
+    assert isinstance(block, BarsBlock)
+    # 只有写着推算的那半句不查。
+    assert block.note == "批量为8。推算相差538毫秒。"
+
+
+def test_words_beside_a_figure_may_use_its_caption() -> None:
+    figure = {"type": "figure", "paper": "论文1", "figure": "tree"}
+    block = _block(figure | {"text": "每步验5片叶子。每步验6片叶子。"})
+    assert isinstance(block, FigureBlock)
+    assert block.text == "每步验5片叶子。"
+
+
+def test_blocks_nobody_asked_for_are_refused() -> None:
+    quote = {"type": "quote", "text": "TreeDraft is 2.3x faster", "cite": "E1"}
+    assert _block(quote) is None
 
 
 def test_one_figure_alone_may_be_shown() -> None:
@@ -238,6 +319,39 @@ def test_unproven_cells_are_emptied_and_empty_rows_dropped() -> None:
     block = _block(record)
     assert isinstance(block, TableBlock)
     assert [row.label for row in block.rows] == ["做法", "什么时候不灵"]
+
+
+def test_words_around_a_table_are_checked() -> None:
+    rows = [
+        ("做法", "猜一棵树", "猜一条链"),
+        ("代价", "多一个模型", "掉1.4分"),
+        ("批量为6时", "多一个模型", "掉1.4分"),
+    ]
+    block = _block(_table(*rows) | {"title": "省3倍", "note": "批量为8。批量为6。"})
+    assert isinstance(block, TableBlock)
+    assert (block.title, block.note) == ("", "批量为8。")
+    assert [row.label for row in block.rows] == ["做法", "代价"]
+
+
+def test_a_name_written_in_place_of_a_code_still_finds_its_paper() -> None:
+    record = _table(("做法", "猜一棵树", "猜一条链"), ("代价", "多一个模型", "掉1.4分"))
+    record["columns"] = [{"label": x, "paper": x} for x in ("TreeDraft", "LineDraft")]
+    block = _block(record)
+    assert isinstance(block, TableBlock)
+    assert [column.paper for column in block.columns] == ["task:a", "task:b"]
+
+
+def test_a_proposed_experiment_may_name_sizes_of_its_own() -> None:
+    cells = [("拿什么改", "6层的草稿模型"), ("跟谁比", "不带草稿的解码")]
+    record = {
+        "type": "table",
+        "title": "两周做得完",
+        "columns": [{"label": "怎么做"}],
+        "rows": [{"label": x, "cells": [{"text": y}]} for x, y in cells],
+    }
+    assert _block(record, kind="gap")
+    # 别的版式里，没有出处的格子不能自己写数。
+    assert _block(record, kind="versus") is None
 
 
 def _step(code: str, detail: str, cite: str) -> dict[str, str]:
@@ -344,6 +458,14 @@ def test_the_first_title_short_enough_is_used() -> None:
     assert _story("cover", headline="快了9.7倍", spare="先验再猜").title == "先验再猜"
     assert _story("cover", headline="快了2.3倍", spare="先验再猜").title == "快了2.3倍"
     assert not _story("cover", headline=long).sound
+
+
+def test_a_title_may_only_use_numbers_the_reader_can_find_in_the_story() -> None:
+    said = {"type": "prose", "text": "TreeDraft快2.3倍[E1]。"}
+    titles = {"headline": "掉了1.4个点", "spare": "先验再猜"}
+    assert _story("cover", **titles).title == "掉了1.4个点"
+    # 原文里有，这一则却没有引到。
+    assert _story("cover", said, _SHOWN, **titles).title == "先验再猜"
 
 
 def test_a_number_story_is_titled_by_the_number() -> None:

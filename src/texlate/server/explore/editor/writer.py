@@ -93,16 +93,11 @@ def _proofread(
     dossier: Dossier, records: Iterable[dict[str, Any]], model: str, broken: int
 ) -> Written:
     topic, proofs = dossier.topic, Proofs(dossier)
-    blocks: list[Block] = []
-    ending: dict[str, Any] = {}
-    for record in records:
-        if "headline" in record:
-            ending = record
-        elif block := proofs.block(record):
-            blocks.append(block)
-    cites = [cite for cite in iter_cites(blocks) if cite.found]
-    titles = [proofs.line(ending.get(name), cites) for name in ("headline", "spare")]
-    dek = proofs.line(ending.get("dek"), cites) or _opening(blocks)
+    written = [*records]
+    ending = next((each for each in reversed(written) if "headline" in each), {})
+    blocks = proofs.blocks(each for each in written if "headline" not in each)
+    titles = [proofs.line(ending.get(name)) for name in ("headline", "spare")]
+    dek = proofs.line(ending.get("dek")) or _opening(blocks)
     if topic.format == "gap" and topic.clue:
         # 线索的最后一块说明这只看了读者自己的论文库。
         blocks.append(topic.clue.blocks[-1])
