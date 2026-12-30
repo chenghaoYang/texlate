@@ -21,21 +21,21 @@
     container: block / inline-size;
     /* 块所在的底色：表格固定列与图形描边要用它盖住后面的内容 */
     --ground: var(--paper);
-    --mark: color-mix(in oklab, var(--ink) 27%, var(--ground));
-    --mark-strong: color-mix(in oklab, var(--ink) 58%, var(--ground));
+    /* 安静的图形、坐标轴与虚线、图里的浅底。按屏幕的数值混：纸近乎纯黑时，
+       按 oklab 混出来的浅灰看不见 */
+    --mark: color-mix(in srgb, var(--ink) 30%, var(--ground));
+    --mark-strong: color-mix(in srgb, var(--ink) 66%, var(--ground));
+    --wash: color-mix(in srgb, var(--ink) 8%, var(--ground));
     --measure: 38em;
     /* 图不随正文的字号变宽变窄 */
     --figure: calc(47.5em / var(--type-zoom, 1));
-    font: var(--type-weight, 400) 1em / var(--type-line, 1.8) var(--font-read);
+    font: var(--body-weight) 1em / var(--type-line, 1.8) var(--font-read);
     /* 窄处 15px，宽处 18px；「Aa」里放大几倍，这里就跟着放大几倍 */
     font-size: max(
         13px,
         clamp(15px, round(12.4px + 0.83cqi, 1px), 18px) * var(--type-zoom, 1)
     );
     color: var(--ink);
-}
-[data-theme="dark"] .block {
-    font-weight: var(--type-weight-night, 400);
 }
 :is(.ui-sheet, .ui-popover) .block {
     --ground: var(--panel);
@@ -311,14 +311,13 @@
 }
 /* 没找到出处的数 */
 .bk-missing {
-    text-decoration: underline dashed
-        color-mix(in srgb, var(--ink) 40%, transparent);
+    text-decoration: underline dashed var(--ink-3);
     text-decoration-thickness: 1px;
     text-underline-offset: 0.24em;
 }
 /* 数和引文对不上的出处 */
 .bk-mismatch {
-    outline: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+    outline: 1px dashed var(--ink-3);
     outline-offset: -1px;
     background: none;
 }
@@ -614,7 +613,7 @@
 }
 /* 突出的一行：底色往两边各探出一点，字仍和别的行对齐 */
 .bk-table tr.lead > * {
-    --under: color-mix(in oklab, var(--accent) 8%, var(--ground));
+    --under: color-mix(in srgb, var(--accent) 10%, var(--ground));
     background: var(--under);
     color: var(--ink);
 }
@@ -1170,8 +1169,7 @@
     padding: 10px;
     border: 0;
     border-radius: var(--radius-sm);
-    /* 论文图都是给白纸画的，深色界面里也垫白底 */
-    background: #fff;
+    background: var(--mat, var(--ground));
     cursor: zoom-in;
     transition: box-shadow var(--fade);
 }
@@ -1188,9 +1186,8 @@
     max-width: 100%;
     height: min(var(--h), 75vh);
     object-fit: contain;
-}
-[data-theme="dark"] .bk-figure-images button {
-    filter: brightness(0.9);
+    /* 论文图都是给白纸画的，白的地方透出垫在下面的颜色 */
+    mix-blend-mode: multiply;
 }
 .block .bk-figure-none {
     color: var(--ink-3);
