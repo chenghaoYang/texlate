@@ -10,6 +10,11 @@
     animation: ui-fade-in 0.2s 0.25s ease-out backwards;
 }
 
+/* 没取到的图先空着，服务恢复后会自己重取，见 src/ui/pictures.ts */
+img[data-missed] {
+    opacity: 0;
+}
+
 /* 页面出错 */
 main.page.broken {
     display: flex;
