@@ -160,21 +160,25 @@
     > :is(p, div)[lang|="en"] {
     margin-block-start: calc(0.35 * var(--read-lh));
 }
-/* 标题的原文另起一行，不与译文抢 */
+/* 标题和表格里的原文另起一行，不与译文抢 */
+.read-type:is([data-view="pair"], [data-view="side"])
+    :is(.read-h, .read-box-title, :is(th, td).read-pair)
+    > [lang|="en"] {
+    display: block;
+    font-weight: var(--type-weight);
+}
 .read-type:is([data-view="pair"], [data-view="side"])
     :is(.read-h, .read-box-title)
     > [lang|="en"] {
-    display: block;
     font-size: 0.8em;
-    font-weight: var(--type-weight);
 }
-/* 左右对照要放得下两栏，放不下就照上下对照排 */
+/* 左右对照要放得下两栏，放不下就照上下对照排。表格的格子始终是格子，原文写在它下一行 */
 @container (min-width: 940px) {
     .read-type[data-view="side"] .read-page {
         --read-column: 64em;
         --read-gutter: calc(var(--read-em) * 3);
     }
-    .read-type[data-view="side"] .read-pair {
+    .read-type[data-view="side"] .read-pair:not(:where(th, td)) {
         display: grid;
         /* 左边有缩进时右栏补上一半，整页的右栏才在一条线上 */
         grid-template-columns:

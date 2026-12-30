@@ -7141,7 +7141,7 @@
         "type": "object"
       },
       "RefLookupItem": {
-        "description": "提交给 ``POST /api/refs/lookup`` 的单条引用线索。",
+        "description": "一条引用的线索。",
         "properties": {
           "arxivId": {
             "title": "Arxivid",
@@ -7153,6 +7153,11 @@
           },
           "key": {
             "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
             "type": "string"
           }
         },
@@ -7205,8 +7210,13 @@
         "type": "object"
       },
       "RefsLookupRequest": {
-        "description": "``POST /api/refs/lookup`` 请求体。",
+        "description": "``POST /api/task/{task_id}/refs/lookup`` 请求体。",
         "properties": {
+          "asked": {
+            "default": false,
+            "title": "Asked",
+            "type": "boolean"
+          },
           "refs": {
             "items": {
               "$ref": "#/components/schemas/RefLookupItem"
@@ -7223,7 +7233,7 @@
         "type": "object"
       },
       "RefsLookupResponse": {
-        "description": "``POST /api/refs/lookup`` 响应。",
+        "description": "``POST /api/task/{task_id}/refs/lookup`` 响应。",
         "properties": {
           "degraded": {
             "default": false,
@@ -11267,44 +11277,6 @@
         "summary": "Library Edit"
       }
     },
-    "/api/refs/lookup": {
-      "post": {
-        "operationId": "refs_lookup_api_refs_lookup_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RefsLookupRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RefsLookupResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Refs Lookup"
-      }
-    },
     "/api/settings": {
       "get": {
         "description": "public_settings：server 摘部署拓扑键。",
@@ -12413,7 +12385,7 @@
     },
     "/api/task/{task_id}/refs.bib": {
       "get": {
-        "description": "``.bib`` 导出：Lane A verbatim + Lane B 远端 + Lane C 合成。\n\n``?keys=a,b`` 显式子集；缺省=kept 全集（无 kept 则全可解 key）；\n``?all=1`` 无视 kept 出全量。超 ``_MAX_REFS`` 截短 +\n``X-Refs-Truncated``；远端降级数 ``X-Refs-Degraded`` + 文件头注释；\n``?download=1`` 附 ``Content-Disposition``。绝不 502。",
+        "description": "``.bib`` 导出：Lane A verbatim + Lane B 远端 + Lane C 合成。\n\n``?keys=a,b`` 显式子集；缺省=kept 全集（无 kept 则全可解 key）；\n``?all=1`` 无视 kept 出全量。超 ``_MAX_REFS`` 截短 +\n``X-Refs-Truncated``；远端降级数 ``X-Refs-Degraded`` + 文件头注释；\n``?download=1`` 附 ``Content-Disposition``。绝不 502。\n\n没有 arXiv 编号的任务跳过 Lane B，只有带 ``?online=1`` 时才联网补全。",
         "operationId": "refs_bib_api_task__task_id__refs_bib_get",
         "parameters": [
           {
@@ -12581,6 +12553,56 @@
           }
         },
         "summary": "Refs Kept Delete"
+      }
+    },
+    "/api/task/{task_id}/refs/lookup": {
+      "post": {
+        "description": "查题目、作者与引用数。上传的文件只放行用户点了的单条，其余 403。",
+        "operationId": "refs_lookup_api_task__task_id__refs_lookup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefsLookupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsLookupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refs Lookup"
       }
     },
     "/api/task/{task_id}/retry": {

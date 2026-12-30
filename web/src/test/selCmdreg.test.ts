@@ -262,7 +262,6 @@ describe("registerCommands (menu-spec 18)", () => {
                 el: null,
                 counterpartAvail: false,
                 pending: true,
-                hasText: true,
                 hasEn: true,
                 hasZh: false,
                 zhUntranslated: false,

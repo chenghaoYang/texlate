@@ -30,9 +30,8 @@ export async function type(css: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await flush();
 }
-/** 按名字点一个按钮、链接或菜单项 */
-export async function choose(name: string, root: ParentNode = document.body) {
-    const el = [
+const named = (name: string, root: ParentNode) =>
+    [
         ...root.querySelectorAll<HTMLElement>(
             "button, a, [role=menuitem], label",
         ),
@@ -42,6 +41,13 @@ export async function choose(name: string, root: ParentNode = document.body) {
             text(each.querySelector(":scope > span")) === name ||
             text(each) === name,
     );
+/** 按名字点一个按钮、链接或菜单项；机器忙时它晚一点才出现，等一等 */
+export async function choose(name: string, root: ParentNode = document.body) {
+    let el = named(name, root);
+    for (let turn = 0; !el && turn < 50; turn++) {
+        await flush();
+        el = named(name, root);
+    }
     if (!el) throw new Error(`没有叫「${name}」的按钮`);
     el.dispatchEvent(new PointerEvent("pointerenter"));
     await flush();

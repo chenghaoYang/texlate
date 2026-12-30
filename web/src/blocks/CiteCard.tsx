@@ -6,10 +6,9 @@ import { currentLang } from "../i18n";
 import { play, QUICK } from "../motion/spring";
 import { place } from "../ui/Popover";
 import Title from "../ui/Title";
-import { standing, type Backed } from "./backing";
+import { numeral, saidIn, standing, type Backed } from "./backing";
 import { elsewhere, useBlocks } from "./context";
 import type { Evidence } from "./evidence";
-import { claimed, spotted } from "./numerals";
 import { langOf } from "./prose";
 import { s } from "./strings";
 
@@ -21,20 +20,41 @@ interface Source extends Backed {
     evidence?: Evidence;
 }
 
+/** 在引文里认出这几个数；T5 里的 5 不是 */
+function finder(numbers: readonly string[]): RegExp | undefined {
+    const wanted = [...new Set(numbers.filter(Boolean))].sort(
+        (a, b) => b.length - a.length,
+    );
+    return wanted.length
+        ? new RegExp(`(?<![A-Za-z])(${wanted.map(numeral).join("|")})`)
+        : undefined;
+}
+
 /** 一句引文，说到的那几个数标出来：表格里的一行全是数，不标就得自己找 */
-const Quote = (props: { text: string; says?: string }) => (
-    <mark>
-        <For each={spotted(props.text, claimed(props.says ?? ""))}>
-            {({ text, said }) => (said ? <b>{text}</b> : text)}
-        </For>
-    </mark>
-);
+function Quote(props: { text: string; numbers: readonly string[] }) {
+    const parts = () => {
+        const found = finder(props.numbers);
+        return found ? props.text.split(found) : [props.text];
+    };
+    return (
+        <mark>
+            <For each={parts()}>
+                {(text, i) => (
+                    <Show when={i() % 2} fallback={text}>
+                        <b>{text}</b>
+                    </Show>
+                )}
+            </For>
+        </mark>
+    );
+}
 
 const Quotes = (props: Source) => {
     const image = () =>
         props.evidence && "image" in props.evidence && props.evidence.image;
     const passage = () =>
         props.evidence && "passage" in props.evidence && props.evidence.passage;
+    const numbers = () => saidIn(props).map(({ written }) => written);
     return (
         <Switch
             fallback={
@@ -45,7 +65,7 @@ const Quotes = (props: Source) => {
                 >
                     {(cite) => (
                         <blockquote lang={langOf(cite.quote)}>
-                            <Quote text={cite.quote} says={props.says} />
+                            <Quote text={cite.quote} numbers={numbers()} />
                         </blockquote>
                     )}
                 </For>
@@ -59,7 +79,7 @@ const Quotes = (props: Source) => {
                     <>
                         <blockquote lang={langOf(found().quote)}>
                             {found().before}
-                            <Quote text={found().quote} says={props.says} />
+                            <Quote text={found().quote} numbers={numbers()} />
                             {found().after}
                         </blockquote>
                         <Show when={found().translation}>

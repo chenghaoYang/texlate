@@ -12,6 +12,7 @@
 
 远端分支失败、超时或重叠度不足时自动降级至 Lane C，绝不返回 502；
 降级 key 由 ``build_bib`` 返回，供端点写入 ``X-Refs-Degraded`` 头与文件注释。
+用户自己上传的文件引用了什么不外传，调用方对它们跳过 Lane B，除非用户点了「联网补全」。
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from texlate.arxiv.fetch import ARXIV_ID_FIND_RX, normalize_arxiv_id
+from texlate.core.fs import read_saved
 from texlate.server._common import norm_doi, read_stream_bounded
 
 if TYPE_CHECKING:
@@ -234,13 +236,13 @@ class SrcIndex:
 
 
 def load_src_index(src_path: Path | None) -> SrcIndex:
-    """Src blob → ``SrcIndex``（纯同步 I/O——调用方 ``to_thread`` 卸载）。"""
+    """Src blob → ``SrcIndex``（纯同步 I/O——调用方 ``to_thread`` 卸载）。
+
+    没有源码包时为空；一时读不出来抛 ``UnreadableError``。
+    """
     idx = SrcIndex()
-    if src_path is None:
-        return idx
-    try:
-        blob = src_path.read_bytes()
-    except OSError:
+    blob = read_saved(src_path, "论文源文件") if src_path else None
+    if src_path is None or blob is None:
         return idx
     for name, src in _iter_member_texts(blob, src_path.name):
         low = name.lower()
@@ -503,16 +505,20 @@ def build_bib(
     strings: dict[str, str],
     *,
     truncated: bool = False,
+    online: bool = True,
 ) -> tuple[str, list[str]]:
     """物料 + 远端结果 → refs.bib 全文 + 降级 key 表。
 
     Lane A verbatim 优先；Lane B 远端命中次之；其余落 Lane C 合成——
     ``remote_worthy`` 而没解到 bibtex 的计入 degraded（头部注释 + 响应头
     双层报告）。``@STRING`` defs 闭包随 verbatim 条目置顶注释块。
+    ``online`` 为假时没有联过网，谈不上降级，只在头部写明。
     """
     header = ["% texlate refs.bib export"]
     if truncated:
         header.append("% WARNING: key list truncated to export cap")
+    if not online:
+        header.append("% entries as written in the file; nothing was looked up online")
     need_strings: set[str] = set()
     blocks: list[str] = []
     degraded: list[str] = []
@@ -525,7 +531,7 @@ def build_bib(
         if bib is not None:
             blocks.append(bib)
             continue
-        if it.remote_worthy:
+        if online and it.remote_worthy:
             degraded.append(it.key)
         blocks.append(meta_to_bib(it.key, it.meta, it.text))
     defs = [strings[n] for n in sorted(need_strings) if n in strings]

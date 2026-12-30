@@ -70,7 +70,13 @@ export function directionServer(themes: Theme[] = []) {
             data.removed = data.removed.filter((one) => one !== old);
             if (old) data.themes.push(old);
             else if (!data.themes.some((one) => one.name === name))
-                data.themes.push(theme(`own-${name}`, { name, weight: 0.7 }));
+                data.themes.push(
+                    theme(`own-${name}`, {
+                        name,
+                        weight: 0.7,
+                        queries: [name],
+                    }),
+                );
         }
         if (action === "remove") {
             data.removed.push(...data.themes.filter((one) => one.id === id));

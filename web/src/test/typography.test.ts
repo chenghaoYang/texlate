@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createRoot } from "solid-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { holdPlace } from "../typography/hold";
 import { faceRules, stacks } from "../typography/faces";
@@ -248,23 +248,26 @@ describe("字体", () => {
 
 describe("改排版时留在原处", () => {
     /** 一页长文：盯住的那一行在正文 3000 处，`zoom` 倍字号下随之变化；滚动条只能停在整数 */
-    function page() {
+    function page(from = 2700) {
         const scroller = document.createElement("div");
-        let at = 2700;
+        let at = from;
         Object.defineProperty(scroller, "scrollTop", {
             get: () => at,
-            set: (value: number) => (at = Math.round(value)),
+            set: (value: number) => (at = Math.max(Math.round(value), 0)),
         });
         let zoom = 1;
         const line = () => 3000.4 * zoom - at;
+        const enlarge = (next: number) => void (zoom = next);
         return {
             scroller,
             line,
-            resize: (next: number) =>
+            enlarge,
+            resize: (next: number, reading?: number) =>
                 holdPlace(
                     scroller,
-                    () => (zoom = next),
+                    () => enlarge(next),
                     () => line,
+                    reading,
                 ),
         };
     }
@@ -290,5 +293,41 @@ describe("改排版时留在原处", () => {
         const before = line();
         resize(1);
         expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("停在最顶上时一直停在最顶上，题目不会被切掉", () => {
+        const { scroller, resize } = page(0);
+        for (const zoom of [1.06, 1.17, 0.94, 1.3]) {
+            resize(zoom);
+            expect(scroller.scrollTop).toBe(0);
+        }
+    });
+
+    it("停在最顶上、却指明了读着下面哪一行时，还是留住那一行", () => {
+        const { line, resize } = page(0);
+        const before = line();
+        resize(1.17, 400);
+        expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("眼前是一张没有字的大图时，留住那张图", () => {
+        const { scroller, line, enlarge } = page();
+        document.body.append(scroller);
+        const figure = scroller.appendChild(document.createElement("figure"));
+        figure.getBoundingClientRect = () => ({ top: line() }) as DOMRect;
+        document.elementFromPoint = () => figure;
+        onTestFinished(() => {
+            delete (document as Partial<Document>).elementFromPoint;
+            scroller.remove();
+        });
+        const before = line();
+        holdPlace(scroller, () => enlarge(1.17));
+        expect(Math.abs(line() - before)).toBeLessThanOrEqual(1);
+    });
+
+    it("离顶上不远，缩小时顶到了头，改回来仍在原处", () => {
+        const { scroller, resize } = page(30);
+        for (const zoom of [0.94, 0.9, 1]) resize(zoom);
+        expect(scroller.scrollTop).toBe(30);
     });
 });

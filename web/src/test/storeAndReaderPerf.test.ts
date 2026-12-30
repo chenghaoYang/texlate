@@ -468,7 +468,11 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
             status: "ok",
         };
         vi.spyOn(api, "snapshot").mockResolvedValue(
-            snap("t_sig", { status: "done", published_rev: 1 }),
+            snap("t_sig", {
+                status: "done",
+                published_rev: 1,
+                arxiv_id: "2501.14787", // 有编号的公开论文才会自动查
+            }),
         );
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "reader").mockResolvedValue({
@@ -496,7 +500,6 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
         await store.loadReader({
             preserveReading: false,
             revKey: "rev:1:done",
-            skipSnapshot: true,
         });
         await vi.waitFor(() => {
             expect(lookupSpy).toHaveBeenCalledTimes(1);

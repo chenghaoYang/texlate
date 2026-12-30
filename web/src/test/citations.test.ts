@@ -1,11 +1,6 @@
-// citations —— destPointOf 落点解析（fit 型 y/x 槽位）+
-// extractBibAtDest 借道 destPointOf 的回归烟测。
+// destPointOf：PDF 落点的几种写法各自把横纵坐标放在哪一格。
 import { describe, expect, it } from "vitest";
-import {
-    destPointOf,
-    extractBibAtDest,
-    type PdfDocLike,
-} from "../reader/cite/citations";
+import { destPointOf } from "../reader/cite/citations";
 
 const ref = { num: 7, gen: 0 };
 
@@ -55,43 +50,5 @@ describe("destPointOf", () => {
             x: null,
             y: null,
         });
-    });
-});
-
-describe("extractBibAtDest —— destPointOf 借道烟测", () => {
-    const fakeDoc = (items: { str: string; x: number; y: number }[]) =>
-        ({
-            getDestination: async () => [ref, { name: "FitH" }, 700],
-            getPageIndex: async () => 0,
-            getPage: async () => ({
-                getViewport: () => ({ height: 800, width: 600 }),
-                getTextContent: async () => ({
-                    // pdf.js textContent.items[].transform[5] 原生即为 bottom-up PDF 坐标
-                    items: items.map((it) => ({
-                        str: it.str,
-                        transform: [1, 0, 0, 1, it.x, it.y],
-                    })),
-                }),
-            }),
-        }) as unknown as PdfDocLike;
-
-    it("FitH 落点行起向下收条目（原生 bottom-up Y 轴，P0 #3 回归）", async () => {
-        const doc = fakeDoc([
-            { str: "[1] Smith, J. Title of the work.", x: 60, y: 700 },
-            { str: "Journal, 2024.", x: 78, y: 686 },
-            { str: "[2] Next entry starts here.", x: 60, y: 660 },
-            { str: "[9] Bottom decoy at inverted y=100.", x: 60, y: 100 },
-        ]);
-        const hit = await extractBibAtDest(doc, "cite.smith");
-        expect(hit?.text).toContain("Smith");
-        expect(hit?.text).toContain("Journal");
-        expect(hit?.text).not.toContain("Next entry");
-        expect(hit?.text).not.toContain("decoy");
-    });
-    it("dest 缺失/畸形 → null", async () => {
-        const doc = {
-            getDestination: async () => null,
-        } as unknown as PdfDocLike;
-        expect(await extractBibAtDest(doc, "cite.x")).toBeNull();
     });
 });

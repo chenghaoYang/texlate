@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 对照表：哪几格加粗，列宽怎样分，放不下时改成什么样。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Cite, TableBlock } from "../api/client";
+import type { Cite, Said, TableBlock } from "../api/client";
 import BlockView from "../blocks/BlockView";
 import { gridOf, winners, type Column } from "../blocks/grid";
 import { s } from "../blocks/strings";
@@ -254,6 +254,11 @@ describe("格子里的数和它的出处", () => {
         },
     });
     const LOST = { found: false, page: null };
+    const said = (text: string, why: "" | "page" = ""): Said => ({
+        text,
+        written: why ? "" : text,
+        why,
+    });
     /** 每格：标签写什么，有没有画虚框，数字有没有画虚线 */
     const marks = (column: [string, Partial<Cite>][]) => {
         const root = drawn(
@@ -299,8 +304,11 @@ describe("格子里的数和它的出处", () => {
 
     it("文字格：引文里一个数也没有才画虚框，没找到出处的写在格子里", () => {
         const { cells } = marks([
-            ["用 87M 的学生替代 304M 的教师", {}],
-            ["比官方榜单的 56.4 略低一点", {}],
+            [
+                "用 87M 的学生替代 304M 的教师",
+                { said: [said("87M"), said("304M", "page")] },
+            ],
+            ["比官方榜单的 56.4 略低一点", { said: [said("56.4", "page")] }],
             ["先蒸馏，再微调", LOST],
         ]);
         expect(cells).toEqual([

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from texlate.arxiv.fetch import normalize_arxiv_id
+from texlate.core.fs import read_saved
 from texlate.server.bibexport import clean_bib_text, extract_ids, load_src_index
 from texlate.server.library_index import title_key
 
@@ -106,7 +107,7 @@ def _reference(title: str, text: str, year: str, authors: str) -> Reference | No
     )
 
 
-def _bibitem_title(text: str) -> str:
+def printed_title(text: str) -> str:
     """从排版后的参考条目里取标题：优先引号内文字，否则取作者之后的一句。"""
     quoted = re.search(r"[“\"`]{1,2}([^”\"']{12,240})[”\"']", text)
     if quoted:
@@ -127,9 +128,10 @@ def count_mentions(dual: Path | None) -> Counter[str]:
     一时读不出来照常报错：结果会长期存下，不能把它当成一次也没提到。
     """
     count: Counter[str] = Counter()
+    text = read_saved(dual, "译文") if dual else None
     try:
-        chunks = json.loads(dual.read_bytes())["chunks"] if dual else []
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        chunks = json.loads(text)["chunks"] if text else []
+    except (ValueError, KeyError, TypeError):
         return count
     for chunk in chunks:
         for command in (chunk.get("ph") or {}).values():
@@ -179,7 +181,7 @@ def read_references(
     for key, text in index.bibitems.items():
         if key.lower() in known:
             continue
-        keep(key, _reference(_bibitem_title(text), text, text, text[:80]))
+        keep(key, _reference(printed_title(text), text, text, text[:80]))
     counted = [
         replace(ref, mentions=sum(mentions.get(k.lower(), 0) for k in ref.cite_keys))
         for ref in out.values()

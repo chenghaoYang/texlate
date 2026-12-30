@@ -3,7 +3,7 @@
 
 import type { Story } from "../../api/client";
 
-export type Format = Story["format"] | "invite";
+export type Format = Story["format"] | "invite" | "lead";
 export type Span = "full" | "wide" | "narrow";
 
 export interface Cell<T> {
@@ -12,7 +12,7 @@ export interface Cell<T> {
 }
 
 /** 两篇并排、几篇连成线都要横着放，封面图也是越宽越好看 */
-const WIDE: readonly Format[] = ["cover", "versus", "thread"];
+const WIDE: readonly Format[] = ["cover", "lead", "versus", "thread"];
 
 const NARROW = 401;
 const GAP = 16;

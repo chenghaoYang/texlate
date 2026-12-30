@@ -1,5 +1,4 @@
-// 选了、这次回答却没用上的论文：已经从库里删掉，或者没取到摘要。少看了几篇要写明，
-// 不然读起来像是都看过了。
+// 回答里少了什么：选了却没用上的论文，去掉了的几处。都要写明，不然读起来像是齐全的。
 
 import type { AskTurn, PaperCard } from "../../api/client";
 import { currentLang } from "../../i18n";
@@ -7,7 +6,7 @@ import { shortOf } from "../papers";
 import { bareCard, isOutside } from "./library";
 import { s } from "./strings";
 
-/** 每种原因写一句 */
+/** 没用上的论文：已经从库里删掉，或者没取到摘要。每种原因写一句 */
 export function unused(
     { missing }: AskTurn,
     papers: Record<string, PaperCard>,
@@ -25,3 +24,9 @@ export function unused(
         ...(away.length ? [s.unfetched(names(away))] : []),
     ];
 }
+
+/** 没通过核对去掉的，和助手写得不合格式、读不出来的 */
+export const lost = ({ dropped, garbled }: AskTurn): string[] => [
+    ...(dropped ? [s.dropped(dropped)] : []),
+    ...(garbled ? [s.garbled(garbled)] : []),
+];

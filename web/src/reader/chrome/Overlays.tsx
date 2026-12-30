@@ -29,6 +29,12 @@ function PinnedCite(props: {
             <CiteCardBody
                 entry={props.cmd.citeEntryOf(cite())}
                 meta={() => props.store.citeMeta(key())}
+                lookUp={() =>
+                    props.store.citeLookUp({
+                        ...props.cmd.citeEntryOf(cite()),
+                        key: key(),
+                    })
+                }
                 kept={keptRefs.isKept(key())}
                 onToggleKeep={() =>
                     keptRefs.toggle(

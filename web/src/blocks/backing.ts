@@ -1,8 +1,7 @@
-// 一个数、一句话在原文里有没有依据：核对到了哪一步，哪里对不上。标签、卡片、图表和复制的
-// 文字都按这里的判断来说。
+// 一个数、一句话在原文里有没有依据：核对到了哪一步，哪里对不上。数是服务端核对的，这里只管
+// 怎么说；标签、卡片、图表和复制的文字都用同一套说法。
 
-import type { Cite } from "../api/client";
-import { claimed, lacking } from "./numerals";
+import type { Cite, Said } from "../api/client";
 import { s } from "./strings";
 
 /** 出处管的是什么：一个数字，还是整张图的数据；缺省时是一句话 */
@@ -68,31 +67,69 @@ export function doubtOf(cite: Maybe, some: boolean): Doubt | undefined {
 export interface Backed {
     /** 都在同一页的引文，一个或几个 */
     cites: readonly Cite[];
-    /** 同一句话的全部引文，有的在别的页，有的没找到；缺省时就是这几句 */
-    along?: readonly Cite[];
     about?: About;
-    /** 出处所配的那个数或那句话 */
+    /** 标签所跟的那句话。同一处出处可能配着好几句，靠它认出说的是其中哪几个数 */
     says?: string;
+}
+
+type Why = Exclude<Said["why"], "">;
+
+/** 先说错得明显的 */
+const WHY: readonly Why[] = ["unit", "sign", "row", "absent", "page"];
+/** 引文里写着，却是另一个意思 */
+const WRONG: readonly Why[] = ["unit", "sign", "row"];
+
+const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+
+/** 认出一个数的正则，字之间多出的空格不算。前后还连着数字的是另一个数：18.0% 里没有 8.0%；
+ *  末尾是字母的，后面也不能再连着字母：ones 里没有 one */
+export const numeral = (text: string): string =>
+    "(?<!\\d|\\d[.,])" +
+    Array.from(text.replace(/\s+/g, ""), escaped).join("\\s*") +
+    (/[A-Za-z]$/.test(text) ? "(?![A-Za-z\\d])" : "(?!\\d|[.,]\\d)");
+
+/** 这处标签管着的几个数。同一页的两句引文可能都说到同一个数，只算一次 */
+export function saidIn({ cites, says }: Backed): Said[] {
+    const told = new Map<string, Said>();
+    for (const each of cites.flatMap(({ said }) => said))
+        if (says === undefined || new RegExp(numeral(each.text)).test(says))
+            told.set([each.text, each.why, each.written].join("\n"), each);
+    return [...told.values()];
 }
 
 const printed = ({ cites }: Backed) => cites.every((cite) => cite.numbers);
 
-/** 说到的数，和其中引文没写着的 */
-function against({ cites, along = cites, says = "" }: Backed) {
-    const claims = claimed(says);
-    const quotes = along.flatMap((cite) => (cite.found ? cite.quote : []));
-    return { claims, lost: lacking(claims, quotes) };
+/** 说的数和引文对不上。一句话里只缺其中几个时不算：别的数已经说明引的就是这一处 */
+export function mismatched(backed: Backed): boolean {
+    const { cites, about } = backed;
+    if (!cites[0]?.found || printed(backed) || about === "chart") return false;
+    if (about === "number") return true;
+    const said = saidIn(backed);
+    return (
+        said.some(({ why }) => WRONG.some((each) => each === why)) ||
+        (said.length > 0 && said.every(({ why }) => why))
+    );
 }
 
-/** 说的数和引文对不上：图表里的数没有核对上，或者一句话说到了实测值、引文里却一个数也没有 */
-export function mismatched(backed: Backed): boolean {
-    if (!backed.cites[0]?.found) return false;
-    if (printed(backed) || backed.about === "chart") return false;
-    if (backed.about === "number") return true;
-    const { claims, lost } = against(backed);
-    return (
-        lost.length === claims.length && claims.some((each) => each.measured)
-    );
+/** 哪几个数怎样对不上，一种情形一句；都对得上时是空的 */
+export function reasons(backed: Backed): string {
+    const { cites, about } = backed;
+    if (!cites[0]?.found || printed(backed) || about === "chart") return "";
+    const said = saidIn(backed);
+    // 早先存下的回答没有记下是怎样对不上的
+    if (!said.length) return about === "number" ? s.why.absent("") : "";
+    /** 图上只有这一个数时不必指明是哪个 */
+    const named = (text: string) =>
+        about === "number" && said.length === 1 ? "" : text;
+    return WHY.flatMap((why) => {
+        const off = said.filter((each) => each.why === why);
+        if (why === "unit" || why === "sign")
+            return off.map(({ text, written }) =>
+                s.why[why](written, named(text)),
+            );
+        const names = off.map(({ text }) => text).join(s.comma);
+        return names ? s.why[why](named(names)) : [];
+    }).join(s.semicolon);
 }
 
 /** 核对到了哪一步，写在卡片底下 */
@@ -102,20 +139,17 @@ export function standing(backed: Backed): string {
     if (!found) return quote ? s.notInPaper : s.noQuote;
     const all = printed(backed);
     if (about === "chart") return all ? s.chartPrinted(page) : s.dataFrom(page);
-    const { claims, lost } = against(backed);
-    const missed = lost.filter((each) => each.measured);
-    const told =
-        about === "number"
-            ? all
-                ? s.numbersIn(cites.length)
-                : // 数写在引文里却没有核对上：引的是表格里另一项的那一行
-                  claims.length && !lost.length
-                  ? s.otherRow
-                  : s.numberOut
-            : all
-              ? s.saidIn
-              : missed.length
-                ? s.lacks(missed.map((each) => each.text))
-                : "";
-    return [s.found(page), told].filter(Boolean).join(s.pause);
+    if (!all) {
+        const off = reasons(backed);
+        return s.found(page) + (off && s.but(off));
+    }
+    if (about !== "number") return s.found(page) + s.pause + s.saidIn;
+    const said = saidIn(backed);
+    const count = Math.max(said.length, cites.length);
+    const elsewhere = said.some(({ why }) => why === "page");
+    return (
+        s.found(page) +
+        s.pause +
+        (elsewhere ? s.numbersOnPage(count) : s.numbersIn(count))
+    );
 }

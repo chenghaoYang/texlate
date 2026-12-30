@@ -400,6 +400,27 @@ def test_tables_keep_merged_cells_and_header_rows(tmp_path: Path) -> None:
     ]
 
 
+def test_a_blank_row_under_merged_cells_does_not_shift_the_next_one(
+    tmp_path: Path,
+) -> None:
+    def twice(*cells: str) -> str:
+        merged = " & ".join(f"\\multirow{{2}}{{*}}{{{cell}}}" for cell in cells)
+        return f"{merged}\\\\\n & \\\\"
+
+    document = read_paper(
+        tmp_path,
+        "\\begin{tabular}{lc}\\Xcline{1-2}{0.08em}\n"
+        f"{twice('Model', 'Score')}\\midrule\n"
+        f"{twice('Ours', '1')}\\cmidrule{{1-2}}\n"
+        "Theirs & 2\\\\\\Xcline{1-2}{0.08em}\\end{tabular}",
+        "\\usepackage{booktabs,makecell,multirow}",
+    )
+    (table,) = document["blocks"]
+    assert sketch([table]) == ["Model | Score", "Ours | 1", "Theirs | 2"]
+    assert table["head"] == 1
+    assert [row.get("under") for row in table["rows"]] == [None, [[0, 1]], [[0, 1]]]
+
+
 _HEAD = "\\toprule Name & Value\\\\\\midrule\\end"
 _FIRST_PAGE = f"\\caption{{The settings.}}\\label{{tab:a}}\\\\{_HEAD}firsthead\n"
 _LATER_PAGES = f"\\caption[]{{The settings (continued).}}\\\\{_HEAD}head\n"

@@ -121,7 +121,13 @@ export function createCopyLatexHost(deps: {
         const hit = c.hit;
         const req: LatexCutRequest = { seqs: [] };
 
-        if (hit.view === "pdf") {
+        if (hit.view === "reading") {
+            // 编号不总是按阅读的先后，只取选到的这几段，中间的编号不补
+            req.seqs = [...new Set(hit.sel.chunks.map(Number))].filter(
+                Number.isInteger,
+            );
+            req.mode = "whole";
+        } else if (hit.view === "pdf") {
             const p0 = paneOfNode(hit.sel.range?.startContainer ?? null);
             const side: "en" | "zh" =
                 hit.paneSide === "zh" ||

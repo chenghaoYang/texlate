@@ -143,6 +143,8 @@ class TodayService:
 
     async def rebuild(self, tenant: str) -> TodayState:
         """换一批故事重新排今天的一期。"""
+        # 是用户自己要的：上次没连上网的，不必等歇够了才再试。
+        self._missed = 0.0
         if self._composing.task:
             await asyncio.wait({self._composing.task})
         steps = self._compose(tenant, self._composing, renew=True)

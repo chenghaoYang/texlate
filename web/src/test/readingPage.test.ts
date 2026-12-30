@@ -68,6 +68,33 @@ describe("段落", () => {
         expect(body.textContent).toBe("Only English.");
     });
 
+    it("公式里面还套着会自动编号的环境时，只显示论文自己的编号", async () => {
+        const inner = "\\begin{align}a &= b \\\\ c &= d\\end{align}";
+        const rows = (number: string) => [
+            {
+                type: "display" as const,
+                env: "",
+                rows: [{ tex: inner, number }],
+            },
+        ];
+        const { body } = await page([
+            {
+                type: "para",
+                id: "b1",
+                text: { seq: 1, en: rows(""), zh: null },
+            },
+            {
+                type: "para",
+                id: "b2",
+                text: { seq: 2, en: rows("2a"), zh: null },
+            },
+        ]);
+        const [plain, tagged] = body.querySelectorAll(".read-math");
+        expect(plain.querySelector(".eqn-num, .katex-tag")).toBeNull();
+        expect(tagged.querySelector(".eqn-num")).toBeNull();
+        expect(tagged.querySelector(".katex-tag")?.textContent).toBe("(2a)");
+    });
+
     it("独占一行的公式把段落断开，两种语言共用一份，编号留在行末", async () => {
         const formula = {
             type: "display" as const,
