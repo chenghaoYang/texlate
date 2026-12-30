@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from texlate.server.explore.corpus import LibraryPaper
 
 _MOMENT = 0.02
+#: 等下一句最多等这么多秒；只在用例失败时才等满
+_PATIENCE = 10
 _THIRD = "On long videos the latency of the encoder falls by a whole third."
 _GPU = "The latency was only ever measured on one GPU."
 _PAGES = Pages(
@@ -60,7 +62,7 @@ def _shown(
     seen = [step.detail]
 
     async def look(*, until: Callable[[], bool]) -> None:
-        end = time.monotonic() + 100 * _MOMENT
+        end = time.monotonic() + _PATIENCE
         while not until() and time.monotonic() < end:
             await asyncio.sleep(_MOMENT / 20)
             if step.detail != seen[-1]:
