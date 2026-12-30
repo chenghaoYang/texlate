@@ -16,6 +16,7 @@ import { canonArxivKey } from "../arxivId";
 import { pick } from "../i18n/pick";
 import { canRead } from "../library";
 import { navigate } from "../router";
+import { handPapers } from "../shell/inbox";
 import { createLine } from "../stores/line";
 import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
@@ -24,8 +25,8 @@ import { plainMath } from "../text/plainMath";
 
 const s = pick(
     {
-        saved: "已加入稍后读",
-        unsaved: "已移出稍后读",
+        saved: "加入稍后读",
+        unsaved: "移出稍后读",
         hidden: "不再推荐这篇",
         less: (topic?: string) =>
             topic ? `以后少推荐“${topic}”` : "以后少推荐这类论文",
@@ -154,6 +155,21 @@ export function isSaved(paper: Named & Partial<PaperCard>): boolean {
 export const isHidden = (paper: PaperCard): boolean =>
     marks[paper.key]?.hidden ?? false;
 
+/** 存入的排到最前，移出的拿掉。清单还没读到过时不动它，否则这几篇会被当成全部 */
+function relist(papers: readonly PaperCard[], saved: boolean): void {
+    const moved = new Set(papers.flatMap(names));
+    for (const name of moved) setMarks(name, { saved });
+    setSavedList(
+        (list) =>
+            list && [
+                ...(saved ? papers : []),
+                ...list.filter(
+                    (paper) => !names(paper).some((name) => moved.has(name)),
+                ),
+            ],
+    );
+}
+
 /**
  * 先改界面再写入；没写成时还原并抛出原因。连着发几次时按先后写入，几篇一起时界面
  * 只重画一次，写入也只有一次。
@@ -167,8 +183,7 @@ export async function send(
     const hidden = HIDES[signal];
     batch(() => {
         if (signal === "save" || signal === "unsave")
-            for (const name of papers.flatMap(names))
-                setMarks(name, { saved: signal === "save" });
+            relist(papers, signal === "save");
         if (hidden === undefined) return;
         for (const key of keys) {
             folds.set(key, { at, stored: folds.get(key)?.stored ?? false });
@@ -299,11 +314,8 @@ export const linkOf = (paper: PaperCard): string =>
 /** 去翻译页，这篇已经摆好；正在译时去看进度 */
 export function translatePaper(paper: PaperCard): void {
     const taskId = runningTask(paper)?.task_id;
-    navigate(
-        taskId
-            ? { page: "reader", taskId }
-            : { page: "home", arxivId: paper.arxiv_id },
-    );
+    if (taskId) navigate({ page: "reader", taskId });
+    else handPapers([paper]);
 }
 
 /** 打开论文：库内直接进阅读器，库外先看速览 */

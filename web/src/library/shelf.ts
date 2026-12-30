@@ -14,7 +14,7 @@ import {
 } from "../api/client";
 import { createLine } from "../stores/line";
 import { taskStore } from "../stores/tasks";
-import { entriesOf } from "./entries";
+import { entriesOf, stateOf } from "./entries";
 import { inLibrary } from "./trash";
 
 /** 八种主题色相，与后端一致；新分组依次取用得最少的一种 */
@@ -56,6 +56,12 @@ export const hueOf = (id: string | null | undefined): number | undefined =>
 /** 论文库里的每一篇 */
 export const entries = createRoot(() =>
     createMemo(() => entriesOf(inLibrary(), paperOf)),
+);
+/** 每一篇是在译、没读还是读完了。一处算好，筛选、计数与说明都来这里取 */
+export const states = createRoot(() =>
+    createMemo(
+        () => new Map(entries().map((entry) => [entry.id, stateOf(entry)])),
+    ),
 );
 /** 每个分组、未分组和待确认各有几篇 */
 export const counts = createRoot(() =>
@@ -113,6 +119,8 @@ export const standingOf = (paper: LibraryPaper): Standing => ({
 let stored: Layout = { groups: [], papers: {} };
 /** 已经上屏、还没写完的，按先后。同一个改法可能用上几次，所以各包一层 */
 const ahead = new Set<{ change: Change }>();
+/** 上一次画上屏的。改动总是换掉整项，还是同一个对象就没有变 */
+let drawn: Layout["papers"] = {};
 
 const alike = (a: unknown, b: unknown): boolean =>
     a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
@@ -131,6 +139,7 @@ function draw(): void {
         );
         for (const id in next.papers) {
             const paper = next.papers[id];
+            if (paper === drawn[id]) continue;
             const differs = STANDING.filter(
                 (name) => !alike(now[id][name], paper[name]),
             ).map((name) => [name, paper[name]]);
@@ -142,6 +151,7 @@ function draw(): void {
                 );
         }
     });
+    drawn = next.papers;
 }
 
 // ---------------------------------------------------------------- 读取
@@ -161,7 +171,8 @@ function receive({ groups, papers, pending }: LibraryResponse): void {
     stored = { groups, papers: { ...stored.papers } };
     for (const id in papers) stored.papers[id] = standingOf(papers[id]);
     batch(() => {
-        setShelf("papers", reconcile({ ...unwrap(shelf.papers), ...papers }));
+        // 每篇整份换新。各处记着的文字认的是这个对象，换了才知道要重取
+        setShelf("papers", papers);
         setShelf({ loaded: true, pending, failed: false });
         draw();
     });
@@ -271,6 +282,7 @@ export function resetShelf(): void {
     reads += 1;
     known = undefined;
     stored = { groups: [], papers: {} };
+    drawn = {};
     ahead.clear();
     line = createLine();
     setShelf(reconcile(structuredClone(EMPTY)));

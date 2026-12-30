@@ -3,8 +3,8 @@
 const WIDTH = 78;
 const HEIGHT = Math.round((WIDTH * 22) / 17);
 
-/** 把页面上的封面画进一张小图；图片已经解码，不必等加载 */
-function miniature(cover: Element | null): HTMLElement {
+/** 把页面上的封面画进一张小图；图片已经解码，不必等加载。没有封面的是一张白纸 */
+function miniature(cover: Element | undefined): HTMLElement {
     const card = document.createElement("span");
     card.className = "lib-stack-card";
     const image = cover?.querySelector("img");
@@ -32,24 +32,20 @@ function miniature(cover: Element | null): HTMLElement {
     return card;
 }
 
-/** 给这次拖动换上一摞封面；covers 按顺序，第一张在最上面 */
+/** 给这次拖动换上一摞封面；covers 是画出来了的那些，第一张在最上面 */
 export function dragStack(
     e: DragEvent,
-    covers: readonly (Element | null)[],
+    covers: readonly Element[],
     total: number,
 ): void {
     if (!e.dataTransfer?.setDragImage) return;
     const stack = document.createElement("div");
     stack.className = "lib-stack";
-    covers
-        .slice(0, 3)
-        .reverse()
-        .forEach((cover, index, all) => {
-            const card = miniature(cover);
-            const depth = all.length - 1 - index;
-            card.style.transform = `translate(${depth * 4}px, ${depth * 4}px) rotate(${depth * 2}deg)`;
-            stack.append(card);
-        });
+    for (let depth = Math.min(3, total) - 1; depth >= 0; depth--) {
+        const card = miniature(covers[depth]);
+        card.style.transform = `translate(${depth * 4}px, ${depth * 4}px) rotate(${depth * 2}deg)`;
+        stack.append(card);
+    }
     if (total > 1) {
         const badge = document.createElement("b");
         badge.textContent = String(total);

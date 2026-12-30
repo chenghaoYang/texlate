@@ -17,7 +17,14 @@ import { taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { isDocKind } from "../taskFiles";
 import { forgetKey, langOf, modelMissing, plan, type Plan } from "./choices";
-import { blankFace, faceOfArxiv, lookUp, type Face, type Found } from "./face";
+import {
+    blankFace,
+    faceOfArxiv,
+    lookUp,
+    type Face,
+    type Found,
+    type Known,
+} from "./face";
 import { readFile, refusal } from "./readFile";
 import { s } from "./strings";
 
@@ -146,13 +153,14 @@ function editionOf(arxivId: string): TaskSnapshot | undefined {
     );
 }
 
-export function take(ids: readonly string[]): void {
+/** 已经知道题目的当场写上，缺的页数等 arXiv 回答 */
+export function take(papers: readonly Known[]): void {
     // 只给了一篇、它又正在翻译：直接接上那一次的进度
-    const running = ids.length === 1 && editionOf(ids[0]);
+    const running = papers.length === 1 && editionOf(papers[0].arxivId);
     if (running && !isTerminal(running.status) && !stage.items.length)
         return show(running.task_id);
     const fresh: Item[] = [];
-    for (const arxivId of ids) {
+    for (const { arxivId, face } of papers) {
         const same = (item: Item) => samePaper(item.arxivId, arxivId);
         const known = stage.items.find(same);
         if (known) setStage({ front: known.id, adding: false, notice: "" });
@@ -160,8 +168,8 @@ export function take(ids: readonly string[]): void {
             fresh.push({
                 id: ++count,
                 arxivId,
-                face: blankFace(),
-                looking: true,
+                face: { ...blankFace(), ...face },
+                looking: !face?.title,
             });
     }
     place(fresh);

@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
 import { ApiError } from "../api/client";
+import { translatePaper } from "../explore/papers";
 import { navigate, route } from "../router";
 import { askNew } from "../shell/inbox";
+import { card } from "./_papers";
 import {
     $$,
     choose,
@@ -32,6 +34,9 @@ const R1 = {
     published: "2025-01-22",
     pages: 22,
 };
+
+/** 左边那页纸上印着的字 */
+const sheet = () => text($$(".home-leaf")[0]);
 
 describe("把一篇论文交给翻译页", () => {
     it("焦点不在输入框时粘贴链接也直接收下，写明是哪篇，等人按开始", async () => {
@@ -71,9 +76,39 @@ describe("把一篇论文交给翻译页", () => {
             at: "#/arxiv/2501.12949",
         });
         expect(title()).toBe("Linked Paper");
+        expect(sheet()).toContain("Linked Paper");
         expect(server.translate).not.toHaveBeenCalled();
         // 地址换回翻译页，返回时不会又认一遍
         expect(route()).toEqual({ page: "home" });
+    });
+
+    it("别的页面交来的论文，题目和作者当场就有，页数等 arXiv 回答", async () => {
+        const id = "2501.12951";
+        const server = await openTranslate({ arxiv: { [id]: R1 } });
+        const reply = server.lookUp.getMockImplementation()!;
+        let answer!: () => void;
+        const heard = new Promise<void>((done) => (answer = done));
+        server.lookUp.mockImplementation((ids) => heard.then(() => reply(ids)));
+        navigate({ page: "tasks" });
+        translatePaper(
+            card(`arxiv:${id}`, {
+                arxiv_id: id,
+                title: R1.title,
+                authors: R1.authors,
+                published: "2025-01-22T17:35:45Z",
+            }),
+        );
+        await settle();
+        expect(route()).toEqual({ page: "home" });
+        expect(title()).toBe(R1.title);
+        expect(sheet()).toContain(R1.title);
+        expect(words()).toContain(`arXiv:${id} · 2025 年 1 月`);
+        expect(words()).toContain("Daya Guo 等 3 人");
+        expect(words()).not.toContain("正在 arXiv 上认");
+        answer();
+        await settle();
+        expect(words()).toContain("22 页");
+        expect(server.translate).not.toHaveBeenCalled();
     });
 
     it("查不到题目的编号照样可以开始", async () => {
