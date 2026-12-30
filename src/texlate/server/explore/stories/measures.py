@@ -88,6 +88,10 @@ _EACH = re.compile(
     r"\b(?:[umμµ]?s|sec(?:onds?)?|min(?:utes?)?|h(?:ours?)?)\s*(?:/|\bper\b)\s*[A-Za-z]",
     re.IGNORECASE,
 )
+#: 「Tok/s」「FPS」：每秒多少个，不是要多久
+_PER_SECOND = re.compile(
+    r"(?<=\w)/\s?s(?:ec)?\b|\bper second\b|\b[fq]ps\b", re.IGNORECASE
+)
 #: 说着变化的字，不管变的是什么
 _CHANGING = re.compile(r"[提降减省快慢增涨跌高低多少]|加速|\bspeed-?up", re.IGNORECASE)
 #: 紧挨在数前面的这些说的是变化；「降到」「升至」后面的则是现在的数
@@ -170,6 +174,7 @@ def fits(column: Column, claim: Numeral, unit: str, said: str) -> bool:
         or (changed and not moved)
         or level
         or _SCALED.search(f"{head} {column.around}")
+        or (claim.kind == "time" and _PER_SECOND.search(head))
     ):
         return False
     return not unit or _measured_in(column, claim, unit, sure=bool(ours & theirs))
@@ -187,9 +192,15 @@ def _at_odds(said: str, column: Column) -> bool:
         wrong != wrongs and (ours if wrongs else theirs)
     ):
         return True
+    if families(head) or wrongs or others:
+        return False
     # 表头只写着数据集时，量的是什么在题注里。
-    caption = families(column.caption) & _RATES.keys()
-    return bool(ours and caption) and not theirs and not ours & caption
+    caption, told = families(column.caption), families(said)
+    if not caption & _RATES.keys():
+        return False
+    return bool(told and not told & caption) or (
+        wrong and not _WORSE.search(column.caption)
+    )
 
 
 def _measured_in(column: Column, claim: Numeral, unit: str, *, sure: bool) -> bool:

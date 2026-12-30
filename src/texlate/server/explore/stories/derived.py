@@ -34,10 +34,9 @@ _SURE = re.compile(
 #: 这些也可能是方法的名字，要拿数验算
 _MOVES = re.compile(_MOVED)
 _MEANS = re.compile(r"means?|averaged?|averages|avg|overall")
-_SUMS = re.compile(r"total|sum|overall")
 _ENDS: Final = {"max": max, "maximum": max, "min": min, "minimum": min}
 _DOUBTFUL = re.compile(
-    rf"{_MOVED}|{_MEANS.pattern}|{_SUMS.pattern}|{'|'.join(_ENDS)}|median|rank(?:s|ing)?"
+    rf"{_MOVED}|{_MEANS.pattern}|total|sum|{'|'.join(_ENDS)}|median|rank(?:s|ing)?"
 )
 #: 和上面那些写在一起、自己不说明什么的
 _FILLER = re.compile(
@@ -88,13 +87,12 @@ def methods_only(
     if i not in kept:
         return None
     group = _Group(sheet, kept, i, at)
-    for n in labels.keys() - {*kept}:
-        if found[n] == "doubtful" and sheet.items[n].cells[at].number is not None:
-            words = _words(labels[n])
-            # 是几项之和，几项就是一个整体的几份；验算不出的可能是方法。
-            whole = _has(_SUMS, words) and group.gives(n, ["sum"])
-            if whole or not group.gives(n, [x for x in words if x not in _WHOLE]):
-                return None
+    doubts = (n for n in labels.keys() - {*kept} if found[n] == "doubtful")
+    for n in doubts:
+        # 验算不出的可能是方法；是几项之和的也不要，那几项是一个整体的几份。
+        shown = sheet.items[n].cells[at].number is not None
+        if shown and not group.gives(n, _words(labels[n])):
+            return None
     return kept
 
 
@@ -150,9 +148,6 @@ def _has(pattern: re.Pattern[str], words: Iterable[str]) -> bool:
 
 # ---------- 拿数验算 ----------
 
-#: 这两个词只可能是和；「Overall」还可能是平均
-_WHOLE: Final = frozenset({"total", "sum"})
-
 
 @dataclass(frozen=True, slots=True)
 class _Group:
@@ -189,8 +184,6 @@ def _worked_out(
     values, step = [each.value for each in rest], max(map(_step, rest))
     if _has(_MEANS, words):
         yield fmean(values), step / 2
-    if _has(_SUMS, words):
-        yield sum(values), step * len(values) / 2
     yield from ((_ENDS[word](values), 0.0) for word in words if word in _ENDS)
     if not _has(_MOVES, words):
         return

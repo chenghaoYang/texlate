@@ -191,6 +191,45 @@ def test_the_unit_may_stand_in_the_header_the_cell_or_the_caption(
     assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
 
 
+@pytest.mark.parametrize(
+    ("row", "label"),
+    [
+        (r"w/o recall & 77.0 & 101\\", "w/o recall"),
+        (r"b. Gamma & 77.0 & 101\\", "Gamma"),
+        (r"Gamma$_2$ & 77.0 & 101\\", "Gamma2"),
+    ],
+)
+def test_a_name_is_read_as_the_reader_sees_it(
+    tmp_path: Path, row: str, label: str
+) -> None:
+    draft = drawn(tmp_path, table("lcc", HEAD, BODY + row))
+    assert (label, "77.0%") in shown(draft)
+
+
+def test_what_the_methods_were_trained_on_does_not_keep_them_apart(
+    tmp_path: Path,
+) -> None:
+    head = r"Method & Training data & Acc. (\%) & Latency (ms)\\"
+    body = (
+        r"Alpha & LAION & 61.2 & 412\\ Beta & COCO & 70.4 & 388\\"
+        r" TreeDraft & CC3M & 81.2 & 95\\"
+    )
+    draft = drawn(tmp_path, table("llcc", head, body))
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+
+
+def test_a_table_may_have_no_header_at_all(tmp_path: Path) -> None:
+    bare = r"""\begin{table}\caption{Accuracy of all methods.}\begin{tabular}{l%s}\toprule
+    Alpha & 61.2\%% %s\\ Beta & 70.4\%% %s\\ TreeDraft & 81.2\%% %s\\
+    \bottomrule\end{tabular}\end{table}"""
+    claim = "准确率从 70.4% 升至 81.2%，时延只有 95 ms。"
+    draft = drawn(tmp_path / "one", bare % ("c", "", "", ""), claim, "TreeDraft 81.2")
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+    # 两列都没有表头，说不清哪一列是什么。
+    unnamed = bare % ("cc", "& 412", "& 388", "& 95")
+    assert drawn(tmp_path / "two", unnamed, claim) is None
+
+
 @pytest.mark.parametrize("blank", ["--", "", "N/A", "OOM", r"$-$"])
 def test_methods_without_the_number_are_left_out(tmp_path: Path, blank: str) -> None:
     source = table("lcc", HEAD, rf"Gamma & {blank} & 510\\ {BODY}")
@@ -1318,6 +1357,55 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         "Top-1 准确率达到 81.2%，时延为 95 ms。",
         "TreeDraft 81.2 95",
     ),
+    "the accuracy of the caption told as an error rate": (
+        table("lcc", r"Method & MMLU & ARC\\", ROWS.replace("95", "95.9"), PERCENT),
+        SCORES.replace("准确率", "错误率"),
+        "TreeDraft 81.2 95.9",
+    ),
+    "the accuracy of the caption told as a setting": (
+        table("lcc", r"Method & MMLU & ARC\\", ROWS.replace("95", "95.9"), PERCENT),
+        Stat(value="81.2", unit="%", label="稀疏度", note="另一处是 95.9%"),
+        "TreeDraft 81.2 95.9",
+    ),
+    "a level told as points gained": (
+        table("lcc", HEAD, ROWS),
+        Stat(value="81.2", unit="个百分点", label="准确率", note="时延 95 ms"),
+        "TreeDraft 81.2 95",
+    ),
+    "a benchmark named like the method": (
+        table("lcc", HEAD.replace("Method", ""), ROWS, "The TreeDraft benchmark."),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "the baselines without the method they are compared with": (
+        table(
+            "lcc",
+            HEAD.replace("Method", "Baseline methods"),
+            ROWS.replace("TreeDraft", "Gamma"),
+        ),
+        CLAIM,
+        "Gamma 81.2 95",
+    ),
+    "a quantity among the methods": (
+        table("lcc", HEAD, ROWS + r"Beta latency & 77.0 & 101\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a column of settings": (
+        table("lcc", r"Method & Value & Latency (ms)\\", ROWS),
+        Stat(value="81.2", label="得分", note="时延 95 ms"),
+        "TreeDraft 81.2 95",
+    ),
+    "a name broken over two rows": (
+        table("lcc", HEAD, r"AIRA & &\\ -dojo & 60.2 & 410\\" + ROWS),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "tokens a second told as milliseconds": (
+        table("lcc", r"Method & Acc. (\%) & Tok/s\\", ROWS.replace("95", "95.5")),
+        MS,
+        "TreeDraft 81.2 95.5",
+    ),
     # 单位和写法
     "seconds in the caption": (
         table(
@@ -1420,6 +1508,8 @@ def test_what_cannot_be_compared_is_not_drawn(
         r"Average & 70.9 & 298\\",
         r"Overall & 70.9 & 298\\",
         r"Gap & 10.8 & 293\\",
+        r"TreeDraft $-$ Beta & 10.8 & 293\\",
+        r"Alpha / TreeDraft & 0.8 & 4.3\\",
         r"\multicolumn{3}{l}{\footnotesize * Reported by Li et al.}\\",
     ],
 )
@@ -1530,6 +1620,19 @@ def test_a_row_without_results_does_not_cut_the_table_in_two(
     alpha, rest = ROWS.split(r"\\", 1)
     draft = drawn(tmp_path, table("lcc", HEAD, rf"{alpha}\\ {extra} {rest}"))
     assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [r"Gamma & & \\", r"Gamma with a long & & \\ second line & 66.0 & 300\\"],
+    ids=["a method without results", "a name on two lines"],
+)
+def test_a_bare_name_half_way_does_not_hide_the_rows_above_it(
+    tmp_path: Path, extra: str
+) -> None:
+    alpha, rest = ROWS.split(r"\\", 1)
+    source = table("lcc", HEAD, rf"{alpha}\\ {extra} Zeta & 60.4 & 488\\ {rest}")
+    assert drawn(tmp_path, source) is None
 
 
 def test_every_row_of_a_rival_is_drawn(tmp_path: Path) -> None:

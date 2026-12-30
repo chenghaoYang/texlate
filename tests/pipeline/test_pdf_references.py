@@ -168,3 +168,25 @@ def test_linearize_pdf_preserves_pages_and_handles_corrupt_input(
     linearize_pdf(corrupt)
     assert corrupt.read_bytes() == b"not a real pdf"
     assert not list(tmp_path.glob("*.linearize.tmp"))
+
+
+@pytest.mark.parametrize("damage", ["cut short", "page unreadable"])
+def test_a_damaged_pdf_is_not_replaced_by_its_repair(
+    tmp_path: Path, damage: str
+) -> None:
+    path = tmp_path / "damaged.pdf"
+    with pikepdf.new() as pdf:
+        for _ in range(8):
+            page = pdf.add_blank_page(page_size=(300, 400))
+            page.Contents = pdf.make_stream(b"0 0 9 9 re f " * 40)
+        pdf.save(path, object_stream_mode=pikepdf.ObjectStreamMode.disable)
+    whole = path.read_bytes()
+    if damage == "cut short":
+        path.write_bytes(whole[: len(whole) // 2])
+    else:
+        at = whole.index(b"/Page ")
+        path.write_bytes(whole[:at] + b"((((((" + whole[at + 6 :])
+    before = path.read_bytes()
+    linearize_pdf(path)
+    assert path.read_bytes() == before
+    assert [each.name for each in tmp_path.iterdir()] == ["damaged.pdf"]
