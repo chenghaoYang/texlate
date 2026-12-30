@@ -110,14 +110,14 @@ export const s = pick(
         moved: (n: number, name: string, group: string) =>
             `${few(n, name)}移到「${group}」`,
         unfiledDone: (n: number, name: string) => `${few(n, name)}移出分组`,
-        created: (group: string) => `已建立「${group}」`,
+        created: (group: string) => `新建分组「${group}」`,
         createdWith: (n: number, name: string, group: string) =>
             `${few(n, name)}移到新分组「${group}」`,
-        renamed: (group: string) => `已改名为「${group}」`,
+        renamed: (group: string) => `改名为「${group}」`,
         recolored: (group: string, color: string) =>
             `「${group}」换成${color}色`,
-        arranged: "已调整分组顺序",
-        deleted: (group: string) => `已删除分组「${group}」，论文都还在`,
+        arranged: "调整分组顺序",
+        deleted: (group: string) => `删除分组「${group}」，论文都还在`,
         notInLibrary: "还没有收入论文库的论文不能分组，先翻译它",
         retrying: "分组还没读出来，正在重试",
         notReady: "分组还没读出来，等一下再试",
@@ -194,7 +194,7 @@ export const s = pick(
         noMatchText: (conditions: string) => `正在看的条件：${conditions}`,
         noMatchQuery: (query: string) => `搜索“${query}”`,
         clearFilters: "清除条件",
-        filtersCleared: "已清除搜索与筛选",
+        filtersCleared: "清除搜索与筛选",
         searchAll: "在整个论文库里找",
         readFailed: "论文库没有读出来",
         readFailedText: (reason: string) =>
@@ -441,8 +441,7 @@ export const a = pick(
         pdf: "打开译文 PDF",
         files: "下载…",
         remove: (n: number) => (n === 1 ? "删除" : `删除 ${n} 篇`),
-        removed: (n: number, name: string) =>
-            `已删除${n === 1 ? "" : " "}${few(n, name)}，三十天内可以找回`,
+        removed: (n: number, name: string) => `${few(n, name)}移到「最近删除」`,
         stopFirst: "还在翻译，先停止再删除",
         picked: (n: number) => `已选 ${n} 篇`,
         clear: "取消选中",
@@ -496,7 +495,7 @@ export const a = pick(
         files: "Download…",
         remove: (n: number) => (n === 1 ? "Delete" : `Delete ${n} Papers`),
         removed: (n: number, name: string) =>
-            `Deleted ${some(n, name)}. You can restore it for 30 days`,
+            `Moved ${some(n, name)} to Recently Deleted`,
         stopFirst: "Still translating. Stop it before deleting",
         picked: (n: number) => `${n} selected`,
         clear: "Deselect",

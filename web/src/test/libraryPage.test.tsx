@@ -607,7 +607,7 @@ describe("删除", () => {
         await flush();
         expect([...trashed].sort()).toEqual(["a", "a2"]);
         expect(listed()).toEqual(["b"]);
-        expect(lastToast()).toContain("三十天内可以找回");
+        expect(lastToast()).toBe("《A2》移到「最近删除」");
         undo();
         await vi.waitFor(() => expect(listed()).toEqual(["b", "a"]));
         expect(trashed.size).toBe(0);
@@ -653,7 +653,7 @@ describe("删除", () => {
         press("Backspace", { metaKey: true });
         await flush();
         expect([...trashed].sort()).toEqual(["a", "b", "c"]);
-        expect(lastToast()).toContain("已删除 3 篇");
+        expect(lastToast()).toBe("3 篇移到「最近删除」");
         press("Backspace", { metaKey: true });
         await flush();
         expect(lastToast()).toContain("先停止再删除");
