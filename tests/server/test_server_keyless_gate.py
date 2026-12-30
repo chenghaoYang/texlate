@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 import pytest
 from conftest import force_status, get_row, mk_api_task, mk_task_row
 
+from texlate import channels
+
 if TYPE_CHECKING:
     from starlette.testclient import TestClient
 
@@ -164,6 +166,20 @@ class TestKeyFilledInLater:
         assert _runs_with(client, tid) == ("big", SERVICE["base_url"], "sk-mine")
         assert json.loads(get_row(client, tid)["options_json"])["engine"] == "xelatex"
         assert client.get("/api/tasks").json()["total"] == 1
+
+    def test_a_resting_service_asks_to_wait_not_for_a_key(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """渠道刚出过错正在歇着时，密钥是好的，不能叫人去填密钥。"""
+        monkeypatch.setattr(channels, "cooldowns", channels.Cooldowns())
+        _services(client, SERVICE)
+        channels.cooldowns.mark(SERVICE["id"], "", 300)
+        tid = mk_api_task(client, ARXIV)
+        refused = client.post(f"/api/task/{tid}/retry")
+        assert refused.status_code == HTTPStatus.UNAUTHORIZED
+        assert refused.json()["detail"] == "渠道刚才出过错，暂时停用，过几分钟再试"
+        channels.cooldowns.clear()
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
 
     def test_default_model_changed_since(self, client: TestClient) -> None:
         _services(client, {**SERVICE, "api_key": ""})

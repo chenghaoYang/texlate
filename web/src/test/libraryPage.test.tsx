@@ -169,7 +169,7 @@ describe("清单", () => {
         );
         item("a").querySelector<HTMLElement>("[data-menu]")!.click();
         expect(menu()).toEqual(
-            expect.arrayContaining(["查看原因", "再翻译一次", "换个排版引擎…"]),
+            expect.arrayContaining(["查看原因", "接着翻译", "换个排版引擎…"]),
         );
         expect(menu()).not.toContain("标为已读");
     });

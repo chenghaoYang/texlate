@@ -133,6 +133,7 @@ beforeEach(() => {
         active_id: "",
         active_model: "",
         cooling: [],
+        service: "missing",
     });
     mocks.getChannelPresets.mockResolvedValue({ presets: [] });
     mocks.putPosition.mockResolvedValue(undefined);

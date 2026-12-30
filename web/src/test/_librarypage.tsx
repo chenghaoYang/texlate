@@ -3,6 +3,7 @@
 import { vi } from "vitest";
 import {
     api,
+    type ChannelsView,
     type Health,
     type LibraryPaper,
     type PaperCard,
@@ -44,6 +45,8 @@ interface Given {
     at?: string;
     /** 服务说自己是什么情形，缺省是这台 Mac 上的 */
     health?: Health;
+    /** 模型渠道，缺省是能译 */
+    channels?: Partial<ChannelsView>;
 }
 
 /** 内存里的「稍后读」；keys 是现在存着的，刚存的在前 */
@@ -83,6 +86,7 @@ export async function openLibrary({
     gone = [],
     at = "#/tasks",
     health = HEALTHY,
+    channels = { service: "ready" },
 }: Given) {
     const rows = Object.entries(tasks).map(([id, { paper: _, ...over }]) =>
         snap(id, { published_rev: 1, title: id.toUpperCase(), ...over }),
@@ -118,7 +122,10 @@ export async function openLibrary({
     const later = savedServer(saved);
     vi.spyOn(api, "health").mockResolvedValue(health);
     vi.spyOn(api, "getSettings").mockResolvedValue({});
-    vi.spyOn(api, "getChannels").mockResolvedValue(EMPTY_CHANNELS);
+    vi.spyOn(api, "getChannels").mockResolvedValue({
+        ...EMPTY_CHANNELS,
+        ...channels,
+    });
     vi.spyOn(api, "slimTasks").mockResolvedValue({
         freed_bytes: 0,
         slimmed: 0,

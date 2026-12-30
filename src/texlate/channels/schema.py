@@ -548,14 +548,23 @@ class PublicChannel(BaseModel):
         )
 
 
+#: 现在能不能译：能；渠道或模型刚出过错正在歇着；还没有填密钥
+Service = Literal["ready", "resting", "missing"]
+
+
 class ChannelsViewResponse(BaseModel):
-    """``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。"""
+    """``GET/PUT /api/channels`` 与 ``POST /api/channels/route`` 响应。
+
+    ``service`` 是现在提交一篇能不能译。选中的渠道可能还没有密钥，没有渠道时环境变量里
+    也可能有，模型歇着时 ``cooling`` 里也没有它，所以由服务判断，界面不自己猜。
+    """
 
     channels: list[PublicChannel]
     route: RouteConfig
     active_id: str
     active_model: str
     cooling: list[str]
+    service: Service
 
 
 class ChannelsPutRequest(BaseModel):

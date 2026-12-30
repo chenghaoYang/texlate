@@ -33,6 +33,7 @@ const channel = (over: Partial<Channel>): Channel =>
     }) as Channel;
 
 const CHANNELS = {
+    service: "ready" as const,
     active_id: "relay",
     active_model: "glm-5.2",
     channels: [
