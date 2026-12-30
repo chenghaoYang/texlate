@@ -111,10 +111,8 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => ({
 
 import { api, ApiError, type ReaderInfo } from "../api/client";
 import PdfPane from "../reader/panes/PdfPane";
-import {
-    createPdfSession,
-    resetPdfWorkersForTest,
-} from "../reader/pdf/pdfSession";
+import { resetPdfWorkersForTest } from "../reader/pdf/openPdf";
+import { createPdfSession } from "../reader/pdf/pdfSession";
 import {
     clearReadingCacheForTest,
     createReaderStore,
