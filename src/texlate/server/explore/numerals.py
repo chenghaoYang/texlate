@@ -104,7 +104,7 @@ class Numeral:
     ``kind`` 是单位的种类，没写单位时为空；``sign`` 只记写明的正负；``step`` 是写到了
     哪一位，``1.53`` 是 0.01，``60`` 当作约数，是 10。``precise`` 指写到三位有效数字，
     多半是实测值，年份和整百整千不算；``telling`` 再加上两位以上的百分数和倍数。
-    ``text`` 是原样的写法，连同单位和正负号。
+    ``part`` 表示写成 1/728，``value`` 是分母。``text`` 是原样的写法，连同单位和正负号。
     """
 
     value: float
@@ -114,6 +114,7 @@ class Numeral:
     step: float = 1.0
     precise: bool = False
     telling: bool = False
+    part: bool = False
     text: str = field(default="", compare=False)
 
     @property
@@ -205,6 +206,7 @@ def _read(match: re.Match[str]) -> Numeral:
         step=10.0 if re.fullmatch(r"\d+0", digits) else 10.0 ** -len(tail),
         precise=precise,
         telling=precise or ratio,
+        part=bool(match["part"]),
         text=match.string[match.start(lead) : match.end()],
     )
 
@@ -212,7 +214,8 @@ def _read(match: re.Match[str]) -> Numeral:
 def stated(wanted: Iterable[Numeral], written: Sequence[Numeral]) -> bool:
     """每个数是否都写着；一个也没有时为假。
 
-    两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。
+    两边都写了单位的，换算后要相等；有一边没写单位，数相同就算。写成 1/728 的，原文要写
+    着 728 倍，只有 728 个样本不算。
     """
     claims = [*wanted]
     return bool(claims) and all(
@@ -263,7 +266,7 @@ def rounded(claim: Numeral, exact: Iterable[Numeral]) -> bool:
     return any(
         abs(claim.full - each.full) <= claim.step * claim.size / 2
         if claim.kind == each.kind
-        else not (claim.kind and each.kind)
+        else not (claim.part or (claim.kind and each.kind))
         and abs(claim.value - each.value) <= claim.step / 2
         for each in exact
     )
@@ -271,6 +274,8 @@ def rounded(claim: Numeral, exact: Iterable[Numeral]) -> bool:
 
 def _same(claim: Numeral, written: Numeral) -> bool:
     if {claim.sign, written.sign} == {"+", "-"}:
+        return False
+    if claim.part and written.kind != "times":
         return False
     if claim.kind and written.kind:
         return claim.kind == written.kind and _equal(claim, written)

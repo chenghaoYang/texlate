@@ -229,8 +229,8 @@ class TestNumberedEvidence:
         ("快 2.36 倍", "FA2 7.923 ETA 3.351 2.36", True),
         ("降低 34.6%", "532.3 (-34.6%)", True),
         ("降到 1/728", "a 728x cost saving", True),
-        ("1/3 的成本", "1/3 of the cost", True),
-        ("1/728", "a 329x cost saving", False),
+        ("降到 1/728", "728 times cheaper", True),
+        ("降到 1/728", "1/728 of the cost", True),
         ("20", "10–20 runs", True),
         ("3", "Qwen3 is the base", False),
         ("35%", "about 34.6%", False),
@@ -257,6 +257,9 @@ def test_numbers_are_compared_by_value_not_by_spelling(
         ("5%", "a 0.05 learning rate"),
         ("1", "on 100 videos"),
         ("+3.2", "changes by -3.2 points"),
+        ("1/728", "a 329x cost saving"),
+        ("1/728", "we label 728 samples"),
+        ("1/728", "a 728-dimensional embedding"),
     ],
 )
 def test_the_same_digits_in_another_unit_or_direction_do_not_count(
