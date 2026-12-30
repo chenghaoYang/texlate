@@ -482,11 +482,16 @@ main.page.headed.wide {
     text-underline-offset: 3px;
 }
 
-/* 换个助手来写：一个推荐的按钮，其余的收进菜单 */
+/* 换个助手来写：一个推荐的按钮，其余的收进菜单；已经换过的只说一句 */
 .ui-switch-assistant {
     display: inline-flex;
     align-items: center;
     gap: var(--gap-3);
+}
+.ui-switch-now {
+    align-self: center;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
 }
 
 /* 点开一份名单换一种看法，如排序、时间范围 */
@@ -932,8 +937,14 @@ main.page.headed.wide {
 }
 .ui-empty-actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: var(--gap-2);
     margin-top: var(--gap-3);
+}
+/* 按钮还在正中，这一句写在它下面 */
+.ui-empty-actions > .ui-switch-now {
+    flex-basis: 100%;
 }
 
 /* ---------- 论文条目与封面 ---------- */

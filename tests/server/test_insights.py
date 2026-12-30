@@ -550,7 +550,7 @@ def test_questions_need_no_reading_and_a_retry_replaces_the_failed_turn(
     assert paper.get()["reading"] is None
     paper.post("ask", "比谁快?")
     paper.wait(lambda s: s["thread"][-1]["status"] == "done")
-    assert "问: 多快?\n答: 532.3 ms。" in agent.prompts[-1]
+    assert "问：多快?\n答：532.3 ms。" in agent.prompts[-1]
 
 
 def test_asking_again_keeps_the_half_answer_until_a_new_one_has_begun(
