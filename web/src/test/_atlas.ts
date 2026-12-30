@@ -94,6 +94,7 @@ export function sketch({
             text: "",
             question: "",
             papers: [],
+            evidence: [],
             ...gap,
         })),
     };

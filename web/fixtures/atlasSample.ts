@@ -226,6 +226,7 @@ function atlasOf(count: number): Atlas {
                 papers: [...ends(clusters[0].id), ...ends(cluster.id)].map(
                     ({ key }) => key,
                 ),
+                evidence: [],
             })),
     };
 }
