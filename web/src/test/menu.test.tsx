@@ -83,6 +83,26 @@ describe("右键菜单", () => {
         vi.restoreAllMocks();
     });
 
+    it("从对话框里弹出的菜单也在对话框里，Esc 只收菜单", () => {
+        mountToBody(() => <MenuHost />);
+        const dialog = document.createElement("dialog");
+        dialog.open = true;
+        dialog.innerHTML = "<p><button>下载…</button></p>";
+        document.body.append(dialog);
+        showMenu(dialog.querySelector("button")!, [item("译文 PDF")]);
+        const menu = dialog.querySelector(".ui-menu")!;
+        expect(menu).not.toBeNull();
+        const e = new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+        });
+        menu.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(true);
+        expect(names()).toEqual([]);
+        dialog.remove();
+    });
+
     it("系统菜单返回的序号对应过滤之后的那一项", async () => {
         const open = item("打开");
         const postMessage = vi.fn().mockResolvedValue(0);
