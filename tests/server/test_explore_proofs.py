@@ -172,6 +172,13 @@ def test_inferences_and_suggestions_may_name_sizes_of_their_own() -> None:
     assert _block(advice | {"tone": "warning"}) is None
 
 
+def test_prices_are_not_mistaken_for_formulas() -> None:
+    assert _prose("每题 $8，另一篇 $4,096[E1]。")
+    assert _prose("每题 $6，另一篇 $4,096[E1]。") == ""
+    # 公式里的小数目不查。
+    assert _prose("取$k=6$时快2.3倍[E1]。")
+
+
 def test_figure_numbers_and_dates_are_not_results() -> None:
     text = "2025年3月的TreeDraft见图4和第3.2节[E1]。"
     assert _prose(text) == "2025年3月的TreeDraft见图4和第3.2节[1]。"

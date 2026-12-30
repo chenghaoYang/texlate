@@ -33,7 +33,8 @@ _LABELS: Final = re.compile(
     r"(?:\.\d+)*|\d+(?:\.\d+)+\s?节|(?:19|20)\d\d\s?年(?:\s?\d{1,2}\s?月)?(?:\s?\d{1,2}\s?日)?"
     r"|(?<!\d)\d{1,2}\s?月(?:\s?\d{1,2}\s?日)?"
 )
-_FORMULA: Final = re.compile(r"\$[^$]+\$")
+#: 和界面认公式的办法一样：美元符号内侧不留空格，「$5 和 $6」是价钱
+_FORMULA: Final = re.compile(r"\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$(?!\d)")
 #: 自己说明了是算出来的那半句，读者不会当成论文写的
 _COMPUTED: Final = re.compile(
     r"[^。；;]*(?:推算|估算|换算|折算|estimated|extrapolated)[^。；;]*", re.IGNORECASE
