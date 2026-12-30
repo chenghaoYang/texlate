@@ -31,6 +31,7 @@ import {
     parse,
     parseInline,
     seat,
+    signed,
     text,
     tighten,
     type CiteToken,
@@ -300,17 +301,22 @@ function Settled(props: { class?: string; children: JSX.Element }) {
 /** 成段的正文 */
 export function Rich(props: {
     text: string;
+    /** 正文里的 [1]、[2] 指的出处 */
     cites?: readonly Cite[];
+    /** 整段话的出处，跟在末尾 */
+    cite?: Cite | null;
     class?: string;
 }) {
     return (
         <Show when={props.text} keyed>
             {(text) => {
-                const tokens = arrange(parse(text));
+                const cites = [props.cites ?? [], props.cite ?? []].flat();
+                const written = parse(text);
+                const tokens = arrange(
+                    props.cite ? signed(written, cites.length) : written,
+                );
                 return (
-                    <Sources.Provider
-                        value={resolve(tokens, props.cites ?? [])}
-                    >
+                    <Sources.Provider value={resolve(tokens, cites)}>
                         <Settled class={props.class}>
                             <Runs tokens={tokens} />
                         </Settled>

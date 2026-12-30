@@ -245,8 +245,7 @@ function writer(context: BlockSurroundings) {
                     ({ symbol, meaning }) => `$${symbol}$${s.colon}${meaning}`,
                 ),
             ),
-            text,
-            foot([], cite),
+            text ? text + after(cite) : foot([], cite),
         ],
         explorer: (block) => [
             heading(block.title),
