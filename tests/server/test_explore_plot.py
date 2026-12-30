@@ -191,6 +191,33 @@ def test_the_unit_may_stand_in_the_header_the_cell_or_the_caption(
     assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
 
 
+@pytest.mark.parametrize(
+    ("row", "label"),
+    [
+        (r"w/o recall & 77.0 & 101\\", "w/o recall"),
+        (r"b. Gamma & 77.0 & 101\\", "Gamma"),
+        (r"Gamma$_2$ & 77.0 & 101\\", "Gamma2"),
+    ],
+)
+def test_a_name_is_read_as_the_reader_sees_it(
+    tmp_path: Path, row: str, label: str
+) -> None:
+    draft = drawn(tmp_path, table("lcc", HEAD, BODY + row))
+    assert (label, "77.0%") in shown(draft)
+
+
+def test_what_the_methods_were_trained_on_does_not_keep_them_apart(
+    tmp_path: Path,
+) -> None:
+    head = r"Method & Training data & Acc. (\%) & Latency (ms)\\"
+    body = (
+        r"Alpha & LAION & 61.2 & 412\\ Beta & COCO & 70.4 & 388\\"
+        r" TreeDraft & CC3M & 81.2 & 95\\"
+    )
+    draft = drawn(tmp_path, table("llcc", head, body))
+    assert shown(draft) == [("Alpha", "61.2%"), ("Beta", "70.4%"), (NAME, "81.2%")]
+
+
 def test_a_table_may_have_no_header_at_all(tmp_path: Path) -> None:
     bare = r"""\begin{table}\caption{Accuracy of all methods.}\begin{tabular}{l%s}\toprule
     Alpha & 61.2\%% %s\\ Beta & 70.4\%% %s\\ TreeDraft & 81.2\%% %s\\
@@ -1340,6 +1367,40 @@ HOSTILE: dict[str, tuple[str, str | Stat, str]] = {
         Stat(value="81.2", unit="%", label="稀疏度", note="另一处是 95.9%"),
         "TreeDraft 81.2 95.9",
     ),
+    "a level told as points gained": (
+        table("lcc", HEAD, ROWS),
+        Stat(value="81.2", unit="个百分点", label="准确率", note="时延 95 ms"),
+        "TreeDraft 81.2 95",
+    ),
+    "a benchmark named like the method": (
+        table("lcc", HEAD.replace("Method", ""), ROWS, "The TreeDraft benchmark."),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "the baselines without the method they are compared with": (
+        table(
+            "lcc",
+            HEAD.replace("Method", "Baseline methods"),
+            ROWS.replace("TreeDraft", "Gamma"),
+        ),
+        CLAIM,
+        "Gamma 81.2 95",
+    ),
+    "a quantity among the methods": (
+        table("lcc", HEAD, ROWS + r"Beta latency & 77.0 & 101\\"),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
+    "a column of settings": (
+        table("lcc", r"Method & Value & Latency (ms)\\", ROWS),
+        Stat(value="81.2", label="得分", note="时延 95 ms"),
+        "TreeDraft 81.2 95",
+    ),
+    "a name broken over two rows": (
+        table("lcc", HEAD, r"AIRA & &\\ -dojo & 60.2 & 410\\" + ROWS),
+        CLAIM,
+        "TreeDraft 81.2 95",
+    ),
     "tokens a second told as milliseconds": (
         table("lcc", r"Method & Acc. (\%) & Tok/s\\", ROWS.replace("95", "95.5")),
         MS,
@@ -1447,6 +1508,8 @@ def test_what_cannot_be_compared_is_not_drawn(
         r"Average & 70.9 & 298\\",
         r"Overall & 70.9 & 298\\",
         r"Gap & 10.8 & 293\\",
+        r"TreeDraft $-$ Beta & 10.8 & 293\\",
+        r"Alpha / TreeDraft & 0.8 & 4.3\\",
         r"\multicolumn{3}{l}{\footnotesize * Reported by Li et al.}\\",
     ],
 )
