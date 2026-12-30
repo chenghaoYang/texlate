@@ -10,18 +10,29 @@ export const s = pick(
             n ? `逐字见于第 ${n} 页` : "逐字见于摘要",
         numbersIn: (n: number) =>
             n > 1 ? "这几个数都印在引文里" : "这个数印在引文里",
-        numberOut: "这个数不在引文里",
-        otherRow: "这个数在引文里，但说的像是别的一项",
+        numbersOnPage: (n: number) =>
+            n > 1 ? "这几个数都印在这一页上" : "这个数印在这一页上",
         saidIn: "说到的数也印在引文里",
-        lacks: (numbers: string[]) =>
-            `引文里没有 ${numbers.slice(0, 3).join("、")}` +
-            (numbers.length > 3 ? ` 等 ${numbers.length} 个数` : ""),
+        but: (reason: string) => `，但${reason}`,
+        /** 数和引文怎样对不上。只有一个数、不必指明时不写 name */
+        why: {
+            unit: (written: string, name: string) =>
+                `${name && `“${name}”`}单位不同，引文里写的是 ${written}`,
+            sign: (written: string, name: string) =>
+                `${name && `“${name}”`}正负相反，引文里写的是 ${written}`,
+            row: (name: string) =>
+                `引文里的${name ? ` ${name} ` : "这个数"}说的像是别的一项`,
+            absent: (name: string) =>
+                `引文里没有${name ? ` ${name}` : "这个数"}`,
+            page: (name: string) =>
+                `${name ? `${name} ` : "这个数"}不在这句里，印在同一页别处`,
+        },
         chartPrinted: (n: number | null) =>
             n ? `图中的数都印在第 ${n} 页` : "图中的数都见于摘要",
         dataFrom: (n: number | null) =>
             n ? `数据来自第 ${n} 页` : "数据来自摘要",
         moreQuotes: (n: number) => `还有 ${n} 句在同一页`,
-        omitted: (n: number) => `还有 ${n} 项没有列出来`,
+        omitted: (n: number) => `另有 ${n} 项没有列出`,
         allFrom: "均见",
         missing: "没找到出处",
         notInPaper: "没在原文里找到这句",
@@ -118,13 +129,24 @@ export const s = pick(
             n > 1
                 ? "and every number is in the quote"
                 : "and the number is in the quote",
-        numberOut: "but the number isn’t in the quote",
-        otherRow:
-            "and the number is in it, but it seems to be about another item",
+        numbersOnPage: (n: number) =>
+            n > 1
+                ? "and every number is on the page"
+                : "and the number is on the page",
         saidIn: "and the numbers are in the quote",
-        lacks: (numbers: string[]) =>
-            `but it doesn’t contain ${numbers.slice(0, 3).join(", ")}` +
-            (numbers.length > 3 ? ` and ${numbers.length - 3} more` : ""),
+        but: (reason: string) => `, but ${reason}`,
+        why: {
+            unit: (written: string, name: string) =>
+                `${name ? `“${name}” has a different unit` : "the unit differs"}: the quote says ${written}`,
+            sign: (written: string, name: string) =>
+                `${name ? `“${name}” has the opposite sign` : "the sign is opposite"}: the quote says ${written}`,
+            row: (name: string) =>
+                `${name || "the number"} in the quote seems to be about another item`,
+            absent: (name: string) =>
+                `the quote doesn’t contain ${name || "this number"}`,
+            page: (name: string) =>
+                `the quote leaves out ${name || "this number"}, printed elsewhere on the page`,
+        },
         chartPrinted: (n: number | null) =>
             `Every number shown is printed ${n ? `on page ${n}` : "in the abstract"}`,
         dataFrom: (n: number | null) =>

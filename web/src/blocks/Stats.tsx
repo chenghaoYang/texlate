@@ -69,7 +69,6 @@ export default function Stats(props: { block: StatsBlock }) {
                                         text={item.label}
                                         cite={item.note ? undefined : own()}
                                         about="number"
-                                        says={item.value}
                                     />
                                 </p>
                                 <Show when={item.note}>
@@ -78,7 +77,6 @@ export default function Stats(props: { block: StatsBlock }) {
                                             text={item.note}
                                             cite={own()}
                                             about="number"
-                                            says={item.value}
                                             beside={[item.label]}
                                         />
                                     </p>

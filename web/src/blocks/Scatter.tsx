@@ -161,7 +161,6 @@ export default function Scatter(props: { block: ScatterBlock }) {
             name: `${props.block.y_label} ${num(point.y, yDigits())} · ${props.block.x_label} ${xText(point.x)}`,
             note: edge().includes(focus.at()) ? s.onFrontier : undefined,
             cite: point.cite,
-            says: `${point.x} ${point.y}`,
         };
     };
     const order = createMemo(() => {

@@ -256,12 +256,13 @@ it("窄处名字和出处会把条挤没时写到条的上面，够宽时仍在�
     expect(beside()).toBe(2);
 });
 
-it("各行出处不同时，数据表里另有一列写着出自哪里", async () => {
-    await draw(backed({}, { page: 9, numbers: false }, LOST));
+it("各行出处不同时，数据表里另有一列写着出自哪里，对不上的写明怎样对不上", async () => {
+    const unit = { text: "41 倍", written: "41%", why: "unit" as const };
+    await draw(backed({}, { page: 9, numbers: false, said: [unit] }, LOST));
     expect((await table()).map((row) => row.at(-1))).toEqual([
         s.source,
         "p.3",
-        `p.9 ${s.mismatch}`,
+        `p.9 ${s.why.unit("41%", "")}`,
         s.missing,
     ]);
 });

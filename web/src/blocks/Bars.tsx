@@ -161,12 +161,7 @@ export default function Bars(props: { block: BarsBlock }) {
     const source = (bar: Bar) => (
         <Show when={own(bar)}>
             {(cite) => (
-                <CiteChip
-                    cite={cite()}
-                    about="number"
-                    says={`${bar.value}`}
-                    beside={beside(bar)}
-                />
+                <CiteChip cite={cite()} about="number" beside={beside(bar)} />
             )}
         </Show>
     );

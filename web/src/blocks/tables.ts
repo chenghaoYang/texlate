@@ -25,22 +25,16 @@ import {
 import { distinct } from "./plot";
 import { s } from "./strings";
 
-/** 一行的数和它们的出处 */
-export interface RowSource {
-    cite: Cite | null;
-    says: string;
-}
-
 export interface DataTable {
     columns: string[];
     rows: string[][];
     /** 每行的数各自出自哪里；都出自一处的写在图下，这里就没有 */
-    sources?: RowSource[];
+    sources?: (Cite | null)[];
 }
 
-const apart = (sources: RowSource[]): RowSource[] | undefined => {
-    const { common, some } = sourcing(sources.map(({ cite }) => cite));
-    return some && !common ? sources : undefined;
+const apart = (cites: (Cite | null)[]): (Cite | null)[] | undefined => {
+    const { common, some } = sourcing(cites);
+    return some && !common ? cites : undefined;
 };
 
 /** 没有值的格子 */
@@ -60,9 +54,7 @@ export function barsTable({ items, unit }: BarsBlock): DataTable {
             bare(label),
             num(value, digits),
         ]),
-        sources: apart(
-            bars.map(({ cite, value }) => ({ cite, says: `${value}` })),
-        ),
+        sources: apart(bars.map(({ cite }) => cite)),
     };
 }
 
@@ -101,9 +93,7 @@ export function scatterTable(block: ScatterBlock): DataTable {
             calendar ? String(x) : num(x, across),
             num(y, up),
         ]),
-        sources: apart(
-            points.map(({ cite, x, y }) => ({ cite, says: `${x} ${y}` })),
-        ),
+        sources: apart(points.map(({ cite }) => cite)),
     };
 }
 

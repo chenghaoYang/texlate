@@ -101,12 +101,16 @@ describe("图写成它背后的数据", () => {
         );
     });
 
-    it("数和引文对不上的写明，不和没有出处混在一起", () => {
-        const loose = { ...cite("a", 3), numbers: false };
+    it("数和引文对不上的写明是怎样对不上，不和没有出处混在一起", () => {
+        const loose: Cite = {
+            ...cite("a", 3),
+            numbers: false,
+            said: [{ text: "2 ms", written: "−2 ms", why: "sign" }],
+        };
         const text = write(bars(cite("a", 3), loose, null));
         expect(text.split("\n").slice(4, 7)).toEqual([
             "| 甲 | 1 | p.3 |",
-            "| 乙 | 2 | p.3，数和引文对不上 |",
+            "| 乙 | 2 | p.3，正负相反，引文里写的是 −2 ms |",
             "| 丙 | 3 | 没找到出处 |",
         ]);
     });
@@ -114,7 +118,7 @@ describe("图写成它背后的数据", () => {
     it("只留了前面几项的，表下说明还有几项", () => {
         const text = write({ ...bars(null, null), omitted: 3 });
         expect(text.split("\n").at(-1)).toBe(
-            "越低越好；同一张卡；还有 3 项没有列出来",
+            "越低越好；同一张卡；另有 3 项没有列出",
         );
     });
 

@@ -13,7 +13,7 @@ import Heading from "./Heading";
 import PaperName from "./PaperName";
 import { Inline } from "./Rich";
 import {
-    backedIn,
+    aboutOf,
     createSheet,
     gridTable,
     markOf,
@@ -39,7 +39,7 @@ function Head(props: { column: Column }) {
 function Cell(props: { sheet: Sheet; x: number; y: number }) {
     const cell = () => props.sheet.cell(props.x, props.y);
     const cite = () => props.sheet.cite(props.x, props.y);
-    const backed = () => backedIn(cell()?.text ?? "");
+    const about = () => aboutOf(cell()?.text ?? "");
     const naming = () => props.sheet.naming(props.x, props.y);
     const numeric = () => props.sheet.numeric(props.x);
     return (
@@ -59,7 +59,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                     <Inline
                         text={cell()!.text}
                         cite={cite()}
-                        {...backed()}
+                        about={about()}
                         {...naming()}
                     />
                 }
@@ -84,7 +84,7 @@ function Cell(props: { sheet: Sheet; x: number; y: number }) {
                                     {(cite) => (
                                         <CiteChip
                                             cite={cite()}
-                                            {...backed()}
+                                            about={about()}
                                             {...naming()}
                                         />
                                     )}
