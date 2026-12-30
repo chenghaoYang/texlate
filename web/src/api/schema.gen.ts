@@ -213,6 +213,11 @@ export interface components {
       type: "bars";
       unit: string;
     };
+    Beside: {
+      label: string;
+      shown: string;
+      values: number[];
+    };
     CalloutBlock: {
       cites: components["schemas"]["Cite"][];
       text: string;
@@ -310,6 +315,12 @@ export interface components {
       babeldoc: boolean;
       "hjfy-pdflatex": boolean;
       xelatex: boolean;
+    };
+    CoverValue: {
+      label: string;
+      lead: boolean;
+      shown: string;
+      value: number;
     };
     DiscoverCategory: {
       custom_categories: components["schemas"]["DiscoverTopic"][];
@@ -1406,6 +1417,7 @@ export interface components {
     };
     Story: {
       art: components["schemas"]["Art"];
+      beside: components["schemas"]["Beside"] | null;
       blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
       by: "local" | "agent";
       dek: string;
@@ -1415,6 +1427,7 @@ export interface components {
       minutes: number;
       papers: string[];
       title: string;
+      values: components["schemas"]["CoverValue"][];
     };
     TableBlock: {
       columns: components["schemas"]["TableColumn"][];

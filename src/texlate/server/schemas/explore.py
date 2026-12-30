@@ -104,8 +104,32 @@ class PaperCard(_Out):
         return short_title(self, "zh")
 
 
+class CoverValue(_Out):
+    """封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。"""
+
+    label: str
+    value: float = Field(ge=0)
+    shown: str
+    lead: bool = False
+
+
+class Beside(_Out):
+    """和台阶对照的另一组数，单位、个数、次序都与 ``Story.values`` 一致。
+
+    ``shown`` 是标题那一级对应的写法。
+    """
+
+    label: str
+    values: list[float]
+    shown: str
+
+
 class Story(_Out):
-    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。"""
+    """今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。
+
+    ``values`` 是标题里那个数所在的一组，取自论文的同一张表，单位相同，从零起线性画；
+    恰有一个 ``lead``，就是标题说的那个。没有这样一组数时为空，封面照常画。
+    """
 
     id: str
     format: Literal["cover", "thread", "versus", "gap", "number", "question", "primer"]
@@ -116,6 +140,8 @@ class Story(_Out):
     art: Art
     papers: list[str]
     blocks: list[Block] = Field(default_factory=list)
+    values: list[CoverValue] = Field(default_factory=list, max_length=6)
+    beside: Beside | None = None
     by: Literal["local", "agent"] = "local"
 
 

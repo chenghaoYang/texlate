@@ -1300,6 +1300,33 @@
         "title": "BarsBlock",
         "type": "object"
       },
+      "Beside": {
+        "description": "和台阶对照的另一组数，单位、个数、次序都与 ``Story.values`` 一致。\n\n``shown`` 是标题那一级对应的写法。",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "values",
+          "shown"
+        ],
+        "title": "Beside",
+        "type": "object"
+      },
       "CalloutBlock": {
         "description": "提示：洞见、风险、疑问或可做的事。``text`` 与 ``cites`` 的写法同正文。",
         "properties": {
@@ -1880,6 +1907,37 @@
           "babeldoc"
         ],
         "title": "CompilerAvailability",
+        "type": "object"
+      },
+      "CoverValue": {
+        "description": "封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lead": {
+            "default": false,
+            "title": "Lead",
+            "type": "boolean"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "value": {
+            "minimum": 0.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "shown",
+          "lead"
+        ],
+        "title": "CoverValue",
         "type": "object"
       },
       "DiscoverCategory": {
@@ -8430,10 +8488,20 @@
         "type": "object"
       },
       "Story": {
-        "description": "今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。",
+        "description": "今日刊的一则故事；``by`` 说明由本机规则编排还是模型撰写。\n\n``values`` 是标题里那个数所在的一组，取自论文的同一张表，单位相同，从零起线性画；\n恰有一个 ``lead``，就是标题说的那个。没有这样一组数时为空，封面照常画。",
         "properties": {
           "art": {
             "$ref": "#/components/schemas/Art"
+          },
+          "beside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Beside"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "blocks": {
             "items": {
@@ -8561,6 +8629,14 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/CoverValue"
+            },
+            "maxItems": 6,
+            "title": "Values",
+            "type": "array"
           }
         },
         "required": [
@@ -8573,6 +8649,8 @@
           "art",
           "papers",
           "blocks",
+          "values",
+          "beside",
           "by"
         ],
         "title": "Story",
