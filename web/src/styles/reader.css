@@ -8,7 +8,7 @@
     min-height: 0;
 }
 
-/* 压在纸面上的东西用纸的颜色，见 reader/chrome/onPaper.ts */
+/* 压在纸面上的东西用纸的颜色，见 theme/onPaper.ts */
 .on-paper {
     --paper: var(--page-bg-color);
     --paper-2: var(--page-chip);
@@ -18,6 +18,7 @@
     --ink-3: var(--page-fg-3);
     --line: var(--page-line);
     --line-strong: color-mix(in srgb, var(--page-fg) 30%, var(--page-bg-color));
+    --accent: var(--page-accent-fill);
     --accent-text: var(--page-accent);
     --danger: var(--page-danger);
 }
@@ -28,6 +29,10 @@
     display: flex;
     min-height: 0;
     background: var(--gutter);
+}
+/* 重排与精读整页是一张纸，正文还没画出来的一瞬也不露出纸外的底色 */
+.panes.sheet {
+    background: var(--page-bg-color);
 }
 .panes.swapped {
     flex-direction: row-reverse;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// PDF 纯几何句级叠加层（SentMapIndex / PdfSentOverlay / createPdfAlignBinding）与暗色 Blender 红字回归测试。
+// PDF 纯几何句级叠加层（SentMapIndex / PdfSentOverlay / createPdfAlignBinding）的测试。
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -23,7 +23,6 @@ import type { NavController } from "../reader/state/navController";
 import type { CommandBus } from "../reader/state/commandBus";
 import type { PaneHandle } from "../reader/pdf/pdfAnchors";
 import type { Pos } from "../reader/logic/alignment";
-import { Blender } from "../reader/pdf/blender";
 
 const rectOf = (left: number, top: number, width: number, height: number) =>
     ({
@@ -772,74 +771,5 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
         dispose();
         enFx.overlay.dispose();
         zhFx.overlay.dispose();
-    });
-});
-
-// ================================================================ 4. Blender 暗主题红字修复
-
-describe("Blender 暗主题彩色文字亮度修复", () => {
-    const relLum = (hex: string): number => {
-        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
-        if (!m) throw new Error(`unexpected color: ${hex}`);
-        const [r, g, b] = [m[1]!, m[2]!, m[3]!].map((s) => parseInt(s, 16));
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-
-    it("深色纸面（#1e1e1e）上的暗红文字（#8b0000）经 Blender 转换后显著提亮而非压暗", () => {
-        let appliedFill = "#000000";
-        const ctx = {
-            canvas: { width: 800, height: 1000 },
-            globalAlpha: 1,
-            get fillStyle() {
-                return appliedFill;
-            },
-            set fillStyle(v: string) {
-                appliedFill = v;
-            },
-            get strokeStyle() {
-                return appliedFill;
-            },
-            set strokeStyle(_v: string) {},
-            save() {},
-            restore() {},
-            beginPath() {},
-            moveTo() {},
-            lineTo() {},
-            bezierCurveTo() {},
-            quadraticCurveTo() {},
-            arc() {},
-            closePath() {},
-            rect() {},
-            fillRect() {},
-            strokeRect() {},
-            fill() {},
-            stroke() {},
-            fillText() {},
-            strokeText() {},
-            drawImage() {},
-            getImageData: (_x: number, _y: number, w: number, h: number) => ({
-                data: new Uint8ClampedArray(w * h * 4),
-                width: w,
-                height: h,
-            }),
-            putImageData() {},
-            getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
-        } as unknown as CanvasRenderingContext2D;
-
-        const b = new Blender(ctx, {
-            background: "#1e1e1e",
-            foreground: "#d4d4d4",
-        });
-        b.pageWidth = 800;
-        b.pageHeight = 1000;
-
-        ctx.fillStyle = "#8b0000";
-        ctx.fillText("Red label", 100, 100);
-        const origLum = relLum("#8b0000");
-        const outLum = relLum(appliedFill);
-        // 修复前 adjustColorForVisibility 参数传反，暗红会被压暗；修复后必须显著提亮以保证深色纸面可读
-        expect(outLum).toBeGreaterThan(origLum + 40);
-        expect(outLum).toBeGreaterThan(80);
-        b.detach();
     });
 });

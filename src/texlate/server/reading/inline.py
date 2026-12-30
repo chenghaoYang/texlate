@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from texlate.core.nets import PH_RX
 from texlate.latex.chars import strip_brace_comments
+from texlate.server.reading.counters import Count, fill
 from texlate.server.reading.fragments import (
     LITERAL,
     Chunk,
@@ -81,7 +82,7 @@ class InlineReader:
         ph: Mapping[str, str] | None = None,
         equations: Mapping[str, Sequence[str]] | None = None,
         chunks: Mapping[str, Chunk] | None = None,
-        counts: Mapping[str, str] | None = None,
+        counts: Mapping[str, Count] | None = None,
     ) -> list[Inline]:
         r"""只还原内容，不写引用文字，供拼进更大的一段后一起收尾。
 
@@ -90,11 +91,9 @@ class InlineReader:
         这里的取值，用来写出 ``\thefinding``。
         """
         table, numbered = dict(ph or {}), equations or {}
-        for key in numbered:  # 注释里的换行会让公式多出一行，编号跟着错位
-            table[key] = expand(strip_brace_comments(table[key]), self.macros)
-        text = expand(unmask(tex, table, numbered), self.macros)
-        for name, value in (counts or {}).items():
-            text = re.sub(rf"\\the{name}(?![A-Za-z@])", value, text)
+        for key in numbered:
+            table[key] = self.formula(table[key])
+        text = fill(expand(unmask(tex, table, numbered), self.macros), counts or {})
         known = Known(
             table,
             self.labels,
@@ -104,6 +103,13 @@ class InlineReader:
             self.cites_in_text,
         )
         return _merge(parse(Cursor(text, known)))
+
+    def formula(self, tex: str) -> str:
+        r"""公式占位符的内容，展开 ``\be … \ee`` 一类的简写，才看得出是哪种环境。
+
+        注释一并去掉：里面的换行会让公式多出一行，编号跟着错位。
+        """
+        return expand(strip_brace_comments(tex), self.macros)
 
     def finish(self, parts: list[Inline], lang: Lang) -> list[Inline]:
         """写出引用文字，去掉中文里多余的空格与首尾空格。"""
@@ -126,15 +132,15 @@ class InlineReader:
             if part.get("children"):
                 continue
             found = [self.labels.get(key) for key in wanted]
-            name, numbers = ref_text(style, found, lang)
+            name, numbers, others = ref_text(style, found, lang)
             before, after = _around(parts, index)
             said = _KIND_WORD.search(before)
-            if said is None or not _fits(said[0], found):
-                part["text"] = named(name, numbers)
+            if said is None or not _fits(said[0], next(filter(None, found), None)):
+                part["text"] = named(name, numbers) + others
                 continue
             closing = _AFTER_NUMBER.match(after)
             tail = closing[0] if closing and _closes(said[0], closing[0]) else ""
-            part["text"] = f"{said[0]}{numbers}{tail}"
+            part["text"] = f"{said[0]}{numbers}{tail}{others}"
             parts[index - 1] = before[: said.start()]
             if tail:
                 parts[index + 1] = after[len(tail) :]
@@ -150,12 +156,11 @@ def _around(parts: list[Inline], index: int) -> tuple[str, str]:
     )
 
 
-def _fits(word: str, labels: Sequence[Label | None]) -> bool:
+def _fits(word: str, label: Label | None) -> bool:
     """「提示格式（3）」末字碰巧也是叫法；与标签的种类对不上就不算叫法。"""
-    kinds = {label.kind for label in labels if label}
     start = word.lower()
     said = next((kind for kind, w in _KIND_OF.items() if start.startswith(w)), None)
-    return not kinds or said is None or bool(kinds & {said, "sub"})
+    return label is None or said in {None, label.kind}
 
 
 def _closes(opening: str, closing: str) -> bool:

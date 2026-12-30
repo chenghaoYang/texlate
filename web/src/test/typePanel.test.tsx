@@ -3,7 +3,6 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import TypeButton from "../reader/type/TypeButton";
 import { menuSummary } from "../shell/menubar";
 import { registerFaces } from "../typography/faces";
 import {
@@ -19,6 +18,7 @@ import {
     type LongText,
 } from "../typography/settings";
 import { ty } from "../typography/strings";
+import TypeButton from "../typography/TypeButton";
 import TypeSettings from "../typography/TypeSettings";
 import { bindCommandKeys, commandSets, type Command } from "../ui/commands";
 import { $$, choose, press, text } from "./_dom";
@@ -94,11 +94,11 @@ describe("「Aa」面板", () => {
         expect(view()).toBe("side");
     });
 
-    it("眼前的长文只管字，就不给行宽、段落、纸色和焦点模式", async () => {
-        const LAYOUT = [ty.measure, ty.paragraph, ty.align, ty.paper, ty.focus];
+    it("眼前的长文只管字，就不给行宽、段落和焦点模式，纸色照样能选", async () => {
+        const LAYOUT = [ty.measure, ty.paragraph, ty.align, ty.focus];
         await open();
         await choose(ty.custom);
-        expect(offers(ty.line)).toBe(true);
+        expect([ty.line, ty.paper].map(offers)).toEqual([true, true]);
         expect(LAYOUT.filter(offers)).toEqual([]);
         showPage({ layout: () => true });
         expect(LAYOUT.filter(offers)).toEqual(LAYOUT);

@@ -118,6 +118,8 @@ const ALIGNED = /^(?:align|alignat|xalignat|flalign|eqnarray)$/;
 const STACKED = /^(?:gather|multline)$/;
 const INTERTEXT = /\\(?:short)?intertext\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g;
 const TOKEN = /\\(begin|end)\b|\\.|[{}&]/gs;
+/** 不带星号时 KaTeX 会自己从 1 编起，和论文里的编号对不上 */
+const SELF_NUMBERED = /\\(begin|end)\s*\{(align|alignat|gather|equation)\}/g;
 
 /** `a &=& b` 有三列，`align` 里只要一个对齐点，去掉第二个 */
 function twoColumns(tex: string): string {
@@ -134,7 +136,9 @@ function twoColumns(tex: string): string {
 /** 整个公式块的写法。一律用不自动编号的环境，论文里的编号写在行末 */
 export function displayTex({ env, rows }: Formula): string {
     const lines = rows.map(({ tex, number }) => {
-        let line = tex.replace(INTERTEXT, "&\\text{$1}\\\\");
+        let line = tex
+            .replace(INTERTEXT, "&\\text{$1}\\\\")
+            .replace(SELF_NUMBERED, "\\$1{$2*}");
         if (env === "alignat" || env === "xalignat")
             line = line.replace(/^\s*\{\d+\}/, "");
         if (env === "eqnarray") line = twoColumns(line);

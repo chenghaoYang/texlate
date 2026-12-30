@@ -112,7 +112,7 @@ export async function openDesk(
     const stages = vi.spyOn(staging, "createStage");
     const names = vi.spyOn(naming, "createNames");
     const survey = surveyOf(atlas);
-    const { chart, home } = survey;
+    const { chart } = survey;
     if (!resume)
         createRoot((dispose) => {
             const { setLens, showAll } = createModel(() => chart);
@@ -144,7 +144,7 @@ export async function openDesk(
     const stage = () => stages.mock.results.at(-1)!.value as Stage;
     if (!resume && !focus) {
         const { camera } = stage();
-        camera.fly(camera.framing(home.box), true);
+        camera.fly(camera.home(), true);
     }
     await pass();
     /** 这篇此刻在屏幕上的位置 */

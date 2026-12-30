@@ -41,7 +41,7 @@ export default function Field(props: {
     const open = () => focused() && props.finder.hits().length > 0;
 
     const pick = (hit: Hit) => {
-        take([hit.arxivId]);
+        take([hit]);
         props.finder.clear();
     };
     const onKeyDown = (e: KeyboardEvent) => {

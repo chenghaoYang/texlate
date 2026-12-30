@@ -23,13 +23,16 @@ export interface MathTex {
 
 const ANN_SEL = "annotation[encoding='application/x-tex']";
 
+/** 重排稿把论文里的编号排成 `\\tag*{(3)}`，抄出来用通常的写法 */
+const OWN_TAG = /\\tag\*\{\(([^{}]*)\)\}/g;
+
 /** alttext → annotation[x-tex] 两路同步提取（无懒载）。 */
 export function mathTexSync(el: Element | null): MathTex | null {
     if (!el) return null;
     const alt = el.getAttribute("alttext");
     if (alt && alt.trim()) return { tex: alt, approx: false };
     const ann = el.matches(ANN_SEL) ? el : el.querySelector(ANN_SEL);
-    const t = ann?.textContent?.trim();
+    const t = ann?.textContent?.trim().replace(OWN_TAG, "\\tag{$1}");
     return t ? { tex: t, approx: false } : null;
 }
 

@@ -18,8 +18,10 @@ vi.mock("../api/client", async (original) =>
 vi.mock("../reader/panes/PdfPane", async () => ({
     default: (await import("./_readerkit")).mkPaneStub("pdf-pane-stub"),
 }));
+vi.mock("../insight/Insight", () => ({ default: () => null }));
 
 import { ApiError, type DocBlock } from "../api/client";
+import { setColumnOpen } from "../insight/column";
 import { resetRouterForTest } from "../router";
 import ReaderShell from "../reader/ReaderShell";
 import { s } from "../reader/chrome/strings";
@@ -230,6 +232,7 @@ describe("纸与界面一深一浅", () => {
             uiTheme.set(scheme);
             paperTheme.set("auto");
         }
+        setColumnOpen(false);
     });
 
     it("压在纸上的工具栏和窗格随纸走，不看界面外观", async () => {
@@ -243,7 +246,7 @@ describe("纸与界面一深一浅", () => {
         expect(looks()).toEqual(["light", "light"]);
     });
 
-    it("工具栏不盖在纸上时用界面的颜色，精读也是", async () => {
+    it("看 PDF 时工具栏用界面的颜色，精读整页连同工具栏都是纸", async () => {
         paperTheme.set("night");
         mocks.reader.mockResolvedValue(
             pdfInfo(TID, { reading: { mode: "split" } }),
@@ -251,7 +254,30 @@ describe("纸与界面一深一浅", () => {
         mountToBody(() => <ReaderShell taskId={TID} />);
         await vi.waitFor(() => expect($$(".pane-slot")).toHaveLength(2));
         expect(looks()).toEqual(["界面", "dark"]);
+        expect($$(".panes.sheet")).toEqual([]);
         await choose(s.short.insight);
-        expect(looks()).toEqual(["界面", "界面"]);
+        expect(looks()).toEqual(["dark", "dark"]);
+        expect($$(".panes.sheet")).toHaveLength(1);
+        paperTheme.set("sepia");
+        expect(looks()).toEqual(["同界面", "同界面"]);
+    });
+
+    it("原文旁边的精读栏也印在纸上，工具栏不再盖着正文，颜色不变", async () => {
+        paperTheme.set("night");
+        textPaper(mocks, TID, ROWS, {
+            view: "pdf",
+            reading: { mode: "reading" },
+        });
+        mountToBody(() => <ReaderShell taskId={TID} />);
+        await laidOut();
+        const over = () => $$(".reader")[0].dataset.over !== undefined;
+        expect(over()).toBe(true);
+        setColumnOpen(true);
+        expect(over()).toBe(false);
+        expect([...looks(), look(".insight-column")]).toEqual([
+            "dark",
+            "dark",
+            "dark",
+        ]);
     });
 });

@@ -630,12 +630,23 @@ export const api = {
         `${BASE}/discover/og/${encodeURIComponent(arxivId)}`,
 
     // ---------- refs：引用悬浮卡远端增强（机会型；失败静默降级） ----------
-    refsLookup: (refs: RefLookupItem[]) =>
-        request<RefsLookupResponse>("/refs/lookup", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ refs }),
-        }),
+    /**
+     * 有 arXiv 编号的论文整张表一起查。用户自己上传的文件引用了什么不外传，服务端只接受
+     * `asked` 的单条：用户点了「联网查这一条」。
+     */
+    refsLookup: (
+        taskId: string,
+        refs: RefLookupItem[],
+        opts?: { asked: boolean },
+    ) =>
+        request<RefsLookupResponse>(
+            `/task/${encodeURIComponent(taskId)}/refs/lookup`,
+            {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ refs, ...opts }),
+            },
+        ),
 
     // ---------- kept refs：文献收藏（M4 Phase B；refs.bib 的 keys 子集源） ----------
     /** 任务 kept 全集 {key: payload}——reader mount 时一次取回 */
@@ -663,16 +674,23 @@ export const api = {
     },
     /**
      * refs.bib 导出直链——keys 缺省=kept 全集（无 kept 则全可解 key），
-     * all=1 恒全量；download=1 让服务端落 Content-Disposition。
+     * all=1 恒全量；download=1 让服务端落 Content-Disposition。上传的文件照文件里的写法
+     * 导出，online=1 才联网补全。
      */
     refsBibUrl(
         taskId: string,
-        opts?: { keys?: string[]; all?: boolean; download?: boolean },
+        opts?: {
+            keys?: string[];
+            all?: boolean;
+            download?: boolean;
+            online?: boolean;
+        },
     ): string {
         const q = new URLSearchParams();
         if (opts?.keys?.length) q.set("keys", opts.keys.join(","));
         if (opts?.all) q.set("all", "1");
         if (opts?.download) q.set("download", "1");
+        if (opts?.online) q.set("online", "1");
         const qs = q.toString();
         return `${BASE}/task/${encodeURIComponent(taskId)}/refs.bib${qs ? `?${qs}` : ""}`;
     },

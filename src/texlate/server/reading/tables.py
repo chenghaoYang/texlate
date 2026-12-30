@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import accumulate
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.latex.chars import ws_skip
@@ -30,7 +31,6 @@ _TOKEN: Final = re.compile(
 #: 行首的横线与底色命令 → 参数形式。
 _RULES: Final[Mapping[str, str]] = {
     **dict.fromkeys(("toprule", "midrule", "bottomrule", "hdashline"), "o"),
-    **dict.fromkeys(("cmidrule", "cline"), "om"),
     **dict.fromkeys(("rowcolor", "arrayrulecolor"), "omoo"),
     "hline": "",
     "Xhline": "m",
@@ -43,7 +43,9 @@ _RULES: Final[Mapping[str, str]] = {
         ("endhead", "endfirsthead", "endfoot", "endlastfoot", "morecmidrules"), ""
     ),
 }
-_RULE: Final = re.compile(rf"\s*\\({'|'.join(_RULES)})(?![A-Za-z@])\*?")
+#: 只跨几列的横线 → 列数之后还有哪些参数。
+_PARTIAL: Final[Mapping[str, str]] = {"cmidrule": "", "cline": "", "Xcline": "m"}
+_RULE: Final = re.compile(rf"\s*\\({'|'.join((*_RULES, *_PARTIAL))})(?![A-Za-z@])\*?")
 _FULL: Final = frozenset({"midrule", "hline", "Xhline", "specialrule", "hdashline"})
 _SPAN: Final = re.compile(r"(\d{1,9})\s*(?:-+\s*(\d{1,9}))?")
 _TRIM: Final = re.compile(r"\s*\([^()]*\)")
@@ -165,10 +167,7 @@ class _TableReader:
             self.rows[head].rule, head = True, 0
         for index in range(len(self.rows)):
             self._join_rows(index, head)
-        for row in self.rows:
-            for cell in row.cells:
-                del cell["column"]
-        return [row for row in self.rows if row.cells], head
+        return self._close_up(head)
 
     def _split(self, start: int, end: int) -> Iterator[list[Span]]:
         """按最外层的换行与 ``&`` 切成行和单元格。"""
@@ -195,8 +194,9 @@ class _TableReader:
         pos = start
         while (match := _RULE.match(self.view, pos)) and match.end() <= end:
             name, pos = match[1], match.end()
-            if name in {"cmidrule", "cline"}:
+            if name in _PARTIAL:
                 pos = self._partial(pos)
+                _, pos = read_arguments(self.view, pos, _PARTIAL[name])
                 continue
             _, pos = read_arguments(self.view, pos, _RULES[name])
             row.rule = row.rule or name in _FULL
@@ -313,6 +313,25 @@ class _TableReader:
         self.rows[top].cells.append(cell)
         self.rows[top].cells.sort(key=_column)
         return top
+
+    def _close_up(self, head: int) -> tuple[list[_Row], int]:
+        """整行都被上面合并的格子盖住时不留这一行，那些格子也少跨一行。
+
+        返回余下的行与表头行数。
+        """
+        kept = [0, *accumulate(1 if row.cells else 0 for row in self.rows)]
+        rows: list[_Row] = []
+        for top, row in enumerate(self.rows):
+            if not row.cells:
+                rows[-1].under += row.under
+                continue
+            rows.append(row)
+            for cell in row.cells:
+                del cell["column"]
+                height = kept[top + cell.pop("rows", 1)] - kept[top]
+                if height > 1:
+                    cell["rows"] = height
+        return rows, kept[head]
 
 
 def _column(cell: Cell) -> int:

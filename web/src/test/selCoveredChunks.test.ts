@@ -9,7 +9,6 @@ import {
     anchorAfterFocus,
     coveredChunksAcross,
     makeChunkResolver,
-    selectionCopyText,
 } from "../reader/cmd/hitContext";
 
 // ------------------------------------------------------------- fixture
@@ -215,7 +214,7 @@ describe("fuzz vs intersectsNode (seeded rng)", () => {
 
 // ------------------------------------------------------------- 跨 pane 并集
 
-describe("coveredChunksAcross + selectionCopyText", () => {
+describe("coveredChunksAcross", () => {
     it("cross-pane selection unions both bodies", () => {
         const zh = document.createElement("div");
         zh.className = "pane-html-body";
@@ -229,12 +228,5 @@ describe("coveredChunksAcross + selectionCopyText", () => {
         expect(got).toContain("S0");
         expect(got.indexOf(startKey)).toBeLessThan(got.indexOf("S0"));
         zh.remove();
-    });
-    it("selectionCopyText uses cloneContents().textContent (keeps newlines)", () => {
-        const sel = document.getSelection()!;
-        sel.setBaseAndExtent(tn(chunkEls[5]), 0, tn(chunkEls[6]), 5);
-        const txt = selectionCopyText(sel);
-        expect(txt).toContain("chunk 5 body text sentence.");
-        expect(txt.length).toBeGreaterThan(10);
     });
 });

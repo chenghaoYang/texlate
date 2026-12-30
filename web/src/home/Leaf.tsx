@@ -46,7 +46,6 @@ export default function Leaf(props: {
                     })
                     .catch(() => {});
             },
-            { defer: true },
         ),
     );
     return (

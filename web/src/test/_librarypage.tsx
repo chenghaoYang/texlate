@@ -1,9 +1,15 @@
 // 在 jsdom 里打开整张论文库页：后端是内存里的，状态与界面都是真的。用例按用户
 // 的动作来写：按下、双击、按键、选菜单，再看屏幕上还剩什么。
 import { vi } from "vitest";
-import { api, type LibraryPaper, type TaskSnapshot } from "../api/client";
-import { closePeek } from "../explore/papers";
+import {
+    api,
+    type LibraryPaper,
+    type PaperCard,
+    type TaskSnapshot,
+} from "../api/client";
+import { closePeek, loadSaved } from "../explore/papers";
 import { resetDesk } from "../library/desk";
+import { resetPlaces } from "../library/place";
 import SidebarGroups from "../library/SidebarGroups";
 import { layout, size, sort } from "../library/view";
 import Tasks from "../pages/Tasks";
@@ -15,6 +21,7 @@ import { MenuHost } from "../ui/menu";
 import { $$, text } from "./_dom";
 import { mountToBody } from "./helpers";
 import { libraryServer, paper, type Group } from "./_librarykit";
+import { card } from "./_papers";
 import { flush, snap } from "./_taskkit";
 
 export { $$, choose, press, text, type } from "./_dom";
@@ -26,20 +33,55 @@ interface Given {
         Partial<TaskSnapshot> & { paper?: Partial<LibraryPaper> }
     >;
     groups?: Group[];
+    /** 存进「稍后读」的，刚存的在前 */
+    saved?: PaperCard[];
+    /** 已经在「最近删除」里的任务 */
+    gone?: string[];
     /** 打开哪个地址 */
     at?: string;
+}
+
+/** 内存里的「稍后读」；keys 是现在存着的，刚存的在前 */
+function savedServer(given: readonly PaperCard[]) {
+    const known = new Map(given.map((paper) => [paper.key, paper]));
+    let keys = given.map(({ key }) => key);
+    const list = () =>
+        Promise.resolve({
+            papers: keys.map(
+                (key) =>
+                    known.get(key) ??
+                    card(key, {
+                        task_id: key.replace(/^(task:|arxiv:.*)/, ""),
+                    }),
+            ),
+        });
+    vi.spyOn(api, "savedPapers").mockImplementation(list);
+    const feedback = vi
+        .spyOn(api, "feedback")
+        .mockImplementation(({ key, keys: more = [], signal }) => {
+            const moved = key ? [key, ...more] : more;
+            if (signal === "save" || signal === "unsave")
+                keys = [
+                    ...(signal === "save" ? moved : []),
+                    ...keys.filter((other) => !moved.includes(other)),
+                ];
+            return list();
+        });
+    return { feedback, saved: () => keys };
 }
 
 /** 给出任务和分组，打开论文库；返回后端与一组动作 */
 export async function openLibrary({
     tasks,
     groups = [],
+    saved = [],
+    gone = [],
     at = "#/tasks",
 }: Given) {
     const rows = Object.entries(tasks).map(([id, { paper: _, ...over }]) =>
         snap(id, { published_rev: 1, title: id.toUpperCase(), ...over }),
     );
-    const trashed = new Set<string>();
+    const trashed = new Set(gone);
     const server = libraryServer(
         {
             groups,
@@ -67,7 +109,7 @@ export async function openLibrary({
                 else trashed.delete(id);
             return Promise.resolve({ task_ids: ids, trashed: gone });
         });
-    vi.spyOn(api, "savedPapers").mockResolvedValue({ papers: [] });
+    const later = savedServer(saved);
     vi.spyOn(api, "slimTasks").mockResolvedValue({
         freed_bytes: 0,
         slimmed: 0,
@@ -76,12 +118,14 @@ export async function openLibrary({
     closePeek();
     toast.clear();
     resetDesk();
+    resetPlaces();
     layout.set("covers");
     sort.set("added");
     size.set(168);
     window.location.hash = at;
     resetRouterForTest();
     await taskStore.refresh();
+    await loadSaved(true);
     mountToBody(() => {
         bindCommandKeys();
         return (
@@ -96,7 +140,7 @@ export async function openLibrary({
     document.body.dispatchEvent(new Event("pointerdown"));
     await flush();
     await flush();
-    return { ...server, rows, trashed, trash };
+    return { ...server, ...later, rows, trashed, trash };
 }
 
 /** 清单里从上到下的论文 */
