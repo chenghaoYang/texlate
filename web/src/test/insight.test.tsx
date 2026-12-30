@@ -648,6 +648,7 @@ describe("追问", () => {
     it("点图上的一项只填进提问框，写了话才连同它一起问；退格可以去掉它", async () => {
         const bars: BarsBlock = {
             type: "bars",
+            omitted: 0,
             title: "通过率",
             unit: "%",
             better: "higher",

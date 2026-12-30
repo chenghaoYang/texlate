@@ -19,6 +19,7 @@ const table = (
     papers: string[] = [],
 ): TableBlock => ({
     type: "table",
+    omitted: 0,
     title: "",
     note: "",
     columns: columns.map((label, i) => ({

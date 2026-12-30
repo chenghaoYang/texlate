@@ -615,7 +615,7 @@
         "type": "object"
       },
       "AskTurn": {
-        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，写坏了读不出来的块也算；正文里\n没找到出处的不算，那些留在原处，``found`` 为假。",
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，正文里没找到出处的不算，那些\n留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的处数，与依据\n无关；已经在原处说明了的图不再计。",
         "properties": {
           "agent": {
             "default": "",
@@ -727,6 +727,11 @@
             "title": "Followups",
             "type": "array"
           },
+          "garbled": {
+            "default": 0,
+            "title": "Garbled",
+            "type": "integer"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -774,6 +779,7 @@
           "followups",
           "missing",
           "dropped",
+          "garbled",
           "error",
           "agent",
           "model",
@@ -1235,6 +1241,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "minLength": 1,
             "title": "Title",
@@ -1252,6 +1263,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "unit",
@@ -4398,7 +4410,7 @@
         "type": "object"
       },
       "InsightReading": {
-        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到\n出处的不算，那些留在原处，``found`` 为假。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到\n出处的不算，那些留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的\n处数，与依据无关。\n``legacy`` 表示由早期的纯文字精读转换而来。",
         "properties": {
           "abstract_only": {
             "default": false,
@@ -4448,6 +4460,11 @@
             },
             "title": "Followups",
             "type": "array"
+          },
+          "garbled": {
+            "default": 0,
+            "title": "Garbled",
+            "type": "integer"
           },
           "legacy": {
             "default": false,
@@ -4542,6 +4559,7 @@
           "unread",
           "abstract_only",
           "dropped",
+          "garbled",
           "error",
           "agent",
           "model",
@@ -5568,6 +5586,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/LineSeries"
@@ -5609,6 +5632,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "x_label",
@@ -6318,6 +6342,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "default": "",
             "title": "Title",
@@ -6330,6 +6359,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"
@@ -7384,6 +7414,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/ScatterPoint"
@@ -7424,6 +7459,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "x_label",
@@ -8055,6 +8091,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "default": "",
             "title": "Title",
@@ -8067,6 +8108,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"
@@ -8269,6 +8311,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/TableRow"
@@ -8290,6 +8337,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "columns",
@@ -9340,6 +9388,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "minLength": 1,
             "title": "Title",
@@ -9352,6 +9405,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"

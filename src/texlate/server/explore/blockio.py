@@ -12,18 +12,13 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
-
 from texlate.server.explore.excerpt import curled
-from texlate.server.explore.expression import evaluate
 from texlate.server.explore.grounding import Sources, expand, settle
+from texlate.server.explore.shaping import readable, shape
 from texlate.server.schemas.blocks import (
     BarsBlock,
     Block,
-    EquationBlock,
-    ExplorerBlock,
     FigureBlock,
-    FlowBlock,
     HeatmapBlock,
     LinesBlock,
     PapersBlock,
@@ -85,7 +80,7 @@ _SHAPES = {
     "table": '{"type":"table","title":"","columns":[{"label":"列名","paper":"",'
     '"align":"left"}],"rows":[{"label":"行名","cells":[{"text":"","mark":"yes|partial|no|",'
     '"cite":' + _CITE + '}],"highlight":false}],"note":""}'
-    "  每行 cells 数量与 columns 相同, 不超过五列",
+    "  每行 cells 数量与 columns 相同, 不超过五列; 行名写在 label 里, columns 不给它留一列",
     "flow": '{"type":"flow","title":"结论","nodes":[{"id":"a","label":"不超过 10 字",'
     '"detail":"点开后的说明","kind":"input|data|model|step|loss|output","cite":'
     + _CITE
@@ -265,7 +260,6 @@ class ObjectStream:
 
 # ---------- 核对 ----------
 
-_BLOCK: TypeAdapter[Block] = TypeAdapter(Block)
 #: 合法转义恰好与 LaTeX 命令同形时，JSON 解析会把它们变成控制字符
 _CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f"})
 _LATEX_CONTROL = str.maketrans({"\b": r"\b", "\f": r"\f", "\t": r"\t", "\r": r"\r"})
@@ -274,29 +268,30 @@ _LATEX_NEWLINE = re.compile(r"\n(?=(?:u|abla|eq?|ot|i|parallel|mid)(?![a-z]))")
 
 @dataclass(frozen=True, slots=True)
 class Checked:
-    """一块的核对结果。
+    """一块的核对结果；``block`` 为空就是整块都去掉了。
 
-    ``block`` 为 ``None`` 表示格式不符或失去依据，``unfounded`` 为真时是后一种；
-    ``dropped`` 是因此去掉的处数，整块去掉至少计一处。
+    ``dropped`` 是没通过核对而去掉的几处，``garbled`` 是写得不合格式、没能显示的几处；
+    整块去掉的原因也看这两个数。
     """
 
     block: Block | None
     dropped: int = 0
-    unfounded: bool = False
+    garbled: int = 0
 
 
 def check_block(record: dict[str, Any], sources: Sources) -> Checked:
-    """把一个对象校验成块，核对出处与数值。"""
-    try:
-        block = _BLOCK.validate_python(expand(_mend(record), sources))
-    except ValidationError:
-        return Checked(None, 1)
-    if not _sound(block, sources):
-        return Checked(None, 1)
+    """把一个对象整理成块，核对出处与数值。"""
+    block, garbled = shape(expand(_mend(record), sources))
+    if block is None or not _drawable(block):
+        return Checked(None, garbled=garbled or 1)
+    if isinstance(block, FigureBlock) and not _pictured(block, sources):
+        return Checked(None, 1, garbled)
     dropped = settle(block, sources)
+    if isinstance(block, QuoteBlock) and not (block.cite and block.cite.found):
+        return Checked(None, 1, garbled)
     if _drawable(block):
-        return Checked(block, dropped)
-    return Checked(None, dropped or 1, unfounded=dropped > 0)
+        return Checked(block, dropped, garbled)
+    return Checked(None, dropped or 1, garbled)
 
 
 def read_block(record: dict[str, Any], sources: Sources) -> Block | None:
@@ -308,7 +303,7 @@ def skip_unreadable(saved: Any) -> None:  # noqa: ANN401 -- 任意 JSON 值
     """存档里各处 ``blocks`` 中已经不合现在格式的块就地去掉，其余内容不受影响。"""
     if isinstance(saved, dict):
         if isinstance(saved.get("blocks"), list):
-            saved["blocks"] = [item for item in saved["blocks"] if _readable(item)]
+            saved["blocks"] = [item for item in saved["blocks"] if readable(item)]
         for item in saved.values():
             skip_unreadable(item)
     elif isinstance(saved, list):
@@ -316,16 +311,11 @@ def skip_unreadable(saved: Any) -> None:  # noqa: ANN401 -- 任意 JSON 值
             skip_unreadable(item)
 
 
-def _readable(item: object) -> bool:
-    try:
-        _BLOCK.validate_python(item)
-    except ValidationError:
-        return False
-    return True
-
-
 def _mend(value: Any, name: str = "", *, latex: bool = False) -> Any:  # noqa: ANN401 -- 任意 JSON 值
-    """还原被 JSON 转义误解成控制字符的 LaTeX 命令，统一引号；``name`` 是所在的字段。"""
+    """还原被 JSON 转义误解成控制字符的 LaTeX 命令，统一引号，写成 null 的字段当作没写。
+
+    ``name`` 是所在的字段。
+    """
     if isinstance(value, str):
         if latex:
             return _LATEX_NEWLINE.sub(r"\\n", value).translate(_LATEX_CONTROL)
@@ -337,64 +327,9 @@ def _mend(value: Any, name: str = "", *, latex: bool = False) -> Any:  # noqa: A
         return {
             key: _mend(item, key, latex=latex or key in {"latex", "symbol"})
             for key, item in value.items()
+            if item is not None
         }
     return value
-
-
-def _sound_flow(block: FlowBlock) -> bool:
-    ids = [node.id for node in block.nodes]
-    block.edges = [
-        edge
-        for edge in block.edges
-        if edge.source in ids and edge.target in ids and edge.source != edge.target
-    ]
-    return len(set(ids)) == len(ids) and bool(block.edges)
-
-
-def _sound_heatmap(block: HeatmapBlock) -> bool:
-    width = len(block.x_labels)
-    return len(block.values) == len(block.y_labels) and all(
-        len(row) == width for row in block.values
-    )
-
-
-def _sound_lines(block: LinesBlock) -> bool:
-    xs = [point.x for line in block.series for point in line.points]
-    numeric = [x for x in xs if not isinstance(x, str)]
-    if len(numeric) < len(xs):
-        block.x_scale = "category"
-    elif block.x_scale == "log" and min(numeric) <= 0:
-        block.x_scale = "linear"
-    return True
-
-
-def _sound_scatter(block: ScatterBlock) -> bool:
-    if block.x_scale == "log" and min(point.x for point in block.points) <= 0:
-        block.x_scale = "linear"
-    return True
-
-
-def _sound_equation(block: EquationBlock) -> bool:
-    block.terms = [term for term in block.terms if term.symbol in block.latex]
-    return True
-
-
-def _sound(block: Block, sources: Sources) -> bool:
-    """结构检查：能修正的就地修正，画不出来的返回假。"""
-    if isinstance(block, FigureBlock):
-        block.paper = block.paper or sources.current
-        return (block.paper, block.figure) in sources.figures
-    if isinstance(block, TableBlock):
-        return all(len(row.cells) == len(block.columns) for row in block.rows)
-    check: Any = {
-        FlowBlock: _sound_flow,
-        HeatmapBlock: _sound_heatmap,
-        LinesBlock: _sound_lines,
-        ScatterBlock: _sound_scatter,
-        EquationBlock: _sound_equation,
-        ExplorerBlock: _sound_explorer,
-    }.get(type(block))
-    return check is None or check(block)
 
 
 #: 去掉对不上的部分以后，至少还要剩这么多项才撑得起一块
@@ -404,36 +339,24 @@ _LEAST: dict[type[Block], tuple[str, int]] = {
     BarsBlock: ("items", 2),
     ScatterBlock: ("points", 2),
     LinesBlock: ("series", 1),
-    TableBlock: ("rows", 1),
 }
+
+
+def _pictured(block: FigureBlock, sources: Sources) -> bool:
+    """确实有这张原图；没写是哪篇的，就是当前这篇的。"""
+    block.paper = block.paper or sources.current
+    return (block.paper, block.figure) in sources.figures
 
 
 def _drawable(block: Block) -> bool:
     if isinstance(block, ProseBlock):
         return bool(block.text)
-    if isinstance(block, QuoteBlock):
-        return bool(block.cite) and block.cite.found
     if isinstance(block, HeatmapBlock):
         return any(cell is not None for row in block.values for cell in row)
+    if isinstance(block, TableBlock):
+        return any(cell.text or cell.mark for row in block.rows for cell in row.cells)
     name, least = _LEAST.get(type(block), ("type", 0))
     return len(getattr(block, name)) >= least
-
-
-def _sound_explorer(block: ExplorerBlock) -> bool:
-    """参数范围合理且每个结果在初始取值处算得出来。"""
-    for item in block.inputs:
-        if item.min >= item.max or item.step <= 0:
-            return False
-        item.value = min(max(item.value, item.min), item.max)
-        if item.scale == "log" and item.min <= 0:
-            item.scale = "linear"
-    names = {item.id: item.value for item in block.inputs}
-    ids = {*names, *(item.id for item in block.outputs)}
-    if len(ids) != len(block.inputs) + len(block.outputs):
-        return False
-    if block.x not in names or block.y not in ids - names.keys():
-        block.x = block.y = ""
-    return all(evaluate(item.expr, names) is not None for item in block.outputs)
 
 
 __all__ = [

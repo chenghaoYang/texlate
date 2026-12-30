@@ -42,7 +42,8 @@ class InsightReading(_Out):
     ``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，
     停下后接着写的没有。
     ``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到
-    出处的不算，那些留在原处，``found`` 为假。
+    出处的不算，那些留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的
+    处数，与依据无关。
     ``legacy`` 表示由早期的纯文字精读转换而来。
     """
 
@@ -56,6 +57,7 @@ class InsightReading(_Out):
     unread: list[int] = Field(default_factory=list)
     abstract_only: bool = False
     dropped: int = 0
+    garbled: int = 0
     error: str = ""
     agent: str = ""
     model: str = ""
