@@ -17,6 +17,7 @@ import { openFind } from "../cmd/pageCommands";
 import { rc } from "../cmd/strings";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+import { isPaged } from "../state/views";
 import TypeButton from "../type/TypeButton";
 import Heading from "./Heading";
 import Look from "./Look";
@@ -150,8 +151,7 @@ export default function Toolbar(props: {
 }) {
     const mode = () => props.store.mode();
     /** 分页的原文和译文 */
-    const paged = () =>
-        props.store.hasPaper() && !["reading", "insight"].includes(mode());
+    const paged = () => props.store.hasPaper() && isPaged(mode());
     const reflowed = () => props.store.hasPaper() && mode() === "reading";
     return (
         <header
