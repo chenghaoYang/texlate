@@ -56,7 +56,7 @@ class Proofs:
         # 该写代号的地方，助手有时写了称呼。
         names = {name: key for key, name in self._brief.names.items()}
         self._sources = replace(sources, aliases={**names, **sources.aliases})
-        self._ledger = Ledger(self._sources.around, dossier.facts)
+        self._ledger = Ledger(self._sources.around, dossier.facts, names)
         proposing = dossier.topic.format == "gap"
         self._charts = Charts(self._brief, self._ledger, proposing=proposing)
 

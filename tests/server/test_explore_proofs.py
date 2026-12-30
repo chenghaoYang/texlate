@@ -10,6 +10,7 @@ from explore_library import outside, paper
 from texlate.server.evidence import Pages
 from texlate.server.explore.brief import Brief
 from texlate.server.explore.editor.dossier import Dossier
+from texlate.server.explore.editor.ledger import Ledger
 from texlate.server.explore.editor.lineup import Topic
 from texlate.server.explore.editor.proofs import Proofs
 from texlate.server.explore.editor.writer import _proofread
@@ -182,6 +183,14 @@ def test_prices_are_not_mistaken_for_formulas() -> None:
 def test_figure_numbers_and_dates_are_not_results() -> None:
     text = "2025年3月的TreeDraft见图4和第3.2节[E1]。"
     assert _prose(text) == "2025年3月的TreeDraft见图4和第3.2节[1]。"
+
+
+def test_numbers_in_a_papers_title_are_not_claims() -> None:
+    said = "《把成本降到 1/100》和TreeDraft都先猜再验[E1]。"
+    assert _prose(said) == "《把成本降到1/100》和TreeDraft都先猜再验[1]。"
+    named = Ledger(lambda _: "", (), ["Cut Costs 100x With Proxies"])
+    assert named.holds("“Cut Costs 100x With Proxies” keeps a fallback.")
+    assert not named.holds("It cuts costs 100x.")
 
 
 def test_counted_facts_need_no_source() -> None:

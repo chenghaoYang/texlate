@@ -47,11 +47,21 @@ _WHOLE: Final = 100.0
 class Ledger:
     """一则的账；``quoted`` 是这一则引过的全部原文，``dropped`` 是查不到去掉了几处。"""
 
-    def __init__(self, around: Callable[[Cite], str], facts: Iterable[str]) -> None:
-        """``around`` 给出引文那一页的文字；``facts`` 是程序数的，里面的数不用出处。"""
+    def __init__(
+        self,
+        around: Callable[[Cite], str],
+        facts: Iterable[str],
+        names: Iterable[str] = (),
+    ) -> None:
+        """``around`` 给出引文那一页的文字；``facts`` 是程序数的，里面的数不用出处。
+
+        ``names`` 是几篇论文的称呼：题目里的数不是这句话说的，不查。
+        """
         self.quoted: Sequence[Cite] = ()
         self.dropped = 0
         self._around = around
+        counted = [re.escape(name) for name in names if re.search(r"\d", name)]
+        self._names = re.compile("|".join([r"《[^》]*》", *counted]))
         self._facts = [each for fact in facts for each in numerals(fact)]
 
     def holds(
@@ -67,7 +77,7 @@ class Ledger:
         ``cites`` 是这句自己的出处，没有时看整则引过的。``chart`` 表示写在图表上，说明了
         是推算的不查；``own`` 表示是助手自己的推断或建议，没有出处的只查里面的结果。
         """
-        words = _LABELS.sub(" ", plain(text))
+        words = _LABELS.sub(" ", self._names.sub(" ", plain(text)))
         if chart:
             words = _COMPUTED.sub(" ", words)
         formulas = telling(" ".join(_FORMULA.findall(words)))
