@@ -40,7 +40,7 @@ const reading = (section = "方法", fraction = 0.4) => ({
     pages: 20,
     place: { page: 8, fraction, section },
 });
-const search = ".lib-search input";
+const search = ".ui-search input";
 const chip = (name: string) => choose(name, $$(".lib-chips")[0]);
 const chips = () => $$(".lib-chip").map(text);
 /** 描着焦点环的那一篇 */
@@ -321,6 +321,14 @@ describe("搜索与筛选", () => {
         await flush();
         expect(listed()).toEqual(["spec"]);
         expect($$('.lib-chip[aria-pressed="true"]')).toHaveLength(0);
+    });
+
+    it("输完马上回车，搜索词当场记进地址，读完一篇退回来还在", async () => {
+        await openLibrary({ tasks });
+        await type(search, "投机");
+        expect(here()).not.toMatchObject({ query: "投机" });
+        press("Enter");
+        expect(here()).toMatchObject({ page: "tasks", query: "投机" });
     });
 
     it("Esc 先清空搜索，再回到清单", async () => {

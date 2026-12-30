@@ -34,49 +34,6 @@ main.page.headed.lib {
     background: var(--accent);
 }
 
-/* ---------- 工具栏 ---------- */
-
-.lib-search {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 216px;
-    height: 36px;
-    padding: 0 7px 0 12px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-2);
-}
-.lib-search input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: none;
-    color: var(--ink);
-    font: 400 var(--text-body) var(--font-ui);
-}
-.lib-search input::placeholder {
-    color: var(--ink-3);
-}
-.lib-search:focus-within {
-    box-shadow:
-        var(--glass-edge),
-        0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent);
-}
-.lib-search button {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--fill-1);
-    color: var(--ink-2);
-}
-
 /* ---------- 分组建议 ---------- */
 
 .lib-suggest {
@@ -323,7 +280,7 @@ main.page.headed.lib {
 .lib-sort:hover {
     color: var(--ink);
 }
-:is(.lib-chip, .lib-sort, .lib-search button, .lib-offer-more):focus-visible {
+:is(.lib-chip, .lib-sort, .lib-offer-more):focus-visible {
     outline: var(--ring);
     outline-offset: 1px;
 }

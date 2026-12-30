@@ -25,7 +25,6 @@ import Nothing from "../library/Nothing";
 import PaperInfo from "../library/PaperInfo";
 import { keyOf } from "../library/paperCommands";
 import RecentlyDeleted from "../library/RecentlyDeleted";
-import SearchField from "../library/SearchField";
 import { pickAll } from "../library/selection";
 import SelectionBar from "../library/SelectionBar";
 import {
@@ -49,6 +48,7 @@ import { provideCommands, type Command } from "../ui/commands";
 import { edgeScroll } from "../ui/edgeScroll";
 import { showMenu, type MenuEntry } from "../ui/menu";
 import PageHeader from "../ui/PageHeader";
+import SearchField from "../ui/SearchField";
 import "../styles/library.css";
 
 const VIEW_ICON = { covers: "grid", list: "list" } as const;
@@ -262,9 +262,17 @@ export default function Tasks() {
                 tools={
                     <>
                         <SearchField
-                            desk={desk}
+                            value={desk.query()}
+                            onSearch={desk.search}
+                            label={
+                                group() ? s.searchIn(group()!.name) : s.search
+                            }
+                            hint={s.searchHint}
                             ref={(focus) => (focusSearch = focus)}
-                            leave={() => list()?.focus({ preventScroll: true })}
+                            leave={() => {
+                                desk.flush();
+                                list()?.focus({ preventScroll: true });
+                            }}
                         />
                         <Show
                             when={

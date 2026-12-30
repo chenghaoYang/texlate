@@ -67,7 +67,7 @@ it("点关键词就用它搜索论文库", async () => {
     await choose("视频编码", info());
     await flush();
     expect(listed()).toEqual(["a"]);
-    expect($$<HTMLInputElement>(".lib-search input")[0].value).toBe("视频编码");
+    expect($$<HTMLInputElement>(".ui-search input")[0].value).toBe("视频编码");
 });
 
 it("提炼要点会用掉额度，说明之后点了才发请求", async () => {
