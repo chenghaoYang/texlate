@@ -105,18 +105,23 @@ class PaperCard(_Out):
 
 
 class CoverValue(_Out):
-    """封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。"""
+    """封面上的一级台阶。``label`` 说这是谁或多大规模，``shown`` 是论文里的写法。
+
+    ``cite`` 是表里写着它的那一行，几级可以是同一处；都核对过，``found`` 与 ``numbers``
+    总为真，``page`` 总有。
+    """
 
     label: str
     value: float = Field(ge=0)
     shown: str
     lead: bool = False
+    cite: Cite
 
 
 class Beside(_Out):
     """和台阶对照的另一组数，单位、个数、次序都与 ``Story.values`` 一致。
 
-    ``shown`` 是标题那一级对应的写法。
+    ``shown`` 是标题那一级对应的写法。每个数的出处就是同一级 ``CoverValue`` 的那一处。
     """
 
     label: str

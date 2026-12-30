@@ -317,6 +317,7 @@ export interface components {
       xelatex: boolean;
     };
     CoverValue: {
+      cite: components["schemas"]["Cite"];
       label: string;
       lead: boolean;
       shown: string;
