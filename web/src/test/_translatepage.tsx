@@ -39,6 +39,7 @@ export const HEALTHY = {
     data_dir: "/tmp",
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
     agents: [],
+    finder: true,
 } as Health;
 
 /** 一路任务事件，用例替服务往里送 */

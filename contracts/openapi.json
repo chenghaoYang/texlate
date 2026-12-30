@@ -5654,7 +5654,7 @@
         "type": "object"
       },
       "LocalHealthResponse": {
-        "description": "本地单机模式下的 ``GET /api/health`` 响应。``agents`` 是本机已安装、能调用的助手。",
+        "description": "本地单机模式下的 ``GET /api/health`` 响应。\n\n``agents`` 是本机已安装、能调用的助手；``finder`` 是能不能在访达里显示文件。",
         "properties": {
           "agents": {
             "items": {
@@ -5680,6 +5680,10 @@
             "title": "Data Dir",
             "type": "string"
           },
+          "finder": {
+            "title": "Finder",
+            "type": "boolean"
+          },
           "ok": {
             "title": "Ok",
             "type": "boolean"
@@ -5700,6 +5704,7 @@
           "started_at",
           "compilers",
           "agents",
+          "finder",
           "data_dir"
         ],
         "title": "LocalHealthResponse",
@@ -11110,7 +11115,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手与数据目录。",
+        "description": "``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手、有没有访达与数据目录。",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -12652,6 +12657,49 @@
           }
         },
         "summary": "Task Retry"
+      }
+    },
+    "/api/task/{task_id}/reveal": {
+      "post": {
+        "description": "在访达里选中这篇的译文，没有译成时选中原来的文件；只有 Mac 上能用。",
+        "operationId": "reveal_api_task__task_id__reveal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal",
+        "tags": [
+          "local-data"
+        ]
       }
     },
     "/api/task/{task_id}/sentmap": {
