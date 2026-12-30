@@ -32,13 +32,20 @@ export function createPanes(
         return { to: places?.[side], hold: !!places?.[other(side)] };
     };
 
-    /** 这一栏该停在哪里，每个去处只给一次；没有要去的地方时留在原处。
-        PDF 那一栏量得出大小时自己来取，连着大小一次排好，不先画开头再跳走 */
-    const takeTarget = (side: DocId): Pos | undefined => {
+    /** 取走这一栏的去处，每个去处只给一次；没有要去的地方时留在原处 */
+    const place = (side: DocId): Pos | undefined => {
         const { to, hold } = untrack(() => targetOf(side));
         if (!to) return undefined;
         placed.set(side, !!hold);
         if (hold) nav.holdAfterJump();
+        return to;
+    };
+
+    /** PDF 那一栏量得出大小时自己来取，连着大小一次排好，不先画开头再跳走 */
+    const takeTarget = (side: DocId): Pos | undefined => {
+        const to = place(side);
+        // 早就报到过、只是又露出来的，后面没有报到来清掉这一条
+        if (untrack(store.handles)[side]) placed.delete(side);
         return to;
     };
 
@@ -48,7 +55,7 @@ export function createPanes(
         if ("syncLayout" in pane) {
             if (placed.get(side)) nav.holdAfterJump();
         } else {
-            const to = takeTarget(side);
+            const to = place(side);
             if (to) pane.jump(to);
         }
         const engine = nav.engine();

@@ -207,3 +207,17 @@ describe("链接指着一段，句子对照还没算好", () => {
         expect(store.alignPending()).toBe(false);
     });
 });
+
+it("藏起来又露出来的一栏换了新版，仍和另一栏对齐", async () => {
+    answer();
+    const { store, panes, show } = await open();
+    const [en, zh] = SIDES.map(show);
+    // 藏着的时候要它去第 4 页，露出来时去了
+    store.setPendingPos("translated", spot(4));
+    expect(panes.takeTarget("translated")).toEqual(spot(4));
+
+    en.el.scrollTop = 1.5 * PAGE;
+    panes.gone("translated", zh.pane);
+    const fresh = show("translated");
+    expect(fresh.el.scrollTop).toBe(en.el.scrollTop);
+});
