@@ -107,6 +107,24 @@
         ],
         "type": "string"
       },
+      "AlignResponse": {
+        "description": "``GET /api/task/{task_id}/align`` 响应。",
+        "properties": {
+          "sentmap_url": {
+            "title": "Sentmap Url",
+            "type": "string"
+          },
+          "seqpos": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SeqPosEntry"
+            },
+            "title": "Seqpos",
+            "type": "object"
+          }
+        },
+        "title": "AlignResponse",
+        "type": "object"
+      },
       "Alignment": {
         "description": "嵌入在 ``dual.json`` 与阅读器元数据中的跨栏对齐表。",
         "properties": {
@@ -371,6 +389,40 @@
           "papers"
         ],
         "title": "ArxivPapers",
+        "type": "object"
+      },
+      "ArxivVersionsResponse": {
+        "description": "``GET /api/arxiv/{arxiv_id}/versions`` 版本发现响应。",
+        "properties": {
+          "arxiv_id": {
+            "title": "Arxiv Id",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "arxiv_id",
+          "latest",
+          "versions"
+        ],
+        "title": "ArxivVersionsResponse",
         "type": "object"
       },
       "AskIdeas": {
@@ -1762,6 +1814,14 @@
             "title": "Cached",
             "type": "integer"
           },
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
           "done": {
             "title": "Done",
             "type": "integer"
@@ -1776,6 +1836,14 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
           },
           "total": {
             "title": "Total",
@@ -7348,6 +7416,10 @@
       "ReaderInfoResponse": {
         "description": "``GET /api/task/{task_id}/reader`` 响应。",
         "properties": {
+          "align_pending": {
+            "title": "Align Pending",
+            "type": "boolean"
+          },
           "alignment": {
             "$ref": "#/components/schemas/Alignment"
           },
@@ -10374,7 +10446,7 @@
     },
     "/api/arxiv/{arxiv_id}/translate": {
       "post": {
-        "description": "建 arxiv 任务：202 + cache_key dedup/reuse（§2.1）。",
+        "description": "建 arxiv 任务：202 + cache_key dedup/reuse。",
         "operationId": "arxiv_translate_api_arxiv__arxiv_id__translate_post",
         "parameters": [
           {
@@ -10419,6 +10491,46 @@
           }
         },
         "summary": "Arxiv Translate"
+      }
+    },
+    "/api/arxiv/{arxiv_id}/versions": {
+      "get": {
+        "description": "轻量只读探测 arXiv 论文版本列表（``v1..vN`` 升序，按 base ID 缓存 30 分钟）。",
+        "operationId": "arxiv_versions_api_arxiv__arxiv_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "arxiv_id",
+            "required": true,
+            "schema": {
+              "title": "Arxiv Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArxivVersionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Arxiv Versions"
       }
     },
     "/api/channels": {
@@ -11861,7 +11973,7 @@
     },
     "/api/share/import": {
       "post": {
-        "description": "``.share.zip`` → 校验解包 → ``kind=\"share\"`` 任务入队。\n\n端点只做机械校验（``unpack_share``：format/share_key 自洽/逐产物\nsha256 对账）+ key_parts 白名单（arxiv_id 形态、target_lang ∈\nTARGET_LANGS、model 合法性、version 钉版形 ``vN``）；译文可信度\n由 worker ``_run_share`` 全链重跑承担（2026-09-16-shared-cache.md §5）。\nmodel/lang/arxiv_id/version 一律取 manifest key_parts（内容生产\n者口径）——与上传者自身 model 设置不同**不拒**：包自描述，任务行\n记 manifest 真值，上传者配置不进寻址。``cache_key`` 按钉版形态\n重算——后来的 ``id@vN`` 请求经 ``find_reusable`` 真命中本产物。",
+        "description": "``.share.zip`` → 校验解包 → ``kind=\"share\"`` 任务入队。\n\n端点只做机械校验（``unpack_share``：format/share_key 自洽/逐产物\nsha256 对账）+ key_parts 白名单（arxiv_id 形态、target_lang ∈\nTARGET_LANGS、model 合法性、version 钉版形 ``vN``）；译文可信度\n由 runner ``run_tex_or_share`` 全链重跑承担。\nmodel/lang/arxiv_id/version 一律取 manifest key_parts（内容生产\n者口径）——与上传者自身 model 设置不同**不拒**：包自描述，任务行\n记 manifest 真值，上传者配置不进寻址。``cache_key`` 按钉版形态\n重算——后来的 ``id@vN`` 请求经 ``find_reusable`` 真命中本产物。",
         "operationId": "share_import_api_share_import_post",
         "responses": {
           "200": {
@@ -12003,6 +12115,46 @@
           }
         },
         "summary": "Task Get"
+      }
+    },
+    "/api/task/{task_id}/align": {
+      "get": {
+        "description": "合并同任务并发对位请求并懒算返回 ``{seqpos, sentmap_url?}``。",
+        "operationId": "align_get_api_task__task_id__align_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlignResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Align Get"
       }
     },
     "/api/task/{task_id}/cancel": {
@@ -12937,7 +13089,7 @@
     },
     "/api/task/{task_id}/reader": {
       "get": {
-        "description": "返回阅读器元数据 ``{documents, alignment, seqpos, reading, view, dual_url, sentmap_url?}``。",
+        "description": "返回阅读器元数据（仅查缓存不触发同步对位；缓存未命中时标记 ``align_pending``）。",
         "operationId": "reader_get_api_task__task_id__reader_get",
         "parameters": [
           {
@@ -13428,7 +13580,7 @@
     },
     "/api/task/{task_id}/share/pack": {
       "post": {
-        "description": "终态任务事后打 ``.share.zip``（2026-09-16-shared-cache.md §6「完成后提示分享」服务端面）。\n\n与 worker ``_maybe_share_pack`` 完成钩同口径：key_parts 由\n``worker.share_pack_manifest`` 从任务行现值派生，产物取\n``tasks/{id}/`` 下 ``REQUIRED_ARTIFACTS``（zh.pdf 缺席落 partial\n包）。已发布任务只复用本版登记过且摘要相同的包。``kind=share``（导入产物不自包）/``arxiv_html``\n（html 链产不出 zh-src.zip，且 HTML chunk 与 share 包 TeX chunk\n不对版不可比对）与 reuse 命中任务（产物物化自他任务、生效术语表\n不可知）→ 422；非 done/partial → 409；缺必需产物 → 422。\n响应 ``{share_key, url, bytes}``——``url`` 与 index 行同口径\n（包文件名）。",
+        "description": "终态任务事后打 ``.share.zip``。\n\n与 runner ``maybe_share_pack`` 完成钩同口径：key_parts 由\n``share_pack_manifest_for_row`` 从任务行现值派生，产物取\n``tasks/{id}/`` 下 ``REQUIRED_ARTIFACTS``（zh.pdf 缺席落 partial\n包）。已发布任务只复用本版登记过且摘要相同的包。``kind=share``（导入产物不自包）/``arxiv_html``\n（html 链产不出 zh-src.zip，且 HTML chunk 与 share 包 TeX chunk\n不对版不可比对）与 reuse 命中任务（产物物化自他任务、生效术语表\n不可知）→ 422；非 done/partial → 409；缺必需产物 → 422。\n响应 ``{share_key, url, bytes}``——``url`` 与 index 行同口径\n（包文件名）。",
         "operationId": "share_pack_api_task__task_id__share_pack_post",
         "parameters": [
           {
@@ -13600,7 +13752,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub（§2.4）。\n\n``title`` 是页面从文件里认出的题目，没有时用文件名。",
+        "description": "Multipart 上传：魔数路由 upload_tex/upload_pdf/docx/epub。\n\n``title`` 是页面从文件里认出的题目，没有时用文件名。",
         "operationId": "upload_api_upload_post",
         "responses": {
           "200": {
