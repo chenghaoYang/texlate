@@ -27,10 +27,11 @@ function Head(props: { column: Column }) {
     const blocks = useBlocks();
     const card = () =>
         props.column.paper ? paperOf(blocks(), props.column.paper) : undefined;
-    const label = () => <Title text={props.column.label} />;
     return (
-        <Show when={card()} fallback={label()}>
-            {(paper) => <PaperName paper={paper()}>{label()}</PaperName>}
+        <Show when={card()} fallback={<Title text={props.column.label} />}>
+            {(paper) => (
+                <PaperName paper={paper()} label={props.column.label} />
+            )}
         </Show>
     );
 }

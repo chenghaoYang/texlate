@@ -59,9 +59,10 @@ export function Timeline(props: { block: TimelineBlock }) {
                                         fallback={<Title text={item.title} />}
                                     >
                                         {(paper) => (
-                                            <PaperName paper={paper()}>
-                                                <Title text={item.title} />
-                                            </PaperName>
+                                            <PaperName
+                                                paper={paper()}
+                                                label={item.title}
+                                            />
                                         )}
                                     </Show>
                                 </p>
@@ -113,9 +114,10 @@ function Branch(props: { node: Node; depth: number; folded: boolean }) {
                             fallback={<Title text={props.node.label} />}
                         >
                             {(card) => (
-                                <PaperName paper={card()}>
-                                    <Title text={props.node.label} />
-                                </PaperName>
+                                <PaperName
+                                    paper={card()}
+                                    label={props.node.label}
+                                />
                             )}
                         </Show>
                         <Show
