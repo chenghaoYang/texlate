@@ -258,7 +258,7 @@ function Cards(props: { sheet: Sheet }) {
         >
             <For each={props.sheet.columns()}>
                 {(column, x) => (
-                    <section class="bk-table-card turned">
+                    <section class="bk-table-card">
                         <h4>
                             <Head column={column} />
                         </h4>
