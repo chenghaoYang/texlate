@@ -1,6 +1,7 @@
 // 两栏共用的一条查找条，画在两栏上面。译文的对照文件到了就两种语言一起查，点哪一段两栏都
 // 翻到那一段；没有对照文件时，由正在看的那一栏 PDF 自己找。
 
+import { createEffect, on } from "solid-js";
 import { Portal } from "solid-js/web";
 import { other, type DocId } from "../logic/alignment";
 import FindBar, {
@@ -11,6 +12,8 @@ import FindBar, {
 import type { CommandBus } from "../state/commandBus";
 import type { NavController } from "../state/navController";
 import type { ReaderStore } from "../state/readerStore";
+
+const BOTH = ["original", "translated"] as const;
 
 export default function Finder(props: {
     store: ReaderStore;
@@ -30,12 +33,24 @@ export default function Finder(props: {
         const side = props.store.active();
         return pdfOf(side) ?? pdfOf(other(side));
     };
+    /** 正在标的词 */
+    let marking: [query: string, options: FindOptions] | undefined;
     const highlight = (query: string, options: FindOptions) => {
-        for (const side of ["original", "translated"] as const) {
-            const session = pdfOf(side);
+        marking = query ? [query, options] : undefined;
+        for (const session of BOTH.map(pdfOf))
             if (session) highlightPdf(session, query, options);
-        }
     };
+    // 查找条开着时换了视图，后露出来的那一栏也标上
+    createEffect(
+        on(
+            () => BOTH.map(pdfOf),
+            (now, before) => {
+                for (const session of now)
+                    if (marking && session && !before?.includes(session))
+                        highlightPdf(session, ...marking);
+            },
+        ),
+    );
     return (
         <Portal
             mount={props.row}
