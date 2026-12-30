@@ -81,6 +81,7 @@ export type DocText = S["DocText"];
 export type DocReference = S["DocReference"];
 
 export type Cite = S["Cite"];
+export type Said = S["Said"];
 export type ProseBlock = S["ProseBlock"];
 export type StatsBlock = S["StatsBlock"];
 export type BarsBlock = S["BarsBlock"];

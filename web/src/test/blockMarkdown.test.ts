@@ -14,6 +14,7 @@ const cite = (paper: string, page: number | null, found = true): Cite => ({
     quote: "",
     found,
     numbers: true,
+    said: [],
 });
 const papers = {
     a: card("a", {
@@ -32,6 +33,7 @@ const prose = (text: string, ...cites: Cite[]): Block => ({
 });
 const bars = (...cites: (Cite | null)[]): BarsBlock => ({
     type: "bars",
+    omitted: 0,
     title: "甲更快",
     unit: "ms",
     better: "lower",
@@ -99,14 +101,25 @@ describe("图写成它背后的数据", () => {
         );
     });
 
-    it("数和引文对不上的写明，不和没有出处混在一起", () => {
-        const loose = { ...cite("a", 3), numbers: false };
+    it("数和引文对不上的写明是怎样对不上，不和没有出处混在一起", () => {
+        const loose: Cite = {
+            ...cite("a", 3),
+            numbers: false,
+            said: [{ text: "2 ms", written: "−2 ms", why: "sign" }],
+        };
         const text = write(bars(cite("a", 3), loose, null));
         expect(text.split("\n").slice(4, 7)).toEqual([
             "| 甲 | 1 | p.3 |",
-            "| 乙 | 2 | p.3，数和引文对不上 |",
+            "| 乙 | 2 | p.3，正负相反，引文里写的是 −2 ms |",
             "| 丙 | 3 | 没找到出处 |",
         ]);
+    });
+
+    it("只留了前面几项的，表下说明还有几项", () => {
+        const text = write({ ...bars(null, null), omitted: 3 });
+        expect(text.split("\n").at(-1)).toBe(
+            "越低越好；同一张卡；另有 3 项没有列出",
+        );
     });
 
     it("都出自同一篇的几页时，论文的名字只在表下写一次", () => {
@@ -128,6 +141,7 @@ describe("图写成它背后的数据", () => {
     it("格子里的竖线和换行不会拆散表格", () => {
         const text = write({
             type: "table",
+            omitted: 0,
             title: "",
             note: "",
             columns: [{ label: "写法", paper: "", align: "left" }],
@@ -152,6 +166,7 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
         followups: [],
         missing: [],
         dropped: 0,
+        garbled: 0,
         error: "",
         agent: "claude",
         model: "",
@@ -165,6 +180,7 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
                 turn("哪种\n更省？", {
                     blocks: [prose("少一个模型[1]。", cite("a", 3))],
                     dropped: 1,
+                    garbled: 2,
                 }),
                 turn("为什么？", {
                     status: "stopped",
@@ -177,7 +193,8 @@ it("整段提问：问题作标题，没答完的写明，最后列出引用的�
         [
             "# 哪种 更省？",
             "少一个模型（GRPO p.3）。",
-            "有 1 处在原文里查不到或没写完整，没有放进来。",
+            "有 1 处没通过原文核对，已去掉。",
+            "有 2 处格式不对，没能显示。",
             "## 为什么？",
             "因为（GRPO p.8）",
             "没有答完",

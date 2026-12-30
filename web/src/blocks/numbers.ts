@@ -54,10 +54,16 @@ const SCALE: [number, string][] = [
     [1e3, "K"],
 ];
 
-/** 一排刻度的写法：一万以上写短，写短了分不清相邻两格时写全。`even` 把小数补到一样多位，
- *  上下排开时好对齐 */
-export function tickLabels(ticks: readonly number[], even = false): string[] {
-    const digits = even ? decimals(ticks) : undefined;
+/** 相邻两格的差都一样；对数刻度和数据自己的横坐标多半不是 */
+const evenly = (ticks: readonly number[]): boolean => {
+    const steps = ticks.slice(1).map((tick, i) => tick - ticks[i]);
+    const [least, most] = [Math.min(...steps), Math.max(...steps)];
+    return most - least < Math.abs(most) * 1e-6;
+};
+
+/** 一排刻度的写法：一万以上写短，写短了分不清相邻两格时写全；等距的小数补到一样多位 */
+export function tickLabels(ticks: readonly number[]): string[] {
+    const digits = evenly(ticks) ? decimals(ticks) : undefined;
     const parts = ticks.map((tick): [number, string] => {
         const found = SCALE.find(
             ([unit]) => Math.abs(tick) >= Math.max(unit, 1e4),

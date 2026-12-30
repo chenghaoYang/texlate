@@ -10,17 +10,21 @@ from texlate.server.schemas.common import omit_none
 
 
 class RefLookupItem(BaseModel):
-    """提交给 ``POST /api/refs/lookup`` 的单条引用线索。"""
+    """一条引用的线索。"""
 
     key: str
     arxivId: str | None = omit_none()  # noqa: N815 -- 线协议键名
     doi: str | None = omit_none()
+    #: 文件里印着的这一条；用户点了要查、编号又查不到时，凭其中的题目去找
+    text: str | None = omit_none(max_length=2000)
 
 
 class RefsLookupRequest(BaseModel):
-    """``POST /api/refs/lookup`` 请求体。"""
+    """``POST /api/task/{task_id}/refs/lookup`` 请求体。"""
 
     refs: list[RefLookupItem] = Field(max_length=400)
+    #: 用户点了「联网查这一条」，这时只能有一条。没有 arXiv 编号的任务只接受这样的请求
+    asked: bool = False
 
 
 class RefMeta(BaseModel):
@@ -37,7 +41,7 @@ class RefMeta(BaseModel):
 
 
 class RefsLookupResponse(BaseModel):
-    """``POST /api/refs/lookup`` 响应。"""
+    """``POST /api/task/{task_id}/refs/lookup`` 响应。"""
 
     meta: dict[str, RefMeta]
     degraded: bool = False

@@ -54,16 +54,25 @@ describe("一排刻度", () => {
             [0.00012, 0.00024],
         ]) {
             const { ticks } = linear(range);
-            const read = tickLabels(ticks, true).map((label) =>
-                readNumber(label)!,
-            );
+            const read = tickLabels(ticks).map((label) => readNumber(label)!);
             read.forEach((value, i) => expect(value).toBeCloseTo(ticks[i], 6));
         }
     });
 
-    it("上下排开时小数补到一样多位", () => {
-        expect(tickLabels([0, 0.5, 1], true)).toEqual(["0.0", "0.5", "1.0"]);
-        expect(tickLabels([0, 0.5, 1])).toEqual(["0", "0.5", "1"]);
+    it("等距的小数补到一样多位，不等距的各写各的", () => {
+        expect(tickLabels([-1.1, -1.05, -1, -0.95])).toEqual([
+            "−1.10",
+            "−1.05",
+            "−1.00",
+            "−0.95",
+        ]);
+        expect(tickLabels([0.001, 0.01, 0.1, 1])).toEqual([
+            "0.001",
+            "0.01",
+            "0.1",
+            "1",
+        ]);
+        expect(tickLabels([0.5])).toEqual(["0.5"]);
     });
 });
 

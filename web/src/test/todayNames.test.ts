@@ -23,6 +23,7 @@ const thread = (...steps: [key: string, title: string][]): Story => ({
     blocks: [
         {
             type: "timeline",
+            omitted: 0,
             items: steps.map(([key, title]) => ({
                 date: "",
                 title,

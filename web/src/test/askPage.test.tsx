@@ -9,6 +9,7 @@ import { navigate, resetRouterForTest } from "../router";
 import { settingsStore } from "../stores/settings";
 import { toast } from "../stores/toastStore";
 import { undo } from "../stores/undo";
+import { ty } from "../typography/strings";
 import { commandSets } from "../ui/commands";
 import {
     $,
@@ -189,6 +190,19 @@ describe("几段提问之间不串", () => {
         await flush();
         expect(server.stop.mock.calls).toEqual([["new"]]);
         expect(words("h1")).toEqual(["乙的问题"]);
+    });
+});
+
+describe("看回答", () => {
+    it("看着一段回答时才有调字体的“Aa”，首页没有", async () => {
+        serve(thread("a", [turn("先看哪篇？", { blocks: [bars()] })]));
+        await open();
+        expect(button(ty.title)).toBeUndefined();
+        navigate({ page: "ask", thread: "a" });
+        await flush();
+        await flush();
+        expect(words("h1")).toEqual(["先看哪篇？"]);
+        expect(button(ty.title)).toBeTruthy();
     });
 });
 
@@ -410,10 +424,10 @@ describe("停下与没答完", () => {
         expect(button(s.stop)).toBeUndefined();
     });
 
-    it("说明有几处没通过核对", async () => {
-        serve(thread("a", [turn("问题", { dropped: 2 })]));
+    it("没通过核对的和格式不对的分开说，不混成一个数", async () => {
+        serve(thread("a", [turn("问题", { dropped: 2, garbled: 1 })]));
         await open("#/ask/a");
-        expect($(".ask-aside").textContent).toBe(s.dropped(2));
+        expect(words(".ask-aside")).toEqual([s.dropped(2), s.garbled(1)]);
     });
 });
 

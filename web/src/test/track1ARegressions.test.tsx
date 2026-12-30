@@ -64,7 +64,6 @@ const baseHit = (): HitCtx => ({
         el: null,
         counterpartAvail: true,
         pending: false,
-        hasText: true,
         hasEn: true,
         hasZh: true,
         zhUntranslated: false,
@@ -118,7 +117,7 @@ describe("Track 1A: commands.ts alphaxiv 与复制 toast", () => {
             const toastErr = vi.fn();
             const okDeps: CmdDeps = {
                 writeText: vi.fn().mockResolvedValue(undefined),
-                chunkText: (_k, lang) => (lang === "en" ? "EN" : "ZH"),
+                passages: () => [{ en: "EN", zh: "ZH" }],
                 chunkLink: () => "https://example.test/#/reader/t1?seq=1",
                 toastOk,
                 toastErr,
@@ -131,7 +130,7 @@ describe("Track 1A: commands.ts alphaxiv 与复制 toast", () => {
             const toastErr2 = vi.fn();
             const errDeps: CmdDeps = {
                 writeText: vi.fn().mockRejectedValue(new Error("denied")),
-                chunkText: (_k, lang) => (lang === "en" ? "EN" : "ZH"),
+                passages: () => [{ en: "EN", zh: "ZH" }],
                 chunkLink: () => "https://example.test/#/reader/t1?seq=1",
                 toastOk: toastOk2,
                 toastErr: toastErr2,

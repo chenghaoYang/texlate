@@ -102,8 +102,8 @@ export const s = pick(
         halted: "回答停在这里了。",
         resume: "接着写",
         again: "重新回答",
-        dropped: (n: number) =>
-            `有 ${n} 处在原文里查不到或没写完整，没有放进来。`,
+        dropped: (n: number) => `有 ${n} 处没通过原文核对，已去掉。`,
+        garbled: (n: number) => `有 ${n} 处格式不对，没能显示。`,
         gone: (names: string[], n: number) =>
             `${names.length < n ? `有 ${n} 篇没用上` : `没用上${titles(names)}`}：已经不在论文库里。`,
         unfetched: (names: string[]) =>
@@ -196,7 +196,9 @@ export const s = pick(
         resume: "Continue",
         again: "Start Over",
         dropped: (n: number) =>
-            `${n} ${n === 1 ? "part was" : "parts were"} left out: not found in the papers, or incomplete.`,
+            `${n} ${n === 1 ? "part was" : "parts were"} left out: not found in the papers.`,
+        garbled: (n: number) =>
+            `${n} ${n === 1 ? "part" : "parts"} couldn’t be shown: the format was wrong.`,
         gone: (names: string[], n: number) =>
             `Not used: ${names.length < n ? `${n} ${n === 1 ? "paper" : "papers"}` : names.join(", ")}. No longer in your library.`,
         unfetched: (names: string[]) =>

@@ -68,11 +68,7 @@ function Step(props: { step: AskStep }) {
                                     <span class="ask-at">
                                         {/* 摘要没有页码，标签上写的就是“摘要” */}
                                         {cite.page ? at : ""}
-                                        <CiteChip
-                                            cite={cite}
-                                            says={says}
-                                            named={false}
-                                        />
+                                        <CiteChip cite={cite} named={false} />
                                     </span>
                                 </li>
                             )}

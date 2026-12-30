@@ -64,6 +64,7 @@ const asking = (question: string): AskTurn => ({
     followups: [],
     missing: [],
     dropped: 0,
+    garbled: 0,
     error: "",
     agent: "",
     model: "",

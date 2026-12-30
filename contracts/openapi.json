@@ -615,7 +615,7 @@
         "type": "object"
       },
       "AskTurn": {
-        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，写坏了读不出来的块也算；正文里\n没找到出处的不算，那些留在原处，``found`` 为假。",
+        "description": "一轮问答；``blocks`` 随模型输出逐块增加。\n\n``missing`` 是读者为这一问选了、却没有用上的论文：已经从库里删掉，或者是库外的而没有\n取到摘要。``dropped`` 是图表里查不到依据而去掉的处数，正文里没找到出处的不算，那些\n留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的处数，与依据\n无关；已经在原处说明了的图不再计。",
         "properties": {
           "agent": {
             "default": "",
@@ -727,6 +727,11 @@
             "title": "Followups",
             "type": "array"
           },
+          "garbled": {
+            "default": 0,
+            "title": "Garbled",
+            "type": "integer"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -774,6 +779,7 @@
           "followups",
           "missing",
           "dropped",
+          "garbled",
           "error",
           "agent",
           "model",
@@ -1235,6 +1241,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "minLength": 1,
             "title": "Title",
@@ -1252,6 +1263,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "unit",
@@ -1741,7 +1753,7 @@
         "type": "object"
       },
       "Cite": {
-        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。为假表示给了\n出处，却没在原文里找到：这时没有页码，``quote`` 是助手自己写的那句，可能为空。\n``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少\n写着一个；折线与热图整图共用一处，指每个数都印在那一页。两者只由程序核对后置真，都不\n代表结论成立。",
+        "description": "一处出处。``paper`` 为论文键，留空指当前论文；``page`` 是 PDF 物理页序。\n\n``found`` 表示引文逐字见于该页；只读到摘要的论文没有页码，指见于摘要。为假表示给了\n出处，却没在原文里找到：这时没有页码，``quote`` 是助手自己写的那句，可能为空。\n``numbers`` 表示所配数值也写在引文里：一句话配了几处时合起来写全，而且这一处至少\n写着一个；折线与热图整图共用一处，散点的横纵坐标常在两行，都指每个数印在那一页。\n两者只由程序核对后置真，都不代表结论成立。\n\n``said`` 逐个列出这处引文替哪些数作证。一句话配了几处时，另一处写着的数不在这里算缺，\n缺了也不说明什么的小数目不列；折线与热图整图共用的一处不逐个列。",
         "properties": {
           "found": {
             "default": false,
@@ -1773,6 +1785,13 @@
             "default": "",
             "title": "Quote",
             "type": "string"
+          },
+          "said": {
+            "items": {
+              "$ref": "#/components/schemas/Said"
+            },
+            "title": "Said",
+            "type": "array"
           }
         },
         "required": [
@@ -1780,7 +1799,8 @@
           "page",
           "quote",
           "found",
-          "numbers"
+          "numbers",
+          "said"
         ],
         "title": "Cite",
         "type": "object"
@@ -4398,7 +4418,7 @@
         "type": "object"
       },
       "InsightReading": {
-        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到\n出处的不算，那些留在原处，``found`` 为假。\n``legacy`` 表示由早期的纯文字精读转换而来。",
+        "description": "一次精读。\n\n``sections`` 逐块增加，没写到或不适用的小节不出现。``stage`` 是正在做的事：\n``text`` 提取原文与挑选相近论文，``reading`` 等助手读完，``writing`` 逐块撰写，\n此时 ``writing`` 是正在写的那一节，取自助手已经输出的内容，不是推测。\n``thought`` 是动笔前已经想了多少词元，由助手估计；不是每种助手都报。\n``started_at`` 从轮到这篇时算起，不含排队；``first_at`` 是写好第一块的时刻，\n停下后接着写的没有。\n``unread`` 是没有可读文字的页，``dropped`` 是没通过原文核对而去掉的处数，正文里没找到\n出处的不算，那些留在原处，``found`` 为假。``garbled`` 是助手写得不合格式、没能显示的\n处数，与依据无关。\n``legacy`` 表示由早期的纯文字精读转换而来。",
         "properties": {
           "abstract_only": {
             "default": false,
@@ -4448,6 +4468,11 @@
             },
             "title": "Followups",
             "type": "array"
+          },
+          "garbled": {
+            "default": 0,
+            "title": "Garbled",
+            "type": "integer"
           },
           "legacy": {
             "default": false,
@@ -4542,6 +4567,7 @@
           "unread",
           "abstract_only",
           "dropped",
+          "garbled",
           "error",
           "agent",
           "model",
@@ -5568,6 +5594,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/LineSeries"
@@ -5609,6 +5640,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "x_label",
@@ -6318,6 +6350,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "default": "",
             "title": "Title",
@@ -6330,6 +6367,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"
@@ -7103,7 +7141,7 @@
         "type": "object"
       },
       "RefLookupItem": {
-        "description": "提交给 ``POST /api/refs/lookup`` 的单条引用线索。",
+        "description": "一条引用的线索。",
         "properties": {
           "arxivId": {
             "title": "Arxivid",
@@ -7115,6 +7153,11 @@
           },
           "key": {
             "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
             "type": "string"
           }
         },
@@ -7167,8 +7210,13 @@
         "type": "object"
       },
       "RefsLookupRequest": {
-        "description": "``POST /api/refs/lookup`` 请求体。",
+        "description": "``POST /api/task/{task_id}/refs/lookup`` 请求体。",
         "properties": {
+          "asked": {
+            "default": false,
+            "title": "Asked",
+            "type": "boolean"
+          },
           "refs": {
             "items": {
               "$ref": "#/components/schemas/RefLookupItem"
@@ -7185,7 +7233,7 @@
         "type": "object"
       },
       "RefsLookupResponse": {
-        "description": "``POST /api/refs/lookup`` 响应。",
+        "description": "``POST /api/task/{task_id}/refs/lookup`` 响应。",
         "properties": {
           "degraded": {
             "default": false,
@@ -7359,6 +7407,40 @@
         "title": "RouteUpdateRequest",
         "type": "object"
       },
+      "Said": {
+        "description": "一处引文替哪个数作证，核对得怎样。\n\n``text`` 是回答里的写法，连同单位；``written`` 是引文里与它对应的写法，没有时为空。\n``why`` 为空表示对得上，否则是对不上的原因：``page`` 印在同一页上、不在这句引文里，\n``absent`` 这一页也没有，``unit`` 数一样单位不同，``sign`` 正负相反，``row`` 写着，\n说的却像是同一块里的另一项。",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "why": {
+            "default": "",
+            "enum": [
+              "",
+              "page",
+              "absent",
+              "unit",
+              "sign",
+              "row"
+            ],
+            "title": "Why",
+            "type": "string"
+          },
+          "written": {
+            "default": "",
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "written",
+          "why"
+        ],
+        "title": "Said",
+        "type": "object"
+      },
       "SavedPapers": {
         "description": "稍后读列表，最近保存的在前。",
         "properties": {
@@ -7383,6 +7465,11 @@
             "default": "",
             "title": "Note",
             "type": "string"
+          },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
           },
           "points": {
             "items": {
@@ -7424,6 +7511,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "x_label",
@@ -8055,6 +8143,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "default": "",
             "title": "Title",
@@ -8067,6 +8160,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"
@@ -8269,6 +8363,11 @@
             "title": "Note",
             "type": "string"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/TableRow"
@@ -8290,6 +8389,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "columns",
@@ -9340,6 +9440,11 @@
             "title": "Items",
             "type": "array"
           },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
           "title": {
             "minLength": 1,
             "title": "Title",
@@ -9352,6 +9457,7 @@
           }
         },
         "required": [
+          "omitted",
           "type",
           "title",
           "items"
@@ -11171,44 +11277,6 @@
         "summary": "Library Edit"
       }
     },
-    "/api/refs/lookup": {
-      "post": {
-        "operationId": "refs_lookup_api_refs_lookup_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RefsLookupRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RefsLookupResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Refs Lookup"
-      }
-    },
     "/api/settings": {
       "get": {
         "description": "public_settings：server 摘部署拓扑键。",
@@ -12317,7 +12385,7 @@
     },
     "/api/task/{task_id}/refs.bib": {
       "get": {
-        "description": "``.bib`` 导出：Lane A verbatim + Lane B 远端 + Lane C 合成。\n\n``?keys=a,b`` 显式子集；缺省=kept 全集（无 kept 则全可解 key）；\n``?all=1`` 无视 kept 出全量。超 ``_MAX_REFS`` 截短 +\n``X-Refs-Truncated``；远端降级数 ``X-Refs-Degraded`` + 文件头注释；\n``?download=1`` 附 ``Content-Disposition``。绝不 502。",
+        "description": "``.bib`` 导出：Lane A verbatim + Lane B 远端 + Lane C 合成。\n\n``?keys=a,b`` 显式子集；缺省=kept 全集（无 kept 则全可解 key）；\n``?all=1`` 无视 kept 出全量。超 ``_MAX_REFS`` 截短 +\n``X-Refs-Truncated``；远端降级数 ``X-Refs-Degraded`` + 文件头注释；\n``?download=1`` 附 ``Content-Disposition``。绝不 502。\n\n没有 arXiv 编号的任务跳过 Lane B，只有带 ``?online=1`` 时才联网补全。",
         "operationId": "refs_bib_api_task__task_id__refs_bib_get",
         "parameters": [
           {
@@ -12485,6 +12553,56 @@
           }
         },
         "summary": "Refs Kept Delete"
+      }
+    },
+    "/api/task/{task_id}/refs/lookup": {
+      "post": {
+        "description": "查题目、作者与引用数。上传的文件只放行用户点了的单条，其余 403。",
+        "operationId": "refs_lookup_api_task__task_id__refs_lookup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefsLookupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefsLookupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refs Lookup"
       }
     },
     "/api/task/{task_id}/retry": {

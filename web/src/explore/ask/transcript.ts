@@ -8,7 +8,7 @@ import { isOutside } from "./library";
 import { isHalted } from "./session";
 import { sourcesOf } from "./Sources";
 import { s } from "./strings";
-import { unused } from "./unused";
+import { lost, unused } from "./unused";
 
 export function transcript(
     turns: readonly AskTurn[],
@@ -24,7 +24,7 @@ export function transcript(
             ...unused(turn, context.papers),
             markdownOf(turn.blocks, context),
             isHalted(turn) && s.unfinished,
-            turn.dropped && s.dropped(turn.dropped),
+            ...lost(turn),
         ]),
         sources.length && `## ${s.sources}`,
         sources

@@ -13,13 +13,13 @@ import {
 } from "./pdfAnchors";
 import { classifyDestName } from "../logic/paneUtils";
 import {
-    extractBibAtDest,
     extractRefIds,
     type BibEntry,
     type CiteIndex,
     type PdfDocLike,
     type RefMeta,
 } from "../cite/citations";
+import { printedEntry } from "../cite/printedEntry";
 import type { UsageEntry } from "../cite/usages";
 import { isTlxsDest, type PdfDestIndex } from "./pdfDestIndex";
 import type { PdfSession } from "./pdfSession";
@@ -123,25 +123,22 @@ export const usePdfCards = (deps: PdfCardsDeps): PdfCards => {
             bumpCard(seq, { loading: false, notFound: true });
             return;
         }
-        void extractBibAtDest(doc, dest)
-            .then((hit) => {
-                if (!hit) {
-                    bumpCard(seq, { loading: false, notFound: true });
-                    return;
-                }
-                const ids = extractRefIds(hit.text);
-                bumpCard(seq, {
-                    loading: false,
-                    entry: {
-                        key: dest.slice(5),
-                        order: 0,
-                        label: "",
-                        text: hit.text,
-                        ...ids,
-                    },
-                });
-            })
-            .catch(() => bumpCard(seq, { loading: false, notFound: true }));
+        void printedEntry(doc, dest).then((printed) =>
+            bumpCard(
+                seq,
+                printed
+                    ? {
+                          loading: false,
+                          entry: {
+                              key: dest.slice(5),
+                              order: 0,
+                              ...printed,
+                              ...extractRefIds(printed.text),
+                          },
+                      }
+                    : { loading: false, notFound: true },
+            ),
+        );
     };
 
     const destRowLabel = (dest: string, kind: string): string => {
