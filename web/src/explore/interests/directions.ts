@@ -12,10 +12,12 @@ import {
     type ProfileAction,
     type Theme,
 } from "../../api/client";
+import { renameGroup } from "../../library/filing";
 import { groupOf, HUES } from "../../library/shelf";
 import { createLine } from "../../stores/line";
 import { toast } from "../../stores/toastStore";
 import { perform } from "../../stores/undo";
+import { amountOf } from "./lift";
 import { s } from "./strings";
 
 /** 屏幕上的一个方向 */
@@ -234,7 +236,7 @@ export async function settle(
     names: readonly string[],
     among: readonly string[],
 ): Promise<boolean> {
-    const parts = among.flatMap((name) => {
+    const parts: (() => Promise<unknown>)[] = among.flatMap((name) => {
         const known = directionCalled(name);
         const gone = known && !known.muted && !names.includes(name);
         return gone ? [() => drop(known.key)] : [];
@@ -242,7 +244,8 @@ export async function settle(
     for (const name of names) {
         const known = directionCalled(name);
         if (!known) parts.push(() => add(name));
-        else if (known.muted) parts.push(() => put(known.key, "muted", false));
+        else if (known.muted)
+            parts.push(() => put(known.key, { muted: false }));
     }
     try {
         await together(parts);
@@ -266,37 +269,54 @@ export function unfollow(direction: Direction): Promise<boolean> {
 
 // ---------------------------------------------------------------- 调整
 
-type Field = "muted";
-const ACTIONS: { [K in Field]: (value: Theme[K]) => ProfileAction } = {
-    muted: (on) => ({ action: on ? "mute" : "unmute" }),
+/** 用户能改的几项。tuned 说的是 weight 由谁定：为假时交还给论文库自动算 */
+type Setting = Pick<Theme, "name" | "weight" | "tuned" | "pinned" | "muted">;
+
+const actionsFor = (next: Partial<Setting>): ProfileAction[] => {
+    const { name, weight, tuned, pinned, muted } = next;
+    const list: ProfileAction[] = [];
+    if (muted !== undefined) list.push({ action: muted ? "mute" : "unmute" });
+    if (pinned !== undefined) list.push({ action: pinned ? "pin" : "unpin" });
+    if (name !== undefined) list.push({ action: "rename", name });
+    if (weight !== undefined)
+        list.push({ action: "weight", weight: tuned ? weight : null });
+    return list;
 };
 
-const put = <K extends Field>(key: string, field: K, value: Theme[K]) =>
-    edit(
-        () => ({ ...ACTIONS[field](value), theme_id: idOf(key) }),
-        (list) =>
-            list.map((one) =>
-                one.key === keyOf(key) ? { ...one, [field]: value } : one,
-            ),
+const put = (key: string, next: Partial<Setting>): Promise<unknown> =>
+    together(
+        actionsFor(next).map(
+            (action) => () =>
+                edit(
+                    () => ({ ...action, theme_id: idOf(key) }),
+                    (list) =>
+                        list.map((one) =>
+                            one.key === keyOf(key) ? { ...one, ...next } : one,
+                        ),
+                ),
+        ),
     );
 
-/** 改一个方向的一项。一秒内连着改的合成一步撤销 */
-function adjust<K extends Field>(
+/** 改一个方向的一项或几项。一秒内对同一处连着改的合成一步撤销 */
+function adjust(
     direction: Direction,
-    field: K,
-    value: Theme[K],
+    next: Partial<Setting>,
     label: string,
 ): Promise<boolean> {
     const { key } = direction;
-    const was = direction[field];
-    if (was === value) return Promise.resolve(true);
+    const names = Object.keys(next) as (keyof Setting)[];
+    if (names.every((name) => direction[name] === next[name]))
+        return Promise.resolve(true);
+    const was: Partial<Setting> = Object.fromEntries(
+        names.map((name) => [name, direction[name]]),
+    );
     return perform({
         key: KEY,
         label,
-        merge: `${field}:${key}`,
+        merge: `${names.join()}:${key}`,
         queued: true,
-        undo: () => put(key, field, was),
-        redo: () => put(key, field, value),
+        undo: () => put(key, was),
+        redo: () => put(key, next),
     });
 }
 
@@ -304,10 +324,53 @@ function adjust<K extends Field>(
 export const mute = (direction: Direction, on = true): Promise<boolean> =>
     adjust(
         direction,
-        "muted",
-        on,
-        on ? s.muted(nameOf(direction)) : s.unmuted(nameOf(direction)),
+        { muted: on },
+        (on ? s.muted : s.unmuted)(nameOf(direction)),
     );
+
+/** 固定的方向总排在最前面 */
+export const pin = (direction: Direction, on = true): Promise<boolean> =>
+    adjust(
+        direction,
+        { pinned: on },
+        (on ? s.pinned : s.unpinned)(nameOf(direction)),
+    );
+
+/** 今日里多看还是少看，0 到 1。静音着的随之恢复 */
+export function weigh(direction: Direction, weight: number): Promise<boolean> {
+    const name = nameOf(direction);
+    const next = { weight, tuned: true };
+    return direction.muted
+        ? adjust(direction, { ...next, muted: false }, s.unmuted(name))
+        : adjust(direction, next, s.weighed(name, amountOf(weight)));
+}
+
+/** 权重交还给论文库：里面的论文越多、越新，看得越多 */
+export const unweigh = (direction: Direction): Promise<boolean> =>
+    adjust(
+        direction,
+        { weight: direction.weight, tuned: false },
+        s.unweighed(nameOf(direction)),
+    );
+
+/** 改名。由分组得来的方向与分组是同一个名字，改的就是那个分组 */
+export async function rename(
+    direction: Direction,
+    text: string,
+): Promise<boolean> {
+    const name = text.trim();
+    if (!name || name === nameOf(direction)) return true;
+    const taken = directionCalled(name);
+    if (taken && taken.key !== direction.key) {
+        toast.err(s.taken(nameOf(taken)), { key: KEY });
+        return false;
+    }
+    if (!groupOf(direction.id))
+        return adjust(direction, { name }, s.renamed(name));
+    const done = await renameGroup(direction.id, name);
+    if (done) setEdited((n) => n + 1);
+    return done;
+}
 
 /** 测试用：回到还没读取的状态 */
 export function resetDirections(): void {
