@@ -19,6 +19,7 @@ interface Live {
     shown(): unknown;
     held(): boolean;
     close(): void;
+    walks?: boolean;
 }
 
 let current: Live | undefined;
@@ -36,6 +37,9 @@ const presses = (e: Event) =>
         ? e.key === " " || e.key === "Enter"
         : e.type === "pointerdown";
 
+/** 在触发处里走到下一项的几个键 */
+const WALKS = /^(?:Arrow|Home$|End$)/;
+
 function interrupt(e: Event) {
     const key = e instanceof KeyboardEvent ? e : undefined;
     if (key && quiet(key)) return;
@@ -43,7 +47,8 @@ function interrupt(e: Event) {
         e.target instanceof Node && !!el?.contains(e.target);
     for (const card of [...live]) {
         if (inside(card.panel())) continue;
-        if (presses(e) && inside(card.trigger())) continue;
+        const own = presses(e) || (card.walks && key && WALKS.test(key.key));
+        if (own && inside(card.trigger())) continue;
         // Esc 一次只退一层：先收起卡片，后面的面板留着
         if (key?.key === "Escape" && card.shown()) {
             key.preventDefault();
@@ -87,6 +92,8 @@ export function createHoverCard<T>(spec: {
     trigger(): Element | undefined;
     panel(): Element | undefined;
     load?(): Promise<T | undefined>;
+    /** 触发处里有好几项，方向键在它们之间走，按了不收起 */
+    walks?: boolean;
 }): HoverCard<T> {
     const [shown, setShown] = createSignal<{ content?: T; byKey: boolean }>();
     let timer = 0;
