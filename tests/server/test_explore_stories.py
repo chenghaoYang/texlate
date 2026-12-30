@@ -281,6 +281,26 @@ def test_number_is_told_once_and_the_body_starts_with_how_it_was_measured() -> N
     assert text_of(draft) == "点开这里的角标，可以看到原文怎么说。[1]"
 
 
+def test_number_is_followed_alone_when_a_claim_pairs_it_with_another() -> None:
+    claim = "先算好时成本/时延增益从 1 万行的 9×/1.6× 升至 1000 万行的 728×/320×。"
+    read = reading(
+        findings=[(claim, 8, "10,000,000 2.5x 5x 728x 320x")],
+        limitations=["1000 万行的时延/成本增益在表1为 991×/792×。"],
+    )
+    held = paper("a", "TreeDraft", "spec", reading=read)
+    (draft,) = numbers(desk_of(held))
+    assert (draft.title, draft.dek) == (
+        "728×",
+        "TreeDraft：先算好时成本增益从1万行的9× 升至1000万行的728×。",
+    )
+    assert "1000万行的成本增益在表1为792×。" in str(draft.blocks[-1])
+    # 封面不专讲其中一个，就说完一个再说下一个。
+    cover = next(covers(desk_of(held)))
+    assert "成本增益从1万行的9× 升至1000万行的728×，时延增益从1万行的1.6×" in (
+        text_of(cover)
+    )
+
+
 def test_reservation_about_something_else_is_not_called_a_discount() -> None:
     findings = [("速度提升 5.3 倍", 3, "5.3x faster")]
     about, other = "5.3 倍只在长文本上成立。", "只测了一个模型。"

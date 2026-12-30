@@ -26,6 +26,7 @@ from texlate.server.explore.stories.desk import (
     prose,
 )
 from texlate.server.explore.stories.sentences import split
+from texlate.server.explore.stories.strands import apart
 from texlate.server.schemas.blocks import (
     QuoteBlock,
     TableBlock,
@@ -236,7 +237,7 @@ def _finding(paper: LibraryPaper) -> TableCell:
     if not findings:
         return TableCell()
     lead = findings[0]
-    said = split(lead.claim, "。")
+    said = split(apart(lead.claim), "。")
     measured = next((x for x in said if any(map(str.isdigit, x))), said[0])
     return TableCell(text=_short(measured), cite=cite_finding(paper, lead))
 
