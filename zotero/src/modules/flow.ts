@@ -53,6 +53,8 @@ import {
 /** Post-terminal retry window for /api/files visibility. */
 export const FILES_GRACE_MS = 20000;
 export const FILES_GRACE_INTERVAL_MS = 2000;
+/** Where the web app sets up model services and their keys. */
+const SERVICES_PAGE = "/#/settings/advanced/services";
 
 const inflight = new Set<number>();
 
@@ -182,7 +184,7 @@ async function finish(
     }
     case "needs_auth": {
       try {
-        Zotero.launchURL(`${prefs.serverUrl}/#/settings`);
+        Zotero.launchURL(`${prefs.serverUrl}${SERVICES_PAGE}`);
       } catch {
         /* launch is best-effort */
       }
