@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from bisect import bisect_right
+from collections import Counter
 from typing import TYPE_CHECKING, Any, Final
 
 from texlate.server.reading.blocks import Block, BlockReader
@@ -114,11 +115,20 @@ def _level(blocks: list[Block]) -> None:
 
 
 def _finish(paper: Paper, blocks: list[Block]) -> dict[str, str]:
-    """给内容块编号，返回标签 → 所在内容块；``at`` 只在拼装时用，这里去掉。"""
+    """给内容块编号，返回标签 → 所在内容块；``at`` 只在拼装时用，这里去掉。
+
+    编号写明块从哪个文件的第几个字开始。读到哪里是按编号存的，按顺序编的话，前面多出
+    一张图，后面的编号就都指到了别的段落。
+    """
     places: list[tuple[int, str]] = []
-    for index, block in enumerate(walk(blocks)):
-        block["id"] = f"b{index}"
-        places.append((block.pop("at"), block["id"]))
+    taken: Counter[str] = Counter()
+    for block in walk(blocks):
+        file, offset = paper.source.origin(at := block.pop("at"))
+        block["id"] = name = f"{file}:{offset}"
+        if taken[name]:  # 从同一处开始的几块，由外到内
+            block["id"] += f"+{taken[name]}"
+        taken[name] += 1
+        places.append((at, block["id"]))
     places.sort(key=lambda place: place[0])
     starts = [at for at, _ in places]
     labels: dict[str, str] = {}

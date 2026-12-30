@@ -18,7 +18,7 @@ from reading_kit import read_paper, said, scan_paper, sketch, write_paper
 from texlate.pipeline.tex_base import parse_base
 from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import limits
-from texlate.server.reading.document import build_document
+from texlate.server.reading.document import build_document, walk
 from texlate.server.reading.limits import TooComplexError
 from texlate.server.reading.paper import open_paper
 
@@ -837,6 +837,27 @@ def test_counts_too_large_for_roman_numerals_are_shown_as_digits(
         "\n\\section{Last}\n\\section{Next}",
     )
     assert lines == ["# MMMCMXCIX 译Last", "# 4000 译Next"]
+
+
+def test_blocks_keep_their_ids_when_others_come_and_go(tmp_path: Path) -> None:
+    body = (
+        "\\begin{figure}\\includegraphics{a}\\caption{A picture.}\\end{figure}\n\n"
+        f"\\begin{{itemize}}\\item {LONG}\\end{{itemize}}"
+    )
+    bare, drawn = tmp_path / "bare", tmp_path / "drawn"
+    write_paper(drawn, "")
+    (drawn / "base" / "a.png").write_bytes(b"\x89PNG")
+    before, after = (
+        {
+            block["type"]: block["id"]
+            for block in walk(read_paper(folder, body)["blocks"])
+        }
+        for folder in (bare, drawn)
+    )
+    assert list(after) == ["float", "images", "list", "item", "para"]
+    assert len(set(after.values())) == len(after)
+    del after["images"]
+    assert before == after
 
 
 # -------------------------------------------------------------- 接口
