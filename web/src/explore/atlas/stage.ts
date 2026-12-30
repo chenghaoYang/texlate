@@ -484,8 +484,7 @@ export function createStage(
             viewport = next;
             if (layout) {
                 camera.fit(next, layout.box, CLOSEST / layout.near);
-                if (home)
-                    camera.fly(camera.framing(layout.box), calm || resized);
+                if (home) camera.fly(camera.home(), calm || resized);
             }
             wake();
         },
@@ -501,7 +500,7 @@ export function createStage(
             const first = !layout;
             layout = next;
             camera.fit(viewport, next.box, CLOSEST / next.near);
-            camera.fly(camera.framing(next.box), first || calm);
+            camera.fly(camera.home(), first || calm);
             cells = createCells(0.1);
             for (const paper of papers)
                 cells.add(paper, {

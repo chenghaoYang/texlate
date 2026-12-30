@@ -87,7 +87,7 @@ function mapOf(
             Math.max(...ys) + more,
         ] as const;
         camera.fly(camera.framing(area), true);
-    } else camera.fly(camera.framing(home.box), true);
+    } else camera.fly(camera.home(), true);
     const host = document.createElement("div");
     document.body.append(host);
     const model = createRoot(() => createModel(() => chart));

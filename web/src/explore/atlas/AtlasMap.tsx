@@ -183,11 +183,14 @@ export default function AtlasMap(props: {
         axes.follow(area);
         pointAway(area);
         const { k } = camera.view;
-        const faded = camera.scale() * layout().near > TITLES || k > 1.7;
-        const here = faded
+        const closer = k > 1.05;
+        /** 岛名已经退场，或者岛大得名字在画面外 */
+        const lost =
+            closer && (camera.scale() * layout().near > TITLES || k > 1.7);
+        const here = lost
             ? stage.isleAt(area.x + area.w / 2, area.y + area.h / 2)
             : -1;
-        props.onView(k > 1.05, chart.isles[here]);
+        props.onView(closer, chart.isles[here]);
     };
 
     const targetAt = (x: number, y: number): Target | undefined => {
@@ -257,7 +260,7 @@ export default function AtlasMap(props: {
     const handle: MapHandle = {
         home() {
             before = undefined;
-            if (stage) go(stage.camera.framing(layout().box));
+            if (stage) go(stage.camera.home());
         },
         zoom(factor) {
             if (!stage) return;

@@ -13,6 +13,7 @@ import {
     written,
     type DeskKit,
 } from "./_atlasDesk";
+import { unmountLast } from "./helpers";
 
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
@@ -366,6 +367,20 @@ describe("选中以后", () => {
         expect(arrow.hidden).toBe(true);
         expect(inRoom(desk.at(paper))).toBe(true);
     });
+});
+
+it("只有一两篇时，打开就是全貌：不能再缩小，顶栏写着有几篇，岛名写在图上", async () => {
+    for (const count of [1, 2]) {
+        const { chart } = await openDesk(atlasOf(count));
+        const [smaller] =
+            document.querySelectorAll<HTMLButtonElement>(".atlas-zoom button");
+        expect(smaller.disabled).toBe(true);
+        expect(document.querySelector(".atlas-title p")!.textContent).toBe(
+            `${count} 篇论文，1 个方向`,
+        );
+        expect(written()).toContain(chart.isles[0].label);
+        unmountLast();
+    }
 });
 
 it("从信息栏点进下一篇以后，它的题目不会一直盖在图上", async () => {
