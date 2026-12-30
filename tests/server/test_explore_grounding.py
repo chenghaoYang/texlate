@@ -90,6 +90,31 @@ class TestNumberedEvidence:
         assert [bar.label for bar in checked.block.items] == ["a", "b"]
         assert checked.dropped == 1
 
+    def test_a_cell_left_without_a_source_is_not_one_whose_source_is_wrong(
+        self,
+    ) -> None:
+        cells = [
+            {"text": "没看到单独对照", "cite": ""},
+            {"text": "两篇都没有说", "cite": "E9"},
+            {"text": "准确率 60.9", "cite": ""},
+        ]
+        checked = check(
+            type="table",
+            columns=[{"label": name} for name in "abc"],
+            rows=[{"label": "代价", "cells": cells}],
+        )
+        assert checked.block is not None
+        [row] = checked.block.rows
+        assert [cell.text for cell in row.cells] == [
+            "没看到单独对照",
+            "两篇都没有说",
+            "",
+        ]
+        assert row.cells[0].cite is None
+        assert row.cells[1].cite is not None
+        assert not row.cells[1].cite.found
+        assert checked.dropped == 1
+
     def test_too_many_citations_do_not_cost_the_whole_paragraph(self) -> None:
         marks = [f"[{number}]" for number in range(1, MAX_CITES + 2)]
         copied = [{"paper": FAST, "page": 4, "quote": SPEED}] * len(marks)

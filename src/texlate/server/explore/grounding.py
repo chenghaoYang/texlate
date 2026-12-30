@@ -109,7 +109,10 @@ def expand(value: Any, sources: Sources, name: str = "") -> Any:  # noqa: ANN401
     return _expand_text(value, sources, name) if isinstance(value, str) else value
 
 
-def _expand_text(value: str, sources: Sources, name: str) -> str | Cite:
+def _expand_text(value: str, sources: Sources, name: str) -> str | Cite | None:
+    if name == "cite" and not value.strip():
+        # 留空和没写这一栏一样，是说没有出处可配；编号写错了才算查不到。
+        return None
     if name in {"cite", "cites"}:
         return _numbered(value, sources)
     if name == "paper":
