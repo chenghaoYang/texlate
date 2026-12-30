@@ -7,6 +7,7 @@ import { remedyOf } from "../../library/runs";
 import { navigate } from "../../router";
 import { settingsStore } from "../../stores/settings";
 import type { ReaderStore } from "../state/readerStore";
+import { followRun } from "../state/terminalActions";
 import { s } from "./strings";
 
 /** 为什么没有译好；一切正常时没有 */
@@ -28,9 +29,7 @@ export default function Remedy(props: { store: ReaderStore; class: string }) {
     const other = () => {
         const now = task();
         if (!now || !["engine", "html"].includes(what())) return undefined;
-        return remedyOf(now, (taskId) =>
-            navigate({ page: "reader", taskId }, { replace: true }),
-        );
+        return remedyOf(now, (taskId) => followRun(now.task_id, taskId));
     };
     const again = () => {
         if (retry().retrying()) return s.sending;
