@@ -185,12 +185,23 @@ def test_figure_numbers_and_dates_are_not_results() -> None:
     assert _prose(text) == "2025年3月的TreeDraft见图4和第3.2节[1]。"
 
 
-def test_numbers_in_a_papers_title_are_not_claims() -> None:
-    said = "《把成本降到 1/100》和TreeDraft都先猜再验[E1]。"
-    assert _prose(said) == "《把成本降到1/100》和TreeDraft都先猜再验[1]。"
-    named = Ledger(lambda _: "", (), ["Cut Costs 100x With Proxies"])
-    assert named.holds("“Cut Costs 100x With Proxies” keeps a fallback.")
-    assert not named.holds("It cuts costs 100x.")
+@pytest.mark.parametrize(
+    ("said", "holds"),
+    [
+        ("《把成本降到1/100》留了退路。", True),
+        ("《把成本降到 1/100：用代理模型》留了退路。", True),
+        ("“Cut Costs 100x With Proxies” keeps a fallback.", True),
+        ("《把成本降到1/100》在12个任务上留了退路。", False),
+        ("《把成本降到1/50》留了退路。", False),
+        ("它把成本降到1/100。", False),
+        ("It cuts costs 100x.", False),
+    ],
+)
+def test_only_numbers_inside_a_papers_title_are_not_claims(
+    said: str, *, holds: bool
+) -> None:
+    titles = ["把成本降到 1/100：用代理模型", "Cut Costs 100x With Proxies"]
+    assert Ledger(lambda _: "", (), titles).holds(said) is holds
 
 
 def test_counted_facts_need_no_source() -> None:
