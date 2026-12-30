@@ -802,6 +802,19 @@
     color: #1a1205;
     text-decoration: underline 2px;
 }
+/* 高对比度模式会抹掉写死的颜色，换成系统给标记和选中用的两种 */
+@media (forced-colors: active) {
+    :is(.read-page, [data-page-theme="dark"] .read-page)
+        ::highlight(read-find) {
+        background-color: Mark;
+        color: MarkText;
+    }
+    :is(.read-page, [data-page-theme="dark"] .read-page)
+        ::highlight(read-find-now) {
+        background-color: Highlight;
+        color: HighlightText;
+    }
+}
 /* 没有高亮接口时垫在文字下面的色块，见 hitMarks.ts。字色没有跟着换，颜色就要淡一些 */
 .read-hits {
     position: absolute;
