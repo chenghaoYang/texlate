@@ -19,6 +19,8 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 
 源码服务不携带已构建的 SPA；需要浏览器界面时执行 `bash scripts/build-web.sh`。只使用 API 或 `run --server` 时可不构建前端。
 
+界面改动合并前，请在构建出来的页面上用 WebKit（Mac 应用或 Safari）再看一遍。开发服务器随脚本送达样式，构建后样式单独下载；WebKit 执行脚本时不等样式，正式页面还带内容安全策略，这些差别在开发服务器和 Chromium 里都看不到。
+
 ## 选择验证
 
 | 改动            | 验证入口                                                                                                    |

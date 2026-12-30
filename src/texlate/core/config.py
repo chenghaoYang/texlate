@@ -26,6 +26,7 @@ __all__ = [
     "ENV_ENV_JUDGE",
     "ENV_FRONT_MATTER",
     "ENV_GATEWAY_KEY",
+    "ENV_KEEP_PREFIXES",
     "ENV_LOG",
     "ENV_LOG_FILE",
     "ENV_MODE",
@@ -39,14 +40,10 @@ __all__ = [
     "ENV_OFFLINE",
     "ENV_SHARE_DIR",
     "ENV_SPA_DIR",
-    "ENV_STREAM_FALLBACK",
     "ENV_TLMGR_CACHE",
     "ENV_TLNET",
     "ENV_TRANSLATOR",
     "ENV_TRUST_TAILNET",
-    "_ENV_KEEP_PREFIXES",
-    "_FALSE_WORDS",
-    "_TRUE_WORDS",
     "env_flag",
     "env_float",
     "env_opt",
@@ -85,7 +82,6 @@ ENV_NO_SEQ_MARKS: Final = "TEXLATE_NO_SEQ_MARKS"
 ENV_OFFLINE: Final = "TEXLATE_OFFLINE"
 ENV_SHARE_DIR: Final = "TEXLATE_SHARE_DIR"
 ENV_SPA_DIR: Final = "TEXLATE_SPA_DIR"
-ENV_STREAM_FALLBACK: Final = "TEXLATE_STREAM_FALLBACK"
 ENV_TLMGR_CACHE: Final = "TEXLATE_TLMGR_CACHE"
 ENV_TLNET: Final = "TEXLATE_TLNET"
 ENV_TRANSLATOR: Final = "TEXLATE_TRANSLATOR"
@@ -96,7 +92,7 @@ _TRUE_WORDS: Final = frozenset({"1", "true", "yes", "on"})
 _FALSE_WORDS: Final = frozenset({"0", "false", "no", "off"})
 
 #: 编译子进程白名单保留的 env 前缀（TeX/kpathsea + hjfy-pdflatex 配置面）。
-_ENV_KEEP_PREFIXES: Final[tuple[str, ...]] = (
+ENV_KEEP_PREFIXES: Final[tuple[str, ...]] = (
     "TEXMF",
     "TEXINPUTS",
     "TEXFORMATS",
@@ -193,7 +189,7 @@ def utc_now() -> str:
 
 def filtered_env(
     exact: set[str] | frozenset[str],
-    prefixes: tuple[str, ...] = _ENV_KEEP_PREFIXES,
+    prefixes: tuple[str, ...] = ENV_KEEP_PREFIXES,
     forced: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """子进程 env 白名单透传：``exact`` 名集 ∪ ``prefixes`` 前缀命中 + ``forced`` 尾写覆盖。"""

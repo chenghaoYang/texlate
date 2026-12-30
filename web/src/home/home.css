@@ -1,0 +1,1032 @@
+/* 翻译页。印在台面上的字色由 StoryCard 的 printed() 给。 */
+
+.home-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    margin: 0 0 var(--gap-5);
+    padding: 12px 16px;
+    border-radius: var(--radius-md);
+    background: var(--fill-4);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-notice > p {
+    flex: 1;
+    margin: 0;
+    text-wrap: pretty;
+}
+.home-notice > svg {
+    flex: none;
+    color: var(--ink-2);
+}
+
+/* ---------- 台面 ---------- */
+
+.home-stage {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-card);
+    background: var(--print-ground);
+    color: var(--print);
+    box-shadow: var(--lift-1);
+}
+/* 剪纸裁在圆角里；查到的论文要垂到台面外面，所以台面自己不裁 */
+.home-floor {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+}
+.home-stage[data-dropping] .home-floor::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--accent);
+    border-radius: inherit;
+}
+
+/* ---------- 左边的字 ---------- */
+
+.home-words {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    min-width: 0;
+    padding: 24px 28px 22px;
+}
+.home-words :is(h2, p) {
+    margin: 0;
+}
+.home-words h2 {
+    font: 700 var(--text-large) var(--font-title);
+}
+.home-words .home-paper {
+    display: -webkit-box;
+    overflow: hidden;
+    font: 700 var(--text-title-lg) var(--font-title);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+}
+.home-paper[lang="en"] {
+    font-family: var(--font-paper);
+}
+.home-lead,
+.home-by {
+    color: var(--print-soft);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.home-lead {
+    margin-top: 8px !important;
+    text-wrap: pretty;
+}
+.home-by {
+    margin-top: 6px !important;
+}
+.home-facts {
+    margin-bottom: 6px !important;
+    color: var(--print-soft);
+    font: 600 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+/* 跟在编号后面，和它一样安静，能点的地方大一些 */
+.home-version {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: -3px -7px -3px 1px;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.home-version:hover {
+    background: color-mix(in srgb, var(--print) 8%, transparent);
+    color: var(--print);
+}
+.home-version > svg {
+    flex: none;
+    opacity: 0.7;
+}
+.home-note {
+    display: grid;
+    gap: 6px;
+    min-height: 1lh;
+    margin-top: var(--gap-3);
+    color: var(--print-soft);
+    font: 400 var(--text-body) var(--font-ui);
+    text-wrap: pretty;
+}
+.home-problem {
+    display: flex;
+    gap: 7px;
+    color: var(--danger);
+}
+.home-problem > svg {
+    flex: none;
+    margin-top: 2px;
+}
+.home-words :is(.home-refused, .home-later) {
+    margin-top: var(--gap-3);
+    color: var(--danger);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.home-words .home-later {
+    color: var(--print-soft);
+}
+.home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px var(--gap-4);
+    margin-top: var(--gap-5);
+}
+.home-actions > [aria-disabled="true"] {
+    opacity: 0.45;
+}
+.home-words .ui-pill:not(.solid) {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+.home-words .ui-pill:not(.solid):hover {
+    background: color-mix(in srgb, var(--print) 15%, transparent);
+}
+.home-words .run-progress {
+    --run: var(--print);
+    margin-top: var(--gap-5);
+}
+
+/* ---------- 输入框 ---------- */
+
+.home-find {
+    position: relative;
+    margin-top: var(--gap-6);
+}
+.home-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 46px;
+    padding: 0 9px 0 16px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--panel) 82%, transparent);
+    box-shadow: inset 0 0 0 0.5px
+        color-mix(in srgb, var(--print) 30%, transparent);
+}
+[data-theme="dark"] .home-field {
+    background: rgb(0 0 0 / 0.26);
+}
+.home-field:focus-within {
+    outline: var(--ring);
+    outline-offset: 0;
+}
+.home-field > svg {
+    flex: none;
+    color: var(--print-soft);
+}
+.home-field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--print);
+    font: 400 var(--text-lead) var(--font-ui);
+    text-overflow: ellipsis;
+}
+.home-field input::placeholder {
+    color: color-mix(in srgb, var(--print-soft) 82%, transparent);
+}
+.home-field > button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin-right: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--print) 12%, transparent);
+    color: var(--print);
+}
+.home-spin {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: conic-gradient(transparent 12%, var(--print-soft));
+    -webkit-mask: radial-gradient(circle, transparent 5.4px, #000 6px);
+    mask: radial-gradient(circle, transparent 5.4px, #000 6px);
+    animation: home-spin 0.9s linear infinite;
+}
+@keyframes home-spin {
+    to {
+        rotate: 1turn;
+    }
+}
+.home-hint {
+    min-height: 1lh;
+    padding: 9px 16px 0;
+    color: var(--print-soft);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.home-hint .ui-link {
+    font: inherit;
+}
+.home-hint > b {
+    color: var(--print);
+    font-weight: 500;
+}
+.home-nokey {
+    padding: 4px 16px 0;
+    font: 400 var(--text-note) var(--font-ui);
+}
+.home-nokey .ui-link {
+    font: inherit;
+}
+
+/* 查到的论文 */
+.home-hits {
+    position: absolute;
+    top: 52px;
+    right: 0;
+    left: 0;
+    z-index: 3;
+    max-height: 336px;
+    margin: 0;
+    padding: 6px;
+    overflow: hidden auto;
+    border-radius: 16px;
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--lift-2);
+    color: var(--ink);
+    list-style: none;
+    cursor: default;
+}
+.home-hits[aria-busy="true"] > li {
+    opacity: 0.5;
+}
+.home-hits > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px var(--gap-3);
+    padding: 8px 12px 9px;
+    border-radius: 10px;
+}
+.home-hits > li[aria-selected="true"] {
+    background: var(--fill-2);
+}
+.home-hits > li > span {
+    display: -webkit-box;
+    overflow: hidden;
+    font: 500 var(--text-body) var(--font-ui);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+.home-hits small {
+    grid-column: 1;
+    overflow: hidden;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.home-hits em {
+    grid-area: 1 / 2;
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+}
+
+/* ---------- 怎么译 ---------- */
+
+.home-choices {
+    display: flex;
+    gap: var(--gap-2);
+    margin: var(--gap-5) -9px 0;
+}
+.home-choices > button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: var(--control-sm);
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--print-soft);
+    font: 500 var(--text-note) var(--font-ui);
+    cursor: default;
+    transition: background-color var(--fade);
+}
+/* 一行放不下时，缩短的是模型的名字 */
+.home-choices > button:nth-child(2) {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.home-choices > button > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.home-choices > button > svg {
+    flex: none;
+    opacity: 0.7;
+}
+.home-choices > button:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--print) 8%, transparent);
+    color: var(--print);
+}
+.home-choices > button:focus-visible {
+    outline: var(--ring);
+}
+.home-choices > button:disabled {
+    opacity: 0.5;
+}
+
+.ui-popover.home-options-pop {
+    display: flex;
+    padding: 0;
+}
+/* 放不下时在里面滚动，下面还有内容时底边淡出 */
+.home-options {
+    width: 380px;
+    max-width: calc(100vw - 24px);
+    padding: 14px 18px 16px;
+    overflow: hidden auto;
+    mask:
+        linear-gradient(#000 0 0) top / 100% 100% no-repeat,
+        linear-gradient(#000, transparent) bottom / 100% 44px no-repeat;
+    animation: home-options-more linear both;
+    animation-timeline: scroll(self);
+}
+@keyframes home-options-more {
+    from,
+    90% {
+        mask-size:
+            100% calc(100% - 44px),
+            100% 44px;
+    }
+}
+.home-options > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.home-options h2 {
+    margin: 0;
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.home-options h3 {
+    margin: 14px 0 2px;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.home-options .ui-switch {
+    min-height: 36px;
+}
+.home-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+    min-height: 40px;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-option-text {
+    display: grid;
+    gap: 5px;
+    margin-top: 12px;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-option-text :is(input, textarea) {
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: var(--fill-3);
+    box-shadow: inset 0 0 0 0.5px var(--hairline);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    resize: vertical;
+}
+.home-option-text :is(input, textarea):focus {
+    outline: var(--ring);
+}
+.home-option-text small {
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.home-options summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    margin-top: 6px;
+    color: var(--ink-2);
+    font: 500 var(--text-body) var(--font-ui);
+    list-style: none;
+    cursor: default;
+}
+.home-options summary::-webkit-details-marker {
+    display: none;
+}
+.home-options summary::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    margin: 0 3px 0 1px;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    rotate: 45deg;
+    transition: rotate var(--spring-quick);
+}
+.home-options details[open] > summary::before {
+    rotate: 135deg;
+}
+.home-options summary:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+}
+
+/* 渠道没有接受密钥 */
+.home-key {
+    display: grid;
+    gap: var(--gap-3);
+    justify-items: start;
+    margin-top: var(--gap-4);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-key > div {
+    display: flex;
+    gap: var(--gap-2);
+    width: 100%;
+}
+.home-key input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--panel) 82%, transparent);
+    box-shadow: inset 0 0 0 0.5px
+        color-mix(in srgb, var(--print) 30%, transparent);
+    color: var(--print);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-key input:focus {
+    outline: var(--ring);
+}
+
+/* 几篇一起时的清单 */
+.home-queue {
+    display: grid;
+    align-content: start;
+    max-height: 264px;
+    margin: var(--gap-4) -10px 0;
+    padding: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    list-style: none;
+}
+.home-queue > li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 10px;
+}
+.home-queue > li[data-front] {
+    background: color-mix(in srgb, var(--print) 8%, transparent);
+}
+.home-queue > li > button:first-child {
+    display: grid;
+    flex: 1;
+    gap: 1px;
+    min-width: 0;
+    padding: 8px 4px 9px 10px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: default;
+}
+.home-queue > li > button:first-child:focus-visible {
+    outline: var(--ring);
+    outline-offset: -3px;
+}
+.home-queue span {
+    overflow: hidden;
+    font: 500 var(--text-body) var(--font-ui);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.home-queue small {
+    min-height: 1lh;
+    color: var(--print-soft);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.home-queue small.wrong {
+    color: var(--danger);
+}
+.home-queue .skipped span {
+    color: var(--print-soft);
+}
+.home-queue .ui-icon {
+    margin-right: 4px;
+    color: var(--print-soft);
+}
+
+/* ---------- 右边的两页纸 ---------- */
+
+.home-sheets {
+    --between: clamp(10px, 3.4cqw, 22px);
+    --strip: 0px;
+    --page: min(
+        (100cqw - 2 * clamp(20px, 5cqw, 40px) - var(--between)) / 2,
+        (100cqh - 56px - var(--strip)) * 17 / 22
+    );
+    container-type: size;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    order: -1;
+    height: clamp(220px, 100svh - 470px, 330px);
+}
+.home-sheets:has(> .home-strip) {
+    --strip: 62px;
+}
+.home-pair {
+    display: flex;
+    gap: var(--between);
+    perspective: 1500px;
+}
+.home-leaf {
+    container-type: inline-size;
+    position: relative;
+    flex: none;
+    width: var(--page);
+    aspect-ratio: 17 / 22;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow: var(--lift-paper);
+    transition:
+        rotate var(--spring-smooth),
+        translate var(--spring-smooth);
+}
+/* 白纸在夜里刺眼，压低一档；剪纸自己有夜里的颜色 */
+[data-theme="dark"] .home-leaf:not(:has(> .paper-art)) {
+    filter: brightness(0.88);
+}
+:is([data-phase="idle"], [data-phase="ready"]) > .home-pair > :first-child {
+    rotate: -2.4deg;
+}
+:is([data-phase="idle"], [data-phase="ready"]) > .home-pair > :last-child {
+    rotate: 2.4deg;
+}
+/* 拖着文件停在上面时，原文那页迎上来 */
+.home-stage[data-dropping] .home-pair > :first-child {
+    rotate: -5deg;
+    translate: -4px -10px;
+}
+.home-leaf > :is(.paper-art, img, .home-front, .home-proof, .home-lines) {
+    position: absolute;
+    inset: 0;
+}
+.home-leaf > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+.home-pair[data-open] {
+    cursor: zoom-in;
+}
+
+/* 排不下的在页脚化开，不切在半行字上 */
+:is(.home-front, .home-proof) {
+    -webkit-mask: linear-gradient(#000 calc(100% - 15cqi), transparent 96%);
+    mask: linear-gradient(#000 calc(100% - 15cqi), transparent 96%);
+}
+
+/* 还没有译文：按论文首页的样子排，不知道的部分是灰条 */
+.home-lines {
+    display: grid;
+    align-content: start;
+    gap: 3.1cqi;
+    padding: 15cqi 11cqi;
+}
+.home-lines > i {
+    display: block;
+    height: 2cqi;
+    overflow: hidden;
+    border-radius: 1cqi;
+    background: rgb(0 0 0 / 0.08);
+}
+.home-lines > i > i {
+    display: block;
+    height: 100%;
+    background: rgb(0 0 0 / 0.5);
+    transform-origin: 0 50%;
+    transition: transform 0.6s ease-out;
+}
+.home-front {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14cqi 11cqi 0 13cqi;
+    color: #161616;
+    font:
+        400 2.7cqi/1.42 "Times New Roman",
+        serif;
+    text-align: center;
+}
+.home-front > b {
+    font-size: 5.2cqi;
+    font-weight: 700;
+    line-height: 1.24;
+    text-wrap: balance;
+}
+.home-front-authors {
+    margin-top: 5cqi;
+    font-size: 3.1cqi;
+    text-wrap: balance;
+}
+.home-front > strong {
+    margin-top: 7cqi;
+    font-size: 3.3cqi;
+}
+.home-front > p {
+    margin: 2cqi 3cqi 0;
+    text-align: justify;
+    hyphens: auto;
+}
+.home-front .home-lines {
+    width: 100%;
+    margin-top: 8cqi;
+    padding: 0;
+}
+.home-front-blank {
+    width: 74%;
+    height: 5cqi;
+    border-radius: 1cqi;
+    background: rgb(0 0 0 / 0.12);
+}
+.home-front[data-looking] {
+    animation: home-looking 0.8s 0.2s ease-in-out infinite alternate;
+}
+@keyframes home-looking {
+    to {
+        opacity: 0.55;
+    }
+}
+/* 每篇 arXiv 论文左侧都印着的那一行 */
+.home-front-stamp {
+    position: absolute;
+    top: 50%;
+    left: 3cqi;
+    color: #8d8d8d;
+    font-size: 3.1cqi;
+    line-height: 1.2;
+    white-space: pre;
+    writing-mode: vertical-rl;
+    rotate: 180deg;
+    translate: 0 -50%;
+}
+
+/* ---------- 正在翻译的一页 ---------- */
+
+.home-proof {
+    padding: 9cqi 11cqi 0;
+    overflow: hidden;
+    color: #161616;
+    font:
+        400 calc(2.75cqi * var(--fit, 1)) / 1.45 KaTeX_Main,
+        "Songti SC",
+        serif;
+    text-align: justify;
+    hyphens: auto;
+    animation: ui-fade-in 0.24s ease-out;
+}
+.home-proof p {
+    margin: 0;
+}
+.home-proof .katex {
+    font-size: 1.04em;
+}
+.home-proof [data-kind="title"] {
+    margin: 2.4em 4% 1.8em;
+    font-size: 1.75em;
+    font-weight: 700;
+    line-height: 1.28;
+    text-align: center;
+    text-wrap: balance;
+}
+.home-proof [data-kind="abstract"] {
+    margin: 0 7% 1.6em;
+}
+.home-proof [data-kind="abstract"] > strong {
+    display: block;
+    margin-bottom: 0.4em;
+    text-align: center;
+}
+.home-proof [data-kind="heading"] {
+    margin: 1.3em 0 0.5em;
+    font-size: 1.24em;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: left;
+}
+.home-proof [data-kind="heading"]:first-child {
+    margin-top: 0;
+}
+.home-proof [data-kind="para"] {
+    text-indent: 1.4em;
+}
+.home-proof[lang^="zh"] [data-kind="para"] {
+    text-indent: 2em;
+}
+/* 中文每行差不了一个字，两端对齐反而会在长英文词前面拉出大空 */
+.home-proof[lang^="zh"] {
+    text-align: left;
+}
+.home-proof [data-kind="heading"] + [data-kind="para"]:not([lang^="zh"] *) {
+    text-indent: 0;
+}
+.home-proof [data-kind="item"] {
+    display: list-item;
+    margin: 0.25em 0 0.25em 1.8em;
+    list-style: disc;
+}
+.home-proof:is([data-kind="figure"], [data-kind="table"]) {
+    text-align: center;
+}
+.home-proof :is([data-kind="figure"], [data-kind="table"]) {
+    margin: 1.1em 0;
+    font-size: 0.92em;
+}
+.home-proof-plate {
+    display: block;
+    height: 11em;
+    margin-bottom: 0.6em;
+    border-radius: 1cqi;
+    background: rgb(0 0 0 / 0.055);
+}
+.home-proof-formula {
+    display: block;
+    margin: 0.7em 0;
+    overflow: hidden;
+    text-align: center;
+    text-indent: 0;
+}
+.home-proof-formula .katex-display {
+    margin: 0;
+}
+.home-proof-cite {
+    color: rgb(0 0 0 / 0.45);
+}
+/* 还没译好的一段：看不见的字撑出行数，每行画一条灰 */
+.home-proof-wait {
+    background: linear-gradient(
+        transparent 30%,
+        rgb(0 0 0 / 0.085) 30% 74%,
+        transparent 74%
+    );
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    color: transparent;
+}
+.home-proof-new {
+    animation: ui-fade-in 0.5s ease-out;
+}
+
+/* ---------- 译到哪里 ---------- */
+
+/* 压在两页纸下面的一张纸条 */
+.home-strip {
+    width: calc(var(--page) * 2 + var(--between));
+    margin-top: 14px;
+    padding: 8px 12px 6px;
+    border-radius: 6px;
+    background: var(--print-ground);
+    box-shadow: var(--lift-paper);
+}
+.home-strip-track {
+    display: flex;
+    gap: 1px;
+    height: 16px;
+    border-radius: 3px;
+    touch-action: none;
+}
+.home-strip-track:focus-visible {
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+.home-strip-track > i {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--print) 13%, transparent);
+}
+.home-strip-track > i.first {
+    margin-left: 3px;
+}
+.home-strip-track > i > i {
+    display: block;
+    height: 100%;
+    background: color-mix(in srgb, var(--print) 58%, transparent);
+    transform-origin: 50% 100%;
+    transition: transform 0.6s ease-out;
+}
+.home-strip-track > i.on {
+    background: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.home-strip-track > i.on > i {
+    background: var(--accent);
+}
+.home-strip > p {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    height: 24px;
+    margin: 0;
+    color: var(--print-soft);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.home-strip small {
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+.home-strip > p > span {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.home-strip .ui-link {
+    font: inherit;
+}
+.home-strip .ui-icon {
+    width: 24px;
+    height: 24px;
+    margin-right: -5px;
+    color: var(--print-soft);
+}
+
+/* 放大看：两页并排，一屏看全 */
+.home-spread .ui-sheet-scroll {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    padding: 28px;
+    background: var(--print-ground);
+}
+.home-spread {
+    --between: 20px;
+    --page: min(
+        (min(1240px, 100vw - 48px) - 56px - var(--between)) / 2,
+        (100dvh - 170px) * 17 / 22
+    );
+}
+
+/* ---------- 台面下面 ---------- */
+
+.home-rows {
+    margin-top: var(--gap-7);
+    padding-top: var(--gap-3);
+    border-top: 1px solid var(--hairline);
+}
+.home-rows > h2 {
+    margin: 0 0 var(--gap-2);
+    font: 700 var(--text-title) var(--font-title);
+}
+.home-rows > ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.home-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 5fr) minmax(0, 4fr) auto;
+    align-items: center;
+    gap: var(--gap-4);
+    min-height: 72px;
+    padding: 9px 0;
+}
+.home-row + .home-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 56px;
+    height: 0.5px;
+    background: var(--hairline);
+}
+.home-row > .paper-face {
+    border-radius: 3px;
+}
+.home-row-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 500 var(--text-body) var(--font-ui);
+    text-align: left;
+    cursor: default;
+}
+/* 整行都能点，右边的按钮浮在这层上面 */
+.home-row-open::after {
+    content: "";
+    position: absolute;
+    inset: 0 -8px;
+    border-radius: var(--radius-sm);
+}
+.home-row-open:focus-visible {
+    outline: none;
+}
+.home-row-open:focus-visible::after {
+    outline: var(--ring);
+}
+.home-row-state {
+    display: flex;
+    align-items: center;
+    gap: var(--gap-3);
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.home-row-state > :first-child {
+    flex: 1;
+    margin: 0;
+}
+.home-row-state small {
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+}
+.home-row :is(.ui-pill, .ui-icon) {
+    position: relative;
+    z-index: 1;
+}
+/* 够宽时左边是字、右边是纸。41% 与 Tabletop.tsx 里的 SHARE 一致 */
+@container page (min-width: 940px) {
+    .home-stage {
+        flex-direction: row;
+        min-height: clamp(440px, 100svh - 232px, 580px);
+    }
+    .home-words {
+        width: 41%;
+        padding: 36px 30px 30px 40px;
+    }
+    .home-sheets {
+        flex: 1;
+        order: 0;
+        height: auto;
+    }
+}
+@container page (max-width: 720px) {
+    .home-row {
+        grid-template-columns: 40px minmax(0, 1fr) auto;
+    }
+    .home-row-state {
+        grid-area: 2 / 2;
+    }
+    .home-row > .paper-face {
+        grid-row: 1 / 3;
+        align-self: start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .home-leaf,
+    .home-lines > i > i,
+    .home-strip-track > i > i {
+        transition: none;
+    }
+    .home-spin {
+        animation-duration: 2.4s;
+    }
+}

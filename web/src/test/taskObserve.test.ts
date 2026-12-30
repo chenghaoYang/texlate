@@ -395,8 +395,8 @@ describe("完成通知（恰一次）", () => {
         class FakeNotification {
             static permission = "granted";
             onclick: (() => void) | null = null;
-            constructor(body: string, opts?: { tag?: string }) {
-                created.push({ body, tag: opts?.tag });
+            constructor(_title: string, opts: { body: string; tag?: string }) {
+                created.push({ body: opts.body, tag: opts.tag });
             }
         }
         const prevHidden = Object.getOwnPropertyDescriptor(document, "hidden");
@@ -419,7 +419,7 @@ describe("完成通知（恰一次）", () => {
         }
         expect(created).toHaveLength(1);
         expect(created[0]?.tag).toBe("texlate-n7");
-        expect(created[0]?.body).toContain("P7");
+        expect(created[0]?.body).toBe("P7");
         expect(toast.toasts()).toHaveLength(0);
     });
 });

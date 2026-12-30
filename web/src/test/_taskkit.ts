@@ -1,17 +1,8 @@
-// _taskkit —— taskStore/TaskList 测试共享脚手架（tests/_fixloopkit.py 同款
-// 约定：_* 前缀 = 测试内件，不进被测面，vite test include 只收 *.test.ts）。
-// vi.mock 工厂被 vitest 提升、不能引用本文件顶层 import——工厂内经
-// `await import("./_taskkit")` 取用（动态 import 是唯一通路）。
-// 本件保持 node-env 可引：不得静态 import solid-js/web / 组件树（顶层求值
-// 触 window）；TaskList 渲染臂在 _taskdom.ts（jsdom 专属文件才引）。
-// 同 _homekit 约定：不得静态 import 任何经 ../api/client 的应用模块——
-// 本件在 api/client 的 vi.mock 工厂内被 await，静态引 tasks.ts 会成环、
-// 让 tasks.ts 绑到真 api（store 侧 mock 全哑火）；要 store 的件一律由
-// 调用方注入（trackWatches 的 store 参）。
-//
-// 现收养方：liveFixes / taskListUx / taskListFilter；同构脚手架在
-// liveFixloop / readerUnmount / liveReading / tasksWatch 等文件仍是本地
-// 副本，后续波次平移到此（跨包文件未在本轮权属内）。
+// 任务状态测试的共用件。vi.mock 工厂会被提升，不能引用文件顶层的 import，
+// 工厂里用 `await import("./_taskkit")` 取用。因此本文件：
+//   - 不引 solid-js/web 与组件：它们一加载就访问 window，node 环境里会出错；
+//   - 不引经过 ../api/client 的模块：会与正在加载的假接口成环，拿到真接口。
+// 需要 store 的函数由调用处传入。
 
 import { afterEach, vi, type Mock } from "vitest";
 import type {
@@ -53,6 +44,7 @@ export const mkSnap =
         warnings: [],
         published_rev: 0,
         last_seq: 0,
+        art: { motif: "field", hue: 255, seed: 1 },
         created_at: 1_700_000_000,
         updated_at: updated || 1_700_000_000,
         ...over,

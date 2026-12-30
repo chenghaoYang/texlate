@@ -3,7 +3,8 @@
 
 import type { JSX } from "solid-js";
 import { splitProps } from "solid-js";
-import { hrefOf, navigate, type Route } from "../router";
+import { warmUp } from "../prefetch";
+import { hrefOf, navigate, readerTaskIdOfHash, type Route } from "../router";
 
 export interface LinkProps extends Omit<
     JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
@@ -22,6 +23,7 @@ export default function Link(props: LinkProps) {
         "onNavigate",
         "stopPropagation",
         "onClick",
+        "onPointerDown",
     ]);
     const href = () =>
         typeof local.to === "string" ? local.to : hrefOf(local.to);
@@ -29,6 +31,11 @@ export default function Link(props: LinkProps) {
         <a
             {...rest}
             href={href()}
+            onPointerDown={(e) => {
+                if (typeof local.onPointerDown === "function")
+                    local.onPointerDown(e);
+                warmUp(e, readerTaskIdOfHash(href()));
+            }}
             onClick={(e) => {
                 if (typeof local.onClick === "function") local.onClick(e);
                 if (local.stopPropagation) e.stopPropagation();

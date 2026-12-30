@@ -1,0 +1,21 @@
+/* 选中文字的底色垫在文字下面，见 selection.ts。 */
+
+.ty-sheet {
+    position: relative;
+    isolation: isolate;
+}
+/* 和 base.css 的 ::selection 一样深。整层一起变淡，叠着的地方就不会更深 */
+.ty-picked {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: 0.18;
+    pointer-events: none;
+}
+.ty-picked > i {
+    position: absolute;
+    background: var(--cinnabar);
+}
+.ty-sheet :not(table *, img)::selection {
+    background: transparent;
+}

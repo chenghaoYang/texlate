@@ -13,6 +13,7 @@ import { CancelSource } from "../src/utils/misc";
 function snap(status: string, stage?: string): TaskSnapshot {
   return {
     task_id: "t_test",
+    art: { hue: 195, motif: "wave", seed: 1 },
     kind: "arxiv",
     status,
     progress: 0,

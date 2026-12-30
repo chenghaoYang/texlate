@@ -1,37 +1,17 @@
-r"""元数据层：Atom API 主源 + OAI-PMH 兜底 + §5 降级链（docs/spec/arxiv-source.md）。
+r"""论文元数据层：Atom API 主源，OAI-PMH ``arXivRaw`` 兜底（提供版本史与 license）。
 
-- ``fetch_metadata``：``export.arxiv.org/api/query?id_list=…`` Atom feed →
-  ``PaperMeta``（§3.2 schema：title/authors/categories/published/updated/
-  resolved_version/comment/doi/journal_ref/links）。Atom 无 ``license`` 与
-  版本史——Atom 不可用/无条目时降级 OAI-PMH ``GetRecord``，
-  ``metadataPrefix=arXivRaw``（独占 ``<version>`` 版本史 + license 唯一
-  机读源；OAI 已迁 ``oaipmh.arxiv.org``，独立第三限流桶，见 §1.1）。
-- ``fetch_metadata_batch``：``id_list`` 批量变体（≤200 ids/req 且
-  URL ≤8KB 分批，ADR-0008 校准）→ ``{base_id: PaperMeta}``——语料管线
-  浅补全用（cat 填充等），无 OAI 逐篇兜底，要兜底走单篇
-  ``fetch_metadata``。
-- ``resolve_version``：裸 id → 最新 ``vN``；带 ``want``（或 id 自带 vN 钉）
-  → 存在性校验。版本天然连续 ``1..latest``，一次拉取够两种判断。
-- ``degrade``：L1 e-print 失败后的降级裁决（§5）——解析/编译失败走 L2
-  ``/html/{id}``（最新版 → 逐版本回退）；%PDF/404/stub 走 L3 ``/pdf/{id}``
-  sidecar；首选层不可得时落到另一层兜底（三层叠加覆盖语义）。
-
-纪律：全部请求过 ``Fetcher``（per-host 限速桶 + (host,path) 断路器 +
-日预算）。无网/超时/park/预算/解析失败一律 ``None`` 或
-``DegradeResult(NONE)``，不抛——调用方判空。id 形非法仍 ``ValueError``
-（与 ``head_src`` 一致的调用方错误语义）。
+``fetch_metadata_batch`` 按一批 id 取，``search_metadata`` 按检索式取，都只走 Atom，
+供探索功能找新论文、按标题认领文献和统计月投稿量。
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import UTC
 from email.utils import parsedate_to_datetime
-from enum import StrEnum
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final
-from urllib.parse import urlsplit
+from urllib.parse import urlencode
 
 import httpx
 from defusedxml import ElementTree
@@ -44,19 +24,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from xml.etree.ElementTree import Element
 
-#: Atom API 端点（export 桶；arxiv.org/api 302 到此，直接打 canonical）
 ATOM_API: Final = "https://export.arxiv.org/api/query"
-#: OAI-PMH baseURL（已迁出 export——/oai2 全动词 301 到此；独立第三限流桶）
 OAI_BASE: Final = "https://oaipmh.arxiv.org/oai"
-#: OAI 元数据前缀：arXivRaw 独占版本史 + license（docs/research/2026-10-16-获取与语料实验.md）
 OAI_PREFIX: Final = "arXivRaw"
 
 _ATOM_NS: Final = "http://www.w3.org/2005/Atom"
 _ARXIV_NS: Final = "http://arxiv.org/schemas/atom"
+_SEARCH_NS: Final = "http://a9.com/-/spec/opensearch/1.1/"
 _OAI_NS: Final = "http://www.openarchives.org/OAI/2.0/"
 _RAW_NS: Final = "http://arxiv.org/OAI/arXivRaw/"
-
-_VER_TAIL_RE: Final = re.compile(r"[vV](\d+)(?:\.pdf)?$")
 
 
 def _vsuf(ver: int | None) -> str:
@@ -96,12 +72,7 @@ class VersionInfo:
 
 @dataclass(slots=True)
 class PaperMeta:
-    """§3.2 meta schema + ``versions``（仅 OAI 源有真值）+ ``source`` 留痕。
-
-    Atom 钉版查询（``id_list=id vN``）时 feed 只描述该版——
-    ``resolved_version`` = 钉版号；``latest_version`` 此时是「已见最新」
-    而非论文真 latest。裸 id 查询 / OAI 源时 ``latest_version`` 即真 latest。
-    """
+    """论文元数据（Atom 钉版查询时 ``resolved_version`` 为钉版号而非论文真 latest）。"""
 
     arxiv_id: str
     resolved_version: int | None
@@ -146,11 +117,7 @@ def _get(fetcher: Fetcher, url: str) -> httpx.Response | None:
 
 
 def _atom_entry(entry: Element) -> PaperMeta | None:
-    """单 ``<entry>`` → PaperMeta；错误/无效 entry → None。
-
-    坏 id 时 API 回 ``<title>Error</title>`` 形态的错误 entry——其 ``<id>``
-    不是 abs URL，``normalize_arxiv_id`` + id 校验即滤除。
-    """
+    """将 Atom ``<entry>`` 解析为 ``PaperMeta``；错误或无效 entry 返回 ``None``。"""
     eid, ver = normalize_arxiv_id(_text(entry, f"{{{_ATOM_NS}}}id"))
     if not valid_id(eid):
         return None
@@ -208,12 +175,7 @@ def _parse_atom(body: bytes) -> PaperMeta | None:
 
 
 def _parse_oai(body: bytes, pin: int | None) -> PaperMeta | None:
-    """OAI-PMH GetRecord(arXivRaw) → PaperMeta。
-
-    OAI 错误即 200 + ``<error code='…'>``（idDoesNotExist 等）→ None；
-    墓碑记录（``status="deleted"``）无 metadata → 同样 None。
-    ``pin`` 在版本史内 → resolved_version 记钉版，否则记最新版。
-    """
+    """将 OAI-PMH ``arXivRaw`` 响应解析为 ``PaperMeta``（错误或墓碑返回 ``None``）。"""
     root = ElementTree.fromstring(body)
     if root.find(f"{{{_OAI_NS}}}error") is not None:
         return None
@@ -226,7 +188,7 @@ def _parse_oai(body: bytes, pin: int | None) -> PaperMeta | None:
     parsed: list[VersionInfo] = []
     for v in rec.findall(f"{{{_RAW_NS}}}version"):
         nv = v.get("version", "").removeprefix("v")
-        # v0/缺号不是真版本——收下会污染 has_version(0)/pin=0 边界（审计实证）
+        # 忽略 v0/缺号，以免污染 has_version(0) 边界。
         if not nv.isdigit() or int(nv) < 1:
             continue
         parsed.append(
@@ -236,7 +198,7 @@ def _parse_oai(body: bytes, pin: int | None) -> PaperMeta | None:
                 size=_text(v, f"{{{_RAW_NS}}}size"),
             )
         )
-    # 按版本号排序取真值——文档序不保证升序时 published/updated 会颠倒（审计实证）
+    # 按版本号排序，避免 XML 文档序倒置 published/updated。
     versions = tuple(sorted(parsed, key=lambda v: v.version))
     cats = tuple(_text(rec, f"{{{_RAW_NS}}}categories").split())
     latest = max((v.version for v in versions), default=None)
@@ -301,12 +263,7 @@ def _oai_meta(fetcher: Fetcher, base: str, pin: int | None) -> PaperMeta | None:
 
 
 def fetch_metadata(arxiv_id: str, *, fetcher: Fetcher) -> PaperMeta | None:
-    """Atom 主源 → OAI-PMH 兜底。无网/超时/park/无条目 → ``None``。
-
-    Atom entry ``<id>`` 无 vN 尾巴（裸 abs URL 形态）时 ``resolved_version``
-    为 ``None``——``or`` 短路会把版本史解析机会吞掉，故显式续走 OAI；
-    OAI 也挂时 Atom 残值（无版本号的 meta）仍比 ``None`` 有用。
-    """
+    """查询元数据（Atom 主源，缺版本号或失败时续走 OAI-PMH 兜底）。"""
     base, pin = req_base_ver(arxiv_id)
     meta = _atom_meta(fetcher, base, pin)
     if meta is not None and meta.resolved_version is not None:
@@ -314,8 +271,7 @@ def fetch_metadata(arxiv_id: str, *, fetcher: Fetcher) -> PaperMeta | None:
     return _oai_meta(fetcher, base, pin) or meta
 
 
-#: Atom ``id_list`` 批量上界：≤200 ids/req + URL ≤8KB 分批（ADR-0008 /
-#: arXiv API 手册同口径——单 id ≤30 字符，8KB 闸先于 200 触顶仅理论态）。
+#: Atom ``id_list`` 的分批上界：一次至多 200 个 id，整条 URL 不过 8 KB。
 ATOM_BATCH_MAX: Final = 200
 ATOM_URL_MAX: Final = 8 * 1024
 
@@ -328,12 +284,11 @@ def _atom_id_list_url(ids: list[str]) -> str:
 def fetch_metadata_batch(
     arxiv_ids: Iterable[str], *, fetcher: Fetcher
 ) -> dict[str, PaperMeta]:
-    """Atom ``id_list`` 批量拉取 → ``{base_id: PaperMeta}``（ADR-0008 批量规格）。
+    """Atom ``id_list`` 批量拉取 → ``{base_id: PaperMeta}``。
 
-    钉版 ``id vN`` 透传（该版 entry）；同 base 多钉后写覆盖。非法 id 抛
-    ``ValueError``（与 ``fetch_metadata`` 同调用方错误语义）。单批请求失败
-    （park/预算/非 200/解析错）该批缺席不抛；无 OAI 逐篇兜底——批量语义即
-    浅补全（语料 cat 填充等），要版本史兜底走单篇 ``fetch_metadata``。
+    钉版 ``id vN`` 透传（取该版的条目）；同一篇钉了多个版本时后写覆盖。非法 id 抛
+    ``ValueError``。单批请求或解析失败时该批缺席，不抛；没有逐篇的 OAI 兜底，
+    要版本史走单篇 ``fetch_metadata``。
     """
     wire: list[str] = []
     seen: set[str] = set()
@@ -369,14 +324,33 @@ def fetch_metadata_batch(
     return out
 
 
+def search_metadata(
+    query: str, *, fetcher: Fetcher, limit: int = 50, newest: bool = True
+) -> tuple[list[PaperMeta], int] | None:
+    """Atom ``search_query`` 检索 → ``(命中条目, 命中总数)``；请求或解析失败返回 ``None``。
+
+    ``newest`` 为真时按首次提交时间倒序，否则按相关度。只要总数时传
+    ``limit=1``——``max_results=0`` 时 arXiv 固定回 500。
+    """
+    params = {"search_query": query, "max_results": str(max(1, limit))}
+    if newest:
+        params |= {"sortBy": "submittedDate", "sortOrder": "descending"}
+    resp = _get(fetcher, f"{ATOM_API}?{urlencode(params)}")
+    if resp is None:
+        return None
+    try:
+        total = _text(
+            ElementTree.fromstring(resp.content), f"{{{_SEARCH_NS}}}totalResults"
+        )
+        return _parse_atom_feed(resp.content), int(total)
+    except (ElementTree.ParseError, DefusedXmlException, ValueError):
+        return None
+
+
 def resolve_version(
     arxiv_id: str, want: int | None = None, *, fetcher: Fetcher
 ) -> int | None:
-    """裸 id → 最新版本号；``want``/id 自带 vN 钉 → 存在则返回该号否则 None。
-
-    一次裸 id 元数据拉取同时覆盖两种判断（版本连续 ``1..latest``）；
-    主源 Atom、兜底 OAI arXivRaw 版本史，全挂 → None。
-    """
+    """解析最新版本或校验指定 ``want`` 版本是否存在。"""
     base, pin = req_base_ver(arxiv_id)
     want = want if want is not None else pin
     meta = fetch_metadata(base, fetcher=fetcher)
@@ -386,146 +360,3 @@ def resolve_version(
     if want is None:
         return latest
     return want if meta.has_version(want) else None
-
-
-class DegradeReason(StrEnum):
-    """L1 e-print 失败因（§5 降级链路由键，对齐 §4.2 失败终态）。"""
-
-    PARSE_FAILED = "parse_failed"
-    COMPILE_FAILED = "compile_failed"
-    PDF_ONLY = "pdf_only"
-    NOT_FOUND = "not_found"
-    STUB = "stub"
-
-
-class DegradeTier(StrEnum):
-    """降级层。"""
-
-    HTML = "html"  # L2 LaTeXML DOM
-    PDF = "pdf"  # L3 PDF sidecar
-    NONE = "none"  # 三层皆不可得
-
-
-@dataclass(frozen=True, slots=True)
-class DegradeResult:
-    """降级裁决：命中层 + 可用资源 URL + 探测轨迹。"""
-
-    arxiv_id: str
-    tier: DegradeTier
-    url: str = ""
-    version: int | None = None
-    probed: tuple[str, ...] = ()
-    detail: str = ""
-
-
-#: §5 路由：解析/编译失败 → L2 优先；%PDF/404/stub → L3 优先
-_L2_FIRST: Final = frozenset({DegradeReason.PARSE_FAILED, DegradeReason.COMPILE_FAILED})
-
-#: L2 逐版本回退窗口上界——feed 宣告的 latest 无上界（phantom vN 曾把
-#: 逐版 HEAD 探测烧满日预算）；只回探最近若干版——老版本有 latexml
-#: HTML 的概率递减，且前段钉版/裸 id 探测与 L3 兜底还需额度。
-_HTML_FALLBACK_MAX: Final = 24
-
-
-def _head(
-    fetcher: Fetcher, base: str, kind: str, ver: int | None, probed: list[str]
-) -> tuple[str, int | None] | None:
-    """``HEAD /{kind}/{id}[vN]`` 跨镜像探测；200 → (final_url, version)。
-
-    裸 id 经 301 跳到 ``{id}v{N}``——从 final URL 回收版本号。
-    park/传输错误向上抛（让 degrade 切下一层，不再空耗版本回退）。
-    """
-    path = f"/{kind}/{base}{_vsuf(ver)}"
-    try:
-        resp = fetcher.head_path(path)
-    except (ParkedError, BudgetExhaustedError, httpx.RequestError, OSError) as e:
-        probed.append(f"error {path}: {e}")
-        raise
-    probed.append(f"{resp.status_code} {resp.url}")
-    if resp.status_code != HTTPStatus.OK:
-        return None
-    m = _VER_TAIL_RE.search(urlsplit(str(resp.url)).path)
-    return str(resp.url), int(m.group(1)) if m else ver
-
-
-def _probe_html(
-    fetcher: Fetcher, base: str, ver_req: int | None, probed: list[str]
-) -> tuple[str, int | None] | None:
-    """L2：钉版 → 裸 id（最新版）→ 逐版本回退（窗口有界，§5 探测序）。
-
-    feed 宣告的 latest 无上界——phantom vN 会逐版空探烧满日预算，故
-    回退只覆盖 ``latest-1 .. max(latest-_HTML_FALLBACK_MAX, 1)``；有真
-    版本史（OAI）时 ``has_version`` 再滤掉空洞版本号，零发浪费。
-    """
-    tried: set[int] = set()
-    order: list[int | None] = ([ver_req] if ver_req else []) + [None]
-    for v in order:
-        hit = _head(fetcher, base, "html", v, probed)
-        if hit is not None:
-            return hit
-    meta = fetch_metadata(base, fetcher=fetcher)
-    latest = meta.latest_version if meta is not None else None
-    if meta is None or latest is None:
-        return None
-    tried.add(latest)  # 裸 id 探的就是最新版
-    if ver_req:
-        tried.add(ver_req)
-    floor = max(latest - _HTML_FALLBACK_MAX, 1)
-    for v in range(latest - 1, floor - 1, -1):
-        if v in tried or not meta.has_version(v):
-            continue
-        hit = _head(fetcher, base, "html", v, probed)
-        if hit is not None:
-            return hit
-    return None
-
-
-def _probe_pdf(
-    fetcher: Fetcher, base: str, ver_req: int | None, probed: list[str]
-) -> tuple[str, int | None] | None:
-    """L3：钉版 → 裸 id（PDF 全版本都有，两次足够）。"""
-    order: list[int | None] = ([ver_req] if ver_req else []) + [None]
-    for v in order:
-        hit = _head(fetcher, base, "pdf", v, probed)
-        if hit is not None:
-            return hit
-    return None
-
-
-def degrade(
-    arxiv_id: str,
-    *,
-    fetcher: Fetcher,
-    reason: DegradeReason | str,
-    version: int | None = None,
-) -> DegradeResult:
-    """§5 降级裁决：按失败因路由首选层，不可得时落到另一层兜底。
-
-    ``parse_failed``/``compile_failed`` → L2 ``/html/{id}``（钉版 → 最新版
-    → 逐版本回退）→ L3；``pdf_only``/``not_found``/``stub`` → L3
-    ``/pdf/{id}``（钉版 → 最新版）→ L2。全不可得 → ``tier=NONE``。
-    """
-    base, ver_req = req_base_ver(arxiv_id, version)
-    first, second = (
-        (_probe_html, _probe_pdf)
-        if DegradeReason(reason) in _L2_FIRST
-        else (_probe_pdf, _probe_html)
-    )
-    probed: list[str] = []
-    for probe in (first, second):
-        try:
-            hit = probe(fetcher, base, ver_req, probed)
-        except (ParkedError, BudgetExhaustedError, httpx.RequestError, OSError) as e:
-            probed.append(f"abort: {e}")
-            continue
-        if hit is not None:
-            url, ver = hit
-            tier = DegradeTier.HTML if probe is _probe_html else DegradeTier.PDF
-            return DegradeResult(base, tier, url, ver, tuple(probed))
-    return DegradeResult(
-        base,
-        DegradeTier.NONE,
-        version=ver_req,
-        probed=tuple(probed),
-        detail="all_tiers_unavailable",
-    )

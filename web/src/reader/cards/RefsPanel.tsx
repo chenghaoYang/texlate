@@ -1,4 +1,4 @@
-// RefsPanel + RefTaskChip —— 文献表抽屉面板与文献翻译五态钮。
+// RefsPanel —— 文献表抽屉面板。
 // 样式全部收进 styles/cite.css（零内联样式），文案直读 t.cite.* / t.citeTran.*，
 // Esc 塌层经 onRegisterDismiss 接入单一 EscStack（零独立 document keydown 监听）。
 
@@ -24,14 +24,10 @@ import {
 import type { BibEntry, RefMeta } from "../cite/citations";
 import Icon from "../../components/Icon";
 import Link from "../../components/Link";
-import {
-    RefTaskChip,
-    type RefTaskChipProps,
-} from "../../components/RefTaskChip";
-import { readerHrefWithFrom } from "../../router";
+import { RefTaskChip } from "../../components/RefTaskChip";
+import { hrefOf } from "../../router";
 import { fmt, t } from "../../i18n";
-
-export { RefTaskChip, type RefTaskChipProps };
+import { c } from "./strings";
 
 // ================================================================ RefsPanel
 
@@ -53,6 +49,8 @@ export default function RefsPanel(props: Props) {
     const [authBox, setAuthBox] = createSignal<{
         key: string;
         run: (apiKey: string) => Promise<unknown>;
+        /** 上一次填的为什么没通过 */
+        refused?: string;
     } | null>(null);
     const [authBusy, setAuthBusy] = createSignal(false);
     const [query, setQuery] = createSignal("");
@@ -134,16 +132,24 @@ export default function RefsPanel(props: Props) {
     const submitAuth = async () => {
         const a = authBox();
         if (!a || authBusy() || !a.key.trim()) return;
+        let refused: string | undefined;
         setAuthBusy(true);
         try {
             await a.run(a.key.trim());
-            setAuthBox(null);
-            setConfirm(null);
+            // 又被拒绝时，提交那一头已经换上了下一次重试
+            if (authBox() && authBox()!.run !== a.run) refused = c.keyRefused;
         } catch (e) {
-            toast.err(apiErrText(e));
-        } finally {
-            setAuthBusy(false);
+            refused = apiErrText(e);
         }
+        setAuthBusy(false);
+        const box = authBox();
+        if (refused) {
+            // 框和填的字都留着，好接着改
+            setAuthBox(box && { ...box, key: a.key, refused });
+            return;
+        }
+        setAuthBox(null);
+        setConfirm(null);
     };
 
     const rowAuth = (taskId: string) =>
@@ -197,7 +203,7 @@ export default function RefsPanel(props: Props) {
                     </strong>
                     <button
                         type="button"
-                        class="tb-btn"
+                        class="ui-pill"
                         disabled={busy() !== null || items().length === 0}
                         onClick={() => void openConfirm()}
                     >
@@ -209,7 +215,7 @@ export default function RefsPanel(props: Props) {
                     </button>
                     <button
                         type="button"
-                        class="pop-close"
+                        class="ui-icon"
                         aria-label={t.citeTran.close}
                         title={t.citeTran.close}
                         onClick={() => props.onClose()}
@@ -264,7 +270,7 @@ export default function RefsPanel(props: Props) {
                             <div class="refs-panel-actions">
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     disabled={
                                         b().counts.fresh === 0 ||
                                         busy() === "submit"
@@ -279,7 +285,7 @@ export default function RefsPanel(props: Props) {
                                 </button>
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     onClick={() => setConfirm(null)}
                                 >
                                     {t.citeTran.authCancel}
@@ -316,10 +322,17 @@ export default function RefsPanel(props: Props) {
                                     }
                                 }}
                             />
+                            <Show when={a().refused}>
+                                {(why) => (
+                                    <div class="refs-panel-warn" role="alert">
+                                        {why()}
+                                    </div>
+                                )}
+                            </Show>
                             <div class="refs-panel-actions">
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     disabled={authBusy() || !a().key.trim()}
                                     onClick={() => void submitAuth()}
                                 >
@@ -327,7 +340,7 @@ export default function RefsPanel(props: Props) {
                                 </button>
                                 <button
                                     type="button"
-                                    class="tb-btn"
+                                    class="ui-pill"
                                     onClick={() => setAuthBox(null)}
                                 >
                                     {t.citeTran.authCancel}
@@ -387,9 +400,10 @@ export default function RefsPanel(props: Props) {
                                         >
                                             {(tid) => (
                                                 <Link
-                                                    to={readerHrefWithFrom(
-                                                        tid(),
-                                                    )}
+                                                    to={hrefOf({
+                                                        page: "reader",
+                                                        taskId: tid(),
+                                                    })}
                                                     class="refs-row-text"
                                                 >
                                                     {e.text}

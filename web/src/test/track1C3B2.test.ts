@@ -1,235 +1,52 @@
 // @vitest-environment jsdom
 // Track 1C + 3B-2 回归测试：
 //  - Icon.tsx 统一线性 SVG 图标（currentColor / aria-hidden）
-//  - Discover 接入 RefTaskChip 实时本地任务态、搜索标题可点外链、坏图占位、高密度 .dense 与本地化 aria-label
 //  - TaskProgress 千分位 tokens、运行细节警告计数徽标、.warn-code 与 3 点棋盘图例
-//  - ReaderShell 加载骨架、splitPct 持久化与 [25, 75] 钳位、分栏条键盘 a11y、done 警告默认折叠
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "solid-js/web";
 
-const mocks = vi.hoisted(() => ({
-    discoverFeed: vi.fn(),
-    discoverSearch: vi.fn(),
-    tasks: vi.fn(),
-    snapshot: vi.fn(),
-    reader: vi.fn(),
-    files: vi.fn(),
-    refsKept: vi.fn(),
-    refsLookup: vi.fn(),
-    putPosition: vi.fn(),
-}));
-
-vi.mock("../api/client", async (importOriginal) => {
-    const mod = await importOriginal<typeof import("../api/client")>();
-    return {
-        ...mod,
-        api: {
-            ...mod.api,
-            discoverFeed: mocks.discoverFeed,
-            discoverSearch: mocks.discoverSearch,
-            tasks: mocks.tasks,
-            snapshot: mocks.snapshot,
-            reader: mocks.reader,
-            files: mocks.files,
-            refsKept: mocks.refsKept,
-            refsLookup: mocks.refsLookup,
-            putPosition: mocks.putPosition,
-        },
-    };
-});
-
 import Icon from "../components/Icon";
-import Discover from "../pages/Discover";
+import ProgressGrid from "../components/ProgressGrid";
 import TaskProgress from "../reader/chrome/TaskProgress";
-import { foldedBannerLabel } from "../reader/chrome/ResultViews";
-import ReaderShell from "../reader/ReaderShell";
-import { taskStore } from "../stores/tasks";
 import { t } from "../i18n";
 import { snap } from "./fakes";
-
-const flush = () => new Promise((r) => setTimeout(r, 15));
 
 let dispose: (() => void) | undefined;
 
 beforeEach(() => {
     document.body.innerHTML = "";
-    localStorage.clear();
-    sessionStorage.clear();
-    mocks.discoverFeed.mockReset().mockResolvedValue({ papers: [] });
-    mocks.discoverSearch.mockReset().mockResolvedValue([]);
-    mocks.tasks.mockReset().mockResolvedValue([]);
-    mocks.snapshot
-        .mockReset()
-        .mockResolvedValue(snap("t_load", { status: "done" }));
-    mocks.reader.mockReset().mockImplementation(() => new Promise(() => {}));
-    mocks.files.mockReset().mockResolvedValue({ artifacts: {} });
-    mocks.refsKept.mockReset().mockResolvedValue({ kept: {} });
-    mocks.refsLookup.mockReset().mockResolvedValue({ meta: {} });
-    mocks.putPosition.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
     dispose?.();
     dispose = undefined;
     document.body.innerHTML = "";
-    vi.restoreAllMocks();
 });
 
 describe("Icon 共享 SVG 图标", () => {
-    it("输出 14px 线性 currentColor SVG 且 aria-hidden=true", () => {
-        dispose = render(() => Icon({ name: "retry" }), document.body);
-        const svg = document.body.querySelector("svg.tx-icon");
-        expect(svg).not.toBeNull();
-        expect(svg?.getAttribute("width")).toBe("14");
-        expect(svg?.getAttribute("stroke")).toBe("currentColor");
-        expect(svg?.getAttribute("fill")).toBe("none");
-        expect(svg?.getAttribute("aria-hidden")).toBe("true");
-    });
-});
+    const draw = (props: Parameters<typeof Icon>[0]) => {
+        dispose?.();
+        dispose = render(() => Icon(props), document.body);
+        return document.body.querySelector("svg.tx-icon")!;
+    };
 
-describe("Discover 实时任务态与布局", () => {
-    it("卡片显示 RefTaskChip 实时态、坏图退回 arXiv ID 占位、高密度标记 dense、本地化 aria-label", async () => {
-        mocks.tasks.mockResolvedValue([
-            snap("t_done_1", {
-                status: "done",
-                arxiv_id: "2501.00001",
-            }),
-        ]);
-        await taskStore.refresh();
-
-        mocks.discoverFeed.mockResolvedValue({
-            papers: [
-                {
-                    universal_paper_id: "2501.00001",
-                    title: "Translated Paper",
-                    image_url: "https://img.test/bad.png",
-                    feed_description: "A paper description",
-                },
-                {
-                    universal_paper_id: "2501.00002",
-                    title: "Fresh Paper",
-                },
-            ],
-        });
-
-        dispose = render(() => Discover(), document.body);
-        await vi.waitFor(() => {
-            expect(document.body.querySelectorAll(".ax-card").length).toBe(2);
-        });
-
-        // 本地化控件 aria-label（无硬编码 "sort"/"interval"/"−"/"+"）
-        const groups = [
-            ...document.body.querySelectorAll(".disc-controls [role='group']"),
-        ].map((el) => el.getAttribute("aria-label"));
-        expect(groups).not.toContain("sort");
-        expect(groups).not.toContain("interval");
-        expect(groups[0]).toBe(t.discover.sort);
-        expect(groups[1]).toBe(t.discover.interval);
-
-        const denBtns = [
-            ...document.body.querySelectorAll<HTMLButtonElement>(".ax-den-btn"),
-        ];
-        expect(denBtns[0]?.getAttribute("aria-label")).toBe(
-            `${t.discover.density} −`,
-        );
-        expect(denBtns[1]?.getAttribute("aria-label")).toBe(
-            `${t.discover.density} +`,
-        );
-
-        // 已译论文显示打开译文链接，未译论文显示翻译按钮
-        const cards = [...document.body.querySelectorAll(".ax-card")];
-        const doneChip = cards[0]?.querySelector("a.ref-task-chip.is-done");
-        expect(doneChip?.textContent).toContain(t.cite.openZh);
-        expect(doneChip?.getAttribute("href")).toContain("#/reader/t_done_1");
-
-        const idleChip = cards[1]?.querySelector("button.ref-task-chip");
-        expect(idleChip?.textContent).toContain(t.cite.translate);
-
-        // 缩略图加载失败 → 切换 16:9 arXiv ID 占位框
-        const img = cards[0]?.querySelector("img.ax-thumb");
-        expect(img).not.toBeNull();
-        img?.dispatchEvent(new Event("error"));
-        await flush();
-        expect(cards[0]?.querySelector("img.ax-thumb")).toBeNull();
-        expect(cards[0]?.querySelector(".ax-thumb-ph")?.textContent).toBe(
-            "2501.00001",
-        );
-
-        // 密度调到 5 → 网格加 .dense 类
-        denBtns[1]?.click(); // 3 -> 4
-        denBtns[1]?.click(); // 4 -> 5
-        await flush();
-        expect(
-            document.body
-                .querySelector(".ax-grid")
-                ?.classList.contains("dense"),
-        ).toBe(true);
+    it("缺省 14px，跟随文字颜色，对读屏隐藏", () => {
+        const svg = draw({ name: "retry" });
+        expect(svg.getAttribute("width")).toBe("14");
+        expect(svg.getAttribute("fill")).toBe("currentColor");
+        expect(svg.getAttribute("aria-hidden")).toBe("true");
     });
 
-    it("搜索结果标题为可点击 arXiv 外链并带 RefTaskChip", async () => {
-        mocks.discoverSearch.mockResolvedValue([
-            {
-                paperId: "2501.00001",
-                title: "Hit Paper",
-                snippet: "A snippet",
-            },
-        ]);
-        dispose = render(() => Discover(), document.body);
-        const inp = document.body.querySelector(
-            ".disc-search",
-        ) as HTMLInputElement;
-        inp.value = "Hit";
-        inp.dispatchEvent(new Event("input", { bubbles: true }));
-        await vi.waitFor(
-            () => {
-                expect(document.body.querySelectorAll(".disc-hit").length).toBe(
-                    1,
-                );
-            },
-            { timeout: 1000 },
-        );
-        const link = document.body.querySelector(
-            "a.disc-hit-title",
-        ) as HTMLAnchorElement;
-        expect(link.getAttribute("href")).toBe(
-            "https://arxiv.org/abs/2501.00001",
-        );
-        expect(link.getAttribute("target")).toBe("_blank");
-        expect(link.getAttribute("rel")).toBe("noopener");
-        expect(
-            document.body.querySelector(".disc-hit .ref-task-chip"),
-        ).not.toBeNull();
+    it("小尺寸用粗线，大尺寸用常规线，选中态可指定实心", () => {
+        const shape = (props: Parameters<typeof Icon>[0]) =>
+            draw(props).querySelector("path")!.getAttribute("d");
+        const small = shape({ name: "bookmark" });
+        const large = shape({ name: "bookmark", size: 18 });
+        const filled = shape({ name: "bookmark", size: 18, weight: "fill" });
+        expect(new Set([small, large, filled]).size).toBe(3);
+        expect(shape({ name: "bookmark", weight: "regular" })).toBe(large);
     });
-});
-
-it("发现页优先呈现已有译文，外部搜索失败时仍能直接阅读", async () => {
-    mocks.tasks.mockResolvedValue([
-        snap("t_local", {
-            title: "Local result",
-            readable: true,
-            last_read_at: 123,
-        }),
-    ]);
-    await taskStore.refresh();
-    mocks.discoverSearch.mockRejectedValue(new Error("offline"));
-    dispose = render(() => Discover(), document.body);
-    const input = document.querySelector<HTMLInputElement>(".disc-search")!;
-    input.value = "local result";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(
-        document.querySelector(".disc-local")?.getAttribute("href"),
-    ).toContain("#/reader/t_local");
-    await vi.waitFor(() =>
-        expect(document.querySelector(".disc-empty")?.textContent).toBe(
-            t.discover.failed,
-        ),
-    );
-    expect(document.querySelector(".disc-local")?.textContent).toContain(
-        t.home.resume,
-    );
-    input.value = "";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
 describe("TaskProgress 细节与图例", () => {
@@ -267,9 +84,7 @@ describe("TaskProgress 细节与图例", () => {
         expect(document.querySelector(".stat-strip")?.textContent).toContain(
             "540/577",
         );
-        expect(
-            document.querySelector(".progress-grid-meta")?.textContent,
-        ).toContain("540/577");
+        expect(document.querySelector(".progress-grid-meta")).toBeNull();
         const line = document.querySelector<HTMLElement>(".log-line")!;
         line.scrollIntoView = vi.fn();
         document
@@ -331,129 +146,232 @@ describe("TaskProgress 细节与图例", () => {
             document.body.querySelectorAll(".tp-grid-legend .lg-dot"),
         ).toHaveLength(3);
     });
-});
 
-describe("ReaderShell 骨架、分栏持久化/键盘与 done 警告折叠", () => {
-    it("foldedBannerLabel 在 done 含警告时附加条数", () => {
-        expect(foldedBannerLabel("done", 3)).toBe(`${t.reader.resultDone} (3)`);
-        expect(foldedBannerLabel("partial", 3)).toBe(t.reader.resultPartial);
-    });
+    it("实时 In/Out 与前缀缓存统计，复用段为 0 时隐藏、>0 时显示，且回落至 task.usage", () => {
+        const statsText = () =>
+            [...document.body.querySelectorAll(".stat-strip .stat")].map(
+                (el) =>
+                    `${el.querySelector("dt")?.textContent}:${el.querySelector("dd")?.textContent}`,
+            );
 
-    it("loading 态渲染阅读器骨架（toolbar + 双栏 shimmer + spinner）", async () => {
+        // 实时 chunk 带 token 拆分且 cached === 0 → 隐藏复用段，显示输入/输出与前缀缓存
         dispose = render(
-            () => ReaderShell({ taskId: "t_load" }),
-            document.body,
-        );
-        await vi.waitFor(() => {
-            expect(document.body.querySelector(".reader-skel")).not.toBeNull();
-        });
-        expect(document.body.querySelector(".reader-skel-bar")).not.toBeNull();
-        expect(
-            document.body.querySelectorAll(".reader-skel-pane"),
-        ).toHaveLength(2);
-    });
-
-    it("splitPct 读取 localStorage 钳位 [25, 75]，方向键与 Shift 调整并持久化，done 警告默认折叠", async () => {
-        localStorage.setItem("texlate.reader.splitPct", "0.95");
-        const warnTask = snap("t_done_w", {
-            status: "done",
-            warnings: ["[latex_warn] warn 1", "[latex_warn] warn 2"],
-        });
-        mocks.snapshot.mockResolvedValue(warnTask);
-        mocks.reader.mockResolvedValue({
-            view: "html",
-            alignment: { kind: "pages" },
-            documents: {},
-            reading: { mode: "split", sync: true },
-        });
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(
-                JSON.stringify({
-                    chunks: [{ seq: 0, en: "a", zh: "甲", status: "ok" }],
+            () =>
+                TaskProgress({
+                    title: "Demo",
+                    task: snap("t_live_tok", {
+                        status: "translating",
+                        counters: {
+                            done: 4,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            tokens: 12000,
+                        },
+                    }),
+                    live: {
+                        transport: "live",
+                        chunk: {
+                            done: 4,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            items: [],
+                            prompt_tokens: 10000,
+                            completion_tokens: 2000,
+                            cached_tokens: 6000,
+                        },
+                        chunkItems: [],
+                        stages: [],
+                        logs: [],
+                        warnings: [],
+                    },
+                    onCancel: () => {},
                 }),
-                { status: 200 },
-            ),
-        );
-
-        dispose = render(
-            () => ReaderShell({ taskId: "t_done_w" }),
             document.body,
         );
-        await vi.waitFor(() => {
-            expect(document.body.querySelector(".pane-divider")).not.toBeNull();
-        });
-
-        // done 含警告默认折叠成单行摘要条，含条数
-        const banner = document.body.querySelector(".result-banner");
-        expect(banner?.classList.contains("folded")).toBe(true);
-        expect(banner?.querySelector(".rb-fold-line")?.textContent).toContain(
-            "(2)",
+        const rows = statsText();
+        expect(rows).not.toContainEqual(
+            expect.stringContaining(`${t.progress.cached}:`),
         );
-
-        // 分栏条被钳位在 75%，支持 ArrowLeft / Shift+ArrowLeft
-        const divider = document.body.querySelector(
-            ".pane-divider",
-        ) as HTMLDivElement;
-        expect(divider.tabIndex).toBe(0);
-        expect(divider.getAttribute("aria-valuemin")).toBe("25");
-        expect(divider.getAttribute("aria-valuemax")).toBe("75");
-        expect(divider.getAttribute("aria-valuenow")).toBe("75");
-
-        divider.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+        expect(rows).toContain(`${t.progress.tokensIo}:10.0k / 2.00k`);
+        expect(rows).toContain(`${t.progress.promptCache}:60%`);
+        const titles = [
+            ...document.body.querySelectorAll<HTMLElement>(".stat-strip dd"),
+        ].map((el) => el.title);
+        expect(titles).toContain(
+            t.progress.tokensIoTitle
+                .replace("{in}", "10,000")
+                .replace("{out}", "2,000")
+                .replace("{total}", "12,000"),
         );
-        await flush();
-        expect(divider.getAttribute("aria-valuenow")).toBe("73");
-        expect(
-            Number(localStorage.getItem("texlate.reader.splitPct")),
-        ).toBeCloseTo(0.73, 4);
-
-        divider.dispatchEvent(
-            new KeyboardEvent("keydown", {
-                key: "ArrowLeft",
-                shiftKey: true,
-                bubbles: true,
-            }),
+        expect(titles).toContain(
+            t.progress.promptCacheTitle
+                .replace("{cached}", "6,000")
+                .replace("{prompt}", "10,000"),
         );
-        await flush();
-        expect(divider.getAttribute("aria-valuenow")).toBe("68");
+        expect(document.querySelector(".progress-grid-meta")).toBeNull();
+        dispose();
+
+        // polling 降级：stale live.chunk 落后于 counters.tokens → 回退总 Tokens；
+        // 更鲜的 task.usage 胜出；cached_tokens > prompt_tokens 钳位至 100%
+        dispose = render(
+            () =>
+                TaskProgress({
+                    title: "Demo",
+                    task: snap("t_poll_stale", {
+                        status: "translating",
+                        counters: {
+                            done: 8,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            tokens: 25000,
+                        },
+                    }),
+                    live: {
+                        transport: "polling",
+                        chunk: {
+                            done: 4,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            items: [],
+                            prompt_tokens: 10000,
+                            completion_tokens: 2000,
+                            cached_tokens: 15000,
+                        },
+                        chunkItems: [],
+                        stages: [],
+                        logs: [],
+                        warnings: [],
+                    },
+                    onCancel: () => {},
+                }),
+            document.body,
+        );
+        expect(statsText()).toContain(`${t.progress.tokens}:25,000`);
+        expect(statsText()).not.toContainEqual(
+            expect.stringContaining(`${t.progress.promptCache}:`),
+        );
+        dispose();
+
+        dispose = render(
+            () =>
+                TaskProgress({
+                    title: "Demo",
+                    task: snap("t_poll_usage", {
+                        status: "compiling",
+                        counters: {
+                            done: 10,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            tokens: 25000,
+                        },
+                        usage: {
+                            model: "m",
+                            calls: 4,
+                            prompt_tokens: 20000,
+                            completion_tokens: 5000,
+                            cached_tokens: 24000,
+                            cache_write_tokens: 0,
+                            reasoning_tokens: 0,
+                            truncated_calls: 0,
+                            latency_s: 2,
+                            by_stage: {},
+                        },
+                    }),
+                    live: {
+                        transport: "polling",
+                        chunk: {
+                            done: 4,
+                            total: 10,
+                            cached: 0,
+                            failed: 0,
+                            items: [],
+                            prompt_tokens: 10000,
+                            completion_tokens: 2000,
+                            cached_tokens: 3000,
+                        },
+                        chunkItems: [],
+                        stages: [],
+                        logs: [],
+                        warnings: [],
+                    },
+                    onCancel: () => {},
+                }),
+            document.body,
+        );
+        expect(statsText()).toContain(`${t.progress.tokensIo}:20.0k / 5.00k`);
+        expect(statsText()).toContain(`${t.progress.promptCache}:100%`);
+        dispose();
+
+        // chunk 无 token 拆分 → 回落 task.usage；cached > 0 → 显示复用段
+        dispose = render(
+            () =>
+                TaskProgress({
+                    title: "Demo",
+                    task: snap("t_usage_fb", {
+                        status: "translating",
+                        counters: {
+                            done: 5,
+                            total: 10,
+                            cached: 2,
+                            failed: 0,
+                        },
+                        usage: {
+                            model: "m",
+                            calls: 2,
+                            prompt_tokens: 4000,
+                            completion_tokens: 1000,
+                            cached_tokens: 1000,
+                            cache_write_tokens: 0,
+                            reasoning_tokens: 0,
+                            truncated_calls: 0,
+                            latency_s: 1,
+                            by_stage: {},
+                        },
+                    }),
+                    live: {
+                        transport: "polling",
+                        chunk: {
+                            done: 5,
+                            total: 10,
+                            cached: 2,
+                            failed: 0,
+                            items: [],
+                        },
+                        chunkItems: [],
+                        stages: [],
+                        logs: [],
+                        warnings: [],
+                    },
+                    onCancel: () => {},
+                }),
+            document.body,
+        );
+        const fbRows = statsText();
+        expect(fbRows).toContain(`${t.progress.cached}:2`);
+        expect(fbRows).toContain(`${t.progress.tokensIo}:4.00k / 1.00k`);
+        expect(fbRows).toContain(`${t.progress.promptCache}:25%`);
     });
 
-    it("partial 终态横幅维持默认展开", async () => {
-        mocks.snapshot.mockResolvedValue(
-            snap("t_part", {
-                status: "partial",
-                warnings: ["[chunk_fail] oops"],
-            }),
-        );
-        mocks.reader.mockResolvedValue({
-            view: "html",
-            alignment: { kind: "pages" },
-            documents: {},
-            reading: { mode: "split", sync: true },
-        });
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(
-                JSON.stringify({
-                    chunks: [{ seq: 0, en: "a", zh: "甲", status: "ok" }],
-                }),
-                { status: 200 },
-            ),
-        );
-
+    it("独立 ProgressGrid 保留 meta 行且复用段为 0 时隐藏", () => {
         dispose = render(
-            () => ReaderShell({ taskId: "t_part" }),
+            () => ProgressGrid({ total: 4, done: 2, cached: 0, failed: 0 }),
             document.body,
         );
-        await vi.waitFor(() => {
-            expect(
-                document.body.querySelector(".result-banner"),
-            ).not.toBeNull();
-        });
-        expect(
-            document.body
-                .querySelector(".result-banner")
-                ?.classList.contains("folded"),
-        ).toBe(false);
+        const metaZero = document.querySelector(".progress-grid-meta");
+        expect(metaZero?.textContent).toContain(`${t.progress.doneChunks} 2/4`);
+        expect(metaZero?.textContent).not.toContain(t.progress.cached);
+        dispose();
+
+        dispose = render(
+            () => ProgressGrid({ total: 4, done: 2, cached: 1, failed: 0 }),
+            document.body,
+        );
+        const metaHit = document.querySelector(".progress-grid-meta");
+        expect(metaHit?.textContent).toContain(`${t.progress.cached} 1`);
     });
 });

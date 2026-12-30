@@ -22,6 +22,7 @@ from conftest import (
 )
 
 from texlate.latex.model import Chunk, ScanResult, Span
+from texlate.llm.gateway.client import ChatClient, UsageRecord
 from texlate.pipeline import share as pipe_share
 from texlate.pipeline.config import BuildArtifacts, RunResult
 from texlate.pipeline.doc import _CancellableTranslator
@@ -31,8 +32,8 @@ from texlate.pipeline.share import (
     reconcile_share_chunks,
     share_pack_publish,
 )
-from texlate.server import srccut
 from texlate.server.events import EventBus
+from texlate.server.reader import srccut
 from texlate.server.runner import (
     Secrets,
     TaskRunner,
@@ -43,7 +44,6 @@ from texlate.server.runner.translate import (
     apply_env_judge,
 )
 from texlate.server.store import new_task_id
-from texlate.xlat.client import ChatClient, UsageRecord
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -421,8 +421,8 @@ def test_p0_7_and_8_compile_closes_llm_and_lf_merges_usage_and_syncs_logfix_chun
         {"total": 2, "done": 2, "cached": 0, "failed": 0, "tokens": 0, "progress": 85},
     )
 
-    async def _fake_translate_stage(*_a: object, **_k: object) -> None:
-        return None
+    async def _fake_translate_stage(*_a: object, **_k: object) -> tuple[None, None]:
+        return None, None
 
     async def _fake_compile(**kw: object) -> RunResult:
         # 单任务唯一 Translator 共享给 translate / resid_sweep / logfix / llm_hook
@@ -566,7 +566,7 @@ def test_task_retry_main_preserves_published_rev_and_engine(
 def test_share_pack_publish_unpacks_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``share_pack_publish`` verifies the packed bundle exactly once (no double unpack)."""
+    """``share_pack_publish`` verifies the packed bundle via ``_verify_packed_share`` without unpacking."""
     work = tmp_path / "work"
     work.mkdir()
     with zipfile.ZipFile(work / "zh-src.zip", "w") as zf:
@@ -574,14 +574,22 @@ def test_share_pack_publish_unpacks_once(
     (work / "dual.json").write_text('{"chunks": []}', encoding="utf-8")
 
     orig_unpack = pipe_share.unpack_share
-    calls = 0
+    orig_verify = pipe_share._verify_packed_share  # noqa: SLF001
+    unpack_calls = 0
+    verify_calls = 0
 
     def _counting_unpack(path: Path, dest: Path) -> ShareManifest:
-        nonlocal calls
-        calls += 1
+        nonlocal unpack_calls
+        unpack_calls += 1
         return orig_unpack(path, dest)
 
+    def _counting_verify(path: Path) -> ShareManifest:
+        nonlocal verify_calls
+        verify_calls += 1
+        return orig_verify(path)
+
     monkeypatch.setattr(pipe_share, "unpack_share", _counting_unpack)
+    monkeypatch.setattr(pipe_share, "_verify_packed_share", _counting_verify)
     manifest = {
         "arxiv_id": "2401.00001",
         "version": "v1",
@@ -594,7 +602,8 @@ def test_share_pack_publish_unpacks_once(
     bundle, mf = share_pack_publish(work, manifest, tmp_path / "out")
     assert bundle.is_file()
     assert mf.share_key
-    assert calls == 1
+    assert unpack_calls == 0
+    assert verify_calls == 1
 
 
 def test_env_judge_drops_blocked_env_chunk_in_sqlite(tmp_path: Path) -> None:
@@ -684,3 +693,56 @@ def test_compat_routes_deleted_404(client: TestClient) -> None:
     """Deleted hjfy compat routes ``/api/arxivStatus`` and ``/api/arxivFiles`` return 404."""
     assert client.get("/api/arxivStatus/2401.00001").status_code == HTTPStatus.NOT_FOUND
     assert client.get("/api/arxivFiles/2401.00001").status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    ("rows", "failed", "compile_clean", "expected"),
+    [
+        (
+            [
+                {"status": "fallback_orig", "error_code": "provider_error"},
+                {"status": "fallback_orig", "error_code": "provider_error"},
+            ],
+            2,
+            True,
+            "含 2 段因接口异常保留原文",
+        ),
+        (
+            [
+                {"status": "failed", "error_code": "validate"},
+                {"status": "fallback_orig", "error_code": "placeholder_mismatch"},
+            ],
+            2,
+            True,
+            "含 2 段校验未通过保留原文",
+        ),
+        (
+            [
+                {"status": "fallback_orig", "error_code": "provider_error"},
+                {"status": "failed", "error_code": "validate"},
+            ],
+            2,
+            True,
+            "含 2 段保留原文",
+        ),
+        ([], 0, False, "编译有警告"),
+        (
+            [{"status": "fallback_orig", "error_code": "provider_error"}],
+            1,
+            False,
+            "含 1 段因接口异常保留原文，编译有警告",
+        ),
+    ],
+)
+def test_partial_compile_message_is_factual(
+    rows: list[dict[str, str]],
+    failed: int,
+    compile_clean: bool,  # noqa: FBT001 -- pytest.mark.parametrize argument
+    expected: str,
+) -> None:
+    """Partial compile message reports factual chunk/warning summaries without jargon."""
+    from texlate.server.runner.tex import _partial_compile_message  # noqa: PLC0415
+
+    msg = _partial_compile_message(rows, failed=failed, compile_clean=compile_clean)
+    assert msg == expected
+    assert "判据未全绿" not in msg

@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 from texlate import __version__
 from texlate.compile.toolchain import find_tool, resolve_tool
+from texlate.server.finder import has_finder
 from texlate.server.http import _BUILD_COMMIT, _STARTED_AT
+from texlate.server.local_agents import available_agents
 from texlate.server.schemas.meta import HealthResponse
 from texlate.server.settings import server_mode
 from texlate.server.store import StoreError
@@ -26,10 +28,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:
 
     @app.get("/api/health", response_model=HealthResponse)
     async def health() -> dict[str, Any]:
-        """``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加 ``version/commit/started_at/compilers/data_dir``。"""
+        """``{ok}`` 探活最小集；server 附加 ``db``/``queue_depth``；local 附加版本、启动时间、排版引擎、可用助手、有没有访达与数据目录。"""
         if server_mode() == "server":
-            # 深度探活：db=真实 SELECT 探测（queued_rows 顺带产出队列深度），
-            # 探挂只降 db=False 不 503——健康面只报不掩
+            # 探库失败仅降级 db=False，不返 503
             db_ok = True
             queue_depth: int | None = None
             try:
@@ -48,5 +49,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
                 "xelatex": find_tool("xelatex") is not None,
                 "babeldoc": (deps.babeldoc or find_tool("babeldoc")) is not None,
             },
+            "agents": available_agents(),
+            "finder": has_finder(),
             "data_dir": str(deps.root),
         }

@@ -1,0 +1,109 @@
+/* 快捷键一览。与命令面板同一种玻璃，内容分栏，尽量一眼看全。 */
+
+.key-help {
+    position: fixed;
+    inset: 0;
+    width: min(960px, calc(100vw - 48px));
+    max-width: none;
+    height: fit-content;
+    max-height: calc(100dvh - 64px);
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-sheet);
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    color: var(--ink);
+    box-shadow: var(--glass-edge), var(--lift-3);
+    font: 400 var(--text-body) var(--font-ui);
+    cursor: default;
+}
+.key-help[open] {
+    display: flex;
+    flex-direction: column;
+}
+.key-help::backdrop {
+    background: transparent;
+}
+
+.key-help > header {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 10px;
+    height: 56px;
+    padding: 0 14px 0 24px;
+    border-bottom: 0.5px solid var(--hairline);
+}
+.key-help h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: 600 var(--text-headline) var(--font-ui);
+}
+.key-help-search {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 220px;
+    height: var(--control);
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink-2);
+}
+.key-help-search > svg {
+    flex: none;
+}
+.key-help-search > input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.key-help-search > input::placeholder {
+    color: var(--ink-3);
+}
+.key-help-search:focus-within {
+    outline: var(--ring);
+}
+.key-help-close {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--control);
+    height: var(--control);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fill-3);
+    color: var(--ink-2);
+}
+.key-help-close:hover {
+    background: var(--fill-2);
+    color: var(--ink);
+}
+
+.key-help-list {
+    flex: 0 1 auto;
+    padding: 20px 24px 8px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+.key-help-list > p {
+    margin: 0;
+    padding: 72px 0;
+    color: var(--ink-2);
+    text-align: center;
+}
+.key-help > footer {
+    flex: none;
+    padding: 6px 24px;
+    border-top: 0.5px solid var(--hairline);
+}

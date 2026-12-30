@@ -1,0 +1,51 @@
+/* 阅读器里的整页精读。正文与重排视图同宽、同一条左缘；目录用左边空着的地方，
+   宽图只往右伸，全页就这一条左缘。窄窗口里照右栏的样子排。 */
+
+.insight-view {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    outline: none;
+    background: var(--paper);
+    color: var(--ink);
+}
+.insight-view .insight {
+    --insight-ground: var(--paper);
+}
+
+@container insight (min-width: 720px) {
+    /* 正文 684 宽，居中 */
+    .insight-view :is(.insight-page, .insight-composer) {
+        --edge: max(56px, 50cqw - 342px);
+    }
+    .insight-view .insight-composer {
+        padding-left: var(--edge);
+    }
+    .insight-view .insight-page:not(.blank) {
+        padding: 56px 56px 40px var(--edge);
+    }
+    .insight-view .insight-outline {
+        top: 24px;
+    }
+    .insight-view .insight-outline ol {
+        top: 0;
+    }
+    .insight-view .insight-article:not([data-early]) .insight-verdict {
+        font: 700 calc(32px * var(--grow)) / 1.44 var(--font-title);
+    }
+}
+@container insight (min-width: 840px) {
+    /* 目录宽 96，离正文 40，再左边至少留 48 */
+    .insight-view :is(.insight-page, .insight-composer) {
+        --edge: max(184px, 50cqw - 342px);
+    }
+    .insight-view .insight-page:not(.blank) {
+        grid-template-columns: 96px minmax(0, 855px);
+        padding-block: 72px 40px;
+        padding-left: calc(var(--edge) - 136px);
+    }
+    .insight-view .insight-outline {
+        top: 72px;
+    }
+}

@@ -1,10 +1,4 @@
-r"""L0 编译沙箱与子进程 runner（合并原 ``compile/sandbox.py`` + ``compile/proc.py``）。
-
-- 工具发现 ``find_tool``（``shutil.which`` + macOS 常见 TeX/brew 落点，零向上依赖）；
-- env **白名单**（``_ENV_PASS_EXACT`` + ``_ENV_KEEP_PREFIXES`` 含 ``HJFY_``/``TEXFORMATS`` + ``_ENV_FORCED``）；
-- macOS ``sandbox-exec`` + Linux ``bwrap``（支持 ``extra_read`` 只读挂入、``extra_rw`` 读写挂入、``cache_root()``）；
-- 子进程执行件 ``run_process``（进程组隔离/单调钟排干环/超时 killpg/POSIX rlimits/``_RunawaySentry`` 活哨）。
-"""
+r"""L0 编译沙箱（sandbox-exec / bwrap）与子进程 runner。"""
 
 from __future__ import annotations
 
@@ -25,19 +19,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from texlate.core.config import (
-    _ENV_KEEP_PREFIXES,
+    ENV_KEEP_PREFIXES,
     ENV_NO_BWRAP,
     env_flag,
     filtered_env,
 )
 from texlate.core.fs import cache_root
-from texlate.core.texlog import (
-    _RUNAWAY_PAGE_MAX,
-    _RUNAWAY_PAGE_RX,
-    _RUNAWAY_VBOX_DENSITY,
-    _RUNAWAY_VBOX_MIN,
-    _RUNAWAY_VBOX_RX,
-)
 
 if sys.platform != "win32":
     import resource
@@ -48,25 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
 __all__ = [
-    "_BWRAP_ENV_RO",
-    "_BWRAP_ENV_RW",
-    "_BWRAP_SYS_RO",
-    "_ENV_FORCED",
-    "_ENV_PASS_EXACT",
-    "_ENV_PASS_PREFIX",
-    "_RLIMIT_AS_BYTES",
-    "_RLIMIT_CPU_FLOOR",
-    "_RLIMIT_NOFILE",
-    "_SENTRY_KEEP",
-    "_RunawaySentry",
-    "_apply_sandbox",
-    "_bwrap_capable",
-    "_bwrap_mounts",
-    "_bwrap_wrap",
-    "_cap_rlimit",
-    "_kpathsea_dirs",
-    "_rc_to_signal",
-    "_texmfdist",
     "child_env",
     "find_tool",
     "isolated_bwrap_wrap",
@@ -124,6 +92,12 @@ def _rlimit_preexec(timeout: float) -> Callable[[], None] | None:
     return _install
 
 
+#: ``Overfull \vbox ... while \output is active`` —— 输出例程死循环标记。
+_RUNAWAY_VBOX_RX: Final = re.compile(r"Overfull \\vbox[^\n]*while \\output is active")
+_RUNAWAY_VBOX_MIN: Final = 30
+_RUNAWAY_PAGE_RX: Final = re.compile(r"\[\d+\]")
+_RUNAWAY_PAGE_MAX: Final = 10_000
+_RUNAWAY_VBOX_DENSITY: Final = 4
 _CANCEL_POLL_S = 0.5
 _READ_CHUNK = 65536
 _SENTRY_TAIL_CAP: Final = 65536
@@ -250,7 +224,9 @@ def _drain_bounded(  # noqa: PLR0913, PLR0917 -- 排干环参数面集中声明
             if left <= 0:
                 raise subprocess.TimeoutExpired(cmd, timeout, output=b"".join(chunks))
             if eof:
-                time.sleep(min(_CANCEL_POLL_S, left))
+                # 输出已收完，只差进程退出；退出即返回，不必等满一个轮询周期
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(min(_CANCEL_POLL_S, left))
             else:
                 data, eof = _pump_once(sel, fd, min(_CANCEL_POLL_S, left))
                 if data:
@@ -318,7 +294,7 @@ def run_process(  # noqa: PLR0913 -- 子进程参数面集中声明
     """同步跑子进程：进程组隔离 + 超时 killpg + 输出封顶 + POSIX rlimits。"""
     t0 = time.time()
     try:
-        proc = subprocess.Popen(  # noqa: S603
+        proc = subprocess.Popen(  # noqa: S603 -- cmd 由内部工具链组装，无 shell=True
             cmd,
             cwd=str(cwd),
             env=env,
@@ -326,7 +302,7 @@ def run_process(  # noqa: PLR0913 -- 子进程参数面集中声明
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT if merge_stderr else subprocess.DEVNULL,
             start_new_session=(sys.platform != "win32"),
-            preexec_fn=_rlimit_preexec(timeout),  # noqa: PLW1509
+            preexec_fn=_rlimit_preexec(timeout),  # noqa: PLW1509 -- 仅设置 rlimit 软帽，非多线程 fork 问题
         )
     except OSError as e:
         return None, f"exec failed: {e}", time.time() - t0, False
@@ -383,8 +359,7 @@ _ENV_PASS_EXACT = {
     "SOURCE_DATE_EPOCH",
 }
 
-#: 透传父进程的 env 前缀（单源 ``core.config._ENV_KEEP_PREFIXES``，含 ``HJFY_`` / ``TEXFORMATS``）。
-_ENV_PASS_PREFIX: Final[tuple[str, ...]] = _ENV_KEEP_PREFIXES
+_ENV_PASS_PREFIX: Final[tuple[str, ...]] = ENV_KEEP_PREFIXES
 
 _ENV_FORCED = {
     "openin_any": "p",
@@ -528,15 +503,15 @@ _BWRAP_KPSE_RO: Final = (
     "TEXMFINIT",
 )
 _KPATHSEA_ELEM_RX: Final = re.compile(r"[\s,{}" + re.escape(os.pathsep) + r"]+")
-_SANDBOX_TMP: Final = "/tmp"  # noqa: S108
+_SANDBOX_TMP: Final = "/tmp"  # noqa: S108 -- bwrap tmpfs 挂载点路径字面量
 
 
 @lru_cache(maxsize=1)
 def _texmfdist() -> str | None:
-    """解 ``TEXMFDIST``（fontconfig conf 的 opentype 树锚点；无 → None）。"""
+    """查询 ``TEXMFDIST``（fontconfig 锚点）；不可用返回 ``None``。"""
     try:
         proc = subprocess.run(
-            ["kpsewhich", "-var-value", "TEXMFDIST"],  # noqa: S607
+            ["kpsewhich", "-var-value", "TEXMFDIST"],  # noqa: S607 -- 查询系统 TeX 发行版路径
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -695,7 +670,8 @@ def _bwrap_wrap(  # noqa: PLR0913 -- 挂载面组装参数即签名
     extra_rw_res = [Path(p).resolve() for p in extra_rw]
     extra_read_res = [Path(p).resolve() for p in extra_read]
     extra_read_strs = {str(p) for p in extra_read_res}
-    tool = find_tool("bwrap") or "bwrap"
+    tool = find_tool("bwrap")
+    assert tool is not None  # noqa: S101 -- _bwrap_capable() 已验证 bwrap 可用
     rw, ro = _bwrap_mounts(
         cmd[0],
         root=root,

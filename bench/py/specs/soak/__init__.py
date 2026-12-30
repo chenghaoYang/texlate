@@ -98,25 +98,23 @@ from texlate.compile.engine import (
     prepare_build,
     route_project,
 )
-from texlate.compile.fixloop import run_fixloop
-from texlate.compile.mainfile import classify_no_main, find_main_tex
-from texlate.compile.prepare import prepare_common
+from texlate.compile.fix.fixloop import run_fixloop
+from texlate.compile.project.mainfile import classify_no_main, find_main_tex
+from texlate.compile.project.prepare import prepare_common
 
 prepare_chinese = prepare_build
 normalize_project = prepare_common
 from texlate.latex.api import scan_tex_tree
+from texlate.llm.engine.authgate import AuthTrippedError
+from texlate.llm.protocol.prompts import PROMPT_VERSION
+from texlate.llm.protocol.retry import RetryPolicy
+from texlate.llm.terms.glossary import LOCAL_GLOSSARY_NAME, Glossary
+from texlate.llm.translator import GatewayTranslator
+from texlate.llm.types import PipelineConfig
+from texlate.llm.validate import validate_pair
 from texlate.pipeline.config import delivered
 from texlate.pipeline.config import scan_tree as _scan_tree
-from texlate.pipeline.logfix import make_llm_hook
-from texlate.xlat.glossary import LOCAL_GLOSSARY_NAME, Glossary
-from texlate.xlat.pipeline import (
-    AuthTrippedError,
-    GatewayTranslator,
-    PipelineConfig,
-    RetryPolicy,
-)
-from texlate.xlat.prompts import PROMPT_VERSION
-from texlate.xlat.validate import validate_pair
+from texlate.pipeline.tex.logfix import make_llm_hook
 
 if TYPE_CHECKING:
     from specs.soak._spec import spec

@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 // Phase 3 Track 4 回归测试：
 //   - P0 #17: mergeRichTask 保护富 TaskSnapshot 不被稀疏 /api/tasks 洗掉
-//   - P0 #18: taskStats 格式化 / by_stage 表格 / 告警标签解析与折叠 / TaskRow published_engine 徽章
+//   - P0 #18: taskStats 格式化 / 告警标签解析
 //   - P0 #19: PDF 视图 markedContent & seqIndex 命中 + chunk.retx 命令解锁 + PDF ?seq=N 深链
-//   - Channels: FetchModelsModal 默认不选、搜索过滤、上限计数与 cap 守卫
 //   - i18n: 中英文标点助手 parity
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSignal, untrack } from "solid-js";
 import { createRoot } from "solid-js";
-import { render } from "solid-js/web";
 import type { TaskSnapshot } from "../api/client";
 import { mergeRichTask } from "../reader/state/readerStore";
 import { createNavController } from "../reader/state/navController";
@@ -28,11 +27,7 @@ import {
     orderedStageUsage,
     parseWarningTag,
 } from "../taskStats";
-import { StatsDetails, WarningsList } from "../reader/chrome/ResultViews";
-import TaskRow from "../components/TaskRow";
-import { resetRouterForTest } from "../router";
-import FetchModelsModal from "../channels/FetchModelsModal";
-import type { FetchState } from "../channels/model";
+import { hrefOf, navigate, parseHash, resetRouterForTest } from "../router";
 import {
     bracketTag,
     colonJoin,
@@ -64,6 +59,7 @@ function makeSnap(over: Partial<TaskSnapshot> = {}): TaskSnapshot {
         published_rev: 1,
         published_engine: "hjfy-pdflatex",
         last_seq: 42,
+        art: { motif: "field", hue: 255, seed: 1 },
         created_at: 1700000000,
         updated_at: 1700000100,
         model: "deepseek-chat",
@@ -183,7 +179,7 @@ describe("P0 #17: mergeRichTask protects rich snapshot against sparse /api/tasks
     });
 });
 
-describe("P0 #18: taskStats formatting, by_stage table, warnings & TaskRow engine badge", () => {
+describe("P0 #18: taskStats formatting and warning tags", () => {
     it("formats integers, compact tokens, throughput, warning tags, and stage order", () => {
         expect(fmtInt(1428391)).toBe("1,428,391");
         expect(fmtCompactTokens(950)).toBe("950");
@@ -209,57 +205,6 @@ describe("P0 #18: taskStats formatting, by_stage table, warnings & TaskRow engin
         const ordered = orderedStageUsage(stats?.byStage);
         expect(ordered.map(([k]) => k)).toEqual(["autogloss", "translate"]);
     });
-
-    it("renders formatted numbers, cacheWrite, throughput, and collapsible by_stage table", () => {
-        const snap = makeSnap();
-        const stats = mergeResultStats(undefined, snap.counters, snap.usage);
-        dispose = render(() => StatsDetails({ stats }), document.body);
-        expect(document.body.textContent).toContain("1,428,391");
-        expect(document.body.textContent).toContain("12,000");
-        expect(document.body.textContent).toContain("tok/s");
-        const table = document.body.querySelector(".stage-usage-table");
-        expect(table).not.toBeNull();
-        expect(table?.querySelectorAll("tbody tr").length).toBe(2);
-    });
-
-    it("renders [code] badge pills and auto-collapses warnings with >5 entries", () => {
-        const warnings = Array.from(
-            { length: 7 },
-            (_, i) => `[w${i + 1}] message ${i + 1}`,
-        );
-        dispose = render(() => WarningsList({ warnings }), document.body);
-        expect(document.body.querySelectorAll(".warn-list li").length).toBe(5);
-        expect(
-            document.body.querySelector(".warn-code")?.textContent?.trim(),
-        ).toBe("w1");
-        const btn =
-            document.body.querySelector<HTMLButtonElement>(".warn-toggle")!;
-        expect(btn).not.toBeNull();
-        btn.click();
-        expect(document.body.querySelectorAll(".warn-list li").length).toBe(7);
-    });
-
-    it("renders published_engine badge in TaskRow when present", () => {
-        const snap = makeSnap({ published_engine: "hjfy-pdflatex" });
-        dispose = render(
-            () =>
-                TaskRow({
-                    task: snap,
-                    now: () => Date.now(),
-                    acting: () => null,
-                    deleting: () => null,
-                    cleaning: () => false,
-                    retryMenu: () => null,
-                    setRetryMenu: vi.fn(),
-                    onCancel: vi.fn(),
-                    onRetry: vi.fn(),
-                    onDelete: vi.fn(),
-                }),
-            document.body,
-        );
-        const badge = document.body.querySelector(".task-engine");
-        expect(badge?.textContent).toBe("hjfy-pdflatex");
-    });
 });
 
 describe("P0 #19: PDF view chunk hitContext, retx capability & ?seq=N deep link", () => {
@@ -272,12 +217,18 @@ describe("P0 #19: PDF view chunk hitContext, retx capability & ?seq=N deep link"
             </div>
         `;
         const leaf = document.body.querySelector(".leaf")!;
-        const hit = snapshotHit(leaf, null, {
+        const sel = window.getSelection()!;
+        const range = document.createRange();
+        range.selectNodeContents(leaf);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const hit = snapshotHit(leaf, sel, {
             caps: { retx: true, linkScheme: true },
         });
         expect(hit.view).toBe("pdf");
         expect(hit.chunk.intSeq).toBe(7);
         expect(hit.chunk.key).toBe("7");
+        expect(hit.sel.singleChunk).toBe(true);
 
         const reg = registerCommands(new Registry<CmdCtx>());
         const retranslate = vi.fn();
@@ -355,47 +306,110 @@ describe("P0 #19: PDF view chunk hitContext, retx capability & ?seq=N deep link"
     });
 });
 
-describe("FetchModelsModal search filter and cap guard", () => {
-    it("filters models by search query and disables unchecked boxes at maxSelect", () => {
-        const state: FetchState = {
-            kind: "list",
-            models: ["gpt-4o", "gpt-4o-mini", "claude-3.5", "deepseek-chat"],
-            checked: new Set(["gpt-4o", "claude-3.5"]),
-        };
-        const onToggle = vi.fn();
-        dispose = render(
-            () =>
-                FetchModelsModal({
-                    state,
-                    maxSelect: 2,
-                    existingNames: new Set(["deepseek-chat"]),
-                    onToggle,
-                    onConfirm: vi.fn(),
-                    onClose: vi.fn(),
-                }),
-            document.body,
-        );
+describe("?originalPage evidence links", () => {
+    const base = { page: "reader", taskId: "t_1" } as const;
+    const at = (page: number, fraction = 0) => ({ page, fraction });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
 
-        // At cap (2/2): unchecked gpt-4o-mini must be disabled; existing deepseek-chat disabled+checked
-        const rows = [
-            ...document.body.querySelectorAll<HTMLLabelElement>(
-                ".ch-pick-item",
-            ),
-        ];
-        expect(rows.length).toBe(4);
-        const miniInput = rows[1].querySelector("input")!;
-        expect(miniInput.checked).toBe(false);
-        expect(miniInput.disabled).toBe(true);
-        const existingInput = rows[3].querySelector("input")!;
-        expect(existingInput.checked).toBe(true);
-        expect(existingInput.disabled).toBe(true);
+    it("round-trips with seq/from and drops unsafe pages", () => {
+        const to = { ...base, seq: 2, originalPage: 7, from: "t_0" };
+        expect(hrefOf(to)).toBe("#/reader/t_1?seq=2&originalPage=7&from=t_0");
+        expect(parseHash(hrefOf(to))).toEqual(to);
+        for (const bad of ["0", "-1", "1.5", "x", "9007199254740992"])
+            expect(parseHash(`#/reader/t_1?originalPage=${bad}`)).toEqual(base);
+    });
 
-        // Filter by "gpt"
-        const search =
-            document.body.querySelector<HTMLInputElement>(".ch-pick-search")!;
-        search.value = "gpt";
-        search.dispatchEvent(new Event("input", { bubbles: true }));
-        expect(document.body.querySelectorAll(".ch-pick-item").length).toBe(2);
+    it("jumps once per navigation and leaves later mode changes alone", () => {
+        vi.useFakeTimers({
+            toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+        });
+        const to = { ...base, seq: 15, originalPage: 7 };
+        window.location.hash = hrefOf(to);
+        resetRouterForTest();
+        // 未声明的成员返回空函数，不绑定无关实现
+        const loose = (known: object, result?: unknown) =>
+            new Proxy(known, {
+                get: (t, k) => (k in t ? Reflect.get(t, k) : () => result),
+            });
+        const doc = (pages?: number) => ({
+            documents: { original: pages ? { pages } : null },
+        });
+        const [s, set] = createSignal({
+            info: null,
+            view: "loading",
+            mode: "split",
+            active: "translated",
+            handles: {},
+        });
+        const patch = (p: object) => set((prev) => ({ ...prev, ...p }));
+        const store = loose({
+            taskId: () => "t_1",
+            info: () => s().info,
+            view: () => s().view,
+            views: () => ["original", "translated", "split", "insight"],
+            mode: () => s().mode,
+            active: () => s().active,
+            handles: () => s().handles,
+            paneVisible: (side: string) => [side, "split"].includes(s().mode),
+            pageCounts: () => ({ original: 9, translated: 12 }),
+            seqposMap: () => ({}),
+            mapper: () => (p: { page: number }, from: string) =>
+                at(p.page + 2, from === "original" ? 0.5 : 0),
+            setMode: (mode: string) => patch({ mode }),
+            setActive: (active: string) => patch({ active }),
+        });
+        const nav = createRoot((d) => {
+            dispose = d;
+            return createNavController(
+                store as unknown as Parameters<typeof createNavController>[0],
+            );
+        });
+
+        // info 与 reading 同批次就绪：译文转原文，未就绪窗格各消费一次
+        patch({ info: doc(9), view: "pdf", mode: "translated" });
+        expect(untrack(s)).toMatchObject({
+            mode: "original",
+            active: "original",
+        });
+        expect(nav.consumeOriginalPage("original")).toEqual(at(7));
+        expect(nav.consumeOriginalPage("original")).toBeNull();
+        expect(nav.consumeOriginalPage("translated")).toEqual(at(9, 0.5));
+
+        // 用户可自由切走；重复点击同页重新定位，split 保留并激活原文，精读换成左右对照
+        const jump = vi.fn();
+        const handles = { original: loose({ jump }, at(1)) };
+        for (const [from, shown] of [
+            ["translated", "original"],
+            ["split", "split"],
+            ["insight", "split"],
+        ]) {
+            jump.mockClear();
+            patch({ mode: from, active: "translated", handles });
+            expect(untrack(s).mode).toBe(from);
+            navigate(to);
+            expect(untrack(s)).toMatchObject({
+                mode: shown,
+                active: "original",
+            });
+            vi.advanceTimersByTime(16);
+            expect(jump).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(16);
+            expect(jump.mock.calls).toEqual([[at(7)]]);
+        }
+
+        // 越界、无原文、非 PDF 均不误跳
+        for (const bad of [
+            { info: doc(6) },
+            { info: doc() },
+            { info: doc(9), view: "html" },
+        ]) {
+            patch({ ...bad, mode: "translated" });
+            navigate(to);
+            expect(untrack(s).mode).toBe("translated");
+            expect(nav.consumeOriginalPage("original")).toBeNull();
+        }
     });
 });
 

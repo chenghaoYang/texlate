@@ -12,16 +12,17 @@ from conftest import RecordingEngine
 
 from texlate.latex.api import parse_tex
 from texlate.latex.reconstruct import reconstruct
-from texlate.pipeline._revision import (
+from texlate.pipeline.config import RunConfig
+from texlate.pipeline.tex import compile_and_align_revision, parse_base
+from texlate.pipeline.tex.compile import replay_revision
+from texlate.pipeline.tex.retranslate import retranslate_chunk
+from texlate.pipeline.tex.revision import (
     RevisionMismatchError,
     load_revision,
     save_revision,
+    source_digest,
 )
-from texlate.pipeline._supplement import supplement_tables
-from texlate.pipeline.config import RunConfig
-from texlate.pipeline.retranslate import retranslate_chunk
-from texlate.pipeline.tex import compile_and_align_revision, parse_base
-from texlate.pipeline.tex_compile import replay_revision
+from texlate.pipeline.tex.supplement import supplement_tables
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -279,6 +280,97 @@ def test_cold_replay_requires_matching_snapshot_and_target(tmp_path: Path) -> No
     path.write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(RevisionMismatchError):
         load("zh-CN")
+
+
+def test_revision_written_before_the_module_layout_changed_still_loads(
+    tmp_path: Path,
+) -> None:
+    """模块搬家前写下的 ``revision.json`` 原样照抄：摘要、分块编号和旧前缀字段都要认。"""
+    base = tmp_path / "base"
+    base.mkdir()
+    # 摘要按字节算，换行不能跟着系统变
+    (base / "main.tex").write_bytes(SOURCE.encode())
+    (base / "macros.sty").write_bytes(b"\\newcommand{\\method}{OurMethod}\n")
+    build = tmp_path / "build"
+    build.mkdir()
+    content = {
+        "version": 1,
+        "main": "main.tex",
+        "target_lang": "zh",
+        "plan": "68e813e9874d1b1a7fa051a21b54eea06c99d4ebd676ed6e5ab7e32c07e3c2ae",
+        "support": "8e27c7fbc57d71a3bf6eb87dfc08104f03fe49d4ced388bc569fee7918790f9e",
+        "chunks": [
+            ["922014055d8e0c5f4ad6a591", "ok", "译文一。", [[0, 10, 0, 4]]],
+            ["4ecd461d7f0f294b08eb598f", "fallback_orig", ""],
+            ["2d520d6e96d85e83d36184d8", "ok", "译文三。"],
+        ],
+        "prefix": {
+            "src_lang": "en",
+            "tgt_lang": "zh",
+            "doc_glossary": {"residual": "残差"},
+            "paper_ctx": "ctx",
+            "ph_manifest": "[[MATH_1]]",
+            "system": "sys",
+            "cache_key": "k",
+            "prompt_domain": "latex",
+        },
+    }
+    saved = {
+        "id": "ce07df8ea4a5bb94a6df399cd75839c73d4b8f01b0c30f070c6b257e98c68b7f",
+        "parent": None,
+        "content": content,
+    }
+    (build / "revision.json").write_text(json.dumps(saved), encoding="utf-8")
+
+    # 已保存的精读按这个摘要认原文，变了就会当成换过原文
+    assert source_digest(build) == (
+        "182db9cb37ce5b2f91876a7d02dbd82cc63c5437d9a839a2f202c8e6c6bda1b5"
+    )
+    parsed = parse_base(base, "main.tex", prior_build_dir=build)
+    rows, prefix = load_revision(
+        build, parsed.scans, base_dir=base, main_rel="main.tex", target_lang="zh"
+    )
+    assert [(r["status"], r["translation"][:4]) for r in rows] == [
+        ("ok", "译文一。"),
+        ("fallback_orig", "This"),
+        ("ok", "译文三。"),
+    ]
+    assert rows[0]["sent_groups"] == [[0, 10, 0, 4]]
+    assert prefix is not None
+    assert (prefix.cache_key, prefix.doc_glossary) == ("k", {"residual": "残差"})
+
+
+def test_source_digest_follows_the_source_and_not_its_translation(
+    tmp_path: Path,
+) -> None:
+    def digest(
+        name: str, source: str = SOURCE, *, table: str = "a,b", zh: str = "译文"
+    ) -> str | None:
+        base = tmp_path / name / "base"
+        base.mkdir(parents=True)
+        (base / "main.tex").write_text(source, encoding="utf-8")
+        (base / "results.csv").write_text(table, encoding="utf-8")
+        parsed = parse_base(base, "main.tex")
+        for row in parsed.chunk_rows:
+            row.update(status="ok", translation=zh)
+        save_revision(
+            base.parent,
+            parsed.scans,
+            parsed.chunk_rows,
+            base_dir=base,
+            main_rel="main.tex",
+            target_lang="zh-CN",
+            prefix=None,
+            parent_build_dir=None,
+        )
+        return source_digest(base.parent)
+
+    first = digest("first")
+    assert first
+    assert digest("retranslated", zh="重译过的译文") == first
+    assert digest("rewritten", SOURCE.replace("long", "short")) != first
+    assert digest("other-data", table="a,c") != first
+    assert source_digest(tmp_path) is None
 
 
 def test_table_supplement_ignores_non_cell_text() -> None:

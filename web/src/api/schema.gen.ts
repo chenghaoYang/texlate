@@ -11,10 +11,24 @@ export interface components {
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth";
       task_id: string;
     };
+    AgentTrial: {
+      at: number;
+      error: string;
+      seconds: number;
+    };
+    AgentTrials: {
+      trials: Record<string, components["schemas"]["AgentTrial"]>;
+    };
+    Align: "l" | "c" | "r";
+    AlignResponse: {
+      sentmap_url?: string;
+      seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
+    };
     Alignment: {
       heights?: components["schemas"]["AlignmentHeights"];
       kind: string;
       pairs?: components["schemas"]["AlignmentPair"][];
+      references?: components["schemas"]["AlignmentReference"][];
       regions?: components["schemas"]["AlignmentRegion"][];
     };
     AlignmentHeights: {
@@ -26,6 +40,12 @@ export interface components {
       original: components["schemas"]["Pos"];
       translated: components["schemas"]["Pos"];
     };
+    AlignmentReference: {
+      key: string;
+      kind: string;
+      original: components["schemas"]["LabelPlace"];
+      translated: components["schemas"]["LabelPlace"];
+    };
     AlignmentRegion: {
       id?: string;
       original: components["schemas"]["RegionCoord"];
@@ -36,6 +56,140 @@ export interface components {
       detail: string;
       task_id?: string;
       [key: string]: unknown;
+    };
+    Art: {
+      hue: number;
+      motif: "field" | "orbit" | "lattice" | "wave" | "strata" | "bloom" | "circuit" | "terrain";
+      seed: number;
+    };
+    ArxivPaper: {
+      abstract?: string;
+      arxiv_id: string;
+      authors?: string[];
+      category?: string;
+      pages?: number | null;
+      published?: string;
+      title: string;
+      version?: number | null;
+    };
+    ArxivPapers: {
+      papers: Record<string, components["schemas"]["ArxivPaper"]>;
+    };
+    ArxivVersionsResponse: {
+      arxiv_id: string;
+      latest: number | null;
+      versions: string[];
+    };
+    AskIdeas: {
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
+    };
+    AskList: {
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      suggestions: components["schemas"]["AskSuggestion"][];
+      threads: components["schemas"]["AskSummary"][];
+    };
+    AskQuote: {
+      at: string;
+      cite: components["schemas"]["Cite"];
+      says: string;
+    };
+    AskRequest: {
+      question: string;
+      scope?: string[];
+      thread_id?: string;
+      web?: boolean;
+    };
+    AskStep: {
+      detail: string;
+      label: string;
+      quotes: components["schemas"]["AskQuote"][];
+      state: "running" | "done" | "error";
+    };
+    AskSuggestion: {
+      papers: string[];
+      question: string;
+    };
+    AskSummary: {
+      id: string;
+      status: "queued" | "running" | "done" | "error" | "stopped" | "unreadable";
+      title: string;
+      turns: number;
+      updated_at: number;
+    };
+    AskThread: {
+      id: string;
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      scope: string[];
+      title: string;
+      turns: components["schemas"]["AskTurn"][];
+      updated_at: number;
+    };
+    AskTurn: {
+      agent: string;
+      blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
+      dropped: number;
+      error: string;
+      finished_at: number | null;
+      followups: string[];
+      garbled: number;
+      missing: string[];
+      model: string;
+      question: string;
+      started_at: number;
+      status: "queued" | "running" | "done" | "error" | "stopped";
+      steps: components["schemas"]["AskStep"][];
+    };
+    Atlas: {
+      agent: string;
+      built_at: number;
+      clusters: components["schemas"]["AtlasCluster"][];
+      edges: components["schemas"]["AtlasEdge"][];
+      gaps: components["schemas"]["AtlasGap"][];
+      model: string;
+      nodes: components["schemas"]["AtlasNode"][];
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+    };
+    AtlasAction: {
+      action: "refresh" | "annotate";
+    };
+    AtlasCluster: {
+      hue: number;
+      id: string;
+      keywords: string[];
+      name: string;
+      summary: string;
+    };
+    AtlasEdge: {
+      evidence: components["schemas"]["Cite"][];
+      kind: "cites" | "cocited" | "similar" | "extends" | "contrasts" | "applies";
+      note: string;
+      source: string;
+      target: string;
+      weight: number;
+    };
+    AtlasGap: {
+      clusters: string[];
+      evidence: components["schemas"]["Cite"][];
+      id: string;
+      papers: string[];
+      question: string;
+      text: string;
+      title: string;
+    };
+    AtlasNode: {
+      cluster: string;
+      key: string;
+      keywords: string[];
+      kind: "library" | "cited" | "candidate";
+      size: number;
+      x: number;
+      y: number;
+      year: number | null;
+    };
+    AtlasState: {
+      atlas: components["schemas"]["Atlas"] | null;
+      job: components["schemas"]["Job"];
     };
     AxCitation: {
       alphaxivLink?: string;
@@ -52,6 +206,34 @@ export interface components {
       solution?: string[];
       summary?: string;
       [key: string]: unknown;
+    };
+    Bar: {
+      cite: components["schemas"]["Cite"] | null;
+      group: string;
+      highlight: boolean;
+      label: string;
+      value: number;
+    };
+    BarsBlock: {
+      better: "" | "higher" | "lower";
+      items: components["schemas"]["Bar"][];
+      note: string;
+      omitted: number;
+      title: string;
+      type: "bars";
+      unit: string;
+    };
+    Beside: {
+      label: string;
+      shown: string;
+      values: number[];
+    };
+    CalloutBlock: {
+      cites: components["schemas"]["Cite"][];
+      text: string;
+      title: string;
+      tone: "insight" | "warning" | "question" | "idea";
+      type: "callout";
     };
     ChannelInput: {
       api_key?: string;
@@ -104,12 +286,26 @@ export interface components {
       channels: components["schemas"]["PublicChannel"][];
       cooling: string[];
       route: components["schemas"]["RouteConfig"];
+      service: "ready" | "resting" | "missing";
+    };
+    Chart: {
+      at: number;
+      hues: Record<string, number>;
+      library: Record<string, components["schemas"]["PaperCard"]>;
+      page: number;
+      papers: components["schemas"]["PaperCard"][];
+      themes: string[];
+      trouble: "unreachable" | "limited" | "upstream" | null;
     };
     ChunkEventData: {
       cached: number;
+      cached_tokens?: number;
+      completion_tokens?: number;
       done: number;
       failed: number;
       items: components["schemas"]["ChunkEventItem"][];
+      prompt_tokens?: number;
+      tokens?: number;
       total: number;
     };
     ChunkEventFrame: {
@@ -121,17 +317,34 @@ export interface components {
       seq: number;
       status: "pending" | "ok" | "fallback_orig" | "failed";
     };
+    Cite: {
+      found: boolean;
+      numbers: boolean;
+      page: number | null;
+      paper: string;
+      quote: string;
+      said: components["schemas"]["Said"][];
+    };
     CompilerAvailability: {
       babeldoc: boolean;
       "hjfy-pdflatex": boolean;
       xelatex: boolean;
     };
-    DiscoverFeedResponse: {
-      page?: number;
-      papers?: components["schemas"]["DiscoverPaper"][];
-      [key: string]: unknown;
+    CoverValue: {
+      cite: components["schemas"]["Cite"];
+      label: string;
+      lead: boolean;
+      shown: string;
+      value: number;
+    };
+    DiscoverCategory: {
+      custom_categories: components["schemas"]["DiscoverTopic"][];
+      label: string;
+      subcategories: components["schemas"]["DiscoverTopic"][];
+      value: string;
     };
     DiscoverHit: {
+      card?: components["schemas"]["PaperCard"] | null;
       link?: string;
       paperId?: string;
       snippet?: string;
@@ -149,27 +362,190 @@ export interface components {
       summary?: components["schemas"]["AxSummary"] | null;
       title?: string;
     };
-    DiscoverPaper: {
-      abstract?: string;
-      authors?: unknown;
-      canonical_id?: string;
-      feed_description?: string;
-      github_stars?: number;
-      github_url?: string;
-      id?: string;
-      image_url?: string;
-      metrics?: Record<string, unknown>;
-      organization_info?: unknown;
-      paper_group_id?: string;
-      paper_summary?: Record<string, unknown>;
-      publication_date?: string;
-      title?: string;
-      topics?: string[];
-      universal_paper_id?: string;
-      [key: string]: unknown;
+    DiscoverTopic: {
+      label: string;
+      value: string;
+    };
+    DocAlgorithm: {
+      id: string;
+      lines: components["schemas"]["DocLine"][];
+      type: "algorithm";
+    };
+    DocBlock: components["schemas"]["DocHeading"] | components["schemas"]["DocParagraph"] | components["schemas"]["DocList"] | components["schemas"]["DocTheorem"] | components["schemas"]["DocSection"] | components["schemas"]["DocFloat"] | components["schemas"]["DocImages"] | components["schemas"]["DocTable"] | components["schemas"]["DocAlgorithm"] | components["schemas"]["DocCode"] | components["schemas"]["DocReferences"];
+    DocBreak: {
+      type: "break";
+    };
+    DocCell: {
+      align?: components["schemas"]["Align"];
+      en?: components["schemas"]["DocInline"][];
+      rows?: number;
+      seq?: number;
+      span?: number;
+      tint?: boolean;
+      zh?: components["schemas"]["DocInline"][];
+    };
+    DocChunk: {
+      children: components["schemas"]["DocInline"][];
+      seq: number;
+      type: "chunk";
+    };
+    DocCite: {
+      after?: components["schemas"]["DocInline"][];
+      before?: components["schemas"]["DocInline"][];
+      keys: string[];
+      style: "paren" | "text" | "author" | "year";
+      type: "cite";
+    };
+    DocCode: {
+      code: string;
+      id: string;
+      language?: string;
+      type: "code";
+    };
+    DocFloat: {
+      blocks: components["schemas"]["DocBlock"][];
+      caption?: components["schemas"]["DocText"];
+      id: string;
+      kind: components["schemas"]["FloatKind"];
+      name?: components["schemas"]["DocName"];
+      number: string;
+      type: "float";
+    };
+    DocFormula: {
+      env: string;
+      rows: components["schemas"]["DocRow"][];
+      type: "display";
+    };
+    DocHeading: {
+      appendix: boolean;
+      id: string;
+      level: number;
+      number: string;
+      text: components["schemas"]["DocText"];
+      type: "heading";
+    };
+    DocImage: {
+      height: number;
+      src: string;
+      width: number;
+    };
+    DocImages: {
+      id: string;
+      rows: components["schemas"]["DocPanel"][][];
+      type: "images";
+    };
+    DocInline: string | components["schemas"]["DocSpan"] | components["schemas"]["DocChunk"] | components["schemas"]["DocMath"] | components["schemas"]["DocFormula"] | components["schemas"]["DocCite"] | components["schemas"]["DocRef"] | components["schemas"]["DocLink"] | components["schemas"]["DocBreak"] | components["schemas"]["DocTex"];
+    DocItem: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      label?: components["schemas"]["DocText"];
+      mark?: string;
+      type: "item";
+    };
+    DocLine: {
+      depth: number;
+      en: components["schemas"]["DocInline"][];
+      note?: components["schemas"]["DocInline"][];
+      number?: number;
+    };
+    DocLink: {
+      children: components["schemas"]["DocInline"][];
+      href: string;
+      type: "link";
+    };
+    DocList: {
+      id: string;
+      items: components["schemas"]["DocItem"][];
+      style: "bullet" | "ordered" | "described";
+      type: "list";
+    };
+    DocMath: {
+      tex: string;
+      type: "math";
+    };
+    DocName: {
+      en: string;
+      zh: string;
+    };
+    DocPanel: {
+      caption?: components["schemas"]["DocText"];
+      images: components["schemas"]["DocImage"][];
+      label?: string;
+    };
+    DocParagraph: {
+      continued?: boolean;
+      id: string;
+      lead?: components["schemas"]["DocText"];
+      text?: components["schemas"]["DocText"];
+      type: "para";
+    };
+    DocRef: {
+      children?: components["schemas"]["DocInline"][];
+      labels: string[];
+      text?: string;
+      type: "ref";
+    };
+    DocReference: {
+      key: string;
+      name: components["schemas"]["DocName"];
+      number: number;
+      text: components["schemas"]["DocInline"][];
+      year: string;
+    };
+    DocReferences: {
+      id: string;
+      type: "references";
+    };
+    DocRow: {
+      labels?: string[];
+      number: string;
+      tex: string;
+    };
+    DocSection: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      title?: components["schemas"]["DocText"];
+      type: "abstract" | "proof" | "quote" | "box";
+    };
+    DocSpan: {
+      children: components["schemas"]["DocInline"][];
+      type: "strong" | "em" | "code" | "caps" | "underline" | "strike" | "sup" | "sub" | "note";
+    };
+    DocTable: {
+      align: components["schemas"]["Align"][];
+      caption?: components["schemas"]["DocText"];
+      head: number;
+      id: string;
+      label?: string;
+      rows: components["schemas"]["DocTableRow"][];
+      type: "table";
+    };
+    DocTableRow: {
+      cells: components["schemas"]["DocCell"][];
+      rule?: boolean;
+      tint?: boolean;
+      under?: number[][];
+    };
+    DocTex: {
+      text: string;
+      type: "tex";
+    };
+    DocText: {
+      en: components["schemas"]["DocInline"][];
+      seq: number | null;
+      zh: components["schemas"]["DocInline"][] | null;
+    };
+    DocTheorem: {
+      blocks: components["schemas"]["DocBlock"][];
+      id: string;
+      name: components["schemas"]["DocName"];
+      number: string;
+      title?: components["schemas"]["DocText"];
+      type: "theorem";
     };
     DoneEventData: {
       artifacts: Record<string, string>;
+      published_rev?: number;
       stats: components["schemas"]["DoneStats"];
       status: "queued" | "fetching" | "parsing" | "translating" | "compiling" | "done" | "partial" | "fault" | "cancelled" | "interrupted" | "needs_auth" | "deleted";
     };
@@ -207,6 +583,31 @@ export interface components {
       documents: components["schemas"]["DualDocuments"];
       version: number;
     };
+    Edition: {
+      agent: string;
+      built_at: number;
+      date: string;
+      headline: string;
+      intro: string;
+      lang: string;
+      model: string;
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      shelves: components["schemas"]["Shelf"][];
+      sources: string[];
+      stories: components["schemas"]["Story"][];
+    };
+    EquationBlock: {
+      cite: components["schemas"]["Cite"] | null;
+      latex: string;
+      terms: components["schemas"]["EquationTerm"][];
+      text: string;
+      title: string;
+      type: "equation";
+    };
+    EquationTerm: {
+      meaning: string;
+      symbol: string;
+    };
     ErrorEventData: {
       chunk_seq?: number | null;
       code: string;
@@ -218,6 +619,48 @@ export interface components {
     ErrorEventFrame: {
       data: components["schemas"]["ErrorEventData"];
       event: "error";
+    };
+    ExplorerBlock: {
+      cite: components["schemas"]["Cite"] | null;
+      inputs: components["schemas"]["ExplorerInput"][];
+      outputs: components["schemas"]["ExplorerOutput"][];
+      text: string;
+      title: string;
+      type: "explorer";
+      x: string;
+      y: string;
+    };
+    ExplorerInput: {
+      id: string;
+      label: string;
+      max: number;
+      min: number;
+      scale: "linear" | "log";
+      step: number;
+      unit: string;
+      value: number;
+    };
+    ExplorerOutput: {
+      expr: string;
+      id: string;
+      label: string;
+      unit: string;
+    };
+    FeedbackRequest: {
+      key?: string;
+      keys?: string[];
+      signal: "open" | "save" | "unsave" | "more" | "less" | "undo" | "hide" | "unhide";
+    };
+    FigureBlock: {
+      figure: string;
+      paper: string;
+      text: string;
+      type: "figure";
+    };
+    FigureImage: {
+      height: number;
+      url: string;
+      width: number;
     };
     FileEntry: {
       bytes?: number | null;
@@ -257,13 +700,147 @@ export interface components {
       sec?: number;
       [key: string]: unknown;
     };
+    FloatKind: "figure" | "table" | "algorithm" | "listing";
+    FlowBlock: {
+      edges: components["schemas"]["FlowEdge"][];
+      nodes: components["schemas"]["FlowNode"][];
+      note: string;
+      title: string;
+      type: "flow";
+    };
+    FlowEdge: {
+      label: string;
+      source: string;
+      target: string;
+    };
+    FlowNode: {
+      cite: components["schemas"]["Cite"] | null;
+      detail: string;
+      id: string;
+      kind: "input" | "data" | "model" | "step" | "loss" | "output";
+      label: string;
+    };
     FrontMatterOptions: {
       abstract?: boolean;
       author?: boolean;
       title?: boolean;
     };
+    GlossaryTable: {
+      terms: components["schemas"]["GlossaryTerm"][];
+    };
+    GlossaryTerm: {
+      source: string;
+      target?: string;
+    };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
+    };
+    HeatmapBlock: {
+      cite: components["schemas"]["Cite"] | null;
+      note: string;
+      title: string;
+      type: "heatmap";
+      unit: string;
+      values: ((number | null)[])[];
+      x_labels: string[];
+      y_labels: string[];
+    };
+    Highlight: {
+      after?: string;
+      before?: string;
+      boxes?: number[];
+      color: string;
+      id: string;
+      lost?: string;
+      outline: ((number | null)[])[];
+      page: number;
+      rect: number[];
+      rotation?: number;
+      side: "original" | "translated";
+      stroke?: number[];
+      text?: string;
+      version: string;
+      width?: number;
+    };
+    HighlightsChange: {
+      drop?: string[];
+      put?: components["schemas"]["Highlight"][];
+    };
+    HighlightsResponse: {
+      highlights: components["schemas"]["Highlight"][];
+    };
+    InsightBatchRequest: {
+      action: "analyze" | "refresh" | "stop";
+      tasks: string[];
+    };
+    InsightBrief: {
+      agent: string;
+      error: string;
+      finished_at: number | null;
+      legacy: boolean;
+      questions: number;
+      status: "queued" | "running" | "done" | "stopped" | "error";
+      takeaway: string;
+      written: number;
+    };
+    InsightIndex: {
+      abreast: number;
+      pace: components["schemas"]["InsightPace"] | null;
+      papers: Record<string, components["schemas"]["InsightBrief"]>;
+    };
+    InsightKept: {
+      agent: string;
+      finished_at: number | null;
+      legacy: boolean;
+    };
+    InsightPace: {
+      first: number;
+      whole: number;
+    };
+    InsightReading: {
+      abstract_only: boolean;
+      agent: string;
+      dropped: number;
+      error: string;
+      finished_at: number | null;
+      first_at: number | null;
+      followups: string[];
+      garbled: number;
+      legacy: boolean;
+      model: string;
+      pages: number;
+      sections: components["schemas"]["InsightSection"][];
+      stage: "" | "text" | "reading" | "writing";
+      started_at: number;
+      status: "queued" | "running" | "done" | "stopped" | "error";
+      thought: number;
+      unread: number[];
+      writing: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related" | null;
+    };
+    InsightRequest: {
+      action: "analyze" | "refresh" | "restore" | "ask" | "stop" | "stop_answer";
+      finished_at?: number | null;
+      question?: string;
+    };
+    InsightSection: {
+      blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
+      name: "claim" | "numbers" | "method" | "evidence" | "formula" | "trust" | "related";
+    };
+    InsightState: {
+      ahead: number;
+      draft: components["schemas"]["InsightReading"] | null;
+      pace: components["schemas"]["InsightPace"] | null;
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      previous: components["schemas"]["InsightKept"] | null;
+      reading: components["schemas"]["InsightReading"] | null;
+      source: "ready" | "pending" | "failed" | "missing" | "newer";
+      thread: components["schemas"]["AskTurn"][];
+    };
+    Job: {
+      error: string;
+      progress: number;
+      stage: string;
+      status: "idle" | "running" | "error";
     };
     KeptRef: {
       arxivId?: string;
@@ -283,6 +860,11 @@ export interface components {
     KeptRefsResponse: {
       kept: Record<string, components["schemas"]["KeptRef"]>;
     };
+    LabelPlace: {
+      dest: string;
+      fraction: number;
+      page: number;
+    };
     LatexCutRequest: {
       gaps?: boolean;
       head?: string;
@@ -298,10 +880,99 @@ export interface components {
       mode_used: "sent" | "whole";
       truncated?: boolean;
     };
+    LibraryAction: {
+      action: "create" | "rename" | "color" | "arrange" | "delete" | "move" | "dismiss" | "forget" | "read" | "unread" | "unmark" | "enrich";
+      group_id?: string | null;
+      group_ids?: string[];
+      hue?: 255 | 45 | 165 | 85 | 350 | 145 | 295 | 25 | null;
+      name?: string | null;
+      task_id?: string | null;
+      task_ids?: string[];
+    };
+    LibraryChange: {
+      groups: components["schemas"]["LibraryGroup"][];
+      papers: Record<string, components["schemas"]["LibraryStanding"]>;
+      suggestions: Record<string, components["schemas"]["LibrarySuggestion"]> | null;
+    };
+    LibraryGroup: {
+      hue: number;
+      id: string;
+      name: string;
+    };
+    LibraryPaper: {
+      abstract: string;
+      abstract_original: string;
+      decided: boolean;
+      enriched: boolean;
+      group_id: string | null;
+      keywords: string[];
+      marked: boolean;
+      nick: string;
+      pages: number;
+      place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
+      sections: components["schemas"]["LibrarySection"][];
+      short: string;
+      short_zh: string;
+      suggestion: components["schemas"]["LibrarySuggestion"] | null;
+      summary: string;
+      takeaway: string;
+      title_zh: string;
+    };
+    LibraryPlace: {
+      fraction: number;
+      page: number;
+      section: string;
+    };
+    LibraryResponse: {
+      groups: components["schemas"]["LibraryGroup"][];
+      papers: Record<string, components["schemas"]["LibraryPaper"]>;
+      pending: number;
+    };
+    LibrarySection: {
+      level: number;
+      original: string;
+      seq: number | null;
+      title: string;
+    };
+    LibraryStanding: {
+      decided: boolean;
+      group_id: string | null;
+      marked: boolean;
+      place: components["schemas"]["LibraryPlace"] | null;
+      reading: "unopened" | "glanced" | "reading" | "finished";
+    };
+    LibrarySuggestion: {
+      group_id: string | null;
+      name: string;
+      reason: string;
+    };
+    LinePoint: {
+      x: number | string;
+      y: number;
+    };
+    LineSeries: {
+      highlight: boolean;
+      name: string;
+      points: components["schemas"]["LinePoint"][];
+    };
+    LinesBlock: {
+      cite: components["schemas"]["Cite"] | null;
+      note: string;
+      omitted: number;
+      series: components["schemas"]["LineSeries"][];
+      title: string;
+      type: "lines";
+      x_label: string;
+      x_scale: "linear" | "log" | "category";
+      y_label: string;
+    };
     LocalHealthResponse: {
+      agents: ("claude" | "codex" | "agy" | "zcode")[];
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
+      finder: boolean;
       ok: boolean;
       started_at: string;
       version: string;
@@ -356,8 +1027,108 @@ export interface components {
       tasks: number;
       truncated_calls: number;
     };
+    Month: {
+      count: number;
+      month: string;
+    };
     OkResponse: {
       ok?: boolean;
+    };
+    PaperCard: {
+      abstract: string;
+      art: components["schemas"]["Art"];
+      arxiv_id: string;
+      authors: string[];
+      citations: number | null;
+      image: string;
+      key: string;
+      likes: number | null;
+      match: number;
+      nick: string;
+      org: string;
+      published: string;
+      reasons: components["schemas"]["Reason"][];
+      saved: boolean;
+      seen: boolean;
+      short: string;
+      short_zh: string;
+      stars: number | null;
+      summary: string;
+      task_id: string;
+      title: string;
+      title_zh: string;
+      topics: string[];
+      views: number | null;
+    };
+    PaperDetail: {
+      links: Record<string, string>;
+      note: string;
+      paper: components["schemas"]["PaperCard"];
+      related: components["schemas"]["RelatedPaper"][];
+    };
+    PaperFigure: {
+      after_seq: number | null;
+      caption: string;
+      caption_zh: string;
+      id: string;
+      images: components["schemas"]["FigureImage"][];
+      label: string;
+      seq: number | null;
+    };
+    PaperFigures: {
+      figures: components["schemas"]["PaperFigure"][];
+    };
+    PaperPick: {
+      cite: components["schemas"]["Cite"] | null;
+      paper: string;
+      reason: string;
+    };
+    PapersBlock: {
+      items: components["schemas"]["PaperPick"][];
+      omitted: number;
+      title: string;
+      type: "papers";
+    };
+    PassageContext: {
+      after: string;
+      before: string;
+      quote: string;
+      translation: string;
+    };
+    PassageGap: {
+      before: number;
+      rows: number;
+    };
+    PassageLine: {
+      height: number;
+      left: number;
+      top: number;
+      width: number;
+    };
+    PassageNumber: {
+      cell: number;
+      heads: components["schemas"]["PassagePlace"][];
+      number: string;
+      quote: number;
+      row: number;
+    };
+    PassagePlace: {
+      cell: number;
+      row: number;
+    };
+    PassageSpot: {
+      lines: components["schemas"]["PassageLine"][];
+      page: number;
+    };
+    PassageTable: {
+      caption: components["schemas"]["DocText"] | null;
+      cells: components["schemas"]["PassageNumber"][];
+      gaps: components["schemas"]["PassageGap"][];
+      kind: components["schemas"]["FloatKind"];
+      name: components["schemas"]["DocName"] | null;
+      number: string;
+      quoted: number[];
+      table: components["schemas"]["DocTable"];
     };
     Pos: {
       fraction: number;
@@ -372,6 +1143,43 @@ export interface components {
       models?: Record<string, components["schemas"]["ModelProbeResult"]>;
       stage1?: components["schemas"]["Stage1ProbeResult"];
     };
+    Profile: {
+      agent: string;
+      job: components["schemas"]["Job"];
+      model: string;
+      papers: Record<string, components["schemas"]["PaperCard"]>;
+      signals: components["schemas"]["Signals"];
+      themes: components["schemas"]["Theme"][];
+      updated_at: number;
+    };
+    ProfileAction: {
+      action: "weight" | "pin" | "unpin" | "mute" | "unmute" | "rename" | "add" | "remove" | "rebuild";
+      name?: string;
+      theme_id?: string;
+      weight?: number | null;
+    };
+    Proof: {
+      fill: number;
+      page: number;
+      pages: number[];
+      parts: components["schemas"]["ProofPart"][];
+      sections: components["schemas"]["ProofSection"][];
+      title: string;
+    };
+    ProofPart: {
+      kind: "title" | "abstract" | "heading" | "para" | "item" | "figure" | "table";
+      number: string;
+      text: components["schemas"]["DocText"];
+    };
+    ProofSection: {
+      page: number;
+      title: string;
+    };
+    ProseBlock: {
+      cites: components["schemas"]["Cite"][];
+      text: string;
+      type: "prose";
+    };
     PublicChannel: {
       base_url: string;
       enabled: boolean;
@@ -383,9 +1191,16 @@ export interface components {
       max_concurrency?: number | null;
       models: components["schemas"]["ModelEntry"][];
       name: string;
+      needs_key?: boolean;
       preset: string;
       priority: number;
       protocol: string;
+    };
+    QuoteBlock: {
+      cite: components["schemas"]["Cite"];
+      text: string;
+      translation: string;
+      type: "quote";
     };
     ReaderDoc: {
       pages: number;
@@ -397,31 +1212,56 @@ export interface components {
       translated?: components["schemas"]["ReaderDoc"];
     };
     ReaderInfoResponse: {
+      align_pending?: boolean;
       alignment: components["schemas"]["Alignment"];
       documents: components["schemas"]["ReaderDocuments"];
       dual_url?: string;
       reading?: components["schemas"]["ReadingState"];
+      reflow?: boolean;
       sentmap_url?: string;
       seqpos?: Record<string, components["schemas"]["SeqPosEntry"]>;
       view: "pdf" | "html" | "dom";
+    };
+    ReadingDocument: {
+      authors: string[];
+      blocks: components["schemas"]["DocBlock"][];
+      labels: Record<string, string>;
+      published: string;
+      references: components["schemas"]["DocReference"][];
+      title: components["schemas"]["DocText"] | null;
     };
     ReadingPositions: {
       original?: components["schemas"]["Pos"];
       translated?: components["schemas"]["Pos"];
     };
+    ReadingSpot: {
+      block: string;
+      fraction: number;
+      part: number;
+      seq?: number;
+    };
     ReadingState: {
       active?: "original" | "translated";
       document_version?: string;
-      mode?: "original" | "translated" | "split" | "guide";
+      mode?: "original" | "translated" | "split" | "reading" | "insight";
       positions?: components["schemas"]["ReadingPositions"];
+      seconds?: number;
+      spot?: components["schemas"]["ReadingSpot"];
       swapped?: boolean;
       sync?: boolean;
       zoom?: string;
+    };
+    Reason: {
+      kind: "theme" | "cocited" | "similar" | "trending" | "fresh" | "feedback" | "bridge" | "contrast";
+      papers: string[];
+      quote: string;
+      text: string;
     };
     RefLookupItem: {
       arxivId?: string;
       doi?: string;
       key: string;
+      text?: string;
     };
     RefMeta: {
       arxivId?: string;
@@ -434,6 +1274,7 @@ export interface components {
       year?: number;
     };
     RefsLookupRequest: {
+      asked?: boolean;
       refs: components["schemas"]["RefLookupItem"][];
     };
     RefsLookupResponse: {
@@ -444,6 +1285,10 @@ export interface components {
       end: number;
       page: number;
       start: number;
+    };
+    RelatedPaper: {
+      paper: components["schemas"]["PaperCard"];
+      reason: components["schemas"]["Reason"];
     };
     ResyncEventData: {
       gap_after: number;
@@ -470,6 +1315,33 @@ export interface components {
       channel_id?: string;
       model?: string;
     };
+    Said: {
+      text: string;
+      why: "" | "page" | "absent" | "unit" | "sign" | "row";
+      written: string;
+    };
+    SavedPapers: {
+      papers: components["schemas"]["PaperCard"][];
+    };
+    ScatterBlock: {
+      note: string;
+      omitted: number;
+      points: components["schemas"]["ScatterPoint"][];
+      title: string;
+      type: "scatter";
+      x_label: string;
+      x_scale: "linear" | "log";
+      y_label: string;
+    };
+    ScatterPoint: {
+      cite: components["schemas"]["Cite"] | null;
+      highlight: boolean;
+      label: string;
+      paper: string;
+      size: number;
+      x: number;
+      y: number;
+    };
     SeqPosEntry: {
       o?: components["schemas"]["Pos"];
       t?: components["schemas"]["Pos"];
@@ -485,6 +1357,8 @@ export interface components {
       context_guidance?: boolean;
       cors_origins?: string[];
       engine?: "auto" | "hjfy-pdflatex" | "xelatex";
+      explore_agent?: "claude" | "codex" | "agy" | "zcode";
+      explore_daily?: boolean;
       glossary?: string;
       glossary_dir?: string;
       quota_max_bytes?: number;
@@ -500,6 +1374,8 @@ export interface components {
       context_guidance: boolean;
       cors_origins?: string[];
       engine: "auto" | "hjfy-pdflatex" | "xelatex";
+      explore_agent: "claude" | "codex" | "agy" | "zcode";
+      explore_daily: boolean;
       glossary: string;
       glossary_dir?: string;
       ignored?: string[];
@@ -513,6 +1389,21 @@ export interface components {
       bytes: number;
       share_key: string;
       url: string;
+    };
+    Shelf: {
+      id: string;
+      kind: "theme" | "cocited" | "similar" | "trending" | "fresh" | "feedback" | "bridge" | "contrast";
+      note: string;
+      papers: string[];
+      title: string;
+    };
+    Signals: {
+      feedback: number;
+      groups: number;
+      insights: number;
+      opened: number;
+      papers: number;
+      saved: number;
     };
     SlimReport: {
       freed_bytes: number;
@@ -546,6 +1437,62 @@ export interface components {
       prompt_tokens?: number;
       reasoning_tokens?: number;
       truncated_calls?: number;
+    };
+    Stat: {
+      cite: components["schemas"]["Cite"] | null;
+      label: string;
+      note: string;
+      unit: string;
+      value: string;
+    };
+    StatsBlock: {
+      items: components["schemas"]["Stat"][];
+      omitted: number;
+      title: string;
+      type: "stats";
+    };
+    StorageResponse: {
+      downloads: number;
+      other: number;
+      papers: number;
+      trash: number;
+    };
+    Story: {
+      art: components["schemas"]["Art"];
+      beside: components["schemas"]["Beside"] | null;
+      blocks: (components["schemas"]["ProseBlock"] | components["schemas"]["StatsBlock"] | components["schemas"]["BarsBlock"] | components["schemas"]["LinesBlock"] | components["schemas"]["ScatterBlock"] | components["schemas"]["HeatmapBlock"] | components["schemas"]["TableBlock"] | components["schemas"]["FlowBlock"] | components["schemas"]["TimelineBlock"] | components["schemas"]["TreeBlock"] | components["schemas"]["PapersBlock"] | components["schemas"]["QuoteBlock"] | components["schemas"]["CalloutBlock"] | components["schemas"]["EquationBlock"] | components["schemas"]["ExplorerBlock"] | components["schemas"]["FigureBlock"])[];
+      by: "local" | "agent";
+      dek: string;
+      format: "cover" | "thread" | "versus" | "gap" | "number" | "question" | "primer";
+      id: string;
+      kicker: string;
+      minutes: number;
+      papers: string[];
+      title: string;
+      values: components["schemas"]["CoverValue"][];
+    };
+    TableBlock: {
+      columns: components["schemas"]["TableColumn"][];
+      note: string;
+      omitted: number;
+      rows: components["schemas"]["TableRow"][];
+      title: string;
+      type: "table";
+    };
+    TableCell: {
+      cite: components["schemas"]["Cite"] | null;
+      mark: "" | "yes" | "partial" | "no";
+      text: string;
+    };
+    TableColumn: {
+      align: "left" | "right" | "center";
+      label: string;
+      paper: string;
+    };
+    TableRow: {
+      cells: components["schemas"]["TableCell"][];
+      highlight: boolean;
+      label: string;
     };
     TaskCancelResponse: {
       status?: "cancelled";
@@ -583,6 +1530,7 @@ export interface components {
     };
     TaskEventFrame: components["schemas"]["SnapshotEventFrame"] | components["schemas"]["StageEventFrame"] | components["schemas"]["ChunkEventFrame"] | components["schemas"]["LogEventFrame"] | components["schemas"]["WarningEventFrame"] | components["schemas"]["ErrorEventFrame"] | components["schemas"]["DoneEventFrame"] | components["schemas"]["ResyncEventFrame"] | components["schemas"]["FixloopEventFrame"] | components["schemas"]["LogfixEventFrame"];
     TaskListItem: {
+      art: components["schemas"]["Art"];
       arxiv_id: string | null;
       counters: components["schemas"]["TaskCounters"];
       created_at: number;
@@ -602,6 +1550,7 @@ export interface components {
       target_lang: "zh-CN" | "zh-TW" | "en";
       task_id: string;
       title: string;
+      trashed_at?: number;
       updated_at: number;
     };
     TaskListResponse: {
@@ -636,6 +1585,7 @@ export interface components {
       [key: string]: unknown;
     };
     TaskSnapshot: {
+      art: components["schemas"]["Art"];
       artifacts: Record<string, string>;
       arxiv_id?: string;
       counters: components["schemas"]["TaskCounters"];
@@ -661,6 +1611,14 @@ export interface components {
       usage?: components["schemas"]["TaskUsage"];
       warnings: string[];
     };
+    TaskTrashRequest: {
+      task_ids: string[];
+      trashed: boolean;
+    };
+    TaskTrashResponse: {
+      task_ids: string[];
+      trashed: boolean;
+    };
     TaskUsage: {
       by_stage?: Record<string, components["schemas"]["StageUsage"]>;
       cache_hit_rate?: number;
@@ -674,11 +1632,65 @@ export interface components {
       reasoning_tokens?: number;
       truncated_calls?: number;
     };
+    Theme: {
+      hue: number;
+      id: string;
+      keywords: string[];
+      months: components["schemas"]["Month"][];
+      muted: boolean;
+      name: string;
+      name_en: string;
+      papers: string[];
+      pinned: boolean;
+      queries: string[];
+      questions: string[];
+      summary: string;
+      trend: "new" | "rising" | "steady" | "fading" | null;
+      tuned: boolean;
+      weight: number;
+    };
+    TimelineBlock: {
+      items: components["schemas"]["TimelineItem"][];
+      omitted: number;
+      title: string;
+      type: "timeline";
+    };
+    TimelineItem: {
+      cite: components["schemas"]["Cite"] | null;
+      date: string;
+      detail: string;
+      paper: string;
+      title: string;
+    };
+    TodayAction: {
+      agent?: "claude" | "codex" | "agy" | "zcode" | null;
+      consent?: boolean | null;
+      mode?: "local" | "agent";
+    };
+    TodayState: {
+      agent: "claude" | "codex" | "agy" | "zcode";
+      consent: boolean;
+      dates: string[];
+      edition: components["schemas"]["Edition"] | null;
+      job: components["schemas"]["Job"];
+    };
     TranslateRequest: {
       glossary?: string;
       model?: string;
       options?: components["schemas"]["TaskOptions"];
       target_lang?: "zh-CN" | "zh-TW" | "en";
+    };
+    TreeBlock: {
+      root: components["schemas"]["TreeNode"];
+      title: string;
+      type: "tree";
+    };
+    TreeNode: {
+      children: components["schemas"]["TreeNode"][];
+      cite: components["schemas"]["Cite"] | null;
+      detail: string;
+      label: string;
+      paper: string;
     };
     ValidationError: {
       ctx?: Record<string, unknown>;

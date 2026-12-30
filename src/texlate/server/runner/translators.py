@@ -6,7 +6,8 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
-from texlate.channels import (
+from texlate.core.config import opt_switch, translator_mode
+from texlate.llm.channels import (
     ChannelRecord,
     ChannelStore,
     ModelEntry,
@@ -15,16 +16,8 @@ from texlate.channels import (
     local_model_name,
     wire_model,
 )
-from texlate.channels.validate import validate_model
-from texlate.core.config import opt_switch, translator_mode
-from texlate.pipeline.config import (
-    auto_glossary_fn,
-    drain_usage_meter,
-    load_glossary,
-    new_usage_meter,
-)
-from texlate.server.settings import SettingsStore, server_mode
-from texlate.xlat.client import (
+from texlate.llm.channels.validate import validate_model
+from texlate.llm.gateway.client import (
     DEFAULT_MODEL,
     AuthError,
     BillingError,
@@ -33,34 +26,35 @@ from texlate.xlat.client import (
     EmptyContentError,
     EndpointNotFoundError,
     LengthTruncatedError,
+    chain_usage_sink,
     normalize_base_url,
     provider_for_url,
 )
-from texlate.xlat.hymt import is_hymt
-from texlate.xlat.pipeline import GatewayTranslator, MockTranslator
-from texlate.xlat.pipeline.translator import call_translator
+from texlate.llm.mock import MockTranslator
+from texlate.llm.protocol.adapters import adapter_for
+from texlate.llm.translator import GatewayTranslator, call_translator
+from texlate.pipeline.config import (
+    auto_glossary_fn,
+    drain_usage_meter,
+    load_glossary,
+    new_usage_meter,
+    translator_clients,
+)
+from texlate.server.settings import SettingsStore, server_mode
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
+    from texlate.llm.gateway.client import UsageRecord
+    from texlate.llm.terms.glossary import Glossary
+    from texlate.llm.translator import Translator
     from texlate.server.runner.state import RunContext, Secrets
-    from texlate.xlat.client import UsageRecord
-    from texlate.xlat.glossary import Glossary
-    from texlate.xlat.pipeline import Translator
+    from texlate.server.store import Store
 
 log = logging.getLogger(__name__)
 
 FALLBACK_ARM_MAX: Final = 4
-
-
-def translator_clients(tr: object) -> list[ChatClient]:
-    """收集翻译器或其包装对象下持有的全部 ``ChatClient`` 实例。"""
-    raw = getattr(tr, "clients", None)
-    if raw is not None:
-        return [c for c in raw if isinstance(c, ChatClient)]
-    single = getattr(tr, "client", None)
-    return [single] if isinstance(single, ChatClient) else []
 
 
 async def aclose_clients(clients: Iterable[ChatClient]) -> None:
@@ -245,7 +239,7 @@ def _channel_arms(  # noqa: C901, PLR0913 -- 渠道回退优先级遍历
     if not cstore.path.is_file():
         return []
     channels = sorted(
-        (c for c in cstore.load().channels if c.enabled),
+        (c for c in cstore.load().channels if c.enabled and c.preset != "local-agent"),
         key=lambda c: -c.priority,
     )
     active_id = str(secrets.channel_id or "")
@@ -264,7 +258,11 @@ def _channel_arms(  # noqa: C901, PLR0913 -- 渠道回退优先级遍历
             if not entry.enabled:
                 continue
             wire = wire_model(entry)
-            if is_hymt(wire) or wire in exclude or cooldowns.is_cooled(ch.id, wire):
+            if (
+                not adapter_for(wire).supports_system
+                or wire in exclude
+                or cooldowns.is_cooled(ch.id, wire)
+            ):
                 continue
             exclude.add(wire)
             arms.append(
@@ -283,7 +281,7 @@ def _channel_arms(  # noqa: C901, PLR0913 -- 渠道回退优先级遍历
         if entry is None:
             continue
         wire = wire_model(entry)
-        if is_hymt(wire) or cooldowns.is_cooled(ch.id, wire):
+        if not adapter_for(wire).supports_system or cooldowns.is_cooled(ch.id, wire):
             continue
         base_url = ch.base_url
         key, _src = credential_for(ch)
@@ -313,15 +311,20 @@ def _check_model_route(
         secrets.channel_id
         and entry is None
         and (
-            is_hymt(secrets.model)
-            or (ch is not None and any(is_hymt(wire_model(e)) for e in ch.models))
+            not adapter_for(secrets.model).supports_system
+            or (
+                ch is not None
+                and any(
+                    not adapter_for(wire_model(e)).supports_system for e in ch.models
+                )
+            )
         )
     ):
         msg = "模型与当前渠道不匹配，请切换回原翻译渠道后重试"
         raise AuthError(msg)
 
 
-def resolve_translator(  # noqa: C901, PLR0913 -- 翻译器解析策略
+def resolve_translator(  # noqa: C901, PLR0913, PLR0915 -- 翻译器解析策略
     *,
     data_dir: Path,
     run_ctx: RunContext,
@@ -336,7 +339,10 @@ def resolve_translator(  # noqa: C901, PLR0913 -- 翻译器解析策略
 ) -> Translator:
     """按优先级解析翻译器：注入工厂 → 模拟环境 → 渠道网关 → 缺 key 抛 ``AuthError``。"""
     if translator_factory is not None:
-        return translator_factory(run_ctx)
+        tr = translator_factory(run_ctx)
+        if sink is not None:
+            attach_usage_sinks(tr, sink)
+        return tr
     force = translator_mode()
     if force == "mock":
         return MockTranslator()
@@ -350,25 +356,24 @@ def resolve_translator(  # noqa: C901, PLR0913 -- 翻译器解析策略
         raise AuthError(msg)
 
     model = secrets.model or DEFAULT_MODEL
-    # 这两种翻译协议固定模型，传输层仍可在原端点退避重试。
-    leaf = model.rsplit("/", 1)[-1].lower()
+    ch, ch_entry = channel_of(data_dir, secrets, channels_store=channels_store)
+    _check_model_route(secrets, ch, ch_entry)
+    # 本机 Agent 的不同模型可能启动不同的 CLI，只允许原模型上的传输重试。
     if (
         secrets.pinned is not None
-        or is_hymt(model)
-        or leaf in {"deepseek-v4.1-flash", "deepseek-v4-flash"}
+        or (ch is not None and ch.preset == "local-agent")
+        or not adapter_for(model).allow_fallback
     ):
         retry = False
     retry_model = ""
     if retry:
         rm = str(options.get("retry_model") or "").strip()
-        if rm and rm != model and not is_hymt(rm):
+        if rm and rm != model and adapter_for(rm).supports_system:
             try:
                 retry_model = validate_model(rm)
             except ValueError:
                 if on_warning is not None:
                     on_warning("retry_model", f"options.retry_model {rm!r} 非法，忽略")
-    ch, ch_entry = channel_of(data_dir, secrets, channels_store=channels_store)
-    _check_model_route(secrets, ch, ch_entry)
     cid = ch.id if ch is not None else ""
     sstore = settings_store or SettingsStore(data_dir)
     gcap = int(sstore.load().get("concurrency") or 0)
@@ -389,7 +394,8 @@ def resolve_translator(  # noqa: C901, PLR0913 -- 翻译器解析策略
             "autogloss_terms",
             reasoning_effort=effort,
         )
-        if not is_hymt(model) and opt_switch(options, "auto_glossary", lambda: False)
+        if adapter_for(model).supports_system
+        and opt_switch(options, "auto_glossary", lambda: False)
         else None
     )
     primary = GatewayTranslator(
@@ -443,7 +449,7 @@ def resolve_translator(  # noqa: C901, PLR0913 -- 翻译器解析策略
             on_warning(
                 "channel_fallback",
                 f"翻译回退：{frm.model}@{frm_url} 失败"
-                f"（{type(e).__name__} status={e.status}）→ {to.model}@{to_url}",
+                f"({type(e).__name__} status={e.status})→ {to.model}@{to_url}",
             )
 
     def _on_served(arm: GatewayTranslator) -> None:
@@ -484,15 +490,56 @@ def load_task_glossary(
     )
 
 
+def attach_usage_sinks(translator: object, sink: Callable[[UsageRecord], None]) -> None:
+    """将 ``sink`` 幂等链入翻译器关联 ``ChatClient`` 的现有 ``usage_sink``（避免覆盖或双计）。"""
+    for c in translator_clients(translator):
+        c.usage_sink = chain_usage_sink(c.usage_sink, sink)
+
+
+def record_usage_delta(
+    store: Store,
+    task_id: str,
+    row: Mapping[str, Any],
+    usage: dict[str, Any],
+) -> dict[str, Any]:
+    """清零并落库阶段用量增量（同事务自动同步 ``tasks.tokens``），返回本次增量快照。"""
+    snap = drain_usage_meter(usage)
+    if int(snap.get("calls", 0) or 0) > 0:
+        store.usage.record_usage(task_id, model=str(row["model"]), **snap)
+    return snap
+
+
+def live_token_breakdown(
+    usage: Mapping[str, Any],
+    *,
+    prior_prompt: int = 0,
+    prior_completion: int = 0,
+    prior_cached: int = 0,
+) -> tuple[int, int, int, int]:
+    """返回 ``(cur_real, live_prompt, live_completion, live_cached)``。"""
+    cur_prompt = int(usage.get("prompt_tokens", 0) or 0)
+    cur_completion = int(usage.get("completion_tokens", 0) or 0)
+    cur_cached = int(usage.get("cached_tokens", 0) or 0)
+    return (
+        cur_prompt + cur_completion,
+        prior_prompt + cur_prompt,
+        prior_completion + cur_completion,
+        prior_cached + cur_cached,
+    )
+
+
 __all__ = [
     "FALLBACK_ARM_MAX",
     "FallbackTranslator",
     "aclose_clients",
     "aclose_translator",
+    "attach_usage_sinks",
     "channel_of",
     "drain_usage_meter",
+    "live_token_breakdown",
     "load_task_glossary",
     "new_usage_meter",
+    "record_usage_delta",
     "resolve_translator",
     "translator_clients",
 ]

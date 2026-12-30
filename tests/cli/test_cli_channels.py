@@ -91,8 +91,8 @@ def ch_env(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 def _stub_probe(
     monkeypatch: pytest.MonkeyPatch, report: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """桩 ``texlate.channels.probe_channel``；返回调用记录。"""
-    from texlate.channels import ProbeReport  # noqa: PLC0415
+    """桩 ``texlate.llm.channels.probe_channel``；返回调用记录。"""
+    from texlate.llm.channels import ProbeReport  # noqa: PLC0415
 
     calls: list[dict[str, Any]] = []
 
@@ -111,7 +111,7 @@ def _stub_probe(
         )
         return ProbeReport.model_validate(report)
 
-    monkeypatch.setattr("texlate.channels.probe_channel", fake)
+    monkeypatch.setattr("texlate.llm.channels.probe_channel", fake)
     return calls
 
 
@@ -166,12 +166,14 @@ class TestList:
             [
                 _channel(id="ch-inline", api_key="sk-x"),
                 _channel(id="ch-env", api_key="", key_env="MY_UNSET_KEY"),
+                _channel(id="ch-near", api_key="", base_url="http://127.0.0.1:11434"),
             ],
         )
         r = _RUNNER.invoke(app, ["channels", "list"])
         assert r.exit_code == 0, r.output
         assert "Key 已存" in r.output
         assert "env:MY_UNSET_KEY（未设置）" in r.output
+        assert "不需要密钥" in r.output
 
 
 class TestTest:
@@ -221,6 +223,17 @@ class TestTest:
         r = _RUNNER.invoke(app, ["channels", "test", "ch-p1"])
         assert "凭据：无" in (r.stderr or r.output)
         assert calls[0]["api_key"] == ""
+
+    def test_nearby_channel_says_no_key_needed(
+        self, ch_env: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """本机服务不看密钥，不能说成缺凭据。"""
+        _stub_probe(monkeypatch, _probe_report())
+        _write_channels(
+            ch_env, [_channel(api_key="", base_url="http://127.0.0.1:11434")]
+        )
+        r = _RUNNER.invoke(app, ["channels", "test", "ch-p1"])
+        assert "凭据：不需要" in (r.stderr or r.output)
 
     def test_env_credential(
         self, ch_env: Path, monkeypatch: pytest.MonkeyPatch

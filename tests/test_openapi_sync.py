@@ -27,9 +27,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from starlette.testclient import TestClient
 
-from texlate.channels.schema import ChannelInput, ModelEntry, RouteConfig
-from texlate.channels.store import ChannelStore
 from texlate.compile.engine.route import ENGINE_NAMES as ROUTE_ENGINE_NAMES
+from texlate.llm.channels.schema import ChannelInput, ModelEntry, RouteConfig
+from texlate.llm.channels.store import ChannelStore
 from texlate.server import http, runner
 from texlate.server.app import create_app
 from texlate.server.routers.files import _MEDIA
@@ -41,7 +41,7 @@ from texlate.server.schemas import (
     SSE_EVENT_TYPES,
     URL_KIND,
 )
-from texlate.server.store import _common as store_common
+from texlate.server.store import common as store_common
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -388,10 +388,6 @@ def test_discover_and_kept_refs_tolerate_arbitrary_json_without_500(
             self, path: str, params: dict[str, object] | None = None
         ) -> _FakeResp:
             _ = params
-            if path == "/papers/v3/feed":
-                return _FakeResp(
-                    {"papers": [{"github_stars": "42", "paper_summary": "raw"}]}
-                )
             if path == "/search/v2/paper/fast":
                 return _FakeResp([{"paperId": 12345, "title": ["nested"]}])
             if path == "/papers/v3/legacy/2401.00099":
@@ -408,9 +404,8 @@ def test_discover_and_kept_refs_tolerate_arbitrary_json_without_500(
                 )
             pytest.fail(f"unexpected path: {path}")
 
-    from texlate.server._ttlcache import _TtlCache  # noqa: PLC0415
+    from texlate.server.ttlcache import _TtlCache  # noqa: PLC0415
 
-    monkeypatch.setattr(disc_mod, "_feed_cache", _TtlCache(ttl=60, max_entries=8))
     monkeypatch.setattr(disc_mod, "_search_cache", _TtlCache(ttl=60, max_entries=8))
     monkeypatch.setattr(disc_mod, "_overview_cache", _TtlCache(ttl=60, max_entries=8))
     monkeypatch.setattr(disc_mod, "_client", _FakeClient)
@@ -418,10 +413,6 @@ def test_discover_and_kept_refs_tolerate_arbitrary_json_without_500(
     app = create_app(data_dir=tmp_path, start_worker=False)
     with TestClient(app) as client:
         assert client.portal is not None
-        r_feed = client.get("/api/discover/feed")
-        assert r_feed.status_code == HTTPStatus.OK
-        assert r_feed.json()["papers"][0]["github_stars"] == "42"
-
         r_search = client.get("/api/discover/search", params={"q": "quirk"})
         assert r_search.status_code == HTTPStatus.OK
         assert r_search.json()[0]["paperId"] == 12345  # noqa: PLR2004 -- exact wire echo

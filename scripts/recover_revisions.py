@@ -14,17 +14,17 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from texlate.core.fs import sha256_file
-from texlate.pipeline._artifacts import (
+from texlate.pipeline.config import dual_chunk_row, front_matter_of, load_prompt_prefix
+from texlate.pipeline.tex.artifacts import (
     ph_frag_map_for_scans,
     splice_zh_tree,
     zip_zh_sources,
 )
-from texlate.pipeline._overlay import apply_fix_overlay
-from texlate.pipeline._revision import load_revision, same_rows, save_revision
-from texlate.pipeline.config import dual_chunk_row, front_matter_of, load_prompt_prefix
-from texlate.pipeline.tex_base import parse_base
-from texlate.pipeline.tex_compile import prepare_build
-from texlate.server._common import confine_task_path, published_input_root
+from texlate.pipeline.tex.base import parse_base
+from texlate.pipeline.tex.compile import prepare_build
+from texlate.pipeline.tex.overlay import apply_fix_overlay
+from texlate.pipeline.tex.revision import load_revision, same_rows, save_revision
+from texlate.server.common import confine_task_path, published_input_root
 from texlate.server.runner.tex import _delivered_translations
 
 
@@ -168,6 +168,15 @@ def recover(  # noqa: C901, PLR0911 -- 任一证据不符即跳过，保留归�
         return "verified"
 
 
+def upgraded(db: sqlite3.Connection) -> bool:
+    """旧版的库没有修订号，由新版服务第一次启动时补上，这里只读不补。"""
+    return bool(
+        db.execute(
+            "SELECT 1 FROM pragma_table_info('files') WHERE name='rev'"
+        ).fetchone()
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_dir", type=Path)
@@ -178,6 +187,10 @@ def main() -> None:
         sqlite3.connect((root / "texlate.db").as_uri() + "?mode=ro", uri=True)
     ) as db:
         db.row_factory = sqlite3.Row
+        if not upgraded(db):
+            parser.exit(
+                1, "论文库还没有升级：先启动一次新版服务，正常停止后再运行本工具\n"
+            )
         for row in db.execute(
             "SELECT * FROM tasks WHERE published_rev>0 AND kind IN ('arxiv','upload_tex','share') AND status IN ('done','partial')"
         ):

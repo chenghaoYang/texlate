@@ -32,14 +32,7 @@ from collections import Counter
 import pytest
 from _fuzzkit import fuzz_rng, soup_join
 
-from texlate.core.nets import (
-    bare_cs_net,
-    dangerous_cs_net,
-    name_list_prose,
-    ph_in_cs_net,
-    residual_en_net,
-)
-from texlate.xlat.validate import (
+from texlate.llm.validate import (
     STRUCT_CMDS,
     VETO_NETS,
     Issue,
@@ -50,6 +43,11 @@ from texlate.xlat.validate import (
     _key_multiset,
     _lex,
     _math_profile,
+    bare_cs_net,
+    dangerous_cs_net,
+    name_list_prose,
+    ph_in_cs_net,
+    residual_en_net,
     validate_pair,
 )
 
@@ -1457,10 +1455,7 @@ def test_fuzz_protocol_echo_oracle() -> None:
     """协议字面净差 → error，×N 与净差一致。"""
     rng = fuzz_rng(20261016)
     sigs = [
-        "占位符缺失:",
-        "[Original]",
-        "[Translation]",
-        "[Error]",
+        "占位符缺失：",
         "previous_validation_error",
         "slot_validation_failures",
         "[compile_error]",

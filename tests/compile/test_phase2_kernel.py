@@ -26,7 +26,6 @@ from pypdf.generic import DictionaryObject, NameObject, NumberObject
 
 from texlate.compile import toolchain
 from texlate.compile.align.stream import _bdc_seq, _char_stream
-from texlate.compile.cases import CaseSink
 from texlate.compile.engine import (
     CompRes,
     HjfyPdflatexEngine,
@@ -34,11 +33,12 @@ from texlate.compile.engine import (
     engine_for,
     route_project,
 )
-from texlate.compile.fixloop import precheck_pass, run_fixloop
-from texlate.compile.judge import judge_compile
-from texlate.compile.prepare import prepare_common
-from texlate.compile.taxonomy import classify_parsed_log, logfix_bucket_rx
-from texlate.core.texlog import parse_log_text
+from texlate.compile.fix.fixloop import precheck_pass, run_fixloop
+from texlate.compile.log.cases import CaseSink
+from texlate.compile.log.judge import judge_compile
+from texlate.compile.log.taxonomy import classify_parsed_log, logfix_bucket_rx
+from texlate.compile.log.texlog import parse_log_text
+from texlate.compile.project.prepare import prepare_common
 from texlate.latex.api import parse_tex
 from texlate.latex.reconstruct import reconstruct
 
@@ -345,14 +345,22 @@ def test_toolchain_hjfy_env_override_and_refuses_unhashed_download(
     monkeypatch.setenv("TEXLATE_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TEXLATE_NO_DOWNLOAD", "0")
     monkeypatch.setattr(toolchain, "find_tool", lambda _n: None)
-    # 生产 Linux 资产必须已钉 64 位 sha256 指向 nwind/hjfy-pdflatex
+    # 通过运行时的架构归一化路径核对发布文件名和已有校验值。
     assert (
         "github.com/nwind/hjfy-pdflatex/" in toolchain.HJFY_PDFLATEX_SPEC.url_template
     )
     sha256_hex_len = 64
-    for arch in ("x86_64", "aarch64"):
-        _, sha = toolchain.HJFY_PDFLATEX_SPEC.assets[("Linux", arch)]
-        assert len(sha) == sha256_hex_len
+    for system, platform in (("Linux", "linux"), ("Darwin", "macos")):
+        for machine, arch in (
+            ("x86_64", "x86_64"),
+            ("aarch64", "aarch64"),
+            ("arm64", "aarch64"),
+        ):
+            url, sha, _ = toolchain.asset_for(
+                toolchain.HJFY_PDFLATEX_SPEC, system, machine
+            )
+            assert url.endswith(f"-{platform}-{arch}.tar.gz")
+            assert len(sha) == sha256_hex_len
 
     unhashed = toolchain.ToolSpec(
         name="hjfy-pdflatex",
@@ -530,7 +538,7 @@ def test_extract_tar_safely_enforces_member_and_size_caps(tmp_path: Path) -> Non
     import io  # noqa: PLC0415
     import tarfile  # noqa: PLC0415
 
-    from texlate.compile.fixops.precheck import _extract_tar_safely  # noqa: PLC0415
+    from texlate.compile.fix.precheck import _extract_tar_safely  # noqa: PLC0415
 
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tf:

@@ -1,9 +1,24 @@
 // REST 面 —— §2 JSON/上传端点。错误一律 {detail, code?} → ApiError。
 // client.ts 门面对外再导出。
 
+import { currentLang } from "../i18n";
 import { createFp, fileFp, intentKey, intentSettle } from "./idem";
+import { reportUnreachable } from "./reach";
+import { s } from "./strings";
 import {
     ApiError,
+    type AgentName,
+    type AgentTrial,
+    type AgentTrials,
+    type AlignResponse,
+    type ArxivPapers,
+    type ArxivVersionsResponse,
+    type AskIdeas,
+    type AskList,
+    type AskRequest,
+    type AskThread,
+    type AtlasAction,
+    type AtlasState,
     type AxOverview,
     type ByokHeaders,
     type ChannelPreset,
@@ -12,28 +27,56 @@ import {
     type ChannelRuntimeResponse,
     type ChannelsView,
     type ChannelWrite,
-    type DiscoverFeed,
+    type Chart,
+    type ChartSort,
+    type ChartSpan,
+    type DiscoverCategory,
     type DiscoverHit,
+    type FeedbackRequest,
     type FileKind,
     type FileManifest,
+    type GlossaryTable,
     type Health,
+    type HighlightsChange,
+    type HighlightsResponse,
+    type LibraryAction,
+    type LibraryChange,
+    type LibraryResponse,
+    type InsightBatchRequest,
+    type InsightIndex,
+    type InsightState,
+    type InsightRequest,
     type KeptRef,
     type KeptRefsResponse,
     type LatexCutRequest,
     type LatexCutResponse,
+    type PaperDetail,
+    type PaperFigures,
+    type PassageContext,
+    type PassageTable,
+    type PassageSpot,
     type ProbeReport,
+    type Profile,
+    type ProfileAction,
+    type Proof,
     type ReaderInfo,
+    type ReadingDocument,
     type ReadingState,
     type RefLookupItem,
     type RefsLookupResponse,
     type RetranslateChunkResponse,
+    type SavedPapers,
     type Settings,
     type SharePackResponse,
     type SlimReport,
+    type StorageUsage,
+    type TaskTrashResponse,
     type TaskChunksPage,
     type TaskListResponse,
     type TaskRow,
     type TaskSnapshot,
+    type TodayAction,
+    type TodayState,
     type TranslateOptions,
     type TranslateResponse,
     type UploadProgress,
@@ -44,9 +87,15 @@ const BASE = "/api";
 /** 默认请求超时（15s）；request() 支持通过 init.signal 覆盖（上传请求单独走 UPLOAD_TIMEOUT_MS）。 */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-/** /reader 首开的宽限——seqpos 缓存未命中时服务端懒算要重解析整本
+/** /align 懒算宽限——seqpos 缓存未命中时服务端要重解析整本
  *  pypdf CMap（实测大稿 ~19s），默认 15s 必然 abort 成 "signal timed out"。 */
 const READER_TIMEOUT_MS = 60_000;
+
+/** 读整座论文库的宽限：几百篇的目录要从磁盘读，刚开机时更慢；没读到时界面会自己重试 */
+const LIBRARY_TIMEOUT_MS = 60_000;
+
+/** 问 arXiv 的宽限：服务端每三秒才能问它一次，前面有别的事时要排队 */
+const ARXIV_TIMEOUT_MS = 60_000;
 
 /** 上传 xhr 超时——10min：80MB 上限在 ~150KB/s 慢链约 9min 传完 */
 const UPLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -81,6 +130,14 @@ async function fetchResponse(
         ...init,
         signal:
             init?.signal ?? AbortSignal.timeout?.(REQUEST_TIMEOUT_MS) ?? null,
+    }).catch((cause: unknown) => {
+        if (cause instanceof TypeError) {
+            void reportUnreachable();
+            throw new TypeError(s.unreachable, { cause });
+        }
+        if (cause instanceof DOMException && cause.name === "TimeoutError")
+            throw new DOMException(s.slow, cause.name);
+        throw cause;
     });
     if (!res.ok) {
         let body: unknown;
@@ -162,7 +219,7 @@ function xhrRequest<T>(
         };
         xhr.onerror = () => {
             cleanupAbort();
-            reject(new TypeError("failed to fetch"));
+            reject(new TypeError(s.unreachable));
         };
         xhr.onabort = () => {
             cleanupAbort();
@@ -173,7 +230,7 @@ function xhrRequest<T>(
         xhr.timeout = UPLOAD_TIMEOUT_MS;
         xhr.ontimeout = () => {
             cleanupAbort();
-            reject(new TypeError("upload timeout"));
+            reject(new TypeError(s.slow));
         };
         // init.signal 接 abort——上传路此前丢 signal，取消语义传不进 XHR
         if (sig) {
@@ -225,13 +282,125 @@ async function createRequest<T>(
     }
 }
 
+const postJson = <T>(path: string, body: unknown) =>
+    request<T>(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+
+const passagePath = (
+    id: string,
+    page: number,
+    quotes: string | readonly string[],
+    kind = "",
+) =>
+    `/task/${encodeURIComponent(id)}/passage${kind}?page=${page}` +
+    [quotes]
+        .flat()
+        .map((quote) => `&quote=${encodeURIComponent(quote)}`)
+        .join("");
+
+/** 旧式编号自带一个斜杠（hep-th/9901001），它是路径的一部分，不能转义 */
+const encodeArxivPath = (id: string) =>
+    id.split("/").map(encodeURIComponent).join("/");
+
 export const api = {
+    today: (date = "") =>
+        request<TodayState>(
+            `/explore/today${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+        ),
+    buildToday: (body: TodayAction) =>
+        postJson<TodayState>("/explore/today", body),
+    profile: () => request<Profile>("/explore/profile"),
+    editProfile: (body: ProfileAction) =>
+        postJson<Profile>("/explore/profile", body),
+    feedback: (body: FeedbackRequest) =>
+        postJson<SavedPapers>("/explore/feedback", body),
+    savedPapers: () => request<SavedPapers>("/explore/saved"),
+    paperDetail: (key: string) =>
+        request<PaperDetail>(`/explore/paper/${encodeURIComponent(key)}`),
+    atlas: () => request<AtlasState>("/explore/atlas"),
+    editAtlas: (body: AtlasAction) =>
+        postJson<AtlasState>("/explore/atlas", body),
+    asks: () => request<AskList>("/explore/asks"),
+    /** 围着这几篇论文可以问的问题；库外的也行 */
+    askIdeas: (scope: readonly string[]) =>
+        request<AskIdeas>(
+            `/explore/asks/suggestions?${new URLSearchParams(scope.map((key) => ["scope", key]))}`,
+        ),
+    ask: (body: AskRequest) => postJson<AskThread>("/explore/asks", body),
+    askThread: (id: string) =>
+        request<AskThread>(`/explore/asks/${encodeURIComponent(id)}`),
+    stopAsk: (id: string) =>
+        postJson<AskThread>(`/explore/asks/${encodeURIComponent(id)}/stop`, {}),
+    /** 接着写停下或没答完的最后一问，已有的内容不动 */
+    resumeAsk: (id: string) =>
+        postJson<AskThread>(
+            `/explore/asks/${encodeURIComponent(id)}/resume`,
+            {},
+        ),
+    deleteAsk: (id: string) =>
+        request<AskList>(`/explore/asks/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+        }),
+    /** 找回删除的对话，30 天内有效 */
+    restoreAsk: (id: string) =>
+        postJson<AskList>(
+            `/explore/asks/${encodeURIComponent(id)}/restore`,
+            {},
+        ),
+    figures: (taskId: string) =>
+        request<PaperFigures>(`/task/${encodeURIComponent(taskId)}/figures`),
+    /** 重排阅读的整篇文档；没有 LaTeX 源码的论文 404，code 为 no_latex_source */
+    readingDocument: (taskId: string) =>
+        request<ReadingDocument>(`/task/${encodeURIComponent(taskId)}/reading`),
+    /** 一句引文在原文某页上的位置；这一页上找不到时 404。 */
+    passage: (id: string, page: number, quote: string) =>
+        request<PassageSpot>(passagePath(id, page, quote)),
+    /** 引文在译稿里的前后文与译文；译稿里对不上时 404。 */
+    passageContext: (id: string, page: number, quote: string) =>
+        request<PassageContext>(passagePath(id, page, quote, "/context")),
+    /** 同一页的几句引文所在的那张表，只留表头和相关的几行；不全在一张表里时 404。 */
+    passageTable: (id: string, page: number, quotes: readonly string[]) =>
+        request<PassageTable>(passagePath(id, page, quotes, "/table")),
+    /** 引文那一处的截图地址，自带白底和高亮，可直接放进 `<img>`。 */
+    passageUrl: (id: string, page: number, quote: string) =>
+        BASE + passagePath(id, page, quote, "/image"),
+    getInsight: (id: string) =>
+        request<InsightState>(`/task/${encodeURIComponent(id)}/insight`),
+    requestInsight: (id: string, body: InsightRequest) =>
+        postJson<InsightState>(`/task/${encodeURIComponent(id)}/insight`, body),
+    insights: () => request<InsightIndex>("/insights"),
+    batchInsights: (body: InsightBatchRequest) =>
+        postJson<InsightIndex>("/insights", body),
+    /**
+     * 整座论文库。第一次要逐篇整理：最多等 wait 秒，还剩几篇写在 pending 里；
+     * 不给时等到全部做完
+     */
+    library: (wait?: number) =>
+        request<LibraryResponse>(
+            `/library${wait === undefined ? "" : `?wait=${wait}`}`,
+            { signal: AbortSignal.timeout?.(LIBRARY_TIMEOUT_MS) ?? null },
+        ),
+    /** 只答复变了的部分 */
+    editLibrary: (action: LibraryAction) =>
+        request<LibraryChange>("/library", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(action),
+            signal:
+                action.action === "enrich"
+                    ? AbortSignal.timeout?.(300_000)
+                    : undefined,
+        }),
     health: () => request<Health>("/health"),
     /**
      * 任务列表全量拉取——服务端 ``limit`` 默认 100（上限 1000），裸调
      * 会静默截断长列表；按 ``{tasks,total}`` 信封 offset 翻页收全。
+     * ``trashed`` 改列「最近删除」。
      */
-    tasks: async (status?: string): Promise<TaskRow[]> => {
+    tasks: async (status?: string, trashed = false): Promise<TaskRow[]> => {
         const PAGE = 1000;
         // 防御页数上限：无 total 且对端无视 offset（恒回满页）时防无限翻页
         const MAX_PAGES = 100;
@@ -242,6 +411,7 @@ export const api = {
                 offset: String(out.length),
             });
             if (status) q.set("status", status);
+            if (trashed) q.set("trashed", "1");
             const res = await request<TaskListResponse>(`/tasks?${q}`);
             const page = res.tasks ?? [];
             out.push(...page);
@@ -256,10 +426,23 @@ export const api = {
         throw new Error("Incomplete task list");
     },
 
+    /** 几篇论文的题目、作者、页数与摘要，键是问的编号；没有查到的不在里面 */
+    arxivPapers: (ids: readonly string[]) =>
+        request<ArxivPapers>(
+            `/arxiv?${new URLSearchParams(ids.map((id) => ["ids", id]))}`,
+            { signal: AbortSignal.timeout?.(ARXIV_TIMEOUT_MS) ?? null },
+        ),
+    /** 一篇论文在 arXiv 上的各个版本，从旧到新 */
+    arxivVersions: (arxivId: string, signal?: AbortSignal) =>
+        request<ArxivVersionsResponse>(
+            `/arxiv/${encodeArxivPath(arxivId)}/versions`,
+            signal ? { signal } : undefined,
+        ),
+
     translate(arxivId: string, body?: TranslateOptions, byok?: ByokHeaders) {
         return createRequest<TranslateResponse>(
             createFp("translate", { arxivId, body: body ?? null }, byok),
-            `/arxiv/${encodeURIComponent(arxivId)}/translate`,
+            `/arxiv/${encodeArxivPath(arxivId)}/translate`,
             {
                 method: "POST",
                 headers: {
@@ -274,6 +457,8 @@ export const api = {
     upload(
         file: File,
         fields?: {
+            /** 从文件里认出的题目，不给时用文件名 */
+            title?: string;
             target_lang?: string;
             model?: string;
             main?: string;
@@ -284,6 +469,7 @@ export const api = {
     ) {
         const fd = new FormData();
         fd.append("file", file);
+        if (fields?.title) fd.append("title", fields.title);
         if (fields?.target_lang) fd.append("target_lang", fields.target_lang);
         if (fields?.model) fd.append("model", fields.model);
         if (fields?.main) fd.append("main", fields.main);
@@ -342,6 +528,11 @@ export const api = {
             { headers: cursor ? { [RETRANSLATE_CURSOR]: cursor } : {} },
         );
     },
+    /** 翻译中的一页校样；不给页码时是正在译的那一页 */
+    proof: (taskId: string, page?: number) =>
+        request<Proof>(
+            `/task/${encodeURIComponent(taskId)}/proof${page === undefined ? "" : `?page=${page}`}`,
+        ),
     cancel: (taskId: string) =>
         request(`/task/${encodeURIComponent(taskId)}/cancel`, {
             method: "POST",
@@ -350,13 +541,16 @@ export const api = {
         request<void>(`/task/${encodeURIComponent(taskId)}`, {
             method: "DELETE",
         }),
+    /** 移到「最近删除」或放回论文库，三十天内都能放回 */
+    trash: (task_ids: string[], trashed: boolean) =>
+        postJson<TaskTrashResponse>("/tasks/trash", { task_ids, trashed }),
     /** 批量瘦身：终态任务 workdir 清未登记字节——产物/记录全留，非破坏；
      *  dry=true 只算不删，给清理 UI 出「约可释放 X」预估 */
     slimTasks: (opts?: { dry?: boolean }) =>
         request<SlimReport>(`/tasks/slim${opts?.dry ? "?dry=1" : ""}`, {
             method: "POST",
         }),
-    // needs_auth 任务重试必须重带 X-Texlate-Key（BYOK 经 headers 透传）
+    // 用一次性密钥建的任务要重带密钥，其余用设置里的
     retry: (
         taskId: string,
         body?: { main?: string; options?: object },
@@ -399,6 +593,11 @@ export const api = {
 
     files: (taskId: string) =>
         request<FileManifest>(`/files/${encodeURIComponent(taskId)}`),
+    /** 在访达里选中这篇的译文，没有译成时是原来的文件 */
+    reveal: (taskId: string) =>
+        request(`/task/${encodeURIComponent(taskId)}/reveal`, {
+            method: "POST",
+        }),
     fileUrl(
         taskId: string,
         kind: FileKind,
@@ -412,7 +611,9 @@ export const api = {
     },
 
     reader: (taskId: string) =>
-        request<ReaderInfo>(`/task/${encodeURIComponent(taskId)}/reader`, {
+        request<ReaderInfo>(`/task/${encodeURIComponent(taskId)}/reader`),
+    align: (taskId: string) =>
+        request<AlignResponse>(`/task/${encodeURIComponent(taskId)}/align`, {
             signal: AbortSignal.timeout?.(READER_TIMEOUT_MS) ?? null,
         }),
     /**
@@ -435,39 +636,71 @@ export const api = {
         );
     },
 
+    /** 两份 PDF 上标过的全部高亮，含旧版译文上的 */
+    highlights: (taskId: string) =>
+        request<HighlightsResponse>(
+            `/task/${encodeURIComponent(taskId)}/highlights`,
+        ),
+    /** 只交有变化的；keepalive 用在页面要关的时候 */
+    saveHighlights(
+        taskId: string,
+        change: HighlightsChange,
+        opts?: { keepalive?: boolean },
+    ) {
+        return request<void>(`/task/${encodeURIComponent(taskId)}/highlights`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(change),
+            keepalive: opts?.keepalive,
+        });
+    },
+
     // ---------- discover：alphaXiv 代理面（上游挂 → 502，调用方整块隐藏） ----------
-    discoverFeed(opts?: {
-        sort?: string;
-        interval?: string;
-        page?: number;
-        pageSize?: number;
+    discoverTopics: () => request<DiscoverCategory[]>("/discover/topics"),
+    /** 一页榜单，页码从 1 起，每页最多 30 篇；topics 取并集 */
+    chart(want: {
+        sort: ChartSort;
+        span: ChartSpan;
+        topics: readonly string[];
+        page: number;
     }) {
-        const q = new URLSearchParams();
-        q.set("compact", "true");
-        if (opts?.sort) q.set("sort", opts.sort);
-        if (opts?.interval) q.set("interval", opts.interval);
-        if (opts?.page != null) q.set("page", String(opts.page));
-        if (opts?.pageSize != null) q.set("page_size", String(opts.pageSize));
-        const qs = q.toString();
-        return request<DiscoverFeed>(`/discover/feed${qs ? `?${qs}` : ""}`);
+        const query = new URLSearchParams({
+            sort: want.sort,
+            interval: want.span,
+            page: String(want.page),
+        });
+        for (const topic of want.topics) query.append("topic", topic);
+        return request<Chart>(`/discover/feed?${query}`);
     },
     discoverSearch: (q: string) =>
         request<DiscoverHit[]>(`/discover/search?q=${encodeURIComponent(q)}`),
+    /** alphaXiv 的导读，优先给界面语言的 */
     discoverOverview: (arxivId: string) =>
         request<AxOverview>(
-            `/discover/overview/${encodeURIComponent(arxivId)}`,
+            `/discover/overview/${encodeArxivPath(arxivId)}?lang=${currentLang()}`,
         ),
     /** OG 卡 PNG 直链（img src 用，不经 request——二进制非 JSON） */
     discoverOgUrl: (arxivId: string) =>
-        `${BASE}/discover/og/${encodeURIComponent(arxivId)}`,
+        `${BASE}/discover/og/${encodeArxivPath(arxivId)}`,
 
     // ---------- refs：引用悬浮卡远端增强（机会型；失败静默降级） ----------
-    refsLookup: (refs: RefLookupItem[]) =>
-        request<RefsLookupResponse>("/refs/lookup", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ refs }),
-        }),
+    /**
+     * 有 arXiv 编号的论文整张表一起查。用户自己上传的文件引用了什么不外传，服务端只接受
+     * `asked` 的单条：用户点了「联网查这一条」。
+     */
+    refsLookup: (
+        taskId: string,
+        refs: RefLookupItem[],
+        opts?: { asked: boolean },
+    ) =>
+        request<RefsLookupResponse>(
+            `/task/${encodeURIComponent(taskId)}/refs/lookup`,
+            {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ refs, ...opts }),
+            },
+        ),
 
     // ---------- kept refs：文献收藏（M4 Phase B；refs.bib 的 keys 子集源） ----------
     /** 任务 kept 全集 {key: payload}——reader mount 时一次取回 */
@@ -495,16 +728,23 @@ export const api = {
     },
     /**
      * refs.bib 导出直链——keys 缺省=kept 全集（无 kept 则全可解 key），
-     * all=1 恒全量；download=1 让服务端落 Content-Disposition。
+     * all=1 恒全量；download=1 让服务端落 Content-Disposition。上传的文件照文件里的写法
+     * 导出，online=1 才联网补全。
      */
     refsBibUrl(
         taskId: string,
-        opts?: { keys?: string[]; all?: boolean; download?: boolean },
+        opts?: {
+            keys?: string[];
+            all?: boolean;
+            download?: boolean;
+            online?: boolean;
+        },
     ): string {
         const q = new URLSearchParams();
         if (opts?.keys?.length) q.set("keys", opts.keys.join(","));
         if (opts?.all) q.set("all", "1");
         if (opts?.download) q.set("download", "1");
+        if (opts?.online) q.set("online", "1");
         const qs = q.toString();
         return `${BASE}/task/${encodeURIComponent(taskId)}/refs.bib${qs ? `?${qs}` : ""}`;
     },
@@ -516,6 +756,28 @@ export const api = {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(s),
         }),
+
+    /** 每个本机助手上次试的结果；只读存档，不去问它们 */
+    agentTrials: () => request<AgentTrials>("/agents/trials"),
+    /** 问这个助手一句极短的话，最多等一分钟 */
+    tryAgent: (name: AgentName) =>
+        request<AgentTrial>(`/agents/${name}/trial`, {
+            method: "POST",
+            signal: AbortSignal.timeout(70_000),
+        }),
+
+    /** 用户自己的术语表；译法为空表示保留原文 */
+    glossary: () => request<GlossaryTable>("/glossary"),
+    putGlossary: (table: GlossaryTable) =>
+        request<GlossaryTable>("/glossary", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(table),
+        }),
+    storage: () => request<StorageUsage>("/storage"),
+    /** 清掉下载的 arXiv 源文件，答复是清理后的占用 */
+    clearDownloads: () =>
+        request<StorageUsage>("/storage/downloads", { method: "DELETE" }),
 
     // ---------- channels：BYOK 渠道（server 形态整面 403——调用方按闸隐藏） ----------
     getChannels: () => request<ChannelsView>("/channels"),

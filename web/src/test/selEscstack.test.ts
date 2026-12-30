@@ -1,5 +1,5 @@
 // selEscstack —— Esc 层栈单塌语义（预研 12 层栈剧本的纯逻辑面）。
-// 契约：优先级序固定（editor>cite>find>menu>info>help>sel）——「最内层
+// 契约：优先级序固定（menu>editor>cite>find>tools>sel）——「最内层
 // 先塌」而非「最后开先塌」；一次 collapseTop 恰好塌一层；passive 层
 // （editor）只记账不消费——不 close、不动标记，事件穿透给 pdf.js。
 
@@ -32,43 +32,44 @@ describe("EscStack single-collapse", () => {
     it("one Esc collapses exactly one layer (flag model)", () => {
         const { stack, closed, openFlag } = mk();
         openFlag("menu");
-        openFlag("help");
-        // ESC_ORDER: menu(3) 先于 help(5)——与开序无关
+        openFlag("tools");
+        // ESC_ORDER 里 menu 先于 tools，与开的先后无关
         expect(stack.collapseTop()).toEqual({ layer: "menu", consumed: true });
         expect(closed).toEqual(["menu"]);
-        expect(stack.collapseTop()).toEqual({ layer: "help", consumed: true });
+        expect(stack.collapseTop()).toEqual({ layer: "tools", consumed: true });
         expect(stack.collapseTop()).toBeNull();
-        expect(closed).toEqual(["menu", "help"]);
+        expect(closed).toEqual(["menu", "tools"]);
     });
-    it("priority order beats open order (cite opened before help)", () => {
+    it("priority order beats open order (cite opened after tools)", () => {
         const { stack, closed, openFlag } = mk();
-        openFlag("help"); // 后开的 help 序位更低
+        openFlag("tools");
         openFlag("cite");
         expect(stack.top()).toBe("cite");
         stack.collapseTop();
         expect(closed).toEqual(["cite"]);
-        expect(stack.top()).toBe("help");
+        expect(stack.top()).toBe("tools");
     });
-    it("STACKS 剧本：cite+help → [[cite],[help]]", () => {
+    it("STACKS 剧本：cite+tools → [[cite],[tools]]", () => {
         const { stack, openQuery } = mk();
         openQuery("cite");
-        openQuery("help");
+        openQuery("tools");
         const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
-        expect(seq).toEqual(["cite", "help"]);
+        expect(seq).toEqual(["cite", "tools"]);
     });
-    it("STACKS 剧本：menu+help → [[menu],[help]]（legacy 双塌修复）", () => {
+    it("STACKS 剧本：tools+menu → [[menu],[tools]]", () => {
         const { stack, openQuery } = mk();
-        openQuery("menu");
-        openQuery("help");
-        const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
-        expect(seq).toEqual(["menu", "help"]);
-    });
-    it("STACKS 剧本：info+menu → [[menu],[info]]", () => {
-        const { stack, openQuery } = mk();
-        openQuery("info");
+        openQuery("tools");
         openQuery("menu");
         const seq = [stack.collapseTop()?.layer, stack.collapseTop()?.layer];
-        expect(seq).toEqual(["menu", "info"]);
+        expect(seq).toEqual(["menu", "tools"]);
+    });
+    it("开着卡片和查找条时点了右键：先收盖在最上面的菜单", () => {
+        const { stack, openQuery } = mk();
+        openQuery("find");
+        openQuery("cite");
+        openQuery("menu");
+        const seq = [1, 2, 3].map(() => stack.collapseTop()?.layer);
+        expect(seq).toEqual(["menu", "cite", "find"]);
     });
     it("STACKS 剧本：cite+find → [[cite],[find]]", () => {
         const { stack, openQuery } = mk();
@@ -116,9 +117,9 @@ describe("EscStack single-collapse", () => {
     it("push disposer pops the layer", () => {
         const stack = new EscStack();
         const d1 = stack.push("menu");
-        stack.push("help");
+        stack.push("tools");
         d1();
-        expect(stack.top()).toBe("help");
+        expect(stack.top()).toBe("tools");
         expect(stack.isOpen("menu")).toBe(false);
     });
     it("flag-model: collapseTop turns flag off (isOpen false after collapse)", () => {
@@ -130,12 +131,12 @@ describe("EscStack single-collapse", () => {
     });
     it("ESC_ORDER exposes the canonical priority", () => {
         expect([...ESC_ORDER]).toEqual([
+            "lightbox",
+            "menu",
             "editor",
             "cite",
             "find",
-            "menu",
-            "info",
-            "help",
+            "tools",
             "sel",
             "sent",
         ]);

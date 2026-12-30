@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { createEffect, For, onCleanup, onMount } from "solid-js";
 
 interface Props<T extends string> {
     options: { value: T; label: string }[];
@@ -9,11 +9,10 @@ interface Props<T extends string> {
 
 export default function Segmented<T extends string>(props: Props<T>) {
     // radio 组语义：方向键循环切换，Home/End 跳首尾（U15），roving tabindex
-    /** 现值下标；现值越表（options 外旧值）回落 0——首项兜底可聚焦/可漫游 */
-    const curIdx = () => {
-        const i = props.options.findIndex((o) => o.value === props.value);
-        return i < 0 ? 0 : i;
-    };
+    /** Tab 停在哪一项：现值；现值越表（options 外旧值）时是首项。选项多半是当场拼的，认值不认对象 */
+    const stop = () =>
+        (props.options.find((o) => o.value === props.value) ?? props.options[0])
+            ?.value;
     const onKeyDown = (e: KeyboardEvent) => {
         const opts = props.options;
         if (!opts.length) return; // 空组：%0=NaN 会漏进 onChange(undefined)
@@ -35,8 +34,34 @@ export default function Segmented<T extends string>(props: Props<T>) {
         )?.focus();
     };
 
+    let group!: HTMLDivElement;
+    /** 把滑块摆到选中项下面；现值越表时宽度为 0，滑块不显示 */
+    const place = () => {
+        const on = group.querySelector<HTMLElement>(".on");
+        group.style.setProperty("--thumb-x", `${on?.offsetLeft ?? 0}px`);
+        group.style.setProperty("--thumb-w", `${on?.offsetWidth ?? 0}px`);
+    };
+    createEffect(() => {
+        void props.value;
+        place();
+    });
+    onMount(() => {
+        // 首次就位不播动画，之后切换才滑动
+        const frame = requestAnimationFrame(() => (group.dataset.placed = ""));
+        const watch =
+            typeof ResizeObserver === "function"
+                ? new ResizeObserver(place)
+                : undefined;
+        watch?.observe(group);
+        onCleanup(() => {
+            cancelAnimationFrame(frame);
+            watch?.disconnect();
+        });
+    });
+
     return (
         <div
+            ref={(el) => (group = el)}
             class="segmented"
             role="radiogroup"
             aria-label={props.ariaLabel}
@@ -50,7 +75,7 @@ export default function Segmented<T extends string>(props: Props<T>) {
                         class="segmented-item"
                         classList={{ on: props.value === opt.value }}
                         aria-checked={props.value === opt.value}
-                        tabIndex={props.options[curIdx()] === opt ? 0 : -1}
+                        tabIndex={stop() === opt.value ? 0 : -1}
                         onClick={() => props.onChange(opt.value)}
                     >
                         {opt.label}

@@ -144,8 +144,8 @@ class TestDocPipeline:
     ) -> list[dict[str, object]]:
         """``texlate.pipeline.doc.aexport_document`` 替换件：写假 dst + 放一炮 on_result。"""
         import texlate.pipeline.doc as pipe_doc  # noqa: PLC0415
-        from texlate.export.common import ExportReport  # noqa: PLC0415
-        from texlate.xlat.pipeline import ChunkResult  # noqa: PLC0415
+        from texlate.formats.common import ExportReport  # noqa: PLC0415
+        from texlate.llm.types import ChunkResult  # noqa: PLC0415
 
         calls: list[dict[str, object]] = []
 
@@ -184,7 +184,7 @@ class TestDocPipeline:
 
     def _live(self, tmp_path: Path) -> TestClient:
         """worker 起跑的 client（MockTranslator——export 侧实际被 fake 短路）。"""
-        from texlate.xlat.pipeline import MockTranslator  # noqa: PLC0415
+        from texlate.llm.mock import MockTranslator  # noqa: PLC0415
 
         app = live_app(tmp_path, lambda _ctx: MockTranslator())
         return TestClient(app)
@@ -228,7 +228,7 @@ class TestDocPipeline:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """DrmError → fault(unsupported_format, 非 retryable)——拒翻不爆炸。"""
-        from texlate.export.common import DrmError  # noqa: PLC0415
+        from texlate.formats.common import DrmError  # noqa: PLC0415
 
         self._fake_export(monkeypatch, raise_exc=DrmError("drm protected"))
         with self._live(tmp_path) as c:
@@ -248,7 +248,7 @@ class TestDocPipeline:
 
         是 ``Glossary`` 实例（内建 default 层），不是 None。
         """
-        from texlate.xlat.glossary import Glossary  # noqa: PLC0415
+        from texlate.llm.terms.glossary import Glossary  # noqa: PLC0415
 
         calls = self._fake_export(monkeypatch)
         with self._live(tmp_path) as c:
@@ -270,7 +270,7 @@ class TestDocPipeline:
         """
         from docx import Document  # noqa: PLC0415
 
-        from texlate.xlat.pipeline import MockTranslator  # noqa: PLC0415
+        from texlate.llm.mock import MockTranslator  # noqa: PLC0415
 
         gdir = tmp_path / "gdir"
         gdir.mkdir()
@@ -332,7 +332,8 @@ class TestDocPipeline:
                     "total": 0,
                     "cached": 0,
                     "failed": 0,
-                    "items": [{"seq": 1, "status": "ok"}],
+                    "items": [{"seq": 0, "status": "ok"}],
+                    "tokens": 3,
                 }
             ]
             # translating 区间 (25,85)：逐 unit 自增 25+1=26，不再钉 25

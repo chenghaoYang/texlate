@@ -6,149 +6,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from texlate.compile.engine.route import ENGINE_NAMES
-
-#: 11 态任务生命周期有序常量。
-ACTIVE_STATUSES: Final[tuple[str, ...]] = (
-    "queued",
-    "fetching",
-    "parsing",
-    "translating",
-    "compiling",
-)
-TERMINAL_STATUSES: Final[tuple[str, ...]] = (
-    "done",
-    "partial",
-    "fault",
-    "cancelled",
-    "interrupted",
-    "needs_auth",
-)
-TASK_STATUSES: Final[tuple[str, ...]] = (*ACTIVE_STATUSES, *TERMINAL_STATUSES)
-RETRYABLE_STATUSES: Final[tuple[str, ...]] = (
-    "fault",
-    "partial",
-    "cancelled",
-    "interrupted",
-    "needs_auth",
-)
-
-#: 运行阶段枚举（``snapshot.stage``）。
-STAGES: Final[tuple[str, ...]] = ("fetching", "parsing", "translating", "compiling")
-
-#: 支持的任务类型枚举。
-TASK_KINDS: Final[tuple[str, ...]] = (
-    "arxiv",
-    "arxiv_html",
-    "upload_tex",
-    "upload_pdf",
-    "docx",
-    "epub",
-    "share",
-)
-
-#: 具体 TeX 编译引擎列表（排除 ``auto``）。
-CONCRETE_ENGINES: Final[tuple[str, ...]] = tuple(e for e in ENGINE_NAMES if e != "auto")
-
-#: 支持的目标语言列表。
-TARGET_LANGS: Final[tuple[str, ...]] = ("zh-CN", "zh-TW", "en")
-
-#: 规范化任务与 API 错误码列表。
-ERROR_CODES: Final[tuple[str, ...]] = (
-    "arxiv_fetch",
-    "invalid_arxiv_id",
-    "no_latex_source",
-    "no_html_source",
-    "not_found",
-    "parse",
-    "translate",
-    "provider_auth",
-    "provider_rate",
-    "provider_timeout",
-    "provider_error",
-    "validate",
-    "placeholder_mismatch",
-    "compile",
-    "inject_reject",
-    "route_reject",
-    "fixloop_exhausted",
-    "fixloop_reject",
-    "internal",
-    "auth_required",
-    "unsupported_format",
-    "upload_too_large",
-    "timeout",
-    "scanned_pdf",
-    "babeldoc_translate",
-    "zero_tokens",
-    "degraded",
-    "env_judge",
-    "logfix_reverted",
-    "share_verify",
-    "share_miss",
-)
-
-#: 分块行状态枚举。
-CHUNK_STATUSES: Final[tuple[str, ...]] = ("pending", "ok", "fallback_orig", "failed")
-
-#: 服务端发射的全部 SSE 事件类型。
-SSE_EVENT_TYPES: Final[tuple[str, ...]] = (
-    "snapshot",
-    "stage",
-    "chunk",
-    "log",
-    "warning",
-    "error",
-    "done",
-    "resync",
-    "fixloop",
-    "logfix",
-)
-
-#: 数据库产物 kind 与 HTTP 下载路径后缀的双向白名单映射。
-KIND_URL: Final[dict[str, str]] = {
-    "src_tar": "src.tar",
-    "en_pdf": "en.pdf",
-    "zh_pdf": "zh.pdf",
-    "dual_pdf": "dual.pdf",
-    "dual_json": "dual.json",
-    "zh_src_zip": "zh-src.zip",
-    "compile_log": "compile.log",
-    "md_zip": "md",
-    "zh_docx": "zh.docx",
-    "zh_epub": "zh.epub",
-    "src_html": "src.html",
-    "en_html": "en.html",
-    "zh_html": "zh.html",
-    "share_zip": "share.zip",
-}
-URL_KIND: Final[dict[str, str]] = {v: k for k, v in KIND_URL.items()}
-
-#: 任务 ``options`` 的系统保留键（用户入参提交时剥离）。
-RESERVED_OPTION_KEYS: Final[frozenset[str]] = frozenset(
-    {
-        "rebuild_only",
-        "reuse_hit",
-        "arxiv_categories",
-        "route_engines",
-        "share",
-        "mock_run",
-        "no_seg_cache",
-        "served_by",
-        "reasoning_effort",
-    }
-)
-
-#: ``snapshot.options`` 回显时剥离的内部键集合。
-SNAPSHOT_OPTS_DROP: Final[frozenset[str]] = RESERVED_OPTION_KEYS | frozenset(
-    {"idempotency_key"}
-)
-
-# ---------------------------------------------------------------- Literal 类型别名
+from texlate.core.contracts import TARGET_LANGS, TERMINAL_STATUSES
 
 ActiveStatus = Literal["queued", "fetching", "parsing", "translating", "compiling"]
 TerminalStatus = Literal[
@@ -179,6 +42,9 @@ TaskKind = Literal[
     "share",
 ]
 EngineName = Literal["auto", "hjfy-pdflatex", "xelatex"]
+#: 可在本机运行的助手，探索与精读由用户选定其一
+AgentName = Literal["claude", "codex", "agy", "zcode"]
+AGENT_NAMES: Final[tuple[str, ...]] = get_args(AgentName)
 PublishedEngine = Literal["hjfy-pdflatex", "xelatex", "html", "babeldoc"]
 TargetLang = Literal["zh-CN", "zh-TW", "en"]
 ErrorCode = Literal[
@@ -260,6 +126,68 @@ UrlArtifactKind = Literal[
     "share.zip",
 ]
 
+#: 11 态任务生命周期有序常量。
+ACTIVE_STATUSES: Final[tuple[str, ...]] = get_args(ActiveStatus)
+TASK_STATUSES: Final[tuple[str, ...]] = (*ACTIVE_STATUSES, *TERMINAL_STATUSES)
+RETRYABLE_STATUSES: Final[tuple[str, ...]] = get_args(RetryableStatus)
+
+#: 运行阶段枚举（``snapshot.stage``）。
+STAGES: Final[tuple[str, ...]] = get_args(TaskStage)
+
+#: 支持的任务类型枚举。
+TASK_KINDS: Final[tuple[str, ...]] = get_args(TaskKind)
+
+#: 具体 TeX 编译引擎列表（排除 ``auto``）。
+CONCRETE_ENGINES: Final[tuple[str, ...]] = tuple(e for e in ENGINE_NAMES if e != "auto")
+
+#: 规范化任务与 API 错误码列表。
+ERROR_CODES: Final[tuple[str, ...]] = get_args(ErrorCode)
+
+#: 分块行状态枚举。
+CHUNK_STATUSES: Final[tuple[str, ...]] = get_args(ChunkStatus)
+
+#: 服务端发射的全部 SSE 事件类型。
+SSE_EVENT_TYPES: Final[tuple[str, ...]] = get_args(SseEventType)
+
+#: 数据库产物 kind 与 HTTP 下载路径后缀的双向白名单映射。
+KIND_URL: Final[dict[str, str]] = {
+    "src_tar": "src.tar",
+    "en_pdf": "en.pdf",
+    "zh_pdf": "zh.pdf",
+    "dual_pdf": "dual.pdf",
+    "dual_json": "dual.json",
+    "zh_src_zip": "zh-src.zip",
+    "compile_log": "compile.log",
+    "md_zip": "md",
+    "zh_docx": "zh.docx",
+    "zh_epub": "zh.epub",
+    "src_html": "src.html",
+    "en_html": "en.html",
+    "zh_html": "zh.html",
+    "share_zip": "share.zip",
+}
+URL_KIND: Final[dict[str, str]] = {v: k for k, v in KIND_URL.items()}
+
+#: 任务 ``options`` 的系统保留键（用户入参提交时剥离）。
+RESERVED_OPTION_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "rebuild_only",
+        "reuse_hit",
+        "arxiv_categories",
+        "route_engines",
+        "share",
+        "mock_run",
+        "no_seg_cache",
+        "served_by",
+        "reasoning_effort",
+    }
+)
+
+#: ``snapshot.options`` 回显时剥离的内部键集合。
+SNAPSHOT_OPTS_DROP: Final[frozenset[str]] = RESERVED_OPTION_KEYS | frozenset(
+    {"idempotency_key"}
+)
+
 
 def omit_none(*, default: object = None, **kwargs: Any) -> Any:  # noqa: ANN401 -- 透传 pydantic.Field 动态签名
     """声明值为 ``None`` 时在 JSON 响应中省略（而非输出 ``null``）的可选字段。
@@ -270,9 +198,6 @@ def omit_none(*, default: object = None, **kwargs: Any) -> Any:  # noqa: ANN401 
     extra = dict(kwargs.pop("json_schema_extra", None) or {})
     extra["x-omit-none"] = True
     return Field(default=default, json_schema_extra=extra, **kwargs)
-
-
-# ---------------------------------------------------------------- 通用响应模型
 
 
 class ApiErrorBody(BaseModel):
@@ -293,6 +218,7 @@ class OkResponse(BaseModel):
 
 __all__ = [
     "ACTIVE_STATUSES",
+    "AGENT_NAMES",
     "CHUNK_STATUSES",
     "CONCRETE_ENGINES",
     "ENGINE_NAMES",
@@ -309,6 +235,7 @@ __all__ = [
     "TERMINAL_STATUSES",
     "URL_KIND",
     "ActiveStatus",
+    "AgentName",
     "ApiErrorBody",
     "ChunkStatus",
     "DbArtifactKind",

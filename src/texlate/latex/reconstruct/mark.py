@@ -1,7 +1,4 @@
-r"""引擎无关 ``\TLXCB``/``\TLXCE{}`` 锚点发射、五闸安全判定、参数型签推导与失衡诊断。
-
-底层引擎分发（pdfTeX/XeTeX）与书签防污染由导言区注入的 TeX 宏负责。
-"""
+r"""引擎无关 ``\TLXCB`` / ``\TLXCE{}`` 锚点发射与安全判定。"""
 
 from __future__ import annotations
 
@@ -10,12 +7,24 @@ from collections import Counter
 from functools import cache
 from typing import TYPE_CHECKING
 
+from texlate.core.models import PH_RX
 from texlate.core.texscan import mask_tex
+from texlate.latex.chars import is_escaped_bs, match_brace, match_bracket
 from texlate.latex.macro_table import parse_argspec
+from texlate.latex.reconstruct.math_mark import (
+    TLXM_CLOSE_RX,
+    TLXM_INNER_RX,
+    TLXM_OPEN_RX,
+)
 from texlate.latex.tables import (
     ACCENT_CHARS,
+    CHUNK_ARG_NAMES,
     CHUNK_ARG_SPEC,
+    CITE_NAMES,
+    PROTECT_NAMES,
+    REF_NAMES,
     TRANSPARENT_HEAD_SPEC,
+    TRANSPARENT_NAMES,
     argspec_tables,
 )
 
@@ -24,35 +33,27 @@ if TYPE_CHECKING:
 
     from texlate.latex.model import ArgspecEntry, ScanResult
 
-# ---------------------------------------------------------------- seq 锚标记
-#: PDF 页面 content stream marked-content 标签与 MCID 基址（避开文档自有 tagpdf MCID）。
 SEQ_MARK_TAG = "TLXC"
 SEQ_MARK_BASE = 50000
 
 
 def emit_anchor(seq: int) -> tuple[str, str]:
-    r"""产出引擎无关的成对 ``(\TLXCB{mcid}, \TLXCE{})`` 锚点宏。
-
-    ``\TLXCE{}`` 带空参 ``{}`` 以将 TeX 词法状态复位为 State M，确保紧随其后的空格
-    不被控制字吞食；pdfTeX（``\pdfliteral page``）与 XeTeX（``\special{pdf:code ...}``）
-    的底层分发由导言区注入的宏定义在 TeX 编译期自动完成，跨引擎回退无需重拼。
-    """
+    r"""产出成对的 ``(\TLXCB{mcid}, \TLXCE{})`` 锚点宏。"""
+    # \TLXCE{} 空参用于复位词法状态，防吞紧随空格
     mcid = SEQ_MARK_BASE + seq
     return (f"\\TLXCB{{{mcid}}}", "\\TLXCE{}")
 
 
-#: 原生 PDF 句级跳转宏（与 ``hjfy-pdflatex`` 及 ``ANCHOR_PREAMBLE`` 契约逐字节一致）。
 TLXS_OPEN_RX = re.compile(r"\\TlxSB\{(\d+)\}")
 _TLXS_CLOSE_RX = re.compile(r"\\TlxSE\{\}")
 
-#: 锚点完整性检查与剥离正则（含前置 ``\leavevmode`` 与 ``\TlxSB``/``\TlxSE``，剥离后逐字节还原原文）。
 SEQ_MARK_OPEN_RX = re.compile(r"(?:\\leavevmode)?\\TLXCB\{(\d+)\}")
 _SEQ_MARK_EMC_RX = re.compile(r"\\TLXCE\{\}")
 SEQ_MARK_RX = re.compile(
-    r"(?:(?:\\leavevmode)?\\TLXCB\{\d+\}|\\TLXCE\{\}|\\TlxSB\{\d+\}|\\TlxSE\{\})"
+    r"(?:(?:\\leavevmode)?\\TLXCB\{\d+\}|\\TLXCE\{\}|\\TlxSB\{\d+\}|\\TlxSE\{\}|\\TlxMB\{\d+\}|\\Tlx(?:ME|DE)\{\d+\}|\\TlxDM\{\d+\})"
 )
 
-#: soul/ulem 族逐 token 重扫参数——whatsit 进参会触发 "Reconstruction failed" 编译错。
+# soul/ulem 族逐 token 重扫参数，whatsit 进参会编译失败
 _MARK_SOUL_CS = frozenset(
     {
         "ul",
@@ -71,57 +72,29 @@ _MARK_SOUL_CS = frozenset(
     }
 )
 
-#: 结构参族——锚点落在其 ``{...}`` 参内会破坏 cite key / ref 标签 / url / 文件名 / 长度。
-_MARK_NONTEXT_CS = frozenset(
+_MARK_NONTEXT_EXTRA = frozenset(
     {
-        "cite",
-        "citep",
-        "citet",
-        "citealp",
-        "citealt",
-        "citeauthor",
-        "citeyear",
-        "citeyearpar",
-        "parencite",
-        "textcite",
-        "autocite",
-        "footcite",
-        "smartcite",
-        "nocite",
-        "ref",
-        "eqref",
-        "pageref",
-        "autoref",
-        "nameref",
-        "cref",
-        "vref",
-        "label",
-        "url",
-        "nolinkurl",
-        "path",
+        "addvspace",
+        "documentclass",
         "email",
-        "doi",
-        "index",
         "glossary",
-        "bibliography",
-        "bibliographystyle",
-        "input",
+        "hspace",
+        "hyphenation",
         "include",
         "includeonly",
+        "input",
+        "nolinkurl",
+        "RequirePackage",
         "usepackage",
-        "requirepackage",
-        "documentclass",
-        "includegraphics",
-        "includepdf",
-        "bibitem",
-        "hspace",
         "vspace",
-        "addvspace",
-        "hyphenation",
     }
 )
 
-#: 对齐族环境（小写且去除 ``*`` 后的规范名）：行间或 ``\noalign``/``\omit`` 前瞻位严禁落锚。
+_MARK_NONTEXT_CS = frozenset(
+    name.lower()
+    for name in (CITE_NAMES | REF_NAMES | PROTECT_NAMES | _MARK_NONTEXT_EXTRA)
+)
+
 _MARK_ALIGN_ENVS = frozenset(
     {
         "tabular",
@@ -167,8 +140,6 @@ _MARK_ALIGN_ENVS = frozenset(
     }
 )
 
-#: 移动参数上下文（目录/页眉/图题/书签等）：默认 ``mark_moving=False`` 不注锚，
-#: 避免污染 ``.aux``/``.toc``/页眉并在书签中产生冗余警告。
 _MARK_MOVING_CTX = frozenset(
     {
         "section",
@@ -195,22 +166,18 @@ _MARK_MOVING_CTX = frozenset(
     }
 )
 
-#: 写流/书签类上下文：始终免注。
 _MARK_SKIP_CTX = frozenset(
     {"intertext", "shortintertext", "pdfbookmark", "index", "glossary"}
 )
 
-#: 块尾紧贴 ``\\`` 或行规族命令 = 行间位，whatsit 会破坏 ``\noalign`` 前瞻。
 _MARK_ROW_HEAD_RX = re.compile(
     r"^\s*(?:\\\\|\\(?:hline|noalign|midrule|cline|cmidrule|toprule|bottomrule"
     r"|specialrule|morecmidrules|rowcolor|cellcolor|rowfont|rowstyle"
     r"|hdashline|cdashline|Xhline|addlinespace)\b)"
 )
 
-#: 块前紧贴 ``\\``（可带 ``[..]`` 垂直距参）——开锚落 ``\\`` 与行间材料间同样破 ``\noalign``。
 _MARK_ROW_TAIL_RX = re.compile(r"\\\\(?:\[[^\]]*\])?\s*$")
 
-#: 行首限定命令（``\omit`` 前瞻族 + ``\noalign`` 行规/配色/表头控制族）——对齐环境内严禁插锚。
 _MARK_RULE_HEAD_RX = re.compile(
     r"^\s*\\(?:omit|span|multicolumn|hline|noalign|midrule|cline|cmidrule"
     r"|toprule|bottomrule|specialrule|morecmidrules"
@@ -219,81 +186,25 @@ _MARK_RULE_HEAD_RX = re.compile(
     r"|endhead|endfirsthead|endfoot|endlastfoot|kill)\b"
 )
 
-#: 展开体尾贴 ``\\``/行规命令 = 闭锚落下行首/行间——对齐环境内拒注。
 _MARK_RULE_TAIL_RX = re.compile(
     r"(?:\\\\|\\(?:hline|noalign|midrule|cline|cmidrule|toprule|bottomrule"
     r"|specialrule|morecmidrules|hdashline|cdashline|Xhline"
     r"|addlinespace|cr|crcr|tabularnewline)\b(?:\s*\{[^{}]*\})?)\s*$"
 )
 
-#: ``\begin{env}`` 锚——对齐序言区与环境头参区判定共用。
 _MARK_BEGIN_RX = re.compile(r"\\begin\s*\{[^{}]*\}")
 
 
-def _scan_brace_group(s: str, i: int) -> int | None:
-    """从 ``i`` 处的 ``{`` 扫描平衡 ``}``，返回闭合后索引；未闭合返回 ``None``。"""
-    n = len(s)
-    depth = 1
-    j = i + 1
-    while j < n:
-        c = s[j]
-        if c == "\\":
-            j += 2
-            continue
-        if c == "{":
-            depth += 1
-        elif c == "}":
-            depth -= 1
-            if depth == 0:
-                return j + 1
-        j += 1
-    return None
-
-
-def _scan_bracket_group(s: str, i: int) -> int | None:
-    """从 ``i`` 处的 ``[`` 扫描平衡 ``]``（内部跟踪嵌套 ``{...}``），返回闭合后索引。"""
-    n = len(s)
-    b_depth = 1
-    g_depth = 0
-    j = i + 1
-    while j < n:
-        c = s[j]
-        if c == "\\":
-            j += 2
-            continue
-        if c == "{":
-            g_depth += 1
-        elif c == "}" and g_depth > 0:
-            g_depth -= 1
-        elif g_depth == 0:
-            if c == "[":
-                b_depth += 1
-            elif c == "]":
-                b_depth -= 1
-                if b_depth == 0:
-                    return j + 1
-        j += 1
-    return None
-
-
 def _scan_balanced_group(s: str, i: int) -> int | None:
-    r"""从 ``i`` 处的 ``{`` 或 ``[`` 扫描平衡闭合位置，返回闭界后索引；未闭合返回 ``None``。
-
-    正确跳过反斜杠转义（``\{``、``\}`` 等），并在 ``[...]`` 内跟踪嵌套 ``{...}``。
-    """
     ch = s[i]
     if ch == "{":
-        return _scan_brace_group(s, i)
+        return match_brace(s, i, verbatim=True)
     if ch == "[":
-        return _scan_bracket_group(s, i)
+        return match_bracket(s, i, verbatim=True)
     return None
 
 
 def _scan_arg_prefix(s: str, pos: int = 0) -> tuple[list[str], int]:
-    """从 ``pos`` 起连续扫描空白、``*``、平衡 ``[...]`` 与平衡 ``{...}``。
-
-    返回 ``(kinds, end_pos)``，``kinds`` 仅记录每个参数组的开界符（``"["`` 或 ``"{"``）。
-    """
     n = len(s)
     i = pos
     kinds: list[str] = []
@@ -314,11 +225,6 @@ def _scan_arg_prefix(s: str, pos: int = 0) -> tuple[list[str], int]:
 
 
 def _in_align_preamble(tail: str) -> bool:
-    r"""引用点在 ``\begin{env}[opt]{preamble}`` 序言区——whatsit 进参非法。
-
-    末次 ``\begin{…}`` 之后的尾段若无 ``}``/``&``/``\\`` 之一，说明仍在环境头参或
-    列格式括号内（尚未进入单元格正文）→ 拒注。
-    """
     hits = list(_MARK_BEGIN_RX.finditer(tail))
     if not hits:
         return False
@@ -327,7 +233,7 @@ def _in_align_preamble(tail: str) -> bool:
 
 
 def in_env_args(tail: str) -> bool:
-    r"""引用点在 ``\begin{env}`` 头参扫描区——环境参数未扫完，锚须挪至参数串尾。"""
+    r"""判断引用点是否仍在 ``\begin{env}`` 的头参扫描区内。"""
     hits = list(_MARK_BEGIN_RX.finditer(tail))
     if not hits:
         return False
@@ -336,12 +242,10 @@ def in_env_args(tail: str) -> bool:
 
 
 def _split_arg_head(body: str) -> tuple[str, str]:
-    """展开体前导环境参数串切分——``{arg}[opt]`` 前缀与后续正文（支持嵌套花括号）。"""
     _kinds, end = _scan_arg_prefix(body, 0)
     return body[:end], body[end:]
 
 
-#: TeX 原语、数学宏与少量未入 ``argspec.json`` 的锚点参数型签补充表。
 _MARK_PRIMITIVE_SPECS: dict[str, tuple[str, ...]] = {
     "begin": ("nontext",),
     "end": ("nontext",),
@@ -360,9 +264,41 @@ _MARK_PRIMITIVE_SPECS: dict[str, tuple[str, ...]] = {
     "addtocontents": ("nontext", "text"),
     "includepdf": ("opt", "nontext"),
     "include": ("opt", "nontext"),
+    "address": ("opt", "nontext"),
+    "addtocounter": ("nontext", "nontext"),
+    "addtolength": ("nontext", "nontext"),
+    "affiliation": ("nontext",),
+    "author": ("opt", "text"),
+    "date": ("opt", "text"),
+    "documentclass": ("opt", "nontext"),
+    "email": ("opt", "nontext"),
+    "footnotemark": ("opt",),
+    "hspace": ("nontext",),
+    "inst": ("nontext",),
+    "institute": ("nontext",),
+    "item": ("opt",),
+    "linebreak": ("opt",),
+    "markboth": ("nontext",),
+    "markright": ("nontext",),
+    "newcounter": ("nontext", "opt"),
+    "newtheorem": ("nontext", "opt", "nontext", "opt"),
+    "nopagebreak": ("opt",),
+    "orcid": ("nontext",),
+    "pagebreak": ("opt",),
+    "pagenumbering": ("nontext",),
+    "pagestyle": ("nontext",),
+    "preprintnumber": ("nontext",),
+    "publishedin": ("nontext",),
+    "recdate": ("nontext",),
+    "requirepackage": ("opt", "nontext"),
+    "setcounter": ("nontext", "nontext"),
+    "setlength": ("nontext", "nontext"),
+    "tableofcontents": ("opt",),
+    "thispagestyle": ("nontext",),
+    "usepackage": ("opt", "nontext"),
+    "vspace": ("nontext",),
 }
 
-#: ``TRANSPARENT_HEAD_SPEC`` 中无尾随正文参数的纯结构命令。
 _TRANSPARENT_HEAD_NO_TEXT = frozenset(
     {
         "titleformat",
@@ -374,12 +310,21 @@ _TRANSPARENT_HEAD_NO_TEXT = frozenset(
     }
 )
 
+_TRANSPARENT_NO_SPEC = frozenset(
+    {
+        "noindent",
+        "textcircled",
+        "textquote",
+        "textsubscript",
+        "textsuperscript",
+    }
+)
+
 _ACCENT_LOWER = frozenset(c.lower() for c in ACCENT_CHARS)
 
 
 @cache
 def _argspec_lower() -> dict[str, ArgspecEntry]:
-    """小写化 ``argspec.json`` 宏索引缓存，供 ``_mark_arg_spec`` 复用。"""
     macros, _envs = argspec_tables()
     return {k.lower(): v for k, v in macros.items()}
 
@@ -387,7 +332,6 @@ def _argspec_lower() -> dict[str, ArgspecEntry]:
 def _spec_from_argspec_list(
     specs: list, text_indices: set[int]
 ) -> tuple[str, ...] | None:
-    """将 ``ArgSpec`` 列表投影为锚点参数型签元组（``opt`` / ``text`` / ``nontext``）。"""
     out: list[str] = []
     for i, s in enumerate(specs):
         if s.kind in ("o", "O"):
@@ -399,41 +343,34 @@ def _spec_from_argspec_list(
 
 @cache
 def _mark_arg_spec(name: str) -> tuple[str, ...] | None:
-    """自动推导控制序列的锚点参数型签（``opt`` / ``nontext`` / ``text``）。
-
-    按固定优先级综合原语补充表、``TRANSPARENT_HEAD_SPEC``、``CHUNK_ARG_SPEC``、
-    ``argspec.json`` 与重音单参族，确保重建锚点判定与分段器签名表零漂移。
-    """
     key = name.rstrip("*").lower()
+    result: tuple[str, ...] | None = None
     if key in _MARK_PRIMITIVE_SPECS:
-        return _MARK_PRIMITIVE_SPECS[key]
-    if key in TRANSPARENT_HEAD_SPEC:
+        result = _MARK_PRIMITIVE_SPECS[key]
+    elif key in TRANSPARENT_HEAD_SPEC:
         head = _spec_from_argspec_list(TRANSPARENT_HEAD_SPEC[key], set()) or ()
         out = (*head, "text") if key not in _TRANSPARENT_HEAD_NO_TEXT else head
-        return out or None
-    if key in CHUNK_ARG_SPEC:
-        spec_s, tidx = CHUNK_ARG_SPEC[key]
-        return _spec_from_argspec_list(parse_argspec(spec_s), {tidx})
-    entry = _argspec_lower().get(key)
-    if entry is not None and entry.signature:
+        result = out or None
+    elif key in CHUNK_ARG_NAMES:
+        spec_s, tidx = CHUNK_ARG_SPEC.get(key, ("om", 1))
+        result = _spec_from_argspec_list(parse_argspec(spec_s), {tidx})
+    elif key in TRANSPARENT_NAMES and key not in _TRANSPARENT_NO_SPEC:
+        result = ("text",)
+    elif (entry := _argspec_lower().get(key)) is not None and entry.signature:
         text_idx = {i for i, r in enumerate(entry.arg_roles) if r == "text"}
-        return _spec_from_argspec_list(parse_argspec(entry.signature), text_idx)
-    if key in _ACCENT_LOWER:
-        return ("nontext",)
-    return None
+        result = _spec_from_argspec_list(parse_argspec(entry.signature), text_idx)
+    elif key in _ACCENT_LOWER:
+        result = ("nontext",)
+    return result
 
 
-#: 参区尾端控制序列扫描（控制字与单字符控制符同收）。
 _MARK_CS_TAIL_RX = re.compile(r"\\(?:[a-zA-Z@]+\*?|[^\s])")
-
-#: 参区尾端已发锚点剥除，确保前块 ``\TLXCE{}`` 不遮蔽其前悬宏。
 _MARK_SPECIAL_TAIL_RX = re.compile(
-    r"(?:(?:\\leavevmode)?\\TLXCB\{\d+\}|\\TLXCE\{\}|\\TlxSB\{\d+\}|\\TlxSE\{\}|\s)*$"
+    r"(?:(?:\\leavevmode)?\\TLXCB\{\d+\}|\\TLXCE\{\}|\\TlxSB\{\d+\}|\\TlxSE\{\}|\\TlxMB\{\d+\}|\\Tlx(?:ME|DE)\{\d+\}|\\TlxDM\{\d+\}|\s)*$"
 )
 
 
 def _first_missing_arg(spec: tuple[str, ...], toks: list[str]) -> str | None:
-    """按参数型签逐位匹配已消费括号序列，返回首个未填参型或 ``None``。"""
     i = 0
     for kind in spec:
         tok = toks[i] if i < len(toks) else None
@@ -449,7 +386,6 @@ def _first_missing_arg(spec: tuple[str, ...], toks: list[str]) -> str | None:
 
 
 def _first_next_slot(spec: tuple[str, ...], toks: list[str]) -> str | None:
-    """按参数型签逐位匹配已消费括号序列，返回下一个可接受槽型（含 ``opt``）。"""
     i = 0
     for kind in spec:
         tok = toks[i] if i < len(toks) else None
@@ -468,12 +404,6 @@ def _first_next_slot(spec: tuple[str, ...], toks: list[str]) -> str | None:
 
 
 def _pending_slot(text: str, *, include_opt: bool = False) -> tuple[str, int] | None:
-    r"""判定尾端是否处于宏参数扫描区，返回 ``(待填槽型, 宏起点)`` 或 ``None``。
-
-    使用平衡括号扫描器消费 ``*`` / ``[...]`` / ``{...}``（支持 ``\multicolumn{2}
-    {>{\centering}p{3cm}}`` 等嵌套花括号），再按 ``_mark_arg_spec`` 逐参匹配；
-    ``include_opt=True`` 时同时识别下一个可接受的可选参数槽 ``opt``（如 ``\item`` 后的 ``[label]``）。
-    """
     win = text[-4096:]
     seg = _MARK_SPECIAL_TAIL_RX.sub("", win)
     stripped = seg.rstrip()
@@ -498,47 +428,37 @@ def _pending_slot(text: str, *, include_opt: bool = False) -> tuple[str, int] | 
 
 
 def _pending_opt_arg(text: str) -> bool:
-    r"""判定尾端宏的下一个未填槽位是否为可选参数 ``opt``（如 ``\item`` 后的 ``[label]``）。"""
     hit = _pending_slot(text, include_opt=True)
     return hit is not None and hit[0] == "opt"
 
 
 def _split_trailing_comment(s: str) -> tuple[str, str]:
-    r"""若 ``s`` 末行含未转义 ``%`` 注释，将 ``%...`` 切到尾段以避免吞掉 ``\TLXCE{}``。"""
-    line_start = s.rfind("\n") + 1
-    i = line_start
-    n = len(s)
-    while i < n:
-        if s[i] == "%":
-            bs = 0
-            j = i - 1
-            while j >= 0 and s[j] == "\\":
-                bs += 1
-                j -= 1
-            if bs % 2 == 0:
-                return s[:i], s[i:]
+    i = s.rfind("\n") + 1
+    while (i := s.find("%", i)) != -1:
+        if not is_escaped_bs(s, i):
+            return s[:i], s[i:]
         i += 1
     return s, ""
 
 
 def _pending_arg(text: str) -> tuple[str, int] | None:
-    r"""判定尾端是否处于必选宏参数扫描区，返回 ``(待填参型, 宏起点)`` 或 ``None``。"""
     return _pending_slot(text, include_opt=False)
 
 
-_PH_EDGE_HEAD_RX = re.compile(r"^\s*(\[\[[A-Z]+_\d+\]\])")
-_PH_EDGE_TAIL_RX = re.compile(r"(\[\[[A-Z]+_\d+\]\])\s*$")
+_PH_EDGE_HEAD_RX = re.compile(rf"^\s*({PH_RX.pattern})")
+_PH_EDGE_TAIL_RX = re.compile(rf"({PH_RX.pattern})\s*$")
 
-#: 前导空白与 ``\noindent``/``\indent`` 识别。
 _LEAD_SPACE_RX = re.compile(r"^([ \t\r\n]+)")
 _NOINDENT_HEAD_RX = re.compile(r"^(\\(?:noindent|indent)(?![a-zA-Z@])[ \t]*)")
-#: 尾部换行或 ``\par`` 识别——闭锚必须置于其前以留在水平模式内。
-_TRAIL_VMODE_RX = re.compile(r"(?:[ \t]*\\par(?![a-zA-Z@])|[ \t]*\r?\n)\s*$")
-#: 前文已显式进入水平模式的尾缀识别（避免重复发射 ``\leavevmode``）。
+# 句末独立的无参宏可能在内部关闭当前 minipage（如 \besidefigure），句级链接和段落标记
+# 要在宏前结束；包裹段落时句号后可能已有 \TlxSE{}
+_TRAIL_VMODE_RX = re.compile(
+    r"(?:[ \t]*\\par(?![a-zA-Z@])|[ \t]*\r?\n"
+    r"|(?:(?<=[.!?。！？])|(?<=[.!?。！？]\\TlxSE\{\}))\s*\\[a-zA-Z@]+)\s*$"
+)
 _PREV_HMODE_TAIL_RX = re.compile(
     r"\\(?:noindent|indent|leavevmode)(?![a-zA-Z@])[ \t]*$"
 )
-#: 安全行内起手宏白名单（仅允许确定在水平模式渲染的行内字体/引用宏前置 ``\leavevmode``）。
 _SAFE_INLINE_MACRO_RX = re.compile(
     r"^\\(?:textbf|emph|textit|textrm|textsf|texttt|textsc|textsl|textmd"
     r"|textup|textnormal|underline|mbox|fbox|textcolor|colorbox|fcolorbox"
@@ -550,18 +470,16 @@ _SAFE_OPEN_PUNCT = frozenset("(\"'`“‘（【《〈「『—–")
 
 
 def _is_safe_prose_head(s: str) -> bool:
-    r"""判定块首是否适合前置 ``\leavevmode`` 进入水平模式。
-
-    仅对 ASCII 字母/数字、CJK 汉字、开引号/括号或白名单行内宏返回 ``True``；
-    绝不对 ``\[``、``$$``、``\vspace``、``\smallskip``、``\medskip``、``\bigskip``、
-    ``\par``、``\begin{``、``\end{``、``\\``、``\item``、``\multicolumn``、``\hline``、
-    ``\toprule``、``\rowcolor`` 等垂直或对齐命令发射 ``\leavevmode``。
-    """
     if not s:
         return False
-    # 窥视 \TlxSB{id} 后的真实首字符，保证段落起手仍发射 \leavevmode 让 \TLXCB 落在 hmode
-    if (m_tlxs := TLXS_OPEN_RX.match(s)) is not None:
-        s = s[m_tlxs.end() :]
+    # 窥视 \TlxSB{id} / \TlxMB{id} 后的真实首字符，保证仍能按正文起手发射 \leavevmode
+    while True:
+        if (m_tlxs := TLXS_OPEN_RX.match(s)) is not None:
+            s = s[m_tlxs.end() :]
+        elif (m_tlxm := TLXM_OPEN_RX.match(s)) is not None:
+            s = s[m_tlxm.end() :]
+        else:
+            break
         if not s:
             return False
     ch = s[0]
@@ -582,7 +500,6 @@ def _wrap_body_with_hmode(
     in_align: bool,
     already_hmode: bool,
 ) -> str | None:
-    r"""对单段展开体执行前导空白/``\noindent`` 推进与安全 ``\leavevmode`` 包裹。"""
     m_ls = _LEAD_SPACE_RX.match(seg)
     ls_pre, rest = (m_ls.group(1), seg[m_ls.end() :]) if m_ls else ("", seg)
     m_no = _NOINDENT_HEAD_RX.match(rest)
@@ -590,7 +507,6 @@ def _wrap_body_with_hmode(
         no_pre, body = m_no.group(1), rest[m_no.end() :]
         if not body.strip():
             return None
-        # \noindent / \indent 本身即合法进入水平模式，开锚紧随其后且不加 \leavevmode
         return ls_pre + no_pre + open_tok + body + close_tok
     if not rest.strip():
         return None
@@ -603,7 +519,7 @@ def _wrap_body_with_hmode(
 
 
 def _split_tail_vmode_and_comment(core: str) -> tuple[str, str]:
-    r"""剥离尾部的未转义 ``%`` 注释、换行与 ``\par``，确保 ``\TLXCE{}`` 落于其前。"""
+    r"""拆出尾注、换行和可能结束段落的句末命令，使句锚和段锚在原水平列表内闭合。"""
     core_body, ws_tail = core, ""
     while True:
         changed = False
@@ -630,17 +546,6 @@ def _wrap_seq_mark(
     arg_zone: bool,
     in_align: bool = False,
 ) -> str:
-    r"""安全包裹 ``\TLXCB{mcid}…\TLXCE{}`` 锚点。
-
-    规则：
-    - 展开体尾悬宏 → 闭锚截在悬宏前，保留尾悬宏供后续字面补参；
-    - 前缘尾悬宏 → 若待填参为 ``text`` 且展开体以 ``{`` 起头，则将开锚挪入 ``{`` 内；
-    - 前缘宏下一槽为 ``opt``（如 ``\item``）且展开体以 ``[`` 起头 → 跳过平衡 ``[...]`` 后再包裹正文；
-    - ``arg_zone`` → 跳过前导环境参数串再包裹正文；
-    - 前导 ``\noindent``/``\indent`` 推至开锚前；仅非对齐环境的安全正文首字符前发
-      ``\leavevmode\TLXCB{mcid}``，其余发普通 ``\TLXCB{mcid}``；
-    - 闭锚 ``\TLXCE{}`` 置于尾部未转义 ``%`` 注释、换行与 ``\par`` 之前，保证在水平模式内闭合。
-    """
     open_tok, close_tok = emit_anchor(seq)
     pend_prev = _pending_arg(prev_out)
     pend_exp = _pending_arg(exp)
@@ -663,7 +568,7 @@ def _wrap_seq_mark(
                 + ws_tail
                 + tail_seg
             )
-        return exp  # nontext/数学参或无 ``{`` 参头 → 裸发不注
+        return exp
 
     already_hmode = bool(_PREV_HMODE_TAIL_RX.search(prev_out))
     prefix_head = ""
@@ -672,7 +577,7 @@ def _wrap_seq_mark(
         prefix_head, target_body = _split_arg_head(core_body)
     elif target_body.lstrip().startswith("[") and _pending_opt_arg(prev_out):
         ws_len = len(target_body) - len(target_body.lstrip())
-        end_b = _scan_bracket_group(target_body, ws_len)
+        end_b = match_bracket(target_body, ws_len, verbatim=True)
         if end_b is None:
             return exp
         prefix_head = target_body[:end_b]
@@ -690,23 +595,16 @@ _BRACE_TOK_RX = re.compile(r"\\([a-zA-Z@]+\*?)[ \t]*\{|[{}]")
 
 
 def _brace_events(text: str) -> Iterator[tuple[str, str | None]]:
-    r"""``\cs{``/``{``/``}`` 事件流（``\{`` 字面豁免——前驱奇数个 ``\``）。"""
     for m in _BRACE_TOK_RX.finditer(text):
-        g = m.group(0)
-        if g == "}":
+        if m.group(0) == "}":
             yield ("close", None)
             continue
-        i = m.end() - 1  # '{' 位置
-        bs = 0
-        while i - bs - 1 >= 0 and text[i - bs - 1] == "\\":
-            bs += 1
-        if bs % 2:
-            continue  # \{ 字面花括号
+        if is_escaped_bs(text, m.end() - 1):
+            continue
         yield ("open", m.group(1))
 
 
 def _open_cs(text: str) -> frozenset[str]:
-    r"""扫描末尾仍开放的 ``\cs{`` 名集（小写、去星、无名组不记名）。"""
     stack: list[str | None] = []
     for ev, name in _brace_events(text):
         if ev == "open":
@@ -717,7 +615,6 @@ def _open_cs(text: str) -> frozenset[str]:
 
 
 def _piece_site_map(res: ScanResult) -> dict[int, frozenset[str]]:
-    r"""``piece.span.start`` → 该点包围 ``\cs{`` 名集（``mask_tex`` 单遍快照）。"""
     masked = mask_tex(res.vtex)
     out: dict[int, frozenset[str]] = {}
     stack: list[str | None] = []
@@ -731,16 +628,11 @@ def _piece_site_map(res: ScanResult) -> dict[int, frozenset[str]]:
         while start is not None and start <= m.start():
             out[start] = snap()
             start = next(starts, None)
-        g = m.group(0)
-        if g == "}":
+        if m.group(0) == "}":
             if stack:
                 stack.pop()
             continue
-        i = m.end() - 1
-        bs = 0
-        while i - bs - 1 >= 0 and masked[i - bs - 1] == "\\":
-            bs += 1
-        if bs % 2:
+        if is_escaped_bs(masked, m.end() - 1):
             continue
         stack.append(m.group(1))
     while start is not None:
@@ -750,7 +642,7 @@ def _piece_site_map(res: ScanResult) -> dict[int, frozenset[str]]:
 
 
 def seq_mark_issues(text: str) -> list[str]:
-    r"""注锚失衡诊断（经 ``mask_tex`` 屏蔽注释与逐字区）：``\TLXCB``/``\TLXCE{}`` 与 ``\TlxSB``/``\TlxSE{}`` 配对及 ID 唯一性（``[]`` 表示干净）。"""
+    r"""检查 ``\TLXCB`` / ``\TLXCE{}`` 与 ``\TlxSB`` / ``\TlxSE{}`` 配对及 ID 唯一性。"""
     vis = mask_tex(text)
     opens = SEQ_MARK_OPEN_RX.findall(vis)
     emc = len(_SEQ_MARK_EMC_RX.findall(vis))
@@ -767,9 +659,21 @@ def seq_mark_issues(text: str) -> list[str]:
     dup_tlxs = sorted(m for m, n in Counter(tlxs_opens).items() if n > 1)
     if dup_tlxs:
         issues.append("dup_tlxs=" + ",".join(dup_tlxs[:5]))
+    tlxm_opens = TLXM_OPEN_RX.findall(vis)
+    tlxm_closes = TLXM_CLOSE_RX.findall(vis)
+    if Counter(tlxm_opens) != Counter(tlxm_closes):
+        issues.append(f"tlxm_b={len(tlxm_opens)} tlxm_e={len(tlxm_closes)}")
+    dup_tlxm = sorted(m for m, n in Counter(tlxm_opens).items() if n > 1)
+    if dup_tlxm:
+        issues.append("dup_tlxm=" + ",".join(dup_tlxm[:5]))
+    dup_tlxdm = sorted(
+        m for m, n in Counter(TLXM_INNER_RX.findall(vis)).items() if n > 1
+    )
+    if dup_tlxdm:
+        issues.append("dup_tlxdm=" + ",".join(dup_tlxdm[:5]))
     return issues
 
 
 def strip_seq_marks(text: str) -> str:
-    r"""剥除全部注锚宏（含前置 ``\leavevmode``），用于失衡降级或原文比对。"""
+    r"""剥除全部注锚宏（含前置 ``\leavevmode``）。"""
     return SEQ_MARK_RX.sub("", text)

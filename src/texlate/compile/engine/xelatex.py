@@ -1,10 +1,4 @@
-r"""精简兜底引擎 ``XelatexEngine``（``compile/engine/xelatex.py``）。
-
-承接 ``fontspec``/``unicode-math``/``xeCJK`` 原生 Unicode 稿与 ``hjfy-pdflatex``
-缺字/崩溃快速回退。彻底剥离旧 20k XeTeX 补丁海（无 ``cjkmap``/``latin.py``/
-``shadow.py``/``TEXT_8BIT_FALLBACK``），只保留最小 pdfTeX 剥离与精简
-``ctex``/``xeCJK`` 注入。
-"""
+r"""兜底引擎 ``XelatexEngine`` 与最小 ``ctex``/``xeCJK`` 注入。"""
 
 from __future__ import annotations
 
@@ -13,23 +7,29 @@ import re
 from pathlib import Path
 from typing import Final, Literal
 
-from texlate.compile._docseams import (
-    _sentinel_wrap,
-    _splice_after_seams,
-    _splice_before_document,
-    find_docclass_ends,
-)
-from texlate.compile.engine.base import EngineFamily, _TeXLiveBase
-from texlate.compile.mainfile import _resolve_input
-from texlate.compile.mask import (
+from texlate.compile.contracts import (
     TEX_SOURCE_SUFFIXES,
     apply_edits,
     group_end,
     visible_tex,
 )
-from texlate.compile.prepare import iter_project_files, read_tex_bytes, read_tex_safe
+from texlate.compile.engine.base import EngineFamily, _TeXLiveBase
+from texlate.compile.project.docseams import (
+    _sentinel_wrap,
+    _splice_after_seams,
+    _splice_before_document,
+    find_docclass_ends,
+)
+from texlate.compile.project.mainfile import _resolve_input
+from texlate.compile.project.prepare import (
+    _DRIVER_PACKAGES,
+    iter_project_files,
+    read_tex_bytes,
+    read_tex_safe,
+    rewrite_driver_options,
+)
 from texlate.core.encoding import decode_tex
-from texlate.core.fs import _tar_disguised, cache_root, safe_resolve
+from texlate.core.fs import cache_root, is_tar_disguised, safe_resolve
 from texlate.core.sandbox import _texmfdist, find_tool
 from texlate.core.texscan import (
     BEGIN_DOC_RX,
@@ -122,7 +122,6 @@ TIE_ACCENT_FIX: Final[str] = r"""
 \fi
 """
 
-#: 精简版数学模式 CJK 兜底（仅 FandolSong 符号字体，移除 Libertinus/CMU 8-bit 补丁海）。
 CJK_MATH_FALLBACK: Final[str] = r"""
 % texlate: math CJK fallback via FandolSong symbol font
 \ifdefined\Umathcode
@@ -173,13 +172,6 @@ _PDFTEX_OUTPUT_RX: Final = re.compile(
 )
 _USEPACKAGE_NAMES_RX: Final = re.compile(
     r"\\(?:usepackage|RequirePackage)\s*(?:\[[^]]*\])?\s*\{([^}]+)\}"
-)
-_PDFTEX_DRIVER_RX: Final = re.compile(r"(?:^|,)\s*(pdftex)\s*(?=,|$)")
-_DRIVER_SCOPE_RX: Final = re.compile(
-    r"\\(?:usepackage|RequirePackage)\s*\[([^]]+)\]"
-    r"\s*\{(?=[^}]*\b(?:hyperref|graphicx|graphics|color|xcolor)\b)[^}]*\}"
-    r"|\\documentclass\s*\[([^]]+)\]"
-    r"|\\PassOptionsTo(?:Package|Class)\s*\{([^}]+)\}"
 )
 
 
@@ -301,17 +293,14 @@ def _rewrite_pdf_primitives_xetex(text: str, *, doc_source: bool = True) -> str:
             for m in re.finditer(r"\\pdfoutput\s*=?\s*1\b", visible)
         )
     text = apply_edits(text, edits)
-
-    visible = visible_tex(text)
-    for match in reversed(list(_DRIVER_SCOPE_RX.finditer(visible))):
-        group = next(
-            i for i in range(1, len(match.groups()) + 1) if match[i] is not None
-        )
-        for option in reversed(list(_PDFTEX_DRIVER_RX.finditer(match[group]))):
-            start = match.start(group) + option.start(1)
-            end = match.start(group) + option.end(1)
-            text = text[:start] + "xetex" + text[end:]
-    return text
+    if "pdftex" not in text:
+        return text
+    new_text, _count = rewrite_driver_options(
+        text,
+        replace_fn=lambda tok: "xetex" if tok == "pdftex" else tok,
+        packages=_DRIVER_PACKAGES,
+    )
+    return new_text
 
 
 def _adapt_legacy_cjk_xetex(text: str) -> str:
@@ -477,7 +466,7 @@ def inject_xetex_cjk(
     r"""向主文件（或一跳 ``\input`` preamble）注入精简 ``ctex`` / ``xeCJK`` 支持。"""
     main_path = root / main if isinstance(main, str) else main
     blob = main_path.read_bytes()
-    if _tar_disguised(blob):
+    if is_tar_disguised(blob):
         raise InjectRejectError(reason="nontex")
     text = decode_tex(blob)
     new_text, info = _inject_cjk_text(text, mode=mode)

@@ -1,0 +1,1428 @@
+/* 内容块：文章的节奏、正文、出处标签，以及以文字为主的几种块。图在 charts.css。
+   每个 .block 是一个容器，里面的排法只看自己的宽度，不看窗口。 */
+
+.blocks {
+    container: article / inline-size;
+}
+
+/* 按 .block 的字号算好长度再往下传，里面字小的块才和正文一样宽 */
+@property --measure {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 600px;
+}
+@property --figure {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 760px;
+}
+
+.block {
+    container: block / inline-size;
+    /* 块所在的底色：表格固定列与图形描边要用它盖住后面的内容 */
+    --ground: var(--paper);
+    /* 安静的图形、坐标轴与虚线、图里的浅底。按屏幕的数值混：纸近乎纯黑时，
+       按 oklab 混出来的浅灰看不见 */
+    --mark: color-mix(in srgb, var(--ink) 30%, var(--ground));
+    --mark-strong: color-mix(in srgb, var(--ink) 66%, var(--ground));
+    --wash: color-mix(in srgb, var(--ink) 8%, var(--ground));
+    --measure: 38em;
+    /* 图不随正文的字号变宽变窄 */
+    --figure: calc(47.5em / var(--type-zoom, 1));
+    /* 正文放大时，标题和时间线跟着放大，否则比正文还小；图里的字不变，缩小时也都不变 */
+    --grow: max(1, var(--type-zoom, 1));
+    font: var(--body-weight) 1em / var(--type-line, 1.8) var(--font-read);
+    /* 窄处 15px，宽处 18px；「Aa」里放大几倍，这里就跟着放大几倍 */
+    font-size: max(
+        13px,
+        clamp(15px, round(12.4px + 0.83cqi, 1px), 18px) * var(--type-zoom, 1)
+    );
+    color: var(--ink);
+}
+:is(.ui-sheet, .ui-popover) .block {
+    --ground: var(--panel);
+}
+@container article (max-width: 560px) {
+    .block {
+        line-height: calc(var(--type-line, 1.8) - 0.1);
+    }
+}
+
+/* ---------- 块与块之间 ---------- */
+
+.block + .block {
+    margin-top: 1.6lh;
+}
+.block-prose + .block {
+    margin-top: 1lh;
+}
+.block-prose + .block-prose {
+    margin-top: 0.6lh;
+}
+.block :is(h3, h4, p, ul, ol, dl, dd, figure, blockquote) {
+    margin: 0;
+}
+.block figure {
+    max-width: var(--figure);
+}
+.block .ui-headline {
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
+}
+
+/* ---------- 正文 ---------- */
+
+:is(.bk-prose, .bk-callout) {
+    letter-spacing: var(--type-track, 0);
+}
+/* 放不下的标点挂到行外，右边才齐 */
+.bk-prose {
+    max-width: var(--measure);
+    overflow-wrap: break-word;
+    hanging-punctuation: allow-end;
+}
+/* 哪些段落可以两端对齐，由 even.ts 量过每一行再定 */
+.bk-prose .bk-even {
+    text-align: justify;
+}
+.bk-prose > * + * {
+    margin-top: 0.6lh !important;
+}
+.bk-prose > h3 + * {
+    margin-top: 0.35lh !important;
+}
+.block :is(.bk-prose, .bk-callout) strong {
+    font-weight: var(--type-weight-bold, 700);
+}
+/* 段里的小标题和后面的正文隔一个字；书名号自己带着半个字的空 */
+.bk-lead {
+    margin-inline-end: 0.9em;
+}
+.bk-lead.hollow {
+    margin-inline-end: 0.35em;
+}
+.bk-open {
+    margin-inline-start: -0.5em;
+}
+/* 整段英文：左对齐，自动断词 */
+.block :is(.bk-prose, .bk-callout) [lang|="en"] {
+    font-family: var(--font-read-en);
+    line-height: var(--type-line-en);
+    text-align: start;
+    text-wrap: pretty;
+    hyphens: auto;
+    -webkit-hyphenate-limit-before: 3;
+    -webkit-hyphenate-limit-after: 3;
+    -webkit-hyphenate-limit-lines: 2;
+}
+.block :is(.bk-prose, .bk-callout) :is(ul, ol) {
+    padding-left: 1.35em;
+}
+.block :is(.bk-prose, .bk-callout) li {
+    padding-left: 0.15em;
+}
+.block :is(.bk-prose, .bk-callout) li + li {
+    margin-top: 0.3lh;
+}
+.block :is(.bk-prose, .bk-callout) li::marker {
+    color: var(--ink-3);
+    font: 500 0.86em var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.block :is(.bk-prose, .bk-callout) a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(
+        in srgb,
+        var(--accent-text) 35%,
+        transparent
+    );
+    text-underline-offset: 0.22em;
+    hyphens: manual;
+}
+/* 中文没有斜体 */
+.block :is(.bk-prose, .bk-callout) em {
+    font-style: normal;
+    font-weight: 600;
+}
+/* 自成一格，两端对齐时里面的空格不跟着撑开 */
+.block code {
+    display: inline-block;
+    padding: 0.1em 0.32em;
+    border-radius: var(--radius-xs);
+    background: var(--fill-4);
+    font: calc(var(--type-code, 0.87) * 1em) var(--font-mono);
+    letter-spacing: 0;
+}
+.block pre {
+    padding: 0.8em 1em;
+    border-radius: var(--radius-sm);
+    background: var(--fill-4);
+}
+.block pre code {
+    display: block;
+    padding: 0;
+    background: none;
+    line-height: 1.6;
+}
+:is(.block, .bk-viewer) .katex {
+    font-size: calc(var(--type-math, 1.1) * 1em);
+    letter-spacing: 0;
+}
+.bk-display {
+    display: block;
+    margin: 0.25lh 0;
+}
+.block .bk-display .katex-display {
+    margin: 0;
+}
+.block .bk-display .katex {
+    font-size: calc(var(--type-math, 1.1) * 1em * var(--fit, 1));
+}
+
+/* 一行放不下、要横着滑的内容：没滑到头的那一边淡出，看得出后面还有 */
+@property --fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+.bk-slide {
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+}
+/* 淡出跟着滑动走，要 macOS 26 的浏览器；更早的系统不淡出，否则开头一直是淡的 */
+@supports (animation-timeline: scroll()) {
+    .bk-slide {
+        mask-image: linear-gradient(
+            90deg,
+            transparent,
+            #000 var(--fade-start) calc(100% - var(--fade-end)),
+            transparent
+        );
+        animation: bk-slide linear both;
+        animation-timeline: scroll(self inline);
+    }
+}
+@keyframes bk-slide {
+    from {
+        --fade-end: 32px;
+    }
+    10% {
+        --fade-start: 32px;
+    }
+    90% {
+        --fade-end: 32px;
+    }
+    to {
+        --fade-start: 32px;
+    }
+}
+
+/* 短说明只在词与词之间换行；一个词比整行还长时才拆 */
+.bk-words {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+}
+/* 后面有 wbr 时由它来换行。在间隙前面就断开的话，间隙会落到下一行的行首 */
+.bk-words .gap-e:has(+ wbr)::after {
+    content: "\2060";
+}
+
+/* ---------- 出处 ---------- */
+
+.bk-cite {
+    position: relative;
+    display: inline-flex;
+    gap: 0.35em;
+    max-width: 100%;
+    padding: 0 5px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: var(--fill-3);
+    color: var(--ink-2);
+    font: 500 11px/16px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    vertical-align: 0.1em;
+    white-space: nowrap;
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade);
+}
+/* 论文名太长时截断，题目在停留时的卡片里；页码总是写全 */
+.bk-cite-name {
+    overflow: hidden;
+    max-width: 14em;
+    text-overflow: ellipsis;
+}
+@container block (max-width: 420px) {
+    .bk-cite-name {
+        max-width: 9em;
+    }
+}
+/* 一个词和它后面的出处、标点写在同一行；一整行都放不下时标签才折下去，再放不下就截断论文名。
+   用行内块：写成 nowrap 的行内元素时，旁边有 <wbr> WebKit 会把前一个词画两遍。它外面
+   还包着一层 span，中西间隙加在那层上，落在断点前面，折到下一行时行首不会多出空 */
+.bk-keep {
+    display: inline-block;
+    max-width: 100%;
+    margin-inline-end: -0.5em;
+    text-align: start;
+    text-wrap: wrap;
+}
+/* WebKit 算这一小块要多宽时漏了中西文之间自动留的空，“16条。”后面的标签差一两个像素放不下，
+   折到下面，前一个词反而排到它后头。末尾添一截只在算宽度时占地方的空，用负边距收回来 */
+.bk-keep::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    max-width: 0%;
+}
+/* 窄栏里带着论文名的标签自己就要占一行，不把前面的词一起带下去 */
+:is(.bk-stats, .bk-flow-row, .bk-table) .bk-keep:has(.bk-cite-name) {
+    display: inline;
+    margin-inline-end: 0;
+}
+@container block (max-width: 479.9px) {
+    .bk-keep:has(.bk-cite-name) {
+        display: inline;
+        margin-inline-end: 0;
+    }
+}
+/* 格子里只有一个数时，宁可探进旁边的空里，也不把页码折下去 */
+.bk-table .bk-keep:not(:has(.bk-cite-name)) {
+    max-width: none;
+    white-space: nowrap;
+}
+/* 句号后面的半个字收掉大半，留一丝不让标签碰到它 */
+.bk-keep .squeeze:last-of-type {
+    margin-inline-end: -0.36em;
+}
+/* 出处和后面那句之间的空，比它和前一句之间的宽；落在行尾时自己消失 */
+.bk-gap {
+    word-spacing: 0.14em;
+}
+/* 字小，点击范围往外放一圈 */
+.bk-cite::after {
+    content: "";
+    position: absolute;
+    inset: -6px -3px;
+}
+.bk-cite:hover {
+    background: var(--fill-1);
+    color: var(--ink);
+}
+.bk-cite:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.bk-cite:is([aria-current], [data-lit]) {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+}
+/* 没找到出处的数 */
+.bk-missing {
+    text-decoration: underline dashed var(--ink-3);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.24em;
+}
+/* 数和引文对不上的出处 */
+.bk-mismatch {
+    outline: 1px dashed var(--ink-3);
+    outline-offset: -1px;
+    background: none;
+}
+/* 句子没找到出处：一句小字，不做成标签的样子 */
+.bk-cite.bk-missing,
+.bk-cite.bk-missing:hover {
+    padding: 0;
+    background: none;
+}
+.bk-cite.bk-missing:not(:hover) {
+    color: var(--ink-3);
+}
+
+.bk-cite-card {
+    width: min(380px, calc(100vw - 24px));
+    padding: 14px 16px 12px;
+    cursor: default;
+    text-align: left;
+    white-space: normal;
+}
+/* 原文截图按原大小摆，比文字卡片宽。底不透明，截图才和卡片融成一面 */
+.bk-cite-card:has(img) {
+    width: fit-content;
+    max-width: min(560px, calc(100vw - 24px));
+    background: var(--panel);
+}
+.bk-cite-card img {
+    display: block;
+    max-width: 100%;
+    max-height: 60vh;
+}
+.bk-cite-card :is(p, blockquote) {
+    margin: 0;
+}
+.bk-cite-paper {
+    margin-bottom: 6px !important;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.bk-cite-card blockquote {
+    color: var(--ink-3);
+    font:
+        400 14px/1.55 "TX Charter EN",
+        var(--font-paper);
+    hyphens: auto;
+}
+.bk-cite-card mark {
+    background: none;
+    color: var(--ink);
+    font-weight: 500;
+}
+/* 说到的那几个数 */
+.bk-cite-card mark > b {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
+}
+.bk-cite-zh {
+    margin-top: 8px !important;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline);
+    font: 400 14px/1.65 var(--font-read);
+}
+/* 引文所在的原表：三条横线，别的行写淡，引文那一行垫淡底，说到的数用强调色。表头和第一列
+   滑动时留在原处，底色就不能透明 */
+.bk-cite-card:has(.bk-origin) {
+    width: fit-content;
+    max-width: min(600px, calc(100vw - 24px));
+    overflow: hidden;
+    background: var(--panel);
+}
+.bk-cite-card:has(.bk-origin):popover-open {
+    display: flex;
+    flex-direction: column;
+}
+.bk-origin {
+    overflow: auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+}
+.bk-origin table {
+    width: 100%;
+    border-block: 1.5px solid var(--ink);
+    border-spacing: 0;
+    color: var(--ink-3);
+    font:
+        400 13px/1.4 "TX Charter EN",
+        var(--font-paper);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.bk-origin :is(th, td) {
+    max-width: 20em;
+    padding: 0.32em 0.7em;
+    font-weight: inherit;
+}
+.bk-origin .short {
+    white-space: nowrap;
+}
+.bk-origin thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+.bk-origin :is(th, .first) {
+    background: var(--panel);
+}
+.bk-origin .first:not([colspan]) {
+    position: sticky;
+    left: 0;
+}
+.bk-origin th {
+    vertical-align: bottom;
+}
+.bk-origin thead + tbody > :first-child > * {
+    border-top: 0.75px solid var(--ink);
+}
+.bk-origin .rule > * {
+    border-top: 0.75px solid var(--hairline);
+}
+.bk-origin .under {
+    border-bottom: 0.75px solid var(--ink-3);
+}
+.bk-origin .gap > td {
+    padding-block: 0;
+    line-height: 1.2;
+}
+.bk-origin .quoted > * {
+    --row: var(--fill-3);
+    background: linear-gradient(var(--row), var(--row)), var(--panel);
+    color: var(--ink);
+}
+.bk-origin .over {
+    color: var(--ink);
+    font-weight: 600;
+}
+.bk-origin .said {
+    color: var(--accent-text);
+    font-weight: 600;
+}
+.bk-origin .said > span {
+    margin-inline: -4px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--accent-soft);
+}
+.bk-cite-foot {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 8px;
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-ui);
+}
+.bk-cite-foot .ui-link {
+    flex: none;
+    font: 500 var(--text-note) var(--font-ui);
+}
+
+.block .bk-note {
+    margin-top: 10px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+/* 几行说明挨着写，读起来是一组 */
+.block .bk-note + .bk-note {
+    margin-top: 4px;
+}
+/* 连同「出处」两个字一起换行 */
+.bk-from {
+    display: inline-block;
+    max-width: 100%;
+}
+.bk-key > span + span {
+    margin-left: 14px;
+}
+.bk-key i {
+    margin-inline-end: 2px;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    font-style: normal;
+}
+.bk-key .bk-missing {
+    padding: 0;
+}
+.bk-absent {
+    color: var(--ink-3);
+}
+.bk-paper-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--hairline);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.24em;
+    cursor: default;
+}
+.bk-paper-link:hover {
+    text-decoration-color: currentColor;
+}
+.bk-paper-link:focus-visible {
+    outline: var(--ring);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+/* ---------- 关键数字 ---------- */
+
+.block .bk-stats h3 {
+    margin-bottom: 12px;
+}
+/* 每一项占三行，与同排的几项共用：数字、名字、对照各在一条线上 */
+.block .bk-stats ul {
+    --gap: 24px;
+    --columns: 3;
+    --column: calc(
+        (min(100cqi, var(--figure)) - (var(--columns) - 1) * var(--gap)) /
+            var(--columns)
+    );
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    column-gap: var(--gap);
+    margin-bottom: -20px;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-ui);
+}
+.block .bk-stats ul:is([data-count="2"], [data-count="4"]) {
+    --columns: 2;
+}
+.bk-stats li {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding: 9px 0 20px;
+    border-top: 1px solid var(--line-strong);
+}
+/* 大数字用比例数字：等宽的 1 两侧空太多，左边会对不齐 */
+.bk-stat {
+    font: 600 min(40px, calc(var(--column) / var(--widest))) / 46px
+        var(--font-ui);
+    white-space: nowrap;
+}
+.bk-stat .bk-missing {
+    text-underline-offset: 0.14em;
+}
+.bk-stat small {
+    margin-left: 0.1em;
+    font-weight: 600;
+    line-height: 0;
+}
+.plain > li > .bk-stat {
+    font: 600 var(--text-title) var(--font-ui);
+}
+/* 每个数字的对照也是小字，下面的说明离远一点，才不会读成第一个数字的 */
+.block .bk-stats ul + .bk-note {
+    margin-top: 18px;
+}
+.block .bk-stat-label {
+    margin-top: 4px;
+    font: 500 var(--text-body) var(--font-ui);
+}
+.block .bk-stat-note {
+    margin-top: 2px;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: balance;
+}
+/* 只有一个数字，或窄得放不下三栏：数字在左，说明在右 */
+.block .bk-stats ul[data-count="1"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 18px;
+}
+.bk-stats ul[data-count="1"] li {
+    grid-column: 1 / -1;
+    grid-template: auto auto / subgrid;
+    align-items: baseline;
+}
+.bk-stats ul[data-count="1"] .bk-stat {
+    grid-row: 1 / span 2;
+}
+@container block (max-width: 479px) {
+    .block .bk-stats ul[data-count="6"] {
+        --columns: 2;
+    }
+    .block .bk-stats ul:is([data-count="3"], [data-count="5"]) {
+        --column: 132px;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 18px;
+    }
+    .bk-stats ul:is([data-count="3"], [data-count="5"]) li {
+        grid-row: auto;
+        grid-column: 1 / -1;
+        grid-template: auto auto / subgrid;
+        align-items: baseline;
+        padding-bottom: 14px;
+    }
+    .bk-stats ul:is([data-count="3"], [data-count="5"]) .bk-stat {
+        grid-row: 1 / span 2;
+    }
+}
+@container block (min-width: 760px) {
+    .block .bk-stats ul[data-count="4"] {
+        --columns: 4;
+    }
+    .block .bk-stats ul[data-count="5"] {
+        --columns: 5;
+    }
+}
+
+/* ---------- 对照表 ---------- */
+
+.block .bk-table {
+    max-width: var(--figure);
+    font: 400 14px/21px var(--font-ui);
+}
+.block .bk-table h3 {
+    margin-bottom: 12px;
+}
+.bk-table-frame {
+    border-block: 1px solid var(--mark-strong);
+}
+.bk-table table {
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.bk-table :is(th, td) {
+    --under: var(--ground);
+    padding: 8px var(--gap) 8px 0;
+    text-align: left;
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+}
+.bk-table :is(th, td):last-child {
+    padding-right: 0;
+}
+/* 行名与列名折行时，几行差不多长 */
+.bk-table th {
+    text-wrap: balance;
+}
+.bk-table thead :is(th, td) {
+    padding-block: 7px;
+    border-bottom: 1px solid var(--line-strong);
+    font: 600 var(--text-body) var(--font-ui);
+    vertical-align: bottom;
+}
+.bk-table tbody th {
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.bk-table.wordy tbody tr + tr > * {
+    border-top: 1px solid var(--hairline);
+}
+.bk-table [data-align="right"] {
+    text-align: right;
+}
+.bk-table thead [data-align="right"] {
+    padding-right: calc(var(--gap) + var(--slot));
+}
+.bk-table thead [data-align="right"]:last-child {
+    padding-right: var(--slot);
+}
+.bk-table [data-align="center"] {
+    text-align: center;
+}
+.bk-table .best {
+    font-weight: 700;
+}
+/* 数字后面的页码标签另占一栏，有没有标签，数字都上下对齐 */
+.bk-slot {
+    display: inline-block;
+    box-sizing: border-box;
+    padding-inline-start: 4px;
+    text-align: left;
+}
+/* 突出的一行：底色往两边各探出一点，字仍和别的行对齐 */
+.bk-table tr.lead > * {
+    --under: color-mix(in srgb, var(--accent) 10%, var(--ground));
+    background: var(--under);
+    color: var(--ink);
+}
+.bk-table tr.lead > th {
+    font-weight: 600;
+}
+.bk-table-scroll:not(.slides) tr.lead > :first-child {
+    border-radius: 6px 0 0 6px;
+    box-shadow: -10px 0 0 var(--under);
+}
+.bk-table-scroll:not(.slides) tr.lead > :last-child {
+    border-radius: 0 6px 6px 0;
+    box-shadow: 10px 0 0 var(--under);
+}
+/* 左右滑动时行名留在原处，后面的字从它下面过去；右边没滑到头时淡出 */
+.bk-table-scroll.slides {
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+}
+.bk-table-scroll.slides,
+.bk-origin {
+    mask-image: linear-gradient(
+        90deg,
+        #000 calc(100% - var(--fade-end)),
+        transparent
+    );
+    animation: bk-table-slide linear both;
+    animation-timeline: scroll(self inline);
+}
+@keyframes bk-table-slide {
+    from,
+    92% {
+        --fade-end: 48px;
+    }
+    to {
+        --fade-end: 0px;
+    }
+}
+.bk-table .slides .bk-stub {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: linear-gradient(
+        90deg,
+        var(--under) calc(100% - var(--gap)),
+        transparent
+    );
+}
+:is(.bk-table-scroll, .bk-data):focus-visible {
+    outline: var(--ring);
+    outline-offset: 3px;
+}
+.block .bk-table-slide {
+    margin-top: 6px;
+}
+.bk-mark {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 6px;
+    white-space: nowrap;
+}
+.bk-mark i {
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--mark-strong);
+    border-radius: 50%;
+}
+.bk-mark[data-mark="yes"] i {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+.bk-mark[data-mark="partial"] i {
+    border-color: var(--ink);
+    background: linear-gradient(90deg, var(--ink) 50%, transparent 50%);
+}
+.bk-mark[data-mark="no"] {
+    color: var(--ink-2);
+}
+
+/* 很窄时的一项：几篇上下排 */
+.bk-table-card {
+    padding-top: 14px;
+    border-top: 1px solid var(--line-strong);
+}
+.bk-table-card + .bk-table-card {
+    margin-top: 16px;
+}
+.block .bk-table-card h4 {
+    margin-bottom: 8px;
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.bk-table-card.lead h4::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 0.12em;
+}
+/* 名字一列、内容一列，各项对齐；名字太长时最多占三分之一多 */
+.bk-table-card dl {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    gap: 4px 14px;
+}
+.bk-table-card dl > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+}
+.bk-table-card dt {
+    color: var(--ink-2);
+}
+
+/* 图的数据表，样式比对照表更素 */
+.bk-data {
+    max-height: 420px;
+    margin-top: 10px;
+    overflow: auto;
+}
+.bk-data table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 400 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.bk-data :is(th, td) {
+    padding: 6px 14px 6px 0;
+    border-bottom: 1px solid var(--hairline);
+    font-weight: 400;
+    text-align: left;
+}
+.bk-data thead th {
+    position: sticky;
+    top: 0;
+    background: var(--ground);
+    color: var(--ink-2);
+    font-weight: 600;
+}
+
+/* ---------- 时间线 ---------- */
+
+.bk-timeline {
+    /* 日期与事件名那一行多高，圆点和竖线按它对齐 */
+    --row: calc(24px * var(--grow));
+    max-width: var(--measure) !important;
+}
+.block .bk-timeline ol {
+    margin-top: 14px;
+    padding: 0;
+    list-style: none;
+}
+.bk-timeline li {
+    --rise: calc(var(--pace, 0) * 34px);
+    position: relative;
+    display: grid;
+    grid-template-columns: 4.9em 11px minmax(0, 1fr);
+    column-gap: 14px;
+    padding: var(--rise) 0 16px;
+    font-size: calc(13px * var(--grow));
+}
+.bk-timeline li:first-child {
+    --rise: 0px;
+}
+.bk-timeline li:last-child {
+    padding-bottom: 0;
+}
+.bk-timeline time {
+    color: var(--ink-2);
+    font: 500 1em / var(--row) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.bk-timeline li > i {
+    width: 7px;
+    height: 7px;
+    margin: calc((var(--row) - 7px) / 2) 2px;
+    border-radius: 50%;
+    background: var(--mark-strong);
+    box-shadow: 0 0 0 3px var(--ground);
+    z-index: 1;
+}
+.bk-timeline li::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(4.9em + 14px + 5px);
+    width: 1px;
+    background: var(--line-strong);
+}
+.bk-timeline li:first-child::before {
+    top: calc(var(--row) / 2);
+}
+.bk-timeline li:last-child::before {
+    bottom: auto;
+    height: calc(var(--rise) + var(--row) / 2);
+}
+.block .bk-event {
+    font: 600 calc(15px * var(--grow)) / var(--row) var(--font-ui);
+}
+.bk-timeline .bk-event-text {
+    margin-top: 2px;
+    color: var(--ink-2);
+    font-size: calc(15px * var(--grow));
+    line-height: 1.7;
+}
+
+/* ---------- 谱系树：放得下时从左到右，放不下缩进成提纲 ---------- */
+
+.block .bk-tree > ul {
+    margin-top: 14px;
+}
+.bk-tree ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.bk-tree li {
+    --wire: 1px solid var(--line-strong);
+    position: relative;
+}
+.bk-twig {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.bk-twig-text {
+    display: grid;
+    min-width: 0;
+}
+.bk-twig b {
+    font: 500 14px/21px var(--font-ui);
+    text-wrap: balance;
+}
+.bk-twig[data-depth="0"] b {
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.bk-twig small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+/* 展开时按钮只在指到这一支时出现，收起后数目留在名字后面 */
+.bk-fold {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill-3);
+    color: var(--ink-2);
+    font: 500 11px/18px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    vertical-align: 1px;
+    opacity: 0;
+    cursor: default;
+    transition: opacity var(--fade);
+}
+.bk-twig:hover .bk-fold,
+.bk-fold:is(.folded, :focus-visible) {
+    opacity: 1;
+}
+.bk-fold:hover {
+    background: var(--fill-1);
+}
+
+/* 整棵树共用一套列，同一层左边对齐。每层最多占一份，写得短的收到字宽 */
+.bk-tree.spread > ul {
+    display: grid;
+    grid-template-columns: repeat(
+        var(--levels),
+        fit-content(
+            calc(
+                (
+                        min(100cqi, var(--figure)) - (var(--levels) - 1) *
+                            var(--gap)
+                    ) /
+                    var(--levels)
+            )
+        )
+    );
+    column-gap: var(--gap);
+}
+.bk-tree.spread li,
+.bk-tree.spread li > ul {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+}
+.bk-tree.spread li {
+    grid-column: 1 / -1;
+    padding: 5px 0;
+}
+.bk-tree.spread li > ul {
+    position: relative;
+    grid-column: 2 / -1;
+}
+/* 父节点的字到主干：先补齐这一列，再过半个间隔 */
+.bk-tree.spread .bk-twig:has(+ ul)::after {
+    content: "";
+    flex: 1;
+    position: relative;
+    top: 0.5px;
+    margin-left: 10px;
+    border-top: var(--wire);
+}
+.bk-tree.spread li > ul::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: calc(-1 * var(--gap));
+    width: calc(var(--gap) - 20px);
+    border-top: var(--wire);
+}
+/* 从名字移到主干上的按钮，中间不断 */
+.bk-tree.spread .bk-twig:has(+ ul)::before {
+    content: "";
+    position: absolute;
+    inset: 0 calc(-1 * var(--gap)) 0 0;
+}
+/* 展开着的按钮骑在主干上，不占名字后面的地方 */
+.bk-tree.spread .bk-fold:not(.folded) {
+    position: absolute;
+    top: calc(50% - 9px);
+    right: calc(20px - var(--gap) - 9px);
+    z-index: 1;
+    margin: 0;
+    background: linear-gradient(var(--fill-3), var(--fill-3)) var(--ground);
+}
+/* 每个子节点自己画主干的一段和拐进来的弯 */
+.bk-tree.spread li > ul > li::before,
+.bk-tree.spread li > ul > li::after {
+    content: "";
+    position: absolute;
+    left: -20px;
+    width: 14px;
+    box-sizing: border-box;
+}
+.bk-tree.spread li > ul > li::before {
+    top: 0;
+    bottom: 0;
+    border-left: var(--wire);
+}
+.bk-tree.spread li > ul > li::after {
+    top: 50%;
+    border-top: var(--wire);
+}
+.bk-tree.spread li > ul > li:first-child::before {
+    top: 50%;
+    border-top: var(--wire);
+    border-top-left-radius: 9px;
+}
+.bk-tree.spread li > ul > li:last-child::before {
+    bottom: 50%;
+    border-bottom: var(--wire);
+    border-bottom-left-radius: 9px;
+    margin-bottom: -1px;
+}
+.bk-tree.spread li > ul > li:is(:first-child, :last-child)::after {
+    display: none;
+}
+.bk-tree.spread li > ul > li:only-child::before {
+    top: 50%;
+    bottom: auto;
+    border: 0;
+    border-top: var(--wire);
+    border-radius: 0;
+}
+
+.bk-tree:not(.spread) li > ul {
+    margin-left: 22px;
+}
+.bk-tree:not(.spread) li > ul > li {
+    padding-top: 7px;
+}
+.bk-tree:not(.spread) li > ul > li::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -15px;
+    width: 10px;
+    height: 18px;
+    box-sizing: border-box;
+    border-left: var(--wire);
+    border-bottom: var(--wire);
+    border-bottom-left-radius: 7px;
+}
+.bk-tree:not(.spread) li > ul > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -15px;
+    border-left: var(--wire);
+}
+
+/* ---------- 论文清单 ---------- */
+
+.bk-papers h3 {
+    margin-bottom: 4px !important;
+}
+.bk-papers > div {
+    max-width: var(--figure);
+}
+/* 为什么选它，这句话要读得完 */
+.bk-papers .paper-lockup-note {
+    display: block;
+}
+
+/* ---------- 摘录 ---------- */
+
+.block .bk-quote {
+    max-width: var(--measure);
+}
+.bk-quote blockquote {
+    font:
+        400 1em/1.6 "TX Charter EN",
+        var(--font-paper);
+    text-wrap: pretty;
+    hanging-punctuation: first last;
+}
+.bk-quote blockquote p::before {
+    content: "“";
+}
+.bk-quote blockquote p::after {
+    content: "”";
+}
+.block .bk-quote-zh {
+    margin-top: 0.35lh;
+    color: var(--ink-2);
+}
+.block .bk-quote figcaption {
+    margin-top: 0.35lh;
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+@container block (min-width: 700px) {
+    .block .bk-quote.paired {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 36px;
+        max-width: var(--figure);
+    }
+    .block .bk-quote.paired .bk-quote-zh {
+        margin-top: 0;
+    }
+    .bk-quote.paired figcaption {
+        grid-column: 1 / -1;
+    }
+}
+
+/* ---------- 提示：旁注的样子，不用色条和图标 ---------- */
+
+.bk-callout {
+    display: grid;
+    gap: 2px 20px;
+    max-width: var(--measure);
+    padding: 0.5lh 0;
+    border-block: 1px solid var(--line-strong);
+    font-size: max(15px, 0.9em);
+}
+.block .bk-tone {
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+/* 连着几条提示共用中间的线 */
+.block-callout + .block-callout {
+    margin-top: 0;
+}
+.block-callout + .block-callout .bk-callout {
+    border-top: 0;
+}
+.bk-callout[data-tone="warning"] .bk-tone {
+    color: var(--danger);
+}
+.block .bk-callout h3 {
+    font: 600 calc(15px * var(--grow)) / 1.47 var(--font-ui);
+}
+.block .bk-callout h3 + * {
+    margin-top: 2px;
+}
+@container block (min-width: 520px) {
+    .bk-callout {
+        grid-template-columns: 4.6em minmax(0, 1fr);
+    }
+    .bk-tone {
+        padding-top: 4px;
+    }
+}
+
+/* ---------- 公式 ---------- */
+
+.block .bk-equation {
+    max-width: var(--measure);
+}
+.bk-formula {
+    margin-inline: -4px;
+    padding: 0.55lh 4px 0.45lh;
+}
+.block .bk-formula .katex-display {
+    margin: 0;
+}
+.block .bk-formula .katex {
+    font-size: calc(1.28em * var(--fit, 1));
+}
+.bk-formula [class*="bk-t"] {
+    border-radius: 3px;
+    transition:
+        color var(--fade),
+        background-color var(--fade),
+        box-shadow var(--fade);
+}
+.bk-formula .katex-html {
+    transition: color var(--fade);
+}
+.bk-equation.aimed .bk-formula .katex-html {
+    color: color-mix(in oklab, var(--ink) 40%, var(--ground));
+}
+.bk-equation .bk-formula [class*="bk-t"].on {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    color: var(--accent-text);
+}
+.block .bk-terms {
+    display: grid;
+    gap: 0 28px;
+    padding: 0;
+    list-style: none;
+}
+.bk-terms button {
+    display: grid;
+    grid-template-columns: minmax(3.2em, auto) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 400 14px/21px var(--font-ui);
+    text-align: left;
+    cursor: default;
+    transition: color var(--fade);
+}
+.bk-terms button > span:first-child {
+    color: var(--ink);
+}
+.bk-terms button.on,
+.bk-terms button.on > span:first-child {
+    color: var(--accent-text);
+}
+.bk-terms button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+    border-radius: 4px;
+}
+/* 四个以上才分两栏：三个分两栏会剩下一个落单 */
+@container block (min-width: 560px) {
+    .block .bk-terms:has(> :nth-child(4)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.block .bk-equation-text {
+    margin-top: 0.35lh;
+    color: var(--ink-2);
+    font-size: max(15px, 0.9em);
+}
+
+/* ---------- 论文原图 ---------- */
+
+.block .bk-figure h3 {
+    margin-bottom: 12px;
+}
+.bk-figure-images {
+    display: grid;
+    gap: 12px;
+}
+.bk-figure-images > div {
+    display: flex;
+    gap: 12px;
+}
+.bk-figure-images button {
+    flex: none;
+    max-width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--ground);
+    cursor: zoom-in;
+    transition: box-shadow var(--fade);
+}
+.bk-figure-images button:hover {
+    box-shadow: 0 0 0 1px var(--line-strong);
+}
+.bk-figure-images button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 2px;
+}
+.bk-figure-images img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: min(var(--h), 75vh);
+    object-fit: contain;
+}
+.block .bk-figure-none {
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.bk-caption {
+    margin-top: 10px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.bk-caption b {
+    color: var(--ink);
+    font-weight: 600;
+}
+.bk-caption .bk-swap-text {
+    color: var(--ink-3);
+}
+
+.bk-viewer {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: color-mix(in oklab, var(--paper) 94%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    color: var(--ink);
+}
+.bk-viewer:not([open]) {
+    display: none;
+}
+.bk-viewer::backdrop {
+    background: none;
+}
+.bk-viewer-stage {
+    container-type: size;
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    overflow: hidden;
+    cursor: zoom-out;
+}
+/* 整张都看得见；小图放大到窗口的六成 */
+.bk-viewer-stage img {
+    --rim: 16px;
+    width: min(
+        100cqw,
+        (100cqh - 2 * var(--rim)) * var(--ratio) + 2 * var(--rim),
+        max(var(--own), 60cqw)
+    );
+    height: auto;
+    padding: var(--rim);
+    border-radius: var(--radius-sm);
+    background: #fff;
+    box-shadow: var(--lift-2);
+    cursor: zoom-in;
+    -webkit-user-drag: none;
+}
+/* 浅色里是一张白纸；深色里没有纸，图直接浮在底上 */
+.bk-viewer-stage img[data-look="white"] {
+    mix-blend-mode: normal;
+}
+.bk-viewer-stage img[data-look="night"] {
+    background: #000;
+    box-shadow: none;
+}
+.bk-viewer-stage.zoomed img {
+    cursor: grab;
+}
+.bk-viewer-stage.zoomed img:active {
+    cursor: grabbing;
+}
+.bk-viewer-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 0 28px 20px;
+}
+.bk-viewer-foot .bk-caption {
+    max-width: 60em;
+    max-height: 22vh;
+    margin: 0;
+    overflow: auto;
+}
+.bk-viewer-foot .bk-caption p {
+    margin: 0;
+}

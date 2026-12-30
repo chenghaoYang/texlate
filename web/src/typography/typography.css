@@ -1,0 +1,397 @@
+/* 排版设置的控件，「Aa」面板与设置页共用。 */
+
+/* ---------- 可选的小样 ---------- */
+
+.ty-choice {
+    position: relative;
+    display: block;
+    min-width: 0;
+    cursor: default;
+}
+.ty-choice input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    outline: none;
+}
+.ty-choice > span {
+    transition: scale var(--spring-quick);
+}
+.ty-choice:active > span {
+    scale: 0.97;
+}
+
+/* 预设卡片：底色是那套预设的纸，字是它自己的字 */
+.ty-presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.ty-card {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    height: 74px;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--page-bg-color);
+    box-shadow: 0 0 0 0.5px var(--hairline);
+    color: var(--page-fg);
+    text-align: center;
+    text-autospace: normal;
+    white-space: nowrap;
+}
+.ty-card strong {
+    font: var(--card-weight) calc(17px * var(--card-scale)) / 25px
+        var(--card-head);
+}
+.ty-card span {
+    font: var(--card-text-weight) calc(12px * var(--card-scale)) / 17px
+        var(--card-text);
+}
+.ty-card small {
+    margin-top: -2px;
+    color: var(--page-fg-2);
+    font: 400 11px/14px var(--card-latin);
+}
+.ty-choice:hover .ty-card,
+.ty-choice:hover .ty-dot {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.ty-choice input:checked + :is(.ty-card, .ty-dot, .ty-font) {
+    box-shadow:
+        0 0 0 2px var(--glass-thick),
+        0 0 0 4px var(--accent);
+}
+.ty-choice input:focus-visible + :is(.ty-card, .ty-dot, .ty-font) {
+    box-shadow:
+        0 0 0 2px var(--glass-thick),
+        0 0 0 4px var(--accent),
+        0 0 0 7px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* 字体搭配：汉字写名字，下面是配的西文 */
+.ty-fonts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.ty-font {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    height: 50px;
+    border-radius: var(--radius-sm);
+    background: var(--fill-3);
+    white-space: nowrap;
+}
+.ty-font strong {
+    font: 400 calc(15px * var(--card-scale)) / 21px var(--card-text);
+}
+.ty-font small {
+    color: var(--ink-2);
+    font: 400 11px/14px var(--card-latin);
+}
+
+.ty-note {
+    margin: 0;
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+/* 纸色 */
+.ty-papers {
+    display: grid;
+    gap: 6px;
+}
+.ty-dots {
+    display: grid;
+    grid-template-columns: repeat(8, 28px);
+    justify-content: space-between;
+    row-gap: 10px;
+}
+.ty-dot {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--page-bg-color);
+    box-shadow: 0 0 0 0.5px var(--hairline);
+    color: var(--page-fg);
+    font: 500 13px/1 var(--font-read);
+}
+
+/* ---------- 字号 ---------- */
+
+.ty-size {
+    display: grid;
+    grid-template-columns: 1fr 56px 1fr;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+}
+.ty-size button {
+    height: var(--control-lg);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 500 13px/1 var(--font-ui);
+    cursor: default;
+}
+.ty-size button:first-child {
+    border-radius: 18px 0 0 18px;
+}
+.ty-size button:last-child {
+    border-radius: 0 18px 18px 0;
+    font-size: 20px;
+}
+.ty-size button:nth-child(2) {
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.ty-size button:hover:not(:disabled) {
+    background: var(--fill-3);
+}
+.ty-size button:active:not(:disabled) {
+    background: var(--fill-2);
+}
+.ty-size button:disabled {
+    color: var(--ink-3);
+    opacity: 0.5;
+}
+
+/* ---------- 一行一项 ---------- */
+
+.ty-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-3);
+    min-height: 36px;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ty-row output {
+    color: var(--ink-2);
+}
+/* 默认值处有一道刻痕，拖过去看得见。滑块宽 26，两端各让出半个 */
+.ty-amount {
+    /* 滑杆从哪里开始、有多宽 */
+    --from: 0px;
+    --rail: 100%;
+    position: relative;
+    padding-block: 5px;
+}
+.ty-amount::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 3px;
+    left: calc(var(--from) + 13px + (var(--rail) - 26px) * var(--mark));
+    width: 1.5px;
+    height: 4px;
+    border-radius: 1px;
+    background: var(--ink-3);
+    translate: -50%;
+}
+
+/* ---------- 面板 ---------- */
+
+.type-panel {
+    width: 360px;
+}
+.ty-panel {
+    display: grid;
+    gap: var(--gap-3);
+}
+.ty-panel > .segmented {
+    width: 100%;
+}
+.ty-panel > .segmented .segmented-item {
+    flex: 1 1 auto;
+    padding: 0 6px;
+}
+.ty-panel > :is(header, footer) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+}
+.ty-panel > footer {
+    margin-bottom: -4px;
+}
+.ty-panel > header {
+    margin-top: -4px;
+}
+.ty-turn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    margin-inline: -8px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--ink);
+    font: 500 var(--text-body) var(--font-ui);
+    cursor: default;
+}
+.ty-turn:hover {
+    background: var(--fill-3);
+}
+.ty-panel > header .ty-turn {
+    font-weight: 600;
+}
+.ty-group {
+    display: grid;
+    padding-block-start: var(--gap-2);
+    border-block-start: 0.5px solid var(--hairline);
+}
+
+/* ---------- 设置页 ---------- */
+
+.ty-settings {
+    display: grid;
+    gap: 18px;
+}
+.ty-settings > div:last-child > * {
+    border-block-start: 1px solid var(--hairline);
+}
+.ty-settings .ty-row,
+.ty-settings .ui-switch {
+    min-height: 46px;
+}
+.ty-settings .ty-presets {
+    gap: 12px;
+}
+.ty-settings .ty-card {
+    height: 88px;
+}
+.ty-settings .ty-size {
+    width: 190px;
+}
+.ty-settings .ty-size button {
+    height: 32px;
+}
+/* 名字、滑杆和数值排在一行，滑杆右缘与上下几行的控件错开一个数值的宽度 */
+.ty-settings .ty-amount {
+    --rail: 250px;
+    --from: calc(100% - 250px - 84px - var(--gap-3));
+    padding-block: 12px;
+}
+.ty-settings .ty-amount::after {
+    inset-block-end: 10px;
+}
+.ty-settings .ty-amount .ui-slider {
+    grid-template-columns: minmax(0, 1fr) 250px 84px;
+}
+.ty-settings .ty-amount .ui-slider input {
+    grid-area: 1 / 2;
+}
+.ty-settings .ty-amount .ui-slider output {
+    grid-area: 1 / 3;
+    text-align: end;
+}
+.ty-settings section {
+    padding-block: 14px 16px;
+}
+.ty-settings section > h3 {
+    margin: 0 0 10px;
+    font: 400 var(--text-body) var(--font-ui);
+}
+.ty-settings section > p {
+    margin: 12px 0 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.ty-settings .ty-papers .ty-row {
+    min-height: 0;
+    margin-block-end: 4px;
+}
+.ty-settings .ty-dots {
+    grid-template-columns: repeat(auto-fill, 28px);
+    justify-content: start;
+    gap: 10px 13px;
+}
+
+/* 样张：一页论文缩到八成，下边切掉，像还没翻到底 */
+.ty-sample {
+    block-size: 236px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    background: var(--page-bg-color);
+    box-shadow: 0 0 0 0.5px var(--hairline);
+    color: var(--page-fg);
+    font: var(--type-weight) calc(var(--type-size) * 0.8) / 1 var(--font-read);
+    letter-spacing: var(--type-track);
+    text-autospace: normal;
+    line-break: strict;
+    font-synthesis: none;
+}
+.ty-sample[data-scheme="dark"] {
+    font-weight: var(--type-weight-night);
+    -webkit-font-smoothing: antialiased;
+}
+.ty-sample > div {
+    inline-size: min(100% - 48px, var(--type-measure) * 1em);
+    margin-inline: auto;
+    padding-block-start: 26px;
+    hanging-punctuation: first allow-end;
+    line-height: round(nearest, calc(var(--type-line) * 1em), 1px);
+}
+.ty-sample h3 {
+    margin: 0 0 0.6em;
+    font: var(--type-weight-head) 1.3em / 1.4 var(--type-head);
+}
+.ty-sample p {
+    margin: 0;
+}
+.ty-sample p[lang="zh"] {
+    text-align: justify;
+    text-indent: calc(var(--type-indent) * 1em);
+}
+.ty-sample[data-align="start"] p {
+    text-align: start;
+}
+.ty-sample[data-align="justify"] p[lang="en"] {
+    text-align: justify;
+}
+.ty-sample div > div + div {
+    margin-block-start: calc(var(--type-gap) * 1lh);
+}
+.ty-sample [lang="en"] {
+    font-family: var(--font-read-en);
+}
+.ty-sample p[lang="en"] {
+    line-height: round(nearest, calc(var(--type-line-en) * 1em), 1px);
+    hyphens: var(--type-hyphens);
+    text-wrap: pretty;
+}
+.ty-sample[data-view="zh"] [lang="en"],
+.ty-sample[data-view="en"] [lang="zh"] {
+    display: none;
+}
+.ty-sample:is([data-view="pair"], [data-view="side"]) {
+    --type-gap: 0.8;
+    --type-indent: 0;
+}
+.ty-sample:is([data-view="pair"], [data-view="side"]) [lang="en"] {
+    color: var(--page-fg-2);
+    font-size: calc(var(--type-second) * 1em);
+}
+.ty-sample:is([data-view="pair"], [data-view="side"]) h3 [lang="en"] {
+    display: none;
+}
+.ty-sample[data-view="pair"] p[lang="en"] {
+    margin-block-start: 0.35em;
+}
+.ty-sample[data-view="side"] > div {
+    inline-size: calc(100% - 48px);
+}
+.ty-sample[data-view="side"] div > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2em;
+    align-items: first baseline;
+}

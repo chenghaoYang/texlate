@@ -4,7 +4,7 @@
 //   2. readerStore refsSig 稳定性（单段重译不清空 refMeta、不重打 POST /api/refs/lookup）
 //   3. HtmlPane buildCiteUsageMapCached WeakMap 缓存（500 段仅重解析变动 1 段）
 //   4. taskStore / mergeRichTask：error.message 防截断保护、pollListWanted 单批归并保引用、taskByArxiv O(1) 索引
-//   5. home/health fetchHealthShared 并发去重（finally 释放，绝不永久缓存失败）
+//   5. stores/health askHealth 并发去重（失败不缓存，下次照样再问）
 //   6. App.tsx prefetchReader 幂等按需预取
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,23 +14,26 @@ import {
     api,
     ApiError,
     type DualChunk,
+    type Health,
     type ReaderInfo,
     type TaskSnapshot,
 } from "../api/client";
-import { createHomeHealth, fetchHealthShared } from "../home/health";
 import { buildCiteUsageMapCached } from "../reader/panes/HtmlPane";
 import { createReaderStore, mergeRichTask } from "../reader/state/readerStore";
+import { askHealth, health } from "../stores/health";
 import { settingsStore } from "../stores/settings";
 import { mergeTaskError, POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { snap } from "./fakes";
 
-const localHealth = {
+const localHealth: Health = {
     ok: true,
     version: "1.0",
     commit: "abc",
     started_at: "2026-01-01T00:00:00Z",
     data_dir: "/tmp",
     compilers: { babeldoc: true, "hjfy-pdflatex": true, xelatex: true },
+    agents: ["claude"],
+    finder: true,
 };
 
 function deferred<T>() {
@@ -50,8 +53,8 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
-describe("1. readerStore 并发双流 loadReader()", () => {
-    it("api.reader 与 api.files 并行启动；info 抢在 files/dual.json 前落位且 loadReader 仍等齐双流", async () => {
+describe("1. readerStore 并发装载与懒拉 manifest", () => {
+    it("启动期不再急切请求 api.files；reader 返回 dual_url 即直拉 dual.json，ensureManifest() 按需懒拉", async () => {
         const readerDef = deferred<ReaderInfo>();
         const filesDef = deferred<{
             artifacts: Record<string, { sha256?: string; url: string }>;
@@ -68,7 +71,10 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             snap("t_par", { status: "done", published_rev: 1 }),
         );
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
-        vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
+        const settingsSpy = vi
+            .spyOn(settingsStore, "refresh")
+            .mockResolvedValue(undefined);
+        vi.spyOn(api, "putPosition").mockResolvedValue(undefined as never);
         vi.spyOn(globalThis, "fetch").mockReturnValue(dualDef.promise);
 
         let dispose!: () => void;
@@ -78,17 +84,20 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             store = createReaderStore({ taskId: () => "t_par" });
         });
 
-        // 冷启动即并行发出 api.snapshot / api.reader / api.files（无需串行等待）
+        // 冷启动仅发出 api.snapshot / api.reader，不打冗余 api.files 或 settings.refresh
         expect(readerSpy).toHaveBeenCalledTimes(1);
-        expect(filesSpy).toHaveBeenCalledTimes(1);
+        expect(filesSpy).not.toHaveBeenCalled();
+        expect(settingsSpy).not.toHaveBeenCalled();
 
-        // Stream A 先完成：info 与 reading 立即生效，不被 Stream B 阻塞
+        // reader 返回后 info / reading 立即生效，并直接按 dual_url 拉取 dual.json
         readerDef.resolve({
             view: "pdf",
             alignment: { kind: "pages" },
             documents: {
                 original: { url: "/en.pdf", version: "v1", pages: 2 },
+                translated: { url: "/zh.pdf", version: "v1", pages: 2 },
             },
+            dual_url: "/api/files/t_par/dual.json?version=abc123",
             reading: { mode: "translated", zoom: "125%", sync: false },
         });
         await vi.waitFor(() => {
@@ -97,13 +106,10 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             expect(store.zoom()).toBe("125%");
             expect(store.syncing()).toBe(false);
         });
-        // Stream B 尚未结案，dual 仍为 undefined
+        // PDF 视图在首屏落地（pdfSettled）前不拉 dual.json，避免抢占连接池
         expect(store.dual()).toBeUndefined();
-
-        // Stream B 完成：dual 就绪，且未重复请求 api.reader
-        filesDef.resolve({
-            artifacts: { dual_json: { sha256: "abc123", url: "/dual.json" } },
-        });
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+        store.setPdfSettled(true);
         await vi.waitFor(() =>
             expect(globalThis.fetch).toHaveBeenCalledTimes(1),
         );
@@ -122,17 +128,72 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             expect(store.dual()?.chunks?.[0]?.zh).toBe("你好"),
         );
         expect(readerSpy).toHaveBeenCalledTimes(1);
+        expect(filesSpy).not.toHaveBeenCalled();
+
+        // 打开下载菜单时按需懒拉 api.files，且幂等去重
+        store.ensureManifest();
+        store.ensureManifest();
+        expect(filesSpy).toHaveBeenCalledTimes(1);
+        filesDef.resolve({
+            artifacts: { dual_json: { sha256: "abc123", url: "/dual.json" } },
+        });
+        await vi.waitFor(() =>
+            expect(store.manifest()?.artifacts["dual_json"]?.sha256).toBe(
+                "abc123",
+            ),
+        );
 
         dispose();
     });
 
+    it("冷启动 /api/tasks 先于 snapshot 返回时认领在途 reader 请求，不重复发第 2 次 api.reader", async () => {
+        const snapDef = deferred<TaskSnapshot>();
+        const readerDef = deferred<ReaderInfo>();
+        vi.spyOn(api, "snapshot").mockReturnValue(snapDef.promise);
+        const readerSpy = vi
+            .spyOn(api, "reader")
+            .mockReturnValue(readerDef.promise);
+        vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response(JSON.stringify({ chunks: [] }), { status: 200 }),
+        );
+
+        let dispose!: () => void;
+        let store!: ReturnType<typeof createReaderStore>;
+        createRoot((d) => {
+            dispose = d;
+            store = createReaderStore({ taskId: () => "t_dedup_boot" });
+        });
+        expect(readerSpy).toHaveBeenCalledTimes(1);
+
+        // 模拟 App.tsx 的 /api/tasks 先行返回终态快照
+        taskStore.upsert(
+            snap("t_dedup_boot", { status: "done", published_rev: 1 }),
+        );
+        await Promise.resolve();
+        expect(readerSpy).toHaveBeenCalledTimes(1);
+
+        readerDef.resolve({
+            view: "pdf",
+            alignment: { kind: "pages" },
+            documents: {},
+            dual_url: "/api/files/t_dedup_boot/dual.json?version=v1",
+        });
+        snapDef.resolve(
+            snap("t_dedup_boot", { status: "done", published_rev: 1 }),
+        );
+        await vi.waitFor(() => expect(store.info()?.view).toBe("pdf"));
+        expect(readerSpy).toHaveBeenCalledTimes(1);
+        dispose();
+    });
+
     it("preserveReading 重载失败时保留既有 dual，首载失败时落 null 防卡 loading", async () => {
-        vi.spyOn(api, "reader").mockResolvedValue({
+        vi.spyOn(api, "reader").mockImplementation(async () => ({
             view: "html",
             alignment: { kind: "pages" },
             documents: {},
             reading: { mode: "original", zoom: "75%" },
-        });
+        }));
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "snapshot").mockResolvedValue(
             snap("t_keep_dual", { status: "done", published_rev: 1 }),
@@ -163,7 +224,9 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             revKey: "rev:1:done",
             skipSnapshot: true,
         });
-        expect(store.dual()?.chunks?.[0]?.zh).toBe("甲");
+        await vi.waitFor(() =>
+            expect(store.dual()?.chunks?.[0]?.zh).toBe("甲"),
+        );
 
         store.setMode("split");
         await store.loadReader({
@@ -171,7 +234,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             revKey: "rev:2:done",
             skipSnapshot: true,
         });
-        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
         // 既有 dual 不被清空，阅读模式也保留
         expect(store.dual()?.chunks?.[0]?.zh).toBe("甲");
         expect(store.mode()).toBe("split");
@@ -192,11 +255,11 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             revKey: "rev:1:done",
             skipSnapshot: true,
         });
-        expect(store2.dual()).toBeNull();
+        await vi.waitFor(() => expect(store2.dual()).toBeNull());
         dispose2();
     });
 
-    it("boot() 命中已缓存终态任务时直接并行拉 reader/files/snapshot，不串行等 snapshot", async () => {
+    it("boot() 命中已缓存终态任务时直接并行拉 reader/snapshot，不打冗余 api.files", async () => {
         taskStore.upsert(
             snap("t_cached_done", { status: "done", published_rev: 3 }),
         );
@@ -211,7 +274,6 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             .spyOn(api, "files")
             .mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
-        vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(null, { status: 404 }),
         );
@@ -223,10 +285,10 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             store = createReaderStore({ taskId: () => "t_cached_done" });
         });
 
-        // snapshot 尚未返回，reader 与 files 已经发出
+        // snapshot 尚未返回，reader 已经发出，且未急切拉 api.files
         await vi.waitFor(() => {
             expect(readerSpy).toHaveBeenCalledTimes(1);
-            expect(filesSpy).toHaveBeenCalledTimes(1);
+            expect(filesSpy).not.toHaveBeenCalled();
             expect(store.info()?.view).toBe("pdf");
         });
 
@@ -236,7 +298,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         dispose();
     });
 
-    it("冷启动未命中缓存时并行拉 snapshot/reader/files；非终态且 reader 报错时不置 fatal 并进入 watch", async () => {
+    it("冷启动未命中缓存时并行拉 snapshot/reader；非终态且 reader 报错时不置 fatal 并进入 watch", async () => {
         const snapDef = deferred<TaskSnapshot>();
         vi.spyOn(api, "snapshot").mockReturnValue(snapDef.promise);
         const readerSpy = vi
@@ -246,7 +308,6 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             .spyOn(api, "files")
             .mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
-        vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
         const watchSpy = vi
             .spyOn(taskStore, "watch")
             .mockReturnValue({ close: vi.fn(), closed: false });
@@ -259,7 +320,7 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         });
 
         expect(readerSpy).toHaveBeenCalledTimes(1);
-        expect(filesSpy).toHaveBeenCalledTimes(1);
+        expect(filesSpy).not.toHaveBeenCalled();
 
         snapDef.resolve(
             snap("t_cold_active", { status: "translating", progress: 20 }),
@@ -320,14 +381,32 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         dispose();
     });
 
-    it("freshSnap 返回更新终态 rev 时不误标为已加载，允许后续重载新 rev", async () => {
-        taskStore.upsert(
-            snap("t_new_rev", {
-                status: "done",
-                published_rev: 1,
-                last_seq: 1,
-            }),
-        );
+    it("boot() 命中稀疏列表行时延后 snapshot 至次级门控，回包携带更新终态 rev 时重载新 rev", async () => {
+        const sparseRow = {
+            task_id: "t_new_rev",
+            kind: "arxiv" as const,
+            status: "done" as const,
+            progress: 100,
+            message: "",
+            counters: {},
+            error: null,
+            published_rev: 1,
+            last_seq: 1,
+            created_at: 1_700_000_000,
+            updated_at: 1_700_000_000,
+            arxiv_id: null,
+            model: "",
+            published_engine: null,
+            source_name: "",
+            stage: null,
+            target_lang: "zh-CN" as const,
+            title: "Sparse",
+            art: { hue: 0, motif: "field" as const, seed: 0 },
+        };
+        vi.spyOn(api, "tasks").mockResolvedValueOnce([sparseRow]);
+        await taskStore.refresh();
+        expect(taskStore.isRich("t_new_rev")).toBe(false);
+
         const readerSpy = vi.spyOn(api, "reader").mockResolvedValue({
             view: "pdf",
             alignment: { kind: "pages" },
@@ -336,21 +415,13 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             },
         });
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
-        vi.spyOn(api, "snapshot")
-            .mockResolvedValueOnce(
-                snap("t_new_rev", {
-                    status: "done",
-                    published_rev: 2,
-                    last_seq: 9,
-                }),
-            )
-            .mockResolvedValue(
-                snap("t_new_rev", {
-                    status: "done",
-                    published_rev: 2,
-                    last_seq: 9,
-                }),
-            );
+        const snapSpy = vi.spyOn(api, "snapshot").mockResolvedValue(
+            snap("t_new_rev", {
+                status: "done",
+                published_rev: 2,
+                last_seq: 9,
+            }),
+        );
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
         vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -365,6 +436,14 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         });
 
         await vi.waitFor(() => {
+            expect(store.info()?.view).toBe("pdf");
+        });
+        // 首屏 PDF 落地前不发 snapshot
+        expect(snapSpy).not.toHaveBeenCalled();
+
+        store.setPdfSettled(true);
+        await vi.waitFor(() => {
+            expect(snapSpy).toHaveBeenCalledTimes(1);
             expect(readerSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
             expect(store.task()?.published_rev).toBe(2);
         });
@@ -372,23 +451,18 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         dispose();
     });
 
-    it("reader 先返回 dual_url 时立即竞速拉取 dual.json，不等待 files 且不重复请求", async () => {
+    it("reader 返回 dual_url 时立即拉取 dual.json，不请求 api.files 且不重复请求", async () => {
         const readerDef = deferred<ReaderInfo>();
-        const filesDef = deferred<{
-            artifacts: Record<
-                string,
-                { sha256?: string; url: string; created_at: number }
-            >;
-        }>();
         const dualDef = deferred<Response>();
 
         vi.spyOn(api, "reader").mockReturnValue(readerDef.promise);
-        vi.spyOn(api, "files").mockReturnValue(filesDef.promise as never);
+        const filesSpy = vi
+            .spyOn(api, "files")
+            .mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "snapshot").mockResolvedValue(
             snap("t_race_reader", { status: "done", published_rev: 1 }),
         );
         vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
-        vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
         const fetchSpy = vi
             .spyOn(globalThis, "fetch")
             .mockReturnValue(dualDef.promise);
@@ -406,7 +480,6 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             skipSnapshot: true,
         });
 
-        // reader 先返回并带 dual_url → files 尚未返回即开拉 dual.json
         readerDef.resolve({
             view: "pdf",
             alignment: { kind: "pages" },
@@ -419,16 +492,6 @@ describe("1. readerStore 并发双流 loadReader()", () => {
             "/api/files/t_race_reader/dual.json?version=sha-from-reader",
         );
 
-        // files 稍后返回带相同或不同 sha → 不重复 fetch dual.json，仍正常写入 manifest
-        filesDef.resolve({
-            artifacts: {
-                dual_json: {
-                    sha256: "sha-from-files",
-                    url: "/api/files/t_race_reader/dual.json",
-                    created_at: 1,
-                },
-            },
-        });
         dualDef.resolve(
             new Response(
                 JSON.stringify({
@@ -439,9 +502,9 @@ describe("1. readerStore 并发双流 loadReader()", () => {
         );
         await loadPromise;
         expect(fetchSpy).toHaveBeenCalledTimes(1);
-        expect(store.dual()?.chunks?.[0]?.zh).toBe("嗨");
-        expect(store.manifest()?.artifacts["dual_json"]?.sha256).toBe(
-            "sha-from-files",
+        expect(filesSpy).not.toHaveBeenCalled();
+        await vi.waitFor(() =>
+            expect(store.dual()?.chunks?.[0]?.zh).toBe("嗨"),
         );
 
         dispose();
@@ -464,7 +527,11 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
             status: "ok",
         };
         vi.spyOn(api, "snapshot").mockResolvedValue(
-            snap("t_sig", { status: "done", published_rev: 1 }),
+            snap("t_sig", {
+                status: "done",
+                published_rev: 1,
+                arxiv_id: "2501.14787", // 有编号的公开论文才会自动查
+            }),
         );
         vi.spyOn(api, "files").mockResolvedValue({ artifacts: {} } as never);
         vi.spyOn(api, "reader").mockResolvedValue({
@@ -492,7 +559,6 @@ describe("2. readerStore refsSig 防单段重译重拉 refsLookup", () => {
         await store.loadReader({
             preserveReading: false,
             revKey: "rev:1:done",
-            skipSnapshot: true,
         });
         await vi.waitFor(() => {
             expect(lookupSpy).toHaveBeenCalledTimes(1);
@@ -729,7 +795,7 @@ describe("4. taskStore error.message 保护 / pollListWanted 单批归并 / task
     });
 });
 
-describe("5. /api/health 并发去重（fetchHealthShared）", () => {
+describe("5. /api/health 并发去重", () => {
     it("并发调用只打一次 /api/health，失败结案后不永久缓存", async () => {
         const d1 = deferred<typeof localHealth>();
         const healthSpy = vi
@@ -744,24 +810,22 @@ describe("5. /api/health 并发去重（fetchHealthShared）", () => {
             active_id: "",
             active_model: "",
             cooling: [],
+            service: "missing",
         });
 
-        const hh = createHomeHealth();
         const pSettings = settingsStore.refresh();
-        hh.ensure();
-        const pDirect = fetchHealthShared();
+        const pDirect = askHealth();
 
         expect(healthSpy).toHaveBeenCalledTimes(1);
 
         d1.reject(new Error("temporary outage"));
         await Promise.all([pSettings, pDirect]);
-        expect(hh.health()).toBeNull();
+        expect(health()).toBeNull();
 
         // 失败后重试应重新发起请求（未永久缓存失败）
         healthSpy.mockResolvedValueOnce(localHealth);
-        const h2 = await fetchHealthShared();
+        const h2 = await askHealth();
         expect(healthSpy).toHaveBeenCalledTimes(2);
         expect(h2?.ok).toBe(true);
-        hh.dispose();
     });
 });

@@ -4,6 +4,7 @@ checks, hashing, and load_spec.
 
 from __future__ import annotations
 
+import ast
 import textwrap
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -405,3 +406,20 @@ def test_shipped_specs_compile() -> None:
     for name in names:
         spec = load_spec(SPECS_DIR / f"{name}.py")
         assert spec.kind == name
+
+
+def test_code_deps_name_files_that_exist() -> None:
+    """不存在的依赖会被静默跳过：代码搬了家而这里没改，改动就不再让旧结果标记为过期。"""
+    root = Path(__file__).resolve().parents[2]
+    missing = [
+        f"{path.relative_to(root)}: {dep.value}"
+        for path in sorted((root / "bench/py/specs").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.keyword) and node.arg == "code_deps"
+        for dep in ast.walk(node.value)
+        if isinstance(dep, ast.Constant)
+        and isinstance(dep.value, str)
+        and "/" in dep.value
+        and not (root / dep.value).exists()
+    ]
+    assert missing == []

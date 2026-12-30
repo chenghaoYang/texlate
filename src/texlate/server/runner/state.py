@@ -10,44 +10,42 @@ from typing import TYPE_CHECKING, Any, Final
 from texlate.arxiv.fetch import normalize_arxiv_id
 from texlate.core.config import ENV_COMPILE_TIMEOUT, env_float, opt_switch
 from texlate.core.fs import sha256_file
+from texlate.core.logging import scrub
 from texlate.core.sent_split import normalize_sent_groups
+from texlate.llm.engine.state import StateStore
+from texlate.llm.gateway.client import normalize_base_url
+from texlate.llm.protocol.prompts import PROMPT_VERSION, document_prefix
+from texlate.llm.terms.glossary import _default_user_path as user_glossary_path
+from texlate.llm.types import ChunkResult
 from texlate.pipeline.config import (
-    DB_TO_PIPE,
-    FAILED_DB,
-    PIPE_TO_DB,
     chunk_error_code,
     context_guidance_of,
     resolve_glossary_layers,
-    row_json,
 )
 from texlate.pipeline.share import (
     cache_scope,
     glossary_content_hash,
     share_manifest,
 )
-from texlate.server._common import confine_task_path, published_input_root
-from texlate.server.logredact import scrub
+from texlate.server.common import confine_task_path, published_input_root
 from texlate.server.schemas.common import KIND_URL, URL_KIND
 from texlate.server.settings import (
     COMPILE_TIMEOUT_MAX_S,
     DEFAULT_COMPILE_TIMEOUT_S,
 )
-from texlate.xlat.client import normalize_base_url
-from texlate.xlat.glossary import _default_user_path as user_glossary_path
-from texlate.xlat.prompts import PROMPT_VERSION, document_prefix
-from texlate.xlat.state import ChunkRecord, StateStore
+from texlate.server.store import DB_TO_PIPE, FAILED_DB, PIPE_TO_DB, row_json
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
-    from texlate.channels.routing import RoutedChannel
     from texlate.core.models import ChunkIn
+    from texlate.llm.channels.routing import RoutedChannel
+    from texlate.llm.protocol.prompts import PaperPromptPrefix
+    from texlate.llm.terms.glossary import Glossary
+    from texlate.llm.types import PipelineConfig
     from texlate.server.auth import AuthContext
     from texlate.server.store import Store
-    from texlate.xlat.glossary import Glossary
-    from texlate.xlat.pipeline import PipelineConfig
-    from texlate.xlat.prompts import PaperPromptPrefix
 
 #: 各阶段进度区间（取源 / 解析 / 翻译 / 编译）。
 PROGRESS: Final[dict[str, tuple[int, int]]] = {
@@ -80,7 +78,7 @@ def artifact_urls(store: Store, task_id: str) -> dict[str, str]:
     }
 
 
-def scrub_deep(value: Any, api_key: str) -> Any:  # noqa: ANN401
+def scrub_deep(value: Any, api_key: str) -> Any:  # noqa: ANN401 -- 递归处理任意 JSON 值
     """递归脱敏可 JSON 序列化载荷中的敏感凭据。"""
     if isinstance(value, str):
         return scrub(value, api_key)
@@ -150,9 +148,6 @@ def share_artifact_paths(
     return out
 
 
-# ---------------------------------------------------------------- Secrets & RunContext
-
-
 @dataclass(slots=True)
 class Secrets:
     """仅存内存的调用凭据（绝不落盘至 SQLite 或日志）。"""
@@ -188,9 +183,6 @@ class RunContext:
     secrets: Secrets
     root: Path
     memo: dict[str, Any] = field(default_factory=dict)
-
-
-# ---------------------------------------------------------------- DBStateBridge & SegmentCache
 
 
 class WorkingChunks:
@@ -230,12 +222,12 @@ class DBStateBridge:
         self._task_id = task_id
         self._rows = rows
         self._state_dir = state_dir
-        self.buffer: list[ChunkRecord] = []
+        self.buffer: list[ChunkResult] = []
 
-    def load(self) -> tuple[set[str], dict[str, ChunkRecord]]:
+    def load(self) -> tuple[set[str], dict[str, ChunkResult]]:
         """加载已持久化的分块状态行，返回 ``(已完成 ID 集合, 记录字典)``。"""
         completed: set[str] = set()
-        recs: dict[str, ChunkRecord] = {}
+        recs: dict[str, ChunkResult] = {}
         rows = (
             self._rows
             if self._rows is not None
@@ -253,13 +245,12 @@ class DBStateBridge:
                 warnings = json.loads(r["warnings"]) if r.get("warnings") else []
             except (TypeError, ValueError):
                 warnings = []
-            rec = ChunkRecord(
+            rec = ChunkResult(
                 chunk_id=r["chunk_id"],
                 source=r["src_text"],
                 translation=r["translation"] or "",
                 status=DB_TO_PIPE[status],
                 kind=r["kind"],
-                skipped=(status == "fallback_orig"),
                 attempts=attempts,
                 warnings=warnings,
                 sent_groups=normalize_sent_groups(r.get("sent_groups")),
@@ -269,7 +260,7 @@ class DBStateBridge:
                 completed.add(rec.chunk_id)
         return completed, recs
 
-    def record(self, rec: ChunkRecord, *, error: dict[str, Any] | None = None) -> None:
+    def record(self, rec: ChunkResult, *, error: dict[str, Any] | None = None) -> None:
         """将单个分块结果暂存到缓冲区，待下次批量刷盘。"""
         del error
         self.buffer.append(rec)
@@ -296,7 +287,9 @@ class DBStateBridge:
         term_dict: object = None,
     ) -> None:
         """将可选的诊断映射文件持久化到 ``state_dir``。"""
-        from texlate.core.fs import atomic_json  # noqa: PLC0415
+        from texlate.core.fs import (  # noqa: PLC0415 -- 延迟导入避开冷路径开销
+            atomic_json,
+        )
 
         out = self._state_dir
         if out is None:
@@ -526,7 +519,7 @@ def _cache_prefix(material: str, secrets: Secrets, tenant: str) -> str:
     return prefix
 
 
-def make_segment_cache(  # noqa: PLR0913
+def make_segment_cache(  # noqa: PLR0913 -- 段级缓存键构造显式参数面
     store: Store,
     *,
     base_dir: Path,

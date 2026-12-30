@@ -1,15 +1,25 @@
 // router —— 全站单一事实源 hash 路由状态与导航动作（零 App.tsx / solid-js/web 依赖，
 // 纯 Node 测试环境导入安全）。对外提供 route/navSeq/immersive/lastNonReaderHref
-// 信号与 parseHash/readerTaskIdOfHash/hrefOf/readerHrefWithFrom/navigate/goBack 动作。
+// 信号与 parseHash/readerTaskIdOfHash/hrefOf/navigate/goBack 动作。
 
 import { batch, createSignal } from "solid-js";
 
 export type Route =
     | { page: "home"; arxivId?: string }
-    | { page: "tasks"; query?: string }
-    | { page: "discover" }
-    | { page: "reader"; taskId: string; seq?: number; from?: string }
-    | { page: "settings" };
+    | { page: "tasks"; query?: string; group?: string }
+    | { page: "discover"; date?: string; story?: string }
+    | { page: "atlas"; focus?: string }
+    | { page: "ask"; thread?: string; question?: string; scope?: string[] }
+    | { page: "charts" }
+    | {
+          page: "reader";
+          taskId: string;
+          seq?: number;
+          originalPage?: number;
+          from?: string;
+      }
+    // item 是要指给人看的那一项，由 settingRoute 给出
+    | { page: "settings"; section?: string; item?: string };
 
 const READER_HASH_RE = /^#\/reader\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
 
@@ -37,8 +47,12 @@ export function parseHash(hash: string): Route {
         const fromRaw = sp?.get("from");
         const from =
             fromRaw && /^[A-Za-z0-9_-]+$/.test(fromRaw) ? fromRaw : undefined;
+        const pageRaw = sp?.get("originalPage");
+        const pageNum =
+            pageRaw && /^[1-9]\d*$/.test(pageRaw) ? Number(pageRaw) : NaN;
         const out: Route = { page: "reader", taskId: m[1] };
         if (seq !== undefined) out.seq = seq;
+        if (Number.isSafeInteger(pageNum)) out.originalPage = pageNum;
         if (from !== undefined) out.from = from;
         return out;
     }
@@ -52,28 +66,87 @@ export function parseHash(hash: string): Route {
         }
     }
     if (/^#\/tasks(?:[/?#]|$)/.test(hash)) {
-        const query = new URLSearchParams(hash.split("?", 2)[1]).get("q");
-        return query ? { page: "tasks", query } : { page: "tasks" };
+        const sp = new URLSearchParams(hash.split("?", 2)[1]);
+        const out: Route = { page: "tasks" };
+        const query = sp.get("q");
+        const group = sp.get("group");
+        if (query) out.query = query;
+        if (group) out.group = group;
+        return out;
     }
-    if (/^#\/discover(?:[/?#]|$)/.test(hash)) return { page: "discover" };
-    if (/^#\/settings(?:[/?#]|$)/.test(hash)) return { page: "settings" };
+    const [path, qs] = hash.split("?", 2);
+    const query = new URLSearchParams(qs);
+    if (/^#\/discover(?:[/?#]|$)/.test(hash)) {
+        const out: Route = { page: "discover" };
+        const date = query.get("date");
+        const story = query.get("story");
+        if (date && /^\d{4}-\d\d-\d\d$/.test(date)) out.date = date;
+        if (story) out.story = story;
+        return out;
+    }
+    if (/^#\/charts(?:[/?#]|$)/.test(hash)) return { page: "charts" };
+    if (/^#\/atlas(?:[/?#]|$)/.test(hash)) {
+        const focus = query.get("focus");
+        return focus ? { page: "atlas", focus } : { page: "atlas" };
+    }
+    if (/^#\/ask(?:[/?#]|$)/.test(hash)) {
+        const out: Route = { page: "ask" };
+        const thread = /^#\/ask\/([A-Za-z0-9_-]+)$/.exec(path);
+        const question = query.get("q");
+        const scope = query.getAll("paper");
+        if (thread) out.thread = thread[1];
+        if (question) out.question = question;
+        if (scope.length) out.scope = scope;
+        return out;
+    }
+    if (/^#\/settings(?:[/?#]|$)/.test(hash)) {
+        const where = /^#\/settings\/([a-z]+)(?:\/([a-zA-Z]+))?$/.exec(path);
+        const out: Route = { page: "settings" };
+        if (where) out.section = where[1];
+        if (where?.[2]) out.item = where[2];
+        return out;
+    }
     return { page: "home" };
 }
 
 /** 将结构化路由序列化为 hash URL */
 export function hrefOf(to: Route): string {
     switch (to.page) {
-        case "tasks":
-            return to.query
-                ? "#/tasks?" + new URLSearchParams({ q: to.query })
-                : "#/tasks";
-        case "discover":
-            return "#/discover";
+        case "tasks": {
+            const sp = new URLSearchParams();
+            if (to.group) sp.set("group", to.group);
+            if (to.query) sp.set("q", to.query);
+            return sp.size ? `#/tasks?${sp}` : "#/tasks";
+        }
+        case "discover": {
+            const sp = new URLSearchParams();
+            if (to.date) sp.set("date", to.date);
+            if (to.story) sp.set("story", to.story);
+            return sp.size ? `#/discover?${sp}` : "#/discover";
+        }
+        case "charts":
+            return "#/charts";
+        case "atlas":
+            return to.focus
+                ? "#/atlas?" + new URLSearchParams({ focus: to.focus })
+                : "#/atlas";
+        case "ask": {
+            const sp = new URLSearchParams();
+            if (to.question) sp.set("q", to.question);
+            for (const key of to.scope ?? []) sp.append("paper", key);
+            const base = to.thread ? `#/ask/${to.thread}` : "#/ask";
+            return sp.size ? `${base}?${sp}` : base;
+        }
         case "settings":
-            return "#/settings";
+            return ["#/settings", to.section, to.section && to.item]
+                .filter(Boolean)
+                .join("/");
         case "reader": {
             const sp = new URLSearchParams();
             if (to.seq !== undefined) sp.set("seq", String(to.seq));
+            const n = to.originalPage ?? 0;
+            if (n > 0 && Number.isSafeInteger(n))
+                sp.set("originalPage", String(n));
             if (to.from) sp.set("from", to.from);
             const qs = sp.toString();
             return `#/reader/${to.taskId}${qs ? `?${qs}` : ""}`;
@@ -141,7 +214,7 @@ const initRoute = parseHash(lastHash);
 const [route, setRoute] = createSignal<Route>(initRoute);
 /** 单调导航序号：每次 navigate()（含同 hash）及外部 hashchange/popstate 均自增 */
 const [navSeq, setNavSeq] = createSignal(0);
-/** 沉浸态：仅阅读器 Toolbar 挂载期间为 true，隐藏全站 .topnav */
+/** 沉浸态：仅阅读器 Toolbar 挂载期间为 true，侧栏改用阅读时的收起状态 */
 const [immersive, setImmersive] = createSignal(false);
 /** 最近一次非阅读器路由 hash（纯内存，供直开深链时 goBack 回退离开阅读器） */
 const [lastNonReaderHref, setLastNonReaderHref] = createSignal<string>(
@@ -170,15 +243,6 @@ function syncFromLocation(): void {
     applyRoute(parseHash(h), h);
 }
 
-/** 若当前停留在另一篇阅读页，则附带 ?from=<curTaskId> 回程票 */
-export function readerHrefWithFrom(taskId: string): string {
-    const cur = route();
-    if (cur.page === "reader" && cur.taskId !== taskId) {
-        return hrefOf({ page: "reader", taskId, from: cur.taskId });
-    }
-    return hrefOf({ page: "reader", taskId });
-}
-
 /** 统一导航入口：维护 history.state.texlateIdx，归一重复路由，同步更新 route 与 navSeq */
 export function navigate(
     to: Route | string,
@@ -198,9 +262,11 @@ export function navigate(
                         texlateIdx: idx,
                     };
                     if (
+                        curRoute.page === "reader" &&
                         nextRoute.page === "reader" &&
-                        nextRoute.from &&
-                        nextRoute.from === prev.texlateFrom
+                        typeof prev.texlateFrom === "string" &&
+                        prev.texlateFrom &&
+                        nextRoute.taskId !== prev.texlateFrom
                     ) {
                         nextState.texlateFrom = prev.texlateFrom;
                     }
@@ -214,7 +280,11 @@ export function navigate(
                 const nextState: TexlateHistoryState = {
                     texlateIdx: idx + 1,
                 };
-                if (curRoute.page === "reader") {
+                if (
+                    curRoute.page === "reader" &&
+                    nextRoute.page === "reader" &&
+                    curRoute.taskId !== nextRoute.taskId
+                ) {
                     nextState.texlateFrom = curRoute.taskId;
                 }
                 window.history.pushState(nextState, "", href);

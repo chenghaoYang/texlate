@@ -1,0 +1,189 @@
+/* 故事页封面上的台阶图。台阶画在剪纸里，这里只摆数值、名字、对照的说明和出处。 */
+
+.bk-stairs {
+    position: relative;
+    height: 100%;
+    margin: 0;
+    color: var(--print);
+}
+.bk-stairs p {
+    margin: 0;
+}
+/* 结论写在右边的正文里，这里的标题只给读屏用 */
+.bk-stairs > .bk-chart-head > h3 {
+    display: none;
+}
+.bk-stairs > .bk-chart-head {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 1;
+}
+.bk-stairs .bk-swap {
+    color: var(--print-soft);
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.bk-stairs .bk-swap:hover {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+.bk-stairs:hover .bk-swap,
+.bk-stairs .bk-swap:is(:focus-visible, [aria-pressed="true"]) {
+    opacity: 1;
+}
+
+.bk-stairs > .bk-plot {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+}
+.bk-stairs > .bk-plot:focus-visible {
+    border-radius: var(--radius-card);
+    outline-offset: -4px;
+}
+.bk-stairs .paper-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+
+/* ---------- 每级的数值和名字 ---------- */
+
+/* 和剪纸里的台阶同一块地方、同样的列宽 */
+.stair-marks {
+    position: absolute;
+    inset: var(--plot);
+    display: grid;
+    grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+    column-gap: calc(100% / (var(--count) / 0.25 + var(--count) - 1));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.stair-marks > li {
+    container-type: inline-size;
+    position: relative;
+    cursor: pointer;
+    /* 展开时从左到右依次出来，见 unfold.ts；平时是 1 */
+    opacity: calc(
+        (var(--open, 1) - 0.45 - 0.25 * var(--i) / var(--count)) / 0.3
+    );
+}
+/* 指着某一级时，别的退回纸里去 */
+.stair-marks i {
+    position: absolute;
+    inset: auto 0 0;
+    height: calc(var(--share) * 100%);
+    background: var(--print-ground);
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.stair-marks.aimed > li:not(.on) > i {
+    opacity: 0.5;
+}
+.stair-marks > li > :is(b, div) {
+    transition: opacity var(--fade);
+}
+.stair-marks.aimed > li:not(.on) > :is(b, div) {
+    opacity: 0.5;
+}
+/* 一级连同旁边的空有 125cqw 宽，字再长也不碰到隔壁 */
+.stair-marks b {
+    position: absolute;
+    bottom: calc(var(--foot) * 100% + 7px);
+    left: 50%;
+    font: 700 min(20px, 116cqw / var(--widest)) / 1.1 var(--font-title);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    translate: -50% 0;
+}
+.stair-marks .lead b {
+    font-size: min(30px, 116cqw / var(--widest));
+}
+.stair-marks > li > div {
+    position: absolute;
+    top: calc(100% + 9px);
+    right: -12.5cqw;
+    left: -12.5cqw;
+    color: var(--print-soft);
+    font: 500 min(12px, 116cqw / var(--long)) / 16px var(--font-ui);
+    text-align: center;
+    text-wrap: balance;
+}
+/* 名字太长时留三行，底下一行还要写图例；全名在读数和数据表里 */
+.stair-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+.stair-marks .lead > div {
+    color: var(--print);
+}
+.stair-marks p {
+    margin-top: 3px;
+}
+
+/* ---------- 底下一行 ---------- */
+
+.bk-stairs > :is(.bk-read, .bk-note) {
+    position: absolute;
+    bottom: 18px;
+    z-index: 1;
+    color: var(--print-soft);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.bk-stairs > .bk-read {
+    right: 64px;
+    left: 22px;
+    pointer-events: none;
+}
+.bk-stairs > .bk-note {
+    right: 22px;
+}
+.bk-stairs .bk-reading > :is(b, span) {
+    color: var(--print);
+}
+/* 图例：和图里那条对照线一样的一小截纸 */
+.stair-swatch {
+    display: inline-block;
+    width: 18px;
+    height: 3px;
+    margin-inline-end: 8px;
+    box-shadow: 0.5px 1px 1.5px rgb(0 0 0 / 0.35);
+    vertical-align: 0.25em;
+}
+.bk-stairs .bk-cite {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print-soft);
+}
+.bk-stairs .bk-cite:hover {
+    background: color-mix(in srgb, var(--print) 16%, transparent);
+    color: var(--print);
+}
+
+/* ---------- 窄窗口 ---------- */
+
+/* 封面横过来以后矮得多：给名字和图例留出地方，名字至多两行 */
+@container story-page (max-width: 999px) {
+    .story-plate:has(> .bk-stairs) {
+        height: max(300px, min(56cqw, 46cqh));
+    }
+    .stair-name {
+        -webkit-line-clamp: 2;
+    }
+}
+
+/* ---------- 数据表 ---------- */
+
+.bk-stairs > .bk-data {
+    --hairline: color-mix(in srgb, var(--print) 16%, transparent);
+    --ground: var(--print-ground);
+    --ink-2: var(--print-soft);
+    position: absolute;
+    inset: 52px 22px 48px;
+    max-height: none;
+    margin: 0;
+}

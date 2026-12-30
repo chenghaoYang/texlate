@@ -13,7 +13,7 @@
 uvx texlate web          # → http://127.0.0.1:8765（本仓内：uv run texlate web）
 ```
 
-翻译凭据归服务端管（web Settings 页 BYOK，或 `TEXLATE_*` 环境变量）——插件只发 `POST /api/arxiv/{id}/translate` 空体请求；模型、目标语言、key 全部来自服务端设置。首次自助拉起后若任务报 `needs_auth`，插件会自动打开 Settings 页配置 BYOK。
+翻译凭据归服务端管（网页「设置 › 高级 › 翻译模型」，或 `TEXLATE_*` 环境变量）——插件只发 `POST /api/arxiv/{id}/translate` 空体请求；模型、目标语言、key 全部来自服务端设置。首次自助拉起后若任务报 `needs_auth`（还没有可用的密钥），插件会自动打开这一页。
 
 ## 安装
 

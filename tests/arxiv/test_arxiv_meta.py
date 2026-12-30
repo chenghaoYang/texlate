@@ -2,20 +2,15 @@ import httpx
 import pytest
 from conftest import FakeClock, mk_fetcher
 
-from texlate.arxiv.fetch import Fetcher
 from texlate.arxiv.meta import (
-    DegradeReason,
-    DegradeTier,
-    degrade,
     fetch_metadata,
     resolve_version,
+    search_metadata,
 )
-from texlate.arxiv.ratelimit import RateLimiter
 
 HTTP_OK = 200
 HTTP_NOT_FOUND = 404
 HTTP_TOO_MANY = 429
-HTTP_REDIRECT = 301
 LATEST = 9
 V2 = 2
 V3 = 3
@@ -232,40 +227,6 @@ def test_fetch_metadata_decode_error_none() -> None:
     assert fetch_metadata("1412.6980", fetcher=f) is None
 
 
-def test_degrade_request_error_falls_through() -> None:
-    """首选层 TooManyRedirects → 落次选层探测，不炸出 degrade。"""
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path.startswith("/pdf/"):
-            return httpx.Response(HTTP_REDIRECT, headers={"location": str(req.url)})
-        if req.url.path == "/html/1412.6980v1":
-            return httpx.Response(HTTP_OK)
-        return httpx.Response(HTTP_NOT_FOUND)
-
-    client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
-    clk = FakeClock()
-    f = Fetcher(
-        RateLimiter(clock=clk.now, sleep=clk.sleep),
-        client=client,
-        hosts=("arxiv.org",),
-        sleep=clk.sleep,
-    )
-    res = degrade("1412.6980v1", fetcher=f, reason=DegradeReason.STUB)
-    assert res.tier is DegradeTier.HTML
-    assert res.version == 1
-
-
-def test_degrade_version_zero_raises() -> None:
-    """``version=0`` 与 ``idv0`` 钉版一样按调用方错误拒。"""
-    f = mk_fetcher(
-        httpx.MockTransport(lambda _req: httpx.Response(HTTP_OK)), FakeClock()
-    )
-    with pytest.raises(ValueError, match="bad arxiv id"):
-        degrade("1412.6980", fetcher=f, reason=DegradeReason.STUB, version=0)
-    with pytest.raises(ValueError, match="bad arxiv id"):
-        degrade("1412.6980v0", fetcher=f, reason=DegradeReason.STUB)
-
-
 def test_resolve_version_via_atom() -> None:
     def handler(_req: httpx.Request) -> httpx.Response:
         return httpx.Response(HTTP_OK, content=ATOM_FEED.encode())
@@ -336,110 +297,6 @@ def test_resolve_version_none_when_nothing() -> None:
     assert resolve_version("2012.99999", fetcher=f) is None  # mm=99 过不了语义闸
 
 
-def test_degrade_parse_failed_html_latest() -> None:
-    """解析失败 → L2：裸 id 301 到最新版 → 命中 html 层，版本从 final URL 回收。"""
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path == "/html/1412.6980":
-            return httpx.Response(
-                HTTP_REDIRECT,
-                headers={"location": "https://arxiv.org/html/1412.6980v9"},
-            )
-        if req.url.path == "/html/1412.6980v9":
-            return httpx.Response(HTTP_OK)
-        return httpx.Response(HTTP_NOT_FOUND)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock(), follow_redirects=True)
-    res = degrade("1412.6980", fetcher=f, reason=DegradeReason.PARSE_FAILED)
-    assert res.tier is DegradeTier.HTML
-    assert res.url.endswith("/html/1412.6980v9")
-    assert res.version == LATEST
-
-
-def test_degrade_html_version_fallback() -> None:
-    """最新版 HTML 404 → resolve_version 拿版本清单 → 逐版本回退命中 v2。"""
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        if "/api/query" in req.url.path:
-            return httpx.Response(HTTP_OK, content=ATOM_FEED.encode())
-        if req.url.path == "/html/1412.6980v2":
-            return httpx.Response(HTTP_OK)
-        return httpx.Response(HTTP_NOT_FOUND)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
-    res = degrade("1412.6980", fetcher=f, reason="compile_failed")
-    assert res.tier is DegradeTier.HTML
-    assert res.version == V2
-    assert res.url.endswith("/html/1412.6980v2")
-    assert res.probed[0].startswith(f"{HTTP_NOT_FOUND}")
-
-
-def test_degrade_pdf_only_goes_pdf_first() -> None:
-    """%PDF 直投 → L3 优先：首个探测就是 /pdf/，且命中。"""
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path == "/pdf/1412.6980":
-            return httpx.Response(
-                HTTP_REDIRECT,
-                headers={"location": "https://arxiv.org/pdf/1412.6980v9"},
-            )
-        if req.url.path == "/pdf/1412.6980v9":
-            return httpx.Response(HTTP_OK)
-        msg = f"unexpected {req.url.path}"
-        raise AssertionError(msg)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock(), follow_redirects=True)
-    res = degrade("1412.6980", fetcher=f, reason=DegradeReason.PDF_ONLY)
-    assert res.tier is DegradeTier.PDF
-    assert res.version == LATEST
-    assert len(res.probed) == 1
-
-
-def test_degrade_stub_pdf_then_html_fallthrough() -> None:
-    """stub → L3 先探；pdf 404 时落到 L2 兜底（三层叠加语义）。"""
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path.startswith("/pdf/"):
-            return httpx.Response(HTTP_NOT_FOUND)
-        if req.url.path == "/html/1412.6980v1":
-            return httpx.Response(HTTP_OK)
-        return httpx.Response(HTTP_NOT_FOUND)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
-    res = degrade("1412.6980v1", fetcher=f, reason=DegradeReason.STUB)
-    assert res.tier is DegradeTier.HTML
-    assert res.version == 1
-
-
-def test_degrade_all_tiers_fail_none() -> None:
-    def handler(_req: httpx.Request) -> httpx.Response:
-        return httpx.Response(HTTP_NOT_FOUND)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
-    res = degrade("1412.6980", fetcher=f, reason=DegradeReason.NOT_FOUND)
-    assert res.tier is DegradeTier.NONE
-    assert res.probed
-    assert res.detail == "all_tiers_unavailable"
-
-
-def test_degrade_mirror_failover() -> None:
-    """主 host 传输挂 → head_path 自动切 export 镜像桶。"""
-    calls: list[str] = []
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        calls.append(req.url.host)
-        if req.url.host == "arxiv.org":
-            msg = "down"
-            raise httpx.ConnectError(msg, request=req)
-        return httpx.Response(HTTP_OK)
-
-    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
-    res = degrade("1412.6980v2", fetcher=f, reason=DegradeReason.PDF_ONLY)
-    assert res.tier is DegradeTier.PDF
-    assert "arxiv.org" in calls
-    assert "export.arxiv.org" in calls
-
-
 def test_fetch_metadata_atom_nover_falls_back_to_oai() -> None:
     """Atom entry ``<id>`` 无 vN（``resolved_version=None``）——``or`` 短路
     不再吞掉 OAI 版本史解析机会。"""
@@ -471,3 +328,37 @@ def test_fetch_metadata_atom_nover_kept_when_oai_fails() -> None:
     assert meta.source == "atom"
     assert meta.resolved_version is None
     assert meta.title == "Adam: A Method for Stochastic Optimization"
+
+
+def test_search_metadata_returns_entries_and_the_total_count() -> None:
+    total = 999
+    feed = ATOM_FEED.replace(
+        "<entry>",
+        '<opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">'
+        f"{total}</opensearch:totalResults><entry>",
+    )
+    seen: list[httpx.URL] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url)
+        return httpx.Response(HTTP_OK, content=feed.encode())
+
+    f = mk_fetcher(httpx.MockTransport(handler), FakeClock())
+    found = search_metadata('abs:"speculative decoding"', fetcher=f, limit=0)
+    assert found is not None
+    papers, count = found
+    assert [p.arxiv_id for p in papers] == ["1412.6980"]
+    assert count == total
+    query = seen[0].params
+    assert query["search_query"] == 'abs:"speculative decoding"'
+    # 上游对 max_results=0 固定回 500
+    assert query["max_results"] == "1"
+    assert query["sortBy"] == "submittedDate"
+
+
+def test_search_metadata_none_on_bad_body() -> None:
+    f = mk_fetcher(
+        httpx.MockTransport(lambda _: httpx.Response(HTTP_OK, content=b"<html>")),
+        FakeClock(),
+    )
+    assert search_metadata("all:x", fetcher=f) is None

@@ -15,6 +15,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
+from _locked import lock, unlock
 from conftest import (
     MINI_TEX,
     force_status,
@@ -31,6 +32,7 @@ from conftest import (
 from starlette.testclient import TestClient
 
 from texlate.server.schemas.common import URL_KIND
+from texlate.server.schemas.explore import PaperCard
 from texlate.server.settings import SettingsStore
 from texlate.server.store import new_task_id
 
@@ -197,6 +199,17 @@ class TestTranslateEdges:
         assert r2.status_code == HTTPStatus.ACCEPTED
         assert r2.json()["task_id"] == r1.json()["task_id"]
         assert r2.json()["cache"] == "idempotent"
+
+    def test_a_paper_looked_up_before_is_named_while_it_waits(
+        self, client: TestClient
+    ) -> None:
+        """查过的论文一建任务就有题目，没查过的等取源时再写。"""
+        cache = client.app.state.explore_sources.cache
+        cache.put("card", ARXIV, {"key": f"arxiv:{ARXIV}", "title": "Known Paper"})
+        named = mk_api_task(client, f"{ARXIV}v2")
+        unnamed = mk_api_task(client, "2401.00022")
+        assert get_row(client, named)["title"] == "Known Paper"
+        assert get_row(client, unnamed)["title"] == ""
 
     def test_glossary_field(self, client: TestClient) -> None:
         """body.glossary 落 options_json（worker glossary confine 的入口）。"""
@@ -443,6 +456,18 @@ class TestUploadEdges:
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert "empty" in r.json()["detail"]
 
+    def test_the_title_read_from_the_file_names_the_task(
+        self, client: TestClient
+    ) -> None:
+        """页面从文件里认出的题目就是任务的题目；没有认出时用文件名。"""
+        file = {"file": ("main.tex", MINI_TEX.encode(), "text/plain")}
+        named = client.post(
+            "/api/upload", files=file, data={"title": " A Paper\n With a Title "}
+        ).json()
+        unnamed = client.post("/api/upload", files=file).json()
+        assert get_row(client, named["task_id"])["title"] == "A Paper With a Title"
+        assert get_row(client, unnamed["task_id"])["title"] == "main.tex"
+
     def test_file_text_field_400(self, client: TestClient) -> None:
         """file 字段给文本而非文件 → 400 file required。"""
         r = client.post("/api/upload", data={"file": "just text"})
@@ -500,7 +525,7 @@ class TestUploadEdges:
     ) -> None:
         """无 Content-Length（chunked 流式体）绕预检——文件字段有界读，
         累计超 CAP 同语义 413，全量不进 RAM。"""
-        monkeypatch.setattr("texlate.server.http.UPLOAD_CAP", 16)
+        monkeypatch.setattr("texlate.server.http.multipart.UPLOAD_CAP", 16)
         body = (
             b"--X\r\n"
             b'Content-Disposition: form-data; name="file"; filename="big.bin"\r\n'
@@ -536,7 +561,7 @@ class TestUploadEdges:
         """chunked 体 + 巨型 str 字段：receive 字节闸解析中途 413——str 字段
         不再随 ``request.form()`` 无界进 RAM（修前此例体全吞后按缺 file 400）。
         """
-        monkeypatch.setattr("texlate.server.http.UPLOAD_CAP", 16)
+        monkeypatch.setattr("texlate.server.http.multipart.UPLOAD_CAP", 16)
         body = (
             b"--X\r\n"
             b'Content-Disposition: form-data; name="options"\r\n\r\n'
@@ -557,7 +582,7 @@ class TestUploadEdges:
         """``_cap_request_body`` 的 JSON 闸：无 CL 的 JSON 体超 ``_JSON_BODY_CAP``
         → 413 ``body_too_large``（修前 ``request.body()`` 无界读进 RAM 后正常 202；
         JSON 端点与 upload 的 ``UPLOAD_CAP`` 已分闸）。"""
-        monkeypatch.setattr("texlate.server.http._JSON_BODY_CAP", 16)
+        monkeypatch.setattr("texlate.server.http.middleware._JSON_BODY_CAP", 16)
         big = b'{"options": {"k": "' + b"v" * 80000 + b'"}}'
         r = client.post(
             f"/api/arxiv/{ARXIV}/translate",
@@ -650,6 +675,20 @@ class TestTasksListEdges:
         r = client.get("/api/tasks", params={"status": "bogus'"})
         assert r.status_code == HTTPStatus.BAD_REQUEST
         assert r.json()["code"] == "invalid_request"
+
+    def test_a_task_carries_the_cover_its_paper_card_has(
+        self, client: TestClient
+    ) -> None:
+        """还没有首页图时先看图案：列表、单个任务与论文名片画出同一张。"""
+        tid = mk_api_task(client, ARXIV)
+        title = "Reward Shaping for Tool-Use Agents"
+        client.portal.call(
+            partial(client.app.state.store.tasks.update_fields, tid, title=title)
+        )
+        card = PaperCard(key=f"task:{tid}", title=title).art.model_dump()
+        assert card["motif"] == "orbit"
+        assert client.get("/api/tasks").json()["tasks"][0]["art"] == card
+        assert client.get(f"/api/task/{tid}").json()["art"] == card
 
     def test_error_field_shape(self, client: TestClient) -> None:
         """error_json 反序列化成 dict 进列表项；counters 五键齐。"""
@@ -973,6 +1012,37 @@ class TestReaderGet:
         assert doc["reading"]["positions"] == positions
         assert doc["reading"]["active"] == "original"
 
+    def test_the_place_in_the_reflowed_page_is_kept(self, client: TestClient) -> None:
+        tid = mk_api_task(client, ARXIV)
+        _write_dual(client, tid, {"documents": {}, "chunks": []})
+        spot = {"block": "b7", "fraction": 0.5, "seq": 12, "part": 0.25}
+        url = f"/api/task/{tid}/reader/position"
+        client.put(url, json={"mode": "reading", "spot": spot})
+        client.put(url, json={"positions": {"original": {"page": 2, "fraction": 0}}})
+        saved = client.get(f"/api/task/{tid}/reader").json()["reading"]
+        assert (saved["mode"], saved["spot"]) == ("reading", spot)
+
+    def test_a_place_that_cannot_be_read_right_now_is_not_overwritten(
+        self, client: TestClient
+    ) -> None:
+        tid = mk_api_task(client, ARXIV)
+        _write_dual(client, tid, {"documents": {}, "chunks": []})
+        url = f"/api/task/{tid}/reader/position"
+        spot = {"original": {"page": 9, "fraction": 0.5}}
+        client.put(url, json={"positions": spot, "seconds": 60})
+        path = client.app.state.data_dir / "tasks" / tid / "reading.json"
+        lock(path)
+        # 打开时如实报错，否则阅读器会从头打开，再把开头存成读到的位置
+        opened = client.get(f"/api/task/{tid}/reader")
+        put = client.put(url, json={"zoom": "150%"})
+        unlock(path)
+        for each in (opened, put):
+            assert each.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+            assert each.json()["detail"] == "阅读进度一时读不出来，请再试一次"
+        client.put(url, json={"zoom": "150%", "seconds": 5})
+        saved = client.get(f"/api/task/{tid}/reader").json()["reading"]
+        assert saved == {"positions": spot, "seconds": 65, "zoom": "150%"}
+
 
 class TestReaderPut:
     def test_document_version_mismatch_409(self, client: TestClient) -> None:
@@ -1035,6 +1105,25 @@ class TestReaderPut:
         assert "evil_key" not in saved
         assert "document_version" not in saved
         assert saved["zoom"] == "150%"
+
+    def test_time_spent_adds_up_and_leaves_the_place_alone(
+        self, client: TestClient
+    ) -> None:
+        tid = mk_api_task(client, ARXIV)
+        url = f"/api/task/{tid}/reader/position"
+        place = {"original": {"page": 2, "fraction": 0.1}}
+        path = client.app.state.data_dir / "tasks" / tid / "reading.json"
+        client.put(url, json={"seconds": 30})
+        client.put(url, json={"positions": place})
+        client.put(url, json={"seconds": 12.5})
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved == {"positions": place, "seconds": 42.5}
+        # 以前写坏的记录从头算起；倒扣的不收
+        path.write_text('{"seconds": "long"}', encoding="utf-8")
+        client.put(url, json={"seconds": 5})
+        assert json.loads(path.read_text(encoding="utf-8")) == {"seconds": 5}
+        refused = client.put(url, json={"seconds": -5})
+        assert refused.status_code == HTTPStatus.BAD_REQUEST
 
     def test_put_404(self, client: TestClient) -> None:
         r = client.put(

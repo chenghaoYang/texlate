@@ -6,7 +6,8 @@
 
 import type { Pos } from "../logic/alignment";
 import { clamp } from "../logic/paneUtils";
-import { forEachSliced } from "../logic/sync";
+import { forEachSliced, trySmoothScrollTop } from "../logic/sync";
+import { prefersReducedMotion, type LandOptions } from "./anim";
 import { injectSentSpans, stripSentSpans, type SentInfo } from "./sentInject";
 import type { SaSide } from "./sentSeg";
 import {
@@ -64,7 +65,7 @@ interface SideState {
     body: HTMLElement;
     scroller: HTMLElement;
     kind: string;
-    capture?: () => Pos;
+    capture?: (scrollTop?: number) => Pos;
     chunks: Map<string, ChunkState>;
     mo: MutationObserver | null;
     timer: number;
@@ -81,7 +82,11 @@ export interface SentAlignDeps {
     recordJump?(dst: SaSide, pre: Pos | null, post: Pos | null): void;
     anim?: {
         press?(x: number, y: number): void;
-        land?(from: { x: number; y: number } | null, els: Element[]): void;
+        land?(
+            from: { x: number; y: number } | null,
+            els: Element[],
+            opts?: LandOptions,
+        ): void;
     };
     debounceMs?: number;
     flashMs?: number;
@@ -137,7 +142,7 @@ export class SentAlignSession {
         opts: {
             scroller?: HTMLElement;
             kind?: string;
-            capture?: () => Pos;
+            capture?: (scrollTop?: number) => Pos;
         } = {},
     ): Promise<void> {
         this.unmountSide(side);
@@ -280,27 +285,42 @@ export class SentAlignSession {
         }
     }
 
+    private scopeForBead(st: SideState, bead: string): Element {
+        const ck = chunkKeyOfBead(bead);
+        const el = ck != null ? st.chunks.get(ck)?.el : undefined;
+        return el && st.body.contains(el) ? el : st.body;
+    }
+
     private writeBeads(
         side: SaSide,
         cs: ChunkState,
         beads: Bead[] | null,
     ): void {
-        const spans = [
-            ...cs.el.querySelectorAll("span.ens[data-sid], span.zhs[data-sid]"),
-        ];
-        for (const sp of spans) sp.removeAttribute("data-bead");
-        if (!beads) return;
+        const spans = cs.el.querySelectorAll(
+            "span.ens[data-sid], span.zhs[data-sid]",
+        );
+        const bySid = beads ? new Map<string, Element[]>() : null;
+        for (const sp of spans) {
+            sp.removeAttribute("data-bead");
+            if (!bySid) continue;
+            const sid = sp.getAttribute("data-sid");
+            if (!sid) continue;
+            const list = bySid.get(sid);
+            if (list) list.push(sp);
+            else bySid.set(sid, [sp]);
+        }
+        if (!beads || !bySid) return;
+        const ck = keyOf(cs);
         for (let b = 0; b < beads.length; b++) {
             const bd = beads[b]!;
             const k0 = side === "en" ? bd.en0 : bd.zh0;
             const k1 = side === "en" ? bd.en1 : bd.zh1;
+            const bead = `${ck}.${b}`;
             for (let k = k0; k < k1; k++) {
                 const sid = cs.sents[k]?.sid;
-                if (!sid) continue;
-                for (const sp of cs.el.querySelectorAll(
-                    attrSel("data-sid", sid),
-                ))
-                    sp.setAttribute("data-bead", `${keyOf(cs)}.${b}`);
+                const list = sid ? bySid.get(sid) : undefined;
+                if (!list) continue;
+                for (const sp of list) sp.setAttribute("data-bead", bead);
             }
         }
     }
@@ -360,7 +380,9 @@ export class SentAlignSession {
             const os = this.sides.get(dst);
             if (os) {
                 this.peerEls = [
-                    ...os.body.querySelectorAll(attrSel("data-bead", bead)),
+                    ...this.scopeForBead(os, bead).querySelectorAll(
+                        attrSel("data-bead", bead),
+                    ),
                 ];
                 for (const el of this.peerEls) el.classList.add("sa-peer");
             }
@@ -514,8 +536,9 @@ export class SentAlignSession {
     private animLand(
         from: { x: number; y: number } | null,
         els: Element[] | undefined,
+        opts?: LandOptions,
     ): void {
-        if (els?.length) this.deps.anim?.land?.(from, els);
+        if (els?.length) this.deps.anim?.land?.(from, els, opts);
     }
 
     private flash(els: Element[]): void {
@@ -533,14 +556,21 @@ export class SentAlignSession {
         scroller: HTMLElement,
         target: Element,
         viewportFrac?: number,
-    ): void {
+    ): number | null {
         const sr = scroller.getBoundingClientRect();
         const targetY =
             sr.height > 0
                 ? sr.top + sr.height * (viewportFrac ?? 0.25)
                 : sr.top + 12;
         const delta = target.getBoundingClientRect().top - targetY;
-        scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+        const wanted = Math.max(0, scroller.scrollTop + delta);
+        const smoothTop = trySmoothScrollTop(
+            scroller,
+            wanted,
+            prefersReducedMotion(),
+        );
+        if (smoothTop === null) scroller.scrollTop = wanted;
+        return smoothTop;
     }
 
     private jumpToBead(
@@ -553,11 +583,15 @@ export class SentAlignSession {
     ): void {
         const st = this.sides.get(dst);
         if (!st?.body) return;
-        const els = [...st.body.querySelectorAll(attrSel("data-bead", bead))];
+        const els = [
+            ...this.scopeForBead(st, bead).querySelectorAll(
+                attrSel("data-bead", bead),
+            ),
+        ];
         if (!els.length) return;
         const pre = st.capture?.() ?? null;
         const first = els[0] as HTMLElement;
-        this.scrollDomTo(st.scroller, first, viewportFrac);
+        const smoothTop = this.scrollDomTo(st.scroller, first, viewportFrac);
         this.deps.onJumpSettled?.();
         const activeSrc =
             srcEls ??
@@ -565,7 +599,7 @@ export class SentAlignSession {
                 const srcSt = this.sides.get(src);
                 return srcSt?.body
                     ? [
-                          ...srcSt.body.querySelectorAll(
+                          ...this.scopeForBead(srcSt, bead).querySelectorAll(
                               attrSel("data-bead", bead),
                           ),
                       ]
@@ -573,8 +607,15 @@ export class SentAlignSession {
             })();
         this.setActive(activeSrc, els);
         this.flash(els);
-        this.animLand(from ?? null, els);
-        const post = st.capture?.() ?? null;
+        this.animLand(from ?? null, els, {
+            scrollEl: st.scroller,
+            smooth: smoothTop !== null,
+            shiftY: smoothTop !== null ? st.scroller.scrollTop - smoothTop : 0,
+        });
+        const post =
+            smoothTop !== null
+                ? (st.capture?.(smoothTop) ?? null)
+                : (st.capture?.() ?? null);
         this.deps.recordJump?.(dst, pre, post);
     }
 
@@ -589,3 +630,8 @@ export class SentAlignSession {
 
 const keyOf = (cs: ChunkState): string =>
     cs.el.getAttribute("data-chunk") ?? "";
+
+const chunkKeyOfBead = (bead: string): string | null => {
+    const dot = bead.lastIndexOf(".");
+    return dot > 0 ? bead.slice(0, dot) : null;
+};

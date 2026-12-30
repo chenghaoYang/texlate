@@ -1,26 +1,18 @@
-r"""``latex.reconstruct.core`` — pieces 拼接、占位符 DAG 展开与可选锚点/译文后处理链。
-
-``_Expander`` 在关闭注锚与 span 记录时启用 memo；开启注锚时站点语境随引用点变化。
-"""
+r"""``latex.reconstruct.core``: pieces 拼接、占位符 DAG 展开与可选锚点注入。"""
 
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING
 
 from texlate.core.models import normalize_kind
-from texlate.core.nets import needs_seam_space
 from texlate.core.sent_split import split_en_source
+from texlate.core.texscan import BEGIN_DOC_RX, mask_tex, needs_seam_space
 from texlate.latex.placeholder import CHUNK_RX, PH_RX
 from texlate.latex.reconstruct.fix import (
     PAR_RUN_RX,
-    cjk_glue_fix,
-    cjk_macro_space_fix,
-    cjk_mixed_paren_fix,
-    cjk_punct_close_guard,
-    cjk_punct_macro_break_fix,
-    dblbrace_arg_fix,
-    post_display_math_punct_fix,
+    apply_post_fixes,
     seg_join,
     transform_zh_chunk,
     translation_tokens,
@@ -46,6 +38,12 @@ from texlate.latex.reconstruct.mark import (
     _wrap_seq_mark,
     in_env_args,
 )
+from texlate.latex.reconstruct.math_mark import (
+    MATH_PH_RX,
+    collect_math_marks,
+    has_begin_document,
+    inject_display_inner_mark,
+)
 from texlate.latex.reconstruct.sent_mark import apply_tlxs_marks, compute_tlxs_groups
 
 if TYPE_CHECKING:
@@ -55,19 +53,55 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-#: 原生 ``tlxs.*`` 跳过的上下文（移动参数、写流上下文及表格文本）
 _MARK_NON_TLXS_CTX = _MARK_MOVING_CTX | _MARK_SKIP_CTX | frozenset({"table_text"})
+
+_DMATH_SKIP_TAIL_RX = re.compile(
+    r"(?:[ \t]+"
+    r"|%[^\r\n]*"
+    r"|\\(?:TLXCE|TlxSE)\{\}"
+    r"|\\Tlx(?:ME|DE)\{\d+\}"
+    r")+"
+)
+_DMATH_PUNCT_SKIP_RX = re.compile(r"(?:[ \t]*\r?\n)?[ \t]*([，。；：、,.;:]+)")
+_DMATH_BLOCK_AFTER_RX = re.compile(
+    r"(?:"
+    r"[ \t]*\r?\n[ \t]*\r?\n"
+    r"|(?:[ \t]*\r?\n)?[ \t]*(?:"
+    r"\\par(?![a-zA-Z@])"
+    r"|\\(?:begin|end)\s*\{"
+    r"|\\\["
+    r"|\$\$"
+    r"|\\item(?![a-zA-Z@])"
+    r"|\\(?:sub)*section\*?(?![a-zA-Z@])"
+    r"|\\vspace\*?(?![a-zA-Z@])"
+    r")"
+    r")"
+)
+
+
+def _is_dmath_block_end(after: str) -> bool:
+    """静态判断展示公式后方（跳过注释、折入标点与闭合锚点）是否紧邻段界或块界。"""
+    pos = 0
+    n = len(after)
+    skipped_punct = False
+    while pos < n:
+        if (m := _DMATH_SKIP_TAIL_RX.match(after, pos)) is not None:
+            pos = m.end()
+            continue
+        if (
+            not skipped_punct
+            and (pm := _DMATH_PUNCT_SKIP_RX.match(after, pos)) is not None
+            and ".." not in pm.group(1)
+        ):
+            pos = pm.end()
+            skipped_punct = True
+            continue
+        break
+    return pos >= n or _DMATH_BLOCK_AFTER_RX.match(after, pos) is not None
 
 
 class _Expander:
-    r"""``[[X_n]]`` 占位符 DAG 递归展开器（``reconstruct``/``chunk_spans`` 单源）。
-
-    ``trans_map`` = ``translation_tokens`` 产物；``glue_latin`` 开接缝
-    守卫（译文落盘侧恒真，identity 路径恒假）。``expand`` 解析优先级
-    ``trans_map → ph_map → CHUNK_RX.fullmatch → chunks[idx].content →
-    字面``；memo + ``active`` 环检内建（译文侧自指/互指环留字面），
-    查无实体的 token 记 ``dangling``（``ph_reserved`` 豁免）。
-    """
+    r"""``[[X_n]]`` 占位符 DAG 展开器；解析序为 ``trans_map → ph_map → chunks → 字面``。"""
 
     def __init__(  # noqa: PLR0913 -- 展开器配置旋钮集中声明
         self,
@@ -81,13 +115,13 @@ class _Expander:
         raw_zh_map: Mapping[int, str] | None = None,
         tlxs_is_zh: bool = False,
         sent_groups: Mapping[int, Sequence[Sequence[int]] | None] | None = None,
+        math_id_start: int | None = None,
     ) -> None:
         self.res = res
         self.trans = trans_map
         self.glue_latin = glue_latin
         self.memo: dict[str, str] = {}
         self.active: set[str] = set()
-        # seq 注锚表：{chunk_idx: seq}；None → 不注锚（identity/chunk_spans 同径）
         self.mark = (
             {c.id: mark_seq0 + c.id for c in res.chunks}
             if mark_seq0 is not None
@@ -98,19 +132,27 @@ class _Expander:
         self._tlxs_zh = raw_zh_map if mark_seq0 is not None else None
         self._tlxs_is_zh = tlxs_is_zh
         self._tlxs_sg: Mapping[int, Sequence[Sequence[int]] | None] = sent_groups or {}
+        if mark_seq0 is not None and math_id_start is not None:
+            _entries, math_map, _next_id = collect_math_marks(
+                res, mark_seq0=mark_seq0, start_id=math_id_start
+            )
+            self._math_ids: dict[tuple[int, str], int] | None = math_map
+            self._in_document = not has_begin_document(res.vtex)
+        else:
+            self._math_ids = None
+            self._in_document = True
+        self._cur_chunk_seq = -1
+        self._in_math_depth = 0
+        self._emitted_mids: set[int] = set()
         self._plain_en: _Expander | None = None
         self._plain_zh: _Expander | None = None
         self._chunk_spans: dict[int, tuple[int, int]] = {}
-        # piece 级 site 上下文（顶层 expand_body 前由 reconstruct 逐 piece 写入）
         self._site_cs: frozenset[str] = frozenset()
         self._site_prev = ""
         self._site_next = ""
-        # 嵌套体空缘回落外层邻居文本判闸，避免嵌套 [[CHUNK_n]] 一律弃注。
+        # 嵌套体空缘回落外层邻居文本判闸
         self._ctx_chain: list[tuple[frozenset[str], str, str]] = []
-        # 查无实体的 ph token 保留字面并记名
         self.dangling: set[str] = set()
-        # 短参 chunk 集：context 非 para/item 的已译 [[CHUNK_n]]——展开后
-        # ``\n\n`` 压单 ``\n``（见 PAR_RUN_RX 注）。
         self.short_arg: set[str] = {
             f"[[CHUNK_{c.id}]]"
             for c in res.chunks
@@ -168,7 +210,7 @@ class _Expander:
             return body
         chunk = self.res.chunks[chunk_idx]
         sg = self._tlxs_sg.get(chunk_idx)
-        # 严格句级门控：缺失 sent_groups 时仅放行单句块，绝不将多句段退化为整段 tlxs
+        # 缺 sent_groups 时仅放行单句块，避免多句段退化为整段 tlxs
         if (
             not sg
             and len(split_en_source(chunk.content, normalize_kind(chunk.context))) > 1
@@ -192,8 +234,8 @@ class _Expander:
             )
         return apply_tlxs_marks(chunk.content, groups, side="en")
 
-    def expand(self, token: str) -> str:  # token 形如 [[X_n]]
-        """单 token → 展开体（memo 命中直返）。"""
+    def expand(self, token: str) -> str:
+        """展开单个占位符 token。"""
         text, _spans = self._expand_tracked(token)
         return text
 
@@ -204,13 +246,12 @@ class _Expander:
         chunk_idx: int | None = None,
         tlxs_seq: int | None = None,
     ) -> tuple[str, dict[int, tuple[int, int]]]:
-        """单 token 展开并返回相对返回文本的 chunk span 映射。"""
         memoize = self.mark is None and not self.record_spans
         memo = self.memo
         if memoize and token in memo:
             return memo[token], {}
         if token in self.active:
-            return token, {}  # 译文侧自指/互指环（ph_map 构造上无环）→ 留字面
+            return token, {}
         self.active.add(token)
         body = self.trans.get(token)
         if body is None:
@@ -235,23 +276,86 @@ class _Expander:
         return expanded, spans
 
     def set_site(self, cs: frozenset[str], prev: str, nxt: str) -> None:
-        """Piece 级 site 上下文写入——``reconstruct`` 逐顶层 piece 调用。"""
+        """写入顶层 piece 的注锚上下文。"""
         self._site_cs = cs
         self._site_prev = prev
         self._site_next = nxt
 
-    def _mark_seq(  # noqa: C901, PLR0911, PLR0912 -- 闸阶梯逐条早返即谓词本体，分支数=规则数
+    def _math_chunk_unsafe(self, tail: str) -> bool:
+        if self._cur_chunk_seq < 0 or self.mark is None:
+            return False
+        chunk = next(
+            (c for c in self.res.chunks if self.mark.get(c.id) == self._cur_chunk_seq),
+            None,
+        )
+        if chunk is None:
+            return False
+        ctx = (chunk.context or "").lower()
+        if ctx in _MARK_SKIP_CTX or (not self.mark_moving and ctx in _MARK_MOVING_CTX):
+            return True
+        env = (chunk.env or "").lower().rstrip("*")
+        return (
+            env.endswith("matrix")
+            or env.startswith("nice")
+            or (env in _MARK_ALIGN_ENVS and _in_align_preamble(tail))
+        )
+
+    def _math_mark_id(
+        self,
+        tok: str,
+        site_cs: frozenset[str],
+        tail: str,
+        head: str,
+        prev_out: str,
+    ) -> int | None:
+        if (
+            self._math_ids is None
+            or not self._in_document
+            or self._in_math_depth > 0
+            or MATH_PH_RX.fullmatch(tok) is None
+        ):
+            return None
+        mid = self._math_ids.get((self._cur_chunk_seq, tok))
+        if (
+            mid is None
+            or mid in self._emitted_mids
+            or site_cs & (_MARK_SOUL_CS | _MARK_NONTEXT_CS)
+            or (not self.mark_moving and site_cs & _MARK_MOVING_CTX)
+            or self._math_chunk_unsafe(tail)
+            or in_env_args(tail)
+            or _pending_arg(prev_out) is not None
+            or _MARK_ROW_TAIL_RX.search(tail)
+            or _MARK_ROW_HEAD_RX.match(head)
+        ):
+            return None
+        return mid
+
+    def _expand_child_ph(
+        self,
+        tok: str,
+        chunk_idx: int | None,
+        tlxs_seq: int | None,
+        *,
+        is_math_tok: bool,
+        ctx_entry: tuple[frozenset[str], str, str],
+    ) -> tuple[str, dict[int, tuple[int, int]]]:
+        prev_chunk_seq = self._cur_chunk_seq
+        if chunk_idx is not None and self.mark is not None and chunk_idx in self.mark:
+            self._cur_chunk_seq = self.mark[chunk_idx]
+        if is_math_tok:
+            self._in_math_depth += 1
+        self._ctx_chain.append(ctx_entry)
+        try:
+            return self._expand_tracked(tok, chunk_idx=chunk_idx, tlxs_seq=tlxs_seq)
+        finally:
+            self._ctx_chain.pop()
+            if is_math_tok:
+                self._in_math_depth -= 1
+            self._cur_chunk_seq = prev_chunk_seq
+
+    def _mark_seq(  # noqa: C901, PLR0911, PLR0912 -- anchor safety guard ladder
         self, tok: str, site_cs: frozenset[str], tail: str, head: str
     ) -> tuple[int, bool, bool] | None:
-        r"""引用点注锚判定——``(seq, arg_zone, in_align)`` 或 ``None``（判不出则不注）。
-
-        谓词全貌见 docs/spec/reader-alignment.md §2.2：
-        soul 栈/对齐 env/skip context/moving-arg/行间界五闸。
-        ``site_cs``/``tail``/``head`` 由 ``push_ph`` 逐层解析——嵌套体
-        空缘已回落 ``_ctx_chain`` 外层邻居文本，嵌套引用点同样可判。
-        ``arg_zone=True`` 时 ``push_ph`` 把开锚挪到展开体前导读参串尾；
-        ``in_align=True`` 时禁止发射 ``\leavevmode``。
-        """
         if self.mark is None:
             return None
         m = CHUNK_RX.fullmatch(tok)
@@ -273,21 +377,17 @@ class _Expander:
         if site_cs & _MARK_SOUL_CS:
             return None
         if site_cs & _MARK_NONTEXT_CS:
-            return None  # 结构参括号内——whatsit 腐蚀 key/url/文件名言义
+            return None
         if not self.mark_moving and (
             ctx in _MARK_MOVING_CTX or site_cs & _MARK_MOVING_CTX
         ):
             return None
-        # ``\\`` 前贴闸仅非对齐面用——对齐内 ``\\ x`` 的 whatsit 进下一
-        # 行首单元格（cell 起点隐式成立），合法不落 noalign 区。
+        # 对齐环境内 \\ 后紧跟下一行首单元格，不落 noalign 区
         if _MARK_ROW_TAIL_RX.search(tail) and not in_align:
             return None
         if in_align:
             if _MARK_RULE_HEAD_RX.match(head):
                 return None
-            # 展开体缘同样拦：whatsit 贴 ``\multicolumn``/``\omit`` 破
-            # omit 前瞻；尾贴 ``\\``/行规则 EMC 落下一行首（后续不可见
-            # 行规即成 misplaced）——ph 边 token 解一层再判。
             exp = self._unroll_edge(
                 self.trans.get(tok) or chunk.content or "", head=True
             )
@@ -306,10 +406,6 @@ class _Expander:
         return seq, (not in_align) and in_env_args(tail), in_align
 
     def _unroll_edge(self, body: str, *, head: bool) -> str:
-        r"""展开体头/尾的 ph token 原地代一层。
-
-        ``[[CMD_n]]`` 边下的 ``\\multicolumn``/``\\\\`` 对齐缘判定须看字面。
-        """
         for _ in range(2):
             m = _PH_EDGE_HEAD_RX.match(body) if head else _PH_EDGE_TAIL_RX.search(body)
             if not m:
@@ -321,19 +417,26 @@ class _Expander:
         return body
 
     def expand_body(self, body: str, *, fold_par: bool = False) -> str:
-        r"""字面+ph 交错体展开——token 递归展开后过接缝守卫。"""
+        r"""展开字面与占位符交错的正文体。"""
         text, _spans = self.expand_body_tracked(body, fold_par=fold_par)
         return text
 
-    def expand_body_tracked(  # noqa: C901, PLR0915 -- 展平+注锚+span 累加一体化单流
+    def expand_body_tracked(  # noqa: C901, PLR0915 -- fused expand/mark/span pass
         self, body: str, *, fold_par: bool = False
     ) -> tuple[str, dict[int, tuple[int, int]]]:
+        """展开正文体并追踪各 ``chunk_id`` 的字符区间。"""
         segs: list[str] = []
         seg_spans: list[dict[int, tuple[int, int]]] = []
-        prev_ph = False  # segs[-1] 是否 ph 展开体（ph↔ph 接缝无字面侧可剥）
+        prev_ph = False
 
         def push_literal(seg: str) -> None:
             nonlocal prev_ph
+            if (
+                self._math_ids is not None
+                and not self._in_document
+                and BEGIN_DOC_RX.search(mask_tex(seg)) is not None
+            ):
+                self._in_document = True
             if fold_par:
                 seg = PAR_RUN_RX.sub("\n", seg)
                 if seg.startswith("\n") and segs and segs[-1].endswith("\n"):
@@ -356,23 +459,28 @@ class _Expander:
             mark_hit = self._mark_seq(tok, site_cs, tail, head)
             cm = CHUNK_RX.fullmatch(tok)
             chunk_idx = int(cm.group(1)) if cm is not None else None
+            is_math_tok = MATH_PH_RX.fullmatch(tok) is not None
+            need_prev = mark_hit is not None or (
+                self._math_ids is not None and is_math_tok
+            )
             prev_out = (
                 next((s for s in reversed(segs) if s.strip()), tail)
-                if mark_hit is not None
+                if need_prev
                 else ""
             )
+            math_mid = self._math_mark_id(tok, site_cs, tail, head, prev_out)
             tlxs_seq: int | None = None
             if mark_hit is not None and self._is_tlxs_safe(
                 chunk_idx, prev_out, arg_zone=mark_hit[1], in_align=mark_hit[2]
             ):
                 tlxs_seq = mark_hit[0]
-            self._ctx_chain.append((site_cs, tail, head))
-            try:
-                exp, child_spans = self._expand_tracked(
-                    tok, chunk_idx=chunk_idx, tlxs_seq=tlxs_seq
-                )
-            finally:
-                self._ctx_chain.pop()
+            exp, child_spans = self._expand_child_ph(
+                tok,
+                chunk_idx,
+                tlxs_seq,
+                is_math_tok=is_math_tok,
+                ctx_entry=(site_cs, tail, head),
+            )
             if (
                 fold_par
                 and not prev_ph
@@ -381,6 +489,16 @@ class _Expander:
                 and segs[-1].endswith("\n")
             ):
                 segs[-1] = segs[-1][:-1]
+            if math_mid is not None and exp != tok:
+                if tok.startswith("[[DMATH_"):
+                    exp = inject_display_inner_mark(exp, math_mid)
+                    close_cmd = (
+                        "TlxDE" if _is_dmath_block_end(post + outer[2]) else "TlxME"
+                    )
+                else:
+                    close_cmd = "TlxME"
+                exp = f"\\TlxMB{{{math_mid}}}{exp}\\{close_cmd}{{{math_mid}}}"
+                self._emitted_mids.add(math_mid)
             if mark_hit is not None and exp != tok:
                 seq, arg_zone, in_align = mark_hit
                 wrapped = _wrap_seq_mark(
@@ -479,17 +597,7 @@ def _realign_spans(
         orig = raw[s:e]
         if not orig:
             continue
-        post = cjk_punct_macro_break_fix(
-            cjk_macro_space_fix(
-                dblbrace_arg_fix(
-                    cjk_punct_close_guard(
-                        cjk_mixed_paren_fix(
-                            post_display_math_punct_fix(cjk_glue_fix(orig))
-                        )
-                    )
-                )
-            )
-        )
+        post = apply_post_fixes(orig)
         expected = max(0, s + delta)
         hit = _find_nearest(final, post, expected)
         matched_len = len(post)
@@ -515,6 +623,7 @@ def _reconstruct_impl(  # noqa: PLR0913 -- 重建参数面集中声明
     record_spans: bool = False,
     sent_groups: Mapping[int, Sequence[Sequence[int]] | None] | None = None,
     tlxs_translations: Mapping[int, str] | None = None,
+    math_id_start: int | None = None,
 ) -> tuple[str, dict[int, tuple[int, int]]]:
     r"""``reconstruct`` 与 ``reconstruct_with_spans`` 共享的单源重建实现。"""
     glue_latin = translations is not None
@@ -535,6 +644,7 @@ def _reconstruct_impl(  # noqa: PLR0913 -- 重建参数面集中声明
         raw_zh_map=raw_zh_map,
         tlxs_is_zh=tlxs_is_zh,
         sent_groups=sent_groups,
+        math_id_start=math_id_start,
     )
     out: list[str] = []
     out_spans: list[dict[int, tuple[int, int]]] = []
@@ -564,19 +674,13 @@ def _reconstruct_impl(  # noqa: PLR0913 -- 重建参数面集中声明
         )
     result = raw
     if translations:
-        result = cjk_glue_fix(result)
-        result = post_display_math_punct_fix(result)
-        result = cjk_mixed_paren_fix(result)
-        result = cjk_punct_close_guard(result)
-        result = dblbrace_arg_fix(result)
-        result = cjk_macro_space_fix(result)
-        result = cjk_punct_macro_break_fix(result)
+        result = apply_post_fixes(result)
         if record_spans:
             spans = _realign_spans(raw, result, spans)
     return result, spans
 
 
-def reconstruct_with_spans(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选句级注标参数
+def reconstruct_with_spans(  # noqa: PLR0913 -- mirrors _reconstruct_impl options
     res: ScanResult,
     translations: dict[int, str] | None = None,
     *,
@@ -584,8 +688,9 @@ def reconstruct_with_spans(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选�
     mark_moving: bool = False,
     sent_groups: Mapping[int, Sequence[Sequence[int]] | None] | None = None,
     tlxs_translations: Mapping[int, str] | None = None,
+    math_id_start: int | None = None,
 ) -> tuple[str, dict[int, tuple[int, int]]]:
-    """单次重建同时产出 ``(最终文本, {chunk_id: (char_start, char_end)})``，供 ``pipeline/logfix.py`` 等单遍归因。"""
+    """重建文本并返回 ``{chunk_id: (char_start, char_end)}``。"""
     return _reconstruct_impl(
         res,
         translations,
@@ -594,10 +699,11 @@ def reconstruct_with_spans(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选�
         record_spans=True,
         sent_groups=sent_groups,
         tlxs_translations=tlxs_translations,
+        math_id_start=math_id_start,
     )
 
 
-def reconstruct(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选句级注标参数
+def reconstruct(  # noqa: PLR0913 -- mirrors _reconstruct_impl options
     res: ScanResult,
     translations: dict[int, str] | None = None,
     *,
@@ -605,8 +711,9 @@ def reconstruct(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选句级注标
     mark_moving: bool = False,
     sent_groups: Mapping[int, Sequence[Sequence[int]] | None] | None = None,
     tlxs_translations: Mapping[int, str] | None = None,
+    math_id_start: int | None = None,
 ) -> str:
-    r"""按 pieces splice + 占位符 DAG 递归展开（docs/spec/latex-pipeline.md 伪码原样）。"""
+    """按 pieces 拼接并展开占位符 DAG。"""
     result, _spans = _reconstruct_impl(
         res,
         translations,
@@ -615,5 +722,6 @@ def reconstruct(  # noqa: PLR0913 -- 对齐 _reconstruct_impl 可选句级注标
         record_spans=False,
         sent_groups=sent_groups,
         tlxs_translations=tlxs_translations,
+        math_id_start=math_id_start,
     )
     return result

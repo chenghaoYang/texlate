@@ -1,16 +1,19 @@
-/**
- * 全局应用级 Toast 通知队列：支持按 key 去重刷新、自动过期销毁与行内动作回调。
- */
+// toastStore —— 提示条队列：同 key 的互相替换，到时自动消失，指针停在上面时暂停计时。
+// 画法见 components/ToastHost.tsx。
 
 import { createSignal } from "solid-js";
 
-export type ToastKind = "ok" | "err";
+/**
+ * ok 是做成了，err 是没做成；note 只告诉人一件事，两样都不算。
+ * wait 用于还没有结果的事，通常常驻到同 key 的下一条把它换掉。
+ */
+export type ToastKind = "ok" | "err" | "note" | "wait";
 
 export interface ToastAction {
     label: string;
-    /** 点按回调（host 渲染为按钮；act() 先收条再跑） */
+    /** 按下后先收起提示条，再执行 */
     onClick?: () => void;
-    /** 跳转目标（host 渲染为 <a>，hash 路由直跳；点击即收条） */
+    /** 给出跳转目标时画成链接 */
     href?: string;
 }
 
@@ -18,11 +21,10 @@ export interface Toast {
     id: number;
     kind: ToastKind;
     text: string;
-    /** 去重键——同 key 重推刷新原条文案+计时器而非叠新条 */
+    /** 同 key 再来一条时替换原来那条，不叠新的 */
     key?: string;
-    /** ms；Infinity/非正数=常驻条（需手动 dismiss） */
+    /** 毫秒；Infinity 或非正数表示一直留着，由调用方收起 */
     ttl: number;
-    createdAt: number;
     action?: ToastAction;
 }
 
@@ -34,109 +36,127 @@ export interface ToastInput {
     action?: ToastAction;
 }
 
-/** ok/err 便捷包装的可选参（kind/text 由包装自供） */
+/** ok、err 与 note 的可选项 */
 export type ToastOpts = Pick<ToastInput, "key" | "ttl" | "action">;
 
-/** 栈上限——超出逐最旧，避免事件风暴把屏幕糊满 */
+/** 最多同时三条，再来就去掉最旧的 */
 const MAX_TOASTS = 3;
-/** 与既有 .pane-toast 同口径（HtmlPane RETX_TOAST_MS=4500） */
 const DEFAULT_TTL_MS = 4500;
-/** 错误条多留一倍——读错误比读成功费时 */
+/** 读错误比读成功费时，多留一倍 */
 const ERR_TTL_MS = 9000;
+/** 指针移开之后至少再留这么久，不会一松开就没了 */
+const LINGER_MS = 1200;
 
 const [toasts, setToasts] = createSignal<Toast[]>([]);
-const timers = new Map<number, number>();
 let nextId = 1;
 
-const scheduleDismiss = (id: number, ttl: number): void => {
+/** 每条剩下的时间；正在倒数时 timer 有值 */
+interface Clock {
+    left: number;
+    since: number;
+    timer?: number;
+}
+const clocks = new Map<number, Clock>();
+let held = false;
+
+function start(id: number): void {
+    const clock = clocks.get(id);
+    if (!clock || held) return;
+    clock.since = Date.now();
+    clock.timer = window.setTimeout(() => toast.dismiss(id), clock.left);
+}
+
+function stop(id: number): void {
+    const clock = clocks.get(id);
+    if (clock?.timer === undefined) return;
+    window.clearTimeout(clock.timer);
+    clock.timer = undefined;
+    clock.left -= Date.now() - clock.since;
+}
+
+/** 重新计时；非正数与 Infinity 表示一直留着 */
+function wind(id: number, ttl: number): void {
+    stop(id);
+    clocks.delete(id);
     if (!(ttl > 0) || !Number.isFinite(ttl)) return;
-    timers.set(
-        id,
-        window.setTimeout(() => toast.dismiss(id), ttl),
-    );
-};
+    clocks.set(id, { left: ttl, since: 0 });
+    start(id);
+}
 
 export const toast = {
-    /** 当前栈（入栈序；渲染顺序交给 host） */
+    /** 当前的提示条，旧的在前 */
     toasts,
 
     /**
-     * 入栈；同 key 已在栈=刷新文案+计时器，返回原 id。
-     * 刷新时 ttl/action 缺省=保留旧面，
-     * 显式传入则整体换新——新 push 的 action 不会被旧条吞掉。
+     * 加一条，返回它的 id。同 key 的已经在时由新的顶替，位置不变；按钮和停留时间
+     * 也都按新的来，没做成的消息底下不会留着上一步的「撤销」。
      */
     push(input: ToastInput): number {
-        if (input.key !== undefined) {
-            const cur = toasts().find((x) => x.key === input.key);
-            if (cur) {
-                window.clearTimeout(timers.get(cur.id));
-                const ttl = input.ttl ?? cur.ttl;
-                setToasts((l) =>
-                    l.map((x) =>
-                        x.id === cur.id
-                            ? {
-                                  ...x,
-                                  text: input.text,
-                                  kind: input.kind,
-                                  ttl,
-                                  action:
-                                      input.action !== undefined
-                                          ? input.action
-                                          : x.action,
-                              }
-                            : x,
-                    ),
-                );
-                scheduleDismiss(cur.id, ttl);
-                return cur.id;
-            }
-        }
-        const ttl =
-            input.ttl ?? (input.kind === "err" ? ERR_TTL_MS : DEFAULT_TTL_MS);
-        const id = nextId++;
-        setToasts((l) => [
-            ...l,
-            {
-                id,
-                kind: input.kind,
-                text: input.text,
-                key: input.key,
-                ttl,
-                createdAt: Date.now(),
-                action: input.action,
-            },
-        ]);
-        scheduleDismiss(id, ttl);
-        // 超帽逐最旧（shift 端）——新条必落，避免丢最新错误
+        const { kind, text, key, action } = input;
+        const ttl = input.ttl ?? (kind === "err" ? ERR_TTL_MS : DEFAULT_TTL_MS);
+        const old =
+            key === undefined
+                ? undefined
+                : toasts().find((item) => item.key === key);
+        const item: Toast = {
+            id: old?.id ?? nextId++,
+            kind,
+            text,
+            key,
+            ttl,
+            action,
+        };
+        setToasts((list) =>
+            old
+                ? list.map((other) => (other === old ? item : other))
+                : [...list, item],
+        );
+        wind(item.id, ttl);
         while (toasts().length > MAX_TOASTS) toast.dismiss(toasts()[0].id);
-        return id;
+        return item.id;
     },
 
-    /** 便捷包装——调用点高频就两个形 */
     ok(text: string, opts: ToastOpts = {}): number {
         return toast.push({ ...opts, kind: "ok", text });
     },
     err(text: string, opts: ToastOpts = {}): number {
         return toast.push({ ...opts, kind: "err", text });
     },
+    note(text: string, opts: ToastOpts = {}): number {
+        return toast.push({ ...opts, kind: "note", text });
+    },
 
     dismiss(id: number): void {
-        window.clearTimeout(timers.get(id));
-        timers.delete(id);
+        stop(id);
+        clocks.delete(id);
         setToasts((l) => l.filter((x) => x.id !== id));
     },
 
-    /** 触条上行内 onClick 动作：先收条再跑；href 动作由 host <a> 直渲不走这 */
+    /** 执行提示条上的动作；链接不走这里 */
     act(id: number): void {
         const run = toasts().find((x) => x.id === id)?.action?.onClick;
         toast.dismiss(id);
         run?.();
     },
 
-    /** 全清——页面切换/任务重开一局时用；测试隔离也走这里 */
+    /** 暂停或恢复所有倒数：指针停在上面、窗口看不见时都不该走时间 */
+    hold(on: boolean): void {
+        if (on === held) return;
+        held = on;
+        for (const [id, clock] of clocks) {
+            if (on) stop(id);
+            else {
+                clock.left = Math.max(clock.left, LINGER_MS);
+                start(id);
+            }
+        }
+    },
+
+    /** 全部收起；测试之间也用它隔离 */
     clear(): void {
-        for (const t of toasts()) window.clearTimeout(timers.get(t.id));
-        timers.clear();
+        for (const id of clocks.keys()) stop(id);
+        clocks.clear();
+        held = false;
         setToasts([]);
     },
 };

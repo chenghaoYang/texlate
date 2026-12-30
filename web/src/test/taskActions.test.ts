@@ -1,143 +1,19 @@
-// taskActions 回归（createHtmlFallback 为主）：
-//  - can() 闸：kind==="arxiv" + arxiv_id + 取源段错误码三枚才放行
-//  - run()：options 全量透传但摘 idempotency_key、改 source:"html"，
-//    model/target_lang/glossary 随行；navigate 落 reader hash
-//  - 失败面：htmlErr 走 apiErrText（ApiError→detail，其余→message）
+// 重试没提交成、分享没打成包时，原因写成人话。
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-    translate: vi.fn(),
-    retry: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ retry: vi.fn(), sharePack: vi.fn() }));
 
-vi.mock("../api/client", async (importOriginal) =>
-    (await import("./_homekit")).buildApiModule(
-        await importOriginal<typeof import("../api/client")>(),
-        mocks,
-    ),
+vi.mock("../api/client", async (original) =>
+    (await import("./_taskkit")).clientModuleMock(original, mocks),
 );
 
-import { ApiError, type TaskSnapshot } from "../api/client";
+import { ApiError } from "../api/client";
+import { t } from "../i18n";
 import {
-    createHtmlFallback,
+    createSharePack,
     createTaskRetry,
 } from "../reader/state/terminalActions";
-import * as router from "../router";
-import { resetHomeMocks } from "./_homekit";
-import { snap as fakeSnap } from "./fakes";
-
-const snap = (over: Partial<TaskSnapshot> = {}): TaskSnapshot =>
-    fakeSnap("t_src", {
-        status: "fault",
-        progress: 30,
-        updated_at: 1_700_000_001,
-        arxiv_id: "2501.00001",
-        model: "swe-2-medium",
-        target_lang: "zh-CN",
-        glossary: "gloss.tex",
-        options: {
-            concurrency: 4,
-            prefer: "fresh",
-            idempotency_key: "idem-123",
-        },
-        error: { code: "arxiv_fetch", message: "fetch boom" },
-        ...over,
-    });
-
-const RESP = {
-    task_id: "t_new",
-    status: "queued",
-    events_url: "/api/task/t_new",
-    reader_url: "/api/task/t_new/reader",
-};
-
-beforeEach(() => {
-    resetHomeMocks(mocks);
-    mocks.translate.mockResolvedValue(RESP);
-});
-
-describe("createHtmlFallback.can()", () => {
-    it("放行：arxiv kind + arxiv_id + 取源段错误码", () => {
-        for (const code of ["arxiv_fetch", "no_latex_source"]) {
-            const a = createHtmlFallback({
-                task: () => snap({ error: { code, message: "x" } }),
-            });
-            expect(a.can()).toBe(true);
-        }
-    });
-
-    it("拦截：无任务 / 非 arxiv kind / 无 arxiv_id / 非取源段错误码 / 无错误", () => {
-        expect(createHtmlFallback({ task: () => null }).can()).toBe(false);
-        for (const over of [
-            { kind: "upload_tex" },
-            { arxiv_id: undefined },
-            { error: { code: "compile", message: "x" } },
-            { error: null },
-        ] as Partial<TaskSnapshot>[]) {
-            const a = createHtmlFallback({ task: () => snap(over) });
-            expect(a.can()).toBe(false);
-        }
-    });
-});
-
-describe("createHtmlFallback.run()", () => {
-    it("options 透传 + 摘 idempotency_key + source:html；navigate 落新任务 reader", async () => {
-        const nav = vi.spyOn(router, "navigate");
-        const a = createHtmlFallback({ task: () => snap() });
-        await a.run();
-
-        expect(mocks.translate).toHaveBeenCalledTimes(1);
-        const [arxivId, body] = mocks.translate.mock.calls[0];
-        expect(arxivId).toBe("2501.00001");
-        expect(body).toMatchObject({
-            model: "swe-2-medium",
-            target_lang: "zh-CN",
-            glossary: "gloss.tex",
-        });
-        const options = body?.options as Record<string, unknown>;
-        expect(options.source).toBe("html");
-        expect(options.concurrency).toBe(4);
-        expect(options.prefer).toBe("fresh");
-        expect("idempotency_key" in options).toBe(false);
-        expect(snap().options?.idempotency_key).toBe("idem-123");
-        expect(nav).toHaveBeenCalledWith("#/reader/t_new", { replace: true });
-        nav.mockRestore();
-    });
-
-    it("options 缺席 → 仅注入 source；无 arxiv_id → 不发请求", async () => {
-        const a = createHtmlFallback({
-            task: () => snap({ options: undefined }),
-        });
-        await a.run();
-        const options = mocks.translate.mock.calls[0][1]?.options as Record<
-            string,
-            unknown
-        >;
-        expect(options).toEqual({ source: "html" });
-
-        mocks.translate.mockClear();
-        const b = createHtmlFallback({
-            task: () => snap({ arxiv_id: undefined }),
-        });
-        await b.run();
-        expect(mocks.translate).not.toHaveBeenCalled();
-    });
-
-    it('失败：ApiError → detail；普通 Error → message（无 "Error: " 前缀）', async () => {
-        mocks.translate.mockRejectedValueOnce(
-            new ApiError(502, "网关 502", "fetch_failed"),
-        );
-        const a = createHtmlFallback({ task: () => snap() });
-        await a.run();
-        expect(a.htmlErr()).toBe("网关 502");
-        expect(a.htmlBusy()).toBe(false);
-
-        mocks.translate.mockRejectedValueOnce(new Error("net down"));
-        await a.run();
-        expect(a.htmlErr()).toBe("net down");
-    });
-});
 
 describe("createTaskRetry（apiErrText 落点）", () => {
     it("ApiError → status/code/detail 全带；普通 Error → message", async () => {
@@ -160,5 +36,50 @@ describe("createTaskRetry（apiErrText 落点）", () => {
         mocks.retry.mockRejectedValueOnce(new Error("boom"));
         await r.run();
         expect(r.retryError()?.message).toBe("boom");
+    });
+});
+
+describe("createSharePack（没打成包的原因）", () => {
+    const { shareErrState, shareErrRejected, shareErrFailed } = t.reader;
+
+    it.each([
+        [
+            "还在翻译",
+            new ApiError(409, "running", "invalid_state"),
+            shareErrState,
+        ],
+        ["还在翻译，没给代号", new ApiError(409, "running"), shareErrState],
+        [
+            "不能分享",
+            new ApiError(422, "kind=share", "share_pack_rejected"),
+            shareErrRejected,
+        ],
+        [
+            "打包出错",
+            new ApiError(500, "disk full", "share_pack_failed"),
+            shareErrFailed,
+        ],
+    ])("%s：说清原因，附上服务给的细节", async (_, cause, why) => {
+        mocks.sharePack.mockRejectedValueOnce(cause);
+        const share = createSharePack(() => "t_src");
+        await share.pack();
+        expect(share.error()?.message).toContain(why);
+        expect(share.error()?.message).toContain(cause.detail);
+        expect(share.error()?.message).not.toContain("share_pack");
+        expect(share.busy()).toBe(false);
+    });
+
+    it("没有细节时不留空括号；没见过的原因照原话说", async () => {
+        const said = async (cause: Error) => {
+            mocks.sharePack.mockRejectedValueOnce(cause);
+            const share = createSharePack(() => "t_src");
+            await share.pack();
+            return share.error()?.message;
+        };
+        expect(await said(new ApiError(409, "", "invalid_state"))).toBe(
+            shareErrState,
+        );
+        expect(await said(new ApiError(500, "oops", "internal"))).toBe("oops");
+        expect(await said(new TypeError("net down"))).toBe("net down");
     });
 });

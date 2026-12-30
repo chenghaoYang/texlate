@@ -1,11 +1,4 @@
-r"""取源编排：HEAD → 缓存命中/重验证 → GET → sniff → unpack → locate → 钉版落盘。
-
-``fetch.py`` 是线缆层（``Fetcher``/HEAD/GET/退避/id 归一/``_body_result``）；
-本叶是 ``acquire_source`` 的 phase 编排——``_head_phase``/``_get_phase``/
-``_commit_phase``/``_offline_phase`` 与缓存命中终态映射。
-
-规格：docs/spec/arxiv-source.md 状态机（失败终态对齐 ``AcquireStatus``）。
-"""
+r"""取源编排：HEAD → 缓存比对 → GET → sniff → unpack → locate → 钉版落盘。"""
 
 from __future__ import annotations
 
@@ -88,16 +81,12 @@ def _hit_status(cached: CacheEntry) -> AcquireStatus:
 
 
 def _stale_warnings(fetcher: Fetcher, base: str, hit_ver: int) -> list[str]:
-    """§1.4 stale 探测：feed 宣告最新版 > 命中版 → 提示新版（不自动升级）。
-
-    best-effort——``resolve_version``（Atom→OAI 链）把一切失败归一成
-    None，不挡命中；离线分支零网络不走这里。
-    """
-    # 鸭子型 fetcher（测试 fake）无 get_url → 无 feed 分支可探，静默跳过
+    """best-effort 探测远端是否存在更新版本（不自动升级）。"""
     if not hasattr(fetcher, "get_url"):
         return []
-    # 保持延迟导入：meta 拉 defusedxml 依赖，本函数是唯一消费点
-    from texlate.arxiv.meta import resolve_version  # noqa: PLC0415
+    from texlate.arxiv.meta import (  # noqa: PLC0415 -- 延迟加载 defusedxml 依赖
+        resolve_version,
+    )
 
     latest = resolve_version(base, fetcher=fetcher)
     if latest is not None and latest > hit_ver:
@@ -119,13 +108,35 @@ def _hit_result(
     )
 
 
-#: ``FetchStatus`` → ``AcquireStatus`` 终态映射（head-gate/get 两分支共用；
-#: head-gate 产不出 PARKED，超集带一键无害、免两表各自发散）
 _FETCH_TO_ACQ: Final = {
     FetchStatus.NOT_FOUND: AcquireStatus.NOT_FOUND,
     FetchStatus.TOO_LARGE: AcquireStatus.TOO_LARGE,
     FetchStatus.PARKED: AcquireStatus.PARKED,
 }
+
+
+def _cache_err_result(
+    base: str, ver: int | None, err: CacheError, *, head: HeadInfo | None = None
+) -> AcquireResult:
+    detail = (
+        f"bad_version:{ver}" if "out of range" in str(err) else f"cache_error:{err}"
+    )
+    return AcquireResult(AcquireStatus.ERROR, base, head=head, detail=detail)
+
+
+def _lookup_cache(
+    cache: SourceCache, base: str, ver: int, head: HeadInfo
+) -> tuple[CacheEntry | None, AcquireResult | None]:
+    try:
+        cached = cache.get(base, ver)
+        if cached is None and cache.entry_dir(base, ver).exists():
+            # 条目目录在但 meta 不可读——缓存损坏不静默重下（烧日预算），归 error 待清理
+            return None, AcquireResult(
+                AcquireStatus.ERROR, base, head=head, detail="corrupt_cache"
+            )
+    except CacheError as e:
+        return None, _cache_err_result(base, ver, e, head=head)
+    return cached, None
 
 
 def _head_phase(
@@ -157,13 +168,9 @@ def _head_phase(
             ),
             None,
         )
-    cached = cache.get(base, ver)
-    if cached is None and cache.entry_dir(base, ver).exists():
-        # 条目目录在但 meta 不可读——缓存损坏不静默重下（烧日预算），归 error 待清理
-        return (
-            AcquireResult(AcquireStatus.ERROR, base, head=head, detail="corrupt_cache"),
-            None,
-        )
+    cached, cache_err = _lookup_cache(cache, base, ver, head)
+    if cache_err is not None:
+        return cache_err, None
     if cached is not None and head.etag and cached.etag == head.etag:
         return _hit_result(fetcher, base, ver, cached, head), cached
     return head, cached
@@ -285,12 +292,13 @@ def _commit_phase(
 
 
 def _offline_phase(base: str, ver_req: int | None, cache: SourceCache) -> AcquireResult:
-    """离线旁路：零网络——钉版精确查 ``{id}v{ver}``、未钉版取最高缓存版。
-
-    缓存终态透传同在线路径（pdf_only/unknown 不伪装 hit）；无缓存或钉的
-    版本未缓存 → ``error/offline_no_cache``，不静默换版本、不降级上网。
-    """
-    entry = cache.get(base, ver_req) if ver_req is not None else cache.get_latest(base)
+    """零网络离线读取（钉版精确查，未钉版取最高缓存版）。"""
+    try:
+        entry = (
+            cache.get(base, ver_req) if ver_req is not None else cache.get_latest(base)
+        )
+    except CacheError as e:
+        return _cache_err_result(base, ver_req, e)
     if entry is None:
         want = f"{base}v{ver_req}" if ver_req is not None else base
         return AcquireResult(
@@ -309,11 +317,7 @@ def acquire_source(
     version: int | None = None,
     offline: bool = False,
 ) -> AcquireResult:
-    """端到端取源：HEAD → 缓存命中/重验证 → GET → sniff → unpack → locate → 钉版落盘。
-
-    ``offline=True`` 时完全不触碰 fetcher（HEAD/GET 都不发）：命中本地
-    钉版缓存直接返回，无缓存报 ``offline_no_cache``。
-    """
+    """端到端取源并钉版落盘；``offline=True`` 时完全不访问网络。"""
     try:
         base, ver_req = req_base_ver(arxiv_id, version)
     except ValueError:

@@ -1,9 +1,14 @@
 // state/alignController —— 句级对位控制器（依赖 readerStore、navController、commandBus）。
 // DOM/HTML 窗格委托 SentAlignSession；PDF 窗格经 PdfSentProvider + PdfSentOverlay 执行悬停、跨跳与坐标兜底。
 
-import { createEffect, onCleanup, untrack } from "solid-js";
+import { createEffect, createRoot, onCleanup, untrack } from "solid-js";
 import { settingsStore } from "../../stores/settings";
-import { capturePos, raf } from "../logic/sync";
+import {
+    capturePos,
+    raf,
+    scrollTopFor,
+    trySmoothScrollTop,
+} from "../logic/sync";
 import { clamp, isPromise, paneSide } from "../logic/paneUtils";
 import {
     SentAlignSession,
@@ -15,7 +20,9 @@ import {
     cancelLand as saCancelLand,
     land as saLand,
     landRects as saLandRects,
+    prefersReducedMotion,
     press as saPress,
+    type LandOptions,
 } from "../align/anim";
 import type {
     PagePoint,
@@ -37,7 +44,10 @@ import type { DocId, Pos } from "../logic/alignment";
 
 const DRAG_GUARD_PX = 5;
 const HOVER_THROTTLE_MS = 50;
-const INTERACTIVE_SEL = "a, button, .annotationLayer, .cite-card, .usage-card";
+const INTERACTIVE_SEL = "a, button, .annotationLayer, .reader-pop";
+const PEER_CMD = "sent.gotoPeer";
+/** 另一栏的 PDF 最多等这么久，再晚跳过去只会让人摸不着头脑 */
+const PANE_WAIT_MS = 20_000;
 
 const docIdOf = (side: SaSide): DocId =>
     side === "zh" ? "translated" : "original";
@@ -60,6 +70,7 @@ export interface PdfAlignHost {
     landRects?(
         from: { x: number; y: number } | null,
         rects: readonly DOMRect[],
+        opts?: LandOptions,
     ): void;
 }
 
@@ -88,6 +99,7 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
         host.handleOf(side)?.sentOverlay;
 
     const clearHover = () => {
+        if (hoverSide === null && hoverKey === null) return;
         hoverSide = null;
         hoverKey = null;
         overlayOf("en")?.clearHover();
@@ -115,6 +127,10 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
     const hasActive = () =>
         !!overlayOf("en")?.hasActive() || !!overlayOf("zh")?.hasActive();
 
+    /** 正在批注：这时点按和拖动是在标高亮，不去找对应的句子 */
+    const annotating = (side: SaSide) =>
+        !!host.handleOf(side)?.pdfjsState?.().armed;
+
     const waitDstVisible = (dst: SaSide): Promise<void> | undefined => {
         const wait = host.ensureDstVisible(dst);
         return isPromise(wait) ? wait : undefined;
@@ -125,13 +141,33 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
         dstHandle: PaneHandle,
         dstPos: Pos,
         viewportFrac: number,
-    ) => {
+    ): { scrollEl?: HTMLElement; targetTop: number | null } => {
         host.onNavBegin();
         const pre = capturePos(dstHandle);
-        dstHandle.jump(dstPos, viewportFrac);
-        const post = capturePos(dstHandle);
+        let scrollEl: HTMLElement | undefined;
+        try {
+            scrollEl = dstHandle.el;
+        } catch {
+            scrollEl = undefined;
+        }
+        const wanted = scrollTopFor(dstHandle, {
+            ...dstPos,
+            viewport: clamp(viewportFrac, 0.12, 0.78),
+        });
+        const targetTop =
+            scrollEl && wanted !== null
+                ? trySmoothScrollTop(scrollEl, wanted, prefersReducedMotion())
+                : null;
+        if (targetTop === null) {
+            dstHandle.jump(dstPos, viewportFrac);
+        }
+        const post =
+            targetTop !== null
+                ? capturePos(dstHandle, targetTop)
+                : capturePos(dstHandle);
         host.onJumpSettled();
         host.recordJump(dst, pre, post);
+        return { scrollEl, targetTop };
     };
 
     const clampViewportFrac = (y: number, sr: DOMRect): number =>
@@ -170,12 +206,26 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
             target: EventTarget | null,
         ) => {
             lastMoveAt = Date.now();
-            if (target instanceof Element && target.closest(INTERACTIVE_SEL)) {
+            if (
+                annotating(side) ||
+                (target instanceof Element && target.closest(INTERACTIVE_SEL))
+            ) {
                 clearHover();
                 return;
             }
             const srcOv = overlayOf(side);
             const pt = srcOv?.pointFromClient(x, y, target);
+            const sm = host.sentmapIndex();
+            if (
+                sm &&
+                pt &&
+                sm.hitMathAt(side, pt.page, pt.nx, pt.ny, {
+                    displayOnly: true,
+                }) != null
+            ) {
+                clearHover();
+                return;
+            }
             const match = srcOv && pt ? provider.hitHover(side, pt) : null;
             if (!srcOv || !match) {
                 if (hoverKey !== null) clearHover();
@@ -255,7 +305,12 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
             } else {
                 clearActiveSlots();
             }
-            jumpPane(dst, dstHandle, peer.dstPos, viewportFrac);
+            const jumpMeta = jumpPane(
+                dst,
+                dstHandle,
+                peer.dstPos,
+                viewportFrac,
+            );
 
             const paint = (
                 liveDstHandle: PaneHandle,
@@ -269,7 +324,18 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
                 dstOv?.setSlot("active", dstRects);
                 dstOv?.setSlot("flash", dstRects);
                 if (dstOv && (!requireNonEmpty || dstRects.length > 0)) {
-                    host.landRects?.(from, dstOv.clientRectsOf(dstRects));
+                    const smooth = jumpMeta.targetTop !== null;
+                    const shiftY =
+                        smooth &&
+                        jumpMeta.scrollEl &&
+                        liveDstHandle === dstHandle
+                            ? jumpMeta.scrollEl.scrollTop - jumpMeta.targetTop!
+                            : 0;
+                    host.landRects?.(from, dstOv.clientRectsOf(dstRects), {
+                        scrollEl: jumpMeta.scrollEl,
+                        smooth,
+                        shiftY,
+                    });
                 }
             };
 
@@ -426,7 +492,7 @@ export function createPdfAlignBinding(host: PdfAlignHost): PdfAlignBinding {
             if (sel && !sel.isCollapsed) return;
 
             const srcHandle = host.handleOf(side);
-            if (!srcHandle) return;
+            if (!srcHandle || annotating(side)) return;
             const sr = el.getBoundingClientRect();
             const from = { x: e.clientX, y: e.clientY };
             const pt =
@@ -494,7 +560,7 @@ interface AlignPaneDesc {
     side: SaSide;
     bodyEl?: HTMLElement;
     scroller?: HTMLElement;
-    capture?(): Pos;
+    capture?(scrollTop?: number): Pos;
     clickEl?: HTMLElement;
 }
 
@@ -503,10 +569,30 @@ export function createAlignController(
     nav: NavController,
     cmd: CommandBus,
 ) {
+    /** 等那一栏报到。PDF 露出来才开始加载，两帧之内来不及 */
+    const paneReady = (id: DocId) =>
+        new Promise<void>((resolve) =>
+            createRoot((dispose) => {
+                const done = () => {
+                    window.clearTimeout(timer);
+                    dispose();
+                    resolve();
+                };
+                const timer = window.setTimeout(done, PANE_WAIT_MS);
+                createEffect(() => {
+                    if (store.handles()[id]) untrack(done);
+                });
+            }),
+        );
+
     const ensureDstVisible = (dst: SaSide) => {
-        if (store.paneVisible(docIdOf(dst))) return;
-        nav.planModeChange("split", { skipAutoJump: true });
-        return waitDoubleRaf();
+        const id = docIdOf(dst);
+        const shown = store.paneVisible(id);
+        if (shown && store.handles()[id]) return;
+        if (!shown) nav.planModeChange("split", { skipAutoJump: true });
+        // 换不成左右对照，说明没有那一栏，不用等
+        if (!store.paneVisible(id)) return;
+        return paneReady(id).then(waitDoubleRaf);
     };
 
     const recordJump = (dst: SaSide, pre: Pos | null, post: Pos | null) => {
@@ -530,7 +616,7 @@ export function createAlignController(
         recordJump,
         anim: {
             press: (x, y) => saPress(x, y),
-            land: (from, els) => saLand(from, els),
+            land: (from, els, opts) => saLand(from, els, opts),
         },
     };
     const session = new SentAlignSession(domDeps);
@@ -545,7 +631,7 @@ export function createAlignController(
         mapPos: (pos, from) => store.mapper()(pos, docIdOf(from)),
         clearDomActive: () => session.clearActive(),
         press: (x, y) => saPress(x, y),
-        landRects: (from, rects) => saLandRects(from, rects),
+        landRects: (from, rects, opts) => saLandRects(from, rects, opts),
     });
 
     const unbindEsc = cmd.escStack.bind("sent", {
@@ -570,7 +656,7 @@ export function createAlignController(
                     side: saSide,
                     bodyEl: h.bodyEl(),
                     scroller: h.el,
-                    capture: () => capturePos(h),
+                    capture: (scrollTop?: number) => capturePos(h, scrollTop),
                 });
             } else {
                 let clickEl: HTMLElement | undefined;
@@ -624,18 +710,16 @@ export function createAlignController(
         }
     };
 
-    if (cmd.reg.get("sent.gotoPeer")) cmd.reg.unregister("sent.gotoPeer");
-    cmd.reg.register({
-        id: "sent.gotoPeer",
+    // 菜单和浮条里的「跳到对侧句」：不用点到句子上也能跳
+    cmd.reg.upsert({
+        id: PEER_CMD,
         title: "menu.sent.gotoPeer",
         sec: "sent",
         bar: true,
-        when: "sent.bead",
-        run: (c) => {
-            const bead = c["sent.bead"];
-            const side: SaSide = c.hit.paneSide === "zh" ? "zh" : "en";
-            if (typeof bead === "string" && bead)
-                session.jumpToPeer(bead, side);
+        when: ({ hit }) => !!hit.sent.bead,
+        run: ({ hit }) => {
+            const side: SaSide = hit.paneSide === "zh" ? "zh" : "en";
+            if (hit.sent.bead) session.jumpToPeer(hit.sent.bead, side);
         },
     });
 
@@ -660,7 +744,7 @@ export function createAlignController(
         pdfAlign.dispose();
         mountedDom.clear();
         mountedPdf.clear();
-        cmd.reg.unregister("sent.gotoPeer");
+        cmd.reg.unregister(PEER_CMD);
         saCancelLand();
     });
 

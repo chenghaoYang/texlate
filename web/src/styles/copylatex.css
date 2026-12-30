@@ -1,11 +1,11 @@
 /* copy-latex：公式源卡（.latex-card）+ 近似徽标（.latex-approx）
-   皮肤面与 cite.css 同源（--paper/--ink/--line-strong/--shadow 卡片外观
+   浮层皮肤与 cite.css 同源（--panel/--ink/--line-strong/--shadow-pop 卡片外观
    变量组）；定位骨架尺寸由 LatexCard.tsx 内联写入（left/top/width）。 */
 
 .latex-card {
     position: fixed;
     z-index: var(--z-card);
-    background: var(--paper);
+    background: var(--panel);
     color: var(--ink);
     border: 1px solid var(--line-strong);
     border-radius: 10px;
@@ -99,4 +99,59 @@
 
 .latex-delim input {
     accent-color: var(--cinnabar);
+}
+
+/* 指着单独成行的公式时描一圈淡框。选择器与 cite/copyLatex 的 DISPLAY_MATH_SEL 一致；
+   PDF 里用叠加层的 .sa-math */
+.pane
+    :is(
+        .katex-display,
+        .ltx_equation,
+        .ltx_display_math,
+        .ltx_eqn_table,
+        mjx-container[display="true"],
+        math[display="block"]:not(
+                .ltx_equation math[display="block"],
+                .ltx_display_math math[display="block"],
+                .ltx_eqn_table math[display="block"]
+            )
+    ):hover {
+    outline: 1px solid color-mix(in srgb, var(--page-accent) 32%, transparent);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+/* 单例展示公式「复制 TeX」微标：与 .fig-zoom-btn / .chunk-retx 同语言 */
+.math-tex-btn {
+    position: fixed;
+    z-index: calc(var(--z-card) - 1);
+    padding: 3px 7px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(6px);
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.2;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: var(--shadow-sm);
+    transition:
+        color 0.12s ease,
+        background-color 0.12s ease,
+        border-color 0.12s ease;
+}
+
+.math-tex-btn:hover,
+.math-tex-btn:focus-visible {
+    color: var(--ink);
+    border-color: var(--ink-2);
+    background: var(--panel);
+    outline: none;
+}
+
+.math-tex-btn[data-copied="true"] {
+    color: var(--pine);
+    border-color: var(--pine);
 }

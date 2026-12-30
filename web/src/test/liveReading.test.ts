@@ -1,42 +1,19 @@
 // @vitest-environment jsdom
 // marked/auto-render 桩掉——管线行为在 htmlPane.test.ts 已覆盖，这里测逻辑。
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("marked", () => ({
     marked: { parse: (s: string) => `<p>${s}</p>` },
 }));
 vi.mock("katex/contrib/auto-render", () => ({ default: () => {} }));
 
-const mocks = vi.hoisted(() => ({
-    tasks: vi.fn(),
-    health: vi.fn(),
-    getSettings: vi.fn(),
-    getChannels: vi.fn(),
-    translate: vi.fn(),
-}));
-
-// vi.mock 工厂收敛到 _taskkit.clientModuleMock——mocks 全键进 api 覆写
-//（本文件无 openTaskEvents 等顶层导出要换；顶层键分流口径见 _taskkit 头注）
-vi.mock("../api/client", async (importOriginal) => {
-    const { clientModuleMock } = await import("./_taskkit");
-    return clientModuleMock(importOriginal, mocks);
-});
-
 import { createSignal } from "solid-js";
 import HtmlPane from "../reader/panes/HtmlPane";
 import { chunkUntranslated } from "../reader/logic/markdown";
 import { parseHash } from "../router";
-import Home from "../pages/Home";
-import { taskStore } from "../stores/tasks";
 import type { DualChunk } from "../api/client";
-import { flush } from "./_taskkit";
-import { FM_OPTS, resetHomeMocks } from "./_homekit";
 import { mountToBody } from "./helpers";
-
-beforeEach(() => {
-    resetHomeMocks(mocks);
-});
 
 // ---------- chunkUntranslated：徽标判定 ----------
 
@@ -175,71 +152,5 @@ describe("HtmlPane —— 单段重译", () => {
             ),
         );
         expect(document.body.querySelector(".chunk-retx")).toBeNull();
-    });
-});
-
-// ---------- Home：arxivId prop 深链预填（不自动提交） ----------
-
-describe("Home —— #/arxiv/{id} 深链", () => {
-    it("arxivId prop → 预填输入框 + 聚焦翻译钮，用户拍板才提交", async () => {
-        mountToBody(() => Home({ arxivId: "2501.14787" }));
-        await flush();
-        // 挂载触发 ensureFresh→refresh：api.tasks 裸数组契约下成功路径
-        // 不挂 loadError（信封形 mock 会让 refresh 抛错留下 loadError）
-        expect(taskStore.state.loadError).toBeUndefined();
-        // 不自动烧任务——输入框预填、焦点落翻译钮待命
-        expect(mocks.translate).not.toHaveBeenCalled();
-        expect(
-            document.body.querySelector<HTMLInputElement>(".arxiv-input")
-                ?.value,
-        ).toBe("2501.14787");
-        const submit =
-            document.body.querySelector<HTMLButtonElement>(".btn-primary")!;
-        expect(document.activeElement).toBe(submit);
-
-        // 用户确认（Enter 隐式提交同路）才发出 translate
-        document.body
-            .querySelector("form")!
-            .dispatchEvent(
-                new Event("submit", { bubbles: true, cancelable: true }),
-            );
-        await vi.waitFor(() =>
-            expect(mocks.translate).toHaveBeenCalledTimes(1),
-        );
-        expect(mocks.translate).toHaveBeenCalledWith(
-            "2501.14787",
-            FM_OPTS,
-            undefined,
-        );
-    });
-
-    it("无 arxivId 不预填不提交；prop 变化到新 id 再预填", async () => {
-        const [aid, setAid] = createSignal<string | undefined>(undefined);
-        // JSX props 编译成 getter——直调组件要保持反应性须手写 getter
-        const props = {
-            get arxivId() {
-                return aid();
-            },
-        };
-        mountToBody(() => Home(props));
-        await flush();
-        expect(mocks.translate).not.toHaveBeenCalled();
-        const input = () =>
-            document.body.querySelector<HTMLInputElement>(".arxiv-input")!;
-
-        setAid("2501.14787");
-        await flush();
-        expect(input().value).toBe("2501.14787");
-        expect(mocks.translate).not.toHaveBeenCalled();
-
-        // 同值再置不重聚焦（effect 守卫）
-        setAid("2501.14787");
-        await flush();
-        expect(input().value).toBe("2501.14787");
-
-        setAid("cs/0501001");
-        await flush();
-        expect(input().value).toBe("cs/0501001");
-        expect(mocks.translate).not.toHaveBeenCalled();
     });
 });

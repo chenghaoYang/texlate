@@ -1,20 +1,4 @@
-r"""主文件定位 + \input 拓扑（docs/spec/arxiv-source.md）。
-
-候选：``*.tex``/``*.ltx`` 中剥注释后含 ``\documentclass``/``\documentstyle``
-的文件。裁决序：``\begin{document}`` 优先 → include 图的**根**优先 →
-文件名先验（``main|paper|ms|root|manuscript|thesis|{id}``，顶层目录优先）→
-仍 ≥2 个独立根则 ``multi_doc`` 并取 include-degree 最大者。零候选 → 非
-LaTeX（plain TeX ``\bye`` / ConTeXt ``\starttext``）→ 进降级链。
-
-``\input`` 八形态：``\input{…}`` / 裸 ``\input file``（1502.01589 实测
-25 处）/ ``\include`` / ``\InputIfFileExists`` / ``\subfile`` /
-``\import{dir}{file}`` / ``\subimport`` / ``\includestandalone`` /
-``\CatchFileBetweenTags``；另有 ``\bibliography{x}`` → ``x.bbl``。
-
-路径解析基准序（corpus39-profile 实测修正 docs/spec/arxiv-source.md「相对 including 文件
-目录 → 退项目根」）：**编译 CWD（主文件目录）→ 项目根 → including 文件
-目录**；扩展名补全 ``.tex → .sty → 裸名``。
-"""
+r"""主文件定位与 ``\input`` 拓扑展平（基准序：主文件目录 → 项目根 → 引用文件目录）。"""
 
 from __future__ import annotations
 
@@ -25,14 +9,14 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Final
 
-from texlate.arxiv._texutil import TEX_EXT, strip_comments
-from texlate.arxiv.sniff import check_pdf_wrapper
+from texlate.arxiv.sniff import TEX_EXT, check_pdf_wrapper
 from texlate.core.encoding import decode_tex
 from texlate.core.fs import safe_rel
 from texlate.core.texscan import (
     BEGIN_DOC_RX,
     CMD_BOUNDARY,
     DOCCLASS_RX,
+    mask_tex,
 )
 
 _FILENAME_PRIOR: Final = frozenset(
@@ -53,14 +37,7 @@ def _cmd(name: str, tail: str) -> re.Pattern[str]:
     return re.compile(r"\\" + name + CMD_BOUNDARY + tail)
 
 
-# (command, pattern, arg_group, dir_group)。八形态 + bibliography；
-# 全部带控制词边界（\\include 不会误吞 \includegraphics）。
-# 对 core.texscan.INPUT_BRACED_RX/INPUT_BARE_RX 是有意超集而非漂移复抄：
-# 那对服务 compile probe/inject，只盖 input/include/InputIfFileExists
-# 的 braced/bare 高频形（\b 词界、named-group 取参）；本表做拓扑全扫，
-# 多收 subfile/includestandalone/CatchFileBetweenTags/双参 import 族/
-# bibliography，边界统一 CMD_BOUNDARY（@ 排外，与声明探测族同口径），
-# arg 按位序组取。两族口径不同属刻意，勿盲目单源化。
+#: 拓扑全扫超集（与 ``core.texscan`` 的精简正则口径不同，勿合并）。
 _REF_RES: Final = (
     ("input", _cmd("input", r"\s*" + _BRACED), 1, None),
     (
@@ -113,15 +90,10 @@ class InputRef:
 
 @dataclass(slots=True)
 class FileNode:
-    r"""单个 .tex 文件的扫描结果。
-
-    ``stripped`` = 剥注释但保 verbatim 字面量的视图（pdf_wrapper 计数用）；
-    ``scanned`` = 连 verbatim 体也遮盖的代码视图（documentclass/``\\input``/
-    ``\\bibliography`` 判定用——逐字环境内不执行，不产生边与候选）。
-    """
+    r"""单个 ``.tex`` 文件的扫描结果（``scanned`` 已遮盖注释与 verbatim 体）。"""
 
     path: str
-    stripped: str
+    raw: str
     scanned: str
     has_documentclass: bool
     has_begin_document: bool
@@ -156,13 +128,7 @@ class LocateResult:
 
 
 def _iter_files(root: Path) -> list[str]:
-    r"""全树相对路径（posix 形），含非 .tex（\input 可指 .sty/无后缀）。
-
-    ``os.walk(followlinks=False)`` 而非 ``rglob``——py3.12 ``rglob`` 跟随
-    目录符号链且无环检测，unpack 放行的 in-tree symlink 环会炸
-    RecursionError。walk 下 dir symlink 不递归但仍列 dirnames——按
-    ``is_symlink`` 收为叶条目（原 ``is_file() or is_symlink()`` 口径同款）。
-    """
+    r"""列举全树相对路径（``followlinks=False`` 防 in-tree symlink 环）。"""
     out: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         base = Path(dirpath)
@@ -371,9 +337,11 @@ def locate(root: Path, arxiv_id: str = "") -> LocateResult:
     first = _resolve_all(nodes, fileset, lowermap, "")
     main = _choose(candidates, nodes, first, arxiv_id, res)
 
-    # 第二遍：换上主文件目录基准（CWD 语义）出最终边/序
+    # 第二遍：仅当主文件位于子目录（CWD ≠ 项目根）时重解最终边/序
     main_dir = _parent_dir(main)
-    final = _resolve_all(nodes, fileset, lowermap, main_dir)
+    final = (
+        first if main_dir == "" else _resolve_all(nodes, fileset, lowermap, main_dir)
+    )
     res.edges = final.edges
     res.unresolved = final.unresolved
     res.bibliographies = final.bibliographies
@@ -381,7 +349,9 @@ def locate(root: Path, arxiv_id: str = "") -> LocateResult:
 
     _add_jobname_bbl(res, nodes, fileset, lowermap, main)
 
-    verdict = check_pdf_wrapper(nodes[main].stripped, pre_stripped=True)
+    # 仅对选中的主文件按需遮盖注释并保留 verbatim 体供 pdf_wrapper 检测
+    main_stripped = mask_tex(nodes[main].raw, keep_verbatim=True)
+    verdict = check_pdf_wrapper(main_stripped, pre_stripped=True)
     res.pdf_wrapper = verdict.is_wrapper
     if verdict.is_wrapper:
         res.warnings.append(
@@ -402,11 +372,7 @@ def _add_jobname_bbl(
     lowermap: dict[str, str],
     main: str,
 ) -> None:
-    r"""\bibliography 实际消费的是 \jobname.bbl（主文件词干）。
-
-    bib 缺、bbl 在即正常编译——1502.01589：24 个 .bib 全缺但
-    planck_parameters_2015.bbl 在包内。
-    """
+    r"""补充 ``\jobname.bbl``（bib 缺失而 ``.bbl`` 在盘时仍可编译）。"""
     has_bibref = any(
         ref.command == "bibliography" for node in nodes.values() for ref in node.refs
     )
@@ -435,11 +401,10 @@ def _scan_nodes(
         except OSError as e:
             res.warnings.append(f"unreadable:{rel}:{e}")
             continue
-        stripped = strip_comments(raw)
-        scanned = strip_comments(raw, keep_verbatim=False)
+        scanned = mask_tex(raw, keep_verbatim=False)
         nodes[rel] = FileNode(
             path=rel,
-            stripped=stripped,
+            raw=raw,
             scanned=scanned,
             has_documentclass=bool(DOCCLASS_RX.search(scanned)),
             has_begin_document=bool(BEGIN_DOC_RX.search(scanned)),

@@ -59,30 +59,26 @@ import httpx
 import pytest
 from _fuzzkit import (
     RecordingTranslator,
+    fuzz_iters,
     fuzz_rng,
     soup_join,
     strip_feedback_reply,
 )
 
-from texlate.core.nets import residual_en_net
-from texlate.xlat import batch as xb
-from texlate.xlat import placeholders as ph
-from texlate.xlat._errors import redact
-from texlate.xlat.client import AuthError, ChatClient, ChatError
-from texlate.xlat.pipeline import (
-    AuthGate,
-    AuthTrippedError,
-    ChunkIn,
-    ChunkResult,
-    PipelineConfig,
-    XlatPipeline,
-)
-from texlate.xlat.state import (
+from texlate.core.models import ChunkIn
+from texlate.core.text import scrub
+from texlate.llm.engine.authgate import AuthGate, AuthTrippedError
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.engine.state import (
     StateStore,
     atomic_json,
     segment_key,
 )
-from texlate.xlat.validate import validate_pair
+from texlate.llm.gateway.client import AuthError, ChatClient, ChatError
+from texlate.llm.protocol import batch as xb
+from texlate.llm.protocol import placeholders as ph
+from texlate.llm.types import ChunkResult, PipelineConfig
+from texlate.llm.validate import residual_en_net, validate_pair
 
 if TYPE_CHECKING:
     import random
@@ -165,8 +161,8 @@ _P_MARKER = 0.35
 _P_PURE = 0.12
 _P_BIB = 0.08
 _P_LONG = 0.1
-_FUZZ_ITERS = 3000
-_FUZZ_ITERS_MED = 1500
+_FUZZ_ITERS = fuzz_iters(3000)
+_FUZZ_ITERS_MED = fuzz_iters(1500)
 _SAFE_CUT_WINDOW = 64  # _safe_cut 探测半径——片段上界 = limit + 窗口
 _MODE_PRIVATE = 0o600
 _P_ST_GARBAGE = 0.3
@@ -544,12 +540,15 @@ def _simulate(  # noqa: C901 -- oracle 复刻编排路由，分支即语义面
             exp[members[0].chunk_id] = _exp_single(members[0].content)
             return
         kinds = {_marker_of(m.content) for m in members}
-        # 批级异常优先级与 ScriptedTranslator 一致：AUTH → E500/E5XX → CRASH（均整批跳过不二分）
+        # 批级异常优先级与 ScriptedTranslator 一致：AUTH → E500 → E5XX → CRASH
+        # AUTH/E500/CRASH 整批跳过不二分；瞬时 retryable E5XX 降级为逐块执行不连坐健康兄弟
         skip_kind = (
             "auth"
             if _M_AUTH in kinds
             else "provider"
-            if (_M_E500 in kinds or _M_E5XX in kinds)
+            if _M_E500 in kinds
+            else None
+            if _M_E5XX in kinds
             else "crash"
             if _M_CRASH in kinds
             else None
@@ -563,6 +562,10 @@ def _simulate(  # noqa: C901 -- oracle 复刻编排路由，分支即语义面
                     translation=m.content,
                     attempts=0,
                 )
+            return
+        if _M_E5XX in kinds:
+            for m in members:
+                exp[m.chunk_id] = _exp_single(m.content)
             return
         for m in members:
             if _marker_of(m.content) == _M_BAD:
@@ -788,12 +791,12 @@ def test_chat_error_never_leaks_api_key() -> None:
 
 
 def test_fuzz_redact_key_forms() -> None:
-    """``redact``：显式 key 逐字替换。"""
+    """``scrub(..., strict=True)``：显式 key 逐字替换。"""
     rng = fuzz_rng(20261018)
     for _ in range(500):
         key = f"sk-{rng.randbytes(8).hex()}"
         text = soup_join(rng, _TEXT_SOUP, 0, 6) + key + " tail"
-        assert key not in redact(text, key)
+        assert key not in scrub(text, key, strict=True)
 
 
 # ---------------------------------------------------------------- 缓存键 oracle
@@ -830,8 +833,8 @@ def test_segment_key_sensitivity() -> None:
 
 def test_cache_key_for_scope_and_secret() -> None:
     """``worker.cache_key_for``：成分敏感；shared scope 忽略 api_key。"""
+    from texlate.llm.protocol.prompts import PROMPT_VERSION  # noqa: PLC0415
     from texlate.pipeline.share import PIPELINE_SCHEMA, cache_key_for  # noqa: PLC0415
-    from texlate.xlat.prompts import PROMPT_VERSION  # noqa: PLC0415
 
     kw = {"arxiv_id": "1706.03762", "version": 2, "model": "m", "target_lang": "zh"}
     material = f"1706.03762@v2|m|{PIPELINE_SCHEMA}|{PROMPT_VERSION}|zh"
@@ -919,9 +922,9 @@ def test_atomic_json_perms_and_residue(tmp_path: Path) -> None:
 
 
 def test_fuzz_state_record_load_roundtrip(tmp_path: Path) -> None:
-    """随机 ChunkRecord 序列 → flush → load：completed 集合与字段逐条对账。"""
+    """随机 ChunkResult 序列 → flush → load：completed 集合与字段逐条对账。"""
     rng = fuzz_rng(20261015)
-    from texlate.xlat.state import ChunkRecord  # noqa: PLC0415
+    from texlate.llm.types import ChunkResult  # noqa: PLC0415
 
     for it in range(60):
         d = tmp_path / f"s{it}"
@@ -931,7 +934,7 @@ def test_fuzz_state_record_load_roundtrip(tmp_path: Path) -> None:
         order: list[str] = []
         for i in range(rng.randint(1, 15)):
             cid = f"c{rng.randint(0, 8)}"  # 故意重 id——load 后者覆盖
-            rec = ChunkRecord(
+            rec = ChunkResult(
                 chunk_id=cid,
                 source=f"src{i}",
                 translation=f"zh{i}",

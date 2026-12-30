@@ -2,10 +2,8 @@
 // Wave 2B 全套 P0 修复 + 生命周期/懒索引回归测试：
 //   P0 #1: data-sid 冲突根治（cursor 用 data-csid，stripSentSpans 只剥 span.ens/zhs[data-sid]）+ 统一无空格中文分句
 //   P0 #2: alignment.ts 双折线（colAware 2D 仅用于 pos.x != null；pos.x == null 走 1D PAVA 严格单调，消除 0.98→0.02 跳回）
-//   P0 #3: citations.ts extractBibAtDest 原生 bottom-up Y 轴（拒绝 Y 轴倒置假命中）
 //   P0 #4: published_rev 原子重载（preserveReading 保留用户阅读态）+ store 托管 retranslateChunk try/finally（零 pending 泄漏）
 //   P0 #5: hjfy-pdflatex 多片段 /TLXC BDC 锚（pdfDestIndex 取 min(page)+完整 [begin,end]；sentalign 收集全部片段不提前 break）
-//   P0 #6: Blender overlay save/restore 不泄 globalAlpha + sWidth=0 守卫 + ctx.fill() 路径 bbox 1×1 像素采样 + detach() 完整还原
 //   额外：SyncEngine ignoreTop 250ms TTL 过期、DomPane 失败不触发 onReady、PdfDestIndex 3 级懒扫描 ≤5 页
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,17 +16,14 @@ import {
     createPositionMapper,
     type Alignment,
 } from "../reader/logic/alignment";
-import { extractBibAtDest, type PdfDocLike } from "../reader/cite/citations";
+import type { PdfDocLike } from "../reader/cite/citations";
 import { createPdfDestIndex } from "../reader/pdf/pdfDestIndex";
 import { MCID_BASE } from "../reader/pdf/pdfSeq";
-import { Blender } from "../reader/pdf/blender";
-import { detachCanvasBlender, patchPdfPage } from "../reader/pdf/pdfTheme";
 import { SyncEngine, type PaneLike } from "../reader/logic/sync";
 import DomPane from "../reader/panes/DomPane";
 import { createReaderStore, revKeyOf } from "../reader/state/readerStore";
 import { api, type ReaderInfo } from "../api/client";
 import { taskStore } from "../stores/tasks";
-import { paperTheme } from "../theme/preferences";
 import { settingsStore } from "../stores/settings";
 import { snap } from "./fakes";
 
@@ -181,42 +176,6 @@ describe("P0 #2: alignment.ts 双栏垂直滚动严格单调（零 0.98→0.02 �
         const r = mapOne({ page: 1, fraction: 0.4 }, "original");
         expect(r.page).toBe(2);
         expect(r.fraction).toBeCloseTo(0.2, 4);
-    });
-});
-
-// ================================================================ P0 #3
-
-describe("P0 #3: extractBibAtDest 原生 bottom-up Y 轴", () => {
-    it("FitH 720 命中页面顶部条目，不误取底部 y=80 的倒置诱饵", async () => {
-        const ref = { num: 3, gen: 0 };
-        const doc = {
-            getDestination: async () => [ref, { name: "FitH" }, 720],
-            getPageIndex: async () => 0,
-            getPage: async () => ({
-                getViewport: () => ({ width: 600, height: 800 }),
-                getTextContent: async () => ({
-                    items: [
-                        {
-                            str: "[1] Vaswani et al. Attention Is All You Need.",
-                            transform: [1, 0, 0, 1, 60, 720],
-                        },
-                        {
-                            str: "NeurIPS 2017.",
-                            transform: [1, 0, 0, 1, 75, 706],
-                        },
-                        {
-                            str: "[99] Inverted decoy at bottom.",
-                            transform: [1, 0, 0, 1, 60, 80],
-                        },
-                    ],
-                }),
-            }),
-        } as unknown as PdfDocLike;
-
-        const hit = await extractBibAtDest(doc, "cite.vaswani");
-        expect(hit?.text).toContain("Vaswani");
-        expect(hit?.text).toContain("NeurIPS 2017");
-        expect(hit?.text).not.toContain("decoy");
     });
 });
 
@@ -434,195 +393,6 @@ describe("P0 #5: hjfy-pdflatex 多片段 /TLXC BDC 锚全收集", () => {
     });
 });
 
-// ================================================================ P0 #6
-
-describe("P0 #6: Blender 正确性 + 1×1 采样 + detach 还原", () => {
-    function makeFakeCtx() {
-        const getImageData = vi.fn(
-            (_x: number, _y: number, w: number, h: number) => ({
-                data: new Uint8ClampedArray(w * h * 4).fill(240),
-                width: w,
-                height: h,
-            }),
-        );
-        let fillStyleVal = "#000000";
-        let strokeStyleVal = "#000000";
-        const stateStack: { globalAlpha: number; fillStyle: string }[] = [];
-        const ctx: Record<string, unknown> = {
-            canvas: { width: 1000, height: 1400 },
-            globalAlpha: 1,
-            globalCompositeOperation: "source-over",
-            save: vi.fn(function (this: Record<string, unknown>) {
-                stateStack.push({
-                    globalAlpha: this.globalAlpha as number,
-                    fillStyle: fillStyleVal,
-                });
-            }),
-            restore: vi.fn(function (this: Record<string, unknown>) {
-                const top = stateStack.pop();
-                if (top) {
-                    this.globalAlpha = top.globalAlpha;
-                    fillStyleVal = top.fillStyle;
-                }
-            }),
-            beginPath: vi.fn(),
-            moveTo: vi.fn(),
-            lineTo: vi.fn(),
-            rect: vi.fn(),
-            bezierCurveTo: vi.fn(),
-            quadraticCurveTo: vi.fn(),
-            arc: vi.fn(),
-            fill: vi.fn(),
-            fillRect: vi.fn(),
-            fillText: vi.fn(),
-            measureText: vi.fn(() => ({
-                width: 40,
-                actualBoundingBoxAscent: 10,
-                actualBoundingBoxDescent: 2,
-            })),
-            stroke: vi.fn(),
-            strokeRect: vi.fn(),
-            strokeText: vi.fn(),
-            drawImage: vi.fn(),
-            putImageData: vi.fn(),
-            getImageData,
-            getTransform: vi.fn(() => ({
-                a: 1,
-                b: 0,
-                c: 0,
-                d: 1,
-                e: 0,
-                f: 0,
-            })),
-        };
-        Object.defineProperty(ctx, "fillStyle", {
-            configurable: true,
-            get: () => fillStyleVal,
-            set: (v: string) => {
-                fillStyleVal = v;
-            },
-        });
-        Object.defineProperty(ctx, "strokeStyle", {
-            configurable: true,
-            get: () => strokeStyleVal,
-            set: (v: string) => {
-                strokeStyleVal = v;
-            },
-        });
-        return {
-            ctx: ctx as unknown as CanvasRenderingContext2D,
-            getImageData,
-        };
-    }
-
-    it("overlay drawImage 包裹 save/restore 不泄漏 globalAlpha=0.8，且零尺寸安全返回", () => {
-        const { ctx } = makeFakeCtx();
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-            invertImages: false,
-        });
-        blender.pageWidth = 1000;
-        blender.pageHeight = 1400;
-
-        // 1. 退化尺寸 sWidth=0 / NaN 不抛错
-        expect(() =>
-            ctx.drawImage({ width: 0, height: 100 } as HTMLCanvasElement, 0, 0),
-        ).not.toThrow();
-        expect(() =>
-            ctx.drawImage(
-                { width: 100, height: 100 } as HTMLCanvasElement,
-                0,
-                0,
-                Number.NaN,
-                100,
-            ),
-        ).not.toThrow();
-
-        // 2. 正常图走 overlay 分支：执行完毕 globalAlpha 还原为 1
-        ctx.globalAlpha = 1;
-        ctx.drawImage({ width: 200, height: 150 } as HTMLCanvasElement, 10, 20);
-        expect(ctx.globalAlpha).toBe(1);
-
-        blender.detach();
-    });
-
-    it("ctx.fill() 追踪路径 bbox 并仅在命中时做 1×1（4 字节）采样与 4px 缓存，detach 完整还原", () => {
-        const { ctx, getImageData } = makeFakeCtx();
-        const origFillText = ctx.fillText;
-        const origFillDesc = Object.getOwnPropertyDescriptor(ctx, "fillStyle");
-
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-        });
-        blender.pageWidth = 1000;
-        blender.pageHeight = 1400;
-
-        // 在 (100, 100)..(300, 160) 用路径画 \colorbox 背景块
-        ctx.fillStyle = "#e0e0e0";
-        ctx.beginPath();
-        ctx.moveTo(100, 100);
-        ctx.lineTo(300, 100);
-        ctx.lineTo(300, 160);
-        ctx.lineTo(100, 160);
-        ctx.fill();
-
-        // 在背景块外写字：零 getImageData 调用！
-        ctx.fillStyle = "#000000";
-        ctx.fillText("outside", 500, 500);
-        expect(getImageData).not.toHaveBeenCalled();
-
-        // 在背景块内写字：触发 1×1 采样（绝对禁止 1000×1400 全页回读！）
-        ctx.fillText("inside-1", 150, 130);
-        expect(getImageData).toHaveBeenCalledTimes(1);
-        const [, , w, h] = getImageData.mock.calls[0]!;
-        expect(w).toBe(1);
-        expect(h).toBe(1);
-
-        // 同 4px 网格内第二次写字命中缓存，零新增回读
-        ctx.fillText("inside-2", 151, 131);
-        expect(getImageData).toHaveBeenCalledTimes(1);
-
-        // 新绘制使 4px 缓存失效，再采样一次
-        ctx.fillRect(100, 100, 200, 60);
-        ctx.fillText("inside-3", 150, 130);
-        expect(getImageData).toHaveBeenCalledTimes(2);
-
-        // detach() 完整还原原始方法与 descriptor
-        blender.detach();
-        expect(ctx.fillText).toBe(origFillText);
-        const afterDesc = Object.getOwnPropertyDescriptor(ctx, "fillStyle");
-        expect(afterDesc?.get).toBe(origFillDesc?.get);
-    });
-
-    it("pdfTheme 切回 none 时自动调用 detachCanvasBlender 解绑", () => {
-        const { ctx } = makeFakeCtx();
-        const origFillText = ctx.fillText;
-        const page = {
-            render: vi.fn(),
-        };
-        patchPdfPage(page);
-
-        // 1. 深色主题渲染 → 挂载 Blender
-        paperTheme.set("dark");
-        page.render({
-            canvasContext: ctx,
-            viewport: { width: 1000, height: 1400 },
-        });
-        expect(ctx.fillText).not.toBe(origFillText);
-
-        // 2. 切回 none → 彻底解绑恢复原方法
-        paperTheme.set("none");
-        page.render({
-            canvasContext: ctx,
-            viewport: { width: 1000, height: 1400 },
-        });
-        expect(ctx.fillText).toBe(origFillText);
-        detachCanvasBlender(ctx);
-    });
-});
-
 // ================================================================ 生命周期与 3 级懒索引
 
 describe("生命周期与 3 级懒加载回归", () => {
@@ -687,6 +457,7 @@ describe("生命周期与 3 级懒加载回归", () => {
     });
 
     it("PdfDestIndex.scanWindow: 100 页文档仅扫 currentPage ± 2（≤5 页）且默认跳过 getTextContent", async () => {
+        vi.useFakeTimers();
         const scanned: number[] = [];
         const getTextContent = vi.fn(async () => ({ items: [] }));
         const fakeDoc = {
@@ -707,7 +478,7 @@ describe("生命周期与 3 级懒加载回归", () => {
         });
 
         idx.scanWindow(10);
-        await new Promise((r) => setTimeout(r, 20));
+        await vi.advanceTimersByTimeAsync(180);
         expect(scanned.sort((a, b) => a - b)).toEqual([8, 9, 10, 11, 12]);
         expect(scanned.length).toBeLessThanOrEqual(5);
         expect(getTextContent).not.toHaveBeenCalled();

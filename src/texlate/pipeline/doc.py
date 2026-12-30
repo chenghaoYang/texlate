@@ -1,6 +1,6 @@
 """L2 DOCX/EPUB 原生异步双语翻译编排（``pipeline/doc.py``）。
 
-直接 ``await texlate.export.aexport_document(...)``，并将实际模型名透传至
+直接 ``await texlate.formats.aexport_document(...)``，并将实际模型名透传至
 ``StateStore``，避免嵌套事件循环。
 """
 
@@ -10,17 +10,18 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from texlate.export import aexport_document
-from texlate.export.common import ExportError, ExportReport
+from texlate.formats import aexport_document
+from texlate.formats.common import ExportError, ExportReport
+from texlate.llm.translator import call_translator
 from texlate.pipeline.config import PipelineCallbacks
-from texlate.xlat.pipeline.translator import call_translator
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from texlate.export.common import GlossaryArg
-    from texlate.xlat.pipeline import ChunkResult, Translator
+    from texlate.formats.common import GlossaryArg
+    from texlate.llm.translator import Translator
+    from texlate.llm.types import ChunkResult
 
 
 class _CancellableTranslator:
@@ -108,6 +109,7 @@ async def run_doc_pipeline(  # noqa: PLR0913 -- L2 公开契约参数面
     state_dir: Path | None = None,
     glossary: GlossaryArg | None = None,
     on_result: Callable[[ChunkResult], None] | None = None,
+    on_chunks: Callable[[list[str]], None] | None = None,
     callbacks: PipelineCallbacks | None = None,
 ) -> DocRunResult:
     """经 ``export.aexport_document`` 执行原生异步 DOCX/EPUB 双语翻译。"""
@@ -130,6 +132,7 @@ async def run_doc_pipeline(  # noqa: PLR0913 -- L2 公开契约参数面
         state_dir=state_dir,
         glossary=glossary,
         on_result=on_result or cb.on_chunk_result,
+        on_chunks=on_chunks,
         model=str(resolved_model) if resolved_model else None,
     )
     for w in report.warnings:

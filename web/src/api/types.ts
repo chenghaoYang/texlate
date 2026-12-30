@@ -6,6 +6,8 @@
 import type { components } from "./schema.gen";
 import {
     CHUNK_STATUSES,
+    FEED_INTERVALS,
+    FEED_SORTS,
     KIND_URL,
     REASONING_EFFORTS,
     STAGES,
@@ -18,6 +20,104 @@ import {
 export * from "./enums.gen";
 
 type S = components["schemas"];
+
+export type PassageSpot = S["PassageSpot"];
+export type PassageContext = S["PassageContext"];
+export type PassageTable = S["PassageTable"];
+export type InsightState = S["InsightState"];
+export type InsightKept = S["InsightKept"];
+export type InsightReading = S["InsightReading"];
+export type InsightSection = S["InsightSection"];
+export type InsightRequest = S["InsightRequest"];
+export type InsightBrief = S["InsightBrief"];
+export type InsightIndex = S["InsightIndex"];
+export type InsightPace = S["InsightPace"];
+export type InsightBatchRequest = S["InsightBatchRequest"];
+
+// 探索：今日刊、画像、星图、提问与可视化块
+export type Job = S["Job"];
+export type Reason = S["Reason"];
+export type PaperCard = S["PaperCard"];
+export type Art = S["Art"];
+export type Story = S["Story"];
+export type Shelf = S["Shelf"];
+export type Edition = S["Edition"];
+export type TodayState = S["TodayState"];
+export type TodayAction = S["TodayAction"];
+export type Month = S["Month"];
+export type Theme = S["Theme"];
+export type Signals = S["Signals"];
+export type Profile = S["Profile"];
+export type ProfileAction = S["ProfileAction"];
+export type FeedbackRequest = S["FeedbackRequest"];
+export type SavedPapers = S["SavedPapers"];
+export type RelatedPaper = S["RelatedPaper"];
+export type PaperDetail = S["PaperDetail"];
+export type AtlasNode = S["AtlasNode"];
+export type AtlasEdge = S["AtlasEdge"];
+export type AtlasCluster = S["AtlasCluster"];
+export type AtlasGap = S["AtlasGap"];
+export type Atlas = S["Atlas"];
+export type AtlasState = S["AtlasState"];
+export type AtlasAction = S["AtlasAction"];
+export type AskQuote = S["AskQuote"];
+export type AskStep = S["AskStep"];
+export type AskTurn = S["AskTurn"];
+export type AskThread = S["AskThread"];
+export type AskRequest = S["AskRequest"];
+export type AskSummary = S["AskSummary"];
+export type AskSuggestion = S["AskSuggestion"];
+export type AskList = S["AskList"];
+/** 可以问的问题，和问题里那几篇论文的名片 */
+export type AskIdeas = S["AskIdeas"];
+export type FigureImage = S["FigureImage"];
+export type PaperFigure = S["PaperFigure"];
+export type PaperFigures = S["PaperFigures"];
+// 重排阅读的整篇文档
+export type ReadingDocument = S["ReadingDocument"];
+export type DocBlock = S["DocBlock"];
+export type DocInline = S["DocInline"];
+export type DocSpan = S["DocSpan"];
+export type DocText = S["DocText"];
+export type DocReference = S["DocReference"];
+
+export type Cite = S["Cite"];
+export type Said = S["Said"];
+export type ProseBlock = S["ProseBlock"];
+export type StatsBlock = S["StatsBlock"];
+export type BarsBlock = S["BarsBlock"];
+export type LinesBlock = S["LinesBlock"];
+export type ScatterBlock = S["ScatterBlock"];
+export type HeatmapBlock = S["HeatmapBlock"];
+export type TableBlock = S["TableBlock"];
+export type FlowBlock = S["FlowBlock"];
+export type TimelineBlock = S["TimelineBlock"];
+export type TreeBlock = S["TreeBlock"];
+export type PapersBlock = S["PapersBlock"];
+export type QuoteBlock = S["QuoteBlock"];
+export type CalloutBlock = S["CalloutBlock"];
+export type EquationBlock = S["EquationBlock"];
+export type ExplorerBlock = S["ExplorerBlock"];
+export type FigureBlock = S["FigureBlock"];
+export type Block = AskTurn["blocks"][number];
+export type AgentName = TodayState["agent"];
+export type AgentTrial = S["AgentTrial"];
+export type AgentTrials = S["AgentTrials"];
+
+// 翻译页：开始之前认出论文，进行中翻看校样
+export type ArxivPaper = S["ArxivPaper"];
+export type ArxivPapers = S["ArxivPapers"];
+export type Proof = S["Proof"];
+export type ProofPart = S["ProofPart"];
+export type ProofSection = S["ProofSection"];
+
+export type LibraryResponse = S["LibraryResponse"];
+export type LibraryChange = S["LibraryChange"];
+export type LibraryAction = S["LibraryAction"];
+export type LibraryPaper = S["LibraryPaper"];
+export type LibraryGroup = S["LibraryGroup"];
+export type LibrarySection = S["LibrarySection"];
+export type Hue = NonNullable<LibraryAction["hue"]>;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskStage = (typeof STAGES)[number];
@@ -55,8 +155,13 @@ export type LogfixEvent = S["LogfixEventData"];
 
 export type TranslateOptions = S["TranslateRequest"];
 export type TranslateResponse = S["AcceptedResponse"];
+export type ArxivVersionsResponse = S["ArxivVersionsResponse"];
 export type SharePackResponse = S["SharePackResponse"];
 export type SlimReport = S["SlimReport"];
+export type StorageUsage = S["StorageResponse"];
+export type GlossaryTerm = S["GlossaryTerm"];
+export type GlossaryTable = S["GlossaryTable"];
+export type TaskTrashResponse = S["TaskTrashResponse"];
 export type LatexCutRequest = S["LatexCutRequest"];
 export type LatexCutResponse = S["LatexCutResponse"];
 
@@ -79,7 +184,9 @@ export type AlignmentPair = S["AlignmentPair"];
 export type AlignmentRegion = S["AlignmentRegion"];
 export type Alignment = S["Alignment"];
 export type ReadingState = S["ReadingState"];
+export type ReadingSpot = S["ReadingSpot"];
 export type ReaderInfo = S["ReaderInfoResponse"];
+export type AlignResponse = S["AlignResponse"];
 export type DualChunk = S["DualChunk"];
 export type DualJson = S["DualJson"];
 export type TaskChunkRow = S["TaskChunkRow"];
@@ -113,8 +220,11 @@ export function isLocalHealth(
 }
 
 // ---------- Discover & Refs ----------
-export type DiscoverPaper = S["DiscoverPaper"];
-export type DiscoverFeed = S["DiscoverFeedResponse"];
+export type DiscoverTopic = S["DiscoverTopic"];
+export type DiscoverCategory = S["DiscoverCategory"];
+export type Chart = S["Chart"];
+export type ChartSort = (typeof FEED_SORTS)[number];
+export type ChartSpan = (typeof FEED_INTERVALS)[number];
 export type DiscoverHit = S["DiscoverHit"];
 export type AxOverview = S["DiscoverOverviewResponse"];
 export type RefLookupItem = S["RefLookupItem"];
@@ -122,6 +232,9 @@ export type RefMeta = S["RefMeta"];
 export type RefsLookupResponse = S["RefsLookupResponse"];
 export type KeptRef = S["KeptRef"];
 export type KeptRefsResponse = S["KeptRefsResponse"];
+export type Highlight = S["Highlight"];
+export type HighlightsChange = S["HighlightsChange"];
+export type HighlightsResponse = S["HighlightsResponse"];
 
 // ---------- 客户端错误与状态守卫 ----------
 export class ApiError extends Error {

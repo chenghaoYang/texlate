@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from texlate.core.models import ChunkIn
 from texlate.latex.api import scan_tex_tree
 from texlate.latex.model import Chunk
 from texlate.latex.prose import file_has_prose, is_prose
 from texlate.latex.reconstruct import reconstruct
-from texlate.xlat.pipeline import MOCK_ZH, ChunkIn, MockTranslator, XlatPipeline
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.mock import MOCK_ZH, MockTranslator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -144,6 +146,26 @@ def test_file_has_prose_aggregates() -> None:
 
 
 # ---------------------------------------------------------------- e2e 接线
+
+
+def test_main_paragraph_with_few_function_words(tmp_path: Path) -> None:
+    """无章节的单段主文只含 how、from 两个功能词，仍要保留正文。"""
+    main = tmp_path / "report.tex"
+    main.write_text(
+        "\\documentclass{article}\n"
+        "\\newcommand{\\Sensor}{Lumen}\n"
+        "\\begin{document}\n"
+        "How local winds transport dust depends on regional weather patterns. "
+        "We present \\Sensor, a model trained from seasonal measurements.\n"
+        "\\end{document}\n",
+        encoding="utf-8",
+    )
+    tree = scan_tex_tree(tmp_path, main=main)
+    assert not tree.support
+    [(_, _, scan)] = tree.parsed
+    assert not file_has_prose(scan.chunks)
+    assert [c.context for c in scan.chunks] == ["para"]
+    assert "seasonal measurements" in scan.chunks[0].content
 
 
 def test_translate_tree_code_tex_skipped(tmp_path: Path) -> None:

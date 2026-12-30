@@ -6,14 +6,10 @@
 import { createSignal, untrack } from "solid-js";
 import {
     AnnotationEditorType,
-    getDocument,
-    GlobalWorkerOptions,
     normalizeUnicode,
     PDFDateString,
-    type PDFDocumentLoadingTask,
     type PDFDocumentProxy,
 } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
     DownloadManager,
     EventBus,
@@ -22,6 +18,16 @@ import {
     PDFViewer,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 
+import "./abortAny";
+import type { DocId } from "../logic/alignment";
+import { tameEditor } from "./editorManager";
+import { createMarkBar } from "./MarkBar";
+import {
+    keepHighlights,
+    type HighlightShelf,
+    type MarkedPage,
+} from "./pdfHighlights";
+import { openPdf } from "./openPdf";
 import {
     applyPdfTheme,
     patchPdfDocument,
@@ -31,9 +37,6 @@ import {
     type PdfThemeTarget,
 } from "./pdfTheme";
 import type { PageSizeInfo } from "../logic/paneUtils";
-
-// 模块顶层一次性配置 workerSrc
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface PdfOutlineNode {
     title: string;
@@ -74,6 +77,7 @@ export interface PdfPageViewLike {
 }
 
 export interface PdfSession {
+    readonly url: string;
     readonly eventBus: EventBus;
     readonly linkService: PDFLinkService;
     readonly findController: PDFFindController;
@@ -93,10 +97,12 @@ export interface PdfSession {
     attachments(): PdfAttachmentItem[];
     annotationEditorMode(): number;
     setAnnotationEditorMode(mode: number): void;
+    /** 这一份上标着高亮 */
     hasAnnot(): boolean;
     /** 每次主题重渲递增，供缩略图条等订阅重绘 */
     themeEpoch(): number;
     gotoPage(n: number): void;
+    applyScale(v: string): void;
     setScaleValue(v: string): void;
     setScale(v: number): void;
     openOrDownloadData(data: Uint8Array, filename: string): void;
@@ -104,6 +110,8 @@ export interface PdfSession {
     applyTheme(): void;
     pageDiv(page: number): HTMLElement | undefined;
     pageViews(): PdfPageViewLike[];
+    /** 首屏第 1 页渲染完成信号（pdf.js 未暴露该属性时立即 resolve） */
+    whenFirstPageRendered(): Promise<unknown>;
     dispose(): void;
 }
 
@@ -136,22 +144,29 @@ function filenameFromUrl(url: string): string {
     }
 }
 
-const isRelativeFitScale = (v: string): boolean =>
-    v === "page-width" || v === "page-fit" || v === "auto";
-
 export function createPdfSession(opts: {
     url: string;
+    side?: DocId;
     container: HTMLDivElement;
     viewerEl: HTMLDivElement;
-    /** 静态缩放值或实时缩放 getter（pagesinit 时按当前保存/选中值恢复，避免回退 page-width） */
-    scaleValue?: string | (() => string);
     onReady?(doc: PDFDocumentProxy): void;
+    /** 对照时，按键归不归这一份；不给就总归它 */
+    active?(): boolean;
+    /** 不给就只标在这个窗口里 */
+    highlights?: {
+        side: DocId;
+        version: string;
+        shelf: HighlightShelf;
+        onLost(count: number): void;
+    };
 }): PdfSession {
     const ac = new AbortController();
     const eventBus = new EventBus();
     const linkService = new PDFLinkService({
         eventBus,
         ignoreDestinationZoom: true,
+        externalLinkTarget: 2, // LinkTarget.BLANK
+        externalLinkRel: "noopener noreferrer",
     });
     const findController = new PDFFindController({ eventBus, linkService });
     const downloadManager = new DownloadManager();
@@ -191,12 +206,8 @@ export function createPdfSession(opts: {
     const [themeEpoch, setThemeEpoch] = createSignal(0);
 
     let disposed = false;
-    let loadingTask: PDFDocumentLoadingTask | null = null;
     let downloadInfoPromise: Promise<number | undefined> | null = null;
-    let annotStorageRef:
-        | { onAnnotationEditor: ((type: string | null) => void) | null }
-        | undefined;
-    let annotCb: ((type: string | null) => void) | null = null;
+    let leaveHighlights = () => {};
 
     const pageViews = (): PdfPageViewLike[] =>
         ((viewer as unknown as { _pages?: PdfPageViewLike[] })._pages ??
@@ -205,36 +216,16 @@ export function createPdfSession(opts: {
     const pageDiv = (page: number): HTMLElement | undefined =>
         pageViews()[page - 1]?.div;
 
-    const applyInitialScale = () => {
-        if (disposed) return;
-        const sv =
-            (typeof opts.scaleValue === "function"
-                ? opts.scaleValue()
-                : opts.scaleValue) || "page-width";
-        if (sv.endsWith("%")) {
-            const pct = Number(sv.slice(0, -1));
-            if (Number.isFinite(pct) && pct > 0) {
-                viewer.currentScale = pct / 100;
-                return;
-            }
-            if (opts.container.clientWidth <= 0) return;
-            viewer.currentScaleValue = "page-width";
-            return;
-        }
-        // 容器处于隐藏态（clientWidth <= 0）时跳过相对适配缩放，留待可见首帧由 ResizeObserver 补算
-        if (isRelativeFitScale(sv) && opts.container.clientWidth <= 0) return;
-        viewer.currentScaleValue = sv;
-    };
-    // setDocument 返回时页面节点可能还未创建。等 PDF.js 建好页面并设置缩放后
-    // 再通知窗格恢复阅读位置，避免把尚无布局的第一页写回服务器。
+    const whenFirstPageRendered = (): Promise<unknown> =>
+        (viewer as unknown as { onePageRendered?: Promise<unknown> | null })
+            .onePageRendered ?? Promise.resolve();
+
+    // setDocument 返回时页面节点可能还未创建，等 PDF.js 建好页面后再通知窗格接管布局与位置恢复。
     const onPagesInit = () => {
         const doc = untrack(docSig);
-        if (disposed || !doc) return;
-        applyInitialScale();
-        if (!untrack(loaded)) {
-            setLoaded(true);
-            opts.onReady?.(doc);
-        }
+        if (disposed || !doc || untrack(loaded)) return;
+        setLoaded(true);
+        opts.onReady?.(doc);
     };
     const onPageChanging = (e: { pageNumber?: number }) => {
         if (typeof e?.pageNumber === "number") setPageNumber(e.pageNumber);
@@ -243,8 +234,37 @@ export function createPdfSession(opts: {
         if (typeof e?.mode === "number") setEditorMode(e.mode);
     };
 
+    // 跳到一处之后，PDF.js 会让目标页的文字层得到焦点，读屏软件好接着读。那一层比窗口还高，
+    // 浏览器为了露出它会把页面滚走，刚停好的位置就丢了，所以只给焦点，不让它滚。
+    const onPageRender = (e: {
+        source?: { textLayer?: { div?: HTMLElement } };
+    }) => {
+        const layer = e?.source?.textLayer?.div;
+        if (!layer) return;
+        layer.focus = (options) =>
+            HTMLElement.prototype.focus.call(layer, {
+                ...options,
+                preventScroll: true,
+            });
+    };
+
+    const onEditorManager = (e: { uiManager: { delete(): void } }) =>
+        tameEditor(e.uiManager, {
+            container: opts.container,
+            active: () => opts.active?.() ?? true,
+            bar: (mark) =>
+                createMarkBar({
+                    mark,
+                    container: opts.container,
+                    sheet: () => viewer.getPageView(mark.pageIndex),
+                    onDelete: () => e.uiManager.delete(),
+                }),
+        });
+
     eventBus.on("pagesinit", onPagesInit);
+    eventBus.on("pagerender", onPageRender);
     eventBus.on("pagechanging", onPageChanging);
+    eventBus.on("annotationeditoruimanager", onEditorManager);
     eventBus.on("annotationeditormodechanged", onEditorModeChanged);
 
     const onLoadError = (err: unknown) => {
@@ -252,108 +272,99 @@ export function createPdfSession(opts: {
             setError(err instanceof Error ? err.message : String(err));
     };
 
-    loadingTask = getDocument({
-        url: opts.url,
-        cMapUrl: "/pdfjs/cmaps/",
-        cMapPacked: true,
-        standardFontDataUrl: "/pdfjs/standard_fonts/",
-        wasmUrl: "/pdfjs/wasm/",
-    });
-
-    void loadingTask.promise
+    const file = openPdf(opts.url, opts.side ?? "original");
+    void file.promise
         .then(async (pdfDocument) => {
-            if (disposed) {
-                void loadingTask?.destroy().catch(() => undefined);
-                return;
-            }
+            if (disposed) return;
             patchPdfDocument(pdfDocument as unknown as PdfDocPatchLike);
             setDocSig(pdfDocument);
             setNumPages(pdfDocument.numPages);
+            if (opts.highlights)
+                leaveHighlights = keepHighlights({
+                    ...opts.highlights,
+                    doc: pdfDocument,
+                    bus: eventBus,
+                    pages: () => pageViews() as MarkedPage[],
+                    onCount: (count) => setHasAnnot(count > 0),
+                });
             viewer.setDocument(pdfDocument);
             void viewer.pagesPromise?.catch(onLoadError);
             linkService.setDocument(pdfDocument, null);
-            findController.setDocument(pdfDocument);
             for (const v of pageViews()) {
                 if (v?.pdfPage) patchPdfPage(v.pdfPage);
             }
 
-            // 监听批注存储状态（保存带批注副本按钮开关）
-            const storage = pdfDocument.annotationStorage as unknown as
-                | {
-                      onAnnotationEditor:
-                          ((type: string | null) => void) | null;
-                  }
-                | undefined;
-            if (storage) {
-                annotStorageRef = storage;
-                annotCb = (type: string | null) => setHasAnnot(type !== null);
-                storage.onAnnotationEditor = annotCb;
-            }
-
-            // 后台拉取大纲/附件/元数据（不阻塞首屏就绪；filesize 延后至 ensureDownloadInfo 按需获取）
-            void Promise.allSettled([
-                pdfDocument.getOutline(),
-                pdfDocument.getAttachments(),
-                pdfDocument.getMetadata(),
-                pdfDocument.getPage(1),
-            ]).then(([olRes, attRes, metaRes, p1Res]) => {
+            // 大纲/附件/元数据延后至首屏第 1 页渲染完成后再拉取，避免抢占首屏解码与绘制
+            const loadDeferredMeta = () => {
                 if (disposed) return;
-                if (olRes.status === "fulfilled" && olRes.value) {
-                    setOutline(olRes.value as unknown as PdfOutlineNode[]);
-                }
-                if (attRes.status === "fulfilled" && attRes.value) {
-                    const raw = attRes.value as unknown;
-                    const list = (
-                        raw instanceof Map
-                            ? [...raw.values()]
-                            : Object.values(
-                                  raw as Record<string, PdfAttachmentItem>,
-                              )
-                    ) as PdfAttachmentItem[];
-                    setAttachments(list);
-                }
-                const nextMeta: PdfDocMeta = {
-                    filename: filenameFromUrl(opts.url),
-                };
-                if (metaRes.status === "fulfilled" && metaRes.value) {
-                    const info = (metaRes.value.info ?? {}) as Record<
-                        string,
-                        unknown
-                    >;
-                    const str = (k: string) =>
-                        typeof info[k] === "string" && info[k].trim()
-                            ? (info[k] as string).trim()
-                            : undefined;
-                    nextMeta.title = str("Title");
-                    nextMeta.author = str("Author");
-                    nextMeta.subject = str("Subject");
-                    nextMeta.keywords = str("Keywords");
-                    nextMeta.creator = str("Creator");
-                    nextMeta.producer = str("Producer");
-                    nextMeta.version = str("PDFFormatVersion");
-                    nextMeta.isLinearized =
-                        typeof info.IsLinearized === "boolean"
-                            ? info.IsLinearized
-                            : undefined;
-                    const cDate = str("CreationDate");
-                    const mDate = str("ModDate");
-                    nextMeta.creationDate = cDate
-                        ? PDFDateString.toDateObject(cDate)
-                        : null;
-                    nextMeta.modificationDate = mDate
-                        ? PDFDateString.toDateObject(mDate)
-                        : null;
-                }
-                if (p1Res.status === "fulfilled" && p1Res.value) {
-                    const vp = p1Res.value.getViewport({ scale: 1 });
-                    nextMeta.pageSize = parsePageSize(vp.width, vp.height);
-                }
-                setMeta((prev) =>
-                    prev.filesize != null
-                        ? { ...nextMeta, filesize: prev.filesize }
-                        : nextMeta,
-                );
-            });
+                void Promise.allSettled([
+                    pdfDocument.getOutline(),
+                    pdfDocument.getAttachments(),
+                    pdfDocument.getMetadata(),
+                    pdfDocument.getPage(1),
+                ]).then(([olRes, attRes, metaRes, p1Res]) => {
+                    if (disposed) return;
+                    if (olRes.status === "fulfilled" && olRes.value) {
+                        setOutline(olRes.value as unknown as PdfOutlineNode[]);
+                    }
+                    if (attRes.status === "fulfilled" && attRes.value) {
+                        const raw = attRes.value as unknown;
+                        const list = (
+                            raw instanceof Map
+                                ? [...raw.values()]
+                                : Object.values(
+                                      raw as Record<string, PdfAttachmentItem>,
+                                  )
+                        ) as PdfAttachmentItem[];
+                        setAttachments(list);
+                    }
+                    const nextMeta: PdfDocMeta = {
+                        filename: filenameFromUrl(opts.url),
+                    };
+                    if (metaRes.status === "fulfilled" && metaRes.value) {
+                        const info = (metaRes.value.info ?? {}) as Record<
+                            string,
+                            unknown
+                        >;
+                        const str = (k: string) =>
+                            typeof info[k] === "string" && info[k].trim()
+                                ? (info[k] as string).trim()
+                                : undefined;
+                        nextMeta.title = str("Title");
+                        nextMeta.author = str("Author");
+                        nextMeta.subject = str("Subject");
+                        nextMeta.keywords = str("Keywords");
+                        nextMeta.creator = str("Creator");
+                        nextMeta.producer = str("Producer");
+                        nextMeta.version = str("PDFFormatVersion");
+                        nextMeta.isLinearized =
+                            typeof info.IsLinearized === "boolean"
+                                ? info.IsLinearized
+                                : undefined;
+                        const cDate = str("CreationDate");
+                        const mDate = str("ModDate");
+                        nextMeta.creationDate = cDate
+                            ? PDFDateString.toDateObject(cDate)
+                            : null;
+                        nextMeta.modificationDate = mDate
+                            ? PDFDateString.toDateObject(mDate)
+                            : null;
+                    }
+                    if (p1Res.status === "fulfilled" && p1Res.value) {
+                        const vp = p1Res.value.getViewport({ scale: 1 });
+                        nextMeta.pageSize = parsePageSize(vp.width, vp.height);
+                    }
+                    setMeta((prev) =>
+                        prev.filesize != null
+                            ? { ...nextMeta, filesize: prev.filesize }
+                            : nextMeta,
+                    );
+                });
+            };
+            void whenFirstPageRendered().then(
+                loadDeferredMeta,
+                () => undefined,
+            );
         })
         .catch(onLoadError);
 
@@ -392,6 +403,7 @@ export function createPdfSession(opts: {
     };
 
     return {
+        url: opts.url,
         eventBus,
         linkService,
         findController,
@@ -430,10 +442,21 @@ export function createPdfSession(opts: {
             if (!total) return;
             viewer.currentPageNumber = Math.min(Math.max(1, n), total);
         },
+        applyScale(v: string) {
+            if (disposed || !loaded()) return;
+            if (v.endsWith("%")) {
+                const pct = Number(v.slice(0, -1));
+                if (Number.isFinite(pct) && pct > 0) {
+                    viewer.currentScale = pct / 100;
+                    return;
+                }
+                viewer.currentScaleValue = "page-width";
+                return;
+            }
+            viewer.currentScaleValue = v;
+        },
         setScaleValue(v: string) {
             if (!loaded()) return;
-            if (isRelativeFitScale(v) && opts.container.clientWidth <= 0)
-                return;
             viewer.currentScaleValue = v;
         },
         setScale(v: number) {
@@ -454,20 +477,17 @@ export function createPdfSession(opts: {
         },
         pageDiv,
         pageViews,
+        whenFirstPageRendered,
         dispose() {
             if (disposed) return;
             disposed = true;
+            leaveHighlights();
             ac.abort();
             eventBus.off("pagesinit", onPagesInit);
+            eventBus.off("pagerender", onPageRender);
             eventBus.off("pagechanging", onPageChanging);
+            eventBus.off("annotationeditoruimanager", onEditorManager);
             eventBus.off("annotationeditormodechanged", onEditorModeChanged);
-            if (
-                annotStorageRef &&
-                annotCb &&
-                annotStorageRef.onAnnotationEditor === annotCb
-            ) {
-                annotStorageRef.onAnnotationEditor = null;
-            }
             try {
                 viewer.setDocument(null as unknown as PDFDocumentProxy);
             } catch {
@@ -483,10 +503,7 @@ export function createPdfSession(opts: {
             } catch {
                 /* ignore */
             }
-            if (loadingTask) {
-                void loadingTask.destroy().catch(() => undefined);
-                loadingTask = null;
-            }
+            file.close(untrack(error) !== null);
         },
     };
 }

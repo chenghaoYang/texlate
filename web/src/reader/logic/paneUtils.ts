@@ -32,9 +32,24 @@ export function findCountText(
 
 export function outlineColor(
     c: ArrayLike<number> | null | undefined,
+    opts?: { dark?: boolean },
 ): string | undefined {
     if (!c || c.length < 3) return undefined;
-    return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+    const r = c[0]!;
+    const g = c[1]!;
+    const b = c[2]!;
+    if (opts?.dark) {
+        const lin = (v: number) => {
+            const s = v / 255;
+            return s <= 0.03928
+                ? s / 12.92
+                : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        // 暗色面板（--panel L≈0.016）上过暗的 PDF 书签色（如默认黑/深蓝）回退至 var(--ink) 保证 ≥4.5:1。
+        if (lum < 0.25) return undefined;
+    }
+    return `rgb(${r}, ${g}, ${b})`;
 }
 
 export interface PageSizeInfo {
@@ -81,6 +96,28 @@ export function zoomToFontPx(z: string): number {
     if (!m) return 15;
     const ratio = Math.min(2, Math.max(0.6, Number(m[1]) / 100));
     return Math.round((12 + ((ratio - 0.6) * 10) / 1.4) * 10) / 10;
+}
+
+const ZOOMS = [50, 75, 100, 125, 150, 200, 250, 300, 400];
+/** 缩放的两头，百分之几。按钮和捏合到同样的地方为止 */
+export const LEAST_ZOOM = Math.min(...ZOOMS);
+export const MOST_ZOOM = Math.max(...ZOOMS);
+
+/**
+ * 放大或缩小一档，到头就不动。「适合宽度」这类没有数值，从此刻实际的大小 `now` 算起；
+ * `most` 是最多放到百分之几。
+ */
+export function zoomStep(
+    zoom: string,
+    by: 1 | -1,
+    { now = 100, most = MOST_ZOOM } = {},
+): string {
+    const from = zoom.endsWith("%") ? parseInt(zoom) : now;
+    const next =
+        by > 0
+            ? ZOOMS.find((step) => step > from && step <= most)
+            : ZOOMS.findLast((step) => step < from);
+    return next ? `${next}%` : zoom;
 }
 
 export function externalLinksBlank(root: ParentNode): void {

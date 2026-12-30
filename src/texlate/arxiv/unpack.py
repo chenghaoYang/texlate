@@ -1,27 +1,4 @@
-r"""e-print 解包：逐成员路径安全 + mtree 清单（docs/spec/arxiv-source.md）。
-
-逐成员检查（缺一不可）：
-
-- 拒绝：``..``、绝对路径（``/`` 或盘符）、包外 symlink/hardlink、
-  device/fifo/socket 等特殊文件、setuid/setgid 位、控制字符与非 UTF-8
-  原名（tarfile surrogateescape 代理区——manifest/meta.json 无法编码）。
-- 规范化：``./`` 前缀剥离、重复名去重（last-wins）、大小写折叠冲突
-  改名（``~cN``）+ 告警。经 kept symlink 祖先写穿的别名成员共享同一
-  物理落点——解包末尾按落点对账，先到条目的内容字段改记为盘上实况
-  （last-wins 赢家），记录实际变化的记 ``dup_member_overwrite``。
-- 成员级 IO 病态（超长名、dangling/自环链接父级等 errno 白名单）降级
-  ``reject_io``；成员流中途坏头（tarfile 静默停枚举、尾部留非零块）
-  整包 ``UnpackError``——mtree 不能谎报完整。
-- 上限：解压总量 ≤512MB、成员 ≤20k、单文件 ≤100MB。
-- stub：成员 <100B 或 ``%auto-ignore`` 前缀 → 标 stub（留盘但不进抽样）。
-
-落盘：``extracted/`` 过滤后树 + 每成员 ``(path, size, sha256)`` 记入
-``members``，由 :func:`write_manifest` 产出 ``files.txt``/``mtree.txt``。
-
-实现说明：不用 ``tarfile.extractall(filter="data")``——``data`` 过滤器是
-「消毒后放行」语义（剥高位权限、改写链接名），与本层「拒绝即拒绝」口径
-不符，且不覆盖大小写折叠/重复名/容量上限/mtree，故逐成员自走。
-"""
+r"""e-print 安全解包：逐成员路径校验、去重改名与 mtree 清单（不用 ``filter="data"`` 以保持拒绝语义）。"""
 
 from __future__ import annotations
 
@@ -32,33 +9,22 @@ import re
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import IO, TYPE_CHECKING, Final
 
-from texlate.arxiv._texutil import TEX_EXT
-from texlate.arxiv.sniff import BlobKind, SniffResult
-from texlate.core.fs import atomic_write, safe_rel, safe_resolve
+from texlate.arxiv.sniff import TEX_EXT, BlobKind, SniffResult
+from texlate.core.fs import atomic_write, safe_filename, safe_rel, safe_resolve
 
-#: 资源上限（docs/spec/arxiv-source.md）
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 MAX_MEMBERS: Final = 20_000
 MAX_FILE_BYTES: Final = 100 * 1024 * 1024
 MAX_TOTAL_BYTES: Final = 512 * 1024 * 1024
-#: stub 成员阈值：<100B 或 %auto-ignore 前缀（实测 42B 占位混入案例）
 STUB_SIZE: Final = 100
 STUB_PREFIX: Final = b"%auto-ignore"
 
-_DRIVE_RE: Final = re.compile(r"^[A-Za-z]:")
-#: 成员名/链接名控制字符——POSIX 允许落盘但 TSV manifest（files.txt/mtree.txt）
-#: 行/列结构会被 \t \n 破坏（phantom 行、列错位），按路径非法一并拒绝
-_CTRL_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
-#: 代理区码点——tarfile surrogateescape 解码出的非 UTF-8 原名。POSIX 能落盘，
-#: 但 mtree.txt/meta.json 写 utf-8 时炸 UnicodeEncodeError（审计实证），按非法拒
-_SURROGATE_RE: Final = re.compile(r"[\ud800-\udfff]")
-#: 成员级可拒的 IO 错：超长名、dangling/自环 symlink 父级、环链——纯输入构造
-#: 可触发，降级为告警跳过；ENOSPC/EIO 等全局错仍上抛整包失败。
-#: EINVAL 收 win32 名语义面——超长名/非法字符/保留名/尾点空格在 win 上不是
-#: ENAMETOOLONG 而是 EINVAL（POSIX 侧该 errno 从成员写路径本不可达，
-#: 并入白名单零代价）。EACCES 收落点探测/写穿的 deny（win32 坏 reparse、
-#: 只读在席件）——单个落点不可归因不该流产整包
+_BAD_LINK_RX: Final = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]|^/|^[A-Za-z]:")
+#: 成员级输入病态 errno 降级告警（EINVAL/EACCES 覆盖 win32 非法名与坏 reparse）。
 _MEMBER_ERRNOS: Final = frozenset(
     {
         errno.ENAMETOOLONG,
@@ -89,20 +55,31 @@ class MemberEntry:
 
 @dataclass(slots=True)
 class UnpackResult:
-    """解包结果：成员清单 + 告警 + 字节统计。"""
+    """解包结果：字典背书成员清单（O(1) 覆盖去重）+ 告警 + 字节统计。"""
 
     dest: Path
-    members: list[MemberEntry] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     extracted_bytes: int = 0
-    #: ``members`` 路径索引——dup 覆写去重 O(1) 判存（20k 成员上限下
-    #: 逐条 list 重建是 O(n²) 扫描）
-    member_index: set[str] = field(default_factory=set, repr=False, compare=False)
+    _members: dict[str, MemberEntry] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+
+    @property
+    def members(self) -> list[MemberEntry]:
+        """按落盘序返回全部成员记录列表。"""
+        return list(self._members.values())
+
+    def put_member(self, entry: MemberEntry) -> None:
+        """写入或覆写成员记录（先删再插以保持 last-wins 插入序）。"""
+        self._members.pop(entry.path, None)
+        self._members[entry.path] = entry
 
     @property
     def files(self) -> list[str]:
         """常规文件相对路径（含 hardlink 物化产物），排序稳定。"""
-        return sorted(m.path for m in self.members if m.kind in ("file", "hardlink"))
+        return sorted(
+            m.path for m in self._members.values() if m.kind in ("file", "hardlink")
+        )
 
     @property
     def n_files(self) -> int:
@@ -117,7 +94,24 @@ class UnpackResult:
     @property
     def stub_files(self) -> list[str]:
         """Stub 成员路径。"""
-        return sorted(m.path for m in self.members if m.stub)
+        return sorted(m.path for m in self._members.values() if m.stub)
+
+
+def _guard_member_io[T](
+    res: UnpackResult,
+    rel: str,
+    op: Callable[[], T],
+    *,
+    default: T,
+) -> tuple[bool, T]:
+    """统一执行成员级 IO 操作：白名单 errno 降级记 ``reject_io``，全局错继续上抛。"""
+    try:
+        return True, op()
+    except OSError as e:
+        if e.errno not in _MEMBER_ERRNOS:
+            raise
+        res.warnings.append(f"reject_io:{rel}:{e.errno}")
+        return False, default
 
 
 def _safe(s: str) -> str:
@@ -126,18 +120,11 @@ def _safe(s: str) -> str:
 
 
 def _norm_member(name: str) -> str | None:
-    """成员名规范化 → 相对路径；非法返回 None。
-
-    剥离 ``./`` 与空段；拒绝控制字符（含 NUL）、代理区（非 UTF-8 原名）、
-    绝对路径（``/`` 或 ``C:`` 盘符）、``..``。
-    """
-    if _CTRL_RE.search(name) or _SURROGATE_RE.search(name) or _DRIVE_RE.match(name):
-        return None
-    rel = safe_rel(name)
+    """成员名规范化 → 相对路径；非法返回 None（纯 ``.``/``./`` 返回空串）。"""
+    rel = safe_rel(name, reject_ctrl=True, reject_surrogates=True)
     if rel is None:
         return None
-    parts = [p for p in rel.parts if p not in ("", ".")]
-    return "/".join(parts) if parts else ""
+    return "" if not rel.parts else rel.as_posix()
 
 
 def _in_tree(rel: str) -> bool:
@@ -184,26 +171,18 @@ def _unique_rename(rel: str, seen: dict[str, str]) -> str:
 
 def _dir_clash(res: UnpackResult, rel: str, target: Path) -> bool:
     """落点与既有实体路径冲突（同名目录 / 父段是文件）→ 告警并跳过。"""
-    try:
+
+    def _probe() -> bool:
         if target.is_dir() and not target.is_symlink():
-            # tar 里 dir 与同名 file 成员并存（或 casefold 冲突后的 FS 合并产物）
-            # ——write_bytes 打目录会抛 IsADirectoryError，降级为告警跳过
             res.warnings.append(f"reject_dir_clash:{rel}")
             return True
         if target.parent.exists() and not target.parent.is_dir():
-            # 父路径段是文件（foo 之后来 foo/bar）——mkdir 会抛 FileExistsError
-            # 整包流产，按成员级拒绝降级
             res.warnings.append(f"reject_dir_clash:{rel}")
             return True
-    except OSError as e:
-        if e.errno not in _MEMBER_ERRNOS:
-            raise
-        # 落点探测本身可拒——自环/环链 symlink（ELOOP）或 win32 deny
-        # （EACCES）、超长名（ENAMETOOLONG）都从 is_dir 随链下探抛出；
-        # 与成员写路径同 whitelist 口径降级，不写穿
-        res.warnings.append(f"reject_io:{rel}:{e.errno}")
-        return True
-    return False
+        return False
+
+    ok, clashed = _guard_member_io(res, rel, _probe, default=True)
+    return True if not ok else clashed
 
 
 def _member_loc(dest_res: Path, rel: str) -> Path:
@@ -218,29 +197,17 @@ def _member_loc(dest_res: Path, rel: str) -> Path:
 
 
 def _reconcile_aliases(res: UnpackResult) -> None:
-    """别名落点对账：经 kept symlink 祖先写穿的成员共享同一物理落点。
-
-    mtree 按字面成员路径记账，但盘上别名路径指向同一实体——后到写穿先到
-    （last-wins），先到条目的 size/sha256（乃至 kind/link_target）仍是声明时
-    旧值，与盘上实况不符。把各落点最末成员的内容字段回填到先到条目；涉入
-    symlink 时 kind/link_target 同样以赢家为准（lstat 类型已变）。内容字段
-    实际变化的条目记 ``dup_member_overwrite``（声明载荷被后到别名覆盖，
-    与字面重名同语义）；dir/dir 等记录本就一致的别名不告警。
-    """
-    if not res.members:
-        return
-    if not any(m.kind == "symlink" for m in res.members):
-        # 别名只能经 kept symlink 祖先写穿产生（新鲜 dest 契约：调用方总是
-        # 解进新建 extracted/）——零 symlink 包跳过整轮 resolve 对账。
-        # dirty dest 理论上可借预存 symlink 别名，非契约场景不盖。
+    """别名落点对账：经 kept symlink 祖先写穿的成员共享同一物理落点。"""
+    entries = list(res._members.values())  # noqa: SLF001 -- 同模块成员表对账
+    if not entries or not any(m.kind == "symlink" for m in entries):
         return
     dest_res = res.dest.resolve()
-    locs = [_member_loc(dest_res, m.path) for m in res.members]
-    winner = {loc: i for i, loc in enumerate(locs)}  # 后写序覆盖——最末为赢家
-    for i, (m, loc) in enumerate(zip(res.members, locs, strict=True)):
+    locs = [_member_loc(dest_res, m.path) for m in entries]
+    winner = {loc: i for i, loc in enumerate(locs)}
+    for i, (m, loc) in enumerate(zip(entries, locs, strict=True)):
         if i == winner[loc]:
             continue
-        w = res.members[winner[loc]]  # 赢家条目不会被改写，读到的是原始记录
+        w = entries[winner[loc]]
         kind, link = m.kind, m.link_target
         if m.kind == "symlink" or w.kind == "symlink":
             kind, link = w.kind, w.link_target
@@ -254,33 +221,21 @@ def _reconcile_aliases(res: UnpackResult) -> None:
         )
         if new == m:
             continue
-        res.members[i] = new
+        res._members[m.path] = new  # noqa: SLF001 -- 就地更新保序
         res.warnings.append(f"dup_member_overwrite:{m.path}")
-
-
-def _drop_member(res: UnpackResult, rel: str) -> None:
-    """覆盖同名成员时摘掉旧 mtree 条目（``members`` 与 ``member_index`` 同步）。"""
-    if rel in res.member_index:
-        res.members = [mm for mm in res.members if mm.path != rel]
-        res.member_index.discard(rel)
 
 
 def _hardlink_src_usable(
     res: UnpackResult, rel: str, target_rel: str, src: Path
 ) -> bool:
-    """Hardlink 源可用性探测。
-
-    非 file/是 symlink → ``hardlink_dangling``；探测可拒 → ``reject_io``
-    （环链/deny 同成员写路径 whitelist 口径）。告警已记。
-    """
-    try:
-        if src.is_file() and not src.is_symlink():
-            return True
-    except OSError as e:
-        if e.errno not in _MEMBER_ERRNOS:
-            raise
-        res.warnings.append(f"reject_io:{rel}:{e.errno}")
+    """Hardlink 源可用性探测。"""
+    ok, usable = _guard_member_io(
+        res, rel, lambda: src.is_file() and not src.is_symlink(), default=False
+    )
+    if not ok:
         return False
+    if usable:
+        return True
     res.warnings.append(f"hardlink_dangling:{rel}->{target_rel}")
     return False
 
@@ -297,9 +252,8 @@ def _write_entry(
         # 后到 file 覆盖同名 symlink：先摘链再写，否则 write_bytes 穿链改目标
         target.unlink()
     target.write_bytes(data)
-    _drop_member(res, rel)
     stub = len(data) < STUB_SIZE or data.startswith(STUB_PREFIX)
-    res.members.append(
+    res.put_member(
         MemberEntry(
             path=rel,
             size=len(data),
@@ -309,7 +263,6 @@ def _write_entry(
             stub=stub,
         )
     )
-    res.member_index.add(rel)
     res.extracted_bytes += len(data)
     if stub:
         res.warnings.append(f"stub_member:{rel}")
@@ -328,17 +281,19 @@ class _TarWalker:
 
     def run(self, payload: bytes) -> UnpackResult:
         """解整个 tar 流。"""
+        return self.run_fileobj(io.BytesIO(payload))
+
+    def run_fileobj(self, fh: IO[bytes]) -> UnpackResult:
+        """从可寻址二进制文件流解整个 tar 流（避免整包读入内存）。"""
         try:
-            with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as tf:
+            with tarfile.open(fileobj=fh, mode="r:") as tf:
                 members = tf.getmembers()
                 if len(members) > MAX_MEMBERS:
                     msg = f"too_many_members:{len(members)}"
                     raise UnpackError(msg)
-                # getmembers 遇坏头静默停枚举（errorlevel=2 也不抛）——
-                # offset 停在终止扫描的那一块：全零 = 正常 EOF 标记（其后
-                # 残留旧数据尾巴属真实包形态，9702009 实证）；非零 = 无法
-                # 解析的头块、其后成员全丢——mtree 不能谎报完整，硬拒
-                if payload[tf.offset : tf.offset + 512].strip(b"\x00"):
+                # getmembers 遇坏头会静默停在非零块；全零才是正常 EOF。
+                fh.seek(tf.offset)
+                if fh.read(512).strip(b"\x00"):
                     msg = f"corrupt member stream at offset {tf.offset}"
                     raise UnpackError(msg)
                 for m in members:
@@ -402,14 +357,13 @@ class _TarWalker:
         self._drop_pending(rel)
         fobj = tf.extractfile(m)
         data = fobj.read() if fobj else b""
-        try:
-            ok = _write_entry(self.res, rel, data, "file")
-        except OSError as e:
-            if e.errno not in _MEMBER_ERRNOS:
-                raise
-            self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
-            return
-        if ok:
+        io_ok, ok = _guard_member_io(
+            self.res,
+            rel,
+            lambda: _write_entry(self.res, rel, data, "file"),
+            default=False,
+        )
+        if io_ok and ok:
             self.total += len(data)
 
     def _drop_pending(self, rel: str) -> None:
@@ -422,95 +376,73 @@ class _TarWalker:
         low = rel.lower()
         prev = self.seen.get(low)
         if prev is not None and prev != rel:
-            # 大小写折叠冲突（foo/ 对已见 Foo 成员）——大小写不敏感 FS
-            # 上会静默合并目录；子成员路径在 tar 里固定无法 rename，
-            # 告警留痕后跳过（audit-2026-09-16 codehealth 补漏）
             self.res.warnings.append(f"casefold_dir:{prev}~{rel}")
             return
         self._drop_pending(rel)
         target = self.res.dest / rel
-        try:
+
+        def _probe_dir() -> bool:
             if target.is_dir() and not target.is_symlink():
-                # 同名目录重复成员幂等；隐式目录（成员父级 mkdir 产生、未登记）
-                # 补登记 + mtree
                 if prev is None:
                     self.seen[low] = rel
-                    self.res.members.append(
+                    self.res.put_member(
                         MemberEntry(path=rel, size=0, sha256="", kind="dir")
                     )
-                    self.res.member_index.add(rel)
-                return
+                return False
             if target.parent.exists() and not target.parent.is_dir():
                 self.res.warnings.append(f"reject_dir_clash:{rel}")
-                return
+                return False
             if target.exists() or target.is_symlink():
-                # 同名 file/symlink 已落盘——dir 成员迟到按 clash 拒
-                # （与 file-over-dir 对称：先到者保，后到同类冲突告警跳过）
                 self.res.warnings.append(f"reject_dir_clash:{rel}")
-                return
-        except OSError as e:
-            if e.errno not in _MEMBER_ERRNOS:
-                raise
-            # 同 _dir_clash——探测可拒按 reject_io 降级
-            self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
+                return False
+            return True
+
+        io_ok, proceed = _guard_member_io(self.res, rel, _probe_dir, default=False)
+        if not io_ok or not proceed:
             return
         self.seen[low] = rel
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            if e.errno not in _MEMBER_ERRNOS:
-                raise
+        io_ok, _ = _guard_member_io(
+            self.res,
+            rel,
+            lambda: target.mkdir(parents=True, exist_ok=True),
+            default=None,
+        )
+        if not io_ok:
             self.seen.pop(low, None)
-            self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
             return
-        self.res.members.append(MemberEntry(path=rel, size=0, sha256="", kind="dir"))
-        self.res.member_index.add(rel)
+        self.res.put_member(MemberEntry(path=rel, size=0, sha256="", kind="dir"))
 
     def _link(self, m: tarfile.TarInfo, rel: str) -> None:
         ln = m.linkname
-        # linkname 先查本体：绝对路径/盘符经 _link_rel 归一化会被折成 in-tree，
-        # 只查解析结果会漏掉真实逃逸（symlink_to 用的是原始 linkname）。
-        if (
-            not ln
-            or _CTRL_RE.search(ln)
-            or _SURROGATE_RE.search(ln)
-            or ln.startswith("/")
-            or _DRIVE_RE.match(ln)
-        ):
+        # 先检查原始 linkname（绝对路径/盘符经 _link_rel 会被折叠）。
+        if not ln or _BAD_LINK_RX.search(ln):
             self.res.warnings.append(f"reject_link:{rel}->{_safe(ln)}")
             return
         target_rel = _link_rel(m, rel)
         if not _in_tree(target_rel):
             self.res.warnings.append(f"reject_link:{rel}->{_safe(m.linkname)}")
             return
-        # 与 file 同套 _claim：精确重名 → dup_member_overwrite（last-wins），
-        # 大小写折叠 → 改名。此前无条件 _unique_rename 会把精确重名也改成
-        # ~cN 幽灵成员并让旧链接残留（审计实证）。
         rel = self._claim(rel)
         self._drop_pending(rel)
         if m.issym():
             target = self.res.dest / rel
             if _dir_clash(self.res, rel, target):
                 return
-            try:
+
+            def _make_symlink() -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.exists() or target.is_symlink():
                     target.unlink()
                 target.symlink_to(m.linkname)
-            except OSError as e:
-                if e.errno not in _MEMBER_ERRNOS:
-                    raise
-                self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
+
+            io_ok, _ = _guard_member_io(self.res, rel, _make_symlink, default=None)
+            if not io_ok:
                 return
-            # 覆盖同名 file 成员时摘掉旧 mtree 条目，
-            # 否则 files/mtree 把盘上 symlink 记成 file
-            _drop_member(self.res, rel)
-            self.res.members.append(
+            self.res.put_member(
                 MemberEntry(
                     path=rel, size=0, sha256="", kind="symlink", link_target=m.linkname
                 )
             )
-            self.res.member_index.add(rel)
             self.res.warnings.append(f"link_kept:{rel}->{m.linkname}")
         else:
             # hardlink：目标可能靠后出现，延迟物化
@@ -522,24 +454,20 @@ class _TarWalker:
             src = self.res.dest / target_rel
             if not _hardlink_src_usable(self.res, rel, target_rel, src):
                 continue
-            try:
-                data = src.read_bytes()
-            except OSError as e:
-                if e.errno not in _MEMBER_ERRNOS:
-                    raise
-                self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
+            io_ok, data = _guard_member_io(self.res, rel, src.read_bytes, default=b"")
+            if not io_ok:
                 continue
             if self.total + len(data) > MAX_TOTAL_BYTES:
                 self.res.warnings.append(f"reject_totalcap:{rel}")
                 continue
-            try:
-                ok = _write_entry(self.res, rel, data, "hardlink", target_rel)
-            except OSError as e:
-                if e.errno not in _MEMBER_ERRNOS:
-                    raise
-                self.res.warnings.append(f"reject_io:{rel}:{e.errno}")
-                continue
-            if not ok:
+
+            def _write_hardlink(
+                _rel: str = rel, _data: bytes = data, _target: str = target_rel
+            ) -> bool:
+                return _write_entry(self.res, _rel, _data, "hardlink", _target)
+
+            io_ok, ok = _guard_member_io(self.res, rel, _write_hardlink, default=False)
+            if not io_ok or not ok:
                 continue
             self.res.warnings.append(f"hardlink_materialized:{rel}->{target_rel}")
             self.total += len(data)
@@ -550,13 +478,18 @@ def unpack_tar(payload: bytes, dest: Path) -> UnpackResult:
     return _TarWalker(dest).run(payload)
 
 
+def unpack_tar_fileobj(fh: IO[bytes], dest: Path) -> UnpackResult:
+    """从可寻址二进制文件流安全解包 tar 到 ``dest``。"""
+    return _TarWalker(dest).run_fileobj(fh)
+
+
 def _single_tex_name(stem_hint: str) -> str:
     """单文件 .gz 落盘名：cd 文件名去 ``arXiv-`` 前缀与 ``.gz`` 后缀 + ``.tex``。"""
     name = PurePosixPath(stem_hint).name  # 只取末段，防路径注入
     name = re.sub(r"^arXiv-", "", name)
     name = re.sub(r"\.gz$", "", name)
     name = re.sub(r"\.tex$", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"[^A-Za-z0-9_.+-]", "_", name)
+    name = safe_filename(name, strip_dirs=False)
     return (name or "main") + ".tex"
 
 

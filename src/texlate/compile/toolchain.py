@@ -1,13 +1,4 @@
-"""统一工具链托管分发（``compile/toolchain.py``）。
-
-以 ``ToolSpec`` 统一托管便携编译二进制（主含 ``hjfy-pdflatex``）：
-
-- 解析顺序：显式环境变量（如 ``HJFY_PDFLATEX_BIN``）→ ``find_tool(name)``
-  （PATH / macOS 落点）→ 托管目录 ``<data>/tools/<name>``；
-- ``install_tool(spec)``：sha256 唯一信任锚、150MB 流式下载封顶、单文件提取、
-  ``mkstemp`` + ``chmod 0o755`` + ``replace`` 原子落位、``--version`` 自检；
-- 开关：``TEXLATE_NO_DOWNLOAD`` 优先，``CI`` 环境默认禁止自动下载。
-"""
+"""便携编译工具链托管分发（``hjfy-pdflatex`` 等）。"""
 
 from __future__ import annotations
 
@@ -23,16 +14,14 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 import httpx
 
+from texlate.core.archive import read_http_capped
 from texlate.core.config import ENV_NO_DOWNLOAD, env_flag
 from texlate.core.fs import data_root
 from texlate.core.sandbox import find_tool
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
@@ -76,17 +65,17 @@ HJFY_PDFLATEX_SPEC: Final = ToolSpec(
             "hjfy-pdflatex-v0.1.4-linux-x86_64.tar.gz",
             "380a6d9d807efb4b82103db8a69fae79009c95739d1cc48c28f01d82f860ad42",
         ),
-        ("Linux", "aarch64"): (
+        ("Linux", "arm64"): (
             "hjfy-pdflatex-v0.1.4-linux-aarch64.tar.gz",
             "dee337b571ab21a674dab626d08f27fe37db03740db0d726dcafc90eeddc0428",
         ),
         ("Darwin", "arm64"): (
-            "hjfy-pdflatex-v0.1.4-macos-arm64.tar.gz",
-            "",
+            "hjfy-pdflatex-v0.1.4-macos-aarch64.tar.gz",
+            "b36606d7750be4cbc38bb5afd77840bf68a354ee20af7d1115b9045145dc0d63",
         ),
         ("Darwin", "x86_64"): (
             "hjfy-pdflatex-v0.1.4-macos-x86_64.tar.gz",
-            "",
+            "89d00723373184d37a3c4497660dcefae9b39cc1b6371dbda833ed5efcc9ee04",
         ),
     },
     url_template=(
@@ -134,27 +123,14 @@ def asset_for(
     return url, digest, binary_name
 
 
-def _read_capped(
-    resp: httpx.Response, cap: int, *, on_over: Callable[[int], Exception]
-) -> bytes:
-    buf = io.BytesIO()
-    for chunk in resp.iter_bytes():
-        buf.write(chunk)
-        if buf.tell() > cap:
-            raise on_over(cap)
-    return buf.getvalue()
-
-
 def _fetch(url: str, client: httpx.Client, tool_name: str) -> bytes:
     with client.stream("GET", url) as resp:
         resp.raise_for_status()
-        return _read_capped(
-            resp,
-            _DOWNLOAD_CAP,
-            on_over=lambda cap: RuntimeError(
-                f"{tool_name} 归档超限（>{cap}B），拒绝安装"
-            ),
-        )
+        data = read_http_capped(resp, _DOWNLOAD_CAP)
+        if data is None:
+            msg = f"{tool_name} 归档超限（>{_DOWNLOAD_CAP}B），拒绝安装"
+            raise RuntimeError(msg)
+        return data
 
 
 def _extract_binary(archive: bytes, binary_name: str, tool_name: str) -> bytes:
@@ -254,7 +230,7 @@ def resolve_tool(name: str) -> str | None:
 
 def _smoke(binary: Path) -> bool:
     try:
-        r = subprocess.run(  # noqa: S603
+        r = subprocess.run(  # noqa: S603 -- 执行经 sha256 校验的本地二进制
             [str(binary), "--version"],
             capture_output=True,
             timeout=30,

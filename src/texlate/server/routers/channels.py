@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Request
 
-from texlate import channels as channels_pkg
-from texlate.channels import (
+from texlate.core.config import env_raw
+from texlate.llm import channels as channels_pkg
+from texlate.llm.channels import (
     CHANNEL_PRESETS,
     ChannelPresetItem,
     ChannelPresetsResponse,
@@ -23,8 +24,8 @@ from texlate.channels import (
     credential_for,
     local_model_name,
     probe_channel,
+    wire_model,
 )
-from texlate.core.config import env_raw
 from texlate.server.channel_runtime import ChannelRuntimeResponse, channel_runtime
 from texlate.server.http import _api_error
 from texlate.server.settings import server_mode
@@ -32,6 +33,7 @@ from texlate.server.settings import server_mode
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from texlate.llm.channels import ChannelRecord
     from texlate.server.routers.deps import AppDeps
 
 
@@ -49,16 +51,20 @@ _GATE_DEP = Depends(_channels_gate)
 _ROUTE_BODY_DEFAULT = Body(default_factory=RouteUpdateRequest)
 
 
-def _view(deps: AppDeps) -> ChannelsViewResponse:
-    """组装 ``channels.json`` 脱敏公开视图、当前路由决议与渠道级冷却列表。"""
+def _view(deps: AppDeps, request: Request) -> ChannelsViewResponse:
+    """组装 ``channels.json`` 脱敏公开视图、当前路由决议、渠道级冷却列表与能不能译。"""
     data = deps.channels_store.load()
     resolved = deps.channels_store.resolve_route()
     return ChannelsViewResponse(
-        channels=[PublicChannel.from_record(c) for c in data.channels],
+        channels=[
+            PublicChannel.from_record(c, needs_key=not credential_for(c)[0])
+            for c in data.channels
+        ],
         route=data.route,
         active_id=resolved.channel.id if resolved else "",
         active_model=resolved.wire_model if resolved else "",
         cooling=channels_pkg.cooldowns.cooled_channel_ids(data.channels),
+        service=deps.service(request),
     )
 
 
@@ -78,8 +84,24 @@ async def _probe_by_id(deps: AppDeps, payload: ChannelProbeByIdRequest) -> Probe
     if not await asyncio.to_thread(
         deps.channels_store.record_probe, payload.id, report, expected=c
     ):
-        raise _api_error(409, "渠道配置已变化，请刷新并重新测试", "channel_changed")
+        raise _api_error(409, "测试期间它的设置改过了，请再试一次", "channel_changed")
+    for entry in models:
+        result = report.models.get(local_model_name(entry))
+        if result is not None and result.verdict == "usable":
+            channels_pkg.cooldowns.lift(c.id, wire_model(entry))
     return report
+
+
+def _lift_changed(before: list[ChannelRecord], after: list[ChannelRecord]) -> None:
+    """地址、凭据、模型或开关改过的渠道，之前的失败不再作数。"""
+
+    def essence(channel: ChannelRecord) -> dict[str, Any]:
+        return channel.model_dump(exclude={"name", "preset", "priority", "last_probe"})
+
+    known = {c.id: essence(c) for c in before}
+    for channel in after:
+        if essence(channel) != known.get(channel.id):
+            channels_pkg.cooldowns.lift(channel.id)
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:
@@ -91,9 +113,9 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     )
 
     @router.get("", response_model=ChannelsViewResponse)
-    async def channels_get() -> ChannelsViewResponse:
+    async def channels_get(request: Request) -> ChannelsViewResponse:
         """获取脱敏渠道列表、期望路由、当前生效决议与冷却中的渠道 id。"""
-        return _view(deps)
+        return _view(deps, request)
 
     @router.get("/runtime", response_model=ChannelRuntimeResponse)
     async def channels_runtime() -> ChannelRuntimeResponse:
@@ -104,23 +126,28 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         "",
         response_model=ChannelsViewResponse,
     )
-    async def channels_put(payload: ChannelsPutRequest) -> ChannelsViewResponse:
+    async def channels_put(
+        request: Request, payload: ChannelsPutRequest
+    ) -> ChannelsViewResponse:
         """整表替换写渠道配置（``ChannelStore.save`` 归一化与凭据保留语义）。"""
+        before = deps.channels_store.load().channels
         try:
-            await asyncio.to_thread(
+            saved = await asyncio.to_thread(
                 deps.channels_store.save,
                 payload.channels,
                 payload.route,
             )
         except (TypeError, ValueError) as e:
             raise _api_error(400, str(e), "invalid_request") from e
-        return _view(deps)
+        _lift_changed(before, saved.channels)
+        return _view(deps, request)
 
     @router.post(
         "/route",
         response_model=ChannelsViewResponse,
     )
     async def channels_route(
+        request: Request,
         payload: Annotated[RouteUpdateRequest, _ROUTE_BODY_DEFAULT],
     ) -> ChannelsViewResponse:
         """更新路由选择（``channel_id`` + ``model``），渠道本体与凭据保持不动。"""
@@ -128,7 +155,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
             await asyncio.to_thread(deps.channels_store.update_route, payload)
         except (TypeError, ValueError) as e:
             raise _api_error(400, str(e), "invalid_request") from e
-        return _view(deps)
+        return _view(deps, request)
 
     @router.get("/presets", response_model=ChannelPresetsResponse)
     async def channels_presets() -> ChannelPresetsResponse:

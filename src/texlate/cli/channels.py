@@ -7,11 +7,16 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from texlate.cli._common import app
+from texlate.cli.common import app
 from texlate.compile import toolchain
 
 if TYPE_CHECKING:
-    from texlate.channels import ChannelRecord, ChannelStore, ModelEntry, RouteConfig
+    from texlate.llm.channels import (
+        ChannelRecord,
+        ChannelStore,
+        ModelEntry,
+        RouteConfig,
+    )
 
 channels_app = typer.Typer(
     help="BYOK 渠道管理（channels.json：渠道 + 路由 + 优先级 + 并发上限）。",
@@ -25,7 +30,9 @@ _PROBE_LIST_MAX = 4
 
 def _view() -> tuple[list[ChannelRecord], RouteConfig, ChannelStore]:
     """加载 ``(channels, route, ChannelStore)``，缺失时先初始化默认配置。"""
-    from texlate.channels import ChannelStore  # noqa: PLC0415 -- 保持 CLI 冷启动轻量
+    from texlate.llm.channels import (  # noqa: PLC0415 -- 保持 CLI 冷启动轻量
+        ChannelStore,
+    )
 
     cstore = ChannelStore(toolchain.data_root())
     cstore.bootstrap()
@@ -39,14 +46,16 @@ def _find(channels: list[ChannelRecord], cid: str) -> ChannelRecord | None:
 
 
 def _cred_text(c: ChannelRecord) -> str:
-    """格式化渠道凭据状态：内联 key、环境变量或无凭据。"""
-    from texlate.core.config import env_raw  # noqa: PLC0415
+    """格式化渠道凭据状态：内联 key、环境变量、不需要密钥或无凭据。"""
+    from texlate.core.config import env_raw  # noqa: PLC0415 -- 保 CLI 冷启动轻量
+    from texlate.llm.channels import credential_for  # noqa: PLC0415 -- 同上
 
     if c.api_key:
         return "Key 已存"
     if c.key_env:
         return f"env:{c.key_env}（{'已设置' if env_raw(c.key_env) else '未设置'}）"
-    return "无凭据"
+    named = {"keyless": "不需要密钥", "provider_env": "服务商的环境变量已设置"}
+    return named.get(credential_for(c)[1], "无凭据")
 
 
 def _model_chip(entry: ModelEntry) -> str:
@@ -101,7 +110,7 @@ def channels_test(cid: str) -> None:
 
     退出码：第一阶段通过且（无模型或至少一个模型 usable）返回 0，否则返回 1。
     """
-    from texlate.channels import (  # noqa: PLC0415
+    from texlate.llm.channels import (  # noqa: PLC0415 -- 延迟导入保 CLI 冷启动轻量
         credential_for,
         probe_channel,
     )
@@ -115,7 +124,7 @@ def channels_test(cid: str) -> None:
     if not key:
         typer.echo(f"凭据：无（{src}）——无 key 渠道按裸探跑", err=True)
     else:
-        typer.echo(f"凭据：{src}", err=True)
+        typer.echo(f"凭据：{'不需要' if src == 'keyless' else src}", err=True)
     report = asyncio.run(
         probe_channel(
             c.base_url,
@@ -180,7 +189,7 @@ def channels_set_effort(
     ],
 ) -> None:
     """设置指定渠道下某模型的 ``reasoning_effort`` 并写回 ``channels.json``。"""
-    from texlate.channels import (  # noqa: PLC0415
+    from texlate.llm.channels import (  # noqa: PLC0415 -- 延迟导入保 CLI 冷启动轻量
         REASONING_EFFORTS,
         local_model_name,
         wire_model,

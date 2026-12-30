@@ -14,13 +14,13 @@ spec 复用；不带 benchlib/stagerun_lib 驱动胶（iter_jsonl/latest_by
   它是语料属性）；优先消费 run 时持久化的 term_dict.json（真实注入
   表），缺席才按 rebuild 口径重建（假设一致率代理）。非 TERM_ARMS
   臂 term_* 键置 null 而非缺键——下游按臂过滤依赖形状恒定。
-- ``landmark``：PDF named-dest 按 ``align._category`` 分桶 ÷ 编译树
+- ``landmark``：PDF named-dest 按 ``align.landmarks._category`` 分桶 ÷ 编译树
   结构期望数；``coverage`` 分子只含已插桩五类，``other`` 桶不进
   （1907.03768 实测 43 个 other dest 会把全锚丢失掩盖成 0.70）。
 
-code_deps（私有 API 钉入 fp code 分量）：src/texlate/align.py
-（``_category``/``extract_landmarks``）、src/texlate/xlat/glossary.py
-（``_TERM_BOUNDARY``/``LOCAL_GLOSSARY_NAME``/``Glossary``/``TermEntry``/
+code_deps（私有 API 钉入 fp code 分量）：src/texlate/compile/align/landmarks.py
+（``_category``/``extract_landmarks``）、src/texlate/llm/terms/glossary.py
+（``LOCAL_GLOSSARY_NAME``/``Glossary``/``TermEntry``/
 ``load_table``）、specs/_leak.py（LEAK_PATTERNS）。
 """
 
@@ -41,13 +41,15 @@ from specs._leak import LEAK_PATTERNS  # 六族正则单源——勿复制防口
 # 刻意私有 API 依赖（code_deps 声明钉死）：
 from texlate.compile.align.landmarks import _category, extract_landmarks
 from texlate.core.fs import safe_is_file
-from texlate.xlat.glossary import (
-    _TERM_BOUNDARY,
+from texlate.llm.terms.glossary import (
     LOCAL_GLOSSARY_NAME,  # noqa: F401 — 刻意再导出（spec 侧 local 层锚名）
     Glossary,
     TermEntry,
     load_table,
 )
+
+#: 文档级术语词边界正则模板（IGNORECASE|ASCII；原 glossary._TERM_BOUNDARY 已删）。
+_TERM_BOUNDARY = r"(?<!\w){}(?!\w)"
 
 CORPUS = Path(__file__).resolve().parents[2] / "corpus"
 

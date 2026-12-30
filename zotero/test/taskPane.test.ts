@@ -174,6 +174,7 @@ describe("taskPane in-place DOM patching", function () {
       // Simulate translating poll updates with chunk counters.
       setPhase(line, {
         task_id: "t_1",
+        art: { hue: 195, motif: "wave", seed: 1 },
         kind: "arxiv",
         status: "translating",
         stage: "translating",

@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 // Batch 1 — Track 2A: PDF 运行时性能与内存生命周期回归测试
-//   1. Blender: CTM 设备像素图片缩放与 2048 封顶、零缩放回退、renderToken/releaseScratchIf 竞态安全
-//   2. Blender: 细线 stroke/strokeRect 不清 pixelCache，粗线/HiDPI 放大 >= 2px 正常清空
-//   3. Blender: fillText 无底色块时零 save/restore；rectBBox/expandPathRect 单次读取 getTransform()
-//   4. pdfTheme: pg.render 返回 undefined 时安全可选链；返回 { promise } 时结算后按令牌释放 scratch
 //   5. pdfSession: getDownloadInfo 延后至 ensureDownloadInfo 按需获取并缓存
 //   6. pdfCards: 使用 PDF.js annotationlayerrendered 事件而非全局 MutationObserver
 //   7. pdfDestIndex: pageObjCache LRU 上限 12 页；needSeq: false 跳过 getTextContent，后续 needSeq: true 不重复拉 annots
@@ -46,6 +42,10 @@ vi.mock("pdfjs-dist", () => ({
     AnnotationEditorType: { NONE: 0 },
     GlobalWorkerOptions: { workerSrc: "" },
     PDFDateString: { toDateObject: () => null },
+    RenderingCancelledException: Error,
+    PDFWorker: class {
+        destroy() {}
+    },
     getDocument: () => ({
         promise: Promise.resolve(mockEventBusState.fakeDoc),
         destroy: () => Promise.resolve(),
@@ -99,13 +99,10 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => ({
     },
 }));
 
-import { Blender } from "../reader/pdf/blender";
-import { detachCanvasBlender, patchPdfPage } from "../reader/pdf/pdfTheme";
 import { createPdfSession } from "../reader/pdf/pdfSession";
 import { createPdfDestIndex } from "../reader/pdf/pdfDestIndex";
 import { usePdfCards } from "../reader/pdf/pdfCards";
 import { MCID_BASE } from "../reader/pdf/pdfSeq";
-import { paperTheme } from "../theme/preferences";
 import type { PdfDocLike } from "../reader/cite/citations";
 import PdfPane from "../reader/panes/PdfPane";
 
@@ -114,372 +111,6 @@ afterEach(() => {
     mockEventBusState.handlers.clear();
     mockEventBusState.fakeDoc = null;
     vi.restoreAllMocks();
-});
-
-function makeFakeCtx(opts?: {
-    transform?: {
-        a: number;
-        b: number;
-        c: number;
-        d: number;
-        e: number;
-        f: number;
-    };
-    lineWidth?: number;
-}) {
-    let m = opts?.transform ?? { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-    const getImageData = vi.fn(
-        (_x: number, _y: number, w: number, h: number) => ({
-            data: new Uint8ClampedArray(w * h * 4).fill(240),
-            width: w,
-            height: h,
-        }),
-    );
-    const getTransform = vi.fn(() => m);
-    let fillStyleVal = "#000000";
-    let strokeStyleVal = "#000000";
-    const ctx: Record<string, unknown> = {
-        canvas: { width: 1000, height: 1400 },
-        globalAlpha: 1,
-        globalCompositeOperation: "source-over",
-        lineWidth: opts?.lineWidth ?? 1,
-        save: vi.fn(),
-        restore: vi.fn(),
-        beginPath: vi.fn(),
-        moveTo: vi.fn(),
-        lineTo: vi.fn(),
-        rect: vi.fn(),
-        bezierCurveTo: vi.fn(),
-        quadraticCurveTo: vi.fn(),
-        arc: vi.fn(),
-        fill: vi.fn(),
-        fillRect: vi.fn(),
-        fillText: vi.fn(),
-        measureText: vi.fn(() => ({
-            width: 40,
-            actualBoundingBoxAscent: 10,
-            actualBoundingBoxDescent: 2,
-        })),
-        stroke: vi.fn(),
-        strokeRect: vi.fn(),
-        strokeText: vi.fn(),
-        drawImage: vi.fn(),
-        putImageData: vi.fn(),
-        getImageData,
-        getTransform,
-    };
-    Object.defineProperty(ctx, "fillStyle", {
-        configurable: true,
-        get: () => fillStyleVal,
-        set: (v: string) => {
-            fillStyleVal = v;
-        },
-    });
-    Object.defineProperty(ctx, "strokeStyle", {
-        configurable: true,
-        get: () => strokeStyleVal,
-        set: (v: string) => {
-            strokeStyleVal = v;
-        },
-    });
-    return {
-        ctx: ctx as unknown as CanvasRenderingContext2D,
-        getImageData,
-        getTransform,
-        setTransform: (next: typeof m) => {
-            m = next;
-        },
-    };
-}
-
-function stubScratchCanvas() {
-    const scratchCtx = {
-        clearRect: vi.fn(),
-        drawImage: vi.fn(),
-        getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({
-            data: new Uint8ClampedArray(w * h * 4).fill(240),
-            width: w,
-            height: h,
-        })),
-        putImageData: vi.fn(),
-    };
-    const origCreate = document.createElement.bind(document);
-    let lastCanvas: HTMLCanvasElement | null = null;
-    vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
-        const el = origCreate(tag);
-        if (tag === "canvas") {
-            lastCanvas = el as HTMLCanvasElement;
-            vi.spyOn(lastCanvas, "getContext").mockReturnValue(
-                scratchCtx as unknown as CanvasRenderingContext2D,
-            );
-        }
-        return el;
-    });
-    return {
-        getLastCanvas: () => lastCanvas,
-    };
-}
-
-describe("Track 2A: Blender 性能与 scratch 生命周期", () => {
-    it("customDrawImage 按 CTM 列范数缩放 scratch（HiDPI/旋转/不放大/2048 封顶/零缩放回退）", () => {
-        const { getLastCanvas } = stubScratchCanvas();
-        const { ctx, setTransform } = makeFakeCtx();
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-            invertImages: false,
-        });
-        blender.pageWidth = 1000;
-        blender.pageHeight = 1400;
-
-        const bigImg = { width: 4000, height: 3000 } as HTMLCanvasElement;
-
-        // 1. 1× CTM 绘制到 400×300 → scratch 为 400×300
-        ctx.drawImage(bigImg, 0, 0, 400, 300);
-        expect(getLastCanvas()?.width).toBe(400);
-        expect(getLastCanvas()?.height).toBe(300);
-
-        // 2. 90° 旋转 + 2× HiDPI CTM (0, 2, -2, 0) → scratch 为 800×600
-        setTransform({ a: 0, b: 2, c: -2, d: 0, e: 100, f: 0 });
-        ctx.drawImage(bigImg, 0, 0, 400, 300);
-        expect(getLastCanvas()?.width).toBe(800);
-        expect(getLastCanvas()?.height).toBe(600);
-
-        // 3. 小图放大绘制不超源图尺寸 (100×80 → 1000×800)
-        setTransform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
-        const smallImg = { width: 100, height: 80 } as HTMLCanvasElement;
-        ctx.drawImage(smallImg, 0, 0, 1000, 800);
-        expect(getLastCanvas()?.width).toBe(100);
-        expect(getLastCanvas()?.height).toBe(80);
-
-        // 4. 超大图 6000×3000 最长边封顶 2048 且保纵横比 (2048×1024)
-        const hugeImg = { width: 6000, height: 3000 } as HTMLCanvasElement;
-        ctx.drawImage(hugeImg, 0, 0, 6000, 3000);
-        expect(getLastCanvas()?.width).toBe(2048);
-        expect(getLastCanvas()?.height).toBe(1024);
-
-        // 5. 退化零缩放 CTM 回退到源图尺寸并封顶 2048
-        setTransform({ a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 });
-        ctx.drawImage(hugeImg, 0, 0, 400, 200);
-        expect(getLastCanvas()?.width).toBe(2048);
-        expect(getLastCanvas()?.height).toBe(1024);
-
-        blender.detach();
-    });
-
-    it("renderToken / releaseScratchIf 竞态安全，且 pdfTheme 安全处理 undefined 与 promise", async () => {
-        const { getLastCanvas } = stubScratchCanvas();
-        const { ctx } = makeFakeCtx();
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-        });
-
-        const tok1 = blender.resetRender();
-        ctx.drawImage(
-            { width: 200, height: 100 } as HTMLCanvasElement,
-            0,
-            0,
-            200,
-            100,
-        );
-        expect(getLastCanvas()?.width).toBe(200);
-
-        // 新渲染开始后，旧令牌不得释放新渲染的 scratch
-        const tok2 = blender.resetRender();
-        ctx.drawImage(
-            { width: 300, height: 150 } as HTMLCanvasElement,
-            0,
-            0,
-            300,
-            150,
-        );
-        expect(getLastCanvas()?.width).toBe(300);
-
-        blender.releaseScratchIf(tok1);
-        expect(getLastCanvas()?.width).toBe(300);
-
-        blender.releaseScratchIf(tok2);
-        expect(getLastCanvas()?.width).toBe(0);
-        expect(getLastCanvas()?.height).toBe(0);
-        blender.detach();
-
-        // pdfTheme: 返回 undefined 不抛错；返回 { promise } 结束后释放 scratch
-        paperTheme.set("dark");
-        let resolveRender!: () => void;
-        const pg = {
-            render: vi
-                .fn()
-                .mockReturnValueOnce(undefined)
-                .mockImplementationOnce(() => ({
-                    promise: new Promise<void>((r) => {
-                        resolveRender = r;
-                    }),
-                })),
-        };
-        patchPdfPage(pg);
-        expect(() =>
-            pg.render({
-                canvasContext: ctx,
-                viewport: { width: 800, height: 1000 },
-            }),
-        ).not.toThrow();
-
-        pg.render({
-            canvasContext: ctx,
-            viewport: { width: 800, height: 1000 },
-        });
-        ctx.drawImage(
-            { width: 240, height: 120 } as HTMLCanvasElement,
-            0,
-            0,
-            240,
-            120,
-        );
-        expect(getLastCanvas()?.width).toBe(240);
-
-        resolveRender();
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(getLastCanvas()?.width).toBe(0);
-        detachCanvasBlender(ctx);
-        paperTheme.set("none");
-    });
-
-    it("pdfTheme 渲染 promise 被 reject 时仍释放 scratch 且不产生 unhandledRejection", async () => {
-        const { getLastCanvas } = stubScratchCanvas();
-        const { ctx } = makeFakeCtx();
-        const unhandled: unknown[] = [];
-        const onUnhandled = (reason: unknown) => unhandled.push(reason);
-        process.on("unhandledRejection", onUnhandled);
-        try {
-            paperTheme.set("dark");
-            let rejectRender!: (err: Error) => void;
-            const pg = {
-                render: vi.fn((_params: unknown) => ({
-                    promise: new Promise<void>((_, rej) => {
-                        rejectRender = rej;
-                    }),
-                })),
-            };
-            patchPdfPage(pg);
-
-            const task = pg.render({
-                canvasContext: ctx,
-                viewport: { width: 800, height: 1000 },
-            }) as { promise: Promise<void> };
-            ctx.drawImage(
-                { width: 220, height: 110 } as HTMLCanvasElement,
-                0,
-                0,
-                220,
-                110,
-            );
-            expect(getLastCanvas()?.width).toBe(220);
-
-            const err = new Error("RenderingCancelledException");
-            const callerHandled = task.promise.catch(() => "caught");
-            rejectRender(err);
-            expect(await callerHandled).toBe("caught");
-            await new Promise((r) => setTimeout(r, 0));
-
-            expect(getLastCanvas()?.width).toBe(0);
-            expect(getLastCanvas()?.height).toBe(0);
-            expect(unhandled).toEqual([]);
-        } finally {
-            process.off("unhandledRejection", onUnhandled);
-            detachCanvasBlender(ctx);
-            paperTheme.set("none");
-        }
-    });
-
-    it("customDrawImage 在 dWidth/dHeight 为 0 时跳过 scratch，quadraticCurveTo 仅读取 1 次 getTransform()", () => {
-        const { getLastCanvas } = stubScratchCanvas();
-        const { ctx, getTransform, getImageData } = makeFakeCtx();
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-        });
-
-        const img = { width: 200, height: 100 } as HTMLCanvasElement;
-        ctx.drawImage(img, 0, 0, 0, 100);
-        ctx.drawImage(img, 0, 0, 200, 0);
-        expect(getLastCanvas()).toBeNull();
-        expect(getImageData).not.toHaveBeenCalled();
-
-        getTransform.mockClear();
-        ctx.quadraticCurveTo(10, 20, 30, 40);
-        expect(getTransform).toHaveBeenCalledTimes(1);
-
-        blender.detach();
-    });
-
-    it("细线 stroke/strokeRect (<2px) 保留 pixelCache，粗线/HiDPI >=2px 清空缓存", () => {
-        const { ctx, getImageData, setTransform } = makeFakeCtx({
-            lineWidth: 1,
-        });
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-        });
-
-        ctx.fillStyle = "#e0e0e0";
-        ctx.fillRect(0, 0, 400, 200);
-        ctx.fillStyle = "#000000";
-        ctx.fillText("a", 50, 50);
-        expect(getImageData).toHaveBeenCalledTimes(1);
-
-        // 细线 (1px @ 1×) 不清缓存
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.strokeRect(10, 10, 50, 50);
-        ctx.fillText("b", 51, 51);
-        expect(getImageData).toHaveBeenCalledTimes(1);
-
-        // 粗线 (2px @ 1×) 清空缓存
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.fillText("c", 51, 51);
-        expect(getImageData).toHaveBeenCalledTimes(2);
-
-        // 1px @ 2× HiDPI (有效设备线宽 2px) 清空缓存
-        ctx.lineWidth = 1;
-        setTransform({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
-        ctx.strokeRect(0, 0, 10, 10);
-        ctx.fillText("d", 25, 25);
-        expect(getImageData).toHaveBeenCalledTimes(3);
-
-        blender.detach();
-    });
-
-    it("fillText 无底色块跳过 save/restore，且 rectBBox/expandPathRect 仅调 1 次 getTransform()", () => {
-        const { ctx, getTransform } = makeFakeCtx();
-        const blender = new Blender(ctx, {
-            background: "#17140f",
-            foreground: "#e8e3d9",
-        });
-
-        // 纯正文页（bgRects 为空）→ fillText 零 save/restore
-        ctx.fillText("hello", 10, 20);
-        expect(ctx.save).not.toHaveBeenCalled();
-        expect(ctx.restore).not.toHaveBeenCalled();
-
-        // rect() 调 expandPathRect → 只读 1 次 getTransform
-        getTransform.mockClear();
-        ctx.rect(10, 20, 100, 50);
-        expect(getTransform).toHaveBeenCalledTimes(1);
-
-        // 纯底色 fillRect 走 backgroundHex 快路径，不写入 bgRects
-        ctx.fillStyle = "#FFFFFF"; // 映射为 #17140f
-        getTransform.mockClear();
-        ctx.fillRect(0, 0, 1000, 1400);
-        expect(getTransform).toHaveBeenCalledTimes(1);
-        ctx.fillText("after-bg", 10, 20);
-        expect(ctx.save).not.toHaveBeenCalled();
-        expect(ctx.restore).not.toHaveBeenCalled();
-
-        blender.detach();
-    });
 });
 
 describe("Track 2A: pdfSession 懒加载 downloadInfo", () => {
@@ -511,11 +142,11 @@ describe("Track 2A: pdfSession 懒加载 downloadInfo", () => {
             container,
             viewerEl,
             onReady: ready,
-            scaleValue: "125%",
         });
         await Promise.resolve();
         expect(ready).not.toHaveBeenCalled();
         await vi.waitFor(() => expect(session.loaded()).toBe(true));
+        session.applyScale("125%");
         expect(session.viewer.currentScale).toBe(1.25);
         session.eventBus.dispatch("pagesinit", {});
         expect(ready).toHaveBeenCalledTimes(1);
@@ -534,6 +165,29 @@ describe("Track 2A: pdfSession 懒加载 downloadInfo", () => {
         expect(session.meta().filesize).toBe(4242);
         expect(getDownloadInfo).toHaveBeenCalledTimes(1);
 
+        session.dispose();
+    });
+});
+
+describe("pdfSession: 跳转之后停在目标处", () => {
+    it("PDF.js 让目标页的文字层得到焦点时，页面不跟着滚", () => {
+        const session = createRoot(() =>
+            createPdfSession({
+                url: "/api/x.pdf",
+                container: document.createElement("div"),
+                viewerEl: document.createElement("div"),
+            }),
+        );
+        const layer = document.body.appendChild(document.createElement("div"));
+        layer.tabIndex = 0;
+        const focus = vi.spyOn(HTMLElement.prototype, "focus");
+        session.eventBus.dispatch("pagerender", {
+            source: { textLayer: { div: layer } },
+            pageNumber: 2,
+        });
+        layer.focus();
+        expect(document.activeElement).toBe(layer);
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
         session.dispose();
     });
 });
@@ -576,12 +230,12 @@ describe("Track 2A: pdfCards 使用 annotationlayerrendered 替代全局 Mutatio
                     hasTlxsOnPage: () => false,
                     tlxsIdsOnPage: () => [],
                     ensureTlxsPage: async () => {},
+                    extractSiteContexts: async () => [],
                     abort: () => {},
                 },
                 pageDiv: () => undefined,
                 citeIndex: () => undefined,
                 citeMeta: () => undefined,
-                destAtPoint: () => null,
             });
         });
 
@@ -618,16 +272,36 @@ describe("Track 2A: pdfCards 使用 annotationlayerrendered 替代全局 Mutatio
     });
 });
 
-describe("Track 2A: pdfDestIndex LRU(12) 与 needSeq 懒扫", () => {
-    it("pageObjCache 上限 12 且按 LRU 淘汰（命中页保活，最久未用页淘汰）", async () => {
+describe("Track 2A: pdfDestIndex 无冗余 pageObjCache、skipTlxs 与 needSeq 懒扫", () => {
+    it("直接调用 doc.getPage（无冗余 pageObjCache），且 skipTlxs 跳过 tlxs.* 同时保留 cite.*", async () => {
         const getPageCalls: number[] = [];
         const doc = {
             getPage: async (n: number) => {
                 getPageCalls.push(n);
                 return {
                     view: [0, 0, 600, 800],
-                    getViewport: () => ({ width: 600, height: 800 }),
-                    getAnnotations: async () => [],
+                    getViewport: () => ({
+                        width: 600,
+                        height: 800,
+                        convertToViewportPoint: (x: number, y: number) => [
+                            x,
+                            800 - y,
+                        ],
+                    }),
+                    getAnnotations: async () => [
+                        {
+                            subtype: "Link",
+                            annotationFlags: 2,
+                            dest: "tlxs.1001",
+                            rect: [10, 10, 50, 30],
+                        },
+                        {
+                            subtype: "Link",
+                            annotationFlags: 0,
+                            dest: "cite.a",
+                            rect: [10, 100, 40, 120],
+                        },
+                    ],
                     getTextContent: async () => ({ items: [] }),
                 };
             },
@@ -643,27 +317,15 @@ describe("Track 2A: pdfDestIndex LRU(12) 与 needSeq 懒扫", () => {
             pdfDoc: () => doc,
             numPages: () => 20,
             currentPage: () => 1,
+            skipTlxs: () => true,
         });
 
-        // 填满 1..12
-        for (let p = 1; p <= 12; p++) await idx.resolveDest(String(p));
-        expect(getPageCalls).toHaveLength(12);
-
-        // 命中第 1 页（经由 scanPage 走 getCachedPage）将其提升为 MRU
         await idx.scanPage(1, { needSeq: false });
-        expect(getPageCalls).toHaveLength(12);
-
-        // 载入第 13 页 → 淘汰最久未用的第 2 页（第 1 页保留）
-        await idx.resolveDest("13");
-        expect(getPageCalls).toHaveLength(13);
-
-        // 访问第 1 页仍命中缓存；访问第 2 页重新调用 doc.getPage(2)
+        expect(getPageCalls).toEqual([1]);
+        expect(idx.hasTlxsOnPage(1)).toBe(false);
+        expect(idx.destNames.has("cite.a")).toBe(true);
         await idx.scanPage(1, { needSeq: true });
-        expect(getPageCalls).toHaveLength(13);
-
-        await idx.scanPage(2, { needSeq: false });
-        expect(getPageCalls).toHaveLength(14);
-        expect(getPageCalls.at(-1)).toBe(2);
+        expect(getPageCalls).toEqual([1, 1]);
     });
 
     it("ensureAllPages({ needSeq: false }) 跳过 getTextContent，后续 needSeq: true 补扫 seq 且不重复写 destSites", async () => {
@@ -763,14 +425,25 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
             HTMLElement.prototype,
             "clientWidth",
         );
+        const origClientHeight = Object.getOwnPropertyDescriptor(
+            HTMLElement.prototype,
+            "clientHeight",
+        );
         Object.defineProperty(HTMLElement.prototype, "clientWidth", {
             configurable: true,
             get() {
                 return width;
             },
         });
+        Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+            configurable: true,
+            get() {
+                return width > 0 ? 600 : 0;
+            },
+        });
 
         const [scaleVal, setScaleVal] = createSignal<string>("page-width");
+        const [visible, setVisible] = createSignal(true);
         let dispose: (() => void) | undefined;
         try {
             let readyHandle:
@@ -783,6 +456,9 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                         url: "/api/resize.pdf",
                         get scaleValue() {
                             return scaleVal();
+                        },
+                        get visible() {
+                            return visible();
                         },
                         onReady: (h) => {
                             readyHandle = h;
@@ -813,38 +489,51 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                 for (const cb of [...roCallbacks]) cb();
             };
 
-            // 1. 宽度变化 800 → 640：防抖 80ms 后重算 page-width
+            // 1. 宽度变化 800 → 640：防抖 80ms 后经 syncLayout 重算 page-width
             fireResize(640);
             expect(scaleWrites).toEqual([]);
             vi.advanceTimersByTime(80);
             expect(scaleWrites).toEqual(["page-width"]);
 
-            // 2. 隐藏 width===0：忽略，不触发重算
+            // 2. 隐藏 width===0：忽略；RO 的 0→720 由 props.visible effect 接管，RO 不重复触发
+            setVisible(false);
             fireResize(0);
             vi.advanceTimersByTime(100);
             expect(scaleWrites).toEqual(["page-width"]);
-
-            // 3. 0 → 720 从隐藏切可见：立即重算，无需等 80ms
             fireResize(720);
+            vi.advanceTimersByTime(100);
+            expect(scaleWrites).toEqual(["page-width"]);
+
+            // 3. props.visible false → true：0ms 立即同步调用 syncLayout，无需等 80ms
+            setVisible(true);
             expect(scaleWrites).toEqual(["page-width", "page-width"]);
 
-            // 4. 固定数值缩放 "1.25"：宽度变化不覆盖
+            // 4. 固定数值缩放 "1.25"：props.scaleValue 变化触发一次 syncLayout，后续宽度变化不覆盖
             setScaleVal("1.25");
+            expect(scaleWrites).toEqual(["page-width", "page-width", "1.25"]);
             fireResize(900);
             vi.advanceTimersByTime(100);
-            expect(scaleWrites).toEqual(["page-width", "page-width"]);
+            expect(scaleWrites).toEqual(["page-width", "page-width", "1.25"]);
 
             // 5. 切回 "page-fit"：恢复自适应重算
             setScaleVal("page-fit");
+            expect(scaleWrites).toEqual([
+                "page-width",
+                "page-width",
+                "1.25",
+                "page-fit",
+            ]);
             fireResize(1024);
             vi.advanceTimersByTime(80);
             expect(scaleWrites).toEqual([
                 "page-width",
                 "page-width",
+                "1.25",
+                "page-fit",
                 "page-fit",
             ]);
 
-            // 6. wasHidden 切可见时立即失效几何缓存，后续读取不拿旧 offsetTop
+            // 6. clientWidth <= 0 时 pages() 返回 [] 且不缓存；恢复可见后读取最新 offsetTop
             const handle = readyHandle as unknown as {
                 pages(): { page: number; top: number; height: number }[];
             };
@@ -863,8 +552,10 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                     _pages: { div: HTMLElement }[];
                 }
             )._pages = [{ div: p1Div }];
+            readyHandle!.session!.eventBus.dispatch("pagesloaded", {});
             expect(handle.pages()[0]?.top).toBe(10);
-            fireResize(0);
+            width = 0;
+            expect(handle.pages()).toEqual([]);
             p1Top = 42;
             fireResize(720);
             expect(handle.pages()[0]?.top).toBe(42);
@@ -878,13 +569,20 @@ describe("PdfPane: ResizeObserver 相对缩放宽度重算", () => {
                     origClientWidth,
                 );
             }
+            if (origClientHeight) {
+                Object.defineProperty(
+                    HTMLElement.prototype,
+                    "clientHeight",
+                    origClientHeight,
+                );
+            }
             globalThis.ResizeObserver = origRO;
         }
     });
 });
 
-describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
-    it("容器 clientWidth <= 0 时跳过相对适配缩放，但不拦截数值缩放", async () => {
+describe("Track 1: pdfSession.applyScale 原始缩放设置", () => {
+    it("applyScale 将百分比写入 currentScale，其余值写入 currentScaleValue", async () => {
         mockEventBusState.fakeDoc = {
             numPages: 2,
             annotationStorage: null,
@@ -902,11 +600,6 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
 
         const container = document.createElement("div");
         const viewerEl = document.createElement("div");
-        let w = 0;
-        Object.defineProperty(container, "clientWidth", {
-            configurable: true,
-            get: () => w,
-        });
         document.body.appendChild(container);
         container.appendChild(viewerEl);
 
@@ -914,7 +607,6 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
             url: "/api/hidden.pdf",
             container,
             viewerEl,
-            scaleValue: "page-width",
         });
         await vi.waitFor(() => expect(session.loaded()).toBe(true));
 
@@ -933,24 +625,66 @@ describe("Track 1: pdfSession 隐藏态缩放守卫", () => {
             },
         });
 
-        // 隐藏态：pagesinit 与相对缩放均被守卫跳过
-        session.eventBus.dispatch("pagesinit", {});
-        session.setScaleValue("page-width");
-        session.setScaleValue("page-fit");
-        session.setScaleValue("auto");
-        expect(writes).toEqual([]);
-
-        // 数值缩放不受隐藏态拦截
-        session.setScaleValue("1.25");
-        session.setScale(1.5);
-        expect(writes).toEqual(["1.25"]);
+        session.applyScale("150%");
         expect(viewer.currentScale).toBe(1.5);
-
-        // 容器可见后相对缩放恢复生效
-        w = 720;
-        session.setScaleValue("page-width");
-        expect(writes).toEqual(["1.25", "page-width"]);
+        session.applyScale("page-width");
+        session.applyScale("page-fit");
+        session.applyScale("bad%");
+        expect(writes).toEqual(["page-width", "page-fit", "page-width"]);
 
         session.dispose();
+    });
+});
+
+describe("PDF fast-scroll 根因修复回归", () => {
+    it("pdfDestIndex.scanWindow 防抖 180ms 合并快速滚动，abort() 清理待执行定时器，scanPage 保持即时", async () => {
+        vi.useFakeTimers();
+        try {
+            const scanned: number[] = [];
+            const fakeDoc = {
+                getPage: vi.fn(async (n: number) => {
+                    scanned.push(n);
+                    return {
+                        getViewport: () => ({ width: 600, height: 800 }),
+                        getAnnotations: async () => [],
+                        getTextContent: async () => ({ items: [] }),
+                    };
+                }),
+            } as unknown as PdfDocLike;
+
+            const idx = createPdfDestIndex({
+                pdfDoc: () => fakeDoc,
+                numPages: () => 50,
+                currentPage: () => 1,
+            });
+
+            // 连续快滚 1 → 5 → 10 → 20：期间零 Worker RPC
+            idx.scanWindow(1);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(5);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(10);
+            await vi.advanceTimersByTimeAsync(60);
+            idx.scanWindow(20);
+            expect(scanned).toEqual([]);
+
+            // 180ms 后仅扫描最终页 20 ± 2
+            await vi.advanceTimersByTimeAsync(180);
+            expect(scanned.sort((a, b) => a - b)).toEqual([18, 19, 20, 21, 22]);
+
+            // 直接调用 scanPage 保持即时（不走防抖）
+            scanned.length = 0;
+            await idx.scanPage(3);
+            expect(scanned).toEqual([3]);
+
+            // abort() 取消待执行的 scanWindow 定时器
+            scanned.length = 0;
+            idx.scanWindow(40);
+            idx.abort();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(scanned).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

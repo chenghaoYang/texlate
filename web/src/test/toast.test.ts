@@ -25,6 +25,11 @@ describe("toast store", () => {
         expect(list[1].ttl).toBe(9000);
     });
 
+    it("只告诉人一件事的那种，不写成做成了，停留时间与做成了一样", () => {
+        toast.note("没有存储对“DeepSeek”的修改");
+        expect(toast.toasts()).toMatchObject([{ kind: "note", ttl: 4500 }]);
+    });
+
     it("TTL：到点自动消条", () => {
         vi.useFakeTimers();
         toast.ok("gone", { ttl: 1000 });
@@ -33,19 +38,44 @@ describe("toast store", () => {
         expect(toast.toasts()).toHaveLength(0);
     });
 
-    it("key 去重：同 key 重推刷文案+重计计时器，不叠条", () => {
+    it("同 key 的由新的顶替：不多出一条，重新计时，停留多久也按新的来", () => {
         vi.useFakeTimers();
-        const a = toast.push({ kind: "ok", text: "v1", key: "k", ttl: 1000 });
+        const a = toast.ok("v1", { key: "k", ttl: 1000 });
         vi.advanceTimersByTime(600);
-        const b = toast.push({ kind: "ok", text: "v2", key: "k" });
-        expect(b).toBe(a);
+        expect(toast.ok("v2", { key: "k", ttl: 1000 })).toBe(a);
+        expect(toast.toasts().map((item) => item.text)).toEqual(["v2"]);
+        vi.advanceTimersByTime(900);
         expect(toast.toasts()).toHaveLength(1);
-        expect(toast.toasts()[0].text).toBe("v2");
-        // t=600 刷新重计 1000：t=1100 应仍在（旧计时器若没清已死在 t=1000）
-        vi.advanceTimersByTime(500);
-        expect(toast.toasts()).toHaveLength(1);
-        vi.advanceTimersByTime(600);
+        vi.advanceTimersByTime(200);
         expect(toast.toasts()).toHaveLength(0);
+
+        toast.push({ kind: "wait", text: "正在连接", key: "k", ttl: Infinity });
+        toast.err("没有连上", { key: "k" });
+        expect(toast.toasts()[0].ttl).toBe(9000);
+    });
+
+    it("顶替之后按钮也是新的：没做成的消息不会带着上一步的撤销", () => {
+        const undo = vi.fn();
+        toast.ok("删除了“A”", {
+            key: "terms",
+            action: { label: "撤销", onClick: undo },
+        });
+        const id = toast.err("没有存上：磁盘满了", { key: "terms" });
+        expect(toast.toasts()[0].action).toBeUndefined();
+        toast.act(id);
+        expect(undo).not.toHaveBeenCalled();
+
+        const which: string[] = [];
+        for (const name of ["A1", "A2"])
+            toast.ok(name, {
+                key: "terms",
+                action: { label: name, onClick: () => void which.push(name) },
+            });
+        expect(toast.toasts().map((item) => item.action?.label)).toEqual([
+            "A2",
+        ]);
+        toast.act(toast.toasts()[0].id);
+        expect(which).toEqual(["A2"]);
     });
 
     it("栈上限 3：超出逐最旧，新条必落", () => {
@@ -71,29 +101,6 @@ describe("toast store", () => {
             action: { label: "查看", href: "#/reader/t1" },
         });
         expect(toast.toasts()[0].action?.href).toBe("#/reader/t1");
-    });
-
-    it("key 去重时显式传入的新 action 整体换新（预研后补实测死角）", () => {
-        vi.useFakeTimers();
-        let which = 0;
-        toast.push({
-            kind: "ok",
-            text: "v1",
-            key: "a",
-            ttl: 60_000,
-            action: { label: "A1", onClick: () => (which = 1) },
-        });
-        toast.push({
-            kind: "ok",
-            text: "v2",
-            key: "a",
-            ttl: 60_000,
-            action: { label: "A2", onClick: () => (which = 2) },
-        });
-        expect(toast.toasts()).toHaveLength(1);
-        expect(toast.toasts()[0].action?.label).toBe("A2");
-        toast.act(toast.toasts()[0].id);
-        expect(which).toBe(2);
     });
 
     it("dismiss：手动收条并清计时器（不复活）", () => {

@@ -1,0 +1,48 @@
+/* 快捷键一览的分栏与键帽，? 那张表和设置的键盘页共用。 */
+
+.key-list {
+    columns: 260px 3;
+    column-gap: 40px;
+}
+.key-list > section {
+    break-inside: avoid;
+    padding-bottom: 20px;
+}
+.key-list h3 {
+    margin: 0 0 5px;
+    color: var(--ink-2);
+    font: 600 var(--text-note) var(--font-ui);
+}
+.key-list dl {
+    margin: 0;
+}
+.key-list dl > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 0;
+}
+.key-list dt,
+.key-list kbd {
+    transition: opacity var(--fade);
+}
+.key-list .off > dt,
+.key-list kbd.off {
+    opacity: 0.4;
+}
+.key-list dd {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    margin: 0;
+}
+.key-list kbd {
+    min-width: 22px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--fill-3);
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+    text-align: center;
+}

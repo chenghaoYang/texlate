@@ -1,0 +1,44 @@
+{
+    "threads": [
+        {
+            "id": "fx-think",
+            "title": "多想还是换大模型",
+            "turns": 1,
+            "status": "done",
+            "updated_at": 1798560094.0
+        },
+        {
+            "id": "fx-kv",
+            "title": "KV 缓存裁剪方法对比",
+            "turns": 3,
+            "status": "done",
+            "updated_at": 1798470094.0
+        }
+    ],
+    "suggestions": [
+        {
+            "question": "按答案对错打分，还是按步骤打分，哪种更会挑推理过程？",
+            "papers": ["arxiv:2305.20050"]
+        },
+        {
+            "question": "《优化测试时算力》和s1都让模型想得更久，做法差在哪？",
+            "papers": ["task:t_fx240803314", "arxiv:2501.19393"]
+        },
+        {
+            "question": "「测试时算力」这6篇里，哪些结论互相印证，哪些对不上？",
+            "papers": [
+                "task:t_fx240803314",
+                "arxiv:2501.19393",
+                "arxiv:2203.11171",
+                "arxiv:2305.20050",
+                "arxiv:2305.10601",
+                "task:t_fx220111903"
+            ]
+        },
+        {
+            "question": "思维树为什么在二十四点上提升这么大？",
+            "papers": ["arxiv:2305.10601"]
+        }
+    ],
+    "papers": {}
+}

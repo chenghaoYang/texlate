@@ -1,24 +1,4 @@
-"""ctan — ``ctan_fetch`` 原语：tlpdb 离线索引 → tlnet 拉包 → cwd 平铺遮蔽 (compile 层共享件，F2 归位)。
-
-CTAN 拉包/索引是 compile 层共享件
-(``probe``/``engine``/``fixloop`` 同层消费)，全仓直引本模块。
-
-实证基础 ``docs/research/2026-10-16-编译与修复实验.md``:
-  - tlpdb 正确路径 ``tlpkg/texlive.tlpdb.xz`` (~2.8MB xz → 20.7MB),
-    解析出 8148 包 / 138K basename 索引，构建 0.14s, filemap.json ~5.5MB
-  - ``archive/<pkg>.tar.xz`` 单包 2-136KB 秒级; tar 顶层前缀不统一
-    (``texmf-dist/`` 或裸 ``tex/``), 落地两策略：平铺 basename /
-    保留 ``tex/`` 树配 ``-Z search-path``
-  - cwd 平铺遮蔽 bundle 实测成立 (ctex 2.5.10 遮蔽 2.5.8 → 0 错)
-  - **仅限 TeX 输入层文件** (.sty/.cls/.tfm/…); 物理字体 (.pfb/.pk/.vf)
-    与 xdvipdfmx 层不在射程 —— 走改写规则兜底
-  - tlnet 只发最新版 → version_guard 比对 expl3/LaTeX2e 要求，
-    新版过新则跳过 (ctex 2.6.5 vs bundle expl3 2022/07/14 实证)
-
-缓存约定：``$TEXLATE_CACHE`` > ``data_root()/cache`` (``TEXLATE_DATA_DIR``
-> ``~/.texlate``) 下 ``texlive.tlpdb`` 原件 + ``filemap.json`` 索引
-(远端仓库知识，与环境冷热无关)。
-"""
+"""tlpdb 离线索引、tlnet 拉包与 cwd 平铺遮蔽。"""
 
 from __future__ import annotations
 
@@ -26,34 +6,41 @@ import contextlib
 import io
 import json
 import lzma
-import re
+import os
 import tarfile
+import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from texlate.core.fs import cache_root
+from texlate.core.archive import read_http_capped
+from texlate.core.fs import cache_root, safe_rel
 
 __all__ = [
+    "DEFAULT_CAPS",
+    "DEFAULT_DOWNLOAD_CAP",
+    "DEFAULT_INFLATED_CAP",
+    "DEFAULT_MEMBERS_CAP",
+    "DEFAULT_MEMBER_CAP",
+    "DEFAULT_TOTAL_CAP",
+    "INDEX_EXTS",
+    "MIRROR",
+    "OVERLAY_EXTS",
+    "TLPDB_RELPATH",
     "CtanFetchError",
     "FetchCaps",
-    "FetchResult",
+    "Fetcher",
     "TlpdbIndex",
-    "ctan_fetch",
     "default_cache_dir",
     "fetch_package",
     "fetch_tlpdb",
 ]
 
 MIRROR = "https://mirror.ctan.org/systems/texlive/tlnet"
-TLPDB_RELPATH = "tlpkg/texlive.tlpdb.xz"  # 探针纠错：非 tlnet/texlive.tlpdb.gz (404)
+TLPDB_RELPATH = "tlpkg/texlive.tlpdb.xz"
 
-# 索引收录扩展名 (探针 §2: 在任务白名单上加 .clo/.vf/.ofm/.ovp ——
-# ctex 有 .clo 字号文件，不索引则无法从缺 .clo 反查包)。
-# .tex/.rtx 仅索引不平铺：binhex.tex/epsf.tex/tikzlibrary*.code.tex
-# 类缺名可反查真包，但修复须走 usertree/tlmgr 安装 —— basename 平铺
-# 会撞名遮蔽工程自身 .tex。
+# .tex/.rtx 仅索引不平铺，避免同名遮蔽工程源文件
 INDEX_EXTS = {
     ".sty",
     ".cls",
@@ -71,26 +58,18 @@ INDEX_EXTS = {
     ".tex",
     ".rtx",
 }
-#: 只从 tlpdb ``runfiles`` 段收录的扩展名：docfiles/srcfiles 的同名
-#: .tex 量大 (示例/文档源) 且 kpsewhich 本就跑不到，收录只喂噪声候选。
 _RUNFILES_ONLY_EXTS = {".tex", ".rtx"}
-# 允许平铺进 cwd 的扩展名 = TeX 输入层; .pfb/.pk 物理字体不在输入层
-# 射程内; .tex/.rtx 只索引不平铺 (basename 平铺即撞名遮蔽工程源文件)。
 OVERLAY_EXTS = INDEX_EXTS - {".pfb", ".tex", ".rtx"}
-# tar 内已知顶层前缀 (探针 §2 踩坑：前缀不统一)
 _TAR_PREFIXES = ("texmf-dist/", "texmf/", "tex/")
 _TLPDB_FILE_SECTIONS = {"runfiles", "docfiles", "srcfiles"}
 
-Fetcher = Callable[[str], bytes]  # url → body (测试注入点)
+Fetcher = Callable[[str], bytes]
 
 
 class CtanFetchError(Exception):
-    """远端包校验失败（路径穿越成员 / 超限 / 流损坏）——整包拒收。"""
+    """远端包校验失败（路径穿越、超限或流损坏）。"""
 
 
-#: 远端拉取/解压安全上限（audit-2026-09-16 H3: tlnet 包按不可信输入处理）。
-#: 实证基线：tlpdb.xz ~2.8MB→20.7MB, 单包 tar.xz 2-136KB —— 下列默认值
-#: 对合法负载有数量级富余，只拦失陷镜像的炸弹/穿越。
 DEFAULT_DOWNLOAD_CAP: Final = 128 * 1024 * 1024
 DEFAULT_INFLATED_CAP: Final = 512 * 1024 * 1024
 DEFAULT_MEMBER_CAP: Final = 64 * 1024 * 1024
@@ -100,37 +79,33 @@ DEFAULT_MEMBERS_CAP: Final = 20_000
 
 @dataclass(frozen=True, slots=True)
 class FetchCaps:
-    """远端包下载/解压/落盘上限；默认值对 tlnet 合法负载数量级富余。"""
+    """远端包下载、解压与落盘上限。"""
 
-    max_download: int = DEFAULT_DOWNLOAD_CAP  # 单响应体字节
-    max_inflated: int = DEFAULT_INFLATED_CAP  # xz 解压产物字节
-    max_members: int = DEFAULT_MEMBERS_CAP  # tar 成员数
-    max_member_bytes: int = DEFAULT_MEMBER_CAP  # 单成员解压后字节
-    max_total_bytes: int = DEFAULT_TOTAL_CAP  # 单包落盘总量
+    max_download: int = DEFAULT_DOWNLOAD_CAP
+    max_inflated: int = DEFAULT_INFLATED_CAP
+    max_members: int = DEFAULT_MEMBERS_CAP
+    max_member_bytes: int = DEFAULT_MEMBER_CAP
+    max_total_bytes: int = DEFAULT_TOTAL_CAP
 
 
-#: 缺省上限单例（frozen+slots 不可变，跨调用共享安全）。
 DEFAULT_CAPS: Final = FetchCaps()
 
 
 def default_cache_dir() -> Path:
-    """``$TEXLATE_CACHE`` > ``data_root()/cache`` (``TEXLATE_DATA_DIR`` > ``~/.texlate``)."""
+    """返回默认缓存目录（``$TEXLATE_CACHE`` 优先）。"""
     return cache_root()
 
 
 def _http_get(url: str, *, cap: int = DEFAULT_DOWNLOAD_CAP) -> bytes:
-    """流式 GET + 下载体上限；超 cap 抛 CtanFetchError（防失陷镜像炸弹）。"""
-    import httpx  # noqa: PLC0415  # 延迟加载：纯索引路径不依赖网络栈
-
-    from texlate.compile.toolchain import _read_capped  # noqa: PLC0415  # 同上网段惰载
+    import httpx  # noqa: PLC0415 -- 避免纯索引路径导入网络栈
 
     with httpx.stream("GET", url, timeout=60.0, follow_redirects=True) as resp:
         resp.raise_for_status()
-        return _read_capped(
-            resp,
-            cap,
-            on_over=lambda cap: CtanFetchError(f"download exceeds {cap} bytes: {url}"),
-        )
+        data = read_http_capped(resp, cap)
+        if data is None:
+            msg = f"download exceeds {cap} bytes: {url}"
+            raise CtanFetchError(msg)
+        return data
 
 
 def _fetch_capped(url: str, fetcher: Fetcher | None, cap: int) -> bytes:
@@ -159,23 +134,10 @@ def _decompress_xz(raw: bytes, cap: int) -> bytes:
     return out
 
 
-_MEMBER_DRIVE_RE = re.compile(r"^[A-Za-z]:")
-
-
 def _norm_member_name(name: str) -> str | None:
-    """Tar 成员名 → 包内相对 posix 路径；非法形态返回 None。
-
-    拒绝：NUL、反斜杠（Windows 语义下是分隔符）、绝对路径、盘符、
-    任意位置的 ``..`` 段（中段 ``a/../x`` 与前缀 ``../x`` 同罪）。
-    """
-    if "\x00" in name or "\\" in name:
-        return None
-    if name.startswith("/") or _MEMBER_DRIVE_RE.match(name):
-        return None
-    parts = [p for p in name.split("/") if p not in ("", ".")]
-    if not parts or any(p == ".." for p in parts):
-        return None
-    return "/".join(parts)
+    """Tar 成员名 → 包内相对 posix 路径；非法形态返回 None。"""
+    rel = safe_rel(name, strip_dot_prefix=True)
+    return rel.as_posix() if rel is not None else None
 
 
 class TlpdbIndex:
@@ -190,11 +152,7 @@ class TlpdbIndex:
 
     @classmethod
     def from_tlpdb(cls, path: Path) -> TlpdbIndex:
-        """解析 texlive.tlpdb 文本建索引 (tlpdb_index.py 探针移植)。
-
-        块格式：``name <pkg>`` + ``runfiles/docfiles/srcfiles`` 缩进清单，
-        剥 ``RELOC/`` 前缀取 basename。
-        """
+        """解析 ``texlive.tlpdb`` 文本构建 basename 索引。"""
         table: dict[str, list[str]] = {}
         pkg: str | None = None
         section: str | None = None
@@ -241,13 +199,10 @@ class TlpdbIndex:
         d = cache_dir or default_cache_dir()
         d.mkdir(parents=True, exist_ok=True)
         p = d / "filemap.json"
-        tmp = p.with_suffix(".json.tmp")
-        tmp.write_text(
-            json.dumps(self.table, ensure_ascii=False, sort_keys=True),
-            encoding="utf-8",
-            newline="",
+        _atomic_write_bytes(
+            p,
+            json.dumps(self.table, ensure_ascii=False, sort_keys=True).encode("utf-8"),
         )
-        tmp.replace(p)  # 原子换名：并发读只能见到完整的一代
         return p
 
     @classmethod
@@ -277,8 +232,7 @@ class TlpdbIndex:
             return [v] if isinstance(v, str) else []
         hits = self.table.get(basename, [])
         stem = basename.rsplit(".", 1)[0]
-        # 消歧启发：包名==stem 的排最前 (hyperxmp.sty→hyperxmp);
-        # 406 个多包 basename (探针 §2) 其余保持 tlpdb 序
+        # 与 stem 同名包优先
         return sorted(hits, key=lambda p: (p != stem, p))
 
     def suggest(self, stem: str, limit: int = 5) -> list[str]:
@@ -287,16 +241,20 @@ class TlpdbIndex:
         return sorted(p for p in all_pkgs if p.startswith(stem))[:limit]
 
 
-@dataclass(slots=True)
-class FetchResult:
-    """ctan_fetch 返回：ok / 落盘文件 / advisory (索引未命中或版本过新)。"""
-
-    ok: bool
-    fname: str
-    pkg: str | None = None
-    files: list[str] = field(default_factory=list)
-    note: str = ""
-    advisory: str | None = None
+def _atomic_write_bytes(dest: Path, data: bytes) -> None:
+    """同目录唯一临时文件原子落盘（并发写互不踩踏，失败自动清理）。"""
+    fd, tmp_name = tempfile.mkstemp(
+        dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        tmp.replace(dest)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def fetch_tlpdb(
@@ -306,63 +264,43 @@ def fetch_tlpdb(
     fetcher: Fetcher | None = None,
     caps: FetchCaps = DEFAULT_CAPS,
 ) -> Path:
-    """``tlpkg/texlive.tlpdb.xz`` → 解压 ``texlive.tlpdb`` 落 dest_dir。
-
-    tmp→os.replace 原子落盘：并发 ``ensure`` 的 ``from_tlpdb`` 流式读
-    只能见到完整的一代 (fixloop-bench 冷启动实测撞过半写文件 →
-    索引缺条目 → 假 "no package provides")。
-    """
+    """下载解压 ``texlive.tlpdb.xz`` 并原子落盘。"""
     raw = _fetch_capped(f"{mirror}/{TLPDB_RELPATH}", fetcher, caps.max_download)
     dest_dir.mkdir(parents=True, exist_ok=True)
     out = dest_dir / "texlive.tlpdb"
-    tmp = out.with_suffix(".tlpdb.tmp")
-    tmp.write_bytes(_decompress_xz(raw, caps.max_inflated))
-    tmp.replace(out)
+    _atomic_write_bytes(out, _decompress_xz(raw, caps.max_inflated))
     return out
 
 
 def _overlay_members(
     tf: tarfile.TarFile, dest: Path, *, overlay: str, caps: FetchCaps
 ) -> list[str]:
-    """解包 tar 成员到 dest; 返回落盘相对路径表。
-
-    overlay="flat": 只取 OVERLAY_EXTS 的 basename 平铺 (cwd 遮蔽 bundle)
-    overlay="tree": 剥 texmf-dist/tex 前缀后按 relpath 落 (配 -Z search-path)
-
-    不用 ``extractall(filter="data")``——「消毒后放行」与本层「拒绝即拒收」
-    口径不符，且成员数/单成员/总量上限需逐成员自走（同 unpack.py 取舍）。
-    任何成员名过不了 :func:`_norm_member_name`（穿越/abs/盘符/反斜杠/NUL）
-    或触碰上限 → CtanFetchError 整包拒收 + 撤回本轮已落盘文件。
-    """
+    # 先全量校验并暂存，拒收即零写入、绝不误删目标目录已有同名文件
     members = tf.getmembers()
     if len(members) > caps.max_members:
         msg = f"too_many_members:{len(members)}"
         raise CtanFetchError(msg)
-    landed: list[str] = []
+    staged: list[tuple[str, bytes]] = []
     total = 0
-    try:
-        for m in members:
-            if not m.isfile():
-                continue
-            rel = _member_relpath(m.name, overlay)
-            if rel is None:
-                continue
-            _check_member_caps(m, total, caps)
-            src = tf.extractfile(m)
-            if src is None:
-                continue
-            target = dest / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            data = src.read()
-            target.write_bytes(data)
-            total += len(data)
-            landed.append(rel)
-    except CtanFetchError:
-        # 拒收即零残留：撤回本轮已落盘文件（空目录壳无妨）
-        for rel in landed:
-            with contextlib.suppress(OSError):
-                (dest / rel).unlink()
-        raise
+    for m in members:
+        if not m.isfile():
+            continue
+        rel = _member_relpath(m.name, overlay)
+        if rel is None:
+            continue
+        _check_member_caps(m, total, caps)
+        src = tf.extractfile(m)
+        if src is None:
+            continue
+        data = src.read()
+        total += len(data)
+        staged.append((rel, data))
+    landed: list[str] = []
+    for rel, data in staged:
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_bytes(target, data)
+        landed.append(rel)
     return landed
 
 
@@ -393,7 +331,7 @@ def _check_member_caps(m: tarfile.TarInfo, total: int, caps: FetchCaps) -> None:
         raise CtanFetchError(msg)
 
 
-def fetch_package(  # noqa: PLR0913  # mirror/overlay/fetcher/caps 注入面即签名
+def fetch_package(  # noqa: PLR0913 -- 镜像/落盘/注入依赖显式签名
     pkg: str,
     dest_dir: Path,
     *,
@@ -411,71 +349,3 @@ def fetch_package(  # noqa: PLR0913  # mirror/overlay/fetcher/caps 注入面即�
     except tarfile.TarError as e:
         msg = f"not a tar stream: {e}"
         raise CtanFetchError(msg) from e
-
-
-def _overlay_gate(fname: str) -> str | None:
-    """后缀不在平铺层 → advisory 文本; 可平铺 → None。
-
-    .tex/.rtx 已在索引 (可反查真包) 但平铺即撞名遮蔽工程源;
-    物理字体 (.pfb/.pk) 不在 TeX 输入层 —— 两类分述。
-    """
-    ext = Path(fname).suffix.lower()
-    if ext in OVERLAY_EXTS:
-        return None
-    if ext in _RUNFILES_ONLY_EXTS:
-        return f"{ext} 只索引不平铺 (撞名遮蔽风险); 修复走 usertree/tlmgr 通路"
-    return f"{ext} 不在 TeX 输入层 (物理字体/xdvipdfmx 域须改写规则)"
-
-
-def ctan_fetch(  # noqa: PLR0913  # mirror/overlay/fetcher/caps 注入面即签名
-    fname: str,
-    wdir: Path,
-    index: TlpdbIndex,
-    *,
-    mirror: str = MIRROR,
-    overlay: str = "flat",
-    fetcher: Fetcher | None = None,
-    caps: FetchCaps = DEFAULT_CAPS,
-) -> FetchResult:
-    """``file→包索引→tlnet 拉取→cwd 平铺遮蔽`` 全链 (docs/spec/compile.md §6.5)。
-
-    - 索引查不到 → advisory 附候选包名 (suggest)
-    - 仅限平铺层：后缀不在 OVERLAY_EXTS 的文件不会落盘
-      (.tex/.rtx 可索引反查但不可平铺 —— basename 撞名遮蔽工程源)
-    """
-    stem = fname.rsplit(".", 1)[0]
-    if note := _overlay_gate(fname):
-        return FetchResult(ok=False, fname=fname, advisory=note)
-    pkgs = index.query(fname)
-    if not pkgs:
-        sug = index.suggest(stem)
-        hint = f"; 候选: {', '.join(sug)}" if sug else ""
-        return FetchResult(
-            ok=False, fname=fname, advisory=f"no TL package ships {fname}{hint}"
-        )
-    last_note = ""
-    for pkg in pkgs:
-        try:
-            landed = fetch_package(
-                pkg, wdir, mirror=mirror, overlay=overlay, fetcher=fetcher, caps=caps
-            )
-        except Exception as e:  # noqa: BLE001  # 网络/解包失败 → 试下一候选包
-            last_note = f"fetch {pkg}: {type(e).__name__}: {e}"
-            continue
-        if overlay == "flat" and fname not in landed:
-            # 包里没有目标文件 (索引按 basename 命中但整包未含？) —— 撤回
-            for rel in landed:
-                with contextlib.suppress(OSError):
-                    (wdir / rel).unlink()
-            last_note = f"{pkg} fetched but {fname} not inside"
-            continue
-        return FetchResult(
-            ok=True,
-            fname=fname,
-            pkg=pkg,
-            files=landed,
-            note=f"{pkg} -> {len(landed)} files",
-        )
-    return FetchResult(
-        ok=False, fname=fname, advisory=f"all candidates failed: {last_note}"
-    )

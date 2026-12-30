@@ -27,16 +27,16 @@ from _env import DB, TASKS
 from _seqpos_lib import _char_stream
 from texlate.compile.align import build_alignment
 from texlate.compile.engine import engine_for, prepare_build
-from texlate.compile.fixloop import run_fixloop
-from texlate.compile.probe import target_probe
+from texlate.compile.fix.fixloop import run_fixloop
+from texlate.compile.project.probe import target_probe
 from texlate.latex.api import scan_tex_tree
 from texlate.latex.reconstruct import (
     reconstruct,
     seq_mark_issues,
     strip_seq_marks,
 )
-from texlate.pipeline.config import chunk_db_id, delivered_db, ran_front_matter
-from texlate.server.upload import pdf_pages
+from texlate.pipeline.chunks import chunk_db_id, delivered_db, pdf_pages
+from texlate.pipeline.config import front_matter_of
 
 COMPILE_TIMEOUT = 600.0
 
@@ -274,7 +274,7 @@ def rebuild_task(
         return "skip: 无 base/"
     dual_p = tdir / "dual.json"
     dual = json.loads(dual_p.read_text(encoding="utf-8")) if dual_p.is_file() else {}
-    fm = ran_front_matter(meta["options"])
+    fm = front_matter_of(meta["options"])
     tree = scan_tex_tree(tdir / "base", front_matter=fm)
     scans = {rel: res for _f, rel, res in tree.parsed}
     why = _parity(scans, dual.get("chunks") or [])

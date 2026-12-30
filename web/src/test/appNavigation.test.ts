@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 端到端 <App /> 路由、沉浸态顶栏、自卸载 <Link>、ErrorFallback 复位
+// 端到端 <App /> 路由、阅读时的侧栏、自卸载 <Link>、ErrorFallback 复位
 // 与 taskTransport visibilitychange 生命周期集成测试。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +18,6 @@ const mocks = vi.hoisted(() => ({
     putSettings: vi.fn(),
     getChannels: vi.fn(),
     getChannelPresets: vi.fn(),
-    discoverFeed: vi.fn(),
-    discoverSearch: vi.fn(),
     putPosition: vi.fn(),
     cancel: vi.fn(),
     openTaskEvents: vi.fn(),
@@ -33,7 +31,7 @@ vi.mock("../api/client", async (importOriginal) => {
 
 vi.mock("../reader/panes/PdfPane", async () => {
     const { createRenderEffect } = await import("solid-js");
-    const { mkPaneStub } = await import("./_sharekit");
+    const { mkPaneStub } = await import("./_readerkit");
     const Stub = mkPaneStub("pdf-pane-stub");
     return {
         default: () => {
@@ -46,16 +44,21 @@ vi.mock("../reader/panes/PdfPane", async () => {
     };
 });
 vi.mock("../reader/panes/HtmlPane", async () => ({
-    default: (await import("./_sharekit")).mkPaneStub("html-pane-stub"),
+    default: (await import("./_readerkit")).mkPaneStub("html-pane-stub"),
 }));
 vi.mock("../reader/panes/DomPane", async () => ({
-    default: (await import("./_sharekit")).mkPaneStub("dom-pane-stub"),
+    default: (await import("./_readerkit")).mkPaneStub("dom-pane-stub"),
 }));
 
 import type { TaskEventHandlers } from "../api/client";
 import App from "../App";
+// 用到才加载的页面先在这里编译好：机器忙的时候要好几秒，会算进第一个用例的时限
+import "../explore/today/TodayPage";
+import "../pages/Reader";
+import "../pages/Settings";
 import ErrorFallback from "../components/ErrorFallback";
 import { t } from "../i18n";
+import { s } from "../reader/chrome/strings";
 import {
     immersive,
     lastNonReaderHref,
@@ -65,10 +68,12 @@ import {
     resetRouterForTest,
     route,
 } from "../router";
+import { resetSidebar } from "../shell/sideState";
 import { POLL_INTERVAL_MS, taskStore } from "../stores/tasks";
 import { toast } from "../stores/toastStore";
 import { snap } from "./fakes";
-import { shareReaderInfo } from "./_sharekit";
+import { choose } from "./_dom";
+import { pdfInfo } from "./_readerkit";
 
 const localHealth = {
     ok: true,
@@ -115,7 +120,7 @@ beforeEach(() => {
     );
     mocks.files.mockResolvedValue({ artifacts: {} });
     mocks.reader.mockImplementation((id: string) =>
-        Promise.resolve(shareReaderInfo(id)),
+        Promise.resolve(pdfInfo(id)),
     );
     mocks.refsKept.mockResolvedValue({ kept: {} });
     mocks.refsLookup.mockResolvedValue({ meta: {} });
@@ -128,10 +133,9 @@ beforeEach(() => {
         active_id: "",
         active_model: "",
         cooling: [],
+        service: "missing",
     });
     mocks.getChannelPresets.mockResolvedValue({ presets: [] });
-    mocks.discoverFeed.mockResolvedValue({ papers: [] });
-    mocks.discoverSearch.mockResolvedValue([]);
     mocks.putPosition.mockResolvedValue(undefined);
     mocks.cancel.mockResolvedValue(undefined);
     mocks.openTaskEvents.mockImplementation(
@@ -154,6 +158,7 @@ beforeEach(() => {
     );
     window.location.hash = "#/";
     resetRouterForTest();
+    resetSidebar();
     toast.clear();
 });
 
@@ -181,90 +186,59 @@ const clickLeft = (el: Element | null | undefined) => {
     );
 };
 
-describe("<App /> 端到端导航与沉浸态顶栏", () => {
-    it("贯穿 #/ → #/tasks → TaskRow → #/reader/t1 → 桌面/移动「任务」 → #/discover → #/settings", async () => {
+const openFromLibrary = (id: string) => {
+    const paper = document.body.querySelector(`[data-paper="${id}"]`);
+    if (!paper) throw new Error(`论文库里没有 ${id}`);
+    paper.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+};
+
+/** 侧栏此刻的样子：docked 占一栏，folded 收起，floating 浮在页面上 */
+const side = () =>
+    document.body.querySelector<HTMLElement>(".shell")!.dataset.side;
+
+describe("<App /> 端到端导航与阅读时的侧栏", () => {
+    it("从翻译页到论文库，双击论文进入阅读，再返回，去今日与设置", async () => {
         dispose = render(() => App(), document.body);
         await settle();
 
-        const topnav = () => document.body.querySelector("nav.topnav")!;
         const navLink = (href: string) =>
             document.body.querySelector<HTMLAnchorElement>(
-                `nav.topnav a[href="${href}"]`,
+                `.shell-side a.shell-row[href="${href}"]`,
             );
 
         expect(window.location.hash).toBe("#/");
-        expect(topnav().classList.contains("hidden")).toBe(false);
+        expect(side()).toBe("docked");
 
         // #/ → #/tasks
         clickLeft(navLink("#/tasks"));
         await settle();
         expect(window.location.hash).toBe("#/tasks");
         expect(route()).toEqual({ page: "tasks" });
-        expect(topnav().classList.contains("hidden")).toBe(false);
+        expect(side()).toBe("docked");
 
-        // 点击 TaskRow 进入 #/reader/t1（Toolbar 挂载 → immersive=true 隐藏 topnav）
-        const row = document.body.querySelector<HTMLAnchorElement>(
-            'a.task-row[href="#/reader/t1"]',
-        );
-        expect(row).not.toBeNull();
-        clickLeft(row);
+        // 双击论文进入 #/reader/t1，侧栏收起，把宽度让给论文
+        openFromLibrary("t1");
         await vi.waitFor(
             () => {
-                expect(
-                    document.body.querySelector(".reader-toolbar"),
-                ).not.toBeNull();
+                expect(document.body.querySelector(".rd-page")).not.toBeNull();
             },
             { timeout: 5000 },
         );
 
         expect(window.location.hash).toBe("#/reader/t1");
         expect(immersive()).toBe(true);
-        expect(topnav().classList.contains("hidden")).toBe(true);
+        expect(side()).toBe("folded");
 
-        // 顶栏「任务」统一收拢至 ⋯ 菜单（避免与 ← 返回重复），点击后返回 #/tasks（Toolbar 卸载 → topnav 恢复）
-        expect(
-            document.body.querySelector(
-                '.reader-toolbar > a.tb-btn[href="#/tasks"]',
-            ),
-        ).toBeNull();
-        clickLeft(
-            document.body.querySelector(
-                `.reader-toolbar .tb-more-wrap button[aria-haspopup="menu"]`,
-            ),
-        );
+        // 返回论文库，侧栏跟着回来
+        const back = vi
+            .spyOn(window.history, "back")
+            .mockImplementation(() => navigate({ page: "tasks" }));
+        await choose(s.back);
         await settle();
-        const menuTasks = document.body.querySelector<HTMLAnchorElement>(
-            '.tb-more-wrap .tb-menu a[href="#/tasks"]',
-        );
-        clickLeft(menuTasks);
-        await settle();
+        expect(back).toHaveBeenCalledOnce();
         expect(window.location.hash).toBe("#/tasks");
         expect(immersive()).toBe(false);
-        expect(topnav().classList.contains("hidden")).toBe(false);
-
-        // 再次进入 #/reader/t1，通过 ⋯ 溢出菜单的「任务」<Link> 返回
-        clickLeft(
-            document.body.querySelector('a.task-row[href="#/reader/t1"]'),
-        );
-        await vi.waitFor(() => {
-            expect(
-                document.body.querySelector(".reader-toolbar"),
-            ).not.toBeNull();
-        });
-        expect(immersive()).toBe(true);
-        clickLeft(
-            document.body.querySelector(
-                `.reader-toolbar .tb-more-wrap button[aria-haspopup="menu"]`,
-            ),
-        );
-        await settle();
-        const mobileTasks = document.body.querySelector<HTMLAnchorElement>(
-            '.tb-more-wrap .tb-menu a[href="#/tasks"]',
-        );
-        clickLeft(mobileTasks);
-        await settle();
-        expect(window.location.hash).toBe("#/tasks");
-        expect(immersive()).toBe(false);
+        expect(side()).toBe("docked");
 
         // #/tasks → #/discover → #/settings
         clickLeft(navLink("#/discover"));
@@ -278,7 +252,7 @@ describe("<App /> 端到端导航与沉浸态顶栏", () => {
         expect(route()).toEqual({ page: "settings" });
     });
 
-    it("进行中任务 t2（TaskProgress）保留 .topnav（非沉浸态）", async () => {
+    it("进行中任务 t2（TaskProgress）保留侧栏（非沉浸态）", async () => {
         window.location.hash = "#/reader/t2";
         resetRouterForTest();
         dispose = render(() => App(), document.body);
@@ -288,13 +262,9 @@ describe("<App /> 端到端导航与沉浸态顶栏", () => {
             ).not.toBeNull();
         });
 
-        expect(document.body.querySelector(".reader-toolbar")).toBeNull();
+        expect(document.body.querySelector(".rd-page")).toBeNull();
         expect(immersive()).toBe(false);
-        expect(
-            document.body
-                .querySelector("nav.topnav")!
-                .classList.contains("hidden"),
-        ).toBe(false);
+        expect(side()).toBe("docked");
     });
 });
 
@@ -320,8 +290,8 @@ describe("ToastHost 自卸载 <Link> 导航", () => {
     });
 });
 
-describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
-    it("同 hash #/ 点击 <Link> 与外部 hashchange 均能复位 ErrorBoundary", async () => {
+describe("页面出错之后", () => {
+    it("点「回到今日」、浏览器后退、再点侧栏里已选中的一行，都会让出错的部分重新来过", async () => {
         const [boom, setBoom] = createSignal(true);
         const Broken = () => {
             if (boom()) throw new Error("boom!");
@@ -331,6 +301,7 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
             return el;
         };
 
+        navigate({ page: "discover" });
         dispose = render(
             () =>
                 ErrorBoundary({
@@ -341,22 +312,21 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
                 }),
             document.body,
         );
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
 
-        // 1. 同 hash #/ 点击恢复链接（navSeq 递增触发复位）
+        // 本来就在今日，点它也算一次导航
         setBoom(false);
         clickLeft(
             document.body.querySelector<HTMLAnchorElement>(
-                '.reader-fatal a[href="#/"]',
+                '.broken a[href="#/discover"]',
             ),
         );
         expect(document.body.querySelector(".recovered")?.textContent).toBe(
             "OK",
         );
 
-        // 2. 再次抛出后，外部浏览器后退（history.replaceState + hashchange）同样复位
         setBoom(true);
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         setBoom(false);
         window.history.replaceState(null, "", "#/tasks");
         window.dispatchEvent(new Event("hashchange"));
@@ -364,9 +334,8 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
             "OK",
         );
 
-        // 3. navigate 同 hash 再次复位（模拟点击已激活的 .topnav「翻译」）
         setBoom(true);
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         setBoom(false);
         navigate({ page: "tasks" });
         expect(document.body.querySelector(".recovered")?.textContent).toBe(
@@ -374,7 +343,7 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
         );
     });
 
-    it("Reader 在 setImmersive(true) 后抛错时恢复 .topnav，点击 .topnav 链接复位 ErrorFallback", async () => {
+    it("Reader 在 setImmersive(true) 后抛错时恢复侧栏，点击侧栏链接复位 ErrorFallback", async () => {
         const [boom, setBoom] = createSignal(false);
         mocks.shouldThrowPane = boom;
 
@@ -382,30 +351,25 @@ describe("ErrorFallback 同 hash 导航与浏览器后退复位", () => {
         resetRouterForTest();
         dispose = render(() => App(), document.body);
         await vi.waitFor(() => {
-            expect(
-                document.body.querySelector(".reader-toolbar"),
-            ).not.toBeNull();
+            expect(document.body.querySelector(".rd-page")).not.toBeNull();
         });
 
-        const topnav = () => document.body.querySelector("nav.topnav")!;
         expect(immersive()).toBe(true);
-        expect(topnav().classList.contains("hidden")).toBe(true);
+        expect(side()).toBe("folded");
 
-        // Toolbar 已挂载并进入沉浸态后，子组件 PdfPane 抛错 → ErrorBoundary 卸载 Toolbar → topnav 恢复
+        // 读到一半 PdfPane 抛错，阅读器整个撤下，侧栏要跟着回来
         setBoom(true);
         await settle();
-        expect(document.body.querySelector(".reader-fatal")).not.toBeNull();
+        expect(document.body.querySelector(".broken")).not.toBeNull();
         expect(immersive()).toBe(false);
-        expect(topnav().classList.contains("hidden")).toBe(false);
+        expect(side()).toBe("docked");
 
-        // 点击恢复后的 .topnav 链接应退出 ErrorFallback 并渲染目标页
+        // 点击侧栏链接应退出 ErrorFallback 并渲染目标页
         setBoom(false);
-        clickLeft(
-            topnav().querySelector<HTMLAnchorElement>('a[href="#/tasks"]'),
-        );
+        clickLeft(document.body.querySelector('.shell-side a[href="#/tasks"]'));
         await settle();
         expect(window.location.hash).toBe("#/tasks");
-        expect(document.body.querySelector(".reader-fatal")).toBeNull();
+        expect(document.body.querySelector(".broken")).toBeNull();
         expect(route()).toEqual({ page: "tasks" });
     });
 });
@@ -438,6 +402,10 @@ describe("router navSeq 去重与 parseHash 边界", () => {
         expect(parseHash("#/tasks#section")).toEqual({ page: "tasks" });
         expect(parseHash("#/discover#section")).toEqual({ page: "discover" });
         expect(parseHash("#/settings#section")).toEqual({ page: "settings" });
+        expect(parseHash("#/settings/reading")).toEqual({
+            page: "settings",
+            section: "reading",
+        });
 
         navigate("#/unknown-route");
         expect(route()).toEqual({ page: "home" });
@@ -531,7 +499,7 @@ describe("taskTransport visibilitychange 与非 pin 零 SSE", () => {
         ]);
         await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
         expect(created).toHaveLength(1);
-        expect(created[0].title).toContain("Hidden Done Paper");
+        expect(created[0].options?.body).toBe("Hidden Done Paper");
 
         // Notification.onclick 通过 navigate() 更新 route 与 hash
         created[0].onclick?.();

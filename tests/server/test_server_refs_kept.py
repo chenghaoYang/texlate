@@ -4,6 +4,8 @@
 与 ``GET /api/task/{id}/refs.bib?keys=&all=1&download=1``；远端臂全部经
 ``refs._client`` 注入的 httpx client——测试用 ``MockTransport`` 桩死，
 远端失败断言自动降级 ``@misc`` + ``X-Refs-Degraded`` 头，绝不 502。
+
+用户自己上传的文件引用了什么不外传：``TestUploadsStayHome`` 数的是真正发往外面的请求。
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import httpx
+import pytest
 from conftest import (
     force_status,
     make_targz,
@@ -22,12 +25,13 @@ from conftest import (
     store_call,
 )
 
+from texlate.core.fs import UnreadableError
 from texlate.server.routers import refs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
-    import pytest
     from starlette.testclient import TestClient
 
 ARXIV = "2401.00004"
@@ -58,9 +62,9 @@ def _mk_task(client: TestClient, **kw: object) -> str:
     return str(row["id"])
 
 
-def _mk_src_task(client: TestClient) -> str:
-    """建行 + 登记含 .bib/.bbl 的 src.tar 产物。"""
-    tid = _mk_task(client)
+def _mk_src_task(client: TestClient, **kw: object) -> str:
+    """建行 + 登记含 .bib/.bbl 的 src.tar 产物；缺省是有编号的公开论文。"""
+    tid = _mk_task(client, **({"arxiv_id": ARXIV} | kw))
     blob = make_targz({"refs.bib": _BIB, "main.bbl": _BBL})
     reg_artifact(client, tid, "src_tar", "src.tar", blob)
     return tid
@@ -171,6 +175,7 @@ class TestKeptCrud:
             json={"key": "k1", "payload": {"text": "t"}},
         )
         force_status(client, tid, "done")
+        client.post("/api/tasks/trash", json={"task_ids": [tid], "trashed": True})
         assert client.delete(f"/api/task/{tid}").status_code == HTTPStatus.OK
         store = client.app.state.store
         assert store_call(client, store.kept.kept_list, tid) == {}
@@ -332,3 +337,203 @@ class TestRefsBib:
         assert r.headers["X-Refs-Degraded"] == "1"
         assert "Quantum Zebra" not in r.text  # 门控拒收
         assert "@misc{Delta2022," in r.text
+
+    def test_src_index_cache_hit_and_invalidation(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/refs.bib`` 缓存 ``SrcIndex``，源包替换或删除后自动失效。"""
+        tid = _mk_src_task(client)
+        monkeypatch.setattr(refs, "_client", lambda: _mock_client(_fail_all))
+        real_loader = refs.bibexport.load_src_index
+        calls = 0
+
+        def counting_loader(path: Path | None) -> refs.bibexport.SrcIndex:
+            nonlocal calls
+            calls += 1
+            return real_loader(path)
+
+        monkeypatch.setattr(refs.bibexport, "load_src_index", counting_loader)
+
+        r1 = client.get(f"/api/task/{tid}/refs.bib?keys=Alpha2024")
+        r2 = client.get(f"/api/task/{tid}/refs.bib?keys=Alpha2024")
+        assert r1.status_code == HTTPStatus.OK
+        assert r2.status_code == HTTPStatus.OK
+        assert "@article{Alpha2024," in r1.text
+        assert "@article{Alpha2024," in r2.text
+        assert calls == 1
+
+        # 替换 src.tar 内容后缓存键变化，须重新加载。
+        before_update = calls
+        updated_bib = "@article{Updated2025, title = {Updated Paper}, year = {2025}}\n"
+        blob = make_targz({"refs.bib": updated_bib})
+        reg_artifact(client, tid, "src_tar", "src.tar", blob)
+        r3 = client.get(f"/api/task/{tid}/refs.bib?keys=Updated2025")
+        assert r3.status_code == HTTPStatus.OK
+        assert "@article{Updated2025," in r3.text
+        assert calls == before_update + 1
+
+        # 源文件删除后不得命中旧缓存。
+        before_delete = calls
+        src_path = client.app.state.data_dir / "tasks" / tid / "src.tar"
+        src_path.unlink()
+        r4 = client.get(f"/api/task/{tid}/refs.bib?keys=Updated2025")
+        assert r4.status_code == HTTPStatus.OK
+        assert "@misc{Updated2025}" in r4.text
+        assert calls == before_delete
+
+    def test_unreadable_source_package_is_not_taken_for_an_empty_one(
+        self, tmp_path: Path
+    ) -> None:
+        """没有源码包和包坏了都是没有条目；一时读不出来要说出来，不能当成论文没有文献。"""
+        load = refs.bibexport.load_src_index
+        assert not load(None).bib
+        assert not load(tmp_path / "gone.tar").bib
+        whole = make_targz({"refs.bib": _BIB})
+        damaged = tmp_path / "damaged.tar"
+        damaged.write_bytes(whole[: len(whole) // 2])
+        assert not load(damaged).bib
+        # 目录打不开，和没有权限、网络盘断开一样带着系统错误号
+        with pytest.raises(UnreadableError):
+            load(tmp_path)
+
+
+# ------------------------------------------------------------ 上传的文件不外传
+
+_PRINTED = "A. Vaswani, N. Shazeer, et al. Attention is all you need. In NeurIPS, 2017."
+_FOUND = {
+    "title": "Attention is All you Need",
+    "year": 2017,
+    "externalIds": {"ArXiv": "1706.03762"},
+}
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
+    """真正发往外面的请求。都有回应，漏出去一条就会被数到。"""
+    out: list[httpx.Request] = []
+
+    async def reply(
+        _self: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        out.append(request)
+        path = request.url.path
+        if path.endswith("/search/match"):
+            return httpx.Response(200, json={"data": [_FOUND]}, request=request)
+        if path.endswith("/paper/batch"):
+            return httpx.Response(200, json=[_FOUND], request=request)
+        return httpx.Response(200, text="@article{x, title = {X},}", request=request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reply)
+    for cache in (refs._meta_cache, refs._neg_cache):  # noqa: SLF001
+        monkeypatch.setattr(cache, "_d", type(cache._d)())  # noqa: SLF001
+    return out
+
+
+class TestUploadsStayHome:
+    """没有 arXiv 编号的文件：没有点过就一条也不发。"""
+
+    @pytest.fixture
+    def tid(self, client: TestClient) -> str:
+        return _mk_src_task(client, arxiv_id=None, kind="upload_tex")
+
+    def _look_up(self, client: TestClient, tid: str, **body: object) -> httpx.Response:
+        return client.post(f"/api/task/{tid}/refs/lookup", json=body)
+
+    def test_opening_sends_nothing(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        """打开时要的几样全取一遍，再替页面自作主张整批去查。"""
+        for path in ("", "/files", "/reader", "/reading", "/refs/kept", "/refs.bib"):
+            client.get(f"/api/task/{tid}{path}")
+        r = self._look_up(
+            client, tid, refs=[{"key": "a", "arxivId": "1706.03762"}, {"key": "b"}]
+        )
+        assert r.status_code == HTTPStatus.FORBIDDEN
+        assert r.json()["code"] == "refs_private"
+        assert sent == []
+
+    def test_a_single_entry_needs_a_click(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        one = [{"key": "a", "arxivId": "1706.03762"}]
+        assert self._look_up(client, tid, refs=one).status_code == HTTPStatus.FORBIDDEN
+        assert sent == []
+        r = self._look_up(client, tid, refs=one, asked=True)
+        assert r.json()["meta"]["a"]["title"] == _FOUND["title"]
+        assert len(sent) == 1
+
+    def test_a_click_covers_one_entry(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        two = [{"key": k, "arxivId": f"1706.0376{k}"} for k in "12"]
+        r = self._look_up(client, tid, refs=two, asked=True)
+        assert r.status_code == HTTPStatus.FORBIDDEN
+        assert sent == []
+
+    def test_entry_without_number_is_found_by_title(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        """发出去的只有印着的题目，作者和出处不跟着走。"""
+        refs_ = [{"key": "a", "text": _PRINTED}]
+        r = self._look_up(client, tid, refs=refs_, asked=True)
+        assert r.json()["meta"]["a"]["arxivId"] == "1706.03762"
+        assert sent[0].url.params["query"] == "Attention is all you need"
+        assert "Vaswani" not in str(sent[0].url)
+
+    def test_another_paper_is_not_taken_for_it(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        text = "J. Doe. Sparse rewards in long horizon robotics. In CoRL, 2025."
+        r = self._look_up(client, tid, refs=[{"key": "a", "text": text}], asked=True)
+        assert r.json() == {"meta": {}, "degraded": False}
+        assert len(sent) == 1
+
+    def test_bib_is_written_as_printed(
+        self, client: TestClient, tid: str, sent: list[httpx.Request]
+    ) -> None:
+        r = client.get(f"/api/task/{tid}/refs.bib")
+        assert sent == []
+        assert r.headers["X-Refs-Degraded"] == "0"
+        assert "nothing was looked up online" in r.text
+        assert "note = {Gamma et al. Cool result. arXiv:2301.12345.}" in r.text
+        online = client.get(f"/api/task/{tid}/refs.bib?online=1").text
+        assert sent
+        assert "nothing was looked up online" not in online
+
+    def test_public_papers_are_looked_up_as_before(
+        self, client: TestClient, sent: list[httpx.Request]
+    ) -> None:
+        tid = _mk_src_task(client)
+        refs_ = [{"key": "a", "arxivId": "1706.03762"}]
+        r = self._look_up(client, tid, refs=refs_)
+        assert r.json()["meta"]["a"]["year"] == _FOUND["year"]
+        client.get(f"/api/task/{tid}/refs.bib?keys=Gamma2023")
+        assert [request.url.host for request in sent] == [
+            "api.semanticscholar.org",
+            "doi.org",
+        ]
+
+
+def test_a_busy_upstream_is_asked_again_only_for_a_click(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
+) -> None:
+    """公共额度一时用满：点了的那一条多试两回，自动的整批不重试。"""
+    monkeypatch.setattr(refs, "_ASK_AGAIN_S", (0.0, 0.0))
+    calls: list[str] = []
+
+    async def busy(
+        _self: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(429, request=request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", busy)
+    tid = _mk_src_task(client)
+    refs_ = [{"key": "a", "arxivId": "1706.03762"}]
+    url = f"/api/task/{tid}/refs/lookup"
+    assert client.post(url, json={"refs": refs_}).json()["degraded"] is True
+    assert len(calls) == 1
+    asked = client.post(url, json={"refs": refs_, "asked": True}).json()
+    assert asked == {"meta": {}, "degraded": True}
+    assert len(calls) == 4  # noqa: PLR2004 -- 自动 1 次，点了之后 3 次
+    assert sent == []

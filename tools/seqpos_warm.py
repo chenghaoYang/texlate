@@ -1,7 +1,7 @@
 """一次性暖存：为所有已有 done 任务预算 seqpos.json（reader 首开免懒算峰）。
 
-幂等——seqpos_for_task 自带 mtime+v 缓存命中，已暖的秒回。
-seqpos 升级（_VERSION bump）后必须重跑，否则 reader 首开逐个懒算。
+幂等——align_for_build 按三份文件的摘要与版本命中缓存，已暖的秒回。
+SEQPOS_CACHE_VERSION 升级后必须重跑，否则 reader 首开逐个懒算。
 用法：.venv/bin/python tools/seqpos_warm.py
 """
 
@@ -10,7 +10,7 @@ import time
 import traceback
 
 from _env import TASKS
-from _seqpos_lib import seqpos_for_task
+from texlate.compile.align import align_for_build
 
 for tdir in sorted(TASKS.iterdir()):
     dual_p = tdir / "dual.json"
@@ -26,8 +26,15 @@ for tdir in sorted(TASKS.iterdir()):
         continue
     t0 = time.time()
     try:
-        r = seqpos_for_task(tdir, dual)
-        n = len(r) if isinstance(r, dict) else 0
+        r = align_for_build(
+            tdir / "en.pdf",
+            tdir / "zh.pdf",
+            dual_p,
+            tdir / "seqpos.json",
+            dual=dual,
+            source_root=tdir,
+        )
+        n = len(r.seqpos) if r is not None else 0
         print(f"{tdir.name}: {time.time() - t0:.1f}s seqs={n}", flush=True)
     except Exception:
         traceback.print_exc()

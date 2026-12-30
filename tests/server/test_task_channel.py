@@ -100,6 +100,70 @@ def test_missing_channel_key_requires_original_channel(client: TestClient) -> No
     assert client.app.state.runner.secrets[tid].api_key == SELECTED["api_key"]
 
 
+def test_nearby_service_translates_without_a_key(client: TestClient) -> None:
+    """本机服务没有填密钥：指定它或设为默认都照常排队，重启后也接得上。"""
+    runner = client.app.state.runner
+    _configure(
+        client,
+        preset="custom",
+        base_url="http://127.0.0.1:11434/v1",
+        protocol="openai",
+        api_key="",
+    )
+    tid = mk_api_task(client, ARXIV, **REQUEST)
+    assert get_row(client, tid)["status"] == "queued"
+    assert runner.pinned_secrets(get_row(client, tid)) is not None
+    runner.channels_store.update_route({"channel_id": "second", "model": "backup"})
+    default = mk_api_task(client, ARXIV)
+    assert get_row(client, default)["status"] == "queued"
+
+
+def test_local_agent_default_stays_pinned_after_route_change(
+    client: TestClient,
+) -> None:
+    runner = client.app.state.runner
+    _configure(
+        client,
+        preset="local-agent",
+        base_url="http://127.0.0.1:19696/v1",
+        protocol="openai",
+        api_key="local",
+        models=[{"model": "codex"}, {"model": "claude"}],
+    )
+    runner.channels_store.update_route({"channel_id": "second", "model": "codex"})
+    tid = mk_api_task(client, ARXIV)
+    runner.channels_store.update_route({"channel_id": "first", "model": "wire"})
+    restored = runner.pinned_secrets(get_row(client, tid))
+    assert restored is not None
+    assert (restored.channel_id, restored.model) == ("second", "codex")
+    explicit = mk_api_task(
+        client, ARXIV, model="claude", options={"channel_id": "second"}
+    )
+    assert runner.secrets[explicit].model == "claude"
+
+
+def test_paper_waiting_for_a_key_stays_with_the_agent_it_starts_with(
+    client: TestClient,
+) -> None:
+    runner = client.app.state.runner
+    runner.channels_store.save([], route={"channel_id": "auto", "model": ""})
+    tid = mk_api_task(client, ARXIV)
+    _configure(
+        client,
+        preset="local-agent",
+        base_url="http://127.0.0.1:19696/v1",
+        protocol="openai",
+        api_key="local",
+        models=[{"model": "codex"}],
+    )
+    runner.channels_store.update_route({"channel_id": "second", "model": "codex"})
+    assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+    runner.channels_store.update_route({"channel_id": "first", "model": "wire"})
+    restored = runner.pinned_secrets(get_row(client, tid))
+    assert restored is not None
+    assert (restored.channel_id, restored.model) == ("second", "codex")
+
+
 def test_upload_retry_and_retranslate(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

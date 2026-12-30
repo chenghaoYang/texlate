@@ -77,14 +77,15 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _fuzzkit import fuzz_rng
+from _fuzzkit import fuzz_iters, fuzz_rng
 from conftest import make_app
 
-from texlate.channels import CHANNEL_PRESETS, validate
+from texlate.core import logging as logredact
+from texlate.llm.channels import CHANNEL_PRESETS, validate
+from texlate.llm.gateway.client import DEFAULT_MODEL
 from texlate.pipeline import pdf as bd
 from texlate.pipeline.share import cache_scope
-from texlate.server import auth, logredact, settings
-from texlate.xlat.client import DEFAULT_MODEL
+from texlate.server import auth, settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -96,7 +97,7 @@ if TYPE_CHECKING:
 _FEED_BYTES = 300
 _FEED_CHUNKS = 200
 _SAVE_THREADS = 8
-_SAVE_ITERS = 25
+_SAVE_ITERS = fuzz_iters(25)
 
 
 def _store_with(root: Path, data: object) -> settings.SettingsStore:
@@ -626,6 +627,7 @@ class TestEnvHelpers:
         """``CHANNEL_PRESETS`` 目录形状钉板——id/name/protocol/base_url/key_env 齐全。"""
         assert [p["id"] for p in CHANNEL_PRESETS] == [
             "gateway",
+            "local-agent",
             "deepseek",
             "openai",
             "anthropic",
@@ -636,7 +638,8 @@ class TestEnvHelpers:
         for p in CHANNEL_PRESETS:
             assert p["name"]
             assert p["protocol"] in {"openai", "anthropic", "auto"}, p["id"]
-            assert p["key_env"]
+            # 本机助手用自己的登录，不需要 key
+            assert bool(p["key_env"]) == (p["id"] != "local-agent")
             assert isinstance(p["models"], list)
 
 

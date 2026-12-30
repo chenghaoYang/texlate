@@ -10,9 +10,9 @@ import {
     ApiError,
     errText,
     forgetTaskEvents,
-    isFailed,
     isTerminal,
     liveSeqWatermark,
+    type ChunkEvent,
     type ChunkItem,
     type TaskChannel,
     type TaskRow,
@@ -27,11 +27,10 @@ import {
     type TaskLive,
 } from "./liveFrames";
 import { createTransport } from "./taskTransport";
-import { toast } from "./toastStore";
+import { announceDone } from "./announce";
+import { translateBandPct } from "../taskStats";
 import { canRead } from "../library";
 import { canonArxivKey } from "../arxivId";
-import { hrefOf, navigate, readerTaskIdOfHash } from "../router";
-import { fmt, t } from "../i18n";
 
 // 门面再导出：live 面类型与传输调参常量是 store 公开面的一部分——
 // 消费方（TaskProgress/tests）从 tasks.ts 单点拿，不追内部文件布局
@@ -51,6 +50,22 @@ const [state, setState] = createStore<TasksState>({
     loaded: false,
     live: {},
 });
+
+const richTasks = new Map<string, string>();
+const richKeyOf = (row: Pick<TaskSnapshot, "published_rev" | "status">) =>
+    `${row.published_rev}:${row.status}`;
+
+const [idIndex, setIdIndex] = createStore<Record<string, number>>({});
+
+function syncIdIndex() {
+    const next: Record<string, number> = {};
+    const list = state.tasks;
+    for (let i = 0; i < list.length; i++) {
+        const id = list[i]?.task_id;
+        if (id !== undefined) next[id] = i;
+    }
+    setIdIndex(reconcile(next));
+}
 
 const freshLive = (): TaskLive => ({
     stages: [],
@@ -85,13 +100,15 @@ interface TaskIntent {
  */
 const intents = new Map<string, TaskIntent>();
 
-/** task_id 行定位一处口径（upsert/stage/done/patch/task 共用） */
+/** task_id 细粒度 O(1) 定位，仅在数组增删重排时更新 idIndex，避免订阅整表 1000 槽。 */
 function rowIndex(id: string): number {
-    return state.tasks.findIndex((t) => t.task_id === id);
+    const i = idIndex[id];
+    return i !== undefined ? i : -1;
 }
 
 function rowOf(id: string): TaskSnapshot | undefined {
-    return state.tasks.find((t) => t.task_id === id);
+    const i = idIndex[id];
+    return i !== undefined ? state.tasks[i] : undefined;
 }
 
 /**
@@ -126,9 +143,15 @@ const arxivIndex = createRoot(() =>
  * （快照语义——服务端不发即无此值）、等值叶不触写。
  */
 function upsertTask(snap: TaskSnapshot) {
+    if (Object.hasOwn(snap, "warnings")) {
+        richTasks.set(snap.task_id, richKeyOf(snap));
+    }
     const i = rowIndex(snap.task_id);
     if (i < 0) {
-        setState("tasks", (list) => [snap, ...list]);
+        batch(() => {
+            setState("tasks", (list) => [snap, ...list]);
+            syncIdIndex();
+        });
         return;
     }
     setState(
@@ -185,6 +208,7 @@ function hasHoleOrNull(list: readonly unknown[]): boolean {
 /** 列表行的 null 在详情中对应缺省值。同一轮保留已取得的诊断和产物。 */
 function inheritRich(s: TaskRow, cur: TaskSnapshot | undefined): TaskSnapshot {
     const isRerun = !!cur && isTerminal(cur.status) && !isTerminal(s.status);
+    if (isRerun) richTasks.delete(s.task_id);
     const prior = isRerun ? undefined : cur;
     return {
         ...s,
@@ -253,49 +277,6 @@ let listReqSeq = 0;
 let lastAppliedListSeq = 0;
 const ignoreListThrough = new Map<string, number>();
 
-function notifyDone(task: TaskSnapshot): void {
-    // node 测试环境无通知面——store 状态路径不受影响
-    if (typeof window === "undefined" || typeof document === "undefined")
-        return;
-    // 用户前台正停留在该任务的阅读页时不再弹应用内完成 toast，避免打断阅读
-    if (
-        !document.hidden &&
-        readerTaskIdOfHash(window.location.hash) === task.task_id
-    )
-        return;
-    const status = task.status;
-    const title = task.title ?? task.arxiv_id ?? task.task_id;
-    const tpl = isFailed(status) ? t.taskNotify.failed : t.taskNotify.done;
-    const text = fmt(tpl, {
-        title,
-        status: t.status[status] ?? status,
-    });
-    const key = `texlate-${task.task_id}`;
-    // 显示门：页面藏起且已授权 → 系统通知（tag 幂等去重）；其余 in-app toast
-    if (
-        document.hidden &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-    ) {
-        try {
-            const n = new Notification(text, { tag: key });
-            n.onclick = () => {
-                window.focus();
-                navigate(hrefOf({ page: "reader", taskId: task.task_id }));
-            };
-            return;
-        } catch {
-            /* 构造被拒（非安全上下文等）——回落 toast */
-        }
-    }
-    const action = {
-        label: t.taskNotify.view,
-        href: hrefOf({ page: "reader", taskId: task.task_id }),
-    };
-    if (isFailed(status)) toast.err(text, { key, action });
-    else toast.ok(text, { key, action });
-}
-
 /**
  * 终态收敛统一入口：合成 done 兜底 + settleLive + unwant。
  *
@@ -317,7 +298,7 @@ function convergeTerminal(taskId: string, s: TaskSnapshot) {
             stats: {},
         });
         // 守卫内发一次——迟到的真实 done 帧见 live.done 已在即不重发
-        notifyDone(s);
+        void announceDone(s);
     }
     settleLive(taskId);
     tp.unwant(taskId);
@@ -326,6 +307,7 @@ function convergeTerminal(taskId: string, s: TaskSnapshot) {
 /** 清理已删任务的观测、水位线、intents 竞态桥与 live 状态（不含 tasks 数组移行）。 */
 function cleanDroppedTaskMeta(taskId: string) {
     ignoreListThrough.set(taskId, listReqSeq);
+    richTasks.delete(taskId);
     tp.drop(taskId);
     forgetTaskEvents(taskId);
     // 竞态桥里指向已删任务的登记一并清——否则 taskByArxiv 在 TTL 内
@@ -341,8 +323,33 @@ function cleanDroppedTaskMeta(taskId: string) {
 
 /** 任务行已删（本地 remove / 服务端 deleted 帧 / 轮询 404 / SSE 探活 404）——观测+状态+水位线全清 */
 function dropTask(taskId: string) {
-    cleanDroppedTaskMeta(taskId);
-    setState("tasks", (list) => list.filter((t) => t.task_id !== taskId));
+    batch(() => {
+        cleanDroppedTaskMeta(taskId);
+        setState("tasks", (list) => list.filter((t) => t.task_id !== taskId));
+        syncIdIndex();
+    });
+}
+
+// SSE 先送快照再回放历史帧。回放仍需补齐时间线和逐块状态，但不能改写快照中的阶段和进度。
+function replayed(row: TaskSnapshot): boolean {
+    const seq = liveSeqWatermark(row.task_id);
+    return seq > 0 && seq <= row.last_seq;
+}
+
+/** 一帧里带的计数。只给了输入与输出的 token 时合起来算总量，总量只增不减 */
+function countersOf(e: ChunkEvent, { counters }: TaskSnapshot) {
+    const before = counters?.tokens ?? 0;
+    const used =
+        e.prompt_tokens != null && e.completion_tokens != null
+            ? Math.max(before, e.prompt_tokens + e.completion_tokens)
+            : before;
+    return {
+        done: e.done,
+        total: e.total,
+        cached: e.cached,
+        failed: e.failed,
+        tokens: e.tokens ?? used,
+    };
 }
 
 // 帧→状态归约 handlers（transport/resync 两键是传输自留地，不在此表）。
@@ -373,7 +380,7 @@ const tp = createTransport({
                 setState("live", taskId, "stages", (ss) => [...ss, e]);
                 // 字段级补丁——行引用不变，<For> 不整行重挂（M9）
                 const i = rowIndex(taskId);
-                if (i >= 0) {
+                if (i >= 0 && !replayed(state.tasks[i])) {
                     setState("tasks", i, "status", e.stage);
                     setState("tasks", i, "stage", e.stage);
                     setState("tasks", i, "progress", e.progress);
@@ -384,6 +391,18 @@ const tp = createTransport({
         chunk: (e) => {
             batch(() => {
                 setState("live", taskId, "chunk", e);
+                const i = rowIndex(taskId);
+                const row = state.tasks[i];
+                if (row && !replayed(row)) {
+                    if (row.status === "translating" && e.total > 0)
+                        setState(
+                            "tasks",
+                            i,
+                            "progress",
+                            translateBandPct(e.done, e.total),
+                        );
+                    setState("tasks", i, "counters", countersOf(e, row));
+                }
                 // 一帧一次 produce：空洞补齐+落位先在 draft 上算完再统一
                 // 落盘——跳到 seq=N 时逐格 setState 是 N 笔写（seq 上限
                 // 100k 即病态放大）；produce 仍只触达被写 index 的订阅，
@@ -437,6 +456,10 @@ const tp = createTransport({
                 if (i >= 0) {
                     setState("tasks", i, "status", status);
                     setState("tasks", i, "progress", 100);
+                    // 首页图的地址要靠修订号；它只增不减
+                    setState("tasks", i, "published_rev", (rev) =>
+                        Math.max(rev, e.published_rev ?? 0),
+                    );
                     // 拷一份——e.artifacts 已随 live.done 入 store，同对象入
                     // 第二路径会共用节点，后续 reconcile 会改穿 live.done
                     setState("tasks", i, "artifacts", { ...e.artifacts });
@@ -450,7 +473,7 @@ const tp = createTransport({
             // 迟到 done 帧不重发；首见 done 才报（行不在册则无从跳转，不报）
             if (!hadDone) {
                 const row = rowOf(taskId);
-                if (row) notifyDone(row);
+                if (row) void announceDone(row);
             }
         },
     }),
@@ -514,6 +537,7 @@ async function refreshList(background: boolean) {
             if (hasHoleOrNull(state.tasks)) {
                 setState("tasks", (l) => l.filter((x) => x != null));
             }
+            syncIdIndex();
             for (const id of removed) cleanDroppedTaskMeta(id);
             for (const m of toConverge) convergeTerminal(m.task_id, m);
         });
@@ -593,6 +617,7 @@ export const taskStore = {
      *  pin 默认 true（Reader 聚焦）；列表行内重试传 { pin: false } 防 SSE pin 槽泄漏。 */
     resetLive(taskId: string, opts?: { pin?: boolean }) {
         ignoreListThrough.set(taskId, listReqSeq);
+        richTasks.delete(taskId);
         const pin = opts?.pin ?? true;
         tp.revive(taskId); // 新轮给 SSE 一次复活机会
         tp.unwant(taskId);
@@ -625,6 +650,16 @@ export const taskStore = {
 
     task(taskId: string): TaskSnapshot | undefined {
         return rowOf(taskId);
+    },
+
+    /** 内存中是否已持有该任务当前 rev+status 的完整富快照（非 /api/tasks 稀疏行） */
+    isRich(taskId: string): boolean {
+        const row = rowOf(taskId);
+        return (
+            !!row &&
+            Object.hasOwn(row, "warnings") &&
+            richTasks.get(taskId) === richKeyOf(row)
+        );
     },
 
     /**
@@ -684,6 +719,7 @@ export const taskStore = {
             warnings: [],
             published_rev: 0,
             last_seq: 0,
+            art: { motif: "field", hue: 255, seed: 0 },
             created_at: Math.floor(it.at / 1000),
             updated_at: Math.floor(it.at / 1000),
             arxiv_id: it.arxiv,

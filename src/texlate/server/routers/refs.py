@@ -1,18 +1,7 @@
-"""refs 路由：引用悬浮卡的文献条目远端元数据代理（远端机会型增强）。
+"""引用悬浮卡元数据代理（S2 批量 + Crossref 兜底，失败 ``degraded=true`` 仍 200）。
 
-前端从 dual.json ph 索引出 ``bibkey → {arxivId?, doi?}`` 线索，本路由
-批量解成 title/authors/year/venue/citationCount/tldr。设计铁律（引用
-UX 调研 §0/§4）：浏览器绝不按 hover 直连 S2/OpenAlex——免 key 池 429
-是常态，必须服务端代理 + TTL + 负缓存。主路上游 S2 ``/paper/batch``
-（``ARXIV:``/``DOI:`` 前缀一批同解两类 id，≤500/批）；S2 漏网的 DOI
-条目通过 Crossref ``/works/{doi}`` 补齐（公共池限速 5rps，并发上限 4）。
-
-机会型面：任一上游失败 ``degraded=true`` 仍 200 尽力返回——绝不 502
-打错误面（卡字段缺位前端静默隐藏）。缓存 ``_TtlCache``（单源
-``texlate.server._ttlcache``）双桶：命中 24h、miss 负缓存 10min
-（429 风暴期不重复鞭尸上游）。httpx client 按 loop 分桶 +
-``_aclose_clients`` lifespan 钩——跨环复用炸 "attached to a
-different loop"（discover.py 同款坑，池机制同在 ``_ttlcache``）。
+用户自己上传的文件引用了什么不外传：任务没有 arXiv 编号时，整批查询一律拒绝，``.bib``
+按文件里的写法导出。只有用户点了的单条查询、点了「联网补全」的那次导出才放行。
 """
 
 from __future__ import annotations
@@ -26,10 +15,10 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 from texlate.arxiv.fetch import normalize_arxiv_id, valid_id
-from texlate.server import bibexport
-from texlate.server._common import norm_doi, src_tar_path
-from texlate.server._ttlcache import LoopClientPool, _TtlCache
+from texlate.server.common import norm_doi, src_tar_path
+from texlate.server.explore.references import printed_title
 from texlate.server.http import _api_error
+from texlate.server.reader import bibexport
 from texlate.server.schemas.refs import (
     KeptRef,
     KeptRefPutRequest,
@@ -40,8 +29,11 @@ from texlate.server.schemas.refs import (
     RefsLookupResponse,
 )
 from texlate.server.store import StoreError
+from texlate.server.ttlcache import LoopClientPool, _TtlCache
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import httpx
     from fastapi import FastAPI
 
@@ -52,7 +44,11 @@ log = logging.getLogger(__name__)
 _S2_BATCH = "https://api.semanticscholar.org/graph/v1/paper/batch"
 _S2_FIELDS = "title,authors,year,venue,citationCount,tldr,externalIds"
 _S2_BATCH_MAX = 450
-_CR_WORKS = "https://api.crossref.org/works/"
+#: 只收题目，整条文献发过去反而对不上；没有这一篇时回 404
+_S2_MATCH = "https://api.semanticscholar.org/graph/v1/paper/search/match"
+#: 用户正等着的那一条，上游一时太忙就隔这么久再试
+_ASK_AGAIN_S = (1.0, 2.0)
+_CR_WORKS = f"{bibexport.CROSSREF_API}/"
 _CR_FALLBACK_MAX = 24
 _CR_CONCURRENCY = 4
 
@@ -62,9 +58,37 @@ _MAX_DOI = 256
 _MAX_ARXIV = 64
 
 
-#: 上游 id（``ARXIV:x``/``DOI:x``）→ meta 24h；miss 负缓存 10min 挡 429 鞭尸
 _meta_cache = _TtlCache[dict[str, Any]](ttl=86400, max_entries=4096)
 _neg_cache = _TtlCache[dict[str, Any]](ttl=600, max_entries=2048)
+_src_index_cache = _TtlCache[bibexport.SrcIndex](ttl=600, max_entries=64)
+
+
+def _src_index_cache_key(task_id: str, src_path: Path | None) -> str | None:
+    """构造 ``SrcIndex`` 缓存键；源包缺失或无法 stat 时返回 ``None``。"""
+    if src_path is None:
+        return None
+    try:
+        st = src_path.stat()
+    except OSError:
+        return None
+    return f"{task_id}\0{src_path}\0{st.st_mtime_ns}\0{st.st_size}\0{st.st_ino}"
+
+
+async def _load_src_index_cached(
+    task_id: str, src_path: Path | None
+) -> bibexport.SrcIndex:
+    """按 ``(task_id, path, mtime_ns, size, ino)`` 缓存 ``SrcIndex``，源文件变更或删除自动失效。"""
+    key = await asyncio.to_thread(_src_index_cache_key, task_id, src_path)
+    if key is None:
+        return bibexport.SrcIndex()
+    hit = _src_index_cache.get(key)
+    if hit is not None:
+        return hit
+    idx = await asyncio.to_thread(bibexport.load_src_index, src_path)
+    # 仅在源文件未被并发替换/删除时回填，防止将新旧混态写入旧键。
+    if await asyncio.to_thread(_src_index_cache_key, task_id, src_path) == key:
+        _src_index_cache.put(key, idx)
+    return idx
 
 
 def _new_client() -> httpx.AsyncClient:
@@ -80,9 +104,6 @@ def _new_client() -> httpx.AsyncClient:
     )
 
 
-#: loop 分桶 AsyncClient——连接池绑创建时 running loop（跨环复用炸
-#: "attached to a different loop"）；桶管理/死环摘除/收尾单源
-#: ``LoopClientPool``（``texlate.server._ttlcache``）
 _clients = LoopClientPool(_new_client, label="refs")
 
 
@@ -178,11 +199,9 @@ async def _s2_batch(ids: list[str]) -> dict[str, dict[str, Any] | None]:
         params={"fields": _S2_FIELDS},
         json={"ids": ids},
     )
-    # 4xx/5xx（含 429）一律 raise_for_status 上抛——调用方归并 degraded
     resp.raise_for_status()
     arr = resp.json()
-    # 200 但非 list（网关层 {"error":…} 等异常体）按整挂处理——否则每个 sid
-    # 都被误当 resolved-miss 负缓存 10min 且 degraded 不置位
+    # 非 list 响应（如 {"error":...}）按整批失败抛错，防误写入负缓存
     if not isinstance(arr, list):
         msg = "s2 batch: non-list body"
         raise TypeError(msg)
@@ -193,17 +212,8 @@ async def _s2_batch(ids: list[str]) -> dict[str, dict[str, Any] | None]:
 
 async def _cr_work(doi: str) -> dict[str, Any] | None:
     """Crossref /works/{doi} 单条；miss/失败 → None。"""
-    try:
-        resp = await _client().get(f"{_CR_WORKS}{doi}")
-    except Exception:  # noqa: BLE001 -- InvalidURL 非 HTTPError；关 client RuntimeError 同视同 miss
-        return None
-    if resp.status_code != HTTPStatus.OK:
-        return None
-    try:
-        msg = resp.json().get("message")
-    except Exception:  # noqa: BLE001 -- 上游坏 JSON 视同 miss
-        return None
-    return _cr_to_meta(msg) if isinstance(msg, dict) else None
+    msg = await bibexport.crossref_get_message(_client(), f"{_CR_WORKS}{doi}")
+    return _cr_to_meta(msg) if msg is not None else None
 
 
 def _collect_jobs(refs: list[RefLookupItem]) -> list[tuple[str, str, str | None]]:
@@ -246,8 +256,7 @@ async def _s2_resolve(
             continue
         for key, sid, doi in batch:
             if sid not in got:
-                # 数组截短=该 id 根本没回包（unknown 非 miss）——不 poison
-                # 负缓存，DOI 条目照常转 Crossref 兜底
+                # 数组截短视为未回包，不写负缓存，DOI 仍走 Crossref 兜底
                 degraded = True
                 if doi:
                     s2_miss_doi.append((key, doi))
@@ -289,10 +298,9 @@ async def _cr_fallback(
     return len(s2_miss_doi) > _CR_FALLBACK_MAX
 
 
-async def _lookup(payload: RefsLookupRequest) -> dict[str, Any]:
-    jobs = _collect_jobs(payload.refs)
+async def _lookup(refs: list[RefLookupItem]) -> dict[str, Any]:
+    jobs = _collect_jobs(refs)
     meta: dict[str, dict[str, Any]] = {}
-    # 1) 缓存命中直出；2) S2 批量解 miss；3) DOI 漏网 Crossref 补
     todo: list[tuple[str, str, str | None]] = []
     for key, s2id, _doi in jobs:
         hit = _meta_cache.get(s2id)
@@ -305,6 +313,48 @@ async def _lookup(payload: RefsLookupRequest) -> dict[str, Any]:
     if await _cr_fallback(s2_miss_doi, meta):
         degraded = True
     return {"meta": meta, "degraded": degraded}
+
+
+async def _by_title(ref: RefLookupItem) -> dict[str, Any]:
+    """没有编号的文献，凭印着的题目找；题目对不上的不算找到。"""
+    title = printed_title(ref.text or "")
+    cache_key = f"TITLE:{title.lower()}"
+    if not title or _neg_cache.get(cache_key) is not None:
+        return {"meta": {}, "degraded": False}
+    if (hit := _meta_cache.get(cache_key)) is not None:
+        return {"meta": {ref.key: hit}, "degraded": False}
+    try:
+        resp = await _client().get(
+            _S2_MATCH, params={"query": title, "fields": _S2_FIELDS}
+        )
+        found: list[dict[str, Any]] = []
+        if resp.status_code != HTTPStatus.NOT_FOUND:
+            resp.raise_for_status()
+            found = resp.json()["data"]
+        meta = _s2_to_meta(found[0]) if found else {}
+    except Exception as e:  # noqa: BLE001 -- 上游整挂=degraded 不炸端点
+        log.info("s2 match failed: %s: %s", type(e).__name__, e)
+        return {"meta": {}, "degraded": True}
+    overlap = bibexport.token_overlap(title, str(meta.get("title", "")))
+    if overlap < bibexport.CROSSREF_MIN_OVERLAP:
+        _neg_cache.put(cache_key, {})
+        return {"meta": {}, "degraded": False}
+    _meta_cache.put(cache_key, meta)
+    return {"meta": {ref.key: meta}, "degraded": False}
+
+
+async def _look_up_one(ref: RefLookupItem) -> dict[str, Any]:
+    """用户点了的那一条：先按编号查，查不到再凭题目找。"""
+    for pause in (0.0, *_ASK_AGAIN_S):
+        await asyncio.sleep(pause)
+        found = await _lookup([ref])
+        if not found["meta"]:
+            by_title = await _by_title(ref)
+            by_title["degraded"] |= found["degraded"]
+            found = by_title
+        if found["meta"] or not found["degraded"]:
+            break
+    return found
 
 
 def _kept_list(deps: AppDeps, request: Request, task_id: str) -> dict[str, Any]:
@@ -354,12 +404,13 @@ def _qint(request: Request, name: str) -> int:
 
 async def _refs_bib(deps: AppDeps, request: Request, task_id: str) -> Response:
     """导出 ``.bib``：确定引用键集合 → 本地/远端解析 → 构造 BibTeX 响应。"""
-    deps.get_task(request, task_id)
+    task = deps.get_task(request, task_id)
+    online = bool(task["arxiv_id"]) or bool(_qint(request, "online"))
     keys = request.query_params.get("keys") or ""
     all_flag = _qint(request, "all")
     download = _qint(request, "download")
     kept = deps.store.kept.kept_list(task_id)
-    idx = await asyncio.to_thread(bibexport.load_src_index, src_tar_path(deps, task_id))
+    idx = await _load_src_index_cached(task_id, src_tar_path(deps, task_id))
 
     if keys:
         wanted = [k.strip() for k in keys.split(",") if k.strip()]
@@ -372,12 +423,14 @@ async def _refs_bib(deps: AppDeps, request: Request, task_id: str) -> Response:
         wanted = wanted[:_MAX_REFS]
 
     items = bibexport.plan_items(wanted, idx, kept)
-    remote_items = [it for it in items if it.verbatim is None and it.remote_worthy]
+    remote_items = [
+        it for it in items if online and it.verbatim is None and it.remote_worthy
+    ]
     remote = (
         await bibexport.resolve_remote(_client(), remote_items) if remote_items else {}
     )
     body, degraded = bibexport.build_bib(
-        items, remote, idx.strings, truncated=truncated
+        items, remote, idx.strings, truncated=truncated, online=online
     )
     headers = {"X-Refs-Degraded": str(len(degraded))}
     if truncated:
@@ -390,17 +443,23 @@ async def _refs_bib(deps: AppDeps, request: Request, task_id: str) -> Response:
 
 
 def register(app: FastAPI, deps: AppDeps) -> None:
-    """``POST /api/refs/lookup`` + M4：kept CRUD 与 ``refs.bib`` 导出端点。"""
+    """``refs/lookup``、kept CRUD 与 ``refs.bib`` 导出端点。"""
 
     @app.post(
-        "/api/refs/lookup",
+        "/api/task/{task_id}/refs/lookup",
         response_model=RefsLookupResponse,
         response_model_exclude_none=True,
     )
-    async def refs_lookup(payload: RefsLookupRequest) -> dict[str, Any]:
-        return await _lookup(payload)
-
-    # -------------------------------------------------- M4 Phase B：kept refs
+    async def refs_lookup(
+        request: Request, task_id: str, payload: RefsLookupRequest
+    ) -> dict[str, Any]:
+        """查题目、作者与引用数。上传的文件只放行用户点了的单条，其余 403。"""
+        task = deps.get_task(request, task_id)
+        if payload.asked and len(payload.refs) == 1:
+            return await _look_up_one(payload.refs[0])
+        if not task["arxiv_id"]:
+            raise _api_error(403, "自己上传的文件引用了什么不外传", "refs_private")
+        return await _lookup(payload.refs)
 
     @app.get(
         "/api/task/{task_id}/refs/kept",
@@ -428,8 +487,6 @@ def register(app: FastAPI, deps: AppDeps) -> None:
     ) -> dict[str, Any]:
         return _kept_delete(deps, request, task_id, key)
 
-    # -------------------------------------------------- M4 Phase A：refs.bib
-
     @app.get("/api/task/{task_id}/refs.bib")
     async def refs_bib(request: Request, task_id: str) -> Response:
         """``.bib`` 导出：Lane A verbatim + Lane B 远端 + Lane C 合成。
@@ -438,5 +495,7 @@ def register(app: FastAPI, deps: AppDeps) -> None:
         ``?all=1`` 无视 kept 出全量。超 ``_MAX_REFS`` 截短 +
         ``X-Refs-Truncated``；远端降级数 ``X-Refs-Degraded`` + 文件头注释；
         ``?download=1`` 附 ``Content-Disposition``。绝不 502。
+
+        没有 arXiv 编号的任务跳过 Lane B，只有带 ``?online=1`` 时才联网补全。
         """
         return await _refs_bib(deps, request, task_id)

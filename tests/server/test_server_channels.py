@@ -9,19 +9,25 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import logging
 import os
 import stat
+import threading
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+from _locked import lock, unlock
 from pydantic import ValidationError
 
-from texlate import channels as ch
-from texlate.channels import probe as probe_mod
-from texlate.server.auth import routed_auth
-from texlate.xlat._dialects import ChatResult, Usage
-from texlate.xlat._errors import (
+from texlate.core.fs import UnreadableError
+from texlate.core.logging import RedactFilter
+from texlate.llm import channels as ch
+from texlate.llm.channels import probe as probe_mod
+from texlate.llm.gateway.client import DEFAULT_BASE_URL, DEFAULT_MODEL, PROVIDER_KEY_ENV
+from texlate.llm.gateway.dialects import ChatResult, Usage
+from texlate.llm.gateway.errors import (
     AuthError,
     BillingError,
     ChatError,
@@ -29,7 +35,7 @@ from texlate.xlat._errors import (
     EndpointNotFoundError,
     RetryableHTTPError,
 )
-from texlate.xlat.client import DEFAULT_BASE_URL, DEFAULT_MODEL, PROVIDER_KEY_ENV
+from texlate.server.auth import routed_auth
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -104,7 +110,10 @@ def store(tmp_path: Path) -> ch.ChannelStore:
 @pytest.fixture
 def fresh_cooldowns(monkeypatch: pytest.MonkeyPatch) -> ch.Cooldowns:
     """模块级 ``cooldowns`` 换成空表——冷却断言不被跨用例落戳污染。"""
+    from texlate.llm.channels import routing  # noqa: PLC0415
+
     cd = ch.Cooldowns()
+    monkeypatch.setattr(routing, "cooldowns", cd)
     monkeypatch.setattr(ch, "cooldowns", cd)
     return cd
 
@@ -196,6 +205,38 @@ class TestLoadSave:
         siblings = [p.name for p in store.path.parent.glob("channels-invalid-*.json")]
         assert len(siblings) == 1
         assert not store.path.exists()
+
+    def test_file_that_cannot_be_read_right_now_stays_in_place(
+        self, store: ch.ChannelStore
+    ) -> None:
+        """一时读不出来不是损坏：不挪走，也不写，恢复以后渠道和密钥都还在。"""
+        store.save([_channel("mine", api_key="k-test-1")])
+        lock(store.path)
+        for attempt in (store.load, lambda: store.save([_channel("new")])):
+            with pytest.raises(UnreadableError, match="翻译渠道的设置一时读不出来"):
+                attempt()
+        unlock(store.path)
+        (kept,) = store.load().channels
+        assert (kept.id, kept.api_key) == ("mine", "k-test-1")
+
+    @pytest.mark.parametrize("content", ["{bad json", '{"version": 99}'])
+    def test_trouble_is_logged_while_the_log_scrubber_reads_the_keys(
+        self, store: ch.ChannelStore, content: str
+    ) -> None:
+        """写日志前要脱敏，脱敏要读渠道里的密钥；这时再读一遍不能卡住。"""
+        handler = logging.StreamHandler(io.StringIO())
+        handler.addFilter(
+            RedactFilter(lambda: [c.api_key for c in store.load().channels])
+        )
+        logger = logging.getLogger("texlate.llm.channels.store")
+        logger.addHandler(handler)
+        store.path.write_text(content, encoding="utf-8")
+        reading = threading.Thread(target=store.load, daemon=True)
+        reading.start()
+        reading.join(5)
+        logger.removeHandler(handler)
+        assert not reading.is_alive()
+        assert "channels.json" in handler.stream.getvalue()
 
     def test_version_mismatch_kept(self, store: ch.ChannelStore) -> None:
         store.path.write_text(
@@ -373,15 +414,57 @@ class TestSaveRules:
         assert last is not None
         assert last.stage1.verdict == "ok"
 
-    def test_last_probe_dropped_on_channel_change(self, store: ch.ChannelStore) -> None:
+    @pytest.mark.parametrize(
+        "change", [{"api_key": "sk-rotated"}, {"base_url": "https://moved.test"}]
+    )
+    def test_results_dropped_when_service_changes(
+        self, store: ch.ChannelStore, change: dict[str, str]
+    ) -> None:
         store.save([_channel()])
         store.record_probe("ch-p1", _probe_report(key="sk-test-key"))
-        out = store.save([_channel(models=[_m("m1"), _m("m2")])])
+        out = store.save([_channel(**change)])
         assert _saved_channels(out)[0].last_probe is None
+
+    @pytest.mark.parametrize(
+        ("models", "kept"),
+        [
+            pytest.param([_m("m2"), _m("m1")], {"m1"}, id="加了一个又换了先后"),
+            pytest.param([{"model": "m1", "enabled": False}], {"m1"}, id="停用"),
+            pytest.param([_m("换个叫法", "m1")], {"换个叫法"}, id="只改界面上的名称"),
+            pytest.param([_m("m1", "other")], set(), id="发送时换了名称"),
+            pytest.param(
+                [{"model": "m1", "reasoning_effort": "high"}], set(), id="换了思考强度"
+            ),
+        ],
+    )
+    def test_results_kept_for_models_that_answer_the_same(
+        self, store: ch.ChannelStore, models: list[dict[str, Any]], kept: set[str]
+    ) -> None:
         store.save([_channel()])
         store.record_probe("ch-p1", _probe_report(key="sk-test-key"))
-        out = store.save([_channel(api_key="sk-rotated")])
-        assert _saved_channels(out)[0].last_probe is None
+        last = _saved_channels(store.save([_channel(models=models)]))[0].last_probe
+        assert last is not None
+        assert set(last.models) == kept
+
+    @pytest.mark.parametrize(
+        ("base_url", "tried_with"),
+        [
+            pytest.param("http://127.0.0.1:11434", "", id="本机服务不看密钥"),
+            pytest.param("https://api.deepseek.com", "sk-penv", id="密钥在环境变量里"),
+        ],
+    )
+    def test_results_kept_when_the_key_is_not_in_the_file(
+        self,
+        store: ch.ChannelStore,
+        clean_env: pytest.MonkeyPatch,
+        base_url: str,
+        tried_with: str,
+    ) -> None:
+        clean_env.setenv("DEEPSEEK_API_KEY", "sk-penv")
+        store.save([_channel(base_url=base_url, api_key="")])
+        store.record_probe("ch-p1", _probe_report(key=tried_with))
+        out = store.save([_channel(base_url=base_url, api_key="", name="改了名")])
+        assert _saved_channels(out)[0].last_probe is not None
 
 
 class TestRoute:
@@ -482,6 +565,30 @@ class TestRecordProbe:
         store.save([_channel(base_url="https://changed.test")])
         assert not store.record_probe(original.id, _probe_report(), expected=original)
         assert store.load().channels[0].last_probe is None
+
+    def test_renamed_or_moved_channel_keeps_inflight_probe(
+        self, store: ch.ChannelStore
+    ) -> None:
+        """测试期间改名、挪位置或停用，都不影响这次测试的结果。"""
+        store.save([_channel()])
+        original = store.load().channels[0]
+        store.save([_channel(name="改了名", priority=99, enabled=False)])
+        assert store.record_probe(original.id, _probe_report(), expected=original)
+        assert store.load().channels[0].last_probe is not None
+
+    def test_only_part_of_a_long_catalogue_is_stored(
+        self, store: ch.ChannelStore
+    ) -> None:
+        store.save([_channel()])
+        catalogue = [f"m{i}" for i in range(300)]
+        report = ch.ProbeReport.model_validate(_probe_report())
+        report.stage1.models = [*catalogue]
+        store.record_probe("ch-p1", report)
+        last = store.load().channels[0].last_probe
+        assert last is not None
+        assert last.stage1.models == catalogue[:50]
+        # 正在挑选的人拿到的仍是全部
+        assert report.stage1.models == catalogue
 
     def test_merge_stage1_only_keeps_models(self, store: ch.ChannelStore) -> None:
         """stage1-only 报告（获取模型径）不清空既有 stage2 verdict。"""
@@ -664,6 +771,69 @@ class TestCredentialLadder:
         key, src = ch.credential_for(_rec(api_key=""))
         assert (key, src) == ("", "none")
 
+    @pytest.mark.parametrize(
+        "base_url",
+        [
+            "http://127.0.0.1:11434/v1",
+            "http://localhost:1234",
+            "http://desk.tail1234.ts.net:8000",
+        ],
+    )
+    def test_nearby_service_needs_no_key(
+        self, base_url: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """本机与内网的服务多半不看密钥，什么都没填也算配好了。"""
+        for name in ("TEXLATE_API_KEY", "TEXLATE_GATEWAY_KEY"):
+            monkeypatch.delenv(name, raising=False)
+        key, src = ch.credential_for(
+            _rec(preset="custom", base_url=base_url, api_key="")
+        )
+        assert key
+        assert src == "keyless"
+
+    def test_gateway_and_named_variable_still_need_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """内建网关要密钥；指明了环境变量却没有设好，也不能当作不需要。"""
+        for name in ("TEXLATE_API_KEY", "TEXLATE_GATEWAY_KEY", "MY_KEY"):
+            monkeypatch.delenv(name, raising=False)
+        gateway = _rec(preset="gateway", base_url="http://127.0.0.1:3033", api_key="")
+        named = _rec(
+            preset="custom",
+            base_url="http://127.0.0.1:11434",
+            api_key="",
+            key_env="MY_KEY",
+        )
+        for rec in (gateway, named):
+            assert ch.credential_for(rec) == ("", "none")
+
+    @pytest.mark.parametrize(
+        ("base_url", "tried_with", "verdicts", "source"),
+        [
+            ("https://open.test/v1", "", ("ok", "usable"), "keyless"),
+            ("https://open.test/v1", "", ("ok", "auth_failed"), "none"),
+            ("http://127.0.0.1:8000", "", ("ok", "auth_failed"), "none"),
+            ("http://127.0.0.1:8000", "", ("auth_failed", "skipped"), "none"),
+            ("http://127.0.0.1:8000", "", ("unreachable", "skipped"), "keyless"),
+            # 带着密钥试的，说明不了空着行不行
+            ("http://127.0.0.1:8000", "sk-old", ("ok", "auth_failed"), "keyless"),
+            ("https://open.test/v1", "sk-old", ("ok", "usable"), "none"),
+        ],
+    )
+    def test_a_try_without_a_key_settles_it(
+        self,
+        clean_env: pytest.MonkeyPatch,  # noqa: ARG002 -- 不受本机环境变量影响
+        base_url: str,
+        tried_with: str,
+        verdicts: tuple[str, str],
+        source: str,
+    ) -> None:
+        """空着密钥试过，就按试的结果；没有就看地址。"""
+        report = _probe_report(key=tried_with)
+        report["stage1"]["verdict"], report["models"]["m1"]["verdict"] = verdicts
+        rec = _rec(base_url=base_url, api_key="", last_probe=report)
+        assert ch.credential_for(rec)[1] == source
+
     def test_key_env_for(self, store: ch.ChannelStore) -> None:
         store.save(
             [
@@ -778,6 +948,25 @@ class TestResolveRoute:
         assert r.channel.id == "ch-lo"
         assert r.wire_model == "wire-ds"
         assert r.api_key == "sk-lo"
+
+    def test_auto_passes_over_channels_without_a_key(
+        self,
+        store: ch.ChannelStore,
+        fresh_cooldowns: ch.Cooldowns,  # noqa: ARG002
+        clean_env: pytest.MonkeyPatch,  # noqa: ARG002 -- 不受本机环境变量影响
+    ) -> None:
+        """没有密钥的译不了，让给后面的；全都没有时仍取第一个，任务会说缺密钥。"""
+        first = _channel("ch-hi", priority=20, api_key="")
+        second = _channel("ch-lo", priority=10, base_url="https://api.openai.com")
+        store.save([first, second])
+        r = store.resolve_route()
+        assert r is not None
+        assert r.channel.id == "ch-lo"
+
+        store.save([first, {**second, "clear_credentials": True, "api_key": ""}])
+        r = store.resolve_route()
+        assert r is not None
+        assert (r.channel.id, r.key_source) == ("ch-hi", "none")
 
     def test_auto_fallback_first_enabled_model(
         self,

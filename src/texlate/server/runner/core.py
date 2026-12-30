@@ -18,20 +18,19 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from texlate.arxiv.cache import SourceCache
 from texlate.arxiv.unpack import UnpackError
-from texlate.channels import ChannelStore
 from texlate.compile.engine import InjectRejectError
 from texlate.core.config import translator_mode
-from texlate.export.common import ExportError
+from texlate.core.logging import scrub
+from texlate.formats.common import ExportError
+from texlate.llm.channels import ChannelStore
+from texlate.llm.gateway.client import AuthError, ChatError, RetryableHTTPError
 from texlate.pipeline.config import (
     BuildArtifacts,
     RouteRejectError,
     ShareRejectError,
     StageError,
-    front_matter_of,
-    row_json,
 )
-from texlate.pipeline.share import cache_key_for
-from texlate.server._common import published_input_root
+from texlate.pipeline.share import task_cache_key
 from texlate.server.auth import (
     env_base_url,
     env_model,
@@ -39,7 +38,7 @@ from texlate.server.auth import (
     resolve_auth,
     routed_auth,
 )
-from texlate.server.logredact import scrub
+from texlate.server.common import published_input_root
 from texlate.server.runner.other import run_doc_task, run_html_task, run_pdf_task
 from texlate.server.runner.state import (
     COMPILE_TIMEOUT,
@@ -57,8 +56,8 @@ from texlate.server.store import (
     TERMINAL_STATUSES,
     StalePublicationError,
     Store,
+    row_json,
 )
-from texlate.xlat.client import AuthError, ChatError, RetryableHTTPError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -66,15 +65,63 @@ if TYPE_CHECKING:
 
     from texlate.arxiv.fetch import Fetcher
     from texlate.compile.engine import Engine
+    from texlate.llm.translator import Translator
     from texlate.server.events import EventBus
     from texlate.server.store import RevisionInput
-    from texlate.xlat.pipeline import Translator
 
 log = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 _HEARTBEAT_S: Final = 15.0
 _STOP_DRAIN_TIMEOUT_S: Final = 10.0
+
+
+@dataclass(frozen=True, slots=True)
+class _ErrorSpec:
+    exc_types: tuple[type[Exception], ...]
+    status: str
+    code: str
+    retryable: bool = False
+    emit_error: bool = True
+    reject_at: str | None = None
+    msg_prefix: str = ""
+    use_reason: bool = False
+    fixed_message: str | None = None
+
+
+_STATIC_ERROR_SPECS: Final[tuple[_ErrorSpec, ...]] = (
+    _ErrorSpec((AuthError,), "fault", "provider_auth"),
+    _ErrorSpec(
+        (RouteRejectError,),
+        "partial",
+        "route_reject",
+        emit_error=False,
+        reject_at="route",
+        msg_prefix="route reject: ",
+        fixed_message="部分完成",
+    ),
+    _ErrorSpec(
+        (ShareRejectError,),
+        "partial",
+        "share_verify",
+        emit_error=False,
+        reject_at="share_verify",
+        msg_prefix="share verify: ",
+        fixed_message="部分完成",
+    ),
+    _ErrorSpec(
+        (InjectRejectError,),
+        "partial",
+        "inject_reject",
+        emit_error=False,
+        reject_at="inject",
+        msg_prefix="inject reject: ",
+        use_reason=True,
+        fixed_message="部分完成",
+    ),
+    _ErrorSpec((ExportError,), "fault", "unsupported_format"),
+    _ErrorSpec((UnpackError, ValueError, OSError), "fault", "parse"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,8 +188,6 @@ class TaskRunner:
             self.data_dir, secrets, channels_store=self.channels_store
         )
         return entry.reasoning_effort if entry is not None else ""
-
-    # ------------------------------------------------------------ 生命周期
 
     def start(self) -> None:
         """在当前事件循环上启动调度协程与心跳协程。"""
@@ -235,10 +280,8 @@ class TaskRunner:
                 cur = asyncio.current_task()
                 if cur is not None and cur.cancelling() > 0:
                     raise
-            except Exception:  # noqa: BLE001, S112
+            except Exception:  # noqa: BLE001, S112 -- 关停阶段尽力等待后台协程退出
                 continue
-
-    # ------------------------------------------------------------ 队列操作
 
     def enqueue(self, task_id: str, secrets: Secrets | None = None) -> None:
         """将任务 ID 推入执行队列。"""
@@ -319,8 +362,6 @@ class TaskRunner:
             tid == task_id for tid, _seq in self._retr_pending
         )
 
-    # ------------------------------------------------------------ 运行时公开接口（线程桥接、存储与事件推送）
-
     def on_loop(self, fn: Callable[..., _T], *args: object, **kw: object) -> _T:
         """确保回调在事件循环线程执行（工作线程通过 ``call_soon_threadsafe`` 投递）。"""
         if self._loop is None or threading.get_ident() == self._loop_tid:
@@ -330,7 +371,7 @@ class TaskRunner:
         def _run() -> None:
             try:
                 fut.set_result(fn(*args, **kw))
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001 -- 原样转交 Future 给工作线程调用方
                 fut.set_exception(e)
 
         self._loop.call_soon_threadsafe(_run)
@@ -374,15 +415,33 @@ class TaskRunner:
             self._src_cache = SourceCache(self.data_dir / "src-cache")
         return self._src_cache
 
-    def bind_resolved_cache_key(  # noqa: PLR0913
+    def cache_key_of(
+        self,
+        row: Mapping[str, Any],
+        secrets: Secrets,
+        base_id: str,
+        ver: int | None,
+    ) -> str:
+        """按任务行记着的模型、选项与配置，算这一版论文的缓存键。"""
+        return task_cache_key(
+            arxiv_id=base_id,
+            version=ver,
+            model=str(row["model"]),
+            target_lang=str(row["target_lang"]),
+            api_key=secrets.api_key,
+            source="html" if row["kind"] == "arxiv_html" else "eprint",
+            reasoning_effort=self.reasoning_effort_for(secrets),
+            options=row_json(row, "options_json"),
+            config=row_json(row, "config_json"),
+        )
+
+    def bind_resolved_cache_key(
         self,
         task_id: str,
         row: dict[str, Any],
         secrets: Secrets,
         base_id: str,
         ver: int | None,
-        *,
-        source: str = "eprint",
     ) -> None:
         """钉版后仅更新寻址，继续本任务的解析、翻译与发布，保留完整的可编辑状态。"""
         if row["published_rev"] or row["kind"] not in ("arxiv", "arxiv_html"):
@@ -390,20 +449,7 @@ class TaskRunner:
         stored = row.get("cache_key")
         if not stored:
             return
-        opts = row_json(row, "options_json")
-        effort = self.reasoning_effort_for(secrets)
-        resolved_key = cache_key_for(
-            arxiv_id=base_id,
-            version=ver,
-            model=str(row["model"]),
-            target_lang=str(row["target_lang"]),
-            api_key=secrets.api_key,
-            source=source,
-            front_matter=front_matter_of(opts),
-            reasoning_effort=effort,
-            options=opts,
-            config=row_json(row, "config_json"),
-        )
+        resolved_key = self.cache_key_of(row, secrets, base_id, ver)
         if resolved_key == stored:
             return
         try:
@@ -415,14 +461,22 @@ class TaskRunner:
         else:
             row["cache_key"] = resolved_key
 
-    # ------------------------------------------------------------ SSE 事件推送与产物发布
+    def _emit_if_active(
+        self, task_id: str, action: Callable[[], object], *, force: bool = False
+    ) -> None:
+        """在事件循环线程执行副作用；默认仅在非终态下触发。"""
+
+        def _do() -> None:
+            if not force and self.status_of(task_id) in TERMINAL_STATUSES:
+                return
+            action()
+
+        self.on_loop(_do)
 
     def emit_stage(self, task_id: str, stage: str, message: str, progress: int) -> None:
         """推进任务阶段并广播 ``stage`` 事件。"""
 
         def _do() -> None:
-            if self.status_of(task_id) in TERMINAL_STATUSES:
-                return
             self.store.transition(
                 task_id, stage, message=message, progress=progress, force=True
             )
@@ -437,30 +491,24 @@ class TaskRunner:
                 },
             )
 
-        self.on_loop(_do)
+        self._emit_if_active(task_id, _do)
 
     def emit_progress(self, task_id: str, value: int) -> None:
         """更新任务进度百分比（仅在非终态下写入）。"""
-
-        def _do() -> None:
-            if self.status_of(task_id) in TERMINAL_STATUSES:
-                return
-            self.store.tasks.update_fields(task_id, progress=value)
-
-        self.on_loop(_do)
+        self._emit_if_active(
+            task_id, lambda: self.store.tasks.update_fields(task_id, progress=value)
+        )
 
     def emit_log(
         self, task_id: str, line: str, api_key: str, *, force: bool = False
     ) -> None:
         """脱敏后推送 ``log`` 事件。"""
         clean = scrub(line, api_key)
-
-        def _do() -> None:
-            if not force and self.status_of(task_id) in TERMINAL_STATUSES:
-                return
-            self.bus.publish(task_id, "log", {"line": clean})
-
-        self.on_loop(_do)
+        self._emit_if_active(
+            task_id,
+            lambda: self.bus.publish(task_id, "log", {"line": clean}),
+            force=force,
+        )
 
     def emit_warning(
         self,
@@ -473,37 +521,33 @@ class TaskRunner:
     ) -> None:
         """脱敏后推送 ``warning`` 事件。"""
         clean = scrub(message, api_key)
-
-        def _do() -> None:
-            if not force and self.status_of(task_id) in TERMINAL_STATUSES:
-                return
-            self.bus.publish(task_id, "warning", {"code": code, "message": clean})
-
-        self.on_loop(_do)
+        self._emit_if_active(
+            task_id,
+            lambda: self.bus.publish(
+                task_id, "warning", {"code": code, "message": clean}
+            ),
+            force=force,
+        )
 
     def emit_logfix(self, task_id: str, report: dict[str, Any], api_key: str) -> None:
         """脱敏后推送 ``logfix`` 完成事件。"""
         clean = scrub_deep(report, api_key)
-
-        def _do() -> None:
-            if self.status_of(task_id) in TERMINAL_STATUSES:
-                return
-            self.bus.publish(task_id, "logfix", {"phase": "done", **clean})
-
-        self.on_loop(_do)
+        self._emit_if_active(
+            task_id,
+            lambda: self.bus.publish(task_id, "logfix", {"phase": "done", **clean}),
+        )
 
     def emit_fixloop(self, task_id: str, cell: dict[str, Any], api_key: str) -> None:
         """脱敏后推送 ``fixloop`` 完成事件。"""
         clean = scrub_deep(cell, api_key)
+        self._emit_if_active(
+            task_id,
+            lambda: self.bus.publish(
+                task_id, "fixloop", {"phase": "done", "cell": clean}
+            ),
+        )
 
-        def _do() -> None:
-            if self.status_of(task_id) in TERMINAL_STATUSES:
-                return
-            self.bus.publish(task_id, "fixloop", {"phase": "done", "cell": clean})
-
-        self.on_loop(_do)
-
-    def publish_artifacts_atomic(  # noqa: PLR0913
+    def publish_artifacts_atomic(  # noqa: PLR0913 -- 原子发布修订版显式参数面
         self,
         task_id: str,
         rev: int,
@@ -557,7 +601,7 @@ class TaskRunner:
 
         self.on_loop(_commit)
 
-    def finish_terminal(  # noqa: PLR0913
+    def finish_terminal(  # noqa: PLR0913 -- 终态推进与事件广播显式参数面
         self,
         task_id: str,
         row: Mapping[str, Any],
@@ -614,10 +658,9 @@ class TaskRunner:
                 "status": status,
                 "artifacts": artifact_urls(self.store, task_id),
                 "stats": stats,
+                "published_rev": int(cur_row.get("published_rev") or 0),
             },
         )
-
-    # ------------------------------------------------------------ dispatcher
 
     def _pop_queued_count(self, task_id: str) -> None:
         remaining = self._queued_counts.get(task_id, 0) - 1
@@ -649,7 +692,7 @@ class TaskRunner:
             log.exception("active %s raised during stop drain", label)
 
     async def _dispatch_loop(self) -> None:
-        assert self._queue is not None  # noqa: S101
+        assert self._queue is not None  # noqa: S101 -- start() 已初始化队列
         while True:
             item = await self._queue.get()
             item_tid = item.task_id if isinstance(item, _RetranslateJob) else item
@@ -777,9 +820,7 @@ class TaskRunner:
             with contextlib.suppress(Exception):
                 self.store.tasks.heartbeat(cur[0])
 
-    # ------------------------------------------------------------ top-level task execution
-
-    async def _execute_task(  # noqa: C901, PLR0912, PLR0915 -- task kind & error router
+    async def _execute_task(  # noqa: C901 -- task kind & error router
         self,
         task_id: str,
         row: dict[str, Any],
@@ -829,36 +870,48 @@ class TaskRunner:
             raise
         except StalePublicationError as e:
             log.info("discarding %s", e)
-        except StageError as e:
-            clean = scrub(str(e), secrets.api_key)
+        except Exception as e:
+            if not self._handle_mapped_error(task_id, row, e, secrets.api_key):
+                log.exception("task %s crashed", task_id)
+                clean = scrub(f"{type(e).__name__}: {e}", secrets.api_key)
+                self.finish_terminal(
+                    task_id,
+                    row,
+                    "fault",
+                    err={"code": "internal", "message": clean, "retryable": True},
+                    message=clean,
+                    emit_error=True,
+                    progress=None,
+                )
+
+    def _handle_mapped_error(
+        self,
+        task_id: str,
+        row: Mapping[str, Any],
+        exc: Exception,
+        api_key: str,
+    ) -> bool:
+        """按声明式错误映射表将已知任务异常收敛为终态；未命中返回 ``False``。"""
+        if isinstance(exc, StageError):
+            clean = scrub(str(exc), api_key)
             self.finish_terminal(
                 task_id,
                 row,
                 "fault",
-                err={"code": e.code, "message": clean, "retryable": e.retryable},
+                err={"code": exc.code, "message": clean, "retryable": exc.retryable},
                 message=clean,
                 emit_error=True,
-                stage=e.stage,
+                stage=exc.stage,
                 progress=None,
             )
-        except AuthError as e:
-            clean = scrub(str(e), secrets.api_key)
-            self.finish_terminal(
-                task_id,
-                row,
-                "fault",
-                err={"code": "provider_auth", "message": clean, "retryable": False},
-                message=clean,
-                emit_error=True,
-                progress=None,
-            )
-        except RetryableHTTPError as e:
+            return True
+        if isinstance(exc, RetryableHTTPError):
             code = (
                 "provider_rate"
-                if e.status == HTTPStatus.TOO_MANY_REQUESTS
+                if exc.status == HTTPStatus.TOO_MANY_REQUESTS
                 else "provider_timeout"
             )
-            clean = scrub(str(e), secrets.api_key)
+            clean = scrub(str(exc), api_key)
             self.finish_terminal(
                 task_id,
                 row,
@@ -868,8 +921,42 @@ class TaskRunner:
                 emit_error=True,
                 progress=None,
             )
-        except ChatError as e:
-            clean = scrub(str(e), secrets.api_key)
+            return True
+        for spec in _STATIC_ERROR_SPECS:
+            if isinstance(exc, spec.exc_types):
+                raw_msg = (
+                    exc.reason
+                    if spec.use_reason and isinstance(exc, InjectRejectError)
+                    else str(exc)
+                )
+                err_msg = (
+                    f"{spec.msg_prefix}{raw_msg}"
+                    if spec.msg_prefix
+                    else scrub(raw_msg, api_key)
+                )
+                err: dict[str, Any] = {
+                    "code": spec.code,
+                    "message": err_msg,
+                    "retryable": spec.retryable,
+                }
+                if spec.reject_at is not None:
+                    err["reject_at"] = spec.reject_at
+                self.finish_terminal(
+                    task_id,
+                    row,
+                    spec.status,
+                    err=err,
+                    message=(
+                        spec.fixed_message
+                        if spec.fixed_message is not None
+                        else err_msg
+                    ),
+                    emit_error=spec.emit_error,
+                    progress=None,
+                )
+                return True
+        if isinstance(exc, ChatError):
+            clean = scrub(str(exc), api_key)
             self.finish_terminal(
                 task_id,
                 row,
@@ -877,92 +964,14 @@ class TaskRunner:
                 err={
                     "code": "provider_error",
                     "message": clean,
-                    "retryable": e.retryable,
+                    "retryable": exc.retryable,
                 },
                 message=clean,
                 emit_error=True,
                 progress=None,
             )
-        except RouteRejectError as e:
-            self.finish_terminal(
-                task_id,
-                row,
-                "partial",
-                err={
-                    "code": "route_reject",
-                    "message": f"route reject: {e}",
-                    "retryable": False,
-                    "reject_at": "route",
-                },
-                message="部分完成",
-                progress=None,
-            )
-        except ShareRejectError as e:
-            self.finish_terminal(
-                task_id,
-                row,
-                "partial",
-                err={
-                    "code": "share_verify",
-                    "message": f"share verify: {e}",
-                    "retryable": False,
-                    "reject_at": "share_verify",
-                },
-                message="部分完成",
-                progress=None,
-            )
-        except InjectRejectError as e:
-            self.finish_terminal(
-                task_id,
-                row,
-                "partial",
-                err={
-                    "code": "inject_reject",
-                    "message": f"inject reject: {e.reason}",
-                    "retryable": False,
-                    "reject_at": "inject",
-                },
-                message="部分完成",
-                progress=None,
-            )
-        except ExportError as e:
-            clean = scrub(str(e), secrets.api_key)
-            self.finish_terminal(
-                task_id,
-                row,
-                "fault",
-                err={
-                    "code": "unsupported_format",
-                    "message": clean,
-                    "retryable": False,
-                },
-                message=clean,
-                emit_error=True,
-                progress=None,
-            )
-        except (UnpackError, ValueError, OSError) as e:
-            clean = scrub(str(e), secrets.api_key)
-            self.finish_terminal(
-                task_id,
-                row,
-                "fault",
-                err={"code": "parse", "message": clean, "retryable": False},
-                message=clean,
-                emit_error=True,
-                progress=None,
-            )
-        except Exception as e:
-            log.exception("task %s crashed", task_id)
-            clean = scrub(f"{type(e).__name__}: {e}", secrets.api_key)
-            self.finish_terminal(
-                task_id,
-                row,
-                "fault",
-                err={"code": "internal", "message": clean, "retryable": True},
-                message=clean,
-                emit_error=True,
-                progress=None,
-            )
+            return True
+        return False
 
 
 __all__ = ["TaskRunner"]

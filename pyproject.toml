@@ -23,6 +23,7 @@ dependencies = [
   "fastapi>=0.115",
   "httpx>=0.28",
   "lxml>=5",
+  "pikepdf>=10.20.0",
   "pypdf>=5.0",
   "python-docx>=1.2.0",
   "python-multipart>=0.0.9",
@@ -30,6 +31,8 @@ dependencies = [
   "rich>=13",
   "sse-starlette>=2.1",
   "typer>=0.12",
+  # Windows 不带时区数据，今日要按美东时间算 arXiv 几点公布新论文
+  "tzdata>=2026.1; sys_platform == 'win32'",
   "uvicorn>=0.30",
 ]
 
@@ -51,6 +54,10 @@ dev = [
   # 缺席时静默走 pypdf 兜底面、occ["text"] 归一口径不同。
   "pymupdf>=1.24",
 ]
+
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple"
+default = true
 
 # 全仓 src/texlate 达成 ty@0.0.82 0 诊断基线（exclude 永久清空，CI 钉死）。
 [tool.ty.src]
@@ -82,6 +89,7 @@ markers = [
   # 快环 -m "not slow and not integration"：重构迭代期只跑纯单元面
   "slow: 走 corpus/重产物数据的全量扫描用例（gitignored 数据层在场才跑）",
   "integration: 依赖外部工具/网络/真进程的用例（xelatex/kpsewhich/sh/网关/sidecar）",
+  "fuzz: randomized property/fuzz tests",
 ]
 
 [build-system]

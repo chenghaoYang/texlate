@@ -39,7 +39,7 @@ phase-partial = Partially completed
 phase-fault = Failed
 phase-cancelled = Cancelled
 phase-interrupted = Interrupted
-phase-needs_auth = Authorization needed
+phase-needs_auth = Key needed
 
 # Item-pane task section (modules/taskpane.ts) — empty state + header count.
 taskpane-empty = No translation tasks yet.
@@ -50,7 +50,7 @@ flow-done = Translation finished — PDF attached to the item.
 flow-done-missing = Translation finished — PDF attached; not produced: { $kinds }
 flow-partial-warn = Task finished partially — some segments may be untranslated.
 flow-already-translated = Already translated — use "Open in Reader" to view it.
-flow-needs-auth = The server requires sign-in — opening { $serverUrl } to authorize.
+flow-needs-auth = No model service is set up yet — opening settings at { $serverUrl } so you can enter a key.
 flow-attach-failed = Could not attach the translated PDF: { $detail }
 flow-batch-summary = { $failed ->
     [0] Batch finished: all { $total } items translated.

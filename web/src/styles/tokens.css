@@ -1,0 +1,224 @@
+/* 设计 token：字号、间距、圆角、材质、投影与动效。用法与取值依据见
+   docs/dev/design-system.md。颜色仍由各色板提供（base.css、collections.css），
+   这里只从它们派生，因此新增色板无须改动本文件。 */
+
+:root {
+    /* ---------- 字号/行高 ----------
+       与 font 简写连用：font: 600 var(--text-title) var(--font-title)。
+       字号取自 macOS 文字样式与 App Store，行高按多行中文放宽。
+       系统字体会随字号自动收字距，任何级别都不要再加 letter-spacing。 */
+    --text-caption: 11px/15px;
+    --text-note: 12px/17px;
+    --text-body: 13px/19px;
+    --text-lead: 15px/22px;
+    --text-headline: 17px/24px;
+    --text-title: 22px/29px;
+    --text-title-lg: 26px/34px;
+    --text-large: 34px/42px;
+    --text-display: 44px/54px;
+
+    /* 编辑类标题：素白色板用系统黑体，纸面系色板用衬线（collections 里覆盖） */
+    --font-title: var(--font-ui);
+    /* 论文原题与引文。ui-serif 在苹果系统上是 New York */
+    --font-paper: ui-serif, "New York", "Songti SC", Georgia, serif;
+    --font-mono:
+        ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    /* 长文正文，由阅读排版设置改写 */
+    --font-read: var(--font-paper);
+
+    /* ---------- 间距 ---------- */
+    --gap-1: 4px;
+    --gap-2: 8px;
+    --gap-3: 12px;
+    --gap-4: 16px;
+    --gap-5: 20px;
+    --gap-6: 28px;
+    --gap-7: 40px;
+    --gap-8: 60px;
+
+    /* 页面：左右留白随窗口变化，内容封顶后居中。
+       以图为主的页面（今日、论文库封面）给 main 加 .wide 放宽上限。
+       两侧实际留白 --page-inset 在 main 上算出，见 ui.css */
+    --page-x: clamp(20px, 3.2vw, 40px);
+    --page-max: 1240px;
+    /* 页头工具栏高度；侧栏收起时左侧要给红绿灯让位，由外壳改写 */
+    --bar-height: 52px;
+    --window-leading: 0px;
+
+    /* ---------- 圆角 ----------
+       同心：内层圆角 = max(6px, 外层圆角 − 两者间距)。
+       window 是 macOS 27 窗口与系统面板的实测值，只用于贴着窗口角的元素。 */
+    --radius-xs: 5px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-card: 17px;
+    --radius-sheet: 18px;
+    --radius-window: 16px;
+    --radius-pill: 999px;
+
+    /* ---------- 控件高度：AppKit 的 regular / large / extraLarge 三档 ---------- */
+    --control-sm: 24px;
+    --control: 28px;
+    --control-lg: 36px;
+
+    /* ---------- 动效 ----------
+       由 motion/spring.ts 在启动时写入「时长 缓动」，用法：
+       transition: transform var(--spring-snappy)。此处是脚本运行前的近似值。 */
+    --spring-quick: 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    --spring-smooth: 0.6s cubic-bezier(0.22, 0.8, 0.2, 1);
+    --spring-snappy: 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.03);
+    --spring-bouncy: 0.7s cubic-bezier(0.2, 1.2, 0.3, 1);
+    --fade: 0.16s ease-out;
+
+    /* 文字压在图上时的保护层：配合 --veil-mask 向上化开 */
+    --veil: blur(34px) brightness(0.95) saturate(1.6) contrast(1.1);
+    --veil-mask: linear-gradient(
+        0deg,
+        #000 40%,
+        rgb(0 0 0 / 0.8) 70%,
+        rgb(0 0 0 / 0.4) 86%,
+        transparent
+    );
+}
+
+/* ---------- 随深浅变的几组 ----------
+   界面里的一块也可以自带深浅：给出自己的 --ink 和 --panel，与界面一深一浅时再写上
+   data-theme。例如阅读器里压在深色纸面上的工具栏（.on-paper）。 */
+
+:root,
+[data-theme],
+.on-paper {
+    --hairline: color-mix(in srgb, var(--ink) 11%, transparent);
+    /* 键盘焦点环，全站只有这一种 */
+    --ring: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+
+    /* 材质：只给浮在内容之上的导航与面板 */
+    --glass: color-mix(in srgb, var(--panel) 68%, transparent);
+    --glass-thick: color-mix(in srgb, var(--panel) 84%, transparent);
+    --glass-filter: blur(24px) saturate(1.8);
+}
+
+:root,
+[data-theme="light"] {
+    /* ---------- 强调色 ----------
+       素白色板用系统蓝；其余色板用自己的交互色，见文件末尾。
+       accent 用于填充与图形，accent-text 用于文字，accent-ink 是填充上的字色。 */
+    --accent: #007aff;
+    --accent-text: #0067d9;
+    --accent-ink: #fff;
+    --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
+
+    /* ---------- 填充：叠在任何底色上都成立的中性灰 ---------- */
+    --fill-1: rgb(120 120 128 / 0.2);
+    --fill-2: rgb(120 120 128 / 0.14);
+    --fill-3: rgb(118 118 128 / 0.1);
+    --fill-4: rgb(116 116 128 / 0.06);
+
+    /* ---------- 投影：1 用于内容卡片，2 用于浮层与菜单，3 只给模态面板。
+       边缘靠 0.5px 细线交代，不靠加深阴影。 ---------- */
+    --lift-1: 0 0 0 0.5px rgb(0 0 0 / 0.05), 0 3px 9px rgb(0 0 0 / 0.08);
+    --lift-2: 0 0 0 0.5px rgb(0 0 0 / 0.07), 0 3px 20px rgb(0 0 0 / 0.12);
+    --lift-3: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 24px 70px rgb(0 0 0 / 0.26);
+    /* 纸张：封面与页图专用，贴着桌面的近影加一层柔影 */
+    --lift-paper:
+        0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.08),
+        0 8px 18px -4px rgb(0 0 0 / 0.2);
+
+    --glass-edge:
+        inset 0 0 0 0.5px rgb(255 255 255 / 0.6),
+        inset 0 1px 0 rgb(255 255 255 / 0.55), 0 0 0 0.5px rgb(0 0 0 / 0.09);
+    --scrim: rgb(0 0 0 / 0.22);
+
+    /* 主题色配方：色相由元素的 --hue 给出，亮度与彩度统一，八种色相一样醒目 */
+    --hue-mark: 0.59 0.16;
+    --hue-ink: 0.44 0.13;
+    --hue-wash: 0.965 0.022;
+    --hue-deep: 0.36 0.1;
+
+    /* 长文的正文多粗 */
+    --body-weight: var(--type-weight, 400);
+}
+
+[data-theme="dark"] {
+    --accent: #0a84ff;
+    --accent-text: #4ea3ff;
+    --accent-ink: #fff;
+    --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+
+    --fill-1: rgb(120 120 128 / 0.36);
+    --fill-2: rgb(120 120 128 / 0.28);
+    --fill-3: rgb(118 118 128 / 0.22);
+    --fill-4: rgb(116 116 128 / 0.14);
+
+    /* 深色里阴影几乎看不见，层次改由更亮的面与顶部一线高光表达 */
+    --lift-1:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.09),
+        0 0 0 0.5px rgb(255 255 255 / 0.06), 0 3px 9px rgb(0 0 0 / 0.24);
+    --lift-2:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.12),
+        0 0 0 0.5px rgb(255 255 255 / 0.09), 0 6px 26px rgb(0 0 0 / 0.42);
+    --lift-3:
+        inset 0 0.5px 0 rgb(255 255 255 / 0.16),
+        0 0 0 0.5px rgb(255 255 255 / 0.12), 0 24px 70px rgb(0 0 0 / 0.6);
+    --lift-paper:
+        0 0 0 0.5px rgb(255 255 255 / 0.1), 0 8px 18px -4px rgb(0 0 0 / 0.55);
+    --glass-edge:
+        inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
+        inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.4);
+    --scrim: rgb(0 0 0 / 0.5);
+
+    --hue-mark: 0.69 0.15;
+    --hue-ink: 0.84 0.09;
+    --hue-wash: 0.27 0.035;
+    --hue-deep: 0.3 0.07;
+
+    /* 深底上的浅色字显得粗，换细一点的 */
+    --body-weight: var(--type-weight-night, 400);
+}
+
+/* 纸面系色板：标题沿用衬线，强调色取色板自己的交互色 */
+:root:not([data-palette="studio"]) {
+    --font-title: var(--font-serif);
+    --accent: var(--cinnabar);
+    --accent-text: var(--cinnabar);
+    --accent-ink: var(--on-accent);
+}
+
+/* 带主题色的元素：行内写 --hue，子元素取下面四种用途色。
+   mark 用于图形与大色块，ink 用于文字，wash 用于底色，deep 用于深底。 */
+.hued {
+    --theme: oklch(var(--hue-mark) var(--hue, 255));
+    --theme-ink: oklch(var(--hue-ink) var(--hue, 255));
+    --theme-wash: oklch(var(--hue-wash) var(--hue, 255));
+    --theme-deep: oklch(var(--hue-deep) var(--hue, 255));
+}
+
+@media (prefers-contrast: more) {
+    :root[data-palette="studio"] {
+        --accent: #0040dd;
+        --accent-text: #0040dd;
+    }
+    :root[data-palette="studio"][data-theme="dark"] {
+        --accent: #409cff;
+        --accent-text: #6bb3ff;
+        --accent-ink: #000;
+    }
+    :root,
+    [data-theme],
+    .on-paper {
+        --hairline: color-mix(in srgb, var(--ink) 34%, transparent);
+        --glass: var(--panel);
+        --glass-thick: var(--panel);
+        --glass-filter: none;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root,
+    [data-theme],
+    .on-paper {
+        --glass: var(--panel);
+        --glass-thick: var(--panel);
+        --glass-filter: none;
+    }
+}

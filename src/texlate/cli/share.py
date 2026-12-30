@@ -12,21 +12,17 @@ from urllib.parse import quote
 import typer
 
 from texlate.arxiv.fetch import normalize_arxiv_id
-from texlate.cli._common import _CLI_FILE, _CLI_PATH, _is_dir, _is_file, app
+from texlate.cli.common import _CLI_FILE, _CLI_PATH, _is_dir, _is_file, app
 from texlate.core.fs import data_root
-from texlate.pipeline.config import (
-    front_matter_of,
-    resolve_glossary_layers,
-    row_json,
-)
+from texlate.pipeline.config import resolve_glossary_layers
 from texlate.pipeline.share import (
     KEY_PART_FIELDS,
     ShareError,
-    cache_key_for,
     cache_scope,
     glossary_content_hash,
     pack_share,
     share_manifest,
+    task_cache_key,
     unpack_share,
 )
 
@@ -41,12 +37,16 @@ share_app = typer.Typer(
 app.add_typer(share_app, name="share")
 
 
-def _share_data_root(data_dir: Path | None) -> Path:
-    """数据根：``--data-dir`` > ``TEXLATE_DATA_DIR`` > ``~/.texlate``。
+def _row_json(row: Mapping[str, Any], key: str) -> dict[str, Any]:
+    try:
+        data = json.loads(str(row.get(key) or "{}"))
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
-    与 ``settings.data_dir()`` 同序但**不 mkdir**——pack 是只读定位，
-    找不到库由调用方报错，不为查询副作用建目录。
-    """
+
+def _share_data_root(data_dir: Path | None) -> Path:
+    """定位数据根（只读，不创建目录）。"""
     if data_dir is not None:
         return data_dir.expanduser()
     return data_root()
@@ -60,8 +60,7 @@ def _share_task_dir(arg: str, data_dir: Path | None) -> Path:
     if arg.startswith("t_"):
         tasks_root = _share_data_root(data_dir) / "tasks"
         cand = tasks_root / arg
-        # arg 是任务 id 定位键不是路径段——resolve 后必须落 tasks/ 直子级，
-        # 否则 t_x/../../x 形态借 is_dir 解析穿出仓
+        # resolve 后须仍在 tasks/ 直子级，防 t_x/../../x 逃逸。
         if _is_dir(cand) and cand.resolve().parent == tasks_root.resolve():
             return cand
         typer.echo(f"任务目录不存在: {cand}", err=True)
@@ -88,11 +87,7 @@ def _share_db(task_dir: Path, data_dir: Path | None) -> Path | None:
 
 
 def _share_row(db: Path, task_id: str) -> dict[str, Any] | None:
-    """只读开库取任务行——不走 ``Store.open()``（它有 DDL/迁移写副作用）。
-
-    库文件在场但非 sqlite/缺 tasks 表 → ``sqlite3.Error`` 归一干净报错
-    （不抛 traceback）。
-    """
+    """只读打开 ``texlate.db`` 查询任务行（避免 ``Store.open()`` 触发 DDL 写副作用）。"""
     try:
         conn = sqlite3.connect(f"file:{quote(str(db), safe='/')}?mode=ro", uri=True)
         try:
@@ -135,15 +130,7 @@ def _share_verify_pipeline(  # noqa: PLR0913, PLR0917 -- 键材料组与 manifes
     lang: str,
     options: Mapping[str, Any],
 ) -> None:
-    """``cache_key`` 重算交叉验证——证明产物确实出自当前 ``PIPELINE_VERSION``。
-
-    任务行 ``arxiv_id`` 存的是 resolved 钉版，而 ``cache_key_for`` 进键的是
-    **请求时**版本（钉版请求 → ver、latest 请求 → None），两种形态都试。
-    ``TEXLATE_CACHE_SCOPE=per_key`` 时材料含凭证指纹，无 key 无法重算 →
-    降级为 stderr 告警（不阻断）。``options`` = 任务 options_json 反序列化
-    ——``front_matter``（``|fm:``）与 ``source``（``|src:``）都是键成分，
-    重算必须同料。
-    """
+    """交叉验证 ``cache_key`` 与当前 ``PIPELINE_VERSION``（``per_key`` 模式降级告警）。"""
     stored = str(row.get("cache_key") or "")
     if not stored:
         return
@@ -154,23 +141,14 @@ def _share_verify_pipeline(  # noqa: PLR0913, PLR0917 -- 键材料组与 manifes
             err=True,
         )
         return
-    fm = front_matter_of(options)
-    # ``source`` 同料进键（routers/tasks enqueue 同式）——html 任务的键带
-    # ``|src:html`` 成分，漏传则重算恒为 eprint 形、html 产物全被拒。
-    # 注意 key_parts/manifest 尚无 source 组分（异源包寻址待 share 层扩位）。
-    source = str(options.get("source") or "eprint")
-    effort = str(options.get("reasoning_effort") or "")
     expect = {
-        cache_key_for(
+        task_cache_key(
             arxiv_id=base,
             version=v,
             model=model,
             target_lang=lang,
-            source=source,
-            front_matter=fm,
-            reasoning_effort=effort,
             options=options,
-            config=row_json(row, "config_json"),
+            config=_row_json(row, "config_json"),
         )
         for v in (ver, None)
     }
@@ -186,16 +164,8 @@ def _share_verify_pipeline(  # noqa: PLR0913, PLR0917 -- 键材料组与 manifes
 def _share_glossary_hash(
     task_dir: Path, cfg: Mapping[str, Any], options: Mapping[str, Any]
 ) -> str:
-    """``glossary_hash`` 组分：无自定义术语表层 → ``""``；有层则各层文件 sha256 复合。
-
-    内置/分类默认层随 ``pipeline_ver`` 走不进指纹；自定义层 = 配置的
-    glossary 路径（缺省 ``~/.texlate/glossary.yaml`` 若存在）+ 论文级
-    ``base/glossary.local.yaml``。配置路径已死 → ShareError——宁缺不
-    串桶，错标 ``""`` 会把自定义译文混进默认池。指纹口径（层序/复合/
-    读失败策略）单源在 ``share.glossary_content_hash``——此处仅保留
-    CLI 侧解析策略（``expanduser`` 直收绝对/相对路径、死径即拒）。
-    """
-    from texlate.xlat.glossary import (  # noqa: PLC0415 -- share 子命令局部依赖
+    """计算自定义术语表层 SHA-256 指纹（显式配置路径不可读则抛 ``ShareError``）。"""
+    from texlate.llm.terms.glossary import (  # noqa: PLC0415 -- share 子命令局部依赖
         _default_user_path,
     )
 
@@ -307,13 +277,7 @@ def share_pack(
         typer.Option("--contributor", help="manifest 贡献者标识（缺省匿名 c-<16hex>）"),
     ] = None,
 ) -> None:
-    """本地任务产物 → ``{share_key}.share.zip``（opt-in 分享到社区缓存的第一步）。
-
-    key_parts 七组分来源：``arxiv_id``/``version`` 取任务行钉版形
-    （worker fetch 后落 ``{id}v{N}``）、``model``/``target_lang`` 取任务行、
-    ``prompt_ver``/``pipeline_ver`` 取本装管线常量、``glossary_hash`` 由
-    自定义术语表层内容派生——取不到一律显式报错，不编造进键。
-    """
+    """将本地任务产物打包为 ``{share_key}.share.zip``。"""
     task_dir = _share_task_dir(task, data_dir)
     db = _share_db(task_dir, data_dir)
     if db is None:
@@ -328,10 +292,10 @@ def share_pack(
         typer.echo(f"任务行不在库中: {task_dir.name} @ {db}", err=True)
         raise typer.Exit(1)
     base, ver, model, lang = _share_fields(row)
-    opts = row_json(row, "options_json")
+    opts = _row_json(row, "options_json")
     # options 解析先于 verify——``front_matter`` 是 cache_key 组分，重算同料
     _share_verify_pipeline(row, base, ver, model, lang, opts)
-    cfg = row_json(row, "config_json")
+    cfg = _row_json(row, "config_json")
     try:
         manifest = share_manifest(
             arxiv_base=base,
@@ -391,12 +355,7 @@ def share_unpack(
         ),
     ] = None,
 ) -> None:
-    """``.share.zip`` → 校验解包 + 打印 manifest 摘要。
-
-    只机械校验格式/share_key 自洽/逐产物 sha256 对账——译文可信度由
-    消费端重跑 splice/validate/compile 保证（2026-09-16-shared-cache.md §5 信任
-    模型），本命令不解语义无信任。
-    """
+    """校验并解包 ``.share.zip``，打印 manifest 摘要。"""
     stem = bundle.name.removesuffix(".share.zip")
     if not stem or stem == bundle.name:
         stem = bundle.stem

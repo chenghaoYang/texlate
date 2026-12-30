@@ -1,4 +1,4 @@
-r"""L0 文本工具单源 —— CJK 码点判定、JSONL 串行追加与 Secret 脱敏模式表。"""
+r"""L0 文本工具单源 —— CJK 码点判定、JSONL 串行追加、技术负载判定与 Secret 脱敏。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from bisect import bisect_right
 from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
 try:
@@ -19,37 +19,65 @@ except ImportError:  # 无 fcntl 平台（win 等）→ 追加写退化为无锁
 __all__ = [
     "CJK_RANGES",
     "CJK_RX",
+    "JSON_FENCE_RX",
     "SECRET_LOG_PATTERNS",
     "SECRET_PATTERNS",
-    "_CJK_LOS",
-    "_CJK_MERGED",
-    "_in_ranges",
-    "_merge_ranges",
+    "TECH_CHAR_RX",
     "append_jsonl",
+    "apply_edits",
+    "in_ranges",
     "is_cjk_cp",
+    "merge_intervals",
+    "scrub",
+    "technical_payload",
 ]
 
 
-# ---------------------------------------------------------------- 排序区间 bisect
-def _merge_ranges(
-    ranges: Iterable[tuple[int, int]],
-) -> tuple[tuple[int, int], ...]:
-    """区间列 → 排序不相交面（相邻并入）——bisect 单候选判定前提。"""
-    out: list[list[int]] = []
-    for lo, hi in sorted(ranges):
-        if out and lo <= out[-1][1] + 1:
-            out[-1][1] = max(out[-1][1], hi)
+# ---------------------------------------------------------------- 排序区间与编辑回放
+def merge_intervals(
+    intervals: Iterable[tuple[int, int]],
+    *,
+    gap: int = 0,
+) -> list[tuple[int, int]]:
+    """合并排序后的重叠/相邻区间（半开区间用 ``gap=0``，闭整数区间用 ``gap=1``）。"""
+    ivs = sorted(intervals)
+    if not ivs:
+        return []
+    out = [ivs[0]]
+    for a, b in ivs[1:]:
+        pa, pb = out[-1]
+        if a <= pb + gap:
+            out[-1] = (pa, max(pb, b))
         else:
-            out.append([lo, hi])
-    return tuple((p[0], p[1]) for p in out)
+            out.append((a, b))
+    return out
 
 
-def _in_ranges(
+def in_ranges(
     cp: int, los: tuple[int, ...], merged: tuple[tuple[int, int], ...]
 ) -> bool:
     """``any(lo <= cp <= hi)`` 的 bisect 版——``merged`` 须排序不相交。"""
     i = bisect_right(los, cp) - 1
     return i >= 0 and cp <= merged[i][1]
+
+
+def apply_edits(
+    text: str,
+    edits: Sequence[tuple[int, int, str]],
+    *,
+    preserve_lines: bool = False,
+) -> str:
+    """逆序回放 ``(start, end, replacement)`` 编辑列表；``preserve_lines=True`` 时补回被删换行以保行号。"""
+    if not edits:
+        return text
+    for start, end, repl in sorted(edits, reverse=True):
+        out = repl
+        if preserve_lines:
+            newlines = text[start:end].count("\n") - repl.count("\n")
+            if newlines > 0:
+                out += "\n" * newlines
+        text = text[:start] + out + text[end:]
+    return text
 
 
 # ---------------------------------------------------------------- CJK 码点面
@@ -69,13 +97,13 @@ CJK_RX: Final = re.compile(
     + "]"
 )
 
-_CJK_MERGED: Final = _merge_ranges(CJK_RANGES)
+_CJK_MERGED: Final = tuple(merge_intervals(CJK_RANGES, gap=1))
 _CJK_LOS: Final = tuple(lo for lo, _ in _CJK_MERGED)
 
 
 def is_cjk_cp(cp: int) -> bool:
     """码点是否落在 ``CJK_RANGES``（``Missing character:`` 码点判定用）。"""
-    return _in_ranges(cp, _CJK_LOS, _CJK_MERGED)
+    return in_ranges(cp, _CJK_LOS, _CJK_MERGED)
 
 
 # ---------------------------------------------------------------- JSONL 串行追加
@@ -93,6 +121,31 @@ def append_jsonl(path: Path, obj: Mapping[str, Any]) -> None:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+#: LLM JSON 应答的 ```json fence 剥皮（``llm.engine`` 与 ``pipeline.tex.llmfix`` 共用）。
+JSON_FENCE_RX: Final = re.compile(
+    r"^\s*```[A-Za-z]*\s*\n(?P<body>.*?)\n?\s*```\s*$", re.DOTALL
+)
+
+#: 「技术负载 token」字符特征（数字/=<>_{}\/.()[]:*+）。
+TECH_CHAR_RX: Final = re.compile(r"[\d=<>_{}\\/.()\[\]:*+]")
+_TECH_SHARE: Final = 0.5
+_ENUM_MARKER_RX: Final = re.compile(r"[(\[]?[a-z0-9]{1,4}[)\]]")
+
+
+def technical_payload(core: str) -> bool:
+    """Run 是否技术负载（命令行/XML/代码/查询 payload）而非英文散句。"""
+    toks = core.split()
+    if not toks:
+        return False
+    tech = sum(
+        1
+        for t in toks
+        if (TECH_CHAR_RX.search(t) or t.startswith("-"))
+        and _ENUM_MARKER_RX.fullmatch(t) is None
+    )
+    return tech / len(toks) >= _TECH_SHARE
+
+
 # ---------------------------------------------------------------- Secret 脱敏表
 _BEARER_RX: Final = re.compile(r"Bearer\s+\S+", re.IGNORECASE)
 _AIZA_RX: Final = re.compile(r"AIza[0-9A-Za-z_-]{10,}")
@@ -101,20 +154,18 @@ _API_KEY_RX: Final = re.compile(
 )
 
 _SK_STRICT_RX: Final = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
-_SK_ANT_RX: Final = re.compile(r"sk-ant-[A-Za-z0-9_-]{4,}")
 _SK_WIDE_RX: Final = re.compile(r"sk-[A-Za-z0-9._-]{4,}")
 _KEY_WIDE_RX: Final = re.compile(r"key-[A-Za-z0-9._-]{4,}")
 
-#: 严档——错误文本脱敏（``xlat._errors.redact``）。
+#: 严档——错误文本脱敏（``scrub(..., strict=True)``）。
 SECRET_PATTERNS: Final = [
     _BEARER_RX,
     _SK_STRICT_RX,
-    _SK_ANT_RX,
     _AIZA_RX,
     _API_KEY_RX,
 ]
 
-#: 宽档——日志脱敏（``core.logging.scrub``/``RedactFilter``）。
+#: 宽档——日志脱敏（``scrub(..., strict=False)`` / ``RedactFilter``）。
 SECRET_LOG_PATTERNS: Final = [
     _BEARER_RX,
     _SK_WIDE_RX,
@@ -122,3 +173,14 @@ SECRET_LOG_PATTERNS: Final = [
     _AIZA_RX,
     _API_KEY_RX,
 ]
+
+
+def scrub(text: str, api_key: str = "", *, strict: bool = False) -> str:
+    """显式 key 值 + 已知 secret 形态抹除（``strict=True`` 走严档表，默认宽档日志表）。"""
+    out = text
+    if api_key:
+        out = out.replace(api_key, "***")
+    patterns = SECRET_PATTERNS if strict else SECRET_LOG_PATTERNS
+    for rx in patterns:
+        out = rx.sub("***", out)
+    return out

@@ -1,4 +1,4 @@
-/* 路由级懒加载兜底（Reader 分包在飞） */
+/* 页面代码还没到时的等待。本机上通常几十毫秒就到，过一会儿才显示，免得一闪 */
 .route-loading {
     flex: 1;
     display: flex;
@@ -6,7 +6,51 @@
     justify-content: center;
     gap: 10px;
     color: var(--ink-2);
-    font-size: 13px;
+    font: 400 var(--text-body) var(--font-ui);
+    animation: ui-fade-in 0.2s 0.25s ease-out backwards;
+}
+
+/* 没取到的图先空着，服务恢复后会自己重取，见 src/ui/pictures.ts */
+img[data-missed] {
+    opacity: 0;
+}
+
+/* 页面出错 */
+main.page.broken {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-5);
+}
+.broken .ui-empty {
+    margin: 0;
+}
+.broken details {
+    width: min(100%, 620px);
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.broken summary {
+    width: fit-content;
+    margin: 0 auto;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    cursor: default;
+}
+.broken pre {
+    max-height: 30vh;
+    margin: var(--gap-2) 0 0;
+    padding: var(--gap-3) var(--gap-4);
+    overflow: auto;
+    border-radius: var(--radius-md);
+    background: var(--fill-4);
+    color: var(--ink-2);
+    font: 400 var(--text-caption) var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 /* 任务列表空态：邀请行动而不是一行裸文本 */

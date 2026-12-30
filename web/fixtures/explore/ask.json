@@ -1,0 +1,913 @@
+{
+    "id": "fx-think",
+    "title": "多想还是换大模型",
+    "scope": [],
+    "turns": [
+        {
+            "question": "什么时候多想一会儿，比换更大的模型更划算？",
+            "status": "done",
+            "steps": [
+                {
+                    "label": "从15篇里挑出4篇",
+                    "detail": "《优化测试时算力》、s1、Tree of Thoughts、Self-Consistency",
+                    "state": "done",
+                    "quotes": []
+                },
+                {
+                    "label": "1篇库外论文只看了摘要",
+                    "detail": "s1",
+                    "state": "done",
+                    "quotes": []
+                },
+                {
+                    "label": "读《优化测试时算力》第1–12、18页",
+                    "detail": "摘出2处原文",
+                    "state": "done",
+                    "quotes": [
+                        {
+                            "says": "把测试时的算力分配好，可以比扩大模型参数更有效。",
+                            "at": "摘要",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 1,
+                                "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+                                "found": true,
+                                "numbers": false,
+                                "said": []
+                            }
+                        },
+                        {
+                            "says": "按题目难度分配，达到同样的准确率只要四分之一以下的算力。",
+                            "at": "第 1 节",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 2,
+                                "quote": "more than 4x less compute",
+                                "found": true,
+                                "numbers": true,
+                                "said": []
+                            }
+                        }
+                    ]
+                },
+                {
+                    "label": "读Tree of Thoughts第1–8页",
+                    "detail": "原文没有下载成功，回答里没有用到它",
+                    "state": "error",
+                    "quotes": []
+                },
+                {
+                    "label": "写回答",
+                    "detail": "7块，引用3处原文",
+                    "state": "done",
+                    "quotes": []
+                }
+            ],
+            "blocks": [
+                {
+                    "type": "prose",
+                    "text": "**先看题目难不难。** 简单到中等的题，把算力花在多次尝试和验证上更划算；难题需要更大的模型先具备能力，多想只会重复同样的错。[1]\n\n下面用数字、流程和一个可以拖动的小模型说明。",
+                    "cites": [
+                        {
+                            "paper": "task:t_fx240803314",
+                            "page": 1,
+                            "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+                            "found": true,
+                            "numbers": false,
+                            "said": []
+                        }
+                    ]
+                },
+                {
+                    "type": "stats",
+                    "omitted": 0,
+                    "title": "",
+                    "items": [
+                        {
+                            "value": "4×",
+                            "label": "同等准确率下节省的算力",
+                            "unit": "",
+                            "note": "示例数据",
+                            "cite": {
+                                "paper": "task:t_fx240803314",
+                                "page": 2,
+                                "quote": "more than 4x less compute",
+                                "found": true,
+                                "numbers": true,
+                                "said": [
+                                    { "text": "4×", "written": "4x", "why": "" }
+                                ]
+                            }
+                        },
+                        {
+                            "value": "14×",
+                            "label": "可追平的参数倍数",
+                            "unit": "",
+                            "note": "示例数据",
+                            "cite": null
+                        },
+                        {
+                            "value": "1000",
+                            "label": "s1 使用的训练样本",
+                            "unit": "条",
+                            "note": "",
+                            "cite": {
+                                "paper": "arxiv:2501.19393",
+                                "page": null,
+                                "quote": "we curate a small dataset s1K of 1,000 questions paired with reasoning traces",
+                                "found": true,
+                                "numbers": true,
+                                "said": [
+                                    {
+                                        "text": "1000 条",
+                                        "written": "1,000",
+                                        "why": ""
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "type": "bars",
+                    "omitted": 0,
+                    "title": "不同难度下的准确率（示例数据）",
+                    "unit": "%",
+                    "better": "higher",
+                    "items": [
+                        {
+                            "label": "直接回答",
+                            "value": 71.0,
+                            "group": "简单",
+                            "highlight": false,
+                            "cite": null
+                        },
+                        {
+                            "label": "按难度分配",
+                            "value": 88.0,
+                            "group": "简单",
+                            "highlight": true,
+                            "cite": null
+                        },
+                        {
+                            "label": "直接回答",
+                            "value": 44.0,
+                            "group": "中等",
+                            "highlight": false,
+                            "cite": null
+                        },
+                        {
+                            "label": "按难度分配",
+                            "value": 63.0,
+                            "group": "中等",
+                            "highlight": true,
+                            "cite": null
+                        },
+                        {
+                            "label": "直接回答",
+                            "value": 12.0,
+                            "group": "困难",
+                            "highlight": false,
+                            "cite": null
+                        },
+                        {
+                            "label": "按难度分配",
+                            "value": 14.0,
+                            "group": "困难",
+                            "highlight": true,
+                            "cite": null
+                        }
+                    ],
+                    "note": "示例数据，仅用于界面开发。"
+                },
+                {
+                    "type": "lines",
+                    "omitted": 0,
+                    "title": "准确率随思考长度的变化（示例数据）",
+                    "x_label": "思考词元",
+                    "y_label": "准确率 %",
+                    "x_scale": "log",
+                    "series": [
+                        {
+                            "name": "小模型",
+                            "points": [
+                                {
+                                    "x": 256.0,
+                                    "y": 38.0
+                                },
+                                {
+                                    "x": 512.0,
+                                    "y": 45.0
+                                },
+                                {
+                                    "x": 1024.0,
+                                    "y": 52.0
+                                },
+                                {
+                                    "x": 2048.0,
+                                    "y": 57.0
+                                },
+                                {
+                                    "x": 4096.0,
+                                    "y": 59.0
+                                },
+                                {
+                                    "x": 8192.0,
+                                    "y": 59.0
+                                }
+                            ],
+                            "highlight": false
+                        },
+                        {
+                            "name": "大模型",
+                            "points": [
+                                {
+                                    "x": 256.0,
+                                    "y": 52.0
+                                },
+                                {
+                                    "x": 512.0,
+                                    "y": 58.0
+                                },
+                                {
+                                    "x": 1024.0,
+                                    "y": 65.0
+                                },
+                                {
+                                    "x": 2048.0,
+                                    "y": 71.0
+                                },
+                                {
+                                    "x": 4096.0,
+                                    "y": 75.0
+                                },
+                                {
+                                    "x": 8192.0,
+                                    "y": 77.0
+                                }
+                            ],
+                            "highlight": true
+                        }
+                    ],
+                    "note": "示例数据，仅用于界面开发。",
+                    "cite": null
+                },
+                {
+                    "type": "flow",
+                    "title": "按难度分配算力",
+                    "nodes": [
+                        {
+                            "id": "q",
+                            "label": "题目",
+                            "detail": "输入的数学题。",
+                            "kind": "input",
+                            "cite": null
+                        },
+                        {
+                            "id": "d",
+                            "label": "估计难度",
+                            "detail": "用验证器给少量样本打分，分数越低越难。",
+                            "kind": "step",
+                            "cite": null
+                        },
+                        {
+                            "id": "m",
+                            "label": "基础模型",
+                            "detail": "生成候选解答。",
+                            "kind": "model",
+                            "cite": null
+                        },
+                        {
+                            "id": "s",
+                            "label": "并行采样",
+                            "detail": "简单题：多采几条，投票选出答案。",
+                            "kind": "step",
+                            "cite": null
+                        },
+                        {
+                            "id": "r",
+                            "label": "顺序修订",
+                            "detail": "中等题：在上一稿的基础上改。",
+                            "kind": "step",
+                            "cite": null
+                        },
+                        {
+                            "id": "v",
+                            "label": "验证器",
+                            "detail": "逐步打分，挑出最可靠的一条。",
+                            "kind": "model",
+                            "cite": null
+                        },
+                        {
+                            "id": "a",
+                            "label": "答案",
+                            "detail": "得分最高的解答。",
+                            "kind": "output",
+                            "cite": null
+                        }
+                    ],
+                    "edges": [
+                        {
+                            "source": "q",
+                            "target": "d",
+                            "label": ""
+                        },
+                        {
+                            "source": "d",
+                            "target": "s",
+                            "label": "容易"
+                        },
+                        {
+                            "source": "d",
+                            "target": "r",
+                            "label": "较难"
+                        },
+                        {
+                            "source": "m",
+                            "target": "s",
+                            "label": ""
+                        },
+                        {
+                            "source": "m",
+                            "target": "r",
+                            "label": ""
+                        },
+                        {
+                            "source": "s",
+                            "target": "v",
+                            "label": ""
+                        },
+                        {
+                            "source": "r",
+                            "target": "v",
+                            "label": ""
+                        },
+                        {
+                            "source": "v",
+                            "target": "a",
+                            "label": ""
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "type": "explorer",
+                    "title": "自己算一算：多想还是换大模型",
+                    "text": "假设每次尝试答对的概率是 p，验证器能认出正确答案的概率是 v。拖动参数，看采样次数带来的收益何时变平。",
+                    "inputs": [
+                        {
+                            "id": "p",
+                            "label": "单次答对概率",
+                            "min": 0.05,
+                            "max": 0.9,
+                            "step": 0.05,
+                            "value": 0.35,
+                            "unit": "",
+                            "scale": "linear"
+                        },
+                        {
+                            "id": "n",
+                            "label": "采样次数",
+                            "min": 1.0,
+                            "max": 64.0,
+                            "step": 1.0,
+                            "value": 8.0,
+                            "unit": "次",
+                            "scale": "log"
+                        },
+                        {
+                            "id": "v",
+                            "label": "验证器准确率",
+                            "min": 0.5,
+                            "max": 1.0,
+                            "step": 0.05,
+                            "value": 0.85,
+                            "unit": "",
+                            "scale": "linear"
+                        }
+                    ],
+                    "outputs": [
+                        {
+                            "id": "acc",
+                            "label": "最终答对概率",
+                            "expr": "v*(1-(1-p)^n)+(1-v)*p",
+                            "unit": ""
+                        },
+                        {
+                            "id": "cost",
+                            "label": "相对算力",
+                            "expr": "n",
+                            "unit": "×"
+                        }
+                    ],
+                    "x": "n",
+                    "y": "acc",
+                    "cite": null
+                },
+                {
+                    "type": "equation",
+                    "title": "缩放律中的取舍",
+                    "latex": "L(C) = L_{\\infty} + a\\,C^{-\\alpha}",
+                    "terms": [
+                        {
+                            "symbol": "L",
+                            "meaning": "测试损失"
+                        },
+                        {
+                            "symbol": "L_{\\infty}",
+                            "meaning": "算力无限时仍无法消除的损失"
+                        },
+                        {
+                            "symbol": "C",
+                            "meaning": "训练算力"
+                        },
+                        {
+                            "symbol": "\\alpha",
+                            "meaning": "下降的快慢，越大收益越明显"
+                        }
+                    ],
+                    "text": "训练算力每翻一倍，剩余损失按固定比例缩小。",
+                    "cite": null
+                },
+                {
+                    "type": "heatmap",
+                    "title": "模型大小与采样次数（示例数据）",
+                    "x_labels": ["1", "4", "16", "64"],
+                    "y_labels": ["3B", "8B", "32B"],
+                    "values": [
+                        [38.0, 46.0, 52.0, 53.0],
+                        [49.0, 58.0, 64.0, 66.0],
+                        [61.0, 67.0, 71.0, null]
+                    ],
+                    "unit": "%",
+                    "note": "示例数据，仅用于界面开发。",
+                    "cite": null
+                },
+                {
+                    "type": "table",
+                    "omitted": 0,
+                    "title": "三种做法放在一起",
+                    "columns": [
+                        {
+                            "label": "自洽投票",
+                            "paper": "arxiv:2203.11171",
+                            "align": "left"
+                        },
+                        {
+                            "label": "按难度分配",
+                            "paper": "task:t_fx240803314",
+                            "align": "left"
+                        },
+                        {
+                            "label": "强制续想",
+                            "paper": "arxiv:2501.19393",
+                            "align": "left"
+                        }
+                    ],
+                    "rows": [
+                        {
+                            "label": "需要验证器",
+                            "cells": [
+                                {
+                                    "text": "",
+                                    "mark": "no",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "",
+                                    "mark": "yes",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "",
+                                    "mark": "no",
+                                    "cite": null
+                                }
+                            ],
+                            "highlight": false
+                        },
+                        {
+                            "label": "需要再训练",
+                            "cells": [
+                                {
+                                    "text": "",
+                                    "mark": "no",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "验证器需要",
+                                    "mark": "partial",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "一千条样本",
+                                    "mark": "yes",
+                                    "cite": null
+                                }
+                            ],
+                            "highlight": false
+                        },
+                        {
+                            "label": "适合的题",
+                            "cells": [
+                                {
+                                    "text": "答案可比对",
+                                    "mark": "",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "简单到中等",
+                                    "mark": "",
+                                    "cite": null
+                                },
+                                {
+                                    "text": "数学与科学",
+                                    "mark": "",
+                                    "cite": null
+                                }
+                            ],
+                            "highlight": true
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "type": "timeline",
+                    "omitted": 0,
+                    "title": "这条线怎么走过来的",
+                    "items": [
+                        {
+                            "date": "2022-01",
+                            "title": "思维链",
+                            "detail": "在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+                            "paper": "task:t_fx220111903"
+                        },
+                        {
+                            "date": "2022-03",
+                            "title": "自洽投票",
+                            "detail": "采样多条思维链再投票，比只走一条更稳。",
+                            "paper": "arxiv:2203.11171"
+                        },
+                        {
+                            "date": "2023-05",
+                            "title": "过程监督",
+                            "detail": "逐步打分的过程监督，比只看最终答案更可靠。",
+                            "paper": "arxiv:2305.20050"
+                        },
+                        {
+                            "date": "2024-08",
+                            "title": "按难度分配",
+                            "detail": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+                            "paper": "task:t_fx240803314"
+                        },
+                        {
+                            "date": "2025-01",
+                            "title": "强制续想",
+                            "detail": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
+                            "paper": "arxiv:2501.19393"
+                        }
+                    ]
+                },
+                {
+                    "type": "tree",
+                    "title": "把测试时算力拆开看",
+                    "root": {
+                        "label": "测试时算力",
+                        "detail": "",
+                        "paper": "",
+                        "children": [
+                            {
+                                "label": "多次尝试",
+                                "detail": "并行采样再选择",
+                                "paper": "",
+                                "children": [
+                                    {
+                                        "label": "投票",
+                                        "detail": "",
+                                        "paper": "arxiv:2203.11171",
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "验证器挑选",
+                                        "detail": "",
+                                        "paper": "arxiv:2305.20050",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "一次想更久",
+                                "detail": "顺序修订或续想",
+                                "paper": "",
+                                "children": [
+                                    {
+                                        "label": "自我修订",
+                                        "detail": "",
+                                        "paper": "task:t_fx240803314",
+                                        "children": []
+                                    },
+                                    {
+                                        "label": "强制续想",
+                                        "detail": "",
+                                        "paper": "arxiv:2501.19393",
+                                        "children": []
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "搜索",
+                                "detail": "边走边评估",
+                                "paper": "",
+                                "children": [
+                                    {
+                                        "label": "思维树",
+                                        "detail": "",
+                                        "paper": "arxiv:2305.10601",
+                                        "children": []
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                },
+                {
+                    "type": "scatter",
+                    "omitted": 0,
+                    "title": "算力与准确率的取舍（示例数据）",
+                    "x_label": "每题算力，相对值",
+                    "y_label": "准确率 %",
+                    "x_scale": "log",
+                    "points": [
+                        {
+                            "label": "直接回答",
+                            "x": 1.0,
+                            "y": 42.0,
+                            "size": 1.0,
+                            "paper": "",
+                            "highlight": false,
+                            "cite": null
+                        },
+                        {
+                            "label": "投票 ×8",
+                            "x": 8.0,
+                            "y": 55.0,
+                            "size": 1.0,
+                            "paper": "arxiv:2203.11171",
+                            "highlight": false,
+                            "cite": null
+                        },
+                        {
+                            "label": "按难度分配",
+                            "x": 16.0,
+                            "y": 66.0,
+                            "size": 1.4,
+                            "paper": "task:t_fx240803314",
+                            "highlight": true,
+                            "cite": null
+                        },
+                        {
+                            "label": "大模型",
+                            "x": 14.0,
+                            "y": 61.0,
+                            "size": 2.2,
+                            "paper": "",
+                            "highlight": false,
+                            "cite": null
+                        }
+                    ],
+                    "note": "示例数据，仅用于界面开发。"
+                },
+                {
+                    "type": "quote",
+                    "text": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters.",
+                    "translation": "优化测试时算力可以比扩大模型参数更有效。",
+                    "cite": {
+                        "paper": "task:t_fx240803314",
+                        "page": 1,
+                        "quote": "Scaling LLM test-time compute optimally can be more effective than scaling model parameters",
+                        "found": true,
+                        "numbers": false,
+                        "said": []
+                    }
+                },
+                {
+                    "type": "callout",
+                    "tone": "warning",
+                    "title": "别忽略的前提",
+                    "text": "这些结论来自有标准答案的数学题。没有可靠验证器的开放任务，不能直接照搬。"
+                },
+                {
+                    "type": "papers",
+                    "omitted": 0,
+                    "title": "接着读",
+                    "items": [
+                        {
+                            "paper": "arxiv:2501.19393",
+                            "reason": "最省事的复现路线。"
+                        },
+                        {
+                            "paper": "arxiv:2305.20050",
+                            "reason": "验证器从哪里来。"
+                        }
+                    ]
+                }
+            ],
+            "followups": [
+                "验证器不可靠时怎么办？",
+                "把三篇的实验设置列成表",
+                "这对端侧小模型意味着什么？"
+            ],
+            "missing": [],
+            "dropped": 1,
+            "garbled": 0,
+            "error": "",
+            "agent": "claude",
+            "model": "claude-opus-5-6",
+            "started_at": 1798560000.0,
+            "finished_at": 1798560094.0
+        }
+    ],
+    "papers": {
+        "task:t_fx240803314": {
+            "key": "task:t_fx240803314",
+            "arxiv_id": "2408.03314",
+            "task_id": "t_fx240803314",
+            "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+            "title_zh": "优化测试时算力可以比扩大参数更有效",
+            "nick": "",
+            "short": "Scaling LLM Test-Time Compute Optimally",
+            "short_zh": "优化测试时算力可以比扩大参数更有效",
+            "authors": ["Charlie Snell", "Coauthor One", "Coauthor Two"],
+            "org": "",
+            "published": "2024-08-24",
+            "summary": "按题目难度分配测试时算力，小模型有时能追上大模型。",
+            "abstract": "示例摘要。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。按题目难度分配测试时算力，小模型有时能追上大模型。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 75320,
+            "likes": 885,
+            "stars": null,
+            "citations": 37449,
+            "image": "https://paper-assets.alphaxiv.org/image/2408.03314v1.png",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 3895587497
+            }
+        },
+        "arxiv:2501.19393": {
+            "key": "arxiv:2501.19393",
+            "arxiv_id": "2501.19393",
+            "task_id": "",
+            "title": "s1: Simple test-time scaling",
+            "title_zh": "s1：简单的测试时扩展",
+            "nick": "s1",
+            "short": "s1",
+            "short_zh": "s1",
+            "authors": ["Niklas Muennighoff", "Coauthor One"],
+            "org": "",
+            "published": "2025-01-04",
+            "summary": "一千条样本加上强制续想，就能复现测试时扩展曲线。",
+            "abstract": "示例摘要。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。一千条样本加上强制续想，就能复现测试时扩展曲线。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 1120,
+            "likes": 1566,
+            "stars": null,
+            "citations": 46738,
+            "image": "https://paper-assets.alphaxiv.org/image/2501.19393v3.png",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 3161368842
+            }
+        },
+        "arxiv:2203.11171": {
+            "key": "arxiv:2203.11171",
+            "arxiv_id": "2203.11171",
+            "task_id": "",
+            "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+            "title_zh": "自洽性提升语言模型的思维链推理",
+            "nick": "Self-Consistency",
+            "short": "Self-Consistency",
+            "short_zh": "Self-Consistency",
+            "authors": ["Xuezhi Wang"],
+            "org": "",
+            "published": "2022-03-17",
+            "summary": "采样多条思维链再投票，比只走一条更稳。",
+            "abstract": "示例摘要。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。采样多条思维链再投票，比只走一条更稳。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 8201,
+            "likes": 2187,
+            "stars": null,
+            "citations": 14334,
+            "image": "",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 4180501961
+            }
+        },
+        "arxiv:2305.20050": {
+            "key": "arxiv:2305.20050",
+            "arxiv_id": "2305.20050",
+            "task_id": "",
+            "title": "Let's Verify Step by Step",
+            "title_zh": "让我们逐步验证",
+            "nick": "",
+            "short": "Let's Verify Step by Step",
+            "short_zh": "让我们逐步验证",
+            "authors": ["Hunter Lightman"],
+            "org": "",
+            "published": "2023-05-11",
+            "summary": "逐步打分的过程监督，比只看最终答案更可靠。",
+            "abstract": "示例摘要。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。逐步打分的过程监督，比只看最终答案更可靠。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 24957,
+            "likes": 204,
+            "stars": null,
+            "citations": 9956,
+            "image": "",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 912875814
+            }
+        },
+        "arxiv:2305.10601": {
+            "key": "arxiv:2305.10601",
+            "arxiv_id": "2305.10601",
+            "task_id": "",
+            "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+            "title_zh": "思维树：让大语言模型审慎解题",
+            "nick": "Tree of Thoughts",
+            "short": "Tree of Thoughts",
+            "short_zh": "Tree of Thoughts",
+            "authors": ["Shunyu Yao"],
+            "org": "",
+            "published": "2023-05-06",
+            "summary": "把推理变成可回溯的搜索，用模型自评决定往哪走。",
+            "abstract": "示例摘要。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。把推理变成可回溯的搜索，用模型自评决定往哪走。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 81372,
+            "likes": 197,
+            "stars": null,
+            "citations": 48150,
+            "image": "",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 2134156183
+            }
+        },
+        "task:t_fx220111903": {
+            "key": "task:t_fx220111903",
+            "arxiv_id": "2201.11903",
+            "task_id": "t_fx220111903",
+            "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+            "title_zh": "思维链提示激发大语言模型的推理能力",
+            "nick": "CoT",
+            "short": "CoT",
+            "short_zh": "CoT",
+            "authors": ["Jason Wei", "Coauthor One"],
+            "org": "",
+            "published": "2022-01-04",
+            "summary": "在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+            "abstract": "示例摘要。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。在提示里给出中间步骤，就能让足够大的模型解出多步推理题。",
+            "topics": ["chain-of-thought", "test-time compute", "verifier"],
+            "views": 25910,
+            "likes": 987,
+            "stars": null,
+            "citations": 55477,
+            "image": "https://paper-assets.alphaxiv.org/image/2201.11903v6.png",
+            "reasons": [],
+            "match": 0.0,
+            "saved": false,
+            "seen": false,
+            "art": {
+                "motif": "field",
+                "hue": 255,
+                "seed": 349203177
+            }
+        }
+    },
+    "updated_at": 1798560094.0
+}

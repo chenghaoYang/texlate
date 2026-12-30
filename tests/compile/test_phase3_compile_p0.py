@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Self
 
 import pytest
 
-from texlate.compile import fixloop, judge, latex209, layout, taxonomy
+from texlate.compile import latex209
 from texlate.compile.align import assemble, docorder, stream
 from texlate.compile.engine import (
     HJFY_ZH_LOCALIZATION,
@@ -29,12 +29,14 @@ from texlate.compile.engine import (
     prepare_build,
     route_project,
 )
-from texlate.compile.fixops import _helpers as fix_helpers
-from texlate.compile.fixops import ops_bib, ops_fs
-from texlate.compile.fixops.gates import hjfy_missing_glyph_fallback
-from texlate.compile.fixops.slotrev import table as slotrev_table
-from texlate.compile.fixops.types import FixContext
-from texlate.core.texlog import parse_log_text
+from texlate.compile.fix import fixloop, ops_bib, ops_fs
+from texlate.compile.fix import helpers as fix_helpers
+from texlate.compile.fix.gates import hjfy_missing_glyph_fallback
+from texlate.compile.fix.slotrev import table as slotrev_table
+from texlate.compile.fix.types import FixContext
+from texlate.compile.log import judge, taxonomy
+from texlate.compile.log.texlog import parse_log_text
+from texlate.compile.project import layout
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -373,16 +375,16 @@ def test_stream_text_layer_closes_pymupdf_doc_and_keeps_font_cache_ctx(
         def __exit__(self, *_a: object) -> None:
             closed["exited"] = True
 
-    (tmp_path / "dummy.pdf").write_bytes(b"%PDF-dummy")
+    pdf_path = tmp_path / "dummy.pdf"
+    pdf_path.write_bytes(b"%PDF-dummy")
 
-    def fake_open(*, stream: bytes, filetype: str) -> _FakeDoc:
-        assert stream == b"%PDF-dummy"
-        assert filetype == "pdf"
+    def fake_open(path_str: str) -> _FakeDoc:
+        assert path_str == str(pdf_path)
         return _FakeDoc()
 
     monkeypatch.setattr(pymupdf, "open", fake_open)
     s, bounds, dims, _marked, _geom = stream._text_layer_impl(  # noqa: SLF001
-        tmp_path / "dummy.pdf", scan_tlxc=False
+        pdf_path, scan_tlxc=False
     )
     assert s == ""
     assert bounds == []
@@ -444,27 +446,37 @@ def test_pgf_library_taxonomy_and_install_op(tmp_path: Path) -> None:
 def test_run_biber_all_uses_bcf_parent_and_sandbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``_run_biber_all`` 以 ``cwd=bcf.parent`` + ``sandbox=True`` + ``BIBINPUTS`` 执行 ``biber``。"""
+    """``_run_biber_all`` 经共享 ``run_biber`` 以 ``cwd=bcf.parent`` + ``sandbox=True`` + ``BIBINPUTS`` 执行 ``biber``。"""
+    import texlate.compile.engine.base as engine_base  # noqa: PLC0415
+
     sub = tmp_path / "chapters"
     sub.mkdir()
     (sub / "paper.bcf").write_text("<bcf:controlfile/>", encoding="utf-8")
 
     captured: dict[str, object] = {}
 
-    def _fake_run_tool(
-        ctx: FixContext,
+    def _fake_sandbox(argv: list[str], **kw: object) -> tuple[list[str], str]:
+        captured["sandbox"] = kw.get("enabled")
+        captured["root"] = kw.get("root")
+        captured["out"] = kw.get("out")
+        return argv, "bwrap"
+
+    def _fake_run_process(
         cmd: list[str],
-        **kw: object,
-    ) -> tuple[int, str, bool]:
-        _ = ctx
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        **_kw: object,
+    ) -> tuple[int, str, float, bool]:
         captured["cmd"] = cmd
-        captured["cwd"] = kw.get("cwd")
-        captured["sandbox"] = kw.get("sandbox")
-        captured["extra_env"] = kw.get("extra_env")
-        return 0, "", False
+        captured["cwd"] = cwd
+        captured["env"] = env
+        return 0, "", 0.01, False
 
     monkeypatch.setattr(ops_bib, "find_tool", lambda _n: "/usr/bin/biber")
-    monkeypatch.setattr(ops_bib, "run_tool_in_wdir", _fake_run_tool)
+    monkeypatch.setattr(engine_base, "find_tool", lambda _n: "/usr/bin/biber")
+    monkeypatch.setattr(engine_base, "_apply_sandbox", _fake_sandbox)
+    monkeypatch.setattr(engine_base, "run_process", _fake_run_process)
 
     ctx = FixContext(
         wdir=tmp_path,
@@ -474,10 +486,10 @@ def test_run_biber_all_uses_bcf_parent_and_sandbox(
     )
     res = ops_bib._run_biber_all(ctx)  # noqa: SLF001
     assert res.applied is True
-    assert captured["cmd"] == ["biber", "paper"]
+    assert captured["cmd"] == ["/usr/bin/biber", "paper"]
     assert captured["cwd"] == sub
     assert captured["sandbox"] is True
-    env = captured["extra_env"]
+    env = captured["env"]
     assert isinstance(env, dict)
     assert str(sub) in env["BIBINPUTS"]
     assert str(tmp_path) in env["BIBINPUTS"]

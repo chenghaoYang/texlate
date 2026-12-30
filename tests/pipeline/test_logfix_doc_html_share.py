@@ -12,26 +12,28 @@ from conftest import DOC, scan_doc
 
 from texlate.arxiv.html import parse_arxiv_html
 from texlate.compile.engine import CompRes
-from texlate.compile.fixloop import FixContext
-from texlate.core.texlog import parse_log_text
-from texlate.export.common import ExportReport
+from texlate.compile.fix.fixloop import FixContext
+from texlate.compile.log.texlog import parse_log_text
+from texlate.core.models import ChunkIn
+from texlate.formats.common import ExportReport
+from texlate.llm.engine.runner import XlatPipeline
+from texlate.llm.mock import MockTranslator
 from texlate.pipeline import doc as pipe_doc
 from texlate.pipeline.config import PipelineCallbacks
 from texlate.pipeline.html import emit_html_artifacts, html_chunk_rows, sanitize_dom
-from texlate.pipeline.logfix import (
-    LlmFixer,
-    TreeRun,
-    alogfix_round,
-    chunk_spans,
-    make_llm_hook,
-)
 from texlate.pipeline.share import (
     ShareRejectError,
     pack_share,
     reconcile_share_chunks,
     unpack_share,
 )
-from texlate.xlat.pipeline import ChunkIn, MockTranslator, XlatPipeline
+from texlate.pipeline.tex.logfix import (
+    LlmFixer,
+    TreeRun,
+    alogfix_round,
+    chunk_spans,
+    make_llm_hook,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -110,7 +112,7 @@ class TestLogfix:
             parsed_log=parse_log_text("Output written on disk.\n", project_root=work),
             rc=0,
         )
-        from texlate.compile.judge import Verdict  # noqa: PLC0415
+        from texlate.compile.log.judge import Verdict  # noqa: PLC0415
 
         rep, last_res, verdict = asyncio.run(
             alogfix_round(

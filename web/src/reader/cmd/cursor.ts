@@ -20,7 +20,9 @@ import {
     type PdfSentCursorSource,
 } from "../pdf/pdfSentProvider";
 import { toast } from "../../stores/toastStore";
-import { fmt, t } from "../../i18n";
+import { colonJoin, fmt, t } from "../../i18n";
+import { singleKeys } from "../../ui/keys";
+import { rc } from "./strings";
 
 export { beadTextOf };
 
@@ -273,16 +275,21 @@ function createCursorModal(backend: CursorBackend): Cursor {
         hooks?.act?.("say", { msg });
     };
 
-    // 按文档顺序收集各块首句索引，支持稀疏 seq（如 PDF bead.s）且 O(1) 跳转
-    const chunkStarts: number[] = [];
-    const chunkPos = new Map<number, number>();
-    for (let i = 0; i < count; i++) {
-        const ck = backend.chunkKeyOf(i);
-        if (!chunkPos.has(ck)) {
-            chunkPos.set(ck, chunkStarts.length);
-            chunkStarts.push(i);
+    // 惰性按块收集首句索引，仅首次按 h/l/[/] 时构建（支持稀疏 seq 且 O(1) 跳转）
+    let chunkStarts: number[] | null = null;
+    let chunkPos: Map<number, number> | null = null;
+    const ensureChunkIndex = () => {
+        if (chunkStarts && chunkPos) return;
+        chunkStarts = [];
+        chunkPos = new Map<number, number>();
+        for (let i = 0; i < count; i++) {
+            const ck = backend.chunkKeyOf(i);
+            if (!chunkPos.has(ck)) {
+                chunkPos.set(ck, chunkStarts.length);
+                chunkStarts.push(i);
+            }
         }
-    }
+    };
 
     const place = (idx: number, announce = true) => {
         if (!count) return;
@@ -293,11 +300,8 @@ function createCursorModal(backend: CursorBackend): Cursor {
         hooks?.timing?.(performance.now() - t0);
         const text = backend.textOf(state.cur);
         if (announce) {
-            say(
-                text
-                    ? `S${state.cur + 1}/${count}: ${text.slice(0, 80)}`
-                    : `S${state.cur + 1}/${count}`,
-            );
+            const at = rc.said.at(state.cur + 1, count);
+            say(text ? colonJoin(at, text.slice(0, 80)) : at);
         }
         state.payload = { text, side };
     };
@@ -322,11 +326,12 @@ function createCursorModal(backend: CursorBackend): Cursor {
 
     const jumpChunk = (d: number) => {
         if (!count) return;
-        const ci = chunkPos.get(backend.chunkKeyOf(state.cur)) ?? 0;
+        ensureChunkIndex();
+        const ci = chunkPos!.get(backend.chunkKeyOf(state.cur)) ?? 0;
         const nextCi = ci + d;
         if (nextCi < 0) return place(0);
-        if (nextCi >= chunkStarts.length) return place(count - 1);
-        return place(chunkStarts[nextCi]!);
+        if (nextCi >= chunkStarts!.length) return place(count - 1);
+        return place(chunkStarts![nextCi]!);
     };
 
     const select = () => {
@@ -335,7 +340,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
             state.selected = -1;
             state.mode = "cursor";
             backend.paint(state.cur, false);
-            say("deselected");
+            say(rc.said.deselected);
             return;
         }
         backend.toggleSelect(state.cur);
@@ -344,19 +349,19 @@ function createCursorModal(backend: CursorBackend): Cursor {
         backend.paint(state.cur, true);
         const text = backend.textOf(state.cur);
         state.payload = { text, side };
-        say(`selected: ${text.slice(0, 80)}`);
+        say(rc.said.selected(text.slice(0, 80)));
         hooks?.act?.("select", { idx: state.cur });
     };
 
     const translate = () => {
         const hit = backend.otherTextOf(state.cur);
         if (!hit) {
-            say("no aligned sentence");
+            say(rc.said.alone);
             backend.onNotify?.("info", t.reader.cursorNoAligned);
             return;
         }
         state.payload = hit;
-        say(`translation: ${hit.text.slice(0, 80)}`);
+        say(rc.said.other(hit.text.slice(0, 80)));
         backend.onNotify?.(
             "info",
             hit.text.length > 140 ? `${hit.text.slice(0, 140)}…` : hit.text,
@@ -375,7 +380,11 @@ function createCursorModal(backend: CursorBackend): Cursor {
         } catch {
             ok = false;
         }
-        say(`copied ${p.side}: ${p.text.slice(0, 60)}`);
+        say(
+            ok
+                ? rc.said.copied(p.text.slice(0, 60))
+                : t.reader.copyLatex.failed,
+        );
         if (ok) {
             backend.onNotify?.(
                 "ok",
@@ -398,6 +407,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
         if (state.mode === "idle") {
             if (
                 !inInput &&
+                singleKeys.get() === "on" &&
                 (e.key === "v" || e.key === "V") &&
                 !e.ctrlKey &&
                 !e.metaKey &&
@@ -461,7 +471,7 @@ function createCursorModal(backend: CursorBackend): Cursor {
                     break;
                 case "Escape":
                     exit(true);
-                    say("cursor off");
+                    say(rc.said.stopped);
                     break;
                 default:
                     acted = false;
@@ -512,6 +522,23 @@ export function makeCursor(deps: CursorDeps): Cursor {
             .replace(/^\s+|\s+$/g, "");
 
     let selectedIdx = -1;
+    let prevCurIdx = -1;
+    let prevSelIdx = -1;
+
+    const clearPainted = () => {
+        if (prevCurIdx >= 0) {
+            const prev = sents[prevCurIdx]?.marker;
+            if (prev) {
+                prev.classList.remove("cur", "sel");
+                if (variant === "ad") prev.removeAttribute("aria-selected");
+            }
+        }
+        if (prevSelIdx >= 0 && prevSelIdx !== prevCurIdx) {
+            sents[prevSelIdx]?.marker.classList.remove("sel");
+        }
+        prevCurIdx = -1;
+        prevSelIdx = -1;
+    };
 
     return createCursorModal({
         count: sents.length,
@@ -556,11 +583,13 @@ export function makeCursor(deps: CursorDeps): Cursor {
             return 0;
         },
         paint: (idx, selected) => {
-            for (const s of sents) s.marker.classList.remove("cur", "sel");
+            clearPainted();
             const m = sents[idx];
             if (!m) return;
             m.marker.classList.add("cur");
             if (selected) m.marker.classList.add("sel");
+            prevCurIdx = idx;
+            prevSelIdx = selected ? idx : -1;
             if (variant === "ad") {
                 pane.setAttribute("aria-activedescendant", m.marker.id);
                 m.marker.setAttribute("aria-selected", "true");
@@ -594,7 +623,7 @@ export function makeCursor(deps: CursorDeps): Cursor {
         },
         clearHighlight: () => {
             selectedIdx = -1;
-            for (const s of sents) s.marker.classList.remove("cur", "sel");
+            clearPainted();
             doc.getSelection?.()?.removeAllRanges();
             if (variant === "ad") pane.removeAttribute("aria-activedescendant");
         },
@@ -798,17 +827,46 @@ export interface CursorHostDeps {
 export interface CursorHost {
     wire(side: DocId): void;
     unwire(side: DocId): void;
-    /** sentmapIndex 到达或更新时刷新所有 PDF 侧游标，不触碰 DOM 侧 */
+    /** 这一栏藏起来了：结束逐句阅读，回来时从看得见的第一句重新开始 */
+    leave(side: DocId): void;
+    /** sentmapIndex 到达或更新时刷新已挂载的 PDF 侧游标，不触碰 DOM 侧 */
     syncSentmap(): void;
+    /** 当前是否存在已按 v 键构建的游标实例 */
+    isActive(): boolean;
     dispose(): void;
 }
+
+const isVKeyTrigger = (
+    e: KeyboardEvent,
+    pane: HTMLElement,
+    scope: Element,
+    suppressed: () => boolean,
+): boolean => {
+    if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        (e.key !== "v" && e.key !== "V") ||
+        singleKeys.get() === "off" ||
+        suppressed()
+    ) {
+        return false;
+    }
+    const tgt = e.target as Element | null;
+    return (
+        !!tgt &&
+        !INPUT_RE.test(tgt.tagName) &&
+        (tgt as HTMLElement).isContentEditable !== true &&
+        (tgt === pane || scope.contains(tgt))
+    );
+};
 
 const notifyToast = (kind: "info" | "ok" | "err", msg: string) =>
     kind === "err"
         ? toast.err(msg)
         : toast.ok(msg, kind === "info" ? { key: "cursor-peek" } : undefined);
 
-/** 管理双栏句游标生命周期：DOM 使用分句哨兵 + MutationObserver，PDF 经 PdfSentProvider 驱动。 */
+/** 管理双栏句游标生命周期：DOM 与 PDF（sentmap/tlxs）统一按 v 键惰性构建。 */
 export function createCursorHost(deps: CursorHostDeps): CursorHost {
     const provider = createPdfSentProvider({
         destIndexOf: (s) =>
@@ -820,7 +878,7 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
     const pdfWired = new Set<DocId>();
     const pdfBoundToken = new Map<DocId, object>();
     const pdfBoundOv = new Map<DocId, PdfSentOverlay>();
-    const pageTriggers = new Map<DocId, () => void>();
+    const triggers = new Map<DocId, () => void>();
     const segMOs = new Map<DocId, MutationObserver>();
     const segTimers = new Map<DocId, number>();
 
@@ -833,12 +891,13 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
         sents[side].push(...marks);
     };
 
-    const ensureDomCursor = (side: DocId) => {
-        if (cursors[side] || !sents[side].length) return;
+    const ensureDomCursor = (side: DocId): Cursor | undefined => {
+        if (cursors[side]) return cursors[side];
+        if (!sents[side].length) return undefined;
         const pane = deps.paneOf(side);
         const body = deps.bodyOf(side);
-        if (!pane || !body) return;
-        cursors[side] = makeCursor({
+        if (!pane || !body) return undefined;
+        const cur = makeCursor({
             pane,
             body,
             sents: sents[side],
@@ -849,11 +908,20 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
             suppressed: deps.suppressed,
             onNotify: notifyToast,
         });
+        cursors[side] = cur;
+        return cur;
     };
 
-    const dropPageTrigger = (side: DocId) => {
-        pageTriggers.get(side)?.();
-        pageTriggers.delete(side);
+    const dropTrigger = (side: DocId) => {
+        triggers.get(side)?.();
+        triggers.delete(side);
+    };
+
+    const clearDomWatch = (side: DocId) => {
+        segMOs.get(side)?.disconnect();
+        segMOs.delete(side);
+        window.clearTimeout(segTimers.get(side));
+        segTimers.delete(side);
     };
 
     const dropCursor = (side: DocId) => {
@@ -869,10 +937,51 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
         pdfBoundOv.delete(side);
     };
 
-    const rebuildDomCursor = (side: DocId) => {
-        dropCursor(side);
-        resegment(side);
-        ensureDomCursor(side);
+    const watchDomBody = (side: DocId, body: HTMLElement) => {
+        if (segMOs.has(side)) return;
+        const mo = new MutationObserver(() => {
+            window.clearTimeout(segTimers.get(side));
+            segTimers.set(
+                side,
+                window.setTimeout(() => {
+                    const wasActive =
+                        cursors[side] != null &&
+                        cursors[side]!.state.mode !== "idle";
+                    dropCursor(side);
+                    if (wasActive) {
+                        resegment(side);
+                        ensureDomCursor(side);
+                    }
+                }, 120),
+            );
+        });
+        mo.observe(body, { childList: true });
+        segMOs.set(side, mo);
+    };
+
+    const ensureDomTrigger = (
+        side: DocId,
+        pane: HTMLElement,
+        body: HTMLElement,
+    ) => {
+        dropTrigger(side);
+        const doc = pane.ownerDocument!;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (cursors[side] || !isVKeyTrigger(e, pane, body, deps.suppressed))
+                return;
+            resegment(side);
+            const peer = other(side);
+            if (!sents[peer].length && deps.bodyOf(peer)) resegment(peer);
+            watchDomBody(side, body);
+            const cur = ensureDomCursor(side);
+            if (!cur) return;
+            e.preventDefault();
+            cur.enter();
+        };
+        doc.addEventListener("keydown", onKeyDown, true);
+        triggers.set(side, () => {
+            doc.removeEventListener("keydown", onKeyDown, true);
+        });
     };
 
     const pdfCursorDeps = (side: DocId, target: PdfCursorTarget) => ({
@@ -888,20 +997,15 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
         onNotify: notifyToast,
     });
 
-    const ensurePageTrigger = (
-        side: DocId,
-        target: PdfCursorTarget,
-        load: (
-            page: number,
-            dualChunkOf?: (seq: number) => DualChunk | undefined,
-        ) => PdfSentCursorSource | null | Promise<PdfSentCursorSource | null>,
-    ) => {
-        if (pageTriggers.has(side)) return;
-        const doc = target.pane.ownerDocument!;
+    const ensurePdfTrigger = (side: DocId, doc: Document) => {
+        if (triggers.has(side)) return;
         let disposed = false;
         let pendingSeq = 0;
 
-        const enterSource = (src: PdfSentCursorSource) => {
+        const enterPageSource = (
+            target: PdfCursorTarget,
+            src: PdfSentCursorSource,
+        ) => {
             const cur = createPdfCursorFromSource(
                 {
                     ...pdfCursorDeps(side, target),
@@ -924,32 +1028,35 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
         };
 
         const onKeyDown = (e: KeyboardEvent) => {
+            if (cursors[side]) return;
+            const target = deps.pdfOf?.(side) ?? null;
             if (
-                cursors[side] ||
-                e.ctrlKey ||
-                e.metaKey ||
-                e.altKey ||
-                (e.key !== "v" && e.key !== "V") ||
-                deps.suppressed()
-            ) {
+                !target ||
+                !isVKeyTrigger(e, target.pane, target.pane, deps.suppressed)
+            )
                 return;
-            }
-            const tgt = e.target as Element | null;
-            if (
-                !tgt ||
-                INPUT_RE.test(tgt.tagName) ||
-                (tgt as HTMLElement).isContentEditable === true ||
-                (tgt !== target.pane && !target.pane.contains(tgt))
-            ) {
+            const mode = provider.cursorMode(overlaySideOf(side));
+            if (!mode) return;
+            if (mode.kind === "doc") {
+                pendingSeq++;
+                e.preventDefault();
+                const cur = createPdfCursorFromSource(
+                    pdfCursorDeps(side, target),
+                    mode.build(deps.dualChunkOf),
+                );
+                cursors[side] = cur;
+                pdfBoundToken.set(side, mode.token);
+                pdfBoundOv.set(side, target.overlay);
+                cur.enter();
                 return;
             }
             const curPage = target.pageOf?.() ?? 1;
-            const loaded = load(curPage, deps.dualChunkOf);
+            const loaded = mode.load(curPage, deps.dualChunkOf);
             if (!isPromise(loaded)) {
                 if (!loaded) return;
                 pendingSeq++;
                 e.preventDefault();
-                enterSource(loaded);
+                enterPageSource(target, loaded);
                 return;
             }
             const mySeq = ++pendingSeq;
@@ -964,11 +1071,11 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
                 ) {
                     return;
                 }
-                enterSource(src);
+                enterPageSource(target, src);
             });
         };
         doc.addEventListener("keydown", onKeyDown, true);
-        pageTriggers.set(side, () => {
+        triggers.set(side, () => {
             disposed = true;
             pendingSeq++;
             doc.removeEventListener("keydown", onKeyDown, true);
@@ -978,71 +1085,56 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
     const syncPdfSide = (side: DocId) => {
         const target = deps.pdfOf?.(side) ?? null;
         if (!target) {
-            dropPageTrigger(side);
-            if (pdfBoundToken.has(side) || pdfBoundOv.has(side))
+            dropTrigger(side);
+            if (
+                cursors[side] ||
+                pdfBoundToken.has(side) ||
+                pdfBoundOv.has(side)
+            )
                 dropCursor(side);
             return;
         }
         const mode = provider.cursorMode(overlaySideOf(side));
         if (!mode) {
-            dropPageTrigger(side);
-            if (pdfBoundToken.has(side) || pdfBoundOv.has(side))
+            if (
+                cursors[side] ||
+                pdfBoundToken.has(side) ||
+                pdfBoundOv.has(side)
+            )
                 dropCursor(side);
             return;
         }
-        if (mode.kind === "page") {
-            if (pdfBoundToken.has(side) || pdfBoundOv.has(side))
-                dropCursor(side);
-            ensurePageTrigger(side, target, mode.load);
-            return;
-        }
-        dropPageTrigger(side);
         if (
             cursors[side] &&
+            mode.kind === "doc" &&
             pdfBoundToken.get(side) === mode.token &&
             pdfBoundOv.get(side) === target.overlay
         ) {
             return;
         }
-        dropCursor(side);
-        cursors[side] = createPdfCursorFromSource(
-            pdfCursorDeps(side, target),
-            mode.build(deps.dualChunkOf),
-        );
-        pdfBoundToken.set(side, mode.token);
-        pdfBoundOv.set(side, target.overlay);
+        if (cursors[side] || pdfBoundToken.has(side) || pdfBoundOv.has(side)) {
+            dropCursor(side);
+        }
+        ensurePdfTrigger(side, target.pane.ownerDocument!);
     };
 
     const wire = (side: DocId) => {
         const body = deps.bodyOf(side);
         if (body) {
             pdfWired.delete(side);
-            dropPageTrigger(side);
-            pdfBoundToken.delete(side);
-            pdfBoundOv.delete(side);
-            resegment(side);
-            segMOs.get(side)?.disconnect();
-            const mo = new MutationObserver(() => {
-                window.clearTimeout(segTimers.get(side));
-                segTimers.set(
-                    side,
-                    window.setTimeout(() => {
-                        rebuildDomCursor(side);
-                    }, 120),
-                );
-            });
-            mo.observe(body, { childList: true });
-            segMOs.set(side, mo);
-            ensureDomCursor(side);
+            dropTrigger(side);
+            clearDomWatch(side);
+            dropCursor(side);
+            const pane = deps.paneOf(side);
+            if (pane) ensureDomTrigger(side, pane, body);
             return;
         }
-        segMOs.get(side)?.disconnect();
-        segMOs.delete(side);
-        window.clearTimeout(segTimers.get(side));
-        segTimers.delete(side);
-        if (deps.pdfOf?.(side)) {
+        clearDomWatch(side);
+        const target = deps.pdfOf?.(side) ?? null;
+        if (target) {
             pdfWired.add(side);
-            syncPdfSide(side);
+            ensurePdfTrigger(side, target.pane.ownerDocument!);
+            if (cursors[side]) syncPdfSide(side);
         }
     };
 
@@ -1052,18 +1144,24 @@ export function createCursorHost(deps: CursorHostDeps): CursorHost {
 
     const unwire = (side: DocId) => {
         pdfWired.delete(side);
-        dropPageTrigger(side);
-        segMOs.get(side)?.disconnect();
-        segMOs.delete(side);
-        window.clearTimeout(segTimers.get(side));
-        segTimers.delete(side);
+        dropTrigger(side);
+        clearDomWatch(side);
         dropCursor(side);
+    };
+
+    const leave = (side: DocId) => {
+        const cur = cursors[side];
+        if (!cur || cur.state.mode === "idle") return;
+        cur.exit(false);
+        cur.state.cur = -1;
     };
 
     return {
         wire,
         unwire,
+        leave,
         syncSentmap,
+        isActive: () => cursors.original != null || cursors.translated != null,
         dispose() {
             for (const s of ["original", "translated"] as const) unwire(s);
         },

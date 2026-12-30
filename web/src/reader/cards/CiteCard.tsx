@@ -3,9 +3,13 @@
 import { Show, type JSX } from "solid-js";
 
 import type { BibEntry, RefMeta } from "../cite/citations";
-import { RefTaskChip } from "./RefsPanel";
+import { copyText } from "../cite/copyLatex";
+import type { Lookup } from "../state/citeMeta";
+import { RefTaskChip } from "../../components/RefTaskChip";
 import { PopoverCard, type RectLike } from "./PopoverCard";
+import { c } from "./strings";
 import type { TaskSnapshot } from "../../api/client";
+import { toast } from "../../stores/toastStore";
 import { fmt, t } from "../../i18n";
 
 interface CardProps {
@@ -35,6 +39,8 @@ export default function CiteCard(props: CardProps) {
 interface BodyProps {
     entry?: Pick<BibEntry, "label" | "text" | "arxivId" | "doi">;
     meta?: () => RefMeta | undefined;
+    /** 还没有联网查过这一条时才有 */
+    lookUp?: () => Lookup | undefined;
     loading?: boolean;
     notFound?: boolean;
     onJump(): void;
@@ -111,6 +117,24 @@ export function CiteCardBody(props: BodyProps) {
             <Show when={props.notFound}>
                 <div class="cite-card-text muted">{t.cite.notFound}</div>
             </Show>
+            <Show when={props.lookUp?.()}>
+                {(look) => {
+                    // 只变灰，不真的禁用：焦点留在卡片里，卡片才不会收起
+                    const still = () => /busy|none/.test(look().state);
+                    return (
+                        <div class="cite-card-lookup" aria-live="polite">
+                            <button
+                                type="button"
+                                class="ui-link"
+                                aria-disabled={still()}
+                                onClick={() => still() || look().run()}
+                            >
+                                {c.lookUp[look().state]}
+                            </button>
+                        </div>
+                    );
+                }}
+            </Show>
             <div class="cite-card-foot">
                 <button
                     type="button"
@@ -119,6 +143,23 @@ export function CiteCardBody(props: BodyProps) {
                 >
                     {t.cite.jumpToBib}
                 </button>
+                <Show when={e()?.text?.trim()}>
+                    {(txt) => (
+                        <button
+                            type="button"
+                            class="cite-card-copy"
+                            onClick={() =>
+                                void copyText(txt()).then((ok) =>
+                                    ok
+                                        ? toast.ok(t.reader.copied)
+                                        : toast.err(t.reader.copyLatex.failed),
+                                )
+                            }
+                        >
+                            {c.copy}
+                        </button>
+                    )}
+                </Show>
                 <Show when={props.onShowUsages}>
                     <button
                         type="button"

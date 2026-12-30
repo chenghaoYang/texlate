@@ -1,0 +1,615 @@
+/* 设置页：左边选一类，右边一组一组往下排。组与组靠留白分开，行与行靠一根细线，不加框。
+   版面件见 settings/form.tsx。 */
+
+.set-body {
+    display: grid;
+    grid-template-columns: 176px minmax(0, 660px);
+    align-items: start;
+    gap: 44px;
+}
+
+/* ---------- 分类 ---------- */
+
+.set-nav {
+    position: sticky;
+    top: calc(var(--bar-height) + 8px);
+    display: grid;
+    gap: 1px;
+    /* 选中的底色往左探出去，字仍与大标题对齐 */
+    margin-left: -10px;
+}
+.set-nav a {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: default;
+    -webkit-user-drag: none;
+}
+.set-nav svg {
+    flex: none;
+    color: var(--ink-2);
+}
+.set-nav a:hover {
+    background: var(--fill-4);
+}
+.set-nav a[aria-current] {
+    background: var(--fill-2);
+    font-weight: 600;
+}
+.set-nav a[aria-current] svg {
+    color: var(--accent);
+}
+.set-nav a:focus-visible {
+    outline: var(--ring);
+    outline-offset: -1px;
+}
+
+/* ---------- 一组与一行 ---------- */
+
+.set-pane {
+    display: grid;
+    gap: 38px;
+    padding-bottom: var(--gap-8);
+}
+.set-group > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--gap-4);
+    margin-bottom: 10px;
+}
+.set-group h2 {
+    margin: 0;
+    font: 600 var(--text-headline) var(--font-title);
+}
+.set-group > header > span {
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.set-note,
+.set-row small {
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.set-note {
+    max-width: 56em;
+    margin: 10px 0 0;
+}
+.set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-5);
+    min-height: 46px;
+    padding: 7px 0;
+    border-top: 1px solid var(--hairline);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.set-row small {
+    display: block;
+    max-width: 44em;
+    margin-top: 2px;
+}
+.set-row small.alert {
+    color: var(--danger);
+}
+.set-row > :where(:not(:first-child)) {
+    flex: none;
+}
+.set-row > .ui-switch {
+    flex: 1;
+    min-height: 0;
+}
+.set-alert {
+    margin: 0;
+    padding-bottom: 10px;
+    color: var(--danger);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.set-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gap-4);
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--fill-4);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.set-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--gap-2);
+    margin: 0;
+    padding-bottom: 10px;
+}
+.set-links a {
+    text-decoration: none;
+}
+
+/* 从命令面板直接来到某一项时，那一处亮一下 */
+[data-setting] {
+    position: relative;
+}
+[data-lit] {
+    /* 自成一层，底色才不会落到整页的底色后面去 */
+    isolation: isolate;
+}
+[data-lit]::before {
+    content: "";
+    position: absolute;
+    inset: -4px -10px;
+    z-index: -1;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    animation: set-lit 1.4s ease-out both;
+}
+@keyframes set-lit {
+    from,
+    to {
+        opacity: 0;
+    }
+    12%,
+    55% {
+        opacity: 1;
+    }
+}
+
+/* ---------- 单选 ---------- */
+
+.set-option label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+}
+.set-option input {
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border-radius: 50%;
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1.5px
+        color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.set-option input::after {
+    content: "";
+    position: absolute;
+    inset: 5.5px;
+    border-radius: 50%;
+}
+.set-option input:checked {
+    background: var(--accent);
+    box-shadow: none;
+}
+.set-option input:checked::after {
+    background: var(--accent-ink);
+}
+.set-option input:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+/* 状态前面的记号：能用是绿的勾，不能用是琥珀色的警示 */
+.set-row small svg {
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: -1.5px;
+}
+.set-good {
+    color: var(--pine);
+}
+.set-bad {
+    color: var(--ochre-deep);
+}
+.set-row small.alert svg {
+    color: inherit;
+}
+.set-option:has(input:disabled) label {
+    opacity: 0.45;
+}
+
+/* ---------- 查找 ---------- */
+
+.set-find {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 190px;
+    height: var(--control);
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink-2);
+}
+.set-find input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.set-find:focus-within {
+    outline: var(--ring);
+}
+.set-none {
+    margin: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--hairline);
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+}
+
+/* ---------- 弹出菜单与步进器 ---------- */
+
+.set-pick {
+    position: relative;
+    display: inline-flex;
+    /* 静止时看不见底色，让箭头与其他控件的右缘对齐 */
+    margin-right: -7px;
+}
+.set-pick select {
+    appearance: none;
+    field-sizing: content;
+    max-width: 300px;
+    height: var(--control);
+    padding: 0 25px 0 11px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: right;
+    text-overflow: ellipsis;
+    cursor: default;
+}
+.set-pick::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 9px;
+    width: 9px;
+    height: 13px;
+    translate: 0 -50%;
+    background: var(--ink-3);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 13' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 4.5l3-3 3 3M1.5 8.5l3 3 3-3'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    pointer-events: none;
+}
+.set-pick select:hover:not(:disabled) {
+    background: var(--fill-3);
+    color: var(--ink);
+}
+.set-pick select:focus-visible {
+    outline: var(--ring);
+}
+.set-pick:has(:disabled) {
+    opacity: 0.5;
+}
+
+.set-stepper {
+    display: inline-flex;
+    align-items: center;
+    height: var(--control);
+    border-radius: 7px;
+    background: var(--fill-3);
+}
+.set-stepper button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: var(--ink-2);
+    cursor: default;
+}
+.set-stepper button:hover:not(:disabled) {
+    background: var(--fill-2);
+    color: var(--ink);
+}
+.set-stepper button:disabled {
+    opacity: 0.35;
+}
+.set-stepper input {
+    width: 30px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 500 var(--text-body) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.set-stepper:has(input:focus-visible) {
+    outline: var(--ring);
+}
+
+/* ---------- 外观与配色的小样 ---------- */
+
+.tiles-scheme {
+    grid-template-columns: repeat(3, 132px);
+    gap: 18px;
+}
+.tiles-scheme .tile-face {
+    position: relative;
+    height: 86px;
+}
+.tiles-scheme .tile-name {
+    font-size: 12px;
+}
+.set-page {
+    --tint: var(--cinnabar);
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--paper);
+}
+/* 素白的强调色是系统蓝，不在它自己的几个颜色里 */
+:is(.set-page, .set-palette)[data-palette="studio"] {
+    --tint: #0a84ff;
+}
+/* 跟随系统：左半浅色，右半深色 */
+.set-page + .set-page {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 0 0 50%);
+}
+.set-page .side {
+    fill: color-mix(in srgb, var(--ink) 6%, var(--paper));
+}
+.set-page .here {
+    fill: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.set-page .tint {
+    fill: var(--tint);
+}
+.set-page :is(.line, .text, .title) {
+    fill: none;
+    stroke: color-mix(in srgb, var(--ink) 22%, transparent);
+    stroke-width: 3;
+    stroke-linecap: round;
+}
+.set-page .text {
+    stroke: color-mix(in srgb, var(--ink) 48%, transparent);
+}
+.set-page .title {
+    stroke: var(--ink);
+    stroke-width: 5;
+}
+.set-page .cut-1 {
+    fill: color-mix(in oklab, var(--tint) 16%, var(--paper));
+}
+.set-page .cut-2 {
+    fill: color-mix(in oklab, var(--tint) 42%, var(--paper));
+}
+.set-page .cut-3 {
+    fill: color-mix(in oklab, var(--tint) 82%, var(--paper));
+}
+
+.tiles-palette {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.set-palette {
+    --tint: var(--cinnabar);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 100%;
+    padding: 0 11px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 18px/1 var(--font-serif);
+}
+.set-palette[data-palette="studio"] {
+    font-family: var(--font-ui);
+}
+.set-palette::after {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--tint);
+}
+
+/* ---------- 术语表 ---------- */
+
+/* 三格：原文、译法、按钮。添加的一行与下面每一行的字左缘对齐 */
+.set-term {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 62px;
+    align-items: center;
+    gap: 6px;
+}
+.set-term-head {
+    padding-bottom: 5px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+.set-term-head span {
+    padding-left: 9px;
+}
+.set-term input {
+    width: 100%;
+    min-width: 0;
+    height: var(--control);
+    padding: 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-overflow: ellipsis;
+}
+.set-term input::placeholder {
+    color: var(--ink-3);
+}
+.set-term-new {
+    margin-bottom: 10px;
+}
+.set-term-new input {
+    background: var(--fill-3);
+}
+.set-terms {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.set-terms .set-term {
+    padding: 4px 0;
+    border-top: 1px solid var(--hairline);
+}
+.set-terms .set-term:hover input {
+    background: var(--fill-4);
+}
+.set-term input:focus {
+    background: var(--panel);
+    outline: var(--ring);
+}
+.set-terms .ui-icon {
+    justify-self: end;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    color: var(--ink-3);
+    opacity: 0;
+}
+.set-terms .set-term:is(:hover, :focus-within) .ui-icon {
+    opacity: 1;
+}
+/* 与格子里的字左缘对齐 */
+.set-term-head ~ .set-none {
+    padding-inline: 9px;
+}
+
+/* ---------- 存储 ---------- */
+
+.set-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    margin: 4px 0 16px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--fill-4);
+}
+/* 没有主题色的一段是“其他” */
+:is(.set-bar, .set-part) > i {
+    background: var(--theme, color-mix(in srgb, var(--ink) 30%, transparent));
+}
+.set-bar i {
+    min-width: 3px;
+    transition: opacity var(--fade);
+}
+.set-bar i.dim {
+    opacity: 0.28;
+}
+.set-parts {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.set-part {
+    gap: var(--gap-3);
+}
+.set-part > i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+.set-part > span {
+    flex: 1;
+}
+.set-part output {
+    min-width: 66px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.set-row code {
+    font: 400 var(--text-note) var(--font-mono);
+    overflow-wrap: anywhere;
+}
+
+/* ---------- 关于 ---------- */
+
+.set-about {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 2px 0 6px;
+}
+.set-about img {
+    display: block;
+}
+.set-about h2 {
+    margin: 0;
+    font: 700 var(--text-title-lg) var(--font-title);
+}
+.set-about p {
+    margin: 2px 0 0;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.set-about .set-version {
+    margin-top: 6px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    -webkit-user-select: text;
+    user-select: text;
+}
+.set-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-2);
+}
+
+/* ---------- 窄窗口：分类横过来，贴在页头下面 ---------- */
+
+@container page (max-width: 760px) {
+    .set-body {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--gap-5);
+    }
+    .set-nav {
+        top: var(--bar-height);
+        z-index: 2;
+        grid-auto-flow: column;
+        justify-content: start;
+        margin-inline: calc(var(--page-inset) * -1);
+        /* 与竖排时一样，图标的左缘和大标题对齐 */
+        padding: 6px calc(var(--page-inset) - 8px);
+        overflow: auto hidden;
+        background: var(--paper);
+        scrollbar-width: none;
+    }
+    .set-nav a {
+        gap: 7px;
+        padding-inline: 8px;
+    }
+    .tiles-scheme {
+        grid-template-columns: repeat(3, minmax(0, 132px));
+    }
+    .tiles-palette {
+        grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    }
+}

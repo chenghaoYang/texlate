@@ -1,8 +1,8 @@
 """测试共享件：env 清洗 + fake engine/fetcher + client 工厂。
 
-autouse 仅两件无副作用的隔离件（用户术语表钉缺席 + RedactFilter 还原）；
-其余非 autouse——只服务显式取用 fixture 的测试文件（test_server_* /
-test_e2e / test_cli）。fastapi/starlette 只走函数内延迟导入。
+autouse 共四件隔离件（用户术语表钉缺席、LLM 能力缓存复位、RedactFilter 还原、
+TestClient loopback Host）；其余非 autouse——只服务显式取用 fixture 的测试文件
+（test_server_* / test_e2e / test_cli）。fastapi/starlette 只走函数内延迟导入。
 """
 
 from __future__ import annotations
@@ -34,13 +34,14 @@ if TYPE_CHECKING:
     from texlate.arxiv.fetch import Fetcher, HeadInfo, SrcResult
     from texlate.arxiv.ratelimit import RateLimiter
     from texlate.compile.engine import CompRes
+    from texlate.core.models import ChunkIn
     from texlate.latex.gullet import Gullet
     from texlate.latex.model import ScanResult
     from texlate.latex.mouth import Tok
+    from texlate.llm.types import ChunkResult
+    from texlate.llm.validate import RulesReport
     from texlate.server.runner import RunContext
     from texlate.server.store import Store
-    from texlate.xlat.pipeline import ChunkIn, ChunkResult
-    from texlate.xlat.validate import RulesReport
 
 #: BYOK/行为相关 env——测试必须拿到确定性无凭证环境。
 #: ``TEXLATE_`` 前缀由 ``clean_env`` 全扫覆盖（新行为旗标自动免疫）；
@@ -117,7 +118,7 @@ def _no_user_glossary(tmp_path: Path) -> Iterator[None]:
     不能只回写当时算出的值（会落成冻结 attr、永久遮蔽惰性求值）：缺席
     的按 ``delattr`` 还原 ``__getattr__``，在场的才回写旧值。
     """
-    from texlate.xlat import glossary as glossary_mod  # noqa: PLC0415
+    from texlate.llm.terms import glossary as glossary_mod  # noqa: PLC0415
 
     missing = tmp_path / "no-user-glossary.yaml"
     absent = object()
@@ -135,7 +136,7 @@ def _no_user_glossary(tmp_path: Path) -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _reset_xlat_capability_cache() -> Iterator[None]:
     """用例前后清空进程级 LLM 能力降级缓存，防复用假 URL/模型名跨用例污染。"""
-    from texlate.xlat.client import reset_capability_cache  # noqa: PLC0415
+    from texlate.llm.gateway.client import reset_capability_cache  # noqa: PLC0415
 
     reset_capability_cache()
     try:
@@ -154,7 +155,7 @@ def _restore_log_filters() -> Iterator[None]:
     文本的 caplog 即序依赖炸）。
     """
     yield
-    from texlate.server.logredact import RedactFilter  # noqa: PLC0415
+    from texlate.core.logging import RedactFilter  # noqa: PLC0415
 
     loggers = [logging.getLogger()]
     loggers += [
@@ -214,8 +215,7 @@ def make_tar(
 ) -> bytes:
     """内存构造裸 tar——TarInfo 由调用方造（对抗性元数据成员专用）。
 
-    ``format`` 透传 ``tarfile.open``——ustar 钉版（``tarfile.USTAR_FORMAT``）
-    走这里或下面 ``tar_bytes`` 的缺省。
+    ``format`` 透传 ``tarfile.open``——ustar 钉版传 ``tarfile.USTAR_FORMAT``。
     """
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=format) as tf:
@@ -239,27 +239,6 @@ def tar_dir(name: str) -> tarfile.TarInfo:
     info.type = tarfile.DIRTYPE
     info.size = 0
     return info
-
-
-def tar_bytes(
-    members: dict[str, bytes] | Iterable[tuple[str, bytes]],
-    *,
-    format: int = tarfile.USTAR_FORMAT,  # noqa: A002 -- tarfile.open 形参同名
-) -> bytes:
-    """裸 tar 内存构造——``name→bytes`` 成员面，缺省钉 USTAR（``ustar`` 魔数 @257）。
-
-    dict 与 ``(name, bytes)`` 对列皆收（对列形保留重复名表达力）；
-    tar-gate 簇的 ``ustar_blob``/``_tar_bytes`` 本地副本统一收敛到此。
-    """
-    items = members.items() if isinstance(members, dict) else members
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w", format=format) as tf:
-        for name, data in items:
-            tf.addfile(tar_reg(name, len(data)), io.BytesIO(data))
-    return buf.getvalue()
-
-
-MIRROR = "https://m.test/tlnet"
 
 
 def make_tarxz(
@@ -420,7 +399,7 @@ class RecordingEngine:
         import asyncio  # noqa: PLC0415
 
         from texlate.compile.engine import CompRes  # noqa: PLC0415
-        from texlate.core.texlog import parse_log_text  # noqa: PLC0415
+        from texlate.compile.log.texlog import parse_log_text  # noqa: PLC0415
 
         if should_cancel is not None and should_cancel():
             raise asyncio.CancelledError
@@ -488,7 +467,7 @@ def judge_mod() -> ModuleType:
     """judge 子模块对象（包级 re-export 同名函数遮蔽模块属性路径）。"""
     import importlib  # noqa: PLC0415
 
-    return importlib.import_module("texlate.compile.judge")
+    return importlib.import_module("texlate.compile.log.judge")
 
 
 def make_comp_res(
@@ -505,7 +484,7 @@ def make_comp_res(
     钉 ``/nonexistent.pdf`` + 1024（fuzz/misschar 臂只读 log，不碰 pdf 路径）。
     """
     from texlate.compile.engine import CompRes  # noqa: PLC0415
-    from texlate.core.texlog import parse_log_text  # noqa: PLC0415
+    from texlate.compile.log.texlog import parse_log_text  # noqa: PLC0415
 
     res = CompRes(engine="xelatex")
     res.ok = not timed_out
@@ -527,8 +506,9 @@ def make_comp_res(
 
 @pytest.fixture
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> dict[str, RecordingEngine]:
-    """``texlate.pipeline.tex.engine_for`` 换 RecordingEngine + judge CJK 计数钉成 500。"""
-    from texlate.pipeline import tex as pipe_tex  # noqa: PLC0415
+    """``pipeline.tex_compile.engine_for`` / ``tex.engine_for`` 换 RecordingEngine + judge CJK 计数钉成 500。"""
+    from texlate.pipeline.tex import compile as pipe_tex_compile  # noqa: PLC0415
+    from texlate.pipeline.tex import run as pipe_tex  # noqa: PLC0415
 
     engines: dict[str, RecordingEngine] = {}
 
@@ -537,6 +517,7 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> dict[str, RecordingEngine]:
         engines.setdefault(name, eng)
         return eng
 
+    monkeypatch.setattr(pipe_tex_compile, "engine_for", factory)
     monkeypatch.setattr(pipe_tex, "engine_for", factory)
     for key in ("TEXLATE_ENV_JUDGE", "TEXLATE_NO_LOGFIX", "TEXLATE_NO_FIXLOOP"):
         monkeypatch.delenv(key, raising=False)
@@ -753,7 +734,7 @@ def plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     又在 import 时已按当时环境冻结，运行期摘 env 不改已缓存的色域——须置
     None 让 ``style.render`` 走无色路径。
     """
-    from texlate.cli._output import console  # noqa: PLC0415
+    from texlate.cli.output import console  # noqa: PLC0415
 
     for key in ("FORCE_COLOR", "TTY_COMPATIBLE"):
         monkeypatch.delenv(key, raising=False)
@@ -884,9 +865,9 @@ def expanded_text(src: str) -> str:
 
 def mk_chunk(content: str, cid: str, kind: str = "para") -> ChunkIn:
     """``ChunkIn(chunk_id=cid, content=content, kind=kind)`` 小工厂。"""
-    from texlate.xlat import pipeline as pl  # noqa: PLC0415
+    from texlate.core.models import ChunkIn  # noqa: PLC0415
 
-    return pl.ChunkIn(chunk_id=cid, content=content, kind=kind)
+    return ChunkIn(chunk_id=cid, content=content, kind=kind)
 
 
 def big_para(
@@ -906,9 +887,9 @@ def run_pipeline(chunks: list[ChunkIn], **kw: object) -> list[ChunkResult]:
     """``asyncio.run(XlatPipeline(**kw).run(chunks))`` 同步壳。"""
     import asyncio  # noqa: PLC0415
 
-    from texlate.xlat import pipeline as pl  # noqa: PLC0415
+    from texlate.llm.engine.runner import XlatPipeline  # noqa: PLC0415
 
-    return asyncio.run(pl.XlatPipeline(**kw).run(chunks))
+    return asyncio.run(XlatPipeline(**kw).run(chunks))
 
 
 def pass_validate(_src: str, _zh: str) -> str:
@@ -1097,3 +1078,16 @@ def write_tex(root: Path, rel: str, text: str) -> Path:
 
 #: ``_write`` 原位名同体——既有 ``from conftest import _write`` 取用面不改名。
 _write = write_tex
+
+_FUZZ_DIR = Path(__file__).resolve().parent / "fuzz"
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Attach ``@pytest.mark.fuzz`` to every item collected under ``tests/fuzz/``."""
+    mark = pytest.mark.fuzz
+    for item in items:
+        if (
+            item.path.resolve().is_relative_to(_FUZZ_DIR)
+            and item.get_closest_marker("fuzz") is None
+        ):
+            item.add_marker(mark)

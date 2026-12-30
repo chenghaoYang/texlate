@@ -7,7 +7,7 @@
 // dispatcher 在 document bubble；mimic 在 window——sIP 拦截面如实验证。
 // jsdom 无默认打字/链接导航默认动作——input/clicks 断言只取动作面。
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attachReaderKeys, ctxName } from "../reader/cmd/keymap";
 
 // ------------------------------------------------------------- fixture
@@ -27,10 +27,9 @@ const FIXTURE = `
 <textarea id="ta"></textarea>
 <select id="selEl"><option>1</option></select>
 <div id="ce" contenteditable="true" tabindex="-1">editable</div>
-<div class="cite-card"><button id="cardClose" type="button">x</button></div>
-<div class="kbd-help"><button type="button">h</button></div>`;
+<div class="reader-pop cite-card"><button id="cardClose" type="button">x</button></div>`;
 
-type LayerName = "cite" | "find" | "menu" | "info" | "help";
+type LayerName = "cite" | "find" | "menu" | "tools";
 interface St {
     armed: boolean;
     selected: boolean;
@@ -40,6 +39,7 @@ let layers: Record<LayerName, boolean>;
 let st: St;
 let log: { kind: string; [k: string]: unknown }[] = [];
 let keys!: ReturnType<typeof attachReaderKeys>;
+let canFind = true;
 
 const q = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 
@@ -69,12 +69,13 @@ beforeEach(() => {
         cite: false,
         find: false,
         menu: false,
-        info: false,
-        help: false,
+        tools: false,
     };
     st = { armed: false, selected: false, editorExists: false };
     log = [];
+    canFind = true;
     keys = attachReaderKeys({
+        canFind: () => canFind,
         act: (kind, d) => log.push({ kind, ...(d as object) }),
         isOpen: (l) => layers[l as LayerName] === true,
         close: (l) => {
@@ -179,10 +180,6 @@ const CTX: Record<string, Setup> = {
         layers.cite = true;
         return q("#cardClose");
     },
-    help: () => {
-        layers.help = true;
-        return document.body;
-    },
     menu: () => {
         layers.menu = true;
         return document.body;
@@ -235,22 +232,27 @@ const CELLS: Cell[] = [
     { ctx: "body", key: "t", P: "pass" },
     { ctx: "body", key: "l", P: "noop:sel" },
     { ctx: "body", key: "c", P: "noop:sel" },
-    { ctx: "body", key: "[", P: "page:-1" },
-    { ctx: "body", key: "]", P: "page:+1" },
+    // 翻页、换视图、缩放登记在命令表里，分发器不碰
+    ...["[", "]", "1", "4", "s", "+", "-", "0", "?"].map((key) => ({
+        ctx: "body",
+        key,
+        P: "pass",
+        prevented: false,
+    })),
     { ctx: "body", key: "Escape", P: "pass" },
     { ctx: "selZh", key: "t", P: "pass" },
     { ctx: "selZh", key: "l", P: "sel:lookup" },
     { ctx: "selZh", key: "c", P: "sel:copy" },
     { ctx: "selZh", key: "T", P: "pass" },
-    { ctx: "selZh", key: "[", P: "page:-1" },
     { ctx: "selZh", key: "Escape", P: "esc:sel", selGone: true },
     { ctx: "selZhBtn", key: "t", P: "pass" },
     { ctx: "selZhBtn", key: "c", P: "sel:copy" },
     { ctx: "fbInput", key: "t", P: "pass" },
     { ctx: "fbInput", key: "c", P: "pass" },
-    { ctx: "fbInput", key: "[", P: "pass" },
     { ctx: "fbInput", key: "Enter", P: "find:again" },
     { ctx: "fbInput", key: "Escape", P: "esc:find", closed: ["find"] },
+    // WebKit 里用 Esc 取消候选词：isComposing 已是 false，只剩 keyCode 229
+    { ctx: "fbInput", key: "Escape", P: "pass", opts: { keyCode: 229 } },
     { ctx: "fbCheck", key: "t", P: "pass" },
     { ctx: "fbCheck", key: "Escape", P: "esc:find", closed: ["find"] },
     { ctx: "body", key: "Escape", P: "esc:find", closed: ["find"] },
@@ -261,17 +263,12 @@ const CELLS: Cell[] = [
     { ctx: "ce", key: "Escape", P: "pass" },
     { ctx: "setInput", key: "Escape", P: "pass" },
     { ctx: "btn", key: "t", P: "pass" },
-    { ctx: "btn", key: "[", P: "page:-1" },
     { ctx: "btn", key: "Escape", P: "pass" },
     { ctx: "citeA", key: "c", P: "cite:open" },
     { ctx: "citeA", key: "t", P: "pass" },
     { ctx: "viewer", key: "t", P: "pass" },
-    { ctx: "viewer", key: "[", P: "page:-1" },
     { ctx: "card", key: "Escape", P: "esc:cite", closed: ["cite"] },
     { ctx: "card", key: "c", P: "noop:sel" },
-    { ctx: "help", key: "Escape", P: "esc:help", closed: ["help"] },
-    { ctx: "help", key: "[", P: "pass" },
-    { ctx: "help", key: "t", P: "pass" },
     { ctx: "menu", key: "Escape", P: "esc:menu", closed: ["menu"] },
     {
         ctx: "body",
@@ -288,8 +285,8 @@ const CELLS: Cell[] = [
         prevented: false,
     },
     { ctx: "setInput", key: "f", P: "ui:find", opts: { ctrlKey: true } },
+    { ctx: "body", key: "f", P: "pass", opts: { metaKey: true } },
     { ctx: "selZh", key: "t", P: "pass", opts: { repeat: true } },
-    { ctx: "viewer", key: "[", P: "page:-1", opts: { repeat: true } },
     { ctx: "selZh", key: "t", P: "pass", opts: { isComposing: true } },
     { ctx: "body", key: "ArrowLeft", P: "nav:back", opts: { altKey: true } },
     { ctx: "body", key: "Backspace", P: "pass", opts: { repeat: true } },
@@ -297,7 +294,6 @@ const CELLS: Cell[] = [
     { ctx: "edSel", key: "Delete", P: "pdfjs:own", pdfjs: "delete" },
     { ctx: "edSel", key: "Escape", P: "esc:editor", pdfjs: "unselect" },
     { ctx: "edOn", key: "Backspace", P: "nav:back", pdfjs: "delete" },
-    { ctx: "edSel", key: "[", P: "page:-1", pdfjs: null },
     { ctx: "edSel", key: "t", P: "pass", pdfjs: null },
     { ctx: "edSel", key: "l", P: "noop:sel", pdfjs: null },
     { ctx: "edSel", key: "ArrowLeft", P: "pass", pdfjs: "translate" },
@@ -321,6 +317,8 @@ const CELLS: Cell[] = [
     },
     { ctx: "setInputEd", key: "Escape", P: "pass", pdfjs: "unselect" },
     { ctx: "setInputEd", key: "t", P: "pass", pdfjs: null },
+    { ctx: "body", key: "/", P: "pass" }, // 在命令表里
+    { ctx: "setInputEd", key: "/", P: "pass", prevented: false },
 ];
 
 describe("CELLS matrix (proposed column)", () => {
@@ -406,22 +404,10 @@ describe("STACKS — Esc 层叠剧本（每 Esc 恰塌一层）", () => {
         return seq;
     };
 
-    it("cite+help → [[cite],[help]]", () => {
-        expect(escSeq(["cite", "help"], { focusBody: true })).toEqual([
-            ["cite"],
-            ["help"],
-        ]);
-    });
-    it("menu+help → [[menu],[help]]（legacy 双塌修复点）", () => {
-        expect(escSeq(["menu", "help"], { focusBody: true })).toEqual([
+    it("tools+menu → [[menu],[tools]]", () => {
+        expect(escSeq(["tools", "menu"], { focusBody: true })).toEqual([
             ["menu"],
-            ["help"],
-        ]);
-    });
-    it("info+menu → [[menu],[info]]", () => {
-        expect(escSeq(["info", "menu"], { focusBody: true })).toEqual([
-            ["menu"],
-            ["info"],
+            ["tools"],
         ]);
     });
     it("cite+find(focus body) → [[cite],[find]]", () => {
@@ -456,7 +442,6 @@ describe("ctxName", () => {
         expect(ctxName(q("#fbHl"))).toBe("fbCheck");
         expect(ctxName(q("#fbBtn"))).toBe("fbBtn");
         expect(ctxName(q("#cardClose"))).toBe("cardBtn");
-        expect(ctxName(q(".kbd-help button"))).toBe("helpOv");
         expect(ctxName(q("#ce"))).toBe("ce");
         expect(ctxName(q("#ta"))).toBe("ta");
         expect(ctxName(q("#selEl"))).toBe("sel");
@@ -464,5 +449,77 @@ describe("ctxName", () => {
         expect(ctxName(q("#scEn"))).toBe("viewer");
         expect(ctxName(q("#citeA"))).toBe("citeA");
         expect(ctxName(q("#tbBtn"))).toBe("btn");
+    });
+});
+
+// ------------------------------------------------------------- 没有查找条的页面
+
+it("这一页没有查找条时，Ctrl+F 留给浏览器", () => {
+    canFind = false;
+    const e = new KeyboardEvent("keydown", {
+        key: "f",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+    });
+    document.body.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(log.map((x) => x.action)).toEqual(["pass"]);
+});
+
+// ------------------------------------------------------------- 放大的图
+
+describe("放大的图开着", () => {
+    const press = (key: string, init: KeyboardEventInit = {}) => {
+        const e = new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+        });
+        (document.activeElement ?? document.body).dispatchEvent(e);
+        return e;
+    };
+    let shown: boolean;
+    beforeEach(() => {
+        shown = true;
+        keys.stack.bind("lightbox", {
+            isOpen: () => shown,
+            close: () => (shown = false),
+        });
+        const box = document.createElement("div");
+        box.className = "fig-lightbox";
+        box.innerHTML = `<button id="zoom"></button><button disabled></button><button id="shut"></button>`;
+        document.body.append(box);
+        q("#zoom").focus();
+    });
+
+    it("Tab 在它的按钮之间转圈", () => {
+        const seen = ["Tab", "Tab", "Tab"].map((key, at) => {
+            press(key, { shiftKey: at === 2 });
+            return document.activeElement!.id;
+        });
+        expect(seen).toEqual(["shut", "zoom", "shut"]);
+    });
+
+    it("别的键到不了后面的页面，也不打开查找", () => {
+        const behind = vi.fn();
+        window.addEventListener("keydown", behind);
+        expect(press("f", { metaKey: true }).defaultPrevented).toBe(true);
+        press("2");
+        press("Backspace");
+        window.removeEventListener("keydown", behind);
+        expect(behind).not.toHaveBeenCalled();
+        const acted = log.filter((x) => x.action !== "pass");
+        expect(acted).toEqual([]);
+    });
+
+    it("Esc 先收它，再轮到别的浮层", () => {
+        layers.find = true;
+        press("Escape");
+        expect(shown).toBe(false);
+        expect(layers.find).toBe(true);
+        press("Escape");
+        expect(layers.find).toBe(false);
     });
 });

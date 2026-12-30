@@ -32,9 +32,9 @@ from typer.testing import CliRunner
 
 import texlate.cli as cli_mod
 from texlate.arxiv.meta import PaperMeta
+from texlate.llm.mock import MockTranslator
 from texlate.server.http import _loopback_bind
 from texlate.server.store import StoreError
-from texlate.xlat.pipeline import MockTranslator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -235,6 +235,10 @@ class TestRetryOrdering:
         assert r2.status_code == HTTPStatus.CONFLICT
 
 
+def _trash(client: TestClient, tid: str) -> None:
+    client.post("/api/tasks/trash", json={"task_ids": [tid], "trashed": True})
+
+
 class TestDeleteGuard:
     def test_terminal_delete_ok(self, client: TestClient) -> None:
         tid = mk_api_task(client, ARXIV)
@@ -242,6 +246,7 @@ class TestDeleteGuard:
         tdir.mkdir(parents=True, exist_ok=True)
         (tdir / "keep.bin").write_bytes(b"x")
         force_status(client, tid, "done")
+        _trash(client, tid)
         r = client.delete(f"/api/task/{tid}")
         assert r.status_code == HTTPStatus.OK
         assert get_row(client, tid) is None
@@ -260,6 +265,7 @@ class TestDeleteGuard:
         """条件写兜底臂：读时终态、删时被并发激活 → False → 409 不删。"""
         tid = mk_api_task(client, ARXIV)
         force_status(client, tid, "done")
+        _trash(client, tid)
         store = client.app.state.store
         monkeypatch.setattr(store.tasks, "delete_task_guard", lambda *_a, **_k: False)
         r = client.delete(f"/api/task/{tid}")
@@ -375,9 +381,7 @@ class TestArtifactIdentity:
 
         def resolve(tid: str) -> str:
             row = runner.store.get(tid)
-            runner.bind_resolved_cache_key(
-                tid, row, runner.secrets[tid], ARXIV, 1, source=source
-            )
+            runner.bind_resolved_cache_key(tid, row, runner.secrets[tid], ARXIV, 1)
             return runner.store.get(tid)["cache_key"]
 
         key = get_row(server_client, owner)["cache_key"]

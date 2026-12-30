@@ -8,8 +8,12 @@ from-import 名）——不真发网络；断言点是凭据阶梯出口 key、�
 from __future__ import annotations
 
 import json
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, ClassVar
+
+from texlate.llm import channels
+from texlate.llm.channels import routing
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -66,6 +70,8 @@ class TestGetPut:
         assert [c["id"] for c in body["channels"]] == ["default"]
         assert body["route"] == {"channel_id": "auto", "model": ""}
         assert body["active_id"] == "default"
+        # 播种的渠道没有密钥，选中了它也译不了
+        assert body["service"] == "missing"
 
     def test_put_roundtrip_public_view(self, client: TestClient) -> None:
         """PUT 整表 → GET 回 public 面：api_key 绝不出参，has_api_key 报位。"""
@@ -100,6 +106,18 @@ class TestGetPut:
         # auto 路由：priority 同分按表序——ch-a 居首 → active 定位到它
         assert got["active_id"] == "ch-a"
 
+    def test_view_says_which_channels_need_a_key(self, client: TestClient) -> None:
+        """界面照着提醒填密钥：公网的要，本机的不要，存过的不提。"""
+        out = _put_channels(
+            client,
+            [
+                _channel("ch-kept"),
+                _channel("ch-bare", api_key=""),
+                _channel("ch-near", api_key="", base_url="http://127.0.0.1:11434"),
+            ],
+        )
+        assert [c["needs_key"] for c in out["channels"]] == [False, True, False]
+
     def test_put_invalid_400(self, client: TestClient) -> None:
         r = client.put(
             "/api/channels",
@@ -124,9 +142,10 @@ class TestGetPut:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """渠道级冷却中 → cooling 出 id；pin 冷却渠道 → active_id 空（无路由）。"""
-        from texlate import channels as ch  # noqa: PLC0415
+        from texlate.llm import channels as ch  # noqa: PLC0415
 
         cd = ch.Cooldowns()
+        monkeypatch.setattr(routing, "cooldowns", cd)
         monkeypatch.setattr(ch, "cooldowns", cd)
         _put_channels(client, [_channel("ch-a")])
         r = client.post("/api/channels/route", json={"channel_id": "ch-a", "model": ""})
@@ -136,7 +155,53 @@ class TestGetPut:
         body = client.get("/api/channels").json()
         assert body["cooling"] == ["ch-a"]
         assert body["active_id"] == ""
+        assert body["service"] == "resting"
         assert body["route"]["channel_id"] == "ch-a"
+
+    def test_fixing_a_channel_lifts_its_cooldown(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """换了密钥就立刻能用；只改名字或先后的渠道照旧冷却。"""
+        from texlate.llm import channels as ch  # noqa: PLC0415
+
+        cd = ch.Cooldowns()
+        monkeypatch.setattr(ch, "cooldowns", cd)
+        _put_channels(client, [_channel("ch-a"), _channel("ch-b")])
+        cd.mark("ch-a", "", 300.0)
+        cd.mark("ch-b", "", 300.0)
+
+        body = _put_channels(
+            client,
+            [
+                _channel("ch-a", api_key="sk-new"),
+                _channel("ch-b", name="备用", priority=10),
+            ],
+        )
+        assert body["cooling"] == ["ch-b"]
+
+    def test_service_follows_whatever_key_a_paper_would_use(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """保存密钥后当即能译；没有渠道、密钥在环境变量里也算。"""
+        put = partial(_put_channels, client)
+        assert put([_channel("ch-a", api_key="")])["service"] == "missing"
+        assert put([_channel("ch-a")])["service"] == "ready"
+        assert put([])["service"] == "missing"
+        monkeypatch.setenv("TEXLATE_API_KEY", "sk-env")
+        body = client.get("/api/channels").json()
+        assert (body["active_id"], body["service"]) == ("", "ready")
+
+    def test_a_single_resting_model_is_not_a_missing_key(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """只有模型歇着时，渠道不在 cooling 里，也仍然不是缺密钥。"""
+        cd = channels.Cooldowns()
+        for owner in (channels, routing):
+            monkeypatch.setattr(owner, "cooldowns", cd)
+        _put_channels(client, [_channel("ch-a")])
+        cd.mark("ch-a", "m1", 300.0)
+        body = client.get("/api/channels").json()
+        assert (body["cooling"], body["service"]) == ([], "resting")
 
     def test_put_non_json_content_type_415(self, client: TestClient) -> None:
         """非 application/json 写请求 → 415（CSRF Content-Type 闸不回退）。"""
@@ -212,12 +277,16 @@ class TestPresets:
         deepseek = next(p for p in presets if p["id"] == "deepseek")
         assert deepseek["base_url"] == "https://api.deepseek.com"
         assert "has_env_key" in deepseek
+        agent = next(p for p in presets if p["id"] == "local-agent")
+        assert agent["protocol"] == "openai"
+        assert agent["base_url"] == "http://127.0.0.1:19696/v1"
+        assert agent["models"] == ["gpt-6.3-astra"]
 
 
 class TestProbe:
     def _stub(self, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         """打桩路由面 probe_channel；返回调用记录表。"""
-        from texlate.channels import ProbeReport  # noqa: PLC0415
+        from texlate.llm.channels import ProbeReport  # noqa: PLC0415
 
         calls: list[dict[str, Any]] = []
 
@@ -267,6 +336,25 @@ class TestProbe:
         # 报告钉回渠道档
         got = client.get("/api/channels").json()
         assert got["channels"][0]["last_probe"]["key_fp"] == "fp00"
+
+    def test_a_passing_probe_lifts_the_cooldown(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """测通的模型立刻恢复使用，没测的模型照旧冷却。"""
+        from texlate.llm import channels as ch  # noqa: PLC0415
+
+        cd = ch.Cooldowns()
+        monkeypatch.setattr(ch, "cooldowns", cd)
+        self._stub(monkeypatch)
+        _put_channels(client, [_channel("ch-a", models=[_m("m1", "up"), _m("m2")])])
+        for wire in ("", "up", "m2"):
+            cd.mark("ch-a", wire, 300.0)
+
+        r = client.post("/api/channels/probe", json={"id": "ch-a", "models": ["m1"]})
+        assert r.status_code == HTTPStatus.OK
+        assert client.get("/api/channels").json()["cooling"] == []
+        assert not cd.is_cooled("ch-a", "up")
+        assert cd.is_cooled("ch-a", "m2")
 
     def test_probe_subset_by_local_name(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch

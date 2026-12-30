@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// PDF 纯几何句级叠加层（SentMapIndex / PdfSentOverlay / createPdfAlignBinding）与暗色 Blender 红字回归测试。
+// PDF 纯几何句级叠加层（SentMapIndex / PdfSentOverlay / createPdfAlignBinding）的测试。
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -17,13 +17,13 @@ import {
     createPdfAlignBinding,
 } from "../reader/state/alignController";
 import { EscStack } from "../reader/cmd/keymap";
-import { Registry } from "../reader/cmd/commands";
+import { makeCmdCtx, Registry, type CmdCtx } from "../reader/cmd/commands";
+import type { HitCtx } from "../reader/cmd/hitContext";
 import type { ReaderStore } from "../reader/state/readerStore";
 import type { NavController } from "../reader/state/navController";
 import type { CommandBus } from "../reader/state/commandBus";
 import type { PaneHandle } from "../reader/pdf/pdfAnchors";
 import type { Pos } from "../reader/logic/alignment";
-import { Blender } from "../reader/pdf/blender";
 
 const rectOf = (left: number, top: number, width: number, height: number) =>
     ({
@@ -357,6 +357,7 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
             gotoPage: () => {},
             setScaleValue: () => {},
             setScale: () => {},
+            syncLayout: () => true,
             capture: () => ({ ...cur }),
             jump(pos, vf) {
                 cur = { page: pos.page, fraction: pos.fraction, x: pos.x };
@@ -365,7 +366,8 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
                 onJump(pos, vf);
             },
             scrollTopFor: () => 0,
-            openFind: () => {},
+            goToDest: () => {},
+            annotate: () => {},
             posAtPoint: () => ({ page: 1, fraction: 0.42 }),
             flashAtPos: (pos) => {
                 onFlashAtPos?.(pos);
@@ -701,6 +703,109 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
         zhFx.overlay.dispose();
     });
 
+    it("近距离句跳使用平滑滚动并按目标 scrollTop 预测 shiftY 与 post，远距离与 reduced-motion 保持瞬时", () => {
+        const enFx = makePdfFixture([1, 2]);
+        const zhFx = makePdfFixture([1, 2]);
+        const idx = buildSentMapIndex(SAMPLE_MAP);
+        const scrollTo = vi.fn();
+        Object.defineProperty(zhFx.container, "clientHeight", {
+            value: 1000,
+            configurable: true,
+        });
+        Object.defineProperty(zhFx.container, "scrollHeight", {
+            value: 3000,
+            configurable: true,
+        });
+        zhFx.container.scrollTo = scrollTo;
+
+        const jumpCalls: Pos[] = [];
+        const recordJump = vi.fn();
+        const landRects = vi.fn();
+        const enHandle = makeFakeHandle("original", enFx, () => {});
+        const zhHandle = makeFakeHandle("translated", zhFx, (pos) =>
+            jumpCalls.push(pos),
+        );
+
+        const binding = createPdfAlignBinding({
+            sentmapIndex: () => idx,
+            handleOf: (s) => (s === "en" ? enHandle : zhHandle),
+            ensureDstVisible: () => undefined,
+            onNavBegin: () => {},
+            onJumpSettled: () => {},
+            recordJump,
+            mapPos: (p) => p,
+            landRects,
+        });
+        binding.attachSide("en", enFx.container);
+
+        // 目标位于 page 2, fraction 0.3, viewport 0.2 → wanted = 1100
+        // 1) 当前 scrollTop=500 → delta=600 ≤ 1500 → 平滑滚动，shiftY = 500 - 1100 = -600
+        zhFx.container.scrollTop = 500;
+        const p1 = enFx.pageMap.get(1)!;
+        p1.dispatchEvent(
+            new MouseEvent("click", {
+                bubbles: true,
+                clientX: 200,
+                clientY: 215,
+            }),
+        );
+        expect(scrollTo).toHaveBeenCalledWith({
+            top: 1100,
+            behavior: "smooth",
+        });
+        expect(jumpCalls).toHaveLength(0);
+        expect(landRects.mock.calls[0]![2]).toMatchObject({
+            scrollEl: zhFx.container,
+            smooth: true,
+            shiftY: -600,
+        });
+        // post 预测落点为 scrollTop=1100 → focus=1300 → page 2, fraction 0.3
+        expect(recordJump.mock.calls[0]![2]).toMatchObject({
+            page: 2,
+            fraction: 0.3,
+        });
+
+        // 2) reduced-motion 开启时退回瞬时 jump
+        vi.stubGlobal("matchMedia", () => ({ matches: true }));
+        scrollTo.mockClear();
+        zhFx.container.scrollTop = 500;
+        p1.dispatchEvent(
+            new MouseEvent("click", {
+                bubbles: true,
+                clientX: 200,
+                clientY: 215,
+            }),
+        );
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(jumpCalls).toHaveLength(1);
+        vi.unstubAllGlobals();
+
+        // 3) 远距离（scrollTop=0 → delta=1100? 设 clientHeight=600 → 1.5*600=900, wanted=1180 > 900）瞬时 jump
+        Object.defineProperty(zhFx.container, "clientHeight", {
+            value: 600,
+            configurable: true,
+        });
+        zhFx.container.scrollTop = 0;
+        p1.dispatchEvent(
+            new MouseEvent("click", {
+                bubbles: true,
+                clientX: 200,
+                clientY: 215,
+            }),
+        );
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(jumpCalls).toHaveLength(2);
+        expect(landRects.mock.calls[2]![2]).toMatchObject({
+            scrollEl: zhFx.container,
+            smooth: false,
+            shiftY: 0,
+        });
+
+        binding.dispose();
+        enFx.overlay.dispose();
+        zhFx.overlay.dispose();
+    });
+
     it("createAlignController：sentmapIndex 变化时清空双侧陈旧叠加框与悬停状态", () => {
         const enFx = makePdfFixture([1, 2]);
         const zhFx = makePdfFixture([1, 2]);
@@ -771,73 +876,164 @@ describe("createPdfAlignBinding 0ms 同步跨跳 / 自动分栏 / EscStack / 兜
         enFx.overlay.dispose();
         zhFx.overlay.dispose();
     });
-});
 
-// ================================================================ 4. Blender 暗主题红字修复
+    describe("只看一栏时点一句，另一栏这时才开始加载", () => {
+        const PANE_MS = 600;
+        function open(sentmap: SentMapIndex | null) {
+            vi.useFakeTimers();
+            const fx = { en: makePdfFixture([1]), zh: makePdfFixture([1, 2]) };
+            const jumps: Pos[] = [];
+            const en = makeFakeHandle("original", fx.en, () => {});
+            const zh = makeFakeHandle("translated", fx.zh, (pos) =>
+                jumps.push(pos),
+            );
+            const [split, setSplit] = createSignal(false);
+            const [handles, setHandles] = createSignal<
+                Partial<Record<"original" | "translated", PaneHandle>>
+            >({ original: en });
+            const store = {
+                handles,
+                paneVisible: (side: string) => split() || side === "original",
+                sentmapIndex: () => sentmap,
+                mapper: () => (pos: Pos) => pos,
+                view: () => "pdf",
+            } as unknown as ReaderStore;
+            const nav = {
+                planModeChange: () => setSplit(true),
+                samePos: () => false,
+                recordJump() {},
+                onNavBegin() {},
+                holdAfterJump() {},
+            } as unknown as NavController;
+            const cmd = { escStack: new EscStack(), reg: new Registry() };
+            const close = createRoot((dispose) => {
+                createAlignController(store, nav, cmd as unknown as CommandBus);
+                return dispose;
+            });
+            fx.en.pageMap.get(1)!.dispatchEvent(
+                new MouseEvent("click", {
+                    bubbles: true,
+                    clientX: 200,
+                    clientY: 215,
+                }),
+            );
+            expect(split()).toBe(true);
+            return {
+                jumps,
+                mount: () => setHandles({ original: en, translated: zh }),
+                close() {
+                    close();
+                    vi.useRealTimers();
+                    fx.en.overlay.dispose();
+                    fx.zh.overlay.dispose();
+                },
+            };
+        }
 
-describe("Blender 暗主题彩色文字亮度修复", () => {
-    const relLum = (hex: string): number => {
-        const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex);
-        if (!m) throw new Error(`unexpected color: ${hex}`);
-        const [r, g, b] = [m[1]!, m[2]!, m[3]!].map((s) => parseInt(s, 16));
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-
-    it("深色纸面（#1e1e1e）上的暗红文字（#8b0000）经 Blender 转换后显著提亮而非压暗", () => {
-        let appliedFill = "#000000";
-        const ctx = {
-            canvas: { width: 800, height: 1000 },
-            globalAlpha: 1,
-            get fillStyle() {
-                return appliedFill;
-            },
-            set fillStyle(v: string) {
-                appliedFill = v;
-            },
-            get strokeStyle() {
-                return appliedFill;
-            },
-            set strokeStyle(_v: string) {},
-            save() {},
-            restore() {},
-            beginPath() {},
-            moveTo() {},
-            lineTo() {},
-            bezierCurveTo() {},
-            quadraticCurveTo() {},
-            arc() {},
-            closePath() {},
-            rect() {},
-            fillRect() {},
-            strokeRect() {},
-            fill() {},
-            stroke() {},
-            fillText() {},
-            strokeText() {},
-            drawImage() {},
-            getImageData: (_x: number, _y: number, w: number, h: number) => ({
-                data: new Uint8ClampedArray(w * h * 4),
-                width: w,
-                height: h,
-            }),
-            putImageData() {},
-            getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
-        } as unknown as CanvasRenderingContext2D;
-
-        const b = new Blender(ctx, {
-            background: "#1e1e1e",
-            foreground: "#d4d4d4",
+        it("等它挂好了再跳，这一下不白点", async () => {
+            const { jumps, mount, close } = open(buildSentMapIndex(SAMPLE_MAP));
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([]);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toHaveLength(1);
+            expect(jumps[0]).toMatchObject({ page: 2, fraction: 0.3 });
+            close();
         });
-        b.pageWidth = 800;
-        b.pageHeight = 1000;
 
-        ctx.fillStyle = "#8b0000";
-        ctx.fillText("Red label", 100, 100);
-        const origLum = relLum("#8b0000");
-        const outLum = relLum(appliedFill);
-        // 修复前 adjustColorForVisibility 参数传反，暗红会被压暗；修复后必须显著提亮以保证深色纸面可读
-        expect(outLum).toBeGreaterThan(origLum + 40);
-        expect(outLum).toBeGreaterThan(80);
-        b.detach();
+        it("没有句子对照、只按位置换算时也一样", async () => {
+            const { jumps, mount, close } = open(null);
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([{ page: 1, fraction: 0.42 }]);
+            close();
+        });
+
+        it("一直没挂上就不等了，过后才来也不把人拉走", async () => {
+            const { jumps, mount, close } = open(buildSentMapIndex(SAMPLE_MAP));
+            await vi.advanceTimersByTimeAsync(30_000);
+            mount();
+            await vi.advanceTimersByTimeAsync(PANE_MS);
+            expect(jumps).toEqual([]);
+            close();
+        });
+    });
+
+    it("正在批注时点句子、指着句子都不动，那是在标高亮", () => {
+        const enFx = makePdfFixture([1]);
+        const zhFx = makePdfFixture([1, 2]);
+        const jumps: Pos[] = [];
+        let armed = true;
+        const en = {
+            ...makeFakeHandle("original", enFx, () => {}),
+            pdfjsState: () => ({ armed, selected: false }),
+        };
+        const zh = makeFakeHandle("translated", zhFx, (pos) => jumps.push(pos));
+        const binding = createPdfAlignBinding({
+            sentmapIndex: () => buildSentMapIndex(SAMPLE_MAP),
+            handleOf: (side) => (side === "en" ? en : zh),
+            ensureDstVisible: () => undefined,
+            onNavBegin() {},
+            onJumpSettled() {},
+            recordJump() {},
+            mapPos: (pos) => pos,
+        });
+        binding.attachSide("en", enFx.container);
+        const at = { bubbles: true, clientX: 200, clientY: 215 };
+        const touch = () => {
+            const page = enFx.pageMap.get(1)!;
+            page.dispatchEvent(new MouseEvent("pointermove", at));
+            page.dispatchEvent(new MouseEvent("click", at));
+            const boxes = enFx.container.querySelectorAll(".sa-box").length;
+            return [boxes > 0, jumps.length];
+        };
+        expect(touch()).toEqual([false, 0]);
+        armed = false;
+        expect(touch()).toEqual([true, 1]);
+        binding.dispose();
+        enFx.overlay.dispose();
+        zhFx.overlay.dispose();
+    });
+
+    it("createAlignController：菜单里的「跳到对侧句」只在句子上出现，离开阅读器就撤掉", () => {
+        const reg = new Registry<CmdCtx>();
+        const store = {
+            handles: () => ({}),
+            paneVisible: () => true,
+            sentmapIndex: () => null,
+            mapper: () => (p: Pos) => p,
+            view: () => "html",
+        } as unknown as ReaderStore;
+        const cmd = {
+            escStack: new EscStack(),
+            reg,
+        } as unknown as CommandBus;
+        const on = (bead: string | null) =>
+            makeCmdCtx(
+                { paneSide: "zh", sent: { sid: null, bead } } as HitCtx,
+                {},
+            );
+        const shown = (bead: string | null) =>
+            reg.visible(on(bead)).map((c) => c.id);
+
+        createRoot((dispose) => {
+            const { session } = createAlignController(
+                store,
+                {} as NavController,
+                cmd,
+            );
+            const jump = vi
+                .spyOn(session, "jumpToPeer")
+                .mockImplementation(() => {});
+
+            expect(shown(null)).toEqual([]);
+            expect(shown("c0.1")).toEqual(["sent.gotoPeer"]);
+            void reg.run("sent.gotoPeer", on("c0.1"));
+            expect(jump).toHaveBeenCalledWith("c0.1", "zh");
+
+            dispose();
+            expect(shown("c0.1")).toEqual([]);
+        });
     });
 });

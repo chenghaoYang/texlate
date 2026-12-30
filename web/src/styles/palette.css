@@ -1,0 +1,275 @@
+/* 命令面板。行高与 Palette.tsx 里的 HIGH、FIELD、TITLE 一致：
+   列表高度由脚本按行数算出，不等排版。 */
+
+.palette {
+    position: fixed;
+    inset: 0;
+    width: min(720px, calc(100vw - 32px));
+    max-width: none;
+    height: fit-content;
+    max-height: none;
+    margin: min(15vh, 128px) auto 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-sheet);
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    color: var(--ink);
+    box-shadow: var(--glass-edge), var(--lift-3);
+    font: 400 var(--text-body) var(--font-ui);
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.palette::backdrop {
+    background: transparent;
+}
+
+/* ---------- 当前对象 ---------- */
+
+.palette-subject {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 34px;
+    padding: 4px 10px 0 18px;
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+}
+.palette-subject > svg {
+    flex: none;
+    width: 18px;
+}
+.palette-subject > span {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.palette-subject > button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--ink-3);
+}
+.palette-subject > button:hover {
+    background: var(--fill-2);
+    color: var(--ink);
+}
+
+/* ---------- 输入框 ---------- */
+
+.palette-field {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 50px;
+    padding: 0 18px;
+    border-bottom: 0.5px solid var(--hairline);
+}
+.palette-field > svg {
+    flex: none;
+    color: var(--ink-2);
+}
+.palette-field > input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-headline) var(--font-ui);
+    -webkit-user-select: text;
+    user-select: text;
+}
+.palette-field > input::placeholder {
+    color: var(--ink-3);
+}
+.palette-level {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 5px;
+    max-width: 45%;
+    height: 28px;
+    margin-left: -8px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--fill-2);
+    color: var(--ink);
+    font: 500 var(--text-body) var(--font-ui);
+}
+.palette-level:hover {
+    background: var(--fill-1);
+}
+.palette-level > svg {
+    flex: none;
+    color: var(--ink-2);
+}
+.palette-level > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* ---------- 列表 ---------- */
+
+.palette-list {
+    padding: 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 30px 6px;
+    transition: height 0.1s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.palette-list h3 {
+    height: 30px;
+    margin: 0;
+    padding: 11px 12px 0;
+    color: var(--ink-3);
+    font: 600 var(--text-caption) var(--font-ui);
+}
+.palette-none {
+    height: 44px;
+    margin: 0;
+    padding: 14px 12px 0;
+    overflow: hidden;
+    color: var(--ink-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.palette-busy {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 36px;
+    margin: 0;
+    padding: 0 12px;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+.palette-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    padding: 0 12px;
+    isolation: isolate;
+}
+.palette-row.tall {
+    height: 46px;
+}
+/* 高亮上下各缩一点，相邻两行之间留得出缝 */
+.palette-row[aria-selected="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 1px 0;
+    z-index: -1;
+    border-radius: var(--radius-sm);
+    background: var(--fill-2);
+}
+.palette-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    color: var(--ink-2);
+}
+.palette-mark > .paper-face {
+    border-radius: 2.5px;
+}
+.palette-row.hued .palette-mark > svg {
+    color: var(--theme);
+}
+.palette-row.danger {
+    color: var(--danger);
+}
+.palette-row.danger .palette-mark {
+    color: inherit;
+}
+.palette-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--theme);
+}
+.palette-text {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+.palette-name,
+.palette-note {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.palette-name b,
+.palette-note b {
+    font-weight: 650;
+}
+.palette-name em {
+    color: var(--ink-2);
+    font-style: normal;
+}
+.palette-name em > svg {
+    display: inline-block;
+    margin: 0 5px;
+    color: var(--ink-3);
+    vertical-align: -1.5px;
+}
+.palette-name small {
+    margin-left: 7px;
+    color: var(--ink-3);
+    font: inherit;
+}
+.palette-note {
+    color: var(--ink-2);
+    font: 400 var(--text-caption) var(--font-ui);
+}
+.palette-side {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 7px;
+    max-width: 38%;
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-ui);
+    white-space: nowrap;
+}
+.palette-side small {
+    overflow: hidden;
+    font: inherit;
+    text-overflow: ellipsis;
+}
+.palette-side kbd {
+    font: 400 var(--text-note) var(--font-ui);
+}
+.palette-side small + small {
+    margin-left: 6px;
+}
+.palette-check {
+    color: var(--accent);
+}
+.palette-more {
+    padding-left: 36px;
+    color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .palette-list {
+        transition: none;
+    }
+}

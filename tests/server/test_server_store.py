@@ -345,6 +345,9 @@ class TestUsage:
             task_cols = {
                 str(r["name"]) for r in s.conn.execute("PRAGMA table_info(tasks)")
             }
+            chunk_cols = {
+                str(r["name"]) for r in s.conn.execute("PRAGMA table_info(chunks)")
+            }
             indexes = {
                 str(r["name"])
                 for r in s.conn.execute(
@@ -352,10 +355,11 @@ class TestUsage:
                 )
             }
             assert "cached_tokens" in usage_cols
+            assert "sent_groups" in chunk_cols
             assert {"idempotency_key", "published_rev", "published_engine"} <= task_cols
             assert "idx_tasks_idem" in indexes
             assert "idx_events_task_type_seq" in indexes
-            assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 6  # noqa: PLR2004
+            assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 7  # noqa: PLR2004
         finally:
             s.close()
 
@@ -371,7 +375,7 @@ class TestUsage:
         s = Store(db_path)
         s.open()
         try:
-            assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 6  # noqa: PLR2004
+            assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 7  # noqa: PLR2004
             idx_names = {r[1] for r in s.conn.execute("PRAGMA index_list(task_events)")}
             assert "idx_events_task_type_seq" in idx_names
         finally:
@@ -381,9 +385,27 @@ class TestUsage:
         s2 = Store(db_path)
         s2.open()
         try:
-            assert s2.conn.execute("PRAGMA user_version").fetchone()[0] == 6  # noqa: PLR2004
+            assert s2.conn.execute("PRAGMA user_version").fetchone()[0] == 7  # noqa: PLR2004
         finally:
             s2.close()
+
+
+def test_columns_added_later_reach_an_existing_database(tmp_path: Path) -> None:
+    store = Store(tmp_path / "old.db")
+    store.open()
+    row = mk_task_row(store)
+    store.chunks.insert_chunks(row["id"], [mk_chunk_row(1)])
+    store.library.enrich(row["id"], 1, "先蒸馏, 再适配。", ["视频理解"], original="a1")
+    for table, column in (("chunks", "sent_groups"), ("paper_insights", "original")):
+        store.conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    store.close()
+    store.open()
+    try:
+        store.chunks.insert_chunks(row["id"], [mk_chunk_row(2, sent_groups=None)])
+        (kept,) = store.library.editions(row["tenant"])
+        assert (kept["summary"], kept["indexed_original"]) == ("先蒸馏, 再适配。", "")
+    finally:
+        store.close()
 
 
 class TestCachePutBatch:

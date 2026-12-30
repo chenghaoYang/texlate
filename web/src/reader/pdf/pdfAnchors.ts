@@ -14,9 +14,12 @@ import {
     type RefMeta,
 } from "../cite/citations";
 import { pdfCiteDests } from "../cite/usages";
+import type { Lookup } from "../state/citeMeta";
 import type { PdfDestIndex } from "./pdfDestIndex";
+import type { HighlightShelf } from "./pdfHighlights";
 import type { PdfSession } from "./pdfSession";
 import type { PdfSentOverlay } from "./pdfSentOverlay";
+import { toNormPoint } from "./pdfTextContext";
 import type { KeptRef, TaskSnapshot } from "../../api/client";
 
 // ================================================================ 契约类型
@@ -40,7 +43,15 @@ export interface PaneHandle extends PaneLike {
     capture(): Pos;
     jump(pos: Pos, viewportFrac?: number): void;
     scrollTopFor(pos: Pos): number | null;
-    openFind(query?: string): void;
+    /**
+     * 按现在的缩放值重排一次，停到 `targetPos`；不给就停在原来读到的地方。看不见或还没有
+     * 大小时什么也不做，返回 false
+     */
+    syncLayout(targetPos?: Pos, scaleOverride?: string): boolean;
+    /** 从目录点过来，跳转可以退回 */
+    goToDest(dest: unknown, source?: NavJumpSource): void;
+    /** 拖选文字就标亮，或者停下 */
+    annotate(on: boolean): void;
     mirrorDest?(dest: unknown): Promise<{ pre: Pos; post: Pos } | null>;
     resolveDestPos?(dest: unknown): Promise<Pos | null>;
     dests?(): ReadonlySet<string>;
@@ -75,12 +86,26 @@ export interface PaneHandle extends PaneLike {
 export interface PdfPaneProps {
     url: string;
     side: DocId;
-    annotName?: string;
+    /** 高亮存在哪里，以及现在这一份 PDF 的版本；坐标只对这一版成立 */
+    highlights?: { shelf: HighlightShelf; version: string };
     active?: boolean;
-    /** 初始/当前缩放值（例如 "page-width"、"page-fit"、"150%"），供 pagesinit 读取 */
+    /** 藏着的不排版，露出来的那一刻再排 */
+    visible?: boolean;
+    /** 正在拖两栏的分界线，松手后才重排 */
+    dividerDragging?: boolean;
+    /** 有句框对照表时，不必再从 PDF 里读一遍 */
+    hasSentmap?: boolean;
+    /** 取走等着这一栏的去处，取过就没有了 */
+    takeTargetPos?: () => Pos | undefined;
+    /** 当前缩放值（例如 "page-width"、"page-fit"、"150%"），由 syncLayout 统一落地 */
     scaleValue?: string;
+    /** 捏合或按住 ⌃ 滚动停稳之后，新的缩放值 */
+    onZoom?(zoom: string): void;
+    /** 正在看的这一篇，文中提到它自己时不做成链接 */
+    currentArxivId?: string | null;
     citeIndex?: CiteIndex;
     citeMeta?(key: string): RefMeta | undefined;
+    citeLookUp?(entry: BibEntry): Lookup | undefined;
     citeKept?(key: string): boolean;
     onToggleKeep?(key: string, payload: KeptRef): void;
     onTranslateRef?(entry: BibEntry): void | Promise<unknown>;
@@ -98,6 +123,8 @@ export interface PdfPaneProps {
         source?: NavJumpSource,
     ): void;
     onDocTitle?(title: string): void;
+    /** 第一页画好了，或者打不开 */
+    onSettled?(): void;
     onReload?(): void;
 }
 
@@ -122,74 +149,71 @@ export const citeAnchorOf = (t: EventTarget | null): Element | null =>
     (t as Element | null)?.closest?.("section.linkAnnotation a[href^='#']") ??
     null;
 
-export const anchorTextOf = (a: Element | null): string => {
-    if (!a?.isConnected) return "";
-    const r = a.getBoundingClientRect();
-    if (!r.width || !r.height) return "";
-    const page = a.closest("[data-page-number]");
-    if (!page) return "";
-    const rng = a.ownerDocument.createRange();
-    const out: string[] = [];
-    for (const span of page.querySelectorAll(".textLayer span")) {
-        const s = span.getBoundingClientRect();
-        const overlap =
-            s.bottom > r.top + 1 &&
-            s.top < r.bottom - 1 &&
-            s.right > r.left &&
-            s.left < r.right;
-        if (!overlap) continue;
-        const tn = span.firstChild;
-        if (!tn || tn.nodeType !== 3) continue;
-        const text = tn.textContent ?? "";
-        let lo = -1;
-        let hi = -1;
-        for (let i = 0; i < text.length; i++) {
-            rng.setStart(tn, i);
-            rng.setEnd(tn, i + 1);
-            const cr = rng.getBoundingClientRect();
-            const hit =
-                cr.right > r.left &&
-                cr.left < r.right &&
-                cr.bottom > r.top &&
-                cr.top < r.bottom;
-            if (hit) {
-                if (lo < 0) lo = i;
-                hi = i;
-            } else if (lo >= 0 && cr.left > r.right) break;
-        }
-        if (lo >= 0) {
-            let seg = text.slice(lo, hi + 1);
-            const before = text.slice(Math.max(0, lo - 16), lo);
-            const m =
-                /(?:Fig(?:ure)?s?|Tab(?:le)?|Eq(?:n|uation)?s?|Theorems?|Thm|Lemmas?|图|表|式|定理|命题|引理|推论)\.?\s*$/.exec(
-                    before,
-                );
-            if (m) seg = m[0] + seg;
-            out.push(seg);
+const isBandSingleColumn = (
+    spans: HTMLElement[],
+    band: HTMLElement[],
+    w: number,
+    h: number,
+): boolean => {
+    if (!(w > 0)) return false;
+    // 当前行自身跨过页面中线 → 必为单栏/通栏行
+    for (const sp of band) {
+        if (
+            sp.offsetLeft / w < 0.48 &&
+            (sp.offsetLeft + sp.offsetWidth) / w > 0.52
+        )
+            return true;
+    }
+    // 统计下 70% 正文区（避开双栏首页全宽标题/摘要）
+    const bodyCut = h > 0 ? h * 0.3 : 0;
+    let bodyWide = 0;
+    let bodyCross = 0;
+    let allWide = 0;
+    let allCross = 0;
+    for (const sp of spans) {
+        if (sp.offsetWidth < w * 0.12) continue;
+        const cross =
+            sp.offsetLeft / w < 0.48 &&
+            (sp.offsetLeft + sp.offsetWidth) / w > 0.52;
+        allWide++;
+        if (cross) allCross++;
+        if (sp.offsetTop >= bodyCut) {
+            bodyWide++;
+            if (cross) bodyCross++;
         }
     }
-    return out.join(" ").replace(/\s+/g, " ").trim();
+    if (bodyWide >= 2) return bodyCross / bodyWide >= 0.25;
+    return allWide > 0 && allCross / allWide >= 0.25;
 };
 
-export const bandElsAt = (pageDiv: PdfPageDivOf, pos: Pos): HTMLElement[] => {
+export const bandElsAt = (
+    pageDiv: PdfPageDivOf,
+    pos: Pos,
+    cachedSpans?: HTMLElement[],
+): HTMLElement[] => {
     const div = pageDiv(pos.page);
     if (!div) return [];
     const y = pos.fraction * div.offsetHeight;
-    const band = [
+    const allSpans = cachedSpans ?? [
         ...div.querySelectorAll<HTMLElement>(".textLayer span"),
-    ].filter((sp) => sp.offsetTop <= y && y < sp.offsetTop + sp.offsetHeight);
+    ];
+    const band = allSpans.filter(
+        (sp) => sp.offsetTop <= y && y < sp.offsetTop + sp.offsetHeight,
+    );
+    if (
+        pos.x == null ||
+        isBandSingleColumn(allSpans, band, div.offsetWidth, div.offsetHeight)
+    )
+        return band;
     const wantCol = colOf(pos) === 1;
-    const els =
-        pos.x == null
-            ? band
-            : band.filter(
-                  (sp) =>
-                      (sp.offsetLeft + sp.offsetWidth / 2) / div.offsetWidth >=
-                          COL_X_SPLIT ===
-                      wantCol,
-              );
+    const els = band.filter(
+        (sp) =>
+            (sp.offsetLeft + sp.offsetWidth / 2) / div.offsetWidth >=
+                COL_X_SPLIT ===
+            wantCol,
+    );
     if (els.length) return els;
-    if (pos.x != null && band.length) return band;
+    if (band.length) return band;
     return [];
 };
 
@@ -199,12 +223,19 @@ export const bandElsNear = (
     frac: number,
     fx?: number,
 ): HTMLElement[] => {
+    const div = pageDiv(page);
+    if (!div) return [];
+    const allSpans = [...div.querySelectorAll<HTMLElement>(".textLayer span")];
     for (const d of [0, 0.008, -0.008, 0.016, -0.016]) {
-        const els = bandElsAt(pageDiv, {
-            page,
-            fraction: Math.min(Math.max(frac + d, 0), 1),
-            x: fx,
-        });
+        const els = bandElsAt(
+            pageDiv,
+            {
+                page,
+                fraction: Math.min(Math.max(frac + d, 0), 1),
+                x: fx,
+            },
+            allSpans,
+        );
         if (els.length) return els;
     }
     return [];
@@ -227,7 +258,7 @@ export const attachWheelForward = (
     containerOf: () => HTMLElement | undefined,
 ): (() => void) => {
     const onWheel = (e: WheelEvent) => {
-        if (e.ctrlKey || e.metaKey) return;
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
         const container = containerOf();
         if (!container) return;
         let node = e.target as Element | null;
@@ -276,41 +307,20 @@ export async function resolveExplicitDestPos(
         const pg = await doc.getPage(pnum);
         const view = (pg as unknown as { view?: number[] }).view;
         const vp = pg.getViewport({ scale: 1 });
-        // 优先走 pdf.js 视口变换以正确处理 /Rotate 旋转页；无该方法时回退未旋转 view 盒
-        if (vp.convertToViewportPoint && vp.width > 0 && vp.height > 0) {
-            if (pt.x == null && pt.y == null) {
-                return { page: pnum, fraction: nullYFrac, x: undefined };
-            }
-            const rx = pt.x ?? view?.[0] ?? 0;
-            const ry = pt.y ?? view?.[3] ?? vp.height;
-            const [vx, vy] = vp.convertToViewportPoint(rx, ry);
-            return {
-                page: pnum,
-                fraction:
-                    pt.y == null
-                        ? nullYFrac
-                        : Math.min(Math.max(vy / vp.height, 0), 1),
-                x:
-                    pt.x == null
-                        ? undefined
-                        : Math.min(Math.max(vx / vp.width, 0), 1),
-            };
+        if (pt.x == null && pt.y == null) {
+            return { page: pnum, fraction: nullYFrac, x: undefined };
         }
-        const h = view && view.length >= 4 ? view[3]! - view[1]! : vp.height;
-        const w = view && view.length >= 4 ? view[2]! - view[0]! : vp.width;
-        if (!(h > 0)) return null;
-        const x0 = view?.[0] ?? 0;
-        const y0 = view?.[1] ?? 0;
+        const np = toNormPoint(
+            vp,
+            view,
+            pt.x ?? view?.[0] ?? 0,
+            pt.y ?? view?.[3] ?? vp.height,
+        );
+        if (!np) return null;
         return {
             page: pnum,
-            fraction:
-                pt.y == null
-                    ? nullYFrac
-                    : Math.min(Math.max(1 - (pt.y - y0) / h, 0), 1),
-            x:
-                pt.x == null || !(w > 0)
-                    ? undefined
-                    : Math.min(Math.max((pt.x - x0) / w, 0), 1),
+            fraction: pt.y == null ? nullYFrac : np[1],
+            x: pt.x == null ? undefined : np[0],
         };
     } catch {
         return null;
@@ -437,7 +447,7 @@ export const createPdfInspect = (deps: {
         tol = 0.4,
         opts?: { kinds?: ReadonlySet<string>; maxDx?: number },
     ): string | null => {
-        // 按需触发全词表解析（首次右键/Inspect 探测时懒启动）
+        // 按需触发全词表解析（首次 Inspect 探测时懒启动）
         void deps.destIndex.ensureAllDestPoints();
         const c = deps.container();
         if (!c) return null;
@@ -517,9 +527,7 @@ export const createPdfInspect = (deps: {
             }
             const dest = inspectDestName(x, y, t);
             if (!dest) return false;
-            const span =
-                (t as Element | null)?.closest?.(".textLayer span") ?? null;
-            return deps.openUsagesFor(dest, span, {
+            return deps.openUsagesFor(dest, null, {
                 left: x - 1,
                 right: x + 1,
                 top: y - 1,

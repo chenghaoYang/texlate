@@ -1,0 +1,351 @@
+// 散点图：两个量的取舍。能判断方向时画出边界，点开就是那篇论文。
+
+import { createMemo, For, Show } from "solid-js";
+import type { ScatterBlock } from "../api/client";
+import { openPaper } from "../explore/papers";
+import { thin } from "./axis";
+import Chart, { type Readout } from "./Chart";
+import { backing, sourcing } from "./backing";
+import { paperOf, useBlocks } from "./context";
+import { createFocus, createWidth } from "./focus";
+import {
+    areYears,
+    betterOf,
+    formatterFor,
+    linear,
+    log,
+    tickLabels,
+    type Better,
+} from "./numbers";
+import { along, placeLabels, textWidth, walk, type Area } from "./plot";
+import { s } from "./strings";
+import { scatterTable } from "./tables";
+
+const TOP = 12;
+const BOTTOM = 26;
+const REACH = 28;
+/** 点比这多时，只写突出的和边界上的名字 */
+const CROWD = 14;
+
+/** 没有被任何一点在两个方向上同时超过的点，按横坐标排好 */
+export function frontier(
+    points: readonly { x: number; y: number }[],
+    across: Better,
+    up: Better,
+): number[] {
+    if (!across || !up) return [];
+    const sx = across === "higher" ? 1 : -1;
+    const sy = up === "higher" ? 1 : -1;
+    return points
+        .map((_, i) => i)
+        .filter(
+            (i) =>
+                !points.some(
+                    (other, j) =>
+                        j !== i &&
+                        (other.x - points[i].x) * sx >= 0 &&
+                        (other.y - points[i].y) * sy >= 0 &&
+                        (other.x !== points[i].x || other.y !== points[i].y),
+                ),
+        )
+        .sort((a, b) => points[a].x - points[b].x);
+}
+
+export default function Scatter(props: { block: ScatterBlock }) {
+    let plot!: HTMLDivElement;
+    const blocks = useBlocks();
+    const width = createWidth(() => plot);
+    const focus = createFocus();
+    const points = () => props.block.points;
+    const height = () =>
+        Math.round(Math.max(210, Math.min(360, width() * 0.5)));
+
+    const x = createMemo(() => {
+        const values = points().map((point) => point.x);
+        return props.block.x_scale === "log" && Math.min(...values) > 0
+            ? log(values, 0.08)
+            : linear(values, { count: 5 });
+    });
+    const calendar = createMemo(() => areYears(points().map(({ x }) => x)));
+    const ticksX = createMemo(() => {
+        const ticks = x().ticks.filter(
+            (tick) => !calendar() || Number.isInteger(tick),
+        );
+        const labels = calendar() ? ticks.map(String) : tickLabels(ticks);
+        return ticks.map((tick, i) => ({ label: labels[i], at: x().at(tick) }));
+    });
+    const y = createMemo(() => linear(points().map((point) => point.y)));
+    const across = () => betterOf(props.block.x_label);
+    const up = () => betterOf(props.block.y_label);
+    const edge = createMemo(() => frontier(points(), across(), up()));
+
+    const ticksY = createMemo(() => {
+        const labels = tickLabels(y().ticks);
+        return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
+    });
+    const left = createMemo(
+        () =>
+            Math.max(...ticksY().map((tick) => textWidth(tick.label, 11))) + 12,
+    );
+    const inner = () => Math.max(80, width() - left() - 14);
+    const px = (value: number) => left() + x().at(value) * inner();
+    const py = (value: number) =>
+        TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
+    const radius = createMemo(() => {
+        const sizes = points().map((point) => Math.max(point.size, 0) || 1);
+        const middle = [...sizes].sort((a, b) => a - b)[
+            Math.floor(sizes.length / 2)
+        ];
+        return sizes.map((size) =>
+            Math.max(4, Math.min(16, 5.5 * Math.sqrt(size / middle))),
+        );
+    });
+    const spots = createMemo(() =>
+        points().map((point, i) => ({
+            x: px(point.x),
+            y: py(point.y),
+            r: radius()[i],
+            width: Math.min(textWidth(point.label, 12), 160),
+        })),
+    );
+    /** 「更好」写在图内朝向更好的那个角上 */
+    const corner = createMemo((): Area | undefined => {
+        if (!across() || !up()) return undefined;
+        const wide = textWidth(`${s.better} ↖`, 11) + 4;
+        const x0 = across() === "lower" ? left() + 6 : width() - wide - 6;
+        const y0 = up() === "higher" ? TOP + 5 : height() - BOTTOM - 21;
+        return { left: x0, right: x0 + wide, top: y0, bottom: y0 + 16 };
+    });
+    // 先给要突出的和边界上的点找位置，挤不下的名字留到指到时再看；点太多时其余的都不写
+    const labels = createMemo(() => {
+        const [best, all] = [edge(), spots()];
+        const ranks = points().map((point, i) =>
+            point.highlight ? 0 : best.includes(i) ? 1 : 2,
+        );
+        const order = [...ranks.keys()]
+            .filter((i) => ranks[i] < 2 || all.length <= CROWD)
+            .sort((a, b) => ranks[a] - ranks[b]);
+        const bounds = {
+            left: left(),
+            right: width(),
+            top: 0,
+            bottom: height() - BOTTOM,
+        };
+        const lines = along(best.map((i) => all[i]));
+        return placeLabels(
+            all,
+            order,
+            bounds,
+            corner() ? [...lines, corner()!] : lines,
+            (i) => !ranks[i],
+        );
+    });
+
+    const sources = createMemo(() =>
+        sourcing(points().map((point) => point.cite)),
+    );
+    const xText = createMemo(() =>
+        calendar() ? String : formatterFor(points().map((point) => point.x)),
+    );
+    const yText = createMemo(() =>
+        formatterFor(points().map((point) => point.y)),
+    );
+    const backings = createMemo(() =>
+        points().map(({ cite }) => backing(cite)),
+    );
+    const readout = (): Readout | undefined => {
+        const point = points()[focus.at()];
+        if (!point) return undefined;
+        return {
+            value: point.label,
+            name: `${props.block.y_label} ${yText()(point.y)} · ${props.block.x_label} ${xText()(point.x)}`,
+            note: edge().includes(focus.at()) ? s.onFrontier : undefined,
+            cite: point.cite,
+        };
+    };
+    const order = createMemo(() => {
+        const at = points().map((point) => point.x);
+        return [...at.keys()].sort((a, b) => at[a] - at[b]);
+    });
+    const aim = (e: PointerEvent) => {
+        const box = plot.getBoundingClientRect();
+        const [mx, my] = [e.clientX - box.left, e.clientY - box.top];
+        let best = -1;
+        let near = REACH;
+        spots().forEach((spot, i) => {
+            const away = Math.hypot(spot.x - mx, spot.y - my) - spot.r;
+            if (away < near) [best, near] = [i, away];
+        });
+        focus.hover(best);
+    };
+    const paper = (i: number) => {
+        const key = points()[i]?.paper;
+        return key ? paperOf(blocks(), key) : undefined;
+    };
+    /** 打开这一点说的论文；没有论文时返回假，点它就是拿它来问 */
+    const open = (i: number, from: Element) => {
+        const card = paper(i);
+        if (card) openPaper(card, from);
+        return !!card;
+    };
+
+    return (
+        <Chart
+            kind="scatter"
+            icon="scatter"
+            title={props.block.title}
+            rest={[props.block.y_label, edge().length > 1 ? s.frontier : ""]
+                .filter(Boolean)
+                .join(" · ")}
+            readout={readout()}
+            data={scatterTable(props.block)}
+            omitted={props.block.omitted}
+            note={props.block.note}
+            cite={sources().common}
+            about="number"
+            focus={focus}
+            sources={backings()}
+            onKey={(e) => {
+                if (e.key === "Enter") {
+                    if (open(focus.at(), plot)) e.preventDefault();
+                    return;
+                }
+                // 键盘按横坐标从左到右走
+                const all = order();
+                focus.key(e, (key, at) => {
+                    const next = walk(key, all.indexOf(at), all.length);
+                    return next === undefined ? undefined : all[next];
+                });
+            }}
+        >
+            <div
+                ref={(el) => (plot = el)}
+                class="bk-canvas"
+                classList={{ aimed: focus.at() >= 0 }}
+                style={{ height: `${height()}px` }}
+                onPointerMove={aim}
+                onClick={(e) => {
+                    // 打开了论文就不再当作指着这一点来问
+                    if (open(focus.at(), e.currentTarget)) e.stopPropagation();
+                    else if (focus.at() >= 0) focus.pin(focus.at());
+                }}
+            >
+                <svg width={width()} height={height()} aria-hidden="true">
+                    <For each={ticksY()}>
+                        {({ tick }) => (
+                            <line
+                                class="bk-grid"
+                                x1={left()}
+                                x2={width()}
+                                y1={Math.round(py(tick)) + 0.5}
+                                y2={Math.round(py(tick)) + 0.5}
+                            />
+                        )}
+                    </For>
+                    <Show when={edge().length > 1}>
+                        <polyline
+                            class="bk-frontier"
+                            points={edge()
+                                .map((i) => `${spots()[i].x},${spots()[i].y}`)
+                                .join(" ")}
+                        />
+                    </Show>
+                    <Show when={spots()[focus.at()]}>
+                        {(spot) => (
+                            <path
+                                class="bk-rule"
+                                d={`M${left()} ${spot().y}H${spot().x}V${height() - BOTTOM}`}
+                            />
+                        )}
+                    </Show>
+                    <g class="bk-reveal">
+                        <For each={points()}>
+                            {(point, i) => (
+                                <circle
+                                    class="bk-dot"
+                                    classList={{
+                                        lead: point.highlight,
+                                        edge: edge().includes(i()),
+                                        on: focus.at() === i(),
+                                    }}
+                                    cx={spots()[i()].x}
+                                    cy={spots()[i()].y}
+                                    r={spots()[i()].r}
+                                />
+                            )}
+                        </For>
+                    </g>
+                </svg>
+                <For each={ticksY()}>
+                    {({ tick, label }) => (
+                        <span
+                            class="bk-tick y"
+                            style={{
+                                top: `${py(tick)}px`,
+                                width: `${left() - 12}px`,
+                            }}
+                        >
+                            {label}
+                        </span>
+                    )}
+                </For>
+                <For each={thin(ticksX(), inner())}>
+                    {(tick) => (
+                        <span
+                            class="bk-tick x"
+                            style={{ left: `${left() + tick.at * inner()}px` }}
+                        >
+                            {tick.label}
+                        </span>
+                    )}
+                </For>
+                <For each={points()}>
+                    {(point, i) => (
+                        <Show when={labels()[i()]}>
+                            {(at) => (
+                                <span
+                                    class="bk-spot"
+                                    data-side={at().side}
+                                    classList={{
+                                        lead: point.highlight,
+                                        on: focus.at() === i(),
+                                    }}
+                                    style={{
+                                        left: `${at().x}px`,
+                                        top: `${at().y}px`,
+                                    }}
+                                >
+                                    {point.label}
+                                </span>
+                            )}
+                        </Show>
+                    )}
+                </For>
+                <Show when={corner()}>
+                    {(at) => (
+                        <span
+                            class="bk-better"
+                            style={{
+                                left: `${at().left}px`,
+                                top: `${at().top}px`,
+                            }}
+                        >
+                            {up() === "higher"
+                                ? across() === "higher"
+                                    ? "↗"
+                                    : "↖"
+                                : across() === "higher"
+                                  ? "↘"
+                                  : "↙"}{" "}
+                            {s.better}
+                        </span>
+                    )}
+                </Show>
+            </div>
+            <p class="bk-axis" style={{ "padding-left": `${left()}px` }}>
+                {props.block.x_label}
+                {props.block.x_scale === "log" ? ` · ${s.logAxis}` : ""}
+            </p>
+        </Chart>
+    );
+}

@@ -23,7 +23,7 @@ from texlate.latex.reconstruct import (
 )
 from texlate.latex.reconstruct.mark import _pending_arg, _pending_opt_arg
 from texlate.latex.segmenter import Segmenter
-from texlate.latex.segmenter._common import _ListSource
+from texlate.latex.segmenter.common import _ListSource
 from texlate.latex.tables import PROTECTED_ENVS, argspec_lookup, argspec_lookup_env
 
 # ---------------------------------------------------------------- P0 #1: emit / fix / core / mark
@@ -204,9 +204,9 @@ def test_tcolorbox_mdframed_longtblr_talltblr_subfloat() -> None:
     """新增 ``tcolorbox``/``mdframed``/``longtblr``/``talltblr``/``subfloat`` 解析保真。"""
     assert "longtblr" in PROTECTED_ENVS
     assert "talltblr" in PROTECTED_ENVS
-    assert argspec_lookup_env("tcolorbox", set()) is not None
-    assert argspec_lookup_env("mdframed", set()) is not None
-    sf = argspec_lookup("subfloat", set())
+    assert argspec_lookup_env("tcolorbox") is not None
+    assert argspec_lookup_env("mdframed") is not None
+    sf = argspec_lookup("subfloat")
     assert sf is not None
     assert sf.signature == "o o m"
     assert sf.arg_roles == ("opt-text", "opt-text", "skip")
@@ -418,6 +418,18 @@ def test_cjk_punct_macro_break_fix_cases_and_safety() -> None:
         r"\pdfstringdef\foo{甲；\texttt{a}}",
     ):
         assert cjk_punct_macro_break_fix(skip) == skip
+
+
+def test_cjk_punct_break_before_latin_names() -> None:
+    src = "SWE-sweep、ProgramBench、GameDevBench、中文。"
+    got = cjk_punct_macro_break_fix(src)
+    assert (
+        got
+        == r"SWE-sweep、\hskip 0pt\relax ProgramBench、\hskip 0pt\relax GameDevBench、中文。"
+    )
+    assert cjk_punct_macro_break_fix(got) == got
+    protected = r"\section{A、B} $A、B$ % A、B"
+    assert cjk_punct_macro_break_fix(protected) == protected
 
 
 def test_cjk_punct_macro_break_fix_emit_symmetric() -> None:

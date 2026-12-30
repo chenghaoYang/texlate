@@ -1,0 +1,791 @@
+/* 一篇精读的版式。够宽时左边留一栏放封面与目录，不够时目录收成右缘几道短线。
+   每一块怎么画归 blocks.css，这里只管节与节、块与块之外的事。 */
+
+.insight {
+    /* 底下那一面的颜色，图表里的留白和淡出都用它 */
+    --insight-ground: var(--panel);
+    /* 「Aa」里放大正文时，标题跟着放大，否则正文会和标题一样大；缩小时标题不变 */
+    --grow: max(1, var(--type-zoom, 1));
+    /* 正文一行有多宽，和 blocks.css 里够宽时算出来的一样。结论与“更多”对着它的右缘 */
+    --line: calc(684px * var(--type-zoom, 1));
+    container: insight / inline-size;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+}
+.insight .block {
+    --ground: var(--insight-ground);
+}
+.insight-page {
+    padding: 24px 24px 12px;
+}
+.insight :is(h1, h2, h3, p, ul, ol) {
+    margin: 0;
+}
+/* 用键盘走到哪里，就停在提问框的上方，不压在它底下。留白写在这些元素上而不写在滚动区上，
+   点进提问框时正文才不会跟着跳 */
+.insight-page :is(a, button, input, [tabindex="0"]) {
+    scroll-margin-bottom: 96px;
+}
+
+/* ---------- 题目 ---------- */
+
+.insight-heading {
+    position: relative;
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: center;
+    padding: 52px 24px 0;
+}
+.insight-heading h1 {
+    font: 600 var(--text-headline) var(--font-title);
+}
+.insight-heading p {
+    margin-top: 4px;
+    color: var(--ink-2);
+    font: 400 var(--text-body) var(--font-ui);
+}
+/* 这一面没有图，关闭键不必垫深色 */
+.insight-sheet > .ui-sheet-close {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    color: var(--ink);
+}
+.insight-sheet > .ui-sheet-close:hover {
+    background: var(--fill-3);
+}
+/* 与面板的关闭键同一排 */
+.insight-tools {
+    position: absolute;
+    top: 14px;
+    right: 50px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+}
+
+/* ---------- 节 ---------- */
+
+.insight-section {
+    scroll-margin-top: 24px;
+}
+.insight-section:focus {
+    outline: none;
+}
+.insight-section + .insight-section {
+    margin-top: 36px;
+}
+.insight-section > h2 {
+    margin-bottom: 12px;
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
+}
+
+/* 全文的结论，字最大，和正文一样宽；紧跟着的条件、代价与疑点回到正文大小 */
+.insight-section > .insight-verdict {
+    max-width: var(--line);
+    font: 600 calc(21px * var(--grow)) / 1.52 var(--font-title);
+    text-wrap: balance;
+}
+.insight-claim + .insight-numbers {
+    margin-top: 28px;
+}
+
+/* 一节里的小标题。窄处自成一行，宽处退到左边一栏，像规格表那样一眼扫得到 */
+.insight .bk-prose > h3 {
+    color: var(--ink-2);
+    font: 600 calc(13px * var(--grow)) / 1.46 var(--font-ui);
+}
+.insight .bk-prose > * + h3 {
+    margin-top: 18px !important;
+}
+.insight .bk-prose > h3 + * {
+    margin-top: 3px !important;
+}
+@container block (min-width: 560px) {
+    .insight .bk-prose:has(> h3) {
+        display: grid;
+        grid-template-columns: 4.4em minmax(0, 1fr);
+        gap: 0.75lh 1em;
+        align-items: baseline;
+    }
+    .insight .bk-prose:has(> h3) > * {
+        grid-column: 2;
+        margin-top: 0 !important;
+    }
+    .insight .bk-prose:has(> h3) > h3 {
+        grid-column: 1;
+    }
+}
+
+/* ---------- 早期的文字版：顶上的卡片说明能换成什么；结论长，字小一档；每节先露三行 ---------- */
+
+/* 样图占左边一整格。窄处按钮和第二行字并排，宽处自己站到右边 */
+.insight-upgrade {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    gap: 6px 14px;
+    align-content: center;
+    padding: 12px 14px 12px 12px;
+}
+.insight-sample {
+    grid-row: span 2;
+    width: 72px;
+    border-radius: 6px;
+    background: var(--insight-ground);
+    box-shadow: var(--lift-paper);
+}
+.insight-sample rect {
+    fill: color-mix(in srgb, var(--ink) 30%, var(--insight-ground));
+}
+.insight-sample rect.ours {
+    fill: var(--accent);
+}
+.insight-sample path {
+    fill: none;
+    stroke: var(--ink-3);
+}
+.insight-upgrade > p {
+    grid-column: 2 / -1;
+    align-self: end;
+    font: 600 var(--text-body) var(--font-ui);
+    text-wrap: balance;
+}
+.insight-upgrade > small {
+    color: var(--ink-2);
+    font: 400 var(--text-note) var(--font-ui);
+}
+
+[data-early] .insight-section > .insight-verdict {
+    font: 600 calc(17px * var(--grow)) / 1.41 var(--font-title);
+}
+/* 成对的数：两根细横条，数写在条末。一句里有两对时并排，放不下就上下排 */
+.insight-pairs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 32px;
+    max-width: var(--line);
+    margin-block: 8px 12px;
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.insight-pairs > div {
+    flex: 1 1 200px;
+    max-width: 320px;
+}
+.insight-pairs p {
+    margin-bottom: 1px;
+    color: var(--ink-2);
+}
+.insight-pairs div > div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 18px;
+}
+.insight-pairs i {
+    flex: none;
+    width: max(2px, var(--share) * (100% - 6.5em));
+    height: 8px;
+    border-radius: 0 3px 3px 0;
+    background: var(--mark);
+}
+.insight-pairs span {
+    color: var(--ink-2);
+    white-space: nowrap;
+}
+.insight-pairs .lead i {
+    background: var(--accent);
+}
+.insight-pairs .lead span {
+    color: var(--ink);
+    font-weight: 600;
+}
+.insight-folded {
+    position: relative;
+}
+.insight-folded :is(.block + .block, .bk-prose > :nth-child(n + 3)),
+.insight-folded .bk-prose > :first-child:not(h3) ~ *,
+.insight-folded .insight-pairs {
+    display: none;
+}
+.insight-folded .bk-prose > :not(h3) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+/* 压在第三行的末尾，把省略号盖住。节比正文宽时，照正文的右缘放 */
+.insight-folded > .insight-unfold {
+    position: absolute;
+    right: max(0px, 100% - var(--line));
+    bottom: 0;
+    padding: 4px 0 4px 4em;
+    background: linear-gradient(
+        to right,
+        transparent,
+        var(--insight-ground) 2.5em
+    );
+}
+
+/* 写好一块显现一块，只变透明度，已在眼前的不动 */
+[data-live] .block {
+    animation: ui-fade-in 0.4s ease-out;
+}
+
+/* 还没写过、没写成，或者没读到：一段话摆在正中，不留目录的位置 */
+.insight-page.blank {
+    display: grid;
+    flex: 1;
+    grid-template-columns: none;
+    align-content: center;
+    padding-inline: 24px;
+}
+.insight-page.blank > .insight-outline {
+    display: none;
+}
+.insight-page.blank .ui-empty {
+    margin-block: 8vh;
+}
+/* 下面还有问过的问题时，对着正文那么宽的一栏居中 */
+.insight-page:not(.blank) .ui-empty {
+    margin-left: max(0px, (min(100%, var(--line)) - 440px) / 2);
+}
+.insight-page.blank ~ .insight-composer {
+    padding-inline: max(24px, 50cqw - 342px);
+}
+
+/* ---------- 正在写 ---------- */
+
+.insight-progress {
+    margin-top: 32px;
+}
+.insight-progress:first-child {
+    margin-top: 0;
+}
+/* 圆点单独占左边一小条，折行后字仍对齐 */
+.insight-step {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    align-items: baseline;
+    gap: 0 10px;
+    padding-left: 18px;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.insight-step > .insight-pulse {
+    position: absolute;
+    top: calc(0.5lh - 4px);
+    left: 0;
+}
+.insight-turn > .insight-step {
+    margin-top: 12px;
+}
+.insight-elapsed {
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.insight-pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: insight-pulse 1.8s ease-in-out infinite;
+}
+.insight-pulse.still {
+    background: var(--fill-1);
+    animation: none;
+}
+@keyframes insight-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+/* 第一句话来之前先占住它的位置；很快就到的话不闪 */
+.insight-ghost {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 24px;
+    animation: ui-fade-in 0.2s ease-out 0.2s backwards;
+}
+.insight-ghost i {
+    height: 20px;
+    border-radius: 6px;
+    background: var(--fill-3);
+}
+.insight-ghost i:nth-child(1) {
+    width: 94%;
+}
+.insight-ghost i:nth-child(3) {
+    width: 52%;
+}
+
+/* ---------- 旁注与中断 ---------- */
+
+.insight-aside {
+    max-width: 38em;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    text-wrap: pretty;
+}
+.insight-aside .ui-link {
+    padding: 0;
+    font: inherit;
+}
+.insight-article > .insight-aside {
+    margin-bottom: 20px;
+}
+.insight-article > footer.insight-aside {
+    display: grid;
+    gap: 2px;
+    margin-block: 32px 0;
+}
+.insight-progress > .insight-aside,
+.insight-turn > .insight-aside {
+    margin-top: 8px;
+}
+/* 有话要说、也有事可做时，放在一张卡片里 */
+.insight-notice {
+    display: grid;
+    align-items: center;
+    max-width: var(--line);
+    margin-bottom: 28px;
+    border-radius: var(--radius-card);
+    background: var(--fill-4);
+}
+.insight-turn > .insight-notice {
+    margin: 12px 0 0;
+}
+.insight-trouble {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    column-gap: 10px;
+    padding: 10px 10px 10px 16px;
+}
+.insight-trouble > p {
+    font: 400 var(--text-body) var(--font-ui);
+    text-wrap: pretty;
+}
+.insight-trouble > .ui-icon {
+    color: var(--ink-3);
+}
+.insight-halted {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline);
+}
+.insight-halted p {
+    flex: 1 1 14em;
+    color: var(--ink-2);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+
+/* ---------- 追问 ---------- */
+
+:is(.insight-article, .insight .ui-empty) + .insight-section {
+    margin-top: 40px;
+    padding-top: 28px;
+    border-top: 1px solid var(--hairline);
+}
+.insight-turn {
+    scroll-margin-top: 24px;
+}
+.insight-turn + .insight-turn {
+    margin-top: 32px;
+}
+.insight-turn h3 {
+    margin-bottom: 10px;
+    font: 600 calc(15px * var(--grow)) / 1.47 var(--font-ui);
+    text-wrap: pretty;
+}
+.insight-next ul {
+    padding: 0;
+    list-style: none;
+}
+.insight-next li + li {
+    border-top: 1px solid var(--hairline);
+}
+.insight-next button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+    padding: 9px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    text-align: left;
+    cursor: default;
+}
+.insight-next svg {
+    flex: none;
+    align-self: center;
+    color: var(--ink-3);
+    transition: color var(--fade);
+}
+.insight-next button:hover svg {
+    color: var(--accent-text);
+}
+.insight-next button:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+/* ---------- 提问框：正文滑到它上沿之前就淡掉 ---------- */
+
+.insight-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    padding: 28px 24px 16px;
+    background: linear-gradient(transparent, var(--insight-ground) 28px);
+    pointer-events: none;
+}
+.insight-ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 4px 8px;
+    padding: 4px 4px 4px 18px;
+    border-radius: 18px;
+    pointer-events: auto;
+}
+/* 图上的一项：自占一行，左边比字多探出一点，看着才齐 */
+.insight-about {
+    grid-column: 1 / -1;
+    margin: 4px 0 0 -10px;
+}
+.insight-about button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink);
+    font: 500 var(--text-note) var(--font-ui);
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.insight-about button:hover {
+    background: var(--fill-1);
+}
+.insight-about button:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+.insight-about span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.insight-about b {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.insight-about svg {
+    flex: none;
+    color: var(--ink-3);
+}
+/* 快写满时说还能写多少字，自占一行，写在字的上面 */
+.insight-ask .ask-room {
+    grid-area: auto / 1 / auto / -1;
+    justify-self: end;
+    padding: 2px 8px 0;
+    color: var(--ink-3);
+    font: 400 var(--text-note) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.insight-ask .ask-room[data-over] {
+    color: var(--danger);
+}
+.insight-ask textarea {
+    min-height: 28px;
+    max-height: 8lh;
+    padding: 3px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: 400 var(--text-lead) var(--font-ui);
+    resize: none;
+    field-sizing: content;
+}
+.insight-ask textarea:focus {
+    outline: none;
+}
+.insight-ask textarea::placeholder {
+    color: var(--ink-3);
+}
+.insight-ask:focus-within {
+    outline: var(--ring);
+}
+.insight-send {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    cursor: default;
+    transition:
+        background-color var(--fade),
+        color var(--fade),
+        scale var(--spring-quick);
+}
+.insight-send:active {
+    scale: 0.95;
+}
+.insight-send:disabled {
+    background: var(--fill-2);
+    color: var(--ink-3);
+}
+.insight-send.stop {
+    background: var(--ink);
+    color: var(--panel);
+}
+.insight-send:focus-visible {
+    outline: var(--ring);
+    outline-offset: 1px;
+}
+
+/* ---------- 目录 ---------- */
+
+.insight-outline {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 0;
+}
+/* 卡片随最长的节名变宽。合上时只有右缘的短线接得住指针，不挡下面的正文；展开后整行都能点 */
+.insight-outline ol {
+    position: absolute;
+    top: 20px;
+    right: -20px;
+    padding: 0;
+    list-style: none;
+    pointer-events: none;
+}
+.insight-outline ol:is(:hover, :focus-within) {
+    pointer-events: auto;
+}
+.insight-outline ol::before {
+    content: "";
+    position: absolute;
+    inset: -8px -2px -8px -10px;
+    border-radius: var(--radius-md);
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-edge), var(--lift-2);
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.insight-outline button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    width: 100%;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font: 500 var(--text-note) var(--font-ui);
+    white-space: nowrap;
+    cursor: default;
+}
+.insight-outline button::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 24px;
+    pointer-events: auto;
+}
+.insight-outline button::after {
+    content: "";
+    width: 10px;
+    height: 2px;
+    margin-left: 14px;
+    border-radius: 1px;
+    background: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+.insight-outline button[aria-current]::after {
+    width: 16px;
+    margin-left: 8px;
+    background: var(--ink);
+}
+.insight-outline button:is(:hover, [aria-current]) {
+    color: var(--ink);
+}
+.insight-outline button:disabled {
+    color: var(--ink-3);
+}
+.insight-outline span {
+    opacity: 0;
+    transition: opacity var(--fade);
+}
+.insight-outline ol:is(:hover, :focus-within)::before,
+.insight-outline ol:is(:hover, :focus-within) span {
+    opacity: 1;
+}
+.insight-outline button:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: var(--ring);
+}
+
+/* ---------- 窄处：节名比图题大一级；一个分句多半占不满整行，按词折行就好 ---------- */
+
+@container insight (max-width: 719px) {
+    .insight .block :not(.bk-prose) > .ui-headline {
+        font: 600 var(--text-lead) var(--font-title);
+    }
+    .insight-verdict :is(.ui-clause, .ui-clause > span) {
+        display: contents;
+    }
+    /* 等第一段时一行写不下：用时另起一行，先留出位置，停止键和下面的字都不会挪 */
+    .insight-ghost + .insight-step {
+        min-height: 2lh;
+    }
+    .insight-ghost + .insight-step > .insight-elapsed {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
+/* ---------- 宽处：字和间距放大一档 ---------- */
+
+@container insight (min-width: 720px) {
+    .insight-heading,
+    .insight-page {
+        padding-inline: 56px;
+    }
+    .insight-page {
+        padding-top: 32px;
+    }
+    .insight-section + .insight-section {
+        margin-top: 48px;
+    }
+    .insight-section > h2 {
+        margin-bottom: 14px;
+        font: 700 calc(22px * var(--grow)) / 1.32 var(--font-title);
+    }
+    .insight-section > .insight-verdict {
+        font: 700 calc(26px * var(--grow)) / 1.5 var(--font-title);
+    }
+    [data-early] .insight-section > .insight-verdict {
+        font: 700 calc(21px * var(--grow)) / 1.57 var(--font-title);
+    }
+    .insight-upgrade {
+        padding-right: 18px;
+    }
+    .insight-upgrade > p {
+        grid-column: 2;
+    }
+    .insight-upgrade > small {
+        align-self: start;
+    }
+    .insight-upgrade > button {
+        grid-area: 1 / 3 / span 2;
+    }
+    .insight-claim + .insight-numbers {
+        margin-top: 32px;
+    }
+    .insight-ghost i {
+        height: 24px;
+    }
+    .insight-turn h3 {
+        font: 600 calc(17px * var(--grow)) / 1.41 var(--font-ui);
+    }
+    .insight-composer {
+        padding: 32px 56px 20px;
+    }
+    .insight-page.blank ~ .insight-composer {
+        padding-inline: max(56px, 50cqw - 342px);
+    }
+    .insight-ask {
+        max-width: 684px;
+    }
+    .insight-outline ol {
+        right: -44px;
+    }
+}
+
+/* ---------- 正文还能留满一行时，左边让出一栏放封面和目录；题目、正文、提问框共用右边
+   一条左缘 ---------- */
+
+@container insight (min-width: 840px) {
+    .insight-heading,
+    .insight-page {
+        display: grid;
+        grid-template-columns: 96px minmax(0, 1fr);
+        column-gap: 40px;
+        padding-left: 48px;
+    }
+    .insight-heading .paper-face {
+        width: 64px;
+    }
+    .insight-composer {
+        padding-left: 184px;
+    }
+
+    .insight-outline {
+        top: 32px;
+        align-self: start;
+        height: auto;
+        padding-top: 8px;
+    }
+    .insight-outline ol {
+        position: static;
+        pointer-events: auto;
+    }
+    .insight-outline ol::before,
+    .insight-outline button::before,
+    .insight-outline button::after {
+        display: none;
+    }
+    .insight-outline button {
+        width: auto;
+        height: auto;
+        padding: 4px 0;
+        color: var(--ink-3);
+        transition: color var(--fade);
+    }
+    .insight-outline button:hover {
+        color: var(--ink-2);
+    }
+    .insight-outline button[aria-current] {
+        color: var(--ink);
+    }
+    .insight-outline span {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .insight-pulse,
+    [data-live] .block {
+        animation: none;
+    }
+}

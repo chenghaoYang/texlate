@@ -62,6 +62,7 @@ async function openReader(id: string) {
     vi.spyOn(api, "snapshot").mockResolvedValue(snap(id));
     vi.spyOn(api, "refsKept").mockResolvedValue({ kept: {} });
     vi.spyOn(settingsStore, "refresh").mockResolvedValue(undefined);
+    vi.spyOn(api, "putPosition").mockResolvedValue(undefined);
     const reader = vi
         .spyOn(api, "reader")
         .mockResolvedValue(metadata(id, "v1"));
@@ -78,6 +79,12 @@ async function openReader(id: string) {
         return createReaderStore({ taskId: () => id });
     });
     await vi.waitFor(() => {
+        expect(store.info()?.documents.translated?.version).toBe("v1");
+    });
+    // PDF 视图在 pdfSettled 前不发次级索引请求
+    expect(get).not.toHaveBeenCalled();
+    store.setPdfSettled(true);
+    await vi.waitFor(() => {
         expect(store.dual()?.chunks?.[0]?.zh).toBe("v1");
         expect(store.sentmapIndex()).not.toBeNull();
     });
@@ -89,30 +96,40 @@ async function openReader(id: string) {
 }
 
 describe("阅读器文档与索引版本一致性", () => {
-    it("files 先到只预取，以 reader 的版本为准，迟到的预取不能覆盖新译文", async () => {
+    it("没有滚动也持久记录阅读，不覆盖页码，版本刷新不重复记入", async () => {
+        const id = "t_first_page";
+        const put = vi.spyOn(api, "putPosition").mockResolvedValue(undefined);
+        const { reload } = await openReader(id);
+        expect(put).toHaveBeenCalledWith(
+            id,
+            { document_version: "v1" },
+            { keepalive: true },
+        );
+        await reload();
+        expect(put).toHaveBeenCalledTimes(1);
+    });
+    it("不再启动期急切拉取 files，严格按 reader 返回的 dual_url 版本拉取新译文", async () => {
         const id = "t_race_files";
         const { reader, files, get, store, reload } = await openReader(id);
         const info = deferred<ReaderInfo>();
-        const stale = deferred<Response>();
         reader.mockReturnValueOnce(info.promise);
-        files.mockResolvedValueOnce({
-            artifacts: {
-                dual_json: { sha256: "v1", url: "/dual", created_at: 0 },
-            },
-        });
+        files.mockClear();
         get.mockImplementation(async (url) => {
             if (String(url).includes("sentmap"))
                 return Response.json({ v: 1, beads: [{ s: 2, e: [], z: [] }] });
-            return String(url).endsWith("v1") ? stale.promise : dual("v2");
+            return dual("v2");
         });
         const loading = reload();
-        await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+        await Promise.resolve();
+        expect(files).not.toHaveBeenCalled();
+        expect(get).not.toHaveBeenCalled();
         info.resolve(metadata(id, "v2"));
         await loading;
-        stale.resolve(dual("v1"));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(store.dual()?.chunks?.[0]?.zh).toBe("v2");
-        expect(store.sentmap()?.beads[0].s).toBe(2);
+        expect(files).not.toHaveBeenCalled();
+        await vi.waitFor(() => {
+            expect(store.dual()?.chunks?.[0]?.zh).toBe("v2");
+            expect(store.sentmap()?.beads[0].s).toBe(2);
+        });
         expect(store.zoom()).toBe("150%");
     });
 
@@ -130,16 +147,20 @@ describe("阅读器文档与索引版本一致性", () => {
         expect(store.sentmapIndex()).toBeNull();
         pending.resolve(new Response(null, { status: 409 }));
         await loading;
-        expect(store.dual()).toBeNull();
-        expect(store.sentmapIndex()).toBeNull();
+        await vi.waitFor(() => {
+            expect(store.dual()).toBeNull();
+            expect(store.sentmapIndex()).toBeNull();
+        });
 
         const info = metadata(id, "v3");
         delete info.sentmap_url;
         reader.mockResolvedValueOnce(info);
         get.mockResolvedValueOnce(dual("v2"));
         await reload();
-        expect(store.dual()).toBeNull();
-        expect(store.sentmap()).toBeNull();
+        await vi.waitFor(() => {
+            expect(store.dual()).toBeNull();
+            expect(store.sentmap()).toBeNull();
+        });
     });
 
     it("同版网络故障可保留当前索引，句图撤销时只清句图", async () => {
@@ -208,6 +229,9 @@ describe("单段重译收敛", () => {
             const { store, reader, get, reload } = await openReader(id);
             reader.mockResolvedValue({ ...metadata(id, "v1"), view });
             await reload();
+            await vi.waitFor(() => {
+                expect(store.dual()?.chunks?.[1]?.zh).toBe("v1");
+            });
             reader.mockClear();
             let version = "v1";
             reader.mockImplementation(async () => ({
@@ -254,10 +278,12 @@ describe("单段重译收敛", () => {
             const second = store.retranslateChunk(1);
             await vi.advanceTimersByTimeAsync(1600);
             await first;
+            await vi.advanceTimersByTimeAsync(0);
             expect(store.dual()?.chunks?.[0].zh).toBe("v2");
             expect(store.isRetxPending(1)).toBe(true);
             await vi.advanceTimersByTimeAsync(1600);
             await second;
+            await vi.advanceTimersByTimeAsync(0);
             expect(reader).toHaveBeenCalledTimes(2);
             expect(store.dual()?.chunks?.[1].zh).toBe("v3");
             expect(store.isRetxPending(1)).toBe(false);

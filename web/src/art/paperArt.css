@@ -1,0 +1,27 @@
+/* 剪纸封面：画布铺满容器，圆角与裁切由容器决定 */
+.paper-art {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+.paper-art canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* 木夹子：脉络那张大卡用它把封面夹在绳上，「我的兴趣」用它夹住固定的方向。放在哪里由用的地方定 */
+.paper-clip {
+    position: absolute;
+    z-index: 1;
+    width: 9px;
+    height: 24px;
+    border-radius: 2.5px;
+    background: linear-gradient(90deg, #e9b46f, #cf914a);
+    box-shadow:
+        inset 0 0 0 0.5px rgb(0 0 0 / 0.18),
+        0 1px 3px rgb(0 0 0 / 0.3);
+}

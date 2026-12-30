@@ -115,6 +115,34 @@ class TestNeedsAuth:
         r = client.post(f"/api/task/{tid}/retry", json={}, headers=HDR)
         assert r.status_code == HTTPStatus.ACCEPTED
 
+    def test_continued_with_the_saved_key_no_longer_asks_for_it(
+        self, client: TestClient
+    ) -> None:
+        """一次性密钥建的任务改用设置里的密钥接着译，重启以后不再要那把密钥。"""
+        tid = mk_api_task(client, ARXIV, model="m1", headers=HDR)
+        store = client.app.state.store
+        client.portal.call(partial(store.transition, tid, "fault", force=True))
+        _put_channel(client, "sk-channel-key")
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+        client.portal.call(partial(store.transition, tid, "translating", force=True))
+        client.portal.call(store.tasks.recover_startup)
+        assert get_row(client, tid)["status"] == "interrupted"
+        assert client.post(f"/api/task/{tid}/retry").status_code == HTTPStatus.ACCEPTED
+
+    def test_pasting_again_with_the_saved_key(self, client: TestClient) -> None:
+        """重启后停在等一次性密钥的，重新贴时改用设置里的；已有译本的那条不动。"""
+        _put_channel(client, "sk-channel-key")
+        tid = mk_api_task(client, ARXIV, model="m1", headers=HDR)
+        tasks = client.app.state.store.tasks
+        client.portal.call(partial(tasks.transition, tid, "needs_auth", force=True))
+        client.portal.call(partial(tasks.update_fields, tid, published_rev=1))
+        path = f"/api/arxiv/{ARXIV}/translate"
+        assert client.post(path, json={}).json()["status"] == "needs_auth"
+        client.portal.call(partial(tasks.update_fields, tid, published_rev=0))
+        assert mk_api_task(client, ARXIV) == tid
+        assert client.app.state.runner.secrets[tid].api_key == "sk-channel-key"
+        assert get_row(client, tid)["auth_source"] == "channel"
+
 
 class TestNoKeyLeak:
     def test_key_not_in_db(self, client: TestClient) -> None:
@@ -141,7 +169,7 @@ class TestNoKeyLeak:
 
     def test_scrub_filter(self) -> None:
         """settings.scrub 抹显式 key 值。"""
-        from texlate.server.logredact import scrub  # noqa: PLC0415 -- 轻依赖但聚类
+        from texlate.core.logging import scrub  # noqa: PLC0415 -- 轻依赖但聚类
 
         out = scrub("Authorization: Bearer sk-abc123 key=sk-abc123", "sk-abc123")
         assert "sk-abc123" not in out

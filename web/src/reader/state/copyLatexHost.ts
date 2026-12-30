@@ -1,26 +1,36 @@
-// state/copyLatexHost —— copy-latex 命令集与公式点击委托宿主（从 commandBus 拆出）。
+// state/copyLatexHost —— copy-latex 命令集与公式点击委托宿主。
 // 接入 api.taskLatex(taskId, body)，公式卡走声明式 latexCard 信号。
 
 import {
     api,
     errText,
+    type DualChunk,
     type LatexCutRequest,
     type LatexCutResponse,
 } from "../../api/client";
 import { toast } from "../../stores/toastStore";
 import { fmt, t } from "../../i18n";
 import { paneSide } from "../logic/paneUtils";
+import type { DocId } from "../logic/alignment";
 import {
     copyLatexMode,
     copyText,
+    DISPLAY_MATH_SEL,
     mathIsInline,
     mathTexFrom,
     mathTexSync,
+    pdfGeomapLatexForSelection,
     pdfSeqsForText,
     selChunks,
+    selectionEndPoints,
     type MathTex,
 } from "../cite/copyLatex";
-import type { CmdCtx, Command, Registry } from "../cmd/commands";
+import type {
+    GeomapMath,
+    PdfSentOverlay,
+    SentRect,
+} from "../pdf/pdfSentOverlay";
+import type { CmdCtx, Registry } from "../cmd/commands";
 import { MATH_SEL } from "../cmd/hitContext";
 import type { ReaderStore } from "./readerStore";
 
@@ -31,12 +41,82 @@ export interface LatexCardState {
     inline: boolean;
 }
 
+const PDF_DRAG_GUARD_PX = 5;
+const CHIP_HIDE_DELAY_MS = 120;
+const CHIP_FLASH_MS = 1200;
+const CHIP_MARGIN_PX = 6;
+const INTERACTIVE_SEL =
+    "a, button, input, textarea, select, [contenteditable], .math-tex-btn";
+const PDF_HOVER_SKIP_SEL = ".fig-zoom-btn";
+
+interface PdfMathHit {
+    ov: PdfSentOverlay;
+    side: "en" | "zh";
+    math: GeomapMath;
+    rect: SentRect;
+    tex: MathTex | null;
+    inline: boolean;
+}
+
+type HoveredDisplayMath =
+    | {
+          kind: "pdf";
+          key: string;
+          ov: PdfSentOverlay;
+          side: "en" | "zh";
+          math: GeomapMath;
+          rect: SentRect;
+          tex: MathTex | null;
+          paneEl: Element | null;
+      }
+    | { kind: "dom"; el: Element; paneEl: Element | null };
+
+const isSameHover = (
+    a: HoveredDisplayMath | null,
+    b: HoveredDisplayMath,
+): boolean => {
+    if (!a || a.kind !== b.kind) return false;
+    return a.kind === "pdf"
+        ? a.key === (b as typeof a).key
+        : a.el === (b as typeof a).el;
+};
+
+const outermostDisplayMath = (el: Element, root: Element): Element => {
+    let cur = el;
+    let parent = cur.parentElement?.closest(DISPLAY_MATH_SEL) ?? null;
+    while (parent && root.contains(parent)) {
+        cur = parent;
+        parent = cur.parentElement?.closest(DISPLAY_MATH_SEL) ?? null;
+    }
+    return cur;
+};
+
 export function createCopyLatexHost(deps: {
     store: ReaderStore;
     reg: Registry<CmdCtx>;
     setLatexCard(v: LatexCardState | null): void;
+    chunkOf?(key: string): DualChunk | undefined;
+    hasOpenCard?(): boolean;
 }) {
     const { store, reg, setLatexCard } = deps;
+
+    const chunkByKey = (key: string): DualChunk | undefined =>
+        deps.chunkOf
+            ? deps.chunkOf(key)
+            : store
+                  .dual()
+                  ?.chunks?.find(
+                      (c) => String(c.seq) === key || c.chunk_id === key,
+                  );
+
+    const chunkBySeq = (seq: number): DualChunk | undefined =>
+        chunkByKey(String(seq));
+
+    const phOfEl = (el: Element, key: string): string | undefined => {
+        const chunkKey = el.closest("[data-chunk]")?.getAttribute("data-chunk");
+        if (!chunkKey) return undefined;
+        return chunkByKey(chunkKey)?.ph?.[key];
+    };
 
     const clPanes = () => {
         const out: { kind: string; bodyEl?: HTMLElement; side: string }[] = [];
@@ -77,12 +157,7 @@ export function createCopyLatexHost(deps: {
         );
     };
 
-    const copyMath = async (el: Element): Promise<void> => {
-        const r = await mathTexFrom(el);
-        if (!r) {
-            toast.err(t.reader.copyLatex.noSrc);
-            return;
-        }
+    const copyMathTex = async (r: MathTex): Promise<void> => {
         const ok = await copyText(r.tex);
         if (!ok) {
             toast.err(t.reader.copyLatex.failed);
@@ -91,16 +166,42 @@ export function createCopyLatexHost(deps: {
         toast.ok(copiedCharsMsg(r.tex.length, r.approx));
     };
 
+    const copyMath = async (el: Element): Promise<void> => {
+        const r = await mathTexFrom(el, { phOf: phOfEl });
+        if (!r) {
+            toast.err(t.reader.copyLatex.noSrc);
+            return;
+        }
+        await copyMathTex(r);
+    };
+
+    /** 指着的那个公式。PDF 里没有元素可问，源码由命中快照从公式框查来 */
+    const runMathTex = async ({ hit }: CmdCtx): Promise<void> => {
+        const { el, tex } = hit.math;
+        try {
+            if (el) await copyMath(el);
+            else if (tex) await copyMathTex({ tex, approx: false });
+        } catch (e) {
+            toast.err(errText(e));
+        }
+    };
+
     const openMathCard = (el: Element) => {
         const rect = el.getClientRects()[0] ?? el.getBoundingClientRect();
-        const sync = mathTexSync(el);
+        const sync = mathTexSync(el, { phOf: phOfEl });
         setLatexCard({
             rect,
             tex: sync,
             inline: mathIsInline(el),
-            load: sync ? undefined : () => mathTexFrom(el),
+            load: sync ? undefined : () => mathTexFrom(el, { phOf: phOfEl }),
         });
     };
+
+    /** 公式所在的那一页：左右两栏的正文，或者重排那一页 */
+    const mathPageOf = (el: Element): Element | undefined =>
+        clPanes().find((p) => p.bodyEl?.contains(el))?.bodyEl ??
+        el.closest(".pane-reading") ??
+        undefined;
 
     const paneOfNode = (n: Node | null) => {
         const el = n
@@ -112,23 +213,87 @@ export function createCopyLatexHost(deps: {
         return clPanes().find((p) => p.bodyEl && p.bodyEl.contains(el));
     };
 
-    const runSelLatex = async (c: CmdCtx): Promise<void> => {
+    /** 译块切成 LaTeX，由服务端从源码里取 */
+    const runCut = async (req: LatexCutRequest): Promise<void> => {
         const id = store.taskId();
         if (!id) {
             toast.err(t.reader.copyLatex.failed);
             return;
         }
+        if (!req.seqs.length) {
+            toast.err(t.reader.copyLatex.noChunks);
+            return;
+        }
+        try {
+            const res = await api.taskLatex(id, req);
+            await finishLatexRes(res, req.seqs);
+        } catch (e) {
+            toast.err(errText(e));
+        }
+    };
+
+    const runSelLatex = async (c: CmdCtx): Promise<void> => {
         const hit = c.hit;
         const req: LatexCutRequest = { seqs: [] };
 
-        if (hit.view === "pdf") {
-            const p0 = paneOfNode(hit.sel.range?.startContainer ?? null);
+        if (hit.view === "reading") {
+            // 编号不总是按阅读的先后，只取选到的这几段，中间的编号不补
+            req.seqs = [...new Set(hit.sel.chunks.map(Number))].filter(
+                Number.isInteger,
+            );
+            req.mode = "whole";
+        } else if (hit.view === "pdf") {
+            const range = hit.sel.range;
+            const startEl = range
+                ? range.startContainer.nodeType === 1
+                    ? (range.startContainer as Element)
+                    : range.startContainer.parentElement
+                : null;
+            const domSide =
+                startEl?.closest(".pane")?.getAttribute("data-side") ?? null;
+            const p0 = paneOfNode(range?.startContainer ?? null);
             const side: "en" | "zh" =
                 hit.paneSide === "zh" ||
+                domSide === "translated" ||
+                domSide === "zh" ||
                 p0?.side === "zh" ||
                 p0?.side === "translated"
                     ? "zh"
                     : "en";
+            const docSide = side === "zh" ? "translated" : "original";
+            const pdfHandle = store.handles()[docSide];
+            const ov =
+                pdfHandle && "sentOverlay" in pdfHandle
+                    ? pdfHandle.sentOverlay
+                    : undefined;
+            const smIdx = store.sentmapIndex();
+            if (range && ov && smIdx) {
+                const { startPt, endPt } = selectionEndPoints(
+                    range,
+                    ov.pointFromClient,
+                );
+                const resolved = pdfGeomapLatexForSelection(
+                    smIdx,
+                    chunkBySeq,
+                    side,
+                    startPt,
+                    endPt,
+                    copyLatexMode(),
+                );
+                if (resolved) {
+                    await finishLatexRes(
+                        {
+                            latex: resolved.tex,
+                            chunks: resolved.chunks,
+                            approx: resolved.approx,
+                            mode_used: resolved.mode,
+                            files: [],
+                        },
+                        resolved.seqs,
+                    );
+                    return;
+                }
+            }
             const marked = (hit.sel.chunks ?? [])
                 .map((k) => Number(k))
                 .filter((n) => Number.isInteger(n));
@@ -169,83 +334,532 @@ export function createCopyLatexHost(deps: {
                 }
             }
         }
-        if (!req.seqs.length) {
-            toast.err(t.reader.copyLatex.noChunks);
-            return;
+        await runCut(req);
+    };
+
+    reg.register({
+        id: "math.copyTex",
+        title: "menu.math.copyTex",
+        sec: "math",
+        when: ({ hit }) => !!(hit.math.tex || hit.math.mathml),
+        run: runMathTex,
+    });
+    reg.register({
+        id: "chunk.copyTex",
+        title: "menu.chunk.copyTex",
+        sec: "chunk",
+        when: ({ hit }) => hit.chunk.intSeq !== null && hit.view !== "dom",
+        run: ({ hit }) =>
+            runCut({
+                seqs: hit.chunk.intSeq === null ? [] : [hit.chunk.intSeq],
+                mode: "whole",
+            }),
+    });
+    reg.register({
+        id: "sel.copyTex",
+        title: "menu.sel.copyTex",
+        sec: "sel",
+        bar: true,
+        when: (c) =>
+            !!c.hit.sel.trimmed &&
+            c.hit.view !== "dom" &&
+            (c.hit.sel.inChunk || c.hit.view === "pdf"),
+        run: (c) => runSelLatex(c),
+    });
+
+    const pdfMathHitAt = (
+        clientX: number,
+        clientY: number,
+        target: EventTarget | null,
+        explicitSide?: DocId,
+        displayOnly = false,
+    ): PdfMathHit | null => {
+        const el = target instanceof Element ? target : null;
+        const pane = el?.closest?.(".pane-pdf");
+        let side: "en" | "zh";
+        if (pane) {
+            const rawSide = pane.getAttribute("data-side");
+            side = rawSide === "translated" || rawSide === "zh" ? "zh" : "en";
+        } else if (explicitSide) {
+            side = explicitSide === "translated" ? "zh" : "en";
+        } else {
+            return null;
         }
-        try {
-            const res = await api.taskLatex(id, req);
-            await finishLatexRes(res, req.seqs);
-        } catch (e) {
-            toast.err(errText(e));
+        const docSide = side === "zh" ? "translated" : "original";
+        const handle = store.handles()[docSide];
+        const pdf = handle && "sentOverlay" in handle ? handle : undefined;
+        // 正在批注：这时点按和拖动是在标高亮，公式不接
+        const ov = pdf?.pdfjsState?.().armed ? undefined : pdf?.sentOverlay;
+        const smIdx = store.sentmapIndex();
+        if (!ov || !smIdx) return null;
+        const pt = ov.pointFromClient(clientX, clientY, el);
+        if (!pt) return null;
+        const hit = smIdx.hitMathAt(
+            side,
+            pt.page,
+            pt.nx,
+            pt.ny,
+            displayOnly ? { displayOnly: true } : undefined,
+        );
+        if (!hit) return null;
+        const m = hit.math;
+        const raw = m.t?.trim() || chunkBySeq(m.s)?.ph?.[m.tok]?.trim();
+        return {
+            ov,
+            side,
+            math: m,
+            rect: hit.rect,
+            tex: raw ? { tex: raw, approx: false } : null,
+            inline: m.d === 0,
+        };
+    };
+
+    const rectOfPdfMath = (
+        hit: PdfMathHit,
+        fallbackX: number,
+        fallbackY: number,
+    ): DOMRect =>
+        hit.ov.clientRectsOf([hit.rect])[0] ??
+        new DOMRect(fallbackX, fallbackY, 1, 1);
+
+    // 单例悬停微标（静止 0 DOM 节点）与 PDF inspect 数学框槽状态
+    let chipEl: HTMLButtonElement | null = null;
+    let hovered: HoveredDisplayMath | null = null;
+    let chipReqSeq = 0;
+    let hideTimer = 0;
+    let flashTimer = 0;
+    let inspectMathOv: PdfSentOverlay | null = null;
+
+    const clearChipTimers = () => {
+        window.clearTimeout(hideTimer);
+        hideTimer = 0;
+    };
+
+    const resetChipLabel = () => {
+        window.clearTimeout(flashTimer);
+        flashTimer = 0;
+        if (chipEl) {
+            chipEl.textContent = t.reader.copyLatex.chip;
+            delete chipEl.dataset.copied;
         }
     };
 
-    const latexCmds: Command<CmdCtx>[] = [
-        {
-            id: "math.copyTex",
-            title: "menu.math.copyTex",
-            sec: "math",
-            when: "math.tex || math.mathml",
-            run: (c) => {
-                const el = c.hit.math.el;
-                if (!el) return;
-                return copyMath(el).catch((e) => {
-                    toast.err(errText(e));
-                });
-            },
-        },
-        {
-            id: "chunk.copyTex",
-            title: "menu.chunk.copyTex",
-            sec: "chunk",
-            when: "chunk.intSeq && view != 'dom'",
-            run: async (c) => {
-                const id = store.taskId();
-                const seq = c.hit.chunk.intSeq;
-                if (!id || seq == null) {
-                    toast.err(t.reader.copyLatex.failed);
+    const flashChipCopied = () => {
+        if (!chipEl) return;
+        window.clearTimeout(flashTimer);
+        chipEl.textContent = t.reader.copyLatex.copied;
+        chipEl.dataset.copied = "true";
+        flashTimer = window.setTimeout(resetChipLabel, CHIP_FLASH_MS);
+    };
+
+    const hideHover = () => {
+        clearChipTimers();
+        chipReqSeq++;
+        if (hovered?.kind === "pdf") hovered.ov.clearSlot("math");
+        hovered = null;
+        resetChipLabel();
+        chipEl?.remove();
+    };
+
+    const scheduleHideHover = () => {
+        clearChipTimers();
+        hideTimer = window.setTimeout(hideHover, CHIP_HIDE_DELAY_MS);
+    };
+
+    const placeChip = (rect: DOMRect, paneEl?: Element | null) => {
+        if (!chipEl) return;
+        const w = chipEl.offsetWidth || 68;
+        const h = chipEl.offsetHeight || 22;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const left = Math.min(
+            Math.max(CHIP_MARGIN_PX, rect.right - w),
+            Math.max(CHIP_MARGIN_PX, vw - w - CHIP_MARGIN_PX),
+        );
+        // 重排时工具栏盖在正文上，不能只看这一栏的上沿
+        const bar = document.querySelector(".rd-bar");
+        const paneTop = paneEl?.getBoundingClientRect().top ?? 0;
+        const barBottom = bar?.getBoundingClientRect().bottom ?? 0;
+        const minTop = Math.max(CHIP_MARGIN_PX, paneTop + 4, barBottom + 4);
+        let top = rect.top - h - 2;
+        if (top < minTop) top = rect.bottom + 2;
+        top = Math.min(
+            Math.max(CHIP_MARGIN_PX, top),
+            Math.max(CHIP_MARGIN_PX, vh - h - CHIP_MARGIN_PX),
+        );
+        chipEl.style.left = `${left}px`;
+        chipEl.style.top = `${top}px`;
+    };
+
+    const ensureChip = (): HTMLButtonElement => {
+        if (chipEl) return chipEl;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "math-tex-btn";
+        btn.textContent = t.reader.copyLatex.chip;
+        btn.setAttribute("aria-label", t.reader.copyLatex.chip);
+        btn.addEventListener("pointerenter", clearChipTimers);
+        btn.addEventListener("pointerleave", scheduleHideHover);
+        btn.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const reqCur = hovered;
+            if (!reqCur) return;
+            const reqSeq = ++chipReqSeq;
+            const isStale = () => reqSeq !== chipReqSeq || hovered !== reqCur;
+            const handleResult = (tex: MathTex | null, rect: DOMRect): void => {
+                if (isStale()) return;
+                if (!tex || tex.approx) {
+                    setLatexCard({ rect, tex, inline: false });
+                    hideHover();
                     return;
                 }
-                try {
-                    const res = await api.taskLatex(id, {
-                        seqs: [seq],
-                        mode: "whole",
-                    });
-                    await finishLatexRes(res, [seq]);
-                } catch (e) {
-                    toast.err(errText(e));
-                }
-            },
-        },
-        {
-            id: "sel.copyTex",
-            title: "menu.sel.copyTex",
-            sec: "sel",
-            bar: true,
-            when: "sel.text && view != 'dom' && (sel.inChunk || view == 'pdf')",
-            run: (c) => runSelLatex(c),
-        },
-    ];
-    for (const cmd of latexCmds) reg.register(cmd);
+                void copyText(tex.tex).then((ok) => {
+                    if (isStale()) return;
+                    if (ok) {
+                        toast.ok(copiedCharsMsg(tex.tex.length, false));
+                        flashChipCopied();
+                    } else {
+                        toast.err(t.reader.copyLatex.failed);
+                        setLatexCard({ rect, tex, inline: false });
+                        hideHover();
+                    }
+                });
+            };
+            if (reqCur.kind === "pdf") {
+                const rect =
+                    reqCur.ov.clientRectsOf([reqCur.rect])[0] ??
+                    new DOMRect(e.clientX, e.clientY, 1, 1);
+                handleResult(reqCur.tex, rect);
+                return;
+            }
+            const rect = reqCur.el.getBoundingClientRect();
+            const sync = mathTexSync(reqCur.el, { phOf: phOfEl });
+            if (sync) {
+                handleResult(sync, rect);
+                return;
+            }
+            void mathTexFrom(reqCur.el, { phOf: phOfEl })
+                .then((res) => handleResult(res, rect))
+                .catch(() => {
+                    if (isStale()) return;
+                    setLatexCard({ rect, tex: null, inline: false });
+                    hideHover();
+                });
+        });
+        chipEl = btn;
+        return btn;
+    };
+
+    const showHover = (next: HoveredDisplayMath, rect: DOMRect) => {
+        clearChipTimers();
+        if (
+            hovered?.kind === "pdf" &&
+            hovered.ov !== (next.kind === "pdf" ? next.ov : null)
+        ) {
+            hovered.ov.clearSlot("math");
+        }
+        if (!isSameHover(hovered, next)) {
+            chipReqSeq++;
+            resetChipLabel();
+            if (next.kind === "pdf") {
+                const rects = next.side === "zh" ? next.math.z : next.math.e;
+                next.ov.setSlot("math", rects);
+            }
+        }
+        hovered = next;
+        const btn = ensureChip();
+        if (!btn.isConnected) document.body.appendChild(btn);
+        placeChip(rect, next.paneEl);
+    };
+
+    const clearMathHover = () => {
+        if (!inspectMathOv) return;
+        inspectMathOv.clearSlot("math");
+        inspectMathOv = null;
+    };
+
+    const hoverMathAt = (
+        el: Element | null,
+        side: DocId | null,
+        clientX: number,
+        clientY: number,
+    ): boolean => {
+        if (!side || store.view() !== "pdf") {
+            clearMathHover();
+            return false;
+        }
+        const hit = pdfMathHitAt(clientX, clientY, el, side);
+        if (!hit) {
+            clearMathHover();
+            return false;
+        }
+        if (inspectMathOv && inspectMathOv !== hit.ov) {
+            inspectMathOv.clearSlot("math");
+        }
+        inspectMathOv = hit.ov;
+        hit.ov.setSlot("math", hit.side === "zh" ? hit.math.z : hit.math.e);
+        return true;
+    };
+
+    const openMathAt = (
+        el: Element | null,
+        side: DocId,
+        clientX: number,
+        clientY: number,
+    ): boolean => {
+        if (store.view() === "pdf") {
+            const hit = pdfMathHitAt(clientX, clientY, el, side);
+            if (!hit) return false;
+            setLatexCard({
+                rect: rectOfPdfMath(hit, clientX, clientY),
+                tex: hit.tex,
+                inline: hit.inline,
+            });
+            return true;
+        }
+        const h = store.handles()[side];
+        const body = h && "bodyEl" in h ? h.bodyEl() : undefined;
+        const mathEl =
+            el?.closest?.(MATH_SEL) ?? el?.closest?.(DISPLAY_MATH_SEL);
+        if (!body || !mathEl || !body.contains(mathEl)) return false;
+        openMathCard(mathEl);
+        return true;
+    };
 
     const attachMathClick = (): (() => void) => {
-        const onDocClick = (e: MouseEvent) => {
+        let downPt: { x: number; y: number } | null = null;
+        let moveRaf = 0;
+        let pendingMove: PointerEvent | null = null;
+        const cancelPendingMove = () => {
+            if (moveRaf) {
+                cancelAnimationFrame(moveRaf);
+                moveRaf = 0;
+            }
+            pendingMove = null;
+        };
+        const isDragged = (e: MouseEvent): boolean =>
+            e.detail > 0 &&
+            downPt != null &&
+            Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) >
+                PDF_DRAG_GUARD_PX;
+        const onPointerDown = (e: PointerEvent) => {
+            cancelPendingMove();
+            downPt = { x: e.clientX, y: e.clientY };
+            const target = e.target instanceof Element ? e.target : null;
+            if (hovered && !target?.closest(".math-tex-btn")) hideHover();
+        };
+        const onPointerCancel = () => {
+            cancelPendingMove();
+            downPt = null;
+        };
+        const onDocPointerLeave = () => {
+            cancelPendingMove();
+            if (hovered) hideHover();
+        };
+        const handlePointerMove = (e: PointerEvent) => {
+            // ⌘/Ctrl Inspect 激活时立刻让位，避免残留悬停微标与 math 槽
+            if (e.metaKey || e.ctrlKey) {
+                if (hovered) hideHover();
+                return;
+            }
+            if (deps.hasOpenCard?.()) {
+                if (hovered) hideHover();
+                return;
+            }
             const target = e.target as Element | null;
-            if (!target?.closest) return;
-            const el = target.closest(MATH_SEL);
-            if (!el) return;
-            const host = clPanes().find((p) => p.bodyEl?.contains(el));
-            if (!host) return;
+            if (target?.closest?.(".math-tex-btn")) {
+                clearChipTimers();
+                return;
+            }
+            const pdfPane = target?.closest?.(".pane-pdf");
+            if (pdfPane) {
+                if (target?.closest?.(PDF_HOVER_SKIP_SEL)) {
+                    if (hovered) scheduleHideHover();
+                    return;
+                }
+                const hit = pdfMathHitAt(
+                    e.clientX,
+                    e.clientY,
+                    target,
+                    undefined,
+                    true,
+                );
+                if (hit) {
+                    const next: HoveredDisplayMath = {
+                        kind: "pdf",
+                        key: `pdf:${hit.side}:${hit.math.id}`,
+                        ov: hit.ov,
+                        side: hit.side,
+                        math: hit.math,
+                        rect: hit.rect,
+                        tex: hit.tex,
+                        paneEl: pdfPane,
+                    };
+                    if (isSameHover(hovered, next)) {
+                        clearChipTimers();
+                        return;
+                    }
+                    showHover(next, rectOfPdfMath(hit, e.clientX, e.clientY));
+                    return;
+                }
+                if (hovered) scheduleHideHover();
+                return;
+            }
+            const rawDisplay = target?.closest?.(DISPLAY_MATH_SEL) ?? null;
+            if (rawDisplay) {
+                const page = mathPageOf(rawDisplay);
+                if (page) {
+                    const el = outermostDisplayMath(rawDisplay, page);
+                    const next: HoveredDisplayMath = {
+                        kind: "dom",
+                        el,
+                        paneEl: el.closest(".pane"),
+                    };
+                    if (isSameHover(hovered, next)) {
+                        clearChipTimers();
+                        return;
+                    }
+                    showHover(next, el.getBoundingClientRect());
+                    return;
+                }
+            }
+            if (hovered) scheduleHideHover();
+        };
+        const onPointerMove = (e: PointerEvent) => {
+            if (e.pointerType === "touch" || e.buttons !== 0) return;
+            pendingMove = e;
+            if (!moveRaf) {
+                moveRaf = requestAnimationFrame(() => {
+                    moveRaf = 0;
+                    const ev = pendingMove;
+                    pendingMove = null;
+                    if (ev) handlePointerMove(ev);
+                });
+            }
+        };
+        const onScrollOrResize = () => {
+            cancelPendingMove();
+            if (hovered) hideHover();
+            clearMathHover();
+        };
+        const onPdfClickCapture = (e: MouseEvent) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            const rawTgt = e.target as Node | null;
+            const tgtEl =
+                rawTgt instanceof Element
+                    ? rawTgt
+                    : (rawTgt?.parentElement ?? null);
+            if (tgtEl?.closest?.(INTERACTIVE_SEL)) {
+                return;
+            }
+            if (isDragged(e)) return;
+            const hit = pdfMathHitAt(
+                e.clientX,
+                e.clientY,
+                tgtEl,
+                undefined,
+                !e.altKey,
+            );
+            if (!hit) return;
             if (e.altKey) {
+                downPt = null;
+                e.preventDefault();
+                e.stopPropagation();
+                if (!hit.tex) {
+                    toast.err(t.reader.copyLatex.noSrc);
+                    return;
+                }
+                void copyMathTex(hit.tex).catch((err) =>
+                    toast.err(errText(err)),
+                );
+                return;
+            }
+            const sel = document.getSelection();
+            if (sel && !sel.isCollapsed) return;
+            downPt = null;
+            e.stopPropagation();
+            setLatexCard({
+                rect: rectOfPdfMath(hit, e.clientX, e.clientY),
+                tex: hit.tex,
+                inline: false,
+            });
+        };
+        const onDocClick = (e: MouseEvent) => {
+            const dragged = isDragged(e);
+            downPt = null;
+            if (
+                dragged ||
+                e.button !== 0 ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey
+            ) {
+                return;
+            }
+            const target = e.target as Element | null;
+            if (!target?.closest || target.closest(INTERACTIVE_SEL)) return;
+            const el =
+                target.closest(MATH_SEL) ?? target.closest(DISPLAY_MATH_SEL);
+            if (!el) return;
+            if (!mathPageOf(el)) return;
+            if (e.altKey) {
+                e.preventDefault();
+                e.stopPropagation();
                 void copyMath(el).catch((err) => toast.err(errText(err)));
                 return;
             }
+            // 与 PDF 对齐：普通左键仅对展示公式开卡，行内公式让位给句级跳转与划词。
+            if (mathIsInline(el)) return;
+            const sel = document.getSelection();
+            if (sel && !sel.isCollapsed) return;
+            e.stopPropagation();
             openMathCard(el);
         };
+        document.addEventListener("pointerdown", onPointerDown, true);
+        document.addEventListener("pointercancel", onPointerCancel, true);
+        document.addEventListener("pointerleave", onDocPointerLeave);
+        document.addEventListener("pointermove", onPointerMove);
+        document.addEventListener("scroll", onScrollOrResize, {
+            capture: true,
+            passive: true,
+        });
+        window.addEventListener("resize", onScrollOrResize);
+        window.addEventListener("blur", onScrollOrResize);
+        document.addEventListener("click", onPdfClickCapture, true);
         document.addEventListener("click", onDocClick);
-        return () => document.removeEventListener("click", onDocClick);
+        return () => {
+            cancelPendingMove();
+            hideHover();
+            clearMathHover();
+            chipEl = null;
+            document.removeEventListener("pointerdown", onPointerDown, true);
+            document.removeEventListener(
+                "pointercancel",
+                onPointerCancel,
+                true,
+            );
+            document.removeEventListener("pointerleave", onDocPointerLeave);
+            document.removeEventListener("pointermove", onPointerMove);
+            document.removeEventListener("scroll", onScrollOrResize, {
+                capture: true,
+            });
+            window.removeEventListener("resize", onScrollOrResize);
+            window.removeEventListener("blur", onScrollOrResize);
+            document.removeEventListener("click", onPdfClickCapture, true);
+            document.removeEventListener("click", onDocClick);
+        };
     };
 
-    return { copiedCharsMsg, attachMathClick };
+    return {
+        copiedCharsMsg,
+        attachMathClick,
+        openMathAt,
+        hoverMathAt,
+        clearMathHover,
+    };
 }

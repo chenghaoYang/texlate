@@ -1,6 +1,5 @@
-// App —— 全站外壳与 5 页路由分发：#/  #/tasks  #/discover  #/reader/:id  #/settings。
-// 路由单一事实源位于 router.ts；Reader 是重页（pdfjs+katex+marked ~1MB），按路由懒加载
-// 并在首屏空闲时预取。.topnav 仅在阅读器 Toolbar 挂载（immersive()=true）时隐藏。
+// App —— 路由分发与全局件的挂载处。骨架在 shell/Frame；路由的唯一来源是 router.ts。
+// 阅读器带着 pdf.js 与公式排版，体积大，按路由懒加载，库里有论文时趁空提前取好。
 
 import {
     createEffect,
@@ -14,136 +13,140 @@ import {
     Suspense,
     Switch,
 } from "solid-js";
+import { render } from "solid-js/web";
 import Home from "./pages/Home";
 import Tasks from "./pages/Tasks";
 import ErrorFallback from "./components/ErrorFallback";
-import Link from "./components/Link";
 import ToastHost from "./components/ToastHost";
-import { immersive, route } from "./router";
+import SidebarGroups from "./library/SidebarGroups";
+import PeekHost from "./paper/PeekHost";
+import { watchConnection } from "./shell/connection";
+import DropHint from "./shell/DropHint";
+import Frame from "./shell/Frame";
+import { provideGlobalCommands } from "./shell/globals";
+import { bindMac } from "./shell/mac";
+import KeyHelp from "./shell/KeyHelp";
+import { introduceNews, newsShown } from "./shell/news/state";
+import Palette from "./shell/palette/Palette";
+import { provideReadingPaper } from "./shell/reading";
+import { watchTitle } from "./shell/title";
+import { MenuHost } from "./ui/menu";
+import { bindCommandKeys } from "./ui/commands";
+import { watchFigures } from "./ui/figures";
+import { watchPictures } from "./ui/pictures";
+import { route } from "./router";
 import { applyInterfaceTheme, watchAppearance } from "./theme/preferences";
 import { taskStore } from "./stores/tasks";
+import { whenIdle } from "./idle";
+import { isReaderPrefetched, prefetchReader } from "./prefetch";
 import { t } from "./i18n";
 
 const Reader = lazy(() => import("./pages/Reader"));
-const Discover = lazy(() => import("./pages/Discover"));
+const Today = lazy(() => import("./explore/today/TodayPage"));
+const Atlas = lazy(() => import("./explore/atlas/AtlasPage"));
+const Ask = lazy(() => import("./explore/ask/AskPage"));
+const Charts = lazy(() => import("./explore/charts/ChartsPage"));
 const Settings = lazy(() => import("./pages/Settings"));
-
-let readerPrefetched = false;
-
-/** 按需幂等预取 Reader 懒加载块（避免首页无活跃任务时冷启动白下重包） */
-export function prefetchReader(): void {
-    if (readerPrefetched) return;
-    readerPrefetched = true;
-    void import("./pages/Reader").catch(() => {
-        readerPrefetched = false;
-    });
-}
+const News = lazy(() => import("./shell/news/News"));
 
 export default function App() {
-    createRenderEffect(() => applyInterfaceTheme(document.documentElement));
+    const root = document.documentElement;
+    createRenderEffect(() => applyInterfaceTheme(root));
     onMount(() => onCleanup(watchAppearance()));
+    bindCommandKeys();
+    provideGlobalCommands();
+    provideReadingPaper();
+    bindMac(root);
+    watchConnection();
+    watchPictures();
+    watchFigures();
+    watchTitle();
+    onMount(() => onCleanup(introduceNews()));
 
+    // 侧栏进度、论文库与翻译页共用一份任务列表。直接打开一篇论文时，正文先取，列表等闲下来
     onMount(() => {
-        // 任务列表全局面：徽标/进行中提示/Tasks 页共享一份 store——
-        // TTL 门内幂等，落地 #/reader 直开也顺手预热
-        void taskStore.ensureFresh();
+        const refresh = () => void taskStore.ensureFresh();
+        if (route().page === "reader") onCleanup(whenIdle(refresh));
+        else refresh();
+    });
+    // 论文分组常驻侧栏，内容由论文库提供。直接画在那里而不用 Portal：
+    // Portal 里的按键不会经过侧栏，上下键就走不到分组
+    onMount(() => {
+        const host = document.getElementById("library-sidebar");
+        if (host) onCleanup(render(() => <SidebarGroups />, host));
     });
 
-    // 仅在有活跃任务时空闲预取 Reader；已完成预取或无活跃任务时不再调度空回调
+    // 有论文就多半要读：趁空把阅读器的代码取好
     createEffect(() => {
-        if (readerPrefetched || taskStore.activeCount() <= 0) return;
-        if (typeof window.requestIdleCallback === "function") {
-            const id = window.requestIdleCallback(prefetchReader);
-            onCleanup(() => window.cancelIdleCallback?.(id));
-        } else {
-            const id = window.setTimeout(prefetchReader, 1500);
-            onCleanup(() => window.clearTimeout(id));
-        }
+        if (isReaderPrefetched() || !taskStore.state.tasks.length) return;
+        onCleanup(whenIdle(prefetchReader));
     });
 
-    /** 深链参数只喂 Home——其余页不携带，narrow 后取 arxivId */
     const homeArxivId = () => {
         const r = route();
         return r.page === "home" ? r.arxivId : undefined;
     };
-    /** 顶导航「任务」徽标：进行中（非终态）任务计数（taskStore 单源） */
-    const activeCount = () => taskStore.activeCount();
-
     return (
-        <div class="app">
-            <nav class="topnav" classList={{ hidden: immersive() }}>
-                <Link to={{ page: "home" }} class="brand">
-                    {t.appName}
-                </Link>
-                <Link
-                    to={{ page: "home" }}
-                    classList={{ on: route().page === "home" }}
+        <>
+            <Frame>
+                <ErrorBoundary
+                    fallback={(err, reset) => (
+                        <ErrorFallback err={err} reset={reset} />
+                    )}
                 >
-                    {t.nav.translate}
-                </Link>
-                <Link
-                    to={{ page: "tasks" }}
-                    classList={{ on: route().page === "tasks" }}
-                >
-                    {t.nav.tasks}
-                    <Show when={activeCount() > 0}>
-                        <span class="nav-badge">{activeCount()}</span>
-                    </Show>
-                </Link>
-                <Link
-                    to={{ page: "discover" }}
-                    classList={{ on: route().page === "discover" }}
-                >
-                    {t.nav.discover}
-                </Link>
-                <Link
-                    to={{ page: "settings" }}
-                    classList={{ on: route().page === "settings" }}
-                >
-                    {t.nav.settings}
-                </Link>
-            </nav>
-            <ErrorBoundary
-                fallback={(err, reset) => (
-                    <ErrorFallback err={err} reset={reset} />
-                )}
-            >
-                <Suspense
-                    fallback={
-                        <div class="route-loading">
-                            <span class="spinner" />
-                            <span class="muted">{t.reader.loading}</span>
-                        </div>
-                    }
-                >
-                    <Switch>
-                        {/* keyed：#/reader/A → #/reader/B 整树重挂，不残留上个任务的状态 */}
-                        <Match
-                            when={
-                                route().page === "reader" &&
-                                (route() as { taskId: string }).taskId
-                            }
-                            keyed
-                        >
-                            {(taskId) => <Reader taskId={taskId} />}
-                        </Match>
-                        <Match when={route().page === "tasks"}>
-                            <Tasks />
-                        </Match>
-                        <Match when={route().page === "discover"}>
-                            <Discover />
-                        </Match>
-                        <Match when={route().page === "settings"}>
-                            <Settings />
-                        </Match>
-                        <Match when={true}>
-                            <Home arxivId={homeArxivId()} />
-                        </Match>
-                    </Switch>
-                </Suspense>
-            </ErrorBoundary>
-            {/* app 级 toast 栈——窗格外事件回执统一收口（fixed 定位，页面无关） */}
+                    <Suspense
+                        fallback={
+                            <div class="route-loading">
+                                <span class="spinner" />
+                                <span>{t.reader.loading}</span>
+                            </div>
+                        }
+                    >
+                        <Switch>
+                            {/* keyed：换一篇论文时整棵重建，不留上一篇的状态 */}
+                            <Match
+                                when={
+                                    route().page === "reader" &&
+                                    (route() as { taskId: string }).taskId
+                                }
+                                keyed
+                            >
+                                {(taskId) => <Reader taskId={taskId} />}
+                            </Match>
+                            <Match when={route().page === "tasks"}>
+                                <Tasks />
+                            </Match>
+                            <Match when={route().page === "discover"}>
+                                <Today />
+                            </Match>
+                            <Match when={route().page === "atlas"}>
+                                <Atlas />
+                            </Match>
+                            <Match when={route().page === "ask"}>
+                                <Ask />
+                            </Match>
+                            <Match when={route().page === "charts"}>
+                                <Charts />
+                            </Match>
+                            <Match when={route().page === "settings"}>
+                                <Settings />
+                            </Match>
+                            <Match when={true}>
+                                <Home arxivId={homeArxivId()} />
+                            </Match>
+                        </Switch>
+                    </Suspense>
+                </ErrorBoundary>
+            </Frame>
+            <DropHint />
+            <Palette />
+            <KeyHelp />
+            <Show when={newsShown()}>
+                <News />
+            </Show>
             <ToastHost />
-        </div>
+            <PeekHost />
+            <MenuHost />
+        </>
     );
 }

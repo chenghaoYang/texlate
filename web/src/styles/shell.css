@@ -1,0 +1,351 @@
+/* 应用骨架：侧栏、分隔条、页面区。组件在 src/shell/。
+   Mac 应用里侧栏本身是透明的，底下垫着系统的侧栏材质；浏览器里用色板派生的底色。
+   层次：侧栏在下，页面盖在它上面，所以收起时只需让页面滑过去；
+   浮出时侧栏改为在上，换成玻璃材质。 */
+
+:root {
+    /* 红绿灯右缘到窗口左缘；全屏时系统会收起它们 */
+    --lights: 0px;
+    --side-back: color-mix(in srgb, var(--ink) 4%, var(--paper));
+}
+:root[data-theme="dark"] {
+    --side-back: color-mix(in srgb, #000 22%, var(--paper));
+}
+:root[data-native] {
+    --lights: 79px;
+    --side-back: transparent;
+}
+:root[data-native][data-fullscreen] {
+    --lights: 0px;
+}
+/* 纸面系色板给系统材质罩一层自己的颜色，免得一冷一暖拼在一起 */
+:root[data-native]:not([data-palette="studio"]) {
+    --side-back: color-mix(in srgb, var(--paper-2) 62%, transparent);
+}
+:root[data-native],
+:root[data-native] body {
+    background: transparent;
+}
+
+.shell {
+    position: relative;
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    /* 侧栏不占一栏时，页头左侧要给红绿灯和侧栏键让位 */
+    --window-leading: calc(var(--lights) + 58px);
+}
+.shell[data-side="docked"] {
+    --window-leading: 0px;
+}
+
+/* ---------- 页面区 ---------- */
+
+.shell-main {
+    container: page / inline-size;
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--paper);
+    /* 展开侧栏时页面从左边滑回来，右侧会短暂露空，用同色投影补上 */
+    box-shadow: 340px 0 0 var(--paper);
+}
+.shell[data-side="docked"] .shell-main {
+    margin-left: var(--side);
+    box-shadow:
+        340px 0 0 var(--paper),
+        -0.5px 0 0 var(--hairline);
+}
+
+/* ---------- 侧栏 ---------- */
+
+.shell-side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    display: flex;
+    flex-direction: column;
+    width: var(--side);
+    background: var(--side-back);
+    color: var(--ink);
+    -webkit-user-select: none;
+    user-select: none;
+}
+.shell[data-side="folded"]:not([data-covering]) .shell-side {
+    visibility: hidden;
+}
+.shell[data-side="floating"] .shell-side {
+    z-index: var(--z-drawer);
+    background: var(--glass-thick);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--lift-2);
+}
+
+.shell-head {
+    display: grid;
+    grid-template: "brand brand" var(--bar-height) "find find" 30px / auto 1fr;
+    align-items: center;
+    flex: none;
+    gap: 0 8px;
+    padding: 0 10px 6px;
+}
+.shell-brand {
+    display: flex;
+    grid-area: brand;
+    align-items: center;
+    justify-self: start;
+    gap: 8px;
+    padding: 3px 6px 3px 4px;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    font: 600 var(--text-lead) var(--font-ui);
+    text-decoration: none;
+    cursor: default;
+    -webkit-user-drag: none;
+}
+.shell-brand img {
+    display: block;
+    -webkit-user-drag: none;
+}
+/* 应用名已经在菜单栏里，窗口内只留标志，与搜索同一行 */
+:root[data-native] .shell-head {
+    grid-template: ". ." var(--bar-height) "brand find" 30px / auto 1fr;
+}
+:root[data-native] .shell-brand {
+    padding: 2px 0 2px 4px;
+}
+:root[data-native] .shell-brand span {
+    display: none;
+}
+
+.shell-search {
+    display: flex;
+    grid-area: find;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px 0 9px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--fill-3);
+    color: var(--ink-3);
+    font: 400 var(--text-body) var(--font-ui);
+    text-align: left;
+    cursor: default;
+    transition: background-color var(--fade);
+}
+.shell-search:hover {
+    background: var(--fill-2);
+}
+.shell-search span {
+    flex: 1;
+}
+.shell-search kbd {
+    font: 400 var(--text-caption) var(--font-ui);
+}
+
+.shell-scroll {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    padding: 0 10px 12px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+.shell-scroll::-webkit-scrollbar {
+    display: none;
+}
+.shell-scroll h2 {
+    margin: 0;
+    padding: 12px 6px 4px;
+    color: var(--ink-3);
+    font: 600 var(--text-caption) var(--font-ui);
+}
+/* 行：高 32，图标占 22 宽的一列，文字左缘因此都对齐 */
+.shell-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 8px 0 6px;
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font: 400 var(--text-body) var(--font-ui);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: default;
+    -webkit-user-drag: none;
+}
+.shell-row > svg {
+    flex: none;
+    width: 22px;
+    padding: 0 2px;
+    color: var(--accent);
+}
+/* 论文分组的图标用分组自己的颜色 */
+.shell-row.hued > svg {
+    color: var(--theme);
+}
+.shell-row > span {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.shell-row > small {
+    color: var(--ink-3);
+    font: 400 var(--text-caption) var(--font-ui);
+    font-variant-numeric: tabular-nums;
+}
+.shell-row:active {
+    background: var(--fill-3);
+}
+.shell-row[aria-current="page"] {
+    background: var(--fill-1);
+    font-weight: 600;
+}
+
+.shell-foot {
+    position: relative;
+    flex: none;
+    padding: 6px 10px 10px;
+}
+/* 列表比侧栏长时，底部才显出一根线，说明下面还有内容 */
+.shell-edge-line {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    margin: 0 -10px;
+    border-top: 0.5px solid var(--hairline);
+    opacity: 0;
+    animation: shell-more linear both;
+    animation-timeline: scroll(nearest block);
+}
+@keyframes shell-more {
+    from,
+    96% {
+        opacity: 1;
+    }
+}
+
+.shell-ring circle {
+    fill: none;
+    stroke: var(--fill-1);
+    stroke-width: 2.2;
+}
+.shell-ring circle + circle {
+    stroke: var(--accent);
+    stroke-linecap: round;
+    transform: rotate(-90deg);
+    transform-origin: 50% 50%;
+    transition: stroke-dashoffset 0.6s ease-out;
+}
+
+/* 窗口不在前台时，系统侧栏的图标与选中行都会褪色 */
+:root[data-inactive] :is(.shell-row > svg, .shell-brand) {
+    opacity: 0.6;
+}
+:root[data-inactive] .shell-row:not(.hued) > svg {
+    color: var(--ink-2);
+}
+:root[data-inactive] .shell-row[aria-current="page"] {
+    background: var(--fill-3);
+}
+
+.shell :is(.shell-row, .shell-brand, .shell-search):focus-visible {
+    outline: var(--ring);
+    outline-offset: -1px;
+}
+
+/* ---------- 侧栏键 ---------- */
+
+.shell-toggle {
+    position: absolute;
+    top: calc((var(--bar-height) - 30px) / 2);
+    left: calc(var(--lights) + 13px);
+    z-index: calc(var(--z-sticky) + 1);
+    width: 34px;
+    height: 30px;
+    color: var(--ink-2);
+}
+.shell[data-side="docked"] .shell-toggle,
+.shell[data-side="floating"] .shell-toggle {
+    left: calc(var(--side) - 34px - 9px);
+}
+.shell[data-side="floating"] .shell-toggle {
+    z-index: calc(var(--z-drawer) + 1);
+}
+.shell-toggle:hover {
+    color: var(--ink);
+}
+
+/* ---------- 分隔条与左边缘 ---------- */
+
+.shell-divider {
+    position: absolute;
+    inset: 0 auto 0 calc(var(--side) - 4px);
+    z-index: calc(var(--z-sticky) + 1);
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+}
+.shell-divider:focus-visible {
+    outline: none;
+    background: linear-gradient(var(--accent), var(--accent)) no-repeat 50% /
+        2px 100%;
+}
+.shell[data-dragging] {
+    cursor: col-resize;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.shell-edge {
+    position: absolute;
+    inset: var(--bar-height) auto 0 0;
+    z-index: calc(var(--z-sticky) + 1);
+    width: 6px;
+}
+.shell-away {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-float);
+}
+
+/* ---------- 拖着文件经过窗口 ---------- */
+
+.shell-drop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: grid;
+    place-items: center;
+    padding: 8px;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+    box-shadow: inset 0 0 0 3px var(--accent);
+    border-radius: var(--radius-window);
+    animation: ui-fade-in 0.14s ease-out;
+}
+.shell-drop p {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    padding: 0 20px 0 16px;
+    height: 44px;
+    border-radius: var(--radius-pill);
+    font: 600 var(--text-lead) var(--font-ui);
+}
+.shell-drop svg {
+    color: var(--accent);
+}
+.shell-drop.refused {
+    background: none;
+    box-shadow: none;
+}
+.shell-drop.refused svg {
+    color: var(--ink-3);
+}

@@ -101,7 +101,7 @@ texlate channels test <渠道id>
 texlate channels route [<渠道id>|auto] [模型]
 ```
 
-直读数据目录 `channels.json` 的本地管理面（web 设置页渠道卡面的命令行等价物）：`list` 按优先级降序列渠道——当前路由命中的行首标 `→`，附凭据形态、模型 chips 与上次探测摘要；`test` 对指定渠道跑两段行为探针（先取模型清单验通渠道，再逐模型发真实会话判 `usable`/`placeholder_lost` 等），报告钉回渠道 `last_probe`；`route` 不带参数显示当前路由，`route <id> [模型]` 把任务钉到某渠道（可指定本地模型名），`route auto` 回按优先级自动选择。机制与边界见 `byok.md` 的「多渠道管理与路由」。
+直读数据目录的 `channels.json`，和网页「设置 › 高级 › 翻译模型」管的是同一份：`list` 按优先级降序列渠道——当前路由命中的行首标 `→`，附凭据形态、模型清单与上次测试的摘要；`test` 对指定渠道跑两段测试（先取模型清单验通渠道，再逐模型发真实会话判 `usable`/`placeholder_lost` 等），结果记进渠道的 `last_probe`；`route` 不带参数显示当前路由，`route <id> [模型]` 把任务钉到某渠道（可指定本地模型名），`route auto` 回按优先级自动选择。换用规则与边界见 [BYOK](byok.md)。
 
 ## doctor —— 环境自检
 
@@ -118,7 +118,7 @@ texlate version                # 打印版本号
 texlate tools install-hjfy     # 探测或安装 hjfy-pdflatex 引擎
 ```
 
-`install-hjfy` 探测环境变量 `HJFY_PDFLATEX_BIN` / 系统 PATH / 托管件 / 缺失四态；缺失时下载钉版构建到数据目录 `tools/` 下（sha256 校验、原子落位）。已可用就报落点退出。`TEXLATE_NO_DOWNLOAD=1` 或 CI 环境下默认不自动下载（CI 里可用 `TEXLATE_NO_DOWNLOAD=0` 强制开）。
+`install-hjfy` 探测环境变量 `HJFY_PDFLATEX_BIN` / 系统 PATH / 托管件 / 缺失四态；缺失时下载钉版构建到数据目录 `tools/` 下（sha256 校验、原子落位）。已可用就报落点退出。Linux 和 macOS 均提供 x86_64 与 ARM64 构建。下载、校验或可执行文件自检失败时，命令以状态码 1 退出。`TEXLATE_NO_DOWNLOAD=1` 或 CI 环境下默认不自动下载（CI 里可用 `TEXLATE_NO_DOWNLOAD=0` 强制开）。
 
 ## 环境变量
 
@@ -149,7 +149,6 @@ texlate tools install-hjfy     # 探测或安装 hjfy-pdflatex 引擎
 | `TEXLATE_NO_BWRAP`                                                                                        | `=1` 显式关停 bwrap 编译沙盒（坏件逃生门）                                                                                                                      |
 | `TEXLATE_NO_SEQ_MARKS`                                                                                    | `=1` 关 zh.pdf seq marked-content 注锚（缺省开；server 侧逐任务 `seq_marks` 选项同键）                                                                          |
 | `TEXLATE_NO_RESID_SWEEP`                                                                                  | `=1` 关 splice 后 zh 树残英清扫补译（缺省开；server 侧逐任务 `resid_sweep` 选项同键）                                                                           |
-| `TEXLATE_STREAM_FALLBACK`                                                                                 | `chat` 非流式路由疑似死亡（传输族/5xx）时经流式兜底补发的开关（默认关，opt-in）                                                                                 |
 | `TEXLATE_BABELDOC_TIMEOUT`                                                                                | babeldoc 整单超时秒数                                                                                                                                           |
 | `TEXLATE_SPA_DIR`                                                                                         | SPA 产物目录覆盖（缺省包内 `static/`；开发期可指 `web/dist` 直挂 `vite build --watch` 产物）                                                                    |
 

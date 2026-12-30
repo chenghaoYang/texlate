@@ -256,6 +256,50 @@ describe("flow regressions", function () {
     assert.strictEqual(resOther.error, "api-error-400: unsupported engine");
   });
 
+  it("opens the page where keys are entered when a translation has none", async function () {
+    installEnv(
+      {
+        serverUrl: "http://127.0.0.1:8765",
+        pollIntervalMs: 1,
+        pollTimeoutMs: 5000,
+        autoStart: false,
+      },
+      async (_method, url) => {
+        if (url.endsWith("/api/health")) {
+          return {
+            status: 200,
+            responseText: JSON.stringify({ ok: true, db: true }),
+          };
+        }
+        const task = { task_id: "t_nokey1", status: "needs_auth" };
+        return url.includes("/translate")
+          ? { status: 202, responseText: JSON.stringify(task) }
+          : {
+              status: 200,
+              responseText: JSON.stringify({
+                ...task,
+                kind: "arxiv",
+                progress: 0,
+                message: "no key",
+                created_at: 0,
+                updated_at: 0,
+                counters: {},
+              }),
+            };
+      },
+    );
+    const opened: string[] = [];
+    (Zotero as unknown as Record<string, unknown>).launchURL = (url: string) =>
+      opened.push(url);
+    const res = await translateItem(
+      fakeItem(401, { DOI: "10.48550/arXiv.2401.00006" }),
+    );
+    assert.strictEqual(res.error, "needs-auth");
+    assert.deepEqual(opened, [
+      "http://127.0.0.1:8765/#/settings/advanced/services",
+    ]);
+  });
+
   it("translateItem catches CancelledError cleanly without popping toast; translateItems breaks cleanly", async function () {
     const cancel = new CancelSource();
     let createCalls = 0;

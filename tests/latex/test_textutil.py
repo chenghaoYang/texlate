@@ -13,19 +13,19 @@ from texlate.core.encoding import (
     decode_tex_with,
     sniff_tex_encoding,
 )
-from texlate.core.nets import (
-    bare_cs_net,
-    cs_events_spans,
-    lev_capped,
-)
 from texlate.core.texscan import (
     AUX_CITEKEY_RE,
     BIBITEM_KEY_RE,
     CITE_FAMILY_RE,
     END_DOC_RX,
     LOADER_CMDS,
+    cs_events_spans,
     mask_comments,
     mask_tex,
+)
+from texlate.llm.validate import (
+    bare_cs_net,
+    lev_capped,
 )
 
 

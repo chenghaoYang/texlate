@@ -1,14 +1,41 @@
-r"""xlat 输入契约的低层共享模型（L0）。
-
-``ChunkIn`` 是翻译管线的输入块类型；``KIND_ALIASES`` / ``normalize_kind``
-是 scanner context → 六 kind 的归一表。
-"""
+r"""xlat 输入契约与占位符原语（L0）。"""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from typing import Final
 
-__all__ = ["KIND_ALIASES", "ChunkIn", "normalize_kind"]
+__all__ = ["KIND_ALIASES", "PH_RX", "ChunkIn", "PhIssuer", "normalize_kind"]
+
+#: 带号占位符 ``[[TYPE_n]]`` 整 token 形（无分组：findall 直接出整 token）。
+PH_RX: Final = re.compile(r"\[\[[A-Z_]+_\d+\]\]")
+
+
+class PhIssuer:
+    r"""``[[TYPE_n]]`` 单调签发器（跨层单源，裸名 ``str`` 面）。"""
+
+    __slots__ = ("_n",)
+
+    def __init__(self) -> None:
+        """计数器归零。"""
+        self._n = 0
+
+    def new(
+        self,
+        typ: str,
+        body: str,
+        ph_map: dict[str, str],
+        reserved: set[str] | frozenset[str] | None = None,
+    ) -> str:
+        """签发 ``[[typ_n]]`` 并把本体登记进 ``ph_map``。"""
+        while True:
+            self._n += 1
+            ph = f"[[{typ}_{self._n}]]"
+            if ph not in ph_map and (reserved is None or ph not in reserved):
+                break
+        ph_map[ph] = body
+        return ph
 
 
 @dataclass
@@ -18,8 +45,7 @@ class ChunkIn:
     chunk_id: str
     content: str
     kind: str = "para"
-    #: ``{ph_token: 原文 fragment}``——recover_copied_tokens 的判定底账；
-    #: 给了才启用阶梯的抄回修复分支（None = 不武装，行为同旧版）。
+    #: ``{ph_token: 原文 fragment}``；非 ``None`` 时启用抄回修复。
     ph_fragments: dict[str, str] | None = None
 
 
