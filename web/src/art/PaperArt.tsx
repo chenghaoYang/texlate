@@ -8,7 +8,7 @@ import { interfaceScheme } from "../theme/preferences";
 import { pixelRatio } from "../ui/pixelRatio";
 import { easel } from "./easel";
 import { inSight, nearby, whenIdle } from "./nearby";
-import { paperPalette, type Tone } from "./paper";
+import { paperPalette, type Scheme, type Tone } from "./paper";
 import type { Design } from "./scene";
 import { swaying } from "./sway";
 import "./paperArt.css";
@@ -23,6 +23,8 @@ export interface PaperArtProps {
     design?: Design;
     /** 用哪种纸，缺省最前一层近白 */
     tone?: Tone;
+    /** 固定用白天或夜里的纸，缺省跟着界面 */
+    scheme?: Scheme;
     /** 没有指针时也缓慢漂移，一阵没有动作就停。只给一屏里最大的那张 */
     drift?: boolean;
     class?: string;
@@ -56,7 +58,7 @@ export default function PaperArt(props: PaperArtProps) {
             plateAt: props.plateAt,
             design: props.design,
             tone: props.tone ?? ("white" as const),
-            scheme: interfaceScheme(),
+            scheme: props.scheme ?? interfaceScheme(),
             density: Math.min(DENSEST, pixelRatio()),
         }),
         undefined,
@@ -172,7 +174,7 @@ export default function PaperArt(props: PaperArtProps) {
             style={{
                 background: paperPalette(
                     props.art.hue,
-                    interfaceScheme(),
+                    wanted().scheme,
                     props.tone,
                 ).sheet(1),
             }}

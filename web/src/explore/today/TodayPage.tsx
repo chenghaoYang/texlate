@@ -236,6 +236,7 @@ export default function TodayPage() {
         }
         return card;
     };
+    const unread = () => stories().filter(({ id }) => !issue.opened.has(id));
     const open = (id: string) => {
         direct = false;
         navigate(here(id));
@@ -483,13 +484,10 @@ export default function TodayPage() {
                             </div>
                             <End
                                 edition={edition()}
-                                left={
-                                    stories().filter(
-                                        ({ id }) => !issue.opened.has(id),
-                                    ).length
-                                }
+                                left={unread().length}
                                 past={issue.past()}
                                 alone={alone()}
+                                onNext={() => open(unread()[0].id)}
                             />
                         </>
                     )}

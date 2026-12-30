@@ -320,7 +320,7 @@ describe("请本机助手撰写", () => {
         await install();
         await open(state({ consent: false }));
         expect($(".story-invite")).toBeUndefined();
-        expect($(".today-end")?.textContent).toContain("没有装助手");
+        expect($(".today-colophon")?.textContent).toContain("没有装助手");
         button("去设置里看看")!.click();
         expect(window.location.hash).toBe("#/settings/general");
     });
