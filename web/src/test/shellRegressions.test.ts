@@ -279,6 +279,7 @@ describe("Health 形态判别与 settingsStore serverMode", () => {
                     xelatex: true,
                 },
                 agents: ["claude"],
+                finder: true,
             }),
         ).toBe(true);
         expect(isLocalHealth({ ok: true, db: true, queue_depth: 2 })).toBe(

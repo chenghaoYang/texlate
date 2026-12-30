@@ -1,6 +1,6 @@
-// 一篇还没有翻译的论文，目前知道些什么。编号从 arXiv 查，文件在浏览器里读。
+// 一篇还没有翻译的论文，目前知道些什么。编号去 arXiv 查（paper/record），文件在浏览器里读。
 
-import { api, type ArxivPaper, type PaperCard } from "../api/client";
+import type { ArxivPaper, PaperCard } from "../api/client";
 
 export interface Face {
     title: string;
@@ -39,42 +39,6 @@ export const blankFace = (title = ""): Face => ({
     category: "",
     cover: "",
 });
-
-type Papers = Record<string, ArxivPaper>;
-
-/** 这次打开应用后问过的编号，输入框里认过一次，放到台上就不用再问 */
-const asked = new Map<string, Promise<ArxivPaper | undefined>>();
-/** 正要一起问的几篇 */
-let round: { ids: string[]; papers: Promise<Papers> } | undefined;
-
-function openRound() {
-    const ids: string[] = [];
-    const papers = Promise.resolve()
-        .then(() => {
-            round = undefined;
-            return api.arxivPapers(ids);
-        })
-        .then(
-            (answer): Papers => answer.papers,
-            (): Papers => ({}),
-        );
-    return { ids, papers };
-}
-
-/**
- * 没有查到或没连上时为空。同一刻要问的合成一次请求：服务端每三秒才能问一次 arXiv，
- * 分开问要排队。
- */
-export function lookUp(arxivId: string): Promise<ArxivPaper | undefined> {
-    const before = asked.get(arxivId);
-    if (before) return before;
-    round ??= openRound();
-    round.ids.push(arxivId);
-    const answer = round.papers.then((papers) => papers[arxivId]);
-    asked.set(arxivId, answer);
-    void answer.then((paper) => paper || asked.delete(arxivId));
-    return answer;
-}
 
 export const faceOfArxiv = (paper: ArxivPaper): Omit<Face, "cover"> => ({
     title: paper.title,

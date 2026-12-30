@@ -1,0 +1,77 @@
+/* 大牌子：空、编排中、连不上时用。页尾那张卡片的底子也在这里。 */
+
+.today-plaque,
+.today-end {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-card);
+    color: var(--print);
+    box-shadow: var(--lift-1);
+}
+:is(.today-plaque, .today-end) > .paper-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+.today-plaque {
+    display: flex;
+    height: clamp(420px, 100svh - 240px, 560px);
+}
+.today-plaque > div:last-child {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    width: 46%;
+    padding: 36px 28px 40px 40px;
+}
+:is(.today-plaque, .today-end) :is(h2, p) {
+    margin: 0;
+}
+.today-plaque h2 {
+    font: 700 var(--text-large) var(--font-title);
+    text-wrap: balance;
+}
+.today-plaque p {
+    margin-top: 10px;
+    color: var(--print-soft);
+    font: 400 var(--text-lead) var(--font-ui);
+}
+.today-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gap-3);
+}
+.today-plaque .today-actions {
+    margin-top: 24px;
+}
+.today-plaque .ui-pill:not(.solid) {
+    background: color-mix(in srgb, var(--print) 9%, transparent);
+    color: var(--print);
+}
+.today-progress {
+    display: grid;
+    gap: 8px;
+    margin-top: 28px;
+    color: var(--print-soft);
+    font: 400 var(--text-body) var(--font-ui);
+}
+.today-progress progress {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border: 0;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--print) 14%, transparent);
+    overflow: hidden;
+}
+.today-progress ::-webkit-progress-bar {
+    background: none;
+}
+.today-progress ::-webkit-progress-value {
+    border-radius: 3px;
+    background: var(--print);
+    transition: width 0.8s ease-out;
+}

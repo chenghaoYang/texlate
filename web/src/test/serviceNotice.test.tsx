@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => localStorage.setItem("texlate-lang", "zh"));
 
 import type { Health } from "../api/client";
-import { $$, HEALTHY, openTranslate, text } from "./_translatepage";
+import { HEALTHY } from "./_homekit";
+import { $$, openTranslate, text } from "./_translatepage";
 
 const notice = () => text($$(".home-notice")[0]);
 const without = (...names: string[]): Health =>

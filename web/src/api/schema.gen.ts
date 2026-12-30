@@ -944,6 +944,7 @@ export interface components {
       commit: string;
       compilers: components["schemas"]["CompilerAvailability"];
       data_dir: string;
+      finder: boolean;
       ok: boolean;
       started_at: string;
       version: string;
