@@ -70,7 +70,7 @@ export default function Lines(props: { block: LinesBlock }) {
     );
     const digits = createMemo(() => decimals(values()));
     const y = createMemo(() => linear(values()));
-    const tickText = createMemo(() => tickLabels(y().ticks, true));
+    const tickText = createMemo(() => tickLabels(y().ticks));
     const py = (value: number) =>
         TOP + (1 - y().at(value)) * (height() - TOP - BOTTOM);
 

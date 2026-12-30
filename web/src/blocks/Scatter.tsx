@@ -81,7 +81,7 @@ export default function Scatter(props: { block: ScatterBlock }) {
     const edge = createMemo(() => frontier(points(), across(), up()));
 
     const ticksY = createMemo(() => {
-        const labels = tickLabels(y().ticks, true);
+        const labels = tickLabels(y().ticks);
         return y().ticks.map((tick, i) => ({ tick, label: labels[i] }));
     });
     const left = createMemo(
