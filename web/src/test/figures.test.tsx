@@ -3,7 +3,7 @@
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uiTheme } from "../theme/preferences";
-import { watchFigures } from "../ui/figures";
+import { takeAfter, watchFigures } from "../ui/figures";
 import type { FigureDone, FigureJob } from "../ui/figures.worker";
 import { flush } from "./_taskkit";
 import { mountToBody } from "./helpers";
@@ -166,6 +166,46 @@ describe("论文图换样子", () => {
         expect(picture().getAttribute("src")).toBe("/another.png");
         await answer(new Blob());
         expect(picture().src).toBe(`blob:night-${made}`);
+    });
+
+    describe("放大看页面上的图", () => {
+        /** 页面上那张已经换好色，再放一张要放大的 */
+        const enlarge = async (place = <span />) => {
+            await wear("dark");
+            show(() => (
+                <>
+                    <img class="paper-figure" src={src} />
+                    {place}
+                </>
+            ));
+            await arrive();
+            await answer(new Blob());
+            await arrive();
+            const large = document.createElement("img");
+            large.className = "paper-figure";
+            large.src = src;
+            document.querySelector("span")!.append(large);
+            takeAfter(large, picture());
+            return large;
+        };
+
+        it("直接是换好的样子，不用再等一遍", async () => {
+            const large = await enlarge();
+            expect(large.src).toBe(picture().src);
+            expect(large.dataset.look).toBe("night");
+            large.dispatchEvent(new Event("load"));
+            await flush();
+            expect(large.dataset.look).toBe("night");
+            expect(Painter.jobs).toEqual([]);
+        });
+
+        it("两处一深一浅时，各按各的来", async () => {
+            const large = await enlarge(<span data-theme="light" />);
+            expect(large.getAttribute("src")).toBe(src);
+            large.dispatchEvent(new Event("load"));
+            await flush();
+            expect(large.dataset.look).toBe("white");
+        });
     });
 
     it("别的图不归它管", async () => {

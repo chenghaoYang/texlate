@@ -103,12 +103,13 @@
 
 .paper-figure {
     opacity: 0;
-    transition: opacity var(--fade);
     /* 一直没等到结果，也不能总空着 */
     animation: ui-fade-in 0.2s 3s forwards;
 }
+/* 露面时渐显；收起时立刻收，不然深色里会先白一下 */
 .paper-figure[data-look] {
     opacity: 1;
+    transition: opacity var(--fade);
     animation: none;
 }
 /* 白的地方透出纸色；深色里反过来，黑的地方透出纸色 */
