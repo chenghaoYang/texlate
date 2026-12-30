@@ -458,9 +458,12 @@ describe("今天的书架因为它多了什么", () => {
         );
     });
 
-    it("在看往期时不说今天", async () => {
+    it("在看往期时不说今天，空出来的地方列没有答案的问题", async () => {
         await show();
-        expect(text($$(".interest-lists")[0])).not.toContain("今天");
+        const [lists] = $$(".interest-lists");
+        expect(text(lists)).not.toContain("今天");
+        expect(text(lists)).toContain("多想就更准吗？");
+        expect($$(".interest-asking")).toHaveLength(1);
     });
 });
 

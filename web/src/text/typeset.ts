@@ -3,6 +3,10 @@
 const HAN = /\p{Script=Han}/u;
 const UNIT = /[%‰°℃]/;
 
+/** 整段外文要标明语言，字体和断词都按它来 */
+export const langOf = (text: string): "en" | undefined =>
+    HAN.test(text) ? undefined : "en";
+
 /** 两段文字相接处是否要留中西间隙 */
 export function needsGap(before: string, after: string): boolean {
     return (

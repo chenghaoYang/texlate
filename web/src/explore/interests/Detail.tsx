@@ -127,6 +127,30 @@ function Name(props: {
     );
 }
 
+function Asking(props: { questions: string[] }) {
+    return (
+        <Show when={props.questions.length}>
+            <section class="interest-asking">
+                <h3>{s.asking}</h3>
+                <For each={props.questions}>
+                    {(question) => (
+                        <button
+                            type="button"
+                            aria-label={s.ask(question)}
+                            onClick={() => navigate({ page: "ask", question })}
+                        >
+                            <Icon name="ask" size={15} />
+                            <span>
+                                <Title text={question} />
+                            </span>
+                        </button>
+                    )}
+                </For>
+            </section>
+        </Show>
+    );
+}
+
 export default function Detail(props: {
     direction: Direction;
     /** 今天这一期；在看往期时没有 */
@@ -148,6 +172,8 @@ export default function Detail(props: {
     const brought = createMemo(() =>
         props.edition ? broughtBy(it(), props.edition) : [],
     );
+    /** 说不说得出今天的书架为它多了什么。说不出时右边空着一栏，把问题提上去 */
+    const shelved = () => props.edition && !it().muted;
     const standing = () => {
         const amount = amountText(it());
         if (it().muted) return s.broughtMuted;
@@ -219,26 +245,8 @@ export default function Detail(props: {
                     </button>
                 </div>
                 <Trend direction={it()} />
-                <Show when={it().questions.length}>
-                    <section class="interest-asking">
-                        <h3>{s.asking}</h3>
-                        <For each={it().questions}>
-                            {(question) => (
-                                <button
-                                    type="button"
-                                    aria-label={s.ask(question)}
-                                    onClick={() =>
-                                        navigate({ page: "ask", question })
-                                    }
-                                >
-                                    <Icon name="ask" size={15} />
-                                    <span>
-                                        <Title text={question} />
-                                    </span>
-                                </button>
-                            )}
-                        </For>
-                    </section>
+                <Show when={shelved()}>
+                    <Asking questions={it().questions} />
                 </Show>
             </div>
             <div class="interest-lists">
@@ -271,7 +279,10 @@ export default function Detail(props: {
                         }
                     />
                 </Show>
-                <Show when={props.edition && !it().muted}>
+                <Show
+                    when={shelved()}
+                    fallback={<Asking questions={it().questions} />}
+                >
                     <Show
                         when={brought().length}
                         fallback={
