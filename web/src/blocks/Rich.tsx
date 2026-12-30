@@ -30,6 +30,7 @@ import {
     mathHtml,
     parse,
     parseInline,
+    punctuated,
     seat,
     signed,
     text,
@@ -311,7 +312,9 @@ export function Rich(props: {
         <Show when={props.text} keyed>
             {(text) => {
                 const cites = [props.cites ?? [], props.cite ?? []].flat();
-                const written = parse(text);
+                const written = punctuated(parse(text), ({ marks }) =>
+                    marks.some((number) => cites[number - 1]),
+                );
                 const tokens = arrange(
                     props.cite ? signed(written, cites.length) : written,
                 );
