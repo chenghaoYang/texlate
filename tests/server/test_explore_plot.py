@@ -1622,6 +1622,19 @@ def test_a_row_without_results_does_not_cut_the_table_in_two(
     assert [label for label, _ in shown(draft)] == ["Alpha", "Beta", NAME]
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [r"Gamma & & \\", r"Gamma with a long & & \\ second line & 66.0 & 300\\"],
+    ids=["a method without results", "a name on two lines"],
+)
+def test_a_bare_name_half_way_does_not_hide_the_rows_above_it(
+    tmp_path: Path, extra: str
+) -> None:
+    alpha, rest = ROWS.split(r"\\", 1)
+    source = table("lcc", HEAD, rf"{alpha}\\ {extra} Zeta & 60.4 & 488\\ {rest}")
+    assert drawn(tmp_path, source) is None
+
+
 def test_every_row_of_a_rival_is_drawn(tmp_path: Path) -> None:
     source = table(
         "llcc",

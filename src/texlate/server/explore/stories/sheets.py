@@ -255,7 +255,7 @@ def _parts(
     reader = _Reader(heads, [row for _, row in rows])
     waiting: list[Line] = []
     parts = [_Part(heads, [])]
-    group, title, sound = 0, _NOTHING, True
+    group, title, sound, plain = 0, _NOTHING, True, False
     for n, row in rows:
         kind = reader.kind(row)
         sound = sound and kind != "unclear"
@@ -269,7 +269,13 @@ def _parts(
             if again:
                 sound = sound and (not heads or len(again) == len(heads))
                 parts.append(_Part(again, []))
-            named = [one for x in waiting if x not in again and (one := _only(x))]
+            titles = [x for x in waiting if x not in again and _only(x)]
+            named = [*filter(None, map(_only, titles))]
+            # 前面几行上面没有，半路才有一行只写着名字：不一定是小标题，也可能是没有结果的
+            # 一种做法，或拆成两行写的名字；认错了，它上面的几项就悄悄不见了。
+            bare = not all(map(_spanning, titles))
+            sound = sound and (plain or not bare or not parts[-1].rows)
+            plain = plain or bare
             # 只空着一行的是隔开一点好看，和画一条横线一样，不是另一组。
             if named or again:
                 group, title = group + 1, _together(named)
