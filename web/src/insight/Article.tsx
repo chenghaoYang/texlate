@@ -2,7 +2,7 @@
 // 写作途中写好一段显示一段，已显示的不再挪动。
 
 import type { Token } from "marked";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Match, Show, Switch, untrack } from "solid-js";
 import type { InsightReading, InsightSection } from "../api/client";
 import { BlockList, type BlockContext } from "../blocks/BlockView";
 import CiteChip from "../blocks/Cite";
@@ -14,6 +14,7 @@ import { assistantName, currentAssistant } from "../stores/assistants";
 import { Empty } from "../ui/controls";
 import Retry from "../ui/Retry";
 import Title from "../ui/Title";
+import { createFolding } from "./folding";
 import {
     createElapsed,
     isLive,
@@ -32,8 +33,6 @@ import Upgrade from "./Upgrade";
 const ROUGH = 100;
 /** 等到平时的这么多倍还没有第一段，就说明比平时久 */
 const LATE = 1.5;
-/** 大段文字超过这么多字才收起来，再短就一眼看得完 */
-const GLANCE = 120;
 
 const dayOf = (seconds: number): string =>
     new Intl.DateTimeFormat(currentLang() === "zh" ? "zh-CN" : "en-US", {
@@ -49,16 +48,15 @@ const dayOf = (seconds: number): string =>
 const untitled = (section: InsightSection) =>
     section.name === "claim" || section.name === "numbers";
 
-const proseOf = (section: InsightSection) =>
-    section.blocks.filter((block) => block.type === "prose");
-
 /** 正在看的那处出处在不在这一节里 */
 const holds = (section: InsightSection, { active }: BlockContext): boolean =>
-    proseOf(section).some(({ cites }) =>
-        cites.some(
-            ({ page, quote }) =>
-                page === active?.page && quote === active.quote,
-        ),
+    section.blocks.some(
+        (block) =>
+            block.type === "prose" &&
+            block.cites.some(
+                ({ page, quote }) =>
+                    page === active?.page && quote === active.quote,
+            ),
     );
 
 /** 一行里的字，不含角标；夹着公式或代码时排不成标题，返回空 */
@@ -123,29 +121,23 @@ function Verdict(props: { section: InsightSection; context: BlockContext }) {
 function Section(props: {
     section: InsightSection;
     context: BlockContext;
-    /** 整节都是大段文字，先只露出开头几行 */
-    wordy?: boolean;
+    /** 只露出开头几行 */
+    folded: boolean;
+    onUnfold(): void;
 }) {
     let root!: HTMLElement;
-    // eslint-disable-next-line solid/reactivity -- 只决定刚打开时的样子
-    const [open, setOpen] = createSignal(holds(props.section, props.context));
-    const folded = () =>
-        props.wordy &&
-        !open() &&
-        !untitled(props.section) &&
-        proseOf(props.section).reduce((n, { text }) => n + text.length, 0) >
-            GLANCE;
     return (
         <section
             ref={(el) => (root = el)}
             class={`insight-section insight-${props.section.name}`}
-            classList={{ "insight-folded": folded() }}
+            classList={{ "insight-folded": props.folded }}
             data-part={props.section.name}
             aria-label={nameOf(props.section)}
             tabindex="-1"
             onFocusIn={(e) => {
                 // 用键盘走到收起来的出处上时，它得露出来
-                if (e.target.matches(".blocks :focus-visible")) setOpen(true);
+                if (e.target.matches(".blocks :focus-visible"))
+                    props.onUnfold();
             }}
         >
             <Show when={!untitled(props.section)}>
@@ -162,14 +154,14 @@ function Section(props: {
             >
                 <Verdict section={props.section} context={props.context} />
             </Show>
-            <Show when={folded()}>
+            <Show when={props.folded}>
                 <button
                     type="button"
                     class="ui-link insight-unfold"
                     aria-expanded="false"
                     aria-label={s.unfoldPart(nameOf(props.section))}
                     onClick={() => {
-                        setOpen(true);
+                        props.onUnfold();
                         root.focus({ preventScroll: true });
                     }}
                 >
@@ -375,6 +367,16 @@ export default function Article(props: {
     view: View;
     context: BlockContext;
 }) {
+    let root!: HTMLElement;
+    const folding = createFolding(
+        () => root,
+        // 正看着的那处出处所在的一节不收；只看刚打开时
+        createMemo(() =>
+            (props.shown.legacy ? props.sections : [])
+                .filter((part) => !untrack(() => holds(part, props.context)))
+                .map(({ name }) => name),
+        ),
+    );
     /** 早期的文字版能换成新版：要有原文可读，或者新版早就写好了 */
     const upgradable = () =>
         props.shown.legacy &&
@@ -382,6 +384,7 @@ export default function Article(props: {
         (props.view.source === "ready" || !!props.view.previous);
     return (
         <article
+            ref={(el) => (root = el)}
             class="insight-article"
             data-live={isLive(props.shown) || undefined}
             data-early={props.shown.legacy || undefined}
@@ -419,7 +422,8 @@ export default function Article(props: {
                     <Section
                         section={section}
                         context={props.context}
-                        wordy={props.shown.legacy}
+                        folded={folding.folded(section.name)}
+                        onUnfold={() => folding.unfold(section.name)}
                     />
                 )}
             </For>
