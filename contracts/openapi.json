@@ -6609,6 +6609,25 @@
         "title": "PassageContext",
         "type": "object"
       },
+      "PassageGap": {
+        "description": "表格里略去的几行：在第 ``before`` 行前面，等于总行数时在最后。",
+        "properties": {
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "before",
+          "rows"
+        ],
+        "title": "PassageGap",
+        "type": "object"
+      },
       "PassageLine": {
         "description": "引文的一行，数值是占页宽、页高的比例，原点在左上角。",
         "properties": {
@@ -6638,6 +6657,62 @@
         "title": "PassageLine",
         "type": "object"
       },
+      "PassageNumber": {
+        "description": "引文里的一个数写在哪一格。\n\n``quote`` 是第几句引文，``number`` 照抄引文里的写法，``heads`` 是它上方的各层表头。",
+        "properties": {
+          "cell": {
+            "title": "Cell",
+            "type": "integer"
+          },
+          "heads": {
+            "items": {
+              "$ref": "#/components/schemas/PassagePlace"
+            },
+            "title": "Heads",
+            "type": "array"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "cell",
+          "quote",
+          "number",
+          "heads"
+        ],
+        "title": "PassageNumber",
+        "type": "object"
+      },
+      "PassagePlace": {
+        "description": "表格的一格：第几行，以及那一行的第几格，都从 0 数起。",
+        "properties": {
+          "cell": {
+            "title": "Cell",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "cell"
+        ],
+        "title": "PassagePlace",
+        "type": "object"
+      },
       "PassageSpot": {
         "description": "一句引文在原文 PDF 某一页上的位置，每行一块。",
         "properties": {
@@ -6658,6 +6733,74 @@
           "lines"
         ],
         "title": "PassageSpot",
+        "type": "object"
+      },
+      "PassageTable": {
+        "description": "引文所在的那张表，只留表头、引文所在的行和前后几行。\n\n``kind``、``name``、``number``、``caption`` 同 ``DocFloat``；散在正文里的表没有题注，\n``number`` 是空串。格子和题注里只有文字：括号里的引文和脚注已经去掉，写在句子里的引文\n留下作者和年份，交叉引用写成了文字。``quoted`` 是引文占的行；``cells`` 是引文里的数各\n在哪一格，分不清的不在其中。",
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PassageNumber"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/PassageGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FloatKind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "quoted": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Quoted",
+            "type": "array"
+          },
+          "table": {
+            "$ref": "#/components/schemas/DocTable"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "number",
+          "caption",
+          "table",
+          "gaps",
+          "quoted",
+          "cells"
+        ],
+        "title": "PassageTable",
         "type": "object"
       },
       "Pos": {
@@ -12545,6 +12688,72 @@
           }
         },
         "summary": "Passage Image"
+      }
+    },
+    "/api/task/{task_id}/passage/table": {
+      "get": {
+        "description": "引文所在的那张表，只留表头、引文所在的行和前后几行；``quote`` 可以有几句。\n\n没有 LaTeX 源码、引文不全在同一张表里，或分不清是哪张表哪一行时 404。",
+        "operationId": "passage_table_api_task__task_id__passage_table_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quote",
+            "required": true,
+            "schema": {
+              "items": {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 1,
+              "title": "Quote",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassageTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Passage Table"
       }
     },
     "/api/task/{task_id}/proof": {

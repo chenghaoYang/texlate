@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import json
 import re
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pymupdf
+from conftest import mk_task_row, reg_artifact, store_call
 from pydantic import TypeAdapter
 
 from texlate.pipeline._artifacts import ph_frag_map_for_scans
@@ -23,6 +26,8 @@ from texlate.server.schemas.reading import ReadingDocument
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
+
+    from fastapi.testclient import TestClient
 
     from texlate.server.explore.figures import Panel
 
@@ -93,6 +98,23 @@ def read_paper(
     document = build_document(paper, rows, pictures)
     _SHAPE.validate_python(document | {"published": ""}, strict=True)
     return document
+
+
+def publish_paper(client: TestClient, body: str) -> str:
+    """一篇已经译好的论文，返回任务号。"""
+    store = client.app.state.store
+    new = partial(mk_task_row, store, arxiv_id="2609.01234v2")
+    tid = store_call(client, new)["id"]
+    folder = client.app.state.data_dir / "tasks" / tid
+    write_paper(folder, body)
+    chunks = parse_base(folder / "base", "main.tex").chunk_rows
+    _, rows = scan_paper(folder)
+    store_call(client, partial(store.chunks.insert_chunks, tid, chunks))
+    fields = partial(store.tasks.update_fields, tid, published_rev=1)
+    store_call(client, partial(fields, main_tex="main.tex"))
+    blob = json.dumps({"chunks": list(rows.values())}).encode()
+    reg_artifact(client, tid, "dual_json", "builds/rev-1/dual.json", blob)
+    return tid
 
 
 # ------------------------------------------------------------ 文档 → 几行字

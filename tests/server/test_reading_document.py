@@ -2,7 +2,6 @@ r"""重排文档：源码与译块拼成的内容块，顺序、层次与文字�
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 from functools import partial
@@ -12,10 +11,16 @@ from time import thread_time
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import mk_task_row, reg_artifact, store_call
-from reading_kit import read_paper, said, scan_paper, sketch, write_paper
+from conftest import mk_task_row, store_call
+from reading_kit import (
+    publish_paper,
+    read_paper,
+    said,
+    scan_paper,
+    sketch,
+    write_paper,
+)
 
-from texlate.pipeline.tex_base import parse_base
 from texlate.server.explore.figures import build_catalog
 from texlate.server.reading import limits
 from texlate.server.reading.document import build_document, walk
@@ -1336,25 +1341,8 @@ def test_blocks_keep_their_ids_when_others_come_and_go(tmp_path: Path) -> None:
 # -------------------------------------------------------------- 接口
 
 
-def _publish(client: TestClient, body: str) -> str:
-    """一篇已经译好的论文，返回任务号。"""
-    store = client.app.state.store
-    new = partial(mk_task_row, store, arxiv_id="2609.01234v2")
-    tid = store_call(client, new)["id"]
-    folder = client.app.state.data_dir / "tasks" / tid
-    write_paper(folder, body)
-    chunks = parse_base(folder / "base", "main.tex").chunk_rows
-    _, rows = scan_paper(folder)
-    store_call(client, partial(store.chunks.insert_chunks, tid, chunks))
-    fields = partial(store.tasks.update_fields, tid, published_rev=1)
-    store_call(client, partial(fields, main_tex="main.tex"))
-    blob = json.dumps({"chunks": list(rows.values())}).encode()
-    reg_artifact(client, tid, "dual_json", "builds/rev-1/dual.json", blob)
-    return tid
-
-
 def test_the_endpoint_serves_the_published_translation(client: TestClient) -> None:
-    tid = _publish(client, f"\\section{{One}}\n{LONG}")
+    tid = publish_paper(client, f"\\section{{One}}\n{LONG}")
     response = client.get(f"/api/task/{tid}/reading")
     assert response.status_code == HTTPStatus.OK
     document = response.json()
@@ -1378,7 +1366,7 @@ def test_a_paper_that_cannot_be_read_says_why(
     seconds: float,
     reason: str,
 ) -> None:
-    tid, other = _publish(client, body), _publish(client, LONG)
+    tid, other = publish_paper(client, body), publish_paper(client, LONG)
     with monkeypatch.context() as patch:
         patch.setattr(limits, "SECONDS", seconds)
         first = client.get(f"/api/task/{tid}/reading")
@@ -1390,7 +1378,7 @@ def test_a_paper_that_cannot_be_read_says_why(
 
 
 def test_the_reader_offers_reflowing_only_with_source(client: TestClient) -> None:
-    tid = _publish(client, LONG)
+    tid = publish_paper(client, LONG)
     url = f"/api/task/{tid}/reader"
     assert client.get(url).json()["reflow"] is True
     shutil.rmtree(client.app.state.data_dir / "tasks" / tid / "base")
