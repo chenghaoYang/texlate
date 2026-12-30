@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -51,9 +51,11 @@ _VERBATIM_BEGIN = re.compile(
 )
 #: 命令定义里出现这些写法，就说明它藏着版面结构。
 _STRUCTURE = re.compile(
-    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption"
+    r"\\(?:begin|end|item|part|chapter|(?:sub)*section|(?:sub)?paragraph|caption|label"
     r"|(?:ref)?stepcounter)(?![A-Za-z@])"
 )
+#: 写标签和给子图编号的命令：印不出东西，可以单独拿出来。
+_LABELLING = re.compile(r"\\phantomsubcaption(?![A-Za-z@])|\\label\s*\{[^{}]*\}")
 #: 定义里给自己的计数器加一，例如带编号的「发现 1」。
 _STEP = re.compile(r"\\(?:ref)?stepcounter\s*\{([A-Za-z]+)\}")
 _PACKAGE = re.compile(r"\\usepackage\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}")
@@ -425,17 +427,22 @@ class _Structure:
 
     def expand(self) -> tuple[tuple[str, ...], list[_Run]]:
         """返回展开后的各层文本与区段；多层嵌套的命令逐层展开。"""
-        macros = _structural(read_macros(self.layers[-1]))
-        if macros:
-            names = "|".join(map(re.escape, macros))
-            calls = re.compile(rf"\\({names})(?![A-Za-z@])")
-            for _ in range(_NESTING):
-                if not self._pass(calls, macros):
-                    break
+        macros = read_macros(self.layers[-1])
+        structural = _structural(macros)
+        for _ in range(_NESTING):
+            if not self._pass(structural):
+                break
+        self._pass(_labelling(macros), keep=True)
         return self.layers, self.runs
 
-    def _pass(self, calls: re.Pattern[str], macros: dict[str, Macro]) -> bool:
-        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。"""
+    def _pass(self, macros: dict[str, Macro], *, keep: bool = False) -> bool:
+        """展开一层，返回有没有展开；全文到了上限，余下的命令原样留着。
+
+        ``keep`` 时调用也留着，展开的内容补在它前面。
+        """
+        if not macros:
+            return False
+        calls = re.compile(rf"\\({'|'.join(map(re.escape, macros))})(?![A-Za-z@])")
         view = self.layers[-1]
         pieces: list[_Piece] = []
         definitions = definition_spans(view)
@@ -449,6 +456,8 @@ class _Structure:
                 continue
             spans, end = found
             filled = _filled(macro, spans, match.start())
+            if keep:
+                filled.append((match.start(), end))
             size += sum(map(_length, filled)) - (end - match.start())
             if size > MAX_CHARS:
                 break
@@ -526,6 +535,19 @@ def _structural(macros: dict[str, Macro]) -> dict[str, Macro]:
             break
         found |= more
     return found
+
+
+def _labelling(macros: dict[str, Macro]) -> dict[str, Macro]:
+    """带条件、展开不了的命令里写着标签的那些，内容换成只有标签，引用才找得到。
+
+    还藏着题注等结构的不算：不知道标签指向什么，与其写错编号不如写问号。
+    """
+    found = {
+        name: replace(macro, body="".join(_LABELLING.findall(macro.body)))
+        for name, macro in macros.items()
+        if not macro.simple and not _STRUCTURE.search(macro.body.replace(r"\label", ""))
+    }
+    return {name: macro for name, macro in found.items() if macro.body}
 
 
 def load_source(root: Path, main: str) -> PaperSource | None:

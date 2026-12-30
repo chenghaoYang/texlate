@@ -235,6 +235,22 @@ def test_panels_below_the_caption_take_its_number(tmp_path: Path) -> None:
     assert {label.kind for label in outline.labels.values()} == {"table"}
 
 
+def test_labels_written_by_a_command_of_the_paper_are_found(tmp_path: Path) -> None:
+    outline = _outline(
+        tmp_path,
+        r"\begin{table}\caption{One}\renewcommand{\thesubtable}{\Alph{subtable}}"
+        r"\begin{subtable}{1in}\head{first}{Easy}\end{subtable}"
+        r"\begin{subtable}{1in}\head{second}{}\end{subtable}\end{table}"
+        r"\begin{equation}a\eqlab{sum}\end{equation}\boxed{hidden}",
+        r"\newcommand{\head}[2]{{\phantomsubcaption\label{#1}}\ifstrempty{#2}{}{(#2)}}"
+        r"\newcommand{\eqlab}[1]{\label{eq:#1}}"
+        r"\newcommand{\boxed}[1]{\ifx a#1\fi\refstepcounter{box}\label{#1}}",
+    )
+    wanted = {"first": "1A", "second": "1B", "eq:sum": "1"}
+    assert "hidden" not in outline.labels
+    assert {key: _number(outline, key) for key in wanted} == wanted
+
+
 @pytest.mark.parametrize(
     ("body", "marks"),
     [

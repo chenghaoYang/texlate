@@ -521,7 +521,8 @@ class _Walker:
         return (pos + 1, end - 1) if end else None
 
     def _on_label(self, match: re.Match[str]) -> None:
-        self.out.labels.setdefault(match["key"].strip(), self.current)
+        if key := match["key"].strip():
+            self.out.labels.setdefault(key, self.current)
 
     def _on_section(self, match: re.Match[str]) -> None:
         span = self._argument(match.end())
